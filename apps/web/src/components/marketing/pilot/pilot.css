@@ -1,0 +1,120 @@
+/* The pilot landing pages (/<lang>/pilot/<sport>): the hero, the clip player, the deal and the steps. Prefixed plt-, and used inside the
+   product pages' .mkp main (product.css: resets, .mkp-wrap, .mkp-d, .mkp-btn), on the shared --mk-* palette. Mobile first; two columns
+   from md (768px). */
+
+/* A long word in another language breaks before it leaves a 320px screen. */
+.plt-hero, .plt-band { overflow-wrap: break-word; }
+/* Headlines are the marketing site's uppercase display face. */
+.mkp-hero.plt-hero h1, .plt-band h2 { letter-spacing: 0.01em; line-height: 0.98; text-wrap: balance; }
+/* The shared questions block follows the page's headline case. */
+.plt-hero ~ .mkp-faq h2 { text-transform: uppercase; }
+
+/* Hero */
+.mkp-hero.plt-hero { padding-bottom: 44px; }
+.plt-hero-grid { display: grid; gap: 32px; align-items: center; }
+.plt-hero-text { min-width: 0; }
+.plt-eyebrow { display: inline-block; max-width: 100%; padding: 4px 10px; border-radius: 4px; background: var(--mk-lime); color: var(--mk-night); font-family: var(--mk-font-display, var(--font-geist-sans)); font-weight: 600; font-size: 16px; line-height: 1.2; }
+.mkp-hero.plt-hero h1 { margin-top: 16px; font-size: clamp(44px, 7.2vw, 84px); }
+.mkp-hero.plt-hero .mkp-lede { max-width: 54ch; }
+.plt-hero .mkp-btn { flex: 1 1 100%; justify-content: center; }
+.plt-note { margin-top: 12px; max-width: 52ch; font-size: 14px; color: #b9b0d8; }
+.plt-note a { color: var(--mk-cream); text-decoration: underline; text-underline-offset: 3px; }
+/* The three facts read as a scorebug: one panel under a lime rule, its cells divided by hairlines. */
+.plt-facts { display: grid; margin-top: 26px; border-top: 2px solid var(--mk-lime); border-radius: 12px; overflow: hidden; background: var(--mk-night-2); }
+.plt-facts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; padding: 12px 14px; }
+.plt-facts li + li { border-top: 1px solid #2c1f66; }
+.plt-facts b { min-width: 0; font-family: var(--mk-font-display, var(--font-geist-sans)); font-weight: 700; font-size: 22px; line-height: 1.05; letter-spacing: 0.01em; text-transform: uppercase; color: var(--mk-lime); }
+.plt-facts span { min-width: 0; font-size: 13.5px; color: #d9d2f3; }
+
+/* Bands */
+.plt-band { padding: 48px 0; scroll-margin-top: 64px; }
+.plt-band-cream { background: var(--mk-cream); }
+.plt-band-wash { background: var(--mk-light-violet); }
+.plt-band-night { background: var(--mk-night); color: var(--mk-cream); text-align: center; }
+.plt-band h2 { font-size: clamp(34px, 5vw, 56px); }
+.plt-band-night h2 { font-size: clamp(38px, 6vw, 72px); }
+.plt-sub { margin-top: 10px; max-width: 60ch; font-size: 17px; color: #5d5873; }
+.plt-band-night .plt-sub { margin-inline: auto; color: #d9d2f3; }
+.plt-band-night .mkp-btns { justify-content: center; }
+.plt-band-night .mkp-wrap > .mkp-btn { margin-top: 22px; }
+
+/* A clip in its frame. The caption and the Play/Pause button share the row under it, so nothing covers the picture. */
+.plt-clip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; align-items: center; min-width: 0; width: 100%; }
+.plt-clip-phone { width: min(280px, 100%); margin-inline: auto; }
+.plt-hero .plt-clip-phone { width: min(300px, 84%); }
+.plt-frame { grid-column: 1 / -1; min-width: 0; overflow: hidden; border-radius: 10px; }
+.plt-clip-phone .plt-frame { border: 6px solid #2c1f66; border-radius: 30px; }
+.plt-media { position: relative; overflow: hidden; background: #0d0624; }
+.plt-media img, .plt-media video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.plt-media video { opacity: 0; }
+.plt-clip[data-state="clip"] video { opacity: 1; }
+.plt-clip figcaption { grid-column: 1; grid-row: 2; min-width: 0; font-size: 14px; line-height: 1.4; color: #d9d2f3; }
+.plt-toggle { grid-column: 2; grid-row: 2; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #4a3885; border-radius: 50%; color: var(--mk-cream); }
+.plt-toggle svg { width: 22px; height: 22px; fill: currentColor; }
+.plt-toggle[data-paused] { border-color: var(--mk-lime); background: var(--mk-lime); color: var(--mk-night); }
+
+/* The player: the stage, and the numbered list that drives it. The picked clip's row turns the stage's night colours. */
+.plt-clips { display: grid; gap: 14px; margin-top: 24px; }
+.plt-stage { min-width: 0; padding: 10px; border-bottom: 3px solid var(--mk-lime); border-radius: 16px; background: var(--mk-night); scroll-margin-top: 76px; }
+.plt-tabs { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.mkp .plt-tab { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; width: 100%; min-height: 44px; padding: 11px 14px; border: 1px solid #e6dff3; border-radius: 12px; background: #fff; text-align: left; }
+.plt-tab-n { font-family: var(--mk-font-display, var(--font-geist-sans)); font-weight: 700; font-size: 28px; line-height: 0.9; color: var(--mk-purple); }
+.plt-tab-t { min-width: 0; }
+.plt-tab-t b { display: block; font-size: 15.5px; font-weight: 600; line-height: 1.3; }
+.plt-tab-t span { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.4; color: #5d5873; }
+.mkp .plt-tab:hover { border-color: var(--mk-purple); }
+.mkp .plt-tab:focus-visible { outline-color: var(--mk-purple); }
+.mkp .plt-tab[aria-pressed="true"] { border-color: var(--mk-night); background: var(--mk-night); color: var(--mk-cream); cursor: default; }
+.plt-tab[aria-pressed="true"] .plt-tab-n { color: var(--mk-lime); }
+.plt-tab[aria-pressed="true"] .plt-tab-t span { color: #d9d2f3; }
+
+/* The deal: one ticket in two halves, joined at the house ticket's lime perforation */
+.plt-deal { display: grid; margin-top: 26px; border-radius: 16px; overflow: hidden; box-shadow: 0 20px 40px -24px rgb(21 11 54 / 0.6); }
+.plt-deal > div { min-width: 0; padding: 24px 20px; }
+.plt-deal-get { border: 1px solid #e6dff3; border-bottom: 0; border-radius: 16px 16px 0 0; background: #fff; }
+.plt-deal-ask { border-top: 2px dashed var(--mk-lime); background: var(--mk-night); color: var(--mk-cream); }
+.plt-deal h3 { font-size: 30px; }
+.plt-deal-ask h3 { color: var(--mk-lime); }
+.plt-deal ul { display: grid; gap: 14px; margin-top: 16px; }
+.plt-deal li { position: relative; min-width: 0; padding-left: 32px; }
+.plt-deal li::before { content: ""; position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--mk-lime) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23150b36' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat; }
+.plt-deal b { display: block; font-size: 16px; font-weight: 600; line-height: 1.35; }
+.plt-deal li span { display: block; margin-top: 2px; font-size: 14px; color: #5d5873; }
+.plt-deal-ask li span { color: #d9d2f3; }
+
+/* The steps, on one line */
+.plt-steps { display: grid; gap: 24px; margin-top: 26px; counter-reset: plt-step; }
+.plt-steps li { position: relative; min-width: 0; min-height: 44px; padding-left: 58px; counter-increment: plt-step; }
+.plt-steps li::before { content: counter(plt-step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--mk-night); color: var(--mk-lime); font-family: var(--mk-font-display, var(--font-geist-sans)); font-weight: 700; font-size: 24px; }
+.plt-steps h3 { font-size: 26px; font-weight: 600; line-height: 1.05; }
+.plt-steps p { margin-top: 5px; max-width: 44ch; color: #5d5873; }
+
+@media (min-width: 480px) {
+  .plt-hero .mkp-btn { flex: 0 1 auto; }
+}
+@media (min-width: 768px) {
+  .mkp-hero.plt-hero { padding-bottom: 60px; }
+  .plt-hero-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 40px; }
+  .plt-hero .plt-clip-phone { width: min(300px, 100%); }
+  .plt-band { padding: 64px 0; }
+  .plt-clips { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px; margin-top: 28px; }
+  .plt-stage { grid-column: 2; grid-row: 1; align-self: start; position: sticky; top: 80px; padding: 14px; }
+  .plt-tabs { grid-column: 1; grid-row: 1; }
+  .plt-deal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plt-deal > div { padding: 28px; }
+  .plt-deal-get { border-right: 0; border-bottom: 1px solid #e6dff3; border-radius: 16px 0 0 16px; }
+  .plt-deal-ask { border-top: 0; border-left: 2px dashed var(--mk-lime); }
+  /* Each step hangs under its number, and a rule runs on to the next one. */
+  .plt-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+  .plt-steps li { padding: 58px 0 0; }
+  .plt-steps li:not(:last-child)::after { content: ""; position: absolute; left: 56px; right: -16px; top: 21px; height: 2px; background: #d9cdf5; }
+}
+@media (min-width: 1024px) {
+  .plt-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .plt-facts li { display: block; }
+  .plt-facts li + li { border-top: 0; border-left: 1px solid #2c1f66; }
+  .plt-facts span { display: block; margin-top: 4px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plt-media video { transition: opacity 0.25s; }
+}
