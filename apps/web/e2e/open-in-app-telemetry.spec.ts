@@ -238,6 +238,7 @@ async function walk(page: Page, c: Capture): Promise<Secrets[]> {
   await page.goto(await competitionPath(page.request, day.competitionId, "/match-day"), { waitUntil: "load" });
   await openCourtOnPhone(page, STEP_MS);
   await recorderUp(c, page, from);
+  await page.getByTestId("md-court-tools-toggle").click();
   await page.getByTestId("md-cs-link").click();
   await page.getByTestId("md-cs-sheet").getByRole("radio", { name: label }).check();
   await page.getByTestId("md-cs-link-confirm").click();

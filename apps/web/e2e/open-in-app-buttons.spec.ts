@@ -227,15 +227,14 @@ test.describe("Android phone", () => {
     const seed = await seedCourtInPlay(request, "day");
     await page.goto(await competitionPath(request, seed.competitionId, "/match-day"), { waitUntil: "load" });
 
-    // The court's own scorer link (the compact panel, open while the match has no link).
+    // The court's own scorer link: Court tools' Create scoring link opens a sheet that makes it as it opens (court card Option A).
     await openCourtOnPhone(page, STEP_MS);
-    const scorer = page.getByTestId("md-scorer");
+    const tools = page.getByTestId("md-court-tools-toggle");
+    await waitForHydration(tools);
+    await tools.click();
+    await page.getByTestId("md-scoring-link").click();
+    const scorer = page.getByRole("dialog").getByTestId("md-scorer");
     const panel = scorer.locator('[data-role="device-link-panel"]');
-    const mint = panel.getByTestId("device-link-mint");
-    await expect(mint).toBeVisible({ timeout: STEP_MS });
-    await waitForHydration(mint);
-    await expect(panel.getByTestId("open-in-app")).toHaveCount(0);
-    await mint.click();
     const url = panel.getByTestId("device-link-url");
     await expect(url).toBeAttached({ timeout: STEP_MS });
     const origin = originOf(page);
@@ -285,6 +284,9 @@ test.describe("Android phone", () => {
     await page.goto(await competitionPath(request, seed.competitionId, "/match-day"), { waitUntil: "load" });
 
     await openCourtOnPhone(page, STEP_MS);
+    const tools = page.getByTestId("md-court-tools-toggle");
+    await waitForHydration(tools);
+    await tools.click();
     const link = page.getByTestId("md-cs-link");
     await expect(link).toBeVisible({ timeout: STEP_MS });
     await waitForHydration(link);
@@ -375,11 +377,11 @@ test.describe("any other phone", () => {
     expect(await page.evaluate(() => navigator.userAgent), "premise: the page sees an iPhone").toContain("iPhone");
 
     await openCourtOnPhone(page, STEP_MS);
-    const panel = page.getByTestId("md-scorer").locator('[data-role="device-link-panel"]');
-    const mint = panel.getByTestId("device-link-mint");
-    await expect(mint).toBeVisible({ timeout: STEP_MS });
-    await waitForHydration(mint);
-    await mint.click();
+    const tools = page.getByTestId("md-court-tools-toggle");
+    await waitForHydration(tools);
+    await tools.click();
+    await page.getByTestId("md-scoring-link").click();
+    const panel = page.getByRole("dialog").getByTestId("md-scorer").locator('[data-role="device-link-panel"]');
     await expect(panel.getByTestId("dlink-qr")).toBeVisible({ timeout: STEP_MS });
     await expect(panel.getByTestId("open-in-app-block")).toHaveCount(0);
     await expect(panel.getByTestId("score-in-browser-link")).toHaveCount(0);

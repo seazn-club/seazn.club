@@ -1570,13 +1570,18 @@ export function FixtureConsole({
   const startedOnOpen = useRef(false);
   useEffect(() => {
     if (!startOnOpen || startedOnOpen.current) return;
-    startedOnOpen.current = true;
-    const url = new URL(window.location.href);
-    if (url.searchParams.has("start")) {
-      url.searchParams.delete("start");
-      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-    }
-    if (startPressable) pressStart();
+    // After the first paint, as a press would come: the press opens dialogs and sets state, which an effect must not do in its
+    // own body. Marked done INSIDE the callback, so a development double-mount (which clears the first timer) still presses once.
+    const at = window.setTimeout(() => {
+      startedOnOpen.current = true;
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("start")) {
+        url.searchParams.delete("start");
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      }
+      if (startPressable) pressStart();
+    }, 0);
+    return () => window.clearTimeout(at);
     // Once, on the first render: a match that cannot start (started already, no scorer rights, sides undecided) is left as it is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

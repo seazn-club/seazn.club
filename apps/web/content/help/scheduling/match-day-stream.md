@@ -10,7 +10,7 @@ One Android phone on a tripod can stream every match on a court, one YouTube vid
 
 ## Link the court
 
-1. On Match Day, select the court, then **Stream this court**.
+1. On Match Day, select the court, then **Court tools** and **Stream this court**.
 2. Under **YouTube channel**, pick a connected channel. If you have none, use **Connect YouTube**. A court streams to a connected YouTube channel, one video per match.
 3. The court gets a QR code. It reads **Scan with the Seazn Sports Mobile App: Live Stream.** and **Works until 23:59 today**.
 
