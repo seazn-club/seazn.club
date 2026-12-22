@@ -1,14 +1,14 @@
 // The pieces both entrant-rename specs drive the console with:
 // e2e/entrant-rename.spec.ts (the edge cases, one per test) and
 // e2e/walkthrough/entrant-rename-walkthrough.spec.ts (one organiser's whole
-// journey). Seeding goes through the real API; everything named `stage…`,
-// `save…` or `…pencil` is a control the organiser drives by hand.
+// journey). Seeding goes through the real API; everything named `open…`,
+// `stage…` or `save…` is a control the organiser drives by hand.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type APIRequestContext, type Browser, type Locator, type Page } from "@playwright/test";
 import { rosterDerivedName } from "../src/lib/entrant-roster-name";
 import { apiJson } from "./helpers";
-import { uniqueName } from "./directory-kit";
+import { uniqueName, waitForHydration } from "./directory-kit";
 import { spectator } from "./spectator-w2-kit";
 
 /** The console's own copy, read from the dictionary rather than retyped. */
@@ -100,10 +100,27 @@ export async function swapPartner(page: Page, out: string, incoming: string): Pr
   await saveRoster(page).click();
 }
 
-/** The ✎ beside a player's name in the directory. Its name comes from the
- *  dictionary, so a visible-label change moves the specs with it. */
-export const personPencil = (page: Page, name: string) =>
-  page.getByRole("button", { name: uiEn["persons.rename"]!.replace("{name}", name), exact: true });
+/** Open the details of the player on screen, on their own page. Answers with the
+ *  pop-up's Full name field, which holds the name they have now. */
+export async function openPlayerDetails(page: Page, name: string): Promise<Locator> {
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+  const edit = page.getByRole("button", { name: uiEn["persons.page.edit"], exact: true });
+  await waitForHydration(edit);
+  await edit.click();
+  const field = playerDetails(page).getByLabel(uiEn["persons.form.fullName"]!);
+  await expect(field).toHaveValue(name);
+  return field;
+}
+
+/** The pop-up `openPlayerDetails` opens. */
+export const playerDetails = (page: Page) => page.getByRole("dialog", { name: uiEn["persons.page.edit"], exact: true });
+
+/** Save the player's details, and see the page carry `name`. */
+export async function savePlayerDetails(page: Page, name: string): Promise<void> {
+  await playerDetails(page).getByRole("button", { name: uiEn["persons.page.save"], exact: true }).click();
+  await expect(playerDetails(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+}
 
 /** The first VISIBLE element carrying `text`. The public page also lists every
  *  entrant as an `<option>` in a hidden filter, which `getByText(...).first()`

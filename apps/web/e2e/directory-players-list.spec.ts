@@ -1,15 +1,16 @@
 // The Directory's Players list with more people than one read used to load (it stopped at the 200 oldest, so player 201 could not be
-// found, renamed or merged from any screen). An organiser of 230: finds the last one, turns pages, goes Back, clicks a link while a
-// search is still going out, edits players on a page of results, and merges two records that are never on the same page.
+// found from any screen). An organiser of 230: finds the last one, turns pages, goes Back, clicks a link while a search is still going
+// out, and adds a player from a page of results.
 //
 // Expected places come from the seeded names, which are numbered in list order. Sport: not applicable, a person belongs to no sport.
 //
-// With PLAYERS_SHOTS_DIR set, the list, the no-match state, the empty state and the renamed line are written there at each width.
+// With PLAYERS_SHOTS_DIR set, the list, the no-match state, the empty state and the add pop-up are written there at each width.
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, failOnNativeDialog, withDb, directoryPath } from "./helpers";
 import { dismissConsent, freshOrg, waitForHydration } from "./directory-kit";
 import { uiEn } from "./entrant-rename-kit";
+import { createNewPlayer } from "./support/new-player";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.setTimeout(180_000);
@@ -197,110 +198,58 @@ test("the keyboard keeps its place at the last page", async ({ page }) => {
   await expect.poll(() => sent.length).toBe(1);
 });
 
-test("consent, an invite and a rename on the second page of a search stay there, and a rename that leaves it says where", async ({ page }) => {
-  await openPlayers(page, "players-edit");
-  await page.goto(`${await directoryPath(page, "players")}?q=${encodeURIComponent("Player 1")}&page=2`);
-  await waitForHydration(box(page));
-  const here = async (total = 100) => {
-    await expect(range(page)).toHaveText(`26–50 of ${total}`);
-    await expect(box(page)).toHaveValue("Player 1");
-  };
-  await here();
-  expect(await listed(page)).toEqual(run(125, 149));
+test("a player is added from the list, and the line that says so leads to their page", async ({ page }) => {
+  const orgId = await openPlayers(page, "players-add");
+  const players = await directoryPath(page, "players");
+  await page.goto(`${players}?q=${encodeURIComponent("Player 1")}&page=2`);
+  const open = page.getByTestId("add-player-open");
+  await waitForHydration(open);
+  await open.click();
+  const panel = page.getByTestId("new-player-dialog");
+  await expect(panel.getByTestId("new-player-name")).toBeFocused();
+  // Left by keyboard: nobody is added, and the focus is back on the button.
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(open).toBeFocused();
 
-  const consent = row(page, nameAt(127)).getByRole("button", { name: uiEn["persons.consent.name"]!, exact: true });
-  await expect(consent).toHaveAttribute("aria-pressed", "false");
-  await consent.click();
-  await expect(consent).toHaveAttribute("aria-pressed", "true");
-  await here();
-
-  await row(page, nameAt(128)).getByRole("button", { name: "Invite to claim…" }).click();
-  const invite = page.getByRole("dialog", { name: `Invite ${nameAt(128)} to claim their profile` });
-  await expect(invite.getByRole("heading"), "the row's actions are aligned right; its dialog is not").toHaveCSS("text-align", "left");
-  await invite.getByLabel("Their email").fill(`delivered+players-list-${Date.now()}@resend.dev`);
-  await invite.getByRole("button", { name: "Send invite" }).click();
-  await invite.getByRole("button", { name: "Done" }).click();
-  await expect(row(page, nameAt(128)).getByText(uiEn["claim.invited"]!)).toBeVisible();
-  await here();
-
-  const rename = async (from: string, to: string) => {
-    await row(page, from).getByRole("button", { name: uiEn["persons.rename"]!.replace("{name}", from) }).click();
-    await page.getByTestId("person-name-field").fill(to);
-    await page.getByTestId("person-name-field").press("Enter");
-  };
-  const moved = page.getByTestId("player-renamed");
-  await rename(nameAt(129), `${nameAt(129)} Junior`);
-  await expect(row(page, `${nameAt(129)} Junior`)).toHaveCount(1);
-  await here();
-  await expect(moved, "still on the page: nothing to say").toHaveCount(0);
-
-  // The last row of the page, so the line has to be seen from down there.
-  await rename(nameAt(149), "Zed Okafor");
-  await expect(row(page, nameAt(149))).toHaveCount(0);
-  await here(99);
-  await expect(moved).toContainText("Name changed to Zed Okafor.");
-  await expect(moved).toBeInViewport({ ratio: 1 });
-  const widths = [320, 768, 1280];
-  for (const width of widths) {
-    await page.setViewportSize({ width, height: 720 });
-    await pager(page).scrollIntoViewIfNeeded();
-    await expect(moved).toBeInViewport({ ratio: 1 });
-    await shot(page, "renamed", width, false);
-  }
-  await moved.getByRole("link", { name: uiEn["persons.added.find"] }).click();
-  await expect(row(page, "Zed Okafor")).toHaveCount(1);
-  await expect(box(page)).toHaveValue("Zed Okafor");
-  await expect(moved).toHaveCount(0);
-});
-
-test("a player picked to merge stays picked when the page is turned", async ({ page }) => {
-  await openPlayers(page, "players-carry");
-  await waitForHydration(box(page));
-  await row(page, nameAt(3)).getByRole("button", { name: uiEn["persons.merge"] }).click();
-  await pager(page).getByRole("link", { name: uiEn["persons.pager.next"] }).click();
-  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
-  await row(page, nameAt(30)).getByRole("button", { name: uiEn["persons.keepThis"] }).click();
-  const confirm = page.getByRole("dialog", { name: "Merge two records" });
-  await expect(confirm.getByText("REF-0003")).toBeVisible();
-  await expect(confirm.getByText("REF-0030")).toBeVisible();
-  await confirm.locator('[data-affirm="1"]').check();
-  await confirm.locator('[data-merge-confirm="1"]').click();
-  await expect(range(page)).toHaveText(`26–50 of ${SEEDED - 1}`);
-  expect(await listed(page), "003 is gone, so everyone after it moves up one").toEqual(run(27, 51));
-});
-
-test("a merge started on one page is finished on another, and a new player is found from the line that confirms them", async ({ page }) => {
-  await openPlayers(page, "players-merge");
-  await waitForHydration(box(page));
-
-  await row(page, nameAt(3)).getByRole("button", { name: uiEn["persons.merge"] }).click();
-  await box(page).fill(nameAt(227));
-  await expect.poll(() => listed(page)).toEqual([nameAt(227)]);
-  await row(page, nameAt(227)).getByRole("button", { name: uiEn["persons.keepThis"] }).click();
-  const confirm = page.getByRole("dialog", { name: "Merge two records" });
-  await expect(confirm.getByText("REF-0003")).toBeVisible();
-  await expect(confirm.getByText("REF-0227")).toBeVisible();
-  await confirm.locator('[data-affirm="1"]').check();
-  await confirm.locator('[data-merge-confirm="1"]').click();
-  // A merge from a row closes the window and says no more; the list is what shows it. (The "Merged into" window is the Duplicate check's.)
-  await expect(confirm).toHaveCount(0);
-  await expect(row(page, nameAt(227))).toHaveCount(1);
-
-  await box(page).fill("");
-  await expect(range(page)).toHaveText(`1–25 of ${SEEDED - 1}`);
-  expect(await listed(page)).toEqual([...run(1, 2), ...run(4, 26)]);
-
-  // "Zoe" sorts after every seeded player, so she lands on the last page.
-  await page.getByLabel(uiEn["persons.form.fullName"]!).fill("Zoe Newcomer");
-  await page.getByRole("button", { name: uiEn["persons.form.add"] }).click();
+  // The first answer is a refusal, in the server's words. Nothing typed is lost.
+  await page.route("**/api/v1/persons", (route) =>
+    route.fulfill({ status: 422, json: { ok: false, error: { code: "INVALID", message: "Check the date of birth" } } }), { times: 1 });
+  // "Zoe" sorts after every seeded player, and is not a "Player 1" at all: she is not on the page she was added from.
+  await createNewPlayer(page.locator("main"), "Zoe Newcomer", "add-player-open");
+  await expect(panel.getByTestId("new-player-note")).toHaveText("Check the date of birth");
+  await expect(panel.getByTestId("new-player-name")).toHaveValue("Zoe Newcomer");
+  await expect(panel.getByTestId("new-player-add")).toBeEnabled();
+  await panel.getByTestId("new-player-add").click();
+  await expect(panel).toHaveCount(0);
+  await expect(open).toBeFocused();
   const added = page.getByTestId("player-added");
   await expect(added).toContainText("Zoe Newcomer was added.");
-  await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
-  await expect(row(page, "Zoe Newcomer")).toHaveCount(0);
-  await added.getByRole("link", { name: uiEn["persons.added.find"] }).click();
+  await expect(range(page)).toHaveText("26–50 of 100");
+  const stored = await withDb((sql) => sql`select id from persons where org_id = ${orgId} and full_name = 'Zoe Newcomer'`);
+  expect(stored, "added once").toHaveLength(1);
+
+  await added.getByRole("link", { name: uiEn["persons.added.open"] }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Zoe Newcomer", exact: true })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(`${players}/${stored[0]!.id}`);
+  await page.getByRole("link", { name: uiEn["directory.tab.players"], exact: true }).click();
+  await expect(range(page), "and back to the same place").toHaveText("26–50 of 100");
+  await expect(box(page)).toHaveValue("Player 1");
+});
+
+test("a photo that does not upload is said once the player is in, with the way to their page", async ({ page }) => {
+  await openPlayers(page, "players-photo", false);
+  await page.route("**/api/v1/persons/*/photo", (route) => route.fulfill({ status: 500, json: { ok: false } }));
+  const open = page.getByTestId("add-player-open");
+  await waitForHydration(open);
+  await open.click();
+  const panel = page.getByTestId("new-player-dialog");
+  await panel.getByTestId("new-player-name").fill("Zoe Newcomer");
+  await panel.getByLabel(uiEn["persons.form.photoAria"]!).setInputFiles({ name: "face.png", mimeType: "image/png", buffer: Buffer.from("png") });
+  await panel.getByTestId("new-player-add").click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId("player-added")).toContainText("Zoe Newcomer was added, but the photo did not upload. Add it on their page.");
   await expect(row(page, "Zoe Newcomer")).toHaveCount(1);
-  await expect(box(page)).toHaveValue("Zoe Newcomer");
-  await expect(added).toHaveCount(0);
 });
 
 test("the list, no match and nobody yet, at the three widths", async ({ page }) => {
@@ -313,11 +262,27 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
     await expect(nobody).toBeVisible();
     await expect(box(page), "nobody to search for").toHaveCount(0);
     await shot(page, "empty", width);
+    const open = page.getByTestId("add-player-open");
+    await waitForHydration(open);
+    expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await open.click();
+    await expect(page.getByTestId("new-player-dialog")).toBeVisible();
+    await shot(page, "add", width, false);
+    await page.keyboard.press("Escape");
     checked++;
   }
 
   await seedPlayers(orgId);
-  await withDb((sql) => sql`insert into clubs (org_id, name, slug) values (${orgId}, 'Northgate Badminton Club', 'northgate-badminton-club')`);
+  // The first player of page 2 is in two teams of one club.
+  await withDb(async (sql) => {
+    const [club] = await sql<{ id: string }[]>`
+      insert into clubs (org_id, name, slug) values (${orgId}, 'Northgate Badminton Club', 'northgate-badminton-club') returning id`;
+    for (const team of ["Northgate 1", "Northgate 2"]) {
+      await sql`with t as (insert into teams (org_id, club_id, name) values (${orgId}, ${club!.id}, ${team}) returning id)
+        insert into team_members (team_id, person_id, org_id)
+        select t.id, p.id, ${orgId} from t, persons p where p.org_id = ${orgId} and p.full_name = ${nameAt(26)}`;
+    }
+  });
 
   const players = await directoryPath(page, "players");
   for (const width of [320, 768, 1280]) {
@@ -333,6 +298,9 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
       const size = (await link.boundingBox())!;
       expect(Math.min(size.width, size.height), (await link.getAttribute("aria-label"))!).toBeGreaterThanOrEqual(44);
     }
+    // Named once, in the table or on the phone card, whichever is on screen.
+    const rows = page.locator(`table[aria-label="${uiEn["persons.tableLabel"]}"], ul[aria-label="${uiEn["persons.tableLabel"]}"]`);
+    await expect(rows.getByText("Northgate Badminton Club", { exact: true }).filter({ visible: true })).toHaveCount(1);
     await shot(page, "list", width);
 
     await page.goto(`${players}?q=${encodeURIComponent("okafr")}&added=30`);

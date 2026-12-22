@@ -1,15 +1,17 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, directoryPath } from "./helpers";
 import { closeOpenContexts } from "./spectator-public-helpers";
-import { dismissConsent, freshOrg, waitForHydration } from "./directory-kit";
+import { dismissConsent, freshOrg } from "./directory-kit";
 import { activeOrgSlug, division, leagueFixtures, publicCompetition } from "./spectator-w2-kit";
 import {
   GENERIC,
   PUBLIC_DIVISION_TTL_MS,
   derivedFrom,
-  personPencil,
+  openPlayerDetails,
+  playerDetails,
   publicDivision,
   rowToggle,
+  savePlayerDetails,
   saveRoster,
   seedPair,
   seedPlayer,
@@ -189,16 +191,13 @@ test("a name typed and then Save roster clicked straight away: both are saved", 
   await expect(rowToggle(page, typed)).toBeVisible();
 });
 
-// A player renamed from the directory's ✎ (owner design A, 2026-09-22), and
-// what the organiser then sees on the entrants tab.
+// A player renamed on their own page in the directory, and what the organiser
+// then sees on the entrants tab.
 //
-// A FRESH org, deliberately. The Players tab shows one page of 25 in name order
-// (directory-kit's `freshOrg` explains), and the shared PRO org has far more
-// people than that, so a player created here would usually be on another page.
+// A FRESH org, deliberately: the players here are then the only ones, and none
+// of them can be merged or renamed by another test.
 test.describe("a player renamed from the directory", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
-
-  const pencil = personPencil;
 
   test("renaming a player renames the pair named after them, and only that pair", async ({ page }) => {
     await freshOrg(page, "rename");
@@ -214,67 +213,32 @@ test.describe("a player renamed from the directory", () => {
     const otherDivisionId = await seedDivision(page.request, "Player Rename Other");
     await seedPair(page.request, otherDivisionId, [asha, sankar], custom);
 
-    const patches: string[] = [];
-    page.on("request", (r) => {
-      if (r.method() === "PATCH" && r.url().includes("/api/v1/persons/")) patches.push(r.postData() ?? "");
-    });
     const storedPerson = async () =>
       (await apiJson<{ full_name: string; consent: { public_name?: boolean } }>(
         page.request,
         `/api/v1/persons/${sankar.id}`,
       )).data!;
 
-    await page.goto(await directoryPath(page, "players"));
-    await waitForHydration(pencil(page, sankar.name));
-    const field = page.getByTestId("person-name-field");
-
-    // The ✎ opens a field AT the player's name, focused, ready to type over.
-    await pencil(page, sankar.name).click();
-    await expect(field).toHaveValue(sankar.name);
-    await expect(field).toBeFocused();
-
-    // Emptied, then Enter: nothing is saved and the name comes back.
-    await field.fill("   ");
-    await field.press("Enter");
-    await expect(field).toHaveCount(0);
-    // A keyboard user is handed back to the ✎, and that same Enter did not
-    // land on it and open the field again (it once did).
-    await expect(pencil(page, sankar.name)).toBeFocused();
-
-    // Left as it was, then blurred: nothing is saved.
-    await pencil(page, sankar.name).click();
-    await field.blur();
-    await expect(field).toHaveCount(0);
+    const players = await directoryPath(page, "players");
+    await page.goto(players);
+    await page.getByRole("table", { name: uiEn["persons.tableLabel"] }).getByRole("link", { name: sankar.name, exact: true }).click();
 
     // Typed over, then Escape: the edit is abandoned, nothing is saved.
-    await pencil(page, sankar.name).click();
-    await field.fill(`Someone Else ${TAG}`);
-    await field.press("Escape");
-    await expect(field).toHaveCount(0);
-    await expect(pencil(page, sankar.name)).toBeVisible();
-    expect(patches).toEqual([]);
+    const abandoned = await openPlayerDetails(page, sankar.name);
+    await abandoned.fill(`Someone Else ${TAG}`);
+    await abandoned.press("Escape");
+    await expect(playerDetails(page)).toHaveCount(0);
     expect((await storedPerson()).full_name).toBe(sankar.name);
 
-    // A real rename, and the organiser's very next click lands on the same
-    // row's public-name toggle WITHOUT blurring the field first. The field's
-    // blur fires on that click's mousedown; a save that disabled the panel
-    // would swallow the click. Both are saved.
+    // The name and the consent, in one save.
     const renamed = { ...sankar, name: `Sankar Krishnan ${TAG}` };
-    await pencil(page, sankar.name).click();
-    await field.fill(renamed.name);
-    const row = page.getByRole("row").filter({ has: field });
-    const publicName = row.getByRole("button", { name: uiEn["persons.consent.name"]!, exact: true });
-    await expect(publicName).toHaveAttribute("aria-pressed", "false");
-    await publicName.click();
-
-    await expect(pencil(page, renamed.name)).toBeVisible();
-    await expect.poll(async () => (await storedPerson()).full_name).toBe(renamed.name);
-    await expect.poll(async () => (await storedPerson()).consent.public_name).toBe(true);
-    // Positive pair for the "nothing saved" claims above: the same listener
-    // DID see this rename go out, so the empty list was not a deaf listener.
-    expect(patches.some((body) => body.includes(renamed.name))).toBe(true);
-    await page.reload();
-    await expect(pencil(page, renamed.name)).toBeVisible();
+    await (await openPlayerDetails(page, sankar.name)).fill(renamed.name);
+    await playerDetails(page).getByLabel(uiEn["persons.form.consentName"]!).check();
+    await savePlayerDetails(page, renamed.name);
+    expect((await storedPerson()).full_name).toBe(renamed.name);
+    expect((await storedPerson()).consent.public_name).toBe(true);
+    await page.goto(players);
+    await expect(page.getByRole("table").getByRole("link", { name: renamed.name, exact: true })).toBeVisible();
 
     await page.goto(await divisionPath(page.request, divisionId, "?tab=entrants"));
     // Sankar keeps his seat: first, under his new name.

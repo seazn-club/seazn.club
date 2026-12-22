@@ -145,31 +145,12 @@ test("an organiser opens a player from a search, reads what they have done, corr
   await expect(page.getByRole("table").getByRole("link", { name: renamed, exact: true })).toHaveCount(1);
 });
 
-test("merging keeps the player on screen and their old address leads here; a stranger's and a broken one are not found", async ({ page }) => {
+test("a merged player's address leads to the one who was kept; a stranger's and a broken one are not found", async ({ page }) => {
   const { players, ids } = await openOrg(page, "player-merge", ["Aisha Okafor", "Aisha O.", "Zoe Ng"]);
   const [kept, gone] = [ids[0]!, ids[1]!];
-  await page.goto(`${players}/${kept}?q=aisha`);
-  const opener = button(page, "persons.page.merge");
-  await waitForHydration(opener);
-  const confirm = page.getByRole("dialog", { name: uiEn["persons.dupes.dialog.title"], exact: true });
-  const pickTheOther = async () => {
-    await opener.click();
-    const pick = page.getByRole("dialog", { name: uiEn["persons.page.merge"], exact: true });
-    await pick.getByRole("searchbox").fill("aisha o");
-    await pick.getByRole("button", { name: /^Aisha O\./ }).click();
-    await expect(confirm.locator(":focus")).toHaveCount(1);
-  };
-  // Left by keyboard: nothing is merged and the focus is back on the button, though the row that opened this dialog is gone.
-  await pickTheOther();
-  await page.keyboard.press("Escape");
-  await expect(confirm).toHaveCount(0);
-  await expect(opener).toBeFocused();
-
-  await pickTheOther();
-  await confirm.locator('[data-affirm="1"]').check();
-  await confirm.locator('[data-merge-confirm="1"]').click();
-  await expect(confirm).toHaveCount(0);
-  await expect(heading(page, "Aisha Okafor")).toBeVisible();
+  // How a merge is made is directory-duplicates.spec.ts.
+  const merged = await apiJson(page.request, `/api/v1/persons/${kept}/merge`, "POST", { duplicate_id: gone, confirmed: true });
+  expect(merged.status, JSON.stringify(merged.error)).toBe(200);
 
   // The other's address, with the list it was opened from.
   await page.goto(`${players}/${gone}?q=aisha`);
@@ -190,7 +171,8 @@ test("a member without edit rights reads the page and finds nothing to press but
   const { orgId, players, ids } = await openOrg(page, "player-viewer", ["Aisha Okafor"]);
   const actions = page.getByTestId("player-actions");
   await page.goto(`${players}/${ids[0]}`);
-  await expect(actions.getByRole("button")).toHaveCount(3);
+  await expect(actions.getByRole("button")).toHaveCount(2);
+  await expect(actions.getByRole("link", { name: uiEn["persons.page.merge"], exact: true })).toHaveAttribute("href", `${players}/duplicates?keep=${ids[0]}`);
   await withDb((sql) => sql`update org_members set role = 'viewer' where org_id = ${orgId}`);
   await page.reload();
   await expect(heading(page, "Aisha Okafor")).toBeVisible();
@@ -209,7 +191,7 @@ test("the page and its dialogs hold at three widths, by touch and by keyboard", 
   /** Everything in here that can be pressed is 44px both ways. A label is the target of the box it holds. The shared modal's close is the
    *  one exception: 44px on a phone and 40px from 768 up, the size the owner set for it (`components/modal.tsx`, `closeSize`). */
   const touchable = async (scope: Locator, where: string, width: number) => {
-    const all = await scope.locator('a:visible, button:visible, select:visible, input:not([type="checkbox"]):visible, label:has(input[type="checkbox"]):visible').all();
+    const all = await scope.locator('a:visible, button:visible, summary:visible, select:visible, input:not([type="checkbox"]):visible, label:has(input[type="checkbox"]):visible').all();
     expect(all.length, where).toBeGreaterThan(1);
     for (const el of all) {
       const size = (await el.boundingBox())!;
@@ -231,7 +213,6 @@ test("the page and its dialogs hold at three widths, by touch and by keyboard", 
     // By keyboard: the focus goes in, stays in, and comes back. Each dialog the page opens.
     const dialogs = [
       [edit, uiEn["persons.page.edit"]!],
-      [button(page, "persons.page.merge"), uiEn["persons.page.merge"]!],
       [page.getByRole("button", { name: `${uiEn["claim.invite"]}…`, exact: true }), uiEn["claim.invite.title"]!.replace("{name}", LONG)],
     ] as const;
     for (const [opener, title] of dialogs) {

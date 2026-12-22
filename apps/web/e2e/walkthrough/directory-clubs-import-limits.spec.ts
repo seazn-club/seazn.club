@@ -239,8 +239,8 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   // `sm:hidden` card <ul>, both carrying `aria-label="Players"`. A CSS or
   // testid locator would therefore double-count; `getByRole` does not, because
   // the role engine skips what is hidden from the accessibility tree, and this
-  // project runs Desktop Chrome. Scoped to that table so the duplicate-suggestion
-  // panel above it (its own <li> list, not rows) cannot join in.
+  // project runs Desktop Chrome. Scoped to that table so nothing that stands
+  // above the list can join in.
   const playerRows = page
     .getByRole("table", { name: "Players" })
     .getByRole("row")

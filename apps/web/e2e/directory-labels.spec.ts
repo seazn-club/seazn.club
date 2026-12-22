@@ -1,20 +1,22 @@
 import { test, expect } from "@playwright/test";
 import { apiJson, directoryPath } from "./helpers";
-import { freshOrg, uniqueName } from "./directory-kit";
+import { freshOrg, uniqueName, waitForHydration } from "./directory-kit";
 
 // Rename regression: the People directory is now "Players" (labels + routes),
-// and both the club-badge and player-photo upload controls live inline in their
-// respective add forms.
-test("directory reads 'Players' and exposes inline image pickers", async ({ page }) => {
+// and a player is added with a photo and a consent from the list.
+test("directory reads 'Players', and adding a player asks for a photo and the consent to show it", async ({ page }) => {
   // /people is a back-compat redirect onto the Players list.
   await page.goto("/people");
   await expect(page).toHaveURL(/\/o\/[^/]+\/directory\/players$/);
   await expect(page.getByRole("link", { name: "Players" })).toBeVisible();
 
-  // Add-player form carries a photo picker and a "Add player" button.
-  await expect(page.getByRole("button", { name: "Add player" })).toBeVisible();
-  await expect(page.getByLabel("Player photo")).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "consents to public photo" })).toBeVisible();
+  // "Add player" opens the pop-up, which carries a photo picker.
+  const add = page.getByRole("button", { name: "Add player" });
+  await waitForHydration(add);
+  await add.click();
+  const panel = page.getByTestId("new-player-dialog");
+  await expect(panel.getByLabel("Player photo")).toBeVisible();
+  await expect(panel.getByRole("checkbox", { name: "consents to public photo" })).toBeVisible();
 
   // /players resolves to the same list.
   await page.goto("/players");
