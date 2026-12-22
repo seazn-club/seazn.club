@@ -11,7 +11,8 @@ import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
 import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneMenu, openPhoneMore, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
-import { projectViewport, projectTag, hitFloor, expectScorebugNotClipped, paintedInsideViewport } from "./_shared";
+import { projectViewport, projectTag, hitFloor, expectPainted, expectScorebugNotClipped, paintedInsideViewport } from "./_shared";
+import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
 import { waitForHydration } from "../directory-kit";
 import { PREFERRED_VARIANT } from "../../src/lib/preferred-variant";
 
@@ -544,6 +545,7 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
     await expect(sheet).toBeVisible({ timeout: QM_NAV_MS });
     await sheet.getByRole("spinbutton", { name: qmUi("pad.cricket.sheet.overSummary.runs.title") }).fill("8");
     await qmNotClipped(page, sheetRoot, "the over sheet");
+    if (onPhone) await expectPainted(sheet.getByRole("button", { name: qmUi("scorepad.action.confirm"), exact: true }), "background-color", BOARD.led, "Confirm is filled");
     await sheet.getByRole("button", { name: qmUi("scorepad.action.confirm"), exact: true }).click();
     await sheet.getByRole("button", { name: qmUi("scorepad.action.confirm"), exact: true }).click();
     await sheet.getByRole("button", { name: qmUi("scorepad.action.confirm"), exact: true }).click();

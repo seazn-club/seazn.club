@@ -126,6 +126,32 @@ export const dlDict = (locale: "en" | "es"): Record<string, string> =>
     readFileSync(fileURLToPath(new URL(`../../src/dictionaries/${locale}/ui.json`, import.meta.url)), "utf8"),
   ) as Record<string, string>;
 
+/** Drawn in Barlow Condensed, the face of the phone pad's mockup. The name alone proves nothing: with no file behind it the browser
+ *  draws the next face of the list, and the computed style does not say so. */
+export async function expectDisplayFace(part: Locator, what: string): Promise<void> {
+  const drawn = await part.evaluate(async (el) => {
+    await document.fonts.ready;
+    const bare = (family: string) => family.trim().replace(/["']/g, "");
+    const { fontFamily, fontWeight } = getComputedStyle(el);
+    const face = bare(fontFamily.split(",")[0]!);
+    return { face, loaded: [...document.fonts].some((file) => bare(file.family) === face && file.weight === fontWeight && file.status === "loaded") };
+  });
+  expect(drawn, `${what}: its typeface`).toEqual({ face: "Barlow Condensed", loaded: true });
+}
+
+/** A colour as it is painted, against a plain hex. The browser keeps a mixed or wide-gamut colour in its own notation, so a canvas
+ *  turns it into red, green and blue; that conversion may be one step out. */
+export async function expectPainted(part: Locator, property: "color" | "background-color" | "border-top-color", hex: string, what: string): Promise<void> {
+  const painted = await part.evaluate((el, name) => {
+    const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    pixel.fillStyle = getComputedStyle(el).getPropertyValue(name);
+    pixel.fillRect(0, 0, 1, 1);
+    return [...pixel.getImageData(0, 0, 1, 1).data];
+  }, property);
+  const wanted = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).concat(255);
+  expect(Math.max(...painted.map((step, index) => Math.abs(step - wanted[index]!))), `${what}: ${property} is rgba(${painted.join(", ")}), not ${hex}`).toBeLessThanOrEqual(1);
+}
+
 export function padTile(page: Page, id: string): Locator {
   return page.getByTestId("score-pad").locator(`[data-tile-id="${id}"]`);
 }

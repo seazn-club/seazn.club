@@ -23,7 +23,8 @@ import {
 } from "../helpers/phone-pad";
 import { DOUBLE_TAP_MS } from "../../src/components/v2/scorepad/v3/phone/tap-guard";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
-import { projectTag, projectViewport } from "./_shared";
+import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
+import { expectDisplayFace, expectPainted, projectTag, projectViewport } from "./_shared";
 
 // The phone layout of the scoring pad, proven with cricket in a real browser at every width this directory runs at
 // (docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md). On the courtside link, signed out, with touch: that is how a
@@ -37,6 +38,11 @@ const PHONE = () => viewport().width < 768;
 const SHORT = { width: 320, height: 460 };
 /** The same for a phone of the size most people have. */
 const MEDIUM_SHORT = { width: 390, height: 664 };
+
+/** What the approved mockup draws and the sport's board does not name: a sheet, and an outline that is not an answer's. */
+const MOCKUP = { sheet: "#241650", outline: "#b7aede" };
+/** Its run figures, by the height of the screen. */
+const runFigure = (height: number) => (height >= 740 ? 50 : height > 540 ? 42 : 38);
 
 /** What one tap may cost: the pad's own pause after a sheet, the request, and the reads that follow it. Cricket sends a ball at once, so
  *  no hold is in it. A run's budget is counted from its taps, never a flat number beside them. */
@@ -198,6 +204,11 @@ test.describe("on a phone", () => {
       const keys = await expectKeysInReach(page, "before the first ball");
       expect(keys, "six runs, four extras, Wicket, Undo and More").toBe(13);
       await expectNoScroll(page, "before the first ball");
+      await expectPainted(phonePad(page), "background-color", BOARD.board, "the pad's ground");
+      await expectPainted(phoneKey(page, "run4"), "color", BOARD.led, "the 4 key");
+      await expectDisplayFace(phoneKey(page, "run4"), "the 4 key");
+      await expectDisplayFace(board(page).getByText("0/0", { exact: true }), "the score");
+      expect(await phoneKey(page, "run0").evaluate((key) => getComputedStyle(key).fontSize), "the run figures").toBe(`${runFigure(size.height)}px`);
 
       /** Press one key and wait for what it sends. The keys are looked at before, at once, and after. */
       let sent = 2;
@@ -228,6 +239,8 @@ test.describe("on a phone", () => {
         async () => {
           await phoneKey(page, "wide").tap();
           await stay.look("under the wide sheet");
+          await expectPainted(phoneSheet(page), "background-color", MOCKUP.sheet, "a sheet");
+          await expectDisplayFace(phoneSheet(page).locator("h2"), "a sheet's title");
           await expectNoScroll(page, "the wide sheet");
           await phoneOption(page, "1").tap();
         },
@@ -242,6 +255,7 @@ test.describe("on a phone", () => {
           await phoneKey(page, "wicket").tap();
           await stay.look("under the wicket sheet");
           await phoneOption(page, "caught").tap();
+          await expectPainted(phoneSheet(page).getByRole("button", { name: "Back", exact: true }), "border-top-color", MOCKUP.outline, "Back is no answer");
           await phonePerson(page, g).tap();
           await expect(phoneSheet(page)).toContainText("Who walks in?");
           await expectNoScroll(page, "the wicket sheet");
@@ -292,6 +306,7 @@ test.describe("on a phone", () => {
       await expect(question.locator("h2")).toHaveText("Over 1 done. Who bowls next?");
       await expect(phonePerson(page, f)).toBeDisabled();
       await expect(phonePerson(page, f)).toContainText("Bowled the last over");
+      expect(await phonePerson(page, f).locator("small").evaluate((note) => getComputedStyle(note).fontVariantNumeric), "figures beside a name line up").toBe("tabular-nums");
       await stay.look("under the bowler's question");
       await answerBowler(page, h);
       await phoneGuardGone(page);
@@ -302,6 +317,8 @@ test.describe("on a phone", () => {
       await expectKeysInReach(page, "after the over");
       await expectNoScroll(page, "after the over");
       stay.verdict(where);
+      await openPhoneMenu(page);
+      await expectPainted(phoneSheet(page), "background-color", "#ffffff", "the Match menu keeps the house's light theme");
       expect(await types()).toEqual([
         "cricket.toss",
         "core.start",
@@ -514,6 +531,7 @@ test.describe("on a phone", () => {
     await answerBowler(page, match.home[1]!);
     await phoneKey(page, "run4").tap();
     await expect.poll(async () => (await superBalls()).length, { timeout: LANDS_MS }).toBe(1);
+    await expect(board(page).locator('[data-role="phone-ball"]'), "the chase ended on a first ball too, and it is not in this strip").toHaveText(["4"]);
 
     await phoneKey(page, "wicket").tap();
     await phoneOption(page, "bowled").tap();

@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
 import { phoneDoor as door, phoneKey as key, phonePad as frame } from "../helpers/phone-pad";
-import { projectTag, projectViewport } from "./_shared";
+import { expectDisplayFace, projectTag, projectViewport } from "./_shared";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 
 // The organiser's fixture page on a phone (docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md, section 6): one button
@@ -81,6 +81,8 @@ async function startMatch(page: Page): Promise<void> {
   await expect(answers.first()).toHaveText(/bat/i);
   await answers.first().click();
   const question = frame(page).locator('[data-role="phone-question"]');
+  await expect(question).toBeVisible({ timeout: 30_000 });
+  await expectDisplayFace(question.locator("h2"), "a sheet's title");
   await question.locator('[data-role="phone-question-confirm"]').click({ timeout: 30_000 });
   await expect(question.locator('[data-role="phone-question-slot"]')).toHaveCount(0);
   await question.locator("[data-candidate-id]").first().click();
@@ -106,6 +108,8 @@ test("open, start, score, Back: the page is back with the ball in it; a reload k
   expect((await ledger(request, fixtureId)).length, "opening sends nothing").toBe(0);
   await startMatch(page);
   expect((await ledger(request, fixtureId)).map((e) => e.type)).toEqual(["cricket.toss", "core.start"]);
+  await expectDisplayFace(key(page, "run4"), "a key");
+  await expectDisplayFace(frame(page).locator('[data-role="phone-board"]').getByText("0/0", { exact: true }), "the score");
 
   // Back while the tap is still on the phone: it is neither lost nor sent twice. Cricket sends a ball at once, so it is the network
   // that keeps this one.
