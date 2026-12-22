@@ -36,7 +36,7 @@ import { getDictionary, t, type TKey } from "@/lib/i18n";
 import { msgFor } from "@/lib/messages-i18n";
 import type { MessageKey } from "@/lib/messages";
 import { disambiguatedShorts, matchPhase, matchStrength } from "@/lib/public-site";
-import { courtSubLines, scoreLevels } from "@/lib/score/levels";
+import { courtSubLines, decidedSubLines, scoreLevels } from "@/lib/score/levels";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { colourSteps, primaryColour } from "@/components/ui/namesake-colours";
 import { isEntrantNameMasked, playerLinkId, resolvePersonDisplayName } from "@/lib/name-display";
@@ -526,7 +526,11 @@ export function hubHeader(
     scoreLines: [lineOf(sides[0].entrantId), lineOf(sides[1].entrantId)],
     // Credits nobody for a double walkover, as `scoreLines` above.
     // Off the wire status, not the header's: a stale match keeps the open set's points, as part of its score (#240).
-    subLines: openSetSubLines(creditsNobody ? null : fixture.summary, fixture.status === "in_play"),
+    // P2 #245: a decided match's card carries each side's points in every completed game ("15 15" against "9 11").
+    subLines:
+      status === "decided"
+        ? decidedSubLines(creditsNobody ? null : fixture.summary)
+        : openSetSubLines(creditsNobody ? null : fixture.summary, fixture.status === "in_play"),
     battingIndex: live ? cricketBattingIndex(fixture.summary, sides) : null,
     statusLine:
       status === "other"

@@ -194,3 +194,20 @@ export function courtSubLines(levels: ScoreLevels | null, inPlay: boolean): [str
   };
   return [side(0), side(1)];
 }
+
+/**
+ * P2 #245: the per-side figures of a FINISHED match's card — each side's points (tennis: games) in every completed game, in play
+ * order (`closedGames`), then, for a match stopped mid-set, that set's figure as `courtSubLines` says it for a match not in play.
+ * A badminton 15–9, 15–11 reads "15 15" against "9 11". `[null, null]` for a sport with no set table and a match with no game.
+ */
+export function decidedSubLines(summary: unknown): [string | null, string | null] {
+  const closed = closedGames(summary);
+  const stopped = courtSubLines(scoreLevels(summary), false);
+  const side = (i: 0 | 1): string | null => {
+    const parts = closed.map((g) => String(i === 0 ? g.home : g.away));
+    const tail = stopped[i];
+    if (tail !== null) parts.push(tail);
+    return parts.length === 0 ? null : parts.join(" ");
+  };
+  return [side(0), side(1)];
+}

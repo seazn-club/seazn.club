@@ -135,7 +135,7 @@ import { roundRoleFor, roundRoleLabel } from "@/lib/round-role-label";
 import { t } from "@/lib/i18n-runtime";
 import { resolveSlotLabel, type SlotLabel as SlotLabelT } from "@/lib/slot-label";
 import { BOX_NAME_MAX_CHARS, teamShortOf } from "@/lib/public-site";
-import { courtSubLinesOracle, goldenMoments } from "@/lib/score/__tests__/_golden";
+import { courtSubLinesOracle, goldenMoments, setTable } from "@/lib/score/__tests__/_golden";
 import enPublic from "@/dictionaries/en/public.json";
 import esPublic from "@/dictionaries/es/public.json";
 import frPublic from "@/dictionaries/fr/public.json";
@@ -606,34 +606,50 @@ describe("hubHeader — all eleven fields, from the summary alone", () => {
     expect(hubHeader(fixture, SIDES(), "badminton", "T").subLines).toEqual(["(14)", "(11)"]);
   });
 
-  it("subLines are empty once every set is closed, and for a sport with no sets", () => {
-    const closed = F({
+  // P2 #245: a decided badminton card read "2–0", the games won, with no points. Its sub-lines now carry each side's points
+  // in every completed game, in play order (the owner's "15–9, 15–11" is home 15 15 over away 9 11).
+  it("P2 #245: a decided set match's subLines are each side's points in every completed game; a sport with no sets has none", () => {
+    const decided = F({
       id: "f1",
       status: "decided",
-      // Well-formed (it has its two sides' counts), so the null below is "no set open" and not "unreadable shape".
       summary: {
-        headline: "1 — 0 · 21–15",
-        perSide: [{ entrantId: "e1", line: "1" }, { entrantId: "e2", line: "0" }],
-        detail: { sets: [{ home: 21, away: 15, closed: true }] },
+        headline: "2 — 0 · 15–9 · 15–11",
+        perSide: [{ entrantId: "e1", line: "2" }, { entrantId: "e2", line: "0" }],
+        detail: {
+          sets: [
+            { home: 15, away: 9, closed: true },
+            { home: 15, away: 11, closed: true },
+          ],
+        },
       },
     });
-    expect(hubHeader(closed, SIDES(), "badminton", "T").subLines).toEqual([null, null]);
+    expect(hubHeader(decided, SIDES(), "badminton", "T").subLines).toEqual(["15 15", "9 11"]);
+    // Finalized is decided too.
+    expect(hubHeader({ ...decided, status: "finalized" }, SIDES(), "badminton", "T").subLines).toEqual(["15 15", "9 11"]);
     expect(hubHeader(F({ id: "f2" }), SIDES(), "football", "T").subLines).toEqual([null, null]);
   });
 
   // Task B3: the card's per-side figures are the structured score reader's (`@/lib/score/levels`, the one Match Day's panel
   // reads), here over the ENGINE's own folds of every recorded stream of every set sport — never a hand-typed summary.
-  it("subLines over the engine's recorded streams: a set sport's open set, tennis's games then points while in play, games only once stopped", () => {
-    const seen = { inPlay: 0, stopped: 0, withPoints: 0, nothing: 0 };
+  it("subLines over the engine's recorded streams: a set sport's open set, tennis's games then points while in play; once decided, every completed game, then a stopped set's games", () => {
+    const seen = { inPlay: 0, stopped: 0, withPoints: 0, nothing: 0, decided: 0 };
     for (const key of ["badminton", "tabletennis", "volleyball", "tennis"]) {
       for (const m of goldenMoments(key)) {
         const inPlay = !m.decided;
         const fixture = F({ id: "f1", status: inPlay ? "in_play" : "decided", summary: m.summary as unknown as PublicFixture["summary"] });
         const got = hubHeader(fixture, SIDES(), key, "T").subLines;
-        expect(got, `${key} stream ${m.stream} @${m.events}`).toEqual(courtSubLinesOracle(m, inPlay));
+        const open = courtSubLinesOracle(m, inPlay);
+        // P2 #245: a decided match lists each side's points in the engine's closed sets, then the open set's figure (a match
+        // stopped mid-set), from the engine's own set table.
+        const closed = setTable(m.summary).filter((x) => x.closed);
+        const want = (i: 0 | 1): string | null => {
+          const parts = [...closed.map((x) => String(i === 0 ? x.home : x.away)), ...(open[i] === null ? [] : [open[i]!])];
+          return parts.length === 0 ? null : parts.join(" ");
+        };
+        expect(got, `${key} stream ${m.stream} @${m.events}`).toEqual(inPlay ? open : [want(0), want(1)]);
         if (got[0] === null) seen.nothing++;
         else {
-          seen[inPlay ? "inPlay" : "stopped"]++;
+          seen[inPlay ? "inPlay" : open[0] === null ? "decided" : "stopped"]++;
           if (key === "tennis" && /^\(\d+\) \S+$/.test(got[0])) seen.withPoints++;
         }
       }
@@ -641,6 +657,7 @@ describe("hubHeader — all eleven fields, from the summary alone", () => {
     expect(seen.inPlay, "moments in play with a set open").toBeGreaterThan(600);
     expect(seen.withPoints, "tennis moments reading `(games) points`").toBeGreaterThan(400);
     expect(seen.stopped, "a tennis match stopped mid-set").toBeGreaterThan(0);
+    expect(seen.decided, "decided matches whose every set closed").toBeGreaterThan(0);
     expect(seen.nothing, "moments with no set in progress").toBeGreaterThan(20);
   });
 
