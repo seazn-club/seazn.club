@@ -14,6 +14,8 @@ const cookies = new Map<string, string>();
 export const events: CaptureResult[] = [];
 /** Every request the SDK handed `fetch`. */
 export const sent: { url: string; body: unknown; cookie: string }[] = [];
+/** What the project's flags are, in the answer to `/flags`. None unless a test sets them. */
+export const flagValues: Record<string, boolean> = {};
 const location = { href: "", protocol: "https:", host: "", hostname: "", pathname: "", search: "", hash: "", origin: "" };
 const storage = (store: Map<string, string>) => ({
   getItem: (k: string) => store.get(k) ?? null,
@@ -70,7 +72,8 @@ const browser = {
   fetch: async (url: string, init: { body?: string }) => {
     const data = init.body?.startsWith?.("data=") ? JSON.parse(Buffer.from(decodeURIComponent(init.body.slice(5)), "base64").toString()) : undefined;
     sent.push({ url, body: data, cookie: decodeURIComponent(documentStub.cookie) });
-    return { status: 200, headers: new Headers(), text: async () => "{}" };
+    const answer = url.includes("/flags/") ? { flags: Object.fromEntries(Object.entries(flagValues).map(([key, enabled]) => [key, { key, enabled }])) } : {};
+    return { status: 200, headers: new Headers(), text: async () => JSON.stringify(answer) };
   },
   // The project's remote config, in the slot the SDK reads before it fetches one.
   _POSTHOG_REMOTE_CONFIG: { [KEY]: { config: { token: KEY, hasFeatureFlags: true, supportedCompression: [], autocapture_opt_out: true, surveys: false }, siteApps: [] } },
@@ -96,7 +99,7 @@ export async function boot(): Promise<PostHog> {
   expect(client.__loaded, "premise: the client file started the SDK").toBe(true);
   return client;
 }
-const flagRequests = () => sent.filter((r) => r.url.includes("/flags/"));
+export const flagRequests = () => sent.filter((r) => r.url.includes("/flags/"));
 /** The person properties of the next `/flags` request. */
 export async function nextFlags(after = 0): Promise<Record<string, unknown>> {
   await vi.waitFor(() => expect(flagRequests().length).toBeGreaterThan(after), { timeout: 5_000 });
@@ -108,6 +111,7 @@ export function installRealPosthog(): void {
     for (const store of [local, session, cookies]) store.clear();
     sent.length = 0;
     events.length = 0;
+    for (const key of Object.keys(flagValues)) delete flagValues[key];
     Object.assign(browser.history, { pushState: move, replaceState: move });
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", KEY);

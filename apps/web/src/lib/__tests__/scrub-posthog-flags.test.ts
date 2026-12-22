@@ -42,7 +42,7 @@ describe("PostHog's /flags request", () => {
     expectNoLeak();
   });
 
-  // The SDK reads the stored value before it removes it for an opted-out visitor, and asks for flags without consent.
+  // The SDK reads the stored value before it removes it for an opted-out visitor, and sends it once they accept on that page.
   it.each([
     ["opted in", "accepted", "1"],
     ["opted out", "rejected", "0"],
@@ -53,13 +53,14 @@ describe("PostHog's /flags request", () => {
     local.set(STORE, JSON.stringify({ distinct_id: "d1", $device_id: "d1", $initial_person_info: { r: PLAYERS, u: SCORE } }));
     const client = await boot();
     expect(client.has_opted_out_capturing()).toBe(choice === "rejected");
+    if (choice === "rejected") (await import("@/components/cookie-consent")).recordConsentChoice("accepted");
     expect(await nextFlags()).toMatchObject({ $initial_referrer: PLAYERS_CLEAN, $initial_current_url: SCORE_CLEAN, $initial_pathname: "/score/[token]" });
     expectNoLeak();
   });
 
   it("a returning visitor with the SDK's older keys, and with an address in the stored person properties", async () => {
     visit(`${ORIGIN}/dashboard`);
-    choose("rejected");
+    choose("accepted");
     local.set(STORE, JSON.stringify({
       distinct_id: "d1",
       $device_id: "d1",

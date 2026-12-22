@@ -73,7 +73,7 @@ const fields = (locale: Locale, kind: EffectiveEntrantModel["kinds"][number], pe
 /** The literals the form used to hard-code — none may survive into another locale's render. */
 const ENGLISH_LITERALS = [
   "Search players…",
-  "No players yet — add them in the Directory (Players tab), or import a CSV.",
+  "No players yet — use + New player below, add them in the Directory (Players tab), or import a CSV.",
   "Sample CSV",
   "Import CSV",
 ];
@@ -112,6 +112,8 @@ describe("the add-entrant form speaks the reader's language (W3 T10)", () => {
       expect(panel(locale, ["individual"]), `${locale}: the panel's first paint`).not.toContain(line);
       // The place the line sends the organiser to is the one the menu calls it, in the reader's language.
       expect(DICTS[locale]["entrants.add.noPlayers"], `${locale}: names the Directory`).toContain(NAV_DIRECTORY[locale]);
+      // And the button right below it, spelled as the button spells itself.
+      expect(DICTS[locale]["entrants.add.noPlayers"], `${locale}: names the New player button`).toContain(`+ ${DICTS[locale]["entrants.add.newPlayer.label"]!}`);
       if (locale !== "en") for (const literal of ENGLISH_LITERALS) expect(fields(locale, "individual", true), `${locale}: "${literal}" left in English`).not.toContain(esc(literal));
       checked++;
     }

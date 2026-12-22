@@ -5,8 +5,9 @@
 // it sends a page view inside `opt_in_capturing()`, and it adds the address and the campaign to every event.
 //
 // Sport: not applicable, a cookie choice is not the sport's.
-import { describe, expect, it } from "vitest";
-import { KEY, boot, choose, documentStub, events, local, nextFlags, sent, installRealPosthog, visit } from "./_real-posthog";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderIsland } from "@/components/__tests__/_hook-harness";
+import { KEY, boot, choose, documentStub, events, flagRequests, flagValues, local, nextFlags, sent, installRealPosthog, visit } from "./_real-posthog";
 
 installRealPosthog();
 
@@ -132,5 +133,96 @@ describe("an email address in a campaign link", () => {
       $set_once: { $initial_utm_campaign: "spring/cup", $initial_current_url: url },
     };
     expect(posthogBeforeSend(event as never), "the very same object: nothing was rewritten").toBe(event);
+  });
+});
+
+// `/flags` names the visitor (their id, their device's, their time zone) and passes no `before_send`: it waits for the cookie choice
+// like the events do. The SDK asks at boot, on identify() and group(), and every five minutes by itself.
+describe("the /flags request", () => {
+  /** Past the SDK's longest timer: its own reload, five minutes after the last. */
+  const A_RELOAD = 5 * 60_000 + 1_000;
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const asked = () => flagRequests().length;
+  /** What the root layout does once it knows who is signed in. */
+  const signedIn = async () => {
+    const { AnalyticsIdentify } = await import("@/components/analytics-identify");
+    renderIsland(AnalyticsIdentify, { userId: "user-1", orgId: "org-1", orgName: "Lakeside", plan: "pro" });
+  };
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it.each([
+    ["has not chosen", () => {}, undefined],
+    ["declined on an earlier visit", () => choose("rejected"), undefined],
+    ["declines on this page", () => {}, "rejected"],
+    ["accepted an older cookie policy", () => (choose("accepted", "2025-01-01"), local.set(`__ph_opt_in_out_${KEY}`, "1")), undefined],
+  ] as const)("is never sent for a visitor who %s, signed in or not, and is sent once they accept", async (_name, earlier, choice) => {
+    visit(`${ORIGIN}/en/start`);
+    earlier();
+    const client = await boot();
+    const decide = await banner();
+    if (choice) decide(choice);
+    await wait(A_RELOAD);
+    await signedIn();
+    expect(client.get_distinct_id(), "premise: the SDK was told who it is").toBe("user-1");
+    push("/en/pricing");
+    await wait(A_RELOAD);
+    expect(asked()).toBe(0);
+
+    decide("accepted");
+    await wait(1_000);
+    expect(asked(), "the Accept asks, in the same page").toBe(1);
+    expect(flagRequests()[0]!.body).toMatchObject({ distinct_id: "user-1", groups: { organization: "org-1" } });
+    decide("accepted");
+    await wait(1_000);
+    expect(asked(), "once: a second Accept changes nothing").toBe(1);
+    await wait(A_RELOAD);
+    expect(asked(), "the SDK's own reload ran all along").toBe(2);
+  });
+
+  it("is sent once at boot for a visitor who accepted on an earlier visit", async () => {
+    visit(`${ORIGIN}/en/start`);
+    choose("accepted");
+    await boot();
+    await wait(1_000);
+    expect(asked()).toBe(1);
+  });
+
+  it.each([
+    ["on this page", async () => (await banner())("rejected")],
+    [
+      "in another tab",
+      async () => {
+        choose("rejected");
+        for (const [type, listener] of vi.mocked(addEventListener).mock.calls) if (type === "storage") (listener as () => void)();
+      },
+    ],
+  ])("stops at a withdrawal %s, one already queued included", async (_name, withdraw) => {
+    vi.stubGlobal("addEventListener", vi.fn());
+    visit(`${ORIGIN}/en/start`);
+    choose("accepted");
+    const client = await boot();
+    await wait(A_RELOAD);
+    const before = asked();
+    expect(before, "premise: asked at boot and again by the SDK's own reload").toBe(2);
+    client.reloadFeatureFlags();
+    await withdraw();
+    await signedIn();
+    await wait(A_RELOAD);
+    expect(asked()).toBe(before);
+  });
+
+  it("the AI scheduling switch, already on screen: shown without consent, hidden once an Accept brings the answer that it is off", async () => {
+    visit(`${ORIGIN}/o/lakeside`);
+    flagValues["ai-scheduling"] = false;
+    await boot();
+    const { useAiSchedulingEnabled } = await import("@/components/v2/board/ai-console");
+    const board = renderIsland(() => (useAiSchedulingEnabled() ? "shown" : "hidden"), {});
+    await wait(A_RELOAD);
+    expect(board.text()).toBe("shown");
+    (await banner())("accepted");
+    await wait(1_000);
+    expect(board.text()).toBe("hidden");
   });
 });

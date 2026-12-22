@@ -309,8 +309,10 @@ export function officialsQuoteInput(
  * Client kill switch, mirroring the server "ai-scheduling" flag. Fail-open: only
  * an explicit `false` from PostHog hides the entry point — an unconfigured,
  * still-loading, or undefined flag all read as enabled, so a flag outage never
- * pulls a paid feature (usecases/schedule-ai/ evaluates the same flag with fallback:
- * true). There is no existing PostHog client-flag hook in the app, so this is
+ * pulls a paid feature. PostHog is asked only once the visitor accepts analytics
+ * cookies (lib/posthog-flags.ts): without that the entry point stays, and the
+ * server, which evaluates the same flag (fallback: true) before every plan and
+ * preview, refuses. There is no existing PostHog client-flag hook in the app, so this is
  * the pattern the board reads it by.
  */
 export function useAiSchedulingEnabled(): boolean {

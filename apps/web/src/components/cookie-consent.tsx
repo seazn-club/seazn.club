@@ -16,6 +16,7 @@ import {
 import { readActiveLocale, clientCommon } from "@/lib/client-dict";
 import { DEFAULT_LOCALE } from "@/lib/i18n-constants";
 import { subscribeToStorage } from "@/lib/use-client-snapshot";
+import { syncFlags } from "@/lib/posthog-flags";
 import { isPublicHubPath } from "@/lib/routes";
 import { clearBreadcrumbs, scheduleBrowserSentry } from "@/lib/sentry-browser";
 import { syncUtm } from "@/lib/utm";
@@ -104,8 +105,8 @@ const localeNeverNotifies = () => () => {};
 const defaultLocaleOnServer = () => DEFAULT_LOCALE;
 
 /**
- * What a choice in the banner does, outside React: stores it against the current policy version, opts PostHog in or out,
- * loads the browser Sentry client on an Accept (lib/sentry-browser.ts: the SDK is fetched only once the visitor has
+ * What a choice in the banner does, outside React: stores it against the current policy version, opts PostHog and its feature
+ * flags in or out, loads the browser Sentry client on an Accept (lib/sentry-browser.ts: the SDK is fetched only once the visitor has
  * consented; a withdrawal is enforced at every send, and clears the breadcrumbs it collected), and records the proof of
  * consent on the server.
  */
@@ -115,6 +116,7 @@ export function recordConsentChoice(choice: ConsentChoice): void {
   localStorage.setItem(CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION);
   // The campaign tags follow the choice: stored on an Accept, dropped on a Reject or a withdrawal (lib/utm.ts).
   syncUtm();
+  syncFlags();
   try {
     if (posthog.__loaded) {
       if (choice === "accepted") {

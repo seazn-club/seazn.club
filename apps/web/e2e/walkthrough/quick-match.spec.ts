@@ -2588,7 +2588,7 @@ test("(G) the season door: /play's Tennis opens the /start wizard on Tennis, and
     await wizard.getByLabel(mk("start.wizard.email"), { exact: true }).fill(email);
     await wizard.getByRole("button", { name: `${mk("start.wizard.emailMe")} →`, exact: true }).click();
     await expect(wizard).toHaveAttribute("data-step", "sent", { timeout: STEP_MS });
-    await expect(wizard.getByTestId("start-play-link")).toHaveAttribute("href", "/en/play?sport=tennis");
+    await expect(wizard.getByTestId("start-play-link")).toHaveAttribute("href", "/en/play?sport=tennis&utm_source=start&utm_medium=sent&utm_campaign=plg");
     await expectNoHorizontalScroll(p);
 
     // ---- 6. The emailed link: its token is the draft's own column (a production target emails it, never shows it) ----

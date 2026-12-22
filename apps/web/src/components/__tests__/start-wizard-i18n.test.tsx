@@ -305,7 +305,7 @@ describe("the wizard, B1 → Sent, in every locale", () => {
       expect(island.text()).not.toContain("one click away");
       expect(summaryRows(island).filter(([k]) => k === w("start.wizard.planning")), `${locale}: Sent shows the courts`).toEqual([planningRow]);
       const playLink = all(island).find((e) => propsOf(e)["data-testid"] === "start-play-link");
-      expect(propsOf(playLink!).href).toBe(`/${locale}/play?sport=tabletennis`);
+      expect(propsOf(playLink!).href).toBe(`/${locale}/play?sport=tabletennis&utm_source=start&utm_medium=sent&utm_campaign=plg`);
       expect(textOf(playLink!)).toBe(w("start.wizard.quickMatchLink"));
       // The reference the route answered, beside the address (the email prints it too).
       const ref = all(island).filter((e) => propsOf(e)["data-funnel-reference"] !== undefined);
