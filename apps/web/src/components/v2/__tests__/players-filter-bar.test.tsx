@@ -4,7 +4,7 @@ import type { FormEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { PlayersFilterBar } from "@/components/v2/players-filter-bar";
@@ -56,7 +56,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   router.push.mockReset();
   router.replace.mockReset();
-  router.back.mockReset();
   heard = {};
   at(BASE);
 });
@@ -167,34 +166,7 @@ describe("PlayersFilterBar", () => {
     expect(went()).toEqual([[`${BASE}&q=ada`, `${BASE}&q=ada`], []]);
   });
 
-  it("a search typed and then cleared leaves nothing behind for Back to stop at", () => {
-    // The address behind: written out in full, or the bare one the navigation's Directory link has.
-    const behind = [BASE, "/o/riverside/directory"];
-    for (const start of behind) {
-      router.push.mockReset();
-      router.back.mockReset();
-      at(start);
-      const bar = mount();
-      bar.type("ada");
-      vi.advanceTimersByTime(PAUSE);
-      at(`${BASE}&q=ada`);
-      bar.answer(query({ q: "ada" }));
-      bar.type("");
-      vi.advanceTimersByTime(PAUSE);
-      expect(router.back, start).toHaveBeenCalledTimes(1);
-      goBack(); // the event our own step back raises
-      expect(bar.box(), "does not bring the cleared words back").toBe("");
-      at(start);
-      bar.answer(query());
-      expect(bar.box()).toBe("");
-      bar.type("bob");
-      vi.advanceTimersByTime(PAUSE);
-      expect(went()).toEqual([[`${BASE}&q=ada`, `${BASE}&q=bob`], []]);
-    }
-    expect(behind).toHaveLength(2);
-  });
-
-  it("a search typed from page 3 and cleared goes to page 1, and Back still has page 3 to go to", () => {
+  it("clearing a search replaces its entry, like any more typing", () => {
     at(`${BASE}&page=3`);
     const bar = mount(query({ page: 3 }));
     bar.type("ada");
@@ -203,8 +175,24 @@ describe("PlayersFilterBar", () => {
     bar.answer(query({ q: "ada" }));
     bar.type("");
     vi.advanceTimersByTime(PAUSE);
-    expect(router.back).not.toHaveBeenCalled();
     expect(went()).toEqual([[`${BASE}&q=ada`], [BASE]]);
+  });
+
+  it("a search cleared before its answer came added no entry, so the next one does not replace the organiser's own", () => {
+    const bar = mount();
+    bar.type("ada");
+    vi.advanceTimersByTime(PAUSE);
+    bar.type("");
+    vi.advanceTimersByTime(PAUSE);
+    bar.answer(query()); // the window never left the list it was opened on
+    bar.type("bob");
+    vi.advanceTimersByTime(PAUSE);
+    expect(went()).toEqual([[`${BASE}&q=ada`, BASE, `${BASE}&q=bob`], []]);
+    at(`${BASE}&q=bob`);
+    bar.answer(query({ q: "bob" }));
+    bar.type("");
+    vi.advanceTimersByTime(PAUSE);
+    expect(went()[1], "only the entry bob added").toEqual([BASE]);
   });
 
   it("one search stays one entry while two answers are on their way", () => {

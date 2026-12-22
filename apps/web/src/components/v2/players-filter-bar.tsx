@@ -31,10 +31,6 @@ function linkTaken(e: MouseEvent): URL | null {
   return navTargetOf(anchor, `${window.location.origin}/?elsewhere`, e) === null ? null : new URL(a.href);
 }
 
-/** The list an address shows, as `playersHref` writes it. The navigation's Directory link leaves the tab out, for one. */
-const listAt = (orgSlug: string, url: { search: string }) =>
-  playersHref(orgSlug, playersQueryOf(Object.fromEntries(new URLSearchParams(url.search))));
-
 /**
  * The filters as the organiser has them, which runs ahead of the filters the list on screen was made with.
  *
@@ -74,11 +70,9 @@ function usePlayersFilters(orgSlug: string, applied: PlayersQuery) {
   }
 
   const pause = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  /** The history entry this bar's typing made: the addresses it has held, and the list behind it. More typing replaces it, so one search
-   *  is one Back. Null once anything else has moved the window. */
-  const typedEntry = useRef<{ held: string[]; behind: string } | null>(null);
-  /** The next `popstate` is this bar's own step back. */
-  const steppingBack = useRef(false);
+  /** The addresses held by the history entry this bar's typing added. While the window is on one of them, more typing replaces that entry,
+   *  so one search is one Back. Empty when the entry on show is the organiser's own: that one is never replaced. */
+  const typedEntry = useRef<string[]>([]);
 
   function ask(next: PlayersFilters, how: "typed" | "picked") {
     clearTimeout(pause.current);
@@ -89,17 +83,10 @@ function usePlayersFilters(orgSlug: string, applied: PlayersQuery) {
     setAsked([...asked, hrefOf(next)]);
     const href = playersHref(orgSlug, { ...next, per });
     const here = window.location.pathname + window.location.search;
-    const own = how === "typed" && typedEntry.current?.held.includes(here) ? typedEntry.current : null;
-    if (own?.behind === href) {
-      // Typed, then cleared. Replacing the entry would leave two of the same list in a row, and a Back press that does nothing.
-      typedEntry.current = null;
-      steppingBack.current = true;
-      router.back();
-      return;
-    }
-    if (how === "picked") typedEntry.current = null;
-    else if (own) own.held.push(href);
-    else typedEntry.current = { held: [href], behind: listAt(orgSlug, window.location) };
+    const own = how === "typed" && typedEntry.current.includes(here);
+    // The router adds no entry for the address already on show, as when a search is cleared before its answer came.
+    if (how === "picked" || (!own && href === here)) typedEntry.current = [];
+    else typedEntry.current = own ? [...typedEntry.current, href] : [href];
     startLoading(() => {
       if (own) router.replace(href, { scroll: false });
       else router.push(href, { scroll: false });
@@ -115,14 +102,10 @@ function usePlayersFilters(orgSlug: string, applied: PlayersQuery) {
   useEffect(() => {
     const drop = () => {
       clearTimeout(pause.current);
-      typedEntry.current = null;
+      typedEntry.current = [];
       setUnsent(false);
       setAsked([]);
       setDraft(filtersOf(applied));
-    };
-    const onPopState = () => {
-      if (steppingBack.current) steppingBack.current = false;
-      else drop();
     };
     const onClick = (e: MouseEvent) => {
       const to = linkTaken(e);
@@ -132,11 +115,11 @@ function usePlayersFilters(orgSlug: string, applied: PlayersQuery) {
         setPer(playersQueryOf(Object.fromEntries(to.searchParams)).per);
       }
     };
-    window.addEventListener("popstate", onPopState);
+    window.addEventListener("popstate", drop);
     // Capture: a Link has prevented the click's default by the time it bubbles up here.
     window.addEventListener("click", onClick, true);
     return () => {
-      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("popstate", drop);
       window.removeEventListener("click", onClick, true);
     };
   }, [orgSlug, applied]);

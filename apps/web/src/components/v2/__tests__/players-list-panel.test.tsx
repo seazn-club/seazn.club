@@ -3,9 +3,10 @@
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import { expandWithHooks, propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { PersonsPanel } from "@/components/v2/persons-panel";
+import { PlayersPager } from "@/components/v2/players-pager";
 import type { PlayersQuery } from "@/lib/players-list";
 import type { Locale } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/ui.json";
@@ -82,6 +83,25 @@ describe("the Players pager", () => {
       [false, false],
       [false, true],
     ]);
+  });
+
+  it("an arrow switched off goes nowhere when it is pressed, and starts no loading bar", () => {
+    const press = (page: number, rel: string) => {
+      const pager = expandWithHooks(PlayersPager, {
+        orgSlug: "riverside",
+        query: { q: "", club: "", added: false, page, per: 25 },
+        total: 60,
+        pages: 3,
+        onPaged: () => {},
+      });
+      const arrow = propsOf(walk(pager).find((el) => propsOf(el)["aria-label"] === rel)!);
+      const held = vi.fn();
+      (arrow.onNavigate as (event: { preventDefault: () => void }) => void)({ preventDefault: held });
+      return [held.mock.calls.length, arrow["data-nav-bar"]];
+    };
+    expect(press(3, "Next page")).toEqual([1, "off"]);
+    expect(press(1, "Previous page")).toEqual([1, "off"]);
+    expect(press(2, "Next page"), "the pair: one that is on is let through").toEqual([0, undefined]);
   });
 
   it("says the new range politely", () => {
@@ -174,6 +194,13 @@ describe("a rename", () => {
     panel.answer([1, 3], { q: "Player" });
     expect(panel.notice(), "a refresh of the same page keeps it").toBeDefined();
     panel.answer([4, 5], { page: 2 });
+    expect(panel.notice()).toBeUndefined();
+  });
+
+  it("followed by a search before the list answered says nothing over the results: they are not the page the player was on", async () => {
+    const panel = drive([1, 2, 3]);
+    await panel.rename(2, "Player 2b");
+    panel.answer([7], { q: "ada" });
     expect(panel.notice()).toBeUndefined();
   });
 

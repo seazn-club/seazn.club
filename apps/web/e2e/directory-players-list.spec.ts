@@ -105,7 +105,7 @@ test("every one of 230 players can be found by typing and by turning pages, and 
   await expect(box(page)).toHaveValue("ref-0001");
 });
 
-test("a link clicked after typing wins over the search, and a cleared search leaves Back nothing to stop at", async ({ page }) => {
+test("a link clicked after typing wins over the search", async ({ page }) => {
   await openPlayers(page, "players-links");
   await waitForHydration(box(page));
 
@@ -134,13 +134,41 @@ test("a link clicked after typing wins over the search, and a cleared search lea
   await box(page).fill(nameAt(230));
   await expect.poll(() => listed(page), "the same words again").toEqual([nameAt(230)]);
 
-  // Cleared: the list is back, the box still has the focus, and one Back is page 2, the place before this one.
-  await box(page).fill("");
+});
+
+test("two searches typed and cleared on a slow server leave the organiser on Players, and one Back does not leave it either", async ({ page }) => {
+  await openPlayers(page, "players-clear");
+  await page.goto("/dashboard");
+  const directory = page.getByRole("link", { name: "Directory", exact: true });
+  await waitForHydration(directory);
+  await directory.click();
   await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
+
+  const slow = /\/directory\?.*[?&]q=.*_rsc=/;
+  await page.route(slow, async (route) => {
+    await new Promise((done) => setTimeout(done, 1_500));
+    await route.continue().catch(() => {}); // overtaken, so the browser may have dropped it
+  });
+  const asked = page.waitForRequest(slow);
+  await box(page).fill(nameAt(230));
+  await asked;
+  const cleared = page.waitForResponse((r) => /\/directory\?.*_rsc=/.test(r.url()) && !/[?&]q=/.test(r.url()));
+  await box(page).fill(""); // before the answer
+  await cleared;
+  await box(page).fill(nameAt(229));
+  await expect.poll(() => listed(page)).toEqual([nameAt(229)]);
+  await box(page).fill("");
+
+  const onPlayers = async () => {
+    await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
+    expect(new URL(page.url()).pathname).toMatch(/\/directory$/);
+    await expect(box(page)).toHaveValue("");
+  };
+  await onPlayers();
   await expect(box(page)).toBeFocused();
-  await expect(box(page)).toHaveValue("");
   await page.goBack();
-  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
+  await page.waitForTimeout(500);
+  await onPlayers();
 });
 
 test("the keyboard keeps its place at the last page", async ({ page }) => {
@@ -154,9 +182,19 @@ test("the keyboard keeps its place at the last page", async ({ page }) => {
   await expect(range(page)).toHaveRole("status");
   await expect(next).toBeFocused();
   await expect(next).toHaveAttribute("aria-disabled", "true");
+
+  // Switched off: it asks the server for nothing. Its address is the page on screen, so only the requests can tell. The current page's
+  // number has that same address and does ask, which shows that the count sees such a request.
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (/\/directory\?.*_rsc=/.test(r.url())) sent.push(r.url());
+  });
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(500);
-  expect(new URL(page.url()).searchParams.get("page")).toBe("10");
+  await next.click({ force: true }); // Playwright waits for an aria-disabled control to be enabled
+  await page.waitForTimeout(1_000);
+  expect(sent).toEqual([]);
+  await pager(page).getByRole("link", { name: "Page 10", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
 });
 
 test("consent, an invite and a rename on the second page of a search stay there, and a rename that leaves it says where", async ({ page }) => {

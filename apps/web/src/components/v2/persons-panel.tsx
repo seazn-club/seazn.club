@@ -79,13 +79,13 @@ export function PersonsPanel({
 
   /** A player this panel just added or renamed, who is not in front of the organiser: the list is in name order, one page of it. */
   const [elsewhere, setElsewhere] = useState<{ how: "added" | "renamed"; name: string } | null>(null);
-  /** A rename that is saved, until the list answers and shows whether the player is still on this page. */
-  const [renamed, setRenamed] = useState<{ id: string; name: string } | null>(null);
+  /** A rename that is saved, and the page it was made on, until the list answers and shows whether the player is still there. */
+  const [renamed, setRenamed] = useState<{ id: string; name: string; address: string } | null>(null);
   const [shown, setShown] = useState({ persons, address });
   if (shown.persons !== persons) {
     setShown({ persons, address });
     setRenamed(null);
-    if (renamed && !persons.some((p) => p.id === renamed.id)) setElsewhere({ how: "renamed", name: renamed.name });
+    if (renamed?.address === address && !persons.some((p) => p.id === renamed.id)) setElsewhere({ how: "renamed", name: renamed.name });
     else if (elsewhere?.how === "renamed" && shown.address !== address) setElsewhere(null);
   }
 
@@ -123,7 +123,7 @@ export function PersonsPanel({
     setError(null);
     try {
       const person = await apiV1<Person>(`/api/v1/persons/${personId}`, { method: "PATCH", json: { full_name } });
-      setRenamed({ id: personId, name: person.full_name });
+      setRenamed({ id: personId, name: person.full_name, address });
       router.refresh();
       return true;
     } catch (err) {
