@@ -1,0 +1,85 @@
+// Start competition (owner-approved 2026-12-22): the competition page's banner opens a dialog that lists each division as
+// Ready or Blocked (with its reason), starts only the ready one, and reports what happened. Driven through the real
+// browser against a real server: the preview is the server's rehearsal of each division's own Start, so a "Ready" here is
+// the start gate's own verdict, and the blocked division is left exactly as it was.
+//
+// Generic sport only: the competition-wide action has no sport branch (every sport rule it meets is the division Start's).
+import { expect, test } from "@playwright/test";
+import { waitForHydration } from "./directory-kit";
+import { TAG, addEntrantsViaApi, apiJson, competitionPath } from "./helpers";
+import { dismissCookieBanner } from "./scorepad-a11y-kit";
+import { say } from "./support/w6-double-elim-kit";
+
+const STEP_MS = 20_000;
+
+/** A `setup` generic league with `names` as its entrants and no fixtures: Start draws them on the way. */
+async function seedLeague(request: Parameters<typeof apiJson>[0], competitionId: string, name: string, names: string[]): Promise<string> {
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${competitionId}/divisions`, "POST", {
+    name,
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  });
+  expect(div.status, JSON.stringify(div.error)).toBe(201);
+  const added = await addEntrantsViaApi(request, div.data!.id, names);
+  expect(added.ids, `premise: ${names.length} entrants`).toHaveLength(names.length);
+  const stages = await apiJson(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", [
+    { seq: 1, kind: "league", name: "League", config: {} },
+  ]);
+  expect(stages.status, JSON.stringify(stages.error)).toBeLessThan(300);
+  return div.data!.id;
+}
+
+test("Start competition starts the ready division, leaves the blocked one, and the competition goes live", async ({ page }) => {
+  test.setTimeout(120_000);
+  const request = page.request;
+  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
+    ends_on: "2030-12-31",
+    name: `Start all ${TAG}`,
+    visibility: "private",
+  });
+  expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+  const competitionId = comp.data!.id;
+  // `published`: the one status a division start promotes to `live`.
+  const published = await apiJson(request, `/api/v1/competitions/${competitionId}`, "PATCH", { status: "published" });
+  expect(published.status, JSON.stringify(published.error)).toBe(200);
+  const ready = await seedLeague(request, competitionId, "Ready league", ["Ready Ada", "Ready Bo", "Ready Cy", "Ready Di"]);
+  // One entrant: the draw refuses a field under two (STAGE_NOT_READY), so Start would refuse it.
+  const tooFew = await seedLeague(request, competitionId, "Too few league", ["Lonely Lu"]);
+
+  await page.goto(await competitionPath(request, competitionId));
+  await dismissCookieBanner(page);
+  const banner = page.getByTestId("start-competition-banner");
+  await expect(banner).toContainText(say("startAll.banner", { count: 2 }), { timeout: STEP_MS });
+  const open = banner.getByTestId("start-competition-open");
+  await waitForHydration(open);
+  await open.click();
+
+  const dialog = page.getByTestId("start-competition");
+  const row = (id: string) => dialog.locator(`[data-testid="start-competition-row"][data-division-id="${id}"]`);
+  await expect(row(ready)).toHaveAttribute("data-outcome", "ready", { timeout: STEP_MS });
+  await expect(row(ready)).toContainText(say("startAll.status.ready"));
+  await expect(row(tooFew)).toHaveAttribute("data-outcome", "blocked");
+  await expect(row(tooFew).getByTestId("start-competition-reason")).toHaveText(say("startAll.reason.notReady"));
+  await expect(row(tooFew).getByTestId("start-competition-open-division")).toHaveAttribute("href", /\/d\//);
+  const confirm = dialog.getByTestId("start-competition-confirm");
+  await expect(confirm).toHaveText(say("startAll.confirm", { count: 1 }));
+  await confirm.click();
+
+  await expect(dialog.getByTestId("start-competition-summary")).toHaveText(say("startAll.result.summary", { count: 1 }), { timeout: STEP_MS });
+  await expect(row(ready)).toHaveAttribute("data-outcome", "started");
+  await expect(row(tooFew)).toHaveAttribute("data-outcome", "blocked");
+  await expect(row(tooFew)).toContainText(say("startAll.status.notStarted"));
+
+  // What the server holds: the ready division started, the blocked one did not move, the competition went live.
+  const statusOf = async (path: string) => (await apiJson<{ status: string }>(request, path)).data!.status;
+  expect(await statusOf(`/api/v1/divisions/${ready}`)).toBe("active");
+  expect(await statusOf(`/api/v1/divisions/${tooFew}`)).toBe("setup");
+  expect(await statusOf(`/api/v1/competitions/${competitionId}`)).toBe("live");
+
+  // Closed, the page reads itself again: one division is still unstarted, and Match Day says the same.
+  await dialog.getByTestId("start-competition-cancel").click();
+  await expect(banner).toContainText(say("startAll.banner", { count: 1 }), { timeout: STEP_MS });
+  await page.goto(await competitionPath(request, competitionId, "/match-day"));
+  await expect(page.getByTestId("start-competition-banner")).toContainText(say("startAll.banner", { count: 1 }), { timeout: STEP_MS });
+});
