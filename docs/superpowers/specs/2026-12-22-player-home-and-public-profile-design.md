@@ -1,6 +1,6 @@
 # Player home (`/me`) redesign and public player profile
 
-Status: draft for owner approval, 2026-12-22.
+Status: approved by the owner, 2026-12-22 (builder check still running; any change it causes is listed at the end).
 Mockups: `~/seazn-artifacts/2026-12-22_player-home-and-public-profile_php01/index.html`
 (local server: `http://127.0.0.1:8765/2026-12-22_player-home-and-public-profile_php01/index.html`).
 Mockups decide layout and behaviour. The build uses the house theme and components.
@@ -50,7 +50,11 @@ club's plan, and cannot add up a career. A new page owned by the player was chos
 ## Part 1: `/me`
 
 **Header.** Photo or initials, account display name, "4 sports, 22 matches, 3 clubs", and Share profile. The photo is
-the first one found across the player's claimed club records. "Console" and "Sign out" stay in the top bar.
+the first one found across the player's claimed club records. "Sign out" stays in the top bar.
+
+**"Events you run"** replaces the "Console" wording in the top bar: same target (the organisation home), still shown only
+to people who belong to an organisation. An outside tester created a league, landed on `/me`, and thought it was gone
+because "Console" did not say where it was. No list of events on this page. (Owner approved, 2026-12-22.)
 
 **Above the tabs, only when present:** the claimed and Lichess messages, active suspensions, officiating invites
 waiting for an answer.
@@ -71,7 +75,8 @@ message with Settings open.
 If no match has a date, the big match card is replaced by one short sentence. An answer already given to a match
 that loses its date is kept and shows again once it has one.
 
-**New player.** One short message, then: start a quick match, add your photo, link Lichess. The "run your own"
+**New player.** One short message, then: start a quick match, add your photo, link Lichess. People who belong
+to an organisation also get "Events you run" here, first. The "run your own"
 prompt stays for people who run no club, once, at the bottom.
 
 ## Part 2: sharing
@@ -141,7 +146,7 @@ If nothing counts yet, the page shows the name and "No results yet".
 Tables and endpoints, component split, how the tab state is held, caching (subject to rule 2), the exact random
 ending, and the order of work. Suggested: `/me` first, then sharing and the public page, on one branch and one PR.
 
-## Calls made without asking the owner
+## Calls proposed by the builder, approved by the owner on 2026-12-22
 
-These were not discussed: clubs joined later start off (rule 5); divisions that shorten names are left out; unlisted
+Clubs joined later start off (rule 5); divisions that shorten names are left out; unlisted
 competitions are left out; the page stays out of search engines; the address keeps its name after a rename.
