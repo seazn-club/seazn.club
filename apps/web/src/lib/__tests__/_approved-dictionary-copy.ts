@@ -942,7 +942,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
       en: "Charging entry fees is free on every plan, Community included. What your plan sets is the fee we keep on card payments — the current rates are on the pricing page. Stripe's processing fee comes out of our fee, not your share.",
       es: "Cobrar cuotas de inscripción es gratis en todos los planes, Community incluido. Lo que fija tu plan es la comisión que nos quedamos de los pagos con tarjeta — las tarifas actuales están en la página de precios. La comisión de procesamiento de Stripe sale de nuestra comisión, no de tu parte.",
       fr: "Facturer des frais d'inscription est gratuit sur toutes les offres, Community comprise. Ce que fixe votre offre, c'est la commission que nous prélevons sur les paiements par carte — les taux actuels figurent sur la page des tarifs. Les frais de traitement de Stripe sont pris sur notre commission, pas sur votre part.",
-      nl: "Inschrijfgelden vragen is gratis bij elk abonnement, Community inbegrepen. Wat je abonnement bepaalt, zijn de kosten die wij inhouden op kaartbetalingen — de actuele tarieven staan op de prijzenpagina. De verwerkingskosten van Stripe betalen wij uit die kosten, niet uit jouw deel.",
+      nl: "Inschrijfgelden vragen is gratis bij elk abonnement, Community inbegrepen. Wat je abonnement bepaalt, zijn de kosten die wij inhouden op kaartbetalingen — de actuele tarieven staan op de prijzenpagina. De verwerkingskosten van Stripe betalen wij uit die vergoeding, niet uit jouw deel.",
     },
   },
   {

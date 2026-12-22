@@ -2387,7 +2387,7 @@
   "tips.settings.brand-colour.title": "Logo gratis, kleur is Pro",
   "tips.settings.brand-colour.body": "Het logo van je organisatie is gratis bij elk abonnement en staat op je openbare pagina's, exports en deelafbeeldingen. De merkkleur die die pagina's vormgeeft is een Pro-functie — en een Event Pass bevat die niet, dus een competitie met een pass draagt nog steeds je logo, niet je palet.",
   "tips.registration.platform-fee.title": "De platformkosten",
-  "tips.registration.platform-fee.body": "Inschrijfgelden vragen is gratis bij elk abonnement, Community inbegrepen. Wat je abonnement bepaalt, zijn de kosten die wij inhouden op kaartbetalingen — de actuele tarieven staan op de prijzenpagina. De verwerkingskosten van Stripe betalen wij uit die kosten, niet uit jouw deel.",
+  "tips.registration.platform-fee.body": "Inschrijfgelden vragen is gratis bij elk abonnement, Community inbegrepen. Wat je abonnement bepaalt, zijn de kosten die wij inhouden op kaartbetalingen — de actuele tarieven staan op de prijzenpagina. De verwerkingskosten van Stripe betalen wij uit die vergoeding, niet uit jouw deel.",
   "tips.billing.groups.title": "Één abonnement, meerdere organisaties",
   "tips.billing.groups.body": "Eén abonnement kan meerdere organisaties betalen. Ze delen één kaart en één factuur, maar elke organisatie houdt haar eigen limieten, haar eigen Stripe-koppeling en haar eigen uitbetalingen.",
   "tips.billing.extra-org.title": "Wat een extra organisatie kost",
