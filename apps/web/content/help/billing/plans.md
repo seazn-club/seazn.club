@@ -100,7 +100,7 @@ Taking entry fees is free on every plan. What your plan changes is the fee we ke
 {{#onsale event_pass}}
 The Event Pass row is for the competition a pass covers.
 {{/onsale}}
-Stripe's own card processing fee is separate. Once a competition takes its first paid entry, its rate is locked for that competition. See [the entry-fee rate locks when sales start](/help/billing/groups#the-entry-fee-rate-locks-when-sales-start) and [how card entry fees flow](/help/registration/card-payments).
+Stripe's card processing fee comes out of this platform fee, not your share. Once a competition takes its first paid entry, its rate is locked for that competition. See [the entry-fee rate locks when sales start](/help/billing/groups#the-entry-fee-rate-locks-when-sales-start) and [how card entry fees flow](/help/registration/card-payments).
 
 {{#onsale event_pass}}
 > **Example**

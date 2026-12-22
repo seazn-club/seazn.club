@@ -401,7 +401,11 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "f7674113571934df",
   "a2273408e56ca0ec",
   "9f02f03d3e03b9a1",
-  "efce02dd02f3bce1",
+  // RE-APPROVED 2026-12-22 (P2, who bears Stripe's card fee; owner-confirmed against Stripe's docs): surface 61, the sentence under the fee
+  // table, says "Stripe's card processing fee comes out of this platform fee, not your share" for "Stripe's own card processing fee is
+  // separate". Read against server/usecases/registrations/checkout.ts (destination charge: transfer_data.destination + application_fee_amount,
+  // no on_behalf_of) and server/usecases/stripe-connect.ts (fees_collector "application"). Nothing else on the page moved; no figure is typed.
+  "7dbb525e673b2ffa",
   "c6e999a2c385aede",
 ];
 

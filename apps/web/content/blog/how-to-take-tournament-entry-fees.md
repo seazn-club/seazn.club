@@ -58,7 +58,7 @@ The entry fee goes to your own Stripe account. If a player leaves checkout witho
 
 ## What it costs you
 
-Card payments work on every plan. Seazn Sports keeps a platform fee from each card payment, set by your plan, and Stripe's processing fee is separate. See [how card entry fees flow](/help/registration/card-payments) for the current rates.
+Card payments work on every plan. Seazn Sports keeps a platform fee from each card payment, set by your plan. Stripe's processing fee comes out of that platform fee, not your share. See [how card entry fees flow](/help/registration/card-payments) for the current rates.
 
 The platform rate for a competition is fixed when it takes its first paid entry. Check your plan before you open card entries.
 

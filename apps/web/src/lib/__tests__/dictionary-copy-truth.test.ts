@@ -185,12 +185,12 @@ const FAQ_EXEMPT: Record<string, string> = {
   "pricing.faq.fees.a": "about the fee ladder; a rate claim, guarded by the help-tree fee-lock rules",
   // W3 fix round 2, item 6: the dedicated Platform fee entry — no pass-
   // duration claim, so it sits beside pricing.faq.fees.a here rather than on
-  // FAQ_PASS_SCOPED. Its own rate claim (three live percentages, and that the
-  // fee is additive to Stripe's own) is pinned in APPROVED_DICTIONARY_COPY
+  // FAQ_PASS_SCOPED. Its own rate claim (three live percentages, and who
+  // bears Stripe's own processing fee) is pinned in APPROVED_DICTIONARY_COPY
   // instead, the same mechanism pricing.faq.fees.a's neighbour rate claims
   // already use.
   "pricing.faq.platformFee.a":
-    "the dedicated platform-fee entry — no pass-duration claim, so it is not on FAQ_PASS_SCOPED. Its rate/additive claim is pinned verbatim in APPROVED_DICTIONARY_COPY instead, the same mechanism pricing.matrix.orgs.max_owned.note and pricing.pass.crossover already use",
+    "the dedicated platform-fee entry — no pass-duration claim, so it is not on FAQ_PASS_SCOPED. Its rate and Stripe-fee claim is pinned verbatim in APPROVED_DICTIONARY_COPY instead, the same mechanism pricing.matrix.orgs.max_owned.note and pricing.pass.crossover already use",
   "pricing.faq.groups.a":
     "about billing groups — makes no pass-duration claim, but IS scanned for the half-rate claim via HALF_CLAIM_KEYS (its bare 'half your plan's rate' was live for two rounds)",
   "pricing.faq.currencies.a": "about currency pinning",
@@ -1103,7 +1103,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // 504 -> 500: plan-limits pl-p1 I1 (owner ruling: no "from" before the pass price) deleted `pricing.pass.from`, the "from" prefix on the
     // ticket price (-1 key x 4 locales). Nothing else left or entered the pinned set; the edits to `billing.passOffer.note(Uncapped)` and
     // `pricing.includedBand.streaming` changed their TEXT and kept their pins.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(500);
+    // 500 -> 516: P2 (2026-12-22, who bears Stripe's card fee: the platform, on a destination charge) pinned the rest of that claim family,
+    // `product.registration.ticket.body`, `tips.registration.platform-fee.body`, `pay.stepGoLiveDetail` and `reg.hub.config.feeExample`
+    // (4 keys x 4 locales); `pricing.matrix.fees.note` and `pricing.faq.platformFee.a` changed their TEXT and kept their pins.
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(516);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1208,14 +1211,14 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     },
     {
       // W3 fix round 2, item 6 (controller extension): the fees row's own
-      // note discloses that the platform-fee percentage is ADDITIVE — charged
-      // on top of Stripe's own processing fees, which V398's pure-margin
-      // model made true and no copy on the page stated before this. The same
+      // note says how our cut and Stripe's own processing fee relate — since
+      // P2 (2026-12-22) that Stripe's fee comes out of our cut, as the
+      // destination charge makes it; it first said the opposite. The same
       // "full sentence quoting a rate, not a row label" shape
       // orgs.max_owned.note already is, so it is pinned the same way.
       match: /^pricing\.matrix\.fees\.note$/,
       pinned: true,
-      why: "states that the platform fee is ADDITIVE to Stripe's own processing fees, not instead of it — a claim about how the two costs stack, which is exactly the sentence a buyer reading only the row's percentage would miss",
+      why: "states who bears Stripe's own processing fee (it comes out of our cut, not the club's share) — a claim about how the two costs stack, which is exactly the sentence a buyer reading only the row's percentage would miss",
     },
     {
       // Owner 2026-11-17 ("not in pricing page"): the sponsorship fee, stated where the table ticks sponsor monetization.
