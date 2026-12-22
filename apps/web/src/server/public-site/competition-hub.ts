@@ -430,6 +430,23 @@ export function hubSwissRound(stage: PublicStage, fixtures: readonly PublicFixtu
   );
 }
 
+// ----------------------------------------------------------- still to come
+
+/**
+ * #293 - whether a division still has a round or a stage to DRAW: something the document's matches cannot show, because it has
+ * none yet. Two shapes, both of a stage that is not complete: no match drawn (a knockout waiting on its groups), or a mexicano,
+ * whose next round is drawn only once this one is over and which goes on until the organiser finishes it (RB7-M5).
+ *
+ * Every other format draws all its rounds at once (a Swiss as unpaired boards), so a round to come is already an upcoming match.
+ * A stage with every match played that nobody completed owes nothing here: its division reads finished, as it always has.
+ */
+export function hubMoreToCome(
+  stages: readonly Pick<PublicStage, "id" | "status" | "draws_as_it_goes">[],
+  fixtures: readonly Pick<PublicFixture, "stage_id">[],
+): boolean {
+  return stages.some((s) => s.status !== "complete" && (s.draws_as_it_goes === true || !fixtures.some((f) => f.stage_id === s.id)));
+}
+
 // ------------------------------------------------------------------ header
 
 /**
@@ -905,6 +922,7 @@ export async function loadCompetitionHub(
       description: d.description ? (await renderProse(d.description)) || null : null,
       suspensions: squads.suspensions,
       ...(cameraPolicy !== undefined ? { onlinePlay: { cameraPolicy } } : {}),
+      ...(hubMoreToCome(stages, fixtures) ? { moreToCome: true as const } : {}),
     };
     hubDivisions.push(hubDivision);
     leaderDivisions.push({

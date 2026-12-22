@@ -55863,6 +55863,10 @@
                                     "additionalProperties": false
                                   }
                                 ]
+                              },
+                              "moreToCome": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [

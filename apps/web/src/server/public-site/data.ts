@@ -467,6 +467,9 @@ export interface PublicStage {
    *  reads to find the decisive stage. Derived from the stored progression, which itself stays private. Optional so a
    *  hand-built `PublicStage` in an existing test still type-checks; absent = a root stage. */
   feeds_from?: readonly StageFeed[];
+  /** #293: a mexicano - its rounds are drawn one at a time, so its matches never say whether another is coming. Optional for
+   *  `feeds_from`'s reason; absent reads as no. */
+  draws_as_it_goes?: boolean | null;
 }
 
 export interface PublicStandings {
@@ -1030,6 +1033,8 @@ export async function readPublicDivisionDetail(
              (select x.config->'round_byes' from stages x where x.id = public_stages_v.id) as round_byes,
              -- C16: the stored progression, for the champion rule graph ONLY (see stageFeedsOf); never published.
              (select x.progression from stages x where x.id = public_stages_v.id) as progression,
+             -- #293: a mexicano (the one format that draws a round at a time), for the hub's "more to come".
+             (select x.kind = 'americano' and x.config->>'mode' = 'mexicano' from stages x where x.id = public_stages_v.id) as draws_as_it_goes,
              -- P1 G3 (#76): an automatic Swiss with no match drawn - its swiss_rounds is the template's placeholder, resolved below.
              (select x.kind = 'swiss' and x.config -> 'roundsAuto' = 'true'::jsonb and not exists (select 1 from fixtures f where f.stage_id = x.id)
                 from stages x where x.id = public_stages_v.id) as rounds_auto

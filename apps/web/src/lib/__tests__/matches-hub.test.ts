@@ -527,6 +527,13 @@ describe("landingStatus — the Overview status line ladder (empty → live → 
       endsOn: "2026-10-31",
     });
   });
+  // #293: a knockout nobody has drawn is in no list, so the played matches alone said "Finished" between the two stages.
+  it("a round or stage still to draw keeps the ladder off `finished`; nothing to draw, or a document that does not say, is finished", () => {
+    const matches = [m("completed", "2026-09-04T10:00:00Z")];
+    expect(landingStatus({ ...base, matches, moreToCome: true })).toEqual({ kind: "dates", startsOn: "2026-09-01", endsOn: "2026-10-31" });
+    expect(landingStatus({ ...base, matches, moreToCome: false })).toEqual({ kind: "finished" });
+    expect(landingStatus({ ...base, matches })).toEqual({ kind: "finished" });
+  });
   it("a fixture starting at EXACTLY now is still 'next' — the boundary is inclusive", () => {
     // Decided deliberately, and stated in `landingStatus`'s own doc comment: a
     // fixture whose start instant equals `now` has not started, so it is next

@@ -520,6 +520,7 @@ export function OverviewTab({
     // How many divisions the competition HAS, not how many have fixtures — the
     // empty rung is about a competition nobody has drawn yet.
     divisions: doc.divisions.length,
+    moreToCome: doc.divisions.some((d) => d.moreToCome === true),
     startsOn: doc.info.startsOn,
     endsOn: doc.info.endsOn,
     now: new Date(now),

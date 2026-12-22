@@ -177,6 +177,9 @@ export const HubDivision = z.object({
   /** Hub Champions panel: what this division's deciding stage crowned, ABSENT until a title is decided (never null). OPTIONAL for
    *  `description`'s reason above: a document cached before the field existed reads as "no title decided". */
   title: HubDivisionTitle.optional(),
+  /** #293: a round or a stage of this division is still to be drawn (`hubMoreToCome`), so its matches all being played does not
+   *  finish it. ABSENT when nothing is, and OPTIONAL for `description`'s reason above. */
+  moreToCome: z.literal(true).optional(),
 });
 
 export const HubMatch = z.object({
