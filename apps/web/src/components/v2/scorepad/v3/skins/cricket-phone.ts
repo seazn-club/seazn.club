@@ -93,10 +93,15 @@ function toneOf(text: string, boundary: boolean): PhoneChip["tone"] {
 
 /** What the strip reads of a ball. */
 interface Ball {
-  over?: number;
   runs?: { bat?: number; extras?: { kind?: string; runs?: number } };
   wicket?: unknown;
   boundary?: number;
+}
+
+/** Whether a ball counts in its over. A wide and a no-ball are bowled again. */
+function isLegal(event: ReturnType<typeof ballsOf>[number]): boolean {
+  const kind = (event.payload as Ball).runs?.extras?.kind;
+  return kind !== "wide" && kind !== "noball";
 }
 
 /**
@@ -110,7 +115,7 @@ function ballsOfInnings(view: PadHostView, { legalBalls = 0, runs = 0 }: NonNull
   let first = balls.length;
   for (let [legal, scored] = [legalBalls, runs]; first > 0 && (legal > 0 || scored > 0); first--) {
     const { bat = 0, extras } = (balls[first - 1]!.payload as Ball).runs ?? {};
-    if (extras?.kind !== "wide" && extras?.kind !== "noball") legal--;
+    if (isLegal(balls[first - 1]!)) legal--;
     scored -= bat + (extras?.runs ?? 0);
   }
   return balls.slice(first);
@@ -126,16 +131,20 @@ function chipOf(event: ReturnType<typeof ballsOf>[number], bpo: number): PhoneCh
 
 /**
  * The number on the strip, that of the over under way (once the match is over, of the one that ended it), and the balls of any
- * over of this innings. Which balls belong to an over is read from the balls themselves, with the taken back ones out, so an over
- * that opens with a wide shows it.
+ * over of this innings. The innings is cut the way the engine counts it: a ball belongs to the over given by the balls before it that
+ * count. So a wide is in the over under way, and once a ball is taken back the ones after it move up. The over written on a ball is
+ * the one it was bowled in, which is another one from then on.
  */
 function oversOf(view: PadHostView, { scoring, live, bpo }: Read) {
-  const balls = scoring === null ? [] : ballsOfInnings(view, scoring);
-  const overOf = (ball: (typeof balls)[number]) => ((ball.payload as Ball).over ?? 0) + 1;
-  const lastBall = balls.at(-1);
+  const overs: ReturnType<typeof ballsOf>[] = [];
+  let legal = 0;
+  for (const ball of scoring === null ? [] : ballsOfInnings(view, scoring)) {
+    (overs[Math.floor(legal / bpo)] ??= []).push(ball);
+    if (isLegal(ball)) legal++;
+  }
   return {
-    now: live || lastBall === undefined ? nextOverNumber(scoring, bpo) : overOf(lastBall),
-    chips: (over: number) => balls.filter((ball) => overOf(ball) === over).map((ball) => chipOf(ball, bpo)),
+    now: live || overs.length === 0 ? nextOverNumber(scoring, bpo) : overs.length,
+    chips: (over: number) => (overs[over - 1] ?? []).map((ball) => chipOf(ball, bpo)),
   };
 }
 type Overs = ReturnType<typeof oversOf>;

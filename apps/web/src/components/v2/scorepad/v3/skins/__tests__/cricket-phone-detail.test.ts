@@ -147,6 +147,66 @@ describe("the over before this one", () => {
   });
 });
 
+describe("a ball taken back from an over that is finished: the balls after it move up, as the engine counts them", () => {
+  const texts = (chips: readonly { text: string }[] | undefined) => (chips ?? []).map(({ text }) => text).join(" ");
+  /** What the board says of the two overs: the one before with its runs, and the one under way. */
+  const overs = (view: PadHostView) => {
+    const { previous, strip } = board(view);
+    return [previous && `${previous.label}: ${texts(previous.chips)} = ${previous.total}`, `${strip!.label}: ${texts(strip!.chips)}`];
+  };
+  const VOID = (entry: number): CricketEventSpec => ["core.void", {}, `e-${entry}`];
+  const bat = (...runs: number[]) => runs.map((one) => ({ bat: one }));
+
+  it("any ball of an innings, one by one: every over has its six and the runs of them", () => {
+    const RUNS = [1, 0, 2, 4, 3, 1, 5, 2, 0, 3, 1, 4, 2, 5];
+    const each = balls(H, bat(...RUNS));
+    const draw = (runs: number[]) => runs.map((one) => (one === 0 ? "·" : String(one))).join(" ");
+    let checked = 0;
+    for (let bowled = 7; bowled <= RUNS.length; bowled++) {
+      for (let back = 1; back <= bowled; back++) {
+        const drawn = board(viewOf(T20, [START, ...each.slice(0, bowled), VOID(back)]));
+        // Every ball here counts, so by hand it is the row without the one taken back, cut every six.
+        const left = RUNS.slice(0, bowled).filter((_, i) => i !== back - 1);
+        const done = Math.floor(left.length / 6);
+        const before = left.slice((done - 1) * 6, done * 6);
+        const where = `ball ${back} of ${bowled}`;
+        expect([texts(drawn.previous?.chips), drawn.previous?.total, drawn.strip!.label, texts(drawn.strip!.chips)], where).toEqual([
+          draw(before),
+          `${before.reduce((sum, one) => sum + one, 0)} runs`,
+          `Over ${done + 1}`,
+          draw(left.slice(done * 6)),
+        ]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(84);
+  });
+
+  it("with a wide, a penalty, a change of bowler, a shorter over, a super over and a match that is over", () => {
+    const wide = { extras: { kind: "wide", runs: 1 } } as const;
+    const penalty = { extras: { kind: "penalty", runs: 5 } } as const;
+    const by = (bowler: string, specs: CricketEventSpec[]) => specs.map(([type, payload]) => [type, { ...(payload as object), bowler }] as CricketEventSpec);
+    const eight = balls(H, bat(1, 0, 2, 4, 3, 1, 6, 2));
+    const TWO_OVERS = tiedWithSuperOver({ ballsPerInnings: 12 });
+    const CASES: [string, CricketCfg, CricketEventSpec[], (string | null)[]][] = [
+      ["the review's own case", T20, [START, ...eight, VOID(3)], ["Over 1, Grace Holt: 1 · 4 3 1 6 = 15 runs", "Over 2: 2"]],
+      ["a wide that opened the next over is in this one now", T20, [START, ...balls(H, [...bat(1, 0, 2, 4, 3, 1), wide, ...bat(6)]), VOID(3)], ["Over 1, Grace Holt: 1 · 4 3 1 wd 6 = 16 runs", "Over 2: "]],
+      ["a wide taken back moves nothing", T20, [START, ...balls(H, [...bat(1, 0), wide, ...bat(2, 4, 3, 1, 6)]), VOID(3)], ["Over 1, Grace Holt: 1 · 2 4 3 1 = 11 runs", "Over 2: 6"]],
+      ["a penalty is on a ball that counts", T20, [START, ...balls(H, [...bat(1), penalty, ...bat(2, 4, 3, 1, 6, 2)]), VOID(3)], ["Over 1, Grace Holt: 1 p5 4 3 1 6 = 20 runs", "Over 2: 2"]],
+      ["the penalty's own ball", T20, [START, ...balls(H, [...bat(1), penalty, ...bat(2, 4, 3, 1, 6, 2)]), VOID(2)], ["Over 1, Grace Holt: 1 2 4 3 1 6 = 17 runs", "Over 2: 2"]],
+      // Grace Holt was relieved after the third ball, by Hugo Marsh, and A-9 bowled the next over. Only an entry changes a bowler
+      // inside an over, so the ball that moved up is Hugo Marsh's.
+      ["a change in the middle of it", T20, [START, ...eight.slice(0, 3), CHANGE("A-10"), ...by("A-10", eight.slice(3, 6)), ...by("A-9", eight.slice(6)), VOID(2)], ["Over 1, Hugo Marsh: 1 2 4 3 1 6 = 17 runs", "Over 2: 2"]],
+      ["five balls to an over", HUNDRED, [START, ...balls(H, bat(1, 0, 2, 4, 3, 1, 6), "cricket.ball", 5), VOID(3)], ["Over 1, Grace Holt: 1 · 4 3 1 = 9 runs", "Over 2: 6"]],
+      ["a super over, after two innings scored ball by ball", ONE_OVER, [START, ...dots(6, H), ...dots(6, A), ...balls(A, [...bat(1), wide, ...bat(2, 0)], SO), VOID(13)], [null, "Over 1: wd 2 ·"]],
+      // Twelve balls a side. Summit needs 7 and has them with the second ball of its second over, which is the first once a dot is out.
+      ["a match that is over: the over that ended it", TWO_OVERS, [START, ...balls(H, bat(6, 0, 0, 0, 0, 0)), ...by("A-10", dots(6, H)), ...balls(A, bat(1, 0, 1, 1, 1, 1, 0, 2)), VOID(14)], [null, "Over 2: 2"]],
+    ];
+    for (const [name, cfg, specs, said] of CASES) expect.soft(overs(viewOf(cfg, specs)), name).toEqual(said);
+    expect(CASES).toHaveLength(9);
+  });
+});
+
 describe("the three figures", () => {
   it("an over with everything in it: counted by hand", () => {
     // Since the wicket at 14, off the fourth ball: a dot, a four and a single. The retirement ends no stand.
