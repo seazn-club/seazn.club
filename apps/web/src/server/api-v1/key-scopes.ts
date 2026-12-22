@@ -164,6 +164,10 @@ const RULES: RouteRule[] = [
   { method: "POST", path: "/divisions/:id/stages", scope: "manage", pin: "division" },
   { method: "PUT", path: "/divisions/:id/stages", scope: "manage", pin: "division" },
   { method: "POST", path: "/divisions/:id/start", scope: "score", pin: "division" },
+  // Start competition (owner-approved 2026-12-22): the bulk twin of the division start above, at its scope. Its preview too,
+  // though a GET: it rehearses each division's Start (the same locks and writes, rolled back), so it is no reader's door.
+  { method: "GET", path: "/competitions/:id/start-preview", scope: "score", pin: "competition" },
+  { method: "POST", path: "/competitions/:id/start", scope: "score", pin: "competition" },
   // Fix round 1 (Task 5 review): moved off NEVER_KEY_ROUTES. This file's own
   // never-list is scoped to STRUCTURAL bans (key management, Stripe,
   // refunds, device-links, /me) — "rollout caution" isn't that, and
