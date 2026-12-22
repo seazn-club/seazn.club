@@ -13,6 +13,7 @@ const PAGES = [
   { lang: "en", sport: "badminton" },
   { lang: "fr", sport: "badminton" },
   { lang: "en", sport: "cricket" },
+  { lang: "en", sport: "football" },
 ] as const;
 
 /** Opens the page and answers the cookie banner, which only a hydrated page draws. */

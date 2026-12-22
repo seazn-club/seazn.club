@@ -31,6 +31,15 @@ describe("/pilot/<sport>", () => {
     expect(html).not.toMatch(/badminton|pilot\.cricket\./i);
   });
 
+  it("renders the football pilot with its own words and clips", async () => {
+    const html = await renderPage("en", "football");
+    expect(h1Of(html)).toContain("football");
+    expect(html).toContain("mini-soccer");
+    expect(html).toContain("/media/pilot/football/football-scoring.mp4");
+    expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(6);
+    expect(html).not.toMatch(/badminton|cricket|pilot\.football\./i);
+  });
+
   it("every language has its own headline", async () => {
     const heads = await Promise.all(["en", "fr", "es", "nl"].map(async (l) => h1Of(await renderPage(l, "badminton"))));
     expect(new Set(heads).size).toBe(4);

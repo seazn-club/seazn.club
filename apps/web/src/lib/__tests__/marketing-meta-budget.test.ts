@@ -32,7 +32,7 @@ describe("product, sport and pilot page meta copy", () => {
       expect(new Set(titles.map((k) => d[k])).size, `${lang} titles`).toBe(titles.length);
       expect(new Set(descs.map((k) => d[k])).size, `${lang} descriptions`).toBe(descs.length);
     }
-    // 19 pages (8 product, 9 sport, 2 pilot), a title and a description each, four locales.
-    expect(checked).toBe(19 * 2 * 4);
+    // 20 pages (8 product, 9 sport, 3 pilot), a title and a description each, four locales.
+    expect(checked).toBe(20 * 2 * 4);
   });
 });

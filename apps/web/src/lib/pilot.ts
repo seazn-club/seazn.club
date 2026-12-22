@@ -43,6 +43,7 @@ const PILOT_FAQ = ["free", "scoring", "phones", "accounts", "entries", "after"];
 // while a picture loads cannot drift from the picture.
 const BADMINTON_SCORING: PilotMedia = { kind: "clip", file: "badminton-scoring", width: 720, height: 1438, frame: "phone" };
 const CRICKET_SCORING: PilotMedia = { kind: "clip", file: "cricket-scoring", width: 720, height: 1438, frame: "phone" };
+const FOOTBALL_SCORING: PilotMedia = { kind: "clip", file: "football-scoring", width: 720, height: 1438, frame: "phone" };
 
 /** The six clips, in the order the event runs. Every sport's are recorded alike, in its own folder; only the scoring clip differs. */
 function eventClips(scoring: PilotMedia): PilotClipDef[] {
@@ -76,9 +77,9 @@ export const PILOT_SPORTS: Record<PilotSportKey, PilotSport> = {
   football: {
     key: "football",
     slug: "football",
-    live: false,
-    hero: { kind: "clip", file: "football-scoring", width: 720, height: 1438, frame: "phone" },
-    clips: [],
+    live: true,
+    hero: FOOTBALL_SCORING,
+    clips: eventClips(FOOTBALL_SCORING),
     faq: PILOT_FAQ,
   },
   icehockey: {
