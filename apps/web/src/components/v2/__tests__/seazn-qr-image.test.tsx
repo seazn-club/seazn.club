@@ -240,6 +240,8 @@ type Listener = (e: unknown) => void;
 function browser(opts: { vw: number; vh: number; dpr?: number; wake?: "grant" | "pending" | "none" }) {
   const winListeners = new Map<string, Listener>();
   const docListeners = new Map<string, Listener>();
+  /** Which document listeners were added in the CAPTURE phase (`addEventListener`'s third argument). */
+  const docCapture = new Set<string>();
   const removed: string[] = [];
   const release = vi.fn(() => Promise.resolve());
   let grant: (s: { release: typeof release }) => void = () => {};
@@ -258,7 +260,10 @@ function browser(opts: { vw: number; vh: number; dpr?: number; wake?: "grant" | 
   const doc = {
     body,
     visibilityState: "visible" as "visible" | "hidden",
-    addEventListener: (t: string, l: Listener) => docListeners.set(t, l),
+    addEventListener: (t: string, l: Listener, capture?: boolean) => {
+      docListeners.set(t, l);
+      if (capture === true) docCapture.add(t);
+    },
     removeEventListener: (t: string, l: Listener) => { if (docListeners.get(t) === l) removed.push(`document:${t}`); },
   };
   vi.stubGlobal("document", doc);
@@ -268,7 +273,7 @@ function browser(opts: { vw: number; vh: number; dpr?: number; wake?: "grant" | 
     doc.visibilityState = v;
     docListeners.get("visibilitychange")?.({});
   };
-  return { win, body, winListeners, docListeners, removed, request, release, visibility, grant: () => grant({ release }) };
+  return { win, body, winListeners, docListeners, docCapture, removed, request, release, visibility, grant: () => grant({ release }) };
 }
 
 /** `QrEnlarged` returns a PORTAL, which the harness's `walk` does not open: unwrap it, and record its target. */
@@ -332,20 +337,26 @@ describe("QrEnlarged — the portal, Esc, the focus trap, the size kept to the v
     expect(checked).toBe(rows.length);
   });
 
-  it("Esc closes it; any other key does not; Tab is held on the ✕ (the dialog's only control)", () => {
+  it("Esc closes it and goes no further (a sheet under it stays open); any other key does not; Tab is held on the ✕", () => {
     const b = browser({ vw: 320, vh: 568 });
     const onClose = vi.fn();
     const island = renderIsland(QrEnlarged, { ...props, onClose }, throughPortal);
     const key = b.docListeners.get("keydown")!;
     expect(key, "a keydown listener is registered while open").toBeDefined();
-    key({ key: "Enter", preventDefault: vi.fn() });
+    // The top layer: heard in the capture phase, before the bubbling listener of a dialog underneath (Match Day's sheet).
+    expect(b.docCapture.has("keydown"), "the keydown listener is a capture-phase one").toBe(true);
+    const enterStop = vi.fn();
+    key({ key: "Enter", preventDefault: vi.fn(), stopPropagation: enterStop });
     expect(onClose).not.toHaveBeenCalled();
-    key({ key: "Escape", preventDefault: vi.fn() });
+    expect(enterStop, "a key it does not handle passes on").not.toHaveBeenCalled();
+    const escStop = vi.fn();
+    key({ key: "Escape", preventDefault: vi.fn(), stopPropagation: escStop });
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(escStop, "Escape stops here").toHaveBeenCalledTimes(1);
     const focus = vi.fn();
     (propsOf(viewOf(island.tree())).closeRef as { current: unknown }).current = { focus };
     const preventDefault = vi.fn();
-    key({ key: "Tab", preventDefault });
+    key({ key: "Tab", preventDefault, stopPropagation: vi.fn() });
     expect(preventDefault).toHaveBeenCalledTimes(1);
     expect(focus).toHaveBeenCalledTimes(1);
     island.unmount();
@@ -357,7 +368,7 @@ describe("QrEnlarged — the portal, Esc, the focus trap, the size kept to the v
     const second = vi.fn();
     const island = renderIsland(QrEnlarged, { ...props, onClose: first }, throughPortal);
     island.rerender({ ...props, onClose: second });
-    b.docListeners.get("keydown")!({ key: "Escape", preventDefault: vi.fn() });
+    b.docListeners.get("keydown")!({ key: "Escape", preventDefault: vi.fn(), stopPropagation: vi.fn() });
     expect(second).toHaveBeenCalledTimes(1);
     expect(first).not.toHaveBeenCalled();
     island.unmount();

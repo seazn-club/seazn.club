@@ -238,10 +238,17 @@ export function QrEnlarged({
   useEffect(() => {
     closeBtn.current?.focus();
     const onResize = () => setViewport(readViewport());
+    // The enlarged QR is the top layer: its keys stop here. Listened in the CAPTURE phase on the document, so it runs before the
+    // bubbling listener of a dialog underneath (Match Day's Create scoring link sheet, a Modal) - one Escape closes the QR, not
+    // the sheet as well.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onCloseRef.current();
+      }
       if (e.key === "Tab") {
         // the ✕ is the dialog's only control: keep focus inside
+        e.stopPropagation();
         e.preventDefault();
         closeBtn.current?.focus();
       }
@@ -255,11 +262,11 @@ export function QrEnlarged({
       release = document.visibilityState === "visible" ? holdScreenWakeLock(nav) : () => {};
     };
     window.addEventListener("resize", onResize);
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("resize", onResize);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("visibilitychange", onVisibility);
       release();
     };

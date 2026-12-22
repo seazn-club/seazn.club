@@ -649,6 +649,8 @@ async function scoringLinkFlow(page: Page, request: APIRequestContext, label: st
   await expect(overlay).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(overlay).toHaveCount(0);
+  // One Escape closes the top layer only: the sheet under the enlarged QR stays.
+  await expect(sheet.getByRole("heading", { name: "Create scoring link" })).toBeVisible();
   await enlarge.click();
   await expect(overlay).toBeVisible();
   const vp = page.viewportSize()!;

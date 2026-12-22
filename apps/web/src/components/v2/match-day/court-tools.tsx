@@ -77,7 +77,7 @@ export function CourtTools({ ctx, items }: { ctx: MatchDayCtx; items: CourtToolI
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((v) => !v)}
-        className={`btn btn-ghost min-h-11 gap-1.5 text-sm lg:min-h-0 lg:py-1.5 ${open ? "bg-purple-50 text-purple-700" : ""}`}
+        className={`btn btn-ghost min-h-11 gap-1.5 text-sm ${open ? "bg-purple-50 text-purple-700" : ""}`}
       >
         <span>{label}</span>
         <ChevronDown aria-hidden className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} strokeWidth={1.75} />
