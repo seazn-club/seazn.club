@@ -372,6 +372,7 @@ const ORG_TABLES = {
   stage: "stages",
   entrant: "entrants",
   person: "persons",
+  person_merge: "person_merges",
   fixture: "fixtures",
   registration: "registrations",
   club: "clubs",
