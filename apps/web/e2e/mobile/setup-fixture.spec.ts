@@ -572,6 +572,8 @@ test("public surfaces: no horizontal scroll (v3/11 gap 12)", async ({ browser })
       "/product/format",
       "/product/scheduling",
       "/sports/cricket",
+      // The badminton pilot page (design doc 2026-12-21): the hero phone, the clip player and the deal ticket, at every width.
+      "/en/pilot/badminton",
       // RS007's two new surfaces, POPULATED — an empty state holds at any
       // width, so visiting them without a real rid/token/join_code would be
       // the vacuous pass this file's own #349 comment warns about.
