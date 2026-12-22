@@ -610,7 +610,7 @@ export function Screen({
     case "creating":
       return <CreatingCard busyIn={screen.retryAt !== null ? countdownTo(screen.retryAt) : null} t={t} />;
     case "closed":
-      return <ClosedCard closedAt={timeOf(snap.deadline)} fixtureHref={snap.links.fixture} t={t} />;
+      return <ClosedCard fixtureHref={snap.links.fixture} t={t} />;
     case "boardClosed":
       return <BoardClosedCard fixtureHref={snap.links.fixture} t={t} />;
     case "checkin":

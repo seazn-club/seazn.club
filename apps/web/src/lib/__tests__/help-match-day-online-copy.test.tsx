@@ -256,6 +256,12 @@ describe("help: Match Day's online rounds and boards", () => {
     if (undrawn.length > 0) throw new Error(`bold lines no Match Day screen draws: ${JSON.stringify(undrawn)}`);
   });
 
+  it("the page's line on a board nobody came to is the one the Open round box gives", () => {
+    const line = "it is scored 0-0, except in a knockout final or third-place match, which waits for your decision.";
+    expect(en["runsheet.round.confirmWindow"]).toContain(line);
+    expect(section()).toContain(line);
+  });
+
   it("the Viewer line is true: a Viewer sees the round panel's board list and none of its presses", () => {
     const s = section();
     expect(s).toContain("A Viewer sees the rounds and boards and has no buttons that change anything");
