@@ -64,6 +64,7 @@ import {
 } from "@/lib/swiss-finish-plan";
 import { americanoLateJoinNotice, type AmericanoLateJoin } from "@/lib/americano-late-join-notice";
 import { americanoErrorText } from "@/lib/americano-error";
+import { entrantAddKindRefusalText } from "@/lib/entrant-kind-refusal";
 import { lateEntryNotice, lateEntryNoticeText, luckyLoserNotice, reinstateReplyNotice, type LateEntryNoticeLine } from "@/lib/swiss-late-entry-notice";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { knockoutLateNoteKey } from "@/lib/open-entry-stages";
@@ -585,7 +586,8 @@ export function EntrantsPanel({
               text: (key) => msg(key as MessageKey),
             })
           : null;
-      setError(lichess ?? (err instanceof Error ? err.message : "Failed"));
+      // P2 #314: a kind the division does not take, said with where to turn it on - never the server's slug.
+      setError(lichess ?? entrantAddKindRefusalText(err, msg) ?? (err instanceof Error ? err.message : "Failed"));
     },
     [persons, locale, msg, msgPlural],
   );

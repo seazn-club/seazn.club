@@ -11,6 +11,7 @@ import postgres from "postgres";
 import { EngineError, type EngineErrorCode } from "@seazn/engine/core";
 import { isLevelResultReason } from "@/lib/level-result-reason";
 import { isSettleRefusalReason } from "@/lib/settle-refusal-reason";
+import { TOO_FEW_ENTRANTS_REASON } from "@/lib/stage-ready-refusal";
 import { SET_SCORE_UNREACHABLE, setScoreRuleOf } from "@/lib/set-score-refusal";
 import { isDivisionGateReason } from "@/lib/division-phase";
 import { forfeitPhaseRefusalOf } from "@/lib/forfeit-phase-refusal";
@@ -316,6 +317,12 @@ async function v1Inner<T>(
         const d = err.data as { reason?: unknown; players?: unknown } | undefined;
         if (d?.reason === AMERICANO_TOO_FEW_PLAYERS && typeof d.players === "number") extra = { reason: AMERICANO_TOO_FEW_PLAYERS, players: d.players };
         if (d?.reason === AMERICANO_NO_COURTS) extra = { reason: AMERICANO_NO_COURTS };
+      }
+      // P2 #314: a stage with fewer than 2 active entrants to draw (generate-tx.ts, swiss-gen.ts) - the reason and the count go out,
+      // so the organiser reads it in their language with the next step (lib/stage-ready-refusal.ts), never the English.
+      if (err.code === "STAGE_NOT_READY") {
+        const d = err.data as { reason?: unknown; entrants?: unknown } | undefined;
+        if (d?.reason === TOO_FEW_ENTRANTS_REASON) extra = { reason: TOO_FEW_ENTRANTS_REASON, ...(typeof d.entrants === "number" ? { entrants: d.entrants } : {}) };
       }
       // W2c P-7 / X-AB-5 (fix round 1, I2): the next Swiss round is refused while an abandoned board has no result; the
       // refusal names the boards (round and board number) so the desk can say which to settle. Forwarded only when the

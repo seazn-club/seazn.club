@@ -45,6 +45,15 @@ export function registrantKindRefusalText(err: unknown, msg: Msg): string | null
   return msg("reg.hub.registrants.kindNotAllowed", { kind: kindWord(extra.kind, msg) });
 }
 
+/** P2 #314: the Entrants tab's add (or import) refused because the division does not take this kind - the server said it as a raw
+ *  slug ("this division doesn't take 'individual' entrants"). Said with the next step: the Entrant kinds block at the top of the
+ *  same tab. Null for any other error, or one that does not name a kind this app knows. */
+export function entrantAddKindRefusalText(err: unknown, msg: Msg): string | null {
+  const { code, extra } = codeAndExtra(err);
+  if (code !== ENTRANT_KIND_NOT_ALLOWED || !isKind(extra.kind)) return null;
+  return msg("entrants.error.kindNotAllowed", { kind: kindWord(extra.kind, msg) });
+}
+
 /** A division save's refusal to take a kind out while entrants or live registrations still hold it. Null for any other
  *  error, or one whose facts this app cannot read (the caller then shows the server's words). */
 export function divisionKindRefusalText(err: unknown, msg: Msg): string | null {

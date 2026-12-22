@@ -16,6 +16,7 @@ import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
 import { seedingErrorMessage } from "@/lib/seeding-error";
 import { SWISS_ABANDONED_BOARDS_REASON, swissAbandonedText } from "@/lib/swiss-abandoned-refusal";
 import { SWISS_UNFINISHED_BOARDS_REASON } from "@/lib/swiss-unfinished-refusal";
+import { TOO_FEW_ENTRANTS_REASON, stageReadyRefusalText } from "@/lib/stage-ready-refusal";
 import { ABANDONED_MATCHES_REASON, heldMatchesOf } from "@/lib/abandoned-matches-refusal";
 import { tooFewGroupEntrantsText, tooFewSeededQualifiersText } from "@/lib/group-precondition";
 import type { Locale } from "@/lib/i18n-constants";
@@ -199,6 +200,8 @@ export function generatePreconditionMessage(
     return msg(held.length === 1 ? "schedule.error.completeHeldOne" : "schedule.error.completeHeldMany", { matches: named });
   }
   if (err.extra.reason === "group_too_few_entrants") return tooFewGroupEntrantsText(err.extra, msg);
+  // P2 #314: fewer than 2 active entrants to draw - was the server's "need at least 2 active entrants to generate".
+  if (err.extra.reason === TOO_FEW_ENTRANTS_REASON) return stageReadyRefusalText(err, msg);
   // F2a (P7 follow-up): the SEEDED-path analogue - a `.progression` (timing: "setup") stage whose placed seeds can't fill its
   // configured pools (generateSeededStageFixtures). Same actionable banner; its own copy (`tooFewSeededQualifiersText`).
   if (err.extra.reason === "seeded_pool_too_few_qualifiers") return tooFewSeededQualifiersText(err.extra, msg);

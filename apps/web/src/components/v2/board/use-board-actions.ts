@@ -16,6 +16,7 @@ import { isSwissRefusalCode } from "@/lib/swiss-refusals";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
 import { isDoubleElimRefusalCode, doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { americanoErrorText } from "@/lib/americano-error";
+import { stageReadyRefusalText } from "@/lib/stage-ready-refusal";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { undoRefusalText } from "@/lib/undo-refusals";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
@@ -477,6 +478,10 @@ export function useBoardActions(
         // W7a T10 fix round 1 (I1; RB7-E2, E3, R4): the board's Start draws the first stage; an americano or mexicano refused there (too
         // few players, no court, a team entrant, a pair format the division cannot play) is said in the reader's language, off its code.
         setError(americanoErrorText(err, msg));
+      } else if (err instanceof ApiV1Error && stageReadyRefusalText(err, msg) !== null) {
+        // P2 #314: the board's Start on a division with no stage, or a first stage of fewer than 2 active entrants - said in the
+        // reader's language with what to do next, never the server's "division has no stages to start".
+        setError(stageReadyRefusalText(err, msg));
       } else {
         // Never surface raw codes/stack text; fall back to a friendly line.
         const raw = err instanceof Error ? err.message : "";

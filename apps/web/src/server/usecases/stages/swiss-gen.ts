@@ -6,6 +6,7 @@ import { SWISS_ABANDONED_BOARDS_REASON } from "@/lib/swiss-abandoned-refusal";
 import { SWISS_UNFINISHED_BOARDS_REASON } from "@/lib/swiss-unfinished-refusal";
 import { applyRoundOneColourLot, swissColourLot, swissDrawSeed, swissDrawnFieldOrder, swissRoundOneOrder } from "@/lib/swiss-draw";
 import { HttpError } from "@/lib/errors";
+import { TOO_FEW_ENTRANTS_REASON } from "@/lib/stage-ready-refusal";
 import { isChessSport } from "@/lib/chess-individual-only";
 import { swissRefusal } from "../swiss-refusal";
 import { stageGraphSizeGate } from "@/lib/format-size-gates";
@@ -159,7 +160,7 @@ export { swissActiveEntrants };
  *  written first: both callers in `swissGen` throw before any reconcile or mint. */
 export function refuseSwissFieldUnderTwo(stageId: string, fieldSize: number): void {
   if (fieldSize < 2) {
-    throw new EngineError("STAGE_NOT_READY", "need at least 2 active entrants to generate", { stageId, entrants: fieldSize });
+    throw new EngineError("STAGE_NOT_READY", "need at least 2 active entrants to generate", { stageId, entrants: fieldSize, reason: TOO_FEW_ENTRANTS_REASON });
   }
 }
 

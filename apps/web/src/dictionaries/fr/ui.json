@@ -2906,6 +2906,8 @@
   "schedule.error.previousStageIncomplete": "{source} n'est pas encore terminée — les matchs de {stage} seront générés dès que {source} sera terminée.",
   "schedule.error.swissUnfinished": "Terminez ces matchs avant de tirer le tour suivant :",
   "schedule.error.swissUnfinishedAny": "Terminez le tour en cours avant de tirer le suivant.",
+  "schedule.error.noStagesToStart": "Cette division n'a pas encore de phases : il n'y a rien à lancer. Dans son onglet Rencontres, choisissez son format avec Format, dans Règles de la division, puis lancez-la.",
+  "entrants.error.kindNotAllowed": "Cette division n'accepte pas les participants de type {kind}. Activez {kind} dans Types de participant, en haut de cet onglet, ou ajoutez le participant avec un type que la division accepte.",
   "schedule.error.swissAbandonedRef": "tour {round} table {board}",
   "schedule.error.swissAbandonedOne": "Le tour suivant ne peut pas encore être tiré : {boards} a été arrêté sans résultat. Ouvrez ce match et réglez-le d'abord.",
   "schedule.error.swissAbandonedMany": "Le tour suivant ne peut pas encore être tiré : {boards} ont été arrêtés sans résultat. Ouvrez ces matchs et réglez-les d'abord.",
