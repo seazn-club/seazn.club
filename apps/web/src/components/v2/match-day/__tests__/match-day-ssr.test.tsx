@@ -1247,6 +1247,44 @@ describe("the header, the filter and the poll's cadence", () => {
   });
 });
 
+// #184 (P2 walkthrough): "blocked courts from another competition are listed first and one is selected by default, so the first
+// thing I read is 'It can't be used from here'. Show my usable courts first." The rule, from the walkthrough and not from the code:
+// a court this competition can use now (free, or the one its match is on) is listed ahead of one another competition holds, and the
+// page opens on a usable court - never a held one. Drawn through the real shell from a view, as the page draws it.
+describe("#184 — the first view opens on a court this competition can use", () => {
+  const named = (n: number) => ({ court_id: `c-${n}`, court_name: `Court ${n}` });
+  const held = (n: number) => court({ ...named(n), state: "in_use_elsewhere", current: null, in_use_by: "Winter Open" });
+  const free = (n: number) => court({ ...named(n), state: "free", current: null });
+  const playing = (n: number) => court({ ...named(n), state: "playing" });
+  const shut = (n: number) => court({ ...named(n), state: "free", current: null, closure: { kind: "now", until: "2026-10-31T15:00:00.000Z" } });
+  const rowIds = (html: string) => [...html.matchAll(/data-testid="md-court-row" data-court-id="([^"]+)"/g)].map((m) => m[1]!);
+  const focusTag = (html: string) => tagWith(html, "md-focus");
+
+  it("a day in four steps: our free court leads and is open; then the court our match is on; then our shut court; never a held one", () => {
+    // 1. Morning, the server's order: two courts another competition holds come first, then ours.
+    const morning = shellHtml(view([held(1), held(2), free(3), free(4), shut(5)]));
+    expect(focusTag(morning), "opens on our first free court").toContain('data-court-id="c-3"');
+    expect(focusTag(morning)).toContain('data-state="free"');
+    const order = rowIds(morning);
+    expect(order, "every court drawn once").toHaveLength(5);
+    expect(order[0], "our free court leads the list").toBe("c-3");
+    for (const ours of ["c-3", "c-4"]) {
+      for (const theirs of ["c-1", "c-2"]) expect(order.indexOf(ours), `${ours} before ${theirs}`).toBeLessThan(order.indexOf(theirs));
+    }
+    // 2. Our match goes on Court 4: the live match leads and is open.
+    const live = shellHtml(view([held(1), held(2), free(3), playing(4), shut(5)]));
+    expect(focusTag(live)).toContain('data-court-id="c-4"');
+    expect(rowIds(live).slice(0, 2)).toEqual(["c-4", "c-3"]);
+    // 3. Another competition takes Courts 3 and 4 too: the court shut by its hours is still OURS (Call anyway reaches it) and is open.
+    const taken = shellHtml(view([held(1), held(2), held(3), held(4), shut(5)]));
+    expect(focusTag(taken)).toContain('data-court-id="c-5"');
+    // 4. Every court is held elsewhere: nothing opens rather than a court that cannot be used from here.
+    const allHeld = shellHtml(view([held(1), held(2), held(3)]));
+    expect(rowIds(allHeld), "the list is still drawn").toEqual(["c-1", "c-2", "c-3"]);
+    expect(allHeld).not.toContain('data-testid="md-focus"');
+  });
+});
+
 describe("refusals in organiser words, every locale", () => {
   const extras: Record<string, Record<string, unknown>> = {
     PLAYER_BUSY: { person_name: "Zara Khan", court_name: "Court 3" },

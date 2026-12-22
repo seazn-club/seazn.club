@@ -170,12 +170,13 @@ export function filterCourts(courts: readonly MatchDayCourt[], divisions: Readon
  *  nobody has — so the list opens on the courts that need attention and the empty ones are the tail.
  *  - playing, then called: the court's state;
  *  - up_next: a FREE court with a queue of this competition's matches — nothing on it, something waiting for it;
- *  - elsewhere: another competition has it (not free, so never folded into "free"; spec §7 "Which courts" — courts are shared);
  *  - free: a free court with an empty queue;
+ *  - elsewhere: another competition has it (not free, so never folded into "free"; spec §7 "Which courts" — courts are shared).
+ *    After every court this competition can use (P2 #184): it cannot be used from here, so it never leads the list;
  *  - closed (fix round 1, m2): a court with nothing on it that its hours have shut right now. Not free — Call onto it asks for a
  *    "Call anyway" — so it is last, after free and outside the free fold, whatever its queue. A court with a match on it, or held
  *    by another competition, keeps its own group: the closure is a line on its card, not its state. */
-export const COURT_GROUPS = ["playing", "called", "up_next", "elsewhere", "free", "closed"] as const;
+export const COURT_GROUPS = ["playing", "called", "up_next", "free", "elsewhere", "closed"] as const;
 export type CourtGroup = (typeof COURT_GROUPS)[number];
 
 export function courtGroup(c: Pick<MatchDayCourt, "state" | "queue" | "closure">): CourtGroup {
@@ -388,7 +389,8 @@ export function filterOnlineRounds(rounds: readonly MatchDayOnlineRound[], divis
 export type Opened = { kind: "court" | "match" | "round" | "board"; id: string; name: string };
 
 /** What is focused (§6.1, review M6): what the organiser opened while it is still on the list; none opened yet → the first
- *  court (the desktop's default), else the first match playing on no court (B4: a day with no courts at all); what was opened
+ *  court this competition can use (the desktop's default; never one another competition holds, P2 #184), else the first match
+ *  playing on no court (B4: a day with no courts at all); what was opened
  *  gone from the list (the filter dropped it, the day moved on, the match ended) → `lost`, named — the page goes back to the
  *  list rather than silently showing something else. */
 export type Focus =
@@ -403,7 +405,10 @@ export function resolveFocus(
   opened: Opened | null,
 ): Focus {
   if (opened === null) {
-    if (courts[0] !== undefined) return { kind: "court", court: courts[0] };
+    // P2 #184: the default is a court this competition can use - never one another competition holds ("It can't be used from
+    // here"). In list order (`orderCourts`) that is the first court; a court shut by its hours is still ours (Call anyway).
+    const usable = courts.find((c) => courtGroup(c) !== "elsewhere");
+    if (usable !== undefined) return { kind: "court", court: usable };
     return noCourt[0] === undefined ? { kind: "none" } : { kind: "match", fixture: noCourt[0] };
   }
   if (opened.kind === "match") {
@@ -415,8 +420,8 @@ export function resolveFocus(
 }
 
 /** P1 (Task 35 parked, folded into Task 37): while a court's QR sheet is open the focus must not move. With nothing opened the
- *  desktop's default focus is the FIRST court of the list, and the list re-orders on every poll (playing, called, up next, in use
- *  elsewhere, free), so a poll that moved another court to the top swapped the focus under an open sheet and the sheet vanished
+ *  desktop's default focus is the FIRST usable court of the list, and the list re-orders on every poll (playing, called, up next,
+ *  free, in use elsewhere), so a poll that moved another court to the top swapped the focus under an open sheet and the sheet vanished
  *  mid-pair. `pinnedCourtId` (the court whose sheet is open, or null) stands in for "opened" only while nothing IS opened and the
  *  court is still listed; an organiser's own choice always wins, and a pin whose court left the list falls back to the default
  *  rather than naming a court that is gone. Closing the sheet clears the pin, so the normal ordering resumes. */

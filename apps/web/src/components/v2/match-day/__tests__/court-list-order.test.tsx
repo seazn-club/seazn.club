@@ -7,7 +7,8 @@
 //  - a court that is free with an EMPTY queue folds into one row, "N more courts free (Courts 5–10)", which expands in place;
 //  - if EVERY court is free and empty the list is shown whole (nothing to rank them against).
 // Two decisions the brief left open, pinned here so they are decisions and not accidents: another competition's court is not free,
-// so it is never folded into "free" (it sits between "up next" and "free"); and a fold hides at least two courts.
+// so it is never folded into "free" (it sits after "free", before "closed": P2 #184, a court that cannot be used from here never
+// leads the list); and a fold hides at least two courts.
 //
 // Anti-vacuity: every sweep reports what it checked, and zero checked fails.
 import { describe, expect, it } from "vitest";
@@ -131,8 +132,8 @@ describe("courtGroup — every state, with and without a queue", () => {
     expect(new Set(table.map(([o]) => o.state))).toEqual(new Set(["playing", "called", "free", "in_use_elsewhere"]));
   });
 
-  it("the group list is the brief's order, with the not-free group between up next and free and the closed group last (m2)", () => {
-    expect([...COURT_GROUPS]).toEqual(["playing", "called", "up_next", "elsewhere", "free", "closed"]);
+  it("the group list is the brief's order, with another competition's courts after every free one (#184) and the closed group last (m2)", () => {
+    expect([...COURT_GROUPS]).toEqual(["playing", "called", "up_next", "free", "elsewhere", "closed"]);
   });
 });
 
@@ -144,7 +145,7 @@ describe("orderCourts", () => {
 
   it("m2: a closed court sorts after the free ones, whatever its place in the day", () => {
     const ordered = orderCourts([closed(2), free(5), playing(1), closed(3, { queue: [queued("q-3")] }), upNext(4), free(6), elsewhere(7)]);
-    expect(ids(ordered)).toEqual(["c-1", "c-4", "c-7", "c-5", "c-6", "c-2", "c-3"]);
+    expect(ids(ordered)).toEqual(["c-1", "c-4", "c-5", "c-6", "c-7", "c-2", "c-3"]);
   });
 
   it("an empty list is an empty list", () => {

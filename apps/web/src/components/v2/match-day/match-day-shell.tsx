@@ -260,7 +260,7 @@ export function MatchDayShell({
   const allCourts = useMemo(() => courtsAtClock(view.courts, clock), [view.courts, clock]);
 
   const filter = chosen.size === 0 ? null : chosen;
-  // Listed by group — playing, called, up next, in use elsewhere, free — and the first of that list is the desktop's default focus.
+  // Listed by group — playing, called, up next, free, in use elsewhere — and the first usable one is the desktop's default focus.
   const venueChoices = useMemo(() => venueOptions(allCourts), [allCourts]);
   const venueFilterOn = venueChoices.length > 1;
   const courts = useMemo(
