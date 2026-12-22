@@ -4,15 +4,15 @@
 // their own page.
 //
 // `persons` is ONE page of the list, picked by the address (lib/players-list.ts).
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
+import { ListPager, usePageTurn } from "@/components/v2/list-pager";
 import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
 import { uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 import { PlayersFilterBar } from "@/components/v2/players-filter-bar";
-import { PlayersPager } from "@/components/v2/players-pager";
 import { recordLine } from "@/lib/person-words";
 import { playerHref, playersHref, type PlayersQuery } from "@/lib/players-list";
 import {
@@ -69,17 +69,7 @@ export function PersonsPanel({
   const { orgSlug, query, total, pages, clubs } = list;
   const picky = query.club !== "" || query.added;
   const narrowed = picky || query.q !== "";
-  const address = playersHref(orgSlug, query);
-
-  // A page turned from the pager starts at its first player. Only the pager does this: Back keeps the browser's own scroll position.
-  // `persons` changes with every answer, so a turn that something newer overtook is forgotten with the answer to that.
-  const listTop = useRef<HTMLElement>(null);
-  const turningTo = useRef<string | null>(null);
-  useEffect(() => {
-    const landed = turningTo.current === address;
-    turningTo.current = null;
-    if (landed) listTop.current?.scrollIntoView({ block: "start" });
-  }, [persons, address]);
+  const { listTop, onPaged } = usePageTurn(persons, playersHref(orgSlug, query));
 
   function openAdd() {
     setAdded(null);
@@ -243,14 +233,14 @@ export function PersonsPanel({
                 </div>
               )}
             />
-            <PlayersPager
-              orgSlug={orgSlug}
-              query={query}
+            <ListPager
+              label={msg("persons.pager.label")}
+              page={query.page}
+              per={query.per}
               total={total}
               pages={pages}
-              onPaged={(href) => {
-                turningTo.current = href;
-              }}
+              hrefOf={(page, per) => playersHref(orgSlug, { ...query, page, per })}
+              onPaged={onPaged}
             />
           </section>
         );

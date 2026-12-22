@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expandWithHooks, propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
+import { ListPager } from "@/components/v2/list-pager";
 import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
 import { PersonsPanel } from "@/components/v2/persons-panel";
-import { PlayersPager } from "@/components/v2/players-pager";
 import { ApiV1Error } from "@/lib/client-v1";
 import type { PlayersQuery } from "@/lib/players-list";
 import type { Locale } from "@/lib/i18n-constants";
@@ -47,7 +47,7 @@ function render(opts: {
   );
 }
 /** The pager's markup, or null when there is none. */
-const pagerOf = (html: string) => html.match(/<nav[^>]*data-testid="players-pager"[\s\S]*?<\/nav>/)?.[0] ?? null;
+const pagerOf = (html: string) => html.match(/<nav[^>]*data-testid="list-pager"[\s\S]*?<\/nav>/)?.[0] ?? null;
 /** Every link of a piece of markup as [accessible name, href]. */
 const linksOf = (html: string) =>
   [...html.matchAll(/<a ([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attrs, body]) => [
@@ -130,11 +130,13 @@ describe("the Players pager", () => {
 
   it("an arrow switched off goes nowhere when it is pressed, and starts no loading bar", () => {
     const press = (page: number, rel: string) => {
-      const pager = expandWithHooks(PlayersPager, {
-        orgSlug: "riverside",
-        query: { q: "", club: "", added: false, page, per: 25 },
+      const pager = expandWithHooks(ListPager, {
+        label: "Pages of players",
+        page,
+        per: 25,
         total: 60,
         pages: 3,
+        hrefOf: (p: number, per: number) => `${BASE}?page=${p}&per=${per}`,
         onPaged: () => {},
       });
       const arrow = propsOf(walk(pager).find((el) => propsOf(el)["aria-label"] === rel)!);
@@ -148,7 +150,7 @@ describe("the Players pager", () => {
   });
 
   it("says the new range politely", () => {
-    expect(pagerOf(render({ rows: 25, total: 60, pages: 3 }))).toMatch(/<p[^>]*role="status"[^>]*data-testid="players-range"[^>]*>1–25 of 60</);
+    expect(pagerOf(render({ rows: 25, total: 60, pages: 3 }))).toMatch(/<p[^>]*role="status"[^>]*data-testid="list-range"[^>]*>1–25 of 60</);
   });
 
   it("writes its numbers the reader's way", () => {

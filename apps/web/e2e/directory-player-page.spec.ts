@@ -89,7 +89,7 @@ test("an organiser opens a player from a search, reads what they have done, corr
   const { pastAt, comingAt } = await seedCareer(page, orgId, [ids[29]!, ids[30]!, ids[31]!], [nameAt(30), nameAt(31), nameAt(32)]);
 
   await page.goto(`${players}?q=Player&page=2`);
-  await expect(page.getByTestId("players-range")).toHaveText("26–50 of 60");
+  await expect(page.getByTestId("list-range")).toHaveText("26–50 of 60");
   await page.getByRole("table", { name: uiEn["persons.tableLabel"] }).getByRole("link", { name: nameAt(30), exact: true }).click();
   await expect(heading(page, nameAt(30))).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(`${players}/${ids[29]}`);
@@ -140,7 +140,7 @@ test("an organiser opens a player from a search, reads what they have done, corr
   await corrected();
 
   await page.getByRole("link", { name: uiEn["directory.tab.players"], exact: true }).click();
-  await expect(page.getByTestId("players-range")).toHaveText("26–50 of 60");
+  await expect(page.getByTestId("list-range")).toHaveText("26–50 of 60");
   await expect(page.getByRole("searchbox", { name: uiEn["persons.search"] })).toHaveValue("Player");
   await expect(page.getByRole("table").getByRole("link", { name: renamed, exact: true })).toHaveCount(1);
 });

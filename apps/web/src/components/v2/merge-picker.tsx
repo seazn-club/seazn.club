@@ -9,8 +9,8 @@ import { useRouter } from "next/navigation";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
 import type { DupPerson } from "@/components/v2/duplicates-panel";
+import { LIST_SEARCH_MAX } from "@/lib/paged-list";
 import { recordLine } from "@/lib/person-words";
-import { PLAYERS_SEARCH_MAX } from "@/lib/players-list";
 import { routes } from "@/lib/routes";
 
 export interface MergePick {
@@ -69,7 +69,7 @@ export function MergePicker({ orgSlug, pick }: { orgSlug: string; pick: MergePic
             type="search"
             name="q"
             defaultValue={q}
-            maxLength={PLAYERS_SEARCH_MAX}
+            maxLength={LIST_SEARCH_MAX}
             autoComplete="off"
             enterKeyHint="search"
             aria-label={msg("persons.search")}

@@ -30,7 +30,7 @@ const seedPlayers = (orgId: string) =>
 const table = (page: Page) => page.getByRole("table", { name: uiEn["persons.tableLabel"] });
 const box = (page: Page) => page.getByRole("searchbox", { name: uiEn["persons.search"] });
 const pager = (page: Page) => page.getByRole("navigation", { name: uiEn["persons.pager.label"] });
-const range = (page: Page) => pager(page).getByTestId("players-range");
+const range = (page: Page) => pager(page).getByTestId("list-range");
 const row = (page: Page, name: string) => table(page).getByRole("row").filter({ hasText: name });
 /** The names on screen, in order. */
 const listed = (page: Page) => table(page).locator("tbody tr").evaluateAll((rows) => rows.map((r) => r.textContent!.match(/Player \d{3}/)?.[0]));
