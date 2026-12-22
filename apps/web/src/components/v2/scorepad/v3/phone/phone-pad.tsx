@@ -12,7 +12,6 @@ import { tilesForPhase } from "../tile-grid";
 import { MORE_SHEET_KEY, type ContextSlot, type ContextStripSpec, type PadPhase, type TileSpec } from "../types";
 import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, type BoardFit } from "./fit-board";
 import { InningsBoard } from "./innings-board";
-import { FOCUS_CLASS } from "./look";
 import { PhoneSheet } from "./phone-sheet";
 import { PhoneShell, type PhoneHostProps } from "./phone-shell";
 import { placeKeys, type PlacedKey } from "./place-keys";
@@ -79,17 +78,21 @@ const ROW_HEIGHT_CLASS: Record<PhoneRow["height"], string> = {
   action: "h-[var(--phone-key-action,56px)]",
 };
 
-/** The desktop tiles' own colours (`KIND_CLASS`, tile-grid.tsx): white controls, violet for the key that matters, red for a loss. */
+/** Outlines on the board's ground: the led for the keys that matter, caution for extras and a loss, a plain line for the rest. */
 const LOOK_CLASS: Record<PhoneKeyLook | "control", string> = {
-  run: "border-slate-200 bg-white text-2xl font-bold text-slate-900 active:bg-slate-100",
-  boundary: "border-violet-300 bg-violet-50 text-2xl font-bold text-violet-700 active:bg-violet-100",
-  extra: "border-slate-200 bg-white text-sm font-semibold text-slate-700 active:bg-slate-100",
-  out: "border-red-300 bg-red-50 text-lg font-bold text-red-700 active:bg-red-100",
-  plain: "border-slate-200 bg-white text-sm font-semibold text-slate-700 active:bg-slate-100",
-  control: "border-slate-300 bg-slate-100 text-sm font-semibold text-slate-700 active:bg-slate-200",
+  run: "border-[1.5px] border-phone-line font-bold leading-none",
+  boundary: "border-[1.5px] border-phone-led font-bold leading-none text-phone-led",
+  extra: "border-[1.5px] border-phone-line bg-phone-surface text-lg font-semibold leading-[1.05] text-phone-caution",
+  out: "border-[2.5px] border-phone-caution text-lg font-semibold leading-[1.05] text-phone-caution",
+  plain: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
+  control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
 };
-const KEY_CLASS = `flex min-w-0 flex-col items-center justify-center rounded-xl border-2 px-1 text-center leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_CLASS}`;
-const ROW_BUTTON_CLASS = `min-h-11 w-full break-words rounded-xl border-2 border-slate-200 bg-white px-4 text-center text-sm font-medium text-slate-700 transition-colors active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_CLASS}`;
+const KEY_CLASS = "flex min-w-0 flex-col items-center justify-center rounded-xl px-0.5 text-center font-phone transition-colors active:enabled:bg-phone-press disabled:cursor-not-allowed disabled:opacity-40";
+const ROW_CLASS = "phone-option w-full break-words text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40";
+/** The same rows in the Match menu, which keeps the house's light theme. */
+const DAY_ROW_CLASS = "min-h-11 w-full break-words rounded-xl border-2 border-slate-200 bg-white px-4 text-center text-sm font-medium text-slate-700 transition-colors active:bg-slate-100";
+/** Parts of the desktop pad, dressed for the phone by globals.css. */
+const borrowed = (part: ReactNode): ReactNode => <div className="phone-borrowed">{part}</div>;
 
 function tileLabel(tile: TileSpec, t: TFn): string {
   return tile.labelText ?? t(tile.label);
@@ -134,8 +137,8 @@ function drawBoard(board: PhoneBoardSpec["board"], frame: BoardFrame): ReactNode
 
 function SyncState({ label, attention }: PhonePadProps["sync"]): ReactNode {
   return (
-    <span data-role="v3-queue-status" className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold leading-tight">
-      <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${attention ? "animate-live-pulse bg-amber-400" : "bg-emerald-400"}`} />
+    <span data-role="v3-queue-status" className="flex min-w-0 items-center gap-1.5 text-[13px] leading-tight text-phone-line">
+      <span aria-hidden className={`h-[7px] w-[7px] shrink-0 rounded-full ${attention ? "animate-live-pulse bg-phone-caution" : "bg-phone-led"}`} />
       <span className="line-clamp-3 min-w-0">{label}</span>
     </span>
   );
@@ -187,9 +190,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     setMenuOpen(false);
     props.onOpenSheet(MORE_SHEET_KEY);
   };
-  const closeButton = (onClose: () => void, label = "pad.recording.close") => (
-    <button type="button" onClick={onClose} className={`${ROW_BUTTON_CLASS} border-dashed border-slate-300 text-slate-600`}>
-      {t(label)}
+  const closeButton = (onClose: () => void) => (
+    <button type="button" onClick={onClose} className="phone-option phone-quiet sticky bottom-0 w-full bg-phone-raised transition-colors">
+      {t("pad.recording.close")}
     </button>
   );
 
@@ -203,15 +206,15 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         props.onCloseSheet();
         tapTile(tile);
       }}
-      className={ROW_BUTTON_CLASS}
+      className={`${ROW_CLASS} flex items-center justify-between gap-2.5`}
     >
       {tileLabel(tile, t)}
-      {tileSublabel(tile, t) !== undefined && <span className="block text-xs text-slate-600">{tileSublabel(tile, t)}</span>}
+      {tileSublabel(tile, t) !== undefined && <small>{tileSublabel(tile, t)}</small>}
     </button>
   );
   // What can be tapped now comes first. What cannot is still there, so nobody has to wonder where it went.
   const more = () => (
-    <div className="flex flex-col gap-2 px-4 pb-4 pt-2">
+    <div className="flex flex-col gap-2 px-3.5 pb-3.5 pt-2">
       {placed.more.filter((tile) => tile.disabled !== true).map(moreTile)}
       {extraActions.map((extra) => (
         <button
@@ -222,30 +225,31 @@ export function PhonePad(props: PhonePadProps): ReactNode {
             props.onCloseSheet();
             props.onSelect(extra.select.slotId, extra.select.personId);
           }}
-          className={ROW_BUTTON_CLASS}
+          className={ROW_CLASS}
         >
           {extra.label}
         </button>
       ))}
       {/* The list says "nothing here yet" when it is empty, which is only true when the rows above are empty too. */}
-      {(moreActions.length > 0 || !hasMore) && props.moreList}
+      {(moreActions.length > 0 || !hasMore) && borrowed(props.moreList)}
       {placed.more.filter((tile) => tile.disabled === true).map(moreTile)}
       {closeButton(props.onCloseSheet)}
     </div>
   );
 
   // One sheet at a time. The menu is on top because only the scorer opens it, and what was open is still there when it closes.
-  const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null }) | null => {
+  const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null; day?: boolean }) | null => {
     if (menuOpen) {
       const close = () => setMenuOpen(false);
       return {
         title: t("device.scan.match"),
+        day: true,
         onDismiss: close,
         body: (
           <div className="flex flex-col gap-3 px-4 pb-4 pt-2">
             {/* A question covers the More key, and the way past it (close the innings, score by the over) can be in More. */}
             {hasMore && (asked !== null || !hasControl("more")) && (
-              <button type="button" data-key="more" onClick={openMore} className={ROW_BUTTON_CLASS}>
+              <button type="button" data-key="more" onClick={openMore} className={DAY_ROW_CLASS}>
                 {t("scorepad.skin.more")}
               </button>
             )}
@@ -253,30 +257,32 @@ export function PhonePad(props: PhonePadProps): ReactNode {
             <div data-role="v3-recording">{props.recording}</div>
             {props.menu}
             {/* The bar above stays in reach, and its Close may leave the pad. */}
-            {closeButton(close, "console.phone.hideDetails")}
+            <button type="button" onClick={close} className={`${DAY_ROW_CLASS} border-dashed border-slate-300 text-slate-600`}>
+              {t("console.phone.hideDetails")}
+            </button>
           </div>
         ),
       };
     }
     if (props.ending !== null) {
       const { title, body, answerable } = props.ending;
-      if (answerable) return { title, body, onDismiss: null };
+      if (answerable) return { title, body: borrowed(body), onDismiss: null };
       // The bar is outside the dialog, so a keyboard or a screen reader needs a way on from inside it. The prompt is still there
       // when the menu closes.
       const way = (
-        <div className="px-4 pb-4">
-          <button type="button" data-role="phone-ending-menu" onClick={() => setMenuOpen(true)} className={ROW_BUTTON_CLASS}>
+        <div className="px-3.5 pb-3.5">
+          <button type="button" data-role="phone-ending-menu" onClick={() => setMenuOpen(true)} className={ROW_CLASS}>
             {t("device.scan.match")}
           </button>
         </div>
       );
-      return { title, body: <>{body}{way}</>, onDismiss: null };
+      return { title, body: <>{borrowed(body)}{way}</>, onDismiss: null };
     }
-    if (props.choice !== null) return { ...props.choice, onDismiss: null };
-    if (props.swap !== null) return { title: openedBy(props), body: props.swap, onDismiss: props.onCloseSwap };
+    if (props.choice !== null) return { title: props.choice.title, body: borrowed(props.choice.body), onDismiss: null };
+    if (props.swap !== null) return { title: openedBy(props), body: borrowed(props.swap), onDismiss: props.onCloseSwap };
     if (props.openSheet !== null) {
       return props.guided !== null
-        ? { title: openedBy({ ...props, openSwapId: null }), body: props.guided(() => setSteps((count) => count + 1)), onDismiss: props.onCloseSheet }
+        ? { title: openedBy({ ...props, openSwapId: null }), body: borrowed(props.guided(() => setSteps((count) => count + 1))), onDismiss: props.onCloseSheet }
         : { title: t("pad.host.moreTitle"), body: more(), onDismiss: props.onCloseSheet };
     }
     if (asked !== null) {
@@ -297,17 +303,17 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       return { title: t("persons.tableLabel"), onDismiss: close, body: <PlayersSheet groups={players} picks={picks} close={closeButton(close)} /> };
     }
     if (held !== null && props.detail !== null && detailFor === held.id) {
-      return { title: t("pad.dock.title"), body: props.detail, onDismiss: () => setDetailFor(null) };
+      return { title: t("pad.dock.title"), body: borrowed(props.detail), onDismiss: () => setDetailFor(null) };
     }
     return null;
   })();
   const covered = sheet !== null;
   const refusal = props.refusal !== null && (
-    <div className="flex min-w-0 flex-1 items-center gap-2 text-sm text-amber-900">
+    <div className="flex min-w-0 flex-1 items-center gap-2 text-[13px] leading-4">
       <p data-role="v3-rejection" role="alert" className="min-w-0 flex-1 break-words">
         {props.refusal.text}
       </p>
-      <button type="button" data-testid="pad-rejection-dismiss" onClick={props.refusal.onDismiss} className={`min-h-11 shrink-0 rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-900 active:bg-amber-100 ${FOCUS_CLASS}`}>
+      <button type="button" data-testid="pad-rejection-dismiss" onClick={props.refusal.onDismiss} className="min-h-11 shrink-0 rounded-xl border-[1.5px] border-phone-caution px-3 font-phone text-base font-semibold active:bg-phone-press">
         {t("scorepad.rejection.dismiss")}
       </button>
     </div>
@@ -335,6 +341,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       key.kind === "tile"
         ? { id: key.tile.id, label: tileLabel(key.tile, t), sublabel: tileSublabel(key.tile, t), press: key.tile.disabled === true ? undefined : () => tapTile(key.tile) }
         : { id: key.id, label: t(key.label), sublabel: key.sublabelText, press: undefined };
+    // A number fills its key. Words on a key of the same look ("End of over 20") would not fit at that size.
+    const figure = key.look !== "run" && key.look !== "boundary" ? "" : face.label.length > 2 ? "text-[28px]" : "text-[length:var(--phone-key-figure,42px)]";
     return (
       <button
         key={face.id}
@@ -342,10 +350,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         data-key={face.id}
         disabled={covered || face.press === undefined}
         onClick={face.press}
-        className={`${KEY_CLASS} ${LOOK_CLASS[key.look]} ${height}`}
+        className={`${KEY_CLASS} ${LOOK_CLASS[key.look]} ${figure} ${height}`}
       >
-        <span className="line-clamp-2 max-w-full break-words">{face.label}</span>
-        {face.sublabel !== undefined && <span className="max-w-full truncate text-[11px] font-medium">{face.sublabel}</span>}
+        {/* The padding is for the tail of a "g", which the clamp would cut off. */}
+        <span className="-my-1 line-clamp-2 max-w-full break-words py-1">{face.label}</span>
+        {face.sublabel !== undefined && <span className="max-w-full truncate font-sans text-[11px] font-medium">{face.sublabel}</span>}
       </button>
     );
   };
@@ -362,52 +371,55 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       }}
     >
       <div ref={probe} aria-hidden className="pointer-events-none invisible absolute inset-x-0 bottom-[max(0px,calc(env(safe-area-inset-bottom)-0.5rem))] top-0" />
-      {/* Scrolls only when even the smallest board does not fit, so the score can always be reached. Focusable for that reason. */}
-      <div role="group" aria-label={t("pad.scorebug.strip.label")} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime-400">
-        {props.above !== null && <div ref={above} className="flex flex-col gap-2 p-2">{props.above}</div>}
-        {spec !== null && (
-          <div data-role="phone-board" className="pad-board pad-ink flex flex-1 flex-col">
-            {drawBoard(spec.board, { covered, fit, players: players === null ? null : { label: t("persons.tableLabel"), open: () => setPlayersOpen(true) } })}
+      <div className="phone-night contents">
+        {/* Scrolls only when even the smallest board does not fit, so the score can always be reached. Focusable for that reason. */}
+        <div role="group" aria-label={t("pad.scorebug.strip.label")} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phone-led">
+          {props.above !== null && <div ref={above} className="flex flex-col gap-2 p-2">{props.above}</div>}
+          {spec !== null && (
+            <div data-role="phone-board" className="flex flex-1 flex-col">
+              {drawBoard(spec.board, { covered, fit, players: players === null ? null : { label: t("persons.tableLabel"), open: () => setPlayersOpen(true) } })}
+            </div>
+          )}
+        </div>
+        {hasResult && (
+          <p ref={result} data-role="phone-result" className="shrink-0 whitespace-pre-line break-words bg-phone-raised px-3 py-2 text-center text-sm leading-6 text-phone-ink-2 first-line:font-phone first-line:text-xl first-line:font-semibold first-line:text-phone-ink">
+            {spec.result}
+          </p>
+        )}
+        <div
+          data-role="phone-last"
+          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""}` : "sr-only"}
+        >
+          {lineRefusal || (
+            <>
+              <p aria-live="polite" className="line-clamp-2 min-w-0 flex-1 break-words">
+                {props.last}
+              </p>
+              {canAddDetail && (
+                <button type="button" data-role="phone-add-detail" onClick={() => setDetailFor(held.id)} className="min-h-11 max-w-24 shrink-0 rounded-lg px-1 font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press">
+                  {t("pad.phone.addDetail")}
+                </button>
+              )}
+            </>
+          )}
+          {undoOnLine && undoKey("h-11 shrink-0 px-3")}
+        </div>
+        {rows.length > 0 && (
+          <div data-role="phone-keys" style={fitted ? keyVariables(fit) : undefined} className="flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1">
+            {rows.map((row, index) => (
+              <div key={index} data-role="phone-key-row" className="grid gap-[var(--phone-key-gap,8px)]" style={{ gridTemplateColumns: `repeat(${row.keys.length}, minmax(0, 1fr))` }}>
+                {row.keys.map((key) => drawKey(key, ROW_HEIGHT_CLASS[row.height]))}
+              </div>
+            ))}
           </div>
         )}
       </div>
-      {hasResult && (
-        <p ref={result} data-role="phone-result" className="shrink-0 whitespace-pre-line break-words bg-slate-900 px-4 py-2 text-center text-sm text-white first-line:text-base first-line:font-semibold">
-          {spec.result}
-        </p>
-      )}
-      <div
-        data-role="phone-last"
-        className={showLast ? `flex min-h-12 shrink-0 items-center gap-2 border-b px-3 py-0.5 text-sm ${lineRefusal ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white text-slate-700"}` : "sr-only"}
-      >
-        {lineRefusal || (
-          <>
-            <p aria-live="polite" className="line-clamp-2 min-w-0 flex-1 break-words">
-              {props.last}
-            </p>
-            {canAddDetail && (
-              <button type="button" data-role="phone-add-detail" onClick={() => setDetailFor(held.id)} className={`min-h-11 max-w-24 shrink-0 rounded-lg px-1 text-sm font-semibold leading-tight text-violet-700 active:bg-violet-50 ${FOCUS_CLASS}`}>
-                {t("pad.phone.addDetail")}
-              </button>
-            )}
-          </>
-        )}
-        {undoOnLine && undoKey("h-11 shrink-0 px-3")}
-      </div>
-      {rows.length > 0 && (
-        <div data-role="phone-keys" style={fitted ? keyVariables(fit) : undefined} className="flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
-          {rows.map((row, index) => (
-            <div key={index} data-role="phone-key-row" className="grid gap-[var(--phone-key-gap,8px)]" style={{ gridTemplateColumns: `repeat(${row.keys.length}, minmax(0, 1fr))` }}>
-              {row.keys.map((key) => drawKey(key, ROW_HEIGHT_CLASS[row.height]))}
-            </div>
-          ))}
-        </div>
-      )}
       {sheet !== null && (
         <PhoneSheet
           title={sheet.title}
+          day={sheet.day === true}
           onDismiss={sheet.onDismiss}
-          notice={refusal ? <div className="shrink-0 rounded-t-2xl border-b border-amber-300 bg-amber-50 px-4 py-2">{refusal}</div> : null}
+          notice={refusal ? <div className="phone-night shrink-0 rounded-t-[20px] bg-phone-raised text-phone-ink"><div className="rounded-t-[20px] bg-phone-warn px-3.5 py-2">{refusal}</div></div> : null}
         >
           {sheet.body}
         </PhoneSheet>

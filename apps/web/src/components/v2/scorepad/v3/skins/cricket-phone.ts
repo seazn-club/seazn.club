@@ -134,7 +134,7 @@ function batters(view: PadHostView, seen: Read): PhonePerson[] {
 function peopleIn(view: PadHostView, seen: Read): PhonePerson[] {
   if (inningsFidelity(seen.scoring) === "coarse") return [];
   const { bowler } = seen.people;
-  return [...batters(view, seen), ...(bowler === "" ? [] : [linesOf(view, seen).bowler(bowler)])];
+  return [...batters(view, seen), ...(bowler === "" ? [] : [{ ...linesOf(view, seen).bowler(bowler), quiet: true as const }])];
 }
 
 /** The Players sheet: both sides of the innings under way, read from the fold. An empty group is left out. */

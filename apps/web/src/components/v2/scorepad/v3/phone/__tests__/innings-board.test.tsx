@@ -33,8 +33,15 @@ describe("InningsBoard", () => {
     expect(drawn.indexOf('aria-current="true"')).toBeLessThan(drawn.indexOf("21 (34)"));
   });
 
+  it("a strip without its label keeps every ball, and a notice beside them", () => {
+    const drawn = html({ notice: "Free hit" }, { strip: "row" });
+    expect(count(drawn, 'data-role="phone-ball"')).toBe(BOARD.strip!.chips.length);
+    expect(drawn).toContain("Free hit");
+    expect(drawn).not.toContain("Over 13");
+  });
+
   it("joins the lines and drops the strip when the fit says so; a notice stays", () => {
-    const drawn = html({ notice: "Free hit" }, { linesJoined: true, strip: false });
+    const drawn = html({ notice: "Free hit" }, { linesJoined: true, strip: "off" });
     expect(count(drawn, 'data-role="phone-board-line"')).toBe(1);
     expect(drawn).toContain("Need 62 from 45 balls · Innings 2");
     expect(drawn).not.toContain("Over 13");

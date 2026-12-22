@@ -18,6 +18,8 @@ export interface PhonePerson {
   name: string;
   figures: string;
   mark?: "on" | null;
+  /** Of the other side: drawn quieter than the ones the board is about. */
+  quiet?: true;
 }
 
 export interface PhoneChip {

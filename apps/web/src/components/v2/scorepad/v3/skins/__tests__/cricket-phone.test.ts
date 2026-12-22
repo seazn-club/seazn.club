@@ -85,7 +85,7 @@ describe("the board", () => {
     expect(drawn.people).toEqual([
       { id: "H-2", name: "Bala Krishnan", figures: "4 (1)", mark: "on" },
       { id: "H-1", name: "Arjun Raman", figures: "1 (2)" },
-      { id: "A-11", name: "Dev Patel", figures: "0.3-5-0" },
+      { id: "A-11", name: "Dev Patel", figures: "0.3-5-0", quiet: true },
     ]);
     expect(drawn.lines, "no chase in a first innings; five off three balls is ten an over").toEqual(["Innings 1 · RR 10.0"]);
     expect(drawn.notice).toBeNull();

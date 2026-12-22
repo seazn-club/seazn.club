@@ -61,6 +61,20 @@
   --color-night: var(--mk-night);
   --color-night-2: var(--mk-night-2);
   --color-cream: var(--mk-cream);
+  /* The full-screen phone pad (`.phone-night` at the end of this file). */
+  --font-phone: var(--font-barlow, var(--font-geist-sans));
+  --color-phone-ground: var(--phone-ground);
+  --color-phone-surface: var(--phone-surface);
+  --color-phone-raised: var(--phone-raised);
+  --color-phone-dim: var(--phone-dim);
+  --color-phone-ink: var(--phone-ink);
+  --color-phone-ink-2: var(--phone-ink-2);
+  --color-phone-line: var(--phone-line);
+  --color-phone-rule: var(--phone-rule);
+  --color-phone-press: var(--phone-press);
+  --color-phone-led: var(--phone-led);
+  --color-phone-caution: var(--phone-caution);
+  --color-phone-warn: var(--phone-warn);
 }
 
 html,
@@ -2078,4 +2092,194 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   .ovl-sponsor-card--out {
     animation: none;
   }
+}
+
+/* ── The phone pad after dark (2026-12-21 phone pad spec, section 6) ───────
+   Below 768px the full-screen pad is one dark surface: board, keys and sheets on the sport's own board colours. Two jobs, both by
+   scope, so nothing here can reach a screen of 768px or more:
+
+   1. `--phone-*`, what the phone's own components paint with (`bg-phone-raised`, `border-phone-line`, ...). They come from
+      `--sport-*`. The three literals are the approved mockup's, for the night board; a sport with a board of its own derives them.
+   2. The platform colours that the desktop pad's sheets are written in, turned to their dark counterparts. Tailwind's utilities
+      read `var(--color-*)`, so `bg-white` inside this scope is the raised surface and `text-slate-700` is the ink.
+
+   `__tests__/contrast.test.ts` computes every pair, for every sport. */
+.phone-night {
+  color-scheme: dark;
+  --phone-ground: var(--sport-board);
+  --phone-surface: var(--sport-board-2);
+  --phone-raised: #241650;
+  --phone-dim: #0b0520b3;
+  --phone-ink: var(--sport-ink);
+  --phone-ink-2: color-mix(in srgb, var(--sport-ink) 80%, transparent);
+  --phone-line: #b7aede;
+  --phone-rule: color-mix(in srgb, var(--sport-ink) 12%, transparent);
+  --phone-press: color-mix(in srgb, var(--sport-ink) 20%, transparent);
+  --phone-led: var(--sport-led);
+  --phone-caution: var(--mk-orange);
+  --phone-warn: color-mix(in srgb, var(--phone-caution) 12%, transparent);
+  --ps-accent: var(--phone-led);
+
+  --color-white: var(--phone-raised);
+  --color-slate-50: color-mix(in srgb, var(--sport-ink) 6%, var(--phone-raised));
+  --color-slate-100: color-mix(in srgb, var(--sport-ink) 12%, var(--phone-raised));
+  --color-slate-200: var(--phone-rule);
+  --color-slate-300: var(--phone-line);
+  --color-slate-400: var(--phone-line);
+  --color-slate-500: var(--phone-line);
+  --color-slate-600: var(--phone-ink-2);
+  --color-slate-700: var(--phone-ink);
+  --color-slate-800: var(--phone-ink);
+  --color-slate-900: var(--phone-ink);
+  --color-violet-50: color-mix(in srgb, var(--sport-led) 10%, var(--phone-raised));
+  --color-violet-300: var(--phone-led);
+  --color-violet-600: var(--phone-led);
+  --color-violet-700: var(--phone-led);
+  --color-lime-400: var(--phone-led);
+  --color-red-50: var(--phone-warn);
+  --color-red-600: var(--phone-caution);
+  --color-red-700: var(--phone-caution);
+  --color-rose-500: var(--phone-caution);
+  --color-amber-50: var(--phone-warn);
+  --color-amber-100: var(--phone-press);
+  --color-amber-300: var(--phone-caution);
+  --color-amber-700: var(--phone-caution);
+  --color-amber-900: var(--phone-ink);
+}
+[data-sport-theme] .phone-night {
+  --phone-raised: color-mix(in srgb, var(--sport-ink) 5%, var(--sport-board-2));
+  --phone-dim: color-mix(in srgb, color-mix(in srgb, var(--sport-board) 50%, black) 70%, transparent);
+  --phone-line: color-mix(in srgb, var(--sport-ink) 72%, var(--sport-board));
+  --phone-caution: color-mix(in srgb, var(--sport-caution) 80%, var(--sport-ink));
+}
+
+/* One look for every answer on a dark sheet. `.phone-borrowed` holds a part of the desktop pad (its guided sheets, the lineup
+   change, the action forms, the context strip), whose own classes draw it as a card of small pills. */
+.phone-option,
+.phone-borrowed button {
+  border: 1.5px solid var(--phone-led);
+  border-radius: 12px;
+  padding: 14px;
+  font: 600 19px/1.1 var(--font-barlow, var(--font-geist-sans));
+  color: var(--phone-ink);
+}
+.phone-option:active:enabled,
+.phone-borrowed button:active:enabled {
+  background-color: var(--phone-press);
+}
+/* May not be picked, and says why: the reason must stay readable, so it is the colours that go quiet and not the whole row. */
+.phone-option[data-blocked],
+.phone-borrowed button[data-blocked] {
+  border-color: var(--phone-rule);
+  color: var(--phone-line);
+  opacity: 1;
+}
+.phone-option small,
+.phone-borrowed button[data-blocked] > span + span {
+  max-width: 50%;
+  font: 400 13px/1.2 var(--font-geist-sans);
+  text-align: right;
+  color: var(--phone-ink-2);
+}
+.phone-option[data-blocked] small,
+.phone-borrowed button[data-blocked] > span + span {
+  color: var(--phone-line);
+}
+.phone-option.phone-chosen,
+.phone-borrowed button.bg-violet-600 {
+  border-color: var(--phone-led);
+  background-color: var(--phone-led);
+  color: var(--phone-raised);
+}
+.phone-option.phone-chosen:active:enabled,
+.phone-borrowed button.bg-violet-600:active:enabled {
+  background-color: color-mix(in srgb, var(--phone-led) 80%, var(--phone-raised));
+}
+.phone-option.phone-chosen small {
+  color: var(--phone-raised);
+}
+/* The way out without an answer: words only. */
+.phone-option.phone-quiet,
+.phone-borrowed button.border-dashed:not([data-role]) {
+  border-color: transparent;
+  font-size: 18px;
+  color: var(--phone-ink-2);
+}
+
+/* The borrowed card is the sheet itself. */
+.phone-borrowed > .rounded-2xl {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+.phone-borrowed .px-4 {
+  padding-inline: 14px;
+}
+.phone-borrowed h2 {
+  font: 700 24px/1.1 var(--font-barlow, var(--font-geist-sans));
+}
+/* The step's question, under the sheet's title. */
+.phone-borrowed .mk-eyebrow {
+  font: 400 15px/1.3 var(--font-geist-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--phone-ink-2);
+}
+.phone-borrowed .mk-eyebrow::before {
+  content: none;
+}
+/* Back, beside the question. */
+.phone-borrowed .justify-between > button {
+  padding-block: 0;
+  font-size: 17px;
+}
+/* A row of pills becomes two columns, and people one, as wide as the sheet: a name is read, and may wrap. */
+.phone-borrowed .flex-wrap:has(> button) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.phone-borrowed .flex-wrap:has(> [data-candidate-id], > [data-role="context-chip"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.phone-borrowed [data-candidate-id] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+.phone-borrowed [data-role="v3-person-none"] {
+  width: 100%;
+}
+/* The engine's own actions, under the tiles listed in More. */
+.phone-borrowed > .flex-col > button {
+  text-align: left;
+}
+/* A pick that is only told, not offered. */
+.phone-borrowed [data-role="context-chip"][data-readonly="true"] {
+  border: 1.5px solid var(--phone-rule);
+  border-radius: 12px;
+  padding: 14px;
+  background-color: transparent;
+  font: 600 19px/1.1 var(--font-barlow, var(--font-geist-sans));
+  color: var(--phone-ink-2);
+}
+/* Nobody picked yet for the next ball. */
+.phone-borrowed [data-role="context-chip"].border-dashed {
+  border-color: var(--phone-line);
+  border-style: dashed;
+}
+/* Cancel stays in reach under a long list. */
+.phone-borrowed .justify-end:last-child {
+  position: sticky;
+  bottom: 0;
+  background-color: var(--phone-raised);
+}
+.phone-borrowed .justify-end:last-child > button {
+  flex: 1;
+}
+.phone-borrowed :is(input, select) {
+  border-color: var(--phone-line);
 }

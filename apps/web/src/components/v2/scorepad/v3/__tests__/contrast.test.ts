@@ -1145,3 +1145,85 @@ describe("the tones are NON-TEXT colours, and this is where that stops being a c
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// The full-screen phone pad (globals.css `.phone-night`): the board, the keys and the sheets on one dark ground. The colours are
+// read out of the scope's own declarations and worked out over every sport's palette, so a changed mix is measured as it ships.
+// ---------------------------------------------------------------------------
+describe("the phone pad's dark colours meet WCAG AA", () => {
+  type Colour = { hex: string; alpha: number };
+  const rules = parseCss(readGlobalsCss());
+  const declared = (selector: string): Record<string, string> =>
+    Object.fromEntries(
+      rules
+        .filter((rule) => rule.selector === selector)
+        .flatMap((rule) => rule.declarations.split(";"))
+        .map((line) => [line.slice(0, line.indexOf(":")).trim(), line.slice(line.indexOf(":") + 1).trim()] as const)
+        .filter(([name]) => name.startsWith("--")),
+    );
+  const NIGHT = declared(".phone-night");
+  const THEMED = declared("[data-sport-theme] .phone-night");
+  const ROOT = declared(":root");
+
+  /** A hex, a `var()`, or a `color-mix(in srgb, A n%, B)` of those: all the scope uses. Anything else throws. */
+  function work(value: string, vars: Record<string, string>): Colour {
+    const named = /^var\((--[\w-]+)(?:,.*)?\)$/.exec(value);
+    if (named) {
+      const next = vars[named[1]!];
+      if (next === undefined) throw new Error(`${named[1]} is not declared`);
+      return work(next, vars);
+    }
+    if (value === "transparent") return { hex: "#000000", alpha: 0 };
+    if (value === "black") return { hex: "#000000", alpha: 1 };
+    if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value)) return { hex: value.slice(0, 7), alpha: value.length === 9 ? parseInt(value.slice(7), 16) / 255 : 1 };
+    const mixed = /^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/.exec(value);
+    if (mixed === null) throw new Error(`cannot work out "${value}"`);
+    const [first, second, share] = [work(mixed[1]!, vars), work(mixed[3]!, vars), Number(mixed[2]) / 100];
+    if (second.alpha === 0) return { hex: first.hex, alpha: first.alpha * share };
+    return { hex: compositeOver(first.hex, share, second.hex), alpha: 1 };
+  }
+
+  const TEXT = 4.5;
+  /** Outlines of keys and answers (WCAG 1.4.11), and words of 18px semi-bold and up while a finger is on them. */
+  const SHAPE = 3;
+  /** What is drawn on what. A translucent ground lies over the one after it. */
+  const DRAWN: readonly [what: string, on: string, under: string, floor: number][] = [
+    ...["ink", "ink-2", "line", "led", "caution"].flatMap((what) => ["ground", "raised"].map((on) => [what, on, "ground", TEXT] as [string, string, string, number])),
+    ["ink", "surface", "ground", TEXT],
+    ["caution", "surface", "ground", TEXT],
+    ["raised", "led", "ground", TEXT], // the words of a chosen answer and of Confirm
+    ["ground", "ink", "ground", TEXT], // a wicket in the over strip
+    ["ink", "warn", "ground", TEXT], // a refusal on the last-tap line
+    ["ink", "warn", "raised", TEXT], // and at the top of a sheet
+    ["line", "surface", "ground", SHAPE],
+    ["ink", "press", "ground", TEXT],
+    ["ink", "press", "raised", TEXT],
+    ["led", "press", "ground", SHAPE],
+    ["caution", "press", "ground", SHAPE],
+  ];
+
+  it("in every sport", () => {
+    let checked = 0;
+    const low: string[] = [];
+    for (const [name, palette] of PALETTES) {
+      const own = name in SPORT_PALETTES;
+      const sport = Object.fromEntries(Object.entries(palette).map(([token, value]) => [`--sport-${token}`, value]));
+      const vars = { ...ROOT, ...NIGHT, ...(own ? THEMED : {}), ...sport };
+      const colour = (token: string) => work(`var(--phone-${token})`, vars);
+      const solid = (token: string, under: string) => {
+        const { hex, alpha } = colour(token);
+        return alpha === 1 ? hex : compositeOver(hex, alpha, colour(under).hex);
+      };
+      for (const [what, on, under, floor] of DRAWN) {
+        const ground = solid(on, under);
+        const { hex, alpha } = colour(what);
+        const ratio = contrastRatio(alpha === 1 ? hex : compositeOver(hex, alpha, ground), ground);
+        if (ratio < floor) low.push(`${name}: ${what} on ${on} is ${ratio.toFixed(2)}, not ${floor}`);
+        checked++;
+      }
+    }
+    expect(low).toEqual([]);
+    expect(checked).toBe(PALETTES.length * DRAWN.length);
+    expect(checked).toBeGreaterThan(100);
+  });
+});

@@ -4,6 +4,9 @@
 //
 // Tapping outside and Escape dismiss it, and dismissing records nothing. `onDismiss: null` is a question that must be answered, or
 // cancelled from its own button. Its title is then read out and not drawn, because those questions draw their own.
+//
+// Sheets are as dark as the pad (`.phone-night`, globals.css). `day` keeps the house's light theme, for the one that holds parts of
+// the page: the Match menu.
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { FOCUSABLE_SELECTOR } from "@/components/modal";
 import { NoticeOverPad, OVER_PAD, sheetTabTarget } from "./cover-page";
@@ -12,12 +15,14 @@ export function PhoneSheet({
   title,
   onDismiss,
   notice = null,
+  day = false,
   children,
 }: {
   title: string;
   onDismiss: (() => void) | null;
   /** Above everything else in the sheet, and never scrolled away: what the sheet would otherwise hide. */
   notice?: ReactNode;
+  day?: boolean;
   children: ReactNode;
 }): ReactNode {
   const hasNotice = notice !== null;
@@ -65,8 +70,8 @@ export function PhoneSheet({
   }, [opener]);
 
   return (
-    <div className="absolute inset-0 z-10 flex flex-col justify-end">
-      <div aria-hidden data-role="phone-sheet-outside" onClick={onDismiss ?? undefined} className="absolute inset-0 bg-slate-950/50" />
+    <div className={`absolute inset-0 z-10 flex flex-col justify-end ${day ? "text-[#1e1b2e]" : "phone-night"}`}>
+      <div aria-hidden data-role="phone-sheet-outside" onClick={onDismiss ?? undefined} className={`absolute inset-0 ${day ? "bg-slate-950/50" : "bg-phone-dim"}`} />
       <div
         ref={sheetRef}
         data-role="phone-sheet"
@@ -75,14 +80,13 @@ export function PhoneSheet({
         aria-label={title}
         tabIndex={-1}
         // `starting:` slides it in and leaves no transform behind. One that stayed would become the frame of anything `fixed` inside.
-        className="relative flex max-h-[min(88dvh,100%)] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none transition-transform duration-200 ease-out starting:translate-y-full motion-reduce:transition-none"
+        className="relative flex max-h-[min(88dvh,100%)] flex-col rounded-t-[20px] bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none transition-transform duration-200 ease-out starting:translate-y-full motion-reduce:transition-none"
       >
         {notice}
-        {onDismiss !== null && <h2 className="shrink-0 break-words px-4 pt-4 text-base font-semibold leading-snug text-slate-900">{title}</h2>}
-        {/* The pad's own sheets draw themselves as cards. Here the sheet is the card. */}
-        <div className="min-h-0 overflow-y-auto overscroll-contain pt-1 [&>.rounded-2xl]:rounded-none [&>.rounded-2xl]:border-0 [&>.rounded-2xl]:shadow-none">
-          {children}
-        </div>
+        {onDismiss !== null && (
+          <h2 className={`shrink-0 break-words pt-4 text-slate-900 ${day ? "px-4 text-base font-semibold leading-snug" : "px-3.5 font-phone text-2xl font-bold leading-[1.1]"}`}>{title}</h2>
+        )}
+        <div className="min-h-0 overflow-y-auto overscroll-contain pt-1">{children}</div>
       </div>
     </div>
   );

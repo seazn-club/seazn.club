@@ -3,8 +3,7 @@
 // The full-screen frame of the phone pad: a 48px bar (the way out, the sync state, the Match menu) over whatever the caller puts
 // under it. The host pages use it for the start of a match and `PhonePad` for scoring, so the bar never moves between the two.
 //
-// The bar belongs to the scoreboard, not to the controls: it takes the sport's board colours (`--sport-*`, set by an ancestor) and
-// runs into the board below it.
+// The whole frame wears the sport's board colours (`--sport-*`, set by an ancestor), as `.phone-night` in globals.css has them.
 import { useEffect, useRef, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -20,7 +19,7 @@ export interface PhoneHostProps {
 }
 
 const BAR_BUTTON_CLASS =
-  "flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-sm font-semibold transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400";
+  "flex min-h-11 min-w-12 shrink-0 items-center justify-center gap-1 rounded-lg px-2 font-phone text-base font-semibold text-phone-ink-2 transition-colors active:bg-phone-press";
 
 /** The page behind must not scroll under the frame. On the root element: `body { overflow }` does not reach the viewport here,
  *  because globals.css gives `html` an overflow of its own. */
@@ -60,18 +59,18 @@ export function PhoneShell({
     <div
       ref={frame}
       data-role="phone-pad"
-      className="fixed inset-x-0 top-0 z-50 flex h-dvh touch-manipulation select-none flex-col overflow-hidden bg-[var(--background)]"
+      className="pad-board pad-ink fixed inset-x-0 top-0 z-50 flex h-dvh touch-manipulation select-none flex-col overflow-hidden"
     >
-      <div className="pad-board pad-ink shrink-0 pt-[env(safe-area-inset-top)]">
+      <div className="phone-night shrink-0 pt-[env(safe-area-inset-top)]">
         <div className="flex h-12 items-center gap-2 px-1">
           {exit !== null && (
             <button type="button" data-role="phone-exit" onClick={exit.onExit} className={BAR_BUTTON_CLASS}>
               {exit.label}
             </button>
           )}
-          <div className={`min-w-0 flex-1 ${exit === null ? "pl-3" : ""}`}>{status}</div>
+          <div className={`flex min-w-0 flex-1 ${exit === null ? "pl-2" : "justify-center"}`}>{status}</div>
           {tally !== undefined && (
-            <span data-role="phone-tally" className="pad-led shrink-0 text-2xl font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>
+            <span data-role="phone-tally" className="shrink-0 font-phone text-2xl font-bold text-phone-led" style={{ fontVariantNumeric: "tabular-nums" }}>
               {tally}
             </span>
           )}

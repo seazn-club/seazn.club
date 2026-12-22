@@ -6,10 +6,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { resolvePool, type PoolView, type TFn } from "../context-strip";
 import type { ContextSlot } from "../types";
-import { FOCUS_CLASS } from "./look";
 import type { PhoneQuestion } from "./types";
-
-const FOOT_BUTTON_CLASS = `min-h-12 min-w-0 rounded-xl border-2 px-3 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_CLASS}`;
 
 export function QuestionSheet({
   question,
@@ -71,8 +68,8 @@ export function QuestionSheet({
   return (
     <div data-role="phone-question">
       {/* `-top-1 -mt-1`: over the sheet's own top padding, or the list shows in it. The corners are the sheet's. */}
-      <div className="sticky -top-1 z-10 -mt-1 flex flex-col gap-3 rounded-t-2xl bg-white px-4 pb-3 pt-4">
-        <h2 className="break-words text-lg font-semibold leading-snug text-slate-900">{question.title}</h2>
+      <div className="sticky -top-1 z-10 -mt-1 flex flex-col gap-2.5 rounded-t-[20px] bg-phone-raised px-3.5 pb-2.5 pt-4">
+        <h2 className="break-words font-phone text-2xl font-bold leading-[1.1]">{question.title}</h2>
         {several && (
           <div role="group" aria-label={question.title} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))` }}>
             {slots.map((slot) => (
@@ -83,17 +80,17 @@ export function QuestionSheet({
                 data-slot-id={slot.id}
                 aria-pressed={slot.id === activeId}
                 onClick={() => setActiveId(slot.id)}
-                className={`min-h-12 min-w-0 rounded-xl border-2 px-3 py-1 text-left transition-colors ${slot.id === activeId ? "border-violet-600 bg-violet-50" : "border-slate-200 bg-white active:bg-slate-100"} ${FOCUS_CLASS}`}
+                className={`min-h-[52px] min-w-0 rounded-xl border-[1.5px] px-3 py-1 text-left transition-colors active:bg-phone-press ${slot.id === activeId ? "border-phone-led bg-phone-rule" : "border-phone-line"}`}
               >
-                <span className="block truncate text-xs font-medium text-slate-600">{t(slot.label)}</span>
-                <span className="block truncate text-sm font-semibold text-slate-900">{picks[slot.id] === undefined ? "–" : nameOf(picks[slot.id]!)}</span>
+                <span className="block truncate text-[13px] leading-4 text-phone-ink-2">{t(slot.label)}</span>
+                <span className="block truncate font-phone text-lg font-semibold leading-[22px]">{picks[slot.id] === undefined ? "–" : nameOf(picks[slot.id]!)}</span>
               </button>
             ))}
           </div>
         )}
       </div>
       {active !== undefined && (
-        <ul className="flex flex-col gap-2 px-4">
+        <ul className="flex flex-col gap-2 px-3.5">
           {offered(active).map((id) => {
             const reason = active.blocked?.[id];
             const place = slots.find((slot) => picks[slot.id] === id);
@@ -105,22 +102,21 @@ export function QuestionSheet({
                   type="button"
                   data-candidate-id={id}
                   {...(confirms ? { "aria-pressed": here } : {})}
+                  data-blocked={reason !== undefined || undefined}
                   disabled={reason !== undefined}
                   onClick={reason !== undefined ? undefined : () => pick(id)}
-                  className={`flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-xl border-2 px-4 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-500 ${here ? "border-violet-600 bg-violet-50 text-violet-900" : "border-slate-200 bg-white text-slate-900 active:bg-slate-100"} ${FOCUS_CLASS}`}
+                  className={`phone-option flex w-full min-w-0 items-center justify-between gap-2.5 text-left transition-colors ${here ? "phone-chosen" : ""}`}
                 >
-                  <span className="min-w-0 break-words text-base font-medium">{nameOf(id)}</span>
-                  {note !== undefined && note !== "" && (
-                    <span className={`max-w-[45%] shrink-0 break-words text-right text-sm ${reason !== undefined ? "text-slate-600" : here ? "font-semibold" : "tabular-nums text-slate-600"}`}>{note}</span>
-                  )}
+                  <span className="min-w-0 break-words">{nameOf(id)}</span>
+                  {note !== undefined && note !== "" && <small className="shrink-0 break-words tabular-nums">{note}</small>}
                 </button>
               </li>
             );
           })}
         </ul>
       )}
-      <div className="sticky bottom-0 z-10 mt-3 flex gap-2 border-t border-slate-200 bg-white px-4 py-3">
-        <button type="button" data-role="phone-question-undo" disabled={onUndo === null} onClick={onUndo ?? undefined} className={`${FOOT_BUTTON_CLASS} flex-1 border-slate-300 bg-slate-100 text-slate-700 active:bg-slate-200`}>
+      <div className="sticky bottom-0 z-10 flex gap-2 bg-phone-raised px-3.5 py-2.5">
+        <button type="button" data-role="phone-question-undo" disabled={onUndo === null} onClick={onUndo ?? undefined} className="phone-option phone-quiet min-w-0 flex-1 transition-colors disabled:cursor-not-allowed disabled:opacity-40">
           {t("history.undo")}
         </button>
         {confirms && (
@@ -129,7 +125,7 @@ export function QuestionSheet({
             data-role="phone-question-confirm"
             disabled={slots.some(({ id }) => picks[id] === undefined)}
             onClick={() => answer(picks)}
-            className={`${FOOT_BUTTON_CLASS} flex-[2] border-violet-600 bg-violet-600 text-white active:bg-violet-700`}
+            className="phone-option phone-chosen min-w-0 flex-[2] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
           >
             {t("scorepad.action.confirm")}
           </button>
