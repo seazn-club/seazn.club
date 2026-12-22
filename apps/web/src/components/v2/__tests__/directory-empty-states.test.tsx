@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import en from "@/dictionaries/en/ui.json";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 import { ClubsTeamsList } from "@/components/v2/clubs-teams-list";
 import { OfficialsDirectoryPanel } from "@/components/v2/officials-directory-panel";
 import { PersonsPanel } from "@/components/v2/persons-panel";
@@ -38,7 +39,7 @@ const dict = en as Record<string, string>;
 const NOBODY = { orgSlug: "riverside", query: { q: "", club: "", added: false, page: 1, per: 25 }, total: 0, pages: 1, clubs: [] };
 const NO_CLUBS = { orgSlug: "riverside", query: { q: "", show: "clubs", page: 1, per: 25 }, total: 0, pages: 1, nothingYet: true } as const;
 const NO_OFFICIALS = {
-  orgSlug: "riverside", orgId: "o", query: { q: "", role: "", notInvited: false, free: "", page: 1, per: 25 }, total: 0, pages: 1, nothingYet: true,
+  orgSlug: "riverside", orgId: "o", query: { q: "", role: "", notInvited: false, free: "", page: 1, per: LIST_PER_PAGE[0] }, total: 0, pages: 1, notInvited: 0, nothingYet: true,
 };
 const EMPTY_STATES: [string, string, () => string][] = [
   ["Players", dict["persons.empty"]!, () => html(<PersonsPanel persons={[]} storageBase="" canEdit list={NOBODY} />)],

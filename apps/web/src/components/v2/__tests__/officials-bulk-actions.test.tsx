@@ -117,7 +117,7 @@ describe("Invite", () => {
   it("invites the ticked ones, and says by name who was left out and why", async () => {
     api.mockResolvedValueOnce({ sent: ["o-1"], skipped: [{ id: "o-2", reason: "no_email" }, { id: "o-3", reason: "linked" }], failed: ["o-4"] });
     const bar = mount({ ticked: PEOPLE });
-    await bar.press("Invite");
+    await bar.press("Invite 4");
     expect(api.mock.calls).toEqual([["/api/v1/orgs/org-1/officials/invites", { method: "POST", json: { official_ids: ["o-1", "o-2", "o-3", "o-4"] } }]]);
     expect(router.refresh).toHaveBeenCalledTimes(1);
     const { title, says } = bar.dialog()!;
@@ -132,16 +132,16 @@ describe("Invite", () => {
   it("says so when nobody was invited", async () => {
     api.mockResolvedValueOnce({ sent: [], skipped: [{ id: "o-1", reason: "pending" }, { id: "o-2", reason: "pending" }], failed: [] });
     const bar = mount();
-    await bar.press("Invite");
+    await bar.press("Invite 2");
     expect(bar.dialog()!.says).toMatch(/Nobody was invited\.[\s\S]*Skipped: already invited\s*Ana Ruiz, Ben Cole/);
   });
 
   it("50 at a time: with 51 ticked it is switched off and says why, and roles can still be set", () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `o-${i}`, name: `Official ${i}` }));
     const over = mount({ ticked: many(51) });
-    expect([over.button("Invite")!.props.disabled, over.button("Set roles")!.props.disabled]).toEqual([true, false]);
+    expect([over.button("Invite 51")!.props.disabled, over.button("Set roles")!.props.disabled]).toEqual([true, false]);
     expect(over.says()).toContain("Up to 50 can be invited at a time.");
     const full = mount({ ticked: many(50) });
-    expect([full.button("Invite")!.props.disabled, full.says()!.includes("Up to 50")]).toEqual([false, false]);
+    expect([full.button("Invite 50")!.props.disabled, full.says()!.includes("Up to 50")]).toEqual([false, false]);
   });
 });

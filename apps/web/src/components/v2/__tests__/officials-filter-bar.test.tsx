@@ -8,25 +8,28 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { OfficialsFilterBar } from "@/components/v2/officials-filter-bar";
 import type { OfficialsQuery } from "@/lib/officials-list";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 
 const BASE = "/o/riverside/directory/officials";
+/** A page size that is not the default, so that it is written. */
+const PER = LIST_PER_PAGE[1];
 const PAUSE = 1_000; // longer than the bar waits
 
-function mount(over: Partial<OfficialsQuery> = {}, { total = 60, roles = ["judge", "table_lead"] } = {}) {
-  const query: OfficialsQuery = { q: "", role: "", notInvited: false, free: "", page: 1, per: 25, ...over };
-  const island = renderIsland(OfficialsFilterBar, { orgSlug: "riverside", query, total, roles });
+function mount(over: Partial<OfficialsQuery> = {}, { notInvited = 7, roles = ["judge", "table_lead"] } = {}) {
+  const query: OfficialsQuery = { q: "", role: "", notInvited: false, free: "", page: 1, per: LIST_PER_PAGE[0], ...over };
+  const island = renderIsland(OfficialsFilterBar, { orgSlug: "riverside", query, notInvited, roles });
   const find = (type: string, inputType?: string) => island.tree().find((el) => el.type === type && (!inputType || propsOf(el).type === inputType));
   const change = (type: string, inputType?: string) => (value: string) =>
     (propsOf(find(type, inputType)!).onChange as (e: unknown) => void)({ target: { value } });
   return {
     island,
-    text: () => textOf(island.tree()[0]!),
     search: change("input", "search"),
     role: change("select"),
     day: change("input", "date"),
     dayShown: () => propsOf(find("input", "date")!).value,
     options: () => island.tree().filter((el) => el.type === "option").map((el) => [propsOf(el).value, textOf(el)]),
     notInvited: () => propsOf(island.tree().find((el) => "aria-pressed" in propsOf(el))!),
+    notInvitedSays: () => textOf(island.tree().find((el) => "aria-pressed" in propsOf(el))!),
   };
 }
 const went = () => [...router.push.mock.calls, ...router.replace.mock.calls].map((call) => call[0]);
@@ -44,12 +47,12 @@ afterEach(() => {
 
 describe("OfficialsFilterBar", () => {
   it("each filter keeps the others and the page size, and goes back to page 1", () => {
-    const on = { q: "ana", role: "judge", free: "2027-05-10", notInvited: true, page: 3, per: 50 };
+    const on = { q: "ana", role: "judge", free: "2027-05-10", notInvited: true, page: 3, per: PER };
     const asked: [string, (bar: ReturnType<typeof mount>) => void, string][] = [
-      ["role", (bar) => bar.role("table_lead"), `${BASE}?q=ana&role=table_lead&invited=no&free=2027-05-10&per=50`],
-      ["day", (bar) => bar.day("2027-06-01"), `${BASE}?q=ana&role=judge&invited=no&free=2027-06-01&per=50`],
-      ["not invited", (bar) => (bar.notInvited().onClick as () => void)(), `${BASE}?q=ana&role=judge&free=2027-05-10&per=50`],
-      ["search", (bar) => (bar.search("ben"), vi.advanceTimersByTime(PAUSE)), `${BASE}?q=ben&role=judge&invited=no&free=2027-05-10&per=50`],
+      ["role", (bar) => bar.role("table_lead"), `${BASE}?q=ana&role=table_lead&invited=no&free=2027-05-10&per=${PER}`],
+      ["day", (bar) => bar.day("2027-06-01"), `${BASE}?q=ana&role=judge&invited=no&free=2027-06-01&per=${PER}`],
+      ["not invited", (bar) => (bar.notInvited().onClick as () => void)(), `${BASE}?q=ana&role=judge&free=2027-05-10&per=${PER}`],
+      ["search", (bar) => (bar.search("ben"), vi.advanceTimersByTime(PAUSE)), `${BASE}?q=ben&role=judge&invited=no&free=2027-05-10&per=${PER}`],
     ];
     for (const [name, act, address] of asked) {
       router.push.mockReset();
@@ -74,7 +77,7 @@ describe("OfficialsFilterBar", () => {
     expect(mount({ role: "scorer" }).options()).toContainEqual(["scorer", "Scorer"]);
   });
 
-  it("says how many match", () => {
-    expect([mount({}, { total: 1 }).text(), mount({}, { total: 1240 }).text()].map((t) => t.match(/[\d,]+ \w+$/)?.[0])).toEqual(["1 official", "1,240 officials"]);
+  it("says how many officials are not invited, and nothing when everybody is", () => {
+    expect([mount({}, { notInvited: 1240 }).notInvitedSays(), mount({}, { notInvited: 0 }).notInvitedSays()]).toEqual(["Not invited 1,240", "Not invited"]);
   });
 });

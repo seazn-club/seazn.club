@@ -4,21 +4,25 @@
 // add one, or tick several to give them roles or invite them. Assigning somebody to a match is on the schedule's own Officials tab.
 //
 // `officials` is ONE page of the list, picked by the address (lib/officials-list.ts).
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown } from "lucide-react";
 import { MarksSummaryBlock } from "@/components/officials/marks-summary-block";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { Modal } from "@/components/modal";
+import { ActionMenu } from "@/components/ui/action-menu";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import Link from "@/components/ui/console-link";
 import { UpgradeGate } from "@/components/upgrade-gate";
+import { ListHeader } from "@/components/v2/list-header";
 import { ListPager, usePageTurn } from "@/components/v2/list-pager";
 import { OfficialsBulkActions } from "@/components/v2/officials-bulk-actions";
 import { OfficialsFilterBar } from "@/components/v2/officials-filter-bar";
 import { OfficialAvatar, OfficialInviteForm, RoleChipPicker } from "@/components/v2/officials-shared";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
+import { fmtPublicDate } from "@/lib/format";
 import { ALL_OFFICIAL_ROLES, usableOfficialRoles } from "@/lib/official-roles";
 import { officialsHref, type OfficialsQuery } from "@/lib/officials-list";
+import { routes } from "@/lib/routes";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 
 export interface DirectoryOfficial {
@@ -30,7 +34,11 @@ export interface DirectoryOfficial {
   email: string | null;
   max_per_day: number | null;
   claimed: boolean;
-  invite_pending: boolean;
+  /** The next day they blocked, YYYY-MM-DD. */
+  blockedOn: string | null;
+  /** The day their open invite was sent; null when none is open. */
+  invitedOn: string | null;
+  next: { matches: number; competition: string; competitionSlug: string; divisionSlug: string } | null;
 }
 
 /** Where the rows sit in the whole list. */
@@ -42,17 +50,21 @@ export interface OfficialsListPosition {
   /** Everyone who matches, on every page. */
   total: number;
   pages: number;
+  /** How many of the organisation's officials have neither a login nor an open invite, whatever the list is filtered by. */
+  notInvited: number;
   /** The organisation has no officials at all. */
   nothingYet: boolean;
 }
 
-type RowMode = "invite" | "roles" | "marks";
+type Ask = "invite" | "roles" | "marks";
+type Dialog = { ask: "add" } | { ask: Ask; official: DirectoryOfficial };
 
-/** Under `sm` there are no columns: the tick, the name with the login beside it, then the roles and the limit below the name. One copy of
- *  every row at every width. A viewer's first column is empty, so the rest keep their places. */
-const ROW = "max-sm:grid max-sm:items-start max-sm:px-3 max-sm:pb-3 max-sm:pt-1";
-const CELL = "max-sm:block max-sm:min-w-0 max-sm:p-0 [overflow-wrap:anywhere]";
-const NAME = "flex min-h-11 w-fit max-w-full items-center gap-2 text-left font-medium text-slate-800";
+/** Under `md` there are no columns: the tick, the name with Invite and the menu beside it, then the roles and what else there is to say, a line
+ *  each. One copy of every row at every width. A viewer's first column is empty, so the rest keep their places. */
+const ROW = "max-md:grid max-md:items-center max-md:px-3 max-md:py-2";
+const CELL = "max-md:block max-md:min-w-0 max-md:p-0 md:max-lg:px-2 [overflow-wrap:anywhere]";
+const LINE = `${CELL} max-md:col-start-2 max-md:-col-end-1 max-md:pt-1`;
+const HEAD = "max-md:hidden md:max-lg:px-2";
 
 export function OfficialsDirectoryPanel({
   officials,
@@ -72,14 +84,16 @@ export function OfficialsDirectoryPanel({
   list: OfficialsListPosition;
 }) {
   const msg = useMsg();
+  const plural = useMsgPlural();
+  const locale = useLocaleOrDefault();
   const router = useRouter();
+  const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
   const [paywall, setPaywall] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [adding, setAdding] = useState(false);
   /** The name of the official just added, who is often on another page of the list. */
   const [added, setAdded] = useState<string | null>(null);
-  const [open, setOpen] = useState<{ id: string; mode: RowMode | null } | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
   const [ticks, setTicks] = useState<readonly string[]>([]);
 
   // Ticks are for the results on screen: other results, no ticks, and coming back does not bring them back.
@@ -90,11 +104,17 @@ export function OfficialsDirectoryPanel({
     setTicks([]);
   }
 
-  const { orgSlug, orgId, query, total, pages, nothingYet } = list;
+  const { orgSlug, orgId, query, total, pages, notInvited, nothingYet } = list;
   const address = officialsHref(orgSlug, query);
   const { listTop, onPaged } = usePageTurn(officials, address);
   const allTicked = officials.length > 0 && ticks.length === officials.length;
   const tick = (id: string) => setTicks(ticks.includes(id) ? ticks.filter((t) => t !== id) : [...ticks, id]);
+
+  const show = (next: Dialog | null) => {
+    setError(null);
+    setPaywall(null);
+    setDialog(next);
+  };
 
   /** One write at a time. A plan limit shows the way to a bigger plan, any other refusal the server's own words. */
   async function write(work: () => Promise<unknown>) {
@@ -113,145 +133,69 @@ export function OfficialsDirectoryPanel({
     }
   }
 
+  const add = (display_name: string, role_keys: string[]) =>
+    write(async () => {
+      await apiV1("/api/v1/officials", { method: "POST", json: { display_name, role_keys } });
+      setDialog(null);
+      setAdded(display_name);
+    });
+
+  const saveRoles = (id: string, role_keys: string[]) =>
+    write(async () => {
+      await apiV1(`/api/v1/officials/${id}`, { method: "PATCH", json: { role_keys } });
+      setDialog(null);
+    });
+
+  async function remove(o: DirectoryOfficial) {
+    const sure = await confirm({
+      title: msg("officials.deleteTitle", { name: o.display_name }),
+      body: msg("officials.deleteBody"),
+      confirmLabel: msg("officials.deleteLabel"),
+      tone: "danger",
+    });
+    if (sure) await write(() => apiV1(`/api/v1/officials/${o.id}`, { method: "DELETE" }));
+  }
+
+  // Where it is read: in the dialog that asked, or above the list.
+  const refusal = (paywall || error) && (
+    <div role="alert">
+      {paywall ? (
+        <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />
+      ) : (
+        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 [overflow-wrap:anywhere]">{error}</p>
+      )}
+    </div>
+  );
   return (
-    <div>
-      <div className="space-y-4">
-        {canEdit && (
-          <button
-            type="button"
-            className={`btn min-h-11 ${adding ? "" : "btn-primary"}`}
-            disabled={busy}
-            aria-expanded={adding}
-            onClick={() => {
-              setAdding(!adding);
-              setAdded(null);
-            }}
+    <div className="flex flex-col gap-3">
+      <ListHeader
+        title={msg("officials.heading")}
+        count={plural("officials.list.count", total, { count: total.toLocaleString(locale) })}
+        actions={canEdit ? [{ label: msg("officials.add"), testId: "official-add", disabled: busy, onSelect: () => show({ ask: "add" }) }] : []}
+      />
+
+      {!dialog && refusal}
+      {added && (
+        <p
+          role="status"
+          data-testid="official-added"
+          className="flex flex-wrap items-center gap-x-3 rounded-md bg-emerald-50 px-3 text-sm text-emerald-800"
+        >
+          <span className="min-w-0 py-2 [overflow-wrap:anywhere]">{msg("officials.list.added", { name: added })}</span>
+          <Link
+            href={officialsHref(orgSlug, { q: added })}
+            scroll={false}
+            className="inline-flex min-h-11 items-center font-medium underline underline-offset-2"
           >
-            {msg("officials.list.new")}
-          </button>
-        )}
-        {canEdit && adding && (
-          <AddOfficial
-            busy={busy}
-            rolesMultiAllowed={rolesMultiAllowed}
-            viewerPlan={viewerPlan}
-            onCancel={() => setAdding(false)}
-            onAdd={(display_name, role_keys) =>
-              write(async () => {
-                await apiV1("/api/v1/officials", { method: "POST", json: { display_name, role_keys } });
-                setAdding(false);
-                setAdded(display_name);
-              })
-            }
-          />
-        )}
+            {msg("officials.list.added.open")}
+          </Link>
+        </p>
+      )}
 
-        {paywall && <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />}
-        {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-        {added && (
-          <p
-            role="status"
-            data-testid="official-added"
-            className="flex flex-wrap items-center gap-x-3 rounded-md bg-emerald-50 px-3 text-sm text-emerald-800"
-          >
-            <span className="min-w-0 py-2 [overflow-wrap:anywhere]">{msg("officials.list.added", { name: added })}</span>
-            <Link
-              href={officialsHref(orgSlug, { q: added })}
-              scroll={false}
-              className="inline-flex min-h-11 items-center font-medium underline underline-offset-2"
-            >
-              {msg("officials.list.added.open")}
-            </Link>
-          </p>
-        )}
+      {/* Nobody at all: there is nobody to search. */}
+      {!nothingYet && <OfficialsFilterBar orgSlug={orgSlug} query={query} notInvited={notInvited} roles={rolesInUse} />}
 
-        {/* Nobody at all: there is nobody to search. */}
-        {!nothingYet && <OfficialsFilterBar orgSlug={orgSlug} query={query} total={total} roles={rolesInUse} />}
-
-        {/* `scroll-mt`: clear of the sticky top bar. */}
-        <section ref={listTop} className="card scroll-mt-20 overflow-hidden">
-          {total === 0 ? (
-            <NobodyListed orgSlug={orgSlug} query={query} nothingYet={nothingYet} />
-          ) : (
-            <>
-              {canEdit && (
-                <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 pl-3 pr-4 text-sm text-slate-700">
-                  <span className="grid h-11 w-8 shrink-0 place-items-center">
-                    <input
-                      type="checkbox"
-                      data-testid="tick-page"
-                      className="h-5 w-5 accent-purple-600"
-                      checked={allTicked}
-                      ref={(box) => {
-                        if (box) box.indeterminate = ticks.length > 0 && !allTicked;
-                      }}
-                      onChange={() => setTicks(allTicked ? [] : officials.map((o) => o.id))}
-                    />
-                  </span>
-                  {msg("officials.list.tickPage")}
-                </label>
-              )}
-              <table aria-label={msg("officials.heading")} className="table max-sm:block sm:table-fixed">
-                <thead className="max-sm:hidden">
-                  <tr>
-                    {canEdit && (
-                      <th className="w-14">
-                        <span className="sr-only">{msg("officials.list.col.tick")}</span>
-                      </th>
-                    )}
-                    <th className="w-[38%]">{msg("officials.list.col.official")}</th>
-                    <th>{msg("officials.roles")}</th>
-                    <th className="w-1/6">{msg("officials.list.col.limit")}</th>
-                    <th className="w-1/6">{msg("officials.list.col.login")}</th>
-                  </tr>
-                </thead>
-                {officials.map((o) => {
-                  const opened = open?.id === o.id;
-                  return (
-                    // A body of its own, so that a row and what opens under it are one thing.
-                    <tbody key={o.id} data-testid="official-row" className="max-sm:block">
-                      <OfficialRow
-                        official={o}
-                        ticked={ticks.includes(o.id)}
-                        opened={opened}
-                        onTick={canEdit ? () => tick(o.id) : null}
-                        onOpen={() => setOpen(opened ? null : { id: o.id, mode: null })}
-                      />
-                      {canEdit && opened && (
-                        <tr className="border-t-0 max-sm:block max-sm:px-3 max-sm:pb-3">
-                          <td colSpan={5} className="max-sm:block max-sm:p-0">
-                            <OfficialActions
-                              key={o.id}
-                              official={o}
-                              mode={open.mode}
-                              busy={busy}
-                              rolesMultiAllowed={rolesMultiAllowed}
-                              viewerPlan={viewerPlan}
-                              onMode={(mode) => setOpen({ id: o.id, mode })}
-                              write={write}
-                            />
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  );
-                })}
-              </table>
-            </>
-          )}
-          <ListPager
-            label={msg("officials.list.pager")}
-            page={query.page}
-            per={query.per}
-            total={total}
-            pages={pages}
-            hrefOf={(page, per) => officialsHref(orgSlug, { ...query, page, per })}
-            onPaged={onPaged}
-          />
-        </section>
-      </div>
-
-      {/* Outside the list's card, whose corners cut off anything stuck to the window. */}
+      {/* From `md` it is a bar above the table. On a phone it is the last thing here, stuck to the bottom of the window until the list ends. */}
       {canEdit && (
         <OfficialsBulkActions
           orgId={orgId}
@@ -261,6 +205,96 @@ export function OfficialsDirectoryPanel({
           rolesMultiAllowed={rolesMultiAllowed}
           viewerPlan={viewerPlan}
           onClear={() => setTicks([])}
+        />
+      )}
+
+      {/* `scroll-mt`: clear of the sticky top bar. Not `overflow-hidden`, which would cut off the last rows' menus. */}
+      <section ref={listTop} className="card scroll-mt-20 pb-1">
+        {total === 0 ? (
+          <NobodyListed orgSlug={orgSlug} query={query} nothingYet={nothingYet} />
+        ) : (
+          <table aria-label={msg("officials.heading")} className="table max-md:block md:table-fixed">
+            <thead className={`bg-transparent ${canEdit ? "max-md:block" : "max-md:hidden"}`}>
+              <tr className="max-md:block max-md:px-3">
+                {canEdit && (
+                  <th className="w-10 max-md:block max-md:w-auto max-md:p-0 md:max-lg:px-2 lg:w-14">
+                    <label className="flex min-h-11 w-fit cursor-pointer items-center text-sm font-normal normal-case tracking-normal text-slate-700">
+                      <span className="grid w-10 shrink-0 place-items-center max-md:place-items-start md:w-5">
+                        <input
+                          type="checkbox"
+                          data-testid="tick-page"
+                          className="h-5 w-5 accent-purple-600"
+                          checked={allTicked}
+                          ref={(box) => {
+                            if (box) box.indeterminate = ticks.length > 0 && !allTicked;
+                          }}
+                          onChange={() => setTicks(allTicked ? [] : officials.map((o) => o.id))}
+                        />
+                      </span>
+                      <span className="md:sr-only">{msg("officials.list.tickPage")}</span>
+                    </label>
+                  </th>
+                )}
+                <th className={HEAD}>{msg("officials.list.col.official")}</th>
+                <th className={HEAD}>{msg("officials.roles")}</th>
+                <th className={`${HEAD} w-[4.25rem] lg:w-20`}>{msg("officials.list.col.limit")}</th>
+                <th className={`${HEAD} w-[7.75rem] lg:w-44`}>{msg("officials.list.col.availability")}</th>
+                <th className={`${HEAD} w-[7.75rem] lg:w-52`}>{msg("officials.list.col.next")}</th>
+                <th className={`${HEAD} w-28 lg:w-36`}>{msg("officials.list.col.login")}</th>
+                {canEdit && (
+                  <th className={`${HEAD} w-12 lg:w-16`}>
+                    <span className="sr-only">{msg("officials.list.col.actions")}</span>
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="max-md:block">
+              {officials.map((o) => (
+                <OfficialRow
+                  key={o.id}
+                  official={o}
+                  orgSlug={orgSlug}
+                  ticked={ticks.includes(o.id)}
+                  busy={busy}
+                  editor={canEdit ? { tick: () => tick(o.id), ask: (ask) => show({ ask, official: o }), remove: () => remove(o) } : null}
+                />
+              ))}
+            </tbody>
+          </table>
+        )}
+        <ListPager
+          label={msg("officials.list.pager")}
+          page={query.page}
+          per={query.per}
+          total={total}
+          pages={pages}
+          hrefOf={(page, per) => officialsHref(orgSlug, { ...query, page, per })}
+          onPaged={onPaged}
+        />
+      </section>
+
+      {dialog?.ask === "add" && (
+        <AddOfficial
+          busy={busy}
+          refusal={refusal}
+          rolesMultiAllowed={rolesMultiAllowed}
+          viewerPlan={viewerPlan}
+          onAdd={add}
+          onClose={() => show(null)}
+        />
+      )}
+      {/* Here and not in the row: an official just invited can leave the list while their link is still being copied. */}
+      {dialog && dialog.ask !== "add" && (
+        <OfficialDialog
+          key={`${dialog.ask}-${dialog.official.id}`}
+          ask={dialog.ask}
+          official={dialog.official}
+          busy={busy}
+          refusal={refusal}
+          rolesMultiAllowed={rolesMultiAllowed}
+          viewerPlan={viewerPlan}
+          onSaveRoles={(roles) => saveRoles(dialog.official.id, roles)}
+          onClose={() => show(null)}
         />
       )}
     </div>
@@ -294,187 +328,202 @@ function NobodyListed({ orgSlug, query, nothingYet }: { orgSlug: string; query: 
 
 function OfficialRow({
   official: o,
+  orgSlug,
   ticked,
-  opened,
-  onTick,
-  onOpen,
+  busy,
+  editor,
 }: {
   official: DirectoryOfficial;
+  orgSlug: string;
   ticked: boolean;
-  opened: boolean;
-  /** Null for a viewer, whose rows neither tick nor open. */
-  onTick: (() => void) | null;
-  onOpen: () => void;
+  busy: boolean;
+  /** Null for a viewer, whose rows neither tick nor do anything. */
+  editor: { tick: () => void; ask: (ask: Ask) => void; remove: () => Promise<void> } | null;
 }) {
   const msg = useMsg();
   const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
-  const who = (
-    <>
-      <OfficialAvatar name={o.display_name} size="sm" />
-      <span className="min-w-0">{o.display_name}</span>
-    </>
-  );
+  /** A day of the calendar, which is the same day whatever the reader's clock says. */
+  const day = (ymd: string, options?: Intl.DateTimeFormatOptions) => fmtPublicDate(locale, "UTC", `${ymd}T12:00:00Z`, options);
+  const limit = o.max_per_day?.toLocaleString(locale) ?? null;
+  // The row's own button; everybody else who can be invited has it in the menu.
+  const inviteHere = editor !== null && !o.claimed && o.invitedOn === null && o.email !== null;
   return (
-    <tr className={`${ROW} ${onTick ? "max-sm:grid-cols-[2.5rem_minmax(0,1fr)_auto]" : "max-sm:grid-cols-[0_minmax(0,1fr)_auto]"}`}>
-      {onTick && (
-        <td className="max-sm:block max-sm:p-0">
-          <label className="grid min-h-11 w-8 cursor-pointer place-items-center max-sm:w-10 max-sm:place-items-[center_start]">
+    <tr
+      data-testid="official-row"
+      className={`${ROW} ${editor ? "max-md:grid-cols-[2.5rem_minmax(0,1fr)_auto_auto]" : "max-md:grid-cols-[0_minmax(0,1fr)_auto_auto]"} ${
+        ticked ? "bg-purple-50 shadow-[inset_3px_0_0_var(--color-purple-600)]" : "bg-transparent"
+      }`}
+    >
+      {editor && (
+        <td className="max-md:block max-md:p-0 md:max-lg:px-2">
+          <label className="grid min-h-11 w-10 cursor-pointer place-items-center max-md:place-items-[center_start] md:w-5">
             <input
               type="checkbox"
               className="h-5 w-5 accent-purple-600"
               aria-label={msg("officials.list.tick", { name: o.display_name })}
               checked={ticked}
-              onChange={onTick}
+              onChange={editor.tick}
             />
           </label>
         </td>
       )}
-      <td className={`${CELL} max-sm:col-start-2 max-sm:row-start-1`}>
-        {onTick ? (
-          <button type="button" className={`${NAME} hover:text-purple-700 hover:underline`} aria-expanded={opened} onClick={onOpen}>
-            {who}
-            <ChevronDown aria-hidden className={`h-4 w-4 shrink-0 text-slate-500 transition ${opened ? "rotate-180" : ""}`} />
-          </button>
-        ) : (
-          <span className={NAME}>{who}</span>
-        )}
-        {onTick && o.email && <p className="pb-1 pl-8 text-xs text-slate-500">{o.email}</p>}
+      <td className={`${CELL} max-md:col-start-2 max-md:row-start-1`}>
+        <span className="flex min-h-11 items-center gap-2 font-medium text-slate-800">
+          <span className="shrink-0 max-lg:hidden">
+            <OfficialAvatar name={o.display_name} size="sm" />
+          </span>
+          <span className="min-w-0">{o.display_name}</span>
+        </span>
       </td>
-      <td className={`${CELL} max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-2`}>
+      <td className={`${LINE} max-md:row-start-2 max-md:pt-0`}>
         <span className="flex flex-wrap items-center gap-1">
           {o.role_keys.map((role) => (
-            <Chip key={role} className="bg-slate-100 capitalize text-slate-600">
+            <Chip key={role} className="border-purple-200 bg-purple-50 capitalize text-purple-700">
               {role.replace(/_/g, " ")}
             </Chip>
           ))}
-          {o.entrant_id && <Chip className="bg-violet-50 text-violet-700">{msg("officials.teamRef")}</Chip>}
+          {o.entrant_id && <Chip className="border-slate-200 bg-white text-slate-600">{msg("officials.teamRef")}</Chip>}
         </span>
       </td>
-      <td className={o.max_per_day === null ? "max-sm:hidden" : `${CELL} max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-3 max-sm:pt-1`}>
-        {o.max_per_day === null ? "—" : plural("officials.list.limit", o.max_per_day, { count: o.max_per_day.toLocaleString(locale) })}
-      </td>
-      <td className={`${CELL} max-sm:col-start-3 max-sm:row-start-1 max-sm:pl-2 max-sm:pt-3 ${o.claimed || o.invite_pending ? "" : "max-sm:hidden"}`}>
-        {o.claimed ? (
-          <Chip className="bg-lime-100 text-lime-800">{msg("officials.linked")}</Chip>
-        ) : o.invite_pending ? (
-          <Chip className="bg-amber-50 text-amber-800">{msg("officials.invited")}</Chip>
+      {/* On a phone a row says the one that matters more: the day they cannot come, otherwise how many matches they take. */}
+      <td className={`${LINE} max-md:row-start-3 ${limit === null || o.blockedOn ? "max-md:hidden" : ""}`}>
+        {limit === null ? (
+          <span className="text-slate-500">{msg("officials.list.noLimit")}</span>
         ) : (
-          <span className="text-slate-500">{msg("officials.list.filter.notInvited")}</span>
+          <>
+            <span className="md:hidden">{msg("officials.list.limit", { count: limit })}</span>
+            <span className="tabular-nums max-md:hidden">{limit}</span>
+          </>
         )}
       </td>
+      <td className={`${LINE} max-md:row-start-3 ${o.blockedOn ? "" : "max-md:hidden"}`}>
+        {o.blockedOn ? (
+          <Chip className="border-amber-200 bg-amber-50 text-amber-800">{msg("officials.list.blocked", { day: day(o.blockedOn) })}</Chip>
+        ) : (
+          <span className="text-slate-500">{msg("officials.list.notBlocked")}</span>
+        )}
+      </td>
+      <td className={`${LINE} max-md:row-start-4 ${o.next ? "" : "max-md:hidden"}`}>
+        {o.next ? (
+          <Link
+            href={routes.divisionSchedule(orgSlug, o.next.competitionSlug, o.next.divisionSlug)}
+            className="text-purple-700 underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
+          >
+            {plural("officials.list.next", o.next.matches, { count: o.next.matches.toLocaleString(locale), competition: o.next.competition })}
+          </Link>
+        ) : (
+          <span className="text-slate-500">{msg("officials.list.next.none")}</span>
+        )}
+      </td>
+      <td className={inviteHere ? `${CELL} max-md:col-start-3 max-md:row-start-1 max-md:pl-2` : `${LINE} max-md:row-start-5`}>
+        {inviteHere ? (
+          <button type="button" className="btn btn-ghost min-h-11 md:max-lg:px-2" disabled={busy} onClick={() => editor.ask("invite")}>
+            {msg("officials.invite")}
+          </button>
+        ) : o.claimed ? (
+          <Chip className="border-emerald-200 bg-emerald-50 text-emerald-800">{msg("officials.linked")}</Chip>
+        ) : o.invitedOn ? (
+          <Chip className="border-amber-200 bg-amber-50 text-amber-800">
+            {msg("officials.list.login.invited", { day: day(o.invitedOn, { day: "numeric", month: "short" }) })}
+          </Chip>
+        ) : (
+          // Only an editor's page knows whether an email is saved.
+          <span className="text-slate-500">{msg(editor ? "officials.list.login.noEmail" : "officials.list.filter.notInvited")}</span>
+        )}
+      </td>
+      {editor && (
+        <td className="max-md:col-start-4 max-md:row-start-1 max-md:block max-md:p-0 md:px-0">
+          <ActionMenu
+            testId="official-menu"
+            label={msg("venues.menu.actionsFor", { name: o.display_name })}
+            items={[
+              ...(o.claimed || inviteHere ? [] : [{ id: "invite", label: msg("officials.invite"), onSelect: () => editor.ask("invite") }]),
+              { id: "roles", label: msg("officials.editRoles"), onSelect: () => editor.ask("roles") },
+              { id: "marks", label: msg("marks.summary.view"), onSelect: () => editor.ask("marks") },
+              { id: "delete", label: msg("officials.delete"), onSelect: editor.remove, tone: "danger", disabled: busy },
+            ]}
+          />
+        </td>
+      )}
     </tr>
   );
 }
 
 const Chip = ({ className, children }: { className: string; children: ReactNode }) => (
-  <span className={`inline-block rounded px-1.5 py-0.5 text-xs ${className}`}>{children}</span>
+  <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${className}`}>{children}</span>
 );
 
-/** What opens under an official's row: everything that is done to one official, and the form or the marks that one of them shows. */
-function OfficialActions({
+/** One official's invite, roles or marks. */
+function OfficialDialog({
+  ask,
   official: o,
-  mode,
   busy,
+  refusal,
   rolesMultiAllowed,
   viewerPlan,
-  onMode,
-  write,
+  onSaveRoles,
+  onClose,
 }: {
+  ask: Ask;
   official: DirectoryOfficial;
-  mode: RowMode | null;
   busy: boolean;
+  refusal: ReactNode;
   rolesMultiAllowed: boolean;
   viewerPlan: ViewerPlan;
-  onMode: (mode: RowMode | null) => void;
-  write: (work: () => Promise<unknown>) => Promise<void>;
+  onSaveRoles: (roles: string[]) => Promise<void>;
+  onClose: () => void;
 }) {
   const msg = useMsg();
-  const confirm = useConfirm();
   const [roles, setRoles] = useState<string[]>(o.role_keys);
-
-  async function remove() {
-    const sure = await confirm({
-      title: msg("officials.deleteTitle", { name: o.display_name }),
-      body: msg("officials.deleteBody"),
-      confirmLabel: msg("officials.deleteLabel"),
-      tone: "danger",
-    });
-    if (sure) await write(() => apiV1(`/api/v1/officials/${o.id}`, { method: "DELETE" }));
-  }
-
-  const saveRoles = () =>
-    write(async () => {
-      await apiV1(`/api/v1/officials/${o.id}`, { method: "PATCH", json: { role_keys: roles } });
-      onMode(null);
-    });
-
-  const actions: [RowMode, string][] = [
-    ...(o.claimed ? [] : [["invite", msg("officials.invite")] as [RowMode, string]]),
-    ["roles", msg("officials.editRoles")],
-    ["marks", msg("marks.summary.view")],
-  ];
   return (
-    <div className="space-y-3 rounded-lg bg-slate-50 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {actions.map(([which, label]) => (
-          <button
-            key={which}
-            type="button"
-            className="btn btn-ghost min-h-11"
-            aria-pressed={mode === which}
-            disabled={busy}
-            onClick={() => {
-              setRoles(o.role_keys);
-              onMode(mode === which ? null : which);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-        <button type="button" className="btn btn-danger ml-auto min-h-11" disabled={busy} onClick={remove}>
-          {msg("officials.delete")}
-        </button>
-      </div>
-      {mode === "marks" && <MarksSummaryBlock officialId={o.id} viewerPlan={viewerPlan} />}
-      {mode === "invite" && <OfficialInviteForm officialId={o.id} initialEmail={o.email} onClose={() => onMode(null)} />}
-      {mode === "roles" && (
-        <div className="space-y-3">
-          <RoleChipPicker
-            value={roles}
-            onChange={setRoles}
-            suggestions={ALL_OFFICIAL_ROLES}
-            multiAllowed={rolesMultiAllowed}
-            viewerPlan={viewerPlan}
-          />
-          <div className="flex items-center gap-2">
-            <button type="button" className="btn btn-primary min-h-11" disabled={busy || roles.length === 0} onClick={saveRoles}>
-              {msg("officials.saveRoles")}
-            </button>
-            <button type="button" className="btn btn-ghost min-h-11" onClick={() => onMode(null)}>
+    <Modal
+      title={msg(`officials.list.${ask}.title`, { name: o.display_name })}
+      closeLabel={msg("sheets.close")}
+      closeSize="lg"
+      onClose={onClose}
+      footer={
+        ask === "roles" && (
+          <>
+            <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
               {msg("officials.cancel")}
             </button>
-          </div>
-        </div>
-      )}
-    </div>
+            <button type="button" className="btn btn-primary min-h-11" disabled={busy || roles.length === 0} onClick={() => onSaveRoles(roles)}>
+              {msg("officials.saveRoles")}
+            </button>
+          </>
+        )
+      }
+    >
+      <div className="space-y-3" data-testid={`official-${ask}`}>
+        {ask === "marks" && <MarksSummaryBlock officialId={o.id} viewerPlan={viewerPlan} />}
+        {ask === "invite" && <OfficialInviteForm officialId={o.id} initialEmail={o.email} onClose={onClose} />}
+        {ask === "roles" && (
+          <RoleChipPicker value={roles} onChange={setRoles} suggestions={ALL_OFFICIAL_ROLES} multiAllowed={rolesMultiAllowed} viewerPlan={viewerPlan} />
+        )}
+        {refusal}
+      </div>
+    </Modal>
   );
 }
 
 function AddOfficial({
   busy,
+  refusal,
   rolesMultiAllowed,
   viewerPlan,
   onAdd,
-  onCancel,
+  onClose,
 }: {
   busy: boolean;
+  refusal: ReactNode;
   rolesMultiAllowed: boolean;
   viewerPlan: ViewerPlan;
   onAdd: (name: string, roles: string[]) => void;
-  onCancel: () => void;
+  onClose: () => void;
 }) {
   const msg = useMsg();
+  const formId = useId();
   const [name, setName] = useState("");
   const [roles, setRoles] = useState<string[]>(["referee"]);
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -482,31 +531,40 @@ function AddOfficial({
     if (name.trim()) onAdd(name.trim(), roles);
   }
   return (
-    <form className="card space-y-3 p-4" data-testid="official-add-form" onSubmit={submit}>
-      <h2 className="text-sm font-semibold text-slate-900">{msg("officials.addTitle")}</h2>
-      <div>
-        <label className="label" htmlFor="off-add-name">
-          {msg("officials.name")}
-        </label>
-        <input
-          id="off-add-name"
-          className="input h-11 w-full sm:max-w-xs"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={200}
-          autoFocus
-          required
-        />
-      </div>
-      <RoleChipPicker value={roles} onChange={setRoles} suggestions={ALL_OFFICIAL_ROLES} multiAllowed={rolesMultiAllowed} viewerPlan={viewerPlan} />
-      <div className="flex items-center gap-2">
-        <button type="submit" className="btn btn-primary min-h-11" disabled={busy || !name.trim()}>
-          {msg("officials.add")}
-        </button>
-        <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={onCancel}>
-          {msg("officials.cancel")}
-        </button>
-      </div>
-    </form>
+    <Modal
+      title={msg("officials.addTitle")}
+      closeLabel={msg("sheets.close")}
+      closeSize="lg"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
+            {msg("officials.cancel")}
+          </button>
+          <button type="submit" form={formId} className="btn btn-primary min-h-11" disabled={busy || !name.trim()}>
+            {msg("officials.add")}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} className="space-y-3" data-testid="official-add-form" onSubmit={submit}>
+        <div>
+          <label className="label" htmlFor="off-add-name">
+            {msg("officials.name")}
+          </label>
+          <input
+            id="off-add-name"
+            className="input h-11 w-full"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={200}
+            autoFocus
+            required
+          />
+        </div>
+        <RoleChipPicker value={roles} onChange={setRoles} suggestions={ALL_OFFICIAL_ROLES} multiAllowed={rolesMultiAllowed} viewerPlan={viewerPlan} />
+        {refusal}
+      </form>
+    </Modal>
   );
 }

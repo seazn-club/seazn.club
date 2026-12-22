@@ -1,8 +1,9 @@
 // The Officials list's state lives in its address: the search, the three filters, the page. A broken link still opens a list.
 import { describe, expect, it } from "vitest";
 import { officialsHref, officialsQueryOf } from "@/lib/officials-list";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 
-const DEFAULTS = { q: "", role: "", notInvited: false, free: "", page: 1, per: 25 };
+const DEFAULTS = { q: "", role: "", notInvited: false, free: "", page: 1, per: LIST_PER_PAGE[0] as number };
 const BASE = "/o/riverside/directory/officials";
 
 describe("the Officials address", () => {
@@ -13,8 +14,8 @@ describe("the Officials address", () => {
       [{ ...DEFAULTS, notInvited: true }, `${BASE}?invited=no`],
       [{ ...DEFAULTS, free: "2028-02-29" }, `${BASE}?free=2028-02-29`],
       [
-        { q: "50% & co", role: "table lead", notInvited: true, free: "2027-01-02", page: 3, per: 50 },
-        `${BASE}?q=50%25+%26+co&role=table+lead&invited=no&free=2027-01-02&page=3&per=50`,
+        { q: "50% & co", role: "table lead", notInvited: true, free: "2027-01-02", page: 3, per: LIST_PER_PAGE[1] },
+        `${BASE}?q=50%25+%26+co&role=table+lead&invited=no&free=2027-01-02&page=3&per=${LIST_PER_PAGE[1]}`,
       ],
     ];
     for (const [state, address] of table) {

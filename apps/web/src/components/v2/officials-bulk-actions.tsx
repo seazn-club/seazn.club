@@ -127,12 +127,12 @@ export function OfficialsBulkActions({
   return (
     <>
       {(ticked.length > 0 || saved !== null) && (
-        // Stuck to the bottom of the window while the list is longer than it, and below the list's last row at its end.
+        // On a phone it is ordered after the list: stuck to the bottom of the window while the list goes on, below its last row at the end.
         <div
           role="region"
           aria-label={msg("officials.bulk.aria")}
           data-testid="officials-bulk"
-          className="sticky bottom-0 z-30 mt-4 space-y-2 border-t border-purple-200 bg-white px-4 py-2 shadow-[0_-4px_12px_rgba(76,29,149,0.08)] max-md:-mx-4 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] md:bottom-3 md:rounded-xl md:border"
+          className="sticky z-20 space-y-2 border-purple-200 px-4 py-2 max-md:bottom-0 max-md:order-last max-md:-mx-4 max-md:border-t max-md:bg-white max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] max-md:shadow-[0_-4px_12px_rgba(76,29,149,0.08)] md:top-[calc(var(--app-header-h)+0.5rem)] md:rounded-xl md:border md:bg-purple-50"
         >
           {!setting && refusal}
           {saved !== null && (
@@ -159,7 +159,7 @@ export function OfficialsBulkActions({
                   aria-describedby={tooMany ? "officials-invite-max" : undefined}
                   onClick={invite}
                 >
-                  {msg(busy === "invite" ? "officials.bulk.invite.sending" : "officials.invite")}
+                  {busy === "invite" ? msg("officials.bulk.invite.sending") : msg("officials.bulk.invite", { count: ticked.length.toLocaleString(locale) })}
                 </button>
               </div>
               {tooMany && (

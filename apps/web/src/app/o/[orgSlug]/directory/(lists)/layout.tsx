@@ -26,15 +26,12 @@ export default async function DirectoryListsLayout({
 
   return (
     <DictProvider dict={ui} locale={locale}>
-      <main className="mx-auto max-w-4xl px-4 py-8">
+      <main className="mx-auto max-w-6xl px-4 py-8">
         <BackLink href="/dashboard" label={t(ui, "common.dashboard")} />
         <div className="mb-6">
           <p className="app-eyebrow mb-1">{t(ui, "directory.eyebrow")}</p>
           <p data-testid="directory-org" className="mb-1 text-sm font-medium text-slate-700">{viewer.org.name}</p>
           <h1 className="page-title">{t(ui, "directory.title")}</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {t(ui, "directory.desc")}
-          </p>
         </div>
 
         <DirectorySections orgSlug={orgSlug} />

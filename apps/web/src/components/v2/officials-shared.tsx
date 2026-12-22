@@ -42,9 +42,8 @@ export function OfficialAvatar({ name, size = "md" }: { name: string; size?: "sm
 
 /**
  * Invite-to-claim form for one official (v11, reshaped v11.1 UX pass): the
- * trigger button now lives with the CALLER (roster row right rail) and this
- * form renders full-width below the row — the old self-contained toggle
- * expanded inside the row's flex and overlapped the name/role chips. Posts
+ * trigger button lives with the CALLER, which gives this form a dialog of its
+ * own: the one-time link stays on screen when the list behind it changes. Posts
  * through the shared claim rail; only on email-send failure shows the
  * one-time claim link with a copy button.
  */
@@ -74,8 +73,7 @@ export function OfficialInviteForm({
         { method: "POST", json: { email: email.trim() } },
       );
       setResult(res);
-      // The link is shown once, and a refresh can take the row away with it (a list of those not invited): it waits until they are done.
-      if (res.email_sent) router.refresh();
+      router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : msg("officials.failed"));
     } finally {
@@ -142,14 +140,7 @@ export function OfficialInviteForm({
               </div>
             </>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost min-h-11 text-xs"
-            onClick={() => {
-              onClose();
-              if (!result.email_sent) router.refresh();
-            }}
-          >
+          <button type="button" className="btn btn-ghost min-h-11 text-xs" onClick={onClose}>
             {msg("officials.done")}
           </button>
         </div>

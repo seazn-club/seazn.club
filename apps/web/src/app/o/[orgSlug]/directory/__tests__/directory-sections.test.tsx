@@ -26,6 +26,7 @@ vi.mock("@/server/usecases/clubs-teams-list", () => ({ listClubsForConsole: asyn
 vi.mock("@/server/usecases/officials-console", () => ({
   listOfficialsPage: async () => ({ items: [], total: 0, page: 1, pages: 1 }),
   listOfficialRolesInUse: async () => [],
+  officialsUpNext: async () => new Map(),
 }));
 vi.mock("@/server/usecases/venues", () => ({ listVenues: async () => [] }));
 // Client islands → identifiable markers.
