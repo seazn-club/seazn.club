@@ -226,12 +226,86 @@ describe("Nav -> AccountMenu -> the real panel (the props Nav passed, folded thr
   });
 });
 
+describe("Nav -> Player | App (owner, 2026-12-22)", () => {
+  /** The switch as Nav mounts it: the wrapper's own class, the pair's name, and each side. Null when the bar has none. */
+  const switchIn = (html: string) => {
+    const x = html.match(/<div class="([^"]*)"><nav\b([^>]*\bdata-testid="player-app-switch"[^>]*)>([\s\S]*?)<\/nav>/);
+    if (!x) return null;
+    return {
+      wrapper: x[1]!.split(/\s+/),
+      name: /aria-label="([^"]*)"/.exec(x[2]!)?.[1],
+      sides: [...x[3]!.matchAll(/<a([^>]*)>([\s\S]*?)<\/a>/g)].map((a) => ({
+        href: /href="([^"]*)"/.exec(a[1]!)?.[1],
+        words: a[2]!.replace(/<[^>]+>/g, ""),
+        current: /aria-current="true"/.test(a[1]!),
+      })),
+    };
+  };
+
+  it("a claimed player gets it, App marked: Player opens /me, App this organisation's home - in each locale's words (4)", async () => {
+    m.hasClaimedProfile.mockResolvedValue(true);
+    let checked = 0;
+    for (const locale of LOCALES) {
+      m.locale.value = locale;
+      const c = CONSOLE[locale]!;
+      const sw = switchIn(await render("kettering"));
+      expect(sw, `${locale}: the switch is in the bar`).not.toBeNull();
+      expect(sw!.name, locale).toBe(c["nav.switch.label"]);
+      expect(sw!.sides, locale).toEqual([
+        { href: "/me", words: c["nav.switch.player"], current: false },
+        { href: "/o/kettering", words: c["nav.switch.app"], current: true },
+      ]);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
+
+  it("nobody else gets it: an organiser with no claimed record, and a signed-out visitor", async () => {
+    expect(await render()).not.toContain('data-testid="player-app-switch"');
+    m.hasClaimedProfile.mockResolvedValue(true);
+    m.getCurrentUser.mockResolvedValue(null);
+    expect(await render()).not.toContain('data-testid="player-app-switch"');
+  });
+
+  it("a claimed player with no organisation has it too; App goes where Dashboard goes", async () => {
+    m.hasClaimedProfile.mockResolvedValue(true);
+    m.getUserOrgs.mockResolvedValue([]);
+    expect(switchIn(await render())!.sides.map((s) => [s.href, s.current])).toEqual([["/me", false], ["/orgs/new", true]]);
+  });
+
+  it("the switch and the menu's Player home hand over at the same rung, md: never both, never neither", async () => {
+    m.hasClaimedProfile.mockResolvedValue(true);
+    const wrapper = switchIn(await render())!.wrapper;
+    expect(wrapper, "the switch is folded on a phone").toContain("hidden");
+    expect(wrapper, "and shown from md").toContain("md:block");
+    const p = lastProps();
+    const panel = renderToStaticMarkup(
+      <AccountMenuPanel
+        id="am"
+        user={p.user}
+        model={accountMenuModel({ orgs: p.orgs, activeOrgId: p.activeOrgId, isPlayer: p.isPlayer })}
+        labels={p.labels}
+        busyOrgId={null}
+        position={null}
+        onSwitch={() => {}}
+        onSignOut={() => {}}
+        onClose={() => {}}
+        onKeyDown={() => {}}
+      />,
+    );
+    const item = (panel.match(/<a\b[^>]*data-testid="account-menu-player-home"[^>]*>/)?.[0].match(/class="([^"]*)"/)?.[1] ?? "").split(/\s+/);
+    expect(item, "the item is laid out on a phone").toContain("flex");
+    expect(item, "and folded from md").toContain("md:hidden");
+  });
+});
+
 describe("Nav: the bar itself", () => {
-  it("holds no Settings icon, no Player home link, no display name and no Sign-out button - the menu is the bar's last control, after help", async () => {
+  it("holds no Settings icon, no display name and no Sign-out button, and its one way to /me is the switch - the menu is the bar's last control, after help", async () => {
     m.hasClaimedProfile.mockResolvedValue(true);
     const html = await render();
     expect(html).not.toContain('data-testid="nav-settings"');
-    expect(html).not.toContain('href="/me"');
+    expect(html.match(/href="\/me"/g)).toHaveLength(1);
+    expect(html.indexOf('data-testid="player-app-switch"')).toBeLessThan(html.indexOf('aria-label="help-stub"'));
     expect(html, "the name is only ever inside the account trigger (replaced by the recorder here)").not.toContain("Ashok Kumar");
     expect(html).not.toContain(`aria-label="${CONSOLE.en!["nav.signOut"]}"`);
     const help = html.indexOf('aria-label="help-stub"');

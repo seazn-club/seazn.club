@@ -918,9 +918,11 @@ test("Directory: the active tab is scrolled into view at this width", async ({ p
 // pushed the header's fixed-width budget past what the #349 min-w-0/shrink-0
 // mechanism could reclaim — the row overflowed and "Sign out" rendered
 // clipped past the right edge. Since 2026-11-11 (the account menu, owner
-// Option A) Player home and Sign out both live in the menu, so the bar's last
-// control is the menu's trigger: that is what must stay on-screen, and the
-// menu must still offer this user Player home. Own throwaway account + org: must
+// Option A) Sign out lives in the menu, so the bar's last control is the
+// menu's trigger: that is what must stay on-screen. The way to /me is the
+// bar's Player | App from `md` and the menu's Player home on a phone (owner,
+// 2026-12-22): one of the two at every width, and it is driven here, there and
+// back. Own throwaway account + org: must
 // NOT touch the shared pro.json identity other specs (and other projects
 // sharing its storageState) depend on staying a 3-link organiser.
 test("dual-role header (#516): organiser + claimed player profile holds no horizontal scroll", async ({
@@ -945,7 +947,7 @@ test("dual-role header (#516): organiser + claimed player profile holds no horiz
     // Geometry alone (expectNoHorizontalScroll, inside auditRoute) proves the
     // PAGE doesn't overflow — it does not prove the account trigger is the
     // thing that stayed on-screen rather than something else giving way. Pin
-    // that, then open it: Player home and Sign out are one tap away.
+    // that, then open it: Sign out (and, on a phone, Player home) is one tap away.
     await dual.goto("/dashboard", { waitUntil: "load" });
     await dual.waitForTimeout(300);
     const trigger = dual.getByTestId("account-menu-trigger");
@@ -954,13 +956,28 @@ test("dual-role header (#516): organiser + claimed player profile holds no horiz
     expect(box, "the account trigger has no layout box").not.toBeNull();
     const vw = dual.viewportSize()?.width ?? 0;
     expect(box!.x + box!.width, "the account trigger's right edge must stay within the viewport").toBeLessThanOrEqual(vw);
-    await expect(dual.locator('header.app-gantry a[href="/me"]'), "Player home is no longer a bar link").toHaveCount(0);
+    const inSwitch = vw >= 768;
+    const playerSide = dual.locator("header.app-gantry").getByTestId("player-app-switch-player");
+    await expect(playerSide, `at ${vw} the bar ${inSwitch ? "shows" : "has no room for"} Player | App`).toBeVisible({ visible: inSwitch });
     await trigger.click();
-    await expect(dual.getByTestId("account-menu-player-home"), "a claimed player gets Player home in the menu").toHaveAttribute("href", "/me");
     const signOut = dual.getByTestId("account-menu-signout");
     await expect(signOut).toBeVisible();
     const sb = (await signOut.boundingBox())!;
     expect(sb.x + sb.width, "Sign out's right edge must stay within the viewport").toBeLessThanOrEqual(vw);
+    const playerHome = dual.getByTestId("account-menu-player-home");
+    await expect(playerHome, `at ${vw} the menu ${inSwitch ? "leaves Player home to the bar" : "offers Player home"}`).toBeVisible({ visible: !inSwitch });
+
+    // There, by whichever one this width has, and back by App.
+    if (inSwitch) {
+      await dual.keyboard.press("Escape");
+      await expect(dual.getByTestId("account-menu")).toHaveCount(0);
+    }
+    await (inSwitch ? playerSide : playerHome).click();
+    await dual.waitForURL((u) => u.pathname === "/me");
+    await expect(playerSide, "/me marks Player").toHaveAttribute("aria-current", "true");
+    await dual.getByTestId("player-app-switch-app").click();
+    await dual.waitForURL((u) => u.pathname === `/o/${org.slug}`);
+    if (inSwitch) await expect(dual.getByTestId("player-app-switch-app"), "the organisation's bar marks App").toHaveAttribute("aria-current", "true");
   } finally {
     await ctx.close();
   }

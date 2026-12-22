@@ -449,6 +449,44 @@ describe("AccountMenu - the island", () => {
     expect(textOf(trigger), "no stray copy").not.toContain("undefined");
   });
 
+  it("a claimed player's bar also holds Player | App, so there the display name waits for xl; everyone else's stays at lg", () => {
+    let checked = 0;
+    for (const isPlayer of [true, false]) {
+      const island = renderIsland(AccountMenu, islandProps({ isPlayer }), (n) => expand(n));
+      const html = renderToStaticMarkup(byTestId(island.tree(), "account-menu-trigger")!);
+      const toks = (html.match(/<span class="([^"]*)">Ashok Kumar<\/span>/)?.[1] ?? "").split(/\s+/);
+      expect(toks, `player ${isPlayer}`).toContain("hidden");
+      expect(toks.filter((t) => /^(sm|md|lg|xl):block$/.test(t)), `player ${isPlayer}`).toEqual([isPlayer ? "xl:block" : "lg:block"]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the arrow keys step over a row that is not laid out (Player home from md): Account goes on to Sign out, and back", () => {
+    const doc = document as unknown as { activeElement: unknown };
+    const before = doc.activeElement;
+    try {
+      const island = renderIsland(AccountMenu, islandProps({ isPlayer: true }), (n) => expand(n));
+      (propsOf(byTestId(island.tree(), "account-menu-trigger")!).onClick as () => void)();
+      const panel = propsOf(byTestId(island.tree(), "account-menu")!) as { ref: { current: unknown }; onKeyDown: (e: unknown) => void };
+      // A browser's focus(): nothing happens on a row that has no box.
+      const row = (name: string, laidOut: boolean) => {
+        const el = { name, getClientRects: () => (laidOut ? [{}] : []), focus: () => { if (laidOut) doc.activeElement = el; } };
+        return el;
+      };
+      const [account, playerHome, signOut] = [row("account", true), row("player-home", false), row("signout", true)];
+      panel.ref.current = { querySelectorAll: () => [account, playerHome, signOut] };
+      const press = (key: string) => {
+        panel.onKeyDown({ key, preventDefault: () => {} });
+        return (doc.activeElement as { name: string }).name;
+      };
+      account.focus();
+      expect([press("ArrowDown"), press("ArrowUp"), press("ArrowUp")]).toEqual(["signout", "account", "signout"]);
+    } finally {
+      doc.activeElement = before;
+    }
+  });
+
   it("open -> choose another org: POST /api/orgs/active with THAT org's id, then a hard navigation to the same page under it", async () => {
     const island = renderIsland(AccountMenu, islandProps(), (n) => expand(n));
     (propsOf(byTestId(island.tree(), "account-menu-trigger")!).onClick as () => void)();

@@ -26,16 +26,21 @@ const WIDTHS = [1280, 768, 320] as const;
  *  the phone widths the fullest bar was measured at (360/375/389/390/430), the widths around `md`/`lg` where the labels and the account
  *  trigger's name appear (768-836 is where fr/nl once pushed the last control out), and desktop. Every one must FIT.
  *
- *  The account menu (owner, Option A, 2026-11-11) took Settings, the display name, Sign out and Player home out of the bar: it ends in ONE
- *  trigger (the avatar; the name beside it from `lg`), and a claimed player's bar is the same bar as everyone else's. */
+ *  The account menu (owner, Option A, 2026-11-11) took Settings, the display name and Sign out out of the bar: it ends in ONE trigger (the
+ *  avatar; the name beside it from `lg`). A claimed player's bar also carries Player | App from `md` (owner, 2026-12-22), and gives it room by
+ *  bringing the words on one rung later: the labels from `lg`, the name from `xl`. */
 const NAV_WIDTHS = [320, 335, 349, 350, 360, 375, 389, 390, 430, 640, 700, 768, 800, 836, 1023, 1024, 1280] as const;
 /** The gantry's phone threshold (nav.tsx) for an org without a logo, as every org here is: the Sponsors link shows from 350. A logo org's
  *  threshold (390) is pinned by nav-sponsors.test.tsx. */
 const SPONSORS_FROM_PX = 350;
-/** Where the labels come on (nav.tsx `navLabelClass`): Tailwind `md`, for every bar. */
-const LABELS_FROM_PX = 768;
-/** Where the account trigger paints the display name beside the avatar: Tailwind `lg`. */
-const ACCOUNT_NAME_FROM_PX = 1024;
+/** Where the labels come on (nav.tsx `navLabelClass`): Tailwind `md`, or `lg` beside Player | App. */
+const LABELS_FROM_PX = { plain: 768, player: 1024 };
+/** Where the account trigger paints the display name beside the avatar: Tailwind `lg`, or `xl` beside Player | App. */
+const ACCOUNT_NAME_FROM_PX = { plain: 1024, player: 1280 };
+/** Where a claimed player's bar shows Player | App: Tailwind `md`. */
+const SWITCH_FROM_PX = 768;
+/** The bar's own links, and the Directory's button - not the two sides of Player | App, which is a <nav> of its own. */
+const BAR_LINKS = 'header.app-gantry nav:not([data-testid="player-app-switch"]) :is(a, button)';
 
 const BANNER_WAIT_MS = 5_000;
 const asked = new WeakSet<Page>();
@@ -143,12 +148,14 @@ async function expectReadsBefore(first: Locator, second: Locator, label: string)
 
 /** The top gantry fits: every link in its <nav>, the Directory's button too, shares one row (no wrap) and ends inside the viewport, the
  *  account trigger (the bar's last control - the one a squeezed row used to push out) ends inside it too and is its own hit target, and
- *  each link's centre hit-tests to the link itself. Every shown link paints its label exactly from `md`; the trigger paints the display
- *  name exactly from `lg`. Nothing the account menu took out of the bar (Settings, Sign out, Player home) is in it. */
-async function expectGantryFits(page: Page, where: string, opts: { locale: string }): Promise<void> {
+ *  each link's centre hit-tests to the link itself. Every shown link paints its label exactly from its rung, and so does the trigger its
+ *  display name. Nothing the account menu took out of the bar (Settings, Sign out) is in it. Player | App is there exactly on a claimed
+ *  player's bar from `md`: both sides worded, inside the viewport, on the links' line, each its own hit target. */
+async function expectGantryFits(page: Page, where: string, opts: { locale: string; player?: boolean }): Promise<void> {
   const words = dictOf("console", opts.locale);
-  const seen = await page.evaluate((signOutWord) => {
-    const links = Array.from(document.querySelectorAll("header.app-gantry nav :is(a, button)")).filter((a) => {
+  const kind = opts.player ? "player" : "plain";
+  const seen = await page.evaluate(({ signOutWord, barLinks }) => {
+    const links = Array.from(document.querySelectorAll(barLinks)).filter((a) => {
       const r = a.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });
@@ -164,8 +171,22 @@ async function expectGantryFits(page: Page, where: string, opts: { locale: strin
     const tr = trigger?.getBoundingClientRect();
     const trAt = tr ? document.elementFromPoint(tr.left + tr.width / 2, tr.top + tr.height / 2) : null;
     const nameSpan = trigger?.querySelector("span.truncate") as HTMLElement | null;
+    const middle = (r: DOMRect) => r.top + r.height / 2;
+    const switchSides = Array.from(document.querySelectorAll<HTMLElement>('header.app-gantry [data-testid="player-app-switch"] a')).filter((a) => a.getClientRects().length > 0);
     return {
       vw: document.documentElement.clientWidth,
+      switchSides: switchSides.map((a) => {
+        const r = a.getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + r.width / 2, middle(r));
+        return {
+          words: a.innerText.trim(),
+          href: a.getAttribute("href"),
+          current: a.getAttribute("aria-current") === "true",
+          right: r.right,
+          offLine: Math.abs(middle(r) - middle(rects[0]!)),
+          own: at !== null && (at === a || a.contains(at)),
+        };
+      }),
       trigger: trigger && tr
         ? {
             right: tr.right,
@@ -188,26 +209,36 @@ async function expectGantryFits(page: Page, where: string, opts: { locale: strin
       // innerText, not textContent: a `hidden` label span is in the markup at every width; only a PAINTED label is in innerText.
       painted: links.map((a) => (a as HTMLElement).innerText.trim()),
     };
-  }, words["nav.signOut"] ?? "");
-  // The account trigger: there, named in this locale's words, inside the viewport, its own hit target, the name painted from lg only.
+  }, { signOutWord: words["nav.signOut"] ?? "", barLinks: BAR_LINKS });
+  // The account trigger: there, named in this locale's words, inside the viewport, its own hit target, the name painted from its rung only.
   expect(seen.trigger, `${where}: the account trigger is in the gantry`).not.toBeNull();
   expect(seen.trigger!.aria, `${where}: the trigger is named in ${opts.locale}`).toBe(words["nav.account.menu"]);
   expect(seen.trigger!.left, `${where}: the trigger starts inside the viewport`).toBeGreaterThanOrEqual(0);
   expect(seen.trigger!.right, `${where}: the trigger ends at ${Math.round(seen.trigger!.right)}px of ${seen.vw}px`).toBeLessThanOrEqual(seen.vw);
   expect(seen.trigger!.own, `${where}: something else is painted over the trigger's centre`).toBe(true);
-  expect(seen.trigger!.namePainted, `${where}: the display name is ${seen.vw >= ACCOUNT_NAME_FROM_PX ? "painted" : "folded"} at ${seen.vw}px`).toBe(
-    seen.vw >= ACCOUNT_NAME_FROM_PX,
+  expect(seen.trigger!.namePainted, `${where}: the display name is ${seen.vw >= ACCOUNT_NAME_FROM_PX[kind] ? "painted" : "folded"} at ${seen.vw}px`).toBe(
+    seen.vw >= ACCOUNT_NAME_FROM_PX[kind],
   );
   // What the menu took out of the bar is not in it.
   expect(seen.settingsInBar, `${where}: no Settings icon in the bar`).toBe(0);
   expect(seen.signOutInBar, `${where}: no Sign-out control in the bar`).toBe(0);
-  expect(seen.hrefs.includes("/me"), `${where}: no Player home link in the bar`).toBe(false);
-  // Every shown link paints its label from md, and not before: icons-together or labels-together.
+  expect(seen.hrefs.includes("/me"), `${where}: /me is not one of the bar's links`).toBe(false);
+  // Player | App.
+  expect(seen.switchSides.map((s) => [s.words, s.current]), `${where}: Player | App at ${seen.vw}px`).toEqual(
+    opts.player && seen.vw >= SWITCH_FROM_PX ? [[words["nav.switch.player"], false], [words["nav.switch.app"], true]] : [],
+  );
+  for (const s of seen.switchSides) {
+    expect(s.right, `${where}: "${s.words}" ends inside the viewport`).toBeLessThanOrEqual(seen.vw);
+    expect(s.offLine, `${where}: "${s.words}" sits on the links' line`).toBeLessThanOrEqual(1);
+    expect(s.own, `${where}: something else is painted over "${s.words}"`).toBe(true);
+  }
+  if (seen.switchSides.length > 0) expect(seen.switchSides[0]!.href, `${where}: Player opens the player home`).toBe("/me");
+  // Every shown link paints its label from its rung, and not before: icons-together or labels-together.
   expect(seen.painted.length, `${where}: labelled links to look at`).toBeGreaterThanOrEqual(2);
   expect(
     seen.painted.map((t) => t.length > 0),
-    `${where}: labels ${seen.vw >= LABELS_FROM_PX ? "ON" : "off"} at ${seen.vw}px (from ${LABELS_FROM_PX}): ${JSON.stringify(seen.painted)}`,
-  ).toEqual(seen.painted.map(() => seen.vw >= LABELS_FROM_PX));
+    `${where}: labels ${seen.vw >= LABELS_FROM_PX[kind] ? "ON" : "off"} at ${seen.vw}px (from ${LABELS_FROM_PX[kind]}): ${JSON.stringify(seen.painted)}`,
+  ).toEqual(seen.painted.map(() => seen.vw >= LABELS_FROM_PX[kind]));
   expect(seen.n, `${where}: the gantry has links to measure`).toBeGreaterThanOrEqual(2);
   expect(seen.testids, `${where}: the Streaming item is among them`).toContain("nav-streaming");
   // The Sponsors link (R4 S11): `hidden min-[350px]:flex` - there from 350, gone below it (the Competitions home's own entry covers 320).
@@ -375,10 +406,11 @@ test("Streaming nav item: present between Directory and Sponsors, and the gantry
   }
 });
 
-test("Streaming nav item, dual-role: an organiser who is ALSO a claimed player gets the SAME bar (Player home is in the account menu), and it fits at every width in all four locales", async ({ page }) => {
+test("Streaming nav item, dual-role: an organiser who is ALSO a claimed player gets the same links plus Player | App (Player home in the account menu on a phone), and the bar fits at every width in all four locales", async ({ page }) => {
   test.setTimeout(budget({ navs: 4 + 2, acts: 16 })); // navs = page OPENS (one per locale); the width loop only resizes
   const { email } = await rig(page, "navdual");
-  // The dual-role seam (nav.tsx isPlayer): a claimed player profile adds Player home to the ACCOUNT MENU. Own throwaway account.
+  // The dual-role seam (nav.tsx isPlayer): a claimed player profile adds Player | App from md, Player home in the ACCOUNT MENU below it.
+  // Own throwaway account.
   await claimProfileBySql(email);
   for (const locale of ["en", "es", "fr", "nl"] as const) {
     await page.context().addCookies([{ name: "seazn_locale", value: locale, url: new URL(page.url()).origin }]);
@@ -386,12 +418,15 @@ test("Streaming nav item, dual-role: an organiser who is ALSO a claimed player g
     await open(page, "/streaming");
     // The locale witness: the page really is in this locale (a cookie that silently failed would measure English four times).
     await expect(page.getByTestId("nav-streaming"), `${locale}: the nav speaks ${locale}`).toHaveAttribute("aria-label", dictOf("console", locale)["nav.streaming"] ?? "");
-    const links = await page.locator("header.app-gantry nav :is(a, button)").count();
-    expect(links, `${locale}: Dashboard, Directory, Streaming and Sponsors - the same bar as a non-player's`).toBe(4);
-    // Player home, and Sign out, named in this locale - one tap into the account menu.
+    const links = await page.locator(BAR_LINKS).count();
+    expect(links, `${locale}: Dashboard, Directory, Streaming and Sponsors - the same links as a non-player's`).toBe(4);
+    // Sign out, named in this locale, is one tap into the account menu - and so, on a phone, is Player home. At 1280 the bar has the switch.
     await page.getByTestId("account-menu-trigger").click();
     const home = page.getByTestId("account-menu-player-home");
-    await expect(home, `${locale}: Player home is in the account menu`).toBeVisible();
+    await expect(page.getByTestId("account-menu-signout"), `${locale}: the menu is open`).toBeVisible();
+    await expect(home, `${locale}: at 1280 the switch stands in for Player home`).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 800 });
+    await expect(home, `${locale}: on a phone Player home is in the account menu`).toBeVisible();
     await expect(home).toHaveAttribute("href", "/me");
     await expect(home).toHaveText(dictOf("console", locale)["nav.playerHome"] ?? "");
     await expect(page.getByTestId("account-menu-signout"), `${locale}: Sign out is named in ${locale}`).toHaveText(dictOf("console", locale)["nav.signOut"] ?? "");
@@ -400,7 +435,7 @@ test("Streaming nav item, dual-role: an organiser who is ALSO a claimed player g
     for (const w of NAV_WIDTHS) {
       await page.setViewportSize({ width: w, height: 800 });
       await page.waitForTimeout(150);
-      await expectGantryFits(page, `dual-role ${locale} at ${w}`, { locale });
+      await expectGantryFits(page, `dual-role ${locale} at ${w}`, { locale, player: true });
     }
   }
 });

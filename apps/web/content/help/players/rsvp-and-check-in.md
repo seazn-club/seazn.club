@@ -11,7 +11,7 @@ Once a player has [claimed a profile](/help/players/claim-your-profile), their p
 
 ## Your player home
 
-Your **Player home** opens after you claim a profile, and when you sign in as a player with no organisation of your own. If you also run an organisation, choose **Player home** in the menu. It shows:
+Your **Player home** opens after you claim a profile, and when you sign in as a player with no organisation of your own. If you also run an organisation, choose **Player** at the top of any organisation page. **App** takes you back. On a phone, open the account menu and choose **Player home**. It shows:
 
 - **Next match** is the first match still to play, with the competition, the division, the date and time, and a **Match page** link. Later matches sit under **Coming up**.
 - **In**, **Maybe** and **Out** sit under each match to come. Tap one to answer. A note box, **Add a note for the organiser (optional)**, lets you explain. Your answer and note save when you tap and when you leave the box. Tap a different answer later to change it. The note stays.

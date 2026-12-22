@@ -74,17 +74,16 @@ describe("Nav › Streaming item", () => {
     expect(at('data-testid="nav-directory"')).toBeGreaterThan(-1);
     expect(at('data-testid="nav-directory"'), "after Directory").toBeLessThan(at('data-testid="nav-streaming"'));
     expect(at('data-testid="nav-streaming"'), "before Sponsors").toBeLessThan(at('data-testid="nav-sponsors"'));
-    // The label collapses to the icon below `md`, exactly like Dashboard / Directory / Sponsors - for every bar (the account menu,
-    // 2026-11-11, took Player home out of the bar, and with it the dual-role `lg` rung).
+    // The label collapses to the icon below `md`, exactly like Dashboard / Directory / Sponsors.
     const label = html.slice(at('data-testid="nav-streaming"')).match(/<span class="([^"]*)">Streaming<\/span>/);
     expect(label?.[1]).toBe("hidden md:inline");
   });
 
-  it("a claimed player's bar is the same bar: the label comes on at `md` too (Player home is in the account menu now)", async () => {
+  it("on a claimed player's bar the label waits for `lg`: Player | App shares the row from `md` (owner, 2026-12-22)", async () => {
     m.hasClaimedProfile.mockResolvedValue(true);
     const html = await render();
     const label = html.slice(html.indexOf('data-testid="nav-streaming"')).match(/<span class="([^"]*)">Streaming<\/span>/);
-    expect(label?.[1]).toBe("hidden md:inline");
+    expect(label?.[1]).toBe("hidden lg:inline");
   });
 
   it("asks the predicate for the org the chrome is SHOWING (both streaming keys, org-wide), not some other org", async () => {
@@ -276,7 +275,7 @@ describe("Nav › the width budget", () => {
   });
 
   /** The org shapes the bar takes: Streaming offered or not x a claimed player or not (the Sponsors link, R4 S11, is in all of
-   *  them; a claimed player adds nothing since the account menu took Player home). */
+   *  them; a claimed player's bar has the same links, labelled from `lg` beside Player | App). */
   const SHAPES = [
     { streaming: false, claimed: false, links: 3 },
     { streaming: true, claimed: false, links: 4 },
@@ -310,11 +309,11 @@ describe("Nav › the width budget", () => {
     expect(checked, "anti-vacuity: fourteen links looked at").toBe(14);
   });
 
-  it("md..lg: with the labels ON (every bar, from md) the labelled links take 4px of side padding (md:px-1) and get 12px back at lg (lg:px-3), so the org chip keeps room for the club name", async () => {
+  it("md..lg: with the labels ON (a bar without Player | App, from md) the labelled links take 4px of side padding (md:px-1) and get 12px back at lg (lg:px-3), so the org chip keeps room for the club name", async () => {
     // B3 (CI e2e: the chip showed 37px of a 38-character club name at 768, 8 characters needing 64). Measured in a browser: 8px and 6px
     // leave fr/nl at 768 short of 8 characters, 4px clears every width x locale cell (the report's table).
     let checked = 0;
-    for (const shape of SHAPES) {
+    for (const shape of SHAPES.filter((s) => !s.claimed)) {
       const html = await renderShape(shape);
       const links = linkClasses(html);
       const labels = labelClasses(html);
@@ -330,7 +329,7 @@ describe("Nav › the width budget", () => {
         checked++;
       }
     }
-    expect(checked, "anti-vacuity: fourteen labelled links looked at").toBe(14);
+    expect(checked, "anti-vacuity: 3 + 4 labelled links looked at").toBe(7);
   });
 
   it("the trigger is one 32px box like every gantry control (min-h-8), the avatar alone below lg and a bordered pill from lg", async () => {

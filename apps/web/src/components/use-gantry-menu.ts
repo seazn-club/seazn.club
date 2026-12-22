@@ -97,7 +97,8 @@ export function useGantryMenu() {
       return;
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    const items = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []);
+    // Laid-out rows only: focus() on a folded row (the account menu's Player home from `md`) does nothing, and the arrows would stop dead beside it.
+    const items = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []).filter((el) => el.getClientRects().length > 0);
     if (items.length === 0) return;
     e.preventDefault();
     const at = items.indexOf(document.activeElement as HTMLElement);

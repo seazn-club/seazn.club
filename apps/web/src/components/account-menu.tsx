@@ -3,7 +3,8 @@
 // The gantry's account menu (owner picked Option A, 2026-11-11; mock of record: nav-account-menu-mocks section A, layout only -
 // built in the house night/cream/lime). ONE trigger at the right end of the bar - the avatar, and from `lg` the display name -
 // replaces the Settings icon, the name, Sign out and the Player home link. It opens who you are, every organisation (the current
-// one ticked; choosing another switches to it), Organisation settings / Plan & Billing / Account / Player home, and Sign out last.
+// one ticked; choosing another switches to it), Organisation settings / Plan & Billing / Account / Player home (phones only: from
+// `md` a claimed player has Player | App in the bar), and Sign out last.
 //
 // One DOM, branched: below `md` the panel is a bottom sheet over a scrim with 48px rows (a phone can switch org for the first
 // time - the org chip is hidden there); from `md` the same panel is a ~300px dropdown anchored under the trigger's right edge.
@@ -189,7 +190,8 @@ export function AccountMenuPanel({
             </Link>
           ) : null}
           {model.playerHomeHref ? (
-            <Link href={model.playerHomeHref} role="menuitem" data-testid="account-menu-player-home" onClick={onClose} className={ITEM}>
+            // From `md` the bar's own Player | App switch is the way over (nav.tsx), so this row is a phone's.
+            <Link href={model.playerHomeHref} role="menuitem" data-testid="account-menu-player-home" onClick={onClose} className={`${ITEM} md:hidden`}>
               <CircleUserRound aria-hidden="true" className={ICON} strokeWidth={1.75} />
               {labels.playerHome}
             </Link>
@@ -290,13 +292,14 @@ export function AccountMenu({ user, orgs, activeOrgId, isPlayer, labels }: Accou
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={toggle}
-        // One 32px box like every gantry control (`min-h-8`). Below `lg` the avatar alone; from `lg` a pill with the name.
+        // One 32px box like every gantry control (`min-h-8`). Below `lg` the avatar alone; from `lg` a pill with the name - from `xl`,
+        // and shorter, for a claimed player, whose bar also holds Player | App (the width budget is nav.tsx's).
         className={`flex min-h-8 min-w-0 items-center gap-2 rounded-full p-0.5 transition-colors hover:bg-cream/10 lg:border lg:pr-2.5 ${
           open ? "bg-cream/10 lg:border-lime-400/60" : "lg:border-cream/15 lg:bg-cream/[0.07]"
         }`}
       >
         <Avatar initials={initialsOf(user.displayName, user.email ?? "")} size="sm" />
-        <span className="hidden min-w-0 max-w-[12rem] truncate text-sm font-medium text-cream/85 lg:block">{user.displayName}</span>
+        <span className={`hidden min-w-0 truncate text-sm font-medium text-cream/85 ${isPlayer ? "max-w-[8rem] xl:block" : "max-w-[12rem] lg:block"}`}>{user.displayName}</span>
         <ChevronDown
           aria-hidden="true"
           className={`hidden h-3.5 w-3.5 shrink-0 text-cream/60 transition-transform lg:block ${open ? "rotate-180" : ""}`}

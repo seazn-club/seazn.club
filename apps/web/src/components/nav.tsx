@@ -3,6 +3,7 @@ import { Handshake, LayoutDashboard, Radio, Users } from "lucide-react";
 import { HelpMenu } from "@/components/help-menu";
 import { AccountMenu, type AccountMenuLabels } from "@/components/account-menu";
 import { DirectoryMenu } from "@/components/directory-menu";
+import { PlayerAppSwitch } from "@/components/player-app-switch";
 import { getActiveOrgId, getCurrentUser, getUserOrgs } from "@/lib/auth";
 import { pickActiveOrg } from "@/lib/active-org";
 import { hasClaimedProfile } from "@/server/usecases/me";
@@ -78,9 +79,11 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
   // The bar's width budget. History: #349/#516/W3/B3 and the R4 rulings (2026-10-28 "tighten", 2026-11-01 Settings and Sign out
   // as icons) - git log carries the measurements. The account menu (owner, Option A, 2026-11-11) took the Settings icon, the
   // display name, Sign out and Player home out of the bar: they live in the menu now, and the bar ends in ONE trigger - the
-  // avatar, and from `lg` the name beside it - so a claimed player's bar is the same bar as everyone else's, and the old
-  // dual-role label rung (labels from `lg`) went with Player home.
-  //   - Labels collapse to icons below `md` (nothing verifies 640-767; W3) and come on at `md`, for every bar.
+  // avatar, and from `lg` the name beside it.
+  //   - Labels collapse to icons below `md` (nothing verifies 640-767; W3) and come on at `md`.
+  //   - A claimed player's bar also carries Player | App from `md` (owner, 2026-12-22), about 130px of words. Everything else gives
+  //     way one rung later there, so the club's name keeps its room: labels from `lg`, at 8px a side, and the display name from
+  //     `xl` (AccountMenu). Below `md` it is the same bar as everyone else's, and Player home is in the account menu.
   //   - Phones: every link is a 28px icon (6px a side, `px-1.5`) and the links touch (`gap-0`). Sponsors keeps its fold - `hidden
   //     min-[350px]:flex`, `min-[390px]` for an org with a logo, whose crest puts 38px more in the row - and the org's
   //     Competitions home carries a Sponsors entry at every width. Below 360 a logo org's wordmark gives its place to the crest
@@ -90,10 +93,12 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
   //     item): `md:px-1 md:gap-1` in the md band, main's 12px and 6px gap from `lg`, the links touching (`md:gap-0`). A bar
   //     without an org keeps B3's `md:px-1 lg:px-3`.
   //   - Every gantry control is one 32px box (`min-h-8`), icon or labelled, so nothing in this `items-center` row sits 2px low.
-  const navLabelClass = "hidden md:inline";
+  const navLabelClass = isPlayer ? "hidden lg:inline" : "hidden md:inline";
   const hasOrg = !!activeOrg;
+  const homeHref = activeOrg ? routes.orgHome(activeOrg.slug) : "/orgs/new";
   const navLinkBase = "min-h-8 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-sm font-medium text-cream/85 transition-colors hover:bg-cream/10 hover:text-cream sm:px-3";
-  const navLinkLook = `${navLinkBase}${hasOrg ? " md:gap-1 md:px-1 lg:gap-1.5 lg:px-3" : " md:px-1 lg:px-3"}`;
+  const labelledSpacing = isPlayer ? "lg:px-2" : hasOrg ? "md:gap-1 md:px-1 lg:gap-1.5 lg:px-3" : "md:px-1 lg:px-3";
+  const navLinkLook = `${navLinkBase} ${labelledSpacing}`;
   const navLinkClass = `flex ${navLinkLook}`;
   // `hidden` + a min-width `flex` breakpoint and never a bare `flex` beside them: two display utilities fight by CSS order.
   // Literal strings, every one: Tailwind only builds the classes it can read in the source.
@@ -227,7 +232,7 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
               {/* Labels collapse to icons under `md` — aria-label keeps the
                   accessible name either way (axe link-name, v3/11 gap 11). */}
               <Link
-                href={activeOrg ? routes.orgHome(activeOrg.slug) : "/orgs/new"}
+                href={homeHref}
                 aria-label={t(dict, "nav.dashboard")}
                 className={navLinkClass}
               >
@@ -286,6 +291,23 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
                 </Link>
               )}
             </nav>
+            {/* Player | App (owner, 2026-12-22): the same switch /me's bar carries, for whoever has a claimed player record. From
+                `md` only - a phone's bar has no room for it, and there the account menu's Player home is the way over. App is this
+                bar's own side, so it goes where Dashboard does. */}
+            {isPlayer && (
+              <div className="hidden shrink-0 md:mx-1 md:block">
+                <PlayerAppSwitch
+                  current="app"
+                  playerHref={routes.me()}
+                  appHref={homeHref}
+                  labels={{
+                    label: t(dict, "nav.switch.label"),
+                    player: t(dict, "nav.switch.player"),
+                    app: t(dict, "nav.switch.app"),
+                  }}
+                />
+              </div>
+            )}
             {/* The console "?" menu (v3/06 §3): closes on outside click/Esc. */}
             <HelpMenu
               labels={{
