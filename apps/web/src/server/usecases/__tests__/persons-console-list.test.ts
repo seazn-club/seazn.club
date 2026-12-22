@@ -137,7 +137,7 @@ describe.skipIf(!HAS_DB)("listPersonsForConsole: one page of the Directory's Pla
     expect(await read({ clubId: club.id, q: "player" })).toEqual([1, ["Player 007"]]);
   });
 
-  it("names each player's clubs once, in order, and says when there are none", async () => {
+  it("names each player's clubs once and every one of their teams, in order, and says when there are none", async () => {
     const { auth } = await seedOrg();
     const north = await createClub(auth, { name: "Northgate" });
     const east = await createClub(auth, { name: "Eastfield" });
@@ -153,8 +153,18 @@ describe.skipIf(!HAS_DB)("listPersonsForConsole: one page of the Directory's Pla
     for (const [i, team] of teams.entries()) {
       await setTeamSquad(auth, team.id, (i === 3 ? [amy, bob] : [amy]).map((person_id) => ({ person_id, is_captain: false, roles: [] })));
     }
+    // Another organisation with a player and a team of the same names.
+    const { auth: theirs } = await seedOrg();
+    const twin = await addPerson(theirs.orgId, "Amy");
+    await setTeamSquad(theirs, (await createTeam(theirs, { name: "Eastfield 1" })).id, [{ person_id: twin, is_captain: false, roles: [] }]);
+
     const res = await listPersonsForConsole(auth, ALL);
-    expect(res.items.map((p) => [p.full_name, p.clubs])).toEqual([["Amy", ["Eastfield", "Northgate"]], ["Bob", []], ["Cat", []]]);
+    expect(res.items.map((p) => [p.full_name, p.clubs, p.teams])).toEqual([
+      ["Amy", ["Eastfield", "Northgate"], ["Eastfield 1", "No club", "Northgate 1", "Northgate 2"]],
+      ["Bob", [], ["No club"]],
+      ["Cat", [], []],
+    ]);
+    expect(res.total, "in four teams, and still one player").toBe(3);
   });
 
   it("offers only the people a player can be merged with: never themselves, never an official", async () => {

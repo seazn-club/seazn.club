@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
 import { LIST_PER_PAGE } from "@/lib/paged-list";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { hasClubsOrTeams, listClubsForConsole, listTeamsForConsole, type ConsoleListQuery } from "../clubs-teams-list";
+import { clubsAndTeamsTotals, listClubsForConsole, listTeamsForConsole, type ConsoleListQuery } from "../clubs-teams-list";
 import { createClub, createClubContact } from "../clubs";
 import { createTeam, setTeamSquad } from "../teams";
 import { seedOrg } from "./_seed";
@@ -93,7 +93,7 @@ describe.skipIf(!HAS_DB)("listClubsForConsole and listTeamsForConsole", () => {
     expect(names(await listTeamsForConsole(auth, { ...TEAMS, unattached: true, q: "northgate" }))).toEqual(["Northgate Friends"]);
   });
 
-  it("a club carries its team count and its main contact, a team its club, its squad and the badge it wears", async () => {
+  it("a club carries its teams, its members and its first contact, a team its club, its squad and the badge it wears", async () => {
     const { auth } = await seedOrg();
     const club = await createClub(auth, { name: "Northgate", short_name: "NBC" });
     await createClub(auth, { name: "Eastfield" });
@@ -106,14 +106,42 @@ describe.skipIf(!HAS_DB)("listClubsForConsole and listTeamsForConsole", () => {
     await setTeamSquad(auth, first.id, [{ person_id: person!.id, is_captain: false, roles: [] }]);
 
     const clubs = await listClubsForConsole(auth, ALL);
-    expect(clubs.items.map((c) => [c.name, c.short_name, c.team_count, c.primary_contact])).toEqual([
-      ["Eastfield", null, 0, null],
-      ["Northgate", "NBC", 2, "Joanne Pryce"],
+    expect(clubs.items.map((c) => [c.name, c.short_name, c.team_count, c.member_count, c.contact])).toEqual([
+      ["Eastfield", null, 0, 0, null],
+      ["Northgate", "NBC", 2, 1, "Joanne Pryce"],
     ]);
     const teams = await listTeamsForConsole(auth, TEAMS);
     expect(teams.items.map((t) => [t.name, t.club_id, t.club_name, t.squad_count, t.logo_path])).toEqual([
       ["Northgate 1", club.id, "Northgate", 1, "orgs/x/crest.png"],
       ["Northgate 2", club.id, "Northgate", 0, "orgs/x/crest.png"],
+    ]);
+  });
+
+  it("a member is counted once however many of the club's teams they are in, a merged-away record not at all, and each club has a row", async () => {
+    const { auth } = await seedOrg();
+    const { auth: theirs } = await seedOrg();
+    const squad = (ids: string[]) => ids.map((person_id) => ({ person_id, is_captain: false, roles: [] }));
+    /** A club of three teams with Amy in all of them, Bob in one, and a record that was merged into Bob in another. */
+    const seedClub = async (org: AuthCtx) => {
+      const people = await sql<{ id: string }[]>`
+        insert into persons (org_id, full_name) select ${org.orgId}, name from unnest(array['Amy', 'Bob', 'Bob B']) as name returning id`;
+      const [amy, bob, gone] = people.map((p) => p.id) as [string, string, string];
+      const club = await createClub(org, { name: "Northgate" });
+      for (const [i, ids] of [[amy], [amy, bob], [amy, gone]].entries()) {
+        await setTeamSquad(org, (await createTeam(org, { name: `Northgate ${i + 1}`, club_id: club.id })).id, squad(ids));
+      }
+      await sql`update persons set merged_into = ${bob} where id = ${gone}`;
+      return club;
+    };
+    await seedClub(theirs);
+    const club = await seedClub(auth);
+    await createClub(auth, { name: "Eastfield" });
+    // Nobody is marked as the main contact: the first one the club's own page lists.
+    await createClubContact(auth, club.id, { role_key: "treasurer", full_name: "Tia Marsh" });
+    await createClubContact(auth, club.id, { role_key: "secretary", full_name: "Sam Lee" });
+    const page = await listClubsForConsole(auth, ALL);
+    expect([page.total, page.items.map((c) => [c.name, c.team_count, c.member_count, c.contact])]).toEqual([
+      2, [["Eastfield", 0, 0, null], ["Northgate", 3, 2, "Sam Lee"]],
     ]);
   });
 
@@ -139,13 +167,22 @@ describe.skipIf(!HAS_DB)("listClubsForConsole and listTeamsForConsole", () => {
     expect(checked).toBe(6);
   });
 
-  it("knows an organisation with nothing yet from one with a club or a team, and does not count another's", async () => {
+  it("the totals are of everything the organisation has: its clubs, its teams, and those in no club", async () => {
+    const { auth } = await seedOrg();
+    const { auth: theirs } = await seedOrg();
     const { auth: none } = await seedOrg();
-    const { auth: club } = await seedOrg();
-    const { auth: team } = await seedOrg();
-    await createClub(club, { name: "Northgate" });
-    await createTeam(team, { name: "Sunday Casuals" });
-    expect([await hasClubsOrTeams(none), await hasClubsOrTeams(club), await hasClubsOrTeams(team)]).toEqual([false, true, true]);
+    await seedTeams(theirs, 7);
+    await createClub(theirs, { name: "Northgate" });
+    const club = await createClub(auth, { name: "Northgate" });
+    await createClub(auth, { name: "Eastfield" });
+    for (const name of ["Northgate 1", "Northgate 2", "Northgate 3"]) await createTeam(auth, { name, club_id: club.id });
+    await createTeam(auth, { name: "Sunday Casuals" });
+    const totals = await clubsAndTeamsTotals(auth);
+    expect(totals).toEqual({ clubs: 2, teams: 4, unattached: 1 });
+    // The same as the three lists say of themselves.
+    const lists = [await listClubsForConsole(auth, ALL), await listTeamsForConsole(auth, TEAMS), await listTeamsForConsole(auth, { ...TEAMS, unattached: true })];
+    expect(lists.map((list) => list.total)).toEqual([totals.clubs, totals.teams, totals.unattached]);
+    expect(await clubsAndTeamsTotals(none)).toEqual({ clubs: 0, teams: 0, unattached: 0 });
     const empty = await listTeamsForConsole(none, TEAMS);
     expect([empty.total, empty.page, empty.pages, empty.items], "nobody at all is one empty page").toEqual([0, 1, 1, []]);
   });

@@ -50,8 +50,12 @@ export async function listClubsForConsole(auth: AuthCtx, query: ConsoleListQuery
         select c.id, c.name, c.short_name, c.logo_path, c.colors, c.external_ref,
                c.slug, c.home_ground, c.website, c.notes, c.created_at,
                (select count(*)::int from teams t where t.club_id = c.id) as team_count,
+               (select count(distinct p.id)::int
+                  from teams t join team_members tm on tm.team_id = t.id join persons p on p.id = tm.person_id
+                 where t.club_id = c.id and t.org_id = ${auth.orgId} and p.merged_into is null) as member_count,
                (select cc.full_name from club_contacts cc
-                 where cc.club_id = c.id and cc.is_primary limit 1) as primary_contact
+                 where cc.club_id = c.id and cc.org_id = ${auth.orgId}
+                 order by cc.is_primary desc, cc.role_key, cc.full_name limit 1) as contact
         from clubs c where ${matching}
         order by lower(c.name), c.id
         limit ${limit} offset ${offset}`,
@@ -83,9 +87,19 @@ export async function listTeamsForConsole(
   });
 }
 
-/** Whether the organisation has any club or team at all. An empty list alone cannot tell: it is one of three. */
-export async function hasClubsOrTeams(auth: AuthCtx): Promise<boolean> {
-  const [row] = await withTenant(auth.orgId, (tx) => tx<{ any: boolean }[]>`
-    select exists (select 1 from clubs) or exists (select 1 from teams) as any`);
-  return row!.any;
+export interface ClubsAndTeamsTotals {
+  clubs: number;
+  teams: number;
+  /** The teams in no club, which `teams` counts too. */
+  unattached: number;
+}
+
+/** What the organisation has in each of the three lists, whatever is searched for. */
+export async function clubsAndTeamsTotals(auth: AuthCtx): Promise<ClubsAndTeamsTotals> {
+  const [row] = await withTenant(auth.orgId, (tx) => tx<ClubsAndTeamsTotals[]>`
+    select (select count(*)::int from clubs where org_id = ${auth.orgId}) as clubs,
+           count(*)::int as teams,
+           count(*) filter (where club_id is null)::int as unattached
+      from teams where org_id = ${auth.orgId}`);
+  return row!;
 }

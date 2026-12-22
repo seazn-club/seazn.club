@@ -9,7 +9,7 @@ import { searchOf } from "@/lib/routes";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
 import { requireOrgPage } from "@/server/page-auth";
 import { listClubs } from "@/server/usecases/clubs";
-import { hasClubsOrTeams, listClubsForConsole, listTeamsForConsole } from "@/server/usecases/clubs-teams-list";
+import { clubsAndTeamsTotals, listClubsForConsole, listTeamsForConsole } from "@/server/usecases/clubs-teams-list";
 
 const NONE = { items: [] };
 
@@ -31,7 +31,8 @@ export default async function DirectoryClubsPage({
   const teams = ofClubs ? null : await listTeamsForConsole(auth, { ...asked, unattached: show === "unattached" });
   const joinable = canEdit && teams?.items.some((team) => team.club_id === null) ? await listClubs(auth) : [];
   const { total, page, pages } = (clubs ?? teams)!;
-  const nothingYet = total === 0 && asked.q === "" && !(await hasClubsOrTeams(auth));
+  const totals = await clubsAndTeamsTotals(auth);
+  const nothingYet = totals.clubs === 0 && totals.teams === 0;
   return (
     <div className="space-y-4">
       <p className="max-w-xl text-sm text-slate-500">{t(ui, "directory.clubs.desc")}</p>
@@ -42,7 +43,7 @@ export default async function DirectoryClubsPage({
           short_name: c.short_name,
           logo_path: c.logo_path,
           team_count: c.team_count,
-          primary_contact: c.primary_contact,
+          primary_contact: c.contact,
         }))}
         teams={(teams ?? NONE).items.map((team) => ({
           id: team.id,

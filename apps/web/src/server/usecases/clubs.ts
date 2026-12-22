@@ -42,8 +42,10 @@ export async function listClubs(auth: AuthCtx): Promise<ClubRow[]> {
 export interface ClubWithMeta extends ClubRow {
   /** Teams that belong to this club (org-scoped via RLS on `teams`). */
   team_count: number;
-  /** Full name of the club's primary contact, if one is set. */
-  primary_contact: string | null;
+  /** Everyone in the squads of those teams, each once: as many as `listClubMembers` lists. */
+  member_count: number;
+  /** Full name of the first contact on the club's page: the primary one, if one is set. */
+  contact: string | null;
 }
 
 export interface CreateClubInput {

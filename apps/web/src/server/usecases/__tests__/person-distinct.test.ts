@@ -7,7 +7,7 @@ import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createPerson } from "../persons";
 import { listDistinctPairs, markDistinct, restorePair, toldApartAt } from "../person-distinct";
-import { countDuplicateCandidates, listDuplicateCandidates } from "../person-duplicates";
+import { countDuplicateCandidates, listDuplicateCandidates, waitingDuplicates } from "../person-duplicates";
 import { mergePersons, reverseMerge } from "../person-merge";
 import { seedOrg } from "./_seed";
 
@@ -16,10 +16,12 @@ const HAS_DB = !!process.env.DATABASE_URL;
 const namesake = async (auth: AuthCtx) => (await createPerson(auth, { full_name: "Alex Morgan", consent: {} })).id;
 const key = (a: string, b: string) => [a, b].sort().join("+");
 
-/** The queue as the two reads give it: every suggested pair, whichever way round, and the count beside the list. */
+/** The queue as the three reads give it: every suggested pair, whichever way round, the count beside it and the marks on the Players list. */
 async function queue(auth: AuthCtx): Promise<string[]> {
   const pairs = (await listDuplicateCandidates(auth, {})).items.map((c) => key(c.a.id, c.b.id)).sort();
   expect(await countDuplicateCandidates(auth), "the count is of the same pairs").toBe(pairs.length);
+  const waiting = await waitingDuplicates(auth);
+  expect([waiting.pairs, [...waiting.people].sort()], "and so is what the Players list marks").toEqual([pairs.length, [...new Set(pairs.flatMap((pair) => pair.split("+")))].sort()]);
   return pairs;
 }
 const dismissed = async (auth: AuthCtx) => (await listDistinctPairs(auth)).map((p) => key(p.a.id, p.b.id));

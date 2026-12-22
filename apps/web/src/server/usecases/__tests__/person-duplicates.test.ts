@@ -16,7 +16,7 @@ import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { createPerson } from "../persons";
-import { listDuplicateCandidates, type Candidate } from "../person-duplicates";
+import { countDuplicateCandidates, listDuplicateCandidates, waitingDuplicates, type Candidate } from "../person-duplicates";
 import { makeUser, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -208,5 +208,26 @@ describe.skipIf(!HAS_DB)("#404 duplicate candidates", () => {
     const flat = items.flatMap((c) => [c.a.id, c.b.id]);
     expect(flat).not.toContain(blankA);
     expect(flat).not.toContain(blankB);
+  });
+
+  it("what the Players list says: how many pairs wait, everybody in one of them, and whether all of them share a date of birth", async () => {
+    const { auth } = await seedOrg();
+    const { auth: theirs } = await seedOrg();
+    // Three records of one name are three pairs, and three people.
+    const aisha = await Promise.all([1, 2, 3].map(() => insertPerson(auth.orgId, "Aisha Okafor", { dob: "2001-02-04" })));
+    await insertPerson(auth.orgId, "Zoe Ng");
+    const foreign = await Promise.all(["Aisha Okafor", "Aisha Okafor", "Zoe Ng"].map((name) => insertPerson(theirs.orgId, name)));
+    const said = async (org: AuthCtx) => {
+      const { people, ...rest } = await waitingDuplicates(org);
+      expect(rest.pairs, "the count the duplicates page shows").toBe(await countDuplicateCandidates(org));
+      return { ...rest, people: [...people].sort() };
+    };
+    expect(await said(auth)).toEqual({ pairs: 3, sameDob: true, people: [...aisha].sort() });
+    expect(await said(theirs), "the other organisation has its own, with no dates").toEqual({ pairs: 1, sameDob: false, people: foreign.slice(0, 2).sort() });
+
+    const alex = [await insertPerson(auth.orgId, "Alex Morgan", { dob: "1988-01-01" }), await insertPerson(auth.orgId, "Alex Morgan")];
+    expect(await said(auth), "one pair without the date is enough not to say it").toEqual({ pairs: 4, sameDob: false, people: [...aisha, ...alex].sort() });
+    const { auth: none } = await seedOrg();
+    expect(await said(none)).toEqual({ pairs: 0, sameDob: false, people: [] });
   });
 });

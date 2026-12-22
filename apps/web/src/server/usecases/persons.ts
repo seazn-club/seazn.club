@@ -94,8 +94,9 @@ export interface ConsolePersonsQuery {
   per: number;
 }
 
-/** A person as the list shows them. `clubs`: the names of the clubs whose teams they are in, each once, in name order. */
-export type ConsolePerson = PersonRow & { clubs: string[] };
+/** A person as the list shows them. `teams`: the names of the teams they are in; `clubs`: of the clubs of those teams, each once. Both in
+ *  name order. */
+export type ConsolePerson = PersonRow & { clubs: string[]; teams: string[] };
 
 export interface ConsolePersonsPage {
   items: ConsolePerson[];
@@ -142,7 +143,10 @@ export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersons
              array(select c.name from clubs c
                     where exists (select 1 from team_members tm join teams t on t.id = tm.team_id
                                    where tm.person_id = persons.id and t.club_id = c.id)
-                    order by lower(c.name), c.id) as clubs
+                    order by lower(c.name), c.id) as clubs,
+             array(select t.name from team_members tm join teams t on t.id = tm.team_id
+                    where tm.person_id = persons.id and t.org_id = ${auth.orgId}
+                    order by lower(t.name), t.id) as teams
       from persons where ${matching}
       order by lower(full_name), id
       limit ${query.per} offset ${(page - 1) * query.per}`;

@@ -53,23 +53,24 @@ interface CandidateRow {
 type Tx = postgres.TransactionSql;
 
 /**
- * Everyone who can still be merged, with the key their name is compared by.
+ * Everyone of one organisation who can still be merged, with the key their name is compared by.
  *
  * It must fold exactly as `personKeyResolver` does (schedule-ai/ - trim().toLowerCase().replace(/\s+/g," ")), or the queue and the
  * scheduling identity guard disagree on what "same name" means. `[[:space:]]` rather than `\s` so no backslash has to survive a JS
  * template literal on its way into SQL.
  */
-const livePeople = (tx: Tx) => tx`
+const livePeople = (tx: Tx, orgId: string) => tx`
   live as (
     select id, full_name, dob, gender, consent, external_ref, photo_path,
            user_id, created_at, lane,
            lower(btrim(regexp_replace(full_name, '[[:space:]]+', ' ', 'g'))) as name_key
       from persons
-     where merged_into is null
+     where merged_into is null and org_id = ${orgId}
   )`;
 
 /**
- * The pairs worth asking about, once each, with the older row as `a`. The list and the count both read this, so they cannot disagree.
+ * The pairs worth asking about, once each, with the older row as `a`. The list, the count and the marks on the Players list all read this, so
+ * they cannot disagree.
  *
  * Six rules SUPPRESS a pair outright rather than down-ranking it. The first four each describe a merge that must not happen:
  *
@@ -97,11 +98,35 @@ const suggestedPairs = (tx: Tx) => tx`
       where d.person_low = least(a.id, b.id) and d.person_high = greatest(a.id, b.id)
    )`;
 
-/** How many pairs are waiting for an answer: what the Players list says, without reading the pairs. */
+/** How many pairs are waiting for an answer, without reading the pairs. */
 export async function countDuplicateCandidates(auth: AuthCtx): Promise<number> {
   return withTenant(auth.orgId, async (tx) => {
-    const [row] = await tx<{ total: number }[]>`with ${livePeople(tx)} select count(*)::int as total from ${suggestedPairs(tx)}`;
+    const [row] = await tx<{ total: number }[]>`with ${livePeople(tx, auth.orgId)} select count(*)::int as total from ${suggestedPairs(tx)}`;
     return row!.total;
+  });
+}
+
+/** What the Players list says of the pairs that wait for an answer. */
+export interface WaitingDuplicates {
+  pairs: number;
+  /** In every pair both records have the same date of birth. False when none waits. */
+  sameDob: boolean;
+  /** Everyone in at least one of the pairs, by id, each once. */
+  people: string[];
+}
+
+export async function waitingDuplicates(auth: AuthCtx): Promise<WaitingDuplicates> {
+  return withTenant(auth.orgId, async (tx) => {
+    const [row] = await tx<WaitingDuplicates[]>`
+      with ${livePeople(tx, auth.orgId)},
+      waiting as materialized (
+        select a.id::text as older, b.id::text as newer, coalesce(a.dob = b.dob, false) as same_dob from ${suggestedPairs(tx)}
+      )
+      select count(*)::int as pairs,
+             coalesce(bool_and(same_dob), false) as "sameDob",
+             array(select older from waiting union select newer from waiting) as people
+        from waiting`;
+    return row!;
   });
 }
 
@@ -113,7 +138,7 @@ export async function listDuplicateCandidates(
   const limit = Math.min(Math.max(opts.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
   const rows = await withTenant(auth.orgId, async (tx) => {
     return tx<CandidateRow[]>`
-      with ${livePeople(tx)}
+      with ${livePeople(tx, auth.orgId)}
       select to_jsonb(a) - 'name_key' - 'lane' as a,
              to_jsonb(b) - 'name_key' - 'lane' as b,
              a.name_key,
