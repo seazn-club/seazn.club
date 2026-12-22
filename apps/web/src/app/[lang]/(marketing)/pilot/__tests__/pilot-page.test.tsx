@@ -1,6 +1,6 @@
 // /pilot/<sport>, rendered with the real dictionaries and parts; only the shell (fonts, nav, footer) is stubbed. Happy path only (owner,
 // 2026-12-21).
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { h1Of, renderPage as render } from "../../product/__tests__/_render";
 
 vi.mock("@/components/marketing/marketing-shell", () => ({
@@ -18,8 +18,14 @@ async function shareImages(lang: string, sport: string): Promise<string[]> {
 }
 const shareImageOf = (lang: string, sport: string) => [`/og/pilot/${lang}/${sport}/card.png`, `/og/pilot/${lang}/${sport}/card.png`];
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("/pilot/<sport>", () => {
   it("renders the badminton pilot in English", async () => {
+    // The affiliate programme is live, as in production.
+    vi.stubEnv("NEXT_PUBLIC_REVSHARE_ENABLED", "1");
     const html = await renderPage("en", "badminton");
     expect(html).toContain("Pro free for 6 months");
     expect(html).toContain("31 December 2027");
@@ -42,6 +48,8 @@ describe("/pilot/<sport>", () => {
     expect(html).toContain("/media/pilot/cricket/cricket-scoring.mp4");
     expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(7);
     expect(html).not.toMatch(/badminton|pilot\.cricket\./i);
+    // The programme is off here (staging, local), where the kit is a 404: no link to it.
+    expect(html).not.toContain("affiliates/kit");
     expect(await shareImages("en", "cricket")).toEqual(shareImageOf("en", "cricket"));
   });
 

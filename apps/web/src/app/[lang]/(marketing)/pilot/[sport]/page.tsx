@@ -11,6 +11,7 @@ import { contactHref } from "@/lib/contact";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotMediaSrc, pilotShareImagePath, type PilotMedia } from "@/lib/pilot";
+import { revshareEnabled } from "@/lib/revshare-shared";
 import { marketingMeta, withShareImage } from "@/lib/seo-meta";
 import { BRAND_NAME } from "@/lib/site-config";
 
@@ -147,12 +148,15 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
               {shared("cta")}
             </PilotSignupLink>
           </div>
-          <p className="plt-kit">
-            {shared("kit.before")}{" "}
-            <PilotKitLink lang={lang} sport={sport.key}>
-              {shared("kit.link")}
-            </PilotKitLink>
-          </p>
+          {/* The kit is a 404 where the affiliate programme is not live (staging, local), so nothing there links to it. */}
+          {revshareEnabled() ? (
+            <p className="plt-kit">
+              {shared("kit.before")}{" "}
+              <PilotKitLink lang={lang} sport={sport.key}>
+                {shared("kit.link")}
+              </PilotKitLink>
+            </p>
+          ) : null}
         </PilotBand>
       </ProductPage>
     </MarketingShell>
