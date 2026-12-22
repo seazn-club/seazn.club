@@ -68,3 +68,16 @@ export function dateRangeInWords(from: string, to: string, today: string, locale
     }).format(new Date(`${ymd}T00:00:00Z`));
   return from === to ? day(from) : `${day(from)} – ${day(to)}`;
 }
+
+/** Several days in words, the ones that follow each other as a range. */
+export function daysInWords(days: readonly string[], today: string, locale: string): string {
+  const runs: { from: string; to: string }[] = [];
+  for (const day of [...days].sort()) {
+    const last = runs.at(-1);
+    if (last && addYmdDays(last.to, 1) === day) last.to = day;
+    else runs.push({ from: day, to: day });
+  }
+  return new Intl.ListFormat(intlLocaleFor(locale), { style: "long", type: "conjunction" }).format(
+    runs.map((r) => dateRangeInWords(r.from, r.to, today, locale)),
+  );
+}

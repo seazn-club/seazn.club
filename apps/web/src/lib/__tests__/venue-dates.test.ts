@@ -2,7 +2,7 @@
 // Sport: not applicable.
 import { describe, expect, it } from "vitest";
 import type { CourtException } from "@/server/usecases/venues";
-import { dateRangeInWords, daysInRange, thisWeekend, venueDates, weekEnd } from "../venue-dates";
+import { dateRangeInWords, daysInRange, daysInWords, thisWeekend, venueDates, weekEnd } from "../venue-dates";
 
 const closed = (date: string): CourtException => ({ date, closed: true, open_min: null, close_min: null });
 const special = (date: string, open_min = 600, close_min = 900): CourtException => ({ date, closed: false, open_min, close_min });
@@ -73,5 +73,14 @@ describe("dateRangeInWords", () => {
     expect(words("2026-12-25", "2026-12-26")).toBe("Fri 25 Dec – Sat 26 Dec");
     expect(words("2026-12-31", "2027-01-01")).toBe("Thu 31 Dec – Fri 1 Jan 2027");
     expect(words("2026-12-25", "2026-12-25", "fr")).toBe("ven. 25 déc.");
+  });
+});
+
+describe("daysInWords", () => {
+  it("lists days, following ones as a range", () => {
+    const words = (days: string[]) => daysInWords(days, "2026-12-22", "en").replace(/,/g, "");
+    expect(words(["2026-12-25"])).toBe("Fri 25 Dec");
+    expect(words(["2026-12-28", "2026-12-25", "2026-12-26"])).toBe("Fri 25 Dec – Sat 26 Dec and Mon 28 Dec");
+    expect(words([])).toBe("");
   });
 });

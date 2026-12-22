@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => vi.fn() }));
 
 import CourtsPage from "../[venueId]/page";
+import HoursPage from "../[venueId]/hours/page";
 
 const WEEK = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, open_min: 540, close_min: 1320 }));
 const closed = (date: string) => ({ date, closed: true, open_min: null, close_min: null });
@@ -87,6 +88,22 @@ describe("the top of a venue's page", () => {
     expect(m.requireOrgPage).toHaveBeenCalledWith("riverside", { tail: "/directory/venues/v-1", search: "?x=1" });
     m.requireOrgPage.mockRejectedValue(new Error("refused"));
     await expect(open(CourtsPage)).rejects.toThrow("refused");
+  });
+});
+
+describe("the other tabs", () => {
+  it("each hands its own address to the gate, is marked in the strip, and opens for the court it is given", async () => {
+    const table: [PageOf, string, string, RegExp][] = [
+      [HoursPage as PageOf, "/hours", "Hours", /<li[^>]*data-court-id="c-4"[^>]*data-testid="court-hours"[\s\S]*data-testid="week-save"|<li[^>]*data-testid="court-hours"[^>]*data-court-id="c-4"[^>]*>[\s\S]*data-testid="week-save"/],
+    ];
+    for (const [Page, path, label, openedOn] of table) {
+      const html = await open(Page, { court: "c-4" });
+      expect(m.requireOrgPage, path).toHaveBeenLastCalledWith("riverside", { tail: `/directory/venues/v-1${path}`, search: "?court=c-4" });
+      expect(tabsOf(html).filter(([, , current]) => current).map(([name]) => String(name).replace(/ \d+$/, ""))).toEqual([label]);
+      expect(html, path).toMatch(openedOn);
+      expect(words(html), "the top is still there").toContain("City Sports Hall");
+    }
+    expect(table).toHaveLength(1);
   });
 });
 
