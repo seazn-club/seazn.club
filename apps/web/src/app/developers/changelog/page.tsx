@@ -6,6 +6,17 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-22",
+    title: "Online or over the board is fixed when a chess division is created",
+    lines: [
+      "Changed: PATCH /divisions/{id} answers 422 ONLINE_PLAY_LOCKED when `config.onlinePlay` names the other type, in both directions, and writes nothing. Sending the stored type again is accepted, so a whole `config` can still be sent back, and a `config` without `onlinePlay` keeps it. `null` and `off` both name over the board. To play the other way, create a new division.",
+      "Removed: `online.refunded` from the response of PATCH /divisions/{id}. It said which credits a switch away from online play gave back, and that switch is gone. `online.capacityLoweredTo` stays.",
+      "New, optional: `playMode` on a match in GET /public/orgs/{orgSlug}/competitions/{slug}/hub (`matches[]`): `online` or `over_the_board`. It is present on a chess division's matches only, and absent for every other sport (never null).",
+      "New: `play_mode` on each entry of `divisions[]` in GET /public/orgs/{orgSlug}/competitions/{slug}/registration: `online` or `over_the_board` for chess, null for every other sport.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-21",
     title: "A competition hub's tables show shared places and late players",
     lines: [
