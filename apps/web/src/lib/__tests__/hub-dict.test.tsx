@@ -76,8 +76,10 @@ const doc = hubDoc({
   ],
   info: info({ calendars: [calendarFor("premier")] }),
   matches: [
-    m("live-1", "live", "2026-09-05T11:00:00.000Z", "premier"),
-    m("up-1", "upcoming", "2026-09-06T13:00:00.000Z", "sunday-league"),
+    // A chess match says where it is played beside its division's name; the card looks the words up by a key it computes from the mode,
+    // so the literal sweep at the end of this file cannot see it and this document is what proves the prefix.
+    m("live-1", "live", "2026-09-05T11:00:00.000Z", "premier", { playMode: "online" }),
+    m("up-1", "upcoming", "2026-09-06T13:00:00.000Z", "sunday-league", { playMode: "over_the_board" }),
     m("done-1", "completed", "2026-09-04T10:00:00.000Z", "premier"),
     m("tbd-1", "upcoming", null, "premier"),
   ],
@@ -426,6 +428,14 @@ describe("hubDict", () => {
     expect(h).toContain(">Won the Final by walkover against Dev Patel<");
     expect(h).toContain(">4 of 5 decided<");
     expect(h).not.toMatch(/landing\.champions|title\.(joint|vacant)|knockout\.championLine/);
+  });
+
+  it("a chess match prints where it is played through the slice, never the raw playMode.* key (anti-vacuity for the renders above)", () => {
+    const h = renderToStaticMarkup(<MatchesTab doc={doc} dict={slice} locale="en" now={NOW} initialFilter="live" />);
+    const next = renderToStaticMarkup(<MatchesTab doc={doc} dict={slice} locale="en" now={NOW} initialFilter="upcoming" />);
+    expect(h).toContain(`>${(full as Record<string, string>)["playMode.online"]}</span>`);
+    expect(next).toContain(`>${(full as Record<string, string>)["playMode.overTheBoard"]}</span>`);
+    for (const x of [h, next]) expect(x).not.toContain("playMode.");
   });
 
   it("carries EXACTLY the status keys the builder can emit — not the whole `matchCentre.` family", () => {

@@ -12,6 +12,7 @@
 // on `CartEntry` rather than a parallel per-entry map.
 
 import type { LateEntryMode } from "@/lib/open-entry-stages";
+import type { PlayMode } from "@/lib/play-mode";
 
 export type Gender = "m" | "f" | "x";
 
@@ -68,6 +69,9 @@ export interface DivisionLike {
    *  stepper's suites stays compiling, and `undefined` reads as "not online". */
   online_play?: boolean;
   camera_policy?: "off" | "optional" | "required";
+  /** Where a chess division is played (`playModeOf`, from its own config), for the card's tag; null for any other sport. Not `online_play`,
+   *  which can be false for an online division. Optional on this narrow type like `online_play`; `undefined` draws no tag. */
+  play_mode?: PlayMode | null;
   division_id: string;
   name: string;
   entrant_kind: "team" | "individual" | "pair";

@@ -819,3 +819,70 @@ describe("#78: a bye card is one line", () => {
     expect(plain).not.toContain('data-testid="mh-match-bye"');
   });
 });
+
+// Chess online or over the board (plan 2026-12-21, Task 6): the card says where a chess match is played, beside its division's name. The
+// card is one link whose `aria-label` replaces its contents, so the tag's words reach a screen reader only through `aria-describedby`.
+describe("MatchCard - online or over the board, beside the division name", () => {
+  const MODES = [
+    { mode: "online", key: "playMode.online" },
+    { mode: "over_the_board", key: "playMode.overTheBoard" },
+  ] as const;
+  const describedBy = (h: string) => /<a [^>]*aria-describedby="([^"]*)"/.exec(h)?.[1] ?? null;
+  const tagOf = (h: string) => /<span id="([^"]*)" data-testid="play-mode-tag" data-mode="([^"]*)"[^>]*>.*?<span class="([^"]*)">([^<]*)<\/span><\/span>/.exec(h);
+  const forfeit = { kind: "forfeit", tag: "w/o", sentence: "Blue Blazers forfeited; Queens were awarded the match" };
+
+  it.each(MODES)("$mode: the tag follows the division's name, and the link's description names it", ({ mode, key }) => {
+    const h = card(hubMatch({ sportKey: "boardgame", playMode: mode }));
+    const tag = tagOf(h);
+    expect(tag, "the tag is drawn").not.toBeNull();
+    const [, id, drawn, words, label] = tag!;
+    expect({ id, drawn, label }).toEqual({ id: "mh-play-f1", drawn: mode, label: en[key] });
+    expect(words, "icon alone on a phone, the words from md").toBe("max-md:sr-only");
+    expect(describedBy(h)).toBe("mh-play-f1");
+    const at = ["mh-match-division", "play-mode-tag", ">League \u00b7 Round 3<", ">Time TBD<", "mh-match-side-0"].map((x) => h.indexOf(x));
+    expect(at.every((i) => i > -1), `premise: all five are drawn (${at.join(", ")})`).toBe(true);
+    expect(at, "name, tag, round, time, then the sides").toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("a 43-character division name truncates in the room the time leaves: only the name, tag and caption share it (class assertion - node has no layout)", () => {
+    const name = "Riverside Winter Open Under Eighteens Rapid";
+    expect(name).toHaveLength(43);
+    const h = card(hubMatch({ divisionName: name, playMode: "over_the_board", stream: "live" }));
+    const found = /<span class="([^"]*)"><span data-testid="mh-match-division" class="([^"]*)">([^<]*)<\/span>/.exec(h);
+    expect(found?.[3], "the whole name is in the markup").toBe(name);
+    expect(found![1]!.split(" "), "the shared room shrinks").toEqual(expect.arrayContaining(["min-w-0", "flex-1"]));
+    expect(found![2]!.split(" "), "the name truncates").toEqual(expect.arrayContaining(["truncate", "max-w-1/2"]));
+    // The camera's slot closes the row after the shared room, and never shrinks.
+    expect(h).toMatch(/<\/span><\/span><\/span><span class="ml-auto flex shrink-0 [^"]*"><span data-testid="mh-match-stream"/);
+  });
+
+  it("joins the forfeit and stream descriptions, and every id it names is in the markup", () => {
+    const h = card(hubMatch({ bucket: "completed", winnerIndex: 1, playMode: "online", forfeit, stream: "replay" }));
+    const ids = describedBy(h)!.split(" ");
+    expect(ids).toEqual(["mh-forfeit-f1", "mh-stream-f1", "mh-play-f1"]);
+    for (const id of ids) expect(h, id).toContain(`id="${id}"`);
+  });
+
+  it("the card stays one link: the tag is not a control", () => {
+    const h = card(hubMatch({ playMode: "over_the_board" }));
+    expect(tagOf(h), "premise: the tag is drawn").not.toBeNull();
+    expect(h.match(/<(a|button)\b/g)).toEqual(["<a"]);
+    expect(h).not.toContain("tabindex");
+  });
+
+  it("no mode, or no division name on the card: no tag, and the description is what it was", () => {
+    const play = { playMode: "online" } as const;
+    const cases = [
+      { name: "no mode", h: card(hubMatch()), description: null },
+      { name: "no mode, with a forfeit and a replay", h: card(hubMatch({ forfeit, stream: "replay" })), description: "mh-forfeit-f1 mh-stream-f1" },
+      { name: "no division name", h: card(hubMatch(play), NOW, { showDivision: false }), description: null },
+      { name: "no division name, with a forfeit", h: card(hubMatch({ ...play, forfeit }), NOW, { showDivision: false }), description: "mh-forfeit-f1" },
+    ];
+    for (const { name, h, description } of cases) {
+      expect(h, name).not.toContain("play-mode-tag");
+      expect(describedBy(h), name).toBe(description);
+    }
+    // The whole card, not only its description: hiding the name leaves nothing of the tag behind.
+    expect(cases[2]!.h).toBe(card(hubMatch(), NOW, { showDivision: false }));
+  });
+});

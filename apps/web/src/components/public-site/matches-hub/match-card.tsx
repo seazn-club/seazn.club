@@ -26,6 +26,7 @@
 // W3's poster icon has no DOM in W2 (design ruling R4: no "coming soon").
 import Link from "next/link";
 import { EmptyCrest, EntityLogo, PendingCrest } from "@/components/ui/entity-logo";
+import { PlayModeTag } from "@/components/play-mode-tag";
 import { ScoreSentence } from "@/components/score-sentence";
 import { ForfeitTagChip } from "../forfeit-tag-chip";
 import { StreamCamera, streamDescriptionId } from "./stream-camera";
@@ -33,6 +34,7 @@ import type { Dict as PublicDict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { fmtPublicDate, fmtPublicTime } from "@/lib/format";
 import { isNotFinished } from "@/lib/live-staleness";
+import { PLAY_MODE_LABEL_KEY } from "@/lib/play-mode";
 import type { HubMatchT } from "@/server/public-site/competition-hub-schema";
 
 /** Design audit 3.7: the abandon tags that carry the result's method ("Aband. · DLS", "Aband. · NR"). Beside a result
@@ -245,13 +247,25 @@ export function MatchCard({
   // card is struck through, with no time and no score). The card's `aria-label` replaces its contents, so the camera's words are attached
   // as part of its description beside the forfeit sentence; with neither, the attribute is exactly what it was.
   const stream = expunged ? undefined : m.stream;
+  // Online or over the board (2026-12-21): chess only, and only beside the division's name, whose fact it is. No mode, no tag: the document
+  // does not know, and the hub's `onlinePlay` is not an answer (it is the registration panel's, absent without one).
+  const playMode = showDivision ? m.playMode : undefined;
+  const playId = `mh-play-${m.fixtureId}`;
   const describedBy =
-    [m.forfeit ? `mh-forfeit-${m.fixtureId}` : null, stream ? streamDescriptionId(m.fixtureId) : null].filter(Boolean).join(" ") || undefined;
+    [m.forfeit ? `mh-forfeit-${m.fixtureId}` : null, stream ? streamDescriptionId(m.fixtureId) : null, playMode ? playId : null].filter(Boolean).join(" ") || undefined;
 
   // P1 G3 #78 (owner 14 Dec): a bye card is one line - who sits out and why - in the sentence its stage kind reads. Nobody won it,
   // so it has no status, no time, no result and no second side.
   const sitter = m.bye === undefined ? null : m.header.sides[m.bye.side];
   const byeText = sitter === null ? null : `${sitter.name} · ${m.bye!.line}`;
+
+  const roundCaption = showRound ? (
+    <span className="min-w-0 truncate">
+      {[m.stageName, roundText]
+        .filter(Boolean)
+        .join(" · ")}
+    </span>
+  ) : null;
 
   return (
     <Link
@@ -274,8 +288,25 @@ export function MatchCard({
       aria-describedby={describedBy}
       className="block rounded-xl border border-zinc-200/80 bg-surface p-3 shadow-sm transition hover:border-accent-line"
     >
-      <div className="flex items-center gap-2 text-[11px] uppercase tracking-wide text-ink-muted">
-        {showDivision ? (
+      <div className={`flex items-center gap-2 text-[11px] uppercase tracking-wide text-ink-muted${playMode ? " md:items-start" : ""}`}>
+        {playMode ? (
+          // With a tag the name, the tag and the caption share what the status slot leaves, so the time and the camera never move. On a
+          // phone the tag is its icon and all three stay on one line: the name keeps up to half, the caption gives way first. From `md`
+          // the tag has its words, and three cards abreast leave too little room for them beside a long name: the tag and the caption go
+          // to a second line together. `min-w-0` down the chain is what lets both strings truncate instead of widening the card.
+          <span className="flex min-w-0 flex-1 items-center gap-x-2 gap-y-1 md:flex-wrap">
+            <span
+              data-testid="mh-match-division"
+              className="max-w-1/2 shrink-0 truncate rounded-full bg-accent-soft px-2 py-0.5 text-accent-strong md:max-w-full"
+            >
+              {m.divisionName}
+            </span>
+            <span className="flex min-w-0 items-center gap-2">
+              <PlayModeTag id={playId} mode={playMode} label={t(dict, PLAY_MODE_LABEL_KEY[playMode])} compact />
+              {roundCaption}
+            </span>
+          </span>
+        ) : showDivision ? (
           // `shrink-0 max-w-[45%] truncate` (whole-branch review m4): every
           // other item in this flex row already controls its own white space
           // — the stage/round span below is `min-w-0 truncate`, the status
@@ -292,14 +323,8 @@ export function MatchCard({
             {m.divisionName}
           </span>
         ) : null}
-        {showRound ? (
-          <span className="min-w-0 truncate">
-            {[m.stageName, roundText]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-        ) : null}
-        <span className={stream ? "ml-auto flex shrink-0 items-center gap-1.5" : "ml-auto shrink-0"}>
+        {playMode ? null : roundCaption}
+        <span className={`${stream ? "ml-auto flex shrink-0 items-center gap-1.5" : "ml-auto shrink-0"}${playMode ? " md:mt-0.5" : ""}`}>
           {stream ? <StreamCamera cue={stream} fixtureId={m.fixtureId} dict={dict} /> : null}
           {sitter !== null ? null : expunged ? (
             // W5 T23 (RB5-W2): a match a withdrawal removed is not "Ended" and has no time to show: the match centre's own word.
