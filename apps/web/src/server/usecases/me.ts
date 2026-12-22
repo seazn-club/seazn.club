@@ -35,8 +35,10 @@ import { playerLinkId } from "@/lib/name-display";
 // comment.
 import { courtLabelsByOrg } from "./cross-org-court-labels";
 import { omit } from "@/lib/omit";
+import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { activeAbandonReasonSql } from "@/server/engine-db/recorded-abandon";
 import { countsAsMatchSql } from "@/server/engine-db/system-bye-sql";
+import { notArchivedSql } from "./match-day-call";
 import { boardOpenFor } from "@/server/external-play/round-open";
 import { windowFor } from "@/server/external-play/window";
 
@@ -102,6 +104,8 @@ export interface MyResult {
   /** W3 T15 ruling 2 — the status of the entrant the outcome names as its LOSER (an award's), else null: a disqualified
    *  opponent's cascade walkover (reason `withdrew`) is never labelled a withdrawal on /me (`forfeitLoserStatuses`). */
   forfeit_loser_status: string | null;
+  /** `needs_decision`: a knockout match that ended level, waiting for the organiser. */
+  status: string;
 }
 
 export interface MyTeam {
@@ -114,6 +118,8 @@ export interface MyTeam {
 }
 
 const ROSTERED = ["registered", "confirmed"];
+/** Whose results a player keeps: she played them, whether or not her entrant has since left. */
+const ROSTERED_OR_LEFT = [...ROSTERED, ...DEPARTED_STATUS_KEYS];
 
 // The membership chain every /me read hangs off: my persons → their entrant
 // memberships → fixtures where that entrant plays. Fragment inlined per query
@@ -124,6 +130,8 @@ export async function listMyFixtures(userId: string): Promise<{
   results: MyResult[];
   teams: MyTeam[];
 }> {
+  // To come: no date yet, being played whatever its date (it does not leave the page half way through), or due from the start of
+  // today where it is played. Nothing of a division or competition the organiser set aside.
   const upcomingRaw = await sql<(Omit<MyFixture, "court_name"> & { org_id: string })[]>`
     select distinct on (f.scheduled_at, f.id, p.id)
            f.id, f.fixture_no, p.id as person_id, p.full_name as person_name,
@@ -153,7 +161,9 @@ export async function listMyFixtures(userId: string): Promise<{
     left join fixture_availability fa on fa.fixture_id = f.id and fa.person_id = p.id
     where p.user_id = ${userId} and p.merged_into is null
       and f.status in ('scheduled', 'in_play')
-      and (f.scheduled_at is null or f.scheduled_at >= date_trunc('day', now()))
+      and (f.scheduled_at is null or f.status = 'in_play'
+           or f.scheduled_at >= date_trunc('day', now(), coalesce(vorg.timezone, 'UTC')))
+      and ${notArchivedSql(sql, sql`f.division_id`)}
     order by f.scheduled_at nulls last, f.id, p.id
     limit 100`;
   // #14: venue-qualified label, resolved per-org (this read spans every org
@@ -169,12 +179,14 @@ export async function listMyFixtures(userId: string): Promise<{
     };
   });
 
-  // A result from the moment it is decided, whether or not the organiser has finalized it: the statuses the career count reads.
+  // A result from the moment it is decided, whether or not the organiser has finalized it: the statuses the career count reads,
+  // and a knockout match that ended level (`needs_decision`): it is played and has its score, only who goes on is open.
   // Two rows hold one of them and are no match of hers: a bye, and a match a withdrawal took away, or nobody ever played, which
-  // is `abandoned` with no abandon reason. One that was abandoned has its reason, and its line says so.
+  // is `abandoned` with no abandon reason. One that was abandoned has its reason, and its line says so. Newest first: by its
+  // date, and one with no date by when it finished (`finished_at`, kept by V430's trigger for every status listed here).
   const results = await sql<MyResult[]>`
-    select distinct on (f.scheduled_at, f.id)
-           f.id, f.fixture_no,
+    select distinct on (coalesce(f.scheduled_at, f.finished_at), f.id)
+           f.id, f.fixture_no, f.status,
            c.name as competition_name, c.slug as competition_slug,
            c.visibility as competition_visibility,
            d.name as division_name, d.slug as division_slug,
@@ -186,19 +198,19 @@ export async function listMyFixtures(userId: string): Promise<{
            (select le.status from entrants le where le.id::text = f.outcome ->> 'loser') as forfeit_loser_status
     from persons p
     join entrant_members em on em.person_id = p.id
-    join entrants e on e.id = em.entrant_id and e.status in ${sql(ROSTERED)}
+    join entrants e on e.id = em.entrant_id and e.status in ${sql(ROSTERED_OR_LEFT)}
     join fixtures f on (f.home_entrant_id = e.id or f.away_entrant_id = e.id)
     left join match_states m on m.fixture_id = f.id
-    join divisions d on d.id = f.division_id
+    join divisions d on d.id = f.division_id and d.archived_at is null
     join competitions c on c.id = d.competition_id
     join organizations o on o.id = f.org_id
     left join entrants opp on opp.id =
       case when f.home_entrant_id = e.id then f.away_entrant_id else f.home_entrant_id end
     where p.user_id = ${userId} and p.merged_into is null
-      and f.status in ${sql(STATS_MATCH_STATUSES as string[])}
+      and f.status in ${sql([...STATS_MATCH_STATUSES, "needs_decision"] as string[])}
       and ${countsAsMatchSql(sql, "f")}
       and (f.status <> 'abandoned' or ${activeAbandonReasonSql(sql, "f")} is not null)
-    order by f.scheduled_at desc nulls last, f.id
+    order by coalesce(f.scheduled_at, f.finished_at) desc nulls last, f.id
     limit 10`;
 
   const teams = await sql<MyTeam[]>`
@@ -208,7 +220,7 @@ export async function listMyFixtures(userId: string): Promise<{
     from persons p
     join entrant_members em on em.person_id = p.id
     join entrants e on e.id = em.entrant_id and e.status in ${sql(ROSTERED)}
-    join divisions d on d.id = e.division_id
+    join divisions d on d.id = e.division_id and d.archived_at is null
     join competitions c on c.id = d.competition_id
     join organizations o on o.id = d.org_id
     where p.user_id = ${userId} and p.merged_into is null

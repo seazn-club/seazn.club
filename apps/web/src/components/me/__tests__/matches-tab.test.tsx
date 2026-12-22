@@ -38,7 +38,7 @@ const result = (opponent: string, over: Partial<MyResult> = {}): MyResult => ({
   id: `r-${opponent}`, fixture_no: 9, competition_name: "Cup", competition_slug: "cup", competition_visibility: "public",
   division_name: "Open", division_slug: "open", org_name: "Club", org_slug: "club", entrant_name: "Pat", opponent_name: opponent,
   player_home: true, scheduled_at: null, summary: { headline: "2 — 0" } as unknown as MyResult["summary"], outcome: { kind: "win" },
-  home_entrant_id: "e1", away_entrant_id: "e2", abandon_reason: null, forfeit_loser_status: null, ...over,
+  home_entrant_id: "e1", away_entrant_id: "e2", abandon_reason: null, forfeit_loser_status: null, status: "decided", ...over,
 });
 
 const unescape = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
@@ -166,6 +166,31 @@ describe("Matches: waiting for a date", () => {
       expect([r.section("me-next-undated"), r.section("me-undated")]).toEqual([null, null]);
       expect(words(r.html), "premise: the tab has something on it").toMatch(/Dated|Cy/);
     }
+  });
+});
+
+describe("Matches: a result line", () => {
+  const line = (over: Partial<MyResult>) => words(render({ results: [result("Cy", over)] }).rows("me-results")[0]!);
+  const summary = (headline: string) => ({ headline }) as unknown as MyResult["summary"];
+  const walkover = { kind: "award", winner: "e1", loser: "e2", reason: "walkover" };
+
+  it("a score with no number in it leaves the word that says what happened, alone", () => {
+    const tail = "Cup · Open · Club";
+    // What the generic sport stores for a match called off before any score, and for a walkover scored by winner only.
+    expect(line({ summary: summary("— — —"), outcome: null, abandon_reason: "rain" })).toBe(`Pat vs Cy ${tail} ${en["forfeit.tag.abandoned"]}`);
+    expect(line({ summary: summary("W/O — L"), outcome: walkover })).toBe(`Pat vs Cy ${tail} ${en["forfeit.tag.walkover"]}`);
+    // From the away seat too: there is no score for the names to follow.
+    expect(line({ summary: summary("— — —"), outcome: null, abandon_reason: "rain", player_home: false })).toMatch(/^Pat vs Cy /);
+    // A number stays, and so does a played result written in letters.
+    expect(line({ summary: summary("2 — 0"), outcome: walkover })).toBe(`Pat vs Cy ${tail} 2 — 0 ${en["forfeit.tag.walkover"]}`);
+    expect(line({ summary: summary("W — L"), outcome: { kind: "win", winner: "e1" } })).toBe(`Pat vs Cy ${tail} W — L`);
+  });
+
+  it("a level knockout match says it waits for a decision; a decided one does not", () => {
+    const held = line({ status: "needs_decision", summary: summary("1 — 1"), outcome: null });
+    expect(held).toContain("1 — 1");
+    expect(held).toContain(en["score.status.needs_decision"]);
+    expect(line({ summary: summary("1 — 1"), outcome: { kind: "draw" } })).not.toContain(en["score.status.needs_decision"]);
   });
 });
 

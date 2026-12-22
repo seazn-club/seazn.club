@@ -15,6 +15,8 @@ import { createPerson } from "../persons";
 import { getFixtureState } from "../fixtures";
 import { finalizeFixture, scoreEvent } from "../scoring";
 import { withdrawEntrantCascade } from "../withdrawal";
+import { archiveDivision } from "../divisions";
+import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import {
   listMyFixtures,
   setMyAvailability,
@@ -142,6 +144,11 @@ async function rig(
 async function post(auth: AuthCtx, fixtureId: string, type: string, payload: Record<string, unknown>): Promise<void> {
   const { last_seq } = await getFixtureState(auth, fixtureId);
   await scoreEvent(auth, fixtureId, { expected_seq: last_seq, type, payload } as never);
+}
+/** Start a match and give it its score, home first. */
+async function decide(auth: AuthCtx, fixtureId: string, p1Score: number, p2Score: number): Promise<void> {
+  await post(auth, fixtureId, "core.start", {});
+  await post(auth, fixtureId, "generic.result", { p1Score, p2Score });
 }
 /** A login for one of the rig's players. */
 async function claim(personId: string): Promise<string> {
@@ -327,6 +334,100 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
     await setDate(c!, "2030-06-01T10:00:00Z");
     const again = (await listMyFixtures(player)).upcoming.find((f) => f.id === c)!;
     expect(again.availability).toEqual({ status: "maybe", note: "late shift" });
+  });
+
+  it("results: the newest first, a match with no date by when it finished", async () => {
+    const { owner } = await seedOrg("newest");
+    const { persons } = await rig(owner, { names: ["Ada", "Ben", "Cal", "Dee", "Eli"] });
+    const player = await claim(persons[0].id);
+    const ids = (await listMyFixtures(player)).upcoming.map((f) => f.id).sort();
+    for (const id of ids) await decide(owner, id, 2, 1);
+    // In the order of their ids, which is what an undated list fell back to: the last finished first, and one dated between them.
+    const days = ["2026-03-01", "2026-03-02", "2026-03-03", "2026-03-04"];
+    for (const [i, id] of ids.entries()) await sql`update fixtures set finished_at = ${`${days[i]}T12:00:00Z`} where id = ${id}`;
+    await sql`update fixtures set scheduled_at = '2026-03-02T18:00:00Z', finished_at = '2026-06-01T12:00:00Z' where id = ${ids[1]!}`;
+    expect((await listMyFixtures(player)).results.map((r) => r.id)).toEqual([ids[3], ids[2], ids[1], ids[0]]);
+  });
+
+  it("a division the organiser archived is in none of the three lists", async () => {
+    const { owner } = await seedOrg("archived");
+    const { persons, division } = await rig(owner);
+    const player = await claim(persons[0].id);
+    await decide(owner, (await listMyFixtures(player)).upcoming[0]!.id, 2, 1);
+    const sizes = async () => {
+      const l = await listMyFixtures(player);
+      return [l.upcoming.length, l.results.length, l.teams.length];
+    };
+    expect(await sizes(), "premise: something in each").toEqual([2, 1, 1]);
+    await archiveDivision(owner, division.id);
+    expect(await sizes()).toEqual([0, 0, 0]);
+  });
+
+  it("an archived competition promises no match to come", async () => {
+    const { owner } = await seedOrg("archived-comp");
+    const { persons, competition } = await rig(owner);
+    const player = await claim(persons[0].id);
+    expect((await listMyFixtures(player)).upcoming, "premise").toHaveLength(3);
+    await sql`update competitions set status = 'archived' where id = ${competition.id}`;
+    expect((await listMyFixtures(player)).upcoming).toEqual([]);
+  });
+
+  it("a match being played stays whatever its date; one still to start stays through its day at the venue", async () => {
+    const { owner, orgId } = await seedOrg("midnight");
+    const { persons } = await rig(owner);
+    const player = await claim(persons[0].id);
+    // American Samoa keeps UTC-11 all year, so its day starts at 11:00 UTC: never the database's own midnight.
+    await sql`update organizations set timezone = 'Pacific/Pago_Pago' where id = ${orgId}`;
+    const HOUR = 3_600_000;
+    const dayStart = Math.floor((Date.now() - 11 * HOUR) / (24 * HOUR)) * 24 * HOUR + 11 * HOUR;
+    const [playing, today, yesterday] = (await listMyFixtures(player)).upcoming.map((f) => f.id);
+    const at = (id: string, ms: number) => sql`update fixtures set scheduled_at = ${new Date(ms).toISOString()} where id = ${id}`;
+    await post(owner, playing!, "core.start", {});
+    await at(playing!, dayStart - 30 * 60_000);
+    await at(today!, dayStart + 60_000);
+    await at(yesterday!, dayStart - 60_000);
+    expect((await listMyFixtures(player)).upcoming.map((f) => f.id)).toEqual([playing, today]);
+  });
+
+  it("someone who withdrew keeps the results she played, and is shown nothing the withdrawal took away unplayed", async () => {
+    const { owner } = await seedOrg("withdrew");
+    const played = await rig(owner);
+    const ada = await claim(played.persons[0].id);
+    const mine = (await listMyFixtures(ada)).upcoming.map((f) => f.id);
+    await decide(owner, mine[0]!, 2, 1);
+    await decide(owner, mine[1]!, 0, 1);
+    await withdrawEntrantCascade(owner, played.entrants[0].id);
+    const after = await listMyFixtures(ada);
+    expect(after.results.map((r) => r.id)).toEqual(expect.arrayContaining([mine[0], mine[1]]));
+    expect([after.upcoming, after.teams], "she is in no team and owes no match").toEqual([[], []]);
+
+    const unplayed = await rig(owner);
+    const ben = await claim(unplayed.persons[1].id);
+    await withdrawEntrantCascade(owner, unplayed.entrants[1].id);
+    const taken = await sql<{ status: string }[]>`
+      select status from fixtures where ${unplayed.entrants[1].id} in (home_entrant_id, away_entrant_id)`;
+    expect(taken.map((r) => r.status), "premise: all three were taken away").toEqual(["abandoned", "abandoned", "abandoned"]);
+    expect((await listMyFixtures(ben)).results).toEqual([]);
+  });
+
+  // Football only: a level result is HELD where the knockout has no decider to play, and the generic sport refuses one outright.
+  it("a knockout match that ended level is a result, waiting for the organiser", async () => {
+    const { auth, fixtureIds } = await seedBracket({
+      sport: "football", variant: declaredVariant("football", "11-a-side"), stageKind: "knockout", entrants: 2, stageRules: {},
+    });
+    const id = fixtureIds[0]!;
+    const ada = await createPerson(auth, { full_name: "Ada", consent: {}, dob: null } as never);
+    await sql`
+      insert into entrant_members (entrant_id, person_id, org_id)
+      select home_entrant_id, ${ada.id}, ${auth.orgId} from fixtures where id = ${id}`;
+    const player = await claim(ada.id);
+    expect((await listMyFixtures(player)).upcoming.map((f) => f.id), "premise").toEqual([id]);
+    await post(auth, id, "core.start", {});
+    await post(auth, id, "football.period", { phase: "HT" });
+    await post(auth, id, "football.period", { phase: "FT" });
+    const after = await listMyFixtures(player);
+    expect(after.results.map((r) => [r.id, r.status])).toEqual([[id, "needs_decision"]]);
+    expect(after.upcoming).toEqual([]);
   });
 
   it("RSVP upserts (in → out keeps one row), 403 on a fixture that isn't mine", async () => {

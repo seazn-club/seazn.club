@@ -393,6 +393,7 @@
   "board.density.lanes": "By division",
   "board.stale": "Schedule changed by someone else — board refreshed.",
   "schedule.tz.caption": "Times shown in {tz}",
+  "time.yourLocal": "your local time {time}",
   "schedule.progress.done.one": "1 done",
   "schedule.progress.done.other": "{count} done",
   "schedule.progress.inPlay.one": "1 in play",

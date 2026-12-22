@@ -393,6 +393,7 @@
   "board.density.lanes": "Per divisie",
   "board.stale": "Schema door iemand anders gewijzigd — bord ververst.",
   "schedule.tz.caption": "Tijden weergegeven in {tz}",
+  "time.yourLocal": "je lokale tijd {time}",
   "schedule.progress.done.one": "1 afgerond",
   "schedule.progress.done.other": "{count} afgerond",
   "schedule.progress.inPlay.one": "1 bezig",

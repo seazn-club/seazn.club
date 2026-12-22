@@ -393,6 +393,7 @@
   "board.density.lanes": "Por división",
   "board.stale": "Otra persona cambió el calendario — tablero actualizado.",
   "schedule.tz.caption": "Horas mostradas en {tz}",
+  "time.yourLocal": "tu hora local: {time}",
   "schedule.progress.done.one": "1 terminado",
   "schedule.progress.done.other": "{count} terminados",
   "schedule.progress.inPlay.one": "1 en juego",

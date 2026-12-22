@@ -168,7 +168,9 @@ describe.skipIf(!HAS_DB)("a double walkover's 0 / 0 on the hosts that read the s
     expect(decided.map((r) => r?.id), "both listed before anyone finalizes them").toEqual([dwId, woId]);
     for (const id of [dwId, woId]) await finalizeFixture(auth, id, await tip(id));
     const rows = { [dwId]: await listed(dwId), [woId]: await listed(woId) };
-    expect([rows[dwId], rows[woId]], "and the same lines after").toEqual(decided);
+    const line = (r: Awaited<ReturnType<typeof listed>>) => ({ ...r!, status: "any" });
+    expect([rows[dwId], rows[woId]].map(line), "and the same lines after, but for the status").toEqual(decided.map(line));
+    expect([rows[dwId]!.status, rows[woId]!.status], "premise: they were finalized").toEqual(["finalized", "finalized"]);
     const row = (id: string) => rows[id];
     expect([row(dwId), row(woId)].map((r) => r !== undefined), "both finalized results are listed").toEqual([true, true]);
     expect(row(dwId)!.outcome, "the double walkover's row carries its outcome").toEqual({ kind: "double_walkover" });

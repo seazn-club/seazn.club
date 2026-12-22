@@ -42,6 +42,7 @@ const result = (id: string, entrant: string, opponent: string, headline: string,
   entrant_name: entrant, opponent_name: opponent, player_home: true, scheduled_at: null, summary: { headline } as unknown as MyResult["summary"], outcome,
   home_entrant_id: `e-${entrant.toLowerCase()}`, away_entrant_id: `e-${opponent.toLowerCase()}`, abandon_reason: abandonReason,
   forfeit_loser_status: null,
+  status: "decided",
 });
 const RESULTS: MyResult[] = [
   result("dw", "Falcons", "Hawks", "0 — 0", { kind: "double_walkover" }),

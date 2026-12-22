@@ -17,6 +17,8 @@ import { outcomeTagWords } from "@/lib/outcome-text";
 import { routes } from "@/lib/routes";
 import type { MyFixture, MyResult } from "@/server/usecases/me";
 
+/** W2a: a knockout match that ended level, held until the organiser settles it. */
+const HELD_STATUS = "needs_decision";
 const HEADING = "mb-2 text-xs font-medium uppercase tracking-wide text-slate-400";
 
 export function MatchesTab({
@@ -153,6 +155,10 @@ export function MatchesTab({
                   <p className="mt-0.5 text-xs text-slate-400">
                     {r.competition_name} · {r.division_name} · {r.org_name}
                   </p>
+                  {/* Played and level in a knockout: a bare "1 — 1" would read as a draw, and who goes on is the organiser's to say. */}
+                  {r.status === HELD_STATUS && (
+                    <p className="mt-1 text-xs font-medium text-slate-600">{t(ui, "score.status.needs_decision")}</p>
+                  )}
                 </div>
                 {creditsNobody(r.outcome) ? (
                   // Design re-review N-1 — a double walkover credits nobody, but its stored summary carries 0 — 0
@@ -254,16 +260,20 @@ function headline(r: MyResult): string | null {
  *  DLS", UI-2) from `outcomeTagWords`, the one reader, over the row's outcome, its active abandon's reason and its
  *  seats, in the page's locale; nothing for a played result. Muted, a symbol named by the full words, its case kept on
  *  its own span (`.app-display` uppercases and is unlayered, re-review N-1). */
-function resultTag(r: MyResult, ui: Dict): ReactNode {
+function tagWords(r: MyResult, ui: Dict) {
   // W3 T15 ruling 2: with the loser's status — a disqualified opponent's cascade walkover (reason `withdrew`) is named
   // the plain walkover, never a withdrawal. A player's page is no organiser surface: it reads as the public ones (I4).
-  const tag = outcomeTagWords(
+  return outcomeTagWords(
     (key, vars) => t(ui, key, vars),
     r.outcome,
     forfeitLedgerOfReason(r.abandon_reason),
     r,
     forfeitLoserStatuses(r),
   );
+}
+
+function resultTag(r: MyResult, ui: Dict): ReactNode {
+  const tag = tagWords(r, ui);
   if (tag === null) return null;
   return (
     <span role="img" aria-label={tag.full} title={tag.full} className="ml-1.5 normal-case text-slate-500">
@@ -279,10 +289,17 @@ function scoreLine(r: MyResult, ui: Dict): ReactNode {
   if (score === null) return "—";
   return (
     <>
-      {score}
+      {!tagAlone(r, ui) && score}
       {resultTag(r, ui)}
     </>
   );
+}
+
+/** A stored headline with no number in it ("— — —" for a match called off before any score, "W/O — L" where only the winner
+ *  is kept) says less than its tag, so the tag stands alone. A played "W — L" has no tag and stays. */
+function tagAlone(r: MyResult, ui: Dict): boolean {
+  const stored = storedHeadline(r);
+  return stored !== null && !/\d/.test(stored) && tagWords(r, ui) !== null;
 }
 
 /** The line's two names in the order its score reads: hers first, unless her away score could not be turned. */

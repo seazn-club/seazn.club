@@ -25828,6 +25828,9 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "status": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -25849,7 +25852,8 @@
                               "home_entrant_id",
                               "away_entrant_id",
                               "abandon_reason",
-                              "forfeit_loser_status"
+                              "forfeit_loser_status",
+                              "status"
                             ],
                             "additionalProperties": false
                           }
@@ -25959,7 +25963,8 @@
                         "home_entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                         "away_entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                         "abandon_reason": "example",
-                        "forfeit_loser_status": "example"
+                        "forfeit_loser_status": "example",
+                        "status": "example"
                       }
                     ],
                     "teams": [

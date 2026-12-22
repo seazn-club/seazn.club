@@ -219,6 +219,8 @@ export const MyResult = z.object({
   /** W3 T15 ruling 2 — the status of the outcome's LOSER (an award's), else null: /me words a disqualified opponent's
    *  walkover (reason `withdrew`, the withdrawal cascade's) as the plain walkover, never a withdrawal. */
   forfeit_loser_status: z.string().nullable(),
+  /** The match's own status: `needs_decision` is a knockout match that ended level and waits for the organiser. */
+  status: z.string(),
 });
 
 export const MyTeam = z.object({

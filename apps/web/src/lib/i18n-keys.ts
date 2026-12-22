@@ -14929,6 +14929,7 @@ export type DictionaryKey =
   | "ticket.stamp.rejected"
   | "ticket.stamp.waitlisted"
   | "ticket.stamp.withdrawn"
+  | "time.yourLocal"
   | "timeline.boardgame.draw"
   | "timeline.boardgame.pairing"
   | "timeline.boardgame.result"

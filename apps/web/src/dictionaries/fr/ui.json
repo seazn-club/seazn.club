@@ -393,6 +393,7 @@
   "board.density.lanes": "Par catégorie",
   "board.stale": "Calendrier modifié par quelqu'un d'autre — tableau actualisé.",
   "schedule.tz.caption": "Heures affichées en {tz}",
+  "time.yourLocal": "votre heure locale : {time}",
   "schedule.progress.done.one": "1 terminé",
   "schedule.progress.done.other": "{count} terminés",
   "schedule.progress.inPlay.one": "1 en cours",

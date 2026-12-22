@@ -16,7 +16,7 @@ Your **Player home** opens after you claim a profile, and when you sign in as a 
 - **Next match** is the next match with a date: the date and time, the two sides, the competition, the division, and a **Match page** link. Later matches with a date sit under **Coming up**.
 - **In**, **Maybe** and **Out** sit under each match that has a date. Tap one to answer. A note box, **Add a note for the organiser (optional)**, lets you explain. Your answer and note save when you tap and when you leave the box. Tap a different answer later to change it. The note stays.
 - **Waiting for a date** lists matches your organiser has not scheduled yet, with how many there are. You answer once a match has a date. If a match you answered loses its date, your answer is kept and shows again when it has a new one. On a phone the list shows the first three. Tap **Show 2 more**, or whatever number is left, for the rest.
-- **Recent results** lists matches that have a result, with the score, from the moment the result is in. They have no answer buttons.
+- **Recent results** lists your ten latest results, the newest first, each with its score from the moment it is in. A match that was called off is listed too, marked **Aband.** A knockout match that ended level reads **Needs a decision** until your organiser settles it. Results have no answer buttons.
 
 If none of your matches has a date yet, the page reads **Your next match shows here once it has a date.** in place of the **Next match** card.
 
