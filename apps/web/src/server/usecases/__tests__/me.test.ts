@@ -201,6 +201,23 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
     expect(officialOnly.hasPhotoFeature).toBe(false);
   });
 
+  it("tells a player's record from an official's in one club, and names the club by id", async () => {
+    const { owner, orgId } = await seedOrg("two-records");
+    const { persons } = await rig(owner);
+    // The official-lane record `inviteOfficial` mints (V348), held by the same login as the player's.
+    const refPerson = await createPerson(owner, { full_name: "Ada (referee)", consent: {}, dob: null, lane: "official" } as never);
+    const player = await makeUser("player");
+    await sql`update persons set user_id = ${player} where id in (${persons[0].id}, ${refPerson.id})`;
+
+    const mine = await listMyPersons(player);
+    expect(mine.map((p) => [p.id, p.lane, p.org_id]).sort()).toEqual(
+      [
+        [persons[0].id, "player", orgId],
+        [refPerson.id, "official", orgId],
+      ].sort(),
+    );
+  });
+
   it("withdrawn entrants drop out of /me", async () => {
     const { owner } = await seedOrg("w");
     const { persons, entrants } = await rig(owner);

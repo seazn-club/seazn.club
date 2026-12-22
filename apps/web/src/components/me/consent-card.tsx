@@ -28,7 +28,14 @@ const FLAGS: { key: "public_name" | "public_photo"; labelKey: MessageKey }[] = [
   { key: "public_photo", labelKey: "me.consent.photo" },
 ];
 
-export function ConsentCard({ persons }: { persons: ConsentPerson[] }) {
+export function ConsentCard({
+  persons,
+  onPhotoChange,
+}: {
+  persons: ConsentPerson[];
+  /** Told once a photo is saved or removed, for whatever else on the page shows it (/me's header). */
+  onPhotoChange?: () => void;
+}) {
   const msg = useMsg();
   const [state, setState] = useState(() =>
     Object.fromEntries(persons.map((p) => [p.id, p.consent])),
@@ -58,6 +65,7 @@ export function ConsentCard({ persons }: { persons: ConsentPerson[] }) {
         | null;
       if (!res.ok) throw new Error(body?.error?.message ?? `upload failed (${res.status})`);
       setPhotos((s) => ({ ...s, [person.id]: body?.data?.photo ?? null }));
+      onPhotoChange?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed");
     } finally {
@@ -71,6 +79,7 @@ export function ConsentCard({ persons }: { persons: ConsentPerson[] }) {
     try {
       await apiV1(`/api/v1/me/persons/${person.id}/photo`, { method: "DELETE" });
       setPhotos((s) => ({ ...s, [person.id]: null }));
+      onPhotoChange?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed");
     } finally {

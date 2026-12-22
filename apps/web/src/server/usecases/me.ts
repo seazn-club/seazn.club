@@ -524,7 +524,10 @@ export async function isPlayerOnly(userId: string): Promise<boolean> {
 export interface MyPerson {
   id: string;
   full_name: string;
+  org_id: string;
   org_name: string;
+  /** `persons.lane` (V348, V356): an account can hold a player record and official records in one club. */
+  lane: "player" | "official" | "coach" | "staff";
   consent: { public_name?: boolean; public_photo?: boolean };
   consent_locked: boolean;
   /** Officials have no photo upload anywhere in the product — the "show my
@@ -570,7 +573,7 @@ export async function listMyPersons(userId: string): Promise<MyPerson[]> {
       photo_path: string | null;
     })[]
   >`
-    select p.id, p.full_name, o.name as org_name, p.consent, p.dob, p.photo_path,
+    select p.id, p.full_name, p.org_id, o.name as org_name, p.lane, p.consent, p.dob, p.photo_path,
            exists(select 1 from entrant_members em where em.person_id = p.id) as is_rostered
     from persons p join organizations o on o.id = p.org_id
     where p.user_id = ${userId} and p.merged_into is null

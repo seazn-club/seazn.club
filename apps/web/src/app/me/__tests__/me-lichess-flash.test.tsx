@@ -23,6 +23,8 @@ vi.mock("next/navigation", () => ({
   },
   // The page always mounts the quick match list island (it renders nothing with no row), which reads the router.
   useRouter: () => ({ refresh: () => undefined }),
+  // The tab strip reads the address it opens at.
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: loaders.getCurrentUser,

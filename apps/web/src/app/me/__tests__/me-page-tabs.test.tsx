@@ -1,0 +1,331 @@
+// /me as a profile header and tabs (spec 2026-12-22 player home, Part 1): the REAL page rendered whole with its reads doubled at
+// their own boundary, and the real tab strip, sections and copy under it. What is proven: which tab the address opens and what
+// it falls back to, who has Officiating, that an invite is on the page once, where a Lichess return lands, what sits above the
+// tabs, what the header says, and the top bar's wording in all four languages.
+//
+// Sport: the career rows here are plain counts; nothing on the page outside the stats cards reads which sport it is.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactElement } from "react";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
+
+type Query = { tab?: string; lichess?: string; claimed?: string };
+const h = vi.hoisted(() => ({
+  query: {} as Record<string, string>,
+  locale: "en" as "en" | "es" | "fr" | "nl",
+  orgs: [] as { id: string; slug: string; name: string; role: string }[],
+  fixtures: { upcoming: [] as unknown[], results: [] as unknown[], teams: [] as unknown[] },
+  persons: [] as unknown[],
+  career: [] as unknown[],
+  suspensions: [] as unknown[],
+  isOfficial: false,
+  claims: [] as { id: string; org_name: string; official_name: string }[],
+  quickMatches: [] as unknown[],
+}));
+
+vi.mock("next/navigation", () => ({
+  redirect: vi.fn(),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/me",
+  // The request's own query, as Next's hook answers it while the server renders a dynamic page.
+  useSearchParams: () => new URLSearchParams(h.query),
+}));
+vi.mock("@/lib/auth", () => ({
+  getCurrentSession: async () => ({
+    user: { id: "u1", email: "pat@example.com", display_name: "Pat Player", timezone: "UTC" },
+    impersonated: false,
+  }),
+  getActiveOrgId: async () => null,
+  getUserOrgs: async () => h.orgs,
+}));
+vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => h.locale }));
+vi.mock("@/server/usecases/me", () => ({
+  listMyFixtures: async () => h.fixtures,
+  listMyPersons: async () => h.persons,
+  listMyPlayerStats: async () => [],
+  listMyCareerStats: async () => h.career,
+  getMySuspensions: async () => h.suspensions,
+}));
+vi.mock("@/server/usecases/me-officiating", () => ({
+  getMyOfficiating: async () => ({ is_official: h.isOfficial, assignments: [], completed: [], blackouts: [] }),
+  listPendingOfficiatingClaims: async () => h.claims,
+}));
+vi.mock("@/server/usecases/official-marks", () => ({ myMarksAverage: async () => null }));
+vi.mock("@/server/usecases/quick-match-home", () => ({ listMyQuickMatches: async () => h.quickMatches }));
+vi.mock("@/server/usecases/me-lichess", () => ({
+  myLichessLink: async () => ({ linkedUsername: null, needsReconsent: false }),
+}));
+
+const { default: MePage } = await import("../page");
+const { EDITOR_ROLES } = await import("@/lib/types");
+
+const unescape = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+const words = (html: string) => unescape(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+const count = (html: string, needle: string) => html.split(needle).length - 1;
+
+interface Page {
+  html: string;
+  /** Everything before the tab strip. */
+  above: string;
+  /** The tabs offered, in order, as they are worded. */
+  tabs: string[];
+  /** The tab marked current. */
+  current: string[];
+  /** Each panel's markup, and whether it is on screen. */
+  panels: Record<string, { html: string; open: boolean }>;
+}
+async function render(query: Query = {}): Promise<Page> {
+  h.query = query as Record<string, string>;
+  const html = renderToStaticMarkup((await MePage({ searchParams: Promise.resolve(query) })) as ReactElement);
+  const strip = html.indexOf('data-testid="me-tabs"');
+  expect(strip, "the tab strip is on the page").toBeGreaterThan(0);
+  const links = [...html.matchAll(/<a([^>]*)data-testid="me-tab-(\w+)"([^>]*)>([\s\S]*?)<\/a>/g)];
+  const starts = [...html.matchAll(/<div id="me-panel-(\w+)"([^>]*)>/g)];
+  const panels: Page["panels"] = {};
+  starts.forEach((m, i) => {
+    panels[m[1]!] = { html: html.slice(m.index, starts[i + 1]?.index ?? html.length), open: !/\shidden(=|\s|$)/.test(m[2]!) };
+  });
+  return {
+    html,
+    above: html.slice(0, strip),
+    tabs: links.map((m) => words(m[4]!)),
+    current: links.filter((m) => /aria-current="page"/.test(`${m[1]}${m[3]}`)).map((m) => m[2]!),
+    panels,
+  };
+}
+const openPanels = (p: Page) => Object.entries(p.panels).filter(([, v]) => v.open).map(([k]) => k);
+
+const playerRecord = (id: string, org_id: string, over: Record<string, unknown> = {}) => ({
+  id, org_id, lane: "player", full_name: "Pat P", org_name: "My organization", consent: {}, consent_locked: false,
+  hasPhotoFeature: true, photo: null, ...over,
+});
+const officialRecord = (id: string, org_id: string) => playerRecord(id, org_id, { lane: "official", hasPhotoFeature: false });
+const invite = { id: "claim-1", org_name: "Riverside Cup", official_name: "Priya Ref" };
+const sport = (sport_key: string, matches: number) => ({
+  sport_key, sport_label: sport_key, divisions: 1, variants: 1, matches, metrics: [],
+});
+
+beforeEach(() => {
+  h.query = {};
+  h.locale = "en";
+  h.orgs = [];
+  h.fixtures = { upcoming: [], results: [], teams: [] };
+  h.persons = [];
+  h.career = [];
+  h.suspensions = [];
+  h.isOfficial = false;
+  h.claims = [];
+  h.quickMatches = [];
+});
+
+describe("/me: the tab the address opens", () => {
+  it("a player with nothing in the address: Matches open, the other three there and closed, no Officiating", async () => {
+    const p = await render();
+    expect(p.tabs).toEqual(["Matches", "Stats", "Teams", "Settings"]);
+    expect(p.current).toEqual(["matches"]);
+    expect(Object.keys(p.panels)).toEqual(["matches", "stats", "teams", "settings"]);
+    expect(openPanels(p)).toEqual(["matches"]);
+  });
+
+  it("each tab opens by name", async () => {
+    h.isOfficial = true;
+    h.persons = [playerRecord("p1", "org-a")];
+    let checked = 0;
+    for (const tab of ["matches", "stats", "teams", "settings", "officiating"]) {
+      const p = await render({ tab });
+      expect(p.current, tab).toEqual([tab]);
+      expect(openPanels(p), tab).toEqual([tab]);
+      checked++;
+    }
+    expect(checked).toBe(5);
+  });
+
+  it("an unknown tab, and Officiating for someone who is no official, open Matches", async () => {
+    for (const tab of ["nope", "", "officiating"]) expect(openPanels(await render({ tab })), tab).toEqual(["matches"]);
+  });
+});
+
+describe("/me: Officiating", () => {
+  it("an official with only an official's record gets the tab, last, and lands on it", async () => {
+    h.isOfficial = true;
+    h.persons = [officialRecord("p1", "org-a")];
+    const p = await render();
+    expect(p.tabs).toEqual(["Matches", "Stats", "Teams", "Settings", "Officiating"]);
+    expect(openPanels(p)).toEqual(["officiating"]);
+    expect(p.panels.officiating!.html).toContain(en["me.off.empty"]);
+  });
+
+  it("an official who also plays gets the tab and lands on Matches", async () => {
+    h.isOfficial = true;
+    h.persons = [officialRecord("p1", "org-a"), playerRecord("p2", "org-a")];
+    const p = await render();
+    expect(p.tabs).toContain("Officiating");
+    expect(openPanels(p)).toEqual(["matches"]);
+  });
+
+  it("someone who only has an invite waiting: the invite above the tabs, once, and no Officiating tab", async () => {
+    h.claims = [invite];
+    const p = await render();
+    expect(count(p.html, "Priya Ref")).toBe(1);
+    expect(words(p.above)).toContain("Riverside Cup set up an officiating profile for Priya Ref.");
+    expect(words(p.above)).toContain("Accept");
+    expect(p.tabs).toEqual(["Matches", "Stats", "Teams", "Settings"]);
+    expect(openPanels(p)).toEqual(["matches"]);
+  });
+
+  it("an official with a new invite from another club: still once, above the tabs, with the lane in its tab", async () => {
+    h.isOfficial = true;
+    h.claims = [invite];
+    const p = await render();
+    expect(count(p.html, "Priya Ref")).toBe(1);
+    expect(p.above).toContain("Priya Ref");
+    expect(p.panels.officiating!.html).toContain(en["me.off.empty"]);
+  });
+});
+
+describe("/me: coming back from somewhere", () => {
+  it("a Lichess return opens Settings, where the card is, with its message above the tabs", async () => {
+    const p = await render({ lichess: "linked" });
+    expect(openPanels(p)).toEqual(["settings"]);
+    expect(p.panels.settings!.html).toContain('data-testid="lichess-link-card"');
+    expect(p.above).toContain('data-testid="me-lichess-flash"');
+    expect(words(p.above)).toContain(en["settings.account.lichess.flash.linked"]);
+  });
+
+  it("a claimed profile: its message above the tabs, Matches open", async () => {
+    const p = await render({ claimed: "1" });
+    expect(words(p.above)).toContain(en["me.claimed"]);
+    expect(openPanels(p)).toEqual(["matches"]);
+  });
+});
+
+describe("/me: what is where", () => {
+  it("each section is in its own tab; a suspension is above them all", async () => {
+    h.persons = [playerRecord("p1", "org-a")];
+    h.career = [sport("chess", 3)];
+    h.fixtures.teams = [{ entrant_id: "e1", entrant_name: "South XI", division_name: "Open", org_name: "My organization" }];
+    h.quickMatches = [{ id: "q1", name: "Sunday league", token: "tok", format: "league", played: 0, notPlayed: 0, total: 1 }];
+    h.suspensions = [
+      { id: "s1", reason: "Red card", division_name: "Open", competition_name: "Cup", org_name: "Club", matches_served: 0, matches_total: 2 },
+    ];
+    const p = await render();
+    expect(words(p.above)).toContain("Red card");
+    const homes: [string, string][] = [
+      ['data-testid="me-quick-matches"', "matches"],
+      ['data-testid="me-career"', "stats"],
+      ["South XI", "teams"],
+      [en["me.consent.name"], "settings"],
+      ['data-testid="lichess-link-card"', "settings"],
+    ];
+    for (const [needle, tab] of homes) {
+      expect(count(p.html, needle), needle).toBe(1);
+      expect(p.panels[tab]!.html, `${needle} in ${tab}`).toContain(needle);
+    }
+    expect(homes.length).toBe(5);
+  });
+
+  it("no tab opens on nothing: a new account reads a line in each of Matches, Stats and Teams", async () => {
+    const p = await render();
+    expect(words(p.panels.matches!.html)).toContain(en["me.empty"]);
+    expect(words(p.panels.stats!.html)).toContain(en["me.career.empty"]);
+    expect(words(p.panels.teams!.html)).toContain(en["me.teams.empty"]);
+  });
+
+  it("an official with no matches of their own reads that line in Matches too, and a player with teams is told so instead", async () => {
+    h.isOfficial = true;
+    expect(words((await render()).panels.matches!.html)).toContain(en["me.empty"]);
+    h.fixtures.teams = [{ entrant_id: "e1", entrant_name: "South XI", division_name: "Open", org_name: "Club" }];
+    const matches = words((await render()).panels.matches!.html);
+    expect(matches).toContain(en["me.emptyRostered"]);
+    expect(matches).not.toContain(en["me.empty"]);
+  });
+});
+
+describe("/me: the header", () => {
+  const header = (p: Page) => /<div[^>]*data-testid="me-header"[\s\S]*$/.exec(p.above)?.[0] ?? "";
+
+  it("a new account: the name, its initials and one plain line, never a row of zeros", async () => {
+    const text = words(header(await render()));
+    expect(text).toContain("Pat Player");
+    expect(text).toContain("PP");
+    expect(text).toContain(en["me.header.noMatches"]);
+    expect(text).not.toMatch(/\b0 /);
+  });
+
+  it("counts sports, matches and distinct clubs: two clubs sharing a name are two, one club with two records is one", async () => {
+    h.persons = [playerRecord("p1", "org-a"), officialRecord("p2", "org-a"), playerRecord("p3", "org-b"), officialRecord("p4", "org-c")];
+    h.career = [sport("chess", 12), sport("badminton", 1)];
+    expect(words(header(await render()))).toContain("2 sports, 13 matches, 2 clubs");
+  });
+
+  it("one of each reads in the singular", async () => {
+    h.persons = [playerRecord("p1", "org-a")];
+    h.career = [sport("chess", 1)];
+    expect(words(header(await render()))).toContain("1 sport, 1 match, 1 club");
+  });
+
+  it("a club but no match yet: the club alone", async () => {
+    h.persons = [playerRecord("p1", "org-a")];
+    const text = words(header(await render()));
+    expect(text).toContain("1 club");
+    expect(text).not.toMatch(/\b0 /);
+  });
+
+  it("the first photo found across the player's records, in place of the initials", async () => {
+    h.persons = [
+      playerRecord("p1", "org-a"),
+      playerRecord("p2", "org-b", { photo: "https://img.test/two.png" }),
+      playerRecord("p3", "org-c", { photo: "https://img.test/three.png" }),
+    ];
+    const html = header(await render());
+    expect(html).toContain('src="https://img.test/two.png"');
+    expect(html).not.toContain("three.png");
+    expect(words(html)).not.toContain("PP");
+  });
+});
+
+describe("/me: the way back for someone who runs events", () => {
+  const LABEL = { en: "Events you run", es: "Eventos que organizas", fr: "Événements que vous organisez", nl: "Evenementen die je organiseert" };
+  const CONSOLE = { en: "Console", es: "Consola", fr: "Console", nl: "Console" };
+  const DICTS = { en, es, fr, nl } as Record<keyof typeof LABEL, Record<string, string>>;
+  const bar = (html: string) => /<header class="app-gantry">[\s\S]*?<\/header>/.exec(html)?.[0] ?? "";
+
+  it("an editor of the linked organisation reads Events you run, a viewer reads Console: in each language, to the same place", async () => {
+    // The two roles come from the app's own list; a viewer runs nothing there, so the first wording would be untrue.
+    const cases = [...EDITOR_ROLES.map((role) => ({ role: role as string, label: LABEL })), { role: "viewer", label: CONSOLE }];
+    let checked = 0;
+    for (const { role, label } of cases) {
+      h.orgs = [{ id: "o1", slug: "riverside", name: "Riverside", role }];
+      for (const locale of ["en", "es", "fr", "nl"] as const) {
+        h.locale = locale;
+        const link = /<a[^>]*href="\/o\/riverside"[^>]*>([\s\S]*?)<\/a>/.exec(bar((await render()).html));
+        expect(words(link?.[1] ?? "").replace("← ", ""), `${role} ${locale}`).toBe(label[locale]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(12);
+  });
+
+  it("is not offered to someone in no organisation", async () => {
+    const html = bar((await render()).html);
+    expect(html, "the bar itself is there").toContain("Pat Player");
+    expect(html).not.toContain(LABEL.en);
+  });
+
+  it("every tab is worded in each language", async () => {
+    h.isOfficial = true;
+    const seen = new Set<string>();
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      h.locale = locale;
+      const { tabs } = await render();
+      const d = DICTS[locale];
+      expect(tabs, locale).toEqual([d["me.tab.matches"], d["me.tab.stats"], d["me.tab.teams"], d["me.tab.settings"], d["me.off.title"]]);
+      expect(tabs.every((w) => typeof w === "string" && w.length > 0), locale).toBe(true);
+      seen.add(tabs[0]!);
+    }
+    expect(seen.size, "Matches is worded four ways").toBe(4);
+  });
+});

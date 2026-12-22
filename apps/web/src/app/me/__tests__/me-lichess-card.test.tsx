@@ -22,6 +22,8 @@ vi.mock("next/navigation", () => ({
   },
   // The REAL Lichess card is rendered (a client island; its unlink refreshes).
   useRouter: () => ({ refresh: () => undefined }),
+  // The tab strip reads the address it opens at.
+  useSearchParams: () => new URLSearchParams(),
 }));
 const card = vi.hoisted(() => ({ myLichessLink: vi.fn() }));
 vi.mock("@/server/usecases/me-lichess", () => card);

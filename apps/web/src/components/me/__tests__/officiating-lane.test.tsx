@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OfficiatingLane } from "@/components/me/officiating-lane";
+import { PendingInvites } from "@/components/me/pending-invites";
 import { routes } from "@/lib/routes";
 import type { MyOfficiatingAssignment } from "@/server/usecases/me-officiating";
 import { DictProvider } from "@/components/i18n/dict-provider";
@@ -51,37 +52,32 @@ function makeAssignment(overrides: Partial<MyOfficiatingAssignment> = {}): MyOff
 
 // v11.1 follow-up: officials belong to multiple orgs, so /me must surface a
 // "Pending invites" card EVEN WHEN the signed-in login has no linked
-// officials row yet (a brand-new official's very first invite). Regression:
-// before this change the lane only rendered when is_official was true — a
-// pending-only login saw nothing at all.
-describe("OfficiatingLane — pending invites (v11.1)", () => {
+// officials row yet (a brand-new official's very first invite). The card is its
+// own component above /me's tabs, apart from the lane; that it is on the page
+// once, for somebody who officiates and somebody who does not, is
+// app/me/__tests__/me-page-tabs.test.tsx's.
+describe("PendingInvites (v11.1)", () => {
   const claim = { id: "c1", org_name: "Riverside Cup", official_name: "Priya Ref" };
 
-  it("renders the pending-invites card in pending-only mode (isOfficial=false)", () => {
-    const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial={false} assignments={[]} completed={[]} blackouts={[]} pendingClaims={[claim]} />,
-    );
+  it("renders the pending-invites card, with none of the lane's assignments or blackouts", () => {
+    const html = renderToStaticMarkup(<PendingInvites claims={[claim]} />);
     expect(html).toContain("Riverside Cup");
     expect(html).toContain("Priya Ref");
     expect(html).toMatch(/>\s*Accept\s*</);
-    // pending-only mode: no assignments/blackouts chrome renders at all.
     expect(html).not.toContain("No matches assigned to you yet.");
     expect(html).not.toContain("Can&#x27;t make these dates");
   });
 
-  it("renders nothing when there is neither a link nor a pending invite (caller wouldn't mount it)", () => {
-    const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial={false} assignments={[]} completed={[]} blackouts={[]} pendingClaims={[]} />,
-    );
-    // still a valid empty section — the /me page itself decides whether to
-    // mount OfficiatingLane at all (is_official || pendingClaims.length>0).
-    expect(html).not.toContain("Accept");
-    expect(html).not.toContain("No matches assigned to you yet.");
+  it("renders nothing when no invite is waiting", () => {
+    expect(renderToStaticMarkup(<PendingInvites claims={[]} />)).toBe("");
   });
 
   it("shows both the pending card AND the assignments/blackouts sections once linked", () => {
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[]} completed={[]} blackouts={[]} pendingClaims={[claim]} />,
+      <>
+        <PendingInvites claims={[claim]} />
+        <OfficiatingLane assignments={[]} completed={[]} blackouts={[]} />
+      </>,
     );
     expect(html).toContain("Riverside Cup");
     expect(html).toContain("No matches assigned to you yet.");
@@ -103,7 +99,7 @@ describe("OfficiatingLane — score action repoints at the full board", () => {
       fixture_no: 7,
     });
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[a]} completed={[]} blackouts={[]} pendingClaims={[]} />,
+      <OfficiatingLane assignments={[a]} completed={[]} blackouts={[]} />,
     );
     const expectedHref = routes.fixture("riverside", "summer", "u11", 7);
     expect(expectedHref).toBe("/o/riverside/c/summer/d/u11/f/7");
@@ -115,7 +111,7 @@ describe("OfficiatingLane — score action repoints at the full board", () => {
   it("does not render a score control for a declined assignment", () => {
     const a = makeAssignment({ response: "declined", fixture_status: "scheduled" });
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[a]} completed={[]} blackouts={[]} pendingClaims={[]} />,
+      <OfficiatingLane assignments={[a]} completed={[]} blackouts={[]} />,
     );
     expect(html).not.toContain("Score this match");
   });
@@ -127,7 +123,7 @@ describe("OfficiatingLane — SPEC-3 report CTA + marks badge", () => {
   it("shows a File-match-report CTA on an accepted, decided completed row", () => {
     const a = makeAssignment({ response: "accepted", fixture_status: "decided", report_status: null });
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[]} completed={[a]} blackouts={[]} pendingClaims={[]} />,
+      <OfficiatingLane assignments={[]} completed={[a]} blackouts={[]} />,
     );
     expect(html).toContain("File match report");
   });
@@ -135,7 +131,7 @@ describe("OfficiatingLane — SPEC-3 report CTA + marks badge", () => {
   it("labels the CTA 'filed' once a report is submitted", () => {
     const a = makeAssignment({ response: "accepted", fixture_status: "decided", report_status: "submitted" });
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[]} completed={[a]} blackouts={[]} pendingClaims={[]} />,
+      <OfficiatingLane assignments={[]} completed={[a]} blackouts={[]} />,
     );
     expect(html).toContain("Match report filed");
   });
@@ -143,7 +139,7 @@ describe("OfficiatingLane — SPEC-3 report CTA + marks badge", () => {
   it("hides the report CTA for a declined completed assignment", () => {
     const a = makeAssignment({ response: "declined", fixture_status: "decided", report_status: null });
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[]} completed={[a]} blackouts={[]} pendingClaims={[]} />,
+      <OfficiatingLane assignments={[]} completed={[a]} blackouts={[]} />,
     );
     expect(html).not.toContain("File match report");
   });
@@ -151,11 +147,10 @@ describe("OfficiatingLane — SPEC-3 report CTA + marks badge", () => {
   it("renders the average badge when the official has ≥3 marks", () => {
     const html = renderToStaticMarkup(
       <OfficiatingLane
-        isOfficial
         assignments={[]}
         completed={[]}
         blackouts={[]}
-        pendingClaims={[]}
+       
         myAverage={{ average: 4.2, count: 5 }}
       />,
     );
@@ -167,11 +162,10 @@ describe("OfficiatingLane — SPEC-3 report CTA + marks badge", () => {
     const a = makeAssignment({ response: "accepted", fixture_status: "decided" });
     const html = renderToStaticMarkup(
       <OfficiatingLane
-        isOfficial
         assignments={[]}
         completed={[a]}
         blackouts={[]}
-        pendingClaims={[]}
+       
         myAverage={null}
       />,
     );
@@ -186,7 +180,7 @@ describe("OfficiatingLane — completed matches panel", () => {
   it("collapses finished matches behind a 'Completed matches' disclosure", () => {
     const done = makeAssignment({ fixture_status: "decided", home_name: "Falcons", away_name: "Hawks" });
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[]} completed={[done]} blackouts={[]} pendingClaims={[]} />,
+      <OfficiatingLane assignments={[]} completed={[done]} blackouts={[]} />,
     );
     expect(html).toContain("Completed matches (1)");
     expect(html).toContain("<details");
@@ -196,7 +190,7 @@ describe("OfficiatingLane — completed matches panel", () => {
 
   it("renders no completed disclosure when there are none", () => {
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[]} completed={[]} blackouts={[]} pendingClaims={[]} />,
+      <OfficiatingLane assignments={[]} completed={[]} blackouts={[]} />,
     );
     expect(html).not.toContain("Completed matches");
   });
@@ -218,7 +212,7 @@ describe("OfficiatingLane — day-one placeholder slot labels (fix-wave finding 
   it("an outstanding assignment card resolves a placeholder slot label, not TBD", () => {
     const a = makeAssignment({ fixture_status: "scheduled", ...placeholder });
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[a]} completed={[]} blackouts={[]} pendingClaims={[]} />,
+      <OfficiatingLane assignments={[a]} completed={[]} blackouts={[]} />,
     );
     expect(html).toContain("Winner of Group A");
     expect(html).toContain("Runner-up of Group B");
@@ -228,7 +222,7 @@ describe("OfficiatingLane — day-one placeholder slot labels (fix-wave finding 
   it("a completed-panel card resolves a placeholder slot label, not TBD", () => {
     const done = makeAssignment({ fixture_status: "decided", ...placeholder });
     const html = renderToStaticMarkup(
-      <OfficiatingLane isOfficial assignments={[]} completed={[done]} blackouts={[]} pendingClaims={[]} />,
+      <OfficiatingLane assignments={[]} completed={[done]} blackouts={[]} />,
     );
     expect(html).toContain("Winner of Group A");
     expect(html).toContain("Runner-up of Group B");
@@ -243,11 +237,10 @@ describe("OfficiatingLane — held fixtures and localised statuses (W2a)", () =>
   const lane = (a: MyOfficiatingAssignment, where: "assignments" | "completed", dict?: Record<string, string>) => {
     const tree = (
       <OfficiatingLane
-        isOfficial
         assignments={where === "assignments" ? [a] : []}
         completed={where === "completed" ? [a] : []}
         blackouts={[]}
-        pendingClaims={[]}
+       
       />
     );
     return renderToStaticMarkup(dict ? <DictProvider dict={dict as never} locale="fr">{tree}</DictProvider> : tree);
@@ -320,7 +313,7 @@ describe("OfficiatingLane — a finished duty marks a side that withdrew (audit 
   const UI = enUi as Record<string, string>;
   const FR = { ...UI, ...(frUi as Record<string, string>) };
   const render = (a: MyOfficiatingAssignment, dict?: Record<string, string>) => {
-    const tree = <OfficiatingLane isOfficial assignments={[]} completed={[a]} blackouts={[]} pendingClaims={[]} />;
+    const tree = <OfficiatingLane assignments={[]} completed={[a]} blackouts={[]} />;
     return renderToStaticMarkup(dict ? <DictProvider dict={dict as never} locale="fr">{tree}</DictProvider> : tree);
   };
   it("either seat: her name then the Withdrawn chip; unflagged, no chip", () => {
