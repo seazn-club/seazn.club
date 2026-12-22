@@ -204,6 +204,8 @@ test("the list and every tab fit a phone, a tablet and a desktop", async ({ page
     court_ids: [ids[1]], from: today, to: addYmdDays(today, 9), rule: { closed: true },
   });
   expect(dates.status).toBe(200);
+  const old = await seedVenueWithCourts(page.request, ["Old court"], { orgId, venueName: uniqueName("Old Town Gym") });
+  expect((await apiJson(page.request, `/api/v1/orgs/${orgId}/venues/${old.venueId}/archive`, "POST")).status).toBe(200);
 
   let checked = 0;
   const fits = async (where: string) => {
@@ -235,6 +237,16 @@ test("the list and every tab fit a phone, a tablet and a desktop", async ({ page
       }
       await fits(`at ${width} on ${path}`);
     }
+    // An archived venue has a Restore button beside its menu. Its columns stay under the other row's all the same.
+    await page.goto(`${await directoryPath(page, "venues")}?archived=1`);
+    await expect(page.getByTestId("venue-restore")).toBeVisible();
+    await fits(`at ${width} with an archived venue`);
+    if (width >= 768) {
+      const columns = await page.getByTestId("venue-row").evaluateAll((rows) =>
+        rows.map((row) => [...row.firstElementChild!.children].slice(0, 2).map((cell) => Math.round(cell.getBoundingClientRect().left))));
+      expect(columns).toHaveLength(2);
+      expect(columns[1], `the columns line up at ${width}`).toEqual(columns[0]);
+    }
   }
-  expect(checked).toBe(15);
+  expect(checked).toBe(18);
 });

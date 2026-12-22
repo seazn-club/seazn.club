@@ -91,7 +91,8 @@ export function VenuesPanel({
       <WriteNotice notice={notice} error={error} />
 
       {shown.length > 0 ? (
-        <ul className="card divide-y divide-slate-100">
+        // From `md` every row takes its columns from the list, so a row with more actions than its neighbours still lines up with them.
+        <ul className="card divide-y divide-slate-100 md:grid md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:gap-x-6">
           {shown.map((venue) => (
             <VenueRow
               key={venue.id}
@@ -137,9 +138,9 @@ export function VenueRow({ venue, orgSlug, actions }: { venue: VenueListRow; org
     <li
       data-testid="venue-row"
       data-venue-id={venue.id}
-      className={`relative flex items-start gap-2 p-3 transition-colors hover:bg-purple-50/40 sm:px-4 ${venue.archived ? "bg-slate-50" : ""}`}
+      className={`relative flex items-start gap-2 p-3 transition-colors hover:bg-purple-50/40 sm:px-4 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-6 ${venue.archived ? "bg-slate-50" : ""}`}
     >
-      <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 py-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 py-1 md:col-span-3 md:grid-cols-subgrid">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2">
             {/* The link covers the row: its actions sit above it. */}
@@ -181,7 +182,7 @@ export function VenueRow({ venue, orgSlug, actions }: { venue: VenueListRow; org
           </p>
         )}
       </div>
-      <div className="relative flex shrink-0 items-center gap-1">{actions}</div>
+      <div className="relative flex shrink-0 items-center gap-1 md:justify-self-end">{actions}</div>
     </li>
   );
 }
