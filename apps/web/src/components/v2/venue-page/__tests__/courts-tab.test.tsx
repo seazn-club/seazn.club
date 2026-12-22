@@ -148,11 +148,22 @@ describe("adding a court", () => {
     expect(calls().map(([method]) => method)).toEqual(["POST", "POST"]);
   });
 
-  it("says the court is there when only its hours were refused", async () => {
+  it("says the court is there when only its hours were refused, and lets go of its name", async () => {
     vi.mocked(apiV1).mockResolvedValueOnce({ id: "c-new" }).mockRejectedValueOnce(new ApiV1Error("boom", 500, "X"));
     const { tab, form } = add(COURTS);
-    await form.onAdd("Court 7", true);
+    const typed = renderIsland(AddCourtForm, form);
+    const name = () => propsOf(typed.tree().find((e) => propsOf(e).placeholder)!);
+    const submit = () => (propsOf(typed.tree()[0]!).onSubmit as (e: object) => Promise<void>)({ preventDefault: () => {} });
+    (name().onChange as (e: object) => void)({ target: { value: "Court 7" } });
+    await submit();
+    expect(name().value, "a second press must not add it again").toBe("");
     expect(m.refresh).toHaveBeenCalled();
     expect(renderToStaticMarkup(<>{tab.tree()[0]}</>)).toContain("Court 7 was added, but its hours were not saved.");
+
+    // A court that was refused is not there: its name stays.
+    vi.mocked(apiV1).mockRejectedValueOnce(new ApiV1Error("boom", 500, "X"));
+    (name().onChange as (e: object) => void)({ target: { value: "Court 8" } });
+    await submit();
+    expect(name().value).toBe("Court 8");
   });
 });

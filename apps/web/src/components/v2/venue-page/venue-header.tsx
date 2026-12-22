@@ -31,6 +31,8 @@ export function VenueHeader({
   const router = useRouter();
   const { busy, notice, error, run } = useVenueWrites();
   const [editing, setEditing] = useState(false);
+  // Archived while its form was open: the form goes, and stays gone after a restore.
+  if (venue.archived && editing) setEditing(false);
   const wide = compact ? "max-md:hidden" : "";
 
   return (

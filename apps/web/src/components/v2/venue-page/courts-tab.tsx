@@ -43,9 +43,12 @@ export function CourtsTab({
   const archived = courts.filter((c) => c.archived_at);
   const shared = sharedWeek(active).hours;
 
-  const add = (name: string, useShared: boolean) =>
-    run(async () => {
+  /** True once the court is there, even when its hours were not saved: adding it again would make a second one. */
+  const add = async (name: string, useShared: boolean) => {
+    let added = false;
+    await run(async () => {
       const court = await createCourt(orgId, venueId, name);
+      added = true;
       if (!useShared || shared.length === 0) return;
       try {
         await apiV1(`/api/v1/orgs/${orgId}/venues/${venueId}/hours`, { method: "PUT", json: { court_ids: [court.id], hours: shared } });
@@ -53,6 +56,8 @@ export function CourtsTab({
         throw new Error(msg("venues.court.add.hoursFailed", { name }));
       }
     }, msg("venues.notice.courtAdded"));
+    return added;
+  };
 
   const move = (id: string, by: -1 | 1) =>
     run(() =>
@@ -274,6 +279,7 @@ export function AddCourtForm({
   busy: boolean;
   /** The week the venue's courts share: offered to the new one. Empty when there is none. */
   shared: CourtHoursRange[];
+  /** Answers whether the court is there now, which is when its name leaves the form. */
   onAdd: (name: string, useShared: boolean) => Promise<boolean>;
 }) {
   const msg = useMsg();
