@@ -3,6 +3,7 @@
 //
 // prerender, not renderToStaticMarkup: the pages and the layout are async server components. Sport: not applicable.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToReadableStream } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import type { ReactNode } from "react";
 
@@ -139,10 +140,12 @@ describe("the heading they share", () => {
 });
 
 describe("above every page of the Players list", () => {
-  const layout = async () => html(await PlayersLayout({ children: <p>the list</p>, params: Promise.resolve({ orgSlug: "riverside" }) }));
+  const QUIET = "Possible duplicates and past merges";
+  const layoutNode = () => PlayersLayout({ children: <p>the list</p>, params: Promise.resolve({ orgSlug: "riverside" }) });
+  const layout = async () => html(await layoutNode());
   const link = (page: string) => page.match(/<a [^>]*href="\/o\/riverside\/directory\/players\/duplicates"[^>]*>([\s\S]*?)<\/a>/)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
-  it("says how many possible duplicates there are and leads to them, and says nothing when there are none", async () => {
+  it("always leads to the duplicates page, saying how many pairs wait there when some do", async () => {
     const said: (string | undefined)[] = [];
     for (const n of [1, 1234, 0]) {
       m.count.mockResolvedValue(n);
@@ -150,8 +153,28 @@ describe("above every page of the Players list", () => {
       expect(page).toContain("<p>the list</p>");
       said.push(link(page));
     }
-    expect(said).toEqual(["1 possible duplicate Review", "1,234 possible duplicates Review", undefined]);
+    expect(said).toEqual(["1 possible duplicate Review", "1,234 possible duplicates Review", QUIET]);
     expect(m.count).toHaveBeenLastCalledWith(expect.objectContaining({ orgId: "org-1" }));
+  });
+
+  it("a count that failed takes nothing else with it", async () => {
+    m.count.mockRejectedValue(new Error("statement timeout"));
+    const page = await layout();
+    expect(page).toContain("<p>the list</p>");
+    expect(link(page)).toBe(QUIET);
+  });
+
+  it("the list does not wait for the count", async () => {
+    let counted: (n: number) => void = () => {};
+    m.count.mockReturnValue(new Promise<number>((resolve) => (counted = resolve)));
+    const stream = (await renderToReadableStream(await layoutNode())).getReader();
+    const first = new TextDecoder().decode((await stream.read()).value);
+    expect(first).toContain("<p>the list</p>");
+    expect(link(first), "the way there does not wait either").toBe(QUIET);
+    counted(3);
+    let rest = "";
+    for (let part = await stream.read(); !part.done; part = await stream.read()) rest += new TextDecoder().decode(part.value);
+    expect(link(rest)).toBe("3 possible duplicates Review");
   });
 
   it("counts nothing for somebody the page turns away", async () => {
