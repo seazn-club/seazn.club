@@ -230,6 +230,9 @@ export interface ScorePadProps {
    *  chrome around this pad (fixture console, device pad) keeps its own event
    *  list for "Undo last" and cannot otherwise see what the pad submitted. */
   onEvents?: (events: readonly EventEnvelope[]) => void;
+  /** P2 #194: forwarded straight to `PadHostV3.onStateChange` — the pad's own fold (held taps included) and its summary, so
+   *  the console's header can show the score the pad shows. */
+  onStateChange?: (state: unknown, summary: unknown) => void;
   /** Forwarded straight to `PadHostV3.onTerminalRefusal` (scorer sheets §4.5):
    *  a refusal that ends this surface's rights on the fixture, so the chrome
    *  can leave the pad. Only the device pad passes it. */
@@ -370,6 +373,7 @@ export function ScorePad(props: ScorePadProps) {
       entitlements={props.entitlements}
       initialEvents={props.initialEvents}
       onEvents={props.onEvents}
+      onStateChange={props.onStateChange}
       onTerminalRefusal={props.onTerminalRefusal}
       onRulesChanged={props.onRulesChanged}
       queueDbName={`scorepad-${props.fixtureId}`}

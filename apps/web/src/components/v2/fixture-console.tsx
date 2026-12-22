@@ -1234,6 +1234,12 @@ export function FixtureConsole({
   // `shootoutScoreFromDetail` reads it to put a number in the decided
   // sentence below when the method is a shoot-out.
   const summary = live.summary as { headline?: string; detail?: unknown } | null;
+  // P2 #194: the header's score is the pad's while the pad is mounted. The pad folds the taps it is still holding (and
+  // sending), so `live.summary` (the server's) trailed it by a hold window: "2 — 1" on the pad, "1 — 1" in the header.
+  // `padSummary` is what the pad reports (`onStateChange`), cleared when the pad unmounts (below `mountPad`).
+  const [padSummary, setPadSummary] = useState<unknown>(null);
+  const reportPadSummary = useCallback((_state: unknown, s: unknown) => setPadSummary(s ?? null), []);
+  const headerScore = (padSummary ?? live.summary) as { headline?: string } | null;
   // R7 follow-ups item 2 — this header has no `ownsHeadline`-style guard of
   // its own (that lives on the v3 pad skin, `ScorePad` below), so a fresh
   // cricket OR generic fixture rendered `summary.headline` verbatim: both
@@ -1499,6 +1505,8 @@ export function FixtureConsole({
     [scorePadV2, sport.key, sport.config],
   );
   const mountPad = shouldMountPad({ decided, padSpec: padSpecForMount });
+  // P2 #194: no pad, no pad score — the header goes back to the server's (adjusted during render, so no frame shows a stale one).
+  if (!(scorePadV2 && mountPad) && padSummary !== null) setPadSummary(null);
   const started = live.status !== "scheduled";
   // G4 #271: the pad learns of `core.start` from a NEW `initialEvents` prop, and the page's own bootstrap only changes when
   // `router.refresh()` returns a whole new RSC page (the fixture page loads ~15 things) — so a console Start used to leave
@@ -1781,7 +1789,7 @@ export function FixtureConsole({
             </p>
           ) : (
             <p className="mt-2 font-mono text-2xl text-slate-800 max-md:mt-0 max-md:min-w-0 max-md:text-lg">
-              {summary?.headline ?? "—"}
+              {headerScore?.headline ?? "—"}
             </p>
           )}
           <button
@@ -2224,6 +2232,7 @@ export function FixtureConsole({
                   // W2c Task 15 (X-SR-7): the version the page loaded the cfg with — this pad's taps send it.
                   rulesVersion={scorePadV2.rulesVersion}
                   onEvents={handlePadEvents}
+                  onStateChange={reportPadSummary}
                   // R7/C1 — this console mounts the one ledger itself, below.
                   hideActivity
                   // R7-46 — ...which is why the pad has to hand its partial
