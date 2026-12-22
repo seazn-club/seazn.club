@@ -168,16 +168,24 @@ const TEXT_ARRAY_OID = 1009;
  * It is the same switch as `fetch_types: true`, read later; it never turns array parsing off
  * (see __tests__/db-array-types.test.ts for what that costs, and __tests__/db-type-fetch.test.ts for this rule).
  *
- * KNOWN TRAP (review of this change): `sql.reserve()` can hang on a freshly dialled connection once the type fetch is skipped (postgres.js
- * 3.4.9 resolves it from that fetch's round trip). Nothing in the app calls `.reserve(` today; do not add a call without testing it.
+ * RESERVE. postgres.js 3.4.9 answers a `reserve()` that DIALS its connection from the type fetch's round trip: with the fetch
+ * skipped, connection.js's ReadyForQuery drops a reserve that is the new connection's first query, and the reserve never comes
+ * back (the staged-race suites' `sql.reserve()` hung on it). So a client that has reserved once fetches on every connection
+ * again, exactly as `fetch_types: true` did. Nothing in the app reserves today, so production keeps the once-per-client fetch.
  * Array types CREATED after a client's first fetch (a new enum[] by migration) are read on the next restart, not on a re-dial.
  */
 function fetchTypesUntilKnown(client: Sql): void {
   const { options } = client;
+  let reserved = false;
+  const reserve = client.reserve;
+  client.reserve = (() => {
+    reserved = true; // before the library dials, so the connection it dials for this reserve fetches
+    return reserve();
+  }) as Sql["reserve"];
   Object.defineProperty(options, "fetch_types", {
     enumerable: true,
     configurable: true,
-    get: () => options.parsers[TEXT_ARRAY_OID] === undefined,
+    get: () => reserved || options.parsers[TEXT_ARRAY_OID] === undefined,
   });
 }
 

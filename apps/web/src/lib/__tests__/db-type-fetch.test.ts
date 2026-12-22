@@ -88,4 +88,30 @@ describe.skipIf(!HAS_DB)("the array-type query runs once per client, not once pe
     expect(new Set(later.map(([row]) => row.pid)).size, "premise: five connections").toBeGreaterThanOrEqual(4);
     expect(typeFetches()).toBe(settled);
   });
+
+  // postgres.js 3.4.9 answers a reserve() that DIALS its connection from the type fetch's round trip: skip the fetch on
+  // that connection and the reserve never comes back (lock-waiters.test.ts hung on it in CI). The staged-race suites
+  // reserve connections on this client, so this is the rule's other half.
+  it("sql.reserve() still comes back when it has to dial a connection AFTER the client knows the types, and arrays parse on it", async () => {
+    await dropClient();
+    const before = typeFetches();
+    await sql`select 1`; // one open connection, and the client now has the array types
+    expect(typeFetches() - before, "premise: the first connection fetched").toBe(1);
+    type Reserved = Awaited<ReturnType<typeof sql.reserve>>;
+    const held: Reserved[] = [];
+    const within = <T,>(p: Promise<T>, what: string) =>
+      Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${what} never came back`)), 5_000))]);
+    try {
+      // The first takes the idle connection; the second has nothing idle to take, so it dials one.
+      held.push(await within(sql.reserve(), "the first reserve"));
+      held.push(await within(sql.reserve(), "the reserve that dials a connection"));
+      const rows = await Promise.all(
+        held.map(async (c) => (await c<{ pid: number; tags: string[] }[]>`select pg_backend_pid() as pid, array['indoor','show court']::text[] as tags`)[0]!),
+      );
+      expect(new Set(rows.map((r) => r.pid)).size, "premise: two separate connections").toBe(2);
+      for (const r of rows) expect(r.tags).toEqual(["indoor", "show court"]);
+    } finally {
+      for (const c of held) c.release();
+    }
+  });
 });
