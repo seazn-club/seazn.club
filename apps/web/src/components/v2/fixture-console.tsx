@@ -57,6 +57,7 @@ import { scoreStatusLabel } from "@/lib/score-status-label";
 import { BYE_CHIP_KEY, byeSitter } from "@/lib/bye-words";
 import { resolveSlotLabel } from "@/lib/slot-label";
 import { entrantDisplayName } from "@/lib/entrant-name";
+import { describeEvent } from "@/lib/event-copy";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import type { MessageKey } from "@/lib/messages";
 // S13/#422 W11 — the v2 scoring pad is now the only pad this console renders
@@ -2318,7 +2319,7 @@ export function FixtureConsole({
                   disabled={busy || padSyncing}
                   onClick={() => send("core.void", { event_id: lastVoidable.id })}
                   className="btn btn-ghost min-h-11 text-xs"
-                  title={msg("score.voidLastTitle", { type: lastVoidable.type, seq: lastVoidable.seq })}
+                  title={msg("score.voidLastTitle", { type: describeEvent(lastVoidable.type, lastVoidable.payload, entrantNames, msg).label, seq: lastVoidable.seq })}
                 >
                   {msg("score.voidLast")}
                 </button>
