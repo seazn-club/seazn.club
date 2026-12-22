@@ -53,7 +53,10 @@ export function BoardGrid({
   matchMinutes = rowMinutes,
   lengthOf: lengthOfProp,
   roundCodes,
+  fill = false,
 }: {
+  /** The board is full screen (board-fullscreen.tsx): the grid is as tall as the room its parent gives it, not 70% of the window. */
+  fill?: boolean;
   day: string;
   /** The ORGANISATION's zone (`settings.orgTz`): every row label, half-hour mark and aria time reads on it, never the browser's. */
   tz: string;
@@ -146,8 +149,9 @@ export function BoardGrid({
     // headers off the top, which is the one thing a grid cannot afford. The
     // header is sticky inside this container so it survives that scroll.
     // The fade sits on a wrapper that does not scroll: on the scroller itself it scrolled with the content and crossed a column.
-    <div className="scroll-x-fade rounded-lg border border-slate-200 bg-white">
-      <div className="scroll-x max-h-[70vh] overflow-y-auto rounded-lg">
+    // Full screen (`fill`): capped at the column's height instead, which the board stretches to whatever the window leaves.
+    <div className={`scroll-x-fade rounded-lg border border-slate-200 bg-white${fill ? " flex max-h-full flex-col" : ""}`}>
+      <div className={`scroll-x overflow-y-auto rounded-lg ${fill ? "min-h-0" : "max-h-[70vh]"}`}>
       <table className="w-full border-collapse text-xs" aria-label={msg("board.grid.aria", { day })}>
         <thead>
           <tr>

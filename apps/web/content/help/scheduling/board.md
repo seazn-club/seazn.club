@@ -11,6 +11,8 @@ In **Grid**, **Rows** sets how long one row is: **5**, **10**, **15** or **30** 
 
 The board shows one day at a time, with a button for each day that has matches. It opens on today when today has matches, so on the day of the event you start on the matches being played. Otherwise it opens on the first day that has matches. A board with no matches yet opens on the day the division starts, then the day the competition starts, then today. **Previous day** and **Next day** step from there.
 
+On a screen 768 px wide or wider, **Full screen** (the button at the end of the row with the views and the days) makes the board fill the window. The site header, the division header and its tabs are covered, so more rows and courts fit, and the buttons, the tray and **Advanced** stay. Press **Esc** or select **Exit full screen** to go back. If a panel such as **Move:** is open, **Esc** closes the panel first. The board always opens at its normal size. On a phone the button is not shown, because the board already has the whole width.
+
 ![The schedule board for a six-player league on a phone-width screen: the division header with its Schedule tab open, a summary with four figures, the Advanced and Publish buttons, the open Advanced panel with its three pass buttons and the Lock the whole schedule and Print scoring QR sheets buttons, and the Agenda view listing matches by time.](/help/scheduling/board-agenda.webp "The board on a phone after Auto-schedule with play hours of 09:00 to 12:00: the summary, the Advanced panel with the three passes, and the Agenda view.")
 
 ## Place a match by hand

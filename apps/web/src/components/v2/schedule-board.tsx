@@ -52,6 +52,7 @@ import { computeAiDiff, ghostToneFor, type AiConsoleFixture } from "./board/ai-d
 import { ConflictsBadge, ConflictsPanel } from "./board/conflicts-panel";
 import { MovePanel } from "./board/move-panel";
 import { AdvancedToolsPanel } from "./board/advanced-tools-panel";
+import { BoardFullscreenToggle, FULLSCREEN_ROOT_CLASS, useBoardFullscreen } from "./board/board-fullscreen";
 import { ScheduleActionsHelp } from "./board/schedule-actions-help";
 import { PrintScorerSheets, printOffered, type PrintSheetsProps } from "@/components/v2/print-scorer-sheets";
 import { dayMoveCount, handTimedAtRisk } from "./board/advanced-tools";
@@ -1299,6 +1300,24 @@ export function ScheduleBoard({
   );
   const [panelOpen, setPanelOpen] = useState(false);
 
+  // ------------------------------------------------- full screen (board/board-fullscreen.tsx)
+  // The panels Escape closes that the page cannot see as dialogs, topmost first: the AI console (mounted after the conflicts panel, so
+  // painted over it), then the conflicts panel. While one is open, Escape anywhere closes it and the board stays full screen. A picked
+  // card is not here: it always has the Move panel open, a dialog, which closes itself first.
+  // The AI console's close: the division console's own `onClose`. Closing the joint console with it also clears the repair scope, which
+  // only the division console reads.
+  const closeAi = () => {
+    setAiOpen(false);
+    setAiProposal(null);
+    setAiRepairScope(null);
+  };
+  const {
+    on: fullscreenOn,
+    toggle: toggleFullscreen,
+    rootRef: boardRootRef,
+    toggleRef: fullscreenToggleRef,
+  } = useBoardFullscreen([aiOpen ? closeAi : null, panelOpen ? () => setPanelOpen(false) : null]);
+
   // ------------------------------------------------- publish / start gate
   // Both buttons POST an action the server may refuse (#230 item 2 follow-up):
   // warnings are a question, blocking conflicts are a report. The refusal is
@@ -1520,9 +1539,26 @@ export function ScheduleBoard({
     (canEdit && activeStage) || aiAvailable || (canEdit && bulkDayTools && density === "board" && view === "day"),
   );
 
+  // Full screen, grid of one day: the grid and tray take every pixel the controls above them leave, the grid scrolling inside
+  // itself. The other views just scroll in the cover.
+  const fill = fullscreenOn && density === "board" && view === "day";
+
   // ------------------------------------------------------------- render
   return (
-    <div className="space-y-4">
+    // Full screen is this same element covering the window (board/board-fullscreen.tsx), never a second copy of the board.
+    <div
+      ref={boardRootRef}
+      data-testid="schedule-board"
+      data-fullscreen={fullscreenOn ? "true" : "false"}
+      tabIndex={fullscreenOn ? -1 : undefined}
+      role={fullscreenOn ? "region" : undefined}
+      aria-label={fullscreenOn ? msg("board.fullscreen.region") : undefined}
+      // Below lg the tray is a bar fixed to the window's bottom edge (board-tray.tsx): the cover keeps clear of it, or the grid,
+      // which ends at the cover's bottom here, would end under the bar and its last rows could never be seen.
+      className={
+        fullscreenOn ? `${FULLSCREEN_ROOT_CLASS}${unscheduled.length > 0 ? " max-lg:pb-20" : ""}` : "space-y-4"
+      }
+    >
       {/* Live region: pick/place + stale-board announcements (WCAG, gap 11). */}
       <p aria-live="polite" role="status" className="sr-only">
         {announce}
@@ -2011,6 +2047,8 @@ export function ScheduleBoard({
           </>
         )}
 
+        {/* Last in the view row, at its trailing edge, from md up only: below md the board already has the whole width. */}
+        <BoardFullscreenToggle on={fullscreenOn} onToggle={toggleFullscreen} buttonRef={fullscreenToggleRef} />
       </div>
 
       {/* Keyboard/precise move for the picked fixture (predates v3, stays). */}
@@ -2076,11 +2114,13 @@ export function ScheduleBoard({
         codes={roundCodes}
       />
 
-      {/* Board + tray share the row on desktop; tray is a sheet on mobile. */}
-      <div className="flex items-start gap-4">
+      {/* Board + tray share the row on desktop; tray is a sheet on mobile. Full screen on the grid (`fill`): the row takes the
+          height left under the controls (never under 16rem, the cover scrolls first) and stretches the grid's column to it. */}
+      <div className={fill ? "flex min-h-64 flex-1 items-stretch gap-4" : "flex items-start gap-4"}>
         <div className="min-w-0 flex-1">
           {density === "board" && view === "day" && (
             <BoardGrid
+              fill={fill}
               day={day}
               tz={tz}
               slots={slots}
@@ -2170,6 +2210,7 @@ export function ScheduleBoard({
         </div>
 
         <BoardTray
+          fullscreen={fullscreenOn}
           unscheduled={unscheduled}
           divisions={visibleDivisions}
           entrantNames={entrantNames}
@@ -2186,8 +2227,9 @@ export function ScheduleBoard({
 
       {/* Same filter state as the legend above — repeated so a tall board
           never scrolls the division filter out of reach (board redesign,
-          docs/superpowers/specs/2026-08-10-board-view-redesign-design.md). */}
-      {density === "board" && view === "day" && (
+          docs/superpowers/specs/2026-08-10-board-view-redesign-design.md).
+          Not in full screen on the grid: the grid scrolls inside itself there, so the filter above never leaves the screen. */}
+      {density === "board" && view === "day" && !fill && (
         <BoardLegend
           divisions={divisions}
           selected={selectedSlugs}
@@ -2473,11 +2515,7 @@ export function ScheduleBoard({
           entrantNames={entrantNames}
           courtNames={courtNamesById}
           prefillRepair={aiRepairScope}
-          onClose={() => {
-            setAiOpen(false);
-            setAiProposal(null);
-            setAiRepairScope(null);
-          }}
+          onClose={closeAi}
           onApplied={() => router.refresh()}
           onRefetch={() => router.refresh()}
           onProposalChange={(plan) => {
