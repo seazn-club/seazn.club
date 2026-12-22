@@ -283,6 +283,16 @@ describe("BoardPanelView: what the board shows", () => {
     expect(white).not.toContain(esc(t("arbiter.column.notHereYet")));
   });
 
+  it("a player who checked in and left the room reads 'Not here' and 'Checked in', two words that do not contradict", () => {
+    const gone = { ...NOGAME, sides: { home: meeting(), away: meeting() } };
+    const white = /<li[^>]*data-testid="md-board-seat"[^>]*data-colour="white"[^>]*>[\s\S]*?<\/li>/.exec(html(gone))![0];
+    expect(white, "the presence mark: nobody in the room").toContain("Not here");
+    expect(white).toMatch(/data-seat-word="here"[^>]*>Checked in</);
+    // The same word in each language, typed: the check-in's own verb, not the presence mark's.
+    const words = [enUi, esUi, frUi, nlUi].map((d) => (d as Record<string, string>)["arbiter.column.here"]);
+    expect(words).toEqual(["Checked in", "Registrado", "Enregistré", "Ingecheckt"]);
+  });
+
   it("a held board with no seats and no game still says there is no game (never an empty box)", () => {
     const heldBoard = held(0, { fixtureId: "b-held", white: ADA, black: BEN });
     const h = html(heldBoard);

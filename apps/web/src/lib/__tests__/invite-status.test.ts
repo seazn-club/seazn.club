@@ -361,7 +361,7 @@ describe("INVITE_WORD_KEYS", () => {
 });
 
 // Task 16 D2: the waiting list and the reopen/reinvite confirmation must give a seat ONE word. `seatWords` is the helper both read;
-// its answers are typed here from the rule (a seat that is here shows only "Here"; one that is not shows its invite words in order;
+// its answers are typed here from the rule (a seat that is here shows only "Checked in"; one that is not shows its invite words in order;
 // a seat the loader could not read shows nothing), not read back from the function.
 describe("seatWords: the one answer for what a seat shows (Task 16 D2)", () => {
   it("empty cases first: no seat at all, and a seat that is not here with no readable mail, show nothing", () => {

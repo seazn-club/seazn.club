@@ -8851,7 +8851,7 @@
   "arbiter.column.finished.other": "{count} tableros terminados",
   "arbiter.column.waiting.one": "Esperando a {count} tablero",
   "arbiter.column.waiting.other": "Esperando a {count} tableros",
-  "arbiter.column.here": "Presente",
+  "arbiter.column.here": "Registrado",
   "arbiter.column.notHereYet": "Aún no está",
   "arbiter.column.batchBoards": "Tableros {from} a {to}",
   "arbiter.column.playing.one": "{count} de {total} tablero en juego",

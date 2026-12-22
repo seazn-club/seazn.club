@@ -8851,7 +8851,7 @@
   "arbiter.column.finished.other": "{count} échiquiers terminés",
   "arbiter.column.waiting.one": "En attente de {count} échiquier",
   "arbiter.column.waiting.other": "En attente de {count} échiquiers",
-  "arbiter.column.here": "Présent",
+  "arbiter.column.here": "Enregistré",
   "arbiter.column.notHereYet": "Pas encore là",
   "arbiter.column.batchBoards": "Échiquiers {from} à {to}",
   "arbiter.column.playing.one": "{count} sur {total} échiquier en jeu",

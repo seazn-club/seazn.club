@@ -8851,7 +8851,7 @@
   "arbiter.column.finished.other": "{count} boards finished",
   "arbiter.column.waiting.one": "Waiting on {count} board",
   "arbiter.column.waiting.other": "Waiting on {count} boards",
-  "arbiter.column.here": "Here",
+  "arbiter.column.here": "Checked in",
   "arbiter.column.notHereYet": "Not here yet",
   "arbiter.column.batchBoards": "Boards {from} to {to}",
   "arbiter.column.playing.one": "{count} of {total} board playing",

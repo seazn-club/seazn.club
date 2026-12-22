@@ -8851,7 +8851,7 @@
   "arbiter.column.finished.other": "{count} borden afgerond",
   "arbiter.column.waiting.one": "Wachten op {count} bord",
   "arbiter.column.waiting.other": "Wachten op {count} borden",
-  "arbiter.column.here": "Aanwezig",
+  "arbiter.column.here": "Ingecheckt",
   "arbiter.column.notHereYet": "Nog niet aanwezig",
   "arbiter.column.batchBoards": "Borden {from} tot {to}",
   "arbiter.column.playing.one": "{count} van {total} bord bezig",
