@@ -180,7 +180,9 @@ export function ConflictsPanel({
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
-      className="fixed inset-x-0 bottom-0 z-40 max-h-[70vh] overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-4 shadow-xl outline-none sm:inset-x-auto sm:top-24 sm:right-4 sm:bottom-auto sm:w-96 sm:max-h-[70vh] sm:rounded-xl"
+      // `--board-panel-top` is set only while the board is full screen (board-fullscreen.tsx): the panel then starts below the toggle at the end of
+      // the view row instead of covering it. Unset, the top is 6rem and the height 70vh, as before.
+      className="fixed inset-x-0 bottom-0 z-40 max-h-[70vh] overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-4 shadow-xl outline-none sm:inset-x-auto sm:top-[var(--board-panel-top,6rem)] sm:right-4 sm:bottom-auto sm:w-96 sm:max-h-[min(70vh,calc(100dvh_-_var(--board-panel-top,0px)_-_1rem))] sm:rounded-xl"
     >
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-sm font-semibold text-slate-800">

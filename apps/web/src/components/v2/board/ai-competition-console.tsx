@@ -1426,7 +1426,9 @@ export function AiCompetitionConsole({
       onKeyDown={(e) => {
         if (e.key === "Escape") close();
       }}
-      className="ai-console fixed inset-x-0 bottom-0 z-40 max-h-[82vh] overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl outline-none sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-auto sm:max-h-[80vh] sm:w-[27rem] sm:rounded-2xl"
+      // `--board-panel-top` is set only while the board is full screen (board-fullscreen.tsx): the console then starts below the toggle at the end of
+      // the view row instead of covering it. Unset, the top is 5rem and the height 80vh, as before.
+      className="ai-console fixed inset-x-0 bottom-0 z-40 max-h-[82vh] overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl outline-none sm:inset-x-auto sm:top-[var(--board-panel-top,5rem)] sm:right-4 sm:bottom-auto sm:max-h-[min(80vh,calc(100dvh_-_var(--board-panel-top,0px)_-_1rem))] sm:w-[27rem] sm:rounded-2xl"
     >
       <div className="relative overflow-hidden rounded-t-2xl border-b border-slate-200 bg-gradient-to-br from-violet-600 to-indigo-600 px-4 py-3 text-white">
         <div className="sheet-handle bg-white/40 sm:hidden" aria-hidden />

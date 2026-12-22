@@ -1301,14 +1301,22 @@ export function ScheduleBoard({
   const [panelOpen, setPanelOpen] = useState(false);
 
   // ------------------------------------------------- full screen (board/board-fullscreen.tsx)
-  // The panels Escape closes that the page cannot see as dialogs: the conflicts panel, the AI console and a picked card. While one
-  // is open, Escape closes it and the board stays full screen.
+  // The panels Escape closes that the page cannot see as dialogs, topmost first: the AI console (mounted after the conflicts panel, so
+  // painted over it), then the conflicts panel. While one is open, Escape anywhere closes it and the board stays full screen. A picked
+  // card is not here: it always has the Move panel open, a dialog, which closes itself first.
+  // The AI console's close: the division console's own `onClose`. Closing the joint console with it also clears the repair scope, which
+  // only the division console reads.
+  const closeAi = () => {
+    setAiOpen(false);
+    setAiProposal(null);
+    setAiRepairScope(null);
+  };
   const {
     on: fullscreenOn,
     toggle: toggleFullscreen,
     rootRef: boardRootRef,
     toggleRef: fullscreenToggleRef,
-  } = useBoardFullscreen(panelOpen || aiOpen || pickedId !== null);
+  } = useBoardFullscreen([aiOpen ? closeAi : null, panelOpen ? () => setPanelOpen(false) : null]);
 
   // ------------------------------------------------- publish / start gate
   // Both buttons POST an action the server may refuse (#230 item 2 follow-up):
@@ -2507,11 +2515,7 @@ export function ScheduleBoard({
           entrantNames={entrantNames}
           courtNames={courtNamesById}
           prefillRepair={aiRepairScope}
-          onClose={() => {
-            setAiOpen(false);
-            setAiProposal(null);
-            setAiRepairScope(null);
-          }}
+          onClose={closeAi}
           onApplied={() => router.refresh()}
           onRefetch={() => router.refresh()}
           onProposalChange={(plan) => {
