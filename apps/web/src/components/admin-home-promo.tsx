@@ -8,7 +8,7 @@ import { PROMO_DEFAULT_LINK, PROMO_MESSAGE_MAX, PROMO_TAG_MAX, type HomePromo, t
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 
 const LANGUAGE: Record<Locale, string> = { en: "English", fr: "French", es: "Spanish", nl: "Dutch" };
-const BOX = "rounded bg-slate-900 border border-slate-700 px-2 py-1.5 text-sm text-white placeholder:text-slate-500";
+const BOX = "rounded bg-slate-900 border border-slate-700 px-2 py-1.5 text-sm text-white";
 
 type Note = { kind: "saved" | "error"; text: string };
 
@@ -19,9 +19,9 @@ export function AdminHomePromo({
 }: {
   /** The stored promotion, null when none was ever saved. */
   initial: HomePromo | null;
-  /** The home page shows it now. Read on the server: the browser's clock is not the visitor's. */
+  /** The home page shows it now, in one language at least. Read on the server: the browser's clock is not the visitor's. */
   live: boolean;
-  /** The pilot message in each language: what the fields open with, and what an empty field shows on the home page. */
+  /** The pilot message in each language: what the fields open with when no promotion was ever saved. */
   defaults: Record<Locale, HomePromoText>;
 }) {
   const router = useRouter();
@@ -31,9 +31,10 @@ export function AdminHomePromo({
   const [ends, setEnds] = useState(initial?.endsAt?.slice(0, 16) ?? "");
   const [text, setText] = useState(
     () =>
-      Object.fromEntries(
-        LOCALES.map((l) => [l, { tag: initial?.tag[l] || defaults[l].tag, message: initial?.message[l] || defaults[l].message }]),
-      ) as Record<Locale, HomePromoText>,
+      Object.fromEntries(LOCALES.map((l) => [l, initial ? { tag: initial.tag[l], message: initial.message[l] } : defaults[l]])) as Record<
+        Locale,
+        HomePromoText
+      >,
   );
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
@@ -42,15 +43,13 @@ export function AdminHomePromo({
     setNote(null);
     setText((prev) => ({ ...prev, [l]: { ...prev[l], [field]: value } }));
   };
-  /** One field in every language. Text left as the default is stored empty, so it keeps following the pilot offer when that changes. */
-  const stored = (field: keyof HomePromoText) =>
-    Object.fromEntries(LOCALES.map((l) => [l, text[l][field].trim() === defaults[l][field] ? "" : text[l][field]])) as Record<Locale, string>;
+  const inEvery = (field: keyof HomePromoText) => Object.fromEntries(LOCALES.map((l) => [l, text[l][field]])) as Record<Locale, string>;
 
   async function save() {
     setBusy(true);
     setNote(null);
     try {
-      const body: HomePromo = { on, link, endsAt: ends ? `${ends}:00.000Z` : null, tag: stored("tag"), message: stored("message") };
+      const body: HomePromo = { on, link, endsAt: ends ? `${ends}:00.000Z` : null, tag: inEvery("tag"), message: inEvery("message") };
       const res = await fetch("/api/admin/settings/home-promo", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -70,7 +69,7 @@ export function AdminHomePromo({
     }
   }
 
-  const status = live ? "Showing on the home page" : initial?.on ? "Ended: not showing" : "Off: not showing";
+  const status = live ? "Showing on the home page" : initial?.on ? "On, but not showing: it has ended or has no text" : "Off: not showing";
 
   return (
     <section className="max-w-3xl space-y-4 rounded-lg bg-slate-800 p-4" data-testid="admin-home-promo">
@@ -137,7 +136,6 @@ export function AdminHomePromo({
             <input
               value={text[l].tag}
               maxLength={PROMO_TAG_MAX}
-              placeholder={defaults[l].tag}
               onChange={(e) => edit(l, "tag", e.target.value)}
               aria-label={`Tag: ${LANGUAGE[l]}`}
               className={BOX}
@@ -145,16 +143,13 @@ export function AdminHomePromo({
             <input
               value={text[l].message}
               maxLength={PROMO_MESSAGE_MAX}
-              placeholder={defaults[l].message}
               onChange={(e) => edit(l, "message", e.target.value)}
               aria-label={`Text: ${LANGUAGE[l]}`}
               className={BOX}
             />
           </div>
         ))}
-        <p className="text-xs text-amber-400">
-          A field left empty shows the pilot message in that language. For any other promotion, write all four.
-        </p>
+        <p className="text-xs text-slate-400">A language with no text shows no promotion in that language. The tag is optional.</p>
       </div>
 
       <div className="flex items-center gap-3">

@@ -59,4 +59,21 @@ describe("the home page promotion", () => {
     expect(fr).toContain('href="/fr/pricing"');
     expect(textOf(fr)).toContain("Moitié prix jusqu'à vendredi");
   });
+
+  it("with English text only, English visitors see it and French visitors see none", async () => {
+    store.promo = { ...SALE, message: { ...SALE.message, fr: "" } };
+    expect(textOf((await pill("en"))!)).toContain("Sale Half price");
+    expect(await pill("fr")).toBeNull();
+  });
+
+  it("without a tag, it is the message alone", async () => {
+    // The chip is the pill's one lime-filled element.
+    const CHIP = "bg-[var(--mk-lime)] ";
+    store.promo = SALE;
+    expect(await pill("en")).toContain(CHIP);
+    store.promo = { ...SALE, tag: { ...SALE.tag, en: "" } };
+    const en = (await pill("en"))!;
+    expect(textOf(en).trim()).toMatch(/^Half price/);
+    expect(en).not.toContain(CHIP);
+  });
 });

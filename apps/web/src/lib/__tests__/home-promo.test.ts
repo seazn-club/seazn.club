@@ -4,7 +4,6 @@ import enMarketing from "@/dictionaries/en/marketing.json";
 import { homePromoDefault, homePromoPill, isPromoLink, promoHref, type HomePromo } from "@/lib/home-promo";
 import { PILOT_OFFER } from "@/lib/pilot";
 
-const FALLBACK = homePromoDefault(enMarketing);
 const NOW = new Date("2026-12-22T12:00:00.000Z");
 const promo: HomePromo = {
   on: true,
@@ -41,18 +40,25 @@ describe("promoHref", () => {
 
 describe("homePromoPill", () => {
   it("is absent when nothing is stored and when the promotion is off", () => {
-    expect(homePromoPill(null, "en", FALLBACK, NOW)).toBeNull();
-    expect(homePromoPill({ ...promo, on: false }, "en", FALLBACK, NOW)).toBeNull();
+    expect(homePromoPill(null, "en", NOW)).toBeNull();
+    expect(homePromoPill({ ...promo, on: false }, "en", NOW)).toBeNull();
   });
 
   it("shows until its end, and not from that moment on", () => {
-    expect(homePromoPill({ ...promo, endsAt: "2026-12-22T12:00:01.000Z" }, "en", FALLBACK, NOW)).not.toBeNull();
-    expect(homePromoPill({ ...promo, endsAt: "2026-12-22T12:00:00.000Z" }, "en", FALLBACK, NOW)).toBeNull();
+    expect(homePromoPill({ ...promo, endsAt: "2026-12-22T12:00:01.000Z" }, "en", NOW)).not.toBeNull();
+    expect(homePromoPill({ ...promo, endsAt: "2026-12-22T12:00:00.000Z" }, "en", NOW)).toBeNull();
   });
 
-  it("says the visitor's language, and the pilot message for a language left empty", () => {
-    expect(homePromoPill(promo, "fr", FALLBACK, NOW)).toEqual({ tag: "Promo", message: "Moitié prix jusqu'à vendredi", href: "/fr/pricing" });
-    expect(homePromoPill(promo, "es", FALLBACK, NOW)).toEqual({ ...FALLBACK, href: "/es/pricing" });
-    expect(FALLBACK).toEqual({ tag: "Pilot", message: `Get Pro free for ${PILOT_OFFER.proMonths} months. Join the pilot programme` });
+  it("says the visitor's language, and is absent in a language whose message is empty", () => {
+    const englishOnly = { ...promo, message: { ...promo.message, fr: "" } };
+    expect(homePromoPill(englishOnly, "en", NOW)).toEqual({ tag: "Sale", message: "Half price until Friday", href: "/en/pricing" });
+    expect(homePromoPill(englishOnly, "fr", NOW), "a tag alone is no promotion").toBeNull();
+    expect(homePromoPill(promo, "fr", NOW)).toEqual({ tag: "Promo", message: "Moitié prix jusqu'à vendredi", href: "/fr/pricing" });
+  });
+});
+
+describe("homePromoDefault", () => {
+  it("is the pilot offer, with the offer's own figure", () => {
+    expect(homePromoDefault(enMarketing)).toEqual({ tag: "Pilot", message: `Get Pro free for ${PILOT_OFFER.proMonths} months. Join the pilot programme` });
   });
 });

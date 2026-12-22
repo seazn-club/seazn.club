@@ -11,7 +11,7 @@ export interface HomePromo {
   link: string;
   /** ISO instant from which the pill is no longer shown, or null for no end. */
   endsAt: string | null;
-  /** The lime chip and the line beside it, in each language. An empty one is filled from the dictionary (`homePromoDefault`). */
+  /** The lime chip and the line beside it, in each language. No line, no pill in that language; no tag, the line alone. */
   tag: Record<Locale, string>;
   message: Record<Locale, string>;
 }
@@ -28,7 +28,7 @@ const PROMO_LINK_MAX = 300;
 /** The link the admin card opens with. */
 export const PROMO_DEFAULT_LINK = "/pilot";
 
-/** What one language says when staff wrote nothing for it: the pilot offer, its figure from PILOT_OFFER. */
+/** What the admin form opens with before anything is saved: the pilot offer, its figure from PILOT_OFFER. Never shown to a visitor unsaved. */
 export function homePromoDefault(marketing: Dict): HomePromoText {
   return { tag: t(marketing, "home.promo.tag"), message: t(marketing, "home.promo.message", { months: PILOT_OFFER.proMonths }) };
 }
@@ -49,15 +49,8 @@ export function promoHref(link: string, lang: Locale): string {
   return `/${lang}${path === "/" ? link.slice(1) : link}`;
 }
 
-/** Is the promotion showing at `now`? */
-export function isHomePromoLive(promo: HomePromo | null, now: Date): promo is HomePromo {
-  return promo !== null && promo.on && (promo.endsAt === null || now < new Date(promo.endsAt));
-}
-
 /** The pill a visitor reading in `lang` sees at `now`, or null for none. */
-export function homePromoPill(promo: HomePromo | null, lang: Locale, fallback: HomePromoText, now: Date): (HomePromoText & { href: string }) | null {
-  if (!isHomePromoLive(promo, now)) return null;
-  const message = promo.message[lang] || fallback.message;
-  if (!message) return null;
-  return { tag: promo.tag[lang] || fallback.tag, message, href: promoHref(promo.link, lang) };
+export function homePromoPill(promo: HomePromo | null, lang: Locale, now: Date): (HomePromoText & { href: string }) | null {
+  if (!promo?.on || (promo.endsAt !== null && now >= new Date(promo.endsAt)) || !promo.message[lang]) return null;
+  return { tag: promo.tag[lang], message: promo.message[lang], href: promoHref(promo.link, lang) };
 }

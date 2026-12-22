@@ -21,7 +21,7 @@ const promo: HomePromo = {
   tag: { en: "Offer", fr: "", es: "", nl: "" },
   message: { en: "Two for one", fr: "", es: "", nl: "" },
 };
-const seen = async (now: string) => homePromoPill(await readHomePromo(), "en", { tag: "Pilot", message: "Default" }, new Date(now));
+const seen = async (now: string) => homePromoPill(await readHomePromo(), "en", new Date(now));
 
 describe.skipIf(!process.env.DATABASE_URL)("PUT /api/admin/settings/home-promo", () => {
   let actor: string;

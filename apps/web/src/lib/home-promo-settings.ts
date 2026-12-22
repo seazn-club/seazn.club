@@ -26,7 +26,7 @@ export const homePromoSchema: z.ZodType<HomePromo> = z.strictObject({
   message: perLanguage("message", PROMO_MESSAGE_MAX),
 });
 
-/** The stored promotion, or null when staff never saved one. Whether it shows now is `isHomePromoLive`'s to say. */
+/** The stored promotion, or null when staff never saved one. Whether it shows now is `homePromoPill`'s to say. */
 export async function readHomePromo(): Promise<HomePromo | null> {
   let entry = await cacheGet<{ value?: unknown }>(cacheKey());
   if (!entry) {

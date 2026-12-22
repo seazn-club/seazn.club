@@ -15,7 +15,7 @@ import { RecentStrip } from "@/components/quick-match/recent-strip";
 import { viewerCurrency } from "@/lib/viewer-currency";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { activeDiscounts } from "@/lib/discount-read";
-import { homePromoDefault, homePromoPill } from "@/lib/home-promo";
+import { homePromoPill } from "@/lib/home-promo";
 import { readHomePromo } from "@/lib/home-promo-settings";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
@@ -92,7 +92,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
     activeDiscounts().catch(() => null),
     readHomePromo().catch(() => null),
   ]);
-  const promo = homePromoPill(storedPromo, lang, homePromoDefault(d), new Date());
+  const promo = homePromoPill(storedPromo, lang, new Date());
   const heroSports = setupSports(quickMatchOffer, ui);
   // Every scene's accessible name, so a swap on the client names the new sport in the page's language.
   const heroSceneLabels = Object.fromEntries(

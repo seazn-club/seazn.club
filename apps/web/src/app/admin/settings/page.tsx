@@ -6,7 +6,7 @@ import { AdminDiscountSettings, type DiscountCards } from "@/components/admin-di
 import { AdminHomePromo } from "@/components/admin-home-promo";
 import { DISCOUNT_MONTHS_DEFAULT, DISCOUNT_PRODUCTS } from "@/lib/discount-products";
 import { readDiscounts, recentDiscountChanges } from "@/lib/discount-settings";
-import { homePromoDefault, isHomePromoLive, type HomePromoText } from "@/lib/home-promo";
+import { homePromoDefault, homePromoPill, type HomePromoText } from "@/lib/home-promo";
 import { readHomePromo } from "@/lib/home-promo-settings";
 import { LOCALES, getDictionary, type Locale } from "@/lib/i18n";
 
@@ -61,7 +61,7 @@ export default async function AdminSettingsPage() {
       </div>
       <AdminPlatformSettings initialFeePercent={fee} canWrite={canWrite} />
       <AdminDiscountSettings initial={cards} canWrite={canWrite} />
-      <AdminHomePromo initial={promo} live={isHomePromoLive(promo, new Date())} defaults={promoDefaults} />
+      <AdminHomePromo initial={promo} live={LOCALES.some((l) => homePromoPill(promo, l, new Date()) !== null)} defaults={promoDefaults} />
       <p className="text-xs text-slate-500">
         See what the cut has earned →{" "}
         <Link href="/admin/revenue" className="text-purple-300 hover:text-white">
