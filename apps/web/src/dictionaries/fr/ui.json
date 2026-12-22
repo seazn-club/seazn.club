@@ -2787,7 +2787,7 @@
   "templates.slam128.desc": "Un tableau à élimination directe pensé pour un grand plateau en simple — sept tours pour couronner un champion.",
   "templates.slam128.div.main": "Tableau principal",
   "templates.swiss11.name": "Suisse",
-  "templates.swiss11.desc": "Personne n'est éliminé. Chaque ronde associe des joueurs à score égal jusqu'à ce que le classement final décide, et le nombre de rondes dépend du nombre de joueurs.",
+  "templates.swiss11.desc": "Personne n'est éliminé. Chaque ronde associe des joueurs à score égal jusqu'à ce que le classement final décide, et le nombre de rondes dépend du nombre de joueurs. Se joue sur place.",
   "templates.swiss11.div.main": "Open",
   "templates.wc32.name": "Coupe du Monde — 32 équipes",
   "templates.wc32.desc": "Huit groupes de quatre jouent un tournoi toutes rondes, puis les deux premiers de chaque groupe rejoignent un tableau à élimination directe.",

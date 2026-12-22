@@ -2787,7 +2787,7 @@
   "templates.slam128.desc": "A single knockout bracket built for a big singles field — seven rounds crown a champion.",
   "templates.slam128.div.main": "Main Draw",
   "templates.swiss11.name": "Swiss",
-  "templates.swiss11.desc": "Nobody is eliminated. Each round pairs players on equal scores until the table settles the ranking, and the number of rounds follows the number of players.",
+  "templates.swiss11.desc": "Nobody is eliminated. Each round pairs players on equal scores until the table settles the ranking, and the number of rounds follows the number of players. Played over the board.",
   "templates.swiss11.div.main": "Open",
   "templates.wc32.name": "World Cup — 32 teams",
   "templates.wc32.desc": "Eight groups of four play round robin, then the top two from each cross into a knockout bracket.",

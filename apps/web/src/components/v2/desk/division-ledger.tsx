@@ -298,7 +298,7 @@ export function DivisionLedger({
                         single-line truncation above it. */}
                     <span className="line-clamp-2 min-w-0 flex-1 text-sm font-semibold text-slate-900 md:truncate">{r.name}</span>
                     {(modeTag || r.formatLabel) && (
-                      <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 pl-10">
                         {modeTag}
                         {r.formatLabel && (
                           <span className="min-w-0 text-xs text-slate-500" data-testid="desk-ledger-format">

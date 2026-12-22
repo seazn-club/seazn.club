@@ -112,21 +112,25 @@ export function divisionChrome(p: DivisionChromeProps): ReactElement {
   return (
     <>
       <div className="mb-6">
-        <div className="relative mt-1 flex flex-wrap items-center gap-3">
+        {/* With a tag under the title, the row lines up on its top from md: the chips and the buttons sit level with the title, not with
+            the middle of the title and the tag together. Below md, and with no tag, the row is centred as before. */}
+        <div className={`relative mt-1 flex flex-wrap items-center gap-3 ${playMode ? "md:items-start" : ""}`}>
           <div className="flex flex-col items-start gap-1.5">
             <h1 className="page-title">
               {division.name}
             </h1>
             {playMode && <PlayModeTag mode={playMode} label={t(dict, PLAY_MODE_LABEL_KEY[playMode])} />}
           </div>
-          {/* The sport and variant as WORDS in the viewer's locale. This chip printed the stored keys and `.chip`'s
-              `capitalize` made "boardgame" read "Boardgame" (owner staging test 2026-10-19). The keys themselves
-              stay the identity everywhere else; only what is shown changes. */}
-          <span className="chip" data-testid="division-variant-chip">
-            {`${sportLabel(division.sport_key, (k) => t(dict, k))} · ${variantWord(division.sport_key, division.variant_key, (k) => t(dict, k))}`}
-          </span>
-          <StatusChip state={divisionChipState(division.status)} locale={locale} />
-          {p.billingFrozen && <StatusChip state="frozen" locale={locale} />}
+          <div className={playMode ? "contents md:flex md:min-h-8 md:flex-wrap md:items-center md:gap-3" : "contents"}>
+            {/* The sport and variant as WORDS in the viewer's locale. This chip printed the stored keys and `.chip`'s
+                `capitalize` made "boardgame" read "Boardgame" (owner staging test 2026-10-19). The keys themselves
+                stay the identity everywhere else; only what is shown changes. */}
+            <span className="chip" data-testid="division-variant-chip">
+              {`${sportLabel(division.sport_key, (k) => t(dict, k))} · ${variantWord(division.sport_key, division.variant_key, (k) => t(dict, k))}`}
+            </span>
+            <StatusChip state={divisionChipState(division.status)} locale={locale} />
+            {p.billingFrozen && <StatusChip state="frozen" locale={locale} />}
+          </div>
           <div className="flex-1" />
           {/* The three buttons (Start tournament, Open, Registration) are one group from md (owner-approved board redesign mock,
               section 7): on the title's row, right-aligned, all as tall as each other. If a long division name leaves no room the
@@ -134,7 +138,7 @@ export function divisionChrome(p: DivisionChromeProps): ReactElement {
               wrapper is `contents` (it makes no box, so `relative` there anchors nothing and the title row stays the phone sheet's
               anchor): Open and Registration stay on the title row and Start takes the row under it
               (`max-md:order-last max-md:basis-full`): the buttons do not fit beside a title at 320. One DOM, no second copy. */}
-          <div className="relative max-md:contents md:ms-auto md:flex md:min-w-0 md:flex-wrap md:items-center md:justify-end md:gap-3">
+          <div className={`relative max-md:contents md:ms-auto md:flex md:min-w-0 md:flex-wrap md:items-center md:justify-end md:gap-3 ${playMode ? "md:-mt-0.5" : ""}`}>
             <div className="flex min-w-0 items-center max-md:order-last max-md:basis-full">
               <LaunchActions
                 divisionId={division.id}

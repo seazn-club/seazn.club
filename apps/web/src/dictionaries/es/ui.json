@@ -2787,7 +2787,7 @@
   "templates.slam128.desc": "Un cuadro de eliminación directa pensado para un campo grande de individuales — siete rondas coronan a un campeón.",
   "templates.slam128.div.main": "Cuadro principal",
   "templates.swiss11.name": "Suizo",
-  "templates.swiss11.desc": "Nadie queda eliminado. En cada ronda se emparejan jugadores con puntuaciones iguales hasta que la tabla decide la clasificación, y el número de rondas depende del número de jugadores.",
+  "templates.swiss11.desc": "Nadie queda eliminado. En cada ronda se emparejan jugadores con puntuaciones iguales hasta que la tabla decide la clasificación, y el número de rondas depende del número de jugadores. Se juega de forma presencial.",
   "templates.swiss11.div.main": "Abierto",
   "templates.wc32.name": "Mundial — 32 equipos",
   "templates.wc32.desc": "Ocho grupos de cuatro juegan todos contra todos y luego los dos mejores de cada grupo pasan a un cuadro eliminatorio.",
