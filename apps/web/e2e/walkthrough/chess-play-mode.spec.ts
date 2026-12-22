@@ -263,23 +263,56 @@ test("a division of each type, made by hand: the stored type, and the tag on eve
       }
       await expectNoHorizontalScroll(hub);
     }
-    // The longest status a phone card carries: "time to be confirmed" in Spanish, beside a camera. The round's name is read or gone,
-    // never a slice of its first letter. The status is written into the page: this is about the row's room, not about the words.
-    const squeezed = await hub.getByTestId(`mh-match-${matches[0]!.ids[0]}`).evaluate((el) => {
-      const type = el.querySelector('[data-testid="play-mode-tag"]')!;
-      const caption = type.nextElementSibling!;
-      const row = type.parentElement!.parentElement!.parentElement!;
-      const shown = () => {
-        const [c, box] = [caption.getBoundingClientRect(), type.parentElement!.getBoundingClientRect()];
-        return c.top < box.bottom && c.right > box.left ? Math.round(Math.min(c.right, box.right) - c.left) : 0;
-      };
-      const before = shown();
-      row.lastElementChild!.textContent = "\u25B6\uFE0E HORA POR CONFIRMAR";
-      return { before, after: shown(), type: Math.round(type.getBoundingClientRect().width) };
-    });
-    expect(squeezed.before, "premise: beside a time the round shows").toBeGreaterThan(30);
-    expect(squeezed.type, "the type keeps its place").toBeGreaterThan(20);
-    expect(squeezed.after === 0 || squeezed.after >= 30, `the round is read or gone, not cut to ${squeezed.after}px`).toBe(true);
+    // On the small phones the round is what a card has room for beside the type: its text is whole, and the stage's name is not drawn.
+    let rounds = 0;
+    for (const width of [PHONE, 360, 375]) {
+      await hub.setViewportSize({ width, height: 900 });
+      const read = await hub.locator('[data-testid^="mh-match-"][href] [data-testid="play-mode-tag"]').evaluateAll((types) =>
+        types.map((type) => {
+          const caption = type.nextElementSibling as HTMLElement;
+          const stage = caption.querySelector("span");
+          const [c, box] = [caption.getBoundingClientRect(), type.parentElement!.getBoundingClientRect()];
+          return {
+            all: caption.textContent,
+            stage: stage?.textContent ?? null,
+            stageDrawn: (stage?.getBoundingClientRect().width ?? 0) > 1,
+            onTheLine: c.height > 0 && c.bottom <= box.bottom + 1,
+            needs: caption.scrollWidth,
+            has: caption.clientWidth,
+          };
+        }),
+      );
+      expect(read.length, `${width}px: six timed cards`).toBe(6);
+      for (const r of read) {
+        expect(r.needs, `${width}px: "${r.all}" needs ${r.needs}px and has ${r.has}px`).toBeLessThanOrEqual(r.has);
+        expect([r.all, r.stage, r.stageDrawn, r.onTheLine], `${width}px: the round is on the card's line, the stage only for a screen reader`).toEqual(["Swiss \u00b7 Round 1", "Swiss \u00b7 ", false, true]);
+        rounds++;
+      }
+    }
+    expect(rounds, "rounds read: six cards at three widths").toBe(18);
+    // "Time to be confirmed" beside a camera leaves less than the round needs, in English (41px of 48) as in Spanish: the round goes, and no
+    // "ROU…" stays. The status is written into the page: this is about the row's room, not about the words.
+    await hub.setViewportSize({ width: PHONE, height: 900 });
+    let squeezed = 0;
+    for (const status of ["TIME TBD", "HORA POR CONFIRMAR"]) {
+      const seen = await hub.getByTestId(`mh-match-${matches[0]!.ids[0]}`).evaluate((el, words) => {
+        const type = el.querySelector('[data-testid="play-mode-tag"]')!;
+        const caption = type.nextElementSibling!;
+        const slot = type.parentElement!.parentElement!.parentElement!.lastElementChild!;
+        const drawn = () => caption.getBoundingClientRect().top < type.parentElement!.getBoundingClientRect().bottom;
+        const time = slot.textContent;
+        const before = drawn();
+        slot.textContent = `\u25B6\uFE0E ${words}`;
+        const after = drawn();
+        const width = Math.round(type.getBoundingClientRect().width);
+        slot.textContent = time;
+        return { before, after, width };
+      }, status);
+      expect([seen.before, seen.after], `beside a time the round is drawn, beside "${status}" it is not`).toEqual([true, false]);
+      expect(seen.width, `the type keeps its place beside "${status}"`).toBeGreaterThan(20);
+      squeezed++;
+    }
+    expect(squeezed, "long statuses read").toBe(2);
     // The Overview's Next up, the narrowest cards there are: the round is named in full beside the type.
     await hub.setViewportSize({ width: DESKTOP, height: 900 });
     await hub.goto(`/live/${org.slug}/${comp.slug}`, { waitUntil: "load" });

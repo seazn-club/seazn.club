@@ -839,9 +839,36 @@ describe("MatchCard - online or over the board, beside the division name", () =>
     expect({ id, drawn, label }).toEqual({ id: "mh-play-f1", drawn: mode, label: en[key] });
     expect(words, "icon alone on a phone, the words from md").toBe("max-md:sr-only");
     expect(describedBy(h)).toBe("mh-play-f1");
-    const at = ["mh-match-division", "play-mode-tag", ">League \u00b7 Round 3<", ">Time TBD<", "mh-match-side-0"].map((x) => h.indexOf(x));
+    const at = ["mh-match-division", "play-mode-tag", ">League \u00b7 </span>Round 3<", ">Time TBD<", "mh-match-side-0"].map((x) => h.indexOf(x));
     expect(at.every((i) => i > -1), `premise: all five are drawn (${at.join(", ")})`).toBe(true);
     expect(at, "name, tag, round, time, then the sides").toEqual([...at].sort((a, b) => a - b));
+  });
+
+  // Final review I1: at 320 to 375 the tag leaves the caption 62 to 89px and "Swiss \u00b7 Round 1" needs 91, so the round's number was cut.
+  it("beside a tag, a phone hides the stage from sight and keeps the round; a screen reader and a wide screen have both", () => {
+    const captionOf = (h: string) => /<span class="(min-w-0 truncate[^"]*)">((?:<span class="[^"]*">[^<]*<\/span>)?[^<]*)<\/span>/.exec(h)?.[2] ?? null;
+    const words = (html: string | null) => html?.replace(/<[^>]*>/g, "");
+    let read = 0;
+    for (const { mode } of MODES) {
+      const caption = captionOf(card(hubMatch({ playMode: mode })));
+      expect(caption, `${mode}: the stage and its separator, then the round`).toBe('<span class="max-md:sr-only">League \u00b7 </span>Round 3');
+      expect(words(caption), `${mode}: nothing is lost to a screen reader`).toBe("League \u00b7 Round 3");
+      expect(captionOf(card(hubMatch({ playMode: mode, roundLabel: "Semi-finals" }))), `${mode}: a named round`).toBe('<span class="max-md:sr-only">League \u00b7 </span>Semi-finals');
+      expect(captionOf(card(hubMatch({ playMode: mode, roundLabel: "" }))), `${mode}: no round to say, so the stage stays`).toBe("League");
+      read += 3;
+    }
+    expect(captionOf(card(hubMatch())), "no tag: as it was").toBe("League \u00b7 Round 3");
+    expect(captionOf(card(hubMatch({ playMode: "online" }), NOW, { showDivision: false })), "no name, so no tag: as it was").toBe("League \u00b7 Round 3");
+    expect(read, "captions read beside a tag").toBe(6);
+  });
+
+  it("beside a tag a numbered round is whole or left out, a named one may be cut (class assertion - node has no layout)", () => {
+    const basis = (h: string) => /<span class="min-w-0 truncate max-md:grow (max-md:basis-[a-z0-9]+)">/.exec(h)?.[1] ?? null;
+    const at = (over: Partial<Parameters<typeof hubMatch>[0]>) => basis(card(hubMatch({ playMode: "online", ...over })));
+    expect(at({ roundLabel: null, roundNo: 3 }), "the card's own Round 3").toBe("max-md:basis-auto");
+    expect(at({ roundLabel: "Round 3", roundNo: 3 }), "the builder's Round 3").toBe("max-md:basis-auto");
+    expect(at({ roundLabel: "Round of 16", roundNo: 1 }), "a named round").toBe("max-md:basis-10");
+    expect(at({ roundLabel: "" }), "the stage's name alone").toBe("max-md:basis-10");
   });
 
   it("a 43-character division name truncates in the room the time leaves: only the name, tag and caption share it (class assertion - node has no layout)", () => {

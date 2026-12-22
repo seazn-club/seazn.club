@@ -259,11 +259,20 @@ export function MatchCard({
   const sitter = m.bye === undefined ? null : m.header.sides[m.bye.side];
   const byeText = sitter === null ? null : `${sitter.name} · ${m.bye!.line}`;
 
+  // Beside a tag a phone has 62px for the caption at 320 and 89px at 375, and "Swiss · Round 1" needs 91: the cut took the number. So
+  // the stage leaves the line below `md` (a screen reader keeps it) and the round is read; with no round to say, the stage stays.
+  // "Round 1" cut is a round with no number, so a numbered round keeps its whole width or drops out of sight; a name may be cut, to 40px.
+  const numbered = roundText === t(dict, "matchesHub.round", { round: m.roundNo });
   const roundCaption = showRound ? (
-    <span className={`min-w-0 truncate${playMode ? " max-md:grow max-md:basis-10" : ""}`}>
-      {[m.stageName, roundText]
-        .filter(Boolean)
-        .join(" · ")}
+    <span className={`min-w-0 truncate${playMode ? ` max-md:grow ${numbered ? "max-md:basis-auto" : "max-md:basis-10"}` : ""}`}>
+      {playMode && m.stageName && roundText ? (
+        <>
+          <span className="max-md:sr-only">{`${m.stageName} · `}</span>
+          {roundText}
+        </>
+      ) : (
+        [m.stageName, roundText].filter(Boolean).join(" · ")
+      )}
     </span>
   ) : null;
 
@@ -292,7 +301,7 @@ export function MatchCard({
         {playMode ? (
           // With a tag the name, the tag and the caption share what the status slot leaves, so the time and the camera never move. On a
           // phone the tag is its icon and all three stay on one line: the name keeps up to half, the caption gives way first, and with
-          // less than 40px left (Spanish, no time yet, a replay) it drops to a second line that is cut off, never to half a letter. From `md`
+          // too little left (`roundCaption`; no time yet, a replay) it drops to a second line that is cut off, never to half a letter. From `md`
           // the tag has its words, and three cards abreast leave too little room for them beside a long name: the tag and the caption go
           // to a second line together, and in the narrowest cards (Next up, 208px) the caption takes a third. `min-w-0` down the chain is
           // what lets both strings truncate instead of widening the card.
