@@ -4,7 +4,7 @@
 import { z } from "zod";
 // The player name limit, shared with the directory's rename field (persons-panel.tsx).
 import { PERSON_NAME_MAX } from "../../../lib/person-name.ts";
-import { Uuid, CourtId, VenueId } from "./common.ts";
+import { Uuid, CourtId, EntrantKind, VenueId } from "./common.ts";
 import { PersonLane } from "./entrants.ts";
 
 // ---------------------------------------------------------------------------
@@ -226,8 +226,11 @@ export const MyResult = z.object({
 export const MyTeam = z.object({
   entrant_id: Uuid,
   entrant_name: z.string(),
+  kind: EntrantKind,
+  person_name: z.string(),
   division_name: z.string(),
   competition_name: z.string(),
+  org_id: Uuid,
   org_name: z.string(),
   sport_key: z.string(),
 });

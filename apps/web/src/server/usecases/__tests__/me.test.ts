@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { MyFixture, MyPerson } from "@/server/api-v1/schemas";
+import { MyFixture, MyPerson, MyTeam } from "@/server/api-v1/schemas";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
@@ -150,6 +150,8 @@ async function decide(auth: AuthCtx, fixtureId: string, p1Score: number, p2Score
   await post(auth, fixtureId, "core.start", {});
   await post(auth, fixtureId, "generic.result", { p1Score, p2Score });
 }
+/** One roster line for a person. */
+const member = (p: { id: string }) => ({ person_id: p.id, squad_number: null, default_position_key: null, is_captain: false, roles: [] });
 /** A login for one of the rig's players. */
 async function claim(personId: string): Promise<string> {
   const player = await makeUser("player");
@@ -410,6 +412,42 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
       select fixture_id as id from match_states where fixture_id in (${forgotten!}, ${playing!}) and updated_at < now() - interval '1 day'`;
     expect(idle.map((r) => r.id), "premise: one of the two is idle, and both are in play").toEqual([forgotten]);
     expect((await listMyFixtures(player)).upcoming.map((f) => f.id)).toEqual([playing, next]);
+  });
+
+  it("teams: each entry once, with the club it is in, whether the player is in it alone, and the name the club has for them", async () => {
+    const a = await seedOrg("teams-a");
+    const b = await seedOrg("teams-b");
+    // Two clubs of one name, as the default "My organization" makes them: only the id tells them apart.
+    await sql`update organizations set name = 'Same Name' where id in (${a.orgId}, ${b.orgId})`;
+    const singles = await rig(a.owner);
+    const elsewhere = await rig(b.owner, { names: ["Ada W", "Ben W"] });
+    const ada = singles.persons[0]!;
+    const player = await claim(ada.id);
+    await sql`update persons set user_id = ${player} where id = ${elsewhere.persons[0]!.id}`;
+    // Somebody is in a division once, so the pair and the team are in two others of the same club.
+    const doubles = await rig(a.owner, { names: ["Kim", "Lee"] });
+    const squads = await rig(a.owner, { names: ["Mo", "Nia"] });
+    const zed = await createPerson(a.owner, { full_name: "Zed", consent: {}, dob: null } as never);
+    const [pair] = await createEntrants(a.owner, doubles.division.id, [
+      { kind: "pair" as const, display_name: "Ada / Zed", seed: 3, members: [member(ada), member(zed)] },
+    ]);
+    // A team that carries the player's own name is still a team: what it was entered as decides, never the name.
+    const [squad] = await createEntrants(a.owner, squads.division.id, [
+      { kind: "team" as const, display_name: "Ada", seed: 3, members: [member(ada)] },
+    ]);
+
+    const { teams } = await listMyFixtures(player);
+    const seen = Object.fromEntries(teams.map((t) => [t.entrant_id, [t.kind, t.org_id, t.person_name]]));
+    expect(teams, "each entry once").toHaveLength(4);
+    expect(seen).toEqual({
+      [singles.entrants[0]!.id]: ["individual", a.orgId, "Ada"],
+      [pair!.id]: ["pair", a.orgId, "Ada"],
+      [squad!.id]: ["team", a.orgId, "Ada"],
+      [elsewhere.entrants[0]!.id]: ["individual", b.orgId, "Ada W"],
+    });
+    // Two clubs sharing a name are not shuffled together: the page groups them in this order.
+    expect(teams.filter((t, i) => t.org_id !== teams[i - 1]?.org_id), "one run of entries for each club").toHaveLength(2);
+    for (const t of teams) expect(() => MyTeam.strict().parse(t), t.entrant_name).not.toThrow();
   });
 
   it("someone who withdrew keeps the results she played, and is shown nothing the withdrawal took away unplayed", async () => {

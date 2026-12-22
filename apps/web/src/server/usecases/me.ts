@@ -111,6 +111,12 @@ export interface MyResult {
 export interface MyTeam {
   entrant_id: string;
   entrant_name: string;
+  /** What it was entered as. `individual` is the player alone, whatever the entry is called. */
+  kind: "team" | "individual" | "pair";
+  /** The player's name in this club. */
+  person_name: string;
+  /** Two clubs can share a name. */
+  org_id: string;
   division_name: string;
   competition_name: string;
   org_name: string;
@@ -215,9 +221,10 @@ export async function listMyFixtures(userId: string): Promise<{
     limit 10`;
 
   const teams = await sql<MyTeam[]>`
-    select distinct e.id as entrant_id, e.display_name as entrant_name,
+    select distinct on (o.name, o.id, c.name, d.name, e.id)
+           e.id as entrant_id, e.display_name as entrant_name, e.kind, p.full_name as person_name,
            d.name as division_name, c.name as competition_name,
-           o.name as org_name, d.sport_key
+           o.id as org_id, o.name as org_name, d.sport_key
     from persons p
     join entrant_members em on em.person_id = p.id
     join entrants e on e.id = em.entrant_id and e.status in ${sql(ROSTERED)}
@@ -225,7 +232,7 @@ export async function listMyFixtures(userId: string): Promise<{
     join competitions c on c.id = d.competition_id
     join organizations o on o.id = d.org_id
     where p.user_id = ${userId} and p.merged_into is null
-    order by o.name, c.name, d.name`;
+    order by o.name, o.id, c.name, d.name, e.id, p.id`;
 
   return { upcoming, results, teams };
 }

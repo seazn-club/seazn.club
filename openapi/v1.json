@@ -25871,11 +25871,27 @@
                               "entrant_name": {
                                 "type": "string"
                               },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "team",
+                                  "individual",
+                                  "pair"
+                                ]
+                              },
+                              "person_name": {
+                                "type": "string"
+                              },
                               "division_name": {
                                 "type": "string"
                               },
                               "competition_name": {
                                 "type": "string"
+                              },
+                              "org_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
                               "org_name": {
                                 "type": "string"
@@ -25887,8 +25903,11 @@
                             "required": [
                               "entrant_id",
                               "entrant_name",
+                              "kind",
+                              "person_name",
                               "division_name",
                               "competition_name",
+                              "org_id",
                               "org_name",
                               "sport_key"
                             ],
@@ -25971,8 +25990,11 @@
                       {
                         "entrant_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                         "entrant_name": "example",
+                        "kind": "team",
+                        "person_name": "example",
                         "division_name": "example",
                         "competition_name": "example",
+                        "org_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                         "org_name": "example",
                         "sport_key": "example"
                       }
