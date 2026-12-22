@@ -1,7 +1,8 @@
-// Start competition (owner-approved 2026-12-22): Match Day's banner (the one page that shows it, owner 2026-12-22) opens a dialog that lists each division as
-// Ready or Blocked (with its reason), starts only the ready one, and reports what happened. Driven through the real
-// browser against a real server: the preview is the server's rehearsal of each division's own Start, so a "Ready" here is
-// the start gate's own verdict, and the blocked division is left exactly as it was.
+// Start competition (owner-approved 2026-12-22): Match Day's banner (the one page that shows it, owner 2026-12-22) opens a
+// dialog that lists each division as Ready or Blocked (with its reason), starts only the ready one, publishes the DRAFT
+// competition (owner 2026-12-22: Start competition starts and publishes), and reports what happened. Driven through the
+// real browser against a real server: the preview is the server's rehearsal of each division's own Start, so a "Ready"
+// here is the start gate's own verdict, and the blocked division is left exactly as it was.
 //
 // Generic sport only: the competition-wide action has no sport branch (every sport rule it meets is the division Start's).
 import { expect, test } from "@playwright/test";
@@ -31,7 +32,7 @@ async function seedLeague(request: Parameters<typeof apiJson>[0], competitionId:
   return div.data!.id;
 }
 
-test("Start competition on Match Day starts the ready division, leaves the blocked one, and the competition goes live", async ({ page }) => {
+test("Start competition on Match Day starts the ready division, leaves the blocked one, and publishes the draft", async ({ page }) => {
   test.setTimeout(120_000);
   const request = page.request;
   const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
@@ -41,9 +42,9 @@ test("Start competition on Match Day starts the ready division, leaves the block
   });
   expect(comp.status, JSON.stringify(comp.error)).toBe(201);
   const competitionId = comp.data!.id;
-  // `published`: the one status a division start promotes to `live`.
-  const published = await apiJson(request, `/api/v1/competitions/${competitionId}`, "PATCH", { status: "published" });
-  expect(published.status, JSON.stringify(published.error)).toBe(200);
+  // Left a DRAFT: Start competition publishes it once a division has started.
+  const statusOf = async (path: string) => (await apiJson<{ status: string }>(request, path)).data!.status;
+  expect(await statusOf(`/api/v1/competitions/${competitionId}`), "premise: a new competition is a draft").toBe("draft");
   const ready = await seedLeague(request, competitionId, "Ready league", ["Ready Ada", "Ready Bo", "Ready Cy", "Ready Di"]);
   // One entrant: the draw refuses a field under two (STAGE_NOT_READY, reason too_few_entrants), so Start would refuse it.
   const tooFew = await seedLeague(request, competitionId, "Too few league", ["Lonely Lu"]);
@@ -59,6 +60,8 @@ test("Start competition on Match Day starts the ready division, leaves the block
   const dialog = page.getByTestId("start-competition");
   const row = (id: string) => dialog.locator(`[data-testid="start-competition-row"][data-division-id="${id}"]`);
   await expect(row(ready)).toHaveAttribute("data-outcome", "ready", { timeout: STEP_MS });
+  // A draft: the dialog says before the press that the competition will be published.
+  await expect(dialog.getByTestId("start-competition-lead")).toHaveText(say("startAll.leadDraft"));
   await expect(row(ready)).toContainText(say("startAll.status.ready"));
   await expect(row(tooFew)).toHaveAttribute("data-outcome", "blocked");
   // P2 #314's sentence for a stage under two entrants, as the lib words that refusal - not the generic "not ready" line.
@@ -74,9 +77,11 @@ test("Start competition on Match Day starts the ready division, leaves the block
   await expect(row(ready)).toHaveAttribute("data-outcome", "started");
   await expect(row(tooFew)).toHaveAttribute("data-outcome", "blocked");
   await expect(row(tooFew)).toContainText(say("startAll.status.notStarted"));
+  const publish = dialog.getByTestId("start-competition-publish");
+  await expect(publish).toHaveAttribute("data-outcome", "published");
+  await expect(publish).toHaveText(say("startAll.result.published"));
 
-  // What the server holds: the ready division started, the blocked one did not move, the competition went live.
-  const statusOf = async (path: string) => (await apiJson<{ status: string }>(request, path)).data!.status;
+  // What the server holds: the ready division started, the blocked one did not move, the draft was published and is live.
   expect(await statusOf(`/api/v1/divisions/${ready}`)).toBe("active");
   expect(await statusOf(`/api/v1/divisions/${tooFew}`)).toBe("setup");
   expect(await statusOf(`/api/v1/competitions/${competitionId}`)).toBe("live");

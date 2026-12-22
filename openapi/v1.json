@@ -52006,7 +52006,7 @@
     },
     "/api/v1/competitions/{id}/start-preview": {
       "get": {
-        "summary": "Preview Start competition: every unarchived division of the competition as `ready` (its own POST /divisions/{id}/start would start it now), `blocked` (with `reason`, the refusal that start would answer: status, code, sentence and the same extra fields), `already_started` (active or completed) or `failed` (a server fault). Writes nothing: each division's start is rehearsed on a transaction that is rolled back",
+        "summary": "Preview Start competition: every unarchived division of the competition as `ready` (its own POST /divisions/{id}/start would start it now), `blocked` (with `reason`, the refusal that start would answer: status, code, sentence and the same extra fields), `already_started` (active or completed) or `failed` (a server fault). `publishes` is true when the start would also publish the competition (a draft with a ready division). Writes nothing: each division's start is rehearsed on a transaction that is rolled back",
         "tags": [
           "scheduling"
         ],
@@ -52041,6 +52041,9 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "publishes": {
+                          "type": "boolean"
+                        },
                         "ready": {
                           "type": "integer",
                           "minimum": -9007199254740991,
@@ -52133,6 +52136,7 @@
                         }
                       },
                       "required": [
+                        "publishes",
                         "ready",
                         "blocked",
                         "already_started",
@@ -52150,6 +52154,7 @@
                 "example": {
                   "ok": true,
                   "data": {
+                    "publishes": true,
                     "ready": -9007199254740991,
                     "blocked": -9007199254740991,
                     "already_started": -9007199254740991,
@@ -52401,7 +52406,7 @@
     },
     "/api/v1/competitions/{id}/start": {
       "post": {
-        "summary": "Start competition: start every unarchived division that its own POST /divisions/{id}/start would start now, one at a time, and report each as `started` (with the fixtures it drew), `blocked` (with `reason`, that start's refusal), `already_started` or `failed`. BEST EFFORT: a blocked division is left exactly as it was and never withholds the others; no warning is acknowledged (a division whose schedule has warnings is blocked). The competition moves published → live with the first division that starts, as with a single division start. A second call starts nothing new",
+        "summary": "Start competition: start every unarchived division that its own POST /divisions/{id}/start would start now, one at a time, and report each as `started` (with the fixtures it drew), `blocked` (with `reason`, that start's refusal), `already_started` or `failed`. BEST EFFORT: a blocked division is left exactly as it was and never withholds the others; no warning is acknowledged (a division whose schedule has warnings is blocked). The competition moves published → live with the first division that starts, as with a single division start; a DRAFT competition is also published (through the competition PATCH's own checks) and moved to live once at least one division has started - `publish` says `published`, `refused` (with the refusal - an API key below `manage`, the competition PATCH's own scope, is refused 403; the started divisions stay started) or `unchanged`. Nothing started, nothing published. A second call starts nothing new",
         "tags": [
           "scheduling"
         ],
@@ -52458,6 +52463,52 @@
                         },
                         "competition_status": {
                           "type": "string"
+                        },
+                        "publish": {
+                          "type": "object",
+                          "properties": {
+                            "outcome": {
+                              "type": "string",
+                              "enum": [
+                                "published",
+                                "refused",
+                                "unchanged"
+                              ]
+                            },
+                            "reason": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "code": {
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "extra": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "code",
+                                "message"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "outcome"
+                          ],
+                          "additionalProperties": false
                         },
                         "divisions": {
                           "type": "array",
@@ -52536,6 +52587,7 @@
                         "already_started",
                         "failed",
                         "competition_status",
+                        "publish",
                         "divisions"
                       ],
                       "additionalProperties": false
@@ -52554,6 +52606,15 @@
                     "already_started": -9007199254740991,
                     "failed": -9007199254740991,
                     "competition_status": "example",
+                    "publish": {
+                      "outcome": "published",
+                      "reason": {
+                        "status": -9007199254740991,
+                        "code": "example",
+                        "message": "example",
+                        "extra": {}
+                      }
+                    },
                     "divisions": [
                       {
                         "division_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",

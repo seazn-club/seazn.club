@@ -100,6 +100,30 @@ export function StartCompetitionBanner({
           ? msg("startAll.status.alreadyStarted")
           : msg(result ? "startAll.status.notStarted" : "startAll.status.blocked");
 
+  /** What happened to a draft competition: published, refused (the divisions stay started), or still a draft because nothing
+   *  started. Nothing for a competition that was already published. */
+  function publishLine(result: Result) {
+    const { outcome } = result.publish;
+    const text =
+      outcome === "published"
+        ? msg("startAll.result.published")
+        : outcome === "refused"
+          ? msg("startAll.result.publishFailed")
+          : result.started === 0 && result.competition_status === "draft"
+            ? msg("startAll.result.stillDraft")
+            : null;
+    if (text === null) return null;
+    return (
+      <p
+        data-testid="start-competition-publish"
+        data-outcome={outcome}
+        className={outcome === "refused" ? "rounded-md bg-amber-50 px-2.5 py-1.5 text-amber-900" : "text-slate-700"}
+      >
+        {text}
+      </p>
+    );
+  }
+
   function list(divisions: DivisionOutcome[], result: boolean) {
     const rows = [...divisions].sort((a, b) => ORDER[a.outcome] - ORDER[b.outcome]);
     return (
@@ -186,7 +210,8 @@ export function StartCompetitionBanner({
           )}
           {phase.kind === "preview" && (
             <>
-              <p>{msg("startAll.lead")}</p>
+              {/* Start competition also publishes a draft (owner, 2026-12-22), and says so before the press. */}
+              <p data-testid="start-competition-lead">{msg(phase.preview.publishes ? "startAll.leadDraft" : "startAll.lead")}</p>
               {phase.preview.ready === 0 && (
                 <p data-testid="start-competition-none-ready" className="rounded-md bg-amber-50 px-2.5 py-1.5 text-amber-900">
                   {msg("startAll.noneReady")}
@@ -205,6 +230,7 @@ export function StartCompetitionBanner({
               <p role="status" data-testid="start-competition-summary" className="font-medium text-slate-800">
                 {msgPlural("startAll.result.summary", phase.result.started)}
               </p>
+              {publishLine(phase.result)}
               {list(phase.result.divisions, true)}
             </>
           )}

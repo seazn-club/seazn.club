@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { closeAsked, startAnswered, startFailed, type Phase, type Preview, type Result } from "@/components/v2/start-competition-phase";
 
-const preview: Preview = { ready: 1, divisions: [{ division_id: "d1", name: "Open", slug: "open", outcome: "ready" }] };
-const result: Result = { started: 1, divisions: [{ division_id: "d1", name: "Open", slug: "open", outcome: "started" }] };
+const preview: Preview = { publishes: false, ready: 1, divisions: [{ division_id: "d1", name: "Open", slug: "open", outcome: "ready" }] };
+const result: Result = { started: 1, competition_status: "live", publish: { outcome: "unchanged" }, divisions: [{ division_id: "d1", name: "Open", slug: "open", outcome: "started" }] };
 
 describe("Start competition dialog phases", () => {
   it("Escape mid-start keeps the dialog, and the answer then lands on it as the result", () => {

@@ -103,6 +103,8 @@ const CompetitionStartDivision = z.object({
 /** GET /competitions/{id}/start-preview — every unarchived division: `ready`, `blocked`, `already_started` or `failed`.
  *  Writes nothing. */
 export const CompetitionStartPreview = z.object({
+  /** True when the start would also publish the competition: it is a draft and at least one division is ready. */
+  publishes: z.boolean(),
   ready: z.number().int(),
   blocked: z.number().int(),
   already_started: z.number().int(),
@@ -110,12 +112,16 @@ export const CompetitionStartPreview = z.object({
   divisions: z.array(CompetitionStartDivision),
 });
 
-/** POST /competitions/{id}/start — every unarchived division: `started`, `blocked`, `already_started` or `failed`. */
+/** POST /competitions/{id}/start — every unarchived division: `started`, `blocked`, `already_started` or `failed`; and a
+ *  draft competition published once one has started. */
 export const CompetitionStartResult = z.object({
   started: z.number().int(),
   blocked: z.number().int(),
   already_started: z.number().int(),
   failed: z.number().int(),
   competition_status: z.string(),
+  /** A draft competition is published (then live) once a division has started: `published`; `refused` carries the
+   *  publish's own refusal (the started divisions stay started); `unchanged` when it was not a draft or nothing started. */
+  publish: z.object({ outcome: z.enum(["published", "refused", "unchanged"]), reason: CompetitionStartReason.optional() }),
   divisions: z.array(CompetitionStartDivision),
 });

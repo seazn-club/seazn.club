@@ -17,12 +17,17 @@ export interface DivisionOutcome {
 }
 
 export interface Preview {
+  /** The start would also publish the competition (a draft with a ready division). */
+  publishes: boolean;
   ready: number;
   divisions: DivisionOutcome[];
 }
 
 export interface Result {
   started: number;
+  competition_status: string;
+  /** What the run did to a draft competition (server: competition-start.ts, decision 5). */
+  publish: { outcome: "published" | "refused" | "unchanged"; reason?: StartReason };
   divisions: DivisionOutcome[];
 }
 

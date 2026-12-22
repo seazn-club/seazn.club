@@ -8,7 +8,12 @@ import "server-only";
 //  1. BEST EFFORT, NOT ALL-OR-NOTHING (owner). Each division starts through its own `startDivision` call, in its own
 //     transactions, so one refused division leaves the others started. Starting is independent per division: it moves one
 //     division's status and appends one division's ledger events. The competition moves published -> live with the first
-//     division that starts (`startDivision`'s own narrow promotion; a draft stays a draft), never otherwise.
+//     division that starts (`startDivision`'s own narrow promotion), never otherwise.
+//  5. START COMPETITION ALSO PUBLISHES (owner, 2026-12-22; this action only - a single division's Start still leaves a draft a
+//     draft, ruling 2026-09-20). Once at least one division has started, a DRAFT competition is published through the real
+//     publish (`patchCompetition`, every check the competition PATCH makes) and then moved to live the same way. Nothing
+//     started, nothing published. A refused publish is reported as refused, with its reason, and the started divisions stay
+//     started - never rolled back, never reported as published.
 //  2. A BLOCKED DIVISION IS NEVER TOUCHED. Every candidate is rehearsed first (`rehearseStartDivision`: Start's own checks
 //     on a transaction it rolls back), and only a division the rehearsal passes is started. Without it, a refused Start
 //     could still leave the first stage drawn (its quick-start Generate commits before the status transaction judges the
@@ -29,6 +34,8 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { errorEnvelopeOf } from "@/server/api-v1/http";
 import { log } from "@/server/logger";
 import { rehearseStartDivision, startDivision } from "./schedule";
+import { patchCompetition } from "./competitions";
+import { scopeSatisfies } from "@/server/api-v1/key-scopes";
 
 export type CompetitionStartOutcome = "ready" | "started" | "blocked" | "already_started" | "failed";
 
@@ -54,6 +61,8 @@ export interface CompetitionStartDivision {
 }
 
 export interface CompetitionStartPreview {
+  /** True when the start would also publish the competition: it is a draft and at least one division is ready. */
+  publishes: boolean;
   ready: number;
   blocked: number;
   already_started: number;
@@ -66,8 +75,12 @@ export interface CompetitionStartResult {
   blocked: number;
   already_started: number;
   failed: number;
-  /** The competition's status after the run: `live` once any division has started from `published`. */
+  /** The competition's status after the run: `live` once any division has started from `published`, or from a draft
+   *  this run published. */
   competition_status: string;
+  /** What the run did to a draft competition: `published` (and live), `refused` (the publish's own refusal, the divisions
+   *  that started stay started), or `unchanged` (not a draft, or nothing started). */
+  publish: { outcome: "published" | "refused" | "unchanged"; reason?: CompetitionStartReason };
   divisions: CompetitionStartDivision[];
 }
 
@@ -80,28 +93,69 @@ interface DivisionRow {
 
 const STARTED_STATUSES: ReadonlySet<string> = new Set(["active", "completed"]);
 
-/** The competition's divisions in the console's order, 404 when `auth` cannot see the competition. Read and released:
- *  each division's start opens its own `withTenant`, and nesting one inside this would pin a second pooled connection. */
-async function divisionsOf(auth: AuthCtx, competitionId: string): Promise<DivisionRow[]> {
+/** The competition's status and its divisions in the console's order, 404 when `auth` cannot see the competition. Read and
+ *  released: each division's start opens its own `withTenant`, and nesting one inside this would pin a second pooled connection. */
+async function competitionOf(auth: AuthCtx, competitionId: string): Promise<{ status: string; divisions: DivisionRow[] }> {
   return withTenant(auth.orgId, async (tx) => {
-    const [competition] = await tx<{ id: string }[]>`select id from competitions where id = ${competitionId}`;
+    const [competition] = await tx<{ id: string; status: string }[]>`select id, status from competitions where id = ${competitionId}`;
     if (!competition) throw new HttpError(404, "competition not found");
-    return tx<DivisionRow[]>`
+    const divisions = await tx<DivisionRow[]>`
       select id, name, slug, status from divisions
       where competition_id = ${competitionId} and archived_at is null
       order by created_at, id`;
+    return { status: competition.status, divisions };
   });
 }
 
 /** A refusal (4xx) blocks the division; anything else is a fault of the operation, paged and logged as `v1` pages a 5xx
  *  (`reportServerFault`, http.ts), and the run goes on. The bulk route answers 200, so its own catch never sees this one. */
 function classify(err: unknown, divisionId: string): { outcome: "blocked" | "failed"; reason: CompetitionStartReason } {
-  const e = errorEnvelopeOf(err);
-  const reason: CompetitionStartReason = { status: e.status, code: e.code, message: e.message, ...(e.extra ? { extra: e.extra } : {}) };
-  if (e.status < 500) return { outcome: "blocked", reason };
+  const reason = reasonOf(err);
+  if (reason.status < 500) return { outcome: "blocked", reason };
   Sentry.captureException(err);
   log.error({ err, divisionId }, "start_competition_division_failed");
   return { outcome: "failed", reason };
+}
+
+/** The refusal or fault as the route that refused would send it (`errorEnvelopeOf`). */
+function reasonOf(err: unknown): CompetitionStartReason {
+  const e = errorEnvelopeOf(err);
+  return { status: e.status, code: e.code, message: e.message, ...(e.extra ? { extra: e.extra } : {}) };
+}
+
+/** The competition PATCH's door is `manage` (key-scopes.ts) while this route's is `score`: an API key below `manage` may
+ *  start divisions here but not publish through the back of it (the SEC1 idiom, scoring.ts). Sessions pass - the route
+ *  already admitted them as competition writers, which is what the PATCH asks of them too. */
+function mayPublish(auth: AuthCtx): boolean {
+  return auth.via !== "api_key" || scopeSatisfies(auth.keyScopes ?? [], "manage");
+}
+
+/** Decision 5: a draft competition with a division just started is published, then live - both through `patchCompetition`,
+ *  the competition PATCH's own usecase, so every check a publish makes is made here too. Called only once one has started. */
+async function publishDraft(auth: AuthCtx, competitionId: string, statusBefore: string): Promise<CompetitionStartResult["publish"]> {
+  if (statusBefore !== "draft") return { outcome: "unchanged" };
+  if (!mayPublish(auth)) {
+    return { outcome: "refused", reason: reasonOf(new HttpError(403, "publishing the competition needs an API key with the manage scope")) };
+  }
+  try {
+    await patchCompetition(auth, competitionId, { status: "published" });
+  } catch (err) {
+    const reason = reasonOf(err);
+    if (reason.status >= 500) {
+      Sentry.captureException(err);
+      log.error({ err, competitionId }, "start_competition_publish_failed");
+    }
+    return { outcome: "refused", reason };
+  }
+  // Published; play has started, so live (`startDivision`'s rule for a published competition, ruling 2026-09-20). A refusal
+  // here leaves it published, which the returned `competition_status` says - the publish itself did happen.
+  try {
+    await patchCompetition(auth, competitionId, { status: "live" });
+  } catch (err) {
+    Sentry.captureException(err);
+    log.error({ err, competitionId }, "start_competition_live_failed");
+  }
+  return { outcome: "published" };
 }
 
 /** The division's status now, read after a refused start: another organiser may have started it in the meantime. */
@@ -121,7 +175,8 @@ function count(divisions: readonly CompetitionStartDivision[], outcome: Competit
 /** Which divisions Start competition would start now, which it would not and why, and which have started. Writes nothing. */
 export async function previewCompetitionStart(auth: AuthCtx, competitionId: string): Promise<CompetitionStartPreview> {
   const divisions: CompetitionStartDivision[] = [];
-  for (const d of await divisionsOf(auth, competitionId)) {
+  const competition = await competitionOf(auth, competitionId);
+  for (const d of competition.divisions) {
     if (STARTED_STATUSES.has(d.status)) {
       divisions.push(row(d, "already_started"));
       continue;
@@ -134,8 +189,10 @@ export async function previewCompetitionStart(auth: AuthCtx, competitionId: stri
       divisions.push(row(d, outcome, { reason }));
     }
   }
+  const ready = count(divisions, "ready");
   return {
-    ready: count(divisions, "ready"),
+    publishes: competition.status === "draft" && ready > 0 && mayPublish(auth),
+    ready,
     blocked: count(divisions, "blocked"),
     already_started: count(divisions, "already_started"),
     failed: count(divisions, "failed"),
@@ -146,7 +203,8 @@ export async function previewCompetitionStart(auth: AuthCtx, competitionId: stri
 /** Start every ready division, one at a time; report each division's outcome. */
 export async function startCompetition(auth: AuthCtx, competitionId: string): Promise<CompetitionStartResult> {
   const divisions: CompetitionStartDivision[] = [];
-  for (const d of await divisionsOf(auth, competitionId)) {
+  const competition = await competitionOf(auth, competitionId);
+  for (const d of competition.divisions) {
     if (STARTED_STATUSES.has(d.status)) {
       divisions.push(row(d, "already_started"));
       continue;
@@ -174,15 +232,19 @@ export async function startCompetition(auth: AuthCtx, competitionId: string): Pr
       divisions.push(row(d, outcome, { reason }));
     }
   }
-  const [competition] = await withTenant(auth.orgId, (tx) =>
+  const started = count(divisions, "started");
+  // Nothing started, nothing published: a draft stays a draft (decision 5).
+  const publish = started > 0 ? await publishDraft(auth, competitionId, competition.status) : ({ outcome: "unchanged" } as const);
+  const [after] = await withTenant(auth.orgId, (tx) =>
     tx<{ status: string }[]>`select status from competitions where id = ${competitionId}`,
   );
   return {
-    started: count(divisions, "started"),
+    started,
     blocked: count(divisions, "blocked"),
     already_started: count(divisions, "already_started"),
     failed: count(divisions, "failed"),
-    competition_status: competition?.status ?? "",
+    competition_status: after?.status ?? "",
+    publish,
     divisions,
   };
 }

@@ -32,13 +32,19 @@ vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn().mockResolvedValu
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
-async function seedCompetition(): Promise<{ auth: AuthCtx; competitionId: string }> {
+async function seedCompetition(status: "published" | "draft" = "published"): Promise<{ auth: AuthCtx; competitionId: string }> {
   const { auth } = await seedOrg("pro");
   const tag = randomUUID().slice(0, 6);
   const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: `Start All ${tag}`, visibility: "private", branding: {} });
-  // `published`: the one status `startDivision` promotes to `live` (its own narrow `where`).
-  await sql`update competitions set status = 'published' where id = ${comp.id}`;
+  // `published`: the one status `startDivision` promotes to `live` (its own narrow `where`). `draft`: what Start
+  // competition publishes itself (owner, 2026-12-22).
+  await sql`update competitions set status = ${status} where id = ${comp.id}`;
   return { auth, competitionId: comp.id };
+}
+
+async function competitionStatusOf(competitionId: string): Promise<string> {
+  const [row] = await sql<{ status: string }[]>`select status from competitions where id = ${competitionId}`;
+  return row!.status;
 }
 
 /** A `setup` generic league with `count` entrants and NO fixtures - Start draws them on the way (quick-start). */
@@ -147,6 +153,9 @@ describe.skipIf(!HAS_DB)("startCompetition", () => {
     expect(await statusOf(tooFew)).toBe("setup");
     expect(await fixturesOf(tooFew)).toBe(0);
     expect(first.competition_status).toBe("live");
+    // Published already: Start competition patches nothing, the division's own start moved it to live.
+    expect(first.publish).toEqual({ outcome: "unchanged" });
+    expect(preview.publishes).toBe(false);
 
     const second = await startCompetition(auth, competitionId);
     expect(second.started).toBe(0);
@@ -154,6 +163,41 @@ describe.skipIf(!HAS_DB)("startCompetition", () => {
       [[ready, "already_started"], [tooFew, "blocked"], [live, "already_started"]].sort(),
     );
   });
+
+  // Owner, 2026-12-22: Start competition starts AND publishes. A draft with a ready division is published (the competition
+  // PATCH's own usecase) and moved to live; the preview says so first; a second call starts and patches nothing.
+  it("a draft competition with a ready division is published and live; a second call changes nothing", async () => {
+    const { auth, competitionId } = await seedCompetition("draft");
+    const ready = await seedLeague(auth, competitionId, "Ready", 4);
+    const tooFew = await seedLeague(auth, competitionId, "Too few", 1);
+
+    const preview = await previewCompetitionStart(auth, competitionId);
+    expect(preview).toMatchObject({ publishes: true, ready: 1, blocked: 1 });
+    expect(await competitionStatusOf(competitionId)).toBe("draft");
+
+    const first = await startCompetition(auth, competitionId);
+    expect(first.started).toBe(1);
+    expect(first.publish).toEqual({ outcome: "published" });
+    expect(first.competition_status).toBe("live");
+    expect(await competitionStatusOf(competitionId)).toBe("live");
+    expect(await statusOf(ready)).toBe("active");
+    expect(await statusOf(tooFew)).toBe("setup");
+
+    const second = await startCompetition(auth, competitionId);
+    expect(second).toMatchObject({ started: 0, competition_status: "live", publish: { outcome: "unchanged" } });
+    expect((await previewCompetitionStart(auth, competitionId)).publishes).toBe(false);
+  }, 120_000);
+
+  it("a draft competition where nothing is ready stays a draft", async () => {
+    const { auth, competitionId } = await seedCompetition("draft");
+    const tooFew = await seedLeague(auth, competitionId, "Too few", 1);
+
+    expect((await previewCompetitionStart(auth, competitionId)).publishes).toBe(false);
+    const out = await startCompetition(auth, competitionId);
+    expect(out).toMatchObject({ started: 0, blocked: 1, competition_status: "draft", publish: { outcome: "unchanged" } });
+    expect(await competitionStatusOf(competitionId)).toBe("draft");
+    expect(await statusOf(tooFew)).toBe("setup");
+  }, 120_000);
 
   // Review (2): "a blocked division is never touched" is the rehearsal's whole job, and the too-few case cannot witness it
   // (its draw refuses inside its own transaction). Here the draw ACCEPTS and the publish gate refuses AFTER it, so only the
