@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 
 /**
  * The pilot's front door: the offer in one line, then a card for every live sport's own page. A card says nothing of its own (the sport's
- * name, that page's headline, the picture its clip opens on), so a sport that goes live in lib/pilot.ts appears here with no change.
+ * name and the picture its clip opens on), so a sport that goes live in lib/pilot.ts appears here with no change.
  */
 export default async function PilotIndexPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
@@ -53,7 +53,6 @@ export default async function PilotIndexPage({ params }: { params: Promise<{ lan
                       </div>
                       <figcaption>
                         <b>{t(d, `nav.sport.${key}`)}</b>
-                        {t(d, `pilot.${key}.h1`).replaceAll("*", "")}
                       </figcaption>
                     </figure>
                   </a>
