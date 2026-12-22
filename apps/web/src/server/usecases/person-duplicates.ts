@@ -9,6 +9,10 @@ import "server-only";
 // hundreds of people, so the self-join is cheap; a stale queue's failure mode
 // is proposing a merge against facts that have since changed, and a wrong merge
 // is the expensive thing (#404 exists because one already happened).
+//
+// The one thing kept is the organiser's own answer: a pair they called two different people (`person-distinct.ts`) is not suggested
+// again.
+import type postgres from "postgres";
 import { withTenant } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { PersonRow } from "./persons";
@@ -46,44 +50,70 @@ interface CandidateRow {
   score: number;
 }
 
+type Tx = postgres.TransactionSql;
+
 /**
- * Ranked duplicate candidates for the org, most likely first.
+ * Everyone who can still be merged, with the key their name is compared by.
  *
- * Four rules SUPPRESS a pair outright rather than down-ranking it, because each
- * one describes a merge that must not happen:
- *
- *  - **differing non-null `dob`** — the strongest evidence in the data that
- *    these are two humans who share a name (§6). An organiser who knows better
- *    can still merge by hand with `allowDobMismatch`; the queue never suggests it.
- *  - **different lanes** (V348) — an official row and a player row for one human
- *    are legitimately separate identities; merging them destroys officiating
- *    history.
- *  - **tombstones on either side** — already absorbed, and `merged_into` is
- *    checked in the CTE so it holds for `a` and `b` alike.
- *  - **two different non-null `user_id`s** — the merge refuses this with a 422,
- *    so suggesting it is a dead end the organiser cannot clear.
+ * It must fold exactly as `personKeyResolver` does (schedule-ai/ - trim().toLowerCase().replace(/\s+/g," ")), or the queue and the
+ * scheduling identity guard disagree on what "same name" means. `[[:space:]]` rather than `\s` so no backslash has to survive a JS
+ * template literal on its way into SQL.
  */
+const livePeople = (tx: Tx) => tx`
+  live as (
+    select id, full_name, dob, gender, consent, external_ref, photo_path,
+           user_id, created_at, lane,
+           lower(btrim(regexp_replace(full_name, '[[:space:]]+', ' ', 'g'))) as name_key
+      from persons
+     where merged_into is null
+  )`;
+
+/**
+ * The pairs worth asking about, once each, with the older row as `a`. The list and the count both read this, so they cannot disagree.
+ *
+ * Six rules SUPPRESS a pair outright rather than down-ranking it. The first four each describe a merge that must not happen:
+ *
+ *  - **differing non-null `dob`** - the strongest evidence in the data that these are two humans who share a name (#404 section 6). An
+ *    organiser who knows better can still merge by hand with `allowDobMismatch`; the queue never suggests it.
+ *  - **different lanes** (V348) - an official row and a player row for one human are legitimately separate identities; merging them
+ *    destroys officiating history.
+ *  - **tombstones on either side** - already absorbed, and `merged_into` is checked in the CTE so it holds for `a` and `b` alike.
+ *  - **two different non-null `user_id`s** - the merge refuses this with a 422, so suggesting it is a dead end the organiser cannot
+ *    clear.
+ *  - **blank names** - they fold to '' and all match each other, so bucketing them would offer to fuse every unnamed person in the org.
+ *  - **a pair the organiser said is not the same person** (V595), stored under its lower id first.
+ */
+const suggestedPairs = (tx: Tx) => tx`
+  live a
+  join live b
+    on b.name_key = a.name_key
+   and b.lane = a.lane
+   and (a.created_at, a.id) < (b.created_at, b.id)
+   and a.name_key <> ''
+   and not (a.dob is not null and b.dob is not null and a.dob <> b.dob)
+   and not (a.user_id is not null and b.user_id is not null and a.user_id <> b.user_id)
+   and not exists (
+     select 1 from person_distinct_pairs d
+      where d.person_low = least(a.id, b.id) and d.person_high = greatest(a.id, b.id)
+   )`;
+
+/** How many pairs are waiting for an answer: what the Players list says, without reading the pairs. */
+export async function countDuplicateCandidates(auth: AuthCtx): Promise<number> {
+  return withTenant(auth.orgId, async (tx) => {
+    const [row] = await tx<{ total: number }[]>`with ${livePeople(tx)} select count(*)::int as total from ${suggestedPairs(tx)}`;
+    return row!.total;
+  });
+}
+
+/** Ranked duplicate candidates for the org, most likely first. */
 export async function listDuplicateCandidates(
   auth: AuthCtx,
   opts: { limit?: number },
 ): Promise<{ items: Candidate[] }> {
   const limit = Math.min(Math.max(opts.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
   const rows = await withTenant(auth.orgId, async (tx) => {
-    // The name key must fold exactly as `personKeyResolver` does
-    // (schedule-ai/ — trim().toLowerCase().replace(/\s+/g," ")), or the
-    // queue and the scheduling identity guard disagree on what "same name"
-    // means. `[[:space:]]` rather than `\s` so no backslash has to survive a JS
-    // template literal on its way into SQL. Blank names fold to '' and are
-    // dropped: they all match each other, and bucketing them would offer to
-    // fuse every unnamed person in the org into one human.
     return tx<CandidateRow[]>`
-      with live as (
-        select id, full_name, dob, gender, consent, external_ref, photo_path,
-               user_id, created_at, lane,
-               lower(btrim(regexp_replace(full_name, '[[:space:]]+', ' ', 'g'))) as name_key
-          from persons
-         where merged_into is null
-      )
+      with ${livePeople(tx)}
       select to_jsonb(a) - 'name_key' - 'lane' as a,
              to_jsonb(b) - 'name_key' - 'lane' as b,
              a.name_key,
@@ -94,12 +124,7 @@ export async function listDuplicateCandidates(
               + case when a.dob is not null and a.dob = b.dob then ${SCORE_DOB} else 0 end
               + case when shared.display_name is not null then ${SCORE_SHARED_ENTRANT} else 0 end
              ) as score
-        from live a
-        join live b
-          on b.name_key = a.name_key
-         and b.lane = a.lane
-         -- Orders the pair (the older row is always a) AND emits it once, not twice.
-         and (a.created_at, a.id) < (b.created_at, b.id)
+        from ${suggestedPairs(tx)}
         left join lateral (
           select en.display_name
             from entrant_members ma
@@ -109,9 +134,6 @@ export async function listDuplicateCandidates(
            order by en.display_name, en.id
            limit 1
         ) shared on true
-       where a.name_key <> ''
-         and not (a.dob is not null and b.dob is not null and a.dob <> b.dob)
-         and not (a.user_id is not null and b.user_id is not null and a.user_id <> b.user_id)
        -- Fully ordered: the panel shows a and b side by side, and an orientation
        -- or rank that moved between reads would move the survivor under the
        -- organiser's cursor between seeing the pair and confirming it.

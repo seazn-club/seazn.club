@@ -95,7 +95,7 @@ export {
   CreatedEntrant,
 } from "./entrants.ts";
 export {
-  Consent, CreatePerson, PatchPerson, MergePersons, ReverseMerge, PutProfile, Person, CreateClaimInvite, PersonClaim,
+  Consent, CreatePerson, PatchPerson, MergePersons, ReverseMerge, DistinctPersons, PutProfile, Person, CreateClaimInvite, PersonClaim,
   CreatedPersonClaim, PutAvailability, Availability, PatchMyConsent, MyPerson, MyFixture, MyResult, MyTeam,
   MyFixtures, CheckinLink,
 } from "./persons.ts";

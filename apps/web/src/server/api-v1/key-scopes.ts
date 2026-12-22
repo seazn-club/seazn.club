@@ -614,6 +614,9 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   "GET /persons/duplicates",
   "GET /persons/merges",
   "POST /persons/merges/:id/reverse",
+  // "Not the same person" is an answer to that queue, and Restore takes it back: a person's decision too.
+  "POST /orgs/:id/persons/distinct-pairs",
+  "DELETE /orgs/:id/persons/distinct-pairs",
 ];
 
 // /api/v1/public/** and openapi.json take no auth at all — out of key scope.

@@ -61,6 +61,10 @@ export type MergePersons = z.infer<typeof MergePersons>;
 export const ReverseMerge = z.object({ confirmed: z.literal(true) });
 export type ReverseMerge = z.infer<typeof ReverseMerge>;
 
+/** The two people an organiser says are not the same person, in either order. The same body takes the answer back. */
+export const DistinctPersons = z.object({ person_a: Uuid, person_b: Uuid });
+export type DistinctPersons = z.infer<typeof DistinctPersons>;
+
 export const PutProfile = z.object({
   attributes: z.record(z.string(), z.unknown()),
 });

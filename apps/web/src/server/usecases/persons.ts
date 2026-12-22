@@ -33,7 +33,8 @@ export interface PersonRow {
   claim_pending?: boolean;
 }
 
-const COLS = ["id", "full_name", "dob", "gender", "consent", "external_ref", "photo_path", "user_id", "created_at", "lane"] as const;
+/** The columns of a `PersonRow`. */
+export const COLS = ["id", "full_name", "dob", "gender", "consent", "external_ref", "photo_path", "user_id", "created_at", "lane"] as const;
 
 // #404: `merged_into is null` on every read below is load-bearing, not defensive.
 // An absorbed person is TOMBSTONED rather than deleted (six dependent tables are
