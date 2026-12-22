@@ -40,9 +40,9 @@ const SHAPES: readonly [Shape, (sql: string) => boolean][] = [
   ["lineup-side", (s) => /\blineups\b/.test(s) && /\b(?:home|away)_entrant_id\b/.test(s)],
 ];
 
-/** The two readers of the rule — the career count and the public match lines (ruling 122, round 1). */
+/** The two readers of the rule — the matches a person played, which the career count counts, and the public match lines (ruling 122, round 1). */
 const READERS: readonly { file: string; fn: string }[] = [
-  { file: "src/server/usecases/player-stats.ts", fn: "careerMatchesByDivision" },
+  { file: "src/server/usecases/player-stats.ts", fn: "playedFixtures" },
   { file: "src/server/public-site/public-player-matches.ts", fn: "readPlayerMatchSeeds" },
 ];
 
@@ -59,10 +59,16 @@ const EXEMPT: readonly Exemption[] = [
     fn: "placedDivisions",
     sites: 1,
     reason:
-      "the career count's candidate DIVISIONS, not its matches: which fixtures count is appearanceSide's, asked by careerMatchesByDivision over these divisions; a sheet player row only lets the scope reach a division its player has since left the roster of (ruling 122, round 1)",
+      "the career count's candidate DIVISIONS, not its matches: which fixtures count is appearanceSide's, asked by playedFixtures over these divisions; a sheet player row only lets the scope reach a division its player has since left the roster of (ruling 122, round 1)",
   },
   // Reads of what is coming, not of what was played.
   { file: "src/server/public-site/public-player-matches.ts", fn: "readPlayerUpcoming", sites: 1, reason: "a player's UPCOMING matches: `status = 'scheduled'`, nothing played or credited" },
+  {
+    file: "src/server/usecases/person-page.ts",
+    fn: "nextMatch",
+    sites: 1,
+    reason: "the organiser's player page, their NEXT match: scheduled ahead of now and not decided, off the roster; it credits nothing (the matches played come from playedFixtures)",
+  },
   {
     file: "src/server/usecases/me.ts",
     fn: "listMyFixtures",
@@ -236,7 +242,7 @@ describe("ruling 122, round 2: the appearance rule has ONE home", () => {
     expect(outside.length).toBe(EXEMPT.reduce((n, e) => n + e.sites, 0));
   });
 
-  it("the rule's readers are exactly the career count and the public match lines", () => {
+  it("the rule's readers are exactly the matches a person played and the public match lines", () => {
     expect(result.readers).toEqual(expect.arrayContaining([...READERS]));
     expect(result.readers.length, "each reader interpolates the rule once").toBe(READERS.length);
   });
