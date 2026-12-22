@@ -106,7 +106,7 @@ export function InningsBoard({ board, fit, players, covered }: BoardProps): Reac
   return (
     <div className="flex min-w-0 flex-1 flex-col px-3 pt-1" style={{ gap: fit.gap }}>
       <div className="relative min-w-0">
-        <p className={`truncate font-phone text-lg font-semibold ${fit.compact ? "h-5 leading-5" : "h-[22px] leading-[22px]"}`}>{board.title}</p>
+        <p className={`truncate font-phone text-lg font-semibold ${fit.compact ? "-mb-0.5 h-[22px] leading-5" : "h-[22px] leading-[22px]"}`}>{board.title}</p>
         <p className={`flex min-w-0 items-baseline gap-2.5 font-phone ${fit.compact ? "h-12 leading-[48px]" : "h-[67px] leading-[67px]"}`} style={FIGURES}>
           <span className={`shrink-0 font-bold text-phone-led ${fit.compact ? "text-[46px]" : "text-[64px]"}`}>{board.big}</span>
           <span className="min-w-0 truncate text-xl font-semibold text-phone-ink-2">{board.bigNote}</span>

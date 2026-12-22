@@ -97,8 +97,8 @@ Top to bottom, filling the visible height (`100dvh`, with safe-area padding):
 - **Result:** the board with a result banner, Undo while today's page allows one, and the way out. No other keys. It stays full
   screen until the scorer leaves.
 - **Screen stays on** while the pad is open, using the existing `useWakeLock`.
-- **Fixture page:** below 768 the pad's place shows the score and a *Score* button, which opens the pad full screen. The
-  browser's Back closes the pad first. Reloading with it open reopens it.
+- **Fixture page:** below 768 the pad's place shows the score and a *Score* button (*View score* once the match is over), which
+  opens the pad full screen. The browser's Back closes the pad first. Reloading with it open reopens it.
 - **Accessibility:** targets at least 44px, sheets trap and return focus, the last-tap line is announced, contrast AA,
   reduced motion respected.
 

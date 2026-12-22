@@ -191,9 +191,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     props.onOpenSheet(MORE_SHEET_KEY);
   };
   const closeButton = (onClose: () => void) => (
-    <button type="button" onClick={onClose} className="phone-option phone-quiet sticky bottom-0 w-full bg-phone-raised transition-colors">
-      {t("pad.recording.close")}
-    </button>
+    <div className="sticky bottom-0 bg-phone-raised">
+      <button type="button" onClick={onClose} className="phone-option phone-quiet w-full transition-colors">
+        {t("pad.recording.close")}
+      </button>
+    </div>
   );
 
   const moreTile = (tile: TileSpec) => (
