@@ -518,8 +518,8 @@ test.describe("the officials handoff, both people driven", () => {
     // UI SHAPE FIX: the brief's pseudocode is one combined "fill name+email,
     // one Save" form. The real directory (officials-directory-panel.tsx +
     // OfficialInviteForm in officials-shared.tsx) is two separate actions —
-    // "New official" (name only) creates the row, then "Invite" under the
-    // official's name reveals the email field — and on send failure (this env's blank
+    // "Add official" (name only) creates the row, then "Invite" in the row's
+    // menu opens the email field — and on send failure (this env's blank
     // RESEND_API_KEY, same as officials-directory.spec.ts) the claim link
     // renders as `<code>{claim_url}</code>` plain text, never an anchor, so
     // `getByRole("link", ...)` as the brief has it would never resolve.
@@ -532,7 +532,7 @@ test.describe("the officials handoff, both people driven", () => {
     // re-resolves it by the well-known `officialName` when its own closure
     // copy is still empty.
     officialWritten = true;
-    const row = await addOfficial(page, officialName);
+    await addOfficial(page, officialName);
 
     // Resolve the id the UI just created — needed below for the max_per_day
     // fixture (a test-setup mechanic, not something the walkthrough is
@@ -550,16 +550,15 @@ test.describe("the officials handoff, both people driven", () => {
     const capped = await apiJson(request, `/api/v1/officials/${officialId}`, "PATCH", { max_per_day: 1 });
     expect(capped.status, `PATCH officials max_per_day → ${capped.status}`).toBeLessThan(300);
 
-    await openOfficial(row);
-    await row.getByRole("button", { name: requireEn("officials.invite"), exact: true }).click();
-    await row.getByLabel(requireEn("officials.inviteEmail"), { exact: true }).fill(officialEmail);
-    await row.getByRole("button", { name: requireEn("officials.inviteSend"), exact: true }).click();
+    const invite = await openOfficial(page, officialName, "invite");
+    await invite.getByLabel(requireEn("officials.inviteEmail"), { exact: true }).fill(officialEmail);
+    await invite.getByRole("button", { name: requireEn("officials.inviteSend"), exact: true }).click();
     // This env has no RESEND_API_KEY, so the invite email's first attempt
     // through the email outbox cannot go out (the row ends `dead`) and
     // `email_sent` is false: the one-time claim link is the path to the official.
-    await expect(row.getByText(requireEn("officials.inviteEmailFailed"))).toBeVisible({ timeout: 20_000 });
+    await expect(invite.getByText(requireEn("officials.inviteEmailFailed"))).toBeVisible({ timeout: 20_000 });
 
-    const claimCode = row.locator("code");
+    const claimCode = invite.locator("code");
     await expect(claimCode).toBeVisible();
     const claimUrl = (await claimCode.textContent())?.trim();
     expect(claimUrl, "the directory emitted no claim link").toBeTruthy();

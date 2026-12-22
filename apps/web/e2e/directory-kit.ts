@@ -77,26 +77,34 @@ export async function chooseAction(row: Page | Locator, testId: string, item: st
   await row.getByTestId(`${testId}-item-${item}`).click();
 }
 
-/** An official in the Directory's list, with whatever is open under the name. */
+/** An official in the Directory's list. */
 export const officialRow = (page: Page, name: string): Locator =>
   page.getByTestId("official-row").filter({ has: page.getByText(name, { exact: true }) });
 
-/** Opens what is under an official's name: Invite, Edit roles, Marks and Delete. */
-export async function openOfficial(row: Locator): Promise<void> {
+/** Opens one of an official's dialogs from their row's menu, and answers with it. */
+export async function openOfficial(page: Page, name: string, what: "invite" | "roles" | "marks"): Promise<Locator> {
+  const row = officialRow(page, name);
   await waitForHydration(row);
-  await row.getByRole("button", { expanded: false }).click();
+  await chooseAction(row, "official-menu", what);
+  return page.getByRole("dialog").filter({ has: page.getByTestId(`official-${what}`) });
+}
+
+/** Opens the dialog that adds an official, and answers with it. */
+export async function openAddOfficial(page: Page): Promise<Locator> {
+  const button = page.getByTestId("official-add");
+  // Before the click: the button is in the server's markup, and until then nothing hears it.
+  await waitForHydration(button);
+  await button.click();
+  return page.getByRole("dialog").filter({ has: page.getByTestId("official-add-form") });
 }
 
 /** Adds an official, with the default role unless `roles` picks others first, and follows the link to them: the list may be longer than a
  *  page. Answers with their row. */
-export async function addOfficial(page: Page, name: string, roles?: (form: Locator) => Promise<void>): Promise<Locator> {
-  const form = page.getByTestId("official-add-form");
-  const button = page.getByRole("button", { name: "New official", exact: true });
-  await waitForHydration(button);
-  if (!(await form.isVisible())) await button.click();
-  await form.getByLabel("Name", { exact: true }).fill(name);
-  await roles?.(form);
-  await form.getByRole("button", { name: "Add official", exact: true }).click();
+export async function addOfficial(page: Page, name: string, roles?: (dialog: Locator) => Promise<void>): Promise<Locator> {
+  const dialog = await openAddOfficial(page);
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await roles?.(dialog);
+  await dialog.getByRole("button", { name: "Add official", exact: true }).click();
   await page.getByTestId("official-added").getByRole("link").click({ timeout: 20_000 });
   const row = officialRow(page, name);
   await expect(row).toBeVisible({ timeout: 20_000 });
