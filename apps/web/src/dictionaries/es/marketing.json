@@ -2827,7 +2827,7 @@
   "pilot.badminton.clip.schedule.caption": "28 partidos en cuatro pistas, y un choque de pista rechazado.",
   "pilot.badminton.clip.schedule.alt": "Se colocan 28 partidos en cuatro pistas. Mover uno a una pista ocupada se rechaza.",
   "pilot.badminton.clip.score.title": "Anota en un móvil",
-  "pilot.badminton.clip.score.blurb": "Toca el lado que ganó el punto. El saque y el cuadro de saque te siguen.",
+  "pilot.badminton.clip.score.blurb": "Toca el lado que ganó el punto. El saque y el cuadro de saque se actualizan solos.",
   "pilot.badminton.clip.score.caption": "De 19-17 al punto de partido y al resultado.",
   "pilot.badminton.clip.score.alt": "La pantalla de anotación en un móvil: 19-17 en el juego 2, luego punto de partido y luego el resultado.",
   "pilot.badminton.clip.umpire.title": "Pasa la anotación a un árbitro",

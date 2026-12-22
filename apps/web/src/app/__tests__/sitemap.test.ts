@@ -124,8 +124,8 @@ describe("sitemap.xml: marketing URLs match the page canonicals", () => {
       const declared = marketingMeta({ lang: "en", path, title: "T", description: "d" }).alternates!.languages as Record<string, string>;
       for (const [k, v] of Object.entries(declared)) expect(langs![k], `${e.url} ${k}`).toBe(`${BASE}${v}`);
     }
-    // The product pages are listed in their /en form.
-    for (const path of ["/product/streaming", "/product/remote-scoring", "/product/format", "/product/scheduling", "/product/sponsoring", "/product/match-day", "/sports", "/sports/cricket"]) expect(out, path).toContain(`${BASE}/en${path}`);
+    // The product, sport and pilot pages are listed in their /en form.
+    for (const path of ["/product/streaming", "/product/remote-scoring", "/product/format", "/product/scheduling", "/product/sponsoring", "/product/match-day", "/sports", "/sports/cricket", "/pilot/badminton"]) expect(out, path).toContain(`${BASE}/en${path}`);
     // The contact page: listed bare, in its /en form, never with a ?topic= (a topic is a link's
     // preselect, not a page).
     expect(out).toContain(`${BASE}/en/contact`);

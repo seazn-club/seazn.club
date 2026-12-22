@@ -1,4 +1,4 @@
-// Search results cut a title at about 60 characters and a description at about 160. Every product and sport page's
+// Search results cut a title at about 60 characters and a description at about 160. Every product, sport and pilot page's
 // meta copy fits, in every locale, so nothing a searcher reads ends in an ellipsis.
 import { describe, expect, it } from "vitest";
 import { LOCALES } from "@/lib/i18n-constants";
@@ -12,13 +12,13 @@ const TITLE_MAX = 60;
 const DESC_MAX = 160;
 const DESC_MIN = 70;
 
-describe("product and sport page meta copy", () => {
+describe("product, sport and pilot page meta copy", () => {
   it("every title and description fits a search result, in every locale, and none repeats", () => {
     let checked = 0;
     for (const lang of LOCALES) {
       const d = DICTS[lang]!;
-      const titles = Object.keys(d).filter((k) => /^(product|sport)\.[a-z]+\.meta\.title$/.test(k));
-      const descs = Object.keys(d).filter((k) => /^(product|sport)\.[a-z]+\.meta\.description$/.test(k));
+      const titles = Object.keys(d).filter((k) => /^(product|sport|pilot)\.[a-z]+\.meta\.title$/.test(k));
+      const descs = Object.keys(d).filter((k) => /^(product|sport|pilot)\.[a-z]+\.meta\.description$/.test(k));
       expect(titles.length, lang).toBe(descs.length);
       for (const k of titles) {
         expect(d[k]!.length, `${lang} ${k}: ${d[k]}`).toBeLessThanOrEqual(TITLE_MAX);
@@ -32,7 +32,7 @@ describe("product and sport page meta copy", () => {
       expect(new Set(titles.map((k) => d[k])).size, `${lang} titles`).toBe(titles.length);
       expect(new Set(descs.map((k) => d[k])).size, `${lang} descriptions`).toBe(descs.length);
     }
-    // 17 pages, a title and a description each, four locales.
-    expect(checked).toBe(17 * 2 * 4);
+    // 18 pages (8 product, 9 sport, 1 pilot), a title and a description each, four locales.
+    expect(checked).toBe(18 * 2 * 4);
   });
 });
