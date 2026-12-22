@@ -2,9 +2,9 @@
 //
 // Two looks, one question: is a match left to score? While one is, a quiet row that keeps out of Score's way. Once none is
 // (every match played or Not played, `QuickMatchHome.finished`), the page has nothing else to ask of the guest, so it is
-// the page's lime button. The dead link asks the same question of a match that is gone, so it gets the button too.
+// the page's lime button. The dead link's lime button is "Start a new quick match", so there it is the quiet row.
 //
-// Its address names no quick match: the sport, for the wizard to open on, and which of the two looks was pressed.
+// Its address names no quick match: the sport, for the wizard to open on, and which screen it was pressed on.
 //
 // A plain function, not a component, for the same reason as home.tsx's parts: the page's element tree holds what it draws.
 import Link from "@/components/ui/console-link";
@@ -21,6 +21,11 @@ export function eventInviteFor(locale: Locale, sportKey: string | null, finished
   return finished
     ? { state: "finished", href: startHrefForSport(locale, sportKey, "home-finished") }
     : { state: "playing", href: startHrefForSport(locale, sportKey, "home-playing") };
+}
+
+/** The dead link's: the quiet row, and no sport, since the match it named is gone. */
+export function goneInviteFor(locale: Locale): EventInvite {
+  return { state: "playing", href: startHrefForSport(locale, null, "home-gone") };
 }
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream";

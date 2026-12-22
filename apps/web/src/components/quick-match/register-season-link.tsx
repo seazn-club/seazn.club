@@ -14,13 +14,13 @@
 // island.
 //
 // A link from a quick match screen names itself in the campaign tags (`QuickMatchDoor`; read by lib/utm.ts), so the setups
-// it leads to can be told apart: this door is "setup", the home's invitation (event-invite.tsx) the other two. The home
+// it leads to can be told apart: this door is "setup", the home's invitation (event-invite.tsx) the others. The home
 // hero's link (hero-event-link.tsx) shares the address and is no quick match screen, so it carries none.
 import Link from "@/components/ui/console-link";
 import { funnelSportKeyByKeyOrName } from "@/lib/funnel-sport-keys";
 
 /** The quick match screen a link to /start was pressed on, its `utm_medium`. */
-export type QuickMatchDoor = "setup" | "home-playing" | "home-finished";
+export type QuickMatchDoor = "setup" | "home-playing" | "home-finished" | "home-gone";
 
 /** `/<lang>/start`, with `?sport=<key>` when /start lists the sport (by key or name, sent as its key), and with the
  *  quick match's campaign tags when it is linked from one of its screens. */

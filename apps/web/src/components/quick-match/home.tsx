@@ -63,7 +63,7 @@ import type {
   QuickMatchSide,
 } from "@/server/usecases/quick-match-home";
 import { QuickMatchDeletionLine } from "./deletion-line";
-import { eventInvite, eventInviteFor, type EventInvite } from "./event-invite";
+import { eventInvite, eventInviteFor, goneInviteFor, type EventInvite } from "./event-invite";
 import { QuickMatchStandings, type FullTableData, type StandingsView } from "./standings";
 import { QuickMatchDraw, type DrawCard, type DrawRound, type DrawSeat } from "./draw";
 import { QuickMatchList, type MatchView, type RowMenuSlot, type ScoreSlot, type SeatView, type SkipCopy } from "./match-list";
@@ -1323,7 +1323,7 @@ export function QuickMatchDead({ locale, t, invite = false }: { locale: Locale; 
           >
             {t("quickMatch.dead.startNew")}
           </a>
-          {invite ? eventInvite(eventInviteFor(locale, null, true), t) : null}
+          {invite ? eventInvite(goneInviteFor(locale), t) : null}
         </section>
       </main>
     </div>

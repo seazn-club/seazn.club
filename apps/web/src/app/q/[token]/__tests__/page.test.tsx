@@ -1039,12 +1039,12 @@ describe("the empty case: a quick match with no match left", () => {
         expect(await orderOf({ expiresAt: null, savedByUserId: "u-1" }, "u-1")).toEqual(["slot-share", "qm-saved", "qm-invite"]);
       });
 
-      it("a dead link has nothing left to score either: the button, with no sport to name", async () => {
+      it("a dead link's button is Start a new quick match: the invitation is the quiet row there, with no sport to name", async () => {
         const tree = await expand(<QuickMatchDead locale="fr" t={(k, v) => tRuntime(fr, k, v)} invite />);
         const invite = inviteOf(oneByTestId(tree, "qm-dead-link"));
-        expect(invite.state).toBe("finished");
+        expect(invite.state).toBe("playing");
         expect(invite.start).toBe(fr["quickMatch.invite.start"]);
-        expect(invite.href).toBe("/fr/start?utm_source=quick-match&utm_medium=home-finished&utm_campaign=plg");
+        expect(invite.href).toBe("/fr/start?utm_source=quick-match&utm_medium=home-gone&utm_campaign=plg");
       });
     });
   });
@@ -1139,7 +1139,7 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
       const start = oneByTestId(screen, "qm-dead-start");
       expect(start.props.href, why).toBe("/en/play");
       expect(words(start)).toBe(en_("quickMatch.dead.startNew"));
-      expect(oneByTestId(screen, "qm-invite").props["data-state"], why).toBe("finished");
+      expect(oneByTestId(screen, "qm-invite").props["data-state"], why).toBe("playing");
       expect(html, why).not.toContain("scan-dead-link");
       expect(byTestId(tree, "qm-home"), why).toHaveLength(0);
       expectBannerOutsideMain(tree);
