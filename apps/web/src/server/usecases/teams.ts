@@ -202,6 +202,15 @@ export async function loadTeamSquad(tx: Tx, teamId: string): Promise<MemberInput
     from team_members where team_id = ${teamId}`;
 }
 
+async function squadOf(tx: Tx, teamId: string): Promise<SquadMember[]> {
+  return tx<SquadMember[]>`
+    select tm.person_id, p.full_name, tm.squad_number, tm.default_position_key,
+           tm.is_captain, tm.roles
+    from team_members tm join persons p on p.id = tm.person_id
+    where tm.team_id = ${teamId}
+    order by tm.squad_number nulls last, p.full_name`;
+}
+
 export async function getTeamSquad(
   auth: AuthCtx,
   teamId: string,
@@ -210,13 +219,31 @@ export async function getTeamSquad(
     const [team] = await tx<TeamRow[]>`
       select id, name, short_name, club_id from teams where id = ${teamId}`;
     if (!team) throw new HttpError(404, "team not found");
-    const members = await tx<SquadMember[]>`
-      select tm.person_id, p.full_name, tm.squad_number, tm.default_position_key,
-             tm.is_captain, tm.roles
-      from team_members tm join persons p on p.id = tm.person_id
-      where tm.team_id = ${teamId}
-      order by tm.squad_number nulls last, p.full_name`;
-    return { ...team, members };
+    return { ...team, members: await squadOf(tx, teamId) };
+  });
+}
+
+/** A team as its own page shows it. */
+export interface TeamForPage {
+  id: string;
+  name: string;
+  short_name: string | null;
+  /** Its own badge. Without one it wears its club's. */
+  logo_path: string | null;
+  club: { id: string; name: string; logo_path: string | null } | null;
+  members: SquadMember[];
+}
+
+export async function getTeamForPage(auth: AuthCtx, teamId: string): Promise<TeamForPage> {
+  return withTenant(auth.orgId, async (tx) => {
+    const [team] = await tx<Omit<TeamForPage, "members">[]>`
+      select t.id, t.name, t.short_name, t.logo_path,
+             case when c.id is not null
+                  then jsonb_build_object('id', c.id, 'name', c.name, 'logo_path', c.logo_path) end as club
+      from teams t left join clubs c on c.id = t.club_id
+      where t.id = ${teamId}`;
+    if (!team) throw new HttpError(404, "team not found");
+    return { ...team, members: await squadOf(tx, teamId) };
   });
 }
 

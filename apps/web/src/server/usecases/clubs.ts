@@ -130,6 +130,30 @@ export async function getClub(
   });
 }
 
+/** A player in one or more of a club's teams. */
+export interface ClubMember {
+  person_id: string;
+  full_name: string;
+  /** Those of this club's teams they are in, in name order. */
+  teams: { id: string; name: string }[];
+}
+
+/** Everyone in the squads of a club's teams, each once however many of the teams they are in. Nothing else makes a person a member. */
+export async function listClubMembers(auth: AuthCtx, clubId: string): Promise<ClubMember[]> {
+  return withTenant(auth.orgId, async (tx) => {
+    await assertClub(tx, clubId);
+    return tx<ClubMember[]>`
+      select p.id as person_id, p.full_name,
+             jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) order by lower(t.name), t.id) as teams
+      from teams t
+      join team_members tm on tm.team_id = t.id
+      join persons p on p.id = tm.person_id
+      where t.club_id = ${clubId} and p.merged_into is null
+      group by p.id
+      order by lower(p.full_name), p.id`;
+  });
+}
+
 export interface PatchClubInput {
   name?: string;
   short_name?: string | null;

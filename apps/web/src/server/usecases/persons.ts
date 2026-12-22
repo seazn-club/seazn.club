@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { likePattern } from "@/lib/like-pattern";
+import { listSearchOf } from "@/lib/paged-list";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { assertUuid, type AuthCtx } from "@/server/api-v1/auth";
 import { page, type ListQuery, type Page } from "@/server/api-v1/http";
@@ -147,6 +148,38 @@ export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersons
       limit ${query.per} offset ${(page - 1) * query.per}`;
     return { items, total, page, pages };
   });
+}
+
+/** A person as a picker names them. */
+export interface PersonHit {
+  id: string;
+  full_name: string;
+  external_ref: string | null;
+}
+
+/** How many people a picker is offered for one search. */
+const PERSON_HITS = 20;
+
+/**
+ * People whose name or player ID contains the text: the name that was typed first, then the names that start with it, then the rest.
+ * Capitals, accents and runs of spaces do not tell two names apart, so "jose" finds "José" and he is not added a second time. The text
+ * is read literally; no text finds nobody.
+ */
+export async function searchPersons(auth: AuthCtx, q: string): Promise<PersonHit[]> {
+  const typed = listSearchOf({ q }).q;
+  // The same folding as in the query below.
+  const name = typed.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").toLowerCase();
+  if (name === "") return [];
+  return withTenant(auth.orgId, (tx) => tx<PersonHit[]>`
+    select p.id, p.full_name, p.external_ref
+    from persons p
+    cross join lateral (
+      select lower(regexp_replace(regexp_replace(normalize(p.full_name, nfkd), '[\\u0300-\\u036f]', '', 'g'), '\\s+', ' ', 'g')) as name
+    ) folded
+    where p.merged_into is null
+      and (folded.name like ${likePattern(name)} escape '\\' or p.external_ref ilike ${likePattern(typed)} escape '\\')
+    order by folded.name <> ${name}, not starts_with(folded.name, ${name}), lower(p.full_name), p.id
+    limit ${PERSON_HITS}`);
 }
 
 export async function createPerson(auth: AuthCtx, input: CreatePerson): Promise<PersonRow> {
