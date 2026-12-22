@@ -4,7 +4,7 @@
 
 **Goal:** A marketing page per sport at `/[lang]/pilot/<sport>` (badminton first; cricket, football, ice hockey from the same template) that walks one event day in silent product clips and ends in one action, Sign up free.
 
-**Architecture:** One dynamic route renders a shared template from a per-sport data object in `src/lib/pilot.ts`; copy lives in the four `marketing` dictionaries under `pilot.*`. Each moment's clip is its own small client player (poster first, plays only on screen, still for reduced motion). A sport is routable, in the sitemap and in `llms.txt` only when its data says `live: true`.
+**Architecture:** One dynamic route renders a shared template from a per-sport data object in `src/lib/pilot.ts`; copy lives in the four `marketing` dictionaries under `pilot.*`. Layout A (owner, 2026-12-22): a hero with one phone clip, then one clip player with a six-item picker (poster first, plays only on screen, still for reduced motion), the deal, three steps, questions. A sport is routable, in the sitemap and in `llms.txt` only when its data says `live: true`.
 
 **Tech Stack:** Next.js app router (this repo's version: read `node_modules/next/dist/docs/` before writing route code), React server components plus one client component, the house `mkp-` marketing CSS, vitest (node), Playwright.
 
@@ -27,7 +27,7 @@
 
 ## Review Focus
 
-- **A visitor who prefers reduced motion:** no clip starts by itself; each shows its poster and a Play button. Pinned in Task 2.
+- **A visitor who prefers reduced motion:** no clip starts by itself; each shows its poster and a Play button. Pinned in Task 5.
 - **An unknown or not-yet-live sport** (`/en/pilot/darts`, `/en/pilot/cricket` before its clips land): 404, and absent from the sitemap and `llms.txt`. Pinned in Tasks 3 and 4.
 - **A long translated headline at 320px** (French and Dutch run longest): wraps, no horizontal scroll. Pinned in Task 5 by running the width check in `fr` as well as `en`.
 - **A visitor who is already signed in** taps Sign up free: the link still goes to `/login?tab=signup…`, and the login page sends a signed-in user on to the dashboard. Not tested; say so in the PR body.
@@ -95,10 +95,12 @@ it("every live moment's files exist and each poster is the declared size", async
 - [ ] **Step 4: Run it, expect 3 of 3 passed.**
 - [ ] **Step 5: Commit** `feat(pilot): per-sport pilot data and badminton media`
 
-### Task 2: The clip player and the page parts
+### Task 2: The clip player and the page parts (layout A, owner 2026-12-22)
+
+> Layout changed by the owner on 2026-12-22 to the mock's `option-a.html`: "The whole event in six clips". Task 1 was amended to match: `PilotSport { key; slug; live; hero: PilotMedia; clips: PilotClipDef[]; faq: string[] }`, `PilotClipDef { id; media }`. Read `src/lib/pilot.ts` for the real types.
 
 **Files:**
-- Create: `apps/web/src/components/marketing/pilot/pilot-clip.tsx` (client)
+- Create: `apps/web/src/components/marketing/pilot/pilot-clips.tsx` (client)
 - Create: `apps/web/src/components/marketing/pilot/pilot-parts.tsx` (server)
 - Create: `apps/web/src/components/marketing/pilot/pilot-signup-link.tsx` (client)
 - Create: `apps/web/src/components/marketing/pilot/pilot.css` (prefix `plt-`)
@@ -106,46 +108,47 @@ it("every live moment's files exist and each poster is the declared size", async
 - Test: `apps/web/src/components/marketing/pilot/__tests__/pilot-parts.test.tsx`
 
 **Interfaces:**
-- Consumes: Task 1's `PilotMoment`, `PilotMedia`, `pilotMediaSrc`, `PILOT_SIGNUP_HREF`. Existing: `Questions({title, items})` and `Accent({text})` from `src/components/marketing/product/parts.tsx`; `track`, `EVENTS`.
+- Consumes: Task 1's types, `pilotMediaSrc`, `PILOT_SIGNUP_HREF`. Existing: `Questions({title, items})` and `Accent({text})` from `src/components/marketing/product/parts.tsx`; `track`, `EVENTS`.
 - Produces:
 
 ```tsx
-export function PilotClip(p: { video: string; poster: string; width: number; height: number; frame: PilotFrame; alt: string; labels: { play: string; pause: string } }): JSX.Element;
-export function PilotStill(p: { poster: string; width: number; height: number; frame: PilotFrame; alt: string }): JSX.Element;
-export function PilotSignupLink(p: { sport: PilotSportKey; placement: "ticket" | "closing" | "bar"; className: string; children: React.ReactNode }): JSX.Element;
-export function PilotHero(p: { eyebrow: string; title: string; lede: string; jump: string; children: React.ReactNode }): JSX.Element;      // children = the ticket
-export function PilotTicket(p: { title: string; gives: { line: string; note?: string }[]; asks: { line: string; note?: string }[]; cta: React.ReactNode; after: React.ReactNode }): JSX.Element;
-export function PilotDay(p: { title: string; sub: string; children: React.ReactNode }): JSX.Element;
-export function PilotMomentRow(p: { when: string; title: string; body: string; bullets: string[]; media: React.ReactNode }): JSX.Element;
-export function PilotStickyBar(p: { line: string; cta: React.ReactNode }): JSX.Element;   // md:hidden
+export interface PilotClipView { id: string; video: string; poster: string; width: number; height: number; frame: PilotFrame; title: string; blurb: string; caption: string; alt: string }
+export function PilotClips(p: { clips: PilotClipView[]; labels: { play: string; pause: string; list: string } }): JSX.Element;   // ONE stage + a numbered picker
+export function PilotHeroClip(p: { video: string; poster: string; width: number; height: number; alt: string; caption: string; labels: { play: string; pause: string } }): JSX.Element;
+export function PilotSignupLink(p: { sport: PilotSportKey; placement: "hero" | "closing"; className: string; children: React.ReactNode }): JSX.Element;
+export function PilotHero(p: { eyebrow: string; title: string; lede: string; cta: React.ReactNode; watch: { href: string; label: string }; note: React.ReactNode; facts: { big: string; small: string }[]; children: React.ReactNode }): JSX.Element;   // children = the hero clip
+export function PilotBand(p: { id?: string; tone?: "plain" | "cream" | "wash" | "night"; title: string; sub?: string; children: React.ReactNode }): JSX.Element;
+export function PilotDeal(p: { get: { title: string; items: { line: string; note: string }[] }; ask: { title: string; items: { line: string; note: string }[] } }): JSX.Element;
+export function PilotSteps(p: { steps: { title: string; body: string }[] }): JSX.Element;
 ```
 
-- `PilotClip` behaviour, lifted from `affiliate-kit/clip-player.tsx` (reduced motion :28-48, IntersectionObserver at 0.35 :54-60, ready and poster :63-99, play and pause :68-102): the poster `<img>` shows until the video is ready; the video is `muted loop playsInline preload="none"` and plays only while on screen; with `prefers-reduced-motion: reduce` it stays still until the visitor presses Play; one Play/Pause button with the label as its accessible name. Do not change `clip-player.tsx`.
-- `PilotSignupLink` renders `<a href={PILOT_SIGNUP_HREF + "-" + sport}>` (so the campaign reads `pilot-badminton`) and calls `track(EVENTS.PILOT_SIGNUP_CLICKED, { sport, placement })` on click.
-- Layout follows the mock's `.hero-grid`, `.ticket`, `.day`, `.slot`, `.shot`, `.sticky` rules in `lp.css`, rebuilt on the house tokens (`--mk-night`, `--mk-lime`, `.mk-display`, the `mkp-` button classes). Desktop: text and media side by side, alternating; below `md`: stacked with the rail on the left. Phone-frame media is capped near 250px wide. Every text column needs `min-w-0`.
-- `data-testid`s: `pilot-ticket`, `pilot-signup-ticket`, `pilot-signup-closing`, `pilot-signup-bar`, `pilot-moment` (one per row), `pilot-clip`.
+- `PilotClips` is the affiliate kit's player without the download link: read `affiliate-kit/clip-player.tsx` and lift its behaviour (reduced motion :28-48, IntersectionObserver at 0.35 :54-60, ready and poster :63-99, play and pause :68-102). One stage shows the selected clip; the picker is a list of buttons numbered 1..n, each with `title` and `blurb`, `aria-pressed` on the selected one; under the stage, `caption`. Selecting a clip swaps the stage and plays it (unless reduced motion). The poster `<img>` shows until the video is ready; video is `muted loop playsInline preload="none"`. Do not change `clip-player.tsx`.
+- `PilotHeroClip` is the same behaviour for one phone clip, in a phone frame.
+- `PilotSignupLink` renders `<a href={PILOT_SIGNUP_HREF + "-" + sport}>` (campaign reads `pilot-badminton`) and calls `track(EVENTS.PILOT_SIGNUP_CLICKED, { sport, placement })` on click.
+- Layout follows the mock's `option-a.html` and its rules in `lp.css` (`.hero-grid`, `.facts`, `.clips`, `.clip-tabs`, `.stage`, `.pane`, `.deal`, `.steps`), rebuilt on the house tokens (`--mk-night`, `--mk-lime`, `.mk-display`, the `mkp-` button classes). Desktop: picker left (about a third), stage right. Below `md`: stage first, picker under it as a list. A phone-frame clip on the stage is capped near 280px wide and centred; a web clip fills the stage. Every text column needs `min-w-0`.
+- `data-testid`s: `pilot-hero`, `pilot-signup-hero`, `pilot-signup-closing`, `pilot-clips`, `pilot-clip-tab` (one per picker button), `pilot-stage`, `pilot-deal`, `pilot-steps`.
 
 - [ ] **Step 1: Write the failing test** (render to static markup, as `product/__tests__/parts.test.tsx` does):
 
 ```tsx
-it("a moment row renders its when, title, bullets and media", () => {
-  const html = render(<PilotMomentRow when="First serve" title="A volunteer scores on a phone" body="Tap the side." bullets={["Undo", "No signal"]} media={<PilotStill poster="/p.webp" width={720} height={1438} frame="phone" alt="pad" />} />);
-  expect(html).toContain("First serve");
-  expect(html.match(/<li/g)?.length).toBe(2);
-  expect(html).toContain('src="/p.webp"');
-});
-it("a clip is server-rendered as its poster, with no autoplay attribute", () => {
-  const html = render(<PilotClip video="/v.mp4" poster="/p.webp" width={1560} height={1080} frame="web" alt="x" labels={{ play: "Play", pause: "Pause" }} />);
-  expect(html).toContain('<img');
+const clip = (id: string) => ({ id, video: `/${id}.mp4`, poster: `/${id}.webp`, width: 1560, height: 1080, frame: "web" as const, title: `T ${id}`, blurb: "b", caption: "c", alt: "a" });
+it("the player lists every clip and stages the first as its poster, with no autoplay attribute", () => {
+  const html = render(<PilotClips clips={[clip("one"), clip("two"), clip("three")]} labels={{ play: "Play", pause: "Pause", list: "Clips" }} />);
+  expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(3);
+  expect(html).toContain('src="/one.webp"');
   expect(html).not.toMatch(/autoplay/i);
 });
 it("the sign-up link carries the sport in its campaign", () => {
-  const html = render(<PilotSignupLink sport="badminton" placement="ticket" className="x">Sign up free</PilotSignupLink>);
+  const html = render(<PilotSignupLink sport="badminton" placement="hero" className="x">Sign up free</PilotSignupLink>);
   expect(html).toContain('href="/login?tab=signup&amp;utm_source=pilot&amp;utm_medium=landing&amp;utm_campaign=pilot-badminton"');
+});
+it("the deal shows both sides", () => {
+  const html = render(<PilotDeal get={{ title: "You get", items: [{ line: "Pro free for 6 months", note: "n" }] }} ask={{ title: "We ask", items: [{ line: "A short story", note: "n" }] }} />);
+  expect(html).toContain("You get"); expect(html).toContain("We ask"); expect(html).toContain("Pro free for 6 months");
 });
 ```
 
-- [ ] **Step 2: Run, expect FAIL.** `cd apps/web && npx vitest run src/components/marketing/pilot --reporter=json --outputFile=/tmp/pilot-t2.json`
+- [ ] **Step 2: Run, expect FAIL.** `cd apps/web && DATABASE_URL= npx vitest run src/components/marketing/pilot --reporter=json --outputFile=/tmp/pilot-t2.json`
 - [ ] **Step 3: Implement the four files and the event.** Use the `frontend-design` skill for the CSS.
 - [ ] **Step 4: Run, expect 3 of 3 passed.**
 - [ ] **Step 5: Commit** `feat(pilot): clip player, page parts and tracked sign-up link`
@@ -161,9 +164,10 @@ it("the sign-up link carries the sport in its campaign", () => {
 **Interfaces:**
 - Consumes: Tasks 1 and 2. Existing: `hasLocale`, `getDictionary(lang, "marketing")`, `t(dict, key, vars)`, `marketingMeta({lang, path, title, description})` (`src/lib/seo-meta.ts:41`), `MarketingShell` (`variant="night-scroll" lang auth="client"`), `contactHref("other")` (`src/lib/contact.ts:27`). Copy the page skeleton from `product/remote-scoring/page.tsx`.
 - Produces: the route. `generateStaticParams` returns `livePilotSlugs()` for each locale. `pilotBySlug(sport)` undefined, or a bad locale, calls `notFound()`.
-- Dictionary keys. Shared: `pilot.shared.ticket.title`, `.give.pro` (vars `{months}`), `.give.streaming` (`{until}`), `.give.streaming.note`, `.give.setup`, `.ask.story`, `.ask.story.note`, `.cta`, `.after` (contains the words that become the support link: split as `.after.before`, `.after.link`, `.after.after`), `.jump`, `.day.sub`, `.clip.play`, `.clip.pause`, `.faq.title`, `.faq.free.q/.a` (`{months}`, `{until}`), `.faq.accounts.q/.a`, `.faq.after.q/.a` (`{months}`, `{until}`), `.closing.title`, `.closing.sub`, `.bar` (`{months}`). Per sport: `pilot.badminton.meta.title`, `.meta.description`, `.eyebrow`, `.h1` (uses `*lime*` for `Accent`), `.lede` (`{months}`), `.day.title`, `.moment.<id>.when/.title/.body/.alt`, `.moment.<id>.bullet.<n>`, `.faq.scoring.q/.a`, `.faq.phones.q/.a`.
-- English text: take it from the mock's `option-b.html` as it stands, with these fixed points: the line under the button is "After you sign up, message support with your event date to claim the offer. A person answers."; no "No card"; `{until}` is formatted with `Intl.DateTimeFormat(lang, { dateStyle: "long" })` from `PILOT_OFFER.streamingUntil`. French, Spanish and Dutch are written as natural copy, not word for word.
-- Only claims the spec marks PROVEN may appear. Drive the local server (label `pilot`) to check any other sentence before keeping it; drop what you cannot show.
+- Page order (mock `option-a.html`): hero (eyebrow, h1, lede, Sign up free + "Watch the clips" jump, claim note with a link to the contact page, three facts, hero phone clip with caption) → `#clips` band "The whole event in six clips" → deal band (You get / We ask) → three steps → FAQ → closing night band with Sign up free. The company line comes from the site footer (Task 6), not this page.
+- Dictionary keys. Shared: `pilot.shared.cta`, `.watch`, `.note.before/.link/.after`, `.fact.pro.big/.small` (`{months}`), `.fact.phone.big/.small`, `.fact.stream.big/.small` (`{until}`), `.clips.title` (`{count}`), `.clips.sub`, `.clip.play`, `.clip.pause`, `.clip.list`, `.deal.title`, `.deal.sub`, `.deal.get.title`, `.deal.get.<pro|stream|setup|test|oncall>.line/.note`, `.deal.ask.title`, `.deal.ask.<story|approve|answers|noreview>.line/.note`, `.steps.title`, `.step.<1|2|3>.title/.body`, `.faq.title`, `.faq.free.q/.a`, `.faq.accounts.q/.a`, `.faq.entries.q/.a`, `.faq.after.q/.a`, `.closing.title`, `.closing.sub`. Per sport: `pilot.badminton.meta.title`, `.meta.description`, `.eyebrow`, `.h1` (uses `*lime*` for `Accent`), `.lede`, `.hero.caption`, `.hero.alt`, `.clip.<id>.title/.blurb/.caption/.alt` for each clip id in `pilot.ts`, `.steps.title`, `.faq.scoring.q/.a`, `.faq.phones.q/.a`.
+- English text: take it from `option-a.html`, with these corrections (the mock has stale lines): every "Pro subscription free" becomes "Pro free for 6 months" (`{months}` from `PILOT_OFFER`); remove "no card" everywhere (step 1 body is "Free, takes a minute."); "Paste or import the entrant list" becomes "Type them in or import a spreadsheet"; clip 1 is the `draw` clip, title "Add entrants, draw out", blurb "Type them in or import a spreadsheet. Fixtures made in one press."; the last FAQ answer is "Your event and results stay online. After 6 months you choose: stay on Pro or drop to the free plan. Streaming stays free until 31 December 2027."; `{until}` is formatted from `PILOT_OFFER.streamingUntil` with `Intl.DateTimeFormat(lang === "en" ? "en-GB" : lang, { dateStyle: "long" })`. French, Spanish and Dutch are natural copy, not word for word.
+- Only claims the spec marks PROVEN may appear; drop what you cannot show.
 
 - [ ] **Step 1: Write the failing test** (call the page function for `{ lang: "en", sport: "badminton" }`, render to markup):
 
@@ -172,10 +176,11 @@ it("renders the badminton pilot in English", async () => {
   const html = await renderPage("en", "badminton");
   expect(html).toContain("Pro free for 6 months");
   expect(html).toContain("31 December 2027");
-  expect(html.match(/data-testid="pilot-moment"/g)?.length).toBe(8);
-  expect(html.match(/data-testid="pilot-signup-/g)?.length).toBe(3);
+  expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(6);
+  expect(html.match(/data-testid="pilot-signup-/g)?.length).toBe(2);
   expect(html).toContain('"@type":"FAQPage"');
   expect(html).not.toMatch(/tournament software/i);
+  expect(html).not.toMatch(/no card/i);
 });
 it("every language has its own headline", async () => {
   const heads = await Promise.all(["en", "fr", "es", "nl"].map(async (l) => h1Of(await renderPage(l, "badminton"))));
@@ -186,7 +191,7 @@ it("an unknown sport is a 404", async () => {
 });
 ```
 
-- [ ] **Step 2: Run, expect FAIL.** `cd apps/web && npx vitest run "src/app/[lang]/(marketing)/pilot" --reporter=json --outputFile=/tmp/pilot-t3.json`
+- [ ] **Step 2: Run, expect FAIL.** `cd apps/web && DATABASE_URL= npx vitest run "src/app/[lang]/(marketing)/pilot" --reporter=json --outputFile=/tmp/pilot-t3.json`
 - [ ] **Step 3: Add the keys to all four dictionaries, run `npm run i18n:gen-keys`, write the page.**
 - [ ] **Step 4: Run, expect 3 of 3 passed. Then `npm run i18n:check` from the repo root, expect no missing keys.**
 - [ ] **Step 5: Commit** `feat(pilot): badminton pilot page in four languages`
@@ -211,7 +216,7 @@ it("an unknown sport is a 404", async () => {
 - Create: `apps/web/e2e/marketing-pilot.spec.ts` (precedent: `e2e/marketing-part4.spec.ts`)
 - Modify: `apps/web/e2e/mobile/setup-fixture.spec.ts:553-588` (add `/en/pilot/badminton` to the `routes` array)
 
-- [ ] **Step 1: Write the spec.** For `en` and `fr`, at 320, 768 and 1280: open `/<lang>/pilot/badminton`; `document.documentElement.scrollWidth <= clientWidth`; 8 `pilot-moment` rows attached; `pilot-signup-ticket` visible with an `href` that starts `/login?tab=signup`; at 320 `pilot-signup-bar` is visible and at 1280 it is not. One more test at 1280: scroll the first `pilot-clip` into view and poll until its `<video>` has `currentTime > 0`. One with `reducedMotion: "reduce"`: after scrolling, `currentTime` stays 0 and a button named Play is visible.
+- [ ] **Step 1: Write the spec.** For `en` and `fr`, at 320, 768 and 1280: open `/<lang>/pilot/badminton`; `document.documentElement.scrollWidth <= clientWidth`; 6 `pilot-clip-tab` buttons visible; `pilot-signup-hero` visible with an `href` that starts `/login?tab=signup`. One more test at 1280: scroll `pilot-stage` into view and poll until its `<video>` has `currentTime > 0`; click the third `pilot-clip-tab` and expect the stage video `src` to end with that clip's file. One with `reducedMotion: "reduce"`: after scrolling, `currentTime` stays 0 and a button named Play is visible.
 - [ ] **Step 2: Rebuild and run.** `seazn-env.sh rebuild --label pilot` (background, wait for it), then `cd apps/web && eval "$(seazn-env.sh env --label pilot)" && PLAYWRIGHT_BASE=http://localhost:<port> OPENROUTER_API_KEY= npx playwright test e2e/marketing-pilot.spec.ts`. Expect all passed. Then the mobile file that holds the `routes` array: `npx playwright test e2e/mobile/setup-fixture.spec.ts` (all of it; it is serial).
 - [ ] **Step 3: Take the sign-off screenshots** at 320, 768 and 1280 for `en` into `~/seazn-artifacts/2026-12-21_pilot-landing-build_<id8>/`, add an `index.html` that shows them beside the mock, run `python3 ~/seazn-artifacts/.regen-index.py`. Confirm the three images exist and differ.
 - [ ] **Step 4: Commit** `test(pilot): browser check for the badminton pilot page`
@@ -230,16 +235,16 @@ it("an unknown sport is a 404", async () => {
 
 ### Tasks 7, 8, 9: Cricket, football, ice hockey
 
-One task per sport, each the same shape. UNBLOCKED 2026-12-22: the clips are recorded (mock folder, `video/<sport>-<clip>.mp4`, posters `img/poster-<sport>-<clip>.webp`) and the owner approved the mocks. Exception: `icehockey-pad-goal.mp4` picks "Power play" with no penalty running; the ice hockey `score` moment ships the still `poster-icehockey-pad-goal.webp` only if that frame does not show the chip, otherwise `icehockey-pad-final.webp`, until a retake exists. The mock pages' text is the approved English copy.
+One task per sport, each the same shape. UNBLOCKED 2026-12-22: the clips are recorded (mock folder, `video/<sport>-<clip>.mp4`, posters `img/poster-<sport>-<clip>.webp`) and the owner approved the mocks. Exception: `icehockey-pad-goal.mp4` picks "Power play" with no penalty running; so it is not used; ice hockey's scoring clip is `icehockey-pad-penalty.mp4`. The mock pages' text is the approved English copy.
 
 **Files (per sport):**
 - Modify: `apps/web/src/lib/pilot.ts` (fill `moments` and `faq`, set `live: true`)
 - Create: `apps/web/public/media/pilot/<key>/`
 - Modify: the four `marketing.json` (`pilot.<key>.*`), regenerate keys
-- Modify: `pilot.test.ts` (`livePilotSlugs()` expectation and the `checked` count), `pilot-page.test.tsx` (one render test for the sport), `proxy-i18n.test.ts` lists, smoke suite, `e2e/marketing-pilot.spec.ts` (add the slug to its page list)
+- Modify: `pilot.test.ts` (`livePilotSlugs()` expectation and the `checked` count, 7 per live sport), `pilot-page.test.tsx` (one render test for the sport), `proxy-i18n.test.ts` lists, smoke suite, `e2e/marketing-pilot.spec.ts` (add the slug to its page list)
 
 **Per-sport facts:**
-- Moments follow the sport's mock page (`pilot-cricket.html`, `pilot-football.html`, `pilot-icehockey.html`): nine each, the badminton eight plus one of its own (cricket `toss`, football `subs`, ice hockey `penalty`).
+- Same layout as badminton (owner: "like badminton"): a hero clip plus six clips with ids `draw`, `schedule`, `score`, `umpire`, `follow`, `stream`, files `<sport>-entrants-draw`, `<sport>-schedule`, the scoring clip, `<sport>-umpire-qr`, `<sport>-public-page`, `<sport>-stream-score`. Scoring clip and hero: cricket `cricket-scoring`, football `football-scoring` (phone app, 720x1438; make the poster from the first frame), ice hockey `icehockey-pad-penalty` (phone browser). English copy source: the mock's `pilot-<sport>.html`.
 - Ice hockey: slug `ice-hockey`; scoring is "in the phone browser"; no Seazn app claim, no offline claim, and its `phones` answer says it needs a connection.
 - Prove before keeping: cricket "T20, one-day, or a league with playoffs"; football "halves or quarters, your match length"; ice hockey "19 infractions by name".
 

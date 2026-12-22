@@ -240,3 +240,17 @@ Each is in the mock and unproven by this session. Drive the product; do not infe
   penalty running (retake before it ships). The refusal message says "court" for grounds, pitches and
   rinks, so the schedule copy must not promise sport wording. The ice hockey stream clip ends on a
   near-empty frame (small score box only); pick its poster from the PENALTY or GOAL moment.
+
+## Layout changed 2026-12-22 (owner)
+
+- Owner approved the mocks ("mocks are approved. implement it"), then on being shown the choice picked
+  **Option A, "The whole event in six clips", for all four sports** (answer "1" to: switch all four to
+  the six-clip layout and drop the hour-by-hour timeline). This SUPERSEDES every "Follow the day" /
+  Option B / timeline / moments statement above. Cricket, football and ice hockey are "like badminton".
+- Page order: hero with one phone scoring clip and three facts; one clip player with six clips (add
+  entrants and draw, schedule, score on a phone, hand scoring to an umpire, what players see, stream
+  the final); the deal, both sides; three steps; questions; closing.
+- The Option A mock carried stale lines; the settled facts still bind: Pro free for 6 months, no "No
+  card", "type them in or import a spreadsheet" (no paste), claim the offer by messaging support.
+- The sport-specific extra moments (cricket toss, football substitutions, ice hockey penalties) are not
+  separate sections in this layout. Ice hockey's scoring clip is the penalty clip.
