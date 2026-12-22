@@ -4,7 +4,7 @@
 import posthog from "posthog-js";
 import { analyticsConsented } from "@/lib/consent";
 import { stopReplayBeforeNavigatingTo } from "@/lib/replay-guard";
-import { maskCapturedNetworkRequest, posthogBeforeSend } from "@/lib/scrub-score-url";
+import { maskCapturedNetworkRequest, posthogBeforeSend, scrubStoredAddresses } from "@/lib/scrub-score-url";
 import { captureRouterTransitionStart, scheduleBrowserSentry } from "@/lib/sentry-browser";
 
 // The browser Sentry client (owner 2026-11-23): errors and warnings only, no session replay, no tracing, and only with the
@@ -66,7 +66,13 @@ if (key && !analyticsSuppressed()) {
       // Drops every event from a staff page (/admin, /admin/*), then scrubs
       // device-link tokens (/score/<token> is a live scoring credential) out
       // of every URL-valued property before anything leaves.
-      before_send: posthogBeforeSend,
+      // The /flags request skips before_send and is built from stored values, so those are scrubbed in place: at boot, and on
+      // every event, dropped ones included (capture() has just stored the first address when this runs).
+      loaded: scrubStoredAddresses,
+      before_send: (event) => {
+        scrubStoredAddresses(posthog);
+        return posthogBeforeSend(event);
+      },
       // before_send never sees a replay's network entries (they ride the recorder's own frames): when the project records network
       // requests, each one's URL and headers go through the same scrubber first. A signed Cloudflare playback URL carries
       // its token as a path segment, and the match player's hls.js requests it from this page.

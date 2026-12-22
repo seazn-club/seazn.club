@@ -13,7 +13,7 @@
 // imported with a DSN; options in lib/sentry-browser.ts), and once through the server config's.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("posthog-js", () => ({ default: { init: vi.fn(), opt_in_capturing: vi.fn() } }));
+vi.mock("posthog-js", () => ({ default: { init: vi.fn(), opt_in_capturing: vi.fn(), get_property: vi.fn(), register: vi.fn() } }));
 vi.mock("@sentry/nextjs", () => ({
   init: vi.fn(),
   replayIntegration: vi.fn((options: unknown) => ({ name: "Replay", options })),

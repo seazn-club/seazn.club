@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, openBoardAdvanced, scoreFixture, seedVenueWithCourts } from "./helpers";
 
 // Review 4 of #857 (Major), end to end over the real rail: the board read
@@ -144,6 +144,17 @@ async function seedHeldBoard(request: APIRequestContext): Promise<HeldBoard> {
   };
 }
 
+/**
+ * Waits for the density this width opens on: Agenda on a phone, the Board (Grid) on a desktop. The server and hydration renders
+ * draw the Board at every width, and a phone's Agenda lands on the render AFTER hydration (`schedule-board.tsx`), drawing every
+ * card as a new element. Before that, a card read on a phone is a Grid card about to be detached (its computed style reads "",
+ * PR #1433's e2e, 2026-12-22), and a tap on Grid is lost to the switch. On a phone this is the wait for hydration.
+ */
+async function expectOpenedDensity(page: Page, width: number): Promise<void> {
+  const pressed = page.getByRole("group", { name: EN["board.densityAria"]! }).locator('button[aria-pressed="true"]');
+  await expect(pressed).toHaveText(width >= 768 ? EN["board.density.board"]! : EN["board.density.agenda"]!, { timeout: 20_000 });
+}
+
 async function scheduledAt(request: APIRequestContext, fixtureId: string): Promise<string> {
   const res = await apiJson<{ scheduled_at: string }>(request, `/api/v1/fixtures/${fixtureId}`);
   return new Date(res.data!.scheduled_at).toISOString();
@@ -160,6 +171,7 @@ for (const width of [1280, 320]) {
 
     await page.goto(await divisionPath(page.request, seed.divisionId, "/schedule?tab=board"));
     // Phones open on Agenda; the bulk tools live on the Board density.
+    await expectOpenedDensity(page, width);
     const boardDensity = page
       .getByRole("group", { name: EN["board.densityAria"]! })
       .getByRole("button", { name: EN["board.density.board"]!, exact: true });
@@ -237,6 +249,7 @@ for (const width of [1280, 320]) {
 
     // A phone opens on Agenda; a desktop on the Board. Both draw the same card, so each width reads the one it opens on.
     await page.goto(await divisionPath(page.request, seed.divisionId, "/schedule?tab=board"));
+    await expectOpenedDensity(page, width);
     const card = (id: string) => page.locator(`[data-fixture-id="${id}"]`).first();
     await expect(card(decided)).toBeVisible({ timeout: 20_000 });
 

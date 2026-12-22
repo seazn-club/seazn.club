@@ -28,7 +28,7 @@ vi.mock("@/lib/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db")>()),
   sql: (await import("./_fake-sql")).fakeSql,
 }));
-vi.mock("posthog-js", () => ({ default: { init: vi.fn(), opt_in_capturing: vi.fn() } }));
+vi.mock("posthog-js", () => ({ default: { init: vi.fn(), opt_in_capturing: vi.fn(), get_property: vi.fn(), register: vi.fn() } }));
 vi.mock("@sentry/nextjs", () => ({
   init: vi.fn(),
   replayIntegration: vi.fn((options: unknown) => ({ name: "Replay", options })),
