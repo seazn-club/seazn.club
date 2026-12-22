@@ -292,6 +292,46 @@ test("a stored band does not cost a hydration pass on the next page load", async
   expect(hydrationErrors, `React reported a hydration problem: ${hydrationErrors.join(" | ")}`).toEqual([]);
 });
 
+// P2 #15/#197: a band picked on one match is where the division's NEXT match opens, so a scorer picks once per division.
+// Two legs give the division a second match between the same sides; it was never picked, so it opens at the first's pick.
+test("a band picked on one match opens the next match of the same division at that band", async ({ page }) => {
+  test.setTimeout(180_000);
+  const home = [{ fullName: `FD Home ${TAG}`, positionKey: "MF" }];
+  const away = [{ fullName: `FD Away ${TAG}`, positionKey: "GK" }];
+  const fx = await seedRosteredFixture(page.request, {
+    label: `Free Division Band ${TAG}`,
+    sportKey: "football",
+    variantKey: "11-a-side",
+    home,
+    away,
+    stage: { kind: "league", name: "League", config: { legs: 2 } },
+  });
+  const listed = await apiJson<{ id: string }[]>(page.request, `/api/v1/divisions/${fx.divisionId}/fixtures`);
+  const next = (listed.data ?? []).map((f) => f.id).find((id) => id !== fx.fixtureId);
+  expect(next, "premise: two legs give the division a second match").toBeDefined();
+  // The second leg gets the same lineups the seed gave the first.
+  for (const [entrantId, roster] of [
+    [fx.homeEntrantId, home],
+    [fx.awayEntrantId, away],
+  ] as const) {
+    const res = await apiJson(page.request, `/api/v1/fixtures/${next}/lineups/${entrantId}`, "PUT", {
+      slots: roster.map((s, i) => ({ person_id: fx.personIds[s.fullName], slot: "starting", order_no: i + 1, roles: [], position_key: s.positionKey })),
+    });
+    expect(res.status, `second leg lineup: ${JSON.stringify(res.error)}`).toBeLessThan(300);
+  }
+
+  await openLiveConsole(page, fx);
+  await expect(chip(page), "premise: football opens at its top band").not.toContainText("Key moments");
+  await chip(page).click();
+  await bandRow(page, 1).click();
+  await expect(chip(page)).toContainText("Key moments", { timeout: 10_000 });
+
+  await page.goto(await fixturePath(page.request, next!));
+  await expect(pad(page)).toBeVisible({ timeout: 20_000 });
+  await expect(chip(page), "the division's next match opens at the pick").toContainText("Key moments", { timeout: 10_000 });
+  await expect(v3Tile(page, "card-home")).toHaveCount(0);
+});
+
 const LOCALES = ["en", "es", "fr", "nl"] as const;
 
 /** That locale's OWN copy, read from the shipped dictionary rather than typed
