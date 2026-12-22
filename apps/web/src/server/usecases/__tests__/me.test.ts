@@ -12,6 +12,9 @@ import { createEntrants } from "../entrants";
 import { createStages, generateStageFixtures } from "../stages";
 import { startDivision } from "../schedule";
 import { createPerson } from "../persons";
+import { getFixtureState } from "../fixtures";
+import { finalizeFixture, scoreEvent } from "../scoring";
+import { withdrawEntrantCascade } from "../withdrawal";
 import {
   listMyFixtures,
   setMyAvailability,
@@ -79,8 +82,11 @@ async function seedOrg(tag: string): Promise<{ orgId: string; ownerId: string; o
   return { orgId, ownerId, owner };
 }
 
-/** Division of 4 individual entrants, each backed by a person; fixtures generated + started. */
-async function rig(owner: AuthCtx, opts: { dob?: string | null } = {}) {
+/** Division of 4 individual entrants (or `names`), each backed by a person; fixtures generated + started. */
+async function rig(
+  owner: AuthCtx,
+  opts: { dob?: string | null; names?: readonly string[]; kind?: "league" | "knockout" } = {},
+) {
   const competition = await createCompetition(owner, {
     ends_on: "2030-12-31",
     name: "Me Cup " + randomUUID().slice(0, 6),
@@ -94,7 +100,7 @@ async function rig(owner: AuthCtx, opts: { dob?: string | null } = {}) {
     config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
   });
   const persons = [];
-  for (const n of ["Ada", "Ben", "Cal", "Dee"]) {
+  for (const n of opts.names ?? ["Ada", "Ben", "Cal", "Dee"]) {
     persons.push(
       await createPerson(owner, {
         full_name: n,
@@ -123,13 +129,25 @@ async function rig(owner: AuthCtx, opts: { dob?: string | null } = {}) {
   );
   const [stage] = await createStages(owner, division.id, {
     seq: 1,
-    kind: "league",
+    kind: opts.kind ?? "league",
     name: "L",
     config: {},
   });
   const { fixtures } = await generateStageFixtures(owner, stage.id);
   await startDivision(owner, division.id);
   return { competition, division, persons, entrants, fixtures };
+}
+
+/** One event on a match's ledger, through the scoring door. */
+async function post(auth: AuthCtx, fixtureId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+  const { last_seq } = await getFixtureState(auth, fixtureId);
+  await scoreEvent(auth, fixtureId, { expected_seq: last_seq, type, payload } as never);
+}
+/** A login for one of the rig's players. */
+async function claim(personId: string): Promise<string> {
+  const player = await makeUser("player");
+  await sql`update persons set user_id = ${player} where id = ${personId}`;
+  return player;
 }
 
 afterAll(async () => {
@@ -228,6 +246,87 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
     expect((await listMyFixtures(player)).upcoming.length).toBeGreaterThan(0);
     await sql`update entrants set status = 'withdrawn' where id = ${entrants[0].id}`;
     expect((await listMyFixtures(player)).upcoming).toHaveLength(0);
+  });
+
+  // Sport: generic. Which list a match is in is read off its status, which one fold rule writes for every sport.
+  it("a match is a result from the moment it is decided: every way a match ends is listed, and none is still to come", async () => {
+    const { owner } = await seedOrg("results");
+    const { persons } = await rig(owner, { names: ["Ada", "Ben", "Cal", "Dee", "Eli", "Fay"] });
+    const player = await claim(persons[0].id);
+    const before = await listMyFixtures(player);
+    expect(before.upcoming, "a league of six: five matches each").toHaveLength(5);
+    expect(before.results).toEqual([]);
+
+    const against = (name: string) => before.upcoming.find((f) => f.opponent_name === name)!.id;
+    const [{ id: calEntrant }] = await sql<{ id: string }[]>`
+      select em.entrant_id as id from entrant_members em where em.person_id = ${persons[2].id}`;
+    for (const name of ["Ben", "Dee", "Eli"]) await post(owner, against(name), "core.start", {});
+    await post(owner, against("Ben"), "generic.result", { p1Score: 2, p2Score: 1 });
+    await post(owner, against("Dee"), "generic.result", { p1Score: 0, p2Score: 1 });
+    await finalizeFixture(owner, against("Dee"), (await getFixtureState(owner, against("Dee"))).last_seq);
+    await post(owner, against("Cal"), "core.forfeit", { by: calEntrant, reason: "walkover" });
+    await post(owner, against("Eli"), "core.abandon", { reason: "rain" });
+
+    const ended = ["Ben", "Cal", "Dee", "Eli"];
+    const statuses = await sql<{ status: string }[]>`
+      select status from fixtures where id in ${sql(ended.map(against))} order by status`;
+    expect(statuses.map((r) => r.status), "premise: each ended its own way").toEqual([
+      "abandoned", "decided", "finalized", "forfeited",
+    ]);
+
+    const after = await listMyFixtures(player);
+    expect(after.results.map((r) => r.opponent_name).sort()).toEqual(ended);
+    expect(after.upcoming.map((f) => f.opponent_name)).toEqual(["Fay"]);
+    expect(after.results.find((r) => r.opponent_name === "Eli")!.abandon_reason, "what its line says instead of a result").toBe("rain");
+  });
+
+  it("a round sat out, and a match a withdrawal took away before it was played, are neither results nor to come", async () => {
+    const { owner } = await seedOrg("no-match");
+    // Three in a knockout: the first seed sits round one out.
+    const cup = await rig(owner, { names: ["Ada", "Ben", "Cal"], kind: "knockout" });
+    const [{ id: seedEntrant }] = await sql<{ id: string }[]>`
+      select entrant_id as id from entrant_members where person_id = ${cup.persons[0].id}`;
+    const [bye] = await sql<{ id: string; status: string }[]>`
+      select id, status from fixtures
+       where division_id = ${cup.division.id} and outcome ->> 'reason' = 'bye'
+         and (home_entrant_id = ${seedEntrant} or away_entrant_id = ${seedEntrant})`;
+    expect(bye?.status, "premise: the bye is stored as an ended match").toBe("forfeited");
+    const seed = await listMyFixtures(await claim(cup.persons[0].id));
+    expect(seed.results).toEqual([]);
+    expect(seed.upcoming.map((f) => f.id), "the final she waits in, not the bye").not.toContain(bye!.id);
+    expect(seed.upcoming).toHaveLength(1);
+
+    const league = await rig(owner);
+    const ben = await claim(league.persons[1].id);
+    await withdrawEntrantCascade(owner, league.entrants[0].id);
+    const gone = await sql<{ status: string }[]>`
+      select status from fixtures
+       where division_id = ${league.division.id} and ${league.entrants[0].id} in (home_entrant_id, away_entrant_id)`;
+    expect(gone.map((r) => r.status), "premise: the withdrawn player's three matches are taken away").toEqual([
+      "abandoned", "abandoned", "abandoned",
+    ]);
+    const left = await listMyFixtures(ben);
+    expect(left.results).toEqual([]);
+    expect(left.upcoming.map((f) => f.opponent_name).sort()).toEqual(["Cal", "Dee"]);
+  });
+
+  it("upcoming: by date, then the ones without; an answer outlives its match losing the date and is there when it has one again", async () => {
+    const { owner } = await seedOrg("dates");
+    const { persons } = await rig(owner);
+    const player = await claim(persons[0].id);
+    const [a, b, c] = (await listMyFixtures(player)).upcoming.map((f) => f.id);
+    const setDate = (id: string, at: string | null) => sql`update fixtures set scheduled_at = ${at} where id = ${id}`;
+    await setDate(a!, "2030-05-02T10:00:00Z");
+    await setDate(c!, "2030-05-01T10:00:00Z");
+    expect((await listMyFixtures(player)).upcoming.map((f) => f.id)).toEqual([c, a, b]);
+
+    await setMyAvailability(player, c!, { status: "maybe", note: "late shift" });
+    await setDate(c!, null);
+    const undated = (await listMyFixtures(player)).upcoming;
+    expect(undated[0]!.id, "the one still dated leads").toBe(a);
+    await setDate(c!, "2030-06-01T10:00:00Z");
+    const again = (await listMyFixtures(player)).upcoming.find((f) => f.id === c)!;
+    expect(again.availability).toEqual({ status: "maybe", note: "late shift" });
   });
 
   it("RSVP upserts (in → out keeps one row), 403 on a fixture that isn't mine", async () => {

@@ -54,7 +54,7 @@ export function RsvpControl({
       setTimeout(() => setFlash(false), 1600);
     } catch (err) {
       setStatus(prev);
-      setError(err instanceof Error ? err.message : "Failed");
+      setError(err instanceof Error ? err.message : msg("me.rsvp.failed"));
     }
   }
 
@@ -64,14 +64,14 @@ export function RsvpControl({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Availability">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={msg("me.rsvp.label")}>
         {OPTIONS.map((o) => (
           <button
             key={o.value}
             type="button"
             aria-pressed={status === o.value}
             onClick={() => save(o.value, note)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition ${
               status === o.value ? ACTIVE[o.value] : idle
             }`}
           >
@@ -99,7 +99,7 @@ export function RsvpControl({
           aria-label={msg("me.rsvp.notePlaceholder")}
           className={
             onDark
-              ? "w-full rounded-md border border-cream/20 bg-white/5 px-3 py-1.5 text-sm text-cream placeholder:text-cream/40 focus:border-lime-400 focus:outline-none"
+              ? "min-h-11 w-full rounded-md border border-cream/20 bg-white/5 px-3 py-1.5 text-sm text-cream placeholder:text-cream/40 focus:border-lime-400 focus:outline-none"
               // `.input`'s own padding loses to `py-1.5 text-sm` under
               // Tailwind's utilities layer (S13/#422 W11). `min-h-11` survives it.
               : "input min-h-11 py-1.5 text-sm"

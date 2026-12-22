@@ -154,12 +154,27 @@ test.describe("player accounts (PROMPT-53)", () => {
     await expect(playerPage.getByText(ben.full_name).first()).toBeVisible();
   });
 
-  test("player: RSVP Out with a note from the /me hero", async () => {
+  test("player: RSVP Out with a note from the /me hero", async ({ request }) => {
+    // Ada's one match (vs Ben) has no date yet: it waits in its own list, and there is nothing to answer.
     await playerPage.goto("/me");
-    // Hero = next match; Ada has exactly one fixture (vs Ben). exact: true —
-    // substring matching would hit any "Sign out" button (the header's,
+    const waiting = playerPage.getByTestId("me-undated");
+    await expect(waiting.getByRole("heading", { name: "Waiting for a date (1)" })).toBeVisible();
+    await expect(waiting.getByText(ben.full_name)).toBeVisible();
+    // exact: true — substring matching would hit any "Sign out" button (the header's,
     // before the account menu took it in 2026-11-11).
-    await playerPage.getByRole("button", { name: "Out", exact: true }).first().click();
+    const out = playerPage.getByRole("button", { name: "Out", exact: true });
+    await expect(out).toHaveCount(0);
+
+    // The organiser gives it one: it becomes the hero, the next match, with the answers on it.
+    const undated = await apiJson<{ upcoming: MyFixtureOut[] }>(playerPage.request, "/api/v1/me/fixtures");
+    const dated = await apiJson(request, `/api/v1/fixtures/${undated.data!.upcoming[0]!.id}`, "PATCH", {
+      scheduled_at: new Date(Date.now() + 2 * 24 * 3600_000).toISOString(),
+    });
+    expect(dated.status, "the organiser dates the match").toBeLessThan(300);
+    await playerPage.reload();
+    const hero = playerPage.getByTestId("me-next");
+    await expect(hero.getByText(ben.full_name)).toBeVisible();
+    await hero.getByRole("button", { name: "Out", exact: true }).click();
     await expect(playerPage.getByText("Saved").first()).toBeVisible();
     const note = playerPage
       .getByPlaceholder("Add a note for the organiser (optional)")

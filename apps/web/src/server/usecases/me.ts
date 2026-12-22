@@ -23,7 +23,7 @@ import {
 // different file: usecases/player-stats.ts vs server/player-stats.ts).
 // Shared with personCareerStats (usecases/player-stats.ts) and
 // public-site/data.ts's getPublicPlayer, review round 2 finding 2.
-import { careerMatchesByDivision, placedDivisions } from "./player-stats";
+import { careerMatchesByDivision, placedDivisions, STATS_MATCH_STATUSES } from "./player-stats";
 import { DEFAULT_LOCALE } from "@/lib/i18n-constants";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { msgFor } from "@/lib/messages-i18n";
@@ -36,6 +36,7 @@ import { playerLinkId } from "@/lib/name-display";
 import { courtLabelsByOrg } from "./cross-org-court-labels";
 import { omit } from "@/lib/omit";
 import { activeAbandonReasonSql } from "@/server/engine-db/recorded-abandon";
+import { countsAsMatchSql } from "@/server/engine-db/system-bye-sql";
 import { boardOpenFor } from "@/server/external-play/round-open";
 import { windowFor } from "@/server/external-play/window";
 
@@ -168,6 +169,9 @@ export async function listMyFixtures(userId: string): Promise<{
     };
   });
 
+  // A result from the moment it is decided, whether or not the organiser has finalized it: the statuses the career count reads.
+  // Two rows hold one of them and are no match of hers: a bye, and a match a withdrawal took away, or nobody ever played, which
+  // is `abandoned` with no abandon reason. One that was abandoned has its reason, and its line says so.
   const results = await sql<MyResult[]>`
     select distinct on (f.scheduled_at, f.id)
            f.id, f.fixture_no,
@@ -190,7 +194,10 @@ export async function listMyFixtures(userId: string): Promise<{
     join organizations o on o.id = f.org_id
     left join entrants opp on opp.id =
       case when f.home_entrant_id = e.id then f.away_entrant_id else f.home_entrant_id end
-    where p.user_id = ${userId} and p.merged_into is null and f.status = 'finalized'
+    where p.user_id = ${userId} and p.merged_into is null
+      and f.status in ${sql(STATS_MATCH_STATUSES as string[])}
+      and ${countsAsMatchSql(sql, "f")}
+      and (f.status <> 'abandoned' or ${activeAbandonReasonSql(sql, "f")} is not null)
     order by f.scheduled_at desc nulls last, f.id
     limit 10`;
 
