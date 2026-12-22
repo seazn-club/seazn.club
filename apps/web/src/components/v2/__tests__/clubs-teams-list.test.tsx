@@ -196,7 +196,7 @@ function drive(shown: Shown) {
       return line && [textOf(line), propsOf(walk(line).find((el) => "href" in propsOf(el))!).href];
     },
     /** What a bigger plan would allow: in the pop-up, and anywhere. */
-    paywall: () => [dialog() ? inside() : [], all()].map((found) => found.find(({ props }) => "feature" in props)?.props.feature),
+    paywall: () => [dialog() ? inside() : [], all()].map((found) => found.filter(({ props }) => "feature" in props).map(({ props }) => props.feature)),
   };
 }
 
@@ -251,11 +251,11 @@ describe("adding a club or a team, and putting a team in a club", () => {
     const panel = drive({ teams: [CASUALS], query: { show: "teams" } });
     panel.press("New team");
     await panel.create("One Too Many");
-    expect(panel.paywall()).toEqual(["teams.max", "teams.max"]);
+    expect(panel.paywall(), "in the pop-up, and not behind it as well").toEqual([["teams.max"], ["teams.max"]]);
     expect(panel.added()).toBeUndefined();
     expect(router.refresh).not.toHaveBeenCalled();
     panel.close();
-    expect(panel.paywall(), "a limit on teams says nothing about the list").toEqual([undefined, undefined]);
+    expect(panel.paywall(), "a limit on teams says nothing about the list").toEqual([[], []]);
   });
 
   it("a team without a club joins one from its row", async () => {
