@@ -675,6 +675,7 @@ async function scoringLinkFlow(page: Page, request: APIRequestContext, label: st
   // The SEQUENCE: close the sheet and open it again - the SAME link's QR comes back (a second look never makes a second link).
   if (await sheet.isVisible()) await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
+  await expect(toggle, "closing the Scoring QR sheet hands focus back to Court tools").toBeFocused();
   await toggle.click();
   await focus.getByTestId("md-scoring-link").click();
   await expect(page.getByRole("dialog").getByTestId("dlink-qr")).toBeVisible({ timeout: 15_000 });

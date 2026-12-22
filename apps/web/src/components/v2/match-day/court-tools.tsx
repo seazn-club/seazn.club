@@ -108,6 +108,9 @@ export function CourtTools({ ctx, items }: { ctx: MatchDayCtx; items: CourtToolI
               aria-haspopup={item.dialog ? "dialog" : undefined}
               onClick={() => {
                 setOpen(false);
+                // The sheet this opens hands focus back to whatever held it when it opened. The item is about to be hidden with its
+                // menu, so it would hand focus to nothing: the trigger holds it instead, and closing the sheet lands on Court tools.
+                triggerRef.current?.focus();
                 item.onSelect?.();
               }}
               className={itemClass}
