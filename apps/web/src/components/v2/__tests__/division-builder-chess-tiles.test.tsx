@@ -58,7 +58,7 @@ const SPORTS: SportOption[] = sportOptionsFrom(
 /** The builder with every registry sport listed; it opens on `recentSports[0]`, chess unless a test says otherwise. */
 const mount = (over: Partial<Parameters<typeof DivisionBuilder>[0]> = {}) =>
   renderIsland(DivisionBuilder, {
-    competitionId: "c1", orgSlug: "org", compSlug: "comp", sports: SPORTS, recentSports: ["boardgame"], constraintsAllowed: true,
+    competitionId: "c1", orgSlug: "org", compSlug: "comp", orgTz: "UTC", sports: SPORTS, recentSports: ["boardgame"], constraintsAllowed: true,
     archivedSlotsExplainRefusal: false, viewerPlan: "pro", onlineChessOffered: true, ...over,
   });
 type H = ReturnType<typeof mount>;
