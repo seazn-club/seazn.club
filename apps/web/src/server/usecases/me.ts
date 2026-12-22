@@ -38,7 +38,7 @@ import { omit } from "@/lib/omit";
 import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { activeAbandonReasonSql } from "@/server/engine-db/recorded-abandon";
 import { countsAsMatchSql } from "@/server/engine-db/system-bye-sql";
-import { notArchivedSql } from "./match-day-call";
+import { notArchivedSql, notIdleSql } from "./match-day-call";
 import { boardOpenFor } from "@/server/external-play/round-open";
 import { windowFor } from "@/server/external-play/window";
 
@@ -130,8 +130,9 @@ export async function listMyFixtures(userId: string): Promise<{
   results: MyResult[];
   teams: MyTeam[];
 }> {
-  // To come: no date yet, being played whatever its date (it does not leave the page half way through), or due from the start of
-  // today where it is played. Nothing of a division or competition the organiser set aside.
+  // To come: no date yet, being played whatever its date (it does not leave the page half way through) until nobody has scored it
+  // for a day (`notIdleSql`: one nobody ended would lead the page for good), or due from the start of today where it is played.
+  // Nothing of a division or competition the organiser set aside.
   const upcomingRaw = await sql<(Omit<MyFixture, "court_name"> & { org_id: string })[]>`
     select distinct on (f.scheduled_at, f.id, p.id)
            f.id, f.fixture_no, p.id as person_id, p.full_name as person_name,
@@ -161,7 +162,7 @@ export async function listMyFixtures(userId: string): Promise<{
     left join fixture_availability fa on fa.fixture_id = f.id and fa.person_id = p.id
     where p.user_id = ${userId} and p.merged_into is null
       and f.status in ('scheduled', 'in_play')
-      and (f.scheduled_at is null or f.status = 'in_play'
+      and (f.scheduled_at is null or (f.status = 'in_play' and ${notIdleSql(sql, sql`f.id`)})
            or f.scheduled_at >= date_trunc('day', now(), coalesce(vorg.timezone, 'UTC')))
       and ${notArchivedSql(sql, sql`f.division_id`)}
     order by f.scheduled_at nulls last, f.id, p.id

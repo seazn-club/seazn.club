@@ -389,6 +389,29 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
     expect((await listMyFixtures(player)).upcoming.map((f) => f.id)).toEqual([playing, today]);
   });
 
+  it("a match nobody has scored for a day no longer leads the page; one still going two hours past midnight does", async () => {
+    const { owner } = await seedOrg("forgotten");
+    const { persons } = await rig(owner);
+    const player = await claim(persons[0].id);
+    const [forgotten, playing, next] = (await listMyFixtures(player)).upcoming.map((f) => f.id);
+    const HOUR = 3_600_000;
+    // The club keeps UTC, whose day began before both: each was due earlier than today, so only being in play can keep it.
+    const midnight = Math.floor(Date.now() / (24 * HOUR)) * 24 * HOUR;
+    for (const [id, due, scored] of [
+      [forgotten!, midnight - 72 * HOUR, "3 days"],
+      [playing!, midnight - HOUR, "2 hours"],
+    ] as const) {
+      await post(owner, id, "core.start", {});
+      await sql`update fixtures set scheduled_at = ${new Date(due).toISOString()} where id = ${id}`;
+      await sql`update match_states set updated_at = now() - ${scored}::interval where fixture_id = ${id}`;
+    }
+    await sql`update fixtures set scheduled_at = ${new Date(midnight + 30 * 24 * HOUR).toISOString()} where id = ${next!}`;
+    const idle = await sql<{ id: string }[]>`
+      select fixture_id as id from match_states where fixture_id in (${forgotten!}, ${playing!}) and updated_at < now() - interval '1 day'`;
+    expect(idle.map((r) => r.id), "premise: one of the two is idle, and both are in play").toEqual([forgotten]);
+    expect((await listMyFixtures(player)).upcoming.map((f) => f.id)).toEqual([playing, next]);
+  });
+
   it("someone who withdrew keeps the results she played, and is shown nothing the withdrawal took away unplayed", async () => {
     const { owner } = await seedOrg("withdrew");
     const played = await rig(owner);
