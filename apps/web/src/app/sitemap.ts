@@ -14,6 +14,7 @@ import { blogUrl } from "@/lib/blog";
 import { allBlogPosts } from "@/server/blog-content";
 import { allHelpArticles } from "@/server/help-content";
 import { CONTACT_PATH } from "@/lib/contact";
+import { livePilotSlugs } from "@/lib/pilot";
 
 // Request-time, never prerendered. A sitemap.ts is "cached by default unless
 // it uses a Request-time API or dynamic config option" (node_modules/next/dist/
@@ -88,6 +89,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...SPORT_PAGES.map((sport) => marketing(`/sports/${sport}`, { changeFrequency: "monthly", priority: 0.8 })),
     ...TOOL_PAGES.map((tool) => marketing(`/tools/${tool}`, { changeFrequency: "monthly", priority: 0.8 })),
     ...ROLE_PAGES.map((role) => marketing(`${FOR_INDEX_PATH}/${role}`, { changeFrequency: "monthly", priority: 0.8 })),
+    ...livePilotSlugs().map((slug) => marketing(`/pilot/${slug}`, { changeFrequency: "monthly", priority: 0.7 })),
     { url: `${BASE}/games`, changeFrequency: "weekly", priority: 0.8 },
     ...liveGames().map((g) => ({
       url: `${BASE}/games/${g.slug}`,

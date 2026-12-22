@@ -377,7 +377,7 @@ function proxyCore(request: NextRequest): NextResponse {
   const MARKETING_UNPREFIXED = new Set(["/", "/start", "/play", "/pricing", "/live", "/affiliates", "/affiliates/kit", "/sports", "/tools", "/for", CONTACT_PATH]);
   // Marketing trees with sub-paths (e.g. /product/streaming, /sports/cricket, /tools/bracket-generator, /for/leagues, /compare/spreadsheets) —
   // prefix match (the exact-match Set can't cover dynamic child routes).
-  const MARKETING_PREFIXED = ["/product/", "/sports/", "/tools/", "/for/", "/compare/"];
+  const MARKETING_PREFIXED = ["/product/", "/sports/", "/tools/", "/for/", "/compare/", "/pilot/"];
   const mp = request.nextUrl.pathname;
   // The games.* subdomain owns "/" (and single-segment slugs) for its own tree
   // via gamesHostRewrite below — the marketing [lang] rewrite must NOT claim
