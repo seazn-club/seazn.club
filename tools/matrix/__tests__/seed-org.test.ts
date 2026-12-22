@@ -158,7 +158,9 @@ describe("matrixSqlOver — the real queries, driven over a fake client", () => 
       "db show data_directory", "BEGIN", "tx show data_directory", "tx insert into subscriptions", "tx insert into organizations", "tx insert into org_members", "COMMIT",
     ]);
     const stmts = seen.filter((s): s is Stmt => typeof s !== "string");
-    expect(stmts.map((s) => s.values)).toEqual([[], [], ["u1", null], ["Matrix 1", "m-r-1", "u1", "s1"], ["o1", "u1"]]); // null = revshare_ref_code: a matrix case org is never an affiliate referral
+    // null = revshare_ref_code: a matrix case org is never an affiliate referral. false = name_unconfirmed: the harness
+    // names the org itself, like a person typing it (createOrgForUser without `nameInvented`), so no banner asks for one.
+    expect(stmts.map((s) => s.values)).toEqual([[], [], ["u1", null], ["Matrix 1", "m-r-1", "u1", "s1", false], ["o1", "u1"]]);
     expect(stmts[4]!.text).toMatch(/values \(\$, \$, 'owner'\)$/);
   });
 
@@ -685,7 +687,9 @@ describe("mirror pin: createOrgForUser's inserts (a product change reds here)", 
   it("still inserts subscriptions, organizations, org_members with the columns seed-org mirrors", () => {
     expect(body.length).toBeGreaterThan(0);
     expect(body).toMatch(/insert into subscriptions\s*\(\s*owner_user_id,\s*plan_key,\s*status,\s*quantity_paid,\s*revshare_ref_code\s*\)/);
-    expect(body).toMatch(/insert into organizations\s*\(\s*name,\s*slug,\s*created_by,\s*subscription_id\s*\)/);
+    expect(body).toMatch(/insert into organizations\s*\(\s*name,\s*slug,\s*created_by,\s*subscription_id,\s*name_unconfirmed\s*\)/);
+    // The mark is bound true ONLY for a name the app invented: a caller that names the org (seed-org does) gets false.
+    expect(body).toMatch(/values \(\$\{name\}, \$\{slug\}, \$\{userId\}, \$\{s\.id\}, \$\{opts\.nameInvented === true\}\)/);
     expect(body).toMatch(/insert into org_members\s*\(\s*org_id,\s*user_id,\s*role\s*\)/);
   });
 
