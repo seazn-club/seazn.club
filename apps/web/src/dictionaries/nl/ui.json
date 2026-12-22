@@ -4227,7 +4227,7 @@
   "entrants.err.personOnOtherTeam": "{name} zit al bij {team} in deze divisie. Een speler kan per divisie maar bij één team zitten.",
   "entrants.err.personAlreadyEntered": "{name} is al ingeschreven in deze divisie. Een speler kan per divisie maar één keer meedoen.",
   "entrants.add.onOtherTeam": "Bij {team}",
-  "entrants.add.noPlayers": "Nog geen spelers — voeg ze toe in de Directory (tabblad Spelers), of importeer een CSV.",
+  "entrants.add.noPlayers": "Nog geen spelers — gebruik + Nieuwe speler hieronder, voeg ze toe in de Directory (tabblad Spelers), of importeer een CSV.",
   "entrants.add.pairPlayer1": "Speler 1",
   "entrants.add.pairPlayer2": "Speler 2",
   "entrants.add.pairNameHint": "Kies twee spelers of voeg een nieuwe speler toe. Hun namen vormen de naam van het duo totdat je zelf een naam typt.",

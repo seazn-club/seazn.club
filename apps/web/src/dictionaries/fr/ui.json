@@ -4281,7 +4281,7 @@
   "entrants.err.personOnOtherTeam": "{name} fait déjà partie de {team} dans cette division. Un joueur ne peut être que dans une équipe par division.",
   "entrants.err.personAlreadyEntered": "{name} est déjà inscrit dans cette division. Un joueur ne peut être inscrit qu'une fois par division.",
   "entrants.add.onOtherTeam": "Dans {team}",
-  "entrants.add.noPlayers": "Aucun joueur pour l'instant — ajoutez-en dans l'Annuaire (onglet Joueurs), ou importez un CSV.",
+  "entrants.add.noPlayers": "Aucun joueur pour l'instant — utilisez + Nouveau joueur ci-dessous, ajoutez-en dans l'Annuaire (onglet Joueurs), ou importez un CSV.",
   "entrants.add.pairPlayer1": "Joueur 1",
   "entrants.add.pairPlayer2": "Joueur 2",
   "entrants.add.pairNameHint": "Choisissez deux joueurs, ou ajoutez un nouveau joueur. Leurs noms forment le nom de la paire tant que vous n'en saisissez pas un autre.",
