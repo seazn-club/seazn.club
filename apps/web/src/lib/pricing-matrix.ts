@@ -220,12 +220,14 @@ function competitionsRow(data: MatrixData, feature: PassedEventFeature): Pricing
 }
 
 /**
- * V398 made our percentage pure margin: the club's own connected Stripe
- * account still pays Stripe's own processing cost on top of it, and no copy
- * on the page said so before this note (W3 fix round 2, item 6 — the same
- * disclosure the new `pricing.faq.platformFee` FAQ entry states in full;
- * this is the row a buyer actually forms the number from, so it carries the
- * qualifier too, not just the FAQ three sections down).
+ * Says who bears Stripe's own processing cost: the registration checkout is a
+ * destination charge (transfer_data + application_fee_amount, no
+ * on_behalf_of; registrations/checkout.ts) on accounts whose fees_collector is
+ * "application", so Stripe's fee comes out of our percentage, not the club's
+ * share (P2, 2026-12-22; this note first said the opposite). Added in W3 fix
+ * round 2, item 6 — the same disclosure the `pricing.faq.platformFee` FAQ
+ * entry states in full; this is the row a buyer actually forms the number
+ * from, so it carries the qualifier too, not just the FAQ three sections down.
  */
 function feesRow(data: MatrixData, locale?: string): PricingRow {
   return {

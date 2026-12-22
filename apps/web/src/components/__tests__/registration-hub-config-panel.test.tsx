@@ -939,11 +939,14 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
     await flush();
     expect(expandedText(onCard.tree())).toContain(t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" }));
 
+    // P2 #232: the cut is said up front, IN the card option, whichever option is picked - and never under pay the organiser.
     net.getResponse = { ...RESPONSE, payment_method: "offline" };
     const onOffline = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
     await flush();
+    const cashOption = onOffline.tree().find((e) => e.type === "label" && holds(e, (x) => propsOf(x)["data-field"] === "payment_method_offline"));
+    expect(cashOption, "the pay-the-organiser option is drawn").toBeDefined();
     expect(
-      expandedText(onOffline.tree()),
+      textOf(cashOption!),
       "we take nothing when the organiser collects the money themselves",
     ).not.toContain(t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" }));
   });
@@ -985,6 +988,41 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
       }
     }
     expect(checked, "anti-vacuity: three locales").toBe(3);
+  });
+
+  // P2 #232/#153 (walkthrough: "the 3% platform fee appears only after I type a fee - say it up front, and say who pays the card
+  // charge"; "show the sum: player pays £20, you receive £x"). The card option itself says the cut, whichever option is picked and
+  // before any fee is typed, and with a fee it works the sum. The numbers are worked by hand here, never read from the code: 8.25%
+  // of $15.00 is $1.2375, which rounds to $1.24 (the charge's own whole-cent application fee), so the organiser receives $13.76.
+  // Who pays the card charge is the checkout's: a destination charge, whose Stripe fee the platform account pays. The cut stays OUT
+  // of the pay-the-organiser option: nothing is taken from cash at the door.
+  it("#232 the card option says the cut up front and works the sum; the pay-the-organiser option says neither", async () => {
+    const card = (tree: ReturnType<typeof expandPanel>) =>
+      tree.find((e) => e.type === "label" && holds(e, (x) => propsOf(x)["data-field"] === "payment_method_stripe"));
+    const cash = (tree: ReturnType<typeof expandPanel>) =>
+      tree.find((e) => e.type === "label" && holds(e, (x) => propsOf(x)["data-field"] === "payment_method_offline"));
+    const cut = t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" });
+    const sum = t(uiEn, "reg.hub.config.feeExample", { fee: "$15.00", net: "$13.76" });
+    let checked = 0;
+    for (const payment_method of ["offline", "stripe"] as const) {
+      net.getResponse = { ...RESPONSE, payment_method, fee_cents: 1500 };
+      const island = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
+      await flush();
+      const tree = island.tree();
+      expect(card(tree), `${payment_method}: the card option is drawn`).toBeDefined();
+      expect(textOf(card(tree)!), `${payment_method}: the card option says the cut`).toContain(cut);
+      expect(textOf(card(tree)!), `${payment_method}: and works the sum`).toContain(sum);
+      expect(textOf(cash(tree)!), `${payment_method}: nothing is taken from cash`).not.toContain(cut);
+      expect(textOf(cash(tree)!)).not.toContain(sum);
+      checked++;
+    }
+    // Before any fee is typed: the cut is already said; there is no sum to work.
+    net.getResponse = { ...RESPONSE, payment_method: "offline", fee_cents: 0 };
+    const free = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
+    await flush();
+    expect(textOf(card(free.tree())!), "no fee yet: the cut is said up front").toContain(cut);
+    expect(textOf(card(free.tree())!), "no fee yet: no sum").not.toContain(t(uiEn, "reg.hub.config.feeExample", { fee: "$0.00", net: "$0.00" }));
+    expect(checked).toBe(2);
   });
 
   // The solo-signups setting belongs to team divisions. It used to render an

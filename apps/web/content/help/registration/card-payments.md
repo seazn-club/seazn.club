@@ -52,7 +52,7 @@ The rate for a competition is the better of what your plan and an [Event Pass](/
 
 ## Payouts
 
-The **Connect** page says payouts land in your bank on Stripe's schedule, minus Stripe's processing fee and the platform fee for your plan. To see your payouts or change your bank account, use **Open Stripe dashboard** on the **Connect** page.
+The **Connect** page says payouts land in your bank on Stripe's schedule, minus the platform fee for your plan. Stripe's processing fee comes out of that platform fee, not your share. To see your payouts or change your bank account, use **Open Stripe dashboard** on the **Connect** page.
 
 When a payout needs you, the **Connect** page shows **Your payouts need attention** with one of these lines:
 

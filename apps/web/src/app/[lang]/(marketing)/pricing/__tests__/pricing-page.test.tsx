@@ -634,12 +634,16 @@ describe("/pricing's fee pills are derived, never typed", () => {
 });
 
 // ── W3 fix round 2, item 6: a dedicated Platform fee FAQ entry, naming
-// per-plan rates DERIVED from the live matrix (never typed) and stating the
-// fee is ADDITIVE to Stripe's own processing — something no copy on the page
-// stated before this. Names no specific Stripe rate (that is Stripe's to
+// per-plan rates DERIVED from the live matrix (never typed). It said the fee
+// was ADDITIVE to Stripe's own processing, which the charge path never made
+// true: registrations/checkout.ts is a destination charge (transfer_data +
+// application_fee_amount, no on_behalf_of) and stripe-connect.ts sets
+// fees_collector "application", so Stripe's card fee is debited from the
+// PLATFORM and the club receives the entry less our fee alone (P2, owner-
+// confirmed 2026-12-22). Names no specific Stripe rate (that is Stripe's to
 // change).
 describe("/pricing's FAQ has a dedicated Platform fee entry (W3 fix round 2, item 6)", () => {
-  it("names all three live rates and states the fee is additive to Stripe's own", async () => {
+  it("names all three live rates and says Stripe's processing fee comes out of our cut", async () => {
     const { plain } = await render();
     const question = (enMarketing as Record<string, string>)["pricing.faq.platformFee.q"]!;
     const answerTemplate = (enMarketing as Record<string, string>)["pricing.faq.platformFee.a"]!;
@@ -647,8 +651,9 @@ describe("/pricing's FAQ has a dedicated Platform fee entry (W3 fix round 2, ite
     // The three LIVE rates (5, 2.5 and 3, per the LIVE fixture's bps rows) actually reach the
     // page, in the order the answer names them — not typed here.
     expect(plain).toMatch(/5%.{0,60}2\.5%.{0,60}3%/s);
-    // Additive, not instead of — the finding item 6 exists for.
-    expect(answerTemplate.toLowerCase()).toMatch(/on top of|in addition|additive/);
+    // Stripe's fee is inside our cut, never stacked on the club's share.
+    expect(answerTemplate).toMatch(/Stripe's processing fee on each card payment comes out of our cut/);
+    expect(answerTemplate).toMatch(/receives the entry fee minus the platform fee/);
     // Never pins a Stripe rate — checked on the SOURCE dictionary string, not
     // the rendered page, so a coincidental nearby "%" from an unrelated FAQ
     // answer can't produce a false pass or a false fail. The only digits this
@@ -802,7 +807,7 @@ describe("/pricing's table and its 320 accordion agree, row for row", () => {
 
   // W3 fix round 2 (items 3 + 6): a row's noteKey used to render only in the
   // ≥768 table — the 320 accordion built its own `<dt>` with no note at all,
-  // which would have made the fees row's additive-fee disclosure and the
+  // which would have made the fees row's Stripe-fee disclosure and the
   // staff-granted routing note both INVISIBLE on a phone. `rule 22`-shaped:
   // a class-scan cannot see this, only a render can.
   it("renders a row's note on the phone accordion too, not just the ≥768 table", async () => {
