@@ -225,13 +225,9 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   // confirmation the form gives.
   await expect(page).toHaveURL(/\/clubs\/[0-9a-f-]{36}/, { timeout: 15_000 });
 
-  // Every club row in the register is `<Link href="/clubs/{id}">` with the club
-  // name as its text (clubs-teams-list.tsx). Anchored on the HREF, not on a
-  // role name: the file carries no testids and the accessible name also folds
-  // in the crest's initials and an optional short name. Teams inside a club are
-  // rendered as a COUNT, and standalone teams as a <button>, so this selects
-  // clubs and only clubs. Filtered by the stamp so a future shared-fixture
-  // change cannot quietly widen it.
+  // The section opens on its list of clubs, and every row there is `<Link href="/clubs/{id}">` with the club's name as its text
+  // (clubs-teams-list.tsx). Anchored on the HREF: the accessible name also folds in an optional short name, and in a list of teams the
+  // same address stands in the Club column. Filtered by the stamp so a future shared-fixture change cannot quietly widen it.
   const clubRows = page.locator('a[href^="/clubs/"]').filter({ hasText: s });
 
   // The second register. `PersonsPanel` renders through `ResponsiveTable`,

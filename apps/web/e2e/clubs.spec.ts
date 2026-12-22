@@ -123,7 +123,9 @@ test("standalone team joins a club from the directory list", async ({ page, requ
     name: `Wanderers ${tag}`,
   })).data!;
 
-  await page.goto(await directoryPath(page, "clubs"));
+  // Searched for: the organisation is shared, and its teams fill more than one page.
+  const clubs = await directoryPath(page, "clubs");
+  await page.goto(`${clubs}?show=unattached&q=${encodeURIComponent(tag)}`);
   const row = page.getByRole("row", { name: new RegExp(`Wanderers ${tag}`) });
   await expect(row.getByText("standalone")).toBeVisible();
 
@@ -134,8 +136,9 @@ test("standalone team joins a club from the directory list", async ({ page, requ
     row.getByRole("combobox", { name: `Add ${`Wanderers ${tag}`} to a club` }).selectOption(club.id),
   ]);
 
-  // The team leaves the standalone section; its club now counts one team.
+  // The team leaves the list of teams without a club; its club now counts one team.
   await expect(page.getByRole("row", { name: new RegExp(`Wanderers ${tag}`) })).toHaveCount(0);
+  await page.goto(`${clubs}?q=${encodeURIComponent(tag)}`);
   const clubRow = page.getByRole("row", { name: new RegExp(`Adopt FC ${tag}`) });
-  await expect(clubRow.getByRole("cell").nth(1)).toHaveText("1");
+  await expect(clubRow.getByRole("cell").nth(1)).toHaveText("1", { useInnerText: true });
 });
