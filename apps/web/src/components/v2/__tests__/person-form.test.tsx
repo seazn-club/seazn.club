@@ -81,6 +81,16 @@ describe("PersonForm: the one add-a-person form", () => {
     expect(form().island.tree().some((el) => propsOf(el)["data-testid"] === "new-player-ref"), "adding a player asks for no ID").toBe(false);
   });
 
+  it("the gender choices read as words, the ones a player's page shows; what is stored is unchanged", () => {
+    const options = form().island.tree().filter((el) => el.type === "option");
+    expect(options.map((el) => [propsOf(el).value, textOf([el])])).toEqual([
+      ["", "—"],
+      ["m", "Male"],
+      ["f", "Female"],
+      ["x", "Other"],
+    ]);
+  });
+
   it("a name alone submits the defaults: no dob, no gender, nothing public", () => {
     const f = form();
     f.change(f.name(), { value: "Zoe Ng" });

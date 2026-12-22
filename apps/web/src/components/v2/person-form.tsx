@@ -127,9 +127,9 @@ export function PersonForm({
         <span className="label">{msg("persons.form.gender")}</span>
         <select value={gender} onChange={(e) => setGender(e.target.value)} className="select min-h-11">
           <option value="">—</option>
-          <option value="m">m</option>
-          <option value="f">f</option>
-          <option value="x">x</option>
+          <option value="m">{msg("register.who.gender.m")}</option>
+          <option value="f">{msg("register.who.gender.f")}</option>
+          <option value="x">{msg("register.who.gender.x")}</option>
         </select>
       </label>
       {initial && (
