@@ -36,7 +36,6 @@
 .plt-sub { margin-top: 10px; max-width: 60ch; font-size: 17px; color: #5d5873; }
 .plt-band-night .plt-sub { margin-inline: auto; color: #d9d2f3; }
 .plt-band-night .mkp-btns { justify-content: center; }
-.plt-band-night .mkp-wrap > .mkp-btn { margin-top: 22px; }
 
 /* A clip in its frame. The caption and the Play/Pause button share the row under it, so nothing covers the picture. */
 .plt-clip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; align-items: center; min-width: 0; width: 100%; }

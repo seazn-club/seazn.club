@@ -3,7 +3,7 @@
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PilotClips } from "../pilot-clips";
+import { PilotClips, PilotHeroClip } from "../pilot-clips";
 import { PilotDeal } from "../pilot-parts";
 import { PilotSignupLink } from "../pilot-signup-link";
 
@@ -16,6 +16,19 @@ describe("pilot page parts", () => {
     expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(3);
     expect(html).toContain('src="/one.webp"');
     expect(html).not.toMatch(/autoplay/i);
+  });
+
+  it("the hero's and the stage's Play buttons are each described by their own caption", () => {
+    const labels = { play: "Play", pause: "Pause", list: "Clips" };
+    const html = render(
+      <>
+        <PilotHeroClip video="/h.mp4" poster="/h.webp" width={390} height={844} alt="a" caption="Hero caption" labels={labels} />
+        <PilotClips clips={[{ ...clip("one"), caption: "Stage caption" }]} labels={labels} />
+      </>,
+    );
+    const describedBy = [...html.matchAll(/<button [^>]*aria-describedby="([^"]+)"/g)].map((m) => m[1]!);
+    const captions = describedBy.map((id) => html.split(`<figcaption id="${id}">`)[1]?.split("<")[0]);
+    expect(captions).toEqual(["Hero caption", "Stage caption"]);
   });
 
   it("the sign-up link carries the sport in its campaign", () => {

@@ -4,7 +4,7 @@
 // affiliate kit's player's (affiliate-kit/clip-player.tsx), without the download: a clip shows its poster until the video plays, plays only
 // while it is on screen, and stays still for a visitor who prefers reduced motion until they press Play. It differs in one way: nothing of
 // a video is fetched before it is first played (preload="none"), so it is the first play, not the metadata, that brings the video in.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { PilotFrame } from "@/lib/pilot";
 import "./pilot.css";
 
@@ -52,6 +52,8 @@ function Clip({
   const paused = userPaused ?? reduceMotion;
   const media = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  // The page has two players whose buttons share a name, so each button is described by its own caption.
+  const captionId = useId();
 
   useEffect(() => {
     const node = media.current;
@@ -112,6 +114,7 @@ function Clip({
           type="button"
           className="plt-toggle"
           aria-label={paused ? labels.play : labels.pause}
+          aria-describedby={captionId}
           data-paused={paused || undefined}
           data-testid="pilot-clip-toggle"
           onClick={() => setUserPaused(!paused)}
@@ -121,7 +124,7 @@ function Clip({
           </svg>
         </button>
       )}
-      <figcaption>{clip.caption}</figcaption>
+      <figcaption id={captionId}>{clip.caption}</figcaption>
     </figure>
   );
 }
