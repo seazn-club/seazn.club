@@ -137,6 +137,41 @@ describe.skipIf(!HAS_DB)("listPersonsForConsole: one page of the Directory's Pla
     expect(await read({ clubId: club.id, q: "player" })).toEqual([1, ["Player 007"]]);
   });
 
+  it("names each player's clubs once, in order, and says when there are none", async () => {
+    const { auth } = await seedOrg();
+    const north = await createClub(auth, { name: "Northgate" });
+    const east = await createClub(auth, { name: "Eastfield" });
+    const teams = [
+      await createTeam(auth, { name: "Northgate 1", club_id: north.id }),
+      await createTeam(auth, { name: "Northgate 2", club_id: north.id }),
+      await createTeam(auth, { name: "Eastfield 1", club_id: east.id }),
+      await createTeam(auth, { name: "No club" }),
+    ];
+    const amy = await addPerson(auth.orgId, "Amy");
+    const bob = await addPerson(auth.orgId, "Bob");
+    await addPerson(auth.orgId, "Cat");
+    for (const [i, team] of teams.entries()) {
+      await setTeamSquad(auth, team.id, (i === 3 ? [amy, bob] : [amy]).map((person_id) => ({ person_id, is_captain: false, roles: [] })));
+    }
+    const res = await listPersonsForConsole(auth, ALL);
+    expect(res.items.map((p) => [p.full_name, p.clubs])).toEqual([["Amy", ["Eastfield", "Northgate"]], ["Bob", []], ["Cat", []]]);
+  });
+
+  it("offers only the people a player can be merged with: never themselves, never an official", async () => {
+    const { auth } = await seedOrg();
+    const me = await addPerson(auth.orgId, "Bea Ng");
+    await addPerson(auth.orgId, "Bea Ng", { ref: "TWIN" });
+    await addPerson(auth.orgId, "Bea Ngo");
+    const official = await addPerson(auth.orgId, "Bea Ng", { lane: "official" });
+    await addPerson(auth.orgId, "Bea Referee", { lane: "official" });
+    const found = async (id: string, lane: string) => {
+      const res = await listPersonsForConsole(auth, { ...ALL, q: "bea", mergesWith: { id, lane } });
+      return [res.total, res.items.map((p) => p.external_ref ?? p.full_name)];
+    };
+    expect(await found(me, "player")).toEqual([2, ["TWIN", "Bea Ngo"]]);
+    expect(await found(official, "official")).toEqual([1, ["Bea Referee"]]);
+  });
+
   it("never shows another org's players, whatever is asked", async () => {
     const { auth: mine } = await seedOrg();
     const { auth: theirs } = await seedOrg();
