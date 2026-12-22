@@ -2047,8 +2047,6 @@
   "upgrade.offSale.body": "Il n'est pas possible d'acheter un Event Pass pour cette compétition en ce moment. Ce qui a déjà été acheté n'est pas touché, et les formules ci-dessous restent comparables.",
   "pass.entry.ended.nextBody": "Le pass et son reçu restent attachés à cette compétition. Pro améliore toutes les compétitions de {org}, pas seulement celle-ci, et continue de les améliorer la saison prochaine.",
   "pass.menu.buy": "Event Pass — {price}",
-  "me.console": "Console",
-  "me.eventsYouRun": "Événements que vous organisez",
   "me.tbd": "À déterminer",
   "me.unscheduled": "Non planifié",
   "me.matchPage": "Page du match",

@@ -60,7 +60,7 @@ vi.mock("@/server/usecases/me-lichess", () => ({
 }));
 
 const { default: MePage } = await import("../page");
-const { EDITOR_ROLES } = await import("@/lib/types");
+const { ORG_ROLES } = await import("@/lib/types");
 
 const unescape = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const words = (html: string) => unescape(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
@@ -287,32 +287,39 @@ describe("/me: the header", () => {
   });
 });
 
-describe("/me: the way back for someone who runs events", () => {
-  const LABEL = { en: "Events you run", es: "Eventos que organizas", fr: "Événements que vous organisez", nl: "Evenementen die je organiseert" };
-  const CONSOLE = { en: "Console", es: "Consola", fr: "Console", nl: "Console" };
-  const DICTS = { en, es, fr, nl } as Record<keyof typeof LABEL, Record<string, string>>;
+describe("/me: the switch between Player and App in the top bar", () => {
+  const LABELS = { en: ["Player", "App"], es: ["Jugador", "App"], fr: ["Joueur", "App"], nl: ["Speler", "App"] };
+  const DICTS = { en, es, fr, nl } as Record<keyof typeof LABELS, Record<string, string>>;
   const bar = (html: string) => /<header class="app-gantry">[\s\S]*?<\/header>/.exec(html)?.[0] ?? "";
+  /** The bar's links: where each goes, its words, and whether it is marked as the side you are on. */
+  const sides = (html: string) =>
+    [...bar(html).matchAll(/<a([^>]*)>([\s\S]*?)<\/a>/g)].map((m) => ({
+      href: /href="([^"]*)"/.exec(m[1]!)?.[1],
+      words: words(m[2]!),
+      current: /aria-current="/.test(m[1]!),
+    }));
 
-  it("an editor of the linked organisation reads Events you run, a viewer reads Console: in each language, to the same place", async () => {
-    // The two roles come from the app's own list; a viewer runs nothing there, so the first wording would be untrue.
-    const cases = [...EDITOR_ROLES.map((role) => ({ role: role as string, label: LABEL })), { role: "viewer", label: CONSOLE }];
+  it("every member of an organisation, a viewer too, gets both sides in their language: Player is current, App goes to its home", async () => {
     let checked = 0;
-    for (const { role, label } of cases) {
+    for (const role of ORG_ROLES) {
       h.orgs = [{ id: "o1", slug: "riverside", name: "Riverside", role }];
       for (const locale of ["en", "es", "fr", "nl"] as const) {
         h.locale = locale;
-        const link = /<a[^>]*href="\/o\/riverside"[^>]*>([\s\S]*?)<\/a>/.exec(bar((await render()).html));
-        expect(words(link?.[1] ?? "").replace("← ", ""), `${role} ${locale}`).toBe(label[locale]);
+        const [player, app] = LABELS[locale];
+        expect(sides((await render()).html), `${role} ${locale}`).toEqual([
+          { href: "/me", words: player, current: true },
+          { href: "/o/riverside", words: app, current: false },
+        ]);
         checked++;
       }
     }
     expect(checked).toBe(12);
   });
 
-  it("is not offered to someone in no organisation", async () => {
-    const html = bar((await render()).html);
-    expect(html, "the bar itself is there").toContain("Pat Player");
-    expect(html).not.toContain(LABEL.en);
+  it("someone in no organisation has no other side to go to, so no switch", async () => {
+    const { html } = await render();
+    expect(bar(html), "the bar itself is there").toContain("Pat Player");
+    expect(sides(html)).toEqual([]);
   });
 
   it("every tab is worded in each language", async () => {

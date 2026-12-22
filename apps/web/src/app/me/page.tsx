@@ -9,7 +9,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getActiveOrgId, getCurrentSession, getUserOrgs } from "@/lib/auth";
 import { routes } from "@/lib/routes";
-import { isEditorRole } from "@/lib/types";
 import { lichessFlashKey } from "@/lib/lichess-link";
 import {
   getMySuspensions,
@@ -34,6 +33,7 @@ import { listMyQuickMatches } from "@/server/usecases/quick-match-home";
 import { lichessConfigured } from "@/lib/oauth";
 import { myLichessLink } from "@/server/usecases/me-lichess";
 import { LogoutButton } from "@/components/logout-button";
+import { PlayerAppSwitch } from "@/components/player-app-switch";
 import { RunYourOwnCta } from "@/components/run-your-own-cta";
 import { ViewerTzProvider } from "@/components/client-time";
 import { resolveLocale } from "@/lib/resolve-locale";
@@ -152,7 +152,7 @@ export default async function MePage({
     <ViewerTzProvider tz={user.timezone}>
       <DictProvider dict={ui} locale={locale}>
       <header className="app-gantry">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
+        <div className="mx-auto flex h-14 max-w-3xl items-center gap-3 px-4">
           {/* Same brand mark as the console gantry (nav.tsx) — the player
               home is the same product, not a text-only cousin. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -163,7 +163,7 @@ export default async function MePage({
               scrolled sideways. Both are decorative here — the eyebrow
               re-states the page you are on, and your own name on your own
               page tells you nothing — so they step aside below `sm` and the
-              two real controls (events you run, sign out) keep their room.
+              two real controls (the switch, sign out) keep their room.
               Nothing changes at or above 640px.
 
               `sr-only`, not `hidden`: both are still announced to a screen
@@ -174,15 +174,16 @@ export default async function MePage({
           </span>
           <div className="flex-1" />
           {activeOrg && (
-            <Link
-              href={routes.orgHome(activeOrg.slug)}
-              // A viewer runs no events there, so for them it stays "Console".
-              // The words wrap where the row is narrow: at 320 the longer languages take two lines, and nothing is pushed off.
-              className="inline-flex min-h-11 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium leading-tight text-cream/70 transition-colors hover:bg-cream/10 hover:text-cream"
-            >
-              <span aria-hidden>←</span>
-              <span className="min-w-0 text-balance">{t(ui, isEditorRole(activeOrg.role) ? "me.eventsYouRun" : "me.console")}</span>
-            </Link>
+            <PlayerAppSwitch
+              current="player"
+              playerHref={routes.me()}
+              appHref={routes.orgHome(activeOrg.slug)}
+              labels={{
+                label: t(dict, "nav.switch.label"),
+                player: t(dict, "nav.switch.player"),
+                app: t(dict, "nav.switch.app"),
+              }}
+            />
           )}
           <span className="sr-only text-xs text-cream/60 sm:not-sr-only sm:inline">
             {user.display_name}

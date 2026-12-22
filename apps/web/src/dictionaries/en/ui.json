@@ -2047,8 +2047,6 @@
   "upgrade.offSale.body": "An Event Pass cannot be bought for this competition at the moment. Anything already bought is unaffected, and the plans below can still be compared.",
   "pass.entry.ended.nextBody": "The pass and its receipt stay on this competition. Pro raises every competition in {org}, not just this one — and keeps raising them next season.",
   "pass.menu.buy": "Event Pass — {price}",
-  "me.console": "Console",
-  "me.eventsYouRun": "Events you run",
   "me.tbd": "TBD",
   "me.unscheduled": "Unscheduled",
   "me.matchPage": "Match page",
