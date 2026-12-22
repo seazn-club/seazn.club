@@ -100,7 +100,7 @@ describe("the question", () => {
 
     const elected = draw({ start: startOf({ asking: true, wonBy: "H" }) });
     expect(elected.by("phone-start-about").map(textOf)).toEqual([LONG]);
-    expect(elected.by("phone-start-answer").map(textOf)).toEqual([en["toss.bat"], en["toss.bowl"]]);
+    expect(elected.by("phone-start-answer").map(textOf)).toEqual(["Bat", "Bowl"]);
     expect(elected.guardKey(), "a quick double on a team must not also choose bat or bowl").not.toBe(won.guardKey());
     expect(won.guardKey()).not.toBe(draw().guardKey());
   });

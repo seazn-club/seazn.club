@@ -257,8 +257,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
             <div data-role="v3-recording">{props.recording}</div>
             {props.menu}
             {/* The bar above stays in reach, and its Close may leave the pad. */}
-            <button type="button" onClick={close} className={`${DAY_ROW_CLASS} border-dashed border-slate-300 text-slate-600`}>
-              {t("console.phone.hideDetails")}
+            <button type="button" aria-label={t("console.phone.closeDetails")} onClick={close} className={`${DAY_ROW_CLASS} border-dashed border-slate-300 text-slate-600`}>
+              {t("pad.recording.close")}
             </button>
           </div>
         ),

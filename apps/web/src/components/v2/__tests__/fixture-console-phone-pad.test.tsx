@@ -173,7 +173,7 @@ describe("closed, on a phone", () => {
     server.outcome = { kind: "win", winner: "H" };
     const page = open();
     expect(page.island.tree().some((el) => propsOf(el)["data-testid"] === "console-decided-line")).toBe(true);
-    expect(page.door()).toMatchObject({ score: HEADLINE });
+    expect(page.door()).toMatchObject({ score: HEADLINE, label: "View score" });
     view.open = true;
     page.again();
     expect(page.phone()).toMatchObject({ open: true });

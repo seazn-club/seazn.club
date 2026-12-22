@@ -47,6 +47,8 @@ function electedKey(value: string): MessageKey {
   throw new Error(`cricket toss: no vocabulary key for elected="${value}"`);
 }
 
+const PHONE_LABEL: Readonly<Record<string, MessageKey>> = { bat: "pad.phone.toss.bat", bowl: "pad.phone.toss.bowl" };
+
 /** "Bat or bowl?": the engine's own elections, in its order, each setting the toss's `elected`. */
 export function cricketTossElectedQuestion(t: TFn): DockSpec {
   return {
@@ -54,6 +56,7 @@ export function cricketTossElectedQuestion(t: TFn): DockSpec {
     chips: cricketPadRules.tossElections.map((id) => ({
       id,
       label: electedKey(id),
+      phoneLabel: PHONE_LABEL[id],
       mutate: (payload: Record<string, unknown>) => ({ ...payload, elected: id }),
     })),
     requires: "elected",

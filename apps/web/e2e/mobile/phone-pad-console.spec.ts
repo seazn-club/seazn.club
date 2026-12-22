@@ -122,7 +122,7 @@ test("open, start, score, Back: the page is back with the ball in it; a reload k
   await expect(frame(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/pad=open/);
   await expect(door(page)).toHaveText("Score");
-  await expect(page.locator('[data-role="phone-unsent"]'), "the page says that a tap waits").toHaveText("1 queued");
+  await expect(page.locator('[data-role="phone-unsent"]'), "the page says that a tap waits").toHaveText("1 waiting to send");
   letGo();
   await expect.poll(() => balls(request, fixtureId), { timeout: LANDS_MS }).toEqual([1]);
   await expect(page.locator('[data-role="phone-pad-score"]')).toContainText("1/0", { timeout: 20_000 });

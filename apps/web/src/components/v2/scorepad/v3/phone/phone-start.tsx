@@ -128,7 +128,7 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
                       }}
                       className={`flex min-h-20 w-full min-w-0 flex-1 items-center justify-center rounded-xl border-[1.5px] border-phone-led px-3.5 text-center font-phone text-[30px] font-bold leading-[1.1] transition-colors ${chosen ? "bg-phone-led text-phone-ground" : "active:enabled:bg-phone-press disabled:opacity-40"}`}
                     >
-                      <span className="line-clamp-3 min-w-0 wrap-anywhere">{chip.labelText ?? t(chip.label)}</span>
+                      <span className="line-clamp-3 min-w-0 wrap-anywhere">{chip.labelText ?? t(chip.phoneLabel ?? chip.label)}</span>
                     </button>
                   );
                 })}

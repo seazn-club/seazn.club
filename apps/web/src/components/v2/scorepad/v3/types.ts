@@ -371,6 +371,8 @@ export interface DockChip {
    * chips) renders identically with zero change.
    */
   labelText?: string;
+  /** A shorter key for the phone's own screen, where the question stands right above the answer. Everywhere else `label` is read. */
+  phoneLabel?: string;
   /**
    * R3/football — what KIND of answer this chip gives, which the chassis
    * renders as a shape rather than a colour.

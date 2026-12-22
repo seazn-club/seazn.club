@@ -12,7 +12,7 @@ You score cricket one delivery at a time. The striker, non-striker and bowler st
 
 ## On a phone
 
-On a phone, cricket has a pad of its own that fills the screen. A [scoring link](/help/scoring/device-links) opens on it. On the match page, press **Start match**, or **Score** once the match is under way, to open it, and **Close** to go back to the page.
+On a phone, cricket has a pad of its own that fills the screen. A [scoring link](/help/scoring/device-links) opens on it. On the match page, press **Start match**, or **Score** once the match is under way, to open it, and **Close** to go back to the page. When the match is over the button is **View score**.
 
 1. **Start match** asks **Who won the toss?** and then **Bat or bowl?**. Press **Start without the toss** to skip both.
 2. The pad asks who opens. The first two names in the lineup are marked: press **Confirm**, or choose others first. Then it asks who bowls first.

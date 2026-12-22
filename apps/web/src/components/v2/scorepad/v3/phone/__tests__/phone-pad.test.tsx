@@ -298,7 +298,7 @@ describe("sheets", () => {
     expect(sheet).toContain('data-role="v3-activity"');
     expect(sheet).toContain('data-role="v3-recording"');
     expect(sheet).toContain("Page extra");
-    expect(sheet, "not the Close of the bar, which leaves the pad").toMatch(new RegExp(`>${en("console.phone.hideDetails")}</button>`));
+    expect(sheet, "not the Close of the bar, which leaves the pad").toMatch(/aria-label="Close match details"[^>]*>Close<\/button>/);
     expect(allDisabled(pad.html())).toBe(true);
   });
 
@@ -509,7 +509,7 @@ describe("the host's branch", () => {
     const status = pad().sync.label;
     island.rerender(closed);
     expect(island.tree().map((el) => [propsOf(el)["data-role"], textOf(el)])).toEqual([["phone-unsent", status]]);
-    expect(status, "the pad's own words").toBe(en("scorepad.queue.pending", { count: 1 }));
+    expect(status, "the pad's own words").toBe("1 waiting to send");
     island.rerender(props);
     expect(section(html(), "phone-last")).toBe(line);
   });

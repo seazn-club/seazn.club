@@ -2332,7 +2332,7 @@ export function FixtureConsole({
               <PhonePadDoor
                 sportKey={sport.key}
                 score={started && !suppressHeadline ? (summary?.headline ?? null) : null}
-                label={msg(started ? "runsheet.action.score" : "score.startMatch")}
+                label={msg(!started ? "score.startMatch" : decided ? "console.phone.viewScore" : "runsheet.action.score")}
                 onOpen={pad.openPad}
                 buttonRef={doorRef}
               />
