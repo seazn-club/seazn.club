@@ -23,7 +23,8 @@ The players are already in the room with their cameras on, so Seazn should creat
 
 ## The rules
 
-1. **When.** The stage is a knockout of any kind, the division plays online, and the game was drawn by any method.
+1. **When.** The stage is a knockout of any kind, the division plays online, and the game was drawn by any method, including
+   the organiser entering "Draw" for a game played on Lichess.
 2. **Which games.** One setting per online knockout stage, "Extra games after a draw":
    - Two games: 5+3, then 3+2 (default)
    - One game: 3+2
@@ -37,9 +38,12 @@ The players are already in the room with their cameras on, so Seazn should creat
 7. **Won** (including on time or by resignation): the winner goes through.
 8. **Drawn again:** the next game in the setting, with a new 5 minutes. After the last one the organiser decides.
 9. **The organiser** can press "Stop and pick who goes through" at any point before the tie-break is decided. A game being
-   played is ended first, by the existing organiser end-game path.
+   played is ended by the existing organiser end-game path: the pick is recorded first, then Lichess is told.
 10. **Lichess refuses** a game (link revoked, player busy, outcome unknown): the board is held with today's reasons.
 11. **Price.** Extra games are included. No credits are charged (owner ruling in the credits design, 2026-11-23).
+
+12. **Words.** New text says "wins the match", never "goes through", because a final has no next round. A player who wins
+   the extra games reads "You won the tie-break." (owner, 2026-12-22).
 
 ## Approaches
 
@@ -57,7 +61,8 @@ The players are already in the room with their cameras on, so Seazn should creat
 - New table `fixture_external_games`: one row per finished game of a board, (fixture, game_no) unique, with the Lichess
   game id, clock, White's side, moves, clocks, how it ended, and its start and end.
 - The setting is stored on the stage on our side, not in the engine config. An online stage's rung list follows it:
-  `["blitz"]` for one or two games, `[]` for none, because both clocks are blitz.
+  `["blitz"]` for every setting, because both clocks are blitz. "None" stores it too, so that the engine waits in its
+  tie-break and the organiser picks on Match Day (owner, 2026-12-22).
 
 **Drawn game to next game**, in one transaction, guarded on the Lichess game id so that it happens once:
 1. The draw is written to the engine as today. The engine moves to its tie-break phase.

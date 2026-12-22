@@ -36,15 +36,13 @@
 
 ## For the owner
 
-Decisions. The plan builds what "What the plan builds" says until you answer.
+Answered 2026-12-22. These are decisions; every task follows them.
 
-| # | What the plan builds | The question | Recommendation |
-|---|---|---|---|
-| 1 | "None: I decide" stores an empty rung list `[]`, as the spec says. The engine then books a plain draw, our board closes, the camera rooms end, and the pick is made on the match page ("needs a decision"), not in Match Day | Should the pick stay in Match Day, as it does today for these boards? | Yes: store `["blitz"]` for None too, so the engine waits in its tie-break and Match Day keeps "Pick who goes through". One value in Task 3 |
-| 2 | "Stop and pick" records your pick first and then ends the Lichess game, which is how today's end-game path works. The spec says the game is ended first | Is today's order fine? | Yes. If Lichess does not answer, your decision still stands |
-| 3 | The organiser's own "Draw" on a game that was played on Lichess also starts the extra games, reading "drawn by any method" literally | Right reading? | Yes |
-| 4 | The approved words "goes through" also show in a final, where nobody goes through | Use "wins the match" in those lines? | Yes, for every round. Task 4 only |
-| 5 | The mockup's "You're in the final" needs the name of the next round, which the room does not have. The plan shows "You won the tie-break." | Enough? | Yes for this version |
+1. "None: I decide" stores `["blitz"]` like the other settings, so the engine waits in its tie-break and the pick stays on Match Day.
+2. "Stop and pick" records the pick first, then ends the Lichess game (today's order).
+3. The organiser's own "Draw" on a game that was played on Lichess also starts the extra games.
+4. New text says "wins the match", never "goes through", in every round. A task that finds an approved line saying "goes through" uses the Text table instead.
+5. The player who wins reads "You won the tie-break." The room does not name the next round.
 
 Things to know.
 
@@ -152,7 +150,7 @@ Both ready but no game 5 minutes after `ready_by` (Lichess down): the board is h
 
 ## Text (Task 4 owns all of it)
 
-`{name}` is a first name. Reuse `externalPlay.settle.goesThrough`, `method.*`, `externalPlay.room.backToFixture` and the "Creating" card as they are.
+`{name}` is a first name. Reuse `method.*`, `externalPlay.room.backToFixture` and the "Creating" card as they are.
 
 | Key | English |
 |---|---|
@@ -161,27 +159,27 @@ Both ready but no game 5 minutes after `ready_by` (Lichess down): the board is h
 | `externalPlay.extra.lead` | A knockout needs a winner. Stay here, there is no new check-in. |
 | `externalPlay.extra.clock` / `.white` / `.black` | Clock {clock} / You play White / You play Black |
 | `externalPlay.extra.ready` | I'm ready |
-| `externalPlay.extra.pressWithin` | Press it within {time}. If only one of you is ready by then, that player goes through. |
+| `externalPlay.extra.pressWithin` | Press it within {time}. If only one of you is ready by then, that player wins the match. |
 | `externalPlay.extra.waiting` | You're ready. Waiting for {name}. |
-| `externalPlay.extra.waitingLead` | The game starts as soon as {name} is ready. If {name} isn't ready in {time}, you go through. |
+| `externalPlay.extra.waitingLead` | The game starts as soon as {name} is ready. If {name} isn't ready in {time}, you win the match. |
 | `externalPlay.extra.you` / `.isReady` / `.notReady` | {name} (you) / Ready / Not ready yet |
 | `externalPlay.extra.timeUp` | Time is up. One moment. |
 | `externalPlay.extra.playing` | Extra game {n} of {total} |
-| `externalPlay.extra.playingLead` / `.playingLeadAgain` | Game 1 was a draw. Win this one and you go through. / The games so far were drawn. Win this one and you go through. |
+| `externalPlay.extra.playingLead` / `.playingLeadAgain` | Game 1 was a draw. Win this one and you win the match. / The games so far were drawn. Win this one and you win the match. |
 | `externalPlay.extra.won` / `.lost` | You won the tie-break. / {name} won the tie-break. |
-| `externalPlay.extra.wonReady` / `.lostReady` | {name} wasn't ready in time. You go through. / You weren't ready in time. {name} goes through. |
-| `externalPlay.extra.allDrawn` / `.noneReady` | All the games were drawn. The organiser decides who goes through. / Nobody was ready in time. The organiser decides who goes through. |
+| `externalPlay.extra.wonReady` / `.lostReady` | {name} wasn't ready in time. You win the match. / You weren't ready in time. {name} wins the match. |
+| `externalPlay.extra.allDrawn` / `.noneReady` | All the games were drawn. The organiser decides who wins the match. / Nobody was ready in time. The organiser decides who wins the match. |
 | `externalPlay.extra.game1` / `.gameN` / `.youWon` / `.youLost` | Game 1 / Extra game {n} / You won / You lost |
 | `matchDay.extra.word` | Tie-break |
 | `matchDay.extra.notReady` | Not ready yet, {time} left |
 | `matchDay.extra.white` / `.notStarted` | {name} White / Not started |
-| `matchDay.extra.stop` / `.stopNote` | Stop and pick who goes through / Nothing to do unless you want to step in. |
+| `matchDay.extra.stop` / `.stopNote` | Stop and pick who wins / Nothing to do unless you want to step in. |
 | `matchDay.extra.stopPlaying` | The game being played will be ended. |
-| `matchDay.extra.allDrawn` / `.noneReady` | All the games were drawn. Pick who goes through. / Nobody was ready in time. Pick who goes through. |
-| `externalPlay.watch.extra.won` / `.wentThrough` | {name} won the tie-break / {name} went through: {other} wasn't ready in time |
+| `matchDay.extra.allDrawn` / `.noneReady` | All the games were drawn. Pick who wins. / Nobody was ready in time. Pick who wins. |
+| `externalPlay.watch.extra.won` / `.wentThrough` | {name} won the tie-break / {name} won the match: {other} wasn't ready in time |
 | `externalPlay.watch.extra.waiting` | Tie-break: the next game starts when both players are ready. |
 | `stages.extraGames.label` | Extra games after a draw |
-| `stages.extraGames.two` / `.one` / `.none` | Two games: 5+3, then 3+2 / One game: 3+2 / None: I decide who goes through |
+| `stages.extraGames.two` / `.one` / `.none` | Two games: 5+3, then 3+2 / One game: 3+2 / None: I decide who wins |
 | `stages.extraGames.hint` | Seazn creates each game in the same room and swaps colours. If they are all drawn, you decide. |
 
 ## New files
@@ -346,7 +344,7 @@ expect(await bridgeOf(id)).toMatchObject({ game_no: 2, status: "pending", ready_
 
 Decisions:
 - **Written at create, never assumed on read**, like `bracketReset`: `withExtraGamesDefault` in `validatedStageConfig` stores `"two"` for a new stage of an online division whose kind may not end level (`forbidsLevelResult`). No backfill.
-- **The engine follows it.** `stageScopedCfgOf` overlays `tiebreakRungs`: `["blitz"]` for two and one, `[]` for none (owner question 1 changes this one value). It wins over a stored list and a preset. The mapping literal lives in that file, which may import only engine barrels (`tools/matrix/__tests__/boundary.test.ts`); correct the comment that says nothing at the top level is read.
+- **The engine follows it.** `stageScopedCfgOf` overlays `tiebreakRungs`: `["blitz"]` for all three settings, none included (owner, 2026-12-22). It wins over a stored list and a preset. The mapping literal lives in that file, which may import only engine barrels (`tools/matrix/__tests__/boundary.test.ts`); correct the comment that says nothing at the top level is read.
 - **Refusals.** `extraGames` on an over-the-board division, or on a kind that may end level, and `rules.tiebreakRungs` in a PUT on an online stage: `RULE_NOT_SETTABLE`, with `reason: "online_division"` for the last. Do not add `tiebreakRungs` to `divisionOnlyStageKeys`: that list is re-asked over stored rules and would refuse stages that already hold one.
 - The lock is today's: 409 `STAGE_FORMAT_LOCKED` after the stage's first score, even if it is voided. So a clock cannot change during a tie-break.
 
