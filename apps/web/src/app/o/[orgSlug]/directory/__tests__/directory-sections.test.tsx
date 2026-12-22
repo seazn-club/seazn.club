@@ -21,8 +21,8 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/server/usecases/persons", () => ({ listPersonsForConsole: async () => ({ items: [], total: 0, page: 1, pages: 1 }) }));
 vi.mock("@/server/usecases/person-duplicates", () => ({ countDuplicateCandidates: m.count }));
-vi.mock("@/server/usecases/clubs", () => ({ listClubs: async () => [], listClubsWithMeta: async () => [] }));
-vi.mock("@/server/usecases/teams", () => ({ listTeams: async () => [] }));
+vi.mock("@/server/usecases/clubs", () => ({ listClubs: async () => [] }));
+vi.mock("@/server/usecases/clubs-teams-list", () => ({ listClubsForConsole: async () => ({ items: [], total: 0, page: 1, pages: 1 }) }));
 vi.mock("@/server/usecases/officials", () => ({ listOfficialsForConsole: async () => [] }));
 vi.mock("@/server/usecases/venues", () => ({ listVenues: async () => [] }));
 // Client islands → identifiable markers.

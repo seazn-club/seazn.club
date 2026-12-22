@@ -1,14 +1,17 @@
 export const dynamic = "force-dynamic";
-// The Directory's clubs and teams: parent clubs that group teams across divisions (Jul3/01).
+// The Directory's clubs and teams, a page at a time: clubs, every team, or the teams in no club, as the address says (lib/clubs-list.ts).
 import { ClubsTeamsList } from "@/components/v2/clubs-teams-list";
+import { clubsQueryOf } from "@/lib/clubs-list";
 import { orgPlanKey } from "@/lib/entitlements";
 import { getDictionary, t } from "@/lib/i18n";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { searchOf } from "@/lib/routes";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
 import { requireOrgPage } from "@/server/page-auth";
-import { listClubsWithMeta } from "@/server/usecases/clubs";
-import { listTeams } from "@/server/usecases/teams";
+import { listClubs } from "@/server/usecases/clubs";
+import { hasClubsOrTeams, listClubsForConsole, listTeamsForConsole } from "@/server/usecases/clubs-teams-list";
+
+const NONE = { items: [] };
 
 export default async function DirectoryClubsPage({
   params,
@@ -22,30 +25,40 @@ export default async function DirectoryClubsPage({
   const { auth, canEdit } = await requireOrgPage(orgSlug, { tail: "/directory/clubs", search: searchOf(sp) });
   const ui = await getDictionary(await resolveLocale(), "ui");
   const viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
-  const [clubs, teams] = await Promise.all([listClubsWithMeta(auth), listTeams(auth)]);
-  const storageBase = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/storage/v1/object/public/assets`;
+  const { show, ...asked } = clubsQueryOf(sp);
+  const ofClubs = show === "clubs";
+  const [clubs, teams, joinable] = await Promise.all([
+    ofClubs ? listClubsForConsole(auth, asked) : null,
+    ofClubs ? null : listTeamsForConsole(auth, { ...asked, unattached: show === "unattached" }),
+    canEdit && !ofClubs ? listClubs(auth) : [],
+  ]);
+  const { total, page, pages } = (clubs ?? teams)!;
+  const nothingYet = total === 0 && asked.q === "" && !(await hasClubsOrTeams(auth));
   return (
     <div className="space-y-4">
       <p className="max-w-xl text-sm text-slate-500">{t(ui, "directory.clubs.desc")}</p>
       <ClubsTeamsList
-        clubs={clubs.map((c) => ({
+        clubs={(clubs ?? NONE).items.map((c) => ({
           id: c.id,
           name: c.name,
           short_name: c.short_name,
           logo_path: c.logo_path,
-          slug: c.slug,
           team_count: c.team_count,
           primary_contact: c.primary_contact,
         }))}
-        teams={teams.map((t) => ({
-          id: t.id,
-          name: t.name,
-          club_id: t.club_id,
-          logo_path: t.logo_path,
+        teams={(teams ?? NONE).items.map((team) => ({
+          id: team.id,
+          name: team.name,
+          short_name: team.short_name,
+          club: team.club_id === null ? null : { id: team.club_id, name: team.club_name! },
+          logo_path: team.logo_path,
+          squad_count: team.squad_count,
         }))}
-        storageBase={storageBase}
+        joinable={joinable.map((c) => ({ id: c.id, name: c.name }))}
+        storageBase={`${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/storage/v1/object/public/assets`}
         canEdit={canEdit}
         viewerPlan={viewerPlan}
+        list={{ orgSlug, query: { ...asked, show, page }, total, pages, nothingYet }}
       />
     </div>
   );

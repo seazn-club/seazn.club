@@ -36,9 +36,10 @@ function tokensOfElementSaying(markup: string, text: string): string[] | null {
 
 const dict = en as Record<string, string>;
 const NOBODY = { orgSlug: "riverside", query: { q: "", club: "", added: false, page: 1, per: 25 }, total: 0, pages: 1, clubs: [] };
+const NO_CLUBS = { orgSlug: "riverside", query: { q: "", show: "clubs", page: 1, per: 25 }, total: 0, pages: 1, nothingYet: true } as const;
 const EMPTY_STATES: [string, string, () => string][] = [
   ["Players", dict["persons.empty"]!, () => html(<PersonsPanel persons={[]} storageBase="" canEdit list={NOBODY} />)],
-  ["Clubs and teams", dict["clubs.list.invite"]!, () => html(<ClubsTeamsList clubs={[]} teams={[]} storageBase="" canEdit viewerPlan="community" />)],
+  ["Clubs and teams", dict["clubs.list.invite"]!, () => html(<ClubsTeamsList clubs={[]} teams={[]} joinable={[]} storageBase="" canEdit viewerPlan="community" list={NO_CLUBS} />)],
   ["Officials", dict["officials.empty"]!, () => html(<OfficialsDirectoryPanel officials={[]} canEdit rolesMultiAllowed viewerPlan="community" />)],
   ["Venues", dict["venues.empty"]!, () => html(<VenuesPanel venues={[]} orgId="00000000-0000-4000-8000-000000000000" orgSlug="riverside" canEdit />)],
 ];
