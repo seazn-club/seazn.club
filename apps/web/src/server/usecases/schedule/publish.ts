@@ -24,6 +24,7 @@ import {
   refuseFormatTooSmall,
   refuseSwissRoundsAboveMaxAtStart,
 } from "../stages";
+import type { GenerateOptions } from "../stages";
 import type { Tx } from "./types";
 import { MS_PER_MIN, ms, iso, roundToMinute } from "./helpers";
 import { afterScheduleWrite } from "./after-write";
@@ -265,6 +266,94 @@ export async function startDivision(
   divisionId: string,
   input: StartDivisionRequest = {},
 ): Promise<StartDivisionOut> {
+  const pre = await planStart(auth, divisionId);
+  if (pre.status === "active") {
+    return { division_id: divisionId, status: "active", started: false, generated: 0 };
+  }
+
+  // Quick-start: generate outside the status transaction (the generator takes
+  // its own division lock). R10e: unpublished — this start publishes ONE write
+  // below, naming every fixture of the division, the generated ones included.
+  let generated = 0;
+  if (pre.draw) {
+    const outcome = await generateStageFixturesUnpublished(auth, pre.firstStage.id, pre.draw);
+    generated = outcome.created;
+  }
+
+  const out = await withTenant(auth.orgId, (tx) =>
+    startDivisionInTx(tx, auth, divisionId, pre.firstStage.id, input, { frozenDrift: pre.frozenDrift }),
+  );
+  afterScheduleWrite(divisionId, pre.competition_id, "start", out.fixtureIds);
+  // Review m2: the unfrozen branch's Generate revalidates the stage; so does the frozen one, once its write has committed.
+  if (pre.frozenDrift && out.started) await fireStageRevalidate(auth.orgId, pre.firstStage.id);
+  // Outside the transaction, mirroring the competition PATCH's own lifecycle
+  // block (competitions.ts) — analytics never rolls back the write it rides
+  // on. Routed through `competitionLifecycleEvent` rather than naming the
+  // event here so the two callers cannot drift: a status change without its
+  // event would leave the column looking maintained while the signal stayed
+  // missing.
+  if (out.competitionPromoted) {
+    const lifecycleEvent = competitionLifecycleEvent("live");
+    if (lifecycleEvent) {
+      await captureServer({
+        event: lifecycleEvent,
+        distinctId: auth.userId ?? `org:${auth.orgId}`,
+        orgId: auth.orgId,
+        properties: { competition_id: pre.competition_id },
+      });
+    }
+  }
+  return { division_id: divisionId, status: "active", started: out.started, generated };
+}
+
+/** Thrown inside the rehearsal's transaction once its last check has passed, so everything it wrote rolls back. */
+class StartRehearsed extends Error {}
+
+/**
+ * Start competition (owner-approved 2026-12-22): would `startDivision` start this division right now? Answers
+ * `alreadyStarted` for an active one, resolves for one it would start, and THROWS what it would be refused with — the
+ * same error, the same code — for one it would not. Writes nothing.
+ *
+ * Not a second copy of Start's checks: it runs Start's own — the pre-flight (`planStart`), the draw Start would make on
+ * the way (`generateStageFixturesTx`, the in-transaction body of the Generate `startDivision` calls) and the status
+ * transaction with the publish gate (`startDivisionInTx`) — on ONE transaction it then rolls back. What it skips is
+ * what follows a commit (refold, revalidate, push, analytics) and the Generate's own pre-flight, whose refusals for a
+ * division's FIRST stage Start's pre-flight has already made (the frozen board, `refuseFormatTooSmall`); its sealed-setup
+ * read serves only a redraw, which Start refuses in place (`inPlaceOnly`) before reading it.
+ */
+export async function rehearseStartDivision(
+  auth: AuthCtx,
+  divisionId: string,
+  input: StartDivisionRequest = {},
+): Promise<{ alreadyStarted: boolean }> {
+  const pre = await planStart(auth, divisionId);
+  if (pre.status === "active") return { alreadyStarted: true };
+  try {
+    await withTenant(auth.orgId, async (tx) => {
+      if (pre.draw) await generateStageFixturesTx(tx, auth, pre.firstStage.id, pre.draw);
+      await startDivisionInTx(tx, auth, divisionId, pre.firstStage.id, input, { frozenDrift: pre.frozenDrift });
+      throw new StartRehearsed();
+    });
+  } catch (err) {
+    if (!(err instanceof StartRehearsed)) throw err;
+  }
+  return { alreadyStarted: false };
+}
+
+/** What Start decides before its first write, and refuses there. */
+interface StartPlan {
+  status: string;
+  competition_id: string;
+  firstStage: { id: string; n: number; roster_drift: boolean };
+  /** The Generate Start makes on the way (null: none) — the first draw of an empty first stage, or the in-place reconcile
+   *  of a root knockout whose first round no longer matches the field. */
+  draw: GenerateOptions | null;
+  /** A frozen board with a drifted root knockout: its reconcile runs inside the status transaction (W4 app B, Task 20). */
+  frozenDrift: boolean;
+}
+
+/** `startDivision`'s pre-flight, shared with `rehearseStartDivision` so the two judge a division by one code path. */
+async function planStart(auth: AuthCtx, divisionId: string): Promise<StartPlan> {
   // Resolved BEFORE the transaction: the lookup queries the POOLED `sql` proxy
   // (`getLimit`), and `withTenant` pins a pooled connection for its whole
   // callback — see entitlement-freeze.ts. The set is keyed on the ORG, so it
@@ -317,13 +406,12 @@ export async function startDivision(
     // make on the way through.
     return { ...division, firstStage, scheduleFrozen: (await divisionLockState(tx, divisionId)).frozen };
   });
+  // An active division's Start is a no-op, never refused: nothing below is decided for it.
   if (pre.status === "active") {
-    return { division_id: divisionId, status: "active", started: false, generated: 0 };
+    return { status: pre.status, competition_id: pre.competition_id, firstStage: pre.firstStage, draw: null, frozenDrift: false };
   }
 
-  // Quick-start: generate outside the status transaction (the generator takes
-  // its own division lock).
-  let generated = 0;
+  let draw: GenerateOptions | null = null;
   if (pre.firstStage.n === 0) {
     // A start that GENERATES a stage's fixtures is creating the timetable, not
     // merely opening scoring on one — the widest schedule write in this
@@ -334,10 +422,7 @@ export async function startDivision(
     if (pre.scheduleFrozen) {
       throw new HttpError(422, SCHEDULE_LOCKED_MESSAGE, SCHEDULE_LOCKED_CODE);
     }
-    // R10e: unpublished — this start publishes ONE write below, naming every
-    // fixture of the division, the generated ones included.
-    const outcome = await generateStageFixturesUnpublished(auth, pre.firstStage.id);
-    generated = outcome.created;
+    draw = {};
   } else if (pre.firstStage.roster_drift && !pre.scheduleFrozen) {
     // W4 B2 fix round 1 (G1): a pre-Start withdrawal is a status flip only (withdrawal.ts) and an arrival seats nobody,
     // so a root knockout drawn before them still names a withdrawn player on a match, or leaves a newcomer out. Start is
@@ -347,37 +432,12 @@ export async function startDivision(
     // name, KO_START_NEEDS_UPDATE_DRAW, and the start with it, before any write: the redraw is Update draw's, whose notice
     // says what moved. So Start deletes no fixture, and its one publish below names every fixture there is. A frozen
     // board is handled by the frozen branch below.
-    const outcome = await generateStageFixturesUnpublished(auth, pre.firstStage.id, { inPlaceOnly: true });
-    generated = outcome.created;
+    draw = { inPlaceOnly: true };
   }
   // W4 app B, Task 20 (C27; PO ruling, logged): a FROZEN board with a drifted root knockout - the reconcile runs INSIDE the status
   // transaction below (review I1), so a Start refused anywhere after it leaves no waiting mark and no seat change behind.
   const frozenDrift = pre.firstStage.n > 0 && pre.firstStage.roster_drift && pre.scheduleFrozen;
-
-  const out = await withTenant(auth.orgId, (tx) =>
-    startDivisionInTx(tx, auth, divisionId, pre.firstStage.id, input, { frozenDrift }),
-  );
-  afterScheduleWrite(divisionId, pre.competition_id, "start", out.fixtureIds);
-  // Review m2: the unfrozen branch's Generate revalidates the stage; so does the frozen one, once its write has committed.
-  if (frozenDrift && out.started) await fireStageRevalidate(auth.orgId, pre.firstStage.id);
-  // Outside the transaction, mirroring the competition PATCH's own lifecycle
-  // block (competitions.ts) — analytics never rolls back the write it rides
-  // on. Routed through `competitionLifecycleEvent` rather than naming the
-  // event here so the two callers cannot drift: a status change without its
-  // event would leave the column looking maintained while the signal stayed
-  // missing.
-  if (out.competitionPromoted) {
-    const lifecycleEvent = competitionLifecycleEvent("live");
-    if (lifecycleEvent) {
-      await captureServer({
-        event: lifecycleEvent,
-        distinctId: auth.userId ?? `org:${auth.orgId}`,
-        orgId: auth.orgId,
-        properties: { competition_id: pre.competition_id },
-      });
-    }
-  }
-  return { division_id: divisionId, status: "active", started: out.started, generated };
+  return { status: pre.status, competition_id: pre.competition_id, firstStage: pre.firstStage, draw, frozenDrift };
 }
 
 /**

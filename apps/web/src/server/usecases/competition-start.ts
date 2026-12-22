@@ -1,0 +1,171 @@
+import "server-only";
+// Start competition (owner-approved 2026-12-22): start every READY division of a competition in one action.
+//
+// The organiser's problem: a competition with eight divisions is eight visits to eight division pages to press Start
+// eight times on the morning of the event. The sibling of `competition-schedule-publish.ts`, and shaped by the same
+// decisions:
+//
+//  1. BEST EFFORT, NOT ALL-OR-NOTHING (owner). Each division starts through its own `startDivision` call, in its own
+//     transactions, so one refused division leaves the others started. Starting is independent per division: it moves one
+//     division's status and appends one division's ledger events. The competition moves published -> live with the first
+//     division that starts (`startDivision`'s own narrow promotion; a draft stays a draft), never otherwise.
+//  2. A BLOCKED DIVISION IS NEVER TOUCHED. Every candidate is rehearsed first (`rehearseStartDivision`: Start's own checks
+//     on a transaction it rolls back), and only a division the rehearsal passes is started. Without it, a refused Start
+//     could still leave the first stage drawn (its quick-start Generate commits before the status transaction judges the
+//     board). No check is skipped or worked around: no warning is acknowledged for the organiser, and a division Start
+//     refuses is listed with the refusal its own /start answers with (`errorEnvelopeOf`), so the client words it with the
+//     same helpers and links to the division page, where each refusal has its own way through.
+//  3. THE GATES ARE NOT RE-IMPLEMENTED HERE. This module CHOOSES the divisions and CLASSIFIES the outcomes; every rule is
+//     `startDivision`'s.
+//  4. NO ENTITLEMENT GATE. It is a loop over an action the organiser can already take, free, N times by hand.
+//
+// Candidates are the divisions in `setup` or `scheduled` that are not archived (the console hides archived divisions). An
+// `active` or `completed` division is listed as already started - never an error - so a second call is a report and
+// starts nothing new.
+import { withTenant } from "@/lib/db";
+import { HttpError } from "@/lib/errors";
+import type { AuthCtx } from "@/server/api-v1/auth";
+import { errorEnvelopeOf } from "@/server/api-v1/http";
+import { log } from "@/server/logger";
+import { rehearseStartDivision, startDivision } from "./schedule";
+
+export type CompetitionStartOutcome = "ready" | "started" | "blocked" | "already_started" | "failed";
+
+/** Why a division did not start: the refusal its own `POST /divisions/{id}/start` answers with. */
+export interface CompetitionStartReason {
+  status: number;
+  code: string;
+  message: string;
+  extra?: Record<string, unknown>;
+}
+
+export interface CompetitionStartDivision {
+  division_id: string;
+  name: string;
+  slug: string;
+  /** The preview answers `ready`, `blocked`, `already_started` or `failed`; the start `started`, `blocked`,
+   *  `already_started` or `failed`. `failed` is a server fault (5xx), never a refusal. */
+  outcome: CompetitionStartOutcome;
+  /** Present exactly when the outcome is `blocked` or `failed`. */
+  reason?: CompetitionStartReason;
+  /** Fixtures the start drew on the way (quick-start); present on `started` only. */
+  generated?: number;
+}
+
+export interface CompetitionStartPreview {
+  ready: number;
+  blocked: number;
+  already_started: number;
+  failed: number;
+  divisions: CompetitionStartDivision[];
+}
+
+export interface CompetitionStartResult {
+  started: number;
+  blocked: number;
+  already_started: number;
+  failed: number;
+  /** The competition's status after the run: `live` once any division has started from `published`. */
+  competition_status: string;
+  divisions: CompetitionStartDivision[];
+}
+
+interface DivisionRow {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+}
+
+const STARTED_STATUSES: ReadonlySet<string> = new Set(["active", "completed"]);
+
+/** The competition's divisions in the console's order, 404 when `auth` cannot see the competition. Read and released:
+ *  each division's start opens its own `withTenant`, and nesting one inside this would pin a second pooled connection. */
+async function divisionsOf(auth: AuthCtx, competitionId: string): Promise<DivisionRow[]> {
+  return withTenant(auth.orgId, async (tx) => {
+    const [competition] = await tx<{ id: string }[]>`select id from competitions where id = ${competitionId}`;
+    if (!competition) throw new HttpError(404, "competition not found");
+    return tx<DivisionRow[]>`
+      select id, name, slug, status from divisions
+      where competition_id = ${competitionId} and archived_at is null
+      order by created_at, id`;
+  });
+}
+
+/** A refusal (4xx) blocks the division; anything else is a fault of the operation, logged, and the run goes on. */
+function classify(err: unknown, divisionId: string): { outcome: "blocked" | "failed"; reason: CompetitionStartReason } {
+  const e = errorEnvelopeOf(err);
+  const reason: CompetitionStartReason = { status: e.status, code: e.code, message: e.message, ...(e.extra ? { extra: e.extra } : {}) };
+  if (e.status < 500) return { outcome: "blocked", reason };
+  log.error({ err, divisionId }, "start_competition_division_failed");
+  return { outcome: "failed", reason };
+}
+
+function row(d: DivisionRow, outcome: CompetitionStartOutcome, more: Partial<CompetitionStartDivision> = {}): CompetitionStartDivision {
+  return { division_id: d.id, name: d.name, slug: d.slug, outcome, ...more };
+}
+
+function count(divisions: readonly CompetitionStartDivision[], outcome: CompetitionStartOutcome): number {
+  return divisions.filter((d) => d.outcome === outcome).length;
+}
+
+/** Which divisions Start competition would start now, which it would not and why, and which have started. Writes nothing. */
+export async function previewCompetitionStart(auth: AuthCtx, competitionId: string): Promise<CompetitionStartPreview> {
+  const divisions: CompetitionStartDivision[] = [];
+  for (const d of await divisionsOf(auth, competitionId)) {
+    if (STARTED_STATUSES.has(d.status)) {
+      divisions.push(row(d, "already_started"));
+      continue;
+    }
+    try {
+      const { alreadyStarted } = await rehearseStartDivision(auth, d.id);
+      divisions.push(row(d, alreadyStarted ? "already_started" : "ready"));
+    } catch (err) {
+      const { outcome, reason } = classify(err, d.id);
+      divisions.push(row(d, outcome, { reason }));
+    }
+  }
+  return {
+    ready: count(divisions, "ready"),
+    blocked: count(divisions, "blocked"),
+    already_started: count(divisions, "already_started"),
+    failed: count(divisions, "failed"),
+    divisions,
+  };
+}
+
+/** Start every ready division, one at a time; report each division's outcome. */
+export async function startCompetition(auth: AuthCtx, competitionId: string): Promise<CompetitionStartResult> {
+  const divisions: CompetitionStartDivision[] = [];
+  for (const d of await divisionsOf(auth, competitionId)) {
+    if (STARTED_STATUSES.has(d.status)) {
+      divisions.push(row(d, "already_started"));
+      continue;
+    }
+    try {
+      // Decision 2: rehearsed first, so a division Start would refuse is left exactly as it was.
+      const { alreadyStarted } = await rehearseStartDivision(auth, d.id);
+      if (alreadyStarted) {
+        divisions.push(row(d, "already_started"));
+        continue;
+      }
+      const out = await startDivision(auth, d.id);
+      // `started: false` is a division someone else started between the rehearsal and this call.
+      divisions.push(out.started ? row(d, "started", { generated: out.generated }) : row(d, "already_started"));
+    } catch (err) {
+      const { outcome, reason } = classify(err, d.id);
+      divisions.push(row(d, outcome, { reason }));
+    }
+  }
+  const [competition] = await withTenant(auth.orgId, (tx) =>
+    tx<{ status: string }[]>`select status from competitions where id = ${competitionId}`,
+  );
+  return {
+    started: count(divisions, "started"),
+    blocked: count(divisions, "blocked"),
+    already_started: count(divisions, "already_started"),
+    failed: count(divisions, "failed"),
+    competition_status: competition?.status ?? "",
+    divisions,
+  };
+}

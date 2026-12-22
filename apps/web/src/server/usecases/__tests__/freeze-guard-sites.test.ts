@@ -135,7 +135,7 @@ const LEDGER: Record<string, [file: string, words: string]> = {
   "schedule/move.ts#moveFixture": [SWEEP, '"schedule/move.ts#moveFixture"'],
   "schedule/publish.ts#publishSchedule": [SWEEP, '"schedule/publish.ts#publishSchedule"'],
   "schedule/settings.ts#putScheduleSettings": [SWEEP, '"schedule/settings.ts#putScheduleSettings"'],
-  "schedule/publish.ts#startDivision": [SWEEP, '"schedule/publish.ts#startDivision"'],
+  "schedule/publish.ts#planStart": [SWEEP, '"schedule/publish.ts#planStart"'],
   "stage-rules.ts#putStageRules": [
     "server/usecases/__tests__/stage-rules.test.ts",
     "402s when the competition is frozen by the billing quota",
