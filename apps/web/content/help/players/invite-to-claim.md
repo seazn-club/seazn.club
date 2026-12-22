@@ -12,7 +12,7 @@ A claimed player sees their own matches, answers **In**, **Maybe** or **Out**, a
 ## Send an invite
 
 1. Open **Directory**, then the **Players** tab.
-2. Find the player. The list is in name order, 25 players to a page. **Search by name or reference…** looks through every page. You can also keep to one club, or to players **Added in the last 30 days**.
+2. Find the player. The list is in name order, 25 players to a page. **Search by name or player ID…** looks through every page. You can also keep to one club, or to players **Added in the last 30 days**.
 3. On the player's row, choose **Invite to claim…**.
 4. Type the player's address under **Their email**. Choose **Send invite**.
 

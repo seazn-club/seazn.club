@@ -477,7 +477,7 @@ export function MergeConfirmDialog({
     { label: "persons.dupes.field.name", of: (p) => p.full_name },
     { label: "persons.dupes.field.dob", of: (p) => p.dob ?? "" },
     { label: "persons.dupes.field.gender", of: (p) => p.gender ?? "" },
-    { label: "persons.dupes.field.ref", of: (p) => p.external_ref ?? "" },
+    { label: "persons.form.ref", of: (p) => p.external_ref ?? "" },
     {
       label: "persons.dupes.field.account",
       of: (p) => (p.user_id ? msg("persons.dupes.value.linked") : ""),
