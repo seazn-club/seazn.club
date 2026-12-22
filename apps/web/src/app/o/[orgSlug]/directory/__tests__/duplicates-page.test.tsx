@@ -1,0 +1,105 @@
+// The duplicates page: which address opens the queue, the search for the other record, or the comparison, and what each one reads. The
+// database reads and the sign-in are stood in for; the panel, the address parsing and Next's not-found are the real ones. What the panel
+// does with an answer is `duplicates-panel.test.tsx`. Sport: not applicable.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { HttpError } from "@/lib/errors";
+
+const m = vi.hoisted(() => ({
+  canEdit: true, gate: vi.fn(), person: vi.fn(), search: vi.fn(), pairs: vi.fn(), count: vi.fn(), apart: vi.fn(), merges: vi.fn(),
+}));
+vi.mock("@/server/page-auth", () => ({
+  requireOrgPage: async (_slug: string, opts: unknown) => {
+    m.gate(opts);
+    return { auth: { orgId: "org-1" }, org: { id: "org-1", slug: "riverside", timezone: "Asia/Tokyo" }, canEdit: m.canEdit };
+  },
+}));
+vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
+vi.mock("@/server/usecases/persons", () => ({ getPersonForConsole: m.person, listPersonsForConsole: m.search }));
+vi.mock("@/server/usecases/person-duplicates", () => ({ listDuplicateCandidates: m.pairs, countDuplicateCandidates: m.count }));
+vi.mock("@/server/usecases/person-distinct", () => ({ listDistinctPairs: m.apart }));
+vi.mock("@/server/usecases/person-merge", () => ({ listMerges: m.merges }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+}));
+
+import DuplicatesPage from "../players/duplicates/page";
+
+const person = (id: string, full_name: string, over: object = {}) => ({
+  id, full_name, dob: "2001-02-04", gender: "f", consent: null, external_ref: null, photo_path: null, user_id: null, lane: "player",
+  created_at: "2026-01-01", claim_pending: false, clubs: [], ...over,
+});
+const AISHA = person("p1", "Aisha Okafor");
+const TWIN = person("p2", "Aisha Okafor", { external_ref: "REF-2" });
+const PEOPLE = new Map([AISHA, TWIN, person("p3", "A. Okafor")].map((p) => [p.id, p]));
+
+const open = async (sp: Record<string, string> = {}) =>
+  renderToStaticMarkup(await DuplicatesPage({ params: Promise.resolve({ orgSlug: "riverside" }), searchParams: Promise.resolve(sp) }));
+const digestOf = (sp: Record<string, string>) => open(sp).then(() => "a page", (err: { digest?: string }) => err.digest ?? String(err));
+const heading = (html: string) => html.match(/<h1[^>]*>([^<]*)/)?.[1];
+
+beforeEach(() => {
+  m.canEdit = true;
+  for (const fn of [m.gate, m.person, m.search, m.pairs, m.count, m.apart, m.merges]) fn.mockReset();
+  m.person.mockImplementation(async (_auth: unknown, id: string) => {
+    // `gone` was merged into p1, and the read follows a merge.
+    const found = PEOPLE.get(id === "gone" ? "p1" : id);
+    if (!found) throw new HttpError(404, "person not found");
+    return found;
+  });
+  m.search.mockResolvedValue({ items: [TWIN], total: 1, page: 1, pages: 1 });
+  m.pairs.mockResolvedValue({ items: [{ a: AISHA, b: TWIN, score: 0.9, evidence: [{ kind: "name", detail: "aisha okafor" }] }] });
+  m.count.mockResolvedValue(1);
+  m.apart.mockResolvedValue([{ a: person("p4", "Bo Lim"), b: person("p5", "Bo Lim"), created_at: "2026-11-07T23:30:00.000Z" }]);
+  m.merges.mockResolvedValue({
+    items: [{ merge_id: "m-1", survivor_id: "p6", absorbed_id: "p7", survivor_name: "Cy Wu", absorbed_name: "C. Wu", created_at: "2026-11-05T01:00:00.000Z", reversed_at: null }],
+  });
+});
+
+describe("Directory, the duplicates page", () => {
+  it("holds the pairs to review, the ones told apart and the merges, dated on the organisation's clock, and leads back to the list", async () => {
+    const html = await open();
+    expect(heading(html)).toBe("Possible duplicates");
+    expect(html).toContain('href="/o/riverside/directory/players"');
+    for (const seen of ['data-candidate="p1:p2"', 'data-told-apart="p4:p5"', "8 Nov 2026", 'data-merge-entry="m-1"', "5 Nov 2026"]) expect(html, seen).toContain(seen);
+    expect(m.gate).toHaveBeenCalledWith({ tail: "/directory/players/duplicates", search: "" });
+    expect(m.search, "nobody is being looked for").not.toHaveBeenCalled();
+  });
+
+  it("?keep holds one player and searches everybody they could be merged with, starting from their first name", async () => {
+    const html = await open({ keep: "p1" });
+    expect(heading(html)).toBe("Merge with another player");
+    expect(m.search).toHaveBeenLastCalledWith({ orgId: "org-1" }, expect.objectContaining({ q: "Aisha", clubId: null, addedRecently: false, page: 1, mergesWith: { id: "p1", lane: "player" } }));
+    expect(html).toContain('data-merge-with="p2"');
+    expect(html, "the queue waits").not.toContain("data-candidate");
+    expect(html, "nothing is compared yet").not.toContain("data-merge-confirm");
+
+    await open({ keep: "p1", q: " okafor " });
+    expect(m.search.mock.lastCall![1]).toMatchObject({ q: "okafor" });
+    await open({ keep: "p1", q: "" });
+    expect(m.search.mock.lastCall![1], "a search emptied by hand lists everybody").toMatchObject({ q: "" });
+    expect(m.gate).toHaveBeenLastCalledWith({ tail: "/directory/players/duplicates", search: "?keep=p1&q=" });
+  });
+
+  it("&with opens the comparison; a merged record's address compares with nobody twice", async () => {
+    expect(await open({ keep: "p1", with: "p3" })).toContain("data-merge-confirm");
+    expect(await open({ keep: "p1", with: "gone" }), "both are the same player now").not.toContain("data-merge-confirm");
+  });
+
+  it("somebody who is not here is not found, whichever half they are", async () => {
+    expect(await digestOf({ keep: "elsewhere" })).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(await digestOf({ keep: "p1", with: "elsewhere" })).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
+    m.person.mockRejectedValueOnce(new Error("database is down"));
+    expect(await digestOf({ keep: "p1" })).toBe("Error: database is down");
+  });
+
+  it("a viewer reads the page without its buttons, and an address that picks a player opens the same page", async () => {
+    m.canEdit = false;
+    const html = await open();
+    expect(html).toContain('data-candidate="p1:p2"');
+    expect(html).not.toContain("<button");
+    expect(await open({ keep: "p1", with: "p2" })).toBe(html);
+    expect(m.person).not.toHaveBeenCalled();
+  });
+});

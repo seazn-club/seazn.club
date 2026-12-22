@@ -71,7 +71,6 @@ export function EditPlayerDialog({ person, onClose }: { person: StoredPerson & {
           </p>
         )}
         <PersonForm
-          layout="dialog"
           busy={busy}
           initial={person}
           autoFocusName

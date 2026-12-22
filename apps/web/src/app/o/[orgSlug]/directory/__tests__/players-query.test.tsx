@@ -3,17 +3,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prerender } from "react-dom/static";
 
-const m = vi.hoisted(() => ({ list: vi.fn(), panel: vi.fn(), clubs: vi.fn(), duplicates: vi.fn() }));
+const m = vi.hoisted(() => ({ list: vi.fn(), panel: vi.fn(), clubs: vi.fn() }));
 vi.mock("@/server/page-auth", () => ({
   requireOrgPage: async () => ({ auth: { orgId: "org-1" }, org: { id: "org-1", name: "Riverside CC", slug: "riverside" }, canEdit: true }),
 }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 vi.mock("@/server/usecases/persons", () => ({ listPersonsForConsole: m.list }));
-vi.mock("@/server/usecases/person-duplicates", () => ({ listDuplicateCandidates: m.duplicates }));
 vi.mock("@/server/usecases/clubs", () => ({ listClubs: m.clubs }));
 vi.mock("@/components/v2/persons-panel", () => ({ PersonsPanel: (props: unknown) => (m.panel(props), <div />) }));
-vi.mock("@/components/v2/duplicates-panel", () => ({ DuplicatesPanel: () => <div /> }));
-vi.mock("@/components/ui/tip", () => ({ Tip: () => null }));
 
 import PlayersPage from "../(lists)/players/page";
 
@@ -23,7 +20,6 @@ const open = async (sp: Record<string, string | string[]>) => {
 
 beforeEach(() => {
   m.panel.mockReset();
-  m.duplicates.mockReset().mockResolvedValue({ items: [] });
   m.clubs.mockReset().mockResolvedValue([{ id: "c-1", name: "Northgate", notes: "private" }]);
   m.list.mockReset().mockResolvedValue({ items: [], total: 230, page: 5, pages: 5 });
 });
@@ -43,6 +39,15 @@ describe("Directory, Players", () => {
     expect(m.panel.mock.calls[0]![0].list.clubs, "a club's id and name, and nothing else of it").toEqual([{ id: "c-1", name: "Northgate" }]);
   });
 
+  it("gives a row the player, their clubs and their account, and nothing private the row does not show", async () => {
+    const stored = {
+      id: "p-1", full_name: "Ada", dob: null, gender: "f", external_ref: null, photo_path: null, user_id: null, claim_pending: true, clubs: ["Northgate"],
+    };
+    m.list.mockResolvedValue({ items: [{ ...stored, consent: { public_name: true }, lane: "player", created_at: "2026-01-01" }], total: 1, page: 1, pages: 1 });
+    await open({});
+    expect(m.panel.mock.calls[0]![0].persons).toEqual([stored]);
+  });
+
   it("a bare address is the first 25 of everyone, and a club this org does not have is no filter", async () => {
     await open({});
     await open({ club: "not-a-club" });
@@ -58,14 +63,14 @@ describe("Directory, Players", () => {
     const slowly = () => m.clubs.mockReset().mockReturnValue(new Promise((done) => (answer = done)));
     slowly();
     const everyone = open({ q: "ada" });
-    await vi.waitFor(() => expect(m.duplicates).toHaveBeenCalledTimes(1));
-    expect(m.list, "beside the clubs, not after them").toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(m.list, "beside the clubs, not after them").toHaveBeenCalledTimes(1));
     answer([]);
     await everyone;
 
     slowly();
     const oneClub = open({ club: "c-1" });
-    await vi.waitFor(() => expect(m.duplicates).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(m.clubs).toHaveBeenCalledTimes(1));
+    await new Promise((later) => setTimeout(later, 0));
     expect(m.list, "is c-1 a club of this org? not known yet").toHaveBeenCalledTimes(1);
     answer([{ id: "c-1", name: "Northgate" }]);
     await oneClub;

@@ -1,34 +1,40 @@
-// The Players tab under a page of results: the pager's links, and what an empty list says. Rendered through the real panel; hrefs are
+// The Players list: a row, the pager's links, what an empty list says, and adding a player. Rendered through the real panel; hrefs are
 // typed out here, not built with the panel's own builder. Sport: not applicable.
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expandWithHooks, propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
+import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
 import { PersonsPanel } from "@/components/v2/persons-panel";
 import { PlayersPager } from "@/components/v2/players-pager";
+import { ApiV1Error } from "@/lib/client-v1";
 import type { PlayersQuery } from "@/lib/players-list";
 import type { Locale } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
 
 const api = vi.hoisted(() => vi.fn());
+const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
 vi.mock("@/lib/client-v1", async (original) => ({ ...(await original<typeof import("@/lib/client-v1")>()), apiV1: api }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const BASE = "/o/riverside/directory/players";
-const person = (n: number) => ({
-  id: `p-${n}`, full_name: `Player ${n}`, dob: null, gender: null, consent: {}, external_ref: null, photo_path: null, user_id: null,
+const person = (n: number, over: object = {}) => ({
+  id: `p-${n}`, full_name: `Player ${n}`, dob: null, gender: null, external_ref: null, photo_path: null, user_id: null, claim_pending: false,
+  clubs: [] as string[], ...over,
 });
 
-function render(opts: { rows: number; total: number; pages: number; query?: Partial<PlayersQuery>; locale?: Locale }): string {
+function render(opts: {
+  rows: number; total: number; pages: number; query?: Partial<PlayersQuery>; locale?: Locale; canEdit?: boolean; first?: object;
+}): string {
   const locale = opts.locale ?? "en";
   return renderToStaticMarkup(
     <DictProvider dict={(locale === "nl" ? nl : en) as never} locale={locale}>
       <PersonsPanel
-        persons={Array.from({ length: opts.rows }, (_, i) => person(i + 1))}
+        persons={Array.from({ length: opts.rows }, (_, i) => person(i + 1, i === 0 ? opts.first : {}))}
         storageBase=""
-        canEdit
+        canEdit={opts.canEdit ?? true}
         list={{
           orgSlug: "riverside",
           query: { q: "", club: "", added: false, page: 1, per: 25, ...opts.query },
@@ -49,6 +55,26 @@ const linksOf = (html: string) =>
     attrs!.match(/href="([^"]*)"/)![1]!.replaceAll("&amp;", "&"),
   ]);
 
+describe("a row", () => {
+  it("is the player, their clubs and where their account stands, the same for an editor and a viewer", () => {
+    const first = { dob: "1990-04-02", gender: "m", external_ref: "REF-1", clubs: ["Eastfield", "Northgate"], user_id: "u-1" };
+    const cells = (canEdit: boolean, over: object = first) => {
+      const html = render({ rows: 1, total: 1, pages: 1, canEdit, first: over });
+      const table = html.match(/<table[\s\S]*?<\/table>/)![0];
+      const text = (tag: string) => [...table.matchAll(new RegExp(`<${tag}[ >][\\s\\S]*?<\\/${tag}>`, "g"))].map(([cell]) => cell.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"));
+      return { head: text("th"), body: text("td"), html };
+    };
+    const editor = cells(true);
+    expect(editor.head).toEqual(["|Player|", "|Club|", "|Account|"]);
+    expect(editor.body).toEqual(["|P|Player 1|1990-04-02 · Male · REF-1|", "|Eastfield, Northgate|", "|Claimed|"]);
+    expect(cells(false).body).toEqual(editor.body);
+    const list = editor.html.slice(editor.html.indexOf("scroll-mt-20"));
+    expect(list, "nothing to press in a row but the name").not.toContain("<button");
+    expect(list.match(/<a /g), "in the table, and on the phone card").toHaveLength(2);
+    expect(cells(true, { claim_pending: true }).body).toEqual(["|P|Player 1|—|", "|—|", "|Invite pending|"]);
+  });
+});
+
 describe("a player's name in the list", () => {
   it("opens their page with the list's own state, once in the table and once on the phone card", () => {
     const html = render({ rows: 2, total: 60, pages: 3, query: { q: "a b", club: "c-1", page: 2 } });
@@ -60,6 +86,9 @@ describe("a player's name in the list", () => {
       ["Player 1", at("p-1")],
       ["Player 2", at("p-2")],
     ]);
+    const classes = [...html.matchAll(/<a [^>]*class="([^"]*)"[^>]*href="[^"]*players\/p-/g), ...html.matchAll(/<a [^>]*href="[^"]*players\/p-[^>]*class="([^"]*)"/g)];
+    expect(classes, "44px to press, all four").toHaveLength(4);
+    for (const [, cls] of classes) expect(cls!.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-11", "min-w-11"]));
   });
 });
 
@@ -159,12 +188,12 @@ describe("an empty Players list", () => {
   });
 });
 
-/** The panel with its state, driven without a DOM: a rename from a row, a page turned, and the answers that follow. */
-function drive(rows: number[], first: Partial<PlayersQuery> = {}) {
+/** The panel with its state, driven without a DOM: a page turned, a player added, and the answers that follow. */
+function drive(rows: number[], first: Partial<PlayersQuery> = {}, canEdit = true) {
   const propsFor = (ids: number[], q: Partial<PlayersQuery>, pages = 10) => ({
-    persons: ids.map(person),
+    persons: ids.map((n) => person(n)),
     storageBase: "",
-    canEdit: true,
+    canEdit,
     list: {
       orgSlug: "riverside",
       query: { q: "", club: "", added: false, page: 1, per: 25, ...q },
@@ -177,70 +206,91 @@ function drive(rows: number[], first: Partial<PlayersQuery> = {}) {
   const find = (test: (props: Record<string, unknown>) => boolean): ReactElement | undefined => island.tree().find((el) => test(propsOf(el)));
   const scrolled = vi.fn();
   (propsOf(find((p) => typeof p.className === "string" && p.className.includes("scroll-mt-"))!).ref as { current: unknown }).current = { scrollIntoView: scrolled };
+  const popup = () => island.tree().find((el) => el.type === NewPlayerDialog);
   return {
     scrolled,
     answer: (ids: number[], q: Partial<PlayersQuery> = {}, pages?: number) => island.rerender(propsFor(ids, q, pages)),
-    rename: (id: number, to: string) => {
-      const columns = propsOf(find((p) => Array.isArray(p.columns))!).columns as { key: string; render: (p: unknown) => ReactNode }[];
-      const cell = walk(columns.find((c) => c.key === "player")!.render(person(id))).find((el) => "onRename" in propsOf(el))!;
-      return (propsOf(cell).onRename as (next: string) => Promise<boolean>)(to);
-    },
     turnTo: (href: string) => (propsOf(find((p) => typeof p.onPaged === "function")!).onPaged as (href: string) => void)(href),
+    opener: () => find((p) => p["data-testid"] === "add-player-open"),
+    openPopup: () => (propsOf(find((p) => p["data-testid"] === "add-player-open")!).onClick as () => void)(),
+    popup: () => popup() && propsOf(popup()!),
+    add: (draft: object, photo: File | null = null) => (propsOf(popup()!).onCreate as (draft: object, photo: File | null) => Promise<void>)(draft, photo),
     notice: () => {
-      const el = find((p) => typeof p["data-testid"] === "string" && (p["data-testid"] as string).startsWith("player-"));
+      const el = find((p) => p["data-testid"] === "player-added");
       return el && { text: textOf(el), href: propsOf(walk(el).find((x) => "href" in propsOf(x))!).href };
     },
   };
 }
 
-describe("a rename", () => {
+describe("adding a player", () => {
+  const DRAFT = { full_name: "Zed Okafor", dob: null, gender: null, consent: { public_name: false, public_photo: false } };
   beforeEach(() => {
-    api.mockReset().mockImplementation(async (_url: string, init: { json: { full_name: string } }) => ({ full_name: init.json.full_name }));
+    router.refresh.mockReset();
+    api.mockReset().mockImplementation(async (_url: string, init: { json: { full_name: string } }) => ({ id: "p-new", full_name: init.json.full_name }));
   });
 
-  it("that takes the player off the page says so, and links to them; the line goes when the organiser moves on", async () => {
-    const panel = drive([1, 2, 3], { q: "Player" });
-    expect(await panel.rename(2, "Zed Okafor")).toBe(true);
-    expect(panel.notice(), "not before the list has answered").toBeUndefined();
-    panel.answer([1, 3], { q: "Player" });
-    expect(panel.notice()!.text).toContain("Name changed to Zed Okafor.");
-    expect(panel.notice()!.href).toBe(`${BASE}?q=Zed+Okafor`);
-    panel.answer([1, 3], { q: "Player" });
-    expect(panel.notice(), "a refresh of the same page keeps it").toBeDefined();
-    panel.answer([4, 5], { page: 2 });
-    expect(panel.notice()).toBeUndefined();
+  it("the button opens the pop-up; adding closes it, refreshes the list and links to the new player's page", async () => {
+    const panel = drive([1], { q: "Player", page: 2 });
+    expect(panel.popup(), "closed until it is asked for").toBeUndefined();
+    panel.openPopup();
+    await panel.add(DRAFT);
+    expect(api.mock.calls).toEqual([["/api/v1/persons", { method: "POST", json: DRAFT }]]);
+    expect(panel.popup()).toBeUndefined();
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(panel.notice()!.text).toContain("Zed Okafor was added.");
+    expect(panel.notice()!.href, "and Back from there is this list").toBe(`${BASE}/p-new?q=Player&page=2`);
+    panel.openPopup();
+    expect(panel.notice(), "the next one starts clean").toBeUndefined();
   });
 
-  it("that empties the last page says so over the page the list falls back to", async () => {
-    const panel = drive([26], { q: "Player", page: 2 });
-    await panel.rename(26, "Zed Okafor");
-    panel.answer([1, 2, 3], { q: "Player", page: 1 }, 1);
-    expect(panel.notice()!.text).toContain("Name changed to Zed Okafor.");
-    panel.answer([1, 2, 3], { q: "Player", page: 1 }, 1);
-    expect(panel.notice(), "a refresh of that page keeps it").toBeDefined();
+  it("a refusal stays in the pop-up, in the server's words, and nobody is said to be added", async () => {
+    api.mockRejectedValueOnce(new ApiV1Error("Date of birth is in the future", 422, "INVALID", {}));
+    const panel = drive([1]);
+    panel.openPopup();
+    await panel.add(DRAFT);
+    expect(panel.popup()).toMatchObject({ busy: false, note: { tone: "error", text: "Date of birth is in the future" } });
+    expect(panel.notice()).toBeUndefined();
+    expect(router.refresh).not.toHaveBeenCalled();
+    api.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await panel.add(DRAFT);
+    expect(panel.popup()!.note, "no answer at all has no words of its own").toMatchObject({ text: en["entrants.add.newPlayer.failed"] });
   });
 
-  it("followed by an earlier page before the list answered says nothing: the player was never on that one", async () => {
-    const panel = drive([51], { page: 3 });
-    await panel.rename(51, "Player 51b");
-    panel.answer([1, 2, 3], { page: 1 }, 3);
-    expect(panel.notice()).toBeUndefined();
+  it("a photo that did not upload is said once the player exists, and the pop-up closes: a second try would add them twice", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+    try {
+      const panel = drive([1]);
+      panel.openPopup();
+      await panel.add(DRAFT, new File(["x"], "face.png"));
+      expect(api).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(fetch).mock.calls[0]![0]).toBe("/api/v1/persons/p-new/photo");
+      expect(panel.popup()).toBeUndefined();
+      expect(panel.notice()!.text).toContain("Zed Okafor was added, but the photo did not upload.");
+      expect(panel.notice()!.href).toBe(`${BASE}/p-new`);
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  it("followed by a search before the list answered says nothing over the results: they are not the page the player was on", async () => {
-    const panel = drive([1, 2, 3]);
-    await panel.rename(2, "Player 2b");
-    panel.answer([7], { q: "ada" });
-    expect(panel.notice()).toBeUndefined();
+  it("while the player is on the way it adds nobody else and does not close", async () => {
+    let arrive!: (person: object) => void;
+    api.mockReset().mockReturnValue(new Promise((done) => (arrive = done)));
+    const panel = drive([1]);
+    panel.openPopup();
+    const first = panel.add(DRAFT);
+    await panel.add(DRAFT);
+    (panel.popup()!.onClose as () => void)();
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(panel.popup()).toMatchObject({ busy: true });
+    arrive({ id: "p-new", full_name: "Zed Okafor" });
+    await first;
+    expect(panel.popup()).toBeUndefined();
   });
 
-  it("that leaves the player on the page says nothing, then or on the next page", async () => {
-    const panel = drive([1, 2, 3]);
-    await panel.rename(2, "Player 2b");
-    panel.answer([1, 2, 3]);
-    expect(panel.notice()).toBeUndefined();
-    panel.answer([4, 5, 6], { page: 2 });
-    expect(panel.notice()).toBeUndefined();
+  it("a viewer has no button", () => {
+    expect(drive([1], {}, false).opener()).toBeUndefined();
+    expect(propsOf(drive([1]).opener()!).className).toContain("min-h-11");
   });
 });
 

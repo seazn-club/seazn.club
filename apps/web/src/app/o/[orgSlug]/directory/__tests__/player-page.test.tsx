@@ -74,10 +74,15 @@ describe("Directory, a player's page", () => {
   });
 
   it("an editor has three things to do; a viewer reads the same page with none of them", async () => {
-    expect(buttonsOf(await open(KEPT))).toEqual(["Edit details", "Invite to claim…", "Merge with another player"]);
+    const review = `href="/o/riverside/directory/players/duplicates?keep=${KEPT}"`;
+    const editor = await open(KEPT);
+    expect(buttonsOf(editor)).toEqual(["Edit details", "Invite to claim…"]);
+    expect(editor).toMatch(new RegExp(`<a [^>]*${review.replace("?", "\\?")}[^>]*>Merge with another player</a>`));
+    expect(editor, "what the two consents do, now that the list has no switches").toContain("What makes a profile public");
     m.canEdit = false;
     const html = await open(KEPT);
     expect(buttonsOf(html)).toEqual([]);
+    expect(html).not.toContain(review);
     expect(html).toContain("4 Feb 2001");
     expect(html).toContain("v Holly Grant");
   });

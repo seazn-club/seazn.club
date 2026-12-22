@@ -51,14 +51,14 @@ const value = (d: Dict, key: string): string | undefined => (d as Record<string,
  *              hub's "Type")
  *    seed    — the progression panel's rank column
  *    status  — the registrants table
- *    actions — the persons table
+ *    actions — the actions a card opens
  */
 const HEADER_SOURCE: [key: string, neighbour: string][] = [
   ["entrants.table.entrant", "progression.entrantHeader"],
   ["entrants.table.kind", "entrants.add.kind"],
   ["entrants.table.seed", "progression.rankHeader"],
   ["entrants.table.status", "reg.hub.registrants.table.status"],
-  ["entrants.table.actions", "persons.col.actions"],
+  ["entrants.table.actions", "card.actions"],
 ];
 
 const NO_ELIGIBILITY: EntrantsPanelEligibility = {

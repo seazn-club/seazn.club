@@ -1,26 +1,20 @@
 export const dynamic = "force-dynamic";
 // One player's own page in the Directory: their details, what they have done, and what an editor can do with them. It sits outside the
 // `(lists)` group, so it has no section tabs, only the way back to the list it was opened from.
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { PlayerActions } from "@/components/v2/player-page/actions";
 import { PlayerActivity } from "@/components/v2/player-page/activity";
 import { PlayerHeader } from "@/components/v2/player-page/header";
-import { HttpError } from "@/lib/errors";
 import { getDictionary, t } from "@/lib/i18n";
 import { playerHref, playersHref, playersQueryOf } from "@/lib/players-list";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { searchOf } from "@/lib/routes";
 import { resolveVenueTz } from "@/lib/tz";
+import { absentIsNotFound } from "@/server/absent-is-not-found";
 import { requireOrgPage } from "@/server/page-auth";
 import { personPage } from "@/server/usecases/person-page";
 import { getPersonForConsole } from "@/server/usecases/persons";
-
-/** Not this organisation's, not a player, or merged away while the page was being read: there is no such page. */
-const absentIsNotFound = (err: unknown): never => {
-  if (err instanceof HttpError && err.status === 404) notFound();
-  throw err;
-};
 
 export default async function DirectoryPlayerPage({
   params,
@@ -66,7 +60,6 @@ export default async function DirectoryPlayerPage({
               user_id: person.user_id,
             }}
             claimPending={person.claim_pending === true}
-            query={query}
           />
         )}
       </PlayerHeader>

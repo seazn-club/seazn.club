@@ -1,6 +1,5 @@
-// The rules a name edited IN PLACE follows, shared by the two places a console
-// renames something where it is shown: an entrant's Name field
-// (entrants-panel.tsx) and a player's ✎ in the directory (persons-panel.tsx).
+// The rules a name edited IN PLACE follows: an entrant's Name field
+// (entrants-panel.tsx).
 //
 // Pure and dependency-free, so the markup tests pin the rules directly.
 
@@ -31,11 +30,4 @@ function imeOwnsKey(isComposing: boolean, keyCode: number): boolean {
  *  committing then would save half-typed text. */
 export function nameFieldEnterCommits(key: string, isComposing: boolean, keyCode: number): boolean {
   return key === "Enter" && !imeOwnsKey(isComposing, keyCode);
-}
-
-/** Does this keydown abandon the edit? Escape does, except while an input
- *  method owns the key: there Escape drops the candidate being composed, and
- *  the typing around it stays. */
-export function nameFieldEscapeCancels(key: string, isComposing: boolean, keyCode: number): boolean {
-  return key === "Escape" && !imeOwnsKey(isComposing, keyCode);
 }

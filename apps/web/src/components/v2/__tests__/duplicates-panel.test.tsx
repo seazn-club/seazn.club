@@ -1,9 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
-import type { ReactElement, ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { renderIsland, propsOf, walk, type Props } from "@/components/__tests__/_hook-harness";
-import { PersonsPanel } from "@/components/v2/persons-panel";
-import { ResponsiveTable } from "@/components/ui/responsive-table";
+import { renderIsland, propsOf, textOf, type Props } from "@/components/__tests__/_hook-harness";
+import { Modal } from "@/components/modal";
 import {
   DuplicatesPanel,
   MergeConfirmDialog,
@@ -18,19 +17,17 @@ import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { msg as msgEn, type MessageKey } from "@/lib/messages";
 import esUi from "@/dictionaries/es/ui.json";
 
-// The panel refreshes the roster after a merge; there is no router in a node
-// test. `useRouter` is the only next/navigation surface it touches.
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
-}));
+// There is no router in a node test; the panel refreshes after every answer and leaves a merge's address with `replace`.
+const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-const posted = vi.hoisted(() => ({ calls: [] as { url: string; json: unknown }[] }));
+const posted = vi.hoisted(() => ({ calls: [] as { url: string; method?: string; json: unknown }[] }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const real = (await importOriginal()) as Record<string, unknown>;
   return {
     ...real,
-    apiV1: vi.fn(async (url: string, options?: { json?: unknown }) => {
-      posted.calls.push({ url, json: options?.json });
+    apiV1: vi.fn(async (url: string, options?: { method?: string; json?: unknown }) => {
+      posted.calls.push({ url, method: options?.method, json: options?.json });
       return { merge_id: "m-new", survivor: { id: "p1" }, revealed: [] };
     }),
   };
@@ -72,6 +69,20 @@ const propsFor = (island: { tree: () => ReturnType<ReturnType<typeof renderIslan
 const check = (island: { tree: () => ReturnType<ReturnType<typeof renderIsland>["tree"]> }, attr: string) => {
   (propsFor(island, attr).onChange as (e: unknown) => void)({ target: { checked: true } });
 };
+
+const props = (canEdit: boolean, over: Partial<ComponentProps<typeof DuplicatesPanel>> = {}) => ({
+  orgId: "org-1",
+  orgSlug: "riverside",
+  canEdit,
+  candidates: [],
+  total: 0,
+  dismissed: [],
+  merges: [],
+  picking: null,
+  ...over,
+});
+const PAGE = "/o/riverside/directory/players/duplicates";
+const KEPT_PAGE = "/o/riverside/directory/players/p1";
 
 const dialogProps = (a: DupPerson, b: DupPerson) => ({
   a,
@@ -159,7 +170,8 @@ describe("DuplicatesPanel — after the merge", () => {
   it("renders a revealed conflict on a COMPLETED division instead of filtering it away", () => {
     const html = renderToStaticMarkup(
       <MergeOutcomeCard
-        survivorName="Ada Lovelace"
+        kept={SURVIVOR}
+        href={KEPT_PAGE}
         boards={[
           board({ division_id: "d-done", name: "Autumn League", status: "completed" }),
           board({ division_id: "d-live", name: "Spring League", status: "active" }),
@@ -178,8 +190,8 @@ describe("DuplicatesPanel — after the merge", () => {
     const html = renderToStaticMarkup(
       <MergeHistoryList
         entries={[
-          { merge_id: "m-live", survivor_name: "Ada", absorbed_name: "A. Lovelace", reversed: false },
-          { merge_id: "m-gone", survivor_name: "Bea", absorbed_name: "B. Bee", reversed: true },
+          { merge_id: "m-live", survivor_name: "Ada", absorbed_name: "A. Lovelace", reversed: false, when: "4 Feb 2026" },
+          { merge_id: "m-gone", survivor_name: "Bea", absorbed_name: "B. Bee", reversed: true, when: "3 Feb 2026" },
         ]}
         onUndo={() => {}}
       />,
@@ -203,7 +215,8 @@ describe("DuplicatesPanel — the queue", () => {
   it("renders the evidence behind every candidate", () => {
     const html = renderToStaticMarkup(
       <DuplicatesPanel
-        canEdit
+        {...props(true)}
+        total={2}
         candidates={[
           candidate({
             evidence: [
@@ -230,50 +243,147 @@ describe("DuplicatesPanel — the queue", () => {
     expect(html).toMatch(/data-evidence-kind="shared_entrant"[^>]*data-evidence-on="false"/);
   });
 
-  // Regression: the roster's own "Merge… → Keep this one" POSTed
-  // `{ duplicate_id }` with no `confirmed`, which the route answers 422
-  // MERGE_NOT_CONFIRMED. It routes through the same dialog now, so the
-  // affirmation and the consent resolution are not optional on that path either.
-  it("hand-picking a merge from the roster opens the confirmation instead of posting", () => {
-    posted.calls.length = 0;
-    // The roster's row actions are handed to ResponsiveTable as `render` props,
-    // so `walk` alone never reaches them. ResponsiveTable is hookless and
-    // server-safe, so expanding just that one child is safe.
-    const expand = (node: ReactNode): ReactElement[] => {
-      const out: ReactElement[] = [];
-      for (const el of walk(node)) {
-        out.push(el);
-        if (el.type === ResponsiveTable) {
-          out.push(
-            ...walk((el.type as (p: unknown) => ReactNode)(el.props)),
-          );
-        }
-      }
-      return out;
-    };
-    const island = renderIsland(
-      PersonsPanel,
-      {
-        persons: [
-          { ...SURVIVOR, consent: SURVIVOR.consent as Record<string, boolean> },
-          { ...ABSORBED, consent: ABSORBED.consent as Record<string, boolean> },
-        ],
-        storageBase: "",
-        canEdit: true,
-        list: { orgSlug: "riverside", query: { q: "", club: "", added: false, page: 1, per: 25 }, total: 2, pages: 1, clubs: [] },
-      },
-      expand,
-    );
-    (propsFor(island, "data-merge-pick").onClick as () => void)();
-    (propsFor(island, "data-keep-this").onClick as () => void)();
-    expect(island.tree().some((el) => el.type === MergeConfirmDialog)).toBe(true);
-    expect(posted.calls).toEqual([]);
-  });
-
   it("reads as reassurance, not absence, when there is nothing to review", () => {
-    const html = renderToStaticMarkup(<DuplicatesPanel canEdit candidates={[]} />);
+    const html = renderToStaticMarkup(<DuplicatesPanel {...props(true)} />);
     expect(html).toContain("No duplicates to review");
     expect(html).toMatch(/data-dupes-empty="true"/);
+  });
+});
+
+describe("DuplicatesPanel — answering a pair", () => {
+  const PAIR: DupCandidate = { a: SURVIVOR, b: ABSORBED, score: 1, evidence: [{ kind: "name", detail: "ada lovelace" }] };
+  const press = (island: { tree: () => ReturnType<ReturnType<typeof renderIsland>["tree"]> }, attr: string) =>
+    (propsFor(island, attr).onClick as () => unknown)();
+  const modal = (island: { tree: () => ReturnType<ReturnType<typeof renderIsland>["tree"]> }) => island.tree().find((el) => el.type === Modal);
+  const comparison = (island: { tree: () => ReturnType<ReturnType<typeof renderIsland>["tree"]> }) =>
+    island.tree().find((el) => el.type === MergeConfirmDialog);
+  beforeEach(() => {
+    posted.calls.length = 0;
+    for (const fn of Object.values(router)) fn.mockClear();
+  });
+
+  it("Not the same person tells the organisation's own address, says so, and offers it back", async () => {
+    const island = renderIsland(DuplicatesPanel, props(true, { candidates: [PAIR], total: 1 }));
+    await press(island, "data-not-same");
+    const pair = { person_a: "p1", person_b: "p2" };
+    const url = "/api/v1/orgs/org-1/persons/distinct-pairs";
+    expect(posted.calls).toEqual([{ url, method: "POST", json: pair }]);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    const said = island.tree().find((el) => propsOf(el)["data-testid"] === "not-same-done")!;
+    expect(textOf(said)).toContain("Ada Lovelace and Ada Lovelace will not be suggested again.");
+    await press(island, "data-restore");
+    expect(posted.calls[1]).toEqual({ url, method: "DELETE", json: pair });
+    expect(island.tree().some((el) => propsOf(el)["data-testid"] === "not-same-done"), "taken back, so the line goes").toBe(false);
+  });
+
+  it("a pair told apart before is listed with the day it was, and can be restored", async () => {
+    const island = renderIsland(DuplicatesPanel, props(true, { dismissed: [{ a: SURVIVOR, b: ABSORBED, when: "4 Feb 2026" }] }));
+    expect(island.text()).toContain("4 Feb 2026");
+    await press(island, "data-restore");
+    expect(posted.calls).toEqual([
+      { url: "/api/v1/orgs/org-1/persons/distinct-pairs", method: "DELETE", json: { person_a: "p1", person_b: "p2" } },
+    ]);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("an answer that did not arrive is said, and the pair stays", async () => {
+    vi.mocked(apiV1).mockImplementationOnce(async () => {
+      throw new ApiV1Error("person not found", 404, "NOT_FOUND", {});
+    });
+    const island = renderIsland(DuplicatesPanel, props(true, { candidates: [PAIR], total: 1 }));
+    await press(island, "data-not-same");
+    expect(island.text()).toContain("person not found");
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(find(island.tree(), "data-candidate")).toBeDefined();
+  });
+
+  it("a gender reads as a word, in the queue and side by side", () => {
+    const words: string[] = [];
+    for (const [gender, word] of [["m", "Male"], ["f", "Female"], ["x", "Other"]] as const) {
+      const a = { ...SURVIVOR, gender };
+      expect(renderToStaticMarkup(<DuplicatesPanel {...props(true, { candidates: [{ ...PAIR, a }], total: 1 })} />)).toContain(`1990-01-02 · ${word}`);
+      const html = renderToStaticMarkup(<MergeConfirmDialog {...dialogProps(a, ABSORBED)} />);
+      expect(html).toContain(`</span>${word}</p>`);
+      words.push(word);
+    }
+    expect(words).toHaveLength(3);
+  });
+
+  it("says when more pairs are waiting than are listed", () => {
+    expect(renderIsland(DuplicatesPanel, props(true, { candidates: [PAIR], total: 61 })).text()).toContain("1 of 61 pairs are listed");
+    expect(renderIsland(DuplicatesPanel, props(true, { candidates: [PAIR], total: 1 })).text()).not.toContain("pairs are listed");
+  });
+
+  it("after a merge it names who was kept, links to them, and Undo asks before it undoes", async () => {
+    const island = renderIsland(DuplicatesPanel, props(true, { candidates: [PAIR], total: 1 }));
+    press(island, "data-review");
+    // Swapped in the comparison, so the second record is the one kept.
+    const kept = { ...ABSORBED, full_name: "Ada King" };
+    (propsOf(comparison(island)!).onMerged as (r: unknown, kept: DupPerson, gone: DupPerson) => void)({ merge_id: "m-1", survivor: { id: "p2" }, revealed: [] }, kept, SURVIVOR);
+    expect(comparison(island), "the comparison is over").toBeUndefined();
+    expect(router.refresh).toHaveBeenCalled();
+    expect(router.replace, "nothing to leave: the address is the queue's own").not.toHaveBeenCalled();
+    expect(propsOf(modal(island)!).title).toBe("Merged into Ada King");
+    const card = propsOf(island.tree().find((el) => el.type === MergeOutcomeCard)!);
+    expect(card.href).toBe("/o/riverside/directory/players/p2");
+    (card.onUndo as () => void)();
+    expect(modal(island), "one window at a time").toBeUndefined();
+    const undo = propsOf(island.tree().find((el) => el.type === ReverseConfirmDialog)!);
+    expect(undo.entry).toMatchObject({ merge_id: "m-1", survivor_name: "Ada King", absorbed_name: "Ada Lovelace" });
+    (undo.onReversed as () => void)();
+    expect(island.tree().some((el) => el.type === ReverseConfirmDialog || el.type === MergeOutcomeCard)).toBe(false);
+  });
+
+  it("a viewer reads the pairs, the ones told apart and the merges, and can change none of them", () => {
+    const all = { candidates: [PAIR], total: 1, dismissed: [{ a: SURVIVOR, b: ABSORBED, when: "4 Feb 2026" }], merges: [{ merge_id: "m-1", survivor_name: "Bea", absorbed_name: "B. Bee", when: "3 Feb 2026" }] };
+    const html = (canEdit: boolean) => renderToStaticMarkup(<DuplicatesPanel {...props(canEdit, all)} />);
+    for (const seen of ['data-candidate="p1:p2"', "4 Feb 2026", 'data-merge-entry="m-1"']) expect(html(false), seen).toContain(seen);
+    expect(html(false)).not.toContain("<button");
+    expect(html(true).match(/<button/g), "the pair: Review, Not the same person, Restore, Undo").toHaveLength(4);
+  });
+});
+
+describe("DuplicatesPanel — one player picked, the other still to find", () => {
+  const FOUND = person({ id: "p3", full_name: "A. Lovelace", dob: "1990-01-02", gender: "f", external_ref: "REF-3" });
+  const picking = (over: object = {}) => ({ kept: SURVIVOR, q: "a. l", found: [FOUND], total: 1, other: null, ...over });
+  const links = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>/g)].map((m) => m[1]!.replaceAll("&amp;", "&"));
+  beforeEach(() => {
+    for (const fn of Object.values(router)) fn.mockClear();
+  });
+
+  it("names who is kept, holds the search, and opens the comparison at an address of its own", () => {
+    const html = renderToStaticMarkup(<DuplicatesPanel {...props(true, { picking: picking() })} />);
+    expect(html).toContain(">Ada Lovelace<");
+    expect(html).toMatch(/<input[^>]*type="search"[^>]*name="q"[^>]*value="a\. l"/);
+    expect(html).toContain("1990-01-02 · Female · REF-3");
+    expect(links(html)).toContain(`${PAGE}?keep=p1&with=p3&q=a.+l`);
+    expect(links(html), "and the way to the whole queue").toContain(PAGE);
+    expect(html).not.toContain("data-dupes-empty");
+  });
+
+  it("says when nobody else matches, and when more do than are listed", () => {
+    const text = (over: object) => renderToStaticMarkup(<DuplicatesPanel {...props(true, { picking: picking(over) })} />);
+    expect(text({ found: [], total: 0 })).toContain("No other player matches &quot;a. l&quot;.");
+    expect(text({ total: 30 })).toContain("1 of 30 matches are listed.");
+    expect(text({})).not.toContain("matches are listed");
+  });
+
+  it("the comparison keeps the player it came with; closing it goes back to the search, merging goes to the queue", () => {
+    const island = renderIsland(DuplicatesPanel, props(true, { picking: picking({ other: FOUND }) }));
+    const open = () => island.tree().find((el) => el.type === MergeConfirmDialog);
+    expect([(propsOf(open()!).a as DupPerson).id, (propsOf(open()!).b as DupPerson).id]).toEqual(["p1", "p3"]);
+    (propsOf(open()!).onCancel as () => void)();
+    expect(open(), "without waiting for the server").toBeUndefined();
+    expect(router.replace.mock.calls).toEqual([[`${PAGE}?keep=p1&q=a.+l`, { scroll: false }]]);
+
+    island.rerender(props(true, { picking: picking() }));
+    island.rerender(props(true, { picking: picking({ other: FOUND }) }));
+    expect(open(), "picked again").toBeDefined();
+    (propsOf(open()!).onMerged as (r: unknown, kept: DupPerson, gone: DupPerson) => void)({ merge_id: "m-1", survivor: { id: "p1" }, revealed: [] }, SURVIVOR, FOUND);
+    expect(open()).toBeUndefined();
+    expect(router.replace).toHaveBeenLastCalledWith(PAGE, { scroll: false });
+    island.rerender(props(true));
+    expect(island.tree().some((el) => el.type === MergeOutcomeCard), "what the merge did is still on screen there").toBe(true);
   });
 });
 
@@ -299,19 +409,19 @@ describe("DuplicatesPanel — a merge or undo refused because the person's teams
     expect(shown).not.toContain(RAW);
   });
 
-  it("the undo dialog reports the undo's own text", async () => {
+  it("the undo dialog reports the undo's own text, and stays open with it", async () => {
     vi.mocked(apiV1).mockImplementationOnce(async () => {
       throw refused();
     });
-    const errors: string[] = [];
+    const reversed = vi.fn();
     const island = renderIsland(ReverseConfirmDialog, {
       entry: { merge_id: "m1", survivor_name: "Ada", absorbed_name: "Ada L" },
       onCancel: () => {},
-      onReversed: () => {},
-      onError: (message: string) => errors.push(message),
+      onReversed: reversed,
     });
     await (propsFor(island, "data-reverse-confirm").onClick as () => Promise<void>)();
-    expect(errors).toEqual([msgEn("persons.dupes.rosterChanged.unmerge")]);
+    expect(textOf(island.tree().filter((el) => propsOf(el).role === "status"))).toBe(msgEn("persons.dupes.rosterChanged.unmerge"));
+    expect(reversed).not.toHaveBeenCalled();
   });
 
   it("in Spanish, each action gets its own sentence; any other refusal keeps the server's message", () => {

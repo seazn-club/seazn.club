@@ -1,7 +1,7 @@
 "use client";
 
-// The add-entrant form's New player panel (owner, 2026-12-08): the app's Modal (a bottom sheet on a phone) round the
-// Players page's own form. State and the create itself belong to the entry form; this only draws.
+// The New player pop-up (owner, 2026-12-08 and 2026-12-22): the app's Modal (a bottom sheet on a phone) round the one person form. The
+// Players list and the add-entrant form both open it. State and the create itself belong to whoever opened it; this only draws.
 import { createPortal } from "react-dom";
 import { Modal } from "@/components/modal";
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -37,7 +37,6 @@ export function NewPlayerDialog({
           </p>
         )}
         <PersonForm
-          layout="dialog"
           busy={busy}
           onSubmit={onCreate}
           onCancel={onClose}
@@ -51,6 +50,6 @@ export function NewPlayerDialog({
       </div>
     </Modal>
   );
-  // Out of the entry form's DOM: a form may not sit inside a form, and Enter in here must reach only this one.
+  // Out of the opener's DOM: the entry form is a form, a form may not sit inside a form, and Enter in here must reach only this one.
   return typeof document === "undefined" ? panel : createPortal(panel, document.body);
 }

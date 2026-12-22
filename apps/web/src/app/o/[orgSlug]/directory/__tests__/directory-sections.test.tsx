@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prerender } from "react-dom/static";
 import type { ReactNode } from "react";
 
-const m = vi.hoisted(() => ({ requireOrgPage: vi.fn(), getUserOrgs: vi.fn(), orgBySlug: vi.fn(), pathname: "" }));
+const m = vi.hoisted(() => ({ requireOrgPage: vi.fn(), getUserOrgs: vi.fn(), orgBySlug: vi.fn(), count: vi.fn(), pathname: "" }));
 vi.mock("@/server/page-auth", () => ({ requireOrgPage: m.requireOrgPage }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => ({ id: "u-1" }), getUserOrgs: m.getUserOrgs }));
 vi.mock("@/server/slug-resolve", () => ({ orgBySlug: m.orgBySlug }));
@@ -19,14 +19,13 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/server/usecases/persons", () => ({ listPersonsForConsole: async () => ({ items: [], total: 0, page: 1, pages: 1 }) }));
-vi.mock("@/server/usecases/person-duplicates", () => ({ listDuplicateCandidates: async () => ({ items: [] }) }));
+vi.mock("@/server/usecases/person-duplicates", () => ({ countDuplicateCandidates: m.count }));
 vi.mock("@/server/usecases/clubs", () => ({ listClubs: async () => [], listClubsWithMeta: async () => [] }));
 vi.mock("@/server/usecases/teams", () => ({ listTeams: async () => [] }));
 vi.mock("@/server/usecases/officials", () => ({ listOfficialsForConsole: async () => [] }));
 vi.mock("@/server/usecases/venues", () => ({ listVenues: async () => [] }));
 // Client islands → identifiable markers.
 vi.mock("@/components/v2/persons-panel", () => ({ PersonsPanel: () => <div data-testid="players-panel" /> }));
-vi.mock("@/components/v2/duplicates-panel", () => ({ DuplicatesPanel: () => <div /> }));
 vi.mock("@/components/v2/clubs-teams-list", () => ({ ClubsTeamsList: () => <div data-testid="clubs-panel" /> }));
 vi.mock("@/components/v2/officials-directory-panel", () => ({ OfficialsDirectoryPanel: () => <div data-testid="officials-panel" /> }));
 vi.mock("@/components/v2/venues-panel", () => ({ VenuesPanel: () => <div data-testid="venues-panel" /> }));
@@ -34,6 +33,7 @@ vi.mock("@/components/ui/tip", () => ({ Tip: () => null }));
 
 import DirectoryPage from "../page";
 import ListsLayout from "../(lists)/layout";
+import PlayersLayout from "../(lists)/players/layout";
 import PlayersPage from "../(lists)/players/page";
 import ClubsPage from "../(lists)/clubs/page";
 import OfficialsPage from "../(lists)/officials/page";
@@ -56,6 +56,7 @@ beforeEach(() => {
   m.requireOrgPage.mockReset().mockResolvedValue({ auth: { orgId: "org-1" }, org: ORG, canEdit: true });
   m.getUserOrgs.mockReset().mockResolvedValue([ORG]);
   m.orgBySlug.mockReset().mockResolvedValue({ id: "org-1", name: "Riverside CC", slug: "riverside" });
+  m.count.mockReset().mockResolvedValue(0);
   m.pathname = "/o/riverside/directory/players";
 });
 
@@ -134,5 +135,28 @@ describe("the heading they share", () => {
       expect(await layout(), who).toBe("<p>the list</p>");
     }
     expect(turnedAway).toHaveLength(3);
+  });
+});
+
+describe("above every page of the Players list", () => {
+  const layout = async () => html(await PlayersLayout({ children: <p>the list</p>, params: Promise.resolve({ orgSlug: "riverside" }) }));
+  const link = (page: string) => page.match(/<a [^>]*href="\/o\/riverside\/directory\/players\/duplicates"[^>]*>([\s\S]*?)<\/a>/)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+  it("says how many possible duplicates there are and leads to them, and says nothing when there are none", async () => {
+    const said: (string | undefined)[] = [];
+    for (const n of [1, 1234, 0]) {
+      m.count.mockResolvedValue(n);
+      const page = await layout();
+      expect(page).toContain("<p>the list</p>");
+      said.push(link(page));
+    }
+    expect(said).toEqual(["1 possible duplicate Review", "1,234 possible duplicates Review", undefined]);
+    expect(m.count).toHaveBeenLastCalledWith(expect.objectContaining({ orgId: "org-1" }));
+  });
+
+  it("counts nothing for somebody the page turns away", async () => {
+    m.getUserOrgs.mockResolvedValue([{ ...ORG, id: "org-2" }]);
+    expect(await layout()).toBe("<p>the list</p>");
+    expect(m.count).not.toHaveBeenCalled();
   });
 });

@@ -1100,7 +1100,7 @@ describe("addEntrantsUi: the New player panel where Add waits for a player", () 
     expect(panelSrc).toContain("disabled={!canAdd}");
     expect(src(ORG_DIV_PAGE)).toContain('rotatesPlayers={stages.some((s) => s.kind === "americano")}');
     // The consent box opens unticked, and a stored `false` masks the public name.
-    expect(src(`${V2}/person-form.tsx`)).toContain("const [publicName, setPublicName] = useState(false);");
+    expect(src(`${V2}/person-form.tsx`)).toContain("const [publicName, setPublicName] = useState(initial?.consent.public_name ?? false);");
     expect(src("apps/web/src/lib/name-display.ts")).toContain("return consent?.public_name === false || ");
   });
 

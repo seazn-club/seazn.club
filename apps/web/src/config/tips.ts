@@ -31,11 +31,6 @@ export const TIPS = {
     body: "Two separate locks, and a public player card needs both. The player's own consent — no plan overrides it, and switching it off takes the card down again — and your plan: public cards need Pro or an Event Pass on that competition. Name and photo are consented separately.",
     helpSlug: "players/player-stats-and-photo",
   },
-  "persons.actions": {
-    title: "Player actions",
-    body: "Invite to claim emails the player a link to run their own profile — matches, RSVPs, consent. Unlink disconnects a claimed account; rosters and results stay. Merge… folds a duplicate into the player you keep.",
-    helpSlug: "players/invite-to-claim",
-  },
   "formats.picker": {
     title: "Choosing a format",
     body: "League plays everyone once and ranks by points. Knockout eliminates losers. Groups + knockout qualifies the top of each group. Swiss pairs equals with equals — good for big fields on short time.",
