@@ -17,6 +17,7 @@ import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useMsg, useLocale } from "@/components/i18n/dict-provider";
 import { OfficialAvatar } from "@/components/v2/officials-shared";
 import { fmtTime, fmtZoneAbbrev } from "@/lib/format";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 import { MarkControl } from "@/components/officials/mark-tiles";
 import { ReportDrawer, type MatchReport } from "@/components/officials/report-drawer";
 
@@ -464,7 +465,7 @@ export function OfficialsPanel({
                 <td className="px-4 py-2 text-sm text-slate-700">{f.label}</td>
                 <td className="px-4 py-2 text-sm text-slate-500">
                   {f.scheduled_at
-                    ? new Date(f.scheduled_at).toLocaleString(locale, {
+                    ? new Date(f.scheduled_at).toLocaleString(intlLocaleFor(locale), {
                         weekday: "short",
                         day: "numeric",
                         month: "short",

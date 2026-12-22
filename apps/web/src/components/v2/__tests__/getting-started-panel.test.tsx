@@ -21,6 +21,7 @@ vi.mock("@/server/logger", () => logged);
 import { GettingStartedPanel, type GettingStartedPanelProps } from "../getting-started-panel";
 import { GettingStartedStepper, type StepperItem } from "@/components/getting-started-stepper";
 import { LOCALES, type Dict, type Locale } from "@/lib/i18n-constants";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 
 const dictOf = (locale: Locale): Dict =>
   JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../dictionaries", locale, "ui.json"), "utf8")) as Dict;
@@ -184,7 +185,7 @@ describe("shown: the current step carries its way on, in every locale", () => {
     let checked = 0;
     for (const locale of LOCALES) {
       const dict = dictOf(locale);
-      const day = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(
+      const day = new Intl.DateTimeFormat(intlLocaleFor(locale), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(
         new Date("2026-11-21T00:00:00Z"),
       );
       const courtsWord = w(dict, `start.next.courts.${new Intl.PluralRules(locale).select(3)}`, { count: 3 });

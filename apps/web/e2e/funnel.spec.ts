@@ -138,9 +138,9 @@ const stepStates = (steps: Locator): Promise<(string | null)[][]> =>
   steps.evaluateAll((els) =>
     els.map((el) => [el.getAttribute("data-step-key"), el.getAttribute("data-step-state"), el.getAttribute("aria-current")]),
   );
-/** A day as the steps word it: the locale's short weekday, day and month (UTC: the event's calendar day). */
+/** A day as the steps word it: short weekday, day and month, day-month in English (UTC: the event's calendar day). */
 const enDay = (iso: string): string =>
-  new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+  new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 
 /** The format cards on screen, in the order they are shown. */
 const cardOrder = (w: Wizard): Promise<(string | null)[]> =>

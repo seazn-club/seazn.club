@@ -76,10 +76,7 @@ export function AiInstructionPreview({
 }) {
   const msg = useMsg();
   const plural = usePlural();
-  const appLocale = useLocale();
-  // "en" formats dates US-style ("Aug 7, 2026"); the board's day tabs pin the
-  // same thing for the same reason (lib/day-label.ts).
-  const locale = appLocale === "en" ? "en-GB" : appLocale;
+  const locale = useLocale();
   const ctx = { msg, plural, names: names ?? (() => null), locale };
 
   const { hard, soft, unparsed, assumptions } = preview.compiled;

@@ -69,6 +69,7 @@ import { bestFitSlug, rankFormats, type RankedFormat } from "@/lib/format-recomm
 import { FUNNEL_FORMATS, FUNNEL_MORE_FORMATS, funnelFormatMin } from "@/lib/funnel-formats";
 import { FUNNEL_SPORTS, funnelSportMatchMinutes } from "@/lib/funnel-sports";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 import { parseStartPrefill } from "@/app/[lang]/(marketing)/start/prefill";
 import { CountStepper, StartWizard, type StartWizardProps } from "../start-wizard";
 import { WIZARD_BOUNDS, WIZARD_STEPS, pickWizardDict } from "../start-wizard-model";
@@ -248,7 +249,7 @@ describe("the wizard, B1 → Sent, in every locale", () => {
       expect(island.text()).toContain(stepLine(3, "date"));
       expect(radios(island, "date").map((e) => propsOf(e).value)).toEqual(["2026-11-14", "2026-11-15", "2026-11-21", "pick", "none"]);
       expect(propsOf(radio(island, "date", "none")).checked, "no date yet").toBe(true);
-      const fmt = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+      const fmt = new Intl.DateTimeFormat(intlLocaleFor(locale), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
       for (const d of ["2026-11-14", "2026-11-15", "2026-11-21"]) expect(island.text()).toContain(fmt.format(new Date(`${d}T00:00:00Z`)));
       expect(all(island).some((e) => e.type === "input" && propsOf(e).type === "date"), "no box before Pick a date").toBe(false);
       (propsOf(radio(island, "date", "pick")).onChange as () => void)();

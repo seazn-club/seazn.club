@@ -14,6 +14,7 @@
 // and passes derived numbers down, so this file has no fetches of its own.
 import { useMsg, useLocale, usePlural } from "@/components/i18n/dict-provider";
 import { track, EVENTS } from "@/lib/analytics";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 import type { AiLastResult } from "@/server/api-v1/schemas";
 
 type Tone = "ok" | "warn" | "info";
@@ -156,7 +157,7 @@ export function AiLastRun({
 }) {
   const msg = useMsg();
   const locale = useLocale();
-  const date = new Date(last.at).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  const date = new Date(last.at).toLocaleDateString(intlLocaleFor(locale), { day: "numeric", month: "short", year: "numeric" });
   return (
     <button
       type="button"
