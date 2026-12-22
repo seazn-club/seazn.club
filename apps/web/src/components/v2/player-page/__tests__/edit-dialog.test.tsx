@@ -2,6 +2,7 @@
 // consent switches send, and the photo route. Sport: not applicable, a person belongs to no sport.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { Modal } from "@/components/modal";
 import { EditPlayerDialog } from "@/components/v2/player-page/edit-dialog";
 import { PersonForm } from "@/components/v2/person-form";
 
@@ -86,5 +87,22 @@ describe("EditPlayerDialog", () => {
     expect(photo.error()).toEqual(["Image is too large"]);
     expect(photo.onClose).not.toHaveBeenCalled();
     expect(m.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("no way of closing works while a save is on its way: a refusal still has a dialog to say it in", async () => {
+    const f = open();
+    let refuse!: (e: Error) => void;
+    m.api.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    // Escape, X and a tap outside are the modal's one `onClose`.
+    const close = () => (propsOf(f.island.tree().find((el) => el.type === Modal)!).onClose as () => void)();
+    const saving = f.save({ full_name: "x" });
+    close();
+    expect(f.onClose).not.toHaveBeenCalled();
+    expect(f.form().busy, "the form's own Cancel is off").toBe(true);
+    refuse(new Error("Name is too long"));
+    await saving;
+    expect(f.error()).toEqual(["Name is too long"]);
+    close();
+    expect(f.onClose, "nothing is on its way now").toHaveBeenCalledTimes(1);
   });
 });

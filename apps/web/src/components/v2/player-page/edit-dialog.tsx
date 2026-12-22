@@ -55,7 +55,15 @@ export function EditPlayerDialog({ person, onClose }: { person: StoredPerson & {
   }
 
   return (
-    <Modal title={msg("persons.page.edit")} closeLabel={msg("persons.page.close")} closeSize="lg" onClose={onClose}>
+    // A save on its way out cannot be called back, so the dialog stays until it answers: a refusal is said here or nowhere.
+    <Modal
+      title={msg("persons.page.edit")}
+      closeLabel={msg("persons.page.close")}
+      closeSize="lg"
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+    >
       <div className="space-y-3">
         {error && (
           <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
