@@ -153,19 +153,24 @@ export function ClubsTeamsList({
     e.preventDefault();
     const name = draft.trim();
     if (!name || !creating) return;
-    await run(async () => {
-      if (creating === "club") {
-        // A new club goes straight to its page, where badge, contacts and teams live.
-        const club = await apiV1<{ id: string }>("/api/v1/clubs", { method: "POST", json: { name } });
-        setCreating(null);
-        router.push(routes.directoryClub(orgSlug, club.id));
-      } else {
-        const team = await apiV1<{ id: string }>("/api/v1/teams", { method: "POST", json: { name } });
-        setCreating(null);
-        setAdded({ id: team.id, name });
-        router.refresh();
-      }
+    let id = "";
+    const made = await run(async () => {
+      const json = { name };
+      ({ id } =
+        creating === "club"
+          ? await apiV1<{ id: string }>("/api/v1/clubs", { method: "POST", json })
+          : await apiV1<{ id: string }>("/api/v1/teams", { method: "POST", json }));
     });
+    if (!made) return;
+    // Only now: the pop-up gives the focus back to the button that opened it, which is off while something is on its way.
+    setCreating(null);
+    if (creating === "club") {
+      // A new club goes straight to its page, where badge, contacts and teams live.
+      router.push(routes.directoryClub(orgSlug, id));
+    } else {
+      setAdded({ id, name });
+      router.refresh();
+    }
   }
 
   const crestOf = (row: { logo_path: string | null }) => row.logo_path && `${storageBase}/${row.logo_path}`;
@@ -193,8 +198,8 @@ export function ClubsTeamsList({
           canEdit
             ? [
                 { label: msg("directory.import"), href: "/import" },
-                { label: msg("clubs.list.newTeam"), testId: "new-team-open", onSelect: () => startCreate("team") },
-                { label: msg("clubs.list.newClub"), testId: "new-club-open", onSelect: () => startCreate("club") },
+                { label: msg("clubs.list.newTeam"), testId: "new-team-open", disabled: busy, onSelect: () => startCreate("team") },
+                { label: msg("clubs.list.newClub"), testId: "new-club-open", disabled: busy, onSelect: () => startCreate("club") },
               ]
             : []
         }

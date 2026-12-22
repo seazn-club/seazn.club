@@ -176,13 +176,25 @@ describe("the pager", () => {
 
 /** The panel with its state, driven without a DOM. */
 function drive(shown: Shown) {
-  const island = renderIsland(ClubsTeamsList, propsFor(shown));
+  /** For every pop-up that closed: were New team and New club off in the render that took it away? A dialog gives the focus back right then. */
+  const closedOver: boolean[] = [];
+  let open = false;
+  const island = renderIsland((props: Parameters<typeof ClubsTeamsList>[0]) => {
+    const drawn = ClubsTeamsList(props);
+    const els = walk(drawn);
+    const isOpen = els.some((el) => el.type === Modal);
+    const offered = propsOf(els.find((el) => el.type === ListHeader)!).actions as ListHeaderAction[];
+    if (open && !isOpen) closedOver.push(offered.some((action) => "onSelect" in action && !!action.disabled));
+    open = isOpen;
+    return drawn;
+  }, propsFor(shown));
   const all = () => island.tree().map((el) => ({ el, props: propsOf(el), text: textOf(el) }));
   const actions = () => propsOf(island.tree().find((el) => el.type === ListHeader)!).actions as ListHeaderAction[];
   const dialog = () => island.tree().find((el) => el.type === Modal);
   const inside = () => walk(dialog()!).map((el) => ({ el, props: propsOf(el), text: textOf(el) }));
   return {
     actions,
+    closedOver,
     press: (name: string) => (actions().find((action) => action.label === name) as { onSelect: () => void }).onSelect(),
     dialog: () => {
       const el = dialog();
@@ -280,6 +292,27 @@ describe("adding a club or a team, and putting a team in a club", () => {
       await vi.waitFor(() => expect(router.refresh, "after the team, and after the club").toHaveBeenCalledTimes(2));
       expect(panel.added() !== undefined, id).toBe(stays);
     }
+  });
+
+  it("while something is on its way, neither pop-up opens; once it is there, both do", async () => {
+    let arrive!: (team: object) => void;
+    api.mockReset().mockReturnValue(new Promise((done) => (arrive = done)));
+    const panel = drive({ teams: [CASUALS], query: { show: "unattached" } });
+    const off = () => panel.actions().map((action) => "onSelect" in action && !!action.disabled);
+    expect(off()).toEqual([false, false, false]);
+    panel.join("c-2");
+    expect(off(), "Import is a link").toEqual([false, true, true]);
+    arrive({});
+    await vi.waitFor(() => expect(off()).toEqual([false, false, false]));
+  });
+
+  it("the pop-up closes onto a button that can take the focus back", async () => {
+    const panel = drive({ clubs: [RIVERSIDE] });
+    for (const name of ["New club", "New team"]) {
+      panel.press(name);
+      await panel.create("Harbour");
+    }
+    expect(panel.closedOver).toEqual([false, false]);
   });
 
   it("a viewer has nothing to add", () => {
