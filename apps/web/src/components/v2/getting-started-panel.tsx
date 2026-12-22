@@ -4,6 +4,10 @@
 // with its way on. Shown only for a competition a /start draft built and only until a match is scheduled
 // (lib/getting-started-steps.ts landingSteps: no target, or a match on the schedule, renders nothing).
 //
+// Under the title it says who can see the event, read from the competition itself: the claim builds a public draft, or a private
+// one when the plan has no public slot left (resolveCreateVisibility), and /start never asked, so this is where the organiser
+// is told and given the way to change it.
+//
 // An async SERVER component that does its own read, so the division page mounts it as an element: the page's tests render
 // the page one level deep and never run this read (they mock the page's own usecases, not this one). The read stops at the
 // draft for a competition no /start draft built (`funnelGettingStarted`, review I2), and a read that fails renders nothing
@@ -11,6 +15,8 @@
 import { ListChecks } from "lucide-react";
 import type { EntrantKind } from "@seazn/engine/sport";
 import { GettingStartedStepper, type StepperItem } from "@/components/getting-started-stepper";
+import Link from "@/components/ui/console-link";
+import { publishWouldList } from "@/lib/competition-listing";
 import { GETTING_STARTED_STEPS, landingSteps, scheduleHint, type GettingStartedStep } from "@/lib/getting-started-steps";
 import { plural, t } from "@/lib/i18n";
 import type { Dict, Locale } from "@/lib/i18n-constants";
@@ -27,9 +33,17 @@ const FIELD_WORDS: Record<EntrantKind, { title: string; progress: string; action
   pair: { title: "start.next.pairs.title", progress: "start.next.pairs.progress", action: "start.next.action.pairs" },
 };
 
+/** Who can see the event, in the words competition settings use for each choice (visibility-picker.tsx is a client module, so
+ *  its table cannot be read here). A public draft has its own line: open by its link now, listed once published. */
+function whoCanSeeKey(c: { visibility: string; status: string }): string {
+  if (publishWouldList(c)) return "compset.draftUnlisted";
+  if (c.visibility === "public") return "visibility.public.consequence";
+  return c.visibility === "unlisted" ? "visibility.unlisted.consequence" : "visibility.private.consequence";
+}
+
 export interface GettingStartedPanelProps {
   auth: AuthCtx;
-  competition: { id: string; name: string; starts_on: string | null };
+  competition: { id: string; name: string; starts_on: string | null; visibility: string; status: string };
   orgSlug: string;
   compSlug: string;
   divSlug: string;
@@ -100,7 +114,7 @@ export async function GettingStartedPanel({
 
   return (
     <section aria-labelledby="getting-started-title" data-getting-started className="card mb-6 min-w-0 p-4 sm:p-5">
-      <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1">
+      <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         <ListChecks aria-hidden className="h-4 w-4 flex-none text-purple-500" />
         <h2 id="getting-started-title" className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-800">
           {t(dict, "start.next.landing.title", { name: competition.name })}
@@ -109,6 +123,12 @@ export async function GettingStartedPanel({
           {t(dict, "start.next.landing.done", { done: setup.done, total: GETTING_STARTED_STEPS.length })}
         </span>
       </div>
+      <p data-getting-started-visibility={competition.visibility} className="mb-4 text-[13px] leading-snug text-slate-500">
+        {t(dict, whoCanSeeKey(competition))}{" "}
+        <Link href={routes.competitionSettings(orgSlug, compSlug)} className="font-medium text-purple-700 underline">
+          {t(dict, "action.settings")}
+        </Link>
+      </p>
       <GettingStartedStepper
         items={items}
         label={t(dict, "start.next.title")}

@@ -380,8 +380,9 @@ async function claimTargetOrg(userId: string): Promise<OrgMembership | null> {
  *      Not pre-flighted: the active-competition quota (createCompetition's own check, which refuses BEFORE its insert,
  *      so a 402 there writes nothing of the event) and the stage kinds' plan features (createStages, after the
  *      competition and division exist). Not one transaction: each use-case opens its own (`withTenant` never nests);
- *   1. the competition — one day long when the visitor gave a date (D5); undated otherwise (Q2: an end date needs a
- *      day the visitor never gave, the #376 residual) — and the draft stamped with it (V518 `competition_id`: where the
+ *   1. the competition — a public draft (open by its link, listed once published), or private when the plan has no public
+ *      slot left; the getting-started panel it lands on says which. One day long when the visitor gave a date (D5); undated
+ *      otherwise (Q2: an end date needs a day the visitor never gave, the #376 residual) — and the draft stamped with it (V518 `competition_id`: where the
  *      getting-started read finds the size chosen, and the name and language the organisation was given);
  *   2. the division, of the sport's preferred variant, named as the sport is in the draft's language;
  *   3. the field: the visitor's size held to the plan's per-division cap (D4, Q1). It is the size the stages are built
@@ -437,10 +438,11 @@ export async function createFromDraft(
       ? CreateStages.parse(funnelFormatStages(format, field).map((stage, i) => ({ seq: i + 1, ...stage })))
       : null;
 
-  // 1. The cast is the undated draft's: CreateCompetition requires an end date (#376) and an undated draft has none (Q2).
+  // 1. No visibility is passed: the event takes the product's default (public since V396), and an organisation with no public
+  //    slot left gets a private one instead of a refusal (resolveCreateVisibility). The cast is for that and for the undated
+  //    draft: CreateCompetition requires an end date (#376) and an undated draft has none (Q2).
   const competition = await createCompetition(auth, {
     name: payload.name,
-    visibility: "private",
     branding: {},
     ...(payload.start_date ? { starts_on: payload.start_date, ends_on: payload.start_date } : {}),
   } as CreateCompetition);

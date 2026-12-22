@@ -34,6 +34,7 @@ import { sql } from "@/lib/db";
 import { createOrgForUser, invalidateUserOrgs } from "@/lib/auth";
 import { isEditorRole, type OrgRole } from "@/lib/types";
 import { getLimit } from "@/lib/entitlements";
+import { competitionReach } from "@/lib/competition-listing";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { consumeFunnelDraft, createFromDraft, createFunnelDraft, funnelEntrantCap, type FunnelPayload } from "@/lib/funnel";
 import { FUNNEL_FORMATS, FUNNEL_MORE_FORMATS, funnelFormatMin, funnelFormatStages, type FunnelFormat } from "@/lib/funnel-formats";
@@ -44,6 +45,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { frozenMemberIds } from "@/server/usecases/entitlement-freeze";
 import { ENGINE_HTTP } from "@/server/api-v1/http";
+import { publicSlotsLeft } from "@/server/usecases/competitions";
 import { HttpError } from "@/lib/errors";
 import { DOUBLE_ELIM_REFUSALS } from "@/lib/double-elim-refusals";
 import { createEntrants } from "@/server/usecases/entrants";
@@ -678,6 +680,38 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
       checked++;
     }
     expect(checked).toBe(cases.length);
+  });
+
+  // Who can see what a claim built (owner, 2026-12-22: public by default). One sport: the visibility is decided from the
+  // organisation alone (resolveCreateVisibility). That such a draft opens by its link and is on no listing is proven on the
+  // real reads in server/public-site/__tests__/draft-unlisted-db.test.ts.
+  const seenAs = async (competitionId: string) =>
+    (await sql<{ visibility: string; status: string; discoverable: boolean }[]>`
+      select visibility, status, discoverable from competitions where id = ${competitionId}`)[0]!;
+
+  it("the claim builds a public draft: open to anyone with the link, listed only once published", async () => {
+    const c = await claim({ entrants: 4, format: "league" });
+    const row = await seenAs(c.competitionId);
+    expect(row).toEqual({ visibility: "public", status: "draft", discoverable: false });
+    expect(competitionReach(row)).toEqual({ team: "yes", link: "yes", org: "after_publish", search: "after_publish", showcase: "no" });
+  });
+
+  it("an organisation with no public slot left: the claim still builds the whole event, and it is private", async () => {
+    const userId = await seedUser();
+    const org = await createOrgForUser(userId, `${RUN} no public slot`, { source: "manual" });
+    await sql`
+      insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+      values (${org.id}, 'dashboard.public.max', 1, ${`${RUN} funnel claim public cap`})`;
+    await sql`
+      insert into competitions (org_id, name, slug, visibility, status, created_by)
+      values (${org.id}, 'Already public', ${`${RUN}-already-public`}, 'public', 'published', ${userId})`;
+    expect(await publicSlotsLeft(org.id), "premise: the one public slot is taken").toEqual({ limit: 1, left: 0 });
+
+    const c = await claim({ entrants: 4, format: "league", courts: 2 }, { userId });
+    expect(c.orgId, "built in the full organisation").toBe(org.id);
+    expect(await seenAs(c.competitionId)).toEqual({ visibility: "private", status: "draft", discoverable: false });
+    expect((await stagesOf(c.divisionId)).map((s) => s.kind), "nothing of the event is missing").toEqual(RULEBOOK_KINDS.league);
+    expect(await courtsOf(org.id)).toHaveLength(2);
   });
 
   it("a first day before the UTC day less one, or not a calendar day, is refused before anything is written (review-t4 m1)", async () => {
