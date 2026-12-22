@@ -36,6 +36,7 @@ function render(opts: {
     <DictProvider dict={(locale === "nl" ? nl : en) as never} locale={locale}>
       <PersonsPanel
         persons={Array.from({ length: opts.rows }, (_, i) => person(i + 1, i === 0 ? opts.first : {}))}
+        inPairs={Promise.resolve([])}
         storageBase=""
         canEdit={opts.canEdit ?? true}
         list={{
@@ -225,9 +226,10 @@ describe("an empty Players list", () => {
 });
 
 /** The panel with its state, driven without a DOM: a page turned, a player added, and the answers that follow. */
-function drive(rows: number[], first: Partial<PlayersQuery> = {}) {
-  const propsFor = (ids: number[], q: Partial<PlayersQuery>, pages = 10) => ({
+function drive(rows: number[], first: Partial<PlayersQuery> = {}, inPairs = Promise.resolve<string[]>([])) {
+  const propsFor = (ids: number[], q: Partial<PlayersQuery>, pages = 10, marks = inPairs) => ({
     persons: ids.map((n) => person(n)),
+    inPairs: marks,
     storageBase: "",
     canEdit: true,
     list: {
@@ -246,7 +248,9 @@ function drive(rows: number[], first: Partial<PlayersQuery> = {}) {
   const opener = () => (propsOf(island.tree().find((el) => el.type === ListHeader)!).actions as ListHeaderAction[]).find((action) => action.testId === "add-player-open");
   return {
     scrolled,
-    answer: (ids: number[], q: Partial<PlayersQuery> = {}, pages?: number) => island.rerender(propsFor(ids, q, pages)),
+    answer: (ids: number[], q: Partial<PlayersQuery> = {}, pages?: number, marks?: Promise<string[]>) => island.rerender(propsFor(ids, q, pages, marks)),
+    /** Who each row is, and the read its mark comes from. */
+    rows: () => island.tree().filter((el) => "person" in propsOf(el)).map((el) => [(propsOf(el).person as { id: string }).id, propsOf(el).inPairs]),
     turnTo: (href: string) => (propsOf(find((p) => typeof p.onPaged === "function")!).onPaged as (href: string) => void)(href),
     openPopup: () => (opener() as { onSelect: () => void }).onSelect(),
     popup: () => popup() && propsOf(popup()!),
@@ -326,6 +330,17 @@ describe("adding a player", () => {
 });
 
 describe("a page turned from the pager", () => {
+  it("shows its rows at once: their marks are the last ones that arrived until their own have", async () => {
+    const before = Promise.resolve(["p-1"]);
+    const panel = drive([1, 2], {}, before);
+    let arrive!: (ids: string[]) => void;
+    const after = new Promise<string[]>((done) => (arrive = done));
+    panel.answer([2, 3], { page: 2 }, 10, after);
+    expect(panel.rows()).toEqual([["p-2", before], ["p-3", before]]);
+    arrive(["p-3"]);
+    await vi.waitFor(() => expect(panel.rows()[0]![1]).toBe(after));
+  });
+
   it("shows its first player; one overtaken by a search does not leave the next Back scrolling", () => {
     const panel = drive([1]);
     panel.turnTo(`${BASE}?page=2`);

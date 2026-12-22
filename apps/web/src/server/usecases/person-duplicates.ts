@@ -111,22 +111,26 @@ export interface WaitingDuplicates {
   pairs: number;
   /** In every pair both records have the same date of birth. False when none waits. */
   sameDob: boolean;
-  /** Everyone in at least one of the pairs, by id, each once. */
-  people: string[];
 }
 
 export async function waitingDuplicates(auth: AuthCtx): Promise<WaitingDuplicates> {
   return withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<WaitingDuplicates[]>`
-      with ${livePeople(tx, auth.orgId)},
-      waiting as materialized (
-        select a.id::text as older, b.id::text as newer, coalesce(a.dob = b.dob, false) as same_dob from ${suggestedPairs(tx)}
-      )
-      select count(*)::int as pairs,
-             coalesce(bool_and(same_dob), false) as "sameDob",
-             array(select older from waiting union select newer from waiting) as people
-        from waiting`;
+      with ${livePeople(tx, auth.orgId)}
+      select count(*)::int as pairs, coalesce(bool_and(coalesce(a.dob = b.dob, false)), false) as "sameDob" from ${suggestedPairs(tx)}`;
     return row!;
+  });
+}
+
+/** Which of these people are in a pair that waits, whether the other one of it is among them or not. */
+export async function inWaitingPairs(auth: AuthCtx, ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  return withTenant(auth.orgId, async (tx) => {
+    const rows = await tx<{ id: string }[]>`
+      with ${livePeople(tx, auth.orgId)},
+      waiting as (select a.id as older, b.id as newer from ${suggestedPairs(tx)} where a.id = any(${ids}) or b.id = any(${ids}))
+      select id from live where id = any(${ids}) and id in (select older from waiting union select newer from waiting)`;
+    return rows.map((row) => row.id);
   });
 }
 

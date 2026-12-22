@@ -15,7 +15,7 @@ import { ListPager, usePageTurn } from "@/components/v2/list-pager";
 import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
 import { uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 import { PlayersFilterBar } from "@/components/v2/players-filter-bar";
-import { DuplicatesBar, DuplicatesLink, PlayerRecord } from "@/components/v2/waiting-duplicates";
+import { DuplicatesBar, DuplicatesLink, PlayerRecord, useLastAnswer } from "@/components/v2/waiting-duplicates";
 import { recordLine } from "@/lib/person-words";
 import { playerHref, playersHref, type PlayersQuery } from "@/lib/players-list";
 
@@ -50,7 +50,7 @@ export interface PlayersListPosition {
 const ROW = "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:px-3 max-md:py-2.5";
 const CELL = "max-md:block max-md:min-w-0 max-md:p-0";
 
-function PlayerRow({ person: p, href, storageBase }: { person: Person; href: string; storageBase: string }) {
+function PlayerRow({ person: p, inPairs, href, storageBase }: { person: Person; inPairs: Promise<string[]>; href: string; storageBase: string }) {
   const msg = useMsg();
   const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
@@ -79,7 +79,7 @@ function PlayerRow({ person: p, href, storageBase }: { person: Person; href: str
               <span className="block truncate">{p.full_name}</span>
             </Link>
             <span className="block text-xs tabular-nums text-slate-500">
-              <PlayerRecord personId={p.id} record={recordLine(p, locale, msg)} />
+              <PlayerRecord inPairs={inPairs} personId={p.id} record={recordLine(p, locale, msg)} />
             </span>
           </span>
         </span>
@@ -108,11 +108,14 @@ function PlayerRow({ person: p, href, storageBase }: { person: Person; href: str
 
 export function PersonsPanel({
   persons,
+  inPairs,
   storageBase,
   canEdit,
   list,
 }: {
   persons: Person[];
+  /** Who of `persons` may be on the list twice. Not waited for: the list is there first. */
+  inPairs: Promise<string[]>;
   storageBase: string;
   canEdit: boolean;
   list: PlayersListPosition;
@@ -129,6 +132,7 @@ export function PersonsPanel({
   /** Who was just added. The list is in name order, one page of it, so they are often not in front of the organiser. */
   const [added, setAdded] = useState<{ id: string; name: string; photoFailed: boolean } | null>(null);
 
+  const lastInPairs = useLastAnswer(inPairs);
   const { orgSlug, query, total, pages, clubs } = list;
   const picky = query.club !== "" || query.added;
   const narrowed = picky || query.q !== "";
@@ -223,7 +227,7 @@ export function PersonsPanel({
             </thead>
             <tbody className="max-md:block">
               {persons.map((p) => (
-                <PlayerRow key={p.id} person={p} href={playerHref(orgSlug, p.id, query)} storageBase={storageBase} />
+                <PlayerRow key={p.id} person={p} inPairs={lastInPairs} href={playerHref(orgSlug, p.id, query)} storageBase={storageBase} />
               ))}
             </tbody>
           </table>

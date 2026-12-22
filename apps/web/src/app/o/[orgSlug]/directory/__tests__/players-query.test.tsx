@@ -3,12 +3,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prerender } from "react-dom/static";
 
-const m = vi.hoisted(() => ({ list: vi.fn(), panel: vi.fn(), clubs: vi.fn() }));
+const m = vi.hoisted(() => ({ list: vi.fn(), panel: vi.fn(), clubs: vi.fn(), inPairs: vi.fn() }));
 vi.mock("@/server/page-auth", () => ({
   requireOrgPage: async () => ({ auth: { orgId: "org-1" }, org: { id: "org-1", name: "Riverside CC", slug: "riverside" }, canEdit: true }),
 }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 vi.mock("@/server/usecases/persons", () => ({ listPersonsForConsole: m.list }));
+vi.mock("@/server/usecases/person-duplicates", () => ({ inWaitingPairs: m.inPairs }));
 vi.mock("@/server/usecases/clubs", () => ({ listClubs: m.clubs }));
 vi.mock("@/components/v2/persons-panel", () => ({ PersonsPanel: (props: unknown) => (m.panel(props), <div />) }));
 
@@ -24,6 +25,7 @@ beforeEach(() => {
   m.panel.mockReset();
   m.clubs.mockReset().mockResolvedValue([{ id: "c-1", name: "Northgate", notes: "private" }]);
   m.list.mockReset().mockResolvedValue({ items: [], total: 230, page: 5, pages: 5 });
+  m.inPairs.mockReset().mockResolvedValue([]);
 });
 
 describe("Directory, Players", () => {
@@ -77,5 +79,20 @@ describe("Directory, Players", () => {
     answer([{ id: "c-1", name: "Northgate" }]);
     await oneClub;
     expect(m.list.mock.calls[1]![1].clubId).toBe("c-1");
+  });
+
+  it("asks who of the rows on this page may be there twice, and shows the page without waiting for it", async () => {
+    let answer!: (ids: string[]) => void;
+    m.inPairs.mockReturnValue(new Promise((done) => (answer = done)));
+    m.list.mockResolvedValue({ items: [{ id: "p-1" }, { id: "p-2" }], total: 2, page: 1, pages: 1 });
+    await open({});
+    expect(m.inPairs.mock.calls).toEqual([[{ orgId: "org-1" }, ["p-1", "p-2"]]]);
+    const { inPairs } = m.panel.mock.calls[0]![0];
+    answer(["p-2"]);
+    expect(await inPairs).toEqual(["p-2"]);
+
+    m.inPairs.mockRejectedValue(new Error("statement timeout"));
+    await open({});
+    expect(await m.panel.mock.calls[1]![0].inPairs, "a read that failed marks nobody").toEqual([]);
   });
 });

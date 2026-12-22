@@ -1,10 +1,13 @@
 export const dynamic = "force-dynamic";
-// The Directory's Players list: everybody the org has on record, a page at a time. Who may be on it twice comes from `layout.tsx` beside this.
+// The Directory's Players list: everybody the org has on record, a page at a time. How many may be on it twice comes from `layout.tsx` beside
+// this; which of the rows, from here.
 import { PersonsPanel } from "@/components/v2/persons-panel";
 import { playersQueryOf } from "@/lib/players-list";
 import { searchOf } from "@/lib/routes";
+import { log } from "@/server/logger";
 import { requireOrgPage } from "@/server/page-auth";
 import { listClubs } from "@/server/usecases/clubs";
+import { inWaitingPairs } from "@/server/usecases/person-duplicates";
 import { listPersonsForConsole } from "@/server/usecases/persons";
 
 export default async function DirectoryPlayersPage({
@@ -33,8 +36,14 @@ export default async function DirectoryPlayersPage({
     return { club, found };
   };
   const [clubs, { club, found }] = await Promise.all([clubsRead, findPlayers()]);
+  // Not awaited: it reads everybody, and the list does not wait for it.
+  const inPairs = inWaitingPairs(auth, found.items.map((p) => p.id)).catch((err: unknown) => {
+    log.error({ err, orgId: auth.orgId }, "reading which players may be on the list twice failed; none is marked");
+    return [];
+  });
   return (
     <PersonsPanel
+      inPairs={inPairs}
       persons={found.items.map((p) => ({
         id: p.id,
         full_name: p.full_name,

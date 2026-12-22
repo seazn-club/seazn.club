@@ -3,9 +3,9 @@
 // What the Players list says about records that may be one person: a bar above it, two words on each of their rows, and otherwise a quiet
 // link to the duplicates page, which also holds the pairs told apart and the past merges.
 //
-// The answer to one read serves all three. The layout starts it (it reads everybody, and a layout is not drawn again for a search or a
-// page turned) and nothing waits for it: the list is there first, and these fill in.
-import { createContext, Suspense, use, type ReactNode } from "react";
+// Two reads, and nothing waits for either: the list is there first, and these fill in. The layout asks for the number of pairs (a layout is
+// not drawn again for a search or a page turned); the page asks which of its own rows are in one.
+import { createContext, startTransition, Suspense, use, useEffect, useState, type ReactNode } from "react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
 import { routes } from "@/lib/routes";
@@ -14,10 +14,32 @@ import type { WaitingDuplicates } from "@/server/usecases/person-duplicates";
 /** Null: it could not be read. */
 type Answer = Promise<WaitingDuplicates | null>;
 
+/**
+ * The last answer that arrived, or the first one while it is on its way. After a search, a page turned or a player added there is a new one
+ * to wait for, and React would keep the old list on screen until it is here, because what waits for it is on screen already.
+ */
+export function useLastAnswer<T>(answer: Promise<T>): Promise<T> {
+  const [last, setLast] = useState(answer);
+  useEffect(() => {
+    let wanted = true;
+    answer.then(
+      () => {
+        if (wanted) startTransition(() => setLast(answer));
+      },
+      // It broke off on the way here: the last one stays.
+      () => {},
+    );
+    return () => {
+      wanted = false;
+    };
+  }, [answer]);
+  return last;
+}
+
 const Waiting = createContext<Answer | null>(null);
 
 export function WaitingDuplicatesProvider({ answer, children }: { answer: Answer; children: ReactNode }) {
-  return <Waiting value={answer}>{children}</Waiting>;
+  return <Waiting value={useLastAnswer(answer)}>{children}</Waiting>;
 }
 
 /** Suspends until the answer is there, so whoever calls it sits in a `Suspense`. */
@@ -73,18 +95,18 @@ export function DuplicatesLink({ orgSlug }: { orgSlug: string }) {
 
 const WhenNoneWaits = ({ children }: { children: ReactNode }) => (useWaiting()?.pairs ? null : children);
 
-/** The line under a player's name: their record, and that they may be somebody else on the list. */
-export function PlayerRecord({ personId, record }: { personId: string; record: string }) {
+/** The line under a player's name: their record, and that they may be somebody else on the list. `inPairs`: the players of this page who may. */
+export function PlayerRecord({ inPairs, personId, record }: { inPairs: Promise<string[]>; personId: string; record: string }) {
   return (
     <Suspense fallback={record || "—"}>
-      <MarkedRecord personId={personId} record={record} />
+      <MarkedRecord inPairs={inPairs} personId={personId} record={record} />
     </Suspense>
   );
 }
 
-function MarkedRecord({ personId, record }: { personId: string; record: string }) {
+function MarkedRecord({ inPairs, personId, record }: { inPairs: Promise<string[]>; personId: string; record: string }) {
   const msg = useMsg();
-  if (!useWaiting()?.people.includes(personId)) return record || "—";
+  if (!use(inPairs).includes(personId)) return record || "—";
   return (
     <>
       {record && `${record} · `}
