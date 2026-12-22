@@ -8,7 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiJson, directoryPath, expectNoHorizontalScroll, failOnNativeDialog, withDb } from "./helpers";
-import { dismissConsent, freshOrg, waitForHydration } from "./directory-kit";
+import { dismissConsent, freshOrg, stamp, waitForHydration } from "./directory-kit";
 import { GENERIC, seedPair, uiEn } from "./entrant-rename-kit";
 import { division, entrants, eventStream, leagueFixtures, scheduleFixture } from "./spectator-w2-kit";
 
@@ -62,7 +62,9 @@ async function seedCareer(page: Page, orgId: string, ids: [string, string, strin
   await seedPair(page.request, doubles.id, [{ id: ids[0], name: names[0] }, { id: ids[1], name: names[1] }]);
   const singles = await division(page.request, comp.data!.id, { name: "Singles", sport_key: "generic", variant_key: "score", config: GENERIC });
   const [me, played] = await entrants(page.request, singles.id, ids.map((id, i) => ({ kind: "individual" as const, name: names[i]!, members: [id] })));
-  const mine = (await leagueFixtures(page.request, singles.id)).filter((f) => [f.home_entrant_id, f.away_entrant_id].includes(me!));
+  const mine = (await leagueFixtures(page.request, singles.id)).filter(
+    (f) => f.home_entrant_id && f.away_entrant_id && [f.home_entrant_id, f.away_entrant_id].includes(me!),
+  );
   expect(mine, "premise: one match against each of the others").toHaveLength(2);
   const past = mine.find((f) => [f.home_entrant_id, f.away_entrant_id].includes(played!))!;
   const coming = mine.find((f) => f !== past)!;
@@ -147,12 +149,23 @@ test("merging keeps the player on screen and their old address leads here; a str
   const { players, ids } = await openOrg(page, "player-merge", ["Aisha Okafor", "Aisha O.", "Zoe Ng"]);
   const [kept, gone] = [ids[0]!, ids[1]!];
   await page.goto(`${players}/${kept}?q=aisha`);
-  await waitForHydration(button(page, "persons.page.merge"));
-  await button(page, "persons.page.merge").click();
-  const pick = page.getByRole("dialog", { name: uiEn["persons.page.merge"], exact: true });
-  await pick.getByRole("searchbox").fill("aisha o");
-  await pick.getByRole("button", { name: /^Aisha O\./ }).click();
+  const opener = button(page, "persons.page.merge");
+  await waitForHydration(opener);
   const confirm = page.getByRole("dialog", { name: uiEn["persons.dupes.dialog.title"], exact: true });
+  const pickTheOther = async () => {
+    await opener.click();
+    const pick = page.getByRole("dialog", { name: uiEn["persons.page.merge"], exact: true });
+    await pick.getByRole("searchbox").fill("aisha o");
+    await pick.getByRole("button", { name: /^Aisha O\./ }).click();
+    await expect(confirm.locator(":focus")).toHaveCount(1);
+  };
+  // Left by keyboard: nothing is merged and the focus is back on the button, though the row that opened this dialog is gone.
+  await pickTheOther();
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  await pickTheOther();
   await confirm.locator('[data-affirm="1"]').check();
   await confirm.locator('[data-merge-confirm="1"]').click();
   await expect(confirm).toHaveCount(0);
@@ -164,8 +177,9 @@ test("merging keeps the player on screen and their old address leads here; a str
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(`${players}/${kept}?q=aisha`);
 
   const stranger = await withDb(async (sql) => {
-    const [row] = await sql<{ id: string }[]>`
-      select p.id from persons p join organizations o on o.id = p.org_id where o.slug <> ${players.split("/")[2]!} and p.merged_into is null limit 1`;
+    const other = `player-page-other-${stamp()}`;
+    const [org] = await sql<{ id: string }[]>`insert into organizations (name, slug) values (${other}, ${other}) returning id`;
+    const [row] = await sql<{ id: string }[]>`insert into persons (org_id, full_name) values (${org!.id}, 'Somebody Else') returning id`;
     return row!.id;
   });
   const statusOf = async (id: string) => (await page.request.get(`${players}/${id}`)).status();
@@ -192,13 +206,15 @@ test("the page and its dialogs hold at three widths, by touch and by keyboard", 
   await withDb((sql) => sql`
     update persons set dob = '2001-02-04', gender = 'f', external_ref = 'RSH-0412', consent = '{"public_name": true, "public_photo": false}' where id = ${ids[0]!}`);
   let targets = 0;
-  /** Everything in here that can be pressed is 44px both ways. A label is the target of the box it holds. */
-  const touchable = async (scope: Locator, where: string) => {
+  /** Everything in here that can be pressed is 44px both ways. A label is the target of the box it holds. The shared modal's close is the
+   *  one exception: 44px on a phone and 40px from 768 up, the size the owner set for it (`components/modal.tsx`, `closeSize`). */
+  const touchable = async (scope: Locator, where: string, width: number) => {
     const all = await scope.locator('a:visible, button:visible, select:visible, input:not([type="checkbox"]):visible, label:has(input[type="checkbox"]):visible').all();
     expect(all.length, where).toBeGreaterThan(1);
     for (const el of all) {
       const size = (await el.boundingBox())!;
-      expect(Math.min(size.width, size.height), `${where}: ${await el.evaluate((e) => e.outerHTML.slice(0, 160))}`).toBeGreaterThanOrEqual(44);
+      const least = width >= 768 && (await el.getByTestId("modal-close-x").count()) === 1 ? 40 : 44;
+      expect(Math.min(size.width, size.height), `${where}: ${await el.evaluate((e) => e.outerHTML.slice(0, 160))}`).toBeGreaterThanOrEqual(least);
       targets++;
     }
   };
@@ -209,7 +225,7 @@ test("the page and its dialogs hold at three widths, by touch and by keyboard", 
     await expect(heading(page, LONG)).toBeVisible();
     const edit = button(page, "persons.page.edit");
     await waitForHydration(edit);
-    await touchable(page.locator("main"), `the page at ${width}`);
+    await touchable(page.locator("main"), `the page at ${width}`, width);
     await shot(page, "full", width);
 
     // By keyboard: the focus goes in, stays in, and comes back. Each dialog the page opens.
@@ -223,7 +239,7 @@ test("the page and its dialogs hold at three widths, by touch and by keyboard", 
       await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog", { name: title, exact: true });
       await expect(dialog.locator(":focus")).toHaveCount(1);
-      await touchable(dialog, `${title} at ${width}`);
+      await touchable(dialog, `${title} at ${width}`, width);
       if (opener === edit) await shot(page, "edit", width);
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
