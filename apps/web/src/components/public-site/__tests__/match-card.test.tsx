@@ -863,12 +863,34 @@ describe("MatchCard - online or over the board, beside the division name", () =>
   });
 
   it("beside a tag a numbered round is whole or left out, a named one may be cut (class assertion - node has no layout)", () => {
-    const basis = (h: string) => /<span class="min-w-0 truncate max-md:grow (max-md:basis-[a-z0-9]+)">/.exec(h)?.[1] ?? null;
+    const basis = (h: string) => /<span class="min-w-0 truncate relative max-md:grow (max-md:basis-[a-z0-9]+)">/.exec(h)?.[1] ?? null;
     const at = (over: Partial<Parameters<typeof hubMatch>[0]>) => basis(card(hubMatch({ playMode: "online", ...over })));
     expect(at({ roundLabel: null, roundNo: 3 }), "the card's own Round 3").toBe("max-md:basis-auto");
     expect(at({ roundLabel: "Round 3", roundNo: 3 }), "the builder's Round 3").toBe("max-md:basis-auto");
     expect(at({ roundLabel: "Round of 16", roundNo: 1 }), "a named round").toBe("max-md:basis-10");
     expect(at({ roundLabel: "" }), "the stage's name alone").toBe("max-md:basis-10");
+  });
+
+  // Re-review N1: hidden text is `position: absolute`. With no positioned parent it leaves the Live now row, and two live cards
+  // made a 320px page 537px wide. The walkthrough reads the page's width; this names the card's every hidden text.
+  it("every hidden text in the card sits in a positioned parent (class assertion - node has no layout)", () => {
+    const parentsOfHidden = (h: string) => {
+      const open: string[] = [];
+      const parents: string[] = [];
+      for (const [, close, tag, attrs] of h.matchAll(/<(\/?)([a-z0-9]+)([^>]*)>/g)) {
+        if (close) { open.pop(); continue; }
+        const cls = / class="([^"]*)"/.exec(attrs!)?.[1] ?? "";
+        if (/(^|[\s:])sr-only(\s|$)/.test(cls)) parents.push(open.at(-1) ?? "");
+        if (!attrs!.endsWith("/") && tag !== "img") open.push(cls);
+      }
+      expect(open, "the markup was read to its end").toEqual([]);
+      return parents;
+    };
+    for (const stream of ["live", "replay"] as const) {
+      const parents = parentsOfHidden(card(hubMatch({ playMode: "over_the_board", stream })));
+      expect(parents, `${stream}: the tag's words, the stage's name, the camera's words`).toHaveLength(3);
+      for (const cls of parents) expect(cls.split(" "), `"${cls}"`).toContain("relative");
+    }
   });
 
   it("a 43-character division name truncates in the room the time leaves: only the name, tag and caption share it (class assertion - node has no layout)", () => {

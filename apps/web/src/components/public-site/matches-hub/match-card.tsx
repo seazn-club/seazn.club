@@ -262,9 +262,10 @@ export function MatchCard({
   // Beside a tag a phone has 62px for the caption at 320 and 89px at 375, and "Swiss · Round 1" needs 91: the cut took the number. So
   // the stage leaves the line below `md` (a screen reader keeps it) and the round is read; with no round to say, the stage stays.
   // "Round 1" cut is a round with no number, so a numbered round keeps its whole width or drops out of sight; a name may be cut, to 40px.
+  // `relative` keeps the hidden (absolute) stage name inside the caption: without it, it leaves the Live now row and widens the page.
   const numbered = roundText === t(dict, "matchesHub.round", { round: m.roundNo });
   const roundCaption = showRound ? (
-    <span className={`min-w-0 truncate${playMode ? ` max-md:grow ${numbered ? "max-md:basis-auto" : "max-md:basis-10"}` : ""}`}>
+    <span className={`min-w-0 truncate${playMode ? ` relative max-md:grow ${numbered ? "max-md:basis-auto" : "max-md:basis-10"}` : ""}`}>
       {playMode && m.stageName && roundText ? (
         <>
           <span className="max-md:sr-only">{`${m.stageName} · `}</span>

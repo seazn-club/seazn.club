@@ -328,6 +328,26 @@ test("a division of each type, made by hand: the stored type, and the tag on eve
     expect(captions.length, "Next up cards read").toBeGreaterThan(0);
     expect(captions.map((c) => c.mode), "anti-vacuity: the longer words are among them").toContain("over_the_board");
     for (const c of captions) expect(c.cut, `Next up (${c.w}px): "${c.text}" is not cut`).toBeLessThanOrEqual(0);
+    // The Overview's Live now, a row that scrolls sideways: with two games on, the page itself is still no wider than the screen.
+    // Over the board only: an online game is started by Lichess.
+    const live = matches.find((m) => m.mode === "over_the_board")!.ids.slice(0, 2);
+    for (const id of live) {
+      const started = await apiJson(request, `/api/v1/fixtures/${id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+      expect(started.status, `start a board: ${JSON.stringify(started.error)}`).toBeLessThan(300);
+    }
+    const pageWidths: Record<number, number> = {};
+    for (const width of [PHONE, 375, 768]) {
+      await hub.setViewportSize({ width, height: 900 });
+      await expect(async () => {
+        await hub.goto(`/live/${org.slug}/${comp.slug}`, { waitUntil: "load" });
+        for (const id of live) await expect(hub.getByTestId(`mh-live-now-card-${id}`)).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: NAV_MS });
+      const row = hub.getByTestId("mh-live-now");
+      await expect(row.getByTestId("play-mode-tag"), `@${width}: two live cards, each with its type`).toHaveCount(2);
+      if (width === PHONE) expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth), "premise: the row is wider than a phone").toBeGreaterThan(0);
+      pageWidths[width] = await hub.evaluate(() => document.documentElement.scrollWidth);
+    }
+    expect(pageWidths, "the page's own width with two live cards").toEqual({ 320: 320, 375: 375, 768: 768 });
   });
   expect(cards, "cards read: three boards, two types, two widths").toBe(12);
 
