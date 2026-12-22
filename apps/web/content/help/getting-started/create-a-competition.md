@@ -33,6 +33,8 @@ A panel reads **Competition created** and shows the name, the visibility and the
 
 The new competition is a **draft**. Its page says **Setting up** and shows its divisions and registrations. A draft that is **Public** behaves like **Link only**: anyone with the address can open it, but your organisation page does not list it. In your console its card and its **Status** setting read **Draft · listed once you publish**. A **Private** or **Link only** draft reads **Draft · not listed**. If your plan has no public slot left, the form creates it **Private** instead: see the limits below.
 
+An event you set up on the website before signing in starts the same way: a **Public** draft, or **Private** if your plan has no public slot left. The **Finish setting up** panel on its division says who can see it, and **Settings** beside that line is where you change it.
+
 ## Publish it
 
 Open the competition, then **Settings**. In **Status**, choose **published** and press **Save changes**. The competition now appears on your organisation's public page. The other statuses are **live**, **completed** and **archived**.

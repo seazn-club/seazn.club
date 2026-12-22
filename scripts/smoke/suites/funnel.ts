@@ -4,7 +4,7 @@ import { newSession, raw, call, check, tag, checkOutboxRow, smokeDb, html, type 
 /** What a claim built, read back from the division its redirect lands on (`/o/<org>/c/<comp>/d/<div>?tab=entrants`): the
  *  stage kinds in seq order, how many entrants the division holds, the field size recorded on the draft stamped with the
  *  competition (V518 `funnel_drafts.competition_id`; the getting-started target), the organisation's active venues and
- *  courts, and its court-hours rows. Null when the redirect names no division the database holds. */
+ *  courts, its court-hours rows, and who can see the competition. Null when the redirect names no division the database holds. */
 async function builtBy(redirect: string): Promise<{
   stageKinds: string[];
   entrants: number;
@@ -12,14 +12,16 @@ async function builtBy(redirect: string): Promise<{
   venues: number;
   courts: number;
   courtHours: number;
+  visibility: string;
+  status: string;
 } | null> {
   const m = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/?]+)\?/.exec(redirect);
   if (!m) return null;
   const [, org, comp, div] = m;
   const db = smokeDb();
   try {
-    const [row] = await db<{ division_id: string; org_id: string; competition_id: string }[]>`
-      select d.id as division_id, o.id as org_id, c.id as competition_id
+    const [row] = await db<{ division_id: string; org_id: string; competition_id: string; visibility: string; status: string }[]>`
+      select d.id as division_id, o.id as org_id, c.id as competition_id, c.visibility, c.status
         from divisions d
         join competitions c on c.id = d.competition_id
         join organizations o on o.id = c.org_id
@@ -37,7 +39,7 @@ async function builtBy(redirect: string): Promise<{
        where c.org_id = ${row.org_id} and c.archived_at is null and v.archived_at is null`;
     const [{ courtHours }] = await db<{ courtHours: number }[]>`
       select count(*)::int as "courtHours" from court_hours where org_id = ${row.org_id}`;
-    return { stageKinds: stages.map((s) => s.kind), entrants, target: draft?.target ?? null, venues, courts, courtHours };
+    return { stageKinds: stages.map((s) => s.kind), entrants, target: draft?.target ?? null, venues, courts, courtHours, visibility: row.visibility, status: row.status };
   } finally {
     await db.end();
   }
@@ -99,6 +101,7 @@ export async function funnelSuite(): Promise<void> {
     const built = await builtBy(redirect);
     check("funnel: old-shaped body: the redirect names a division the database holds", built !== null);
     check("funnel: old-shaped body: no format, so no stage", built !== null && built.stageKinds.length === 0);
+    check("funnel: old-shaped body: a public draft (the product's default)", built !== null && built.visibility === "public" && built.status === "draft");
     check("funnel: old-shaped body: no placeholder entrant", built !== null && built.entrants === 0);
     check("funnel: old-shaped body: the 8 chosen are the stamped draft's target", built !== null && built.target === 8);
     check("funnel: old-shaped body: no Planning, so no venue and no court", built !== null && built.venues === 0 && built.courts === 0);

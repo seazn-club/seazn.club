@@ -254,8 +254,9 @@ async function targetOf(divisionPath: string): Promise<number | null> {
 // ── the cases ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test("wizard → claim: the division holds the chosen format and the courts from Planning, and no entrant", async ({ browser }) => {
-  // Six page loads or redirects (the start, the claim and its landing, fixtures, venues, the dead link) and ~40 acts.
-  test.setTimeout(6 * NAV_MS + 40 * ACT_MS);
+  // Seven page loads or redirects (the start, the claim and its landing, the public page, fixtures, venues, the dead link) and
+  // ~40 acts.
+  test.setTimeout(7 * NAV_MS + 40 * ACT_MS);
   const ENTRANTS = 12;
   const COURTS = 4;
   const HOURS = 6;
@@ -368,6 +369,18 @@ test("wizard → claim: the division holds the chosen format and the courts from
     expect(built.courts).toEqual(Array.from({ length: COURTS }, (_, i) => ui("funnel.claim.court", { n: i + 1 })));
     expect(built.courtHours, "the hours shaped only the estimate (D1)").toBe(0);
     expect([built.startsOn, built.endsOn], "a one-day event on the chosen Saturday (D5)").toEqual([saturday, saturday]);
+
+    // Public by default (owner, 2026-12-22), still a draft: the landing says so, and the public page opens with no session.
+    await expect(page.locator("[data-getting-started-visibility]")).toContainText(ui("compset.draftUnlisted"));
+    const [, orgSlug, compSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\//.exec(landed)!;
+    const signedOut = await visitor(browser);
+    try {
+      const hub = await signedOut.request.get(`/live/${orgSlug}/${compSlug}`);
+      expect(hub.status(), "anyone with the link can open it").toBe(200);
+      expect(await hub.text(), "and it is this event's page").toContain(name);
+    } finally {
+      await signedOut.close();
+    }
 
     // …and the organiser sees it. The entrants tab (where the claim lands, its name already shown above): no entrant row.
     await expect(page.getByTestId("entrant-row-disclosure"), "no placeholder row on the entrants tab").toHaveCount(0);

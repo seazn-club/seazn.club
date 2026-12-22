@@ -39,9 +39,12 @@ const HREF = {
   schedule: "/o/acme/c/open/d/singles/schedule",
 } as const;
 
+/** What the claim builds today: a public draft with no date. */
+const COMPETITION = { id: "comp-1", name: "Riverside Open", starts_on: null, visibility: "public", status: "draft" };
+
 const props = (locale: Locale, patch: Partial<GettingStartedPanelProps> = {}): GettingStartedPanelProps => ({
   auth: AUTH,
-  competition: { id: "comp-1", name: "Riverside Open", starts_on: null },
+  competition: COMPETITION,
   orgSlug: "acme",
   compSlug: "open",
   divSlug: "singles",
@@ -186,9 +189,9 @@ describe("shown: the current step carries its way on, in every locale", () => {
       );
       const courtsWord = w(dict, `start.next.courts.${new Intl.PluralRules(locale).select(3)}`, { count: 3 });
       const rows: [Partial<GettingStartedPanelProps>, string][] = [
-        [{ courts: 3, competition: { id: "comp-1", name: "Riverside Open", starts_on: "2026-11-21" } }, w(dict, "start.next.schedule.courtsDate", { courts: courtsWord, date: day })],
+        [{ courts: 3, competition: { ...COMPETITION, starts_on: "2026-11-21" } }, w(dict, "start.next.schedule.courtsDate", { courts: courtsWord, date: day })],
         [{ courts: 3 }, w(dict, "start.next.schedule.courts", { courts: courtsWord })],
-        [{ courts: 0, competition: { id: "comp-1", name: "Riverside Open", starts_on: "2026-11-21" } }, w(dict, "start.next.schedule.date", { date: day })],
+        [{ courts: 0, competition: { ...COMPETITION, starts_on: "2026-11-21" } }, w(dict, "start.next.schedule.date", { date: day })],
         [{ courts: 0 }, w(dict, "start.next.schedule.plain")],
       ];
       for (const [patch, want] of rows) {
@@ -198,5 +201,35 @@ describe("shown: the current step carries its way on, in every locale", () => {
       }
     }
     expect(checked).toBe(LOCALES.length * 4);
+  });
+});
+
+describe("who can see the event: the panel says it from the competition's real visibility", () => {
+  // The words are the ones competition settings show under the same choice (lib/competition-listing.ts is the rule: a public
+  // draft opens by its link and is listed once published).
+  const CASES = [
+    ["the claim's public draft", "public", "draft", "compset.draftUnlisted"],
+    ["private (the plan had no public slot left, or set up before the default changed)", "private", "draft", "visibility.private.consequence"],
+    ["switched to link only", "unlisted", "draft", "visibility.unlisted.consequence"],
+    ["published", "public", "published", "visibility.public.consequence"],
+  ] as const;
+
+  it("each state in every locale, with the way to change it", async () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const dict = dictOf(locale);
+      for (const [label, visibility, status, key] of CASES) {
+        const { tree } = await render(locale, progress(), { competition: { ...COMPETITION, visibility, status } });
+        const lines = findAll(tree, (el) => (el.props as Record<string, unknown>)["data-getting-started-visibility"] !== undefined);
+        expect(lines, `${locale} ${label}`).toHaveLength(1);
+        expect((lines[0]!.props as Record<string, unknown>)["data-getting-started-visibility"], `${locale} ${label}`).toBe(visibility);
+        expect(textOf(lines[0]), `${locale} ${label}`).toBe(`${w(dict, key)} ${w(dict, "action.settings")}`);
+        const links = findAll(lines[0], (el) => (el.props as { href?: string }).href !== undefined);
+        expect(links.map((l) => (l.props as { href: string }).href), `${locale} ${label}`).toEqual(["/o/acme/c/open/settings"]);
+        checked++;
+      }
+      expect(new Set(CASES.map(([, , , key]) => w(dict, key))).size, `${locale}: four different sentences`).toBe(CASES.length);
+    }
+    expect(checked).toBe(LOCALES.length * CASES.length);
   });
 });
