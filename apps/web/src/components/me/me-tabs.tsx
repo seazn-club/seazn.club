@@ -62,7 +62,8 @@ export function MeTabs({
   return (
     <>
       <nav aria-label={label} data-testid="me-tabs" className="scroll-x-fade mb-6 border-b border-slate-200">
-        <ScrollActiveTabIntoView inline="nearest" className="scroll-x flex whitespace-nowrap">
+        {/* `pr-6` is the edge fade's own width: scrolled to its end, the strip shows the last tab clear of it. */}
+        <ScrollActiveTabIntoView className="scroll-x flex whitespace-nowrap pr-6">
           {tabs.map((tab) => (
             <Link
               key={tab.key}
@@ -70,7 +71,7 @@ export function MeTabs({
               data-testid={`me-tab-${tab.key}`}
               aria-current={tab.key === active ? "page" : undefined}
               onClick={(e) => open(e, tab.key)}
-              className={`inline-flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm font-medium transition-colors focus-visible:-outline-offset-2 sm:px-4 ${
+              className={`inline-flex min-h-11 shrink-0 items-center border-b-2 px-2 text-sm font-medium transition-colors focus-visible:-outline-offset-2 sm:px-4 ${
                 tab.key === active
                   ? "border-purple-600 text-purple-700"
                   : "border-transparent text-slate-500 hover:text-slate-800"
