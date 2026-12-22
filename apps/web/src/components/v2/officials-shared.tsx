@@ -183,7 +183,7 @@ export function RoleChips({ roles, value, onToggle }: { roles: string[]; value: 
           type="button"
           aria-pressed={value.includes(role)}
           onClick={() => onToggle(role)}
-          className={`rounded-full border px-2.5 py-1 text-xs capitalize transition max-sm:min-h-11 max-sm:min-w-11 max-sm:px-3.5 ${
+          className={`rounded-full border px-2.5 py-1 text-xs capitalize transition max-md:min-h-11 max-md:min-w-11 max-md:px-3.5 ${
             value.includes(role)
               ? "border-purple-600 bg-purple-600 text-white"
               : "border-slate-200 bg-white text-slate-600 hover:border-purple-300"

@@ -59,8 +59,8 @@ export interface OfficialsListPosition {
 type Ask = "invite" | "roles" | "marks";
 type Dialog = { ask: "add" } | { ask: Ask; official: DirectoryOfficial };
 
-/** Under `md` there are no columns: the tick, the name with Invite and the menu beside it, then the roles and what else there is to say, a line
- *  each. One copy of every row at every width. A viewer's first column is empty, so the rest keep their places. */
+/** Under `md` there are no columns: the tick, the name with Invite and the menu beside it, then the email, the roles and what else there is to
+ *  say, a line each. One copy of every row at every width. A viewer's first column is empty, so the rest keep their places. */
 const ROW = "max-md:grid max-md:items-center max-md:px-3 max-md:py-2";
 const CELL = "max-md:block max-md:min-w-0 max-md:p-0 md:max-lg:px-2 [overflow-wrap:anywhere]";
 const LINE = `${CELL} max-md:col-start-2 max-md:-col-end-1 max-md:pt-1`;
@@ -219,7 +219,7 @@ export function OfficialsDirectoryPanel({
                 {canEdit && (
                   <th className="w-10 max-md:block max-md:w-auto max-md:p-0 md:max-lg:px-2 lg:w-14">
                     <label className="flex min-h-11 w-fit cursor-pointer items-center text-sm font-normal normal-case tracking-normal text-slate-700">
-                      <span className="grid w-10 shrink-0 place-items-center max-md:place-items-start md:w-5">
+                      <span className="grid w-11 shrink-0 place-items-center max-md:place-items-start md:w-5">
                         <input
                           type="checkbox"
                           data-testid="tick-page"
@@ -351,13 +351,13 @@ function OfficialRow({
   return (
     <tr
       data-testid="official-row"
-      className={`${ROW} ${editor ? "max-md:grid-cols-[2.5rem_minmax(0,1fr)_auto_auto]" : "max-md:grid-cols-[0_minmax(0,1fr)_auto_auto]"} ${
+      className={`${ROW} ${editor ? "max-md:grid-cols-[2.75rem_minmax(0,1fr)_auto_auto]" : "max-md:grid-cols-[0_minmax(0,1fr)_auto_auto]"} ${
         ticked ? "bg-purple-50 shadow-[inset_3px_0_0_var(--color-purple-600)]" : "bg-transparent"
       }`}
     >
       {editor && (
         <td className="max-md:block max-md:p-0 md:max-lg:px-2">
-          <label className="grid min-h-11 w-10 cursor-pointer place-items-center max-md:place-items-[center_start] md:w-5">
+          <label className="grid min-h-11 w-11 cursor-pointer place-items-center max-md:place-items-[center_start] md:w-5">
             <input
               type="checkbox"
               className="h-5 w-5 accent-purple-600"
@@ -368,15 +368,22 @@ function OfficialRow({
           </label>
         </td>
       )}
-      <td className={`${CELL} max-md:col-start-2 max-md:row-start-1`}>
-        <span className="flex min-h-11 items-center gap-2 font-medium text-slate-800">
+      {/* On a phone the email has a line of its own, the width of the row: beside the buttons it would break into several. */}
+      <td className="[overflow-wrap:anywhere] max-md:contents md:max-lg:px-2">
+        <div className="flex items-center gap-2 max-md:contents">
           <span className="shrink-0 max-lg:hidden">
             <OfficialAvatar name={o.display_name} size="sm" />
           </span>
-          <span className="min-w-0">{o.display_name}</span>
-        </span>
+          <div className="min-w-0 max-md:contents">
+            <p className="min-w-0 font-medium text-slate-800 max-md:col-start-2 max-md:row-start-1">{o.display_name}</p>
+            {/* Contact information, linked or not, for whoever manages the officials. */}
+            {editor && o.email && (
+              <p className="min-w-0 text-xs text-slate-500 max-md:col-start-2 max-md:-col-end-1 max-md:row-start-2">{o.email}</p>
+            )}
+          </div>
+        </div>
       </td>
-      <td className={`${LINE} max-md:row-start-2 max-md:pt-0`}>
+      <td className={`${LINE} max-md:row-start-3`}>
         <span className="flex flex-wrap items-center gap-1">
           {o.role_keys.map((role) => (
             <Chip key={role} className="border-purple-200 bg-purple-50 capitalize text-purple-700">
@@ -387,7 +394,7 @@ function OfficialRow({
         </span>
       </td>
       {/* On a phone a row says the one that matters more: the day they cannot come, otherwise how many matches they take. */}
-      <td className={`${LINE} max-md:row-start-3 ${limit === null || o.blockedOn ? "max-md:hidden" : ""}`}>
+      <td className={`${LINE} max-md:row-start-4 ${limit === null || o.blockedOn ? "max-md:hidden" : ""}`}>
         {limit === null ? (
           <span className="text-slate-500">{msg("officials.list.noLimit")}</span>
         ) : (
@@ -397,14 +404,14 @@ function OfficialRow({
           </>
         )}
       </td>
-      <td className={`${LINE} max-md:row-start-3 ${o.blockedOn ? "" : "max-md:hidden"}`}>
+      <td className={`${LINE} max-md:row-start-4 ${o.blockedOn ? "" : "max-md:hidden"}`}>
         {o.blockedOn ? (
           <Chip className="border-amber-200 bg-amber-50 text-amber-800">{msg("officials.list.blocked", { day: day(o.blockedOn) })}</Chip>
         ) : (
           <span className="text-slate-500">{msg("officials.list.notBlocked")}</span>
         )}
       </td>
-      <td className={`${LINE} max-md:row-start-4 ${o.next ? "" : "max-md:hidden"}`}>
+      <td className={`${LINE} max-md:row-start-5 ${o.next ? "" : "max-md:hidden"}`}>
         {o.next ? (
           <Link
             href={routes.divisionSchedule(orgSlug, o.next.competitionSlug, o.next.divisionSlug)}
@@ -416,7 +423,7 @@ function OfficialRow({
           <span className="text-slate-500">{msg("officials.list.next.none")}</span>
         )}
       </td>
-      <td className={inviteHere ? `${CELL} max-md:col-start-3 max-md:row-start-1 max-md:pl-2` : `${LINE} max-md:row-start-5`}>
+      <td className={inviteHere ? `${CELL} max-md:col-start-3 max-md:row-start-1 max-md:pl-2` : `${LINE} max-md:row-start-6`}>
         {inviteHere ? (
           <button type="button" className="btn btn-ghost min-h-11 md:max-lg:px-2" disabled={busy} onClick={() => editor.ask("invite")}>
             {msg("officials.invite")}

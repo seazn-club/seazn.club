@@ -118,9 +118,9 @@ describe("the rows", () => {
   it("say who, their roles, their limit, the day they blocked, what is next and their login, with the rest in the row's menu", () => {
     expect(cellsOf(render())).toEqual([
       ["Select everyone on this page", "Official", "Roles", "Max a day", "Availability", "Next assigned", "Login", "Actions"],
-      ["", "AR|Ana Ruiz", "referee|chair umpire", "Up to 2 a day|2", "Unavailable Sat 7 Nov", "5 matches · Winter League", "Invite", "Edit roles|Marks|Delete"],
-      ["", "BC|Ben Cole", "referee", "No limit", "No dates blocked", "None yet", "Linked", "Edit roles|Marks|Delete"],
-      ["", "CD|Cat Diaz", "referee|team-ref", "Up to 1 a day|1", "No dates blocked", "1 match · City Open", "Invited 28 Oct", "Invite|Edit roles|Marks|Delete"],
+      ["", "AR|Ana Ruiz|ana@x.test", "referee|chair umpire", "Up to 2 a day|2", "Unavailable Sat 7 Nov", "5 matches · Winter League", "Invite", "Edit roles|Marks|Delete"],
+      ["", "BC|Ben Cole|ben@x.test", "referee", "No limit", "No dates blocked", "None yet", "Linked", "Edit roles|Marks|Delete"],
+      ["", "CD|Cat Diaz|cat@x.test", "referee|team-ref", "Up to 1 a day|1", "No dates blocked", "1 match · City Open", "Invited 28 Oct", "Invite|Edit roles|Marks|Delete"],
       ["", "DS|Dev Shah", "referee", "No limit", "No dates blocked", "None yet", "No email", "Invite|Edit roles|Marks|Delete"],
     ]);
   });
