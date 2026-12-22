@@ -3,11 +3,11 @@
 // an official's next match to its schedule; and a member without edit rights reads the same list.
 //
 // Expected places come from the seeded names, which are numbered in list order. Sport: not applicable, an official belongs to no sport.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addYmdDays, zonedDateInput } from "../src/lib/zoned-datetime";
 import { LIST_PER_PAGE } from "../src/lib/paged-list";
 import { directoryPath, expectNoHorizontalScroll, failOnNativeDialog, withDb } from "./helpers";
-import { dismissConsent, freshOrg, officialRow, openOfficial, waitForHydration } from "./directory-kit";
+import { dismissConsent, freshOrg, officialRow, openAddOfficial, openOfficial, waitForHydration } from "./directory-kit";
 import { uiEn } from "./entrant-rename-kit";
 import { seedOfficiatedLeague } from "./officials-kit";
 
@@ -190,8 +190,8 @@ test("several officials are invited at once, and the answer names who was not an
   await all(page).check();
   await invite(page, 4).click();
 
-  // This server has no key for the mail provider, so no email leaves it: the two who could be invited are named as such, and their rows hold
-  // the open invite.
+  // This server has no key for the mail provider, so no email leaves it: the two who could be invited are named as such, and nothing is left
+  // of their invites: their rows offer it again.
   const result = page.getByTestId("officials-invited");
   await expect(result).toContainText(uiEn["officials.bulk.invited.nobody"]!, { timeout: 30_000 });
   const section = (key: string) => result.locator("section").filter({ hasText: uiEn[key] });
@@ -199,22 +199,26 @@ test("several officials are invited at once, and the answer names who was not an
   await expect(section("officials.bulk.invited.no_email")).toContainText(nameAt(3));
   await expect(section("officials.bulk.invited.linked")).toContainText(nameAt(2));
   await page.getByRole("dialog").getByRole("button", { name: uiEn["officials.done"], exact: true }).click();
-  await expect(officialRow(page, nameAt(1))).toContainText(/Invited \d/);
+  for (const n of [1, 4]) await expect(officialRow(page, nameAt(n)).getByRole("button", { name: uiEn["officials.invite"], exact: true })).toBeVisible();
   const mails = await withDb((sql) => sql<{ n: number }[]>`
     select count(*)::int as n from email_outbox where kind = 'official_invite' and org_id = ${orgId}`);
   expect(mails[0]!.n, "one email each for the two").toBe(2);
 
-  // Their row's menu still has the single invite, with the saved email in it.
-  const single = await openOfficial(page, nameAt(1), "invite");
+  // What the answer told them to do: Invite on the row, with the saved email in it, and a link to copy when that fails too.
+  await officialRow(page, nameAt(1)).getByRole("button", { name: uiEn["officials.invite"], exact: true }).click();
+  const single = page.getByRole("dialog").filter({ has: page.getByTestId("official-invite") });
   await expect(single.getByLabel(uiEn["officials.inviteEmail"]!, { exact: true })).toHaveValue(/@resend\.dev$/);
+  await single.getByRole("button", { name: uiEn["officials.inviteSend"], exact: true }).click();
+  await expect(single.getByText(/\/claim\/pc_/)).toBeVisible({ timeout: 20_000 });
 });
 
 test("a member without edit rights reads the list and changes nothing", async ({ page }) => {
   const { orgId, list } = await openOrg(page, "officials-viewer", 3);
   await withDb((sql) => sql`update officials set email = 'private@x.test' where org_id = ${orgId}`);
+  await linkLogin(orgId, 2);
   await page.goto(list);
-  await expect(page.getByTestId("official-row").getByRole("button", { name: uiEn["officials.invite"], exact: true }), "an editor can invite them").toHaveCount(3);
-  expect(await page.content(), "an editor's page has the emails").toContain("private@x.test");
+  await expect(page.getByTestId("official-row").getByRole("button", { name: uiEn["officials.invite"], exact: true }), "an editor can invite the two without a login").toHaveCount(2);
+  await expect(page.getByTestId("official-row").getByText("private@x.test", { exact: true }), "an editor reads every email, linked or not").toHaveCount(3);
   await withDb((sql) => sql`update org_members set role = 'viewer' where org_id = ${orgId}`);
   await page.reload();
   await expect(count(page)).toHaveText("3 officials");
@@ -232,7 +236,8 @@ test("the list holds at three widths, with 44px to press on a phone, and the bar
     update officials set display_name = ${`${nameAt(PER)} Wilhelmina Featherstonehaugh-Cholmondeley`}, max_per_day = 2, email = 'wilhelmina.featherstonehaugh@resend.dev',
       role_keys = '["referee","chair_umpire","technical_officer"]' where org_id = ${orgId} and display_name = ${nameAt(PER)}`);
   let targets = 0;
-  for (const width of [320, 768, 1280]) {
+  // 700: still the phone's list, and wider than the first breakpoint.
+  for (const width of [320, 700, 768, 1280]) {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 900 });
     await page.goto(list);
     await waitForHydration(tick(page, nameAt(1)));
@@ -253,11 +258,12 @@ test("the list holds at three widths, with 44px to press on a phone, and the bar
     expect(under.y, "the bar starts below the list").toBeGreaterThanOrEqual(pager.y + pager.height);
 
     const pressed = await page.locator("main").locator('[data-testid=list-header] button:visible, form button:visible, form input:visible, select:visible, table button:visible, table a:visible, table label:visible, [data-testid=officials-bulk] button:visible').all();
-    for (const el of pressed) {
+    const bigEnough = async (el: Locator) => {
       const size = (await el.boundingBox())!;
-      expect(size.height, await el.evaluate((e) => e.outerHTML.slice(0, 160))).toBeGreaterThanOrEqual(44);
+      expect(Math.min(size.width, size.height), `${width}: ${await el.evaluate((e) => e.outerHTML.slice(0, 160))}`).toBeGreaterThanOrEqual(44);
       targets++;
-    }
+    };
+    for (const el of pressed) await bigEnough(el);
 
     // The last row's menu opens over the bar, not under it.
     const row = page.getByTestId("official-row").last();
@@ -268,6 +274,22 @@ test("the list holds at three widths, with 44px to press on a phone, and the bar
       const at = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2));
     })).toBe(true);
+    await page.keyboard.press("Escape");
+
+    // The role chips, in all three dialogs that have them.
+    const chips = page.getByRole("dialog").getByRole("group", { name: uiEn["officials.roles"] }).getByRole("button");
+    const close = () => page.getByRole("dialog").getByRole("button", { name: uiEn["officials.cancel"], exact: true }).click();
+    for (const open of [
+      () => bar(page).getByRole("button", { name: uiEn["officials.bulk.roles"], exact: true }).click(),
+      () => openOfficial(page, nameAt(1), "roles"),
+      () => openAddOfficial(page),
+    ]) {
+      await open();
+      await expect(chips.first()).toBeVisible();
+      for (const chip of await chips.all()) await bigEnough(chip);
+      await close();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
   }
-  expect(targets).toBeGreaterThan(2 * PER);
+  expect(targets).toBeGreaterThan(4 * PER);
 });
