@@ -185,11 +185,12 @@ function detail(view: PadHostView, seen: Read, { now, chips }: Overs, t: TFn): P
 
   const { name } = linesOf(view, seen);
   const { partnership, lastWicket } = card.live;
+  // The shares hold the longest labels of the four languages whole on a screen 320 wide: "Partnerschap" and "Laatste wicket".
   const facts: PhoneFact[] = [
     // Between a wicket and the next ball of a super over nobody has walked in, and there is no stand.
-    ...(partnership === null ? [] : [{ label: t("pad.cricket.phone.partnership"), value: `${partnership.runs} (${partnership.balls})`, share: 7 }]),
-    { label: t("pad.cricket.phone.lastWicket"), share: 8, ...(lastWicket === null ? { value: t("pad.cricket.phone.noWicket") } : { who: name(lastWicket.batter), value: lastWicket.scoreAt }) },
-    ...(innings.extras === null ? [] : [{ label: t("pad.cricket.panel.extras"), value: String(innings.extras.total), share: 4.5 }]),
+    ...(partnership === null ? [] : [{ label: t("pad.cricket.phone.partnership"), value: `${partnership.runs} (${partnership.balls})`, share: 7.5 }]),
+    { label: t("pad.cricket.phone.lastWicket"), share: 8.2, ...(lastWicket === null ? { value: t("pad.cricket.phone.noWicket") } : { who: name(lastWicket.batter), value: lastWicket.scoreAt }) },
+    ...(innings.extras === null ? [] : [{ label: t("pad.cricket.panel.extras"), value: String(innings.extras.total), share: 4.3 }]),
   ];
 
   const over = innings.overs.find(({ number }) => number === now - 1);
