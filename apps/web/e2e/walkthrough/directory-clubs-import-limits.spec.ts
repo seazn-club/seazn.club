@@ -225,10 +225,10 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   // confirmation the form gives.
   await expect(page).toHaveURL(/\/clubs\/[0-9a-f-]{36}/, { timeout: 15_000 });
 
-  // The section opens on its list of clubs, and every row there is `<Link href="/clubs/{id}">` with the club's name as its text
+  // The section opens on its list of clubs, and every row there is a link to `…/directory/clubs/{id}` with the club's name as its text
   // (clubs-teams-list.tsx). Anchored on the HREF: the accessible name also folds in an optional short name, and in a list of teams the
   // same address stands in the Club column. Filtered by the stamp so a future shared-fixture change cannot quietly widen it.
-  const clubRows = page.locator('a[href^="/clubs/"]').filter({ hasText: s });
+  const clubRows = page.locator('a[href*="/directory/clubs/"]').filter({ hasText: s });
 
   // The second register. `PersonsPanel` renders through `ResponsiveTable`,
   // which emits every row TWICE — a `hidden sm:block` <table> and an

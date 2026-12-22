@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
-import { TAG, apiJson } from "./helpers";
+import { TAG, apiJson, directoryPath } from "./helpers";
 
-// Add a team under a club on its /clubs/[id] hub (Teams tab) and manage the
-// persistent squad — no spreadsheet import. Names are namespaced so this spec
+// Add a team under a club on the club's page (Teams tab) and manage the
+// persistent squad on the team's page — no spreadsheet import. Names are namespaced so this spec
 // never collides with others sharing the per-run org.
 test("add a team to a club and manage its squad", async ({ page }, testInfo) => {
   // Retry-safe + distinct from import.spec's `Harbour ${TAG}`: Playwright retries
@@ -32,25 +32,22 @@ test("add a team to a club and manage its squad", async ({ page }, testInfo) => 
     external_ref: null,
   });
 
-  // Club hub → Teams tab: add a team directly under the club.
-  await page.goto(`/clubs/${club.id}?tab=teams`);
+  // Club → Teams tab: add a team directly under the club.
+  await page.goto(`${await directoryPath(page, "clubs")}/${club.id}?tab=teams`);
   await page.getByPlaceholder("Riverside U12").fill(teamName);
   await page.getByRole("button", { name: "Add team" }).click();
-  const teamToggle = page.getByRole("button", { name: new RegExp(teamName) });
-  await expect(teamToggle).toBeVisible();
-  // Collapsed by default; the leading-chevron accordion drives aria-expanded.
-  await expect(teamToggle).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("link", { name: teamName }).click();
+  await expect(page.getByRole("heading", { level: 1, name: teamName })).toBeVisible();
 
-  // Expand its squad, add the player, save. The picker shows only the first few
-  // matches, so filter to our player first (the shared CI DB holds many).
-  await teamToggle.click();
-  await expect(teamToggle).toHaveAttribute("aria-expanded", "true");
+  // Find the player, add them, save. Nobody is offered until a name is typed.
   await page.getByPlaceholder("Find player…").fill(playerName);
   await page.getByRole("button", { name: `+ ${playerName}` }).click();
-  await page.getByRole("button", { name: /Save squad/ }).click();
+  const save = page.getByRole("button", { name: /Save squad/ });
+  await save.click();
+  await expect(page.locator("main").getByText("1 player", { exact: true })).toBeVisible();
+  await expect(save, "nothing is left to save").toBeDisabled();
 
-  // Persisted: reopening the panel (fresh load) still shows the player.
+  // Persisted: a fresh load of the page still shows the player.
   await page.reload();
-  await page.getByRole("button", { name: new RegExp(teamName) }).click();
   await expect(page.getByText(playerName)).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { TAG, apiJson, activeOrg, failOnNativeDialog, competitionPath } from "./helpers";
+import { TAG, apiJson, activeOrg, directoryPath, failOnNativeDialog, competitionPath } from "./helpers";
 import { uiEn } from "./match-room-kit";
 
 // PROMPT-32 acceptance: match-day cards navigate, ConfirmDialog replaced
@@ -45,8 +45,8 @@ test("destructive action uses ConfirmDialog — a native confirm() fails the tes
   expect(club.status).toBeLessThan(300);
 
   failOnNativeDialog(page); // any window.confirm/alert = instant failure
-  // Delete moved to the club hub's danger zone (the directory list is read/create only).
-  await page.goto(`/clubs/${club.data!.id}`);
+  // Delete is in the danger zone of the club's page (the list is read/create only).
+  await page.goto(`${await directoryPath(page, "clubs")}/${club.data!.id}`);
   await page.getByRole("button", { name: "Delete", exact: true }).click();
 
   // The app-owned dialog, not the browser's.
@@ -74,7 +74,7 @@ test("a refused club delete shows its reason beside the Delete button, on screen
 }) => {
   const club = await apiJson<{ id: string }>(request, "/api/v1/clubs", "POST", { name: `Kept Club ${TAG}` });
   expect(club.status).toBeLessThan(300);
-  const clubPath = `/clubs/${club.data!.id}`;
+  const clubPath = `${await directoryPath(page, "clubs")}/${club.data!.id}`;
   const reason = `Club still has entries in a live division (${TAG}).`;
   const refusals: string[] = [];
   await page.route(`**/api/v1/clubs/${club.data!.id}`, (route) => {

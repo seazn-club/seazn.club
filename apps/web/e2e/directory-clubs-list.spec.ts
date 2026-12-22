@@ -105,7 +105,7 @@ test("another organisation's teams are never found", async ({ page }) => {
   await expect(page.getByTestId("clubs-none"), "three teams, all in a club").toHaveText(uiEn["clubs.list.empty.unattached"]!);
 });
 
-test("a team is added, found, given a club and its squad opened; over the plan's limit the page says so", async ({ page }) => {
+test("a team is added, found, given a club and opened; over the plan's limit the page says so", async ({ page }) => {
   const { orgId, clubs } = await openOrg(page, "clubs-add", 1);
   await page.goto(clubs);
   const add = page.getByRole("button", { name: uiEn["clubs.list.newTeam"], exact: true });
@@ -125,17 +125,11 @@ test("a team is added, found, given a club and its squad opened; over the plan's
   await expect(casuals.getByRole("link", { name: "Riverside Shuttlers" })).toBeVisible();
   await expect(added, "it is in a club now").toHaveCount(0);
 
-  // A squad saved here shows in the row above it.
-  const players = casuals.getByRole("cell").nth(2);
-  await expect(players).toHaveText("0", { useInnerText: true });
-  await casuals.getByRole("button").click();
-  const squad = table(page, "teams");
-  await expect(squad.getByText(uiEn["clubs.squad.empty"]!)).toBeVisible();
-  await squad.getByPlaceholder(uiEn["clubs.squad.find"]!).fill("Aisha Okafor");
-  await squad.getByRole("button", { name: /Aisha Okafor/ }).click();
-  await expect(squad.getByText(uiEn["clubs.squad.empty"]!)).toHaveCount(0);
-  await squad.getByRole("button", { name: uiEn["clubs.squad.save"], exact: true }).click();
-  await expect(players).toHaveText("1", { useInnerText: true });
+  // Its name leads to its own page, where its squad is (directory-club-team.spec.ts), and that page back to the teams.
+  await casuals.getByRole("link", { name: "Sunday Casuals" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sunday Casuals" })).toBeVisible();
+  await page.locator("main").getByRole("link", { name: uiEn["directory.tab.clubs"], exact: true }).click();
+  await expect(choose(page, "teams")).toHaveAttribute("aria-current", "page");
 
   // Past the plan's number of teams.
   await withDb((sql) => sql`insert into teams (org_id, name) select ${orgId}, 'More ' || n from generate_series(1, 40) n`);
