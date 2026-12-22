@@ -251,8 +251,9 @@ export default async function FixturePage({
           .then((dict) => fixtureFormatLines(auth, [id], dict))
           .then((lines) => lines.get(id) ?? null)
           .catch(() => null),
-    // P2 #8/#210: a bracket match's header says its round as the stage card's bar does ("Final"); null = "Round N".
-    fixtureRoundLabelOf(auth, id, stageKind, (key, vars) => t(ui, key, vars)),
+    // P2 #8/#210: a bracket match's header says its round as the stage card's bar does ("Final"); null = "Round N". Like
+    // the format line above, a failing read costs only the label (the header falls back to "Round N"), never the page.
+    fixtureRoundLabelOf(auth, id, stageKind, (key, vars) => t(ui, key, vars)).catch(() => null),
   ]);
   const streamMode = fixtureStreamMode({
     canEdit,
