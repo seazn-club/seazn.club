@@ -21,6 +21,7 @@ import {
   withDb,
   directoryPath,
 } from "../helpers";
+import { addOfficial, openOfficial } from "../directory-kit";
 
 // The two-person seam: a link one person sends another, and an assignment
 // that has to survive the recipient's own calendar. Setup reaches the state
@@ -517,13 +518,12 @@ test.describe("the officials handoff, both people driven", () => {
     // UI SHAPE FIX: the brief's pseudocode is one combined "fill name+email,
     // one Save" form. The real directory (officials-directory-panel.tsx +
     // OfficialInviteForm in officials-shared.tsx) is two separate actions —
-    // "Add official" (name only) creates the row, then a per-row "Invite"
-    // reveals the email field — and on send failure (this env's blank
+    // "New official" (name only) creates the row, then "Invite" under the
+    // official's name reveals the email field — and on send failure (this env's blank
     // RESEND_API_KEY, same as officials-directory.spec.ts) the claim link
     // renders as `<code>{claim_url}</code>` plain text, never an anchor, so
     // `getByRole("link", ...)` as the brief has it would never resolve.
     await page.goto(await directoryPath(page, "officials"));
-    await page.getByLabel(requireEn("officials.name"), { exact: true }).fill(officialName);
     // CONTROLLER REFINEMENT to AMENDMENT B: armed BEFORE the click, not after
     // it succeeds — the write is the click itself, and a crash anywhere
     // between here and resolving `officialId` below (a lost response, the
@@ -532,9 +532,7 @@ test.describe("the officials handoff, both people driven", () => {
     // re-resolves it by the well-known `officialName` when its own closure
     // copy is still empty.
     officialWritten = true;
-    await page.getByRole("button", { name: requireEn("officials.add"), exact: true }).click();
-    const row = page.locator("li").filter({ hasText: officialName });
-    await expect(row).toBeVisible({ timeout: 20_000 });
+    const row = await addOfficial(page, officialName);
 
     // Resolve the id the UI just created — needed below for the max_per_day
     // fixture (a test-setup mechanic, not something the walkthrough is
@@ -552,6 +550,7 @@ test.describe("the officials handoff, both people driven", () => {
     const capped = await apiJson(request, `/api/v1/officials/${officialId}`, "PATCH", { max_per_day: 1 });
     expect(capped.status, `PATCH officials max_per_day → ${capped.status}`).toBeLessThan(300);
 
+    await openOfficial(row);
     await row.getByRole("button", { name: requireEn("officials.invite"), exact: true }).click();
     await row.getByLabel(requireEn("officials.inviteEmail"), { exact: true }).fill(officialEmail);
     await row.getByRole("button", { name: requireEn("officials.inviteSend"), exact: true }).click();

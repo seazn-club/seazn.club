@@ -77,6 +77,32 @@ export async function chooseAction(row: Page | Locator, testId: string, item: st
   await row.getByTestId(`${testId}-item-${item}`).click();
 }
 
+/** An official in the Directory's list, with whatever is open under the name. */
+export const officialRow = (page: Page, name: string): Locator =>
+  page.getByTestId("official-row").filter({ has: page.getByText(name, { exact: true }) });
+
+/** Opens what is under an official's name: Invite, Edit roles, Marks and Delete. */
+export async function openOfficial(row: Locator): Promise<void> {
+  await waitForHydration(row);
+  await row.getByRole("button", { expanded: false }).click();
+}
+
+/** Adds an official, with the default role unless `roles` picks others first, and follows the link to them: the list may be longer than a
+ *  page. Answers with their row. */
+export async function addOfficial(page: Page, name: string, roles?: (form: Locator) => Promise<void>): Promise<Locator> {
+  const form = page.getByTestId("official-add-form");
+  const button = page.getByRole("button", { name: "New official", exact: true });
+  await waitForHydration(button);
+  if (!(await form.isVisible())) await button.click();
+  await form.getByLabel("Name", { exact: true }).fill(name);
+  await roles?.(form);
+  await form.getByRole("button", { name: "Add official", exact: true }).click();
+  await page.getByTestId("official-added").getByRole("link").click({ timeout: 20_000 });
+  const row = officialRow(page, name);
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  return row;
+}
+
 /** Adds a venue from the Directory's list, which opens the venue's own page. Answers with the venue's id. */
 export async function addVenue(page: Page, name: string): Promise<string> {
   const form = page.getByTestId("venue-add-form");
