@@ -193,7 +193,7 @@ function question(view: PadHostView, seen: Read, t: TFn): PhoneQuestion | null {
     if (scoring !== null) {
       if (empty === null || empty.free.length === 0) return null;
       const { slot, named } = empty;
-      return { id: `${inningsId}-next-${scoring.wickets ?? 0}`, title: t("pad.cricket.sheet.wicket.incoming.title"), slots: [slot], preselect: Object.fromEntries(named.map((id) => [slot, id])) };
+      return { id: `${inningsId}-next-${scoring.wickets ?? 0}-${slot}`, title: t("pad.cricket.sheet.wicket.incoming.title"), slots: [slot], preselect: Object.fromEntries(named.map((id) => [slot, id])) };
     }
     const preselect: Record<string, string> = {};
     for (const [slot, id] of ends) if (id !== "") preselect[slot] = id;

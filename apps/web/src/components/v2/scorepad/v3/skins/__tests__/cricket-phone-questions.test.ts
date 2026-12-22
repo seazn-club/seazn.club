@@ -130,6 +130,13 @@ describe("the question", () => {
       expect(question(viewOf(ONE_OVER, [...TIED, ballSeq()(SO, { ...A, ...runOut })]))).toMatchObject({ slots: ["nonStriker"], preselect: {} });
     });
 
+    it("the same wicket entered again at the other end is a new question, so an open sheet does not keep the old end", () => {
+      const runOut = (out: string) => question(viewOf(ONE_OVER, [...TIED, ballSeq()(SO, { ...A, wicket: { kind: "runout", out, bowlerCredited: false } })]))!;
+      expect([runOut("A-1").slots, runOut("A-2").slots]).toEqual([["striker"], ["nonStriker"]]);
+      expect(runOut("A-1").id).not.toBe(runOut("A-2").id);
+      expect(runOut("A-1").id, "and the same question keeps its id from one render to the next").toBe(runOut("A-1").id);
+    });
+
     it("in a second super over nobody out in the first is offered or marked: the engine refuses him", () => {
       const first = ballSeq();
       const last = ballSeq();
