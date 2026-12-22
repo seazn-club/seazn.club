@@ -334,6 +334,30 @@ describe("DuplicatesPanel — answering a pair", () => {
     expect(island.tree().some((el) => el.type === ReverseConfirmDialog || el.type === MergeOutcomeCard)).toBe(false);
   });
 
+  it("the queue has the focus once a merge or an undo is over, whichever window was the last", () => {
+    const merged = () => {
+      const island = renderIsland(DuplicatesPanel, props(true, { candidates: [PAIR], total: 1 }));
+      const focus = vi.fn();
+      (propsOf(island.tree().find((el) => propsOf(el)["aria-label"] === "Possible duplicates")!).ref as { current: unknown }).current = { focus };
+      press(island, "data-review");
+      (propsOf(comparison(island)!).onMerged as (r: unknown, kept: DupPerson, gone: DupPerson) => void)({ merge_id: "m-1", survivor: { id: "p1" }, revealed: [] }, SURVIVOR, ABSORBED);
+      const card = () => propsOf(island.tree().find((el) => el.type === MergeOutcomeCard)!);
+      const undo = () => propsOf(island.tree().find((el) => el.type === ReverseConfirmDialog)!);
+      return { focus, card, undo };
+    };
+    const left = merged();
+    (left.card().onUndo as () => void)();
+    (left.undo().onCancel as () => void)();
+    expect(left.focus, "a window is still open").not.toHaveBeenCalled();
+    (left.card().onClose as () => void)();
+    expect(left.focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+
+    const undone = merged();
+    (undone.card().onUndo as () => void)();
+    (undone.undo().onReversed as () => void)();
+    expect(undone.focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+  });
+
   it("a viewer reads the pairs, the ones told apart and the merges, and can change none of them", () => {
     const all = { candidates: [PAIR], total: 1, dismissed: [{ a: SURVIVOR, b: ABSORBED, when: "4 Feb 2026" }], merges: [{ merge_id: "m-1", survivor_name: "Bea", absorbed_name: "B. Bee", when: "3 Feb 2026" }] };
     const html = (canEdit: boolean) => renderToStaticMarkup(<DuplicatesPanel {...props(canEdit, all)} />);
@@ -345,7 +369,7 @@ describe("DuplicatesPanel — answering a pair", () => {
 
 describe("DuplicatesPanel — one player picked, the other still to find", () => {
   const FOUND = person({ id: "p3", full_name: "A. Lovelace", dob: "1990-01-02", gender: "f", external_ref: "REF-3" });
-  const picking = (over: object = {}) => ({ kept: SURVIVOR, q: "a. l", found: [FOUND], total: 1, other: null, ...over });
+  const picking = (over: object = {}) => ({ kept: SURVIVOR, q: "a. l", found: [FOUND], total: 1, other: null, toldApart: null, ...over });
   const links = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>/g)].map((m) => m[1]!.replaceAll("&amp;", "&"));
   beforeEach(() => {
     for (const fn of Object.values(router)) fn.mockClear();

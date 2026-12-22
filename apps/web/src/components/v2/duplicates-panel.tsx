@@ -16,7 +16,7 @@
 // to the STRICTER of the two (spec §4, #403), and the dialog shows that
 // resolution rather than the survivor's own flags — which is the one thing here
 // that can be wrong without anybody noticing.
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 // Type-only: a value import of the scheduling barrel reaches gRPC (see conflict-detail-format.ts).
 import type { ConflictDetail } from "@seazn/engine/scheduling";
@@ -220,11 +220,20 @@ export function DuplicatesPanel({
   const [answered, setAnswered] = useState<{ a: DupPerson; b: DupPerson } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const queue = useRef<HTMLElement>(null);
+  /** A merge or an undo is made. The button that opened its window goes with the row, so the queue takes the focus after the last window. */
+  const toQueue = useRef(false);
 
   // The address holds the comparison `picking.other` opens. Closing it must not wait for the next address to arrive.
   const [closed, setClosed] = useState<string | null>(null);
   if (closed !== null && !picking?.other) setClosed(null);
   const other = picking?.other && picking.other.id !== closed ? picking.other : null;
+
+  // After every render: from the picker the queue comes back only with the next address.
+  useEffect(() => {
+    if (!toQueue.current || !queue.current || review || other || outcome || reversing) return;
+    toQueue.current = false;
+    queue.current.focus({ preventScroll: true });
+  });
 
   const busy = answering || refreshing;
   const href = (person: DupPerson) => routes.directoryPlayer(orgSlug, person.id);
@@ -257,6 +266,7 @@ export function DuplicatesPanel({
       kept: survivor,
       boards: result.revealed ?? [],
     });
+    toQueue.current = true;
     if (picking) {
       setClosed(picking.other?.id ?? null);
       // The merge is made, so its address goes too: Back must not open it again.
@@ -281,6 +291,7 @@ export function DuplicatesPanel({
   }
 
   function onReversed() {
+    toQueue.current = true;
     setReversing(null);
     setOutcome(null);
     router.refresh();
@@ -484,6 +495,7 @@ export function DuplicatesPanel({
           key={other.id}
           a={picking.kept}
           b={other}
+          toldApart={picking.toldApart}
           onCancel={() => {
             setClosed(other.id);
             router.replace(routes.directoryDuplicates(orgSlug, { keep: picking.kept.id, q: picking.q }), { scroll: false });
@@ -553,11 +565,14 @@ function PairRecords({ pair, href }: { pair: { a: DupPerson; b: DupPerson }; hre
 export function MergeConfirmDialog({
   a,
   b,
+  toldApart,
   onCancel,
   onMerged,
 }: {
   a: DupPerson;
   b: DupPerson;
+  /** The day somebody said these are two people. The queue never holds such a pair; one found by hand can be. */
+  toldApart?: string | null;
   onCancel: () => void;
   onMerged: (result: MergeApiResult, survivor: DupPerson, absorbed: DupPerson) => void;
 }) {
@@ -646,6 +661,12 @@ export function MergeConfirmDialog({
         if (!busy) onCancel();
       }}
     >
+      {toldApart && (
+        <p data-told-apart-before="1" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+          {msg("persons.dupes.toldApart", { when: toldApart })}
+        </p>
+      )}
+
       {dobDiffer && (
         <p
           data-dob-differ="true"

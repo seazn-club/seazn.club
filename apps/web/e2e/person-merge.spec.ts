@@ -69,7 +69,7 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   await expect(roster(page).getByText(DUPE_REF)).toBeVisible();
 
   // --- 1. The queue offers the pair, and says why.
-  await page.goto(`${players}/duplicates`, { waitUntil: "load" });
+  await page.getByTestId("players-duplicates").click();
   // The exact orientation is the contract, not an accident: the usecase orders
   // the pair `(a.created_at, a.id) < (b.…)`, so the older row is always the
   // proposed survivor, and the organiser's cursor never moves between seeing a
@@ -132,6 +132,7 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   // The window's own button; the ✕ above it has the same name.
   await outcome.getByRole("button", { name: "Close", exact: true }).last().click();
   await expect(outcome).toHaveCount(0);
+  await expect(queue(page)).toBeFocused();
   await expect(card).toHaveCount(0);
   await expect(queue(page).locator("[data-dupes-empty]")).toBeVisible();
 
@@ -141,7 +142,7 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
 
   // --- 4. Undo from the merge log, on a page opened again: this is the durable
   // log and not a toast.
-  await page.goto(`${players}/duplicates`, { waitUntil: "load" });
+  await page.getByTestId("players-duplicates").click();
   const entry = page.locator("[data-merge-entry]").filter({ hasText: NAME });
   await expect(entry).toHaveCount(1);
   await waitForHydration(entry.getByRole("button", { name: "Undo" }));

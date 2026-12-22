@@ -15,7 +15,7 @@ import { resolveVenueTz } from "@/lib/tz";
 import { absentIsNotFound } from "@/server/absent-is-not-found";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { requireOrgPage } from "@/server/page-auth";
-import { listDistinctPairs } from "@/server/usecases/person-distinct";
+import { listDistinctPairs, toldApartAt } from "@/server/usecases/person-distinct";
 import { countDuplicateCandidates, listDuplicateCandidates } from "@/server/usecases/person-duplicates";
 import { listMerges } from "@/server/usecases/person-merge";
 import { getPersonForConsole, listPersonsForConsole, type PersonRow } from "@/server/usecases/persons";
@@ -41,28 +41,33 @@ const shown = (p: PersonRow): DupPerson => ({
 });
 
 /** One player held, and everybody they could be merged with. */
-async function pickFor(auth: AuthCtx, sp: SearchParams, keep: string): Promise<MergePick> {
+async function pickFor(auth: AuthCtx, sp: SearchParams, keep: string, day: (iso: string) => string): Promise<MergePick> {
   const kept = await getPersonForConsole(auth, keep).catch(absentIsNotFound);
   const picked = first(sp.with);
-  const other = picked ? await getPersonForConsole(auth, picked).catch(absentIsNotFound) : null;
+  const found = picked ? await getPersonForConsole(auth, picked).catch(absentIsNotFound) : null;
+  // A merged record's address leads to whoever was kept, so both halves can be the same player: then there is nobody to compare.
+  const other = found && found.id !== kept.id ? found : null;
   // No search in the address yet: the first word of the name, because a duplicate is usually the same first name with the rest spelled
   // another way.
   const q = first(sp.q) === undefined ? (kept.full_name.trim().split(/\s+/)[0] ?? "") : playersQueryOf(sp).q;
-  const found = await listPersonsForConsole(auth, {
-    q,
-    clubId: null,
-    addedRecently: false,
-    mergesWith: { id: kept.id, lane: kept.lane },
-    page: 1,
-    per: PICKS,
-  });
+  const [matches, apart] = await Promise.all([
+    listPersonsForConsole(auth, {
+      q,
+      clubId: null,
+      addedRecently: false,
+      mergesWith: { id: kept.id, lane: kept.lane },
+      page: 1,
+      per: PICKS,
+    }),
+    other ? toldApartAt(auth, kept.id, other.id) : null,
+  ]);
   return {
     kept: shown(kept),
     q,
-    found: found.items.map(shown),
-    total: found.total,
-    // A merged record's address leads to whoever was kept, so both halves can be the same player: then there is nobody to compare.
-    other: other && other.id !== kept.id ? shown(other) : null,
+    found: matches.items.map(shown),
+    total: matches.total,
+    other: other && shown(other),
+    toldApart: apart && day(apart),
   };
 }
 
@@ -76,8 +81,11 @@ export default async function DirectoryDuplicatesPage({
   const { orgSlug } = await params;
   const sp = await searchParams;
   const { auth, canEdit, org } = await requireOrgPage(orgSlug, { tail: "/directory/players/duplicates", search: searchOf(sp) });
+  const locale = await resolveLocale();
+  const tz = resolveVenueTz(org.timezone);
+  const day = (iso: string) => fmtPublicDate(locale, tz, iso, { day: "numeric", month: "short", year: "numeric" });
   const keep = first(sp.keep);
-  const picking = canEdit && keep ? await pickFor(auth, sp, keep) : null;
+  const picking = canEdit && keep ? await pickFor(auth, sp, keep, day) : null;
   // The queue and the two lists under it wait while a player is being looked for.
   const [suggested, total, apart, merges] = picking
     ? [[], 0, [], []]
@@ -87,10 +95,7 @@ export default async function DirectoryDuplicatesPage({
         listDistinctPairs(auth),
         listMerges(auth, { limit: MERGES_SHOWN }).then((r) => r.items),
       ]);
-  const locale = await resolveLocale();
   const ui = await getDictionary(locale, "ui");
-  const tz = resolveVenueTz(org.timezone);
-  const day = (iso: string) => fmtPublicDate(locale, tz, iso, { day: "numeric", month: "short", year: "numeric" });
   return (
     <main className="mx-auto max-w-4xl px-4 py-6">
       <BackLink href={playersHref(orgSlug, {})} label={t(ui, "directory.tab.players")} className="min-h-11" />

@@ -63,10 +63,11 @@ test("a suggested pair is told apart, taken back, merged and undone, and the Pla
   await expect(toldApart(page)).toContainText("DUPE-2");
   await page.getByRole("link", { name: uiEn["directory.tab.players"], exact: true }).click();
   await expect(roster(page)).toContainText("DUPE-2");
-  await expect(notice, "nothing left to review").toHaveCount(0);
+  await expect(notice, "nothing left to review, and still the way there").toHaveText(uiEn["persons.dupes.open"]!);
 
   // They are the same after all: restored from the list of pairs, on a page opened again.
-  await page.goto(`${players}/duplicates`);
+  await notice.click();
+  await expect(heading(page, uiEn["persons.dupes.title"]!)).toBeVisible();
   await expect(pair).toHaveCount(0);
   await waitForHydration(button(toldApart(page), "persons.dupes.restore"));
   await button(toldApart(page), "persons.dupes.restore").click();
@@ -85,6 +86,7 @@ test("a suggested pair is told apart, taken back, merged and undone, and the Pla
   await expect(outcome, "one window at a time").toHaveCount(0);
   await undo.locator('[data-reverse-confirm="1"]').click();
   await expect(undo).toHaveCount(0);
+  await expect(queue(page), "the buttons that led here are gone").toBeFocused();
   await expect(pair, "the pair is a question again").toBeVisible();
   const merges = page.getByRole("region", { name: uiEn["persons.dupes.history.title"], exact: true });
   await expect(merges.locator("[data-merge-entry]")).toHaveCount(1);

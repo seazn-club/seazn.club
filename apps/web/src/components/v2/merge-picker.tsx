@@ -22,6 +22,8 @@ export interface MergePick {
   total: number;
   /** The one picked: the comparison is open. */
   other: DupPerson | null;
+  /** The day somebody said `kept` and `other` are two people, written for the reader. */
+  toldApart: string | null;
 }
 
 export function MergePicker({ orgSlug, pick }: { orgSlug: string; pick: MergePick }) {

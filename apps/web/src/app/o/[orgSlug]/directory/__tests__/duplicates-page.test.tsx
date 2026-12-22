@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { HttpError } from "@/lib/errors";
 
 const m = vi.hoisted(() => ({
-  canEdit: true, gate: vi.fn(), person: vi.fn(), search: vi.fn(), pairs: vi.fn(), count: vi.fn(), apart: vi.fn(), merges: vi.fn(),
+  canEdit: true, gate: vi.fn(), person: vi.fn(), search: vi.fn(), pairs: vi.fn(), count: vi.fn(), apart: vi.fn(), apartAt: vi.fn(), merges: vi.fn(),
 }));
 vi.mock("@/server/page-auth", () => ({
   requireOrgPage: async (_slug: string, opts: unknown) => {
@@ -17,7 +17,7 @@ vi.mock("@/server/page-auth", () => ({
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 vi.mock("@/server/usecases/persons", () => ({ getPersonForConsole: m.person, listPersonsForConsole: m.search }));
 vi.mock("@/server/usecases/person-duplicates", () => ({ listDuplicateCandidates: m.pairs, countDuplicateCandidates: m.count }));
-vi.mock("@/server/usecases/person-distinct", () => ({ listDistinctPairs: m.apart }));
+vi.mock("@/server/usecases/person-distinct", () => ({ listDistinctPairs: m.apart, toldApartAt: m.apartAt }));
 vi.mock("@/server/usecases/person-merge", () => ({ listMerges: m.merges }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
@@ -41,7 +41,7 @@ const heading = (html: string) => html.match(/<h1[^>]*>([^<]*)/)?.[1];
 
 beforeEach(() => {
   m.canEdit = true;
-  for (const fn of [m.gate, m.person, m.search, m.pairs, m.count, m.apart, m.merges]) fn.mockReset();
+  for (const fn of [m.gate, m.person, m.search, m.pairs, m.count, m.apart, m.apartAt, m.merges]) fn.mockReset();
   m.person.mockImplementation(async (_auth: unknown, id: string) => {
     // `gone` was merged into p1, and the read follows a merge.
     const found = PEOPLE.get(id === "gone" ? "p1" : id);
@@ -52,6 +52,7 @@ beforeEach(() => {
   m.pairs.mockResolvedValue({ items: [{ a: AISHA, b: TWIN, score: 0.9, evidence: [{ kind: "name", detail: "aisha okafor" }] }] });
   m.count.mockResolvedValue(1);
   m.apart.mockResolvedValue([{ a: person("p4", "Bo Lim"), b: person("p5", "Bo Lim"), created_at: "2026-11-07T23:30:00.000Z" }]);
+  m.apartAt.mockResolvedValue(null);
   m.merges.mockResolvedValue({
     items: [{ merge_id: "m-1", survivor_id: "p6", absorbed_id: "p7", survivor_name: "Cy Wu", absorbed_name: "C. Wu", created_at: "2026-11-05T01:00:00.000Z", reversed_at: null }],
   });
@@ -85,6 +86,17 @@ describe("Directory, the duplicates page", () => {
   it("&with opens the comparison; a merged record's address compares with nobody twice", async () => {
     expect(await open({ keep: "p1", with: "p3" })).toContain("data-merge-confirm");
     expect(await open({ keep: "p1", with: "gone" }), "both are the same player now").not.toContain("data-merge-confirm");
+  });
+
+  it("a comparison of two people told apart before says so, with the day it was", async () => {
+    const said = "This pair was marked &quot;Not the same person&quot; on 8 Nov 2026.";
+    expect(await open({ keep: "p1", with: "p3" })).not.toContain("Not the same person");
+    m.apartAt.mockResolvedValue("2026-11-07T23:30:00.000Z");
+    expect(await open({ keep: "p1", with: "p3" })).toContain(said);
+    expect(m.apartAt).toHaveBeenLastCalledWith({ orgId: "org-1" }, "p1", "p3");
+    m.apartAt.mockClear();
+    await open({ keep: "p1" });
+    expect(m.apartAt, "there is no pair to ask about yet").not.toHaveBeenCalled();
   });
 
   it("somebody who is not here is not found, whichever half they are", async () => {
