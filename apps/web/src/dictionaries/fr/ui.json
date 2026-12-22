@@ -7748,6 +7748,7 @@
   "pad.cricket.sheet.extra.out": "+ Éliminé",
   "pad.cricket.phone.overs": "{overs} overs",
   "pad.cricket.phone.innings": "Manche {number}",
+  "pad.cricket.phone.superOver": "Super over {number}",
   "pad.cricket.phone.need": "Besoin de {runs} en {balls} balles",
   "pad.cricket.phone.needOneBall": "Besoin de {runs} en 1 balle",
   "pad.cricket.phone.needToWin": "Besoin de {runs} pour gagner",

@@ -132,6 +132,8 @@ score's colour, extras and Out in the caution colour. Sheets are one step lighte
 - **Picks are never silent.** The first two in the team sheet are marked as openers and the scorer confirms or changes them.
   The bowler is never pre-selected.
 - **Innings break and super over:** the same openers and bowler questions, under a line saying which innings is next.
+  From the second super over on, the questions and the board number it (*Super over 2*). The over strip never mixes the balls
+  of two innings, and shows a penalty with its runs (*p5*).
 - **Result:** the winning line and both scores. The post-match scorecard entry of today is in More.
 - **Players not entered, or a recording level without balls:** the score and one large *End of over* key, which opens
   today's over sheet, with Undo and More.

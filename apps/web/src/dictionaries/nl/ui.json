@@ -7748,6 +7748,7 @@
   "pad.cricket.sheet.extra.out": "+ Uit",
   "pad.cricket.phone.overs": "{overs} overs",
   "pad.cricket.phone.innings": "Innings {number}",
+  "pad.cricket.phone.superOver": "Super over {number}",
   "pad.cricket.phone.need": "Nog {runs} nodig van {balls} ballen",
   "pad.cricket.phone.needOneBall": "Nog {runs} nodig van 1 bal",
   "pad.cricket.phone.needToWin": "Nog {runs} nodig om te winnen",

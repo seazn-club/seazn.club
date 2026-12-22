@@ -7546,6 +7546,7 @@ export type DictionaryKey =
   | "pad.cricket.phone.question.bowler"
   | "pad.cricket.phone.question.firstBowler"
   | "pad.cricket.phone.question.openers"
+  | "pad.cricket.phone.superOver"
   | "pad.cricket.phone.swapStrike"
   | "pad.cricket.phone.yetToBat"
   | "pad.cricket.ribbon.ball"

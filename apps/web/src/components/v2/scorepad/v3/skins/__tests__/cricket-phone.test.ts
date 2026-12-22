@@ -50,6 +50,11 @@ const spec = (view: PadHostView): PhoneBoardSpec => {
   return built!;
 };
 const board = (view: PadHostView): PhoneInningsBoard => spec(view).board as PhoneInningsBoard;
+const question = (view: PadHostView) => {
+  const asked = spec(view).question;
+  expect(asked, "a question to ask").not.toBeNull();
+  return asked!;
+};
 
 const START: CricketEventSpec = ["core.start"];
 const H = { striker: "H-1", nonStriker: "H-2", bowler: "A-11" };
@@ -110,6 +115,75 @@ describe("the board", () => {
     expect(chips(T20, [...opening, ["core.void", {}, "e-2"]])).toEqual(["wd"]);
     expect(chips(T20, [START, ...dots(6, H)]), "the over is done and the next has no ball").toEqual([]);
     expect(chips(ONE_OVER, [START, ...dots(6, H), ...dots(1, A)]), "both innings are in their first over").toEqual(["·"]);
+  });
+
+  it("a penalty is not a dot: its runs, in the tone of the other extras", () => {
+    const ball = ballSeq();
+    const penalty = (runs: number) => ball("cricket.ball", { ...H, extras: { kind: "penalty", runs } });
+    const drawn = board(viewOf(T20, [START, ball("cricket.ball", { ...H, bat: 1 }), penalty(5), penalty(10), ball("cricket.ball", H)]));
+    expect(drawn.strip!.chips).toEqual([
+      { text: "1", tone: "run" },
+      { text: "p5", tone: "extra" },
+      { text: "p10", tone: "extra" },
+      { text: "·", tone: "dot" },
+    ]);
+  });
+
+  // The side that ends one innings can open the next one, and the last ball of the one and the first of the other can both be
+  // the first ball of an over: neither the side nor the ball's number tells the two apart.
+  describe("the strip holds the balls of one innings, when the same side bats twice running", () => {
+    const chips = (cfg: CricketCfg, specs: CricketEventSpec[]) => board(viewOf(cfg, specs)).strip!.chips.map(({ text }) => text);
+    const SO = "cricket.superover.ball";
+    const CLOSE: CricketEventSpec = ["cricket.innings.close", { reason: "other" }];
+    const first = (type: string, people: typeof H, bat = 0): CricketEventSpec => ballSeq()(type, { ...people, bat, ...(bat === 4 ? { boundary: 4 as const } : {}) });
+
+    it("a chase, then the super over", () => {
+      const tied = [START, first("cricket.ball", H, 1), CLOSE, first("cricket.ball", A, 1)];
+      expect(chips(ONE_OVER, tied), "premise: one ball in the chase").toEqual(["1"]);
+      expect(chips(ONE_OVER, [...tied, CLOSE, first(SO, A, 4)])).toEqual(["4"]);
+    });
+
+    it("one super over, then the next", () => {
+      const out = (person: string) => ({ kind: "bowled", out: person, bowlerCredited: true });
+      const [one, two] = [ballSeq(), ballSeq()];
+      const level: CricketEventSpec[] = [
+        START,
+        ...[TOTAL(6, 6), TOTAL(6, 6)],
+        // One run and two out, twice. The second pair of wickets falls on the first ball of the over: one of them off a wide.
+        one(SO, { ...A, bat: 1 }),
+        one(SO, { ...A, striker: "A-2", nonStriker: "A-1", wicket: out("A-2") }),
+        one(SO, { ...A, striker: "A-1", nonStriker: "A-3", wicket: out("A-1") }),
+        two(SO, { ...H, extras: { kind: "wide", runs: 1 }, wicket: { ...out("H-1"), kind: "stumped", fielder: "A-2" } }),
+        two(SO, { ...H, striker: "H-3", wicket: out("H-3") }),
+      ];
+      expect(question(viewOf(ONE_OVER, level)).title, "premise: level, and the side that ended it opens the next").toBe("Super over 2: who opens for Riverside?");
+      expect(chips(ONE_OVER, [...level, first(SO, { ...H, striker: "H-2", nonStriker: "H-4" }, 4)])).toEqual(["4"]);
+    });
+
+    it("an innings, then a follow-on", () => {
+      const bat = [START, TOTAL(300, 300), first("cricket.ball", A, 1), CLOSE] as CricketEventSpec[];
+      expect(chips(TEST, [...bat, ["cricket.followon"], first("cricket.ball", A, 4)])).toEqual(["4"]);
+    });
+  });
+
+  it("from the second super over on, the board and the questions number it", () => {
+    const SO = "cricket.superover.ball";
+    const due = viewOf(ONE_OVER, [START, TOTAL(6, 6), TOTAL(6, 6)]);
+    expect(question(due).title).toBe("Super over: who opens for Summit?");
+    const one = [START, TOTAL(6, 6), TOTAL(6, 6), ...dots(6, A, SO)] as CricketEventSpec[];
+    expect(question(viewOf(ONE_OVER, one)).title, "the first one's other half").toBe("Super over: who opens for Riverside?");
+    expect(board(viewOf(ONE_OVER, [...one, ...dots(1, H, SO)])).lines).toEqual(["Need 1 from 5 balls", "Super over · RR 0.0"]);
+
+    // Level: a second one is due, and nobody has been out in the first.
+    const level = [...one, ...dots(6, H, SO)];
+    const openers = { striker: "H-1", nonStriker: "H-2" };
+    expect(question(viewOf(ONE_OVER, level)).title).toBe("Super over 2: who opens for Riverside?");
+    expect(question(viewOf(ONE_OVER, level, { contextOverrides: openers })).title).toBe("Super over 2: who bowls first?");
+    expect(board(viewOf(ONE_OVER, level, { contextOverrides: openers })).lines).toEqual(["Super over 2"]);
+    expect(board(viewOf(ONE_OVER, [...level, ...dots(1, H, SO)])).lines).toEqual(["Super over 2 · RR 0.0"]);
+
+    const third = [...level, ...dots(6, H, SO), ...dots(6, A, SO)];
+    expect(question(viewOf(ONE_OVER, third)).title).toBe("Super over 3: who opens for Summit?");
   });
 
   it("an over ends: the next one is named, its bowler is asked for, and no run can be recorded", () => {

@@ -76,7 +76,7 @@ Each innings keeps the level it began with. The pad says so under the chips: "Th
 
 In a limited-overs knockout, a tied match goes to a **super over**. It uses the same tiles. You turn it on or off in the stage's match rules, under **Super over**.
 
-The side that batted second in the match bats first in the super over. An over is 6 balls in T20. Two wickets end a side's over, and so does the last ball. The second side chases the first side's score plus one, and the match ends the moment it gets there. If the super over is level, **If the super over is tied** decides: **Another super over (ICC)**, **Most boundaries wins** or **Leave it as a tie**.
+The side that batted second in the match bats first in the super over. An over is 6 balls in T20. Two wickets end a side's over, and so does the last ball. The second side chases the first side's score plus one, and the match ends the moment it gets there. If the super over is level, **If the super over is tied** decides: **Another super over (ICC)**, **Most boundaries wins** or **Leave it as a tie**. If another one follows, the phone pad numbers it: **Super over 2**.
 
 > **Example**
 > Home bats first and the match ties. Away batted second, so Away bats first in the super over and scores 12. Home needs 13. If Home gets 13 in the over, or in fewer balls, the match ends then and Home wins. If Home finishes on 12, the super over is level and the rule above decides.

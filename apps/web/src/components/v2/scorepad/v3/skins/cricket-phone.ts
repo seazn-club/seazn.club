@@ -88,29 +88,49 @@ function toneOf(text: string, boundary: boolean): PhoneChip["tone"] {
   return boundary ? "boundary" : "run";
 }
 
+/** What the strip reads of a ball. */
+interface Ball {
+  over?: number;
+  runs?: { bat?: number; extras?: { kind?: string; runs?: number } };
+  wicket?: unknown;
+  boundary?: number;
+}
+
 /**
- * The balls of the over under way; once the match is over, of the one that ended it. Each ball's symbol is the skin's
- * (`overDots`, one ball at a time); which balls belong to the over is read from the balls themselves, with the taken back ones
- * out, so an over that opens with a wide shows it. Two innings can both be in their first over, so a ball also has to be the
- * batting side's. The side that ends one super over opens the next, so a ball numbered higher than the one after it is of the
- * over before.
+ * The balls of one innings: the last ones of the match that add up to its legal balls and its runs. Every ball adds to one of the
+ * two (a wide and a no-ball are a run at least), so the count is used up exactly at the first ball of the innings. The side
+ * and the ball's number cannot say where that is: the side that ends an innings may open the next (a super over, a follow-on),
+ * and both balls may be numbered the first of the first over.
  */
-function strip(view: PadHostView, { state, scoring, people, live, bpo }: Read, t: TFn): PhoneInningsBoard["strip"] {
+function ballsOfInnings(view: PadHostView, { legalBalls = 0, runs = 0 }: NonNullable<Read["scoring"]>) {
   const balls = ballsOf(view);
-  const payloadOf = (ball: (typeof balls)[number]) => ball.payload as { over?: number; ballInOver?: number; striker?: string; boundary?: number };
-  const lastBall = balls.at(-1);
-  const over = live || lastBall === undefined ? nextOverNumber(scoring, bpo) : (payloadOf(lastBall).over ?? 0) + 1;
-  const order = state.orders?.[people.battingSide] ?? [];
-  const chips: PhoneChip[] = [];
-  let next = Infinity;
-  for (let i = balls.length - 1; scoring !== null && i >= 0; i--) {
-    const { over: bowledIn, ballInOver = 0, striker, boundary } = payloadOf(balls[i]!);
-    if (bowledIn !== over - 1 || ballInOver > next || striker === undefined || !order.includes(striker)) break;
-    next = ballInOver;
-    const text = overDots([balls[i]!], bpo)[0] ?? "•";
-    chips.unshift({ text: text === "•" ? "·" : text, tone: toneOf(text, boundary !== undefined) });
+  let first = balls.length;
+  for (let [legal, scored] = [legalBalls, runs]; first > 0 && (legal > 0 || scored > 0); first--) {
+    const { bat = 0, extras } = (balls[first - 1]!.payload as Ball).runs ?? {};
+    if (extras?.kind !== "wide" && extras?.kind !== "noball") legal--;
+    scored -= bat + (extras?.runs ?? 0);
   }
-  return { label: `${t("scorepad.skin.cricket.context.over")} ${over}`, chips };
+  return balls.slice(first);
+}
+
+/** One ball in the strip: the skin's symbol (`overDots`), with the runs of a penalty, which the desktop's strip draws as a dot. */
+function chipOf(event: ReturnType<typeof ballsOf>[number], bpo: number): PhoneChip {
+  const { runs, wicket, boundary } = event.payload as Ball;
+  const penalty = runs?.extras?.kind === "penalty" && wicket === undefined;
+  const text = penalty ? `p${runs.extras!.runs}` : (overDots([event], bpo)[0] ?? "•");
+  return { text: text === "•" ? "·" : text, tone: toneOf(text, boundary !== undefined) };
+}
+
+/**
+ * The balls of the over under way; once the match is over, of the one that ended it. Which balls belong to the over is read from
+ * the balls themselves, with the taken back ones out, so an over that opens with a wide shows it.
+ */
+function strip(view: PadHostView, { scoring, live, bpo }: Read, t: TFn): PhoneInningsBoard["strip"] {
+  const balls = scoring === null ? [] : ballsOfInnings(view, scoring);
+  const overOf = (ball: (typeof balls)[number]) => ((ball.payload as Ball).over ?? 0) + 1;
+  const lastBall = balls.at(-1);
+  const over = live || lastBall === undefined ? nextOverNumber(scoring, bpo) : overOf(lastBall);
+  return { label: `${t("scorepad.skin.cricket.context.over")} ${over}`, chips: balls.filter((ball) => overOf(ball) === over).map((ball) => chipOf(ball, bpo)) };
 }
 
 /** One person's line in the innings under way, as a batter and as a bowler. */
@@ -164,10 +184,14 @@ function players(view: PadHostView, seen: Read, t: TFn): PhoneBoardSpec["players
   return groups.filter((group) => group.people.length > 0);
 }
 
-/** "Super over", or the number of the innings `shown`; null for the one to come. */
+/** "Innings 2" or "Super over", of the innings `shown`; of the one to come for null. Two innings make a super over, and from the
+ *  second one on they are numbered: a level one is followed by another, and nothing else would say so. */
 function inningsName(state: Read["state"], shown: Read["scoring"], t: TFn): string {
-  const main = state.innings ?? [];
-  return state.superOver ? t("pad.cricket.context.superOver.label") : t("pad.cricket.phone.innings", { number: (shown === null ? main.length : main.indexOf(shown)) + 1 });
+  const list = state.superOver ? (state.superOver.innings ?? []) : (state.innings ?? []);
+  const at = shown === null ? list.length : list.indexOf(shown);
+  if (!state.superOver) return t("pad.cricket.phone.innings", { number: at + 1 });
+  const number = Math.floor(at / 2) + 1;
+  return number > 1 ? t("pad.cricket.phone.superOver", { number }) : t("pad.cricket.context.superOver.label");
 }
 
 /**
