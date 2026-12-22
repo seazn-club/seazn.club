@@ -5,7 +5,8 @@
 // the options, which one a set of form values IS, and the form values a choice writes. It is UX only — the server
 // still validates (`assertTimeControl`) — and it writes through the SAME form fields the free inputs write
 // (`clockBaseMinutes`, `clockIncrementSeconds`, `clockDelaySeconds`, `variant`), so the saved config is identical to a
-// hand-typed one and `buildRuleOverride` stays the one place that turns them into `config.clock`.
+// hand-typed one and `buildRuleOverride` stays the one place that turns them into `config.clock`. The division's own variant (`variant_key`)
+// follows the same choice: `chess-type.ts`.
 //
 // `@/server/external-play/time-controls` is pure (no `server-only`, no I/O) and is read by VALUE here: the options must
 // be the catalogue itself, never a retyped copy that could drift from what the gate accepts.
@@ -80,6 +81,10 @@ export function timeControlLabel(tc: TimeControl, msg: (key: MessageKey) => stri
 export function timeControlOptions(msg: (key: MessageKey) => string): { key: string; label: string }[] {
   return SHIP1_TIME_CONTROLS.map((tc) => ({ key: tc.key, label: timeControlLabel(tc, msg) }));
 }
+
+/** The control a NEW online division opens on. New chess divisions start on Blitz, and 5+0 is the Blitz control whose game is planned at the
+ *  same 10 minutes the Blitz default plans (`match-length.ts`), so opening on it moves neither the type nor the planned length. */
+export const ONLINE_OPENING_CONTROL = "5+0";
 
 /** The form values choosing `key` writes (the free inputs' own fields), or undefined for a key not in the catalogue.
  *  The move delay is cleared — Lichess has none — and the clock family follows the speed Lichess files the control

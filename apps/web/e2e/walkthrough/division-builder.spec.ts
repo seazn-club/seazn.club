@@ -819,12 +819,13 @@ function lichessCatalogue(): { key: string; limitSeconds: number; incrementSecon
   }));
 }
 
-test("chess: online is picked with the sport, refused without one of Lichess's eight clocks, and the clock picked is stored", async ({ page, request }, testInfo) => {
+test("chess: online is picked with the sport, opens on a Blitz clock, and the clock picked is stored with the type it plays", async ({ page, request }, testInfo) => {
   test.setTimeout(budget(6, 60, 1));
   const catalogue = lichessCatalogue();
   expect(catalogue.length, "Lichess's catalogue").toBe(8);
-  const picked = catalogue.find((c) => c.incrementSeconds > 0 && c.limitSeconds !== 600)!;
-  expect(picked, "premise: a control with an increment other than the default 10+5").toBeDefined();
+  // A Rapid one with an increment: the builder opens on Blitz, so the type has to move with the clock.
+  const picked = catalogue.find((c) => c.key === "15+10")!;
+  expect(picked, "premise: 15+10 is one of the eight").toBeDefined();
 
   const compId = await openBuilderFromCompetition(page, request, "Builder chess");
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -852,23 +853,19 @@ test("chess: online is picked with the sport, refused without one of Lichess's e
   await next(page);
   await onStep(page, "rules");
   const strip = page.getByTestId("division-builder-rules").getByTestId("division-rules-strip");
-  // The step names the type before it asks anything: above the variant on the page.
+  // The step names the mode before it asks anything: above the time control on the page.
   const typeTag = page.getByTestId("division-builder-rules").getByTestId("play-mode-tag");
   await expect(typeTag).toHaveText(L["playMode.online"]!);
   const tagBox = await typeTag.boundingBox();
-  const variantBox = await strip.getByTestId("division-settings-variant").boundingBox();
-  expect(tagBox!.y, "the type sits above the variant").toBeLessThan(variantBox!.y);
-  // The variant the builder opened on, as shown: the one the division must store (n9 holds every column read back).
-  const shownVariant = await strip.getByTestId("division-settings-variant").inputValue();
-  expect(Object.keys(mod("boardgame").variants as object), "the variant shown is one of chess's").toContain(shownVariant);
   const clock = strip.getByTestId("division-time-control");
-  // Class 19: the clock opens at "Choose" (no control yet), listing exactly the catalogue.
-  await expect(clock).toHaveValue("");
-  await expect(clock.locator('option:not([value=""])')).toHaveCount(catalogue.length);
-  await next(page);
-  await onStep(page, "rules");
-  await expect(page.getByTestId("division-builder-error")).toHaveText(L["divBuilder.err.timeControl"]!);
-  await page.screenshot({ path: testInfo.outputPath("chess-rules-refused-1280.png"), fullPage: true });
+  const clockBox = await clock.boundingBox();
+  expect(tagBox!.y, "the mode sits above the time control").toBeLessThan(clockBox!.y);
+  // The time control is the one control of an online division's type (2026-12-22): it opens on a Blitz clock, as new chess divisions do,
+  // lists exactly the catalogue, and says that it sets the type.
+  await expect(clock).toHaveValue("5+0");
+  await expect(clock.locator("option")).toHaveCount(catalogue.length);
+  await expect(strip).toContainText(L["divset.timeControl.help"]!);
+  await expect(strip.getByTestId("division-settings-variant"), "one control, not two").toHaveCount(0);
   await clock.selectOption(picked.key);
   // m6: the camera opens at the server's default (inherit the competition's); Required is picked.
   const camera = strip.getByTestId("division-builder-camera");
@@ -934,7 +931,8 @@ test("chess: online is picked with the sport, refused without one of Lichess's e
   const checks: [string, unknown, unknown][] = [
     ["name", division.name, name],
     ["sport_key", division.sport_key, "boardgame"],
-    ["variant_key (as shown on Division rules)", division.variant_key, shownVariant],
+    ["variant_key (15+10 is Rapid)", division.variant_key, "rapid"],
+    ["config.variant (the same type)", division.config.variant, "rapid"],
     ["config.onlinePlay", division.config.onlinePlay, "lichess"],
     ["config.clock.base (seconds)", stored?.base, picked.limitSeconds],
     ["config.clock.increment (seconds)", stored?.increment, picked.incrementSeconds],

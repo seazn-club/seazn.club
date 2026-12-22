@@ -166,14 +166,15 @@ describe("the Division rules strip in the builder's draft mode", () => {
   });
 });
 
-describe("chess: what online play brings comes before the variant (owner 2026-11-02)", () => {
+describe("chess: what online play brings comes before the time control (owner 2026-11-02)", () => {
   const order = (tree: ReactElement[]) =>
-    tree.map((e) => propsOf(e)["data-testid"]).filter((id): id is string => id === "division-online-link-gaps" || id === "draft-camera" || id === "division-settings-variant");
+    tree.map((e) => propsOf(e)["data-testid"]).filter((id): id is string => id === "division-online-link-gaps" || id === "draft-camera" || id === "division-time-control");
 
-  it("in the draft, the builder's camera and then the variant; in the saved strip, who cannot be paired online and then the variant", () => {
+  // The time control sets an online division's type (2026-12-22): it stands where the variant did.
+  it("in the draft, the builder's camera and then the time control; in the saved strip, who cannot be paired online and then the time control", () => {
     const chess = variantsOf("boardgame");
     const cameraControl = <div data-testid="draft-camera" />;
-    expect(order(mountDraft("boardgame", draftOn(chess[0]!.key, { onlinePlay: "lichess", cameraControl })).tree())).toEqual(["draft-camera", "division-settings-variant"]);
+    expect(order(mountDraft("boardgame", draftOn(chess[0]!.key, { onlinePlay: "lichess", cameraControl })).tree())).toEqual(["draft-camera", "division-time-control"]);
     const saved = renderIsland(
       DivisionRulesStrip,
       stripPropsOf(
@@ -185,7 +186,7 @@ describe("chess: what online play brings comes before the variant (owner 2026-11
       ),
       expandRules,
     );
-    expect(order(saved.tree())).toEqual(["division-online-link-gaps", "division-settings-variant"]);
+    expect(order(saved.tree())).toEqual(["division-online-link-gaps", "division-time-control"]);
   });
 
   it("the draft of an online division offers the eight-control clock; over the board has none", () => {

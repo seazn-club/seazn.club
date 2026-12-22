@@ -265,6 +265,62 @@ describe.skipIf(!HAS_DB)("Match Day C2: what the builder's Division rules step s
 // Fix round 1, M6: the builder's order is edited against one variant and one structure, and either can change after it. Asked
 // of the builder through its real handlers (the strip's variant select and order editor on the Division rules step, a format
 // card's radio, Create), the POST captured; no DB.
+// Chess stores its type twice (`variant_key` and the clock family in the config) and one control writes both (2026-12-22). Here what the
+// strip sends goes through the real route schema and use case, and the strip then opens on what was stored. single-sport: chess alone.
+describe.skipIf(!HAS_DB)("chess: the control on the strip and the stored division agree on the type", () => {
+  const VARIANTS = Object.entries(mod("boardgame").variants as Record<string, Record<string, unknown>>).map(([key, config]) => ({ key, name: key, system: true, config }));
+  const RAPID_CLOCK = { base: 600, increment: 5 };
+
+  it("a division stored with the two apart opens as stored and agrees after one save, online and over the board; a typed clock is kept", async () => {
+    const { auth } = await seedOrg("pro");
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Chess type " + randomUUID().slice(0, 8), visibility: "private", branding: {} });
+    const cases = [
+      // Online the clock names the type: 10+5 is Rapid. Over the board the variant does, and it is what players see.
+      { onlinePlay: "lichess", control: "division-time-control", shows: "10+5", next: "3+2", agreed: "rapid", then: "blitz", clock: { base: 180, increment: 2 } },
+      { onlinePlay: "off", control: "division-settings-variant", shows: "blitz", next: "classical", agreed: "blitz", then: "classical", clock: RAPID_CLOCK },
+    ] as const;
+    let checked = 0;
+    for (const c of cases) {
+      const d = await createDivision(auth, comp.id, {
+        name: `Chess ${c.onlinePlay}`, slug: `chess-${c.onlinePlay}`, sport_key: "boardgame", variant_key: "blitz",
+        config: { variant: "classical", onlinePlay: c.onlinePlay, clock: RAPID_CLOCK },
+      });
+      const mountStored = async () => {
+        const row = await getDivision(auth, d.id);
+        const config = row.config as Record<string, unknown>;
+        const island = renderIsland(
+          DivisionRulesStrip,
+          stripPropsOf({ division: { id: d.id, sport_key: "boardgame", variant_key: row.variant_key, config }, variants: VARIANTS }),
+          expandRules,
+        );
+        const control = () => island.tree().find((e) => propsOf(e)["data-testid"] === c.control)!;
+        return { stored: [row.variant_key, config.variant, config.clock], island, control };
+      };
+      const save = async (island: { tree: () => ReactElement[] }) => {
+        apiV1Mock.mockClear();
+        click(island.tree(), "division-rules-format-save");
+        await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalled());
+        await patchDivision(auth, d.id, sentPatch(d.id));
+      };
+
+      const opened = await mountStored();
+      expect(opened.stored, `${c.onlinePlay}: premise, stored apart`).toEqual(["blitz", "classical", RAPID_CLOCK]);
+      expect(propsOf(opened.control()).value).toBe(c.shows);
+      await save(opened.island);
+      const agreed = await mountStored();
+      expect(agreed.stored, `${c.onlinePlay}: one save brings them together`).toEqual([c.agreed, c.agreed, RAPID_CLOCK]);
+
+      (propsOf(agreed.control()).onChange as (e: { target: { value: string } }) => void)({ target: { value: c.next } });
+      await save(agreed.island);
+      const changed = await mountStored();
+      expect(changed.stored, `${c.onlinePlay}: a second save with another type`).toEqual([c.then, c.then, c.clock]);
+      expect(propsOf(changed.control()).value).toBe(c.next);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+});
+
 describe("Match Day C2: the builder's tie-break order follows the variant and the structure it is sent with", () => {
   const football = () => {
     const m = mod("football");

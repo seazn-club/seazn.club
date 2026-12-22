@@ -12,7 +12,12 @@ You score chess by tapping the winner and, if you want, saying how the game ende
 
 ## Choose the time control
 
-You pick a time control when you create the division: **Classical**, **Rapid** or **Blitz**. A new chess division starts on **Blitz**. In the division's rules you also set the clock family, the time per side, the increment and the move delay. For a knockout stage you set the tie-break games, in order: **Rapid**, **Blitz** or **Armageddon**. See [knockout deciders](/help/scoring/knockout-deciders).
+A chess division is **Classical**, **Rapid** or **Blitz**, and players see the type on the division page. A new chess division starts on **Blitz**. You set the type on the **Division rules** step, or later under **Match rules** on the Fixtures tab.
+
+- **Over the board:** choose it under **Type of chess**. The time per side, the increment and the move delay are separate boxes, and changing the type leaves them as you typed them.
+- **Online:** choose a **Time control**, and it sets the type too. **3+0**, **3+2**, **5+0** and **5+3** are Blitz. **10+0**, **10+5**, **15+0** and **15+10** are Rapid. A new online division starts on **5+0 · Blitz**.
+
+For a knockout stage you set the tie-break games, in order: **Rapid**, **Blitz** or **Armageddon**. See [knockout deciders](/help/scoring/knockout-deciders).
 
 ## The board
 

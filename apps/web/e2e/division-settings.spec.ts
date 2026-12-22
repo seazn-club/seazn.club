@@ -604,7 +604,7 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
     expect(stored.data?.config.clock, "the refused save wrote nothing").toEqual({ base: 600, increment: 5 });
   });
 
-  test("an online division's clock is ONE picker of the supported controls; choosing saves and a reopen keeps it; over the board has the free fields (item 2)", async ({
+  test("an online division's clock is ONE picker of the supported controls and sets its type; choosing saves and a reopen keeps it; over the board has Type of chess and the free fields (item 2)", async ({
     page,
     request,
   }) => {
@@ -612,10 +612,19 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
     const errors = pageErrors(page);
     // Over the board, 10+5 stored: the free fields.
     const otb = await seedChessDivision(request, page, { online: false });
-    await openDivisionRules(page, otb.settings.split("?")[0]!, "format");
+    const otbStrip = await openDivisionRules(page, otb.settings.split("?")[0]!, "format");
     const freeFields = ["Time per side (minutes)", "Increment per move (seconds, Fischer)", "Move delay (seconds, Bronstein/US delay)"];
     for (const name of freeFields) await expect(page.getByRole("spinbutton", { name }), `over the board: ${name}`).toBeVisible();
     await expect(page.getByTestId("division-time-control"), "over the board: no picker").toHaveCount(0);
+    // Its type is one select (2026-12-22): it writes the variant and the clock family, and leaves the stored 10+5 alone.
+    const type = otbStrip.getByRole("combobox", { name: new RegExp(`^${uiString("en", "divset.chessType.label")}`) });
+    await expect(type).toHaveValue("classical");
+    await expect(otbStrip).toContainText(uiString("en", "divset.chessType.help"));
+    await type.selectOption("blitz");
+    await saveFormat(otbStrip).click();
+    await expect(otbStrip.getByTestId("division-rules-saved")).toBeVisible({ timeout: 15_000 });
+    const otbStored = await apiJson<{ variant_key: string; config: { variant?: string; clock?: unknown } }>(request, `/api/v1/divisions/${otb.divisionId}`);
+    expect([otbStored.data?.variant_key, otbStored.data?.config.variant, otbStored.data?.config.clock]).toEqual(["blitz", "blitz", { base: 600, increment: 5 }]);
 
     // Online: one select, opened on the stored clock, where the free inputs (and the family field) would be.
     const rig = await seedChessDivision(request, page, { online: true });
@@ -638,10 +647,11 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
     // Save: the same fields the free inputs write (seconds), the family follows, still online.
     await saveFormat(strip).click();
     await expect(strip.getByTestId("division-rules-saved")).toBeVisible({ timeout: 15_000 });
-    const stored = await apiJson<{ config: { onlinePlay?: string; variant?: string; clock?: unknown } }>(
+    const stored = await apiJson<{ variant_key: string; config: { onlinePlay?: string; variant?: string; clock?: unknown } }>(
       request,
       `/api/v1/divisions/${rig.divisionId}`,
     );
+    expect(stored.data?.variant_key, "the word players see follows the clock too").toBe("blitz");
     expect(stored.data?.config.clock).toEqual({ base: 300, increment: 3 });
     expect(stored.data?.config.variant).toBe("blitz");
     expect(stored.data?.config.onlinePlay).toBe("lichess");

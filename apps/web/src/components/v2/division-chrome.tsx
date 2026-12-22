@@ -25,10 +25,10 @@ import type { EntryStage } from "@/lib/open-entry-stages";
 import { PLAY_MODE_LABEL_KEY } from "@/lib/play-mode";
 import { routes } from "@/lib/routes";
 import { sportLabel } from "@/lib/scoring-vocab";
-import { variantWord } from "@/lib/variant-label-keys";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { playModeOf } from "@/server/external-play/play-mode";
+import { variantLabel } from "@/server/public-site/variant-label";
 
 export interface DivisionChromeProps {
   /** The tab the page is on. */
@@ -124,9 +124,10 @@ export function divisionChrome(p: DivisionChromeProps): ReactElement {
           <div className={playMode ? "contents md:flex md:min-h-8 md:flex-wrap md:items-center md:gap-3" : "contents"}>
             {/* The sport and variant as WORDS in the viewer's locale. This chip printed the stored keys and `.chip`'s
                 `capitalize` made "boardgame" read "Boardgame" (owner staging test 2026-10-19). The keys themselves
-                stay the identity everywhere else; only what is shown changes. */}
+                stay the identity everywhere else; only what is shown changes. Online chess is named by its time control, as
+                the public page names it. */}
             <span className="chip" data-testid="division-variant-chip">
-              {`${sportLabel(division.sport_key, (k) => t(dict, k))} · ${variantWord(division.sport_key, division.variant_key, (k) => t(dict, k))}`}
+              {`${sportLabel(division.sport_key, (k) => t(dict, k))} · ${variantLabel({ sportKey: division.sport_key, variantKey: division.variant_key, config: division.config }, (k) => t(dict, k))}`}
             </span>
             <StatusChip state={divisionChipState(division.status)} locale={locale} />
             {p.billingFrozen && <StatusChip state="frozen" locale={locale} />}

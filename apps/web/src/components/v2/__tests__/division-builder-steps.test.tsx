@@ -595,6 +595,7 @@ describe("online chess: Lichess plays only its eight controls", () => {
     expect(offClock, "a chess variant off the Lichess catalogue").toBeDefined();
   });
 
+  // Online opens on a control of its own since 2026-12-22, so "no control" is what is left once that clock is cleared.
   it("Lichess with no control is refused on Division rules; one picked, it is sent with its clock", async () => {
     const h = mount([{ ...chess, variants: [offClock!] }], { onlineChessOffered: true });
     setName(h, "Online blitz");
@@ -603,6 +604,7 @@ describe("online chess: Lichess plays only its eight controls", () => {
     expect(currentStep(h)).toBe("rules");
     expect(rulesStripProps(h).onlineChessOffered).toBe(true);
     pickChess(h, "online");
+    rulesDraft(h).setRuleValues(() => ({}));
     next(h);
     expect(currentStep(h)).toBe("rules");
     expect(stepError(h)).toBe(UI["divBuilder.err.timeControl"]);
@@ -639,9 +641,10 @@ describe("online chess: Lichess plays only its eight controls", () => {
     setName(h, "Online");
     next(h);
     next(h);
-    // The empty case: no control yet, the variant's own default stands.
+    // The empty case: no control, the variant's own default stands.
     const opening = box(h);
     pickChess(h, "online");
+    rulesDraft(h).setRuleValues(() => ({}));
     expect(box(h), "Lichess with no control keeps the default").toBe(opening);
     expect(opening).not.toBe(BY_HAND["15+10"]);
     pick(h, "15+10");

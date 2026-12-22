@@ -3022,6 +3022,8 @@ export type DictionaryKey =
   | "divset.camera.saved"
   | "divset.cardLogo"
   | "divset.cardLogoDesc"
+  | "divset.chessType.help"
+  | "divset.chessType.label"
   | "divset.danger"
   | "divset.dangerSummary"
   | "divset.draw"

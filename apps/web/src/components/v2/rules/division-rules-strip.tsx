@@ -36,8 +36,9 @@ import { OnlinePackageHost } from "../online-chess/package-host";
 import { OnlinePriceLine } from "../online-chess/price-line";
 import { OnlineSizeSelect } from "../online-chess/size-select";
 import type { MessageKey } from "@/lib/messages";
-import { CHESS_INDIVIDUAL_ONLY } from "@/lib/chess-individual-only";
-import { LICHESS_CLOCK_FIELD_KEYS, selectedTimeControlKey, timeControlOptions, timeControlRuleValues } from "@/lib/online-time-control";
+import { CHESS_INDIVIDUAL_ONLY, isChessSport } from "@/lib/chess-individual-only";
+import { CHESS_TYPE_FIELD_KEYS, chessTypeInStep, chessTypeOf, isChessType, valuesWithChessType, withTypedClock } from "@/lib/chess-type";
+import { LICHESS_CLOCK_CONFIG_KEYS, LICHESS_CLOCK_FIELD_KEYS, selectedTimeControlKey, timeControlOptions, timeControlRuleValues } from "@/lib/online-time-control";
 import { hasLinkGaps, linkGapSentence, type LinkGapsSummary } from "@/lib/online-link-gaps";
 import { keptPinnedOf, refusedFieldsOf, type KeptPinnedStage, type RefusedField } from "@/lib/rule-errors";
 import { hydrateRuleValues, rulesFor, visibleRuleFields } from "@/lib/match-rules";
@@ -272,18 +273,23 @@ export function DivisionRulesStrip({
     ? (presetOf(variantKey) ?? {})
     : configUnderVariant(divisionConfig, presetOf(savedVariantKey), presetOf(variantKey), variantKey === (savedVariantKey ?? ""));
   const ruleState = ruleFormState({ sportKey, variantKey, values: ruleValues, base: inheritedCfg });
-  const lichessClock = sportKey === "boardgame" && playsOnline;
+  const lichessClock = isChessSport(sportKey) && playsOnline;
   const timeControl = lichessClock ? selectedTimeControlKey(ruleValues, divisionConfig) : "";
-  const variantLock = lockLineFor("variant_key", locks);
+  // Chess has one control for its type (owner-approved design, 2026-12-22): online the time control, over the board the variant select, as
+  // "Type of chess". Each writes the variant AND the clock family, so a started stage that plays either one locks it.
+  const variantOffered = savedVariantKey !== null && variants.length > 0;
+  const chessType = isChessSport(sportKey) && !lichessClock && variantOffered;
+  const variantLock = lockLineFor("variant_key", locks, chessType ? CHESS_TYPE_FIELD_KEYS : []);
   const pointsLock = lockLineFor("points", locks);
-  const clockLock = lockLineFor("clock", locks, ["variant"]);
+  const clockLock = lockLineFor("clock", locks, ["variant", "variant_key"]);
   const hint = savedVariantKey === null ? undefined : variantHint(sportKey, variantKey, locale);
   // Match Day E1 item 4: what the PICKED variant plays, in the public line's own words, under the select (the dated BWF note below
   // it is a separate, older line). P2 #339: worded from what the division PLAYS under it - its own cfg under the picked variant with
   // the grid's edits laid over it, the merge Save sends - so a "Best of 1" pick re-words it; the preset alone kept saying "Best of 3".
   // No preset known for the picked variant: no line, as before.
+  // One of chess's three types says no more than its own word there, so only an organisation's preset gets the line.
   const meaning =
-    ruleDict === undefined || presetOf(variantKey) === undefined
+    ruleDict === undefined || presetOf(variantKey) === undefined || (chessType && isChessType(variantKey))
       ? []
       : variantMeaningClauses(sportKey, sportModule, effectiveRuleCfg(sportKey, ruleValues, inheritedCfg));
   const meaningText = meaning.length === 0 || ruleDict === undefined ? undefined : rulesLineText(ruleDict, meaning);
@@ -291,7 +297,7 @@ export function DivisionRulesStrip({
   // its lock (undefined: open), in the order they are drawn - the Online Chess size (never locked by a started stage; closed once a
   // round has opened), the variant, the Lichess clock, then the rule grid's own fields (`divisionGridFields`, the grid's own list). The
   // first lock names the stage for the whole section; when EVERY control is locked the section is read-only - its chips, no Save.
-  const variantShown = savedVariantKey !== null && variants.length > 0;
+  const variantShown = variantOffered && !lichessClock;
   // An online chess division, where the club is offered Online Chess: the one answer for everything online this strip draws.
   const online = onlinePlayShown(sportKey, onlineChessOffered) && playsOnline;
   // --- Online Chess credits (spec 2026-11-23 §8.1, §8.2). ---
@@ -300,7 +306,7 @@ export function DivisionRulesStrip({
   const pkg: OnlinePackageFacts | undefined = draft ? draft.onlinePackage : onlinePackage;
   const stored = draft ? null : (onlinePackage?.stored ?? null);
   const sizeShown = online && pkg !== undefined;
-  const omitted = lichessClock ? LICHESS_CLOCK_FIELD_KEYS : undefined;
+  const omitted = lichessClock ? LICHESS_CLOCK_FIELD_KEYS : chessType ? CHESS_TYPE_FIELD_KEYS : undefined;
   const formatControls: (RefusedField | undefined)[] = [
     ...(sizeShown && stored?.frozen !== true ? [undefined] : []),
     ...(variantShown ? [variantLock] : []),
@@ -334,25 +340,24 @@ export function DivisionRulesStrip({
       draft.onVariantChange(next);
       return;
     }
-    setRuleValues(
-      ruleValuesAfterVariantSwitch({
-        sportKey,
-        ruleValues,
-        divisionConfig,
-        savedPreset: presetOf(savedVariantKey),
-        fromPreset: presetOf(variantKey),
-        toPreset: presetOf(next),
-        savedKey: savedVariantKey ?? "",
-        fromKey: variantKey,
-        toKey: next,
-      }),
-    );
+    const switched = ruleValuesAfterVariantSwitch({
+      sportKey,
+      ruleValues,
+      divisionConfig,
+      savedPreset: presetOf(savedVariantKey),
+      fromPreset: presetOf(variantKey),
+      toPreset: presetOf(next),
+      savedKey: savedVariantKey ?? "",
+      fromKey: variantKey,
+      toKey: next,
+    });
+    setRuleValues(chessType ? withTypedClock(ruleValues, valuesWithChessType(switched, chessTypeOf(next, presetOf(next))), presetOf(variantKey)) : switched);
     setVariantKey(next);
   };
 
   // A refusal keeps what is STORED, so the control it locks shows that again, not what was typed.
   const restoreRefused = (refused: readonly RefusedField[]) => {
-    if (lockLineFor("variant_key", refused) !== undefined) setVariantKey(savedVariantKey ?? "");
+    if (lockLineFor("variant_key", refused, chessType ? CHESS_TYPE_FIELD_KEYS : []) !== undefined) setVariantKey(savedVariantKey ?? "");
     if (lockLineFor("points", refused) !== undefined) setPointsValues(hydrateDivisionPoints(sportKey, points));
     const stored = hydrateRuleValues(sportKey, divisionConfig);
     const covered = rulesFor(sportKey).filter((f) => lockLineFor(f.key, refused, f.edits) !== undefined);
@@ -440,6 +445,14 @@ export function DivisionRulesStrip({
         e.name = "FormProblem";
         throw e;
       }
+      // Chess: the type and the clock family leave as one word, also on a division stored with the two apart. A locked type is sent as
+      // stored: the save would only be refused for it. Online the variant follows the clock and nothing else does (`variantKey` below is
+      // still the stored one, so no other rule is handed back to a preset).
+      const typeLocked = (lichessClock ? clockLock : variantLock) !== undefined;
+      const inStep =
+        (lichessClock || chessType) && !typeLocked
+          ? chessTypeInStep({ online: lichessClock, variantKey, ruleValues, savedConfig: divisionConfig, presetOf })
+          : { variantKey, ruleValues };
       const config = divisionFormatPatch({
         sportKey,
         divisionConfig,
@@ -447,7 +460,7 @@ export function DivisionRulesStrip({
         variantKey,
         savedVariantPreset: presetOf(savedVariantKey),
         variantPreset: presetOf(variantKey),
-        ruleValues,
+        ruleValues: inStep.ruleValues,
         // The points are the Points panel's: this Save leaves them as stored.
         pointsFieldKeys: [],
         pointsValues: {},
@@ -467,7 +480,7 @@ export function DivisionRulesStrip({
         }
         if (sizeChoice !== stored?.size) size = { online_size: sizeChoice };
       }
-      return savedVariantKey === null ? { config, ...size } : { variant_key: variantKey, config, ...size };
+      return savedVariantKey === null ? { config, ...size } : { variant_key: inStep.variantKey, config, ...size };
     });
 
   const savePoints = () => void save("points", () => ({ config: { ...divisionConfig, points: divisionPointsPatch(sportKey, points, pointsValues) } }));
@@ -475,7 +488,17 @@ export function DivisionRulesStrip({
 
   // --- Feedback, said once, under the Save that caused it. ---
   const keptLines = (refused: readonly RefusedField[]): RefusedLine[] =>
-    refusedLines(visibleRuleFields(sportKey, ruleValues, inheritedCfg), refused, msg, pointsKeys.length > 0);
+    refusedLines(
+      visibleRuleFields(sportKey, ruleValues, inheritedCfg),
+      refused,
+      msg,
+      pointsKeys.length > 0,
+      lichessClock
+        ? { labelKey: "divset.timeControl.label", keys: ["variant_key", ...LICHESS_CLOCK_CONFIG_KEYS] }
+        : chessType
+          ? { labelKey: "divset.chessType.label", keys: ["variant_key", ...CHESS_TYPE_FIELD_KEYS] }
+          : undefined,
+    );
   const refusedItems = (lines: readonly RefusedLine[]) => (
     <ul className="mt-1 space-y-0.5">
       {lines.map((l) => (
@@ -556,12 +579,16 @@ export function DivisionRulesStrip({
       {/* Match Day E1 item 4: every field in these panels is label-above, content-sized. The label is the `.label` span (the grid's own
           fields wear it), the select a block that is full width below md and 20rem from md - so the label can never sit beside it. */}
       <label className="block">
-        <span className="label">{msg("divset.variant")}</span>
+        <span className="label">{msg(chessType ? "divset.chessType.label" : "divset.variant")}</span>
         <select
           disabled={busy || variantLock !== undefined}
           value={variantKey}
           onChange={(e) => pickVariantKey(e.target.value)}
-          aria-describedby={[meaningText === undefined ? undefined : `${panelId}-variant-meaning`, hint === undefined ? undefined : `${panelId}-variant-hint`].filter((id) => id !== undefined).join(" ") || undefined}
+          aria-describedby={
+            [chessType ? `${panelId}-chess-type-help` : undefined, meaningText === undefined ? undefined : `${panelId}-variant-meaning`, hint === undefined ? undefined : `${panelId}-variant-hint`]
+              .filter((id) => id !== undefined)
+              .join(" ") || undefined
+          }
           data-testid="division-settings-variant"
           className="select block min-h-11 w-full md:max-w-xs"
         >
@@ -575,6 +602,11 @@ export function DivisionRulesStrip({
           ))}
         </select>
       </label>
+      {chessType && (
+        <p id={`${panelId}-chess-type-help`} className="mt-1 text-[11px] text-slate-600">
+          {msg("divset.chessType.help")}
+        </p>
+      )}
       {meaningText !== undefined && (
         <p id={`${panelId}-variant-meaning`} data-testid="division-variant-meaning" className="mt-1 min-w-0 text-xs text-slate-700">
           {meaningText}
