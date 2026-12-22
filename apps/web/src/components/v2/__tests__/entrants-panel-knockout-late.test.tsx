@@ -269,7 +269,7 @@ describe("a Reinstate into a started knockout says how the player rejoins (K13, 
       {
         title: "Reinstate Dee?",
         body:
-          "They go back into the field with the status they had when they left, so a paid entry stays confirmed. In a running league or group, the walkovers their withdrawal gave are taken back and the results it removed are put back. In a Swiss they rejoin from the next round, and rounds they missed score nothing. In a bracket they wait until they are put back into the draw. A finished stage does not change.",
+          "They go back into the field. A paid or approved entry comes back Confirmed, unless the player withdrew it themselves; any other entry comes back Registered. In a running league or group, the walkovers their withdrawal gave are taken back and the results it removed are put back. In a Swiss they rejoin from the next round, and rounds they missed score nothing. In a bracket they wait until they are put back into the draw. A finished stage does not change.",
         confirmLabel: "Reinstate",
       },
     ]);

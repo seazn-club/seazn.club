@@ -51,7 +51,7 @@ If the entrant turns out to have played, the app refuses and says to withdraw th
 
 ## Bring someone back
 
-A withdrawal is not final. Choose **Reinstate** on the withdrawn row. The app says what reinstating does and asks you to confirm. The entrant then goes back to the status they had when they left: **Confirmed** for a paid or approved entry, otherwise **Registered**. If the player withdrew their own registration, they come back as **Registered**.
+A withdrawal is not final. Choose **Reinstate** on the withdrawn row. The app says what reinstating does and asks you to confirm. A paid or approved entry comes back **Confirmed**, unless the player withdrew it themselves. Any other entry comes back **Registered**.
 
 What happens to their matches depends on the format. A finished stage does not change.
 
