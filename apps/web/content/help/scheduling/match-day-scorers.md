@@ -9,13 +9,13 @@ Two things on **Match Day** hand a match to someone who is not at your desk. A s
 
 ## A scoring link for one match
 
-On a playing or called court, **Create scoring link** gives a QR code and a link for that match. Scan it on any phone and that phone scores the match, with no account. See [device links](/help/scoring/device-links).
+On a playing or called court, **Scoring QR** gives a QR code and a link for that match. Scan it on any phone and that phone scores the match, with no account. See [device links](/help/scoring/device-links).
 
 1. Select the court.
-2. Select **Court tools**, then **Create scoring link**. The link is made as the sheet opens. Open it again later and it shows the same link.
+2. Select **Court tools**, then **Scoring QR**. The link is made as the sheet opens. Open it again later and it shows the same link.
 3. Show the QR code to the scorer, or send the link.
 
-To score at your desk instead, a called court's **Start match** opens the match's own page and starts the match, and a playing court's **Open pad** opens that page. A playing court shows **No scorer** while nobody has started scoring it, no official is assigned to it and it has no scoring link. The mark also shows on **Create scoring link**, and it clears once a link exists.
+To score at your desk instead, a called court's **Start match** opens the match's own page and starts the match, and a playing court's **Open pad** opens that page. A playing court shows **No scorer** while nobody has started scoring it, no official is assigned to it and it has no scoring link. The mark also shows on **Scoring QR**, and it clears once a link exists.
 
 ## A Match Day code
 

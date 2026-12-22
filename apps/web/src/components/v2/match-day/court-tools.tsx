@@ -1,7 +1,7 @@
 "use client";
 // Match Day's "Court tools" (owner rulings 2026-12-22, court card Option A): the side jobs of a court in ONE menu by its heading,
 // so the card itself keeps one filled button. "Stream this court" (pair a phone to film the court, court-stream-sheet.tsx) and
-// "Create scoring link" (the match's scorer QR, the console's own Remote scoring panel in a sheet), and while a match is only
+// "Scoring QR" (the match's scorer QR, the console's own Remote scoring panel in a sheet), and while a match is only
 // called, "Open pad" without starting it. Once a match is in play the pad is the card's own button, so the menu does not repeat it.
 //
 // From md the menu hangs from its trigger as a dropdown; below md it is a sheet from the bottom of the screen, one DOM for both.
@@ -28,7 +28,7 @@ export interface CourtToolItem {
   href?: string;
   /** The item opens a dialog (a sheet), said to assistive tech. */
   dialog?: boolean;
-  /** A mark after the label (the desk's "No scorer" on Create scoring link). */
+  /** A mark after the label (the desk's "No scorer" on Scoring QR). */
   mark?: ReactNode;
 }
 
@@ -121,7 +121,7 @@ export function CourtTools({ ctx, items }: { ctx: MatchDayCtx; items: CourtToolI
   );
 }
 
-/** "Create scoring link": the match's scorer QR in a sheet - the console's own Remote scoring panel, which makes the link (or shows
+/** "Scoring QR": the match's scorer QR in a sheet - the console's own Remote scoring panel, which makes the link (or shows
  *  the live one again: ENSURE never revokes) as it opens. Keyed by the match, so another match never shows this one's link. */
 export function ScoringLinkSheet({
   ctx,

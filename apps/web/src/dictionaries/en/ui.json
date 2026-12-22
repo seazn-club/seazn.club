@@ -9189,7 +9189,7 @@
   "matchDay.called.starting": "Starting…",
   "matchDay.tools.label": "Court tools",
   "matchDay.tools.streamHint": "Pair a phone to film this court",
-  "matchDay.tools.scoringLink": "Create scoring link",
+  "matchDay.tools.scoringLink": "Scoring QR",
   "matchDay.tools.scoringLinkHint": "A QR so any phone can score {match}",
   "matchDay.tools.openPadHint": "Open the pad here without starting",
   "matchDay.live.board": "Board {n}",

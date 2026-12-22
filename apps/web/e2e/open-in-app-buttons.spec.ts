@@ -227,7 +227,7 @@ test.describe("Android phone", () => {
     const seed = await seedCourtInPlay(request, "day");
     await page.goto(await competitionPath(request, seed.competitionId, "/match-day"), { waitUntil: "load" });
 
-    // The court's own scorer link: Court tools' Create scoring link opens a sheet that makes it as it opens (court card Option A).
+    // The court's own scorer link: Court tools' Scoring QR opens a sheet that makes it as it opens (court card Option A).
     await openCourtOnPhone(page, STEP_MS);
     const tools = page.getByTestId("md-court-tools-toggle");
     await waitForHydration(tools);

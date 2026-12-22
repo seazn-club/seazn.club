@@ -239,7 +239,7 @@ export function QrEnlarged({
     closeBtn.current?.focus();
     const onResize = () => setViewport(readViewport());
     // The enlarged QR is the top layer: its keys stop here. Listened in the CAPTURE phase on the document, so it runs before the
-    // bubbling listener of a dialog underneath (Match Day's Create scoring link sheet, a Modal) - one Escape closes the QR, not
+    // bubbling listener of a dialog underneath (Match Day's Scoring QR sheet, a Modal) - one Escape closes the QR, not
     // the sheet as well.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {

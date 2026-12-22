@@ -269,7 +269,7 @@ for (const vp of WIDTHS) {
       await expect(free.getByRole("button", { name: /^Call to / }), "no Call on a frozen competition").toHaveCount(0);
       await expectNoHorizontalScroll(page);
 
-      // Court 1 — playing: the card, Open pad, and Court tools with no Stream this court, whose Create scoring link makes and
+      // Court 1 — playing: the card, Open pad, and Court tools with no Stream this court, whose Scoring QR makes and
       // shows the scorer's QR (court card Option A).
       let playing = await openCourt(page, seed.courts.playing, "playing");
       await expect(playing.getByTestId("md-scoreboard")).toBeVisible();

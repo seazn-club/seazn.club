@@ -9189,7 +9189,7 @@
   "matchDay.called.starting": "Bezig met starten…",
   "matchDay.tools.label": "Baanhulpmiddelen",
   "matchDay.tools.streamHint": "Koppel een telefoon om deze baan te filmen",
-  "matchDay.tools.scoringLink": "Scorelink aanmaken",
+  "matchDay.tools.scoringLink": "Score-QR",
   "matchDay.tools.scoringLinkHint": "Een QR-code zodat elke telefoon {match} kan scoren",
   "matchDay.tools.openPadHint": "Het scorebord hier openen zonder te starten",
   "matchDay.live.board": "Bord {n}",

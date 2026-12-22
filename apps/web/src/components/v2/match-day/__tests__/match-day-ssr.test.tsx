@@ -1481,23 +1481,23 @@ describe("A4 — Needs you, behind the header's attention button", () => {
   });
 });
 
-/** The shape Match Day's Create scoring link sheet gives the console's panel (court-tools.tsx): its first paint, before the link
+/** The shape Match Day's Scoring QR sheet gives the console's panel (court-tools.tsx): its first paint, before the link
  *  it makes on opening comes back. */
 const OPEN_PANEL = () =>
   renderToStaticMarkup(
     <DeviceLinkPanel stageKind="league" fixtureId="f-1" sportKey="badminton" embedded compact autoShow onChanged={() => {}} />,
   );
 
-// Court card Option A (owner rulings 2026-12-22): the scorer's QR is "Create scoring link" in Court tools, a sheet that makes the link
+// Court card Option A (owner rulings 2026-12-22): the scorer's QR is "Scoring QR" in Court tools, a sheet that makes the link
 // as it opens (match-day-scorer-hide.test.tsx drives that seam). Here: what the menu offers, as the server paints it.
-describe("A4 — the scorer's QR on a called or playing court: Court tools' Create scoring link", () => {
+describe("A4 — the scorer's QR on a called or playing court: Court tools' Scoring QR", () => {
   /** The panel's explainer, as the dictionary words it up to its `{scorer}` slot (the slot is the sport's official's name). */
   const DESC_HEAD = esc(String(dict["dlink.desc"]).split("{scorer}")[0]!);
   const CALLED = () => court({ state: "called", current: fx({ started_at: null, headline: null, called_at: "2026-10-31T11:31:00.000Z" }) });
   /** A playing court the desk says nobody is scoring: the case where the hand-over panel opens (E2 item 6). */
   const UNSCORED = () => court({ current: fx({ scorer_attention: "no_scorer" }) });
 
-  it("playing (nobody scoring) and called: ONE Court tools menu, closed on the first paint, holding Create scoring link named for the match", () => {
+  it("playing (nobody scoring) and called: ONE Court tools menu, closed on the first paint, holding Scoring QR named for the match", () => {
     let checked = 0;
     for (const c of [UNSCORED(), CALLED()]) {
       const html = focus(c);
@@ -1528,7 +1528,7 @@ describe("A4 — the scorer's QR on a called or playing court: Court tools' Crea
     expect(section.indexOf(DESC_HEAD)).toBeGreaterThan(more);
   });
 
-  it("free and in use elsewhere: no Create scoring link (nothing to score here) — decided by the court's STATE, not by whether a match rode along", () => {
+  it("free and in use elsewhere: no Scoring QR (nothing to score here) — decided by the court's STATE, not by whether a match rode along", () => {
     // The sibling case is not vacuous: a playing court offers it.
     expect(focus(court())).toContain('data-testid="md-scoring-link"');
     for (const c of [
@@ -1582,7 +1582,7 @@ describe("A4 — no_scorer / not_recording mark the affected court's row", () =>
     expect(courtScorerAttention(court({ current: fx({ scorer_attention: "not_recording" }) }))).toBe("not_recording");
   });
 
-  it("the focused court's Create scoring link carries the mark for BOTH kinds, in the desk's words", () => {
+  it("the focused court's Scoring QR carries the mark for BOTH kinds, in the desk's words", () => {
     let checked = 0;
     for (const kind of ["no_scorer", "not_recording"] as const) {
       const html = focus(court({ current: fx({ scorer_attention: kind }) }));
@@ -1966,7 +1966,7 @@ describe("B4 — 'Playing, no court': the group under the courts", () => {
     expect(b).toContain('aria-current="true"');
   });
 
-  it("its panel: the court card named by the match, Court tools with Create scoring link — and no queue, nothing to call, no Undo", () => {
+  it("its panel: the court card named by the match, Court tools with Scoring QR — and no queue, nothing to call, no Undo", () => {
     const f = goldenMatch("badminton", BADMINTON!, { started_at: "2026-10-31T11:20:00.000Z" });
     const html = noCourtFocus(f);
     expect(tagWith(html, "md-focus")).toContain('data-no-court="true"');
@@ -2142,7 +2142,7 @@ describe("B4 — Q1(c): a day with no courts", () => {
 describe("B4 — Q1(b): a view-only member sees the day and nothing that writes", () => {
   const CALLED = () => court({ state: "called", current: fx({ started_at: null, headline: null, called_at: "2026-10-31T11:31:00.000Z" }) });
 
-  it("EMPTY CASE FIRST (the organiser's page is unchanged): an editor gets Start match and Undo, Create scoring link and 'Open pad'", () => {
+  it("EMPTY CASE FIRST (the organiser's page is unchanged): an editor gets Start match and Undo, Scoring QR and 'Open pad'", () => {
     const called = focus(CALLED());
     expect(called).toContain('data-testid="md-undo-call"');
     expect(tagWith(called, "md-start-match")).toContain(`href="${routes.fixture("acme", "safe-badminton", "girls-u14", 7)}?start=match"`);
@@ -2217,7 +2217,7 @@ describe("F1 — a billing-frozen competition: no Call, no Undo call", () => {
     expect(shellWith(view([court()]))).not.toContain('data-testid="md-frozen"');
   });
 
-  it("frozen: the called court has no Undo call, but keeps its panel, Start match and Create scoring link (PB2: a frozen competition still scores)", () => {
+  it("frozen: the called court has no Undo call, but keeps its panel, Start match and Scoring QR (PB2: a frozen competition still scores)", () => {
     const html = focusWith(CALLED(), frozenCtx);
     expect(html).toContain(`>${t(dict, "matchDay.called.title")}<`);
     expect(html).not.toContain('data-testid="md-undo-call"');
@@ -2380,7 +2380,7 @@ describe("PB2 — a billing-frozen competition keeps the scorer QR / device link
     expect(html, label).not.toContain(`>${t(dict, "matchDay.focus.openMatch")}<`);
   };
 
-  it("EMPTY CASE FIRST (an unfrozen editor): every shape offers Create scoring link and the pad, linked device or not", () => {
+  it("EMPTY CASE FIRST (an unfrozen editor): every shape offers Scoring QR and the pad, linked device or not", () => {
     let checked = 0;
     for (const [name, render] of SHAPES) {
       for (const a of ["no_scorer", null] as const) {
@@ -2391,7 +2391,7 @@ describe("PB2 — a billing-frozen competition keeps the scorer QR / device link
     expect(checked).toBe(SHAPES.length * 2);
   });
 
-  it("frozen editor, with or without a linked device: the same Create scoring link and the pad in every shape", () => {
+  it("frozen editor, with or without a linked device: the same Scoring QR and the pad in every shape", () => {
     let checked = 0;
     for (const [name, render] of SHAPES) {
       for (const a of ["no_scorer", null] as const) {
@@ -2414,7 +2414,7 @@ describe("PB2 — a billing-frozen competition keeps the scorer QR / device link
     expect(checked).toBe(SHAPES.length);
   });
 
-  it("the page: a frozen competition's 'playing, no court' list says 'Open pad', and the focused court offers Create scoring link", () => {
+  it("the page: a frozen competition's 'playing, no court' list says 'Open pad', and the focused court offers Scoring QR", () => {
     const nc = fx({ id: "nc-1" });
     const base = shellWith({ ...view([court()], [nc]) });
     const frozen = shellWith({ ...view([court()], [nc]) }, { frozen: true });
@@ -2430,7 +2430,7 @@ describe("PB2 — a billing-frozen competition keeps the scorer QR / device link
 
 // Match Day PB2 item 2 (owner 2026-11-02, "hide"), with the court card of 2026-12-22: a stream that is up still shows on a
 // billing-frozen competition exactly as on an unfrozen one - the card's Live mark, or the live preview - and the rest of the court
-// (its score, Create scoring link) is untouched. Every (shape x stream state) cell, the unfrozen editor first.
+// (its score, Scoring QR) is untouched. Every (shape x stream state) cell, the unfrozen editor first.
 describe("PB2 — a stream that is up shows the same on a frozen competition", () => {
   const frozenCtx: MatchDayCtx = { ...ctx, frozen: true };
   const VIDEO = "dQw4w9WgXcQ";
@@ -2454,7 +2454,7 @@ describe("PB2 — a stream that is up shows the same on a frozen competition", (
       ? html.includes('data-testid="md-stream-preview"') && html.includes(`>${esc(t(dict, "matchDay.stream.settings"))}<`)
       : html.includes('data-md-stream="live"');
 
-  it("an unfrozen editor and a frozen one see the same: the Live mark or the preview, and Create scoring link beside it (count reported)", () => {
+  it("an unfrozen editor and a frozen one see the same: the Live mark or the preview, and Scoring QR beside it (count reported)", () => {
     expect(BADMINTON, "a badminton golden stream mid-game").not.toBeNull();
     let checked = 0;
     for (const [shape, render] of SHAPES) {
@@ -2544,7 +2544,7 @@ describe("B4 — §9 carried (fix round 1, R2/R3): Needs you's unscheduled row f
   });
 });
 
-describe("B4 — A4 n1/n2: the panel's More fold is a NAMED group, inside the Create scoring link sheet", () => {
+describe("B4 — A4 n1/n2: the panel's More fold is a NAMED group, inside the Scoring QR sheet", () => {
   it("More's chevron turns on More's own open only; no unnamed group-open anywhere in the sheet, and no scorer fold group", () => {
     // The sheet's first paint is the panel before its first read; the OPEN panel (what it draws once the link is made) is spliced
     // where the sheet puts it, and every rule below must hold for both.

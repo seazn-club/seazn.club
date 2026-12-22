@@ -28,7 +28,7 @@ import { boardRoundCodes, type RoundCodeFixture } from "../../src/components/v2/
  *   2. The court list: playing first, then the courts with something waiting, the closed court last, the two free-and-empty courts
  *      folded into one row that opens in place; the header's counts; the board's round chip on every row.
  *   3. The venue filter: Hall A off, one venue listed, the address carries it, a reload keeps it; "Show all venues" is everything.
- *   4. Create scoring link on the playing court, from Court tools: the sheet makes the link as it opens; re-opened, the same QR -
+ *   4. Scoring QR on the playing court, from Court tools: the sheet makes the link as it opens; re-opened, the same QR -
  *      one link, never two.
  *   5. A court closed for the rest of today: Call stays ON (hit-tested - the ground truth is the tap, not the attribute), the sheet
  *      asks "Call anyway", Cancel calls nothing.
@@ -359,7 +359,7 @@ test.describe("Match Day - the organiser's day, walked", () => {
     expect(await courtIdsInList(page), "Show all venues: everything again, folded").toEqual(folded);
     await expectNoHorizontalScroll(page);
 
-    // ── 4. CREATE SCORING LINK on the playing court, from Court tools (court card Option A) ────────────────────────────────────
+    // ── 4. SCORING QR on the playing court, from Court tools (court card Option A) ────────────────────────────────────
     await row(page, a1.name).click();
     const focus = page.getByTestId("md-focus");
     await expect(focus).toHaveAttribute("data-court-id", a1.id);

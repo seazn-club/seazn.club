@@ -241,7 +241,7 @@ async function expectNoDanglingDot(box: Locator): Promise<number> {
 }
 
 /** The header's Needs-you button opens the desk's own list with the owed result FIRST (the desk itself puts the red
- *  no_scorer row first). Court 3 is unscored: marked on its row and on Court tools' "Create scoring link". Opening it makes the
+ *  no_scorer row first). Court 3 is unscored: marked on its row and on Court tools' "Scoring QR". Opening it makes the
  *  link and shows its QR - and a live link IS a scorer (the desk, fix round 1 I1), so the mark goes from the row. A second visit
  *  (`minted`) finds no mark, and the sheet re-shows the live link. */
 async function needsYouAndScorer(page: Page, seed: Seed, minted = false): Promise<void> {
@@ -285,7 +285,7 @@ async function needsYouAndScorer(page: Page, seed: Seed, minted = false): Promis
   await r3.click();
   const focus = page.getByTestId("md-focus");
   await expect(focus).toHaveAttribute("data-state", "playing");
-  // Court card Option A (owner 2026-12-22): Remote scoring left the page. "Create scoring link" sits in Court tools and opens a sheet
+  // Court card Option A (owner 2026-12-22): Remote scoring left the page. "Scoring QR" sits in Court tools and opens a sheet
   // that makes the match's link as it opens (or re-shows the live one). The desk says nobody scores Court 3, so the item carries the
   // mark; with a live link (a second visit) nothing is flagged.
   const tools = focus.getByTestId("md-court-tools-toggle");
@@ -293,13 +293,13 @@ async function needsYouAndScorer(page: Page, seed: Seed, minted = false): Promis
   await expect(tools).toHaveAttribute("aria-expanded", "true");
   const item = focus.getByTestId("md-scoring-link");
   await expect(item).toBeVisible();
-  expect((await item.boundingBox())!.height, "Create scoring link is a 44px target").toBeGreaterThanOrEqual(43.5);
+  expect((await item.boundingBox())!.height, "Scoring QR is a 44px target").toBeGreaterThanOrEqual(43.5);
   const mark = item.locator('[data-md-scorer="no_scorer"]');
   if (minted) await expect(mark).toHaveCount(0);
   else await expect(mark).toBeVisible();
   await item.click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("heading", { name: "Create scoring link" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "Scoring QR" })).toBeVisible();
   const scorer = sheet.getByTestId("md-scorer");
   await expect(scorer.getByTestId("dlink-qr")).toBeVisible({ timeout: 15_000 });
   // Compact: Copy beside the QR; the raw link behind More, closed - its chevron turning on More's own open only (A4 n1).
@@ -411,7 +411,7 @@ test.describe("Match Day — desktop", () => {
     await expect(card).toBeVisible();
     await expect(card.locator('[data-md-status="in_play"]')).toHaveText("In play");
     await expect(card.locator("[data-md-stream]")).toHaveCount(0);
-    // A4: and Create scoring link in Court tools, carrying the mark. Ana v Ben has kicked off and nothing more: the desk does not
+    // A4: and Scoring QR in Court tools, carrying the mark. Ana v Ben has kicked off and nothing more: the desk does not
     // count the kick-off as recording (competition-desk.ts, review 7), and nobody is named to score it — so its row says No scorer,
     // in the desk's own words, while the free court says nothing.
     await page.getByTestId("md-focus").getByTestId("md-court-tools-toggle").click();
@@ -595,7 +595,7 @@ test.describe("Match Day — phone (320)", () => {
 });
 
 /**
- * Court card Option A (owner 2026-12-22): Remote scoring left the page for "Create scoring link" in Court tools - a dropdown from md,
+ * Court card Option A (owner 2026-12-22): Remote scoring left the page for "Scoring QR" in Court tools - a dropdown from md,
  * a bottom sheet on a phone - which opens a sheet that makes the match's link as it opens. In a real browser, because what matters
  * is what the node suite cannot see: that the menu and its item are reachable and operable from the keyboard, that the link is made
  * ONCE however often the sheet is opened (the open re-shows the live link), that the enlarged QR can be left three ways (the ✕, Esc,
@@ -626,7 +626,7 @@ async function scoringLinkFlow(page: Page, request: APIRequestContext, label: st
   await expect(item).toBeFocused();
   await page.keyboard.press("Enter");
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("heading", { name: "Create scoring link" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "Scoring QR" })).toBeVisible();
   const scorer = sheet.getByTestId("md-scorer");
   const qr = scorer.getByTestId("dlink-qr");
   await expect(qr).toBeVisible({ timeout: 15_000 });
@@ -650,7 +650,7 @@ async function scoringLinkFlow(page: Page, request: APIRequestContext, label: st
   await page.keyboard.press("Escape");
   await expect(overlay).toHaveCount(0);
   // One Escape closes the top layer only: the sheet under the enlarged QR stays.
-  await expect(sheet.getByRole("heading", { name: "Create scoring link" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "Scoring QR" })).toBeVisible();
   await enlarge.click();
   await expect(overlay).toBeVisible();
   const vp = page.viewportSize()!;
@@ -682,7 +682,7 @@ async function scoringLinkFlow(page: Page, request: APIRequestContext, label: st
   await expectNoHorizontalScroll(page);
 }
 
-test.describe("Match Day — Create scoring link in Court tools", () => {
+test.describe("Match Day — Scoring QR in Court tools", () => {
   test("desktop: the menu and its item by keyboard, the link made once, enlarged QR leaves three ways, Copy link; at 1280 then 768", async ({
     page,
     request,
@@ -1233,7 +1233,7 @@ test.describe("Match Day — B4: playing with no court, no courts at all, a view
     await expect(focus).toHaveAttribute("data-fixture-id", nc.fixtureId);
     await expect(ncRow).toHaveAttribute("aria-current", "true");
     await expect(focus.getByTestId("md-scoreboard")).toBeVisible();
-    // Court tools holds its Create scoring link (court card Option A).
+    // Court tools holds its Scoring QR (court card Option A).
     await expect(focus.getByTestId("md-scoring-link")).toBeAttached();
     await expect(focus).not.toContainText(UI_EN["matchDay.queue.title"]!);
     await expect(focus.getByTestId("md-undo-call")).toHaveCount(0);
@@ -1982,7 +1982,7 @@ test.describe("Match Day — E2 item 4: two different 'no match' messages", () =
  * board read before the freeze first, so each absence below is the freeze and not the seed.
  */
 test.describe("Match Day — PB2: a billing-frozen competition scores, calls nothing, connects no new stream", () => {
-  test("frozen: the pad link and Create scoring link stay, no Call and no Stream this court (both refused 402 on the server too); a point tapped on the pad lands", async ({
+  test("frozen: the pad link and Scoring QR stay, no Call and no Stream this court (both refused 402 on the server too); a point tapped on the pad lands", async ({
     browser,
   }) => {
     test.setTimeout(240_000);
@@ -2010,7 +2010,7 @@ test.describe("Match Day — PB2: a billing-frozen competition scores, calls not
       await page.reload({ waitUntil: "load" });
       await expect(page.getByTestId("md-frozen")).toHaveText(UI_EN["matchDay.frozen"]!);
 
-      // Court 1, playing: the pad link reads Open pad, Create scoring link makes and shows the QR, and no new stream is offered.
+      // Court 1, playing: the pad link reads Open pad, Scoring QR makes and shows the QR, and no new stream is offered.
       await expect(focus).toHaveAttribute("data-state", "playing");
       await expect(focus.getByTestId("md-open-pad")).toHaveText(UI_EN["matchDay.focus.openPad"]!);
       await focus.getByTestId("md-court-tools-toggle").click();

@@ -107,7 +107,7 @@ const itemsOf = (island: Island): CourtToolItem[] =>
 const scoringItem = (island: Island) => itemsOf(island).find((i) => i.testId === "md-scoring-link");
 const sheetsOf = (island: Island) => island.tree().filter((e) => e.type === ScoringLinkSheet);
 
-describe("Create scoring link: offered to a writer for a called or playing match", () => {
+describe("Scoring QR: offered to a writer for a called or playing match", () => {
   const OFFERED: [string, () => Island][] = [
     ["a called court", () => renderIsland(CourtFocus, courtFocus(called()))],
     ["a playing court", () => renderIsland(CourtFocus, courtFocus(court()))],

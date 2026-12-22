@@ -141,7 +141,7 @@ describe("without the `hide` prop the panel is exactly what it was (the fixture 
   });
 });
 
-// Match Day's Court tools (owner rulings 2026-12-22): "Create scoring link" opens this panel in a sheet, and the press that opened it
+// Match Day's Court tools (owner rulings 2026-12-22): "Scoring QR" opens this panel in a sheet, and the press that opened it
 // is the one that makes the link - the panel does not ask for a second.
 describe("`autoShow`: the panel makes (or re-shows) the link once, as it mounts", () => {
   it("one ENSURE at mount and the QR on screen; a re-render makes no second; without the prop nothing is posted (count reported)", async () => {

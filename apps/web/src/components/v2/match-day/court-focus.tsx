@@ -13,7 +13,7 @@
 // Court card, Option A (owner rulings 2026-12-22): the card keeps ONE filled button. A called match's is Start match - the match's
 // pad, opened to start it (`?start=match`: the console presses its own Start, so a tennis toss question, the division's own "Start
 // this division?" confirmation and every refusal are the console's, never a copy here). The side jobs are in ONE "Court tools" menu
-// by the heading (court-tools.tsx): "Stream this court", "Create scoring link" (the scorer's QR - spec §2, §9 - in a sheet: the
+// by the heading (court-tools.tsx): "Stream this court", "Scoring QR" (the scorer's QR - spec §2, §9 - in a sheet: the
 // console's own Remote scoring panel, ENSURE'd as it opens, so it never kills a printed sheet; the desk's "No scorer" mark rides on
 // the item), and while a match is only called, Open pad without starting it. In play, Open pad is the card's own button instead.
 //
@@ -158,7 +158,7 @@ export function CourtFocus({
   // The court stream sheet (link, or its QR again) is the focus's: linking refreshes the board and turns "Stream this court" into the
   // band, so a sheet owned by either would be unmounted mid-QR. Kept for the court it was opened on.
   const [sheet, setSheet] = useState<{ courtId: string; linkId: string | null } | null>(null);
-  // "Create scoring link"'s sheet, for the match it was opened on: the court's next match never shows this one's link.
+  // "Scoring QR"'s sheet, for the match it was opened on: the court's next match never shows this one's link.
   const [scoringFor, setScoringFor] = useState<string | null>(null);
   // Task 35 Part B (owner 2026-11-24, "...and also in match day court scanning"): the sheet closes by itself, ONCE, when this court's
   // phone pairs while it is open — the read goes from no phone to a phone, or to another link's phone (`closeCodeOnPair` over
@@ -369,13 +369,13 @@ export function BackButton({ label, onBack }: { label: string; onBack: () => voi
   );
 }
 
-/** Whether "Create scoring link" is offered: a writer's, for a match called or in play (showing it mints a link). A billing-frozen
+/** Whether "Scoring QR" is offered: a writer's, for a match called or in play (showing it mints a link). A billing-frozen
  *  competition still scores (PB2), so it is offered there too. */
 function offersScoringLink(ctx: MatchDayCtx, state: MatchDayCourt["state"]): boolean {
   return !ctx.readOnly && (state === "playing" || state === "called");
 }
 
-/** "Create scoring link", with the desk's scorer mark on it while nobody is scoring (§9). */
+/** "Scoring QR", with the desk's scorer mark on it while nobody is scoring (§9). */
 function scoringLinkItem(
   ctx: MatchDayCtx,
   f: MatchDayFixture,
@@ -392,7 +392,7 @@ function scoringLinkItem(
   };
 }
 
-/** A court's Court tools, in order: Stream this court, Create scoring link, and for a match only called, Open pad without
+/** A court's Court tools, in order: Stream this court, Scoring QR, and for a match only called, Open pad without
  *  starting it (in play the card's own button opens the pad, so the menu does not repeat it). */
 function courtToolItems(
   ctx: MatchDayCtx,

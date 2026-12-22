@@ -112,7 +112,7 @@ export function DeviceLinkPanel({
   viewerPlan?: ViewerPlan;
   /** Opt-in (Match Day, `compact` only): the organiser can Hide the panel to one row. Absent = the panel as it always was. */
   hide?: DeviceLinkHide;
-  /** Match Day's Court tools (owner ruling 2026-12-22): the panel was opened BY "Create scoring link", so it makes the link (or
+  /** Match Day's Court tools (owner ruling 2026-12-22): the panel was opened BY "Scoring QR", so it makes the link (or
    *  shows the live one again) once, as it mounts - the press its own Create / Show QR button would take. ENSURE: never revokes. */
   autoShow?: boolean;
 }) {
