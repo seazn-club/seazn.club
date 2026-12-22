@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { PROD_TARGET, TAG, apiJson, communityLimit, withDb } from "./helpers";
+import { PROD_TARGET, TAG, apiJson, communityLimit, withDb, directoryPath } from "./helpers";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 import { waitForHydration } from "./directory-kit";
 
@@ -390,7 +390,7 @@ test("wizard → claim: the division holds the chosen format and the courts from
     await expect(cards).toHaveCount(built.stages.length);
     expect(await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-stage-id")))).toEqual(built.stages.map((s) => s.id));
     // The venues directory: one row per court, each named by the dictionary.
-    await page.goto("/directory?tab=venues");
+    await page.goto(await directoryPath(page, "venues"));
     const courtNames = page.locator(`input[aria-label="${ui("venues.court.editName")}"]`);
     await expect(courtNames).toHaveCount(COURTS);
     expect(await courtNames.evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value))).toEqual(built.courts);

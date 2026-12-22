@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { loginUi, activeOrg, apiJson, failOnNativeDialog } from "./helpers";
+import { loginUi, activeOrg, apiJson, failOnNativeDialog, directoryPath } from "./helpers";
 
 /**
  * #404 — the organiser's whole duplicate journey, against a real schema:
@@ -59,7 +59,7 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   const dupeId = await mk(DUPE_REF, { public_name: false, public_photo: true });
 
   // --- 1. The queue offers the pair, and says why.
-  await page.goto("/directory?tab=players", { waitUntil: "load" });
+  await page.goto(await directoryPath(page, "players"), { waitUntil: "load" });
   // The exact orientation is the contract, not an accident: the usecase orders
   // the pair `(a.created_at, a.id) < (b.…)`, so the older row is always the
   // proposed survivor, and the organiser's cursor never moves between seeing a
@@ -91,7 +91,7 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
     await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     ),
-    "no horizontal page scroll at 375px on /directory?tab=players",
+    "no horizontal page scroll at 375px on the Players list",
   ).toBe(false);
   await page.setViewportSize({ width: 1280, height: 800 });
 

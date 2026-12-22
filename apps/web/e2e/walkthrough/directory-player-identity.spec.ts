@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { failOnNativeDialog, loginUi } from "../helpers";
+import { failOnNativeDialog, loginUi, directoryPath } from "../helpers";
 import { dismissConsent, freshOrg, stamp, waitForHydration } from "../directory-kit";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ const UI_EN: Record<string, string> = JSON.parse(
 );
 
 /**
- * The organiser's identity journey on /directory?tab=players, driven by hand.
+ * The organiser's identity journey on the Directory's Players list, driven by hand.
  *
  * Test A asserts the duplicate queue in BOTH directions — that a real duplicate
  * is proposed, and that a same-name pair with DIFFERING dobs is suppressed. The
@@ -122,7 +122,7 @@ test("the duplicate queue proposes a real pair and suppresses a false one", asyn
   // Blank storageState inherits no consent dismissal, and the banner is a fixed
   // overlay that intercepts clicks on anything in the last card (directory-kit).
   await dismissConsent(page);
-  await page.goto("/directory?tab=players");
+  await page.goto(await directoryPath(page, "players"));
   // A nav resolves before React attaches handlers, so the first click after one
   // can be swallowed with no way to recover it. Anchored on the ADD FORM, not
   // the roster: a fresh org has no players, so the roster table is not in the
@@ -202,7 +202,7 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   const s = stamp();
   await freshOrg(page, "claims");
   await dismissConsent(page);
-  await page.goto("/directory?tab=players");
+  await page.goto(await directoryPath(page, "players"));
   await waitForHydration(page.getByRole("button", { name: "Add player" }));
 
   const personName = `Rae Sandoval ${s}`;

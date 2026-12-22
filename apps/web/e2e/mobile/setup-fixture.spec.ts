@@ -427,12 +427,12 @@ test("console routes: no horizontal scroll", async ({ page, request }) => {
       allowancePx: test.info().project.name === "mobile-320" ? 6 : undefined,
     },
     { path: "/directory" },
-    // D5/P8 venues & courts — Directory tab, not org settings (A2). Without
+    // D5/P8 venues & courts — a Directory section, not org settings (A2). Without
     // this entry the seven width projects never render the venue list or
     // the per-court calendar editor at all; gallery.capture.ts's own
     // "venues" capture (320/768/1280) shows the calendar editor OPEN, which
     // this route-level pass cannot — see that harness for the layout check.
-    { path: "/directory?tab=venues" },
+    { path: `/o/${orgSlug}/directory/venues` },
     // The Streaming page (owner, 2026-10-27: its own top-nav page, formerly the Directory's fifth tab) — and with it the gantry's
     // FIFTH nav item, which is the width budget this sweep exists to hold at every phone and tablet project.
     { path: "/streaming" },
@@ -798,7 +798,7 @@ test("axe: no serious/critical violations on key surfaces (v3/11 gap 11)", async
     // B4 re-review n3: the Streaming page (spec 2026-09-30 §4; its own top-nav page since 2026-10-27) had its axe ruling resting
     // on a read of the rule, not a run — and the Directory's scrolling tab strip (class 23's scrollable-region-focusable) with it.
     "/streaming",
-    "/directory?tab=venues",
+    `/o/${orgSlug}/directory/venues`,
   ];
   for (const path of routes) {
     const response = await page.goto(path, { waitUntil: "load" });

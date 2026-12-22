@@ -15,6 +15,7 @@ import {
   type RosterSlotSpec,
   type RosteredFixture,
   setDivisionConfigSql,
+  directoryPath,
 } from "./helpers";
 import { answerStartToss } from "./helpers/start-toss";
 import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "../src/lib/consent";
@@ -3369,7 +3370,7 @@ test("gallery: venues (P8)", async ({ page }) => {
     tags: ["outdoor"],
   });
 
-  await page.goto("/directory?tab=venues", { waitUntil: "load" });
+  await page.goto(await directoryPath(page, "venues"), { waitUntil: "load" });
   // Two "Venue name"-labelled fields exist once a venue card renders: the
   // always-present Add form's (empty) field, and this new card's (filled)
   // one — count, not text, since the name is an input VALUE, never static

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { failOnNativeDialog } from "../helpers";
+import { failOnNativeDialog, directoryPath } from "../helpers";
 import {
   dismissConsent,
   freshOrg,
@@ -212,7 +212,7 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   expect(await liveLimit(page, orgId, "import.bulk"), "the import.bulk override did not take").toBe(ROWS);
 
   // --- one club, by hand, through the tab's own form ----------------------
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   const newClub = page.getByRole("button", { name: "New club" });
   // The counts and the button's presence are all satisfied by the SSR markup,
   // so none of them gate a click. Wait on a signal the server cannot emit.
@@ -246,7 +246,7 @@ test("the importer refuses at two different caps, and writes nothing when it doe
     .getByRole("row")
     .filter({ hasText: s });
 
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await expect(clubRows).toHaveCount(HAND_CLUBS);
 
   // The link's own copy is `directory.clubs.import` = "Bulk import
@@ -290,7 +290,7 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   await page.getByRole("button", { name: "Commit import" }).click();
   await expect(committed).toBeVisible({ timeout: 20_000 });
 
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await expect(clubRows).toHaveCount(HAND_CLUBS + FIRST_CSV_CLUBS);
 
   // --- CSV #2: crosses clubs.max. Refused at COMMIT. ----------------------
@@ -320,9 +320,9 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   // both registers the plan would have touched. A change that pre-created this
   // file's people before reaching the cap gate leaks persons and leaves the
   // club count untouched, so the clubs line alone cannot see it.
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await expect(clubRows).toHaveCount(HAND_CLUBS + FIRST_CSV_CLUBS);
-  await page.goto("/directory?tab=players");
+  await page.goto(await directoryPath(page, "players"));
   await expect(
     playerRows,
     "the refused import left people behind — clubs were rolled back, persons were not",
@@ -349,11 +349,11 @@ test("the importer refuses at two different caps, and writes nothing when it doe
 
   // Only NOW do the two Beta clubs exist. The same file, the same plan, the
   // same wizard — the cap was the only thing that ever stood between them.
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await expect(clubRows).toHaveCount(HAND_CLUBS + FIRST_CSV_CLUBS + SECOND_CSV_CLUBS);
   // The players count at a DIFFERENT value from the one it held at the
   // refusal: a locator that had quietly stopped matching would satisfy one
   // constant, never both.
-  await page.goto("/directory?tab=players");
+  await page.goto(await directoryPath(page, "players"));
   await expect(playerRows).toHaveCount(FIRST_CSV_CLUBS + SECOND_CSV_CLUBS);
 });

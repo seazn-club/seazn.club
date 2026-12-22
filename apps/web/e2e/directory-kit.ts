@@ -193,7 +193,7 @@ export async function freshOrg(page: Page, label: string): Promise<{ orgId: stri
  * EVERY spec on a blank `storageState` owes this. `cookie-consent.tsx` renders
  * `fixed bottom-4 left-4 right-20 z-40 … sm:left-6 sm:max-w-sm` — an overlay
  * that intercepts pointer events over any control in the LAST card on a page.
- * Measured on /directory?tab=officials, where it covers "Add official":
+ * Measured on the Directory's officials, where it covers "Add official":
  *
  *     <div class="fixed bottom-4 left-4 right-20 z-40 …"> intercepts pointer events
  *       - retrying click action

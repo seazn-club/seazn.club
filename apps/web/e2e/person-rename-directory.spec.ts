@@ -18,7 +18,7 @@
 // RENAME_SHOTS_DIR set, it also writes them there as person-row-{idle,
 // editing}-{width}.png, for a visual sign-off.
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { TAG, expectNoHorizontalScroll } from "./helpers";
+import { TAG, expectNoHorizontalScroll, directoryPath } from "./helpers";
 import { waitForHydration } from "./directory-kit";
 import { mintSpectatorOrg } from "./spectator-w2-kit";
 import { personPencil, seedPerson, uiEn } from "./entrant-rename-kit";
@@ -59,7 +59,7 @@ for (const width of [320, 768, 1280]) {
     await seedPerson(page.request, name);
     await seedPerson(page.request, next);
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/directory?tab=players");
+    await page.goto(await directoryPath(page, "players"));
     const pencil = personPencil(page, name);
     await waitForHydration(pencil);
 

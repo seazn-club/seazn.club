@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { failOnNativeDialog, setBoolEntitlementOverrideSql } from "../helpers";
+import { failOnNativeDialog, setBoolEntitlementOverrideSql, directoryPath } from "../helpers";
 import {
   dismissConsent,
   freshOrg,
@@ -159,7 +159,7 @@ test("roles_multi is free on community, swaps under a deny, and sticks once allo
   //
   // It is not decoration in the meantime: it is block B's control. Without it,
   // "the gate appeared" is also true of an org that can never stack anything.
-  await page.goto("/directory?tab=officials");
+  await page.goto(await directoryPath(page, "officials"));
   // Gate on hydration before the first click. The two counts below are
   // satisfied by the SSR markup, so they prove the page rendered and nothing
   // about whether a click will be heard.

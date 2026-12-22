@@ -24,6 +24,7 @@ import {
   setStageStatusSql,
   expectInViewUnderHeader,
   openBoardAdvanced,
+  directoryPath,
 } from "../helpers";
 import { HIT_TARGET_FLOOR_PX, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openConsolePanel } from "../helpers/console-panels";
@@ -861,7 +862,7 @@ test("decider consoles: no horizontal scroll, score pad renders (not just a 2xx)
 // furthest past the edge. `/directory?tab=streaming` is now an unknown tab and
 // would open Players, so the test names the tab it drives.
 test("Directory: the active tab is scrolled into view at this width", async ({ page }) => {
-  await page.goto("/directory?tab=venues", { waitUntil: "load" });
+  await page.goto(await directoryPath(page, "venues"), { waitUntil: "load" });
 
   const active = page.locator('nav [aria-current="page"]');
   await expect(active).toHaveText(/venues/i);

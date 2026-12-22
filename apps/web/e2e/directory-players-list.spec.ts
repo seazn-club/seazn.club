@@ -1,4 +1,4 @@
-// The Directory's Players tab with more people than one read used to load (it stopped at the 200 oldest, so player 201 could not be
+// The Directory's Players list with more people than one read used to load (it stopped at the 200 oldest, so player 201 could not be
 // found, renamed or merged from any screen). An organiser of 230: finds the last one, turns pages, goes Back, clicks a link while a
 // search is still going out, edits players on a page of results, and merges two records that are never on the same page.
 //
@@ -7,7 +7,7 @@
 // With PLAYERS_SHOTS_DIR set, the list, the no-match state, the empty state and the renamed line are written there at each width.
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoHorizontalScroll, failOnNativeDialog, withDb } from "./helpers";
+import { expectNoHorizontalScroll, failOnNativeDialog, withDb, directoryPath } from "./helpers";
 import { dismissConsent, freshOrg, waitForHydration } from "./directory-kit";
 import { uiEn } from "./entrant-rename-kit";
 
@@ -43,13 +43,13 @@ async function shot(page: Page, state: string, width: number, fullPage = true): 
   await page.screenshot({ path: `${SHOTS}/${state}-${width}.png`, fullPage });
 }
 
-/** Opens the tab in an org of its own, and returns the org's id. */
+/** Opens the list in an org of its own, and returns the org's id. */
 async function openPlayers(page: Page, label: string, seed = true): Promise<string> {
   failOnNativeDialog(page);
   const { orgId } = await freshOrg(page, label);
   if (seed) await seedPlayers(orgId);
   await dismissConsent(page);
-  await page.goto("/directory?tab=players");
+  await page.goto(await directoryPath(page, "players"));
   return orgId;
 }
 
@@ -65,7 +65,7 @@ test("every one of 230 players can be found by typing and by turning pages, and 
   await expect(page).toHaveURL(/[?&]page=2(&|$)/);
 
   // The last one, typed the way a person types, against a slow server: nothing typed is lost to an answer that lands meanwhile.
-  await page.route(/\/directory\?.*_rsc=/, async (route) => {
+  await page.route(/\/directory\/players\?.*_rsc=/, async (route) => {
     await new Promise((done) => setTimeout(done, 1_200));
     await route.continue();
   });
@@ -79,7 +79,7 @@ test("every one of 230 players can be found by typing and by turning pages, and 
   await expect(page.getByTestId("players-count")).toHaveText("1 player");
   await expect(pager(page)).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get("q")).toBe("Player 230");
-  await page.unroute(/\/directory\?.*_rsc=/);
+  await page.unroute(/\/directory\/players\?.*_rsc=/);
 
   // The whole search was one step: Back is page 2 of everyone, with an empty box.
   await page.goBack();
@@ -119,7 +119,7 @@ test("a link clicked after typing wins over the search", async ({ page }) => {
   expect(new URL(page.url()).searchParams.get("q")).toBeNull();
 
   // After it, with the search on its way to a slow server.
-  const slow = /\/directory\?.*[?&]q=.*_rsc=/;
+  const slow = /\/directory\/players\?(.*&)?q=.*_rsc=/;
   await page.route(slow, async (route) => {
     await new Promise((done) => setTimeout(done, 1_500));
     await route.continue().catch(() => {}); // overtaken, so the browser may have dropped it
@@ -144,7 +144,7 @@ test("two searches typed and cleared on a slow server leave the organiser on Pla
   await directory.click();
   await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
 
-  const slow = /\/directory\?.*[?&]q=.*_rsc=/;
+  const slow = /\/directory\/players\?(.*&)?q=.*_rsc=/;
   await page.route(slow, async (route) => {
     await new Promise((done) => setTimeout(done, 1_500));
     await route.continue().catch(() => {}); // overtaken, so the browser may have dropped it
@@ -152,7 +152,7 @@ test("two searches typed and cleared on a slow server leave the organiser on Pla
   const asked = page.waitForRequest(slow);
   await box(page).fill(nameAt(230));
   await asked;
-  const cleared = page.waitForResponse((r) => /\/directory\?.*_rsc=/.test(r.url()) && !/[?&]q=/.test(r.url()));
+  const cleared = page.waitForResponse((r) => /\/directory\/players\?.*_rsc=/.test(r.url()) && !/[?&]q=/.test(r.url()));
   await box(page).fill(""); // before the answer
   await cleared;
   await box(page).fill(nameAt(229));
@@ -161,7 +161,7 @@ test("two searches typed and cleared on a slow server leave the organiser on Pla
 
   const onPlayers = async () => {
     await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
-    expect(new URL(page.url()).pathname).toMatch(/\/directory$/);
+    expect(new URL(page.url()).pathname).toMatch(/\/directory\/players$/);
     await expect(box(page)).toHaveValue("");
   };
   await onPlayers();
@@ -173,7 +173,7 @@ test("two searches typed and cleared on a slow server leave the organiser on Pla
 
 test("the keyboard keeps its place at the last page", async ({ page }) => {
   await openPlayers(page, "players-keys");
-  await page.goto("/directory?tab=players&page=9");
+  await page.goto(`${await directoryPath(page, "players")}?page=9`);
   const next = pager(page).getByRole("link", { name: uiEn["persons.pager.next"] });
   await waitForHydration(next);
   await next.focus();
@@ -187,7 +187,7 @@ test("the keyboard keeps its place at the last page", async ({ page }) => {
   // number has that same address and does ask, which shows that the count sees such a request.
   const sent: string[] = [];
   page.on("request", (r) => {
-    if (/\/directory\?.*_rsc=/.test(r.url())) sent.push(r.url());
+    if (/\/directory\/players\?.*_rsc=/.test(r.url())) sent.push(r.url());
   });
   await page.keyboard.press("Enter");
   await next.click({ force: true }); // Playwright waits for an aria-disabled control to be enabled
@@ -199,7 +199,7 @@ test("the keyboard keeps its place at the last page", async ({ page }) => {
 
 test("consent, an invite and a rename on the second page of a search stay there, and a rename that leaves it says where", async ({ page }) => {
   await openPlayers(page, "players-edit");
-  await page.goto(`/directory?tab=players&q=${encodeURIComponent("Player 1")}&page=2`);
+  await page.goto(`${await directoryPath(page, "players")}?q=${encodeURIComponent("Player 1")}&page=2`);
   await waitForHydration(box(page));
   const here = async (total = 100) => {
     await expect(range(page)).toHaveText(`26–50 of ${total}`);
@@ -318,9 +318,10 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
   await seedPlayers(orgId);
   await withDb((sql) => sql`insert into clubs (org_id, name, slug) values (${orgId}, 'Northgate Badminton Club', 'northgate-badminton-club')`);
 
+  const players = await directoryPath(page, "players");
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/directory?tab=players&page=2");
+    await page.goto(`${players}?page=2`);
     await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
     // Previous, Next and the three sizes everywhere; the page numbers (1 to 5 and 10) only where there is room. All of them 44px.
     const numbers = pager(page).getByRole("link", { name: /^Page \d+$/ });
@@ -333,7 +334,7 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
     }
     await shot(page, "list", width);
 
-    await page.goto(`/directory?tab=players&q=${encodeURIComponent("okafr")}&added=30`);
+    await page.goto(`${players}?q=${encodeURIComponent("okafr")}&added=30`);
     const none = page.getByTestId("players-no-match");
     await expect(none.getByText('No players match "okafr" with these filters', { exact: true })).toBeVisible();
     await shot(page, "no-match", width);

@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from "@playwright/test";
-import { apiJson, failOnNativeDialog, seedRosteredFixture } from "../helpers";
+import { apiJson, failOnNativeDialog, seedRosteredFixture, directoryPath } from "../helpers";
 import {
   dismissConsent,
   freshOrg,
@@ -135,7 +135,7 @@ test("three courts, restricted hours on the middle one, and the count the schedu
   const restricted = courtNames[1]!;
 
   // --- A. a venue and THREE courts, all typed in ---------------------------
-  await page.goto("/directory?tab=venues");
+  await page.goto(await directoryPath(page, "venues"));
   const addVenue = page.getByRole("button", { name: "Add venue", exact: true });
   // Gate on hydration before the first interaction. A `fill` that lands on
   // server markup is undone the moment React takes the input over, and the

@@ -1,12 +1,14 @@
 import { test, expect } from "@playwright/test";
+import { apiJson, directoryPath } from "./helpers";
+import { freshOrg, uniqueName } from "./directory-kit";
 
 // Rename regression: the People directory is now "Players" (labels + routes),
 // and both the club-badge and player-photo upload controls live inline in their
 // respective add forms.
 test("directory reads 'Players' and exposes inline image pickers", async ({ page }) => {
-  // /people is a back-compat redirect onto the Players tab.
+  // /people is a back-compat redirect onto the Players list.
   await page.goto("/people");
-  await expect(page).toHaveURL(/\/o\/[^/]+\/directory\?tab=players/);
+  await expect(page).toHaveURL(/\/o\/[^/]+\/directory\/players$/);
   await expect(page.getByRole("link", { name: "Players" })).toBeVisible();
 
   // Add-player form carries a photo picker and a "Add player" button.
@@ -14,14 +16,40 @@ test("directory reads 'Players' and exposes inline image pickers", async ({ page
   await expect(page.getByLabel("Player photo")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "consents to public photo" })).toBeVisible();
 
-  // /players resolves to the same tab.
+  // /players resolves to the same list.
   await page.goto("/players");
-  await expect(page).toHaveURL(/\/o\/[^/]+\/directory\?tab=players/);
+  await expect(page).toHaveURL(/\/o\/[^/]+\/directory\/players$/);
 
-  // Clubs tab: the thin "Clubs & Teams" register exposes a search box and an
+  // Clubs: the thin "Clubs & Teams" register exposes a search box and an
   // inline create control (badge/contact editing now lives on the club hub).
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await expect(page.getByRole("link", { name: "Clubs & Teams" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New club" })).toBeVisible();
   await expect(page.getByPlaceholder("Search clubs and teams…")).toBeVisible();
+});
+
+// Bookmarks and links made while the sections were tabs of one page.
+test("an old tab address still opens its section", async ({ page }) => {
+  await page.goto("/directory?tab=venues");
+  await expect(page).toHaveURL(/\/o\/[^/]+\/directory\/venues$/);
+  await expect(page.getByRole("link", { name: "Venues", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "Add venue" })).toBeVisible();
+});
+
+test.describe("a renamed organisation", () => {
+  test.use({ storageState: { cookies: [], origins: [] } }); // an org of its own: a rename moves every address in it
+
+  test("its old address opens the same section, with the same search", async ({ page }) => {
+    const { orgId } = await freshOrg(page, "directory-renamed");
+    const old = await directoryPath(page, "players");
+    const name = uniqueName("Riverside Club");
+    expect((await apiJson(page.request, `/api/orgs/${orgId}`, "PATCH", { name })).status).toBe(200);
+    const now = await directoryPath(page, "players");
+    expect(now, "premise: the rename moved the address").not.toBe(old);
+
+    await page.goto(`${old}?q=ann`);
+    await expect(page.getByTestId("directory-org")).toHaveText(name);
+    const { pathname, search } = new URL(page.url());
+    expect(pathname + search).toBe(`${now}?q=ann`);
+  });
 });

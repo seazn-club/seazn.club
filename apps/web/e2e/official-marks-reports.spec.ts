@@ -9,6 +9,7 @@ import {
   invalidateOrgEntitlements,
   expectNoHorizontalScroll,
   withDb,
+  directoryPath,
 } from "./helpers";
 
 // SPEC-3 marks & reports (PROMPT-81). On the shared Pro org: an organiser rates
@@ -155,7 +156,7 @@ test.describe.serial("official marks & match reports", () => {
     ).toHaveAttribute("aria-pressed", "true");
 
     // The org official profile (Directory → Officials → Marks) shows the badge.
-    await page.goto("/directory?tab=officials");
+    await page.goto(await directoryPath(page, "officials"));
     const row = page.locator("li").filter({ hasText: officialName }).first();
     await row.getByRole("button", { name: "Marks" }).click();
     await expect(page.getByTestId("mark-badge")).toBeVisible();

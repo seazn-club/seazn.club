@@ -12,6 +12,7 @@ import {
   divisionPath,
   seedVenueWithCourts,
   withDb,
+  directoryPath,
 } from "./helpers";
 
 /** Notice copy read from the dictionary the page renders from, never retyped here (the `readFileSync` shape of
@@ -30,7 +31,7 @@ const UI_EN: Record<string, string> = JSON.parse(
 test("directory Officials tab: add and list an official", async ({ page }) => {
   const name = `Priya Ref ${TAG}`;
 
-  await page.goto("/directory?tab=officials");
+  await page.goto(await directoryPath(page, "officials"));
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByRole("button", { name: "Add official" }).click();
 
@@ -40,7 +41,7 @@ test("directory Officials tab: add and list an official", async ({ page }) => {
 test("directory Officials tab: role chips replace free text — multi-select on Pro", async ({ page }) => {
   const name = `Multi Ref ${TAG}`;
 
-  await page.goto("/directory?tab=officials");
+  await page.goto(await directoryPath(page, "officials"));
   await page.getByLabel("Name", { exact: true }).fill(name);
   // referee is pre-selected; add judge too (this project's storage state is
   // the Pro account — multi-role is allowed).
@@ -65,7 +66,7 @@ test("directory Officials tab: role chips replace free text — multi-select on 
 test("directory Officials tab: invite falls back to a copyable claim link", async ({ page, request }) => {
   const name = `Kofi Ref ${TAG}`;
 
-  await page.goto("/directory?tab=officials");
+  await page.goto(await directoryPath(page, "officials"));
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByRole("button", { name: "Add official" }).click();
   await expect(page.getByText(name)).toBeVisible({ timeout: 20_000 });
@@ -112,7 +113,7 @@ test("directory Officials tab: edit roles on an existing official", async ({ pag
     role_keys: ["referee"],
   });
 
-  await page.goto("/directory?tab=officials");
+  await page.goto(await directoryPath(page, "officials"));
   const row = page.locator("li").filter({ hasText: name });
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.getByRole("button", { name: "Edit roles" }).click();
@@ -140,7 +141,7 @@ test("directory Officials tab: delete removes the official after an explicit con
     role_keys: ["referee"],
   });
 
-  await page.goto("/directory?tab=officials");
+  await page.goto(await directoryPath(page, "officials"));
   const row = page.locator("li").filter({ hasText: name });
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.getByRole("button", { name: "Delete", exact: true }).click();

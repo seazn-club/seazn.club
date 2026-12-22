@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page, type Locator } from "@playwright/test";
-import { TAG, apiJson, activeOrg, failOnNativeDialog } from "./helpers";
+import { TAG, apiJson, activeOrg, failOnNativeDialog, directoryPath } from "./helpers";
 
 // P8/D5a acceptance (design doc + amendment log:
 // docs/superpowers/specs/bench-product-value/designs/2026-08-13-venues-courts-design.md):
@@ -115,7 +115,7 @@ test("venue + court CRUD: tags, calendar survives a reload, archive behind the t
   const venueName = uniqueName("Riverside Sports Centre");
   const courtName = uniqueName("Court A");
 
-  await page.goto("/directory?tab=venues");
+  await page.goto(await directoryPath(page, "venues"));
 
   // --- create venue ---
   // "Venue name" is ALSO every venue card's edit-name aria-label — the

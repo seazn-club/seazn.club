@@ -32,7 +32,7 @@
 // REACHES over the API. Every rename, and every screen the
 // renames are read back from, is done in the browser.
 import { test, expect } from "@playwright/test";
-import { TAG, apiJson, divisionPath, expandAllFolds, failOnNativeDialog, scoreFixture } from "../helpers";
+import { TAG, apiJson, divisionPath, expandAllFolds, failOnNativeDialog, scoreFixture, directoryPath } from "../helpers";
 import { closeOpenContexts } from "../spectator-public-helpers";
 import { waitForHydration } from "../directory-kit";
 import { division, leagueFixtures, mintSpectatorOrg, publicCompetition } from "../spectator-w2-kit";
@@ -243,7 +243,7 @@ test("an organiser renames a pair three ways, and every screen that names it fol
   // (review 2, R2-5), so the cache-lifetime bound below spans the warm load,
   // the rename and the next load, never a console page load.
   const renamed = { ...sankar, name: `Sankar Krishnan ${TAG}` };
-  await visit("/directory?tab=players");
+  await visit(await directoryPath(page, "players"));
   await waitForHydration(personPencil(page, sankar.name));
   await personPencil(page, sankar.name).click();
   const field = page.getByTestId("person-name-field");

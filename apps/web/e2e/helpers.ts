@@ -2315,6 +2315,11 @@ export async function activeOrg(page: Page): Promise<OrgInfo> {
   return orgs.find((o) => o.id === activeId) ?? orgs[0]!;
 }
 
+/** The address of a Directory list in the user's active org. */
+export async function directoryPath(page: Page, section: "players" | "clubs" | "officials" | "venues"): Promise<string> {
+  return `/o/${(await activeOrg(page)).slug}/directory/${section}`;
+}
+
 /** Same lookup as {@link activeOrg}, for a helper that only has an
  *  `APIRequestContext` (no `Page` to read cookies off of) — an
  *  `APIRequestContext` shares the browser context's cookie jar, readable via

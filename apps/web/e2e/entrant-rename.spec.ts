@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
-import { TAG, apiJson, divisionPath, expectNoHorizontalScroll } from "./helpers";
+import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, directoryPath } from "./helpers";
 import { closeOpenContexts } from "./spectator-public-helpers";
 import { dismissConsent, freshOrg, waitForHydration } from "./directory-kit";
 import { activeOrgSlug, division, leagueFixtures, publicCompetition } from "./spectator-w2-kit";
@@ -224,7 +224,7 @@ test.describe("a player renamed from the directory", () => {
         `/api/v1/persons/${sankar.id}`,
       )).data!;
 
-    await page.goto("/directory?tab=players");
+    await page.goto(await directoryPath(page, "players"));
     await waitForHydration(pencil(page, sankar.name));
     const field = page.getByTestId("person-name-field");
 

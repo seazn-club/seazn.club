@@ -19,6 +19,7 @@ import {
   seedVenueWithCourts,
   setOrgPlanBySql,
   withDb,
+  directoryPath,
 } from "../helpers";
 
 // The two-person seam: a link one person sends another, and an assignment
@@ -521,7 +522,7 @@ test.describe("the officials handoff, both people driven", () => {
     // RESEND_API_KEY, same as officials-directory.spec.ts) the claim link
     // renders as `<code>{claim_url}</code>` plain text, never an anchor, so
     // `getByRole("link", ...)` as the brief has it would never resolve.
-    await page.goto("/directory?tab=officials");
+    await page.goto(await directoryPath(page, "officials"));
     await page.getByLabel(requireEn("officials.name"), { exact: true }).fill(officialName);
     // CONTROLLER REFINEMENT to AMENDMENT B: armed BEFORE the click, not after
     // it succeeds — the write is the click itself, and a crash anywhere

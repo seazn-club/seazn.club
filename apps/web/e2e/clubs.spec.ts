@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from "@playwright/test";
-import { TAG, apiJson } from "./helpers";
+import { TAG, apiJson, directoryPath } from "./helpers";
 
 // W1 clubs & teams: the thin Directory → Clubs & Teams list creates a club
 // through an in-app inline form (never a native prompt) and lands on the club's
@@ -13,7 +13,7 @@ test("club hub journey: create → profile → squad → entries", async ({ page
   const teamName = `E2E Squad ${stamp()}`;
   const playerName = `E2E Nova ${stamp()}`;
 
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
 
   // Create through the inline form (no window.prompt), land on the club hub.
   await page.getByRole("button", { name: "New club" }).click();
@@ -85,7 +85,7 @@ test("club controls clear the 44px touch target at 375px", async ({ page }) => {
   };
 
   // Directory: New club / New team + the inline create form.
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await atLeast44(page.getByRole("button", { name: "New club" }), "New club button");
   await atLeast44(page.getByRole("button", { name: "New team" }), "New team button");
   await page.getByRole("button", { name: "New club" }).click();
@@ -123,7 +123,7 @@ test("standalone team joins a club from the directory list", async ({ page, requ
     name: `Wanderers ${tag}`,
   })).data!;
 
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   const row = page.getByRole("row", { name: new RegExp(`Wanderers ${tag}`) });
   await expect(row.getByText("standalone")).toBeVisible();
 
