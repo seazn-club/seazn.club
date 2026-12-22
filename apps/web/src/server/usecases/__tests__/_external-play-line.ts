@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { vi } from "vitest";
 import { sql } from "@/lib/db";
 import { currentBudgetKey } from "@/server/external-play/video/realtimekit";
+import { writeBudgetKey } from "@/server/external-play/video/budget";
 
 export type StayRow = {
   fixture_id: string;
@@ -93,7 +94,7 @@ export function stubBucket(base: string = uniqueBase()): string {
 /** Remove everything a test left on `key`. */
 export async function clearBucket(key: string): Promise<void> {
   await sql`delete from fixture_seat_line where budget_key = ${key}`;
-  await sql`delete from realtimekit_call_budget where key = ${key}`;
+  await sql`delete from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
 }
 
 // ─── A gate-level scene: one bucket, boards seeded on demand, claims at a stated instant ─────────────────────────────────

@@ -1,7 +1,7 @@
 // T17B fix 2, D21 (review I2) — the seat gate inside RealtimeKit's budget.
 //
-// The vendor allows 3,500 REST calls per five minutes for the WHOLE account (RealtimeKit's own documented limit) and refuses every
-// call, for every club, for five minutes past it. A claim for a starting camera costs the vendor four calls (a token refresh, the live session, its
+// The vendor allows 3,500 reads and, counted apart, 1,200 writes per five minutes (video/budget.ts), and past a limit refuses those
+// calls, for every club, for five minutes. A claim for a starting camera costs the vendor four calls (a token refresh, the live session, its
 // participants, the peer report), and the room used to make one every second. Two guards, both driven here through the
 // REAL seat and the REAL adapter against the e2e RealtimeKit fixture server (e2e/realtimekit-fixture-server.ts), counting
 // the calls the FIXTURE saw — never the seat's own idea of what it asked:

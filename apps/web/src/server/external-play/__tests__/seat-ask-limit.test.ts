@@ -1,7 +1,7 @@
 // T17B fix 2, D21-fix-4 (review I2) - the per-seat ask limit on the match room's seat and camera doors.
 //
-// WHY IT EXISTS. Every seat claim and every camera-token ask costs the platform's RealtimeKit budget (video/budget.ts: one
-// bucket for the whole account, refilled at two calls a second). A signed-in player with a hand-rolled client could ask at
+// WHY IT EXISTS. Every seat claim and every camera-token ask costs the platform's RealtimeKit budget (video/budget.ts: shared
+// by every club, its all-calls bucket refilled at seven calls a second). A signed-in player with a hand-rolled client could ask at
 // twenty requests a second and keep the bucket empty, so every club's check-in answered `camera_starting` and the sweep's
 // retries found no token. lib/rate-limit.ts is Redis-only and INERT wherever Redis is not configured, so this limit lives
 // in Postgres, like the budget it protects.

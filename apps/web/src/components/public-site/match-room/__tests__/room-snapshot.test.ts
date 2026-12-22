@@ -269,8 +269,8 @@ describe("realtimeExpiry (T10 carry — the subscriber token must outlive a game
 });
 
 // T17B fix 2, D21 — the camera-evidence re-ask SCHEDULE. The seat gate used to ask the vendor about a starting camera every
-// second (four vendor calls a claim), which at 50 boards checking in at once is ~6,000 calls in five minutes against a
-// 1,200-per-account limit. The ruling: back off 1, 2, 4, 8 s (reads at about t = 0, 1, 3, 7, 15 s), capped at about five
+// second (four vendor calls a claim), which at 50 boards checking in at once is ~6,000 calls in five minutes against the
+// vendor's 1,200 writes and 3,500 reads (all of them were costed at 1,200 then). The ruling: back off 1, 2, 4, 8 s (reads at about t = 0, 1, 3, 7, 15 s), capped at about five
 // reads — never a 1 s poll. ONE function is both the room's timer and the server's minimum interval between reads.
 describe("the camera-evidence back-off schedule (D21)", () => {
   it("is the ruling's table: 1, 2, 4, 8 seconds", () => {

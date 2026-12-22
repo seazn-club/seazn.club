@@ -20,7 +20,7 @@ import {
   removeParticipant,
   seatCameraEvidence,
 } from "../realtimekit";
-import { RTK_BUDGET_BURST, budgetKey, takeRealtimeKitCall } from "../budget";
+import { RTK_BUDGET_BURST, budgetKey, takeRealtimeKitCall, writeBudgetKey } from "../budget";
 
 const ENV_KEYS = [
   "CLOUDFLARE_ACCOUNT_ID",
@@ -1897,8 +1897,9 @@ describe("listMeetingSessions", () => {
 });
 
 // ─── D21: the platform-wide call budget (T17B fix 2, review I2) ──────────────────────────────────────────────
-// The vendor allows 3,500 calls per five minutes for the whole account and refuses EVERY call for five minutes past
-// it. Every request this adapter makes spends a token first (budget.ts); over budget the request is NOT made and the
+// The vendor allows 3,500 reads and, counted apart, 1,200 writes per five minutes, and refuses writes for five minutes past
+// the second. Every request this adapter makes spends a token first, and a write spends one from the write bucket too
+// (budget.ts); over budget the request is NOT made and the
 // caller is told `deferred` — a RealtimeKitError subtype every caller can still catch as "video, not now", and one
 // that a caller can tell from an outage and from a camera that is off.
 describe("the call budget (D21): every vendor request spends a token first, and a refused one is never made", () => {
@@ -2118,8 +2119,77 @@ describe("the call budget (D21): every vendor request spends a token first, and 
         await expect(refreshParticipantToken(args, {})).rejects.toBeInstanceOf(RealtimeKitDeferred);
         expect(calls.length, "the refused request never reached the network").toBe(1);
       } finally {
-        await sql`delete from realtimekit_call_budget where key = ${key}`;
+        await sql`delete from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
       }
+    });
+
+    // The vendor's two limits (measured 2026-12-22): a write is held to 1,200 per five minutes of its own, a read is not.
+    describe("a write spends from the write bucket too, a read never does", () => {
+      const cleanUp = (key: string) => sql`delete from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
+      /** The global fetch, stubbed: every request is recorded and answered 200 with a session list that also reads as a token. */
+      const vendor = () => {
+        const calls: string[] = [];
+        vi.stubGlobal("fetch", async (_url: string | URL, init?: RequestInit) => {
+          calls.push(String(init?.method));
+          return new Response(JSON.stringify({ success: true, data: { token: "t", sessions: [] }, paging: { total_count: 0 } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        });
+        return calls;
+      };
+      /** Both levels, stamped an hour AHEAD so nothing refills between the seed and the read. */
+      const seed = async (key: string, all: number, writes: number) => {
+        for (const [k, tokens] of [[key, all], [writeBudgetKey(key), writes]] as const) {
+          await sql`insert into realtimekit_call_budget (key, tokens, refilled_at) values (${k}, ${tokens}, now() + interval '1 hour')`;
+        }
+      };
+      const levels = async (key: string) => {
+        const rows = await sql<{ key: string; tokens: number }[]>`select key, tokens from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
+        const of = (k: string) => rows.find((r) => r.key === k)?.tokens ?? null;
+        return { all: of(key), writes: of(writeBudgetKey(key)) };
+      };
+
+      it("a GET takes one token from the all-calls bucket and none from the write bucket; a POST takes one from each", async () => {
+        const key = onTheVendor();
+        const calls = vendor();
+        try {
+          await seed(key, 50, 20);
+          await listMeetingSessions("mtg-b", {});
+          expect(calls, "premise: one read").toEqual(["GET"]);
+          expect(await levels(key), "after the read").toEqual({ all: 49, writes: 20 });
+          await refreshParticipantToken(args, {});
+          expect(calls, "premise: then one write").toEqual(["GET", "POST"]);
+          expect(await levels(key), "after the write").toEqual({ all: 48, writes: 19 });
+        } finally {
+          await cleanUp(key);
+        }
+      });
+
+      it("with the write bucket empty a write is deferred and never made, while a read still goes through", async () => {
+        const key = onTheVendor();
+        const calls = vendor();
+        try {
+          await seed(key, 50, 0);
+          await expect(refreshParticipantToken(args, {})).rejects.toBeInstanceOf(RealtimeKitDeferred);
+          expect(calls, "the refused write never reached the network").toEqual([]);
+          await listMeetingSessions("mtg-b", {});
+          expect(calls, "the read did").toEqual(["GET"]);
+          expect((await levels(key)).writes, "and neither moved the write bucket").toBe(0);
+        } finally {
+          await cleanUp(key);
+        }
+      });
+
+      it("an unmetered base makes no write bucket either (`platformSpend` decides for both)", async () => {
+        configure();
+        const base = `http://127.0.0.1:${40_000 + Math.floor(Math.random() * 20_000)}`;
+        vi.stubEnv("REALTIMEKIT_BASE_URL", base);
+        const calls = vendor();
+        await refreshParticipantToken(args, {});
+        expect(calls, "the write was made").toEqual(["POST"]);
+        expect(await levels(budgetKey(base, "acct-1"))).toEqual({ all: null, writes: null });
+      });
     });
 
     it("a caller-supplied fetch (a test double) on Cloudflare's own base spends nothing either — the bucket for it is never made", async () => {
@@ -2179,7 +2249,7 @@ describe("the call budget (D21): every vendor request spends a token first, and 
             }
             checked += 1;
           } finally {
-            await sql`delete from realtimekit_call_budget where key = ${key}`;
+            await sql`delete from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
           }
         }
         expect(checked, "anti-vacuity").toBe(2);
@@ -2289,7 +2359,7 @@ describe("the call budget (D21): every vendor request spends a token first, and 
           expect(unmeteredWarnings(warn)).toHaveLength(0);
         } finally {
           // Not `sql.end()`: lib/db keeps one client for the process, and the test below still needs it.
-          await sql`delete from realtimekit_call_budget where key = ${key}`;
+          await sql`delete from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
         }
       });
 
@@ -2314,7 +2384,7 @@ describe("the call budget (D21): every vendor request spends a token first, and 
           await adapter.refreshParticipantToken(args, {});
           expect(unmeteredWarnings(warn)).toHaveLength(0);
         } finally {
-          await sql`delete from realtimekit_call_budget where key = ${key}`;
+          await sql`delete from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
           const fresh = await import("@/lib/db");
           await fresh.sql.end({ timeout: 1 });
         }

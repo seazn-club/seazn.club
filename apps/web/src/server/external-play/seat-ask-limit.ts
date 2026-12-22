@@ -4,8 +4,8 @@ import "server-only";
 // seat claim when the caller's own stay is IN LINE (seat-line.ts) - the `line` door.
 //
 // THE THREAT. Both routes answer to any signed-in player of a board, and one claim is up to four vendor calls (a token
-// refresh and the three reads of a camera). The budget (video/budget.ts) is ONE bucket for the whole account, refilled at
-// two calls a second: a player asking at twenty requests a second empties it and keeps it empty, and every club's check-in
+// refresh and the three reads of a camera). The budget (video/budget.ts) is shared by every club, and its all-calls bucket is
+// refilled at seven calls a second: a player asking at twenty requests a second empties it and keeps it empty, and every club's check-in
 // answers `camera_starting` while the sweep's retries find no token to spend. The budget bounds the vendor; this bounds
 // WHO may spend it, so one seat's loop cannot starve the others.
 //
