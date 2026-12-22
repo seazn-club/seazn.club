@@ -20,7 +20,7 @@ Your **Player home** opens after you claim a profile, and when you sign in as a 
 
 If none of your matches has a date yet, the page reads **Your next match shows here once it has a date.** in place of the **Next match** card.
 
-The **Teams** tab lists your teams, each with its division and organisation.
+The **Teams** tab groups what you play in by organisation. A team or a pair has its own row, with its division and its competition. What you entered on your own is one row, **Playing as yourself**, with how many divisions that is. Tap it to see them. If it is only one division, the row names it.
 
 Before you have any matches, the page reads **You're on a team — matches will appear here once your organiser schedules them.** If you are on no team it reads **Nothing here yet. When an organiser rosters you into a team or draw, your matches land on this page.**
 
