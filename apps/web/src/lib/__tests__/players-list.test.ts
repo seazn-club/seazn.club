@@ -6,7 +6,7 @@ const DEFAULTS = { q: "", club: "", added: false, page: 1, per: 25 };
 
 describe("playersQueryOf", () => {
   it("reads every part of the address", () => {
-    expect(playersQueryOf({ tab: "players", q: " Ada ", club: "c-1", added: "30", page: "3", per: "50" })).toEqual({
+    expect(playersQueryOf({ q: " Ada ", club: "c-1", added: "30", page: "3", per: "50" })).toEqual({
       q: "Ada", club: "c-1", added: true, page: 3, per: 50,
     });
   });
@@ -29,12 +29,12 @@ describe("playersQueryOf", () => {
 
 describe("playersHref", () => {
   it("writes only what differs from the default, and is read back as it was written", () => {
-    expect(playersHref("riverside", {})).toBe("/o/riverside/directory?tab=players");
-    expect(playersHref("riverside", DEFAULTS)).toBe("/o/riverside/directory?tab=players");
+    expect(playersHref("riverside", {})).toBe("/o/riverside/directory/players");
+    expect(playersHref("riverside", DEFAULTS)).toBe("/o/riverside/directory/players");
     const state = { q: "100% O'Neil & co_1", club: "c-1", added: true, page: 4, per: 100 };
     const href = playersHref("riverside", state);
     const sp = Object.fromEntries(new URL(href, "http://x").searchParams);
-    expect(sp).toEqual({ tab: "players", q: "100% O'Neil & co_1", club: "c-1", added: "30", page: "4", per: "100" });
+    expect(sp).toEqual({ q: "100% O'Neil & co_1", club: "c-1", added: "30", page: "4", per: "100" });
     expect(playersQueryOf(sp)).toEqual(state);
   });
 });

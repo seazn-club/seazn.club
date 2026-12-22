@@ -1,6 +1,6 @@
 "use client";
 
-// The Players tab's search box and filters. The address holds the state (lib/players-list.ts); this bar only asks for a new one.
+// The Players list's search box and filters. The address holds the state (lib/players-list.ts); this bar only asks for a new one.
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, LoaderCircle, Search } from "lucide-react";
@@ -111,7 +111,8 @@ function usePlayersFilters(orgSlug: string, applied: PlayersQuery) {
       const to = linkTaken(e);
       if (!to) return;
       drop();
-      if ((to.pathname + to.search).startsWith(playersHref(orgSlug, {}))) {
+      // Exactly the list's address: a player's own page is below it, and says nothing about the page size.
+      if (to.pathname === playersHref(orgSlug, {})) {
         setPer(playersQueryOf(Object.fromEntries(to.searchParams)).per);
       }
     };

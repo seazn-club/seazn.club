@@ -5,6 +5,7 @@
 // the link is the legacy `/streaming` / `/directory`, which redirect to the cookie's org.
 import { usePathname } from "next/navigation";
 import { orgSlugFromPath } from "@/lib/org-scope";
+import { routes, type DirectorySection } from "@/lib/routes";
 import { streamingHref } from "@/lib/youtube";
 
 /** The org slug of the page being shown, or null off an org path. */
@@ -16,8 +17,7 @@ export function useStreamingHref(search = ""): string {
   return streamingHref(useOrgSlug(), search);
 }
 
-export function useDirectoryHref(tab?: string): string {
+export function useDirectoryHref(section: DirectorySection): string {
   const slug = useOrgSlug();
-  const q = tab ? `?tab=${tab}` : "";
-  return slug ? `/o/${slug}/directory${q}` : `/directory${q}`;
+  return slug ? routes.orgDirectory(slug, section) : `/directory?tab=${section}`;
 }

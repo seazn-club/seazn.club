@@ -17,7 +17,7 @@ describe("orgSlugFromPath", () => {
 describe("hrefs", () => {
   it("builds the org's pages", () => {
     expect(routes.orgStreaming("riverside")).toBe("/o/riverside/streaming");
-    expect(routes.orgDirectory("riverside", "venues")).toBe("/o/riverside/directory?tab=venues");
+    expect(routes.orgDirectory("riverside", "venues")).toBe("/o/riverside/directory/venues");
     expect(routes.orgDirectory("riverside")).toBe("/o/riverside/directory");
   });
   it("streamingHref falls back to the legacy path only when no org is known", () => {

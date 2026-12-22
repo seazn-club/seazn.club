@@ -16,7 +16,7 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/client-v1", async (original) => ({ ...(await original<typeof import("@/lib/client-v1")>()), apiV1: api }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 
-const BASE = "/o/riverside/directory?tab=players";
+const BASE = "/o/riverside/directory/players";
 const person = (n: number) => ({
   id: `p-${n}`, full_name: `Player ${n}`, dob: null, gender: null, consent: {}, external_ref: null, photo_path: null, user_id: null,
 });
@@ -54,7 +54,7 @@ describe("the Players pager", () => {
     const html = render({ rows: 25, total: 1240, pages: 50, query: { q: "a b", club: "c-1", added: true, page: 5 } });
     const pager = pagerOf(html)!;
     expect(pager).toContain("101–125 of 1,240");
-    const kept = `${BASE}&q=a+b&club=c-1&added=30`;
+    const kept = `${BASE}?q=a+b&club=c-1&added=30`;
     const links = linksOf(pager);
     expect(links).toEqual([
       ["Previous page", `${kept}&page=4`],
@@ -125,8 +125,8 @@ describe("an empty Players list", () => {
     const html = render({ rows: 0, total: 0, pages: 1, query: { q: "okafr", club: "c-1", per: 50 } });
     expect(text(html)).toContain('No players match "okafr" with these filters');
     const links = linksOf(html);
-    expect(links).toContainEqual(["Clear search", `${BASE}&club=c-1&per=50`]);
-    expect(links).toContainEqual(["Clear filters", `${BASE}&q=okafr&per=50`]);
+    expect(links).toContainEqual(["Clear search", `${BASE}?club=c-1&per=50`]);
+    expect(links).toContainEqual(["Clear filters", `${BASE}?q=okafr&per=50`]);
     expect(text(html)).not.toContain(en["persons.empty"]);
   });
 
@@ -190,7 +190,7 @@ describe("a rename", () => {
     expect(panel.notice(), "not before the list has answered").toBeUndefined();
     panel.answer([1, 3], { q: "Player" });
     expect(panel.notice()!.text).toContain("Name changed to Zed Okafor.");
-    expect(panel.notice()!.href).toBe(`${BASE}&q=Zed+Okafor`);
+    expect(panel.notice()!.href).toBe(`${BASE}?q=Zed+Okafor`);
     panel.answer([1, 3], { q: "Player" });
     expect(panel.notice(), "a refresh of the same page keeps it").toBeDefined();
     panel.answer([4, 5], { page: 2 });
@@ -233,11 +233,11 @@ describe("a rename", () => {
 describe("a page turned from the pager", () => {
   it("shows its first player; one overtaken by a search does not leave the next Back scrolling", () => {
     const panel = drive([1]);
-    panel.turnTo(`${BASE}&page=2`);
+    panel.turnTo(`${BASE}?page=2`);
     panel.answer([2], { page: 2 });
     expect(panel.scrolled).toHaveBeenCalledTimes(1);
 
-    panel.turnTo(`${BASE}&page=3`);
+    panel.turnTo(`${BASE}?page=3`);
     panel.answer([9], { q: "ada" }); // a search asked for a moment later wins
     panel.answer([2], { page: 2 }); // Back
     expect(panel.scrolled, "only the page that was turned").toHaveBeenCalledTimes(1);

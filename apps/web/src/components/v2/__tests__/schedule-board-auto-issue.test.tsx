@@ -143,7 +143,7 @@ describe("the board shows why an auto run could not happen", () => {
     expect(textOf(issue)).toContain("no pitches to use");
     expect(textOf(issue)).not.toContain("raw server english");
     const link = walk(issue).find((n) => typeof propsOf(n).href === "string")!;
-    expect(propsOf(link).href).toBe("/o/acme/directory?tab=venues");
+    expect(propsOf(link).href).toBe("/o/acme/directory/venues");
     expect(textOf(link)).toContain("Add pitches");
 
     // Beside the button, not at the top: it follows the action bar in document order.

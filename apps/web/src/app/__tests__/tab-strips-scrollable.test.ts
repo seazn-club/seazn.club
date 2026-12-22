@@ -12,10 +12,10 @@ import { join } from "node:path";
 // measure with, and the failure mode is a missing class rather than a
 // computed width.
 const ROOT = join(process.cwd(), "src/app");
-const PAGES_WITH_TAB_STRIPS = ["o/[orgSlug]/directory/page.tsx"];
+const FILES_WITH_TAB_STRIPS = ["../components/v2/directory-sections.tsx"];
 
 describe("console tab strips survive a narrow viewport", () => {
-  for (const rel of PAGES_WITH_TAB_STRIPS) {
+  for (const rel of FILES_WITH_TAB_STRIPS) {
     it(`${rel} scrolls its tabs rather than clipping them`, () => {
       const src = readFileSync(join(ROOT, rel), "utf8");
       const nav = src.match(/<nav className="([^"]*)"/)?.[1];

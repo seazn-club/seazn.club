@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
-// Club hub (W1 §5.2): a per-club workspace reached from the Directory Clubs tab.
+// Club hub (W1 §5.2): a per-club workspace reached from the Directory's clubs list.
 // This task ships the Overview tab only; Teams/Entries extend TABS in W1 tasks
-// 9/10. The bare /clubs path still redirects to /directory?tab=clubs.
+// 9/10. The bare /clubs path redirects to that list.
 import { notFound } from "next/navigation";
 import Link from "@/components/ui/console-link";
 import { BackLink } from "@/components/back-link";

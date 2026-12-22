@@ -35,6 +35,10 @@ export function searchOf<P extends { readonly [K in keyof P]?: string | readonly
   return s ? `?${s}` : "";
 }
 
+/** The Directory's four lists, in the order its strip shows them. */
+export const DIRECTORY_SECTIONS = ["players", "clubs", "officials", "venues"] as const;
+export type DirectorySection = (typeof DIRECTORY_SECTIONS)[number];
+
 export const routes = {
   orgHome: (org: Slug) => `/o/${org}`,
   orgSettings: (org: Slug, tab?: string) =>
@@ -46,9 +50,20 @@ export const routes = {
   /** The org's Streaming page: the address names the org (owner, 2026-11-18), the cookie never does. `search` is the page's
    *  query from its `?` (`searchOf`), e.g. the YouTube connect landing. */
   orgStreaming: (org: Slug, search = "") => `/o/${org}/streaming${search}`,
-  /** The org's Directory, optionally on one of its tabs. */
-  orgDirectory: (org: Slug, tab?: string) =>
-    tab ? `/o/${org}/directory?tab=${tab}` : `/o/${org}/directory`,
+  /** The org's Directory, or one of its four lists. */
+  orgDirectory: (org: Slug, section?: DirectorySection) =>
+    section ? `/o/${org}/directory/${section}` : `/o/${org}/directory`,
+  // The Directory's own pages, by id: people, officials and venues have no guaranteed slug.
+  directoryPlayer: (org: Slug, personId: string) => `/o/${org}/directory/players/${personId}`,
+  /** The duplicates review: `keep` is the record that stays, `with` the one compared to it, `q` the search for that one. */
+  directoryDuplicates: (org: Slug, opts: { keep?: string; with?: string; q?: string } = {}) =>
+    `/o/${org}/directory/players/duplicates${searchOf(opts)}`,
+  directoryClub: (org: Slug, clubId: string, tab?: string) =>
+    `/o/${org}/directory/clubs/${clubId}${tab ? `?tab=${tab}` : ""}`,
+  directoryTeam: (org: Slug, teamId: string) => `/o/${org}/directory/teams/${teamId}`,
+  directoryOfficial: (org: Slug, officialId: string) => `/o/${org}/directory/officials/${officialId}`,
+  directoryVenue: (org: Slug, venueId: string, tab?: "hours" | "closures") =>
+    `/o/${org}/directory/venues/${venueId}${tab ? `/${tab}` : ""}`,
   billing: (org: Slug) => `/o/${org}/settings/billing`,
   /** Settings → Credits, its own Settings tab (moved off the billing page). The bare URL opens the STREAMING
    *  (match-credit) side — the default since 2026-11-11 (owner: streaming credits come first). A link whose context

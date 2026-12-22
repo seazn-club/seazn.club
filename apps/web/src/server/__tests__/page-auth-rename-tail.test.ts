@@ -155,14 +155,14 @@ describe("every page under /o/{org} gives the chain its own path (review I3 swee
   };
 
   it("names its own path as the tail, at its gate's level, and forwards its query when it reads one", () => {
-    const pages = (readdirSync(ORG_DIR, { recursive: true }) as string[])
-      .filter((f) => f.split(sep).at(-1) === "page.tsx")
-      .map((f) => f.split(sep).slice(0, -1).join("/"));
+    const files = (readdirSync(ORG_DIR, { recursive: true }) as string[]).filter((f) => f.split(sep).at(-1) === "page.tsx");
+    // A route group, `(lists)`, is a folder that the address does not have.
+    const pages = files.map((file) => ({ file, dir: file.split(sep).slice(0, -1).filter((s) => !/^\(.*\)$/.test(s)).join("/") }));
     const seenUngated = new Set<string>();
     let checked = 0;
     let forwarded = 0;
-    for (const dir of pages) {
-      const src = readFileSync(`${ORG_DIR}${dir}/page.tsx`, "utf8");
+    for (const { file, dir } of pages) {
+      const src = readFileSync(`${ORG_DIR}${file}`, "utf8");
       const call = /\b(require(?:Org|Billing|Competition|Division|Fixture)Page)\(([\s\S]*?)\);/.exec(src);
       if (dir in UNGATED) {
         expect(call, `${dir} is listed as ungated but calls a gate`).toBeNull();

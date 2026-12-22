@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 import { PlayersFilterBar } from "@/components/v2/players-filter-bar";
 import type { PlayersQuery } from "@/lib/players-list";
 
-const BASE = "/o/riverside/directory?tab=players";
+const BASE = "/o/riverside/directory/players";
 const PAUSE = 1_000; // longer than the bar waits
 const query = (over: Partial<PlayersQuery> = {}): PlayersQuery => ({ q: "", club: "", added: false, page: 1, per: 25, ...over });
 
@@ -70,13 +70,13 @@ describe("PlayersFilterBar", () => {
     for (const text of ["o", "ok", "oka"]) bar.type(text);
     expect(went()).toEqual([[], []]);
     vi.advanceTimersByTime(PAUSE);
-    expect(went(), "one new entry, back on page 1").toEqual([[`${BASE}&q=oka`], []]);
+    expect(went(), "one new entry, back on page 1").toEqual([[`${BASE}?q=oka`], []]);
 
-    at(`${BASE}&q=oka`);
+    at(`${BASE}?q=oka`);
     bar.answer(query({ q: "oka" }));
     bar.type("okaf");
     vi.advanceTimersByTime(PAUSE);
-    expect(went()).toEqual([[`${BASE}&q=oka`], [`${BASE}&q=okaf`]]);
+    expect(went()).toEqual([[`${BASE}?q=oka`], [`${BASE}?q=okaf`]]);
   });
 
   it("keeps what was typed while an earlier answer was on its way", () => {
@@ -96,7 +96,7 @@ describe("PlayersFilterBar", () => {
     vi.advanceTimersByTime(PAUSE);
     bar.type("okafor");
     vi.advanceTimersByTime(PAUSE);
-    expect(went()[0], "premise: both are out, nothing is waiting to be sent").toEqual([`${BASE}&q=ok`, `${BASE}&q=okafor`]);
+    expect(went()[0], "premise: both are out, nothing is waiting to be sent").toEqual([`${BASE}?q=ok`, `${BASE}?q=okafor`]);
     bar.answer(query({ q: "ok" }));
     expect(bar.box()).toBe("okafor");
     bar.answer(query({ q: "okafor" }));
@@ -105,10 +105,11 @@ describe("PlayersFilterBar", () => {
 
   it("a link clicked inside the pause wins: the search never goes out over it", () => {
     const links = [
-      `${BASE}&page=2`, // the pager
-      `${BASE}&per=50`, // a page size
-      BASE, // the Players tab, and the current page number
-      "/o/riverside/directory?tab=clubs",
+      `${BASE}?page=2`, // the pager
+      `${BASE}?per=50`, // a page size
+      BASE, // the Players section, and the current page number
+      `${BASE}/p-1`, // a player's own page
+      "/o/riverside/directory/clubs",
       "/o/riverside/streaming",
       "/",
     ];
@@ -120,7 +121,7 @@ describe("PlayersFilterBar", () => {
       vi.advanceTimersByTime(PAUSE);
       expect(went(), href).toEqual([[], []]);
     }
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7);
   });
 
   it("a click that does not take this window anywhere leaves the search alone", () => {
@@ -134,10 +135,10 @@ describe("PlayersFilterBar", () => {
       router.push.mockReset();
       const bar = mount();
       bar.type("ada");
-      clickLink(`${BASE}&page=2`, attrs, event);
+      clickLink(`${BASE}?page=2`, attrs, event);
       expect(bar.box()).toBe("ada");
       vi.advanceTimersByTime(PAUSE);
-      expect(went()[0]).toEqual([`${BASE}&q=ada`]);
+      expect(went()[0]).toEqual([`${BASE}?q=ada`]);
     }
     expect(clicks).toHaveLength(4);
   });
@@ -152,7 +153,7 @@ describe("PlayersFilterBar", () => {
     expect(bar.box()).toBe("");
     bar.type("ada");
     vi.advanceTimersByTime(PAUSE);
-    expect(went()).toEqual([[`${BASE}&q=ada`, `${BASE}&q=ada`], []]);
+    expect(went()).toEqual([[`${BASE}?q=ada`, `${BASE}?q=ada`], []]);
   });
 
   it("the same, when what overtook it was not a link", () => {
@@ -163,19 +164,19 @@ describe("PlayersFilterBar", () => {
     expect(bar.box()).toBe("");
     bar.type("ada");
     bar.submit();
-    expect(went()).toEqual([[`${BASE}&q=ada`, `${BASE}&q=ada`], []]);
+    expect(went()).toEqual([[`${BASE}?q=ada`, `${BASE}?q=ada`], []]);
   });
 
   it("clearing a search replaces its entry, like any more typing", () => {
-    at(`${BASE}&page=3`);
+    at(`${BASE}?page=3`);
     const bar = mount(query({ page: 3 }));
     bar.type("ada");
     vi.advanceTimersByTime(PAUSE);
-    at(`${BASE}&q=ada`);
+    at(`${BASE}?q=ada`);
     bar.answer(query({ q: "ada" }));
     bar.type("");
     vi.advanceTimersByTime(PAUSE);
-    expect(went()).toEqual([[`${BASE}&q=ada`], [BASE]]);
+    expect(went()).toEqual([[`${BASE}?q=ada`], [BASE]]);
   });
 
   it("a search cleared before its answer came added no entry, so the next one does not replace the organiser's own", () => {
@@ -187,8 +188,8 @@ describe("PlayersFilterBar", () => {
     bar.answer(query()); // the window never left the list it was opened on
     bar.type("bob");
     vi.advanceTimersByTime(PAUSE);
-    expect(went()).toEqual([[`${BASE}&q=ada`, BASE, `${BASE}&q=bob`], []]);
-    at(`${BASE}&q=bob`);
+    expect(went()).toEqual([[`${BASE}?q=ada`, BASE, `${BASE}?q=bob`], []]);
+    at(`${BASE}?q=bob`);
     bar.answer(query({ q: "bob" }));
     bar.type("");
     vi.advanceTimersByTime(PAUSE);
@@ -199,20 +200,27 @@ describe("PlayersFilterBar", () => {
     const bar = mount();
     bar.type("ok");
     vi.advanceTimersByTime(PAUSE);
-    at(`${BASE}&q=ok`);
+    at(`${BASE}?q=ok`);
     bar.answer(query({ q: "ok" }));
     for (const text of ["oka", "okaf"]) {
       bar.type(text);
       vi.advanceTimersByTime(PAUSE);
     }
-    expect(went()).toEqual([[`${BASE}&q=ok`], [`${BASE}&q=oka`, `${BASE}&q=okaf`]]);
+    expect(went()).toEqual([[`${BASE}?q=ok`], [`${BASE}?q=oka`, `${BASE}?q=okaf`]]);
   });
 
   it("a club picked while a new page size is on its way keeps the new size", () => {
     const bar = mount();
-    clickLink(`${BASE}&per=50`);
+    clickLink(`${BASE}?per=50`);
     bar.pickClub("c-1");
-    expect(went()).toEqual([[`${BASE}&club=c-1&per=50`], []]);
+    expect(went()).toEqual([[`${BASE}?club=c-1&per=50`], []]);
+  });
+
+  it("a player's own page is not the list: a club picked while it is on its way keeps the page size on screen", () => {
+    const bar = mount(query({ per: 50 }));
+    clickLink(`${BASE}/p-1`);
+    bar.pickClub("c-1");
+    expect(went()).toEqual([[`${BASE}?club=c-1&per=50`], []]);
   });
 
   it("keeps the words typed in the moment before somebody else's answer lands", () => {
@@ -221,7 +229,7 @@ describe("PlayersFilterBar", () => {
     bar.answer(query()); // a Clear link taken just before
     expect(bar.box()).toBe("bob");
     vi.advanceTimersByTime(PAUSE);
-    expect(went()).toEqual([[`${BASE}&q=bob`], []]);
+    expect(went()).toEqual([[`${BASE}?q=bob`], []]);
   });
 
   it("a page turned while a search was on its way wins, and the same words can be searched for again", () => {
@@ -232,7 +240,7 @@ describe("PlayersFilterBar", () => {
     expect(bar.box()).toBe("");
     bar.type("ada");
     vi.advanceTimersByTime(PAUSE);
-    expect(went()).toEqual([[`${BASE}&q=ada`, `${BASE}&q=ada`], []]);
+    expect(went()).toEqual([[`${BASE}?q=ada`, `${BASE}?q=ada`], []]);
   });
 
   it("asks once, however the server reads the answer: a club deleted since is not asked for over and over", () => {
@@ -241,7 +249,7 @@ describe("PlayersFilterBar", () => {
     bar.answer(query());
     expect(bar.club(), "the filter says what the list is").toBe("");
     vi.advanceTimersByTime(PAUSE * 10);
-    expect(went()).toEqual([[`${BASE}&club=c-1`], []]);
+    expect(went()).toEqual([[`${BASE}?club=c-1`], []]);
   });
 
   it("follows an address somebody else changed: a cleared search, and Back", () => {
@@ -260,7 +268,7 @@ describe("PlayersFilterBar", () => {
     const bar = mount(query({ page: 4, per: 50 }));
     bar.type("ada");
     bar.pickClub("c-1");
-    expect(went()).toEqual([[`${BASE}&q=ada&club=c-1&per=50`], []]);
+    expect(went()).toEqual([[`${BASE}?q=ada&club=c-1&per=50`], []]);
     vi.advanceTimersByTime(PAUSE);
     expect(went()[0], "and the pause does not ask again").toHaveLength(1);
   });
@@ -269,9 +277,9 @@ describe("PlayersFilterBar", () => {
     const bar = mount();
     bar.type("ada");
     bar.submit();
-    expect(went()[0]).toEqual([`${BASE}&q=ada`]);
+    expect(went()[0]).toEqual([`${BASE}?q=ada`]);
     bar.type("ada ");
     vi.advanceTimersByTime(PAUSE);
-    expect(went()).toEqual([[`${BASE}&q=ada`], []]);
+    expect(went()).toEqual([[`${BASE}?q=ada`], []]);
   });
 });

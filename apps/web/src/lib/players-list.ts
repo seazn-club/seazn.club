@@ -1,4 +1,4 @@
-// The Directory's Players tab keeps its whole state in the address, so a search can be shared and Back returns to it. This module is
+// The Directory's Players list keeps its whole state in the address, so a search can be shared and Back returns to it. This module is
 // the one place that reads that address and the one that writes it: the page, the search bar and the pager all go through it.
 import { pageNumberOf } from "@/lib/ledger-page";
 import { routes } from "@/lib/routes";
@@ -53,7 +53,7 @@ export function playersHref(orgSlug: string, state: Partial<PlayersQuery>): stri
   if (state.page !== undefined && state.page > 1) params.set("page", String(state.page));
   if (state.per !== undefined && state.per !== PLAYERS_PER_PAGE[0]) params.set("per", String(state.per));
   const rest = params.toString();
-  return routes.orgDirectory(orgSlug, "players") + (rest ? `&${rest}` : "");
+  return routes.orgDirectory(orgSlug, "players") + (rest ? `?${rest}` : "");
 }
 
 /** The pager's places: every page while there are seven or fewer, otherwise the first, the last and the ones round this page, always in

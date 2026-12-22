@@ -185,7 +185,7 @@ describe("club hub danger zone — Delete", () => {
     await deleteButton(island)();
 
     expect(deletes()).toHaveLength(1);
-    expect(h.router.replace.mock.calls).toEqual([["/o/riverside/directory?tab=clubs"]]);
+    expect(h.router.replace.mock.calls).toEqual([["/o/riverside/directory/clubs"]]);
     expect(h.router.push).not.toHaveBeenCalled();
   });
 
@@ -212,6 +212,6 @@ describe("club hub danger zone — Delete", () => {
     await deleteButton(island)();
 
     expect(deletes()).toHaveLength(2);
-    expect(h.router.replace.mock.calls).toEqual([["/o/riverside/directory?tab=clubs"]]);
+    expect(h.router.replace.mock.calls).toEqual([["/o/riverside/directory/clubs"]]);
   });
 });

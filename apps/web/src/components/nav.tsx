@@ -233,8 +233,10 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
                 <LayoutDashboard className="h-4 w-4" strokeWidth={1.75} />
                 <span className={navLabelClass}>{t(dict, "nav.dashboard")}</span>
               </Link>
+              {/* Players, not the bare Directory address: that one only redirects there, and the page is empty until the redirect is
+                  followed. */}
               <Link
-                href={activeOrg ? routes.orgDirectory(activeOrg.slug) : "/directory"}
+                href={activeOrg ? routes.orgDirectory(activeOrg.slug, "players") : "/directory"}
                 aria-label={t(dict, "nav.directory")}
                 className={navLinkClass}
               >

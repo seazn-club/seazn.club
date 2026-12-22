@@ -53,11 +53,11 @@ describe("legacy /directory", () => {
   });
 });
 
-describe("/clubs, /players, /people: one hop straight to the org's Directory tab", () => {
+describe("/clubs, /players, /people: one hop straight to the org's Directory section", () => {
   it.each([
-    ["clubs", Clubs, "/o/riverside/directory?tab=clubs"],
-    ["players", Players, "/o/riverside/directory?tab=players"],
-    ["people", People, "/o/riverside/directory?tab=players"],
+    ["clubs", Clubs, "/o/riverside/directory/clubs"],
+    ["players", Players, "/o/riverside/directory/players"],
+    ["people", People, "/o/riverside/directory/players"],
   ])("%s", async (_n, Page, want) => {
     expect(await to((Page as () => Promise<unknown>)())).toBe(want);
   });
