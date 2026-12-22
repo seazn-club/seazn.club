@@ -78,7 +78,7 @@ export default async function MePage({
       listPendingOfficiatingClaims(user.email),
       listMyPersons(user.id),
       listMyPlayerStats(user.id),
-      // S9/#418 — the Career section below: cross-org per-sport rollup,
+      // S9/#418 — the Stats tab's cards: cross-org per-sport rollup,
       // same no-recompute snapshot read as listMyPlayerStats just above.
       listMyCareerStats(user.id),
       // Dual-role seam: organisers who are also players get a door back.
@@ -122,7 +122,7 @@ export default async function MePage({
       label: t(ui, "me.tab.stats"),
       panel: <StatsTab ui={ui} locale={locale} career={career} stats={stats} />,
     },
-    teams: { label: t(ui, "me.tab.teams"), panel: <TeamsTab ui={ui} teams={teams} /> },
+    teams: { label: t(ui, "me.tab.teams"), panel: <TeamsTab ui={ui} locale={locale} teams={teams} /> },
     settings: {
       label: t(ui, "me.tab.settings"),
       panel: (

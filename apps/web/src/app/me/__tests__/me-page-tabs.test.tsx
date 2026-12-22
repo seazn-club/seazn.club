@@ -107,6 +107,10 @@ const playerRecord = (id: string, org_id: string, over: Record<string, unknown> 
   hasPhotoFeature: true, photo: null, ...over,
 });
 const officialRecord = (id: string, org_id: string) => playerRecord(id, org_id, { lane: "official", hasPhotoFeature: false });
+const southXI = {
+  entrant_id: "e1", entrant_name: "South XI", kind: "team", person_name: "Pat P", division_name: "Open", competition_name: "Cup",
+  org_id: "org-a", org_name: "My organization", sport_key: "chess",
+};
 const invite = { id: "claim-1", org_name: "Riverside Cup", official_name: "Priya Ref" };
 const sport = (sport_key: string, matches: number) => ({
   sport_key, sport_label: sport_key, divisions: 1, variants: 1, matches, metrics: [],
@@ -221,7 +225,7 @@ describe("/me: what is where", () => {
   it("each section is in its own tab; a suspension is above them all", async () => {
     h.persons = [playerRecord("p1", "org-a")];
     h.career = [sport("chess", 3)];
-    h.fixtures.teams = [{ entrant_id: "e1", entrant_name: "South XI", division_name: "Open", org_name: "My organization" }];
+    h.fixtures.teams = [southXI];
     h.quickMatches = [{ id: "q1", name: "Sunday league", token: "tok", format: "league", played: 0, notPlayed: 0, total: 1 }];
     h.suspensions = [
       { id: "s1", reason: "Red card", division_name: "Open", competition_name: "Cup", org_name: "Club", matches_served: 0, matches_total: 2 },
@@ -252,7 +256,7 @@ describe("/me: what is where", () => {
   it("an official with no matches of their own reads that line in Matches too, and a player with teams is told so instead", async () => {
     h.isOfficial = true;
     expect(words((await render()).panels.matches!.html)).toContain(en["me.empty"]);
-    h.fixtures.teams = [{ entrant_id: "e1", entrant_name: "South XI", division_name: "Open", org_name: "Club" }];
+    h.fixtures.teams = [southXI];
     const matches = words((await render()).panels.matches!.html);
     expect(matches).toContain(en["me.emptyRostered"]);
     expect(matches).not.toContain(en["me.empty"]);
