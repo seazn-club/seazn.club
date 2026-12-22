@@ -255,8 +255,11 @@ describe("/me: the header", () => {
     expect(text).not.toMatch(/\b0 /);
   });
 
-  it("counts sports, matches and distinct clubs: two clubs sharing a name are two, one club with two records is one", async () => {
-    h.persons = [playerRecord("p1", "org-a"), officialRecord("p2", "org-a"), playerRecord("p3", "org-b"), officialRecord("p4", "org-c")];
+  it("counts sports, matches and distinct clubs: two clubs sharing a name are two, one club is one however many records are held there", async () => {
+    h.persons = [
+      playerRecord("p1", "org-a"), playerRecord("p5", "org-a"), officialRecord("p2", "org-a"),
+      playerRecord("p3", "org-b"), officialRecord("p4", "org-c"),
+    ];
     h.career = [sport("chess", 12), sport("badminton", 1)];
     expect(words(header(await render()))).toContain("2 sports, 13 matches, 2 clubs");
   });

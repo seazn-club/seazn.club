@@ -98,6 +98,7 @@ describe("/me header: what it counts", () => {
   it("a club once, however many records the account holds there, and only clubs it plays at", () => {
     const persons = [
       person({ org_id: "org-a" }),
+      person({ org_id: "org-a" }), // the same club, a second player record nobody merged
       officialRecord("org-a"), // the same club, as an official
       person({ org_id: "org-b" }),
       officialRecord("org-c"), // only ever an official there
