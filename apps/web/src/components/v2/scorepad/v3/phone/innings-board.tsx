@@ -47,13 +47,38 @@ function Balls({ chips }: { chips: readonly PhoneChip[] }): ReactNode {
   );
 }
 
-export function InningsBoard({ board, fit }: { board: PhoneInningsBoard; fit: BoardFit }): ReactNode {
+/** Lies over a part of the board, so its text stays text. The figures under it are read out as ever, and this is a button. */
+function openPlayers({ players, covered }: Pick<BoardProps, "players" | "covered">): ReactNode {
+  if (players === null) return null;
+  return (
+    <button
+      type="button"
+      data-role="phone-open-players"
+      aria-label={players.label}
+      aria-haspopup="dialog"
+      disabled={covered}
+      onClick={players.open}
+      className="absolute inset-0 rounded-lg active:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+    />
+  );
+}
+
+interface BoardProps {
+  board: PhoneInningsBoard;
+  fit: BoardFit;
+  /** The score and the people open the Players sheet. Null when there is nobody to list. */
+  players: { label: string; open: () => void } | null;
+  /** A sheet is open, so nothing here may act. */
+  covered: boolean;
+}
+
+export function InningsBoard({ board, fit, players, covered }: BoardProps): ReactNode {
   const joined = fit.linesJoined && board.lines.length > 1;
   const lines = joined ? [board.lines.join(" · ")] : board.lines;
   const strip = fit.strip ? board.strip : null;
   return (
     <div className="flex min-w-0 flex-1 flex-col px-3 py-1.5" style={{ gap: fit.gap }}>
-      <div className="min-w-0">
+      <div className="relative min-w-0">
         <p className="app-display pad-ink-80 h-[22px] truncate text-[15px] font-semibold leading-[22px]">{board.title}</p>
         <p className={`flex min-w-0 items-baseline gap-2 ${fit.compact ? "h-10 leading-10" : "h-14 leading-[56px]"}`} style={FIGURES}>
           <span className={`app-display pad-led shrink-0 font-bold ${fit.compact ? "text-[38px]" : "text-[54px]"}`}>{board.big}</span>
@@ -64,14 +89,18 @@ export function InningsBoard({ board, fit }: { board: PhoneInningsBoard; fit: Bo
             {line}
           </p>
         ))}
+        {openPlayers({ players, covered })}
       </div>
       {/* Room for three even while one is missing, so the strip under them stays where it is. */}
       {board.people.length > 0 && (
-        <ul className="min-h-[72px] min-w-0">
-          {board.people.map((person) => (
-            <Person key={person.id} person={person} />
-          ))}
-        </ul>
+        <div className="relative min-w-0">
+          <ul className="min-h-[72px] min-w-0">
+            {board.people.map((person) => (
+              <Person key={person.id} person={person} />
+            ))}
+          </ul>
+          {openPlayers({ players, covered })}
+        </div>
       )}
       {(strip !== null || board.notice !== null) && (
         <div className="flex min-w-0 flex-col gap-1">

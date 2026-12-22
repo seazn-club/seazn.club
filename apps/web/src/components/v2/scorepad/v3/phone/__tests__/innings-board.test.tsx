@@ -21,7 +21,7 @@ const BOARD: PhoneInningsBoard = {
   notice: null,
 };
 const FULL = fitBoard(664);
-const html = (board: Partial<PhoneInningsBoard> = {}, fit: Partial<BoardFit> = {}) => renderToStaticMarkup(<InningsBoard board={{ ...BOARD, ...board }} fit={{ ...FULL, ...fit }} />);
+const html = (board: Partial<PhoneInningsBoard> = {}, fit: Partial<BoardFit> = {}) => renderToStaticMarkup(<InningsBoard board={{ ...BOARD, ...board }} fit={{ ...FULL, ...fit }} players={null} covered={false} />);
 const count = (markup: string, needle: string) => markup.split(needle).length - 1;
 
 describe("InningsBoard", () => {

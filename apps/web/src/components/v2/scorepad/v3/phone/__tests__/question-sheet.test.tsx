@@ -1,0 +1,356 @@
+// The question the pad asks by itself, and the Players sheet: first the sheet alone, then real cricket through the REAL host
+// (queue, transport, fold, context picks), so an answer here is the one the next ball carries. Cricket only, because it is the only
+// skin that asks; nothing under test names it.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { EventEnvelope } from "@seazn/engine/core";
+import { builtinModules } from "@seazn/engine/sports";
+import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import type { SideInfo } from "@/components/v2/fixture-console";
+import { messages, type MessageKey } from "@/lib/messages";
+import { t as tRuntime } from "@/lib/i18n-runtime";
+import { resolveModuleClient } from "../../../module-client";
+import type { QueueStore } from "../../../queue-store";
+import { lineupPairFrom, personNamesFrom } from "../../../registry";
+import { deviceLinkTransport } from "../../../transport";
+import { ContextStrip } from "../../context-strip";
+import { PadHostV3, type PadHostV3Props } from "../../pad-host";
+import { resolvePad } from "../../registry";
+import type { ContextSlot, TileSpec } from "../../types";
+import { InningsBoard } from "../innings-board";
+import { PhonePad, type PhonePadProps } from "../phone-pad";
+import { PhoneSheet } from "../phone-sheet";
+import { PhoneShell } from "../phone-shell";
+import { PlayersSheet } from "../players-sheet";
+import { QuestionSheet } from "../question-sheet";
+
+vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+vi.mock("../../../queue-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../queue-store")>();
+  const stores = new Map<string, QueueStore>();
+  return { ...actual, indexedDbQueueStore: (name: string) => stores.get(name) ?? (stores.set(name, actual.memoryQueueStore()), stores.get(name)!) };
+});
+vi.mock("@/lib/supabase-browser", () => ({
+  realtimeClient: () => ({
+    realtime: { setAuth: async () => {} },
+    channel: () => {
+      const channel = { on: () => channel, subscribe: (status: (s: string) => void) => (status("SUBSCRIBED"), channel), unsubscribe: () => {} };
+      return channel;
+    },
+  }),
+}));
+// The real fold, answered with the same object for the same events (pad-host-open-sheet.test.tsx says why).
+vi.mock("../../../module-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../module-client")>();
+  const seen = new Map<string, ReturnType<typeof actual.foldClientFacts>>();
+  return {
+    ...actual,
+    foldClientFacts: (...args: Parameters<typeof actual.foldClientFacts>) => {
+      const key = JSON.stringify([(args[0] as { key?: string }).key, args[1], args[2], args[3]]);
+      if (!seen.has(key)) seen.set(key, actual.foldClientFacts(...args));
+      return seen.get(key)!;
+    },
+  };
+});
+
+const en = (key: string, params?: Record<string, string | number>) => tRuntime(messages, key as MessageKey, params);
+const undo: (() => void)[] = [];
+afterEach(() => {
+  for (const f of undo.splice(0)) f();
+});
+const settle = async () => {
+  for (let i = 0; i < 40; i++) await new Promise<void>((r) => setTimeout(r, 0));
+};
+const press = (el: ReactElement | undefined) => {
+  expect(el, "there is something to tap").toBeDefined();
+  expect(propsOf(el!).disabled ?? false, "and it can be tapped").toBe(false);
+  (propsOf(el!).onClick as () => void)();
+};
+const by = (tree: readonly ReactElement[], attr: string, value: string) => tree.find((e) => propsOf(e)[attr] === value);
+
+// ---------------------------------------------------------------------------------------------------------------- the sheet alone
+
+const NAMES = { a: "Ada", b: "Bea", c: "Cid" };
+const slot = (id: string, over: Partial<ContextSlot> = {}): ContextSlot => ({ id, label: `pad.cricket.context.${id}`, pool: "all", required: true, candidates: ["a", "b", "c"], ...over });
+const POOL = { squad: { players: [] } } as never;
+function mountQuestion(slots: ContextSlot[], preselect: Record<string, string> = {}, onUndo: (() => void) | null = () => {}) {
+  const picked: [string, string][] = [];
+  const props = { question: { id: "q", title: "Who?", slots: slots.map(({ id }) => id), preselect }, slots, pool: POOL, personNames: NAMES, figures: new Map([["c", "1.0-4-0"]]), t: en, onSelect: (s: string, p: string) => void picked.push([s, p]), onUndo };
+  const island = renderIsland(QuestionSheet as (p: typeof props) => ReactNode, props);
+  undo.push(() => island.unmount());
+  const row = (id: string) => by(island.tree(), "data-candidate-id", id);
+  const control = (role: string) => by(island.tree(), "data-role", role);
+  return { island, picked, row, control, html: () => renderToStaticMarkup(island.tree()[0]!) };
+}
+
+describe("the question sheet", () => {
+  it("one slot: a blocked name is disabled with its reason, a tap on another answers, and a second tap on him answers nothing", () => {
+    const sheet = mountQuestion([slot("bowler", { blocked: { b: "Bowled the last over" } })]);
+    expect(propsOf(sheet.row("b")!).disabled).toBe(true);
+    expect(sheet.html()).toMatch(/Bea.*Bowled the last over/);
+    expect(sheet.html(), "what he has done so far, to choose by").toMatch(/Cid.*1\.0-4-0/);
+    expect(sheet.control("phone-question-confirm"), "one tap is the whole answer").toBeUndefined();
+    press(sheet.row("c"));
+    press(sheet.row("c"));
+    expect(sheet.picked).toEqual([["bowler", "c"]]);
+  });
+
+  it("two slots: the picks are marked and nothing is sent until they are confirmed, once", () => {
+    const sheet = mountQuestion([slot("striker"), slot("nonStriker")], { striker: "a", nonStriker: "b" });
+    expect(sheet.html()).toMatch(/Striker<\/span>[^]*?Ada/);
+    press(sheet.row("c"));
+    expect(sheet.picked).toEqual([]);
+    press(sheet.control("phone-question-confirm"));
+    press(sheet.control("phone-question-confirm"));
+    expect(sheet.picked).toEqual([["striker", "c"], ["nonStriker", "b"]]);
+  });
+
+  it("two slots: picking the other one's name trades the two", () => {
+    const sheet = mountQuestion([slot("striker"), slot("nonStriker")], { striker: "a", nonStriker: "b" });
+    press(sheet.row("b"));
+    press(sheet.control("phone-question-confirm"));
+    expect(sheet.picked).toEqual([["striker", "b"], ["nonStriker", "a"]]);
+  });
+
+  it("a blocked name is never marked, and Confirm waits for every slot", () => {
+    const sheet = mountQuestion([slot("striker", { blocked: { a: "Cannot play" } }), slot("nonStriker")], { striker: "a", nonStriker: "b" });
+    expect(propsOf(sheet.control("phone-question-confirm")!).disabled).toBe(true);
+    press(sheet.row("c"));
+    press(sheet.control("phone-question-confirm"));
+    expect(sheet.picked).toEqual([["striker", "c"], ["nonStriker", "b"]]);
+  });
+
+  it("Undo is on it, and is disabled when there is nothing of this scorer's to take back", () => {
+    const back = vi.fn();
+    press(mountQuestion([slot("bowler")], {}, back).control("phone-question-undo"));
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(propsOf(mountQuestion([slot("bowler")], {}, null).control("phone-question-undo")!).disabled).toBe(true);
+  });
+});
+
+// --------------------------------------------------------------------------------------------------- cricket through the real host
+
+const HOME = "11111111-1111-4111-8111-111111111111";
+const AWAY = "22222222-2222-4222-8222-222222222222";
+const player = (side: string, i: number) => `${side.slice(0, 8)}-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`;
+const H = (i: number) => player(HOME, i);
+const A = (i: number) => player(AWAY, i);
+const ELEVEN = Array.from({ length: 11 }, (_, i) => i + 1);
+const side = (id: string, name: string, p: string): SideInfo => {
+  const member = (i: number) => ({ person_id: player(id, i), full_name: `${p}${i}` });
+  return { id, name, members: ELEVEN.map(member), lineup: ELEVEN.map((i) => ({ ...member(i), slot: "starting", order_no: i, roles: [], position_key: null })) } as unknown as SideInfo;
+};
+const SIDES = [side(HOME, "Riverside", "Home "), side(AWAY, "Summit", "Away ")] as const;
+const MODULE = builtinModules.find((m) => m.key === "cricket")!;
+const env = (seq: number, type: string, payload: unknown): EventEnvelope => ({ id: `e-${seq}`, fixtureId: "fx-1", seq, type, payload, recordedAt: "2026-12-21T10:00:00.000Z", recordedBy: null });
+const START = env(1, "core.start", {});
+const TOTAL = (seq: number, runs: number) => env(seq, "cricket.innings.summary", { runs, wickets: 3, legalBalls: 120 });
+
+let n = 0;
+function mountCricket(initialEvents: EventEnvelope[] = [START]) {
+  const sent: { type: string; payload: Record<string, unknown> }[] = [];
+  // A server that keeps what it is sent and gives it back, as the pad reads it.
+  const ledger = initialEvents.map(({ id, seq, type, payload, recordedAt }) => ({ id, fixture_id: "fx-1", seq, type, payload, recorded_at: recordedAt, recorded_by: null, device_link_id: null as string | null, voids_event_id: null as string | null }));
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const reply = (data: unknown) => new Response(JSON.stringify({ ok: true, data }), { status: 200 });
+    if (init?.method === "POST") {
+      const { type, payload } = JSON.parse(String(init.body));
+      sent.push({ type, payload });
+      const row = { ...ledger[0]!, id: `s-${ledger.length + 1}`, seq: ledger.length + 1, type, payload, device_link_id: "dl-1", voids_event_id: type === "core.void" ? payload.event_id : null };
+      ledger.push(row);
+      return reply({ event_id: row.id, seq: row.seq, state_summary: null, outcome: null, status: "in_play" });
+    }
+    const url = new URL(String(input), "http://test");
+    if (url.pathname.endsWith("/state")) return reply({ status: "in_play", last_seq: ledger.length, state: null, summary: null, outcome: null });
+    return reply(ledger.filter(({ seq }) => seq > Number(url.searchParams.get("since_seq") ?? 0)));
+  }) as typeof fetch;
+  const sport = resolveModuleClient("cricket", MODULE.version);
+  const props: PadHostV3Props = {
+    module: sport,
+    cfg: sport.configSchema.parse({}),
+    stageKind: null,
+    canOrganise: false,
+    entrantNames: { home: "Riverside", away: "Summit" },
+    sideWords: {},
+    fixtureId: "fx-1",
+    lineups: lineupPairFrom(...SIDES),
+    identity: { recordedBy: null, deviceLinkId: "dl-1" },
+    transport: deviceLinkTransport("dl_secret", { fetchFn }),
+    entitlements: {},
+    initialEvents,
+    queueDbName: `question-${++n}`,
+    skin: resolvePad("cricket", en),
+    auth: { kind: "device_link", token: "dl_secret" },
+    personNames: personNamesFrom(...SIDES),
+    phone: { open: true, exit: null },
+  };
+  const island = renderIsland(PadHostV3, props);
+  undo.push(() => island.unmount());
+  const pad = () => propsOf(island.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
+  /** The phone's own state, live over the host's newest props. */
+  const phone = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, pad());
+  undo.push(() => phone.unmount());
+  const tree = () => (phone.rerender(pad()), phone.tree());
+  const find = (type: unknown) => tree().find((e) => e.type === type);
+  /** The question on the screen, with its own state live, and what the scorer can do with it. */
+  const question = () => {
+    const el = find(QuestionSheet);
+    if (el === undefined) return null;
+    const own = renderIsland(QuestionSheet as (p: never) => ReactNode, propsOf(el) as never);
+    undo.push(() => own.unmount());
+    return { title: (propsOf(el).question as { title: string }).title, row: (id: string) => by(own.tree(), "data-candidate-id", id), tap: (attr: string, value: string) => press(by(own.tree(), attr, value)) };
+  };
+  const key = (id: string) => press(by(tree(), "data-key", id));
+  return { sent, pad, tree, find, question, key, html: () => (tree(), renderToStaticMarkup(createElement(PhonePad, pad()))) };
+}
+
+describe("cricket's questions through the real pad", () => {
+  it("confirmed openers and a picked bowler are the people of the first ball; Undo of it forgets them and asks again", async () => {
+    const pad = mountCricket();
+    await settle();
+    expect(pad.question()!.title).toBe("Innings 1: who opens for Riverside?");
+    expect(propsOf(by(pad.tree(), "data-key", "run1")!).disabled, "no ball under the question").toBe(true);
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    expect(pad.question()!.title, "the next question at once, with nothing between").toBe("Innings 1: who bowls first?");
+    pad.question()!.tap("data-candidate-id", A(11));
+    expect(pad.find(PhoneSheet), "every question answered").toBeUndefined();
+    expect(pad.sent, "a pick is not an entry").toEqual([]);
+
+    pad.key("run1");
+    expect(pad.question(), "no question between the ball and its fold").toBeNull();
+    await settle();
+    expect(pad.sent).toHaveLength(1);
+    expect(pad.sent[0]).toMatchObject({ type: "cricket.ball", payload: { striker: H(1), nonStriker: H(2), bowler: A(11), over: 0, ballInOver: 1 } });
+    expect(pad.question()).toBeNull();
+
+    pad.key("undo");
+    await settle();
+    expect(pad.sent.map(({ type }) => type)).toEqual(["cricket.ball", "core.void"]);
+    expect(pad.question()!.title).toBe("Innings 1: who opens for Riverside?");
+  });
+
+  it("the sixth ball asks who bowls next with that over's bowler blocked, and Undo from there takes the ball back", async () => {
+    const pad = mountCricket();
+    await settle();
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    pad.question()!.tap("data-candidate-id", A(11));
+    for (let ball = 1; ball <= 6; ball++) {
+      expect(pad.question(), `before ball ${ball}`).toBeNull();
+      pad.key("run0");
+      await settle();
+    }
+    expect(pad.sent).toHaveLength(6);
+    expect(pad.question()!.title).toBe("Over 1 done. Who bowls next?");
+    expect(propsOf(pad.question()!.row(A(11))!).disabled).toBe(true);
+    pad.question()!.tap("data-role", "phone-question-undo");
+    await settle();
+    expect(pad.question(), "five balls bowled, the over goes on").toBeNull();
+    expect(pad.html()).toContain("0.5 overs");
+  });
+
+  it("More and the bar stay usable: the Match menu opens over the question, offers More, and closing returns to the question", async () => {
+    const pad = mountCricket();
+    await settle();
+    expect(propsOf(pad.find(PhoneSheet)!).onDismiss, "it must be answered").toBeNull();
+    (propsOf(pad.find(PhoneShell)!).onMenu as () => void)();
+    expect(pad.question()).toBeNull();
+    press(by(pad.tree().filter((e) => propsOf(e).className?.toString().includes("w-full")), "data-key", "more"));
+    expect(propsOf(pad.find(PhoneSheet)!).title).toBe(en("pad.host.moreTitle"));
+    (propsOf(pad.find(PhoneSheet)!).onDismiss as () => void)();
+    expect(pad.question()).not.toBeNull();
+  });
+
+  it("every other sheet goes first, and so does a tap still held for its detail", async () => {
+    const pad = mountCricket();
+    await settle();
+    const title = (over: Partial<PhonePadProps>) => {
+      const own = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...pad.pad(), ...over });
+      const sheet = own.tree().find((e) => e.type === PhoneSheet);
+      own.unmount();
+      return sheet === undefined ? null : propsOf(sheet).title;
+    };
+    const content = { title: "First", body: null };
+    expect(title({ ending: { ...content, answerable: true } })).toBe("First");
+    expect(title({ choice: content })).toBe("First");
+    expect(title({ openSheet: { kind: "guided", key: "wicket" }, guided: "Wicket" })).toBe(en("pad.cricket.action.wicket"));
+    expect(title({ held: { id: "h" }, detail: "Dock" })).toBeNull();
+    expect(title({})).toBe("Innings 1: who opens for Riverside?");
+  });
+});
+
+describe("the Players sheet", () => {
+  const boardButtons = (pad: ReturnType<typeof mountCricket>) => {
+    const { board, fit, players, covered } = propsOf(pad.find(InningsBoard)!) as unknown as Parameters<typeof InningsBoard>[0];
+    const own = renderIsland(InningsBoard as (p: Parameters<typeof InningsBoard>[0]) => ReactNode, { board, fit, players, covered });
+    undo.push(() => own.unmount());
+    return own.tree().filter((e) => e.type === "button");
+  };
+
+  it("the score and the players both open it, with today's picks in it, and neither acts under a sheet", async () => {
+    const pad = mountCricket();
+    await settle();
+    expect(boardButtons(pad).length).toBeGreaterThan(0);
+    expect(boardButtons(pad).every((e) => propsOf(e).disabled === true), "a question is open").toBe(true);
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    pad.question()!.tap("data-candidate-id", A(11));
+    pad.key("run1");
+    await settle();
+    expect(boardButtons(pad)).toHaveLength(2);
+    for (const button of boardButtons(pad)) {
+      expect(propsOf(button)["aria-label"]).toBe("Players");
+      press(button);
+      expect(pad.find(PlayersSheet)).toBeDefined();
+      (propsOf(pad.find(PhoneSheet)!).onDismiss as () => void)();
+      expect(pad.find(PlayersSheet)).toBeUndefined();
+    }
+    press(boardButtons(pad)[0]);
+    const { groups, picks } = propsOf(pad.find(PlayersSheet)!) as unknown as Parameters<typeof PlayersSheet>[0];
+    expect(groups.map(({ heading }) => heading)).toEqual(["Batting", "Yet to bat", "Bowling"]);
+    const strip = picks as ReactElement;
+    expect(strip.type).toBe(ContextStrip);
+    expect(propsOf(strip).onSelect).toBe(pad.pad().onSelect);
+  });
+
+  it("swap strike from More puts the other batter on strike for the next ball, and records nothing by itself", async () => {
+    const pad = mountCricket();
+    await settle();
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    pad.question()!.tap("data-candidate-id", A(11));
+    pad.key("run0");
+    await settle();
+    pad.key("more");
+    press(by(pad.tree(), "data-more", "swapStrike"));
+    expect(pad.find(PhoneSheet)).toBeUndefined();
+    expect(pad.sent).toHaveLength(1);
+    pad.key("run0");
+    await settle();
+    expect(pad.sent[1]!.payload).toMatchObject({ striker: H(2), nonStriker: H(1) });
+  });
+});
+
+describe("a decided match", () => {
+  it("the result with both scores, no key, and the scorecard still in More, from the Match menu", async () => {
+    const pad = mountCricket([START, TOTAL(2, 150), TOTAL(3, 90)]);
+    await settle();
+    const html = pad.html();
+    expect(html).toMatch(/data-role="phone-result"[^>]*>Riverside won/);
+    expect(html).not.toContain('data-role="phone-keys"');
+    (propsOf(pad.find(PhoneShell)!).onMenu as () => void)();
+    press(by(pad.tree(), "data-key", "more"));
+    expect(propsOf(pad.find(PhoneSheet)!).title).toBe(en("pad.host.moreTitle"));
+    expect(pad.pad().moreActions.map(({ type }) => type)).toContain("cricket.player.line");
+  });
+});
+
+describe("the order of More", () => {
+  it("what can be tapped first, then what cannot, each in the order it had; none is left out", async () => {
+    const tile = (id: string, disabled = false): TileSpec => ({ id, label: "history.undo", labelText: id, kind: "standard", phases: ["live"], disabled, action: { sheet: id } }) as TileSpec;
+    const pad = mountCricket();
+    await settle();
+    const own = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...pad.pad(), openSheet: { kind: "action" }, guided: null, moreList: <p data-more="actions" />, tiles: [tile("one", true), tile("two"), tile("three", true), tile("four")] });
+    undo.push(() => own.unmount());
+    expect(own.tree().map((e) => propsOf(e)["data-more"]).filter(Boolean)).toEqual(["two", "four", "actions", "one", "three"]);
+  });
+});

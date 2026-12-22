@@ -3,14 +3,17 @@
 // holds. This file only words them and puts them in place; it scores nothing.
 import { resolveVoids } from "@seazn/engine/core";
 import { cricketPadRules } from "@seazn/engine/pad";
-import type { PhoneBoardSpec, PhoneChip, PhoneInningsBoard, PhoneKeyLook, PhonePerson, PhoneRow } from "../phone/types";
-import type { PadHostView } from "../types";
+import { outcomeText } from "@/lib/outcome-text";
+import { summaryHeadline } from "../../view-model";
+import type { PhoneBoardSpec, PhoneChip, PhoneInningsBoard, PhoneKeyLook, PhonePerson, PhoneQuestion, PhoneRow } from "../phone/types";
+import type { ContextSlot, PadHostView } from "../types";
 import {
   asCfg,
   asState,
   BALL_EVENT_TYPES,
   ballEventType,
   ballsPerOverOf,
+  bowlerBlockReason,
   buildContext,
   chaseTarget,
   currentInnings,
@@ -23,6 +26,7 @@ import {
   resolvePhase,
   runRate,
   scoringInnings,
+  swapCandidates,
   type TFn,
 } from "./cricket";
 
@@ -34,8 +38,7 @@ const BALL_ROWS: readonly PhoneRow[] = [
   row("extra", "extra", "wide", "extra-noball", "extra-bye", "extra-legbye"),
   { height: "action", keys: [{ tile: "wicket", look: "out" }, { control: "undo" }, { control: "more" }] },
 ];
-const LAST_ROW: PhoneRow = { height: "action", keys: [{ control: "undo" }, { control: "more" }] };
-const OVER_ROWS: readonly PhoneRow[] = [row("run", "run", "overSummary"), LAST_ROW];
+const OVER_ROWS: readonly PhoneRow[] = [row("run", "run", "overSummary"), { height: "action", keys: [{ control: "undo" }, { control: "more" }] }];
 
 /** Everything the board and the rows both need to know, read once. */
 function read(view: PadHostView) {
@@ -62,38 +65,142 @@ function toneOf(text: string, boundary: boolean): PhoneChip["tone"] {
  * The balls of the over under way; once the match is over, of the one that ended it. Each ball's symbol is the skin's
  * (`overDots`, one ball at a time); which balls belong to the over is read from the balls themselves, with the taken back ones
  * out, so an over that opens with a wide shows it. Two innings can both be in their first over, so a ball also has to be the
- * batting side's.
+ * batting side's. The side that ends one super over opens the next, so a ball numbered higher than the one after it is of the
+ * over before.
  */
 function strip(view: PadHostView, { state, scoring, people, live, bpo }: Read, t: TFn): PhoneInningsBoard["strip"] {
   const balls = resolveVoids(view.events).filter(({ type }) => BALL_EVENT_TYPES.has(type));
-  const payloadOf = (ball: (typeof balls)[number]) => ball.payload as { over?: number; striker?: string; boundary?: number };
+  const payloadOf = (ball: (typeof balls)[number]) => ball.payload as { over?: number; ballInOver?: number; striker?: string; boundary?: number };
   const lastBall = balls.at(-1);
   const over = live || lastBall === undefined ? nextOverNumber(scoring, bpo) : (payloadOf(lastBall).over ?? 0) + 1;
   const order = state.orders?.[people.battingSide] ?? [];
   const chips: PhoneChip[] = [];
+  let next = Infinity;
   for (let i = balls.length - 1; scoring !== null && i >= 0; i--) {
-    const { over: bowledIn, striker, boundary } = payloadOf(balls[i]!);
-    if (bowledIn !== over - 1 || striker === undefined || !order.includes(striker)) break;
+    const { over: bowledIn, ballInOver = 0, striker, boundary } = payloadOf(balls[i]!);
+    if (bowledIn !== over - 1 || ballInOver > next || striker === undefined || !order.includes(striker)) break;
+    next = ballInOver;
     const text = overDots([balls[i]!], bpo)[0] ?? "•";
     chips.unshift({ text: text === "•" ? "·" : text, tone: toneOf(text, boundary !== undefined) });
   }
   return { label: `${t("scorepad.skin.cricket.context.over")} ${over}`, chips };
 }
 
-/** The two batters, the one on strike marked, and the bowler. Somebody not picked yet has no row. */
-function peopleIn(view: PadHostView, { scoring, people, bpo }: Read): PhonePerson[] {
-  if (inningsFidelity(scoring) === "coarse") return [];
+/** One person's line in the innings under way, as a batter and as a bowler. */
+function linesOf(view: PadHostView, { scoring, bpo }: Read) {
   const fine = scoring?.fine;
   const name = (id: string) => view.personNames[id] ?? id;
-  const batter = (id: string) => ({ id, name: name(id), figures: `${fine?.batterRuns?.[id] ?? 0} (${fine?.batterBalls?.[id] ?? 0})` });
-  const { striker, nonStriker, bowler } = people;
-  return [
-    ...(striker === "" ? [] : [{ ...batter(striker), mark: "on" as const }]),
-    ...(nonStriker === "" ? [] : [batter(nonStriker)]),
-    ...(bowler === ""
-      ? []
-      : [{ id: bowler, name: name(bowler), figures: `${oversText(fine?.bowlerBalls?.[bowler] ?? 0, bpo)}-${fine?.bowlerRuns?.[bowler] ?? 0}-${fine?.bowlerWickets?.[bowler] ?? 0}` }]),
+  return {
+    name,
+    batter: (id: string): PhonePerson => ({ id, name: name(id), figures: `${fine?.batterRuns?.[id] ?? 0} (${fine?.batterBalls?.[id] ?? 0})` }),
+    bowler: (id: string): PhonePerson => ({ id, name: name(id), figures: `${oversText(fine?.bowlerBalls?.[id] ?? 0, bpo)}-${fine?.bowlerRuns?.[id] ?? 0}-${fine?.bowlerWickets?.[id] ?? 0}` }),
+  };
+}
+
+/** The two batters, the one on strike marked. An end nobody is picked for has no row. */
+function batters(view: PadHostView, seen: Read): PhonePerson[] {
+  const { batter } = linesOf(view, seen);
+  const { striker, nonStriker } = seen.people;
+  return [...(striker === "" ? [] : [{ ...batter(striker), mark: "on" as const }]), ...(nonStriker === "" ? [] : [batter(nonStriker)])];
+}
+
+function peopleIn(view: PadHostView, seen: Read): PhonePerson[] {
+  if (inningsFidelity(seen.scoring) === "coarse") return [];
+  const { bowler } = seen.people;
+  return [...batters(view, seen), ...(bowler === "" ? [] : [linesOf(view, seen).bowler(bowler)])];
+}
+
+/** The Players sheet: both sides of the innings under way, read from the fold. An empty group is left out. */
+function players(view: PadHostView, seen: Read, t: TFn): PhoneBoardSpec["players"] {
+  if (!seen.byBall) return null;
+  const { state, scoring, people } = seen;
+  const { name, batter, bowler } = linesOf(view, seen);
+  const fine = scoring?.fine;
+  const order = state.orders?.[people.battingSide] ?? [];
+  const atCrease = batters(view, seen);
+  // Out in this innings, or in an earlier super over, which ends his part in every one after it.
+  const isOut = (id: string) => fine?.dismissed?.includes(id) === true || (state.superOver?.dismissed?.[people.battingSide] ?? []).includes(id);
+  const isRetired = (id: string) => fine?.retiredNotOut?.includes(id) === true;
+  const waiting = order.filter((id) => !atCrease.some((person) => person.id === id));
+  const groups = [
+    {
+      heading: t("kind.batting"),
+      people: [...atCrease, ...waiting.filter((id) => isRetired(id) && !isOut(id)).map((id) => ({ ...batter(id), figures: `${t("wicket.retired")} · ${batter(id).figures}` }))],
+    },
+    { heading: t("pad.cricket.sheet.retire.reason.out"), people: waiting.filter(isOut).map(batter) },
+    { heading: t("pad.cricket.phone.yetToBat"), people: waiting.filter((id) => !isOut(id) && !isRetired(id)).map((id): PhonePerson => ({ id, name: name(id), figures: "" })) },
+    {
+      heading: t("kind.bowling"),
+      people: (state.orders?.[people.bowlingSide] ?? []).filter((id) => id === people.bowler || fine?.bowlerBalls?.[id] !== undefined || fine?.bowlerRuns?.[id] !== undefined).map(bowler),
+    },
   ];
+  return groups.filter((group) => group.people.length > 0);
+}
+
+/** "Super over", or the number of the innings `shown`; null for the one to come. */
+function inningsName(state: Read["state"], shown: Read["scoring"], t: TFn): string {
+  const main = state.innings ?? [];
+  return state.superOver ? t("pad.cricket.context.superOver.label") : t("pad.cricket.phone.innings", { number: (shown === null ? main.length : main.indexOf(shown)) + 1 });
+}
+
+/**
+ * Who is needed before the next ball: the openers of an innings, then the bowler of each over. Who may be picked, and why
+ * somebody may not, is the desktop strip's (`buildContext`). With nobody left who may be picked it asks nothing, and the
+ * board's notice says why play has stopped.
+ */
+function question(view: PadHostView, seen: Read, t: TFn): PhoneQuestion | null {
+  const { state, cfg, scoring, people, byBall, bpo } = seen;
+  if (!byBall || view.sheetOpen === true) return null;
+  const slots = buildContext(view, t)?.slots ?? [];
+  const free = (id: string) => {
+    const slot = slots.find((s): s is ContextSlot & { candidates: string[] } => s.id === id && s.candidates !== undefined);
+    return (slot?.candidates ?? []).filter((person) => slot?.blocked?.[person] === undefined);
+  };
+  const innings = inningsName(state, scoring, t);
+  const inningsId = `${state.superOver ? "so" : "in"}${(state.superOver?.innings ?? state.innings ?? []).length + (scoring === null ? 1 : 0)}`;
+  const ends = [
+    ["striker", people.striker],
+    ["nonStriker", people.nonStriker],
+  ] as const;
+
+  if (people.striker === "" || people.nonStriker === "") {
+    // Once a ball is bowled the skin fills an end itself (the wicket's own sheet, or the next in the order in a super over).
+    if (scoring !== null) return null;
+    const preselect: Record<string, string> = {};
+    for (const [slot, id] of ends) if (id !== "") preselect[slot] = id;
+    for (const [slot, id] of ends) {
+      if (id !== "") continue;
+      const opener = free(slot).find((person) => !Object.values(preselect).includes(person));
+      if (opener === undefined) return null;
+      preselect[slot] = opener;
+    }
+    const side = view.entrantNames[people.battingSide] || t("scorepad.skin.cricket.scorebug.batting");
+    return { id: `${inningsId}-openers`, title: t("pad.cricket.phone.question.openers", { innings, side }), slots: ends.map(([slot]) => slot), preselect };
+  }
+
+  if (bowlerBlockReason(state, people, cfg) === null || free("bowler").length === 0) return null;
+  const done = nextOverNumber(scoring, bpo) - 1;
+  const title = done === 0 ? t("pad.cricket.phone.question.firstBowler", { innings }) : t("pad.cricket.phone.question.bowler", { over: done });
+  return { id: `${inningsId}-bowler-${done}`, title, slots: ["bowler"], preselect: {} };
+}
+
+/** Today's hand swap of the two ends (the strip's striker chip), as a row of its own. Tapped again it swaps them back. */
+function swapStrike(view: PadHostView, { state, scoring, byBall }: Read, t: TFn): PhoneBoardSpec["extraActions"] {
+  if (!byBall || (swapCandidates(scoring, "striker", state.phase) ?? []).length === 0) return [];
+  const personId = buildContext(view, t)?.slots.find(({ id }) => id === "striker")?.candidates?.[0];
+  return personId === undefined ? [] : [{ id: "swapStrike", label: t("pad.cricket.phone.swapStrike"), select: { slotId: "striker", personId } }];
+}
+
+/** Who won, in the words of the fixture list, and both scores on a line of their own. */
+function result(view: PadHostView, { state }: Read, t: TFn): string | null {
+  if (resolvePhase(view) !== "post") return null;
+  const names: Record<string, string> = {};
+  for (const side of ["home", "away"] as const) {
+    const [id, name] = [state.entrants?.[side], view.entrantNames[side]];
+    if (id !== undefined && name !== undefined) names[id] = name;
+  }
+  const said = [outcomeText(t, state.outcome, names, view.stageKind), summaryHeadline(view.summary)].filter((line) => line !== null);
+  return said.length === 0 ? null : said.join("\n");
 }
 
 /** Why no ball can be recorded, in the words of the desktop's context strip; else a free hit due. */
@@ -110,20 +217,23 @@ function notice(view: PadHostView, { state, scoring, live, byBall }: Read, t: TF
 
 function board(view: PadHostView, seen: Read, t: TFn): PhoneInningsBoard {
   const { state, cfg, scoring, people, live, bpo } = seen;
-  // Between innings the finished score stays until somebody is picked for the next one.
+  // Between innings the finished score stays until somebody is picked for the next one. Scored over by over nobody is, so the
+  // next one is on the board at once.
   const picked = [people.striker, people.nonStriker, people.bowler].some((id) => id !== "");
-  const shown = scoring ?? (picked ? null : currentInnings(state));
+  const shown = scoring ?? (picked || (live && !seen.byBall) ? null : currentInnings(state));
   const between = scoring === null && shown !== null;
   const { runs = 0, wickets = 0, legalBalls = 0 } = shown ?? {};
 
-  const main = state.innings ?? [];
-  const which = state.superOver ? t("pad.cricket.context.superOver.label") : t("pad.cricket.phone.innings", { number: (shown === null ? main.length : main.indexOf(shown)) + 1 });
+  const which = inningsName(state, shown, t);
   const rate = runRate(runs, legalBalls, bpo);
-  const target = live && !between ? chaseTarget(cfg, state) : null;
+  // An innings with no ball in it is not in the fold yet: the target is what the skin's own rule gives once it is, at 0 for 0.
+  const chasing = shown === null && !state.superOver ? { ...state, innings: [...(state.innings ?? []), { battingSide: people.battingSide, runs: 0 }] } : state;
+  const target = live && !between ? chaseTarget(cfg, chasing) : null;
+  const limit = shown === null ? (state.superOver ? bpo : state.quota) : shown.ballsLimit;
   const need = target === null ? 0 : target.value - runs;
   const lines = [rate === null ? which : `${which} · ${t("scorepad.skin.cricket.context.runRate")} ${rate.toFixed(1)}`];
   if (target !== null && need > 0) {
-    const balls = shown?.ballsLimit == null ? null : shown.ballsLimit - legalBalls;
+    const balls = limit == null ? null : limit - legalBalls;
     const chase =
       balls === null ? t("pad.cricket.phone.needToWin", { runs: need }) : balls === 1 ? t("pad.cricket.phone.needOneBall", { runs: need }) : t("pad.cricket.phone.need", { runs: need, balls });
     // First, so it is what stays readable when the two lines are joined and cut.
@@ -148,11 +258,11 @@ export function cricketPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | n
   const seen = read(view);
   return {
     board: board(view, seen, t),
-    rows: seen.byBall ? BALL_ROWS : seen.live ? OVER_ROWS : [LAST_ROW],
+    rows: seen.byBall ? BALL_ROWS : seen.live ? OVER_ROWS : [],
     undo: "key",
-    question: null,
-    result: null,
-    extraActions: [],
-    players: null,
+    question: question(view, seen, t),
+    result: result(view, seen, t),
+    extraActions: swapStrike(view, seen, t),
+    players: players(view, seen, t),
   };
 }

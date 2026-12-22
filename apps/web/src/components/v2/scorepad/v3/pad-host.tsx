@@ -3453,6 +3453,8 @@ export function PadHostV3(props: PadHostV3Props) {
           onAction={handleTileAction}
           onOpenSheet={handleOpenSheet}
           onSelect={selectContext}
+          context={contextSpec === null ? null : { spec: contextSpec, pool: combinedPool(squads) }}
+          personNames={personNames}
           above={rulesBanner || clockBar ? <>{rulesBanner}{clockBar}</> : null}
           ending={endingPrompt === null ? null : { title: t("pad.ending.title", { side: sideNameOf(props.entrantNames, endingPrompt.side, t) }), body: endingBody, answerable: endingPrompt.canRecord || endingPrompt.canVoid }}
           choice={choiceSpec === null || !choiceBody ? null : { title: choiceSpec.title, body: choiceBody }}

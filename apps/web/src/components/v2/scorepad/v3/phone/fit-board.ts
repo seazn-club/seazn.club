@@ -3,7 +3,7 @@
 // What the innings board and the keys under it look like at each screen height. A phone in a browser is short: 664px for a 390
 // wide one, 460 for the smallest. The pad must fit without scrolling, so it gives things up in a fixed order and only as far as
 // it must: the gaps, the lines joined, the strip, the big score, the last-tap line, and only then the keys. The order is the
-// phone app's (`cricketBoardFit.ts` in seazn.club.capture): each step takes away less of what the scorer needs than the next.
+// phone app's board fit: each step takes away less of what the scorer needs than the next.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { PhoneRow } from "./types";
 
@@ -83,24 +83,30 @@ export function keyVariables({ gap, keys }: BoardFit): CSSProperties {
 }
 
 /**
- * The height to fit, read off `probe`: an empty box that fills everything under the bar except the bottom safe area. `above` is
- * whatever else stands over the board (corrected rules, a clock) and is taken off. Null until measured; the first reading is in
- * a layout effect, so it is on screen from the first paint and nothing jumps.
+ * The height to fit, read off `probe`: an empty box that fills everything under the bar except the bottom safe area. Whatever
+ * else shares that space with the board is taken off: `above`, over it (corrected rules, a clock), and `result`, under it. Null
+ * until measured; the first reading is in a layout effect, so it is on screen from the first paint and nothing jumps.
  */
-export function useUsableHeight(hasAbove: boolean): { height: number | null; probe: RefObject<HTMLDivElement | null>; above: RefObject<HTMLDivElement | null> } {
+export function useUsableHeight(has: { above: boolean; result: boolean }): {
+  height: number | null;
+  probe: RefObject<HTMLDivElement | null>;
+  above: RefObject<HTMLDivElement | null>;
+  result: RefObject<HTMLParagraphElement | null>;
+} {
   const probe = useRef<HTMLDivElement>(null);
   const above = useRef<HTMLDivElement>(null);
+  const result = useRef<HTMLParagraphElement>(null);
   const [height, setHeight] = useState<number | null>(null);
   useLayoutEffect(() => {
     const box = probe.current;
     if (box === null) return;
-    const over = hasAbove ? above.current : null;
-    const measure = () => setHeight(BAR + Math.floor(box.getBoundingClientRect().height) - (over?.offsetHeight ?? 0));
+    const others = [has.above ? above.current : null, has.result ? result.current : null].filter((part) => part !== null);
+    const measure = () => setHeight(BAR + Math.floor(box.getBoundingClientRect().height) - others.reduce((sum, part) => sum + part.offsetHeight, 0));
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(box);
-    if (over !== null) watch.observe(over);
+    for (const part of others) watch.observe(part);
     return () => watch.disconnect();
-  }, [hasAbove]);
-  return { height, probe, above };
+  }, [has.above, has.result]);
+  return { height, probe, above, result };
 }

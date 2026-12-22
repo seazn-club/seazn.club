@@ -247,6 +247,11 @@ interface CricketStateShape {
    *  addition here already follows. */
   battingFirst?: "home" | "away";
   followOnEnforced?: boolean;
+  /** Read by the phone pad only (`cricket-phone.ts`): the balls the next innings of the match will have (null when it has no
+   *  limit), and, once the match is decided, its outcome with the entrant ids that name its winner. */
+  quota?: number | null;
+  outcome?: unknown;
+  entrants?: { home: string; away: string };
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

@@ -211,7 +211,7 @@ describe("the keys", () => {
     expect(ids(viewOf(T20, [START], {}, NO_PLAYERS))).toEqual(only);
   });
 
-  it("a finished match has no scoring key", () => {
-    expect(keysOf(viewOf(T20, [START, TOTAL(150, 120), TOTAL(90, 120)])).keys.map(({ id }) => id)).toEqual(["undo", "more"]);
+  it("a finished match has no key: Undo is on the last-tap line and More in the Match menu", () => {
+    expect(keysOf(viewOf(T20, [START, TOTAL(150, 120), TOTAL(90, 120)])).keys).toEqual([]);
   });
 });
