@@ -15,34 +15,17 @@ import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { apiV1 } from "@/lib/client-v1";
 import { routes } from "@/lib/routes";
-import { startCompetitionReasonText, type StartReason } from "@/components/v2/start-competition-reason";
-
-type Outcome = "ready" | "started" | "blocked" | "already_started" | "failed";
-
-interface DivisionOutcome {
-  division_id: string;
-  name: string;
-  slug: string;
-  outcome: Outcome;
-  reason?: StartReason;
-}
-
-interface Preview {
-  ready: number;
-  divisions: DivisionOutcome[];
-}
-
-interface Result {
-  started: number;
-  divisions: DivisionOutcome[];
-}
-
-type Phase =
-  | { kind: "closed" }
-  | { kind: "loading" }
-  | { kind: "loadFailed" }
-  | { kind: "preview"; preview: Preview; starting: boolean; error: boolean }
-  | { kind: "done"; result: Result };
+import { startCompetitionReasonText } from "@/components/v2/start-competition-reason";
+import {
+  closeAsked,
+  startAnswered,
+  startFailed,
+  type DivisionOutcome,
+  type Outcome,
+  type Phase,
+  type Preview,
+  type Result,
+} from "@/components/v2/start-competition-phase";
 
 /** Ready (or started) first, then the ones that did not start, then the ones already running: what the organiser acts on leads. */
 const ORDER: Record<Outcome, number> = { ready: 0, started: 0, blocked: 1, failed: 1, already_started: 2 };
@@ -92,15 +75,18 @@ export function StartCompetitionBanner({
     setPhase({ kind: "preview", preview, starting: true, error: false });
     try {
       const result = await apiV1<Result>(`/api/v1/competitions/${competitionId}/start`, { method: "POST" });
-      setPhase({ kind: "done", result });
+      setPhase((p) => startAnswered(p, result));
     } catch {
-      setPhase({ kind: "preview", preview, starting: false, error: true });
+      setPhase((p) => startFailed(p));
     }
   }
 
   function close() {
+    const next = closeAsked(phase);
+    // Escape or the backdrop while the start is in flight: the dialog stays (start-competition-phase.ts).
+    if (next === phase) return;
     const landed = phase.kind === "done";
-    setPhase({ kind: "closed" });
+    setPhase(next);
     // The page's own counts (this banner, the division pills) are server-read: read them again once something started.
     if (landed) router.refresh();
   }
