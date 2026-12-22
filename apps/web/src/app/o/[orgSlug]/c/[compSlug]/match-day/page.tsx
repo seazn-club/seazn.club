@@ -34,6 +34,8 @@ import { streamCostsFor } from "@/server/stream-costs";
 import { matchDayForReader } from "@/lib/match-day/view";
 import { matchDayScoreDict } from "@/lib/match-day/score-dict";
 import { frozenNamesFor, NO_FROZEN_NAMES } from "@/lib/match-day/frozen-names";
+import { StartCompetitionBanner } from "@/components/v2/start-competition";
+import { unstartedDivisionsOffered } from "@/lib/start-competition";
 
 export default async function MatchDayPage({
   params,
@@ -95,8 +97,18 @@ export default async function MatchDayPage({
     competition.frozen === true && page.canEdit
       ? frozenNamesFor(await listFrozenCompetitions(page.auth).catch(() => []), id)
       : NO_FROZEN_NAMES;
+  // Start competition (owner-approved 2026-12-22): a slim banner above the day while any division has not started, for the
+  // organiser who may start them - the competition page's rule (`unstartedDivisionsOffered`), off the divisions read above.
+  const unstarted = unstartedDivisionsOffered({
+    canEdit: page.canEdit,
+    competitionStatus: competition.status,
+    divisionStatuses: divisions.map((d) => d.status),
+  });
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 md:py-8">
+      {unstarted > 0 && (
+        <StartCompetitionBanner className="mb-4" competitionId={id} orgSlug={orgSlug} compSlug={page.competition.slug} unstarted={unstarted} />
+      )}
       <MatchDayShell
         competitionId={id}
         competitionName={page.competition.name}
