@@ -289,10 +289,8 @@ const DATE_OPTS: Intl.DateTimeFormatOptions = {
  * zone is UTC and never the competition's — travels as the imported `UTC`
  * constant rather than as a repeated string literal.
  *
- * An end date with no start date falls to `datesFrom` on the END date, because
- * the alternative is saying nothing at all about a competition that does carry
- * a date. The schema permits the pair (`HubInfo` nulls both independently) and
- * no builder emits it today.
+ * An end date with no start date prints the bare date: the wizard asks for an
+ * end date only, and "From 22 December" would say the opposite of what it means.
  */
 function datesCopy(
   dict: PublicDict,
@@ -304,8 +302,8 @@ function datesCopy(
   const from = startsOn ? fmtPublicDate(locale, UTC, startsOn, DATE_OPTS) : "";
   const to = endsOn ? fmtPublicDate(locale, UTC, endsOn, DATE_OPTS) : "";
   if (from && to) return t(dict, "landing.status.dates", { from, to });
-  if (from || to) return t(dict, "landing.status.datesFrom", { from: from || to });
-  return null;
+  if (from) return t(dict, "landing.status.datesFrom", { from });
+  return to || null;
 }
 
 /**

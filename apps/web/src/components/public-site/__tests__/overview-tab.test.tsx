@@ -348,6 +348,17 @@ describe("OverviewTab — the status line", () => {
     expect(h).not.toContain("–"); // positive pair for the range test above
   });
 
+  it("DATES, end only: the bare date, never \"From\" the day it ends", () => {
+    const h = render(
+      hubDoc({
+        divisions: [division("premier")],
+        info: info({ startsOn: null, endsOn: "2026-09-20" }),
+      }),
+    );
+    expect(h).toContain("20 September 2026");
+    expect(h).not.toContain("From 20 September 2026");
+  });
+
   it("DATES with NEITHER date: the status line is ABSENT, not a blank paragraph", () => {
     // The one rung with nothing to say. `landing.status.empty` would be a lie —
     // this competition HAS divisions — and an empty `<p>` is the "content that
