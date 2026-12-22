@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
 import { seedBoardgameSport } from "@/server/usecases/__tests__/_external-play-seed";
 import { afterMonthEnd, beforeMonthEnd, buyPass, held, hoursAgo, passRowFigure, passStopsAt, seaznRows } from "@/server/usecases/__tests__/_event-pass-credits-rig";
-import { deleteDivision } from "@/server/usecases/divisions";
+import { archiveDivision, deleteDivision, divisionPackageRefund } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { onlinePackageQuote, packageRefundPreview, payOnlinePackage } from "@/server/usecases/online-package";
 import { refundForPackage } from "@/server/usecases/online-package/ledger";
@@ -164,6 +164,30 @@ describe.skipIf(!HAS_DB)("a package whose pass has ended since", () => {
     expect(await packageRefundPreview(r.orgId, r.divisionId)).toEqual({ back: 16, forfeited: 0 });
     await deleteDivision(r.o.auth, r.divisionId);
     expect(await held("seazn", r.orgId)).toEqual({ monthly: 1, [key(r.compId)]: 10, pack: 6 });
+  });
+
+  it("a started division, which can only be deleted 30 days after it is archived: the pass's credits are promised only while the pass lasts that long", async () => {
+    const days = (n: number) => hoursAgo(-24 * n);
+    const r = await rig({ monthly: 0, pack: 6, passEnds: days(60) });
+    await pay(r.o, r.divisionId, 128, true); // 10 of the pass, 6 bought
+    const p = await liveOf(r.divisionId);
+    await sql`update divisions set status = 'active' where id = ${r.divisionId}`;
+    expect(await divisionPackageRefund(r.o.auth, r.divisionId), "the pass ends in 60 days").toEqual({ back: 16, forfeited: 0, onDelete: false });
+    await passStopsAt(r.compId, days(10));
+    expect(await packageRefundPreview(r.orgId, r.divisionId), "premise: today the pass still takes its credits back").toEqual({ back: 16, forfeited: 0 });
+    const shown = { back: 6, forfeited: 10, onDelete: false };
+    expect(await divisionPackageRefund(r.o.auth, r.divisionId), "the pass ends in 10 days").toEqual(shown);
+    // Archived already: the wait is what is left of ITS 30 days, and the pass outlasts 5 of them.
+    await archiveDivision(r.o.auth, r.divisionId);
+    await sql`update divisions set archived_at = now() - interval '25 days' where id = ${r.divisionId}`;
+    expect(await divisionPackageRefund(r.o.auth, r.divisionId), "archived 25 days ago").toEqual({ back: 16, forfeited: 0, onDelete: false });
+
+    // Archived today instead, and the 30 days pass: the pass has ended.
+    await passStopsAt(r.compId, hoursAgo(1));
+    await sql`update divisions set archived_at = now() - interval '31 days' where id = ${r.divisionId}`;
+    await deleteDivision(r.o.auth, r.divisionId);
+    expect(await held("seazn", r.orgId), "the figure shown for the pass that ends first").toEqual({ pack: shown.back });
+    await expectBooks(p.id, "refunded");
   });
 
   it("a credit of a refunded pass does not go into the pass that was bought after it", async () => {

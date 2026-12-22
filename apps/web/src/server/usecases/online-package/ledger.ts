@@ -22,7 +22,8 @@ import "server-only";
 //  * ONE CLOCK, the database's. Every ledger row is dated by its transaction's `now()`, so "this month" is that same
 //    `now()`, read inside the transaction — for the rollover a debit runs, and for the split of what a package can give
 //    back. No function here takes a clock from its caller: a caller-supplied month could make last month's included
-//    credits read as this month's and return them.
+//    credits read as this month's and return them. (`returnableLater` takes a LATER moment, for a figure on a screen: it can only
+//    take credits away from today's split, and no writer reads it.)
 //  * The money lock: the caller holds it (lock order §7.3: the `division:` lock, then `lockOrg`, then the package row
 //    `for update`). Both writers take `lockOrg` themselves too — the debit as its first statement, the return right after
 //    checking its counts: an advisory lock is re-entrant within a transaction, so that never waits on the caller's own
@@ -164,6 +165,21 @@ async function returnableAt(tx: Tx, a: { orgId: string; packageId: string }, now
  *  row's UTC date, never `date_trunc` in the session time zone (#292). Under the caller's money lock. */
 export async function returnableFor(tx: Tx, a: { orgId: string; packageId: string }): Promise<Returnable> {
   return returnableAt(tx, a, await transactionNow(tx));
+}
+
+/** What the package can be counted on to give back at `at`, the moment an archived division can first be deleted (spec §11), read now for the
+ *  archive dialog. Never for a return: the writers read `returnableFor`. Today's split, less what runs out in the wait: a pass's credits when
+ *  the pass is over by `at`, and every included credit. The wait is 30 days, so an included credit could outlast it only when it was spent on
+ *  the first day of a 31-day month, and then for hours: not a promise to make. Once `at` has come, this is today's split. */
+export async function returnableLater(tx: Tx, a: { orgId: string; packageId: string }, at: Date): Promise<Returnable> {
+  const today = await returnableFor(tx, a);
+  if (at.getTime() <= (await transactionNow(tx)).getTime()) return today;
+  return {
+    pack: today.pack,
+    monthlyThisMonth: 0,
+    monthlyExpired: today.monthlyThisMonth + today.monthlyExpired,
+    passes: today.passes.map((p) => (p.endsAt !== null && p.endsAt.getTime() > at.getTime() ? p : { ...p, endsAt: null })),
+  };
 }
 
 function assertCount(n: number, what: string, min: 0 | 1): void {

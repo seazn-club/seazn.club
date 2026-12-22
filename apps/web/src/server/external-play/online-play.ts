@@ -1,5 +1,6 @@
 import "server-only";
 import { HttpError } from "@/lib/errors";
+import { ONLINE_PLAY_LOCKED_CODE } from "@/lib/online-chess";
 
 /** The most entrants one online chess division holds, on every plan (owner ruling 2026-11-21). Declared in lib/online-chess.ts (client-safe,
  *  so the islands that say the refusal read the same number) and re-exported here beside the predicate it applies to: the cap binds a
@@ -60,7 +61,7 @@ export function assertOnlinePlayUnchanged(stored: { sport_key: string; config: u
   throw new HttpError(
     422,
     "A chess division stays online or over the board once it is created. To play the other way, create a new division.",
-    "ONLINE_PLAY_LOCKED",
+    ONLINE_PLAY_LOCKED_CODE,
   );
 }
 

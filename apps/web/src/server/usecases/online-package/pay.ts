@@ -278,7 +278,7 @@ export async function payOnlinePackage(auth: AuthCtx, divisionId: string, input:
   if (!division || division.org_id !== auth.orgId.toLowerCase()) throw new HttpError(404, "division not found");
 
   // Before the transaction: the plan cap, the plan's monthly rate, the catalogue's price rate, the flag and the billing freeze (all pooled reads). Whether
-  // the division plays online is asked once, INSIDE, under the division lock: a save switching it off takes the same lock.
+  // the division plays online is asked once, INSIDE, under the division lock.
   const orgId = division.org_id;
   const planCap = await getLimit(orgId, "entrants.per_division.max", division.competition_id);
   const rate = await streamMonthlyRate(orgId);

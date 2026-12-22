@@ -1,8 +1,8 @@
 // The danger zone's Online Chess read (spec 2026-11-23-online-chess-credits-design.md §11; final review m2 and Q7):
-// `divisionPackageRefund` says what a refund of the division's paid, unfrozen package gives back and gives up NOW, and whether a
-// DELETE would take it. The delete dialog shows the first; once the division has started, delete is refused and archive holds the
-// package, so the archive copy says the credits come back when the archived division is deleted, 30 days on — and this file drives
-// that promise through the real doors. A PAID package a round has frozen reads as `{ frozen: true }` - no figure, only the fact, so the dialogs
+// `divisionPackageRefund` says what a refund of the division's paid, unfrozen package gives back and gives up, and whether a
+// DELETE would take it now. Where it would, the figure is today's and the delete dialog shows it. Once the division has started, delete
+// is refused and archive holds the package, so the figure is what is left when the archived division can be deleted, 30 days on: the
+// month's included credits have gone by then (Task 5 fix round 1). This file drives that promise through the real doors. A PAID package a round has frozen reads as `{ frozen: true }` - no figure, only the fact, so the dialogs
 // can say it is not refunded (Task 15 fix round 2, owner). REAL doors against a REAL database (skipped without DATABASE_URL).
 //
 // Expected numbers: the Global Constraints' price table (`gcPrice`), over buckets the case put there; and, for each case, the
@@ -149,6 +149,51 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
     expect(await packageById(p.id)).toMatchObject({ credits_refunded: figureOf(shown).back, credits_forfeited: 0 });
   });
 
+  it("started, part monthly and part bought: only the bought credits are promised, and that is what the delete gives back once the month has turned", async () => {
+    const price = gcPrice(32);
+    const o = await moneyOrg(20, 1);
+    const d = await ocDivision(o, await ocCompetition(o));
+    await pay(o, d.id, 32);
+    expect(await balance(o.orgId), "premise: 1 monthly credit and the rest bought were drawn").toMatchObject({ monthly: 0, pack: 20 - (price - 1) });
+    // The pair: in setup a delete works now, in the month of the payment, and everything comes back.
+    expect(await divisionPackageRefund(o.auth, d.id), "in setup").toEqual({ back: price, forfeited: 0, onDelete: true });
+    await sql`update divisions set status = 'active' where id = ${d.id}`;
+    const shown = await divisionPackageRefund(o.auth, d.id);
+    expect(shown, "started").toEqual({ back: price - 1, forfeited: 1, onDelete: false });
+
+    const p = await liveOf(d.id);
+    await archiveDivision(o.auth, d.id);
+    expect(await divisionPackageRefund(o.auth, d.id), "archived today: the same wait").toEqual(shown);
+    // The wait passes: the archive is 31 days old and the payment is last month's.
+    await backdateOrgLedger(o.orgId);
+    await sql`update divisions set archived_at = now() - interval '31 days' where id = ${d.id}`;
+    expect(await divisionPackageRefund(o.auth, d.id), "the wait is over").toEqual(shown);
+    const { pack } = await balance(o.orgId);
+    await deleteDivision(o.auth, d.id);
+    expect((await balance(o.orgId)).pack, "the delete gave back exactly the figure shown").toBe(pack + figureOf(shown).back);
+    expect(await packageById(p.id)).toMatchObject({ credits_refunded: figureOf(shown).back, credits_forfeited: figureOf(shown).forfeited });
+  });
+
+  it("started, all monthly: nothing is promised, and nothing comes back from the delete", async () => {
+    const price = gcPrice(16);
+    const o = await moneyOrg(5, price);
+    const d = await ocDivision(o, await ocCompetition(o));
+    await pay(o, d.id, 16);
+    expect(await balance(o.orgId), "premise: monthly credits only were drawn").toMatchObject({ monthly: 0, pack: 5 });
+    await sql`update divisions set status = 'active' where id = ${d.id}`;
+    const shown = await divisionPackageRefund(o.auth, d.id);
+    expect(shown).toEqual({ back: 0, forfeited: price, onDelete: false });
+
+    const p = await liveOf(d.id);
+    await archiveDivision(o.auth, d.id);
+    await backdateOrgLedger(o.orgId);
+    await sql`update divisions set archived_at = now() - interval '31 days' where id = ${d.id}`;
+    const before = await balance(o.orgId);
+    await deleteDivision(o.auth, d.id);
+    expect(await balance(o.orgId), "no credit came back").toEqual(before);
+    expect(await packageById(p.id)).toMatchObject({ credits_refunded: 0, credits_forfeited: price });
+  });
+
   it("this month's included credits come back; an earlier month's included credits are the figure that does not", async () => {
     // This month: 1 included credit left and 20 bought, so a 32 draws 1 included and the rest bought (monthly first).
     const price = gcPrice(32);
@@ -192,9 +237,10 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
 describe.skipIf(!HAS_DB)("the dialogs, rendered from the read (fix round 2): what the organiser is told, per package state", () => {
   const en = uiEn as Record<string, string>;
   const credits = (base: string, n: number) => en[`${base}.${n === 1 ? "one" : "other"}`]!.replaceAll("{count}", String(n));
-  /** Every money sentence the danger zone can say, as fragments (the count-free head of each plural). */
+  /** Every money sentence the danger zone can say, as fragments (the count-free head of each plural, or its tail where the count leads). */
   const MONEY = [en["danger.refundedLabel"]!, en["danger.onlineFrozen"]!, ...["one", "other"].flatMap((f) => [
     en[`danger.onlineRefund.${f}`]!.split("{count}")[0]!, en[`danger.archiveOnline.${f}`]!.split("{count}")[0]!,
+    en[`danger.archiveOnlineLost.${f}`]!.split("{count}")[1]!, en[`danger.archiveOnlineNone.${f}`]!.split("{count}")[1]!,
   ])];
   const zone = (o: Org, divisionId: string, packageRefund: DivisionPackageRefund | null) =>
     renderIsland(DivisionDangerZone, { divisionId, divisionName: "Open", orgSlug: o.orgId, compSlug: "c", createdAt: "2026-12-14T09:30:15.000Z", packageRefund });
@@ -231,6 +277,31 @@ describe.skipIf(!HAS_DB)("the dialogs, rendered from the read (fix round 2): wha
     const p = body(z, "danger.archiveConfirm");
     expect(p).toContain(en["danger.suggestArchive"]);
     expect(p.indexOf(credits("danger.archiveOnline", back)), "the money line follows the results sentence").toBeGreaterThan(p.indexOf(en["danger.suggestArchive"]!));
+  });
+
+  it("started, the month's credits in the payment: the archive dialog and the pivot say how many come back and how many do not; all monthly, that none do", async () => {
+    const price = { part: gcPrice(32), all: gcPrice(16) };
+    // The harness joins text nodes with a space of its own: runs of spaces read as one, as they do on the page.
+    const archive = (z: Zone) => body(z, "danger.archiveConfirm").replace(/\s+/g, " ");
+    const cases = [
+      { size: 32, monthly: 1, want: `${credits("danger.archiveOnline", price.part - 1)} ${credits("danger.archiveOnlineLost", 1)}`, not: credits("danger.archiveOnlineNone", 1) },
+      { size: 16, monthly: price.all, want: credits("danger.archiveOnlineNone", price.all), not: "can still come back" },
+    ] as const;
+    let checked = 0;
+    for (const c of cases) {
+      const o = await moneyOrg(20, c.monthly);
+      const d = await ocDivision(o, await ocCompetition(o));
+      await pay(o, d.id, c.size);
+      await sql`update divisions set status = 'active' where id = ${d.id}`;
+      const z = zone(o, d.id, await divisionPackageRefund(o.auth, d.id));
+      for (const f of MONEY) expect(body(z, "danger.deleteConfirm"), `${c.size}, delete: ${f}`).not.toContain(f);
+      expect(archive(z), `${c.size}, archive`).toContain(c.want);
+      await pivot(z, o, d.id);
+      expect(archive(z), `${c.size}, the pivot`).toContain(c.want);
+      expect(archive(z), `${c.size}, the pivot`).not.toContain(c.not);
+      checked += 1;
+    }
+    expect(checked, "part monthly, all monthly").toBe(2);
   });
 
   it("paid and frozen (a round has opened): the delete dialog, the archive dialog and the pivot say it is not refunded, and nothing else about money", async () => {

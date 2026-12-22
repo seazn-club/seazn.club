@@ -7,7 +7,8 @@
 //     so the archive dialog says what does give the credits back: deleting the division, which an archived one can be after
 //     30 days (danger-zone-refund.test.ts drives that sequence). Fix round 2 (owner): that money line LEADS WITH ITS REASON (no round has
 //     opened yet) and is its own paragraph, apart from the refused delete's sentence about results, so it does not read as a
-//     refund promised in the middle of an event.
+//     refund promised in the middle of an event. The server's figure for a started division is what is left after that wait, so the line
+//     also says how many credits do not come back (this month's, an ended Event Pass's), and says plainly when none do (Task 5 fix round 1).
 //   - A paid package a round has FROZEN is never refunded (P7): both dialogs say so, in one sentence of its own (fix round 2).
 //   - No package, or an unpaid one: no money line at all.
 //
@@ -84,6 +85,7 @@ function paragraphsOf(h: ReturnType<typeof mount>, confirmKey: "danger.deleteCon
 /** The refund-line fragments that must NOT appear when there is no refund to talk about. */
 const ONLINE_FRAGMENTS = () => [en["danger.refundedLabel"]!, en["danger.onlineFrozen"]!, ...["one", "other"].flatMap((f) => [
   en[`danger.onlineRefund.${f}`]!.split("{count}")[0]!, en[`danger.archiveOnline.${f}`]!.split("{count}")[0]!,
+  en[`danger.archiveOnlineLost.${f}`]!.split("{count}")[1]!, en[`danger.archiveOnlineNone.${f}`]!.split("{count}")[1]!,
 ])];
 
 /** Press Delete's confirm and let the refused DELETE land (a 409 DIVISION_HAS_RESULTS: the division has started). */
@@ -144,6 +146,31 @@ describe("archive keeps the package: the copy says deleting the division is what
     expect(archiveBody(h)).toContain(plural("danger.archiveOnline", 8));
     // A started division too: archive is its only other way out.
     expect(archiveBody(mount({ back: 2, forfeited: 1, onDelete: false }))).toContain(plural("danger.archiveOnline", 2));
+  });
+
+  it("started: the line says how many come back after the wait and how many do not, one and several, in one paragraph", () => {
+    let checked = 0;
+    for (const [back, forfeited] of [[6, 2], [1, 1], [2, 5]] as const) {
+      const paras = paragraphsOf(mount({ back, forfeited, onDelete: false }), "danger.archiveConfirm");
+      const line = `${plural("danger.archiveOnline", back)} ${plural("danger.archiveOnlineLost", forfeited)}`;
+      // The harness joins text nodes with a space of its own: runs of spaces read as one, as they do on the page.
+      expect(paras.filter((p) => p.replace(/\s+/g, " ") === line), `${back} back, ${forfeited} not`).toHaveLength(1);
+      checked += 1;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("started, and nothing survives the wait: the line says that none come back, never that 0 can", async () => {
+    let checked = 0;
+    for (const forfeited of [1, 4]) {
+      const h = mount({ back: 0, forfeited, onDelete: false });
+      const line = plural("danger.archiveOnlineNone", forfeited);
+      expect(paragraphsOf(h, "danger.archiveConfirm"), `${forfeited}`).toEqual([en["danger.archiveBody"], line]);
+      await refusedDelete(h);
+      expect(paragraphsOf(h, "danger.archiveConfirm"), `${forfeited}, the pivot`).toEqual([en["danger.suggestArchive"], en["danger.archiveBody"], line]);
+      checked += 1;
+    }
+    expect(checked, "one credit, several").toBe(2);
   });
 
   it("nothing to get back: the archive copy is the generic one", () => {
@@ -212,6 +239,19 @@ describe("the money lines name the product, in every locale", () => {
         expect(copy, `${locale} ${key} carries the count`).toContain("{count}");
         checked += 1;
       }
+      // What does not survive the wait: both sentences carry the count and name the two kinds of credit that run out.
+      for (const key of ["danger.archiveOnlineLost.one", "danger.archiveOnlineLost.other", "danger.archiveOnlineNone.one", "danger.archiveOnlineNone.other"]) {
+        const copy = dict[key];
+        expect(copy, `${locale} ${key}`).toBeTypeOf("string");
+        expect(copy, `${locale} ${key} carries the count`).toContain("{count}");
+        expect(copy, `${locale} ${key} names monthly credits`).toContain(({ en: "monthly credits", es: "créditos mensuales", fr: "crédits mensuels", nl: "maandelijkse credits" } as Record<string, string>)[locale]!);
+        expect(copy, `${locale} ${key} names the Event Pass`).toContain(locale === "es" ? "pase de evento" : "Event Pass");
+        if (key.startsWith("danger.archiveOnlineNone")) {
+          expect(copy, `${locale} ${key} names "${game}"`).toContain(game);
+          expect(copy, `${locale} ${key} says how long an archived division waits`).toContain(PURGE_DAYS);
+        }
+        checked += 1;
+      }
       // The frozen line names the product it is about, in this locale's words, and promises no count.
       const frozen = dict["danger.onlineFrozen"];
       expect(frozen, `${locale} danger.onlineFrozen`).toBeTypeOf("string");
@@ -223,7 +263,7 @@ describe("the money lines name the product, in every locale", () => {
       expect(frozen.toLowerCase(), `${locale} danger.onlineFrozen says a round opened`).toContain(({ en: "round", es: "ronda", fr: "ronde", nl: "ronde" } as Record<string, string>)[locale]!);
       checked += 1;
     }
-    expect(checked, "4 locales x (2 keys + the frozen line)").toBe(12);
+    expect(checked, "4 locales x (2 keys + the 4 of the wait + the frozen line)").toBe(28);
   });
 
   // P8/P20: the package is paid and frozen at the first ONLINE open, whatever its number - round 1 may be scored by hand and round 2 opened

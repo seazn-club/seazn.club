@@ -5,6 +5,9 @@ import { CHESS_SPORT_KEY } from "@/lib/chess-individual-only-rule";
 /** The refusal every server-side start gate answers with while the club is not offered online chess (403). */
 export const ONLINE_CHESS_DISABLED_CODE = "ONLINE_CHESS_DISABLED";
 
+/** The refusal a save answers (422) when it names the other type: a chess division stays online or over the board once it is created. */
+export const ONLINE_PLAY_LOCKED_CODE = "ONLINE_PLAY_LOCKED";
+
 export {
   ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION,
   ONLINE_DIVISION_FULL,

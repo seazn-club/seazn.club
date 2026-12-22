@@ -40,7 +40,7 @@ import { countOnlineHeld } from "@/server/external-play/online-entrant-cap";
 import type { CreditHoldings } from "@/server/usecases/event-pass/credits";
 import { projectMonthlyRollDelta, streamHoldings, streamMonthlyRate } from "@/server/usecases/stream-credits";
 import { CAMERA_CHOICE_ON } from "@/server/usecases/division-camera-policy";
-import { planDebit, planReturn, returnableFor, splitOf, transactionNow } from "./ledger";
+import { planDebit, planReturn, returnableFor, returnableLater, splitOf, transactionNow } from "./ledger";
 import { OnlinePriceUnreadError, readOnlineRate } from "./rate";
 import { countedRounds, derivedCameras, livePackage } from "./read";
 import type { BucketSplit, PackageFacts, PackageRow, ReturnPlan } from "./types";
@@ -140,9 +140,11 @@ async function projectedHoldings(tx: Tx, orgId: string, rate: number, now: Date)
 
 /** What a move down returns, from the package's OWN ledger rows (spec §7.4), in `planReturn`'s order. The row's `credits_forfeited` is netted out of the earlier months
  *  first: the ledger keeps the consume rows of credits a previous move down already forfeited, and they are not forfeited twice.
- *  A row that has forfeited more than the ledger shows expired is refused by name (no forfeit can come from this month's credits). */
-export async function backFor(tx: Tx, row: PackageRow, credits: number): Promise<ReturnPlan> {
-  const can = await returnableFor(tx, { orgId: row.orgId, packageId: row.id });
+ *  A row that has forfeited more than the ledger shows expired is refused by name (no forfeit can come from this month's credits).
+ *  `at`, a later moment, asks what would be left of it then (`returnableLater`): for a figure on a screen, never for a return. */
+export async function backFor(tx: Tx, row: PackageRow, credits: number, at?: Date): Promise<ReturnPlan> {
+  const of = { orgId: row.orgId, packageId: row.id };
+  const can = at === undefined ? await returnableFor(tx, of) : await returnableLater(tx, of, at);
   if (row.creditsForfeited > can.monthlyExpired) {
     throw new HttpError(
       500,
@@ -150,7 +152,7 @@ export async function backFor(tx: Tx, row: PackageRow, credits: number): Promise
       "online_package_forfeited_exceeds_expired",
     );
   }
-  return planReturn({ ...can, monthlyExpired: can.monthlyExpired - row.creditsForfeited }, credits, await transactionNow(tx));
+  return planReturn({ ...can, monthlyExpired: can.monthlyExpired - row.creditsForfeited }, credits, at ?? (await transactionNow(tx)));
 }
 
 /** The quote for `size`, under the caller's transaction (and, for a writer, its locks: the `division:` lock, the org money lock

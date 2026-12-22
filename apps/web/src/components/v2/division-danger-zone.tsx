@@ -10,8 +10,10 @@
 // 30 days, the only way once it has started), off the server's own figure, led
 // by WHY it can still come back (no round has opened) and in a paragraph of its
 // own (Task 15 fix round 2, owner: read inside the refused delete's results
-// sentence it promised a refund mid-event). A paid package a round has frozen is
-// never refunded, and both dialogs say so.
+// sentence it promised a refund mid-event). Monthly credits run out in those 30
+// days, so a started division's line also says how many do not come back, or
+// that none do. A paid package a round has frozen is never refunded, and both
+// dialogs say so.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
@@ -52,9 +54,10 @@ interface Props {
   /**
    * The division's paid Online Chess package, as the SERVER reads its refund
    * (`divisionPackageRefund`, the refund's own split — never worked out here):
-   * unfrozen, the credits that come back, the included credits of an earlier
-   * month that do not, and whether a delete would take it (`onDelete`: false
-   * once the division has started, when the delete is refused); frozen (a round
+   * unfrozen, the credits that come back, the ones that have run out and do
+   * not, and whether a delete would take it now (`onDelete`: false once the
+   * division has started, when the delete is refused and the figure is what is
+   * left when the archived division can be deleted); frozen (a round
    * has opened), `{ frozen: true }` and no figure — it is never refunded (P7).
    * Null or absent: no money was paid (none, unpaid), and no money line shows.
    */
@@ -78,8 +81,9 @@ export function DivisionDangerZone({
   const frozen = packageRefund?.frozen === true;
   const refund = packageRefund !== null && packageRefund.frozen !== true ? packageRefund : null;
   // Archive holds the package (§11), so wherever archive is offered and credits would come back, the organiser is told the
-  // door that gives them back. Nothing to get back (every credit has expired) is nothing to say.
+  // door that gives them back - and, where that door only opens after the wait, the credits that will have run out by then.
   const archiveHolds = refund !== null && refund.back > 0 ? refund.back : null;
+  const lostInTheWait = refund !== null && !refund.onDelete ? refund.forfeited : 0;
   const router = useRouter();
   const [dialog, setDialog] = useState<"none" | "delete" | "archive">("none");
   const [busy, setBusy] = useState(false);
@@ -223,6 +227,12 @@ export function DivisionDangerZone({
         {archiveHolds !== null && (
           <p data-online-archive-hint className="rounded-md bg-amber-50 px-3 py-2 text-amber-700">
             {plural("danger.archiveOnline", archiveHolds, { count: archiveHolds })}
+            {lostInTheWait > 0 && <> {plural("danger.archiveOnlineLost", lostInTheWait, { count: lostInTheWait })}</>}
+          </p>
+        )}
+        {archiveHolds === null && lostInTheWait > 0 && (
+          <p data-online-archive-hint className="rounded-md bg-amber-50 px-3 py-2 text-amber-700">
+            {plural("danger.archiveOnlineNone", lostInTheWait, { count: lostInTheWait })}
           </p>
         )}
         {frozen && <p data-online-frozen>{msg("danger.onlineFrozen")}</p>}

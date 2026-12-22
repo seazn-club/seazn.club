@@ -25,6 +25,7 @@ import { RULEBOOK_SPLITS } from "../../src/components/v2/stage-rules/__tests__/_
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openPanels, openRulesFold, saveFormat } from "../helpers/rules-strip";
 import { withDb } from "../rs007-money-kit";
+import { payThroughPayDoor } from "../match-room-kit";
 import { onlinePrice } from "../online-chess-rate";
 import { ONLINE_SIZES } from "../../src/lib/online-chess-package";
 import { openConsolePanel } from "../helpers/console-panels";
@@ -515,6 +516,20 @@ test("Online Chess size select in the Division rules strip at every width: 44px 
   await openPanels(again, "format");
   await expect(again.getByTestId("online-size-select"), "the saved size is read back").toHaveValue("64");
   await expect(again.getByTestId("online-price-line")).toContainText(`Online Chess: ${onlinePrice(64)} credits`);
+
+  // PAID, the strip shows the size that was bought, marked as paid, and still fits the width.
+  await payThroughPayDoor(request, online.data!.id);
+  await page.reload({ waitUntil: "load" });
+  await dismissCookieBanner(page);
+  const paidStrip = page.getByTestId("division-rules-strip");
+  await openPanels(paidStrip, "format");
+  const paidSelect = paidStrip.getByTestId("online-size-select");
+  await expect(paidSelect, "a paid package shows its own size").toHaveValue("64");
+  await expect(paidSelect.locator('option[value="64"]'), "marked as paid").toContainText(/· paid$/);
+  await assertTapFloor(paidSelect, "the paid size select");
+  await expectNoHorizontalScroll(page);
+  const paidClip = await overflowingIn(page, '[data-testid="division-rules-strip"]', "*", "the Division rules strip is missing");
+  expect(paidClip.clipped, "nothing in the paid strip is clipped").toEqual([]);
 });
 
 test("W2c stage points section at every width: the sentence, More, the walkover row, the bonus menu and Save hold the 44px floor, nothing clips or scrolls, the visible control set matches 1280, and the refusal card fits", async ({

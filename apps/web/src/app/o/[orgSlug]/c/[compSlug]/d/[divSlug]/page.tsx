@@ -840,7 +840,7 @@ async function DivisionBody({
   // The danger zone's Online Chess line (spec 2026-11-23 §11; final review m2 + Q7): what a refund of the division's paid, unfrozen
   // package gives back, read by the refund's own split, and whether a delete would take it. Asked only where the danger zone
   // renders (the settings tab of an editor's page), never flag-gated (the delete's refund is not). A courtesy beside the buttons: a
-  // read that throws is logged and the zone renders without the line - the delete and the switch-off still refund.
+  // read that throws is logged and the zone renders without the line - the delete still refunds.
   const dangerPackageRefund = async (): Promise<DivisionPackageRefund | null> => {
     try {
       return await divisionPackageRefund(auth, id);
