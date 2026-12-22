@@ -3,6 +3,7 @@ import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TA
 import { phoneDoor as door, phoneKey as key, phonePad as frame } from "../helpers/phone-pad";
 import { expectDisplayFace, projectTag, projectViewport } from "./_shared";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
+import { DOUBLE_TAP_MS } from "../../src/components/v2/scorepad/v3/phone/tap-guard";
 
 // The organiser's fixture page on a phone (docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md, section 6): one button
 // opens the pad over the whole screen, the open pad is in the address, and a tap waiting on this phone survives closing the pad, a
@@ -216,17 +217,45 @@ test("in a division nobody has started, Start asks for the division over the pad
   await door(page).click();
   const start = frame(page).locator('[data-role="phone-start-match"]');
   const confirmation = page.getByTestId("start-confirm");
-  await start.click();
+  let starts = 0;
+  page.on("request", (sent) => void (starts += Number(sent.method() === "POST" && /\/divisions\/[^/]+\/start$/.test(sent.url()))));
+
+  // The answers lie where Start was, the one that starts the division on the right: the second tap of a quick double is not one.
+  const { width, height } = (await start.boundingBox())!;
+  await start.dblclick({ position: { x: width * 0.8, y: height / 2 } });
+  await page.waitForTimeout(2 * DOUBLE_TAP_MS);
   await expect(confirmation).toBeVisible();
   await expectNoHorizontalScroll(page);
   await confirmation.getByTestId("start-confirm-cancel").click();
   await expect(confirmation).toHaveCount(0);
   await expect(start).toBeFocused();
-  expect((await ledger(request, fixtureId)).length, "Cancel sends nothing").toBe(0);
+
+  // The phone on its side and back: the question is still there, and still answers.
+  await start.click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(frame(page)).toHaveCount(0);
+  await expect(confirmation).toBeVisible();
+  await page.setViewportSize(projectViewport()!);
+  await expect(frame(page)).toBeVisible();
+  await confirmation.getByTestId("start-confirm-cancel").click();
+  await expect(confirmation).toHaveCount(0);
+
+  // Back closes the question with the pad, and the pad opens again without it.
+  await start.click();
+  await expect(confirmation).toBeVisible();
+  await page.goBack();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(confirmation).toHaveCount(0);
+  await door(page).click();
+  await expect(start).toBeVisible();
+  await expect(confirmation).toHaveCount(0);
+  expect(starts, "nothing so far started the division").toBe(0);
+  expect((await ledger(request, fixtureId)).length, "nor the match").toBe(0);
 
   await start.click();
   await confirmation.getByTestId("start-confirm-confirm").click();
   await answerStart(page);
+  expect(starts).toBe(1);
   expect((await ledger(request, fixtureId)).map((e) => e.type)).toEqual(["cricket.toss", "core.start"]);
   await expect(key(page, "run1")).toBeEnabled();
 });

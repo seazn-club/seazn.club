@@ -1,21 +1,15 @@
 "use client";
 
-// What a keyboard and a screen reader can reach while the full-screen phone pad is up: the pad, and the one notice that stands over
-// it (players-changed-gate.tsx). Everything else on the page is behind it, and `inert` until it closes.
-import { createContext, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+// What a keyboard and a screen reader can reach while the full-screen phone pad is up: the pad, and what stands over it, which is a
+// notice (players-changed-gate.tsx) and the page's own dialogs (over-pad.tsx). Everything else on the page is behind it, and `inert`
+// until it closes.
+import { createContext } from "react";
 
 /** On an element that is drawn over the open phone pad. */
 export const OVER_PAD = "data-over-phone-pad";
 
 /** Is such an element up? A sheet of the pad then stops saying that nothing outside it can be used. */
 export const NoticeOverPad = createContext(false);
-
-/** A dialog that the page itself opens from the pad. In the page it would be behind the pad and `inert`, so while the pad is `up` it is
- *  drawn at the end of the body. */
-export function OverPad({ up, children }: { up: boolean; children: ReactNode }): ReactNode {
-  return up && typeof document !== "undefined" ? createPortal(children, document.body) : children;
-}
 
 /** Makes the page around `frame` inert, and answers with what gives it back. */
 export function coverPage(frame: Element): () => void {

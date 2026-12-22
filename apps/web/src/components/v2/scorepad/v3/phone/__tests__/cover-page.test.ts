@@ -1,7 +1,10 @@
 // What a keyboard and a screen reader can reach while the phone pad is up. This environment has no DOM, so the tree below has only
 // what `coverPage` uses. The browser's side of it (Tab, the crash, the page after closing) is e2e/mobile/phone-pad-console.spec.ts.
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { coverPage, OVER_PAD, OverPad, sheetTabTarget } from "../cover-page";
+import { propsOf } from "@/components/__tests__/_hook-harness";
+import { coverPage, OVER_PAD, sheetTabTarget } from "../cover-page";
+import { OverPad } from "../over-pad";
 
 class Node {
   readonly nodeType = 1;
@@ -24,16 +27,6 @@ class Node {
     return this.hasAttribute("inert") ? [this.name] : this.children.flatMap((child) => child.inert());
   }
 }
-
-describe("OverPad", () => {
-  afterEach(() => vi.unstubAllGlobals());
-  it("draws at the end of the body while the pad is up, and in its own place otherwise", () => {
-    const body = new Node("body");
-    vi.stubGlobal("document", { body });
-    expect(OverPad({ up: true, children: "a dialog" })).toMatchObject({ containerInfo: body, children: "a dialog" });
-    expect(OverPad({ up: false, children: "a dialog" })).toBe("a dialog");
-  });
-});
 
 describe("coverPage", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -74,6 +67,14 @@ describe("coverPage", () => {
     expect(body.inert()).toEqual(["header", "closed already", "panels", "door", "footer"]);
     uncover();
     expect(body.inert(), "what was inert before is not ours to give back").toEqual(["closed already"]);
+  });
+
+  it("a dialog of the page that was open before the pad stays in reach: the phone was turned on its side and back", () => {
+    const { body, frame } = page();
+    const over = OverPad({ up: true, dialog: "confirm", onOutside: () => {}, children: "a dialog" }) as unknown as { children: ReactElement };
+    body.append(new Node("dialog", [], ...Object.keys(propsOf(over.children))));
+    coverPage(frame);
+    expect(body.inert()).toEqual(["header", "closed already", "panels", "door", "footer"]);
   });
 
   it("what the page draws meanwhile is covered too; a dialog the pad itself opens at the end of the body is not", () => {

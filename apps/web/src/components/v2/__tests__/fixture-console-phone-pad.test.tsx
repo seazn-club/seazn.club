@@ -10,14 +10,16 @@ import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, type SideInfo } from "@/compon
 import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
 import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
-import { OverPad } from "@/components/v2/scorepad/v3/phone/cover-page";
+import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { PhonePadDoor, type PhonePadDoorProps } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
 import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
 import { StartConfirmDialog } from "@/components/v2/start-confirm-dialog";
+import { ScheduleGateDialog } from "@/components/v2/board/schedule-gate-dialog";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import en from "@/dictionaries/en/ui.json";
+import { PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 
 const view = vi.hoisted(() => ({ mode: "phone" as "phone" | "wide" | "unknown", open: false, openPad: vi.fn(), closePad: vi.fn() }));
 vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad: () => view.mode }));
@@ -34,6 +36,8 @@ const server = vi.hoisted(() => ({
   hangReads: false,
   /** Refuse the next write of this type. */
   refuse: null as string | null,
+  /** The refusal's code. */
+  refuseCode: "DIVISION_NOT_STARTED",
   /** False: nobody has started the division, so the server takes no entry for its matches. */
   divisionOpen: true,
   outcome: null as unknown,
@@ -64,7 +68,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
       server.asked.push(type);
       if (server.refuse === type) {
         server.refuse = null;
-        throw new actual.ApiV1Error("refused", 422, "DIVISION_NOT_STARTED");
+        throw new actual.ApiV1Error("refused", 422, server.refuseCode);
       }
       if (type === "division.start") {
         server.divisionOpen = true;
@@ -147,6 +151,7 @@ beforeEach(() => {
   server.loseReads = false;
   server.hangReads = false;
   server.refuse = null;
+  server.refuseCode = "DIVISION_NOT_STARTED";
   server.divisionOpen = true;
   vi.useRealTimers();
   server.outcome = null;
@@ -337,6 +342,8 @@ describe("the start screen, with what the page knows", () => {
 // Owner ruling 2026-12-22: Start match in a division nobody has started asks the division's own Start confirmation first.
 describe("in a division nobody has started", () => {
   const divisionStart = { divisionId: "d1", entrantsLine: "closes" as const, competitionPromotes: false, unlistedDraft: false, settingsHref: "/settings", board: [], entrantNames: {} };
+  const over = (page: ReturnType<typeof open>) => propsOf(page.island.tree().find((el) => el.type === OverPad)!) as { up: boolean; dialog: string | null; onOutside: () => void; children: ReactNode };
+  const gate = (page: ReturnType<typeof open>) => propsOf(page.island.tree().find((el) => el.type === ScheduleGateDialog)!) as { gate: unknown };
   const confirmation = (page: ReturnType<typeof open>) => propsOf(page.island.tree().find((el) => el.type === StartConfirmDialog)!) as { open: boolean; onConfirm: () => void; onCancel: () => void };
   beforeEach(() => {
     server.divisionOpen = false;
@@ -348,9 +355,8 @@ describe("in a division nobody has started", () => {
     expect(confirmation(page).open).toBe(false);
     page.start()!.start.press();
     expect(confirmation(page).open).toBe(true);
-    const over = page.island.tree().find((el) => el.type === OverPad)!;
-    expect(propsOf(over).up, "the page is out of reach behind the pad").toBe(true);
-    expect(walk(propsOf(over).children as ReactNode).some((el) => el.type === StartConfirmDialog)).toBe(true);
+    expect(over(page).up, "the page is out of reach behind the pad").toBe(true);
+    expect(walk(over(page).children).some((el) => el.type === StartConfirmDialog)).toBe(true);
     confirmation(page).onCancel();
     expect(confirmation(page).open).toBe(false);
     expect(page.start()!.start).toMatchObject({ asking: false, sending: false });
@@ -383,7 +389,95 @@ describe("in a division nobody has started", () => {
 
   it("closed, the page's dialogs are where they always were", () => {
     view.open = false;
-    expect(propsOf(open({ divisionStart }).island.tree().find((el) => el.type === OverPad)!).up).toBe(false);
+    expect(over(open({ divisionStart })).up).toBe(false);
+  });
+
+  it("the taps are taken as the confirmation and the publish gate open and close, so a double tap answers neither", async () => {
+    const page = open({ divisionStart });
+    expect(over(page).dialog).toBeNull();
+    page.start()!.start.press();
+    const confirm = over(page).dialog;
+    expect(confirm).not.toBeNull();
+    over(page).onOutside();
+    expect(confirmation(page).open, "a tap beside it").toBe(false);
+    expect(over(page).dialog).toBeNull();
+    page.start()!.start.press();
+    server.refuse = "division.start";
+    server.refuseCode = PUBLISH_UNACKNOWLEDGED;
+    confirmation(page).onConfirm();
+    await settle();
+    expect(gate(page).gate).not.toBeNull();
+    expect([null, confirm]).not.toContain(over(page).dialog);
+    over(page).onOutside();
+    expect(gate(page).gate).toBeNull();
+    expect(over(page).dialog).toBeNull();
+  });
+
+  it("the phone turned on its side and back: the confirmation stays, and starts the division", async () => {
+    const page = open({ divisionStart });
+    page.start()!.start.press();
+    view.mode = "wide";
+    page.again();
+    expect([confirmation(page).open, over(page).up]).toEqual([true, false]);
+    view.mode = "phone";
+    page.again();
+    expect([confirmation(page).open, over(page).up]).toEqual([true, true]);
+    confirmation(page).onConfirm();
+    await settle();
+    expect(server.asked).toEqual(["division.start"]);
+    expect(page.start()!.start.asking).toBe(true);
+  });
+
+  it("the pad closed with the confirmation open: that is closed too, nothing is started, and the pad opens again on Start", async () => {
+    let checked = 0;
+    // Back while the phone is on its side is the same Back.
+    for (const mode of ["phone", "wide"] as const) {
+      view.mode = "phone";
+      view.open = true;
+      const page = open({ divisionStart });
+      page.start()!.start.press();
+      view.mode = mode;
+      page.again();
+      expect(confirmation(page).open, mode).toBe(true);
+      view.open = false;
+      page.again();
+      expect(confirmation(page).open, mode).toBe(false);
+      view.mode = "phone";
+      view.open = true;
+      page.again();
+      await settle();
+      expect(confirmation(page).open, mode).toBe(false);
+      expect(page.start()!.start, mode).toMatchObject({ asking: false, sending: false });
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+    expect(server.asked).toEqual([]);
+  });
+
+  it("the pad closed with the publish gate open: that is closed too", async () => {
+    server.refuse = "division.start";
+    server.refuseCode = PUBLISH_UNACKNOWLEDGED;
+    const page = open({ divisionStart });
+    page.start()!.start.press();
+    confirmation(page).onConfirm();
+    await settle();
+    expect(gate(page).gate).not.toBeNull();
+    view.open = false;
+    page.again();
+    expect(gate(page).gate).toBeNull();
+    expect(server.asked).toEqual(["division.start"]);
+  });
+
+  it("the pad closed while the division start is on its way: the page says why it was refused", async () => {
+    server.refuse = "division.start";
+    const page = open({ divisionStart });
+    page.start()!.start.press();
+    confirmation(page).onConfirm();
+    view.open = false;
+    page.again();
+    await settle();
+    expect(page.door()).toMatchObject({ label: en["score.startMatch"] });
+    expect(walk(propsOf(page.section()!).children as ReactNode).filter((el) => propsOf(el).role === "alert").map(textOf).join()).toContain("refused");
   });
 });
 

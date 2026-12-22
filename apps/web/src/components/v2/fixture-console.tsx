@@ -90,7 +90,7 @@ import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { ActivityPanel, type ActivityDetailResolver, type ActivityEvent } from "@/components/v2/scorepad/v3/activity";
 import { activeTimeCallEventId, disqualifiedForfeiters, timeCallDetailResolver } from "@/components/v2/scorepad/v3/ribbon";
 import { hasPhoneBoard, resolvePad } from "@/components/v2/scorepad/v3/registry";
-import { OverPad } from "@/components/v2/scorepad/v3/phone/cover-page";
+import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { usePadOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
@@ -1131,6 +1131,17 @@ export function FixtureConsole({
     divisionRun.clearError();
     setConfirmingDivision(true);
   };
+  const dropDivisionQuestion = () => {
+    setConfirmingDivision(false);
+    divisionRun.dismissGate();
+  };
+  // Closing the phone pad closes the question it asked: on the page behind it nothing would show what an answer leads to. Not when
+  // the phone is turned on its side: the pad is still open then. Adjusted during render, so no frame shows it on the page.
+  const [padWasOpen, setPadWasOpen] = useState(pad.open);
+  if (padWasOpen !== pad.open) {
+    setPadWasOpen(pad.open);
+    if (!pad.open) dropDivisionQuestion();
+  }
 
   // 2026-11-10 — "Void back to here" on an older cricket wicket (docs/specs/2026-11-10-cricket-wicket-void-latest-only.md).
   // Each void is the ordinary `core.void` of the then-latest entry, newest first, so the server's wicket rule never blocks
@@ -2352,6 +2363,12 @@ export function FixtureConsole({
                 onOpen={pad.openPad}
                 buttonRef={doorRef}
               />
+              {/* A refusal that came once the pad was closed, or that was left on its start screen. */}
+              {onPhone && divisionRefused && (
+                <div role="alert" className="mt-3 flex flex-col items-start gap-2">
+                  {divisionRefusal}
+                </div>
+              )}
             </div>
           )}
           {inFrame && !started && (
@@ -2611,7 +2628,11 @@ export function FixtureConsole({
       {/* Owner ruling 2026-12-22: the division header's own Start confirmation, opened by Start match while nobody has started the
           division; closed BEFORE the POST, so a refusal can land in the publish gate's dialog below without two sheets at once. */}
       {divisionStart && (
-        <OverPad up={inFrame}>
+        <OverPad
+          up={inFrame}
+          dialog={confirmingDivision ? "confirmation" : divisionRun.gate !== null ? "gate" : null}
+          onOutside={dropDivisionQuestion}
+        >
           <StartConfirmDialog
             open={confirmingDivision}
             fromMatch
