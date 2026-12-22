@@ -379,7 +379,7 @@ await expect(putStageRules(auth, stageAfterADraw, { extraGames: "one" })).reject
 
 **Interfaces:** Produces every key in the Text table.
 
-- [ ] **Step 1:** Add the English lines exactly as in the table, then French, Spanish and Dutch. Keep `{name}`, `{time}`, `{n}`, `{total}`, `{clock}`, `{other}`. Use the words those files already use for "draw", "tie-break" and "goes through". No soft-hyphen edits to other keys; insert as text, do not re-serialise the file.
+- [ ] **Step 1:** Add the English lines exactly as in the table, then French, Spanish and Dutch. Keep `{name}`, `{time}`, `{n}`, `{total}`, `{clock}`, `{other}`. Use the words those files already use for "draw", "tie-break" and "wins the match". No soft-hyphen edits to other keys; insert as text, do not re-serialise the file.
 - [ ] **Step 2:** From the repo root: `npm run i18n:gen-keys && npm run i18n:check`. Expected: exit 0, and the same number of new keys in each language.
 - [ ] **Step 3: Commit** `feat(i18n): text for extra games in four languages`
 
@@ -657,7 +657,7 @@ expect(broadcast(onGame2, { gameNo: 1, fen: game1Fen })).toBe(onGame2);        /
 expect(html).toContain("Press it within 4:32.");
 expect(cardClasses).toContain("order-2");
 expect(readyCalls).toEqual([{ game_no: 2, kind: "ready" }]);
-expect(headline({ decidedBy: "ready", won: true })).toBe("Ravi wasn't ready in time. You go through.");
+expect(headline({ decidedBy: "ready", won: true })).toBe("Ravi wasn't ready in time. You win the match.");
 ```
 
 - [ ] **Step 2: Run, expect red**
