@@ -1281,8 +1281,8 @@ describe("decidedOutcomeText — a decided fixture names the winner and, where m
     expect(decidedOutcomeText({ kind: "tie" }, names, say)).toBe("Match tied");
   });
 
-  it("draw / no_result / no outcome at all: null — nothing this task was asked to describe", () => {
-    expect(decidedOutcomeText({ kind: "draw" }, names, say)).toBeNull();
+  it("no_result / no outcome at all: null — nothing this task was asked to describe (a draw says 'Draw', P2 #196)", () => {
+    expect(decidedOutcomeText({ kind: "draw" }, names, say)).toBe("Draw");
     expect(decidedOutcomeText({ kind: "no_result" }, names, say)).toBeNull();
     expect(decidedOutcomeText(null, names, say)).toBeNull();
     expect(decidedOutcomeText(undefined, names, say)).toBeNull();
@@ -1351,10 +1351,25 @@ describe("decidedOutcomeTemplates / renderDecidedOutcome — the server/client s
     ).toBe("Riverside FC won");
   });
 
-  it("tie, draw, and no-outcome match decidedOutcomeText's own branches", () => {
+  it("tie and no-outcome match decidedOutcomeText's own branches; a draw has no template (the overlay words it itself)", () => {
     expect(renderDecidedOutcome({ kind: "tie" }, names, templates)).toBe("Match tied");
     expect(renderDecidedOutcome({ kind: "draw" }, names, templates)).toBeNull();
     expect(renderDecidedOutcome(null, names, templates)).toBeNull();
+    expect(decidedOutcomeText(null, names, say)).toBeNull();
+  });
+
+  // P2 #196: a drawn football match read "decided 0—0" on the console with no word "Draw". The word is the locale's own
+  // run-sheet word (`schedule.outcome.draw`), read straight off each dictionary, so the console and the run sheet agree.
+  it("P2 #196: decidedOutcomeText says the locale's Draw word for a decided draw, in all 4 locales", () => {
+    let checked = 0;
+    for (const [locale, dict] of Object.entries(LOCALES)) {
+      const m: MsgFn = (k, vars) => interpolate(dict[k] ?? k, vars);
+      const want = dict["schedule.outcome.draw"];
+      expect(want, `${locale} has the word`).toBeTruthy();
+      expect(decidedOutcomeText({ kind: "draw" }, names, m, null, "football"), locale).toBe(want);
+      checked++;
+    }
+    expect(checked).toBe(4);
   });
 
   it("F8 (R3.5 review): shootout with no resolvable score renders shootoutPlain, matching decidedOutcomeText — not the bare plain sentence", () => {
