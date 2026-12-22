@@ -1395,8 +1395,23 @@ describe.runIf(HAS_DB)("act — the broadcast", () => {
         blackMs: BASE_S * 1000,
         status: "started",
         drawOfferBy: null,
+        gameNo: 1,
       },
     });
+  });
+
+  it("a move and a draw offer in an extra game go out under that game's number", async () => {
+    const g = await readyGame();
+    // Stands for the reset of a drawn game 1 and the create of game 2.
+    await sql`update fixture_external_play set game_no = 2, ready_by = now() where fixture_id = ${g.fixtureId}`;
+    await sql`
+      update stages set config = config || '{"extraGames":"two"}'::jsonb
+       where id = (select stage_id from fixtures where id = ${g.fixtureId})`;
+    const { sent, deps } = boardStub();
+    await mv(g, "white", "e2e4", deps, at(0));
+    await mv(g, "black", "e7e5", deps, at(1));
+    await act({ fixtureId: g.fixtureId, personId: g.white.personId, action: { kind: "draw", accept: true } }, { ...deps, now: at(2) });
+    expect(sent.map((x) => [x.body.lastMove, x.body.drawOfferBy, x.body.gameNo])).toEqual([["e2e4", null, 2], ["e7e5", null, 2], ["e7e5", "white", 2]]);
   });
 
   it("a move Lichess accepted that chess.js cannot replay is RECORDED (Lichess is the authority) but never broadcast — named `unreplayable`, never the `unavailable` that means it may not have landed", async () => {

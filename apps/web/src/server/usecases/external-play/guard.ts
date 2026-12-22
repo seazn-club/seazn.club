@@ -218,15 +218,15 @@ export function onlinePlayClock(divisionConfig: unknown) {
   return mapBoardgameClockToLichess(cfg?.clock);
 }
 
-/** The clock of the game the row holds: the division's for the main game (and for a board with no row yet), the stage's setting for an
- *  extra one. Null, and logged, for an extra game the setting does not have: a broken row, since a row only moves on to a game the setting
+/** The clock of game `gameNo`, the one the row holds: the division's for the main game (and for a board with no row yet), the stage's setting
+ *  for an extra one. Null, and logged, for an extra game the setting does not have: a broken row, since a row only moves on to a game the setting
  *  has and the setting locks at the stage's first result. Never the division's clock, which would make the wrong game; never a throw,
  *  because an Open round loads every board of the round and one broken row must not fail the others. */
-function currentClock(fixtureId: string, main: LichessClock, extraGames: ExtraGamesSetting | null, bridge: BridgeRow | null): LichessClock | null {
-  if (bridge === null || bridge.game_no === 1) return main;
-  const clock = extraGameClock(extraGames, bridge.game_no);
+export function currentClock(fixtureId: string, main: LichessClock, extraGames: ExtraGamesSetting | null, gameNo: number): LichessClock | null {
+  if (gameNo === 1) return main;
+  const clock = extraGameClock(extraGames, gameNo);
   if (clock === null) {
-    log.error({ fixtureId, gameNo: bridge.game_no, extraGames }, "external play: a board is on an extra game its stage does not have; it has no clock and is refused");
+    log.error({ fixtureId, gameNo, extraGames }, "external play: a board is on an extra game its stage does not have; it has no clock and is refused");
   }
   return clock;
 }
@@ -280,7 +280,7 @@ export async function loadOnlinePlayFixture(fixtureId: string): Promise<OnlinePl
     awayEntrantId: row.awayEntrantId,
     fixtureStatus: row.fixtureStatus,
     extraGames,
-    clock: currentClock(row.fixtureId, clockMap.clock, extraGames, bridge),
+    clock: currentClock(row.fixtureId, clockMap.clock, extraGames, bridge?.game_no ?? 1),
     bridge,
   };
 }

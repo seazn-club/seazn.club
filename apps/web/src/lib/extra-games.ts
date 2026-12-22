@@ -20,6 +20,10 @@ const CLOCKS: Record<ExtraGamesSetting, readonly ExtraClock[]> = {
   none: [],
 };
 
+/** The number of a match's game as a realtime message carries it (`gameNo`: 1 the main game, above it an extra one), or nothing at all from a
+ *  server that does not send it. Anything else is not a message of ours. */
+export const isGameNo = (x: unknown): x is number | undefined => x === undefined || (typeof x === "number" && Number.isInteger(x) && x >= 1);
+
 /** The setting a stage's config carries, or null: a stage from before the setting (and one it does not apply to) has no such key, and
  *  plays no extra game. */
 export function extraGamesOf(stageConfig: unknown): ExtraGamesSetting | null {

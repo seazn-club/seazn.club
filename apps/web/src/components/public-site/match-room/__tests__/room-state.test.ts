@@ -1174,6 +1174,8 @@ describe("parseRoomBroadcast (a realtime payload is untrusted)", () => {
     expect(parseRoomBroadcast(good)).toEqual(good);
     expect(parseRoomBroadcast({ ...bc(0), lastMove: null })).toEqual({ ...bc(0), lastMove: null });
     expect(parseRoomBroadcast({ ...bc(1), lastMove: "e7e8q" })?.lastMove).toBe("e7e8q");
+    // The number of the game, which a server from before the extra games does not send.
+    expect(parseRoomBroadcast(bc(1, { gameNo: 2 }))).toEqual(bc(1, { gameNo: 2 }));
   });
 
   it("every malformed field is refused (the empty case first)", () => {
@@ -1190,12 +1192,14 @@ describe("parseRoomBroadcast (a realtime payload is untrusted)", () => {
       { ...bc(1), blackMs: Number.NaN },
       { ...bc(1), status: 3 },
       { ...bc(1), drawOfferBy: "both" },
+      { ...bc(1), gameNo: 0 },
+      { ...bc(1), gameNo: "2" },
     ];
     let checked = 0;
     for (const raw of bad) {
       expect(parseRoomBroadcast(raw), JSON.stringify(raw) ?? String(raw)).toBeNull();
       checked += 1;
     }
-    expect(checked, "anti-vacuity: malformed payloads").toBe(12);
+    expect(checked, "anti-vacuity: malformed payloads").toBe(14);
   });
 });

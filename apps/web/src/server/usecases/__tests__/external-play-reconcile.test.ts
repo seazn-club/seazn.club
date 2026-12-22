@@ -491,6 +491,7 @@ describe.runIf(HAS_DB)("reconcile — the stream is the read; the ledger follows
       blackMs: MID.state.btime,
       status: "started",
       drawOfferBy: null,
+      gameNo: 1,
     }]);
   });
 
@@ -1408,6 +1409,8 @@ describe.runIf(HAS_DB)("reconcile — a game end is written once and closes the 
       { answer: { wrote: "none" }, closes: true },
       { answer: { wrote: "aborted" }, closes: false },
       { answer: { wrote: "needs_organiser", reason: "tiebreak_owed" }, closes: false },
+      // A drawn knockout game the match went on from: the row is the next game's.
+      { answer: { wrote: "next_game" }, closes: false },
     ] as const;
     let checked = 0;
     for (const { answer, closes } of TABLE) {
@@ -1496,6 +1499,27 @@ describe.runIf(HAS_DB)("reconcile — a game end is written once and closes the 
     lichess.reset();
     expect(await reconcile(g.fixtureId, "sweep", observed().deps)).toBeNull();
     expect(lichess.calls, "the organiser's now").toEqual([]);
+  });
+
+  it("a drawn game in a knockout with extra games: the board waits for game 2, is never finished, and is not read again until it has a game", async () => {
+    const g = await readyGame({ kind: "knockout" });
+    await sql`update stages set config = config || '{"extraGames":"two"}'::jsonb where id = ${g.stageId}`;
+    serveStream(gameFull(g, MID, { status: "draw" }));
+    const { deps, sent } = observed();
+    expect(await reconcile(g.fixtureId, "game_end", deps)).toMatchObject({ result: { wrote: "next_game" }, finished: false });
+    const [row] = await sql<Record<string, unknown>[]>`
+      select status, game_no, challenge_id, finished_at, game_over_at, move_count from fixture_external_play where fixture_id = ${g.fixtureId}`;
+    expect({ ...row }).toEqual({ status: "pending", game_no: 2, challenge_id: null, finished_at: null, game_over_at: null, move_count: 0 });
+    // The game the read adopted is the game kept, ended when the read saw it over.
+    const kept = await sql<Record<string, unknown>[]>`
+      select game_no, game_id, moves_uci, ended_at, clock_limit_s from fixture_external_games where fixture_id = ${g.fixtureId}`;
+    expect(kept.map((k) => ({ ...k }))).toEqual([{ game_no: 1, game_id: g.gameId, moves_uci: [...LINE], ended_at: READ, clock_limit_s: 300 }]);
+    // The last board of game 1 goes out under game 1's number, and nothing about Lichess's id does.
+    expect(sent.map((b) => [b.status, b.gameNo])).toEqual([["draw", 1]]);
+    expect(JSON.stringify(sent)).not.toContain(g.gameId);
+    lichess.reset();
+    expect(await reconcile(g.fixtureId, "sweep", observed().deps)).toBeNull();
+    expect(lichess.calls, "no game to read").toEqual([]);
   });
 
   it("an aborted game: T12 holds `aborted` — never finished", async () => {
@@ -3114,6 +3138,18 @@ describe.runIf(HAS_DB)("the result ends the camera room — after the answer, ne
     expect(await reconcile(g.fixtureId, "game_end", { ...observed(later(60_000)).deps, room: { defer: tail.defer } })).toBeNull();
     await tail.run();
     expect(meetingCalls(meetingId).filter((c) => c.endsWith("/kick-all"))).toHaveLength(1);
+  });
+
+  it("a drawn knockout game with extra games to play keeps its camera room: the match is still on", async () => {
+    const g = await readyGame({ kind: "knockout" });
+    await sql`update stages set config = config || '{"extraGames":"one"}'::jsonb where id = ${g.stageId}`;
+    const { meetingId } = await ensureMeeting(g.fixtureId, "home");
+    serveStream(gameFull(g, MID, { status: "draw" }));
+    const tail = heldTail();
+    expect(await reconcile(g.fixtureId, "game_end", { ...observed().deps, room: { defer: tail.defer } })).toMatchObject({ result: { wrote: "next_game" } });
+    expect(tail.queued.length, "premise: the end was asked for").toBe(1);
+    await tail.run();
+    expect([fx.meetingStatus(meetingId), await endedAt(g.fixtureId)]).toEqual(["ACTIVE", null]);
   });
 
   it("a vendor outage never fails the result: the result is written, the tail settles quietly, and the room is left for the sweep (ended_at still null)", async () => {

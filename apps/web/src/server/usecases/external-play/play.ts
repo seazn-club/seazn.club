@@ -153,6 +153,8 @@ export type Game = {
   /** The game's clock, known: a board without one (guard.ts `currentClock`) has no playable game. */
   clock: LichessClock;
   gameId: string;
+  /** Which game of the match it is: 1, or an extra game after a draw. */
+  gameNo: number;
   whiteSide: Side;
   whiteLichessId: string;
   blackLichessId: string;
@@ -219,6 +221,7 @@ export function playableGame(f: OnlinePlayFixture): Game | null {
     fixture: f,
     clock: f.clock,
     gameId: b.challenge_id,
+    gameNo: b.game_no,
     whiteSide: b.white_side,
     whiteLichessId: b.white_lichess_id,
     blackLichessId: b.black_lichess_id,
@@ -350,6 +353,7 @@ async function afterRefusal(
   if (code === "unauthorized") {
     await holdForOrganiser({
       fixtureId,
+      gameId: game.gameId,
       reason: "token_revoked",
       seat: colour,
       detail: `lichess game ${game.gameId}: Lichess refused ${colour}'s token (${kind})`,
@@ -522,6 +526,7 @@ async function playMove(
     blackMs: row.black_ms,
     status: "started",
     drawOfferBy: row.draw_offer_by,
+    gameNo: game.gameNo,
   });
   return endsOnTheMove(after.board) ? { ok: true, applied: true, ended: true } : { ok: true, applied: true };
 }
@@ -594,7 +599,7 @@ async function draw(
            and draw_offer_by = ${otherColour(colour)}
          returning moves_uci, move_count, white_ms, black_ms, last_move_at, draw_offer_by`;
   const [row] = changed;
-  const body = row ? drawBroadcast(game.clock, row, ctx.now) : null;
+  const body = row ? drawBroadcast(game, row, ctx.now) : null;
   if (body) await ctx.publish(f.fixtureId, body);
   return { ok: true, applied: true };
 }
@@ -603,7 +608,7 @@ async function draw(
  *  and the clocks as they read NOW — the side to move's clock has been
  *  running since the last move (once both sides have moved), so the stored
  *  value would jump back on every screen. Rendering only; clamped at zero. */
-function drawBroadcast(clock: LichessClock, row: DrawRow, now: Date): RoomBroadcast | null {
+function drawBroadcast({ clock, gameNo }: Game, row: DrawRow, now: Date): RoomBroadcast | null {
   // As after a move: a ledger chess.js cannot replay is never broadcast.
   const replay = fenAfter(row.moves_uci);
   if (replay.replayed !== row.moves_uci.length) return null;
@@ -627,5 +632,6 @@ function drawBroadcast(clock: LichessClock, row: DrawRow, now: Date): RoomBroadc
     blackMs,
     status: "started",
     drawOfferBy: row.draw_offer_by,
+    gameNo,
   };
 }

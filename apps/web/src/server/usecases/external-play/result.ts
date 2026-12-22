@@ -13,9 +13,11 @@ import "server-only";
 // A drawn game in a bracket (W2a, main V432; controller ruling R2, fix round
 // 1) is written THROUGH the engine like any result, and the engine holds it:
 // chess's bracket decider opens the tie-break (fixture in_play, awaiting its
-// decider) — ship 1 cannot create a tie-break Lichess game, so T12 holds THAT
-// for the organiser (tiebreak_owed); a fixture frozen without the decider
-// folds to needs_decision, W2a's own hold. T12 never decides it either way.
+// decider). A stage with extra games (`stages.config.extraGames`) plays it:
+// the board moves on to the next game (extra-games.ts), whose winner is
+// written here as the engine's tie-break. Any other stage's is held for the
+// organiser (tiebreak_owed); a fixture frozen without the decider folds to
+// needs_decision, W2a's own hold. T12 never decides it either way.
 //
 // Mapping sources, in precedence order: spec §3.6's table; the controller's
 // addendum 1 (cheat / variantEnd / unrecognised → organiser,
@@ -33,7 +35,8 @@ import { log } from "@/server/logger";
 import { getFixtureState } from "../fixtures";
 import { scoreEvent } from "../scoring";
 import { mintOrgOwnerAuth } from "./auth";
-import { effectiveBridge, loadOnlinePlayFixture } from "./guard";
+import { advanceAfterDraw, gameIsKept, keepWonExtraGame } from "./extra-games";
+import { effectiveBridge, loadOnlinePlayFixture, type BridgeRow, type OnlinePlayFixture } from "./guard";
 import { isPlayableFixtureStatus } from "./preflight";
 import { readNeedsReason } from "./queue";
 
@@ -69,8 +72,9 @@ export const HOLD_REASONS = [
 export type HoldReason = (typeof HOLD_REASONS)[number];
 
 /** Holds only a snapshot produces: Lichess ruled a fair-play violation; a
- *  written bracket draw whose tie-break the engine opened. */
-type SnapshotOnlyReason = "fair_play" | "tiebreak_owed";
+ *  written bracket draw whose tie-break the engine opened; an extra game that
+ *  ended for a match whose tie-break is no longer owed. */
+type SnapshotOnlyReason = "fair_play" | "tiebreak_owed" | "mismatch";
 
 /** The no-show holds (review M3): only the sweep's, and only for a forfeit
  *  the engine kept refusing — never a caller's to assert (HOLD_REASONS). */
@@ -89,9 +93,11 @@ const MID_GAME_REASONS = ["token_revoked", "provider_error", "account_changed", 
 
 /** A hold's answer is the reason the row now STORES — which is the caller's
  *  only when it landed — so the organiser's queue and this answer agree.
- *  `aborted` keeps its own answer (spec §3.6). */
+ *  `aborted` keeps its own answer (spec §3.6). `next_game`: this game is over
+ *  and kept, and the board has gone on to the match's next one, so the caller
+ *  must leave the board alone (it is never "draw", which closes it). */
 export type ResultWrite =
-  | { wrote: "decided" | "draw" | "aborted" | "forfeit" | "none" }
+  | { wrote: "decided" | "draw" | "next_game" | "aborted" | "forfeit" | "none" }
   | { wrote: "needs_organiser"; reason: Exclude<NeedsReason, "aborted"> };
 
 type Colour = "white" | "black";
@@ -101,6 +107,7 @@ type Disposition =
   | { kind: "hold"; reason: "aborted" | HoldReason | SnapshotOnlyReason; detail: string };
 
 const NONE: ResultWrite = { wrote: "none" };
+const NEXT_GAME: ResultWrite = { wrote: "next_game" };
 
 /** `AppendEventRequest.idempotency_key` is `max(200)` (api-v1/schemas/). */
 const KEY_MAX = 200;
@@ -242,16 +249,22 @@ async function hold(
   reason: "aborted" | HoldReason | SnapshotOnlyReason | NoShowReason,
   detail: string | null,
   final: boolean,
-  seat: RevokedSeat | null = null,
-  /** D20-fix-3b: place this hold on an OPEN row only. On a row that is held it changes nothing — no seat widened, no
-   *  last_error written, no reason replaced — and the answer is the stored reason. The check is the write's own
-   *  predicate (`needs_reason is null`), so it holds under the row lock whatever the caller read earlier. */
-  ifNotHeld = false,
+  opts: {
+    seat?: RevokedSeat | null;
+    /** D20-fix-3b: place this hold on an OPEN row only. On a row that is held it changes nothing — no seat widened, no
+     *  last_error written, no reason replaced — and the answer is the stored reason. The check is the write's own
+     *  predicate (`needs_reason is null`), so it holds under the row lock whatever the caller read earlier. */
+    ifNotHeld?: boolean;
+    /** The Lichess game the hold is about. A row that has gone on to the match's next game is not held for the last one:
+     *  `{ held: false }`. */
+    gameId?: string;
+  } = {},
 ): Promise<Held> {
+  const { seat = null, ifNotHeld = false, gameId } = opts;
   return sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${"fixture:" + fixtureId}))`;
-    const [row] = await tx<{ status: string; needs_reason: unknown; revoked_seat: RevokedSeat | null; fixture_status: string }[]>`
-      select ep.status, ep.needs_reason, ep.revoked_seat, f.status as fixture_status
+    const [row] = await tx<{ status: string; challenge_id: string | null; needs_reason: unknown; revoked_seat: RevokedSeat | null; fixture_status: string }[]>`
+      select ep.status, ep.challenge_id, ep.needs_reason, ep.revoked_seat, f.status as fixture_status
         from fixture_external_play ep join fixtures f on f.id = ep.fixture_id
        where ep.fixture_id = ${fixtureId}
          for update of ep`;
@@ -259,6 +272,7 @@ async function hold(
     // caller bug — refused by name rather than reported as held.
     if (!row) throw new HttpError(404, "no online game on file for this fixture", "NO_ONLINE_GAME");
     if (row.status === "finished" || !isPlayableFixtureStatus(row.fixture_status)) return { held: false };
+    if (gameId !== undefined && row.challenge_id !== gameId) return { held: false };
     if (row.needs_reason !== null) {
       const stored = readNeedsReason(row.needs_reason);
       const replaces = final && (stored === reason || (MID_GAME_REASONS as readonly NeedsReason[]).includes(stored));
@@ -329,6 +343,9 @@ export async function holdForOrganiser(a: {
   /** Only on a row that is not held (see `hold`): the hold of a read that could not be made (D20 re-review n1) must
    *  never widen a seat freeze or overwrite the evidence of a hold that landed while it was being made. */
   ifNotHeld?: boolean;
+  /** The Lichess game the caller's evidence is about. Give it whenever there is one: a report about a finished game must
+   *  not hold the board that has gone on to the next (see `hold`). */
+  gameId?: string;
 }): Promise<ResultWrite> {
   // The union is the contract, and a cast must not smuggle a no-show past it.
   if (!(HOLD_REASONS as readonly string[]).includes(a.reason)) {
@@ -338,7 +355,7 @@ export async function holdForOrganiser(a: {
   if (a.seat !== undefined && !isSeatHold(a.reason)) {
     throw new HttpError(500, `a seat is recorded only for a seat hold (${SEAT_HOLD_REASONS.join(", ")}), not ${a.reason}`, "HOLD_SEAT_WITHOUT_REVOKE");
   }
-  const h = await hold(a.fixtureId, a.reason, a.detail ?? null, false, a.seat ?? null, a.ifNotHeld ?? false);
+  const h = await hold(a.fixtureId, a.reason, a.detail ?? null, false, { seat: a.seat, ifNotHeld: a.ifNotHeld, gameId: a.gameId });
   return h.held ? heldAnswer(h.reason) : NONE;
 }
 
@@ -380,12 +397,24 @@ function tiebreakPending(fs: { state: unknown }): boolean {
 }
 
 /** After a written draw: where did the engine put it? A tie-break the
- *  engine opened is held for the organiser; anything else (a decided draw,
- *  W2a's needs_decision, a fixture since settled) is the draw it is. Also
- *  run on a replay, so a hold a crash lost between the two writes is
- *  restored — and a tie-break recorded since answers plain `draw`. */
+ *  engine opened is played or held (`tiebreakOwed`); anything else (a decided
+ *  draw, W2a's needs_decision, a fixture since settled) is the draw it is.
+ *  Also run on a replay, so what a crash lost between the two writes, the
+ *  move to the next game or the hold, is done then — and a tie-break recorded
+ *  since answers plain `draw`. */
 async function afterDraw(s: GameSnapshot, fixtureId: string, auth: Awaited<ReturnType<typeof mintOrgOwnerAuth>>): Promise<ResultWrite> {
   if (!tiebreakPending(await getFixtureState(auth, fixtureId))) return { wrote: "draw" };
+  return tiebreakOwed(s, fixtureId);
+}
+
+/** A drawn game of a match whose tie-break is owed: on to the stage's next
+ *  extra game, or to the organiser. */
+async function tiebreakOwed(s: GameSnapshot, fixtureId: string): Promise<ResultWrite> {
+  const went = await advanceAfterDraw({ fixtureId, gameId: s.gameId, endedBy: s.status });
+  // `gone`: another reader of this same game moved the match on already.
+  if (went.to === "extra_game" || went.to === "gone") return NEXT_GAME;
+  if (went.to === "organiser") return heldAnswer("tiebreak_owed");
+  // No extra games on this stage: held, as every such draw is.
   // hold() re-reads the fixture under its lock: one settled since (a settle
   // leaves the fold in "tiebreak", core/events.ts settleApplies) is not held.
   const h = await hold(
@@ -453,9 +482,71 @@ async function replayed(
   key: string,
 ): Promise<ResultWrite | null> {
   if (d.kind !== "result" || !(await ledgerHolds(fixtureId, key))) return null;
-  if (d.winner !== null) return answerFor(d);
+  if (d.winner !== null) {
+    // An extra game whose copy a crash lost after its tie-break was written.
+    await keepWonExtraGame({ fixtureId, gameId: s.gameId, endedBy: s.status, winner: d.winner });
+    return answerFor(d);
+  }
   const f = await loadOnlinePlayFixture(fixtureId);
   return f ? afterDraw(s, fixtureId, await mintOrgOwnerAuth(f.orgId)) : answerFor(d);
+}
+
+/** The winning ENTRANT, from the colours recorded with the game on the row —
+ *  never a fresh read of the pairing, never a guess. Null when the row has
+ *  no recorded colour. */
+function winningEntrant(f: OnlinePlayFixture, b: BridgeRow, winner: Colour): string | null {
+  if (b.white_side === null) return null;
+  return (winner === "white") === (b.white_side === "home") ? f.homeEntrantId : f.awayEntrantId;
+}
+
+/** The snapshot ENDED its game and the organiser must look at it: the hold
+ *  replaces a mid-game diagnosis, and lands only while the row is on this
+ *  game. */
+async function holdEnded(s: GameSnapshot, fixtureId: string, reason: "aborted" | HoldReason | SnapshotOnlyReason, detail: string): Promise<ResultWrite> {
+  const h = await hold(fixtureId, reason, detail, true, { gameId: s.gameId });
+  return h.held ? heldAnswer(h.reason) : NONE;
+}
+
+/** An EXTRA game ended. The engine holds the match's drawn main game and
+ *  waits in its tie-break, so a win is that tie-break (every extra game is a
+ *  `blitz` one, lib/stage-decider-off.ts) and decides the match; a draw
+ *  leaves nothing on the ledger, and the match goes on or to the organiser.
+ *  A match that no longer waits — the organiser took the draw back — owes no
+ *  tie-break: nothing is written, and the organiser decides what the game
+ *  counts for. */
+async function extraGameEnded(
+  s: GameSnapshot,
+  f: OnlinePlayFixture,
+  b: BridgeRow,
+  d: Exclude<Disposition, { kind: "none" }>,
+  engine: { auth: Awaited<ReturnType<typeof mintOrgOwnerAuth>>; state: Awaited<ReturnType<typeof getFixtureState>>; key: string },
+): Promise<ResultWrite> {
+  const { fixtureId } = f;
+  if (!tiebreakPending(engine.state)) {
+    return holdEnded(s, fixtureId, "mismatch", `${describeSnapshot(s)} — extra game ${b.game_no - 1} ended, but the match's draw is no longer on record`);
+  }
+  if (d.kind === "hold") return holdEnded(s, fixtureId, d.reason, d.detail);
+  if (d.winner === null) return tiebreakOwed(s, fixtureId);
+  const winner = winningEntrant(f, b, d.winner);
+  if (winner === null) return holdEnded(s, fixtureId, "provider_error", `${describeSnapshot(s)} — the game on file has no recorded colour`);
+  // A winner the organiser picked leaves the fold in its tie-break, so the
+  // fold alone cannot tell a match that waits from one just decided. Read
+  // AFTER the fold, the fixture can; and anything written since the fold was
+  // read (a pick, a draw taken back) moves the tip, so the write below is a
+  // SEQ_CONFLICT and the retry (writeResultFrom) reads the match again.
+  const now = await loadOnlinePlayFixture(fixtureId);
+  if (now === null || !isPlayableFixtureStatus(now.fixtureStatus)) {
+    log.info({ fixtureId, gameId: s.gameId }, "lichess result: the match was decided while its extra game ended — nothing written");
+    return NONE;
+  }
+  await scoreEvent(engine.auth, fixtureId, {
+    expected_seq: engine.state.last_seq,
+    type: "boardgame.tiebreak",
+    payload: { rung: "blitz", winner },
+    idempotency_key: engine.key,
+  });
+  await keepWonExtraGame({ fixtureId, gameId: s.gameId, endedBy: s.status, winner: d.winner });
+  return answerFor(d);
 }
 
 async function attempt(
@@ -489,6 +580,9 @@ async function attempt(
   }
   const b = effectiveBridge(f);
   if (!b || b.challenge_id !== s.gameId) {
+    // A game of this match that is over, and drawn: the board has gone on
+    // from it (a drawn EXTRA game has no key on the ledger to be known by).
+    if (await gameIsKept(fixtureId, s.gameId)) return NEXT_GAME;
     log.warn(
       { fixtureId, gameId: s.gameId, onFile: b?.challenge_id ?? null },
       "lichess result: the snapshot is not the game on file — nothing written",
@@ -505,12 +599,16 @@ async function attempt(
     log.info({ fixtureId, gameId: s.gameId, fixtureStatus: f.fixtureStatus }, "lichess result: fixture already settled — nothing written");
     return NONE;
   }
+  const auth = await mintOrgOwnerAuth(f.orgId);
+  const state = await getFixtureState(auth, fixtureId);
+  // An extra game: the tie-break it plays is what the fold is waiting in.
+  if (b.game_no > 1) {
+    return (await settledMeanwhile()) ?? extraGameEnded(s, f, b, d, { auth, state, key });
+  }
   // …or a level result the organiser entered on the pad, its tie-break now
   // pending: the fixture still reads in_play, but its decision is the
   // organiser's (review §4.1 — this used to reach the phase check and raise
   // FOLD_STATUS_MISMATCH on every reconcile).
-  const auth = await mintOrgOwnerAuth(f.orgId);
-  const state = await getFixtureState(auth, fixtureId);
   if (tiebreakPending(state)) {
     const late = await settledMeanwhile();
     if (late) return late;
@@ -518,27 +616,12 @@ async function attempt(
     return NONE;
   }
 
-  if (d.kind === "hold") {
-    // The snapshot ends the game: its hold replaces a mid-game diagnosis.
-    const h = await hold(fixtureId, d.reason, d.detail, true);
-    return h.held ? heldAnswer(h.reason) : NONE;
-  }
+  if (d.kind === "hold") return holdEnded(s, fixtureId, d.reason, d.detail);
 
-  // 4. The winning ENTRANT, from the colours T9 recorded with the game —
-  //    never a fresh read of the pairing, never a guess.
-  let winner: string | null = null;
-  if (d.winner !== null) {
-    if (b.white_side === null) {
-      const h = await hold(
-        fixtureId,
-        "provider_error",
-        `${describeSnapshot(s)} — the game on file has no recorded colour`,
-        true,
-      );
-      return h.held ? heldAnswer(h.reason) : NONE;
-    }
-    const whiteIsHome = b.white_side === "home";
-    winner = (d.winner === "white") === whiteIsHome ? f.homeEntrantId : f.awayEntrantId;
+  // 4. Who won.
+  const winner = d.winner === null ? null : winningEntrant(f, b, d.winner);
+  if (d.winner !== null && winner === null) {
+    return holdEnded(s, fixtureId, "provider_error", `${describeSnapshot(s)} — the game on file has no recorded colour`);
   }
 
   // 5. Start the fold if nothing has (boardgame refuses a result in `pre`,

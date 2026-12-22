@@ -152,6 +152,12 @@ describe("publishRoomBroadcast", () => {
     expect(JSON.stringify(spectator)).not.toContain("drawOffer");
   });
 
+  it("the game's number travels to both, so a page can tell an extra game's board from the last one's", async () => {
+    const { publishRoomBroadcast } = await import("../realtime");
+    await publishRoomBroadcast("fx-1", { ...BODY, gameNo: 2 });
+    expect(sent().messages.map((m) => [m.event, m.payload.gameNo])).toEqual([["room_state", 2], ["board_state", 2]]);
+  });
+
   it("a board the spectators' copy cannot read costs the spectators one push — the players still get theirs", async () => {
     const { publishRoomBroadcast } = await import("../realtime");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

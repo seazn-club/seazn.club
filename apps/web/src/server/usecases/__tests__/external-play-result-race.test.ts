@@ -40,6 +40,7 @@ import { resolveExternalPlay } from "../external-play/resolve";
 import { writeResultFrom, type ResultWrite } from "../external-play/result";
 import { scoreEvent } from "../scoring";
 import { seedOnlineChessFixture } from "./_external-play-seed";
+import { endedSnapshot, putGameOnFile } from "./_extra-games-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -195,6 +196,22 @@ async function handResult(g: Game, winner: string | null): Promise<void> {
 }
 
 const TIEBREAK_HELD: ResultWrite = { wrote: "needs_organiser", reason: "tiebreak_owed" };
+const NEXT_GAME: ResultWrite = { wrote: "next_game" };
+
+/** A live knockout game whose stage plays extra games after a draw. */
+async function liveGameWithExtraGames(): Promise<Game> {
+  const g = await liveGame("knockout");
+  await sql`update stages set config = config || '{"extraGames":"two"}'::jsonb where id = ${g.stageId}`;
+  return g;
+}
+/** Where the match stands: the row's game, and the games kept. */
+async function matchOf(fixtureId: string) {
+  const [r] = await sql<{ status: string; game_no: number; challenge_id: string | null; kept: number[] }[]>`
+    select status, game_no, challenge_id,
+           array(select h.game_no from fixture_external_games h where h.fixture_id = ep.fixture_id order by 1) as kept
+      from fixture_external_play ep where fixture_id = ${fixtureId}`;
+  return { ...r! };
+}
 
 describe.runIf(HAS_DB)("writeResultFrom — the winner commits inside the loser's reads (staged, one per window)", () => {
   it("between the replay check and the fixture read: a decided game answers `decided`, never `none`", async () => {
@@ -235,6 +252,50 @@ describe.runIf(HAS_DB)("writeResultFrom — the winner commits inside the loser'
     expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "needs_organiser", needs_reason: "tiebreak_owed" });
     expect(await fixtureStatus(g.fixtureId), "the tie-break is still owed").toBe("in_play");
     expect(await results(g.fixtureId)).toHaveLength(1);
+  });
+
+  it("a draw that starts an extra game, in either window: both callers answer `next_game`, and the board moves on once (counted)", async () => {
+    let checked = 0;
+    for (const point of ["load", "state"] as const) {
+      const g = await liveGameWithExtraGames();
+      const s = drawn(g);
+      let first: ResultWrite | undefined;
+      const probe = stage(point, "loser", 1, async () => { first = await inLane("winner", () => writeResultFrom(s, g.fixtureId)); });
+      const loser = await inLane("loser", () => writeResultFrom(s, g.fixtureId));
+      expect(probe.fired, `${point}: premise, staged`).toBe(true);
+      // `draw` or `none` would tell reconcile to close the board that waits for game 2.
+      expect([first, loser], point).toEqual([NEXT_GAME, NEXT_GAME]);
+      expect(await matchOf(g.fixtureId), point).toEqual({ status: "pending", game_no: 2, challenge_id: null, kept: [1] });
+      expect(await results(g.fixtureId), point).toHaveLength(1);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the organiser picks the winner between the two reads of an extra game's end: the pick stands, whatever the game says, and nothing is raised (counted)", async () => {
+    // A settle leaves the fold in its tie-break, so the fold alone still looks as if the match waited for one.
+    let checked = 0;
+    for (const over of [{ status: "mate", winner: "white" }, { status: "draw", winner: null }] as const) {
+      const g = await liveGameWithExtraGames();
+      expect(await writeResultFrom(drawn(g), g.fixtureId), "premise").toEqual(NEXT_GAME);
+      const game2 = await putGameOnFile(g);
+      const [st] = await sql<{ n: number }[]>`select count(*)::int as n from score_events where fixture_id = ${g.fixtureId}`;
+      const probe = stage("state", "loser", 1, () =>
+        inLane("organiser", async () =>
+          scoreEvent(await mintOrgOwnerAuth(g.orgId), g.fixtureId, { expected_seq: st!.n, type: "core.settle", payload: { winner: g.home.entrantId, method: "organiser" } }),
+        ),
+      );
+      const late = await inLane("loser", () => writeResultFrom(endedSnapshot(game2, over), g.fixtureId));
+      expect(probe.fired, `${over.status}: premise, staged`).toBe(true);
+      // Either word closes the board, which is right: the match is decided.
+      expect(late.wrote, over.status).toBe(over.winner === null ? "draw" : "none");
+      expect(await fixtureStatus(g.fixtureId), over.status).toBe("decided");
+      const rows = await sql<{ type: string }[]>`select type from score_events where fixture_id = ${g.fixtureId} order by seq`;
+      expect(rows.map((r) => r.type), over.status).toEqual(["core.start", "boardgame.result", "core.settle"]);
+      expect(await matchOf(g.fixtureId), over.status).toMatchObject({ game_no: 2, challenge_id: game2 });
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 
   it("an organiser's keyless hand result between the fixture read and the fold read: nothing written, nothing raised", async () => {
@@ -380,6 +441,23 @@ describe.runIf(HAS_DB)("the staggered concurrent sweep — counted", () => {
       }
     }
     expect(runs, "anti-vacuity: every stagger ran").toBe(STAGGERS_MS.length * REPS);
+  });
+});
+
+describe.runIf(HAS_DB)("the staggered concurrent sweep, extra games — counted", () => {
+  it("three staggered reconciles of one drawn game: the board waits for game 2 on every run, reset once, never finished", async () => {
+    let runs = 0;
+    for (const s of STAGGERS_MS) {
+      const g = await liveGameWithExtraGames();
+      const deps = reconcileDeps(g);
+      const settled = await staggered(s, () => reconcile(g.fixtureId, "game_end", deps));
+      const label = `stagger ${s} ms`;
+      expect(settled.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason)), label).toEqual([]);
+      expect(await matchOf(g.fixtureId), label).toEqual({ status: "pending", game_no: 2, challenge_id: null, kept: [1] });
+      expect(await results(g.fixtureId), label).toHaveLength(1);
+      runs++;
+    }
+    expect(runs, "anti-vacuity: every stagger ran").toBe(STAGGERS_MS.length);
   });
 });
 

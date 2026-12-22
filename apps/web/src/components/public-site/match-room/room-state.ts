@@ -14,6 +14,7 @@
 //   - polling, once stopped (online chess off for the club, or the room not
 //     found), stays stopped — T20 re-review n1: with the flag off, every read
 //     re-runs token, seat and Lichess reads, so the poll must stop on it.
+import { isGameNo } from "@/lib/extra-games";
 import type { CameraAnswer, RoomActAnswer, RoomActBody, RoomClaimAnswer, SeatAnswer } from "./room-api";
 import { optimisticAfterDrop, type OptimisticClock } from "./clock-math";
 import { ROOM_BEING_REPAIRED, ROOM_SEAT_NO_ACCOUNT, type Colour, type LineWire, type RoomGame, type RoomSnapshot } from "./room-snapshot";
@@ -31,6 +32,8 @@ export type RoomBroadcastWire = {
   blackMs: number;
   status: string;
   drawOfferBy: Colour | null;
+  /** Which game of the match; absent from a server that does not send it. */
+  gameNo?: number;
 };
 
 const COLOURS = new Set(["white", "black"]);
@@ -47,6 +50,7 @@ export function parseRoomBroadcast(raw: unknown): RoomBroadcastWire | null {
   if (!ms(r.whiteMs) || !ms(r.blackMs)) return null;
   if (typeof r.status !== "string") return null;
   if (!(r.drawOfferBy === null || (typeof r.drawOfferBy === "string" && COLOURS.has(r.drawOfferBy)))) return null;
+  if (!isGameNo(r.gameNo)) return null;
   return {
     fen: r.fen,
     lastMove: r.lastMove as string | null,
@@ -55,6 +59,7 @@ export function parseRoomBroadcast(raw: unknown): RoomBroadcastWire | null {
     blackMs: r.blackMs as number,
     status: r.status,
     drawOfferBy: r.drawOfferBy as Colour | null,
+    ...(r.gameNo === undefined ? {} : { gameNo: r.gameNo }),
   };
 }
 

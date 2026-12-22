@@ -3,6 +3,7 @@
 // game), never `last_error` (operator text), never a participant, token or
 // draw offer. Isomorphic: the public page's server read, the spectator
 // broadcast (lib/realtime) and the watch island all speak this one shape.
+import { isGameNo } from "@/lib/extra-games";
 import { LICHESS_STATUSES, type LichessStatus, type NeedsReason } from "./types";
 
 export type PublicExternalPlayStatus = "pending" | "ready" | "live" | "finished" | "needs_organiser";
@@ -139,6 +140,8 @@ export type PublicBoardPush = {
   whiteMs: number;
   blackMs: number;
   over: boolean;
+  /** Which game of the match (`RoomBroadcast.gameNo`); absent from a server that does not send it. */
+  gameNo?: number;
 };
 
 export function spectatorBoard(b: {
@@ -148,6 +151,7 @@ export function spectatorBoard(b: {
   whiteMs: number;
   blackMs: number;
   status: LichessStatus;
+  gameNo?: number;
 }): PublicBoardPush {
   return {
     fen: b.fen,
@@ -157,6 +161,7 @@ export function spectatorBoard(b: {
     whiteMs: b.whiteMs,
     blackMs: b.blackMs,
     over: overFromStatus(b.status),
+    ...(b.gameNo === undefined ? {} : { gameNo: b.gameNo }),
   };
 }
 
@@ -176,5 +181,9 @@ export function readBoardPush(x: unknown): PublicBoardPush | null {
   if (typeof p.ply !== "number" || !Number.isInteger(p.ply) || p.ply < 0) return null;
   if (!isClock(p.whiteMs) || !isClock(p.blackMs)) return null;
   if (typeof p.over !== "boolean") return null;
-  return { fen: p.fen, lastMove: p.lastMove, turn: p.turn, ply: p.ply, whiteMs: p.whiteMs, blackMs: p.blackMs, over: p.over };
+  if (!isGameNo(p.gameNo)) return null;
+  return {
+    fen: p.fen, lastMove: p.lastMove, turn: p.turn, ply: p.ply, whiteMs: p.whiteMs, blackMs: p.blackMs, over: p.over,
+    ...(p.gameNo === undefined ? {} : { gameNo: p.gameNo }),
+  };
 }
