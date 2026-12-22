@@ -260,6 +260,17 @@ describe("Nav -> Player | App (owner, 2026-12-22)", () => {
     expect(checked).toBe(LOCALES.length);
   });
 
+  it("the switch leaves tablets with icon-only links, so each one names itself on hover", async () => {
+    m.hasClaimedProfile.mockResolvedValue(true);
+    const html = await render("riverside");
+    for (const key of ["nav.dashboard", "nav.directory", "nav.sponsors"]) {
+      const word = CONSOLE.en![key]!;
+      // The Directory's is a button that opens a menu.
+      const link = (html.match(/<(?:a|button)\b[^>]*>/g) ?? []).find((a) => a.includes(`aria-label="${word}"`));
+      expect(link, key).toContain(`title="${word}"`);
+    }
+  });
+
   it("nobody else gets it: an organiser with no claimed record, and a signed-out visitor", async () => {
     expect(await render()).not.toContain('data-testid="player-app-switch"');
     m.hasClaimedProfile.mockResolvedValue(true);

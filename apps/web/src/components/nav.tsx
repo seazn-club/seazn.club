@@ -189,7 +189,7 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
           // are in is the whole point of the chip, and the full string stays
           // in the DOM for the product tour and screen readers.
           //
-          // `shrink-[999]`, not a plain `shrink`, and the number is doing real
+          // `shrink-[99999]`, not a plain `shrink`, and the number is doing real
           // work. Flex distributes a deficit in proportion to each item's
           // BASE size, so an ordinary `shrink` had this chip surrender only
           // ~30% of it and handed the other ~70% to the right-hand group —
@@ -206,7 +206,7 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
           // shrink INSIDE it once this chip has run out, exactly as #349 intends.
           <span
             data-tour="org-chip"
-            className="hidden min-w-0 shrink-[999] items-center gap-1.5 rounded-full border border-cream/15 bg-cream/[0.07] px-3 py-1 text-xs font-medium text-cream/85 sm:flex"
+            className="hidden min-w-0 shrink-[99999] items-center gap-1.5 rounded-full border border-cream/15 bg-cream/[0.07] px-3 py-1 text-xs font-medium text-cream/85 sm:flex"
           >
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-lime-400" />
             <span className="truncate">{activeOrg.name}</span>
@@ -234,6 +234,7 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
               <Link
                 href={homeHref}
                 aria-label={t(dict, "nav.dashboard")}
+                title={t(dict, "nav.dashboard")}
                 className={navLinkClass}
               >
                 <LayoutDashboard className="h-4 w-4" strokeWidth={1.75} />
@@ -260,7 +261,7 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
                   labelClassName={navLabelClass}
                 />
               ) : (
-                <Link href="/directory" aria-label={t(dict, "nav.directory")} className={navLinkClass}>
+                <Link href="/directory" aria-label={t(dict, "nav.directory")} title={t(dict, "nav.directory")} className={navLinkClass}>
                   <Users className="h-4 w-4" strokeWidth={1.75} />
                   <span className={navLabelClass}>{t(dict, "nav.directory")}</span>
                 </Link>
@@ -269,6 +270,7 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
                 <Link
                   href={streamingHref(activeOrg?.slug)}
                   aria-label={t(dict, "nav.streaming")}
+                  title={t(dict, "nav.streaming")}
                   data-testid="nav-streaming"
                   className={navLinkClass}
                 >
@@ -283,6 +285,7 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
                 <Link
                   href={routes.orgSponsors(activeOrg.slug)}
                   aria-label={t(dict, "nav.sponsors")}
+                  title={t(dict, "nav.sponsors")}
                   data-testid="nav-sponsors"
                   className={sponsorsLinkClass}
                 >
