@@ -40,6 +40,7 @@ import {
   heldStart,
   keptReference,
   initialWizardState,
+  leftBelowRange,
   nextEventDays,
   parseCount,
   plausibleEmail,
@@ -165,6 +166,7 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
       new Date(`${iso}T00:00:00Z`),
     );
   const players = (n: number) => plural("start.wizard.playersCount", n);
+  const atLeast = (count: string) => t("start.wizard.atLeast", { count });
   const playersValue = capped ? t("start.wizard.playersCapped", { field, entrants: s.entrants }) : String(s.entrants);
   // Planning opened: the claim will build these courts (the body carries them, `buildFunnelBody`), so both summaries say so,
   // worded as the fold's own header words them (review-whole m3). Never opened: no row, and no courts built.
@@ -422,7 +424,9 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
                 </span>
                 <span className="min-w-0 break-words">
                   <b className="block font-semibold text-[var(--mk-cream)]">{stepLabel(k)}</b>
-                  {state === "done" ? answers[k] : null}
+                  {/* Size and format is several choices on one step, so its row follows them live: the picked format was
+                      not in the rail until Next (outside feedback, 2026-12-22). */}
+                  {state === "done" || (state === "current" && k === "size") ? answers[k] : null}
                 </span>
               </li>
             );
@@ -500,6 +504,7 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
               onValue={(value) => dispatch({ type: "entrants", value })}
               size="large"
               describedBy={capped ? "start-cap-hint" : undefined}
+              minHint={atLeast(players(WIZARD_BOUNDS.entrants.min))}
             />
             {capped ? (
               <p id="start-cap-hint" className="mt-2 text-xs leading-relaxed text-[#fdba74]">
@@ -537,6 +542,7 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
                         value={s.courts}
                         bounds={WIZARD_BOUNDS.courts}
                         onValue={(value) => dispatch({ type: "courts", value })}
+                        minHint={atLeast(plural("start.wizard.courtsCount", WIZARD_BOUNDS.courts.min))}
                       />
                     </div>
                     <div className="min-w-0">
@@ -549,6 +555,7 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
                         value={s.hours}
                         bounds={WIZARD_BOUNDS.hours}
                         onValue={(value) => dispatch({ type: "hours", value })}
+                        minHint={atLeast(plural("start.wizard.hoursCount", WIZARD_BOUNDS.hours.min))}
                       />
                     </div>
                   </div>
@@ -809,8 +816,9 @@ function FormatCard({
 }
 
 /** A count with − and +, and a box the organiser can type into (mock B2's stepper). The box keeps what is typed until it
- *  is a count (`parseCount`): a cleared box or a lone low digit never reaches the wizard, and leaving the box shows the
- *  count again. */
+ *  is a count (`parseCount`): a cleared box or a lone low digit never reaches the wizard while typing, and leaving the box
+ *  shows the count again. Left on a number below the range (`leftBelowRange`), by blur or by Enter, it takes the range's
+ *  bottom and `minHint` says so, until a count is typed or stepped. */
 export function CountStepper({
   labelId,
   label,
@@ -819,6 +827,7 @@ export function CountStepper({
   onValue,
   size = "small",
   describedBy,
+  minHint,
 }: {
   labelId: string;
   label: string;
@@ -827,52 +836,79 @@ export function CountStepper({
   onValue: (n: number) => void;
   size?: "large" | "small";
   describedBy?: string;
+  /** The range's bottom in words ("At least 2 players or teams"). */
+  minHint: string;
 }) {
   const t = useT();
   const [draft, setDraft] = useState<string | null>(null);
+  const [raised, setRaised] = useState(false);
   const set = (n: number) => {
     setDraft(null);
+    setRaised(false);
     onValue(n);
   };
+  /** The box is left: true when it held a number below the range, so the count is now the bottom of it. */
+  const leave = (): boolean => {
+    const below = draft !== null && leftBelowRange(draft, bounds);
+    setDraft(null);
+    if (below) {
+      setRaised(true);
+      onValue(bounds.min);
+    }
+    return below;
+  };
+  const hintId = `${labelId}-min`;
   const large = size === "large";
   const button = `grid flex-none place-items-center text-[var(--mk-lime)] transition disabled:opacity-30 ${large ? "h-[52px] w-[52px]" : "h-11 w-11"} ${FOCUS}`;
   return (
-    <div className="flex min-w-0 items-stretch overflow-hidden rounded-xl border border-[#3b2a6e] bg-[#241650]">
-      <button
-        type="button"
-        aria-label={t("start.wizard.stepper.less", { label })}
-        disabled={value <= bounds.min}
-        onClick={() => set(Math.max(bounds.min, value - 1))}
-        className={button}
-      >
-        <Minus aria-hidden className={large ? "h-5 w-5" : "h-4 w-4"} />
-      </button>
-      <input
-        type="text"
-        inputMode="numeric"
-        pattern="[0-9]*"
-        aria-labelledby={labelId}
-        aria-describedby={describedBy}
-        value={draft ?? String(value)}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          const n = parseCount(e.target.value, bounds);
-          if (n !== null) onValue(n);
-        }}
-        onBlur={() => setDraft(null)}
-        // Inline size: the global `input { font-size: 16px }` under 640px is unlayered and outranks a utility class.
-        style={large ? { fontSize: "1.625rem" } : undefined}
-        className={`mk-display w-full min-w-0 flex-1 border-x border-[#3b2a6e] bg-transparent text-center font-bold text-[var(--mk-cream)] outline-none focus-visible:bg-[rgb(163_230_53/0.08)] ${large ? "min-h-[52px]" : "min-h-11 text-base"}`}
-      />
-      <button
-        type="button"
-        aria-label={t("start.wizard.stepper.more", { label })}
-        disabled={value >= bounds.max}
-        onClick={() => set(Math.min(bounds.max, value + 1))}
-        className={button}
-      >
-        <Plus aria-hidden className={large ? "h-5 w-5" : "h-4 w-4"} />
-      </button>
-    </div>
+    <>
+      <div className="flex min-w-0 items-stretch overflow-hidden rounded-xl border border-[#3b2a6e] bg-[#241650]">
+        <button
+          type="button"
+          aria-label={t("start.wizard.stepper.less", { label })}
+          disabled={value <= bounds.min}
+          onClick={() => set(Math.max(bounds.min, value - 1))}
+          className={button}
+        >
+          <Minus aria-hidden className={large ? "h-5 w-5" : "h-4 w-4"} />
+        </button>
+        <input
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          aria-labelledby={labelId}
+          aria-describedby={[describedBy, raised ? hintId : undefined].filter(Boolean).join(" ") || undefined}
+          value={draft ?? String(value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const n = parseCount(e.target.value, bounds);
+            if (n === null) return;
+            setRaised(false);
+            onValue(n);
+          }}
+          onBlur={() => void leave()}
+          // Enter would send the form on with the last count: a number below the range stays here, with its line.
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && leave()) e.preventDefault();
+          }}
+          // Inline size: the global `input { font-size: 16px }` under 640px is unlayered and outranks a utility class.
+          style={large ? { fontSize: "1.625rem" } : undefined}
+          className={`mk-display w-full min-w-0 flex-1 border-x border-[#3b2a6e] bg-transparent text-center font-bold text-[var(--mk-cream)] outline-none focus-visible:bg-[rgb(163_230_53/0.08)] ${large ? "min-h-[52px]" : "min-h-11 text-base"}`}
+        />
+        <button
+          type="button"
+          aria-label={t("start.wizard.stepper.more", { label })}
+          disabled={value >= bounds.max}
+          onClick={() => set(Math.min(bounds.max, value + 1))}
+          className={button}
+        >
+          <Plus aria-hidden className={large ? "h-5 w-5" : "h-4 w-4"} />
+        </button>
+      </div>
+      {/* On the page before it has words: a screen reader announces a change to a live region, not a new one. */}
+      <p id={hintId} role="status" className={raised ? "mt-2 text-xs leading-relaxed text-[#fdba74]" : undefined}>
+        {raised ? minHint : null}
+      </p>
+    </>
   );
 }

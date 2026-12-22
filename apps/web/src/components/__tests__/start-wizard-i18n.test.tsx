@@ -71,7 +71,7 @@ import { FUNNEL_SPORTS, funnelSportMatchMinutes } from "@/lib/funnel-sports";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { parseStartPrefill } from "@/app/[lang]/(marketing)/start/prefill";
 import { CountStepper, StartWizard, type StartWizardProps } from "../start-wizard";
-import { pickWizardDict } from "../start-wizard-model";
+import { WIZARD_BOUNDS, WIZARD_STEPS, pickWizardDict } from "../start-wizard-model";
 import { GettingStartedStepper, type StepperItem } from "../getting-started-stepper";
 import { compileClasses } from "@/components/v2/__tests__/_compiled-css";
 import { saveToolHandoff, TOOL_HANDOFF_KEY } from "@/lib/marketing/tool-handoff";
@@ -622,6 +622,45 @@ describe("the answers rail sits right under the heading at md+ on every step (si
   });
 });
 
+describe("the answers rail on the size step", () => {
+  // Outside feedback, 2026-12-22: the format picked on this step showed in the rail only after Next.
+  const railRow = (island: Island, key: string) => textOf(all(island).find((e) => propsOf(e)["data-rail-step"] === key)!);
+  const formatWord = (slug: string) => w(`format.template.${slug === "groups-knockout" ? "groups_ko" : slug}.label`);
+
+  it("carries the size and the format as they stand, and follows every change", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      words.locale = locale;
+      words.dict = pageDict(locale);
+      const island = mount({ search: { entrants: "12", step: "size" } });
+      const says = (n: number, slug: string) => expect(railRow(island, "size"), `${locale}: ${n}, ${slug}`).toContain(`${countWord("start.wizard.playersCount", n)} · ${formatWord(slug)}`);
+      const first = slugOf(cardsOf(island).find((c) => propsOf(c).checked)!);
+      says(12, first);
+      for (const slug of ["knockout", "league"]) {
+        pick(island, slug);
+        says(12, slug);
+        checked++;
+      }
+      (propsOf(steppers(island)[0]!).onValue as (n: number) => void)(8);
+      says(8, "league");
+    }
+    expect(checked).toBe(2 * LOCALES.length);
+  });
+
+  it("is the only step whose row answers while it is current: the others still wait for Next", () => {
+    words.locale = "en";
+    words.dict = pageDict("en");
+    let checked = 0;
+    for (const key of WIZARD_STEPS.filter((k) => k !== "size")) {
+      const island = mount({ search: { sport: "football", entrants: "12", format: "league", step: key } });
+      expect(step(island), "premise: the step opened").toBe(key);
+      expect(railRow(island, key).endsWith(w(`start.wizard.steps.${key}`)), `${key}: ${railRow(island, key)}`).toBe(true);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+});
+
 describe("the estimate's unit never wraps alone (sign-off D2: a lone \"h\" at 320)", () => {
   // A no-break space between the number and its unit, in every locale: "≈5.7 h" may wrap before the ≈, never inside it.
   const NBSP = String.fromCharCode(0xa0);
@@ -738,7 +777,7 @@ describe("the count box (CountStepper)", () => {
 
   it("typing reaches the wizard only as a count; a cleared box keeps the last count and shows it again on blur", () => {
     const seen: number[] = [];
-    const island = renderIsland(CountStepper, { labelId: "x", label: "Players", value: 16, bounds: { min: 2, max: 256 }, onValue: (n: number) => void seen.push(n) });
+    const island = renderIsland(CountStepper, { labelId: "x", label: "Players", value: 16, bounds: { min: 2, max: 256 }, onValue: (n: number) => void seen.push(n), minHint: "At least 2" });
     change(box(island), "");
     expect(seen, "a cleared box is no count").toEqual([]);
     expect(propsOf(box(island)).value, "the box shows what was typed").toBe("");
@@ -752,10 +791,100 @@ describe("the count box (CountStepper)", () => {
     expect(propsOf(box(island)).value, "blur shows the count the wizard holds").toBe("16");
   });
 
+  // Outside feedback, 2026-12-22: 1 typed into "Players or teams" went back to the last count without a word.
+  describe("a number below the range left in the box", () => {
+    const HINT = "At least 2 players or teams";
+    const mountBox = (seen: number[]) =>
+      renderIsland(CountStepper, { labelId: "x", label: "Players", value: 12, bounds: { min: 2, max: 256 }, onValue: (n: number) => void seen.push(n), describedBy: "cap", minHint: HINT });
+    type Box = ReturnType<typeof mountBox>;
+    const line = (island: Box) => island.tree().find((e) => propsOf(e).role === "status")!;
+    const describedBy = (island: Box) => String(propsOf(box(island))["aria-describedby"]).split(" ");
+    const blur = (island: Box) => (propsOf(box(island)).onBlur as () => void)();
+    const enter = (island: Box) => {
+      let stopped = false;
+      (propsOf(box(island)).onKeyDown as (e: { key: string; preventDefault: () => void }) => void)({ key: "Enter", preventDefault: () => void (stopped = true) });
+      return stopped;
+    };
+    const saysHint = (island: Box, on: boolean, when: string) => {
+      // The status line is on the page before its words are, or a screen reader has nothing to watch.
+      expect(line(island), `${when}: the status line`).toBeTruthy();
+      expect(textOf(line(island)), when).toBe(on ? HINT : "");
+      expect(describedBy(island), `${when}: the box is described by the cap's hint${on ? " and this one" : " alone"}`).toEqual(on ? ["cap", propsOf(line(island)).id] : ["cap"]);
+    };
+
+    it("typing says nothing; leaving the box sets the bottom of the range and says so; a typed count or a step takes the line away", () => {
+      const seen: number[] = [];
+      const island = mountBox(seen);
+      saysHint(island, false, "at rest");
+      change(box(island), "1");
+      expect(seen, "1 may be on its way to 12").toEqual([]);
+      saysHint(island, false, "while typing");
+      blur(island);
+      expect(seen, "the bottom of the range, not the last count").toEqual([2]);
+      saysHint(island, true, "left");
+      change(box(island), "1");
+      saysHint(island, true, "typing again, no count yet");
+      change(box(island), "12");
+      expect(seen).toEqual([2, 12]);
+      saysHint(island, false, "a count typed");
+      change(box(island), "0");
+      blur(island);
+      expect(seen).toEqual([2, 12, 2]);
+      saysHint(island, true, "left again");
+      click(island.tree().filter((e) => e.type === "button")[1]!);
+      saysHint(island, false, "stepped");
+    });
+
+    it("Enter leaves the box too: it stays on the step and says so, where it would have gone on with the last count; on a count Enter is the form's", () => {
+      const seen: number[] = [];
+      const island = mountBox(seen);
+      change(box(island), "1");
+      expect(enter(island), "the form is not submitted").toBe(true);
+      expect(seen).toEqual([2]);
+      saysHint(island, true, "Enter on 1");
+      change(box(island), "8");
+      expect(enter(island), "Enter on a count goes on").toBe(false);
+      saysHint(island, false, "Enter on 8");
+    });
+
+    it("a cleared box or a word still only goes back to the last count", () => {
+      const seen: number[] = [];
+      const island = mountBox(seen);
+      let checked = 0;
+      for (const raw of ["", "  ", "ten", "-5"]) {
+        change(box(island), raw);
+        blur(island);
+        expect(seen, JSON.stringify(raw)).toEqual([]);
+        expect(propsOf(box(island)).value, JSON.stringify(raw)).toBe("12");
+        saysHint(island, false, JSON.stringify(raw));
+        checked++;
+      }
+      expect(checked).toBe(4);
+    });
+  });
+
+  it("the size step words each box's own bottom, in every locale", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      words.locale = locale;
+      words.dict = pageDict(locale);
+      const island = mount({ search: { courts: "3", hours: "6", step: "size" } });
+      const hints = steppers(island).map((e) => propsOf(e).minHint);
+      expect(hints, locale).toEqual(
+        ([["playersCount", "entrants"], ["courtsCount", "courts"], ["hoursCount", "hours"]] as const).map(([words_, field]) =>
+          w("start.wizard.atLeast", { count: countWord(`start.wizard.${words_}`, WIZARD_BOUNDS[field].min) }),
+        ),
+      );
+      if (locale === "en") expect(hints).toEqual(["At least 2 players or teams", "At least 1 court", "At least 1 hour"]);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
+
   it("− and + step within the bounds, are worded per control, and are disabled at the ends", () => {
     const seen: number[] = [];
     const at = (value: number) =>
-      renderIsland(CountStepper, { labelId: "x", label: "Courts", value, bounds: { min: 1, max: 32 }, onValue: (n: number) => void seen.push(n) });
+      renderIsland(CountStepper, { labelId: "x", label: "Courts", value, bounds: { min: 1, max: 32 }, onValue: (n: number) => void seen.push(n), minHint: "At least 1" });
     const [less, more] = at(1).tree().filter((e) => e.type === "button");
     expect(propsOf(less!).disabled).toBe(true);
     expect(propsOf(more!).disabled).toBe(false);

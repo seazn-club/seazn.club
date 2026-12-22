@@ -23,6 +23,7 @@
   "start.wizard.stepper.less": "{label}: één minder",
   "start.wizard.stepper.more": "{label}: één meer",
   "start.wizard.capHint": "Gratis evenementen hebben plaats voor maximaal {cap} per divisie — we voegen er nu {cap} toe, upgrade voor meer.",
+  "start.wizard.atLeast": "Minstens {count}",
   "start.wizard.planning": "Banen en tijd",
   "start.wizard.courts": "Banen / velden",
   "start.wizard.hours": "Beschikbare uren",
