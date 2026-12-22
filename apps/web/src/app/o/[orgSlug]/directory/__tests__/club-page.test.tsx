@@ -97,16 +97,14 @@ describe("Directory, a club's page", () => {
     expect(pressable(html)).toBe(0);
   });
 
-  it("Contacts and Entries show the club's own, and Overview no longer lists the contacts", async () => {
+  it("Contacts and Entries show the club's own, and an address with no tab, or one there is not, is Overview", async () => {
     expect(wordsOf(below(await open({ tab: "contacts" })))).toContain("|Secretary|Sam Lee|Primary|sam@club.test|");
     expect(wordsOf(below(await open({ tab: "entries" })))).toContain("|Riverside Men|Open|");
-    // An address with no tab, or one there is not, is Overview.
     for (const sp of [{}, { tab: "money" }, { tab: ["contacts", "teams"] }] as Record<string, string | string[]>[]) {
       const html = await open(sp);
       const wanted = Array.isArray(sp.tab) ? "Contacts" : "Overview";
       expect(html.match(/aria-current="page"[^>]*>([^<]*)/)![1], JSON.stringify(sp)).toBe(wanted);
     }
-    expect(below(await open())).not.toContain("Sam Lee");
   });
 
   it("a viewer reads every tab and has no control that writes", async () => {

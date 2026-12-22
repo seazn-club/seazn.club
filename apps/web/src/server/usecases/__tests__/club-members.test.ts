@@ -47,6 +47,18 @@ describe.skipIf(!HAS_DB)("listClubMembers", () => {
     expect(await listClubMembers(auth, club.id)).toEqual([]);
   });
 
+  it("the record of a player who was merged into another is no member", async () => {
+    const { auth } = await seedOrg();
+    const club = await createClub(auth, { name: "Riverside" });
+    const team = await createTeam(auth, { name: "Riverside Men", club_id: club.id });
+    const [kept, gone] = [await person(auth, "Zoe Hall"), await person(auth, "Zoe Hal")];
+    await squad(auth, team.id, [kept, gone]);
+    expect((await listClubMembers(auth, club.id)).map((m) => m.person_id).sort()).toEqual([kept, gone].sort());
+    // A merge moves the squad place as well. This is a place that was left behind.
+    await sql`update persons set merged_into = ${kept} where id = ${gone}`;
+    expect((await listClubMembers(auth, club.id)).map((m) => m.person_id)).toEqual([kept]);
+  });
+
   it("another organisation's club is not found", async () => {
     const [mine, theirs] = [await seedOrg(), await seedOrg()];
     const club = await createClub(theirs.auth, { name: "Riverside" });
