@@ -112,6 +112,8 @@ interface Rig {
   divisionId: string;
   stageId: string;
   leaver: string;
+  /** The status the leaver holds in the field before any departure (a confirmed registration gives "confirmed"). */
+  held: string;
   registrationId: string;
   token: string;
 }
@@ -126,8 +128,13 @@ async function rig(n: number, opts: { start?: boolean } = {}): Promise<Rig> {
   const confirmed = await confirmRegistration(auth, registration.id);
   const [stage] = await createStages(auth, d.id, { seq: 1, kind: "league", name: "Table", config: { legs: 1 }, progression: null });
   if (opts.start !== false) await startDivision(auth, d.id);
-  return { auth, divisionId: d.id, stageId: stage!.id, leaver: confirmed.entrant_id!, registrationId: registration.id, token: access_token };
+  const held = await statusOf(confirmed.entrant_id!);
+  return { auth, divisionId: d.id, stageId: stage!.id, leaver: confirmed.entrant_id!, held, registrationId: registration.id, token: access_token };
 }
+
+/** P2 #259: the status recorded as she left (V593's trigger); a Reinstate puts it back. */
+const leftFrom = async (id: string) =>
+  (await sql<{ s: string | null }[]>`select status_before_departure as s from entrants where id = ${id}`)[0]!.s;
 
 type Line = { id: string; home_entrant_id: string | null; away_entrant_id: string | null; status: string };
 const linesOf = (stageId: string) =>
@@ -205,7 +212,8 @@ describe.runIf(HAS_DB)("B3 I-1: a Reinstate's reverse runs only for a status cha
     p.release();
     await p.run;
     await reinstate;
-    expect(await statusOf(r.leaver)).toBe("registered");
+    expect([r.held, await leftFrom(r.leaver)], "premise: she left from confirmed, and it was recorded").toEqual(["confirmed", "confirmed"]);
+    expect(await statusOf(r.leaver)).toBe(r.held); // P2 #259: back with the status she left from
     expect(await activeExpunges(r.stageId, r.leaver)).toBe(0);
     expect(await herStatuses(r.stageId, r.leaver)).toEqual(before);
     expect(await activeTableRows(r.divisionId)).toEqual([]);
@@ -220,14 +228,16 @@ describe.runIf(HAS_DB)("B3 I-1: a Reinstate's reverse runs only for a status cha
     const events = await eventCount(r.stageId);
     await patchEntrant(r.auth, r.leaver, { display_name: "Rae (left)" }); // a departed entrant's rename: a plain write
     expect([await statusOf(r.leaver), await activeExpunges(r.stageId, r.leaver), await eventCount(r.stageId)]).toEqual(["withdrawn", 5, events]);
+    expect([r.held, await leftFrom(r.leaver)], "premise: she left from confirmed, and it was recorded").toEqual(["confirmed", "confirmed"]);
     const back = await patchEntrant(r.auth, r.leaver, { status: "registered" });
-    expect(back.status).toBe("registered");
+    expect(back.status).toBe(r.held); // P2 #259: back with the status she left from
     expect(await herStatuses(r.stageId, r.leaver)).toEqual(before);
     expect(await activeTableRows(r.divisionId)).toEqual([]);
     const after = await eventCount(r.stageId);
     await patchEntrant(r.auth, r.leaver, { display_name: "Rae" });
     await patchEntrant(r.auth, r.leaver, { status: "registered" }); // a second Reinstate of an entrant in the field: nothing owed
     expect(await eventCount(r.stageId)).toBe(after);
+    expect(await statusOf(r.leaver)).toBe(r.held); // and nothing taken off: a paid entry stays confirmed
   }, 240_000);
 
   it("a cascade cut off part-way leaves her in the field: a status re-asserted then is no Reinstate and takes nothing back", async () => {
@@ -261,7 +271,8 @@ describe.runIf(HAS_DB)("B3 m-3/m-1: a Reinstate's reverse that throws", () => {
     control.failVoids = 1;
     const back = await patchEntrant(r.auth, r.leaver, { status: "registered" });
     expect([control.passVoids, control.failVoids]).toEqual([0, 0]); // one void was written, then rolled back with the failure
-    expect(back.status).toBe("registered");
+    expect([r.held, await leftFrom(r.leaver)], "premise: she left from confirmed, and it was recorded").toEqual(["confirmed", "confirmed"]);
+    expect(back.status).toBe(r.held); // P2 #259: back with the status she left from
     expect(await herStatuses(r.stageId, r.leaver)).toEqual(before);
     expect(await activeExpunges(r.stageId, r.leaver)).toBe(0);
     // m-1: the reverse's report rides with the entrant (nothing it could not put back here).
@@ -283,8 +294,9 @@ describe.runIf(HAS_DB)("B3 m-3/m-1: a Reinstate's reverse that throws", () => {
     // every expunge abandon of hers still stands (5 lines, RB5-W2).
     expect(await activeExpunges(r.stageId, r.leaver)).toBe(5);
     expect(await activeTableRows(r.divisionId)).toHaveLength(1);
+    expect([r.held, await leftFrom(r.leaver)], "premise: she left from confirmed, and it was recorded").toEqual(["confirmed", "confirmed"]);
     const back = await patchEntrant(r.auth, r.leaver, { status: "registered" });
-    expect(back.status).toBe("registered");
+    expect(back.status).toBe(r.held); // P2 #259: back with the status she left from
     expect(await herStatuses(r.stageId, r.leaver)).toEqual(before);
     expect(await activeTableRows(r.divisionId)).toEqual([]);
   }, 240_000);

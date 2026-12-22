@@ -41,6 +41,7 @@ import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
 import { NEXT_MATCH_STARTED_CODE, ROUND_CODE_KEYS, nextMatchLabel, nextMatchRefOf } from "@/lib/next-match-started";
 import { DOUBLE_ELIM_REFUSALS, doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { americanoErrorText } from "@/lib/americano-error";
+import { SET_SCORE_UNREACHABLE, setScoreRefusalText, setScoreRuleOf } from "@/lib/set-score-refusal";
 import { isByeAward } from "@/lib/fixture-bye";
 
 export type WicketKind =
@@ -1740,6 +1741,11 @@ export function scoringErrorText(
         ? m(FORFEIT_WRONG_PHASE_BOTH_KEY, { allowed })
         : m(FORFEIT_WRONG_PHASE_NAMED_KEY, { phase: m(phase), allowed });
     }
+  }
+  // G9 #201: a game score no game can end on says the rule it broke (lib/set-score-refusal.ts), read off the wire's extra.
+  if (code === "INVALID_EVENT" && extra?.reason === SET_SCORE_UNREACHABLE) {
+    const rule = setScoreRuleOf(extra);
+    if (rule) return setScoreRefusalText(rule, m);
   }
   const engine = code ? engineErrorLabel(code, m, extra?.reason, surface) : null;
   if (engine !== null) return engine;

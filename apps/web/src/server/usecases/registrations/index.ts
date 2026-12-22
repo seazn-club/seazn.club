@@ -151,7 +151,7 @@ export { groupByRef, groupById } from "./group-status";
 export type { GroupEntryPlayerView, GroupEntryView, GroupStatusView } from "./group-status";
 export type { SettledBy } from "./status-facts";
 export { sweepRegistrations } from "./sweep";
-export { rosterCapExpr, effectivePoolDeadline, soloPoolIsFull, listRegistrations } from "./list";
+export { rosterCapExpr, rosterCapsOf, effectivePoolDeadline, soloPoolIsFull, listRegistrations } from "./list";
 export { divisionFormatMaxes } from "./format-max";
 export type { ListRegistrationsFilters, RegistrationListRow } from "./list";
 export {

@@ -30,11 +30,11 @@ Scoring opens when you **start** the division. See [why starting locks setup](/h
 
 ## If you make a mistake
 
-Results are an append-only ledger. You do not erase an entry, you void it. See [fixing a mistake](/help/scoring/corrections).
+Each match keeps a match record that entries are only ever added to. You do not erase an entry, you void it. See [fixing a mistake](/help/scoring/corrections).
 
 ## If the pad says an entry was not recorded
 
-When the server refuses an entry, the pad takes it off the screen and shows a red line, for example **Not recorded — …**. The line stays until you press **Dismiss**. Carrying on scoring does not clear it, so an entry refused among quick ones cannot pass unseen. Check the [ledger](/help/scoring/match-audit-trail), then enter the missing entry again. Two lines are different. A repeat of the same entry within a fraction of a second is ignored: the pad says so, and the next entry clears that notice. And if the pad itself judges an entry not allowed before anything is sent, because it has not yet seen an entry another scorer made, it shows a red line too but takes it down on its own once it has caught up. The server decides then, so wait for the line to go and check the ledger before entering anything again.
+When the server refuses an entry, the pad takes it off the screen and shows a red line, for example **Not recorded — …**. The line stays until you press **Dismiss**. Carrying on scoring does not clear it, so an entry refused among quick ones cannot pass unseen. Check the [match record](/help/scoring/match-audit-trail), then enter the missing entry again. Two lines are different. A repeat of the same entry within a fraction of a second is ignored: the pad says so, and the next entry clears that notice. And if the pad itself judges an entry not allowed before anything is sent, because it has not yet seen an entry another scorer made, it shows a red line too but takes it down on its own once it has caught up. The server decides then, so wait for the line to go and check the match record before entering anything again.
 
 ## If a match is abandoned
 

@@ -16,7 +16,7 @@ You pick a format when you create the division. A new division starts on **Score
 - **Score**: a running tally you tap during play. Draws are allowed. The header reads "Running score · Draws allowed".
 - **Win/loss**: a winner and nothing else. There are no draws. The header reads "Result only · No draws".
 
-Under the two halves, a line gives the margin, for example "Home leads by 2".
+Under the two halves, a line gives the margin, for example "Meena A leads by 2".
 
 ## Score: tap during play
 
@@ -31,7 +31,7 @@ Your pick replaces the point you just recorded. It does not add a second one. A 
 ## Finish a Score match
 
 - **Finish from tally** records the running score as the result. The tile shows the score, for example "1 – 0".
-- **Enter final score** asks **Home score**, then the away score, each with a **−** and **+** stepper and **Confirm**.
+- **Enter final score** asks the home side's score first, for example **Score — Meena A**, then the away side's, each with a **−** and **+** stepper and **Confirm**.
 - **Correction** takes points off the tally.
 
 You can score before pressing the start button. The pad accepts a tap on a fixture that has not started.

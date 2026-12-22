@@ -44,8 +44,12 @@ import {
 export type PlaceExit =
   | { kind: "won_final" }
   | { kind: "lost_final" }
+  /** P2 #347: a double elimination's 2nd who won the first grand final and lost the reset. */
+  | { kind: "lost_reset" }
   | { kind: "won_third" }
   | { kind: "lost_third" }
+  /** P2 #347: a double elimination entrant walked out of the line their run ended in (withdrawn or disqualified there). */
+  | { kind: "withdrew" }
   | { kind: "out"; role: RoundRole };
 
 export interface PlaceHolder {
@@ -153,7 +157,10 @@ function exitOf(
   title: ReturnType<typeof bracketTitle>,
 ): PlaceExit | null {
   if (title?.kind === "champion" && rank === 1) return { kind: "won_final" };
-  if (title?.kind === "champion" && rank === 2) return { kind: "lost_final" };
+  if (title?.kind === "champion" && rank === 2) {
+    const reset = fixtures.find((f) => f.conditional === true && f.status === "decided");
+    return reset !== undefined && reset.loser === id ? { kind: "lost_reset" } : { kind: "lost_final" };
+  }
   if (title?.kind === "joint" || title?.kind === "vacant") {
     if (rank <= 2) return null;
   }
@@ -165,14 +172,14 @@ function exitOf(
   const line = exitLineOf(id, fixtures);
   if (line === undefined) return null;
   if (stage.kind === "double_elim") {
-    // A winners'-bracket exit (withdrawn there) went out where the loser's seat is: the losers'-bracket line its loser feed names.
-    const lbLine =
-      line.bracket === "LB"
-        ? line
-        : line.bracket === "WB"
-          ? fixtures.find((f) => f.bracket === "LB" && [f.homeFrom, f.awayFrom].some((r) => r?.fixtureId === line.id && r.side === "loser"))
-          : undefined;
-    if (lbLine === undefined) return null;
+    // P2 #347: walked out (in a double elimination only a withdrawal or a disqualification walks a loser out): said as that, not as the
+    // losers' round of the seat they vacate, which reads as a match they lost. Their PLACE is still that round's (below, `ranks`).
+    const walkedOut = (line.walkedOver === "loser" && line.loser === id) || (line.walkedOver === "both" && (line.home === id || line.away === id));
+    if (walkedOut) return { kind: "withdrew" };
+    // Lost, not walked out: a placed entrant's last loss is in the losers' lane (a winners'-bracket loser drops there and plays on; the
+    // grand final's two are placed above). Any other line has nothing honest to say.
+    if (line.bracket !== "LB") return null;
+    const lbLine = line;
     // NOT dead (a whole-branch review read it as dead from engine-db/bracket-rounds.ts's header; the real producer, final-places-db.test.ts, proves it live):
     // on the rows the app stores, the losers' lane carries the generator's GLOBAL round - it opens at the winners' round count, not at 0 (`bracketToGen`
     // adds the lane offset to it, `engineRoundOf` takes only one back). The lane's own first round is subtracted so `roundInLane` is 0-based in the lane,

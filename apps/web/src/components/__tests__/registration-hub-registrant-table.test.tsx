@@ -79,9 +79,9 @@ function row(over: Partial<RegistrationListRow>): RegistrationListRow {
 }
 
 describe("renderRegistrantKindCell — roster fill (task 4)", () => {
-  it("a team shows roster fill n/cap", () => {
+  it("a team shows its roster fill, labelled: n of cap squad places filled (P2 #230)", () => {
     const text = textOf(renderRegistrantKindCell(row({ entrant_kind: "team", roster_count: 5, roster_cap: 7 }), dict));
-    expect(text).toContain("5/7");
+    expect(text).toContain("5 of 7 squad places filled");
   });
 
   it("a team with NO roster cap (unlimited sport) shows n/∞", () => {
@@ -94,8 +94,8 @@ describe("renderRegistrantKindCell — roster fill (task 4)", () => {
   it("individual/pair entries show the kind label but NO roster fill", () => {
     const individual = textOf(renderRegistrantKindCell(row({ entrant_kind: "individual", roster_count: 1, roster_cap: 1 }), dict));
     const pair = textOf(renderRegistrantKindCell(row({ entrant_kind: "pair", roster_count: 2, roster_cap: 2 }), dict));
-    expect(individual).not.toMatch(/\d+\/(\d+|∞)/);
-    expect(pair).not.toMatch(/\d+\/(\d+|∞)/);
+    expect(individual).not.toMatch(/squad places|\d+\/∞/);
+    expect(pair).not.toMatch(/squad places|\d+\/∞/);
   });
 });
 
@@ -126,7 +126,7 @@ describe("renderRegistrantKindCell — a solo sign-up is not a team (RS009)", ()
         dict,
       ),
     );
-    expect(text).not.toMatch(/\d+\/(\d+|∞)/);
+    expect(text).not.toMatch(/squad places|\d+\/∞/);
   });
 
   it("says who they are waiting for, or which team they are on", () => {
@@ -180,7 +180,7 @@ describe("renderRegistrantKindCell — a solo sign-up is not a team (RS009)", ()
         dict,
       ),
     );
-    expect(text).toContain("5/7");
+    expect(text).toContain("5 of 7 squad places filled");
     expect(text).not.toContain("Solo sign-up");
   });
 });

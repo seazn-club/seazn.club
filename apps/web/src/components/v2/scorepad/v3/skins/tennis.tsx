@@ -761,12 +761,13 @@ function setScoreSheet(view: PadHostView): GuidedSheetSpec {
     return Number.isFinite(home) && Number.isFinite(away) && tennisPadRules.setScoreTakesTiebreak(view.state, view.cfg, home, away);
   };
   const steps: GuidedSheetStep[] = [
-    { id: "home", kind: "number", title: "pad.tennis.sheet.setScore.home.title", initial: 0, min: 0, max: gamesBound },
-    { id: "away", kind: "number", title: "pad.tennis.sheet.setScore.away.title", initial: 0, min: 0, max: gamesBound },
+    { id: "home", kind: "number", title: "pad.tennis.sheet.setScore.home.title", side: "home", initial: 0, min: 0, max: gamesBound },
+    { id: "away", kind: "number", title: "pad.tennis.sheet.setScore.away.title", side: "away", initial: 0, min: 0, max: gamesBound },
     {
       id: "tbHome",
       kind: "number",
       title: "pad.tennis.sheet.setScore.tbHome.title",
+      side: "home",
       initial: 0,
       min: 0,
       max: tbBound,
@@ -776,6 +777,7 @@ function setScoreSheet(view: PadHostView): GuidedSheetSpec {
       id: "tbAway",
       kind: "number",
       title: "pad.tennis.sheet.setScore.tbAway.title",
+      side: "away",
       initial: 0,
       min: 0,
       max: tbBound,

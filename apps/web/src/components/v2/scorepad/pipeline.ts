@@ -28,6 +28,7 @@ import type {
 } from "./types";
 import type { QueueStore } from "./queue-store";
 import type { NextMatchRef } from "@/lib/next-match-started";
+import type { SetScoreRule } from "@/lib/set-score-refusal";
 import type { ShownSides } from "@/lib/players-changed";
 import { markAcked, markDropped, peekInOrder, recordAttempt, renegotiateExpectedSeq } from "./queue";
 
@@ -208,7 +209,16 @@ export type AppendCallResult =
   /** Any other rejection (422-class: INVALID_EVENT, WRONG_PHASE, …) — the
    *  module deterministically refused this payload. Retrying it verbatim
    *  gets the same refusal, so this is permanent, not transient. */
-  | { kind: "rejected"; code: string; message: string; nextMatch?: NextMatchRef; reason?: string; rulesVersion?: number }
+  | {
+      kind: "rejected";
+      code: string;
+      message: string;
+      nextMatch?: NextMatchRef;
+      reason?: string;
+      rulesVersion?: number;
+      /** G9 #201: the rule an unreachable game score broke (INVALID_EVENT `set_score_unreachable`), for the refusal's sentence. */
+      setRule?: SetScoreRule;
+    }
   /** 429. Transient by the server's own definition, so the tap is KEPT — but
    *  it is not a connectivity failure, and telling the scorer they are offline
    *  when the venue wifi is fine sends them to fix the wrong thing. The bucket
@@ -429,16 +439,19 @@ export function throttleBackoffMs(sendsAlreadyMade: number, retryAfterMs: number
 
 /** A rejection's `nextMatch` and `reason` (W2a M-1), each spread in only when present — so every other refusal
  *  keeps exactly its old shape (no `nextMatch: undefined` key). */
-function refOf(r: { nextMatch?: NextMatchRef; reason?: string; rulesVersion?: number }): {
+function refOf(r: { nextMatch?: NextMatchRef; reason?: string; rulesVersion?: number; setRule?: SetScoreRule }): {
   nextMatch?: NextMatchRef;
   reason?: string;
   rulesVersion?: number;
+  setRule?: SetScoreRule;
 } {
   return {
     ...(r.nextMatch ? { nextMatch: r.nextMatch } : {}),
     ...(r.reason ? { reason: r.reason } : {}),
     // W2c Task 15: FIXTURE_RULES_CHANGED's version, so the pad knows which rules to wait for.
     ...(r.rulesVersion !== undefined ? { rulesVersion: r.rulesVersion } : {}),
+    // G9 #201: the rule an unreachable game score broke.
+    ...(r.setRule ? { setRule: r.setRule } : {}),
   };
 }
 /**

@@ -291,12 +291,9 @@ export function ScorePad(props: ScorePadProps) {
   // at, a different component from `PadHostV3` with its own `useMsg()`.
   const msgT: TFn = useCallback((key: string, vars?: Record<string, string | number>) => msg(key as MessageKey, vars), [msg]);
   const entrantNames = useMemo(() => entrantNamesFrom(props.home, props.away), [props.home, props.away]);
-  // Sign-off 2026-11-12: a side with no members (a quick match's name-only entrant) is called by its name where the pad
-  // says the side word; both this factory's `t` and the chassis's (the `sideWords` prop) carry it (v3/side-words.ts).
-  const sideWords = useMemo(
-    () => sideWordsFrom({ home: props.home, away: props.away }, entrantNames),
-    [props.home, props.away, entrantNames],
-  );
+  // G9 #110: every side with a name is called by it where the pad says the side word; both this factory's `t` and the
+  // chassis's (the `sideWords` prop) carry it (v3/side-words.ts).
+  const sideWords = useMemo(() => sideWordsFrom(entrantNames), [entrantNames]);
   const t: TFn = useMemo(() => withSideWords(msgT, sideWords), [msgT, sideWords]);
   const resolution = useMemo((): ModuleResolution => {
     try {

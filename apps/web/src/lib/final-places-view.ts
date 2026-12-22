@@ -147,6 +147,10 @@ export function consoleFinalPlacesCopy(msg: Msg, locale: string): FinalPlacesCop
           return msg(grand ? "finalPlaces.exit.wonGrandFinal" : "finalPlaces.exit.wonFinal");
         case "lost_final":
           return msg(grand ? "finalPlaces.exit.lostGrandFinal" : "finalPlaces.exit.lostFinal");
+        case "lost_reset":
+          return msg("finalPlaces.exit.lostGrandFinalReset");
+        case "withdrew":
+          return msg("finalPlaces.exit.withdrew");
         case "won_third":
           return msg("finalPlaces.exit.wonThird");
         case "lost_third":

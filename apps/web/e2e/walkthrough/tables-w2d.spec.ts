@@ -551,7 +551,7 @@ const pwdlp = (p: number, w: number, d: number, l: number, pts: string): Record<
   [COL.lost]: String(l),
   [COL.points]: pts,
 });
-/** The same without a drawn column (a table no match of which was level shows none, `standingsColumns`). */
+/** The same without the drawn cell: a stage that cannot draw has no D column, and where one can, the check names only these. */
 const pwlp = (p: number, w: number, l: number, pts: string): Record<string, string> => ({
   [COL.played]: String(p),
   [COL.won]: String(w),

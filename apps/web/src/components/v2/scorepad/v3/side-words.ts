@@ -2,17 +2,14 @@
 // "Rally recorded — Home"). Every v3 skin says it through ONE key per side, `scorepad.attribution.home`/`.away`
 // (each skin's `SIDE_LABEL`), resolved by the `t` the skin factory and the chassis are handed.
 //
-// Sign-off 2026-11-12 (controller, PO rec): a quick match's sides are name-only entrants, with no members, so nothing on
-// the pad could name them and every side word read Home/Away while the card above the pad said "Red Bibs" and "Blue
-// Bibs". A side with NO members is now called by its name in place of the side word.
+// G9 #110 (owner, 2026-12-21): every side whose entrant has a non-blank name is called by that name, in every sport and
+// mode. A side whose name is blank keeps its side word (Home/Away), the only thing left to call it. This replaces the
+// controller rulings of 2026-11-12 (only a side with no members) and 2026-11-13 (both sides, when either had none).
 //
-// Decided per FIXTURE (review m1, controller ruling 2026-11-13): when either side is called by its name, BOTH are, so a
-// fixture between a rostered team and a name-only one never reads "Goal / Home" beside "Goal / Riverside FC". A fixture
-// whose two sides both have a roster (an organiser's singles entrants, pairs, rostered teams) keeps the side words.
-//
-// One seam for every skin rather than ~90 call sites: `ScorePad` (registry.tsx) builds the words from the two
-// `SideInfo`s and wraps BOTH translators with them — the one the skin factory is built with and the chassis's own
-// (`PadHostV3`, which receives the words as a prop). Driven end to end by __tests__/name-only-sides.test.tsx.
+// One seam for every skin rather than ~90 call sites: `ScorePad` (registry.tsx) builds the words from the two entrant
+// names and wraps BOTH translators with them — the one the skin factory is built with and the chassis's own
+// (`PadHostV3`, which receives the words as a prop). A sheet step that asks about one side says `{side}` in its title and
+// guided-sheet.tsx fills it through the same `t`. Driven end to end by __tests__/side-names.test.tsx.
 import type { TFn } from "./context-strip";
 import type { PadHostView } from "./types";
 
@@ -24,23 +21,16 @@ export const SIDE_WORD_KEY: Readonly<Record<Side, string>> = {
   away: "scorepad.attribution.away",
 };
 
-/** The name a side is called by in place of its side word. Only when at least one side has no members and a non-blank
- *  name; then every side with a non-blank name has one. */
+/** The name each side is called by in place of its side word: every side with a non-blank name has one. */
 export type SideWords = Readonly<Partial<Record<Side, string>>>;
 
-export function sideWordsFrom(
-  sides: Readonly<Record<Side, { readonly members: readonly unknown[] }>>,
-  entrantNames: PadHostView["entrantNames"],
-): SideWords {
+export function sideWordsFrom(entrantNames: PadHostView["entrantNames"]): SideWords {
   const names: Partial<Record<Side, string>> = {};
-  let nameOnly = false;
   for (const side of ["home", "away"] as const) {
     const name = entrantNames[side]?.trim();
-    if (!name) continue;
-    names[side] = name;
-    if (sides[side].members.length === 0) nameOnly = true;
+    if (name) names[side] = name;
   }
-  return nameOnly ? names : {};
+  return names;
 }
 
 /** `t`, except that a side's word key resolves to that side's name where `words` has one. Any other key, and a side

@@ -6,7 +6,7 @@ order: 10
 related: scoring/basics, scoring/fidelity, scoring/lineups, scoring/attribution
 ---
 
-You score volleyball by tapping the half of the side that won the rally. The halves read **Home** and **Away**. The strip below them follows the set, the server and, indoors, the rotation.
+You score volleyball by tapping the half of the side that won the rally. Each half carries its side's name. The strip below them follows the set, the server and, indoors, the rotation.
 
 ![The volleyball pad at 7 to 4 in the first set of a Beach match, as it looks on a phone. The score board reads Best of 3, Set 1, with Home 7 and Away 4, and the strip reads Sets 0–0 and Serving Home. Under the board are a Sanction and a Time-out tile for each side, then the notice Rally recorded with Take back, then the Recording chip set to Every detail.](/help/sports/volleyball-pad.webp "The volleyball pad in set 1 of a Beach match")
 
@@ -36,9 +36,9 @@ In Beach, and in Indoor when the side has a team sheet, the pad holds each rally
 
 The strip shows **Sets**, **Serving** and, in Indoor only, **Rotation**. The side that wins a rally serves the next one.
 
-In Indoor, the first tap at 0–0 of a set opens **Who served?** with **Home** and **Away**, before it records the rally. After you answer, the strip shows, for example, **Serving Home** and **Rotation 1**. If Away wins the serve, it reads **Serving Away** and **Rotation 2**.
+In Indoor, the first tap at 0–0 of a set opens **Who served?** with the two sides' names, before it records the rally. After you answer, the strip shows, for example, **Serving Sharks** and **Rotation 1**. If the other side, Dolphins, wins the serve, it reads **Serving Dolphins** and **Rotation 2**.
 
-In Beach the first tap is not interrupted, and **Serving Home** appears after it. The **Note the server** tile is there on both formats.
+In Beach the first tap is not interrupted, and **Serving** with the side's name appears after it. The **Note the server** tile is there on both formats.
 
 ## Time-outs, sanctions and injuries
 
@@ -55,6 +55,8 @@ An ordinary substitution is under **More**, then **Substitution**. Beach has nei
 ## Record a set's final score
 
 **Set score** records a finished set as two numbers instead of rally by rally. Use it while the current set has no rally in it.
+
+A score no set can end on, such as 25–24, is not recorded. The pad says the rule instead: "Not recorded — that isn't a possible final score. Play to 25, win by 2." In the deciding set it says 15.
 
 ## Recording level
 

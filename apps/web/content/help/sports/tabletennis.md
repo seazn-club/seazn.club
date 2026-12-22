@@ -43,7 +43,7 @@ The pad does not guess who served first. **Note the server** is a tile of its ow
 
 ## Time-outs and sanctions
 
-- **Time-out** is one tile per side. One tap records it, for example "Time-out recorded — Home".
+- **Time-out** is one tile per side. One tap records it, for example "Time-out recorded — Mei Lin".
 - **Sanction** is one tile per side. It offers **Warning** and **Penalty**.
 
 ## The expedite system
@@ -55,6 +55,8 @@ While expedite is on and the pad does not know who served, each rally offers a *
 ## Record a game's final score
 
 **Set score** records a finished game as two numbers. It is offered while the current game has no rally in it, so it comes back when a new game opens.
+
+A score no game can end on, such as 11–10, is not recorded. The pad says the rule instead: "Not recorded — that isn't a possible final score. Play to 11, win by 2."
 
 ## Recording level
 

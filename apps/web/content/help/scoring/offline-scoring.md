@@ -14,17 +14,17 @@ The pad's status line shows where the queue stands.
 
 - **Offline — actions are saved and will send once you're back online.** Your connection is down. Keep scoring.
 - **Saving is slow — retrying…** Your connection is fine, but the server is busy or did not answer in time. Nothing is lost: the entries stay saved, the pad sends them again every few seconds and each one goes in once. Keep scoring.
-- **3 queued**, then **2 queued**, then **1 queued**. Entries are waiting to send, or going out one at a time. The number counts down.
-- **All synced.** Everything is in the ledger.
+- **3 waiting to send**, then **2 waiting to send**, then **1 waiting to send**. Entries are waiting, or going out one at a time. The number counts down.
+- **All saved.** Everything is in the match record.
 
 > **Example**
-> Badminton, Mira against Jonas. The venue loses signal. You tap Mira, Jonas, Mira, and the pad shows 2-1 while the status line reads Offline. The match has recorded only its start. When the phone is back online the status changes to **All synced** within a moment, and the ledger holds the three rallies in the order you tapped them.
+> Badminton, Mira against Jonas. The venue loses signal. You tap Mira, Jonas, Mira, and the pad shows 2-1 while the status line reads Offline. The match has recorded only its start. When the phone is back online the status changes to **All saved** within a moment, and the match record holds the three rallies in the order you tapped them.
 
 ## What is kept
 
 - **Entries are saved on the device.** Reloading the page does not lose them: after a reload the score and the queue come back.
 - **Leaving the page sends what is waiting.** An entry that is still in its few seconds' hold (the window to name a player or take it back) is sent as soon as you leave the match page by a link. Reloading or closing the tab makes the same attempt, but a browser can shut the page before the entry is on its way, so it is the least certain way to leave. Whenever an entry does not go out, it stays saved and is sent when you open the match again. While anything is unsent, most desktop browsers ask you to confirm before the tab closes. Switching to another app or locking the screen does not end the hold; you can still take the entry back when you return.
-- **The queue lives only on the device that made the entries.** A second phone looking at the same match still shows the score the ledger has. It cannot see your queue.
+- **The queue lives only on the device that made the entries.** A second phone looking at the same match still shows the score the match record has. It cannot see your queue.
 - **Order.** Entries from one device go out in the order they were made.
 - **One exception.** If the match was given other players while you were offline, the entries you made for the old ones are not recorded for the new ones. The pad [tells you](/help/scoring/device-links#if-the-players-change-while-the-link-is-open), and you enter the score again.
 
@@ -34,19 +34,19 @@ A device that knows it is back online sends its queue by itself, oldest entry fi
 
 The pad also sends the queue when you come back to it: switch back to the tab, or unlock the phone. That never ends the hold on an entry; it only sends what is already waiting.
 
-Sometimes the connection is poor but the phone does not report it as offline, for example a hall with a Wi-Fi network that has no internet. Then the status line stays on **Offline** after the connection is good again. Reload the page: the pad sends what it saved. Or carry on scoring: the next entry you make sends the whole queue, oldest first, and the status goes to **All synced**.
+Sometimes the connection is poor but the phone does not report it as offline, for example a hall with a Wi-Fi network that has no internet. Then the status line stays on **Offline** after the connection is good again. Reload the page: the pad sends what it saved. Or carry on scoring: the next entry you make sends the whole queue, oldest first, and the status goes to **All saved**.
 
-The status line tells the two causes apart. **Offline** means the pad could not reach the server at all, so the fix is on your side: the signal or the Wi-Fi. **Saving is slow — retrying…** means the pad did reach the server and the server did not take the entry yet. There is nothing to fix; the pad tries again sooner than it does when offline, and the status goes to **All synced** once the server takes the entry.
+The status line tells the two causes apart. **Offline** means the pad could not reach the server at all, so the fix is on your side: the signal or the Wi-Fi. **Saving is slow — retrying…** means the pad did reach the server and the server did not take the entry yet. There is nothing to fix; the pad tries again sooner than it does when offline, and the status goes to **All saved** once the server takes the entry.
 
 ## Switching devices
 
-If you hand the match to another phone while entries are still queued on the first, they stay on the first phone. Bring that phone back online first, or the match will be missing those entries until it is.
+If you hand the match to another phone while entries are still waiting to send on the first, they stay on the first phone. Bring that phone back online first, or the match will be missing those entries until it is.
 
 ## Two devices offline at once
 
-Nothing is lost. Each device sends its own entries when it comes back, so the ledger holds them in the order the devices reconnected, not the order the taps were made. Both devices then show the same score.
+Nothing is lost. Each device sends its own entries when it comes back, so the match record holds them in the order the devices reconnected, not the order the taps were made. Both devices then show the same score.
 
 > **Example**
-> Phone A taps Mira twice and phone B taps Jonas three times, both offline. A reconnects first, then B. The ledger holds Mira, Mira, Jonas, Jonas, Jonas and both phones show 2-3. If the order matters to the rally count (the server, the court side), [void](/help/scoring/corrections) and re-enter. For two entries that land close together, see [score conflicts](/help/scoring/conflicts).
+> Phone A taps Mira twice and phone B taps Jonas three times, both offline. A reconnects first, then B. The match record holds Mira, Mira, Jonas, Jonas, Jonas and both phones show 2-3. If the order matters to the rally count (the server, the court side), [void](/help/scoring/corrections) and re-enter. For two entries that land close together, see [score conflicts](/help/scoring/conflicts).
 
 See [offline and QR code scoring](/product/remote-scoring) for how the Android app queues taps on court.

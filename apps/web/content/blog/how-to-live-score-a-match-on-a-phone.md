@@ -62,7 +62,7 @@ In a knockout, the link stops accepting changes once the result moves the winner
 
 ## When the signal drops
 
-Keep scoring. The pad saves entries on the phone and sends them when it is back online. It shows **All synced** when everything has gone.
+Keep scoring. The pad saves entries on the phone and sends them when it is back online. It shows **All saved** when everything has gone.
 
 If it stays offline after the connection returns, reload the page. Do not move to another phone while entries are still waiting. See [scoring without signal](/help/scoring/offline-scoring).
 

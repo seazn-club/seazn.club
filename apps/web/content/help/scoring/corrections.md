@@ -18,7 +18,7 @@ Every entry in the pad's **Activity** feed has a **Void** button.
 Two shortcuts take back the latest entry without finding it in the feed. They are two controls in two places:
 
 - The ribbon on the pad has **Take back**. Pressed while the tap is still held back, it cancels the tap before it is sent. Pressed later, it voids the entry.
-- The ledger footer of the fixture console has **⟲ Void last entry**.
+- The fixture console has **⟲ Void last entry** under its **Activity** feed.
 
 A [device link](/help/scoring/device-links) shows **Void my last entry** on its pad.
 

@@ -14,7 +14,7 @@ import { getDictionary } from "@/lib/i18n";
 import { msg } from "@/lib/messages";
 import { msgFor } from "@/lib/messages-i18n";
 import type { Dict } from "@/lib/i18n-constants";
-import { doubleElim, idsOf, knockout, placesDoubleElim, placesKnockout, playRows, stageOf, type PlayOpts } from "@/server/engine-db/__tests__/helpers/final-places-rig";
+import { decisionsToEnd, doubleElim, idsOf, knockout, placesDoubleElim, placesKnockout, playRows, stageOf, type PlayOpts } from "@/server/engine-db/__tests__/helpers/final-places-rig";
 import type { BracketFixture } from "@seazn/engine/competition";
 
 let en: Dict;
@@ -204,6 +204,27 @@ describe("the console's staff line", () => {
     const publicMarkup = html(finalPlacesView(withoutExits(read), nameOf, publicFinalPlacesCopy(en, "en")));
     expect(publicMarkup).not.toContain("final-places-sub");
     expect(publicMarkup).not.toMatch(/Out in|Won the|Lost the/);
+  });
+
+  it("P2 #347, double elimination n = 8: a withdrawn player reads 'Withdrew', and 2nd after a played reset reads 'Lost the grand final reset'", () => {
+    // Withdrawn in winners' round 2 (they had won round 1): the line used to read "Out in losers' round 2", a round they never played.
+    const gen = doubleElim(8, true);
+    const line = playRows(gen, { choose: CHALK }).rows.find((x) => x.bracket === "WB" && x.round === 1)!;
+    const withdrawn = playRows(gen, { choose: CHALK, withdraw: new Map([[line.id, line.away!]]) }).rows;
+    const staff = parse(html(finalPlacesView(readOf("double_elim", 8, withdrawn), nameOf, consoleCopy)));
+    const subs = staff.flatMap((g) => g.subs);
+    expect(subs.filter((s) => s === "Withdrew"), "one withdrawn player, one 'Withdrew'").toHaveLength(1);
+
+    // The losers' champion wins the first grand final (with the reset void, the grand final is chalk's last decision); the reset is then
+    // played and the winners' champion takes it.
+    const gfDecision = decisionsToEnd(gen, { choose: CHALK }) - 1;
+    const lbWinsFirst: PlayOpts["choose"] = (h, a, d) => (d === gfDecision ? "away" : CHALK(h, a, d));
+    const played = playRows(gen, { choose: lbWinsFirst }).rows;
+    const reset = played.find((x) => x.conditional === true)!;
+    expect(reset.status, "premise: the reset was played").toBe("decided");
+    const reads = new Map(parse(html(finalPlacesView(readOf("double_elim", 8, played), nameOf, consoleCopy))).map((g) => [g.rank, g.subs]));
+    expect(reads.get(2)).toEqual(["Lost the grand final reset"]);
+    expect(reads.get(1)).toEqual(["Won the grand final"]);
   });
 
   it("a public COPY never builds the staff line even from a read that still carries exits (the second door)", () => {

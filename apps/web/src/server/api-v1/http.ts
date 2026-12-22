@@ -11,6 +11,7 @@ import postgres from "postgres";
 import { EngineError, type EngineErrorCode } from "@seazn/engine/core";
 import { isLevelResultReason } from "@/lib/level-result-reason";
 import { isSettleRefusalReason } from "@/lib/settle-refusal-reason";
+import { SET_SCORE_UNREACHABLE, setScoreRuleOf } from "@/lib/set-score-refusal";
 import { isDivisionGateReason } from "@/lib/division-phase";
 import { forfeitPhaseRefusalOf } from "@/lib/forfeit-phase-refusal";
 import { SWISS_ABANDONED_BOARDS_REASON, abandonedBoardsOf } from "@/lib/swiss-abandoned-refusal";
@@ -368,6 +369,12 @@ async function v1Inner<T>(
       // door that folds a ledger still names the reason, so no surface reads "already decided, void the last entry" for a Time.
       if (err.code === "ALREADY_DECIDED" && (err.data as { reason?: unknown } | undefined)?.reason === "time_called_final") {
         extra = { reason: "time_called_final" };
+      }
+      // G9 #201: a game score no game can end on names the rule it broke (lib/set-score-refusal.ts) - the setbased kernel's
+      // INVALID_EVENT carries {target, winBy, cap}; every other INVALID_EVENT keeps the code's own copy.
+      if (err.code === "INVALID_EVENT") {
+        const rule = setScoreRuleOf(err.data);
+        if (rule) extra = { reason: SET_SCORE_UNREACHABLE, ...rule };
       }
       // W2b D11 (PF-9): STAGE_SEAT_DEPARTED names the departed entrant and the match to record — her display name
       // and the board's own ref, never an id in the copy (lib/scoring-vocab.ts renders it in the reader's language).

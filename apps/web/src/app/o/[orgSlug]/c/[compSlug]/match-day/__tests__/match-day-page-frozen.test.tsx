@@ -348,7 +348,7 @@ describe("G5 — a viewer's Match Day payload has no Needs-you rows", () => {
     const desk = {
       divisions: new Map([["d-u14", { attention: ATTENTION, fixture_names: { "f-ns": { home: "Zara Khan", away: "Ella Brooks", fixture_no: 7 } } }]]),
     } as unknown as CompetitionDesk;
-    return needsYouItems(en as Dict, desk, [{ id: "d-u14", name: "Girls U14", slug: "girls-u14" }], "riverside", "summer-league", "en");
+    return needsYouItems(en as Dict, desk, [{ id: "d-u14", name: "Girls U14", slug: "girls-u14", sport_key: "badminton" }], "riverside", "summer-league", "en");
   };
   /** The element the page returns, and the shell element inside it (its props are what crosses to the client). */
   const shellOf = async () => {

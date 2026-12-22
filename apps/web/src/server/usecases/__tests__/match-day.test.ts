@@ -1169,7 +1169,7 @@ describe.skipIf(!HAS_DB)("getMatchDay", () => {
     const [slugs] = await sql<{ org: string; comp: string }[]>`
       select o.slug as org, c.slug as comp from competitions c join organizations o on o.id = c.org_id where c.id = ${day.comp.id}`;
     const desk = await getCompetitionDesk(day.auth, day.comp.id, now);
-    const divisions = (await listDivisions(day.auth, day.comp.id)).map((d) => ({ id: d.id, name: d.name, slug: d.slug }));
+    const divisions = (await listDivisions(day.auth, day.comp.id)).map((d) => ({ id: d.id, name: d.name, slug: d.slug, sport_key: d.sport_key }));
     const en = needsYouItems(uiEn as unknown as Dict, desk, divisions, slugs!.org, slugs!.comp, "en");
     const fr = needsYouItems({ ...uiEn, ...uiFr } as unknown as Dict, desk, divisions, slugs!.org, slugs!.comp, "fr");
     expect(en.map((i) => i.kind)).toEqual(expect.arrayContaining(["result_missing", "unscheduled"]));

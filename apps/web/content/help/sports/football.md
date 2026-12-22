@@ -43,7 +43,7 @@ Tap **Goal** for the side that scored. The goal is recorded at once, and a **Goa
 
 In a knockout stage, a match that is level at full time goes into extra time, and a match still level after extra time goes to the **shoot-out**. These deciders start **on** in a knockout stage. You turn them off in the stage's **Match rules**. See [knockout deciders](/help/scoring/knockout-deciders).
 
-In the shoot-out the pad shows the kick tally in brackets next to the score, for example "1 (0)". **Shoot-out kick** tiles for each side replace the goal tiles, and **Card** stays. Press a kick tile and choose **Scored** or **Missed**. After a kick the other side's tile is the only one you can press, and the pad names the next kicker, for example "Next kicker: Away".
+In the shoot-out the pad shows the kick tally in brackets next to the score, for example "1 (0)". **Shoot-out kick** tiles for each side replace the goal tiles, and **Card** stays. Press a kick tile and choose **Scored** or **Missed**. After a kick the other side's tile is the only one you can press, and the pad names the next kicker, for example "Next kicker: Hawks".
 
 ## Match rules
 

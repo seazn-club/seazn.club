@@ -13,12 +13,12 @@ The names come from the saved [lineup](/help/scoring/lineups): starters and benc
 
 ## How it looks in football
 
-A football goal is recorded the moment you press **Goal Home** or **Goal Away**. The pad then opens a **Goal detail** strip with **Own goal**, **Penalty** and the names of the side's players. The strip clears by itself after a few moments. Tap a name to credit the goal, or ignore the strip: the goal is already in and the score has already changed.
+A football goal is recorded the moment you press **Goal** on the side that scored. Each Goal tile carries its side's name. The pad then opens a **Goal detail** strip with **Own goal**, **Penalty** and the names of the side's players. The strip clears by itself after a few moments. Tap a name to credit the goal, or ignore the strip: the goal is already in and the score has already changed.
 
 Other entries open a sheet with the names inside it, and some sheets mark a name as **Required** when the entry cannot be recorded without one. In football, **More**, then **Shot**, is one of them: **Confirm** stays disabled until you pick the player.
 
 > **Example**
-> Hawks score. You press **Goal Home** and the score goes to 1-0. In the **Goal detail** strip you tap **Hawks Player C**. If you had ignored the strip, the goal would still count for Hawks and for the score, with no scorer on it.
+> Hawks score. You press **Goal Hawks** and the score goes to 1-0. In the **Goal detail** strip you tap **Hawks Player C**. If you had ignored the strip, the goal would still count for Hawks and for the score, with no scorer on it.
 
 ## Skipping it
 

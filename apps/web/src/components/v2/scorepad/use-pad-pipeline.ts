@@ -348,6 +348,7 @@ import { deepEqual, nextOfflineRetryMs, nextServerRetryMs, reconcile, sendOne } 
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
 import { rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
+import type { SetScoreRule } from "@/lib/set-score-refusal";
 import type { ShownSides } from "@/lib/players-changed";
 import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
 import { PAD_FLUSH_CAP_MS, drainForNavigation, registerPadFlush } from "./pad-flush";
@@ -497,6 +498,9 @@ export interface RejectionInfo {
   /** W2a (review M-1): the reason a refusal names (LEVEL_RESULT_IN_BRACKET: a generic draw, or a finalize of a
    *  fixture that still needs a decision) — it picks the copy. Absent on every other refusal. */
   reason?: string;
+  /** G9 #201: the rule an unreachable game score broke (INVALID_EVENT `set_score_unreachable`), said by `refusal-copy.ts`. The
+   *  server's word only: the pad's own fold is a non-strict replay (`foldClientFacts`) and banks such a score as recorded. */
+  setRule?: SetScoreRule;
   /** Who said it. `"fold"`: this pad's OWN optimistic fold threw on a tap - a guess made from what this device happens to know, which the
    *  server may well contradict by recording that very tap. Absent: the server's word (a 422 on a write, or a write that can never be
    *  sent): that entry is not recorded. Only the second is evidence; see `isSticky`. */
@@ -2284,6 +2288,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             message: outcome.message,
             ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
             ...(outcome.reason ? { reason: outcome.reason } : {}),
+            ...(outcome.setRule ? { setRule: outcome.setRule } : {}),
           });
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it

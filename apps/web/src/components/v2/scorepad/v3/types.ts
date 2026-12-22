@@ -941,6 +941,9 @@ export interface SheetNumberStep {
   id: string;
   kind: "number";
   title: MessageKey;
+  /** G9 #110: the side this step asks about, when it asks about ONE ("Points — {side}"). The sheet fills the title's
+   *  `{side}` with that side's word through the pad's `t`, which says the entrant's name (guided-sheet.tsx `stepTitle`). */
+  side?: "home" | "away";
   initial: number | ((answers: Record<string, string>) => number);
   min?: number;
   max?: number;

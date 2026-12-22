@@ -852,7 +852,7 @@ function tableOf(sides: readonly string[], results: readonly Played[], rules: Se
 
 const cellsOf = (t: Tally) => [String(t.played), String(t.won), String(t.points)];
 
-/** Every side's row reads its tally (P, W, Pts: no D column, nothing was drawn), and a SOLE leader is placed first and
+/** Every side's row reads its tally (P, W, Pts: no D column, the leagues here are badminton, which cannot draw), and a SOLE leader is placed first and
  *  marked. Places below a tie are the tie-break cascade's, which this walkthrough does not restate. */
 async function expectTable(p: Page, table: readonly Tally[]): Promise<void> {
   let checked = 0;

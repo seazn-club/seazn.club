@@ -181,7 +181,7 @@ const NEEDS = needsYouItems(
       ],
     ]),
   } as unknown as CompetitionDesk,
-  [{ id: "d1", name: "Open", slug: "open" }],
+  [{ id: "d1", name: "Open", slug: "open", sport_key: "boardgame" }],
   "acme",
   "westway-open",
   "en",

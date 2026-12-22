@@ -11,7 +11,6 @@
 // a withdrawal; a knockout with and without a play-off, with byes; a second call; a bracket the engine cannot rank (withheld, never thrown).
 import { describe, expect, it } from "vitest";
 import { isBracketStageComplete, type BracketFixture } from "@seazn/engine/competition";
-import { vacatedLbRoundRB6 } from "../../../../../../packages/reference/src/index.ts";
 import { finalPlacesOf, withoutExits, type FinalPlacesRead } from "@/server/engine-db/competition/final-places";
 import {
   decisionsToEnd,
@@ -117,6 +116,10 @@ describe("a double elimination, played to its end", () => {
     expect(r.groups.find((g) => g.rank === 1)!.holders.map((h) => h.entrantId)).toEqual([reset.winner]);
     expect(r.groups.find((g) => g.rank === 2)!.holders.map((h) => h.entrantId)).toEqual([reset.loser]);
     expect(placeOf(r)).toEqual(placesDoubleElim(played, idsOf(n)));
+    // P2 #347: 2nd lost the RESET (having won the first grand final), and the staff line says so; with no reset played it is the grand final.
+    expect(r.groups.find((g) => g.rank === 2)!.holders.map((h) => h.exit)).toEqual([{ kind: "lost_reset" }]);
+    expect(r.groups.find((g) => g.rank === 1)!.holders.map((h) => h.exit)).toEqual([{ kind: "won_final" }]);
+    expect(read("double_elim", n, chalk).groups.find((g) => g.rank === 2)!.holders.map((h) => h.exit)).toEqual([{ kind: "lost_final" }]);
   });
 
   it("n = 6 has no 7th: its losers'-bracket round 1 has no match (RB6, odd fields), and 5th is shared by the two losers' round 2 exits", () => {
@@ -141,14 +144,13 @@ describe("a double elimination, played to its end", () => {
     expect(placeOf(r)).toEqual(expected);
   });
 
-  it("a withdrawn WINNERS'-bracket entrant: the staff line names the losers' round of the seat they vacate (RB6-R7), at every winners' round (n = 8, 16)", () => {
-    // `exitOf` reads a winners'-bracket exit through the losers'-bracket line its loser feed names. The EXPECTED round is the rulebook's
-    // `vacatedLbRoundRB6` (WB round 1 -> LB round 1; WB round r >= 2 -> LB round 2(r - 1)), and the last LB round is the losers' final.
+  it("a withdrawn WINNERS'-bracket entrant: the staff line says they withdrew (P2 #347), never a losers' round they did not play, at every winners' round (n = 8, 16)", () => {
+    // Their PLACE is the losers' round of the seat they vacate (RB6-R7, checked against the rulebook's places below); the staff line used to
+    // print that round ("Out in losers' round 1" for a player who withdrew in winners' round 2), which reads as a match they lost.
     let checked = 0;
     for (const n of [8, 16]) {
       const gen = doubleElim(n, false);
       const undisturbed = playRows(gen, { choose: STYLES.chalk }).rows; // who sits where, before anyone withdraws
-      const lbRounds = new Set(gen.fixtures.filter((f) => f.bracket === "LB").map((f) => f.round)).size;
       const wbRounds = [...new Set(gen.fixtures.filter((f) => f.bracket === "WB").map((f) => f.round))].sort((a, b) => a - b);
       expect(wbRounds.length, `n=${n} premise: several winners' rounds`).toBeGreaterThan(1);
       for (const round of wbRounds) {
@@ -159,11 +161,7 @@ describe("a double elimination, played to its end", () => {
         const r = read("double_elim", n, rows);
         const holder = r.groups.flatMap((g) => g.holders).find((h) => h.entrantId === withdrawn);
         expect(holder, `n=${n} round ${round}: the withdrawn entrant is placed`).toBeDefined();
-        const lbRound = vacatedLbRoundRB6({ lane: "WB", round: round + 1 });
-        expect(holder!.exit, `n=${n} winners' round ${round + 1} -> losers' round ${lbRound}`).toEqual({
-          kind: "out",
-          role: lbRound === lbRounds ? { kind: "losers_final" } : { kind: "losers_round", n: lbRound },
-        });
+        expect(holder!.exit, `n=${n} withdrew in winners' round ${round + 1}`).toEqual({ kind: "withdrew" });
         expect(placeOf(r), `n=${n} round ${round}: the places are the rulebook's`).toEqual(placesDoubleElim(rows, idsOf(n)));
         checked++;
       }

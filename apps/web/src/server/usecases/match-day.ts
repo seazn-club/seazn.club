@@ -891,7 +891,7 @@ export async function getMatchDay(
   const needs = needsYouItems(
     dict,
     desk,
-    divisions.map((d) => ({ id: d.id, name: d.name, slug: d.slug })),
+    divisions.map((d) => ({ id: d.id, name: d.name, slug: d.slug, sport_key: d.sport_key })),
     board.comp.org_slug,
     board.comp.slug,
     locale,

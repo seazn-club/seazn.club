@@ -73,6 +73,7 @@
 import { useState, type ReactNode } from "react";
 import { renderCandidateRow, resolvePool, type PoolView, type TFn } from "./context-strip";
 import type { Blocked, GuidedSheetSpec, GuidedSheetStep, SheetChoiceOption, SheetConfirmStep, SheetContextLine, SheetDisc, SheetCompletion, SheetNumberStep, SheetPersonStep } from "./types";
+import { SIDE_WORD_KEY } from "./side-words";
 import { SPORT_TONE_CLASSES } from "./tokens";
 import type { SportTone } from "./sport-theme";
 
@@ -585,6 +586,15 @@ const numberFieldClass =
  *    something any sport module emits — same reason `pad.sheet.back`/
  *    `.cancel` were never in it either.
  */
+/** A step's title in words. A choice may carry its own pre-localised `titleText`. A step that asks about ONE side
+ *  (`side`) fills its title's `{side}` with that side's word, through `t` — the pad's `t` says the entrant's name in its
+ *  place (side-words.ts, G9 #110), so "Points — {side}" reads "Points — Red Bibs". */
+export function stepTitle(step: GuidedSheetStep, t: TFn): string {
+  if (step.kind === "choice" && step.titleText !== undefined) return step.titleText;
+  const side = "side" in step ? step.side : undefined;
+  return side === undefined ? t(step.title) : t(step.title, { side: t(SIDE_WORD_KEY[side]) });
+}
+
 function renderNumberStep(
   step: SheetNumberStep,
   value: number,
@@ -592,7 +602,7 @@ function renderNumberStep(
   onChange: (value: number) => void,
   onConfirm: () => void,
 ) {
-  const title = t(step.title);
+  const title = stepTitle(step, t);
   return (
     <div className="flex flex-col gap-3">
       {step.hintText && <p className="text-sm text-slate-600">{step.hintText}</p>}
@@ -783,7 +793,7 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
             `min-w-0`: a flex item's automatic minimum is its min-content, so without it one long word (an entrant's
             name in the field-six question) held the whole title wider than its box and `break-words` never got to act. */}
         <p className="mk-eyebrow min-w-0 flex-1 break-words text-slate-600 before:shrink-0">
-          <span className="min-w-0">{keepHyphenatedWordsWhole(step.kind === "choice" && step.titleText !== undefined ? step.titleText : t(step.title))}</span>
+          <span className="min-w-0">{keepHyphenatedWordsWhole(stepTitle(step, t))}</span>
         </p>
         {state.stepIndex > 0 && (
           <button type="button" onClick={handleBack} style={{ minHeight: 44 }} className={backButtonClass}>

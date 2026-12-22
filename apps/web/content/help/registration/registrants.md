@@ -5,7 +5,7 @@ order: 2
 related: registration/open-registration, registration/waitlist, registration/reference-numbers, registration/card-payments, registration/refunds-and-disputes
 ---
 
-The **Registrants** tab is your list of everyone who has entered your competition. Open your competition, choose **Registration**, then **Registrants**. It shows every entry across all divisions, with the player or team, the division, the **Status**, the **Payment** and when it was submitted.
+The **Registrants** tab is your list of everyone who has entered your competition. Open your competition, choose **Registration**, then **Registrants**. It shows every entry across all divisions, with the player or team, the division, the **Status**, the **Payment** and when it was submitted. A team entry also says how full its squad is, for example "3 of 17 squad places filled". The number of places is the division's own lineup plus its bench, so a five-a-side football division has fewer than an eleven-a-side one.
 
 ## Find an entry
 

@@ -33,6 +33,7 @@ import { expect, test, type APIRequestContext, type Browser, type BrowserContext
 import {
   DERIVED_METRICS,
   qualificationStatus,
+  reachableOutcomes,
   resolveTableRules,
   type QualificationInput,
   type QualRowResult,
@@ -99,7 +100,7 @@ interface TableRef {
 interface Scene {
   orgSlug: string;
   compSlug: string;
-  swiss: { slug: string; table: TableRef; cascade: readonly TiebreakerKey[] };
+  swiss: { slug: string; table: TableRef; cascade: readonly TiebreakerKey[]; draws: boolean };
   pools: { slug: string; tables: TableRef[] };
   plainSlug: string;
   perMatch: QualificationInput["perMatch"];
@@ -167,6 +168,9 @@ test.beforeAll(async ({ browser }) => {
     divisionTiebreakers: read.data!.tiebreakers ?? null,
     pinned: null,
   }).tiebreakers;
+  // P2 #218: a stage that can reach a draw prints D from the first table on. Whether this Swiss can is the ENGINE's declaration
+  // (`reachableOutcomes` over the division's merged config), derived here and never typed, so the column list below moves with it.
+  const swissDraws = reachableOutcomes(generic, read.data!.config, "swiss").has("draw");
   const swiss = await apiJson<{ id: string }>(request, `/api/v1/divisions/${swissDiv.id}/stages`, "POST", {
     seq: 1,
     kind: "swiss",
@@ -250,7 +254,7 @@ test.beforeAll(async ({ browser }) => {
   scene = {
     orgSlug: org.slug,
     compSlug: comp.slug,
-    swiss: { slug: swissDiv.slug, table: swissTable, cascade: swissCascade },
+    swiss: { slug: swissDiv.slug, table: swissTable, cascade: swissCascade, draws: swissDraws },
     pools: { slug: poolDiv.slug, tables: poolTables },
     plainSlug: plainDiv.slug,
     perMatch,
@@ -820,7 +824,9 @@ function everyColumn(): string[] {
     `premise (ruling 252): the engine's Swiss chain ${JSON.stringify(scene.swiss.cascade)} holds a key its DERIVED_METRICS declares a column`,
   ).toBeGreaterThan(0);
   console.log(`DERIVED hub Swiss ladders (ruling 252): ${JSON.stringify(ladders)} from ${JSON.stringify(scene.swiss.cascade)}`);
-  return [...TABLE_COLUMNS, ...ladders];
+  // P2 #218: D sits after W from the first table on wherever the stage can reach a draw (derived in `beforeAll`, not typed).
+  const base = scene.swiss.draws ? TABLE_COLUMNS.flatMap((c) => (c === "won" ? [c, "drawn"] : [c])) : TABLE_COLUMNS;
+  return [...base, ...ladders];
 }
 
 for (const width of [1280, 768, 320] as const) {

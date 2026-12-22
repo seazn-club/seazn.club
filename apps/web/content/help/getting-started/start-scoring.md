@@ -46,6 +46,6 @@ A finalized match shows no **Void** buttons and no pad. [Fixing a mistake](/help
 - **Officials** who accepted an assignment score their own matches. See [officials who score](/help/scoring/scorer-role).
 - **A device link** lets a phone score one match with no account. See [device links](/help/scoring/device-links).
 
-Under **Activity**, **Signed audit — paid plan** says the signed match audit trail download needs a paid plan or an Event Pass for the competition.
+Under **Activity**, **Signed match record — paid plan** says downloading the signed match record needs a paid plan or an Event Pass for the competition.
 
 Next: [share your dashboard](/help/getting-started/share-your-dashboard).

@@ -38,6 +38,7 @@ import {
   orgReg,
   releaseSoloSignUpPlacement,
   rosterCapExpr,
+  rosterCapsOf,
   type RegistrationRow,
 } from "./registrations";
 import { soloSignUpAssignedEmail } from "@/lib/email";
@@ -93,10 +94,11 @@ async function rosterState(
   tx: Tx,
   registrationId: string,
 ): Promise<{ count: number; cap: number | null }> {
+  const caps = await rosterCapsOf(tx, tx`d.id = (select division_id from registrations where id = ${registrationId})`);
   const [row] = await tx<{ count: string; cap: number | null }[]>`
     select
       (select count(*)::text from registration_players rp where rp.registration_id = r.id) as count,
-      ${rosterCapExpr(tx)} as cap
+      ${rosterCapExpr(tx, caps)} as cap
     from registrations r
     join divisions d on d.id = r.division_id
     join sports sp on sp.key = d.sport_key
@@ -597,6 +599,7 @@ export async function listAssignTargets(
 
     const [division] = await tx<{ category: string | null }[]>`
       select category from divisions where id = ${source.division_id}`;
+    const caps = await rosterCapsOf(tx, tx`d.id = ${source.division_id}`);
 
     const rows = await tx<
       {
@@ -612,7 +615,7 @@ export async function listAssignTargets(
         r.display_name,
         (select count(*)::int from registration_players rp
           where rp.registration_id = r.id) as roster_count,
-        ${rosterCapExpr(tx)} as roster_cap,
+        ${rosterCapExpr(tx, caps)} as roster_cap,
         -- jsonb_agg, not array_agg: postgres.js's text-array-literal parser
         -- collapses a genuine SQL NULL element to the STRING "NULL" (proven
         -- with a raw script against this exact driver version — a one-player
@@ -755,8 +758,9 @@ export async function listPoolCandidates(
   divisionId: string,
 ): Promise<ListPoolCandidatesResult> {
   return withTenant(auth.orgId, async (tx) => {
+    const caps = await rosterCapsOf(tx, tx`d.id = ${divisionId}`);
     const [division] = await tx<{ id: string; name: string; category: string | null; roster_cap: number | null }[]>`
-      select d.id, d.name, d.category, ${rosterCapExpr(tx)} as roster_cap
+      select d.id, d.name, d.category, ${rosterCapExpr(tx, caps)} as roster_cap
       from divisions d
       join sports sp on sp.key = d.sport_key
       where d.id = ${divisionId}`;
@@ -820,6 +824,7 @@ export async function createTeamFromPool(
   const seatGate = await openRegistrationSeatGate({ divisionId, auth });
 
   const outcome = await withTenant(auth.orgId, async (tx) => {
+    const caps = await rosterCapsOf(tx, tx`d.id = ${divisionId}`);
     const [division] = await tx<{
       id: string;
       competition_id: string;
@@ -830,7 +835,7 @@ export async function createTeamFromPool(
       org_currency: string;
     }[]>`
       select d.id, d.competition_id, d.org_id, d.name, d.category,
-             ${rosterCapExpr(tx)} as roster_cap,
+             ${rosterCapExpr(tx, caps)} as roster_cap,
              o.currency as org_currency
       from divisions d
       join sports sp on sp.key = d.sport_key

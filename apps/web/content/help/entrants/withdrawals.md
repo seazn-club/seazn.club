@@ -51,7 +51,13 @@ If the entrant turns out to have played, the app refuses and says to withdraw th
 
 ## Bring someone back
 
-A withdrawal is not final. Choose **Reinstate** on the withdrawn row and the entrant returns to **Registered**. Walkovers already awarded because of the withdrawal stay as they are, with one exception. In a knockout, when the entrant's own first-round match was not played and its winner has not started round two, you can choose **Add to bracket** on the waiting entrant. That reverses the walkover and the match is played again.
+A withdrawal is not final. Choose **Reinstate** on the withdrawn row. The app says what reinstating does and asks you to confirm. A paid or approved entry comes back **Confirmed**, unless the player withdrew it themselves. Any other entry comes back **Registered**.
+
+What happens to their matches depends on the format. A finished stage does not change.
+
+- **League or group, still running.** The walkovers their withdrawal gave are taken back, so those matches can be played, and any results the withdrawal removed are put back.
+- **Swiss.** They rejoin from the next round. Rounds they missed score nothing.
+- **Knockout.** Walkovers already awarded because of the withdrawal stay as they are, with one exception. When the entrant's own first-round match was not played and its winner has not started round two, you can choose **Add to bracket** on the waiting entrant. That reverses the walkover and the match is played again.
 
 ## Entry fees
 

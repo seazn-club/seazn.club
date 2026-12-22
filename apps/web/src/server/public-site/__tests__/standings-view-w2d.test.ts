@@ -51,6 +51,7 @@ import {
   stageOrderNote,
   resultColumnsOf,
   tableColumns,
+  tableLayoutFor,
   tieNoteText,
   type TableViewInput,
 } from "../standings-view";
@@ -527,7 +528,9 @@ describe("W2d follow-up — the export's and the kiosk's result columns are the 
     expect(labels(resultColumnsOf(cols))).toEqual(["P", "W", "D", "L"]);
   });
 
-  it("every sport × cfg × kind × {no draw yet, a draw recorded where the stage can reach one}: P · W · L, D exactly when the table holds a draw, OTW/OTL only for IIHF (counted)", () => {
+  // P2 #218: D is there from the first table on, wherever the stage can reach a draw (the engine's `reachableOutcomes`, carried on the
+  // stage's rules into `tableLayoutFor`), so the table does not change shape at its first draw. A stage that cannot draw has no D.
+  it("every sport × cfg × kind × {no draw yet, a draw recorded where the stage can reach one}: P · W · L, D exactly when the stage can reach a draw, OTW/OTL only for IIHF (counted)", () => {
     let tables = 0;
     let split = 0;
     let withD = 0;
@@ -536,7 +539,7 @@ describe("W2d follow-up — the export's and the kiosk's result columns are the 
       for (const { name, cfg } of declaredCfgs(module)) {
         for (const kind of TABLE_KINDS) {
           const reachable = reachableOutcomes(module, cfg, kind);
-          const layout = tableLayoutOf(module.tablePointsRule(cfg as never, kind), reachable);
+          const layout = tableLayoutFor({ points: module.tablePointsRule(cfg as never, kind), reachable: [...reachable] }, kind);
           const iihf = module.key === "icehockey" && name !== "recreational";
           // Which states a stage can be in comes from the engine's declaration (`reachableOutcomes`): a draw is recorded
           // only where the stage can reach one. What the table PRINTS is then the public table's rule, typed here.
@@ -548,11 +551,11 @@ describe("W2d follow-up — the export's and the kiosk's result columns are the 
           if (canDraw) states.push(["a draw recorded", [WIN, LOSS, DRAW], true]);
           for (const [state, rows, drawOnTable] of states) {
             const label = `${module.key} ${name} ${kind} ${state}`;
-            const want = iihf ? IIHF : drawOnTable ? ["P", "W", "D", "L"] : ["P", "W", "L"];
+            const want = iihf ? IIHF : canDraw ? ["P", "W", "D", "L"] : ["P", "W", "L"];
             expect(labels(resultsOf(rows, layout)), label).toEqual(want);
             tables++;
-            if (drawOnTable) withD++;
-            else withoutD++;
+            if (canDraw && !drawOnTable) withD++;
+            if (!canDraw) withoutD++;
           }
           if (iihf) split++;
         }
@@ -561,8 +564,8 @@ describe("W2d follow-up — the export's and the kiosk's result columns are the 
     expect(sports, "every shipped sport").toBe(builtinModules.length);
     expect(tables, "anti-vacuity: tables checked").toBeGreaterThan(sports);
     expect(split, "anti-vacuity: the IIHF layouts").toBeGreaterThan(0);
-    expect(withD, "anti-vacuity: tables holding a draw").toBeGreaterThan(0);
-    expect(withoutD, "anti-vacuity: tables holding none").toBeGreaterThan(0);
+    expect(withD, "anti-vacuity: tables that can draw and hold none yet (D shown from the start)").toBeGreaterThan(0);
+    expect(withoutD, "anti-vacuity: tables that cannot draw (no D)").toBeGreaterThan(0);
   });
 
   it("a split table never ranks on point_ratio: every sport, cfg and kind whose OT pays apart refuses it in the cascade", () => {

@@ -736,6 +736,21 @@ export function EntrantsPanel({
     }
   }
 
+  /** One row's `PATCH /entrants/{id}`: the row's own edits and its Reinstate. */
+  async function patchRow(entrantId: string, patch: Record<string, unknown>): Promise<unknown> {
+    setDepartureNotice([]);
+    const res = await runGated((override) =>
+      apiV1(`/api/v1/entrants/${entrantId}`, {
+        method: "PATCH",
+        json: withOverride(patch, override),
+      }),
+    );
+    // W4 T19 (K13): a REINSTATE into a started knockout answers how the player rejoins it — waiting for the
+    // organiser's Add to bracket, or back on the list with their place played on. Said, never a silent flip.
+    if (res !== undefined && patch.status === "registered") sayReinstated(entrantId, res);
+    return res;
+  }
+
   const eligibilityBadgeList = eligibilityBadges(eligibility, msg);
   // G5 #62: the field a seed is a place in - who is still competing, not the withdrawn rows the table keeps.
   const fieldSize = entrants.filter(inTheField).length;
@@ -1084,18 +1099,15 @@ export function EntrantsPanel({
                     deletable={divisionStatus === "setup"}
                     removable={removableIds?.includes(e.id) === true}
                     onRename={(display_name, allowDuplicate) => saveName(e.id, display_name, allowDuplicate)}
-                    onPatch={async (patch) => {
-                      setDepartureNotice([]);
-                      const res = await runGated((override) =>
-                        apiV1(`/api/v1/entrants/${e.id}`, {
-                          method: "PATCH",
-                          json: withOverride(patch, override),
-                        }),
-                      );
-                      // W4 T19 (K13): a REINSTATE into a started knockout answers how the player rejoins it — waiting for the
-                      // organiser's Add to bracket, or back on the list with their place played on. Said, never a silent flip.
-                      if (res !== undefined && patch.status === "registered") sayReinstated(e.id, res);
-                      return res;
+                    onPatch={(patch) => patchRow(e.id, patch)}
+                    onReinstate={async () => {
+                      // P2 #256: a Reinstate moves matches and results back, so it says what it does before it fires.
+                      const ok = await confirmDialog({
+                        title: msg("confirm.reinstateEntrant.title", { name: e.display_name }),
+                        body: msg("confirm.reinstateEntrant.body"),
+                        confirmLabel: msg("confirm.reinstateEntrant.label"),
+                      });
+                      if (ok) await patchRow(e.id, { status: "registered" });
                     }}
                     onWithdraw={async () => {
                       // Withdrawal mid-tournament does fixture surgery (spec 05
@@ -2735,6 +2747,7 @@ export function EntrantTableRow({
   removable = false,
   onRename,
   onPatch,
+  onReinstate,
   onWithdraw,
   onDisqualify,
   onBadge,
@@ -2770,6 +2783,8 @@ export function EntrantTableRow({
   /** Resolves to the entrant the server answered with (its `members` are what a saved roster re-seeds the editor from), or
    *  undefined when the write was refused. */
   onPatch: (patch: Record<string, unknown>) => void | Promise<unknown>;
+  /** Reinstate a withdrawn or disqualified entrant (P2 #256) - confirm handled upstream. */
+  onReinstate: () => void;
   /** Withdraw with fixture surgery (spec 05 §5) — confirm handled upstream. */
   onWithdraw: () => void;
   /** Disqualify (ruling 258) - confirm handled upstream; sends `PATCH /entrants/{id}` `{ status: "disqualified" }`. */
@@ -2890,7 +2905,7 @@ export function EntrantTableRow({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => onPatch({ status: "registered" })}
+                  onClick={onReinstate}
                   data-testid="entrant-row-reinstate"
                   className="btn btn-ghost px-2 py-1 text-xs"
                 >

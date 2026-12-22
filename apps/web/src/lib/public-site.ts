@@ -301,8 +301,9 @@ export interface StandingsColumn {
 /**
  * A table's result columns, in print order: P, W, the decisions counted apart when `apart` (IIHF's OTW and OTL, W2d spec
  * §5.7, RBG §3.4), D when `draws`, L. Points is not one of them: it prints after the sport's metrics. THE declaration —
- * `standingsColumns` asks it with `draws` = "a row of the table has a draw" (`tableHasDraw`), and every other table (the
- * organiser export, the kiosk) prints `standingsColumns`' own result columns (`resultColumnsOf`), never a second rule.
+ * `standingsColumns` asks it with `draws` = "the stage can reach a draw, or a row of the table has one" (P2 #218), and every
+ * other table (the organiser export, the kiosk) prints `standingsColumns`' own result columns (`resultColumnsOf`), never a
+ * second rule.
  */
 export function resultColumns(apart: boolean, draws: boolean): StandingsColumn[] {
   return [
@@ -319,7 +320,8 @@ export function resultColumns(apart: boolean, draws: boolean): StandingsColumn[]
   ];
 }
 
-/** THE public table's D test (`standingsColumns`): a row of the table holds a draw. */
+/** The public table's fallback D test (`standingsColumns`): a row of the table holds a draw, though the stage's rules did not say it
+ *  can reach one (a table read without its rules). */
 function tableHasDraw(rows: readonly Pick<StandingsRowLike, "drawn">[]): boolean {
   return rows.some((r) => r.drawn > 0);
 }
@@ -328,6 +330,9 @@ function tableHasDraw(rows: readonly Pick<StandingsRowLike, "drawn">[]): boolean
  * `apart` (W2d spec §5.7; RBG §3.4): the table counts its decisions beyond regulation in their own columns — IIHF's
  * GP · W · OTW · OTL · L — from the engine's `tableLayoutOf` (`apart.length > 0`); W and L then leave them out
  * (`resultColumnText`). False for every other table.
+ *
+ * `drawsReachable` (P2 #218): the stage can reach a draw (`tableLayoutFor`'s `draws`, from the engine's `reachableOutcomes`), so D
+ * prints from the start and the table does not change shape at its first draw.
  */
 export function standingsColumns(
   metricSpecs: readonly MetricSpecLike[],
@@ -335,8 +340,9 @@ export function standingsColumns(
   rows: readonly StandingsRowLike[],
   derivedSpecs: readonly { key: string; label: string; decimals: number }[],
   apart = false,
+  drawsReachable = false,
 ): StandingsColumn[] {
-  const columns = resultColumns(apart, tableHasDraw(rows));
+  const columns = resultColumns(apart, drawsReachable || tableHasDraw(rows));
   for (const spec of metricSpecs) {
     if (spec.display === false) continue;
     if (!rows.some((r) => spec.key in r.metrics)) continue;

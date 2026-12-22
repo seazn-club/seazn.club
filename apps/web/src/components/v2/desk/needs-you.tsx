@@ -11,6 +11,7 @@ import type { DictionaryKey } from "@/lib/i18n-keys";
 import type { CompetitionDesk } from "@/server/usecases/competition-desk";
 import { HELD_TITLE_KEYS } from "@/components/v2/external-play-held-copy";
 import { onlineRoundKey } from "@/lib/match-day/online";
+import { venueNoun, venueWords } from "@/lib/venue";
 
 export interface NeedsYouItem {
   key: string;
@@ -72,7 +73,9 @@ const DOT: Record<Severity, string> = { red: "bg-red-600", amber: "bg-amber-600"
 export function needsYouItems(
   dict: Dict,
   desk: CompetitionDesk,
-  divisions: { id: string; name: string; slug: string }[],
+  /** `sport_key` (G9 #277): the unscheduled row names the sport's playing area ("No time or board yet" for chess).
+   *  Required, so a caller that forgets it is a compile error rather than a chess desk asking for a pitch. */
+  divisions: { id: string; name: string; slug: string; sport_key: string }[],
   org: string,
   comp: string,
   locale: Locale,
@@ -110,7 +113,11 @@ export function needsYouItems(
             action: { label: t(dict, "desk.needsYou.needs_fixtures.action"), href: routes.division(org, comp, d.slug, "fixtures") },
           });
           break;
-        case "unscheduled":
+        case "unscheduled": {
+          // G9 #277: "No time or {venue} yet" in the sport's own word — a chess board, a table-tennis table.
+          const noTime = t(dict, "desk.needsYou.unscheduled.sub", {
+            venue: venueWords((key, vars) => t(dict, key, vars), venueNoun(d.sport_key)).singular,
+          });
           items.push({
             key: needsYouKey(d.id, "unscheduled"), severity: sev, kind: a.kind,
             // C2 fix (review round 3): was a bare `{n} fixtures unscheduled`
@@ -121,11 +128,12 @@ export function needsYouItems(
             // the row says how many — the count IS the flag and clears as each gets a slot (Task 5).
             sub:
               a.catchUp !== undefined && a.catchUp > 0
-                ? `${t(dict, "desk.needsYou.unscheduled.sub")} ${plural(dict, "desk.needsYou.unscheduled.catchUp", a.catchUp, locale)}`
-                : t(dict, "desk.needsYou.unscheduled.sub"),
+                ? `${noTime} ${plural(dict, "desk.needsYou.unscheduled.catchUp", a.catchUp, locale)}`
+                : noTime,
             action: { label: t(dict, "desk.needsYou.unscheduled.action"), href: routes.divisionSchedule(org, comp, d.slug) },
           });
           break;
+        }
         // F3 fix (final review, Important): both cases below used to emit
         // ONE ROW PER FIXTURE — a division with 6 overdue fixtures produced
         // 6 identical rows (~900px at 320, ledger below the fold). The

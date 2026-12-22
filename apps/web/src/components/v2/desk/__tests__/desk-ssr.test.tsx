@@ -64,7 +64,7 @@ const deskOf = (divisions: TestDivision[], inPlay = 0, now = "2026-09-05T09:00:0
   fixtures_today: 0,
   divisions: new Map(divisions.map(({ division_id, ...rest }) => [division_id, rest])), now,
 });
-const names = [{ id: "d1", name: "Premier Division", slug: "premier-division" }];
+const names = [{ id: "d1", name: "Premier Division", slug: "premier-division", sport_key: "football" }];
 
 describe("PhasePill", () => {
   it("shows the phase when nothing is red", () => {
@@ -434,6 +434,13 @@ describe("desk.* copy (review round 3 — pluralization and subject-verb agreeme
     const items = needsYouItems(en, desk(d), names, "org", "comp", "en");
     const item = items.find((i) => i.kind === "unscheduled");
     expect(item?.title).toBe("Premier Division · 3 fixtures unscheduled");
+  });
+  it("G9 #277: the unscheduled row names the sport's own playing area — a chess division has boards, not pitches", () => {
+    const d = div({ attention: [{ kind: "unscheduled", count: 3 }] });
+    const sub = (sport_key: string) => needsYouItems(en, desk(d), [{ ...names[0]!, sport_key }], "org", "comp", "en")[0]?.sub;
+    expect(sub("boardgame")).toBe("No time or board yet. The slideshow shows them as TBC.");
+    expect(sub("football")).toBe("No time or pitch yet. The slideshow shows them as TBC.");
+    expect(sub("tabletennis")).toBe("No time or table yet. The slideshow shows them as TBC.");
   });
   it("C3: exactly 1 registration waiting reads singular, not '1 registrations waiting'", () => {
     const d = div({ attention: [{ kind: "registrations_waiting", count: 1 }] });
@@ -847,8 +854,8 @@ describe("DivisionLedger", () => {
 // Owner-approved 3A (discipline): pending bans on the desk. Empty case first — no bans, no row, no pill.
 describe("bans_waiting — the desk's discipline prompt", () => {
   const two = [
-    { id: "d1", name: "Premier Division", slug: "premier-division" },
-    { id: "d2", name: "Second Division", slug: "second-division" },
+    { id: "d1", name: "Premier Division", slug: "premier-division", sport_key: "football" },
+    { id: "d2", name: "Second Division", slug: "second-division", sport_key: "football" },
   ];
   const bans = (count: number): Attention => ({ kind: "bans_waiting", count });
   const ledgerRow = (attention: Attention[]) => ({

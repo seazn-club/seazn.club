@@ -445,14 +445,21 @@ export interface TableRulesLike {
  *  Swiss. W3 app-B T3 (owner Q2, controller ruling 2026-11-03): the Swiss ladders' number format is the SWISS table's; every other
  *  stage kind keeps the engine's own text. It rides on the layout because the layout already travels to every cell reader
  *  (`cellText`, `derivedText`, the exports' `standingsTableSections`), and each caller of `tableLayoutFor` names its stage's kind. */
-export type DisplayLayout = TableLayout & { readonly swiss?: true };
+export type DisplayLayout = TableLayout & {
+  readonly swiss?: true;
+  /** P2 #218: the stage can reach a draw (its rules' `reachable` holds "draw", the engine's `reachableOutcomes`), so the table
+   *  prints D from the start instead of growing it at the first draw. */
+  readonly draws?: true;
+};
 
 /** W2d T17 (spec §5.7) — the stage's result-column layout (IIHF's OTW/OTL, chess's half-points), from its rules; a
  *  stage the loader refused (no rules) prints W and L as folded, in whole points. `stageKind` is the stage's kind
  *  (`stages.kind`): "swiss" turns on the Swiss ladders' format (`derivedText`); absent or any other kind leaves the engine's text. */
 export function tableLayoutFor(rules: TableRulesLike | null | undefined, stageKind?: string): DisplayLayout {
   const layout = rules === null || rules === undefined ? PLAIN_LAYOUT : tableLayoutOf(rules.points, rules.reachable, rules.ballsPerOver);
-  return stageKind === "swiss" ? { ...layout, swiss: true } : layout;
+  const draws = rules?.reachable.includes("draw") === true;
+  if (stageKind !== "swiss" && !draws) return layout;
+  return { ...layout, ...(stageKind === "swiss" ? { swiss: true as const } : {}), ...(draws ? { draws: true as const } : {}) };
 }
 
 /** The Swiss ladders: tie-break columns `rankStandings` materialises on a SWISS table in whole points (it divides the stored
@@ -509,9 +516,9 @@ export function tableColumns(
   metricSpecs: readonly MetricSpecLike[],
   cascade: readonly string[],
   rows: readonly StandingsRow[],
-  layout: TableLayout,
+  layout: DisplayLayout,
 ): StandingsColumn[] {
-  return standingsColumns(metricSpecs, cascade, rows, DERIVED_METRICS, layout.apart.length > 0).filter(
+  return standingsColumns(metricSpecs, cascade, rows, DERIVED_METRICS, layout.apart.length > 0, layout.draws === true).filter(
     (c) => !(c.kind === "metric" && Object.hasOwn(METRIC_REPEATS_STRUCTURAL, c.key)),
   );
 }
@@ -519,8 +526,8 @@ export function tableColumns(
 /** W2d follow-up (final review m3, m8; export review I2, round 2, 2026-10-28) — the result columns (P … L) of a table's
  *  columns as `tableColumns` picked them: its structural columns but Pts, in its order. The organiser export and the kiosk
  *  print THESE, from the public table's own selection over the same table's rows — no second list and no second rule
- *  for D (owner-approved: "the export matches the public table"): IIHF's P · W · OTW · OTL · L (RBG:343-344), D exactly
- *  when a row of the table holds a draw (`tableHasDraw`). Cells are `cellText`'s, the public table's. */
+ *  for D (owner-approved: "the export matches the public table"): IIHF's P · W · OTW · OTL · L (RBG:343-344), D when the
+ *  stage can reach a draw or a row holds one (`standingsColumns`). Cells are `cellText`'s, the public table's. */
 export function resultColumnsOf(columns: readonly StandingsColumn[]): StandingsColumn[] {
   return columns.filter((c) => c.kind === "structural" && c.key !== "points");
 }

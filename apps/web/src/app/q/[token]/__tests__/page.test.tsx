@@ -1521,11 +1521,12 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
     expect(words(oneByTestId(row, "qm-match-sides"))).toBe(en_("quickMatch.home.result", { winner: only.away!.name, loser: only.home!.name }));
     // The rulebook: the winner scored one goal, the loser none; read in the sentence's order.
     expect(words(oneByTestId(row, "qm-match-score"))).toBe("1–0");
-    // The table, by the league convention (3 points for a win, 0 for a loss): no D column, no draw yet.
-    expect(numericHeads(tree)).toEqual([head("P", "Played"), head("W", "Won"), head("Pts", "Points")]);
+    // The table, by the league convention (3 points for a win, 0 for a loss). P2 #218: a football league can end level, so D is
+    // there before any draw is played (the table does not change shape at its first draw).
+    expect(numericHeads(tree)).toEqual([head("P", "Played"), head("W", "Won"), head("D", "Drawn"), head("Pts", "Points")]);
     expect(tableRowsOf(tree)).toEqual([
-      ["1", only.away!.name, "1", "1", "3"],
-      ["2", only.home!.name, "1", "0", "0"],
+      ["1", only.away!.name, "1", "1", "0", "3"],
+      ["2", only.home!.name, "1", "0", "0", "0"],
     ]);
     await hardDeleteQuickMatchCompetition(out.competitionId);
   });

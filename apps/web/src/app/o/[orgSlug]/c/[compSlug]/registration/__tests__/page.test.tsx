@@ -167,6 +167,8 @@ vi.mock("@/server/usecases/registrations", () => ({
   // the `place_by_at` value the test below asserts on — same `?? ` fallback
   // as the real implementation (usecases/registrations/list.ts, beside rosterCapExpr).
   rosterCapExpr: () => "",
+  // P2 #230: the caps `rosterCapExpr` is handed are read first (the division's own lineup); an inert empty map, for the same reason.
+  rosterCapsOf: async () => new Map(),
   effectivePoolDeadline: (placeByAt: unknown, closesAt: unknown) => placeByAt ?? closesAt,
 }));
 

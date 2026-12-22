@@ -52,8 +52,8 @@ async function reportBan(ctx: FootballCtx, divisionId: string): Promise<string> 
 async function needsYouBans(ctx: FootballCtx): Promise<{ title: string; href: string } | null> {
   const competitionId = await competitionOf(ctx);
   const desk = await getCompetitionDesk(ctx.auth, competitionId);
-  const divisions = await sql<{ id: string; name: string; slug: string }[]>`
-    select id, name, slug from divisions where competition_id = ${competitionId} order by created_at, id`;
+  const divisions = await sql<{ id: string; name: string; slug: string; sport_key: string }[]>`
+    select id, name, slug, sport_key from divisions where competition_id = ${competitionId} order by created_at, id`;
   const row = needsYouItems(uiEn as unknown as Dict, desk, divisions, "org", "comp", "en").find((i) => i.kind === "bans_waiting");
   return row ? { title: row.title, href: row.action.href } : null;
 }

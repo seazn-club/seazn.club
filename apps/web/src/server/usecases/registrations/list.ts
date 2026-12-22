@@ -1,6 +1,10 @@
 import "server-only";
 // Organiser list read and the solo-pool capacity helpers it shares (see ./index.ts).
+import type postgres from "postgres";
+import type { AnySportModule } from "@seazn/engine/sport";
 import { withTenant } from "@/lib/db";
+import { resolveLatestModule, resolveModule } from "@/server/engine-db/registry";
+import { lineupCatalogFor } from "@/server/usecases/lineup-catalog";
 import { HttpError } from "@/lib/errors";
 import { mayHoldBearerCredential } from "@/lib/types";
 import { SPOT_HOLDERS } from "@/lib/registration-status";
@@ -42,20 +46,70 @@ export interface ListRegistrationsFilters {
   sort?: "newest" | "oldest";
 }
 
-/** The sport's roster-cap expression: `sports.position_catalog.lineup.size +
- *  .benchMax`, NULL when the sport declares no `lineup` key at all
- *  (unlimited) — the same rule `registration-submit.ts`'s `joinTeamEntry`
- *  (registration-submit.ts:742-748) already enforces at join time. Assumes
- *  the surrounding query joins the sports row as `sp` (a hardcoded alias,
- *  same convention as `regGroupCols`'s `r`/`g`).
+/** What a division's roster cap is read from: its sport, pinned module version and config, and the sports row's catalog. */
+export interface RosterCapSource {
+  sport_key: string;
+  module_version: string;
+  config: unknown;
+  position_catalog: unknown;
+}
+
+/** The engine's catalog for this division's config: the pinned module, else the sport's latest (a cap is a registration fact, not a
+ *  replay), else null when the engine has no such sport. */
+function engineLineupOf(d: RosterCapSource): { size: number; benchMax?: number } | null {
+  let sportModule: AnySportModule;
+  try {
+    sportModule = resolveModule(d.sport_key, d.module_version);
+  } catch {
+    try {
+      sportModule = resolveLatestModule(d.sport_key);
+    } catch {
+      return null;
+    }
+  }
+  return lineupCatalogFor(sportModule, d.config).lineup;
+}
+
+/** One division's roster cap: lineup size + bench, NULL (unlimited) when nothing declares a lineup.
+ *
+ *  P2 #230: the size is the DIVISION's - the engine's catalog for its config (`lineupCatalogFor`, the lineup editor's own
+ *  resolution): football's small-sided codes field fewer than eleven (`teamSize`), cricket's `playersPerSide` moves it. It used
+ *  to be the sports row's static catalog, so a five-a-side division offered eleven-a-side's 23 places. A sport the engine does
+ *  not know (only a test mints one) reads the sports row's catalog, as before. */
+export function rosterCapOf(d: RosterCapSource): number | null {
+  const catalog = (d.position_catalog ?? {}) as { lineup?: { size?: unknown; benchMax?: unknown } };
+  const lineup =
+    engineLineupOf(d) ??
+    (typeof catalog.lineup?.size === "number"
+      ? { size: catalog.lineup.size, benchMax: typeof catalog.lineup.benchMax === "number" ? catalog.lineup.benchMax : 0 }
+      : null);
+  return lineup === null ? null : lineup.size + (lineup.benchMax ?? 0);
+}
+
+/** Each division's roster cap (`rosterCapOf`), by division id, for the divisions `where` selects. `where` is a condition on
+ *  `divisions d` (the sports row joins as `sp`). Read before the query that prints or enforces the cap, and handed to
+ *  `rosterCapExpr`. */
+export type RosterCaps = ReadonlyMap<string, number | null>;
+export async function rosterCapsOf(db: AnySql, where: postgres.Fragment): Promise<RosterCaps> {
+  const rows = await db<(RosterCapSource & { id: string })[]>`
+    select d.id, d.sport_key, d.module_version, d.config, sp.position_catalog
+    from divisions d join sports sp on sp.key = d.sport_key
+    where ${where}`;
+  return new Map(rows.map((row) => [row.id, rosterCapOf(row)]));
+}
+
+/** The roster-cap expression for the division aliased `d` in the surrounding query: its cap from `caps` (`rosterCapsOf`),
+ *  NULL (unlimited) for a division the map holds no number for - the rule `joinTeamEntry` (via `rosterAtCap`) enforces at
+ *  join time.
  *
  *  This is the ONLY copy: RS005 W1b repointed `joinTeamEntry` at this export
  *  (`008b3da27`), so the join-time cap and the displayed roster fill can no
  *  longer drift. Do not re-inline it. */
-export function rosterCapExpr(db: AnySql) {
+export function rosterCapExpr(db: AnySql, caps: RosterCaps): postgres.Fragment {
+  const known = [...caps].filter((entry): entry is [string, number] => entry[1] !== null);
   return db`(
-    (sp.position_catalog -> 'lineup' ->> 'size')::int +
-    coalesce((sp.position_catalog -> 'lineup' ->> 'benchMax')::int, 0)
+    select c.cap from unnest(${known.map(([id]) => id)}::uuid[], ${known.map(([, cap]) => cap)}::int[]) as c(division_id, cap)
+    where c.division_id = d.id
   )`;
 }
 
@@ -111,9 +165,10 @@ export async function soloPoolIsFull(
   hardCap: number,
 ): Promise<boolean> {
   if (!Number.isFinite(hardCap)) return false;
+  const caps = await rosterCapsOf(tx, tx`d.id = ${divisionId}`);
   const [row] = await tx<{ roster_cap: number | null; seated: number; pooled: number }[]>`
     select
-      ${rosterCapExpr(tx)} as roster_cap,
+      ${rosterCapExpr(tx, caps)} as roster_cap,
       (select count(*)::int from registration_players rp
          join registrations r2 on r2.id = rp.registration_id
          where r2.division_id = d.id and r2.free_agent = false
@@ -330,6 +385,7 @@ export async function listRegistrations(
     // thousand and a digit in one in four, so a short name search must not list carts by their reference (B5 T19 review m2;
     // `referenceFragmentsOf` says which is which).
     const fragments = text ? referenceFragmentsOf(text) : { written: null, dashless: null };
+    const caps = await rosterCapsOf(tx, divisionId ? tx`d.id = ${divisionId}` : tx`d.competition_id = ${competitionId}`);
     const rows = await tx<RawListRow[]>`
       select ${regGroupCols(tx)},
         d.name as division_name,
@@ -341,7 +397,7 @@ export async function listRegistrations(
              else coalesce(rs.fee_cents, 0) end as division_fee_cents,
         (select count(*)::int from registration_players rp
           where rp.registration_id = r.id) as roster_count,
-        ${rosterCapExpr(tx)} as roster_cap,
+        ${rosterCapExpr(tx, caps)} as roster_cap,
         (select count(*)::int from registration_players rp
           where rp.registration_id = r.id and rp.consent_status = 'pending') as consent_pending_count,
         (select tgt.id from registration_players rp

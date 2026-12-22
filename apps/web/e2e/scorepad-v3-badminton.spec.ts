@@ -404,11 +404,11 @@ test("badminton v3 doubles: the dock's scorer chip reaches the SUBMITTED rally, 
   // does not fold — so the pad omits the fact rather than guessing at it.
   expect(rally.payload.server, "a doubles server is not derivable, so none may be sent").toBeUndefined();
 
-  // ...and the same omission on screen: the strip names the serving SIDE, and
-  // never marks one partner with the serve pip.
-  await expect(strip(page, "server"), "a pair's serve is a SIDE fact, and the strip says so").toContainText("Home", {
-    timeout: 20_000,
-  });
-  await expect(strip(page, "server")).not.toContainText(homeFirst);
-  await expect(strip(page, "server")).not.toContainText(homeSecond);
+  // ...and the same omission on screen: the strip names the serving SIDE — the
+  // pair, both partners in their order (G9 #110: by its name, no longer
+  // "Home") — never one partner on their own.
+  await expect(strip(page, "server"), "a pair's serve is a SIDE fact, and the strip says so").toContainText(
+    `${homeFirst} / ${homeSecond}`,
+    { timeout: 20_000 },
+  );
 });

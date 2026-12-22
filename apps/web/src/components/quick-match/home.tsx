@@ -462,7 +462,9 @@ export function buildHomeView(home: QuickMatchHome, copy: QuickMatchCopy, fullTa
     tableTop = top ? [top.entrantId, ...(top.tieUnbroken ? (top.tieBreak?.with ?? []) : [])] : [];
     // A League + Knockout's table names no leader (its winner is the final's): its marks are who goes through (`lkRows`).
     leaders = lk === null ? tableTop : [];
-    const draws = rows.some((r) => r.drawn > 0);
+    // P2 #218: D from the start wherever the league can reach a draw (the stage's rules, the public table's own test), so the table
+    // does not change shape at its first draw; a recorded draw still shows it.
+    const draws = home.tableRules?.reachable.includes("draw") === true || rows.some((r) => r.drawn > 0);
     const columns = (["played", "won", ...(draws ? (["drawn"] as const) : []), "points"] as const).map((key) => ({
       key,
       abbr: copy.pub(`table.abbr.${key}`),
