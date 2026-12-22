@@ -39,9 +39,11 @@ One tap decides the game, so a wrong tap matters. Press **Take back** on the rib
 
 Online Chess plays your division's games on Lichess, on a Seazn board. You pay for it once, before the first Online Chess round opens, with [Seazn credits](/help/billing/match-credits). Players never see a price or a credit.
 
-### Turn it on and choose a size
+### Choose Online, then a size
 
-In **Division rules**, on the division's Fixtures tab, set **Online Chess** to **Lichess**. A **Players, up to** menu appears under it. The size is the most players who can enter, and it becomes the division's registration limit. A new online division opens at the smallest size that holds the players already entered.
+Chess has two tiles when you [create the division](/help/getting-started/add-a-division): **Over the board**, where players meet at a venue, and **Online**. Pick **Online**. The choice is fixed once the division exists. To play the other way, create a new division.
+
+On an online division, the **Division rules** step has a **Players, up to** menu. The size is the most players who can enter, and it becomes the division's registration limit. The menu opens at the smallest size that includes the division's Swiss rounds. After you create the division, the same menu is under **Division rules** on its Fixtures tab.
 
 Each size includes the Swiss rounds shown, so you do not count rounds yourself. Every block of sixteen players costs {{plan:online_chess.credits_per_16:pro}} Seazn credits, so the price is the same on every plan and for every time control: classical costs what rapid and blitz cost.
 
@@ -58,7 +60,7 @@ Under the menu, a line shows the price and says **Nothing is spent here. It is p
 
 ### Swiss and knockout only
 
-Online Chess runs Swiss and knockout events, including play-offs, double elimination and tie-breaks. League, group and ladder formats cannot play online. The format picker marks them **Not available for Online Chess**, and a division that holds one cannot turn Online Chess on.
+Online Chess runs Swiss and knockout events, including play-offs, double elimination and tie-breaks. League, group and ladder formats cannot play online. The format picker marks them **Not available for Online Chess**, and an online division cannot use one.
 
 ### Pay for it
 
@@ -86,9 +88,11 @@ Once any round of the division has opened, the size and the camera are fixed. No
 
 ### Refunds
 
-A paid package is refunded automatically, with no button to press, when you delete the division or the competition, or switch Online Chess off, before any round has opened. Switching off asks **Switch off Online Chess?** and the answer is **Switch off and refund**. The credits go back to your balance, and the page says how many came back. Included credits from an earlier month and the credits of an Event Pass that has ended do not come back, and the page says how many those were.
+A paid package is refunded automatically, with no button to press, when you delete the division or the competition before any Online Chess round has opened. The credits go back to your balance. Included credits from an earlier month and the credits of an Event Pass that has ended do not come back. The box that confirms a division's delete says how many credits come back and how many do not.
 
-After a round has opened nothing comes back. Switching off then says **A round has opened, so this event is running. Switching off stops online play and no credits come back.**
+Archiving a division does not return its credits. A division that has started cannot be deleted, only archived. An archived division has to wait before **Purge…** can delete it: see [archive and delete](/help/divisions/archive). The credits come back then, if no Online Chess round had opened. Any that expire during the wait are lost. The archive box says how many can still come back and how many will have expired by then. If the division has not started, delete it instead of archiving it.
+
+After a round has opened nothing comes back. The delete and archive boxes then say **An Online Chess round has opened, so the Online Chess package is not refunded.**
 
 Every payment, size change and refund appears in **Credit history** on the **Seazn credits** side of **Settings** > **Credits**, in rows that start **Online Chess:** and name the division and its size.
 

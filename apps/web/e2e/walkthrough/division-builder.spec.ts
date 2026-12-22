@@ -59,12 +59,14 @@ import { openFormatDialog } from "../helpers/rules-strip";
  *
  * ## Chess
  *
- * The second test is chess with online play: on Division rules, online play is
- * asked BEFORE the variant (owner 2026-11-02), Lichess without one of its eight
- * controls is refused on that step, and the control picked is the clock the
- * division stores. CI offers online chess to every walkthrough
- * (ONLINE_CHESS_ALWAYS=1, e2e.yml); a server without it would not draw the
- * Online play control, and the test says so rather than skipping.
+ * Chess is two tiles, Over the board and Online (owner 2026-12-21): the type is
+ * picked with the sport. The chess test takes the Online tile; Format greys what
+ * online play does not run, Division rules names the type first, Lichess without
+ * one of its eight controls is refused on that step, and the control picked is
+ * the clock the division stores. CI offers online chess to every walkthrough
+ * (ONLINE_CHESS_ALWAYS=1, e2e.yml); a server without it draws one chess tile,
+ * and the test says so rather than skipping. Both types end to end, with the tag
+ * on every surface, are `chess-play-mode.spec.ts`.
  *
  * ## The pickers (C9 R2, owner 2026-11-03)
  *
@@ -140,6 +142,8 @@ const MINTING = STAGE_TEMPLATES.filter(
 
 /** Every sport tile, in the picker's (DOM) order, folded or not. */
 const sportTilesInOrder = (page: Page) => page.locator("label[data-sport]").evaluateAll((els) => els.map((el) => el.getAttribute("data-sport") ?? ""));
+/** The SPORTS behind a list of tiles: chess has two tiles (`boardgame`, `boardgame:online`) and is one sport, for the fold and its count. */
+const sportsOf = (tiles: string[]) => [...new Set(tiles.map((key) => key.split(":")[0]!))];
 /** The sport tiles an organiser can see, in order. */
 const shownSports = (page: Page) =>
   page.locator("label[data-sport]").evaluateAll((els) => els.filter((el) => el.getClientRects().length > 0).map((el) => el.getAttribute("data-sport") ?? ""));
@@ -171,6 +175,8 @@ async function sportOrderFromRecord(compId: string): Promise<{ order: string[]; 
  * C9 R2: a picker grid measured collapsed and opened at every width - no horizontal page scroll, the Show more (or
  * Show fewer) tile the grid's LAST shown cell and the only one, five shown before it when collapsed, every cell a 44px
  * target, the columns the width asks for, and (`rowMatch`) the tile as tall as the card beside it. A shot of each.
+ * Chess's two tiles are one item of the grid, two columns wide: the five and the Show more tile are counted in items, the
+ * columns and the targets in tiles, and the two tiles are held to one top and one size.
  * Leaves the grid collapsed at 1280. No word in a shown cell breaks across lines. Counts what it measured.
  */
 async function gridSweep(
@@ -192,11 +198,19 @@ async function gridSweep(
       const cells = await page.getByTestId(o.grid).evaluate((grid) =>
         [...grid.children]
           .filter((c) => c.getClientRects().length > 0)
-          .map((c) => {
+          .flatMap((child, item) => (child.matches("label, button") ? [child] : [...child.children]).map((c) => ({ c, item })))
+          .map(({ c, item }) => {
             const r = c.getBoundingClientRect();
-            return { tile: c.tagName === "BUTTON", pair: c.hasAttribute("data-pair-refused"), x: Math.round(r.x), y: Math.round(r.y), h: r.height, dashed: getComputedStyle(c).borderTopStyle === "dashed" };
+            return { item, tile: c.tagName === "BUTTON", pair: c.hasAttribute("data-pair-refused"), x: Math.round(r.x), y: Math.round(r.y), w: r.width, h: r.height, dashed: getComputedStyle(c).borderTopStyle === "dashed" };
           }),
       );
+      const items = new Set(cells.map((c) => c.item)).size;
+      for (const c of cells) {
+        const twin = cells.find((other) => other !== c && other.item === c.item);
+        if (!twin) continue;
+        expect(twin.y, `${at}: the two chess tiles share a top`).toBe(c.y);
+        expect([Math.abs(twin.w - c.w) <= 1, Math.abs(twin.h - c.h) <= 1], `${at}: and a size`).toEqual([true, true]);
+      }
       expect(cells.filter((c) => c.tile), `${at}: one Show more tile`).toHaveLength(1);
       expect(cells.at(-1)?.tile, `${at}: the tile is the grid's last cell`).toBe(true);
       expect(cells.at(-1)?.dashed, `${at}: the tile's edge is dashed`).toBe(true);
@@ -204,7 +218,7 @@ async function gridSweep(
       // So collapsed is the five suggested, those disabled pair cards (`o.pairRefused`, the caller's oracle), then the tile.
       const pairShown = cells.filter((c) => c.pair).length;
       expect(pairShown, `${at}: the disabled pair cards on show`).toBe(o.pairRefused ?? 0);
-      if (!open) expect(cells.length, `${at}: five, the disabled pair cards, then the tile`).toBe(6 + (o.pairRefused ?? 0));
+      if (!open) expect(items, `${at}: five, the disabled pair cards, then the tile`).toBe(6 + (o.pairRefused ?? 0));
       for (const c of cells) expect(c.h, `${at}: a 44px target`).toBeGreaterThanOrEqual(44);
       expect(cells.filter((c) => c.y === cells[0]!.y).length, `${at}: ${o.cols(width)} to a row`).toBe(o.cols(width));
       if (o.rowMatch && o.cols(width) > 1) {
@@ -396,14 +410,14 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   // ---- C9 R2: Sport is a tile per sport: one group named Sport, described by the "can't change" line; five shown,
   // then the Show more tile naming the rest.
   const sportGroup = page.getByRole("group", { name: L["wizard.sport"], exact: true });
-  await expect(sportGroup).toHaveAccessibleDescription(L["divBuilder.sportFixed"]!);
+  await expect(sportGroup, "chess has two tiles here, so the line names its type too").toHaveAccessibleDescription(L["divBuilder.sportFixedChess"]!);
   const sportTiles = await sportTilesInOrder(page);
   expect(sportTiles.length, "a tile per listed sport").toBeGreaterThanOrEqual(REGISTRY.length);
   expect(sportTiles.at(-1), "generic last").toBe("generic");
   const sportMore = page.getByTestId("division-builder-sport-more");
   await expect(sportMore).toHaveAttribute("aria-expanded", "false");
-  await expect(sportMore).toHaveText(plural("divBuilder.sport.showMore", sportTiles.length - 5));
-  expect(await shownSports(page), "five shown").toHaveLength(5);
+  await expect(sportMore).toHaveText(plural("divBuilder.sport.showMore", sportsOf(sportTiles).length - 5));
+  expect(sportsOf(await shownSports(page)), "five sports shown").toHaveLength(5);
   // The keyboard: Tab from the name lands on the picked sport, and an arrow moves the pick to the next SHOWN tile -
   // never into a folded one.
   const focusedSport = () =>
@@ -444,7 +458,7 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   const genericTile = page.locator('label[data-sport="generic"]');
   await expect(genericTile).toBeVisible();
   await expect(genericTile).toHaveText(L["divBuilder.sport.generic"]!);
-  expect(await shownSports(page), "the pick takes the fifth slot").toHaveLength(5);
+  expect(sportsOf(await shownSports(page)), "the pick takes the fifth slot").toHaveLength(5);
   expect((await shownSports(page)).at(-1)).toBe("generic");
   for (const width of [1280, 320] as const) {
     await page.setViewportSize({ width, height: width < 768 ? 720 : 900 });
@@ -805,7 +819,7 @@ function lichessCatalogue(): { key: string; limitSeconds: number; incrementSecon
   }));
 }
 
-test("chess: online play is asked first, Lichess is refused without one of its eight clocks, and the clock picked is stored", async ({ page, request }, testInfo) => {
+test("chess: online is picked with the sport, refused without one of Lichess's eight clocks, and the clock picked is stored", async ({ page, request }, testInfo) => {
   test.setTimeout(budget(6, 60, 1));
   const catalogue = lichessCatalogue();
   expect(catalogue.length, "Lichess's catalogue").toBe(8);
@@ -816,7 +830,11 @@ test("chess: online play is asked first, Lichess is refused without one of its e
   await page.setViewportSize({ width: 1280, height: 900 });
   const name = `Chess online ${TAG}`;
   await page.getByTestId("division-builder-name").fill(name);
-  await pickBuilderSport(page, "boardgame");
+  // The type is picked with the sport: two radios of the one Sport group (ONLINE_CHESS_ALWAYS=1 on the server under test).
+  await pickBuilderSport(page, "boardgame:online");
+  const onlineTile = page.locator('label[data-sport="boardgame:online"]');
+  await expect(onlineTile).toContainText(L["playMode.online"]!);
+  await expect(onlineTile).toContainText(L["divBuilder.chessTile.online"]!);
   // Chess is individuals only: said in words, no choice to make.
   const kinds = page.getByTestId("division-builder-entrant-kind");
   await expect(kinds).toContainText(L["divBuilder.entrants.only.individual"]!);
@@ -824,6 +842,7 @@ test("chess: online play is asked first, Lichess is refused without one of its e
 
   await next(page);
   await onStep(page, "format");
+  await expect(page.getByTestId("division-builder-format").getByTestId("play-mode-tag"), "the step names the type").toHaveAttribute("data-mode", "online");
   await showAllFormats(page);
   const swiss = await card(page, "swiss");
   await swiss.click();
@@ -833,16 +852,15 @@ test("chess: online play is asked first, Lichess is refused without one of its e
   await next(page);
   await onStep(page, "rules");
   const strip = page.getByTestId("division-builder-rules").getByTestId("division-rules-strip");
-  const online = strip.getByTestId("division-online-play");
-  await expect(online, "online chess is offered (ONLINE_CHESS_ALWAYS=1 on the server under test)").toBeVisible();
-  // Online play is asked BEFORE the variant: above it on the page.
-  const onlineBox = await online.boundingBox();
+  // The step names the type before it asks anything: above the variant on the page.
+  const typeTag = page.getByTestId("division-builder-rules").getByTestId("play-mode-tag");
+  await expect(typeTag).toHaveText(L["playMode.online"]!);
+  const tagBox = await typeTag.boundingBox();
   const variantBox = await strip.getByTestId("division-settings-variant").boundingBox();
-  expect(onlineBox!.y, "online play sits above the variant").toBeLessThan(variantBox!.y);
+  expect(tagBox!.y, "the type sits above the variant").toBeLessThan(variantBox!.y);
   // The variant the builder opened on, as shown: the one the division must store (n9 holds every column read back).
   const shownVariant = await strip.getByTestId("division-settings-variant").inputValue();
   expect(Object.keys(mod("boardgame").variants as object), "the variant shown is one of chess's").toContain(shownVariant);
-  await online.selectOption("lichess");
   const clock = strip.getByTestId("division-time-control");
   // Class 19: the clock opens at "Choose" (no control yet), listing exactly the catalogue.
   await expect(clock).toHaveValue("");
@@ -852,11 +870,11 @@ test("chess: online play is asked first, Lichess is refused without one of its e
   await expect(page.getByTestId("division-builder-error")).toHaveText(L["divBuilder.err.timeControl"]!);
   await page.screenshot({ path: testInfo.outputPath("chess-rules-refused-1280.png"), fullPage: true });
   await clock.selectOption(picked.key);
-  // m6: the camera, next to online play, opens at the server's default (inherit the competition's); Required is picked.
+  // m6: the camera opens at the server's default (inherit the competition's); Required is picked.
   const camera = strip.getByTestId("division-builder-camera");
   await expect(camera).toHaveValue("inherit");
   await camera.selectOption("required");
-  // Online Chess credits (spec 8.1; T11 fix round 1 I1/I3): Online play, then Camera, then "Players, up to" and the price line - and the
+  // Online Chess credits (spec 8.1; T11 fix round 1 I1/I3): Camera, then "Players, up to" and the price line - and the
   // price follows the camera. Five Swiss rounds fit 16 players; what 16 players cost is the leaf's price at the catalogue's rate
   // (`online-chess-rate.ts`), with the Fair-play camera and without, never typed here.
   const packageBlock = strip.getByTestId("division-online-package");
@@ -884,6 +902,7 @@ test("chess: online play is asked first, Lichess is refused without one of its e
 
   await next(page);
   await onStep(page, "review");
+  await expect(reviewRow(page, "who"), "Review repeats the type").toContainText(`${L["sport.boardgame"]!} · ${L["playMode.online"]!}`);
   await expect(reviewRow(page, "rules")).toContainText(fill("divBuilder.review.lichess", { control: picked.key }));
   await expect(reviewRow(page, "rules")).toContainText(fill("divBuilder.review.camera", { policy: L["divset.camera.required"]! }));
   await page.getByTestId("division-builder-create").click();
@@ -959,7 +978,7 @@ test("chess: online play is asked first, Lichess is refused without one of its e
       async () => {
         await page.reload();
         await expect(page.getByTestId("division-builder-name")).toBeVisible({ timeout: NAV_MS });
-        const shown = await sportTilesInOrder(page);
+        const shown = sportsOf(await sportTilesInOrder(page));
         const want = await sportOrderFromRecord(compId);
         agreed = shown;
         latest = want.latest;

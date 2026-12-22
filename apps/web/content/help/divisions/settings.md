@@ -16,7 +16,7 @@ Every division has a **Settings** tab beside Entrants, Fixtures, Schedule, Stand
 - **Sharing & embed.** Widgets for your website. See [embeds](/help/sharing/embeds).
 - **Danger zone.** **Archive division** and **Delete division…**. See [archive and delete](/help/divisions/archive).
 
-Some sports add sections. A chess division also has **Online play** and **Camera**.
+Some divisions add a section. A chess division that plays **Online** also has **Camera during online play**. Whether a chess division is online or over the board cannot change after you create it.
 
 ## The format and the rules are not here
 

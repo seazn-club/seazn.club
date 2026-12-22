@@ -225,13 +225,12 @@ describe("chess sport page copy: the games are played on Seazn and validated on 
     fr: /valid[ée]e?s? sur Lichess/i,
     nl: /gevalideerd op Lichess|op Lichess (wordt )?gevalideerd/i,
   };
-  // The sanctioned forms, stripped before the ban: the 'validated' phrasings, and the division setting's literal label
-  // (chess.md: "set Online Chess to Lichess"), which names a menu value, not where play happens.
+  // The sanctioned forms, stripped before the ban: the 'validated' phrasings.
   const SANCTIONED: Record<Locale, RegExp> = {
     en: /validated on Lichess/gi,
-    es: /valid(?:ad[oa]s?|a|an) en Lichess|Ajedrez en línea en Lichess/gi,
-    fr: /valid[ée]e?s? sur Lichess|Échecs en ligne sur Lichess/gi,
-    nl: /gevalideerde? op Lichess|op Lichess (?:wordt )?gevalideerd|Online schaken op Lichess/gi,
+    es: /valid(?:ad[oa]s?|a|an) en Lichess/gi,
+    fr: /valid[ée]e?s? sur Lichess/gi,
+    nl: /gevalideerde? op Lichess|op Lichess (?:wordt )?gevalideerd/gi,
   };
   const PREPOSITION_LICHESS = /(?<![\p{L}])(?:on|at|en|sur|op)\s+Lichess/iu;
   /** Keys allowed to name Lichess with a preposition anyway. Empty on purpose: the account-linking strings read "link a Lichess
