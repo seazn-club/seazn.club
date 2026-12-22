@@ -10,12 +10,12 @@ import "server-only";
 //   - every header is `columnHeader` over the public dictionary, in the org's language.
 // What this file owns is only the spreadsheet's typing of a cell (`exportCell`) and the pairing of cells with headers.
 import { buildStandings, type BuildOpts, type DocSection, type ExportStandingsRow } from "@seazn/engine/exports";
-import { isLevelTable, rankText, type StandingsRow, type TableLayout } from "@seazn/engine/competition";
+import { isLevelTable, rankText, type StandingsRow } from "@seazn/engine/competition";
 import type { StandingsColumn, MetricSpecLike } from "@/lib/public-site";
 import type { TKey } from "@/lib/i18n-runtime";
 import { bracketPlaceLabels, isBracketPlacement } from "@/lib/bracket-places";
 import { arrangeStandings, entrantNounOf, hasLeft, jointPlaces } from "@/lib/standings-display";
-import { NAME_HEADER_KEYS, cellText, columnHeader, resultColumnsOf, tableColumns } from "@/server/public-site/standings-view";
+import { NAME_HEADER_KEYS, cellText, columnHeader, resultColumnsOf, tableColumns, type DisplayLayout } from "@/server/public-site/standings-view";
 
 /** The Pts column as `standingsColumns` declares it (always present, after the metrics and before the derived columns).
  *  Held to the public selection by the parity sweep: the exported header list equals the public one. */
@@ -42,7 +42,8 @@ export interface StandingsExportInput {
   /** The sport module's metric declarations, the stage's order and its layout: the public table's three inputs. */
   metricSpecs: readonly MetricSpecLike[];
   cascade: readonly string[];
-  layout: TableLayout;
+  /** `tableLayoutFor`'s answer, flags included: its `draws` is what prints D before any row holds a draw (P2 #218). */
+  layout: DisplayLayout;
   /** The stage's kind. A bracket kind's rows are PLACES (X-TP-3): a place two rows share is printed in the org's words ("3 (shared)", `table.sharedRank`). Absent or any
    *  other kind: the public `#` as it was. */
   stageKind?: string;
