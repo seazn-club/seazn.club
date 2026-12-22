@@ -80,7 +80,7 @@ export function TimeChips({
                   onChange(ranges.filter((_, n) => n !== i));
                   onOpen(null);
                 }}
-                className="grid min-h-11 w-11 place-items-center rounded-lg"
+                className="grid min-h-11 w-11 shrink-0 place-items-center rounded-lg"
               >
                 <X aria-hidden className="h-4 w-4" strokeWidth={2} />
               </button>
@@ -102,13 +102,16 @@ export function TimeChips({
         )}
       </div>
       {changing && (
-        <RangePicker
-          key={open}
-          range={changing}
-          of={of}
-          onChange={(range) => onChange(ranges.map((r, i) => (i === open ? range : r)))}
-          onDone={() => onOpen(null)}
-        />
+        // As wide as the row, whatever the picker inside it takes: a narrower one would sit beside the chips and squeeze them.
+        <div className="order-last w-full">
+          <RangePicker
+            key={open}
+            range={changing}
+            of={of}
+            onChange={(range) => onChange(ranges.map((r, i) => (i === open ? range : r)))}
+            onDone={() => onOpen(null)}
+          />
+        </div>
       )}
     </>
   );
@@ -139,7 +142,7 @@ export function RangePicker({
   const plain = "border-slate-200 bg-white text-slate-700 hover:border-purple-300";
 
   return (
-    <div role="group" aria-label={`${of}, ${rangeInWords(range)}`} className="order-last w-full max-w-[39rem] space-y-3 rounded-lg bg-purple-50/60 p-2 sm:p-3">
+    <div role="group" aria-label={`${of}, ${rangeInWords(range)}`} className="max-w-[39rem] space-y-3 rounded-lg bg-purple-50/60 p-2 sm:p-3">
       <div className="flex gap-1.5">
         {(["open_min", "close_min"] as const).map((which) => (
           <button
