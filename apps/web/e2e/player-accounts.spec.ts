@@ -180,7 +180,12 @@ test.describe("player accounts (PROMPT-53)", () => {
       .getByPlaceholder("Add a note for the organiser (optional)")
       .first();
     await note.fill("away that weekend");
+    // The note's own save: "Saved" from the tap on Out can still be on screen, and then proves nothing about the note.
+    const noteSaved = playerPage.waitForResponse(
+      (r) => r.request().method() === "PUT" && r.url().endsWith("/availability") && !!r.request().postData()?.includes("away that weekend"),
+    );
     await note.blur();
+    expect((await noteSaved).status(), "the note's save").toBeLessThan(300);
     await expect(playerPage.getByText("Saved").first()).toBeVisible();
 
     const mine = await apiJson<{ upcoming: MyFixtureOut[] }>(
@@ -269,8 +274,9 @@ test.describe("player accounts (PROMPT-53)", () => {
     expect((await request.get(cardUrl(ada.id))).status()).toBe(404);
     expect((await request.get(cardUrl(ben.id))).status()).toBe(404);
 
-    // Player flips public_name ON from /me.
+    // Player flips public_name ON from the player home's Settings tab.
     await playerPage.goto("/me");
+    await playerPage.getByTestId("me-tab-settings").click();
     await playerPage.getByLabel("Show my name publicly").check();
     await expect
       .poll(async () => (await request.get(cardUrl(ada.id))).status(), {
