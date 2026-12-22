@@ -404,7 +404,7 @@ describe("clicks (the harness drives what static markup cannot): a row opens ITS
     const openBoard = vi.fn();
     const b = { ...live(), stage_id: "stage-1", round_no: 3 } as MatchDayBoardRow;
     const roundRow = walk(RoundRow({ round: checkinRound("stage-1:3"), selected: false, dict, locale: "en", nowMs: NOW, onOpen: openRound }));
-    const boardRow = walk(BoardRow({ board: b, selected: false, dict, locale: "en", onOpen: openBoard }));
+    const boardRow = walk(BoardRow({ board: b, selected: false, dict, locale: "en", nowMs: NOW, onOpen: openBoard }));
     const press = (tree: ReturnType<typeof walk>, testid: string) => (propsOf(tree.find((e) => propsOf(e)["data-testid"] === testid)!).onClick as () => void)();
     press(roundRow, "md-round-row");
     expect(openRound).toHaveBeenCalledTimes(1);
