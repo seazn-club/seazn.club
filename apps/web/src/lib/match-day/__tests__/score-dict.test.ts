@@ -38,7 +38,7 @@ describe("matchDayScoreDict: the slice the Match Day page hands the island", () 
     expect(checked, "anti-vacuity: 4 locales × 5 keys (R64 added the reconnecting line)").toBe(20);
   });
 
-  it("the slice is the four prefixes and nothing more: the overlay group stays on the server except the one exact key", () => {
+  it("the slice is its prefixes and nothing more: the overlay group stays on the server except the one exact key", () => {
     const slice = matchDayScoreDict(publicEn as Dict);
     const keys = Object.keys(slice);
     expect(keys.length).toBeGreaterThan(10);
