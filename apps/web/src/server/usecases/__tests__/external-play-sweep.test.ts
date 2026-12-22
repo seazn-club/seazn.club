@@ -6607,13 +6607,13 @@ describe.runIf(HAS_DB)("the sweep in timed batches - each board's window is its 
       rank,
       openedMinutesAgo: Math.ceil((Math.floor(rank / S) * GAP) / MIN) + 1,
     });
-  /** The deadline of batch 0 plus three minutes: past the round's own deadline, before batch 2's at the starting gap. */
-  const afterBatch0 = (b: Board) => new Date(b.opened.getTime() + DEADLINE_AFTER_MS + 3 * MIN);
+  /** The deadline of batch 0 plus a gap and a half: past the round's own deadline, before batch 2's. */
+  const afterBatch0 = (b: Board) => new Date(b.opened.getTime() + DEADLINE_AFTER_MS + 1.5 * GAP);
 
-  it("test 7 / [reader:no-show]: three minutes past T + DEADLINE_AFTER_MS the batch-0 board's absent player is forfeited, the batch-2 board's is NOT - until ITS deadline", async () => {
+  it("test 7 / [reader:no-show]: a gap and a half past T + DEADLINE_AFTER_MS the batch-0 board's absent player is forfeited, the batch-2 board's is NOT - until ITS deadline", async () => {
     const b0 = await batched(["home"], 0);
     const b2 = await batched(["home"], 2 * S);
-    expect(deadlineOf(b2, 2).getTime(), "premise: at the starting gap batch 2's deadline is after the 3-minute mark").toBeGreaterThan(afterBatch0(b2).getTime());
+    expect(deadlineOf(b2, 2).getTime(), "premise: batch 2's deadline is after that mark").toBeGreaterThan(afterBatch0(b2).getTime());
     expect(deadlineOf(b0, 0).getTime(), "premise: batch 0's deadline is before it").toBeLessThan(afterBatch0(b0).getTime());
 
     const r0 = await sweep(b0, { now: afterBatch0(b0) });
@@ -6658,7 +6658,7 @@ describe.runIf(HAS_DB)("the sweep in timed batches - each board's window is its 
       reason: "provider_error",
     });
     const retryAt = new Date(throttleAt.getTime() + CREATION_429_HOLD_MS);
-    const now = new Date(b.opened.getTime() + DEADLINE_AFTER_MS + 2 * MIN);
+    const now = afterBatch0(b);
     expect(now.getTime(), "premise: past the hold").toBeGreaterThanOrEqual(retryAt.getTime());
     expect(now.getTime(), "premise: past batch 0's deadline").toBeGreaterThan(deadlineOf(b, 0).getTime());
     expect(now.getTime(), "premise: inside batch 2's").toBeLessThan(deadlineOf(b, 2).getTime());
@@ -6718,7 +6718,8 @@ describe.runIf(HAS_DB)("the sweep in timed batches - each board's window is its 
     const mid = new Date(endBatch0.getTime() + 1);
     expect((await sweep(b, { now: mid, reconcile: empty })).reconciled, "premise: the read ran").toBe(1);
     expect((await bridge0(b)).sweep_no_truth_reads, "past the round's end, before the board's: not counted").toBe(0);
-    const past = new Date(endBatch2.getTime() + 1);
+    // The next read is due a sweep's cadence after the empty one, which is further on than the two gaps between the ends.
+    const past = new Date(Math.max(endBatch2.getTime(), mid.getTime() + SWEEP_CADENCE_MS) + 1);
     expect((await sweep(b, { now: past, reconcile: empty })).reconciled, "premise: the read ran again").toBe(1);
     expect((await bridge0(b)).sweep_no_truth_reads, "past the board's own end: counted").toBe(1);
   });
