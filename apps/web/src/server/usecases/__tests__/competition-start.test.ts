@@ -19,6 +19,8 @@ import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { createStages } from "../stages";
+import { createCourt, createVenue } from "../venues";
+import { PUBLISH_BLOCKED, PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 import { rehearseStartDivision, startDivision } from "../schedule";
 import { previewCompetitionStart, startCompetition } from "../competition-start";
 import { errorEnvelopeOf } from "@/server/api-v1/http";
@@ -65,6 +67,30 @@ async function statusOf(divisionId: string): Promise<string> {
 async function fixturesOf(divisionId: string): Promise<number> {
   const [row] = await sql<{ n: number }[]>`select count(*)::int as n from fixtures where division_id = ${divisionId}`;
   return row!.n;
+}
+
+/** Quick-start rolling rounds an hour apart (30-minute matches) under a 120-minute rest floor: every entrant of a 4-entrant
+ *  league plays each round, so the board Start draws and times has a `warn.rest` on every entrant - the draw ACCEPTS the
+ *  division and the publish gate, after it, refuses (the mirror of schedule-start-gate.test.ts's rest-warning board). */
+async function warnOnStart(auth: AuthCtx, divisionId: string): Promise<void> {
+  const venue = await createVenue(auth, { name: `Hall ${randomUUID().slice(0, 6)}`, sort: 0 });
+  const c1 = await createCourt(auth, venue.id, { name: "Court 1", sort: 0, tags: [] });
+  const c2 = await createCourt(auth, venue.id, { name: "Court 2", sort: 1, tags: [] });
+  const config = {
+    startAt: "2030-06-03T08:00:00.000Z",
+    matchMinutes: 30,
+    gapMinutes: 0,
+    roundMinutes: 60,
+    courts: [c1.id, c2.id],
+    perEntrantMinRest: 120,
+    blackouts: [],
+    sessionWindows: [],
+    constraints: { restMin: 120, noBackToBack: false, startWindows: [], fieldFairness: "off", parallelism: "mixed", crossPersonClash: "warn", hard: [] },
+  };
+  await sql`
+    insert into schedule_settings (division_id, config, tz, updated_at)
+    values (${divisionId}, ${sql.json(config)}, ${"UTC"}, now())
+    on conflict (division_id) do update set config = excluded.config, tz = excluded.tz`;
 }
 
 /** The refusal `startDivision` itself answers with, as the per-division /start route would send it. */
@@ -128,6 +154,39 @@ describe.skipIf(!HAS_DB)("startCompetition", () => {
       [[ready, "already_started"], [tooFew, "blocked"], [live, "already_started"]].sort(),
     );
   });
+
+  // Review (2): "a blocked division is never touched" is the rehearsal's whole job, and the too-few case cannot witness it
+  // (its draw refuses inside its own transaction). Here the draw ACCEPTS and the publish gate refuses AFTER it, so only the
+  // rehearsal stands between the bulk start and a committed draw left on a division that did not start. Mutation, on paper:
+  // delete the `rehearseStartDivision` call in `startCompetition` and the `fixturesOf(warned)` assertion below fails (the
+  // quick-start Generate commits before the status transaction's gate refuses) while every other assertion still passes.
+  it("a division the draw accepts and the publish gate refuses is left with no fixtures", async () => {
+    const { auth, competitionId } = await seedCompetition();
+    const ready = await seedLeague(auth, competitionId, "Ready", 4);
+    const warned = await seedLeague(auth, competitionId, "Warned", 4);
+    await warnOnStart(auth, warned);
+    const gateCodes = [PUBLISH_BLOCKED, PUBLISH_UNACKNOWLEDGED];
+
+    const preview = await previewCompetitionStart(auth, competitionId);
+    const p = new Map(preview.divisions.map((d) => [d.division_id, d]));
+    expect(p.get(ready)?.outcome).toBe("ready");
+    expect(p.get(warned)?.outcome).toBe("blocked");
+    expect(gateCodes).toContain(p.get(warned)?.reason?.code);
+
+    const out = await startCompetition(auth, competitionId);
+    const o = new Map(out.divisions.map((d) => [d.division_id, d]));
+    expect(o.get(ready)?.outcome).toBe("started");
+    expect(o.get(warned)?.outcome).toBe("blocked");
+    expect(gateCodes).toContain(o.get(warned)?.reason?.code);
+    expect(await statusOf(warned)).toBe("setup");
+    expect(await fixturesOf(warned)).toBe(0);
+
+    // The premise the assertion above stands on: the division's own Start, un-rehearsed, DOES leave its draw behind when
+    // the gate refuses - so 0 above is the rehearsal's work, not a board that never drew.
+    await expect(startDivision(auth, warned)).rejects.toMatchObject({ status: 422 });
+    expect(await statusOf(warned)).toBe("setup");
+    expect(await fixturesOf(warned)).toBeGreaterThan(0);
+  }, 120_000);
 
   it("the rehearsal refuses what the real start refuses, and passes what it starts", async () => {
     const { auth, competitionId } = await seedCompetition();
