@@ -7,18 +7,17 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
-import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { Avatar } from "@/components/avatar";
+import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
+import { ListHeader } from "@/components/v2/list-header";
 import { ListPager, usePageTurn } from "@/components/v2/list-pager";
 import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
 import { uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 import { PlayersFilterBar } from "@/components/v2/players-filter-bar";
+import { DuplicatesBar, DuplicatesLink, PlayerRecord } from "@/components/v2/waiting-duplicates";
 import { recordLine } from "@/lib/person-words";
 import { playerHref, playersHref, type PlayersQuery } from "@/lib/players-list";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
 
 interface Person {
   id: string;
@@ -29,8 +28,9 @@ interface Person {
   photo_path: string | null;
   user_id: string | null;
   claim_pending?: boolean;
-  /** The clubs whose teams they are in. */
+  /** The teams they are in, and the clubs of those. */
   clubs: string[];
+  teams: string[];
 }
 
 /** Where `persons` sits in the whole list. */
@@ -45,6 +45,66 @@ export interface PlayersListPosition {
   clubs: { id: string; name: string }[];
 }
 
+/** Under `md` there are no columns: the player with their account beside them, then their club and teams on a line of their own, under the
+ *  name. One copy of every row at every width. */
+const ROW = "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:px-3 max-md:py-2.5";
+const CELL = "max-md:block max-md:min-w-0 max-md:p-0";
+
+function PlayerRow({ person: p, href, storageBase }: { person: Person; href: string; storageBase: string }) {
+  const msg = useMsg();
+  const plural = useMsgPlural();
+  const locale = useLocaleOrDefault();
+  const clubs = p.clubs.join(", ");
+  const rest = p.teams.length - 2;
+  const teams = rest > 0 ? plural("persons.teams.more", rest, { names: p.teams.slice(0, 2).join(", "), count: rest }) : p.teams.join(", ");
+  const [account, look] = p.user_id
+    ? (["linked", "bg-emerald-100 text-emerald-700"] as const)
+    : p.claim_pending
+      ? (["invited", "bg-amber-100 text-amber-800"] as const)
+      : (["none", "bg-slate-100 text-slate-600"] as const);
+  return (
+    <tr className={ROW}>
+      <td className={CELL}>
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span aria-hidden="true" className="shrink-0">
+            <Avatar name={p.full_name} src={p.photo_path && `${storageBase}/${p.photo_path}`} size={32} />
+          </span>
+          <span className="block min-w-0 flex-1">
+            {/* 44px to press, the name line of layout: the negative margin keeps the row as tall as its two lines. */}
+            <Link
+              href={href}
+              className="-my-3 flex min-h-11 w-fit min-w-11 max-w-full items-center rounded-md text-sm font-medium text-slate-800 hover:text-purple-700 hover:underline"
+            >
+              <span className="block truncate">{p.full_name}</span>
+            </Link>
+            <span className="block text-xs tabular-nums text-slate-500">
+              <PlayerRecord personId={p.id} record={recordLine(p, locale, msg)} />
+            </span>
+          </span>
+        </span>
+      </td>
+      <td
+        className={`[overflow-wrap:anywhere] ${
+          clubs || teams ? `${CELL} max-md:col-span-2 max-md:row-start-2 max-md:pl-[2.625rem] max-md:pt-1 max-md:text-xs max-md:text-slate-500` : "max-md:hidden"
+        }`}
+      >
+        {clubs || <span className="max-md:hidden">—</span>}
+        {teams && (
+          <span className="md:hidden">
+            {clubs && " · "}
+            {teams}
+          </span>
+        )}
+      </td>
+      <td className="[overflow-wrap:anywhere] max-md:hidden">{teams || "—"}</td>
+      <td className={`${CELL} max-md:col-start-2 max-md:row-start-1`}>
+        {/* `shrink-0`: beside a long name on a phone the name gives way, not the chip. */}
+        <span className={`badge shrink-0 whitespace-nowrap normal-case ${look}`}>{msg(`persons.account.${account}`)}</span>
+      </td>
+    </tr>
+  );
+}
+
 export function PersonsPanel({
   persons,
   storageBase,
@@ -57,6 +117,7 @@ export function PersonsPanel({
   list: PlayersListPosition;
 }) {
   const msg = useMsg();
+  const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
   const router = useRouter();
   const [adding, setAdding] = useState(false);
@@ -102,11 +163,19 @@ export function PersonsPanel({
 
   return (
     <div className="space-y-4">
-      {canEdit && (
-        <button type="button" data-testid="add-player-open" onClick={openAdd} className="btn btn-primary min-h-11">
-          {msg("persons.form.add")}
-        </button>
-      )}
+      <ListHeader
+        title={msg("directory.tab.players")}
+        count={plural("persons.count", total, { count: total.toLocaleString(locale) })}
+        // Importing takes the same rights as adding.
+        actions={
+          canEdit
+            ? [
+                { label: msg("directory.import"), href: "/import" },
+                { label: msg("persons.form.add"), testId: "add-player-open", onSelect: openAdd },
+              ]
+            : []
+        }
+      />
       {adding && (
         <NewPlayerDialog
           busy={creating}
@@ -134,119 +203,64 @@ export function PersonsPanel({
         </p>
       )}
 
+      <DuplicatesBar orgSlug={orgSlug} />
+
       {/* Nobody at all: there is nothing to search. */}
-      {(total > 0 || narrowed) && <PlayersFilterBar orgSlug={orgSlug} query={query} total={total} clubs={clubs} />}
+      {(total > 0 || narrowed) && <PlayersFilterBar orgSlug={orgSlug} query={query} clubs={clubs} />}
 
-      {(() => {
-        const identity = (p: Person) => (
-          <span className="flex min-w-0 items-center gap-2.5">
-            {p.photo_path ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={`${storageBase}/${p.photo_path}`}
-                alt={`${p.full_name} photo`}
-                className="h-8 w-8 shrink-0 rounded-full object-cover"
-              />
-            ) : (
-              <span
-                aria-hidden
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs text-slate-400"
-              >
-                {p.full_name.charAt(0).toUpperCase()}
-              </span>
-            )}
-            <span className="block min-w-0 flex-1">
-              {/* 44px to press, the name line of layout: the negative margin keeps the row as tall as its two lines. */}
-              <Link
-                href={playerHref(orgSlug, p.id, query)}
-                className="-my-3 flex min-h-11 w-fit min-w-11 max-w-full items-center rounded-md text-sm font-medium text-slate-800 hover:text-purple-700 hover:underline"
-              >
-                <span className="block truncate">{p.full_name}</span>
-              </Link>
-              <span className="block text-xs tabular-nums text-slate-500">{recordLine(p, locale, msg) || "—"}</span>
-            </span>
-          </span>
-        );
-
-        // `shrink-0`: beside a long name on a phone the name gives way, not the chip.
-        const accountChip = (p: Person) =>
-          p.user_id ? (
-            <span className="badge shrink-0 whitespace-nowrap bg-emerald-100 text-emerald-700">{msg("claim.claimed")}</span>
-          ) : p.claim_pending ? (
-            <span className="badge shrink-0 whitespace-nowrap bg-amber-100 text-amber-700">{msg("claim.invited")}</span>
-          ) : (
-            <span className="text-xs text-slate-500">—</span>
-          );
-
-        const columns: ResponsiveColumn<Person>[] = [
-          { key: "player", header: msg("persons.col.player"), render: identity },
-          {
-            key: "club",
-            header: msg("persons.col.club"),
-            render: (p) => <span className="text-sm text-slate-600 [overflow-wrap:anywhere]">{p.clubs.join(", ") || "—"}</span>,
-          },
-          { key: "account", header: msg("persons.col.account"), render: accountChip },
-        ];
-
-        return (
-          // `scroll-mt`: clear of the sticky top bar.
-          <section ref={listTop} className="card scroll-mt-20 p-0 sm:p-0">
-            <ResponsiveTable
-              aria-label={msg("persons.tableLabel")}
-              columns={columns}
-              rows={persons}
-              keyOf={(p) => p.id}
-              empty={
-                narrowed ? (
-                  <div className="flex flex-col items-center gap-3 px-4 py-8 text-center" data-testid="players-no-match">
-                    <p className="max-w-full break-words text-sm font-medium text-slate-700">
-                      {query.q === ""
-                        ? msg("persons.noMatch.filters")
-                        : msg(picky ? "persons.noMatch.both" : "persons.noMatch.search", { q: query.q })}
-                    </p>
-                    <div className="flex flex-wrap justify-center gap-2">
-                      {query.q !== "" && (
-                        <Link href={playersHref(orgSlug, { ...query, q: "", page: 1 })} scroll={false} className="btn btn-ghost min-h-11">
-                          {msg("persons.clearSearch")}
-                        </Link>
-                      )}
-                      {picky && (
-                        <Link
-                          href={playersHref(orgSlug, { ...query, club: "", added: false, page: 1 })}
-                          scroll={false}
-                          className="btn btn-ghost min-h-11"
-                        >
-                          {msg("persons.clearFilters")}
-                        </Link>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <p className="px-4 py-6 text-center text-sm text-slate-500">{msg("persons.empty")}</p>
-                )
-              }
-              renderCard={(p) => (
-                <div className="space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    {identity(p)}
-                    {accountChip(p)}
-                  </div>
-                  {p.clubs.length > 0 && <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{p.clubs.join(", ")}</p>}
-                </div>
+      {/* `scroll-mt`: clear of the sticky top bar. */}
+      <section ref={listTop} className="card scroll-mt-20 overflow-hidden">
+        {persons.length > 0 ? (
+          <table aria-label={msg("persons.tableLabel")} className="table max-md:block md:table-fixed">
+            <thead className="max-md:hidden">
+              <tr>
+                <th className="w-[38%]">{msg("persons.col.player")}</th>
+                <th>{msg("persons.col.club")}</th>
+                <th>{msg("clubs.list.col.teams")}</th>
+                <th className="w-32">{msg("persons.col.account")}</th>
+              </tr>
+            </thead>
+            <tbody className="max-md:block">
+              {persons.map((p) => (
+                <PlayerRow key={p.id} person={p} href={playerHref(orgSlug, p.id, query)} storageBase={storageBase} />
+              ))}
+            </tbody>
+          </table>
+        ) : narrowed ? (
+          <div className="flex flex-col items-center gap-3 px-4 py-8 text-center" data-testid="players-no-match">
+            <p className="max-w-full break-words text-sm font-medium text-slate-700">
+              {query.q === "" ? msg("persons.noMatch.filters") : msg(picky ? "persons.noMatch.both" : "persons.noMatch.search", { q: query.q })}
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {query.q !== "" && (
+                <Link href={playersHref(orgSlug, { ...query, q: "", page: 1 })} scroll={false} className="btn btn-ghost min-h-11">
+                  {msg("persons.clearSearch")}
+                </Link>
               )}
-            />
-            <ListPager
-              label={msg("persons.pager.label")}
-              page={query.page}
-              per={query.per}
-              total={total}
-              pages={pages}
-              hrefOf={(page, per) => playersHref(orgSlug, { ...query, page, per })}
-              onPaged={onPaged}
-            />
-          </section>
-        );
-      })()}
+              {picky && (
+                <Link href={playersHref(orgSlug, { ...query, club: "", added: false, page: 1 })} scroll={false} className="btn btn-ghost min-h-11">
+                  {msg("persons.clearFilters")}
+                </Link>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2 px-4 py-6 text-center text-sm">
+            <p className="text-slate-500">{msg("persons.empty")}</p>
+            <p className="mx-auto max-w-xl text-slate-500">{msg("directory.players.desc")}</p>
+          </div>
+        )}
+        <ListPager
+          label={msg("persons.pager.label")}
+          page={query.page}
+          per={query.per}
+          total={total}
+          pages={pages}
+          hrefOf={(page, per) => playersHref(orgSlug, { ...query, page, per })}
+          onPaged={onPaged}
+        />
+      </section>
+      <DuplicatesLink orgSlug={orgSlug} />
     </div>
   );
 }

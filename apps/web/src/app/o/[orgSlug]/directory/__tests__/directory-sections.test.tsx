@@ -7,7 +7,7 @@ import { renderToReadableStream } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import type { ReactNode } from "react";
 
-const m = vi.hoisted(() => ({ requireOrgPage: vi.fn(), getUserOrgs: vi.fn(), orgBySlug: vi.fn(), count: vi.fn(), pathname: "" }));
+const m = vi.hoisted(() => ({ requireOrgPage: vi.fn(), getUserOrgs: vi.fn(), orgBySlug: vi.fn(), waiting: vi.fn(), pathname: "" }));
 vi.mock("@/server/page-auth", () => ({ requireOrgPage: m.requireOrgPage }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => ({ id: "u-1" }), getUserOrgs: m.getUserOrgs }));
 vi.mock("@/server/slug-resolve", () => ({ orgBySlug: m.orgBySlug }));
@@ -20,9 +20,12 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/server/usecases/persons", () => ({ listPersonsForConsole: async () => ({ items: [], total: 0, page: 1, pages: 1 }) }));
-vi.mock("@/server/usecases/person-duplicates", () => ({ countDuplicateCandidates: m.count }));
+vi.mock("@/server/usecases/person-duplicates", () => ({ waitingDuplicates: m.waiting }));
 vi.mock("@/server/usecases/clubs", () => ({ listClubs: async () => [] }));
-vi.mock("@/server/usecases/clubs-teams-list", () => ({ listClubsForConsole: async () => ({ items: [], total: 0, page: 1, pages: 1 }) }));
+vi.mock("@/server/usecases/clubs-teams-list", () => ({
+  listClubsForConsole: async () => ({ items: [], total: 0, page: 1, pages: 1 }),
+  clubsAndTeamsTotals: async () => ({ clubs: 0, teams: 0, unattached: 0 }),
+}));
 vi.mock("@/server/usecases/officials-console", () => ({
   listOfficialsPage: async () => ({ items: [], total: 0, page: 1, pages: 1 }),
   listOfficialRolesInUse: async () => [],
@@ -36,6 +39,7 @@ vi.mock("@/components/v2/officials-directory-panel", () => ({ OfficialsDirectory
 vi.mock("@/components/v2/venues-panel", () => ({ VenuesPanel: () => <div data-testid="venues-panel" /> }));
 vi.mock("@/components/ui/tip", () => ({ Tip: () => null }));
 
+import { DuplicatesBar, DuplicatesLink, PlayerRecord } from "@/components/v2/waiting-duplicates";
 import DirectoryPage from "../page";
 import ListsLayout from "../(lists)/layout";
 import PlayersLayout from "../(lists)/players/layout";
@@ -56,12 +60,13 @@ const SECTIONS = [
   ["venues", "Venues", VenuesPage],
 ] as const;
 
+const NOBODY_WAITS = { pairs: 0, sameDob: false, people: [] };
 const ORG = { id: "org-1", name: "Riverside CC", slug: "riverside", role: "owner" };
 beforeEach(() => {
   m.requireOrgPage.mockReset().mockResolvedValue({ auth: { orgId: "org-1" }, org: ORG, canEdit: true });
   m.getUserOrgs.mockReset().mockResolvedValue([ORG]);
   m.orgBySlug.mockReset().mockResolvedValue({ id: "org-1", name: "Riverside CC", slug: "riverside" });
-  m.count.mockReset().mockResolvedValue(0);
+  m.waiting.mockReset().mockResolvedValue(NOBODY_WAITS);
   m.pathname = "/o/riverside/directory/players";
 });
 
@@ -143,47 +148,67 @@ describe("the heading they share", () => {
   });
 });
 
-describe("above every page of the Players list", () => {
+describe("the possible duplicates on the Players list", () => {
+  /** The list as the panel draws it, with two of its rows. In an element, as on the page: React sends no
+   *  document whose first thing is still being waited for. */
+  const list = (
+    <div>
+      <DuplicatesBar orgSlug="riverside" />
+      <p id="p-1"><PlayerRecord personId="p-1" record="2 Apr 1990 · Male" /></p>
+      <p id="p-2"><PlayerRecord personId="p-2" record="" /></p>
+      <DuplicatesLink orgSlug="riverside" />
+    </div>
+  );
   const QUIET = "Possible duplicates and past merges";
-  const layoutNode = () => PlayersLayout({ children: <p>the list</p>, params: Promise.resolve({ orgSlug: "riverside" }) });
+  const layoutNode = () => PlayersLayout({ children: list, params: Promise.resolve({ orgSlug: "riverside" }) });
   const layout = async () => html(await layoutNode());
-  const link = (page: string) => page.match(/<a [^>]*href="\/o\/riverside\/directory\/players\/duplicates"[^>]*>([\s\S]*?)<\/a>/)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-
-  it("always leads to the duplicates page, saying how many pairs wait there when some do", async () => {
-    const said: (string | undefined)[] = [];
-    for (const n of [1, 1234, 0]) {
-      m.count.mockResolvedValue(n);
-      const page = await layout();
-      expect(page).toContain("<p>the list</p>");
-      said.push(link(page));
-    }
-    expect(said).toEqual(["1 possible duplicate Review", "1,234 possible duplicates Review", QUIET]);
-    expect(m.count).toHaveBeenLastCalledWith(expect.objectContaining({ orgId: "org-1" }));
+  const text = (markup: string | undefined) => markup?.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const seen = (page: string) => ({
+    bar: text(page.match(/<p class="min-w-0">[\s\S]*?<\/p>/)?.[0]),
+    links: [...page.matchAll(/<a [^>]*href="\/o\/riverside\/directory\/players\/duplicates"[^>]*>[\s\S]*?<\/a>/g)].map(([link]) => text(link)),
+    rows: ["p-1", "p-2"].map((id) => text(page.match(new RegExp(`<p id="${id}">([\\s\\S]*?)</p>`))![1])),
   });
 
-  it("a count that failed takes nothing else with it", async () => {
-    m.count.mockRejectedValue(new Error("statement timeout"));
-    const page = await layout();
-    expect(page).toContain("<p>the list</p>");
-    expect(link(page)).toBe(QUIET);
+  it("says how many pairs wait and why, marks the players in them, and leads there", async () => {
+    m.waiting.mockResolvedValue({ pairs: 1234, sameDob: true, people: ["p-1", "p-9"] });
+    expect(seen(await layout())).toEqual({
+      bar: "1,234 possible duplicates. Same name and date of birth.",
+      links: ["Review"],
+      rows: ["2 Apr 1990 · Male · possible duplicate", "—"],
+    });
+    m.waiting.mockResolvedValue({ pairs: 1, sameDob: false, people: ["p-2", "p-9"] });
+    expect(seen(await layout()), "a pair without the dates does not claim them").toEqual({
+      bar: "1 possible duplicate. Same name.",
+      links: ["Review"],
+      rows: ["2 Apr 1990 · Male", "possible duplicate"],
+    });
+    expect(m.waiting).toHaveBeenLastCalledWith(expect.objectContaining({ orgId: "org-1" }));
   });
 
-  it("the list does not wait for the count", async () => {
-    let counted: (n: number) => void = () => {};
-    m.count.mockReturnValue(new Promise<number>((resolve) => (counted = resolve)));
+  it("with none waiting, and when the read failed, the list is whole and a quiet link leads there", async () => {
+    const plain = { bar: undefined, links: [QUIET], rows: ["2 Apr 1990 · Male", "—"] };
+    expect(seen(await layout())).toEqual(plain);
+    m.waiting.mockRejectedValue(new Error("statement timeout"));
+    expect(seen(await layout())).toEqual(plain);
+  });
+
+  it("the list does not wait for them", async () => {
+    let answer: (waiting: object) => void = () => {};
+    m.waiting.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const stream = (await renderToReadableStream(await layoutNode())).getReader();
     const first = new TextDecoder().decode((await stream.read()).value);
-    expect(first).toContain("<p>the list</p>");
-    expect(link(first), "the way there does not wait either").toBe(QUIET);
-    counted(3);
+    expect(seen(first)).toMatchObject({ bar: undefined, links: [QUIET] });
+    expect(first).toContain("2 Apr 1990 · Male");
+    answer({ pairs: 3, sameDob: true, people: ["p-1"] });
     let rest = "";
     for (let part = await stream.read(); !part.done; part = await stream.read()) rest += new TextDecoder().decode(part.value);
-    expect(link(rest)).toBe("3 possible duplicates Review");
+    expect(text(rest)).toContain("3 possible duplicates. Same name and date of birth.");
+    expect(rest).toContain("possible duplicate</span>");
   });
 
-  it("counts nothing for somebody the page turns away", async () => {
+  it("reads nothing for somebody the page turns away", async () => {
     m.getUserOrgs.mockResolvedValue([{ ...ORG, id: "org-2" }]);
-    expect(await layout()).toBe("<p>the list</p>");
-    expect(m.count).not.toHaveBeenCalled();
+    await layout();
+    expect(m.waiting).not.toHaveBeenCalled();
   });
 });

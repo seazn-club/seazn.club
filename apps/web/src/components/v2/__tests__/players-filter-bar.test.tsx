@@ -40,7 +40,7 @@ function at(href: string) {
 }
 
 function mount(first = query()) {
-  const props = (q: PlayersQuery) => ({ orgSlug: "riverside", query: q, total: 300, clubs: [{ id: "c-1", name: "Northgate" }] });
+  const props = (q: PlayersQuery) => ({ orgSlug: "riverside", query: q, clubs: [{ id: "c-1", name: "Northgate" }] });
   const island = renderIsland(PlayersFilterBar, props(first));
   const find = (test: (p: Record<string, unknown>) => boolean) => propsOf(island.tree().find((el) => test(propsOf(el)))!);
   return {

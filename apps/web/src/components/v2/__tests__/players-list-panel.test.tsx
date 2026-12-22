@@ -1,10 +1,11 @@
-// The Players list: a row, the pager's links, what an empty list says, and adding a player. Rendered through the real panel; hrefs are
+// The Players list: its heading, a row, the pager's links, what an empty list says, and adding a player. Rendered through the real panel; hrefs are
 // typed out here, not built with the panel's own builder. Sport: not applicable.
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expandWithHooks, propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
+import { ListHeader, type ListHeaderAction } from "@/components/v2/list-header";
 import { ListPager } from "@/components/v2/list-pager";
 import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
 import { PersonsPanel } from "@/components/v2/persons-panel";
@@ -24,7 +25,7 @@ const BASE = "/o/riverside/directory/players";
 const [PER, MORE, MOST] = LIST_PER_PAGE;
 const person = (n: number, over: object = {}) => ({
   id: `p-${n}`, full_name: `Player ${n}`, dob: null, gender: null, external_ref: null, photo_path: null, user_id: null, claim_pending: false,
-  clubs: [] as string[], ...over,
+  clubs: [] as string[], teams: [] as string[], ...over,
 });
 
 function render(opts: {
@@ -57,44 +58,67 @@ const linksOf = (html: string) =>
     attrs!.match(/href="([^"]*)"/)![1]!.replaceAll("&amp;", "&"),
   ]);
 
+describe("the heading", () => {
+  const header = (html: string) => html.slice(html.indexOf('data-testid="list-header"'), html.indexOf('role="search"'));
+  it("says how many match, and gives an editor the import page and the pop-up", () => {
+    const html = header(render({ rows: 1, total: 1240, pages: 83, query: { q: "a" } }));
+    expect(html).toMatch(/<h2[^>]*>Players<\/h2>/);
+    expect(html).toMatch(/<p role="status"[^>]*>1,240 players<\/p>/);
+    expect(linksOf(html)).toEqual([["Import", "/import"]]);
+    expect(html).toMatch(/<button[^>]*data-testid="add-player-open"[^>]*>Add player<\/button>/);
+    const viewer = header(render({ rows: 1, total: 1, pages: 1, canEdit: false }));
+    expect(viewer).toContain("1 player<");
+    expect(viewer, "importing and adding are an editor's").not.toMatch(/<(a|button) /);
+  });
+});
+
 describe("a row", () => {
-  it("is the player, their clubs and where their account stands, the same for an editor and a viewer", () => {
-    const first = { dob: "1990-04-02", gender: "m", external_ref: "REF-1", clubs: ["Eastfield", "Northgate"], user_id: "u-1" };
-    const cells = (canEdit: boolean, over: object = first) => {
-      const html = render({ rows: 1, total: 1, pages: 1, canEdit, first: over });
-      const table = html.match(/<table[\s\S]*?<\/table>/)![0];
-      const text = (tag: string) => [...table.matchAll(new RegExp(`<${tag}[ >][\\s\\S]*?<\\/${tag}>`, "g"))].map(([cell]) => cell.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"));
-      return { head: text("th"), body: text("td"), html };
-    };
-    const editor = cells(true);
-    expect(editor.head).toEqual(["|Player|", "|Club|", "|Account|"]);
-    expect(editor.body).toEqual(["|P|Player 1|2 Apr 1990 · Male · REF-1|", "|Eastfield, Northgate|", "|Claimed|"]);
-    expect(cells(false).body).toEqual(editor.body);
-    const list = editor.html.slice(editor.html.indexOf("scroll-mt-20"));
-    expect(list, "nothing to press in a row but the name").not.toContain("<button");
-    expect(list.match(/<a /g), "in the table, and on the phone card").toHaveLength(2);
-    const invited = cells(true, { claim_pending: true });
-    expect(invited.body).toEqual(["|P|Player 1|—|", "|—|", "|Invite pending|"]);
-    const chips = [...invited.html.matchAll(/class="(badge [^"]*)"/g)].map(([, cls]) => cls!.split(" "));
-    expect(chips, "in the table, and on the phone card").toHaveLength(2);
-    for (const chip of chips) expect(chip, "two words on one line, beside any name").toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap"]));
+  const cellsOf = (html: string) =>
+    [...html.matchAll(/<tr[ >][\s\S]*?<\/tr>/g)].map(([row]) =>
+      [...row.matchAll(/<t[hd][ >][\s\S]*?<\/t[hd]>/g)].map(([cell]) => cell.replaceAll("<!-- -->", "").replace(/<[^>]+>/g, "|").replace(/\|+/g, "|").replace(/^\||\|$/g, "")));
+  const shown = (first: object, canEdit = true) => cellsOf(render({ rows: 1, total: 1, pages: 1, canEdit, first }));
+
+  it("is the player, their clubs, their teams and their account, the same for an editor and a viewer", () => {
+    const first = { full_name: "Aarav Shah", dob: "1990-04-02", gender: "m", external_ref: "REF-1", clubs: ["Eastfield", "Northgate"], teams: ["U15 Boys", "Vets"], user_id: "u-1" };
+    const [head, row] = shown(first);
+    expect(head).toEqual(["Player", "Club", "Teams", "Account"]);
+    // On a phone the club's cell carries the teams too, on one line, and theirs is not drawn.
+    expect(row).toEqual(["AS|Aarav Shah|2 Apr 1990 · Male · REF-1", "Eastfield, Northgate| · U15 Boys, Vets", "U15 Boys, Vets", "Linked"]);
+    expect(shown(first, false)).toEqual([head, row]);
+    const html = render({ rows: 1, total: 1, pages: 1, first });
+    expect(html.match(/<tr[\s\S]*<\/tr>/)![0], "nothing to press in a row but the name").not.toContain("<button");
+  });
+
+  it("always says where the account stands, in words that are not broken over two lines", () => {
+    const accounts = [{ user_id: "u-1" }, { claim_pending: true }, {}].map((first) => shown(first)[1]!.at(-1));
+    expect(accounts).toEqual(["Linked", "Invited", "No login"]);
+    const chips = [...render({ rows: 1, total: 1, pages: 1 }).matchAll(/class="(badge [^"]*)"/g)].map(([, cls]) => cls!.split(" "));
+    expect(chips).toHaveLength(1);
+    expect(chips[0], "beside any name, and in the words' own capitals").toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap", "normal-case"]));
+  });
+
+  it("names two teams and counts the rest, and says when there is no club or team", () => {
+    const teams = (...names: string[]) => shown({ teams: names })[1]!.slice(1, 3);
+    expect([teams(), teams("A"), teams("A", "B"), teams("A", "B", "C"), teams("A", "B", "C", "D")]).toEqual([
+      ["—", "—"], ["—|A", "A"], ["—|A, B", "A, B"], ["—|A, B and 1 more", "A, B and 1 more"], ["—|A, B and 2 more", "A, B and 2 more"],
+    ]);
+  });
+
+  it("without a photo has the initials of the first two names", () => {
+    const initials = ["Aarav Shah", "Zed", "Ana van Dijk"].map((full_name) => shown({ full_name })[1]![0]!.split("|")[0]);
+    expect(initials).toEqual(["AS", "Z", "AV"]);
+    expect(render({ rows: 1, total: 1, pages: 1, first: { photo_path: "p.png" } })).toMatch(/<img[^>]*src="\/p\.png"/);
   });
 });
 
 describe("a player's name in the list", () => {
-  it("opens their page with the list's own state, once in the table and once on the phone card", () => {
-    const html = render({ rows: 2, total: 60, pages: 3, query: { q: "a b", club: "c-1", page: 2 } });
-    const names = linksOf(html).filter(([name]) => name!.startsWith("Player "));
+  it("opens their page with the list's own state, once whatever the width", () => {
+    const html = render({ rows: 2, total: 60, pages: 4, query: { q: "a b", club: "c-1", page: 2 } });
     const at = (id: string) => `${BASE}/${id}?q=a+b&club=c-1&page=2`;
-    expect(names).toEqual([
-      ["Player 1", at("p-1")],
-      ["Player 2", at("p-2")],
-      ["Player 1", at("p-1")],
-      ["Player 2", at("p-2")],
-    ]);
-    const classes = [...html.matchAll(/<a [^>]*class="([^"]*)"[^>]*href="[^"]*players\/p-/g), ...html.matchAll(/<a [^>]*href="[^"]*players\/p-[^>]*class="([^"]*)"/g)];
-    expect(classes, "44px to press, all four").toHaveLength(4);
-    for (const [, cls] of classes) expect(cls!.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-11", "min-w-11"]));
+    expect(linksOf(html).filter(([name]) => name!.startsWith("Player "))).toEqual([["Player 1", at("p-1")], ["Player 2", at("p-2")]]);
+    const classes = [...html.matchAll(/<a ([^>]*href="[^"]*players\/p-[^>]*)>/g)].map(([, attrs]) => attrs!.match(/class="([^"]*)"/)![1]!.split(/\s+/));
+    expect(classes).toHaveLength(2);
+    for (const cls of classes) expect(cls, "44px to press").toEqual(expect.arrayContaining(["min-h-11", "min-w-11"]));
   });
 });
 
@@ -182,26 +206,29 @@ describe("an empty Players list", () => {
   });
 
   it("offers only what is set", () => {
-    const names = (query: Partial<PlayersQuery>) => linksOf(render({ rows: 0, total: 0, pages: 1, query })).map(([name]) => name);
+    const names = (query: Partial<PlayersQuery>) => {
+      const html = render({ rows: 0, total: 0, pages: 1, query });
+      return linksOf(html.match(/data-testid="players-no-match"[\s\S]*?<\/section>/)![0]).map(([name]) => name);
+    };
     expect(names({ q: "zz" })).toEqual(["Clear search"]);
     expect(names({ added: true })).toEqual(["Clear filters"]);
   });
 
-  it("nobody at all: the first-player copy, and nothing to search", () => {
+  it("nobody at all: where players come from, what is never public, and nothing to search", () => {
     const html = render({ rows: 0, total: 0, pages: 1 });
     expect(text(html)).toContain(en["persons.empty"]);
+    expect(text(html)).toContain(en["directory.players.desc"]);
     expect(html).not.toContain('role="search"');
-    expect(linksOf(html)).toEqual([]);
     expect(render({ rows: 1, total: 1, pages: 1 }), "the pair: one player brings the search").toContain('role="search"');
   });
 });
 
 /** The panel with its state, driven without a DOM: a page turned, a player added, and the answers that follow. */
-function drive(rows: number[], first: Partial<PlayersQuery> = {}, canEdit = true) {
+function drive(rows: number[], first: Partial<PlayersQuery> = {}) {
   const propsFor = (ids: number[], q: Partial<PlayersQuery>, pages = 10) => ({
     persons: ids.map((n) => person(n)),
     storageBase: "",
-    canEdit,
+    canEdit: true,
     list: {
       orgSlug: "riverside",
       query: { q: "", club: "", added: false, page: 1, per: PER, ...q },
@@ -215,12 +242,12 @@ function drive(rows: number[], first: Partial<PlayersQuery> = {}, canEdit = true
   const scrolled = vi.fn();
   (propsOf(find((p) => typeof p.className === "string" && p.className.includes("scroll-mt-"))!).ref as { current: unknown }).current = { scrollIntoView: scrolled };
   const popup = () => island.tree().find((el) => el.type === NewPlayerDialog);
+  const opener = () => (propsOf(island.tree().find((el) => el.type === ListHeader)!).actions as ListHeaderAction[]).find((action) => action.testId === "add-player-open");
   return {
     scrolled,
     answer: (ids: number[], q: Partial<PlayersQuery> = {}, pages?: number) => island.rerender(propsFor(ids, q, pages)),
     turnTo: (href: string) => (propsOf(find((p) => typeof p.onPaged === "function")!).onPaged as (href: string) => void)(href),
-    opener: () => find((p) => p["data-testid"] === "add-player-open"),
-    openPopup: () => (propsOf(find((p) => p["data-testid"] === "add-player-open")!).onClick as () => void)(),
+    openPopup: () => (opener() as { onSelect: () => void }).onSelect(),
     popup: () => popup() && propsOf(popup()!),
     add: (draft: object, photo: File | null = null) => (propsOf(popup()!).onCreate as (draft: object, photo: File | null) => Promise<void>)(draft, photo),
     notice: () => {
@@ -294,11 +321,6 @@ describe("adding a player", () => {
     arrive({ id: "p-new", full_name: "Zed Okafor" });
     await first;
     expect(panel.popup()).toBeUndefined();
-  });
-
-  it("a viewer has no button", () => {
-    expect(drive([1], {}, false).opener()).toBeUndefined();
-    expect(propsOf(drive([1]).opener()!).className).toContain("min-h-11");
   });
 });
 

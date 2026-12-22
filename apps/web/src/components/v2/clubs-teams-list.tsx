@@ -200,7 +200,7 @@ export function ClubsTeamsList({
             {msg("clubs.list.newTeam")}
           </button>
           <Link href="/import" className="btn btn-ghost min-h-11">
-            {msg("directory.clubs.import")}
+            {msg("directory.import")}
           </Link>
         </div>
       )}

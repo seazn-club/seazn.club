@@ -1,5 +1,5 @@
 export const dynamic = "force-dynamic";
-// The Directory's Players list: everybody the org has on record, a page at a time. What stands above it is `layout.tsx` beside this.
+// The Directory's Players list: everybody the org has on record, a page at a time. Who may be on it twice comes from `layout.tsx` beside this.
 import { PersonsPanel } from "@/components/v2/persons-panel";
 import { playersQueryOf } from "@/lib/players-list";
 import { searchOf } from "@/lib/routes";
@@ -45,6 +45,7 @@ export default async function DirectoryPlayersPage({
         user_id: p.user_id,
         claim_pending: p.claim_pending,
         clubs: p.clubs,
+        teams: p.teams,
       }))}
       storageBase={`${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/storage/v1/object/public/assets`}
       canEdit={canEdit}

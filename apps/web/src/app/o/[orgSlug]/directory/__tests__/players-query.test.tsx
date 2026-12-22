@@ -41,9 +41,9 @@ describe("Directory, Players", () => {
     expect(m.panel.mock.calls[0]![0].list.clubs, "a club's id and name, and nothing else of it").toEqual([{ id: "c-1", name: "Northgate" }]);
   });
 
-  it("gives a row the player, their clubs and their account, and nothing private the row does not show", async () => {
+  it("gives a row the player, their clubs and teams and their account, and nothing private the row does not show", async () => {
     const stored = {
-      id: "p-1", full_name: "Ada", dob: null, gender: "f", external_ref: null, photo_path: null, user_id: null, claim_pending: true, clubs: ["Northgate"],
+      id: "p-1", full_name: "Ada", dob: null, gender: "f", external_ref: null, photo_path: null, user_id: null, claim_pending: true, clubs: ["Northgate"], teams: ["Northgate 1"],
     };
     m.list.mockResolvedValue({ items: [{ ...stored, consent: { public_name: true }, lane: "player", created_at: "2026-01-01" }], total: 1, page: 1, pages: 1 });
     await open({});
