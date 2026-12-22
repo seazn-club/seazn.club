@@ -65,6 +65,8 @@ import { FocusPanel } from "./focus-panel";
 import { MatchRoundChip } from "./round-chip";
 import { Queue } from "./court-queue";
 import { ScorerMark } from "./scorer-mark";
+import { CalledStartMatch } from "./called-start-match";
+import type { DivisionStartIn } from "@/components/v2/fixture-console";
 
 /** What every Match Day panel reads: where it is, who reads it, and in which zone its times print. */
 export interface MatchDayCtx {
@@ -102,6 +104,9 @@ export interface MatchDayCtx {
   viewNow?: string;
   /** A linked court's tail countdown reached 0 (B2): the desk reads the day again. Absent where the mount does not refresh. */
   onTailEnd?: () => void;
+  /** Owner rulings 2026-12-22: per division, what a called court's Start match needs to ask the division's own Start first, over
+   *  Match Day (the shell's `divisionStartsAsked`). A division absent here is not asked: Start match goes to the pad as before. */
+  divisionStarts?: Readonly<Record<string, DivisionStartIn>>;
 }
 
 /** Two reads of a court's phone name the same pairing (or both none). */
@@ -520,6 +525,8 @@ function CalledPanel({
     }
   };
   const padHref = fixtureHref(ctx, fixture);
+  // Never for a billing-frozen competition (the server's /start refuses it; the page reads none, this holds a frozen state learnt since).
+  const offer = ctx.frozen ? undefined : ctx.divisionStarts?.[fixture.division_id];
   return (
     <div data-testid="md-called-panel" className="min-w-0 rounded-2xl bg-court p-4 text-court-ink shadow-lg sm:p-5">
       <p className="flex items-center gap-2 text-sm font-semibold text-amber-300">
@@ -536,7 +543,8 @@ function CalledPanel({
         </p>
       )}
       {/* The card's one filled button: the pad, opened to start the match (the console presses its own Start). A view-only
-          reader gets the match's page instead, where the console decides what they may do. */}
+          reader gets the match's page instead, where the console decides what they may do. In a division nobody has started, with
+          none of its matches under way, the press asks the division's own Start first, here (`CalledStartMatch`). */}
       {ctx.readOnly ? (
         <Link
           href={padHref}
@@ -545,6 +553,8 @@ function CalledPanel({
         >
           {t(dict, "matchDay.focus.openMatch")}
         </Link>
+      ) : offer !== undefined ? (
+        <CalledStartMatch ctx={ctx} padHref={padHref} offer={offer} />
       ) : (
         <Link href={`${padHref}?start=match`} data-testid="md-start-match" className="btn btn-primary mt-4 min-h-11 w-full justify-center">
           {t(dict, "matchDay.called.start")}

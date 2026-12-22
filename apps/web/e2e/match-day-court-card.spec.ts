@@ -187,24 +187,48 @@ test.describe("Match Day court card", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("a called court in a division nobody has started: Start match opens the division's Start popup on the pad; Cancel sends nothing", async ({
+  test("a called court in a division nobody has started: Start match opens the division's Start popup OVER Match Day; Cancel stays, Confirm starts both", async ({
     page,
   }) => {
-    test.setTimeout(150_000);
+    test.setTimeout(180_000);
     const seed = await seedCalled(page.request, "Ask", false);
     const focus = await focusCourt(page, seed.competitionId, seed.court);
     await expect(focus).toHaveAttribute("data-state", "called");
-    await focus.getByTestId("md-start-match").click();
-    await page.waitForURL(/\/f\/\d+/);
+    const matchDayUrl = page.url();
+    const starts: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && /\/api\/v1\/divisions\/[^/]+\/start$/.test(new URL(r.url()).pathname)) starts.push(r.url());
+    });
 
+    await focus.getByTestId("md-start-match").click();
     const dialog = page.getByTestId("start-confirm");
-    await expect(dialog, "the card's press opens the division's Start confirmation").toBeVisible({ timeout: 30_000 });
+    await expect(dialog, "the card's press opens the division's Start confirmation").toBeVisible();
     await expect(dialog.getByTestId("start-confirm-from-match")).toHaveText(EN["launch.confirm.fromMatch"]!);
+    expect(page.url(), "the popup is over Match Day: the address has not moved").toBe(matchDayUrl);
+
+    // Cancel: nothing sent, the organiser stays on Match Day and the match stays called.
     await dialog.getByTestId("start-confirm-cancel").click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByTestId("score-start-match"), "Start match is offered again").toBeVisible();
-    const status = await apiJson<{ status: string }>(page.request, `/api/v1/divisions/${seed.divisionId}`);
-    expect(status.data!.status, "the division is still unstarted").toBe("setup");
+    expect(page.url(), "Cancel keeps the organiser on Match Day").toBe(matchDayUrl);
+    await expect(focus, "the match is still called").toHaveAttribute("data-state", "called");
+    await expect(focus.getByTestId("md-called-panel")).toBeVisible();
+    await expect(focus.getByTestId("md-start-match"), "focus returns to Start match").toBeFocused();
+    expect(starts, "Cancel posted no start").toEqual([]);
+    const still = await apiJson<{ status: string }>(page.request, `/api/v1/divisions/${seed.divisionId}`);
+    expect(still.data!.status, "the division is still unstarted").toBe("setup");
     expect(await ledgerTypes(page.request, seed.fixtureId), "no event was sent").toEqual([]);
+
+    // Confirm: the division starts, then the pad opens and starts the match, as the card's plain press does.
+    await focus.getByTestId("md-start-match").click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("start-confirm-confirm").click();
+    await page.waitForURL(/\/f\/\d+/, { timeout: 60_000 });
+    expect(starts.length, "one start of the division").toBe(1);
+    await expect
+      .poll(() => ledgerTypes(page.request, seed.fixtureId), { timeout: 30_000, message: "the pad started the match" })
+      .toEqual(["core.start"]);
+    const now = await apiJson<{ status: string }>(page.request, `/api/v1/divisions/${seed.divisionId}`);
+    expect(now.data!.status, "the division started").toBe("active");
+    await expect(page.getByTestId("start-confirm"), "the pad asks nothing more").toHaveCount(0);
   });
 });

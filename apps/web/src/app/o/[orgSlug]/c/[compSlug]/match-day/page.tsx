@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 // Arbiter page's replacement): a value that names a listed row opens it, any other value is ignored.
 // `?venue=<id>,<id>` (or `all`) is the venue filter's choice (E2 item 5); absent, the venues with a match today.
 import { requireCompetitionPage } from "@/server/page-auth";
-import { searchOf } from "@/lib/routes";
+import { routes, searchOf } from "@/lib/routes";
 import { getMatchDay } from "@/server/usecases/match-day";
 import { getCompetition, listFrozenCompetitions } from "@/server/usecases/competitions";
 import { orgPlanKey } from "@/lib/entitlements";
@@ -28,6 +28,8 @@ import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary } from "@/lib/i18n";
 import { pickDictPrefixes } from "@/lib/i18n-subset";
 import { MatchDayShell } from "@/components/v2/match-day/match-day-shell";
+import type { DivisionStartIn } from "@/components/v2/fixture-console";
+import { divisionStartOffer } from "@/server/division-start-offer";
 import { streamCostsFor } from "@/server/stream-costs";
 import { matchDayForReader } from "@/lib/match-day/view";
 import { matchDayScoreDict } from "@/lib/match-day/score-dict";
@@ -73,6 +75,22 @@ export default async function MatchDayPage({
   // PR 4 D3 (m9): what a stream costs here, for the court sheet's radios - read once, for the organiser who can link a court, never for a viewer.
   // A read that fails leaves the radios without a cost line (never a broken page), as the frozen-names read below does.
   const streamCosts = page.canEdit ? await streamCostsFor(page.auth.orgId, id).catch(() => undefined) : undefined;
+  // Owner rulings 2026-12-22: a called court's Start match in a division nobody has started, with none of its matches under way,
+  // asks the division's own Start confirmation first, over Match Day - read here as the match page reads it (`divisionStartOffer`),
+  // only for an organiser who can start a division, and only a division whose status says unstarted pays the read.
+  const settingsHref = routes.competitionSettings(orgSlug, page.competition.slug);
+  const divisionStarts: Record<string, DivisionStartIn> =
+    page.canEdit && competition.frozen !== true
+      ? Object.fromEntries(
+          (
+            await Promise.all(
+              divisions.map((division) =>
+                divisionStartOffer(page.auth, { division, competition, canStartDivision: true, settingsHref }),
+              ),
+            )
+          ).flatMap((offer) => (offer === undefined ? [] : [[offer.divisionId, offer] as const])),
+        )
+      : {};
   const frozenNames =
     competition.frozen === true && page.canEdit
       ? frozenNamesFor(await listFrozenCompetitions(page.auth).catch(() => []), id)
@@ -90,6 +108,7 @@ export default async function MatchDayPage({
         streamCosts={streamCosts}
         locale={locale}
         divisions={divisions.map((d) => ({ id: d.id, name: d.name }))}
+        divisionStarts={divisionStarts}
         initial={initial}
         // Only the keys the island renders cross to the client, never the whole dictionary: its own, the Needs-you list's title
         // (`NeedsYou`, reused; its rows arrive translated), the scorer QR's heading (the console's own "Remote scoring") and the
