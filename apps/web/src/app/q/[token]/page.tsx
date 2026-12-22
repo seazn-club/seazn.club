@@ -22,10 +22,10 @@
 // strings too (its action, the fixture id, two lines); nothing server-rendered holds a scoring link. It reads `openApp.*`
 // through `useMsg`, so it has its own `DictProvider`. A list row keeps the plain form.
 //
-// Task 7: the Share slot (the link, Copy and the share sheet on first paint; the QR behind "Show QR"). `QuickMatchShare` takes the home's PATH (`routes.quickMatch(token)`), never an absolute URL built
-// here: the island puts it on the page's own origin, so no forwarded host is trusted (B7). Its two shared children
-// (`ShareButton`, `SeaznQrImage`) read their own words through `useMsg`, so the island sits in a `DictProvider` holding
-// just those keys (`share.*`, `qr.*`) in the viewer's language: never the whole ui dictionary in the flight payload.
+// Task 7: the Share slot (Copy and Show on a TV). `QuickMatchShare` takes the home's PATH (`routes.quickMatch(token)`),
+// never an absolute URL built here: the island puts it on the page's own origin, so no forwarded host is trusted (B7). Show on
+// a TV's sheet reads its own words through `useMsg`, so the island sits in a `DictProvider` holding just those keys
+// (`SHARE_DICT_PREFIXES`) in the viewer's language: never the whole ui dictionary in the flight payload.
 //
 // Task 8: the Add-a-match slot (a league's decider, C5): `QuickMatchAddMatch` takes its action
 // (`routes.quickMatchAddMatch(token)`), the sides as ids and names, the two the view picked, and its words; nothing of the read.
@@ -81,9 +81,9 @@ import { quickMatchFullTable } from "./full-table";
 
 export const dynamic = "force-dynamic";
 
-/** The words the Share island's shared children read for themselves: ShareButton's (`share.*`), the QR's (`qr.*`), and Show on a TV's sheet
- *  (hall TV court screens, Task 10): the screens panel's words (`tvScreens.*`), the owner's scoring QR copy (`tvScoringQr.*`), its own hint. */
-const SHARE_DICT_PREFIXES = ["share.", "qr.", "tvScreens.", "tvScoringQr.", "quickMatch.tv."] as const;
+/** The words Show on a TV's sheet reads for itself inside the Share island (hall TV court screens, Task 10): the screens panel's words
+ *  (`tvScreens.*`), the owner's scoring QR copy (`tvScoringQr.*`), its own hint. */
+const SHARE_DICT_PREFIXES = ["tvScreens.", "tvScoringQr.", "quickMatch.tv."] as const;
 const HERO_DICT_PREFIXES = ["openApp."] as const;
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -178,17 +178,12 @@ export default async function QuickMatchHomePage({
       <DictProvider dict={pickDictPrefixes(ui, SHARE_DICT_PREFIXES)} locale={locale}>
         <QuickMatchShare
           path={routes.quickMatch(token)}
-          title={home.row.name}
           labels={{
             share: copy.t("quickMatch.home.share"),
             copy: copy.t("quickMatch.home.copy"),
             copied: copy.t("quickMatch.home.copied"),
-            qrAlt: copy.t("quickMatch.home.qrAlt"),
-            // The device link panel's "Show QR", in all four locales: the same words for the same control.
-            showQr: copy.t("dlink.showQr"),
-            shareNative: copy.t("quickMatch.home.shareNative", { name: home.row.name }),
           }}
-          // Show on a TV, beside Show QR: the doors' base only. The link is made on the guest's tap, never by this render.
+          // Show on a TV, beside Copy: the doors' base only. The link is made on the guest's tap, never by this render.
           tv={{ base: routes.quickMatchTv(token), name: home.row.name }}
         />
       </DictProvider>

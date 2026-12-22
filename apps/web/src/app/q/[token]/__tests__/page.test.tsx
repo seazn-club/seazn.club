@@ -1128,48 +1128,38 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
         expect(shares, lang).toHaveLength(1);
         // The PATH, never an absolute URL: the island puts it on the page's own origin (B7). The spec's home link, typed.
         expect(shares[0]!.props.path).toBe(`/q/${out.token}`);
-        expect(shares[0]!.props.title).toBe(input.name);
         // Show on a TV (hall TV Task 10): the island is handed the doors' base and the match's name, and nothing else (no code, no link).
         expect(shares[0]!.props.tv).toEqual({ base: routes.quickMatchTv(out.token), name: input.name });
         expect(shares[0]!.props.labels).toEqual({
           share: dict["quickMatch.home.share"],
           copy: dict["quickMatch.home.copy"],
           copied: dict["quickMatch.home.copied"],
-          qrAlt: dict["quickMatch.home.qrAlt"],
-          showQr: dict["dlink.showQr"],
-          shareNative: tRuntime(dict, "quickMatch.home.shareNative", { name: input.name }),
         });
-        // ShareButton and the QR read their own words (`useMsg`): a provider in the viewer's locale holds exactly the
-        // `share.*` and `qr.*` keys, so they are not English on a French home, and the flight carries no whole dictionary.
+        // Show on a TV (hall TV Task 10) reads its own words (`useMsg`): a provider in the viewer's locale holds exactly its
+        // three families, so they are not English on a French home, and the flight carries no whole dictionary.
         const providers = all(tree, (el) => el.type === DictProvider && all(el.props.children, (c) => c.type === QuickMatchShare).length > 0);
         expect(providers, lang).toHaveLength(1);
         const provided = providers[0]!.props as { dict: Record<string, string>; locale: string };
         expect(provided.locale).toBe(lang);
-        // Show on a TV (hall TV Task 10) sits in the same island, so its three families ride the same provider.
         const wanted = Object.keys(dict)
-          .filter((k) => ["share.", "qr.", "tvScreens.", "tvScoringQr.", "quickMatch.tv."].some((prefix) => k.startsWith(prefix)))
+          .filter((k) => ["tvScreens.", "tvScoringQr.", "quickMatch.tv."].some((prefix) => k.startsWith(prefix)))
           .sort();
-        expect(wanted, "anti-vacuity: ShareButton's two words and the QR's five, the TV sheet's three families").toEqual(
+        expect(wanted, "anti-vacuity: the TV sheet's three families").toEqual(
           expect.arrayContaining([
-            "share.whatsapp", "share.copied", "qr.tapToEnlarge", "qr.enlarge", "qr.enlarged.close",
             "tvScreens.create", "tvScoringQr.label", "tvScoringQr.help", "tvScoringQr.private", "quickMatch.tv.hint",
           ]),
         );
         expect(Object.keys(provided.dict).sort()).toEqual(wanted);
         for (const key of wanted) expect(provided.dict[key], `${lang} ${key}`).toBe(dict[key as keyof typeof dict]);
-        // The server's HTML: Copy on first paint (one tap, the ruling), the QR's toggle closed, all in the viewer's words;
-        // and no absolute home link anywhere (the island puts the path on the browser's own origin).
+        // The server's HTML: Copy on first paint (one tap, the ruling), in the viewer's words; and no absolute home link
+        // anywhere (the island puts the path on the browser's own origin).
         const tag = (id: string) => new RegExp(`<[a-z]+[^>]*data-testid="${id}"[^>]*>`).exec(html)?.[0] ?? "";
         expect(tag("qm-share-copy"), `${lang}: Copy on first paint`).not.toBe("");
         expect(html).toContain(`>${dict["quickMatch.home.copy"]}</button>`);
-        expect(tag("qm-share-toggle")).toContain('aria-expanded="false"');
         // Show on a TV is on first paint, closed, in the viewer's words, and makes no link by being rendered.
         expect(tag("qm-tv-toggle"), `${lang}: Show on a TV on first paint`).toContain('aria-expanded="false"');
         expect(html).toContain(dict["tvScreens.create"]);
         expect(html).not.toContain('data-testid="qm-tv-sheet"');
-        expect(html).toContain(dict["dlink.showQr"]);
-        expect(tag("qm-share-url")).toMatch(/class="[^"]*\bph-no-capture\b/);
-        expect(html).not.toContain('data-testid="qm-share-panel"');
         expect(html).not.toMatch(/https?:\/\/[^"<\s]*\/q\//);
         checked++;
       } finally {
@@ -1177,7 +1167,7 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
       }
     }
     expect(checked).toBe(2);
-    expect(fr["share.whatsapp"], "the French pass witnesses a translation").not.toBe(en["share.whatsapp"]);
+    expect(fr["tvScreens.create"], "the French pass witnesses a translation").not.toBe(en["tvScreens.create"]);
     // The dead screen offers no Share (D16: nothing to share).
     expect(all((await renderPage(mintHomeToken())).tree, (el) => el.type === QuickMatchShare)).toHaveLength(0);
     await hardDeleteQuickMatchCompetition(out.competitionId);

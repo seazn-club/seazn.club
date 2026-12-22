@@ -1,4 +1,4 @@
-// The quick match home's ghost button, one definition for the two islands that put one in the same row (`share.tsx`'s Copy, Share and Show QR,
+// The quick match home's ghost button, one definition for the two islands that put one in the same row (`share.tsx`'s Copy,
 // `tv-sheet.tsx`'s Show on a TV). Moved verbatim out of share.tsx (hall TV court screens, plan Task 10); behaviour unchanged.
 
 export const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream";

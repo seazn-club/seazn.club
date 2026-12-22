@@ -6,8 +6,8 @@
 //   (A) a badminton LEAGUE of three, one side named with 40+ characters. Marketing page → "Quick match" → the setup
 //       form → Start → the home → for EACH match: Score → Start match → every rally tapped on the pad until the match
 //       is decided → "Back to the quick match" → the home read back (the winner-first result, the table, the next match).
-//       Before the first match, Share (plan 2 T7): Copy puts the home's link on the clipboard, Show QR draws its QR,
-//       and the copied link opens the same home in a second browser with no cookie.
+//       Before the first match, Share (plan 2 T7): Copy puts the home's link on the clipboard, and the
+//       copied link opens the same home in a second browser with no cookie.
 //       The match between the two short-named sides is then CORRECTED (branch-fix A review I1): Edit result in its row's ⋯ →
 //       the pad's decided screen (the quick match's own line, review Q2) → "Void my last entry" → the match reopens one
 //       rally short → every rally tapped for the OTHER side until it has the match → Back → the corrected result and table.
@@ -228,9 +228,8 @@ const LEG_CAP_MS = 20 * 60_000;
 const PER_MATCH = { navs: 3, acts: 4, reads: 2 } as const;
 /** A correction (review I1) costs what a match does: Edit result → the pad, Back → the home, a reload; Edit result, Void,
  *  Back and a check; the void and the ledger read back. So the budget counts it as one more plan of its own rallies. */
-/** Share (step 3b): the QR drawn (its encoder and logo load on the tap) and the second browser's page load; Copy, the
- *  clipboard read, Show QR and its close. */
-const SHARE = { navs: 2, acts: 4 } as const;
+/** Share (step 3b): the second browser's page load; Copy and the clipboard read. */
+const SHARE = { navs: 1, acts: 2 } as const;
 /** Add a match (step 7): the post's 303 back to the home; the disclosure opened, the two selects read, their targets
  *  measured, the submit, and the home read back; the ad-hoc row and the stored table read from the record. Its match is
  *  one more plan, counted with the others. */
@@ -945,26 +944,17 @@ test("(A) a guest plays a badminton league of three from the marketing page to i
   // ── EXTENSION POINT: Share (plan 2 T7), filled ──────────────────────────────────────────────────────────────────
   // The home as first created: nothing played, `made.path` is `/q/<token>`, the guest's visitor cookie is set.
 
-  // ---- 3b. Share: Copy is on first paint (one tap), the QR behind Show QR; the copied link opens the home elsewhere ----
+  // ---- 3b. Share: Copy is on first paint (one tap); the copied link opens the home elsewhere ----
   const origin = new URL(page.url()).origin;
   await guest!.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   const copy = page.getByTestId("qm-share-copy");
   await expect(copy, "Copy is on the home's first paint, behind no toggle").toHaveText(ui("quickMatch.home.copy"));
-  await expect(page.getByTestId("qm-share-qr"), "the QR is closed on first paint").toHaveCount(0);
   await copy.click();
   await expect(copy).toHaveText(ui("quickMatch.home.copied"));
   // The link as the home offers it (the clipboard), never constructed: this page's own address on this origin.
   const shared = await page.evaluate(() => navigator.clipboard.readText());
   expect(shared, "the clipboard holds the home's own link").toBe(page.url());
   expect(new URL(shared).pathname, "the home, never the pad's device link").toBe(made.path);
-  const showQr = page.getByTestId("qm-share-toggle");
-  await expect(showQr).toHaveText(ui("dlink.showQr"));
-  await showQr.click();
-  await expect(showQr).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByTestId("qm-share-qr"), "the Seazn QR of the link, drawn on the tap").toBeVisible({ timeout: STEP_MS });
-  await expectNoHorizontalScroll(page);
-  await showQr.click();
-  await expect(page.getByTestId("qm-share-qr"), "Show QR again closes it").toHaveCount(0);
   // A friend opens the copied link: a second browser with no cookie lands on the same home. It plays nothing, so the
   // table tallied below from `results` stays true.
   const friend = await browser.newContext({ storageState: await consentedAnonymousState(), viewport: PHONE });
