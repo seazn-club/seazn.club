@@ -1,7 +1,8 @@
 "use client";
 
 // Days a venue's courts are closed, or open at other times than usual. It opens ready to close every court today: that is one press from
-// here. A date holds one rule per court, so saving over a closure changes it, and saving over special times asks first.
+// here. A date holds one rule per court, so saving over a closure changes it, and saving over special times asks first. "Usual hours" takes
+// the rule away again, for as many of the courts and days as are chosen; Remove, on an entry, does it for the whole entry.
 import { useState, type ReactNode } from "react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
@@ -18,6 +19,9 @@ import { addYmdDays } from "@/lib/zoned-datetime";
 /** The most days one write takes (server/usecases/venue-calendar.ts). */
 const MOST_DAYS = 366;
 type When = "today" | "tomorrow" | "weekend" | "range";
+type How = "closed" | "special" | "usual";
+/** What the button says it will do, by the choice under "How". */
+const SUBMIT: Record<How, string> = { closed: "venues.closures.close", special: "venues.closures.set", usual: "venues.closures.reset" };
 
 export function ClosuresTab({
   venueId,
@@ -46,7 +50,8 @@ export function ClosuresTab({
   const [when, setWhen] = useState<When>("today");
   const [range, setRange] = useState({ from: today, to: today });
   const [ticked, setTicked] = useState(opened !== undefined && all.includes(opened) ? [opened] : all);
-  const [special, setSpecial] = useState<OpenRange | null>(null);
+  const [how, setHow] = useState<How>("closed");
+  const [times, setTimes] = useState<OpenRange>({ open_min: 9 * 60, close_min: 17 * 60 });
   const [picking, setPicking] = useState<number | null>(null);
   /** The days whose special times the last try would have replaced. */
   const [asked, setAsked] = useState<string[] | null>(null);
@@ -57,7 +62,7 @@ export function ClosuresTab({
   const { from, to } = { today: { from: today, to: today }, tomorrow: { from: tomorrow, to: tomorrow }, weekend: thisWeekend(today), range }[when];
   const days = daysInRange(from, to);
   const courtIds = all.filter((id) => ticked.includes(id));
-  const ready = days > 0 && days <= MOST_DAYS && courtIds.length > 0 && (special === null || dayProblem([special]) === null);
+  const ready = days > 0 && days <= MOST_DAYS && courtIds.length > 0 && (how !== "special" || dayProblem([times]) === null);
   const inWords = (a: string, b: string) => dateRangeInWords(a, b, today, locale);
   const url = `/api/v1/orgs/${orgId}/venues/${venueId}/dates`;
 
@@ -71,7 +76,7 @@ export function ClosuresTab({
     setAsked(null);
     setSaved(null);
     await run(async () => {
-      const rule = special ? { closed: false, ...special } : { closed: true };
+      const rule = how === "special" ? { closed: false, ...times } : { closed: true };
       try {
         setSaved(await apiV1<SavedCourts>(url, { method: "PUT", json: { court_ids: courtIds, from, to, rule, ...(replace ? { replace } : {}) } }));
       } catch (err) {
@@ -79,17 +84,18 @@ export function ClosuresTab({
         setAsked(err.extra.dates as string[]);
         return false;
       }
-    }, msg(special ? "venues.closures.savedOpen" : "venues.closures.savedClosed", { dates: inWords(from, to) }));
+    }, msg(how === "special" ? "venues.closures.savedOpen" : "venues.closures.savedClosed", { dates: inWords(from, to) }));
   };
 
-  const remove = async (dates: VenueDates, since: string) => {
+  /** Takes the closures and special times of these courts away on these days: their usual hours count again. */
+  const clear = async (court_ids: string[], first: string, last: string, done: string) => {
     setAsked(null);
     setSaved(null);
-    await run(
-      async () => setSaved(await apiV1<SavedCourts>(url, { method: "DELETE", json: { court_ids: dates.courtIds, from: since, to: dates.to } })),
-      msg("venues.closures.removed", { dates: inWords(since, dates.to) }),
-    );
+    await run(async () => setSaved(await apiV1<SavedCourts>(url, { method: "DELETE", json: { court_ids, from: first, to: last } })), done);
   };
+
+  const submit = () =>
+    how === "usual" ? clear(courtIds, from, to, msg("venues.closures.savedUsual", { dates: inWords(from, to) })) : save(false);
 
   if (active.length === 0) return <p className="card p-6 text-center text-sm text-slate-500">{msg("venues.courts.empty")}</p>;
 
@@ -173,30 +179,28 @@ export function ClosuresTab({
             </Group>
 
             <Group legend={msg("venues.closures.how")}>
-              <Choice type="radio" name="how" value="closed" checked={special === null} onChange={() => change(() => setSpecial(null))}>
+              <Choice type="radio" name="how" value="closed" checked={how === "closed"} onChange={() => change(() => setHow("closed"))}>
                 {msg("venues.calendar.exceptionClosed")}
               </Choice>
-              <Choice
-                type="radio"
-                name="how"
-                value="special"
-                checked={special !== null}
-                onChange={() => change(() => setSpecial({ open_min: 9 * 60, close_min: 17 * 60 }))}
-              >
+              <Choice type="radio" name="how" value="special" checked={how === "special"} onChange={() => change(() => setHow("special"))}>
                 {msg("venues.closures.special")}
               </Choice>
-              {special && (
+              <Choice type="radio" name="how" value="usual" checked={how === "usual"} onChange={() => change(() => setHow("usual"))}>
+                {msg("venues.closures.usual")}
+              </Choice>
+              {how === "usual" && <p className="w-full text-sm text-slate-500">{msg("venues.closures.usualNote")}</p>}
+              {how === "special" && (
                 <div className="flex w-full flex-wrap gap-2">
                   <TimeChips
                     single
                     of={msg("venues.closures.special")}
-                    ranges={[special]}
-                    onChange={([times]) => change(() => setSpecial(times!))}
+                    ranges={[times]}
+                    onChange={([next]) => change(() => setTimes(next!))}
                     open={picking}
                     onOpen={setPicking}
                   />
-                  <p className={`order-last w-full text-sm ${dayProblem([special]) ? "text-amber-800" : "text-slate-500"}`}>
-                    {msg(dayProblem([special]) ? "venues.times.orderWarning" : "venues.closures.specialNote")}
+                  <p className={`order-last w-full text-sm ${dayProblem([times]) ? "text-amber-800" : "text-slate-500"}`}>
+                    {msg(dayProblem([times]) ? "venues.times.orderWarning" : "venues.closures.specialNote")}
                   </p>
                 </div>
               )}
@@ -221,10 +225,10 @@ export function ClosuresTab({
                   type="button"
                   data-testid="closures-submit"
                   disabled={busy || !ready}
-                  onClick={() => save(false)}
+                  onClick={submit}
                   className="btn btn-primary min-h-11 w-full"
                 >
-                  {plural(special ? "venues.closures.set" : "venues.closures.close", courtIds.length)}
+                  {plural(SUBMIT[how], courtIds.length)}
                 </button>
               </div>
             )}
@@ -255,7 +259,11 @@ export function ClosuresTab({
                       days={inWords(row.from, row.to)}
                       what={datesInWords(row, active, msg, locale)}
                       busy={busy}
-                      onRemove={canEdit ? () => remove(row, since) : undefined}
+                      onRemove={
+                        canEdit
+                          ? () => clear(row.courtIds, since, row.to, msg("venues.closures.removed", { dates: inWords(since, row.to) }))
+                          : undefined
+                      }
                     />
                   );
                 })}

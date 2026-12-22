@@ -98,7 +98,7 @@ test("one week for every court, a court with its own, and a new court that takes
   await expect(second).toContainText("Uses the shared week", { timeout: 15_000 });
 });
 
-test("special times are named before a closure replaces them, and an entry is removed", async ({ page }) => {
+test("special times are named before a closure replaces them, one court reopens, and the entry is removed", async ({ page }) => {
   const { url } = await seed(page, "venue-dates", ["Court 1", "Court 2"]);
   // Its zone is not set, which is UTC (lib/tz.ts).
   const ahead = addYmdDays(zonedDateInput(new Date(), "UTC"), 20);
@@ -134,7 +134,14 @@ test("special times are named before a closure replaces them, and an entry is re
   await pickDay();
   await submit.click();
   await page.getByTestId("closures-replace").click();
-  await expect(entry).toContainText("closed all day", { timeout: 15_000 });
+  await expect(entry).toContainText("All 2 courts closed all day", { timeout: 15_000 });
+
+  // One of the two courts goes back to its usual hours. The other stays closed.
+  await page.getByRole("checkbox", { name: "Court 1", exact: true }).uncheck();
+  await page.getByRole("radio", { name: "Usual hours" }).check();
+  await expect(submit).toHaveText("Set usual hours for 1 court");
+  await submit.click();
+  await expect(entry).toContainText("Court 1 closed all day", { timeout: 15_000 });
 
   await entry.getByRole("button", { name: /^Remove / }).click();
   await expect(entry).toHaveCount(0, { timeout: 15_000 });

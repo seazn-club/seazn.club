@@ -122,6 +122,20 @@ describe("the form", () => {
     expect(sent()[0]![2]).toMatchObject({ rule: { closed: false, open_min: 600, close_min: 840 } });
   });
 
+  it("one court goes back to its usual hours on the chosen days, and the others stay closed", async () => {
+    const form = drive();
+    form.pick("range");
+    form.day(0, "2026-12-25");
+    form.day(1, "2026-12-26");
+    form.tick("c-1");
+    form.pick("usual");
+    expect(form.said()).toContain("Removes any closure or special times on these days.");
+    expect(form.submit().children).toBe("Set usual hours for 1 court");
+    await send(form);
+    expect(sent()).toEqual([["DELETE", URL, { court_ids: ["c-2"], from: "2026-12-25", to: "2026-12-26" }]]);
+    expect(form.said()).toContain("Back to usual hours: Fri 25 Dec – Sat 26 Dec.");
+  });
+
   it("names the special openings it would replace, and asks first", async () => {
     vi.mocked(apiV1).mockRejectedValueOnce(new ApiV1Error("exists", 409, "SPECIAL_OPENING_EXISTS", { dates: ["2026-12-25", "2026-12-26"] }));
     const form = drive();
