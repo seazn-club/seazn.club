@@ -1236,12 +1236,20 @@ export function FixtureConsole({
   // `shootoutScoreFromDetail` reads it to put a number in the decided
   // sentence below when the method is a shoot-out.
   const summary = live.summary as { headline?: string; detail?: unknown } | null;
-  // P2 #194: the header's score is the pad's while the pad is mounted. The pad folds the taps it is still holding (and
-  // sending), so `live.summary` (the server's) trailed it by a hold window: "2 — 1" on the pad, "1 — 1" in the header.
-  // `padSummary` is what the pad reports (`onStateChange`), cleared when the pad unmounts (below `mountPad`).
-  const [padSummary, setPadSummary] = useState<unknown>(null);
-  const reportPadSummary = useCallback((_state: unknown, s: unknown) => setPadSummary(s ?? null), []);
-  const headerScore = (padSummary ?? live.summary) as { headline?: string } | null;
+  // P2 #194: the header's score is the pad's while the pad is at or past what this console last read. The pad folds the
+  // taps it is still holding (and sending), so `live.summary` (the server's) trailed it by a hold window: "2 — 1" on the
+  // pad, "1 — 1" in the header. But the pad's stream can die while it stays mounted (W3, console-stalled-pipeline), and
+  // a void or a write made here lands in `live` before the pad merges it: once this console has read PAST the pad's tip,
+  // the server's score is the newer one (C1). `padReport` is what the pad reports (`onStateChange`: its summary and the
+  // tip of every event it knows, held taps at the seq they expect), cleared when the pad unmounts (below `mountPad`).
+  const [padReport, setPadReport] = useState<{ summary: unknown; tip: number } | null>(null);
+  const reportPadSummary = useCallback(
+    (_state: unknown, s: unknown, tip: number) => setPadReport(s == null ? null : { summary: s, tip }),
+    [],
+  );
+  const headerScore = (padReport !== null && padReport.tip >= live.last_seq ? padReport.summary : live.summary) as {
+    headline?: string;
+  } | null;
   // R7 follow-ups item 2 — this header has no `ownsHeadline`-style guard of
   // its own (that lives on the v3 pad skin, `ScorePad` below), so a fresh
   // cricket OR generic fixture rendered `summary.headline` verbatim: both
@@ -1508,7 +1516,7 @@ export function FixtureConsole({
   );
   const mountPad = shouldMountPad({ decided, padSpec: padSpecForMount });
   // P2 #194: no pad, no pad score — the header goes back to the server's (adjusted during render, so no frame shows a stale one).
-  if (!(scorePadV2 && mountPad) && padSummary !== null) setPadSummary(null);
+  if (!(scorePadV2 && mountPad) && padReport !== null) setPadReport(null);
   const started = live.status !== "scheduled";
   // G4 #271: the pad learns of `core.start` from a NEW `initialEvents` prop, and the page's own bootstrap only changes when
   // `router.refresh()` returns a whole new RSC page (the fixture page loads ~15 things) — so a console Start used to leave

@@ -2087,7 +2087,8 @@ export interface PadHostV3Props {
    *  before choosing the v3 lane at all, so passing it explicitly keeps
    *  ONE place deciding which skin renders. */
   skin: SkinDefV3;
-  onStateChange?: (state: unknown, summary: unknown) => void;
+  /** The pad's fold, its summary, and the highest seq it knows (held and queued taps included) — see the report effect. */
+  onStateChange?: (state: unknown, summary: unknown, tip: number) => void;
   onEvents?: (events: readonly EventEnvelope[]) => void;
   /** Scorer sheets §4.5 — fired when the pipeline's latest refusal is one that
    *  ends this surface's rights on the fixture (`CHROME_TERMINAL_CODES`), so the
@@ -2226,10 +2227,14 @@ export function PadHostV3(props: PadHostV3Props) {
   // after a correction. Read below in place of `props.cfg`, so the board, the actions and the fold never disagree.
   const cfg = pipeline.cfg;
 
+  // P2 #194 (C1): reported with the fold, so the console can tell a pad that is ahead of its own server read (a held tap)
+  // from one that is behind it (a stream that died). The highest seq of every event the pad knows: its queued and held
+  // taps carry the seq they expect, and they come after the ledger in `events` but may expect a seq below its tip.
+  const padTip = useMemo(() => pipeline.events.reduce((tip, e) => Math.max(tip, e.seq), 0), [pipeline.events]);
   useEffect(() => {
-    props.onStateChange?.(pipeline.state, pipeline.summary);
+    props.onStateChange?.(pipeline.state, pipeline.summary, padTip);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pipeline.state, pipeline.summary]);
+  }, [pipeline.state, pipeline.summary, padTip]);
   useReportLedgerChanges(pipeline.events, props.onEvents);
   useEffect(() => {
     const terminal = terminalRefusalOf(pipeline.lastRejection);
