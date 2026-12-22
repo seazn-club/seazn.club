@@ -9,6 +9,7 @@ import { waitForHydration } from "./directory-kit";
 import { TAG, addEntrantsViaApi, apiJson, competitionPath } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { say } from "./support/w6-double-elim-kit";
+import { TOO_FEW_ENTRANTS_REASON, stageReadyRefusalText } from "@/lib/stage-ready-refusal";
 
 const STEP_MS = 20_000;
 
@@ -44,7 +45,7 @@ test("Start competition starts the ready division, leaves the blocked one, and t
   const published = await apiJson(request, `/api/v1/competitions/${competitionId}`, "PATCH", { status: "published" });
   expect(published.status, JSON.stringify(published.error)).toBe(200);
   const ready = await seedLeague(request, competitionId, "Ready league", ["Ready Ada", "Ready Bo", "Ready Cy", "Ready Di"]);
-  // One entrant: the draw refuses a field under two (STAGE_NOT_READY), so Start would refuse it.
+  // One entrant: the draw refuses a field under two (STAGE_NOT_READY, reason too_few_entrants), so Start would refuse it.
   const tooFew = await seedLeague(request, competitionId, "Too few league", ["Lonely Lu"]);
 
   await page.goto(await competitionPath(request, competitionId));
@@ -60,7 +61,10 @@ test("Start competition starts the ready division, leaves the blocked one, and t
   await expect(row(ready)).toHaveAttribute("data-outcome", "ready", { timeout: STEP_MS });
   await expect(row(ready)).toContainText(say("startAll.status.ready"));
   await expect(row(tooFew)).toHaveAttribute("data-outcome", "blocked");
-  await expect(row(tooFew).getByTestId("start-competition-reason")).toHaveText(say("startAll.reason.notReady"));
+  // P2 #314's sentence for a stage under two entrants, as the lib words that refusal - not the generic "not ready" line.
+  const tooFewText = stageReadyRefusalText({ code: "STAGE_NOT_READY", extra: { reason: TOO_FEW_ENTRANTS_REASON } }, (key) => say(key));
+  expect(tooFewText, "premise: the lib names the too-few refusal").not.toBeNull();
+  await expect(row(tooFew).getByTestId("start-competition-reason")).toHaveText(tooFewText!);
   await expect(row(tooFew).getByTestId("start-competition-open-division")).toHaveAttribute("href", /\/d\//);
   const confirm = dialog.getByTestId("start-competition-confirm");
   await expect(confirm).toHaveText(say("startAll.confirm", { count: 1 }));

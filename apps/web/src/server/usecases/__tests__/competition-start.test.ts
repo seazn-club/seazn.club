@@ -22,6 +22,7 @@ import { createStages } from "../stages";
 import { rehearseStartDivision, startDivision } from "../schedule";
 import { previewCompetitionStart, startCompetition } from "../competition-start";
 import { errorEnvelopeOf } from "@/server/api-v1/http";
+import { TOO_FEW_ENTRANTS_REASON } from "@/lib/stage-ready-refusal";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 // No organiser analytics leave a test run.
@@ -101,8 +102,9 @@ describe.skipIf(!HAS_DB)("startCompetition", () => {
     expect(p.get(ready)?.outcome).toBe("ready");
     expect(p.get(tooFew)?.outcome).toBe("blocked");
     expect(p.get(live)?.outcome).toBe("already_started");
-    // The generator's own refusal for a field under two: STAGE_NOT_READY, 422 (stages/generate-tx.ts).
-    expect(p.get(tooFew)?.reason).toMatchObject({ code: "STAGE_NOT_READY", status: 422 });
+    // The generator's own refusal for a field under two: STAGE_NOT_READY, 422, with P2 #314's reason and the count on the
+    // wire (stages/generate-tx.ts), so the dialog reads the stage-ready sentence (start-competition-reason.ts).
+    expect(p.get(tooFew)?.reason).toMatchObject({ code: "STAGE_NOT_READY", status: 422, extra: { reason: TOO_FEW_ENTRANTS_REASON, entrants: 1 } });
     expect({ ready: preview.ready, blocked: preview.blocked, already: preview.already_started }).toEqual({ ready: 1, blocked: 1, already: 1 });
     // The rehearsal rolled back: the ready division drew nothing and moved nowhere, and the competition did not go live.
     expect(await fixturesOf(ready)).toBe(0);

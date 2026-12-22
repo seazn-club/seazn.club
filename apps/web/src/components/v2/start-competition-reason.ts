@@ -15,6 +15,7 @@ import { isDoubleElimRefusalCode, doubleElimRefusalText } from "@/lib/double-eli
 import { americanoErrorText } from "@/lib/americano-error";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { undoRefusalText } from "@/lib/undo-refusals";
+import { stageReadyRefusalText } from "@/lib/stage-ready-refusal";
 import { tooFewOfferFrom } from "@/components/v2/third-place-use-shared";
 
 export interface StartReason {
@@ -43,6 +44,9 @@ export function startCompetitionReasonText(reason: StartReason, msg: Msg, msgPlu
   if (isRoundRobinRefusalCode(reason.code)) return undoRefusalText(reason.code, extra, msg, locale);
   const americano = americanoErrorText(err, msg);
   if (americano !== null) return americano;
+  // P2 #314: no stage yet, or a stage with fewer than 2 entrants to draw - the sentence that says what to do next.
+  const stageReady = stageReadyRefusalText(err, msg);
+  if (stageReady !== null) return stageReady;
   if (reason.code === SCHEDULE_LOCKED_CODE) return msg("stage.error.scheduleFrozen");
   if (reason.code === "STAGE_NOT_READY") return msg("startAll.reason.notReady");
   return msg("startAll.reason.other");
