@@ -380,6 +380,9 @@ export const ROUTES: RouteSpec[] = [
   { path: "/orgs/{id}/courts/{courtId}/archive", method: "post", summary: "Archive a court — the end state for a permanently-lost facility with fixture history, which a hard delete can never reach. Idempotent. 409 COURT_IN_USE while any UNPLAYED fixture (scheduled/in_play) still references it; a court referenced only by completed/finalized/abandoned/forfeited/cancelled fixtures archives freely. Frees the court's name for reuse (partial unique index)", tag: "venues", response: S.Court, errors: [404, 409] },
   { path: "/orgs/{id}/courts/{courtId}/archive", method: "delete", summary: "Restore an archived court. Idempotent. 409 COURT_NAME_TAKEN if another active court in the venue has taken the freed name since", tag: "venues", response: S.Court, errors: [404, 409] },
   { path: "/orgs/{id}/courts/{courtId}/calendar", method: "put", summary: "Replace a court's weekly hours + exceptions in one write — full replace, no per-row PATCH surface. An exception date always wins over that weekday's hours (closed = no windows). 422 COURT_HOURS_OVERLAP when two ranges on the same weekday overlap. Response carries two ADVISORY, non-blocking numbers: `newlyStrandedFixtureCount` — unplayed fixtures THIS write stranded, which is what a client should attribute to the edit — and `strandedFixtureCount`, every unplayed fixture on the court currently outside a usable window, including ones a division session window or blackout stranded independently of this write (the real conflict code is P10's)", tag: "venues", request: S.PutCourtCalendar, response: S.CourtCalendar, errors: [404, 422] },
+  { path: "/orgs/{id}/venues/{venueId}/hours", method: "put", summary: "Replace the weekly hours of several of a venue's courts at once, all of them or none. Their exceptions are not touched. An empty `hours` clears the week, which opens those courts all day. 404 COURT_NOT_FOUND when a court is archived or not this venue's; 422 COURT_HOURS_OVERLAP when two ranges on the same weekday overlap", tag: "venues", request: S.PutVenueHours, response: S.VenueCalendarSaved, errors: [404, 422] },
+  { path: "/orgs/{id}/venues/{venueId}/dates", method: "put", summary: "Close several of a venue's courts on every date from `from` to `to` (at most 366 days, both ends counted), or open them at special times, all of them or none. Their weekly hours are not touched. A date holds one exception per court, so this replaces what is there. 409 SPECIAL_OPENING_EXISTS, with the `dates`, when it would change a special opening and `replace` is not set. 404 COURT_NOT_FOUND when a court is archived or not this venue's", tag: "venues", request: S.PutVenueDates, response: S.VenueCalendarSaved, errors: [404, 409] },
+  { path: "/orgs/{id}/venues/{venueId}/dates", method: "delete", summary: "Remove every exception, closures and special openings alike, from `from` to `to` for several of a venue's courts, all of them or none. Their weekly hours apply again. The body names the courts and the dates. 404 COURT_NOT_FOUND when a court is archived or not this venue's", tag: "venues", request: S.ClearVenueDates, response: S.VenueCalendarSaved, errors: [404] },
   // Streaming R1 — destinations (design §6.1), beside the other /orgs/{id}/… rows. Tagged
   // "fixtures" with the relay sessions they feed: there is no "organizations" tag (lane C A11).
   // Never key-reachable (key-scopes.ts).
@@ -933,7 +936,16 @@ const DIVISION_PATCH_ERRORS = {
   }),
 };
 
+const VENUE_DATES_PUT_409 = scopedErrorEnvelope({
+  dates: {
+    type: "array",
+    items: { type: "string", format: "date" },
+    description: "On SPECIAL_OPENING_EXISTS (409): the dates whose special opening the write would change",
+  },
+});
+
 const ERROR_SCHEMA_OVERRIDES: Record<string, Partial<Record<number, unknown>>> = {
+  "PUT /orgs/{id}/venues/{venueId}/dates": { 409: VENUE_DATES_PUT_409 },
   "PATCH /divisions/{id}": DIVISION_PATCH_ERRORS,
   "POST /stages/{id}/schedule/auto": { 422: CAPACITY_ERROR_ENVELOPE },
   "POST /fixtures/{id}/events": { 426: ENGINE_OUTDATED_ENVELOPE },
@@ -1069,6 +1081,8 @@ export const REQUEST_EXAMPLE_PATCHES: Readonly<Record<string, Readonly<Record<st
   "POST /capture/codes/{code}/beats": { code: "3f1a2b04m8cd", stopped: null },
   // `date` and `dateFrom`/`dateTo` are exclusive.
   "POST /competitions/{id}/exports/scorer-sheets": { dateFrom: undefined, dateTo: undefined },
+  // A range opens before it closes.
+  "PUT /orgs/{id}/venues/{venueId}/hours": { hours: [{ weekday: 1, open_min: 540, close_min: 1320 }] },
 };
 
 /** The request body example the spec publishes for a route: the schema-driven `exampleOf`, then the route's patch.

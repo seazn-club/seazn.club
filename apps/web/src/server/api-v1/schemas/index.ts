@@ -210,6 +210,7 @@ export {
   PostKind, PostStatus, CreatePost, PatchPost, OrgPost, MergeResult, DuplicateEvidence, DuplicateCandidates, MergeLog,
   CourtHoursRangeS, CourtExceptionS, Court, CourtWithCalendar, Venue, VenueWithCourts, CreateVenue, PatchVenue,
   CreateCourt, PatchCourt, PutCourtCalendar, CourtCalendar,
+  PutVenueHours, PutVenueDates, ClearVenueDates, VenueCalendarSaved,
 } from "./org-admin.ts";
 export {
   PublicFixtureOutcome, PublicFixtureSummarySchema, PublicFixtureSummary, PublicOrgLive, PublicFixtureVideo, CompetitionRealtimeToken,

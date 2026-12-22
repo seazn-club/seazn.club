@@ -268,6 +268,9 @@ const RULES: RouteRule[] = [
   { method: "POST", path: "/orgs/:id/courts/:courtId/archive", scope: "manage" },
   { method: "DELETE", path: "/orgs/:id/courts/:courtId/archive", scope: "manage" },
   { method: "PUT", path: "/orgs/:id/courts/:courtId/calendar", scope: "manage" },
+  { method: "PUT", path: "/orgs/:id/venues/:venueId/hours", scope: "manage" },
+  { method: "PUT", path: "/orgs/:id/venues/:venueId/dates", scope: "manage" },
+  { method: "DELETE", path: "/orgs/:id/venues/:venueId/dates", scope: "manage" },
 
   // pools / stages
   { method: "POST", path: "/pools/:id/clear-entrants", scope: "manage", pin: "pool" },

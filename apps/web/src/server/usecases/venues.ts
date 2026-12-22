@@ -255,11 +255,50 @@ function toDateStr(d: string | Date): string {
   return `${y}-${m}-${day}`;
 }
 
+/** Weekly hours and dates by court: for `courtIds`, or for every court the organisation has. A court with neither reads as
+ *  two empty lists. */
+export async function courtCalendars(
+  tx: Tx,
+  courtIds?: readonly string[],
+): Promise<(courtId: string) => { hours: CourtHoursRange[]; exceptions: CourtException[] }> {
+  const only = courtIds ? tx`where court_id = any(${[...courtIds]}::uuid[])` : tx``;
+  const hours = await tx<(CourtHoursRange & { court_id: string })[]>`
+    select court_id, weekday, open_min, close_min from court_hours ${only}
+    order by court_id, weekday, open_min`;
+  const exceptions = await tx<
+    { court_id: string; date: string | Date; closed: boolean; open_min: number | null; close_min: number | null }[]
+  >`
+    select court_id, date, closed, open_min, close_min from court_exceptions ${only}
+    order by court_id, date`;
+
+  const hoursByCourt = new Map<string, CourtHoursRange[]>();
+  for (const h of hours) {
+    const list = hoursByCourt.get(h.court_id) ?? [];
+    list.push({ weekday: h.weekday, open_min: h.open_min, close_min: h.close_min });
+    hoursByCourt.set(h.court_id, list);
+  }
+  const exceptionsByCourt = new Map<string, CourtException[]>();
+  for (const e of exceptions) {
+    const list = exceptionsByCourt.get(e.court_id) ?? [];
+    list.push({
+      date: toDateStr(e.date),
+      closed: e.closed,
+      open_min: e.open_min,
+      close_min: e.close_min,
+    });
+    exceptionsByCourt.set(e.court_id, list);
+  }
+  return (courtId) => ({
+    hours: hoursByCourt.get(courtId) ?? [],
+    exceptions: exceptionsByCourt.get(courtId) ?? [],
+  });
+}
+
 /** Venues with their courts nested, each court carrying its full calendar
  *  (hours + exceptions). There is no separate GET for courts or a court's
  *  calendar in the API surface (design doc, "API surface (P8)") — this is
- *  the one read path everything hangs off. Three flat queries + in-memory
- *  assembly rather than N+1 per court.
+ *  the API's one read path (a venue's own page reads `getVenue`, below).
+ *  Flat queries + in-memory assembly rather than N+1 per court.
  *
  *  Archived venues AND archived courts are hidden by default, both keyed
  *  off the same `opts.includeArchived` flag (same parameter name/shape/
@@ -267,8 +306,8 @@ function toDateStr(d: string | Date): string {
  *  review finding 1 (2026-08-17): courts used to stay unconditionally
  *  filtered to active-only regardless of this flag, which made an archived
  *  court unreachable by any endpoint — there is still no separate GET for a
- *  single court, so this list is the ONLY way the UI's archived-courts
- *  toggle (amendment A5) can ever see one. */
+ *  single court, so this list is the ONLY endpoint that can show one
+ *  (amendment A5). */
 export async function listVenues(
   auth: AuthCtx,
   opts: { includeArchived?: boolean } = {},
@@ -282,43 +321,31 @@ export async function listVenues(
       select ${tx(COURT_COLS)} from courts
       ${opts.includeArchived ? tx`` : tx`where archived_at is null`}
       order by sort, name, id`;
-    const hours = await tx<(CourtHoursRange & { court_id: string })[]>`
-      select court_id, weekday, open_min, close_min from court_hours
-      order by court_id, weekday, open_min`;
-    const exceptions = await tx<
-      { court_id: string; date: string | Date; closed: boolean; open_min: number | null; close_min: number | null }[]
-    >`
-      select court_id, date, closed, open_min, close_min from court_exceptions
-      order by court_id, date`;
+    const calendarOf = await courtCalendars(tx);
 
-    const hoursByCourt = new Map<string, CourtHoursRange[]>();
-    for (const h of hours) {
-      const list = hoursByCourt.get(h.court_id) ?? [];
-      list.push({ weekday: h.weekday, open_min: h.open_min, close_min: h.close_min });
-      hoursByCourt.set(h.court_id, list);
-    }
-    const exceptionsByCourt = new Map<string, CourtException[]>();
-    for (const e of exceptions) {
-      const list = exceptionsByCourt.get(e.court_id) ?? [];
-      list.push({
-        date: toDateStr(e.date),
-        closed: e.closed,
-        open_min: e.open_min,
-        close_min: e.close_min,
-      });
-      exceptionsByCourt.set(e.court_id, list);
-    }
     const courtsByVenue = new Map<string, CourtWithCalendar[]>();
     for (const c of courts) {
       const list = courtsByVenue.get(c.venue_id) ?? [];
       list.push({
         ...c,
-        hours: hoursByCourt.get(c.id) ?? [],
-        exceptions: exceptionsByCourt.get(c.id) ?? [],
+        ...calendarOf(c.id),
       });
       courtsByVenue.set(c.venue_id, list);
     }
     return venues.map((v) => ({ ...v, courts: courtsByVenue.get(v.id) ?? [] }));
+  });
+}
+
+/** One venue with its courts and their calendars: `listVenues`' shape for a venue's own page. Archived or not, both the
+ *  venue and its courts are included, because that page is where they are restored: read `archived_at`. */
+export async function getVenue(auth: AuthCtx, venueId: string): Promise<VenueWithCourts> {
+  return withTenant(auth.orgId, async (tx) => {
+    const [venue] = await tx<VenueRow[]>`select ${tx(VENUE_COLS)} from venues where id = ${venueId}`;
+    if (!venue) throw new HttpError(404, "venue not found", VENUE_NOT_FOUND_CODE);
+    const courts = await tx<CourtRow[]>`
+      select ${tx(COURT_COLS)} from courts where venue_id = ${venueId} order by sort, name, id`;
+    const calendarOf = await courtCalendars(tx, courts.map((c) => c.id));
+    return { ...venue, courts: courts.map((c) => ({ ...c, ...calendarOf(c.id) })) };
   });
 }
 
@@ -709,7 +736,7 @@ function toCourtCalendarShape(
  *  division still supplies its own match duration/session windows/blackouts
  *  via `windowInputsForDivision`, cached per division: one court can carry
  *  fixtures from several divisions, and those ARE stored per-division. */
-async function strandedFixtureIdsFor(
+export async function strandedFixtureIdsFor(
   orgId: string,
   courtId: string,
   calendars: readonly { hours: readonly CourtHoursRange[]; exceptions: readonly CourtException[] }[],

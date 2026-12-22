@@ -200,3 +200,49 @@ export const CourtCalendar = z.object({
    *  outside these hours" — must read this one, not the total. */
   newlyStrandedFixtureCount: z.number().int(),
 });
+
+// Whole-venue writes: every court ticked, in one transaction. These ARE the schemas the routes parse with.
+
+const VenueCourtIds = z.array(Uuid).min(1).max(200);
+const Minute = z.number().int().min(0).max(1440);
+const opensFirst = (r: { open_min: number; close_min: number }) => r.open_min < r.close_min;
+const OPENS_FIRST = { message: "open_min must be before close_min", path: ["close_min"] };
+
+const VenueDateRange = z.object({ court_ids: VenueCourtIds, from: z.iso.date(), to: z.iso.date() });
+const inOrder = (r: { from: string; to: string }) => r.from <= r.to;
+const IN_ORDER = { message: "to cannot be before from", path: ["to"] };
+/** Both ends counted: a leap year. */
+const MAX_DAYS = 366;
+const withinMaxDays = (r: { from: string; to: string }) =>
+  (Date.parse(r.to) - Date.parse(r.from)) / 86_400_000 < MAX_DAYS;
+const WITHIN_MAX_DAYS = { message: `at most ${MAX_DAYS} days in one call`, path: ["to"] };
+
+export const PutVenueHours = z.object({
+  court_ids: VenueCourtIds,
+  /** Required, unlike `PutCourtCalendar.hours`: an empty week opens every court all day, so leaving it out is a mistake. */
+  hours: z.array(CourtHoursRangeS.refine(opensFirst, OPENS_FIRST)).max(200),
+});
+export type PutVenueHours = z.infer<typeof PutVenueHours>;
+
+export const PutVenueDates = VenueDateRange.extend({
+  rule: z.discriminatedUnion("closed", [
+    z.object({ closed: z.literal(true) }).strict(),
+    z.object({ closed: z.literal(false), open_min: Minute, close_min: Minute }).refine(opensFirst, OPENS_FIRST),
+  ]),
+  /** Write over a special opening the range already holds. Without it, that is a 409. */
+  replace: z.boolean().default(false),
+})
+  .refine(inOrder, IN_ORDER)
+  .refine(withinMaxDays, WITHIN_MAX_DAYS);
+export type PutVenueDates = z.infer<typeof PutVenueDates>;
+
+export const ClearVenueDates = VenueDateRange.refine(inOrder, IN_ORDER).refine(withinMaxDays, WITHIN_MAX_DAYS);
+export type ClearVenueDates = z.infer<typeof ClearVenueDates>;
+
+export const VenueCalendarSaved = z.object({
+  /** Courts written. */
+  courts: z.number().int(),
+  /** Advisory only: unplayed fixtures THIS write left outside a usable window, summed over the courts (`CourtCalendar`). */
+  newlyStrandedFixtureCount: z.number().int(),
+});
+export type VenueCalendarSaved = z.infer<typeof VenueCalendarSaved>;
