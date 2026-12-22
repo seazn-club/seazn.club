@@ -1,4 +1,4 @@
-// The Clubs & Teams list: its rows, what an empty list says, the pager's links, adding a team and putting one in a club. Rendered through
+// The Clubs & Teams list: its heading, its rows, what an empty list says, the pager's links, adding a team and putting one in a club. Rendered through
 // the real panel; hrefs are typed out here, not built with the panel's own builder. Sport: not applicable.
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -7,7 +7,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
+import { Modal } from "@/components/modal";
 import { ClubsTeamsList, type ClubListItem, type TeamListItem } from "@/components/v2/clubs-teams-list";
+import { ListHeader, type ListHeaderAction } from "@/components/v2/list-header";
 import { ApiV1Error } from "@/lib/client-v1";
 import type { ClubsQuery } from "@/lib/clubs-list";
 import { LIST_PER_PAGE } from "@/lib/paged-list";
@@ -20,15 +22,16 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const BASE = "/o/riverside/directory/clubs";
 const [PER, MORE, MOST] = LIST_PER_PAGE;
-const RIVERSIDE: ClubListItem = { id: "c-1", name: "Riverside FC", short_name: "RIV", logo_path: null, team_count: 3, primary_contact: "Sam Lee" };
-const NORTHSIDE: ClubListItem = { id: "c-2", name: "Northside", short_name: null, logo_path: "n.png", team_count: 1, primary_contact: null };
+const RIVERSIDE: ClubListItem = { id: "c-1", name: "Riverside FC", short_name: "RIV", logo_path: null, team_count: 3, member_count: 1041, contact: "Sam Lee" };
+const NORTHSIDE: ClubListItem = { id: "c-2", name: "Northside", short_name: null, logo_path: "n.png", team_count: 1, member_count: 0, contact: null };
 const U12: TeamListItem = { id: "t-1", name: "Riverside U12", short_name: "U12", club: { id: "c-1", name: "Riverside FC" }, logo_path: null, squad_count: 8 };
 const CASUALS: TeamListItem = { id: "t-2", name: "Sunday Casuals", short_name: null, club: null, logo_path: null, squad_count: 0 };
 
 interface Shown {
-  clubs?: ClubListItem[]; teams?: TeamListItem[]; canEdit?: boolean; query?: Partial<ClubsQuery>; total?: number; pages?: number; nothingYet?: boolean;
+  clubs?: ClubListItem[]; teams?: TeamListItem[]; canEdit?: boolean; query?: Partial<ClubsQuery>; total?: number; pages?: number; totals?: { clubs: number; teams: number; unattached: number };
 }
-const propsFor = ({ clubs = [], teams = [], canEdit = true, query, total, pages = 1, nothingYet = false }: Shown) => ({
+const NOTHING_YET = { clubs: 0, teams: 0, unattached: 0 };
+const propsFor = ({ clubs = [], teams = [], canEdit = true, query, total, pages = 1, totals = { clubs: 38, teams: 1112, unattached: 4 } }: Shown) => ({
   clubs,
   teams,
   joinable: [{ id: "c-1", name: "Riverside FC" }, { id: "c-2", name: "Northside" }],
@@ -40,7 +43,7 @@ const propsFor = ({ clubs = [], teams = [], canEdit = true, query, total, pages 
     query: { q: "", show: "clubs", page: 1, per: PER, ...query } as ClubsQuery,
     total: total ?? clubs.length + teams.length,
     pages,
-    nothingYet,
+    totals,
   },
 });
 const render = (shown: Shown) =>
@@ -56,15 +59,35 @@ const linksOf = (html: string) =>
   ]);
 const textIn = (html: string) => html.replace(/<[^>]+>/g, " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 
+describe("the heading", () => {
+  const header = (html: string) => html.slice(html.indexOf('data-testid="list-header"'), html.indexOf("<nav"));
+  it("totals the clubs and the teams, whichever list is on screen, and gives an editor the import page and both pop-ups", () => {
+    for (const show of ["clubs", "teams", "unattached"] as const) {
+      const html = header(render({ query: { show, page: 2 }, total: 4 }));
+      expect(html, show).toMatch(/<h2[^>]*>Clubs &amp; Teams<\/h2><p role="status"[^>]*>38 clubs with 1,112 teams<\/p>/);
+      expect(linksOf(html)).toEqual([["Import", "/import"]]);
+      expect([...html.matchAll(/<button[^>]*>([^<]*)</g)].map(([, name]) => name)).toEqual(["New team", "New club"]);
+    }
+    expect(textIn(header(render({ totals: { clubs: 1, teams: 1, unattached: 0 } })))).toContain("1 club with 1 team");
+  });
+
+  it("a search says what it found, which is read out", () => {
+    const said = ([["clubs", 1], ["teams", 1240], ["unattached", 0]] as const).map(([show, total]) =>
+      header(render({ query: { show, q: "river" }, total })).match(/role="status"[^>]*>([^<]*)</)![1]);
+    expect(said).toEqual(["1 club", "1,240 teams", "0 teams"]);
+  });
+});
+
 describe("the rows", () => {
-  it("a club: its page, its teams and its contact, the same for an editor and a viewer", () => {
+  it("a club: its page, its teams, its members and its contact, the same for an editor and a viewer", () => {
     const html = render({ clubs: [RIVERSIDE, NORTHSIDE] });
     expect(cellsOf(html)).toEqual([
-      ["Club", "Teams", "Contact"],
-      ["R|Riverside FC| (RIV)", "3|3 teams", "Sam Lee"],
-      ["Northside", "1|1 team", "—"],
+      ["Club", "Short name", "Teams", "Members", "Contact"],
+      // On a phone the first cell is the whole row: the teams and the contact stand under the name.
+      ["RF|Riverside FC|3 teams · Sam Lee", "RIV", "3", "1,041", "Sam Lee"],
+      ["Northside|1 team", "—", "1", "0", "—"],
     ]);
-    expect(linksOf(html)).toEqual(expect.arrayContaining([["RRiverside FC (RIV)", `${BASE}/c-1`], ["Northside", `${BASE}/c-2`]]));
+    expect(linksOf(html)).toEqual(expect.arrayContaining([["Riverside FC", `${BASE}/c-1`], ["Northside", `${BASE}/c-2`]]));
     expect(html).toContain('src="https://store.test/n.png"');
     expect(cellsOf(render({ clubs: [RIVERSIDE, NORTHSIDE], canEdit: false }))).toEqual(cellsOf(html));
   });
@@ -73,14 +96,14 @@ describe("the rows", () => {
     const html = render({ teams: [U12, CASUALS], query: { show: "teams" } });
     expect(cellsOf(html)).toEqual([
       ["Team", "Club", "Players"],
-      ["R|Riverside U12| (U12)", "Riverside FC", "8|8 players"],
-      ["S|Sunday Casuals", "standalone|Add to club…|Riverside FC|Northside", "0|0 players"],
+      ["RU|Riverside U12| (U12)", "Riverside FC", "8|8 players"],
+      ["SC|Sunday Casuals", "standalone|Add to club…|Riverside FC|Northside", "0|0 players"],
     ]);
-    const teamLinks = [["RRiverside U12 (U12)", "/o/riverside/directory/teams/t-1"], ["SSunday Casuals", "/o/riverside/directory/teams/t-2"]];
+    const teamLinks = [["Riverside U12 (U12)", "/o/riverside/directory/teams/t-1"], ["Sunday Casuals", "/o/riverside/directory/teams/t-2"]];
     expect(linksOf(html)).toEqual(expect.arrayContaining([...teamLinks, ["Riverside FC", `${BASE}/c-1?tab=teams`]]));
     expect(linksOf(render({ teams: [U12, CASUALS], query: { show: "teams" }, canEdit: false })), "a viewer opens them too").toEqual(expect.arrayContaining(teamLinks));
     expect(html.match(/<select/g), "a team in a club is not offered another").toHaveLength(1);
-    expect(cellsOf(render({ teams: [CASUALS], query: { show: "unattached" }, canEdit: false }))[1]).toEqual(["S|Sunday Casuals", "standalone", "0|0 players"]);
+    expect(cellsOf(render({ teams: [CASUALS], query: { show: "unattached" }, canEdit: false }))[1]).toEqual(["SC|Sunday Casuals", "standalone", "0|0 players"]);
   });
 
   it("is drawn once, whatever the width, and everything to press is 44px", () => {
@@ -94,7 +117,7 @@ describe("the rows", () => {
 
 describe("an empty list says which one is empty", () => {
   it("nothing at all yet: the invitation, and nothing to search", () => {
-    const html = render({ nothingYet: true });
+    const html = render({ totals: NOTHING_YET });
     expect(textIn(html)).toContain(en["clubs.list.invite"]);
     expect(html).not.toContain('role="search"');
     expect(render({ clubs: [RIVERSIDE] }), "the pair: one club brings the search").toContain('role="search"');
@@ -103,7 +126,7 @@ describe("an empty list says which one is empty", () => {
   it("no clubs, no teams, none without a club: its own words, with the other lists still there", () => {
     const said = (["clubs", "teams", "unattached"] as const).map((show) => {
       const html = render({ query: { show } });
-      expect(linksOf(html).filter(([name]) => /^(Clubs|Teams|Teams without a club)$/.test(name!)), show).toHaveLength(3);
+      expect(linksOf(html).filter(([name]) => /^(Clubs 38|Teams 1,112|Teams without a club 4)$/.test(name!)), show).toHaveLength(3);
       expect(html).not.toContain(en["clubs.list.invite"]);
       return textIn(html).match(/No [^.]*\./)?.[0];
     });
@@ -113,7 +136,7 @@ describe("an empty list says which one is empty", () => {
   it("teams but no club: the first view says so and leads to them, at the page size in force", () => {
     const pointer = ["Show the teams", `${BASE}?show=teams&per=${MORE}`];
     expect(linksOf(render({ query: { per: MORE } }))).toContainEqual(pointer);
-    for (const other of [{ query: { per: MORE, q: "zz" } }, { query: { per: MORE, show: "unattached" } }, { query: { per: MORE }, nothingYet: true }] as Shown[])
+    for (const other of [{ query: { per: MORE, q: "zz" } }, { query: { per: MORE, show: "unattached" } }, { query: { per: MORE }, totals: NOTHING_YET }] as Shown[])
       expect(linksOf(render(other)).map(([name]) => name), JSON.stringify(other)).not.toContain("Show the teams");
   });
 
@@ -152,22 +175,28 @@ describe("the pager", () => {
 function drive(shown: Shown) {
   const island = renderIsland(ClubsTeamsList, propsFor(shown));
   const all = () => island.tree().map((el) => ({ el, props: propsOf(el), text: textOf(el) }));
-  const button = (name: string) => all().find(({ el, text }) => el.type === "button" && text.trim() === name);
+  const actions = () => propsOf(island.tree().find((el) => el.type === ListHeader)!).actions as ListHeaderAction[];
+  const dialog = () => island.tree().find((el) => el.type === Modal);
+  const inside = () => walk(dialog()!).map((el) => ({ el, props: propsOf(el), text: textOf(el) }));
   return {
-    island,
-    button,
-    press: (name: string) => (button(name)!.props.onClick as () => void)(),
-    create: async (name: string) => {
-      (all().find(({ props }) => props.autoFocus)!.props.onChange as (e: unknown) => void)({ target: { value: name } });
-      await (all().find(({ props }) => props.onSubmit)!.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
+    actions,
+    press: (name: string) => (actions().find((action) => action.label === name) as { onSelect: () => void }).onSelect(),
+    dialog: () => {
+      const el = dialog();
+      return el && { title: propsOf(el).title, text: inside().map(({ text }) => text).join("\n"), typed: inside().find(({ props }) => props.autoFocus)!.props.value };
     },
-    form: () => all().find(({ props }) => props.onSubmit),
+    close: () => (propsOf(dialog()!).onClose as () => void)(),
+    create: async (name: string) => {
+      (inside().find(({ props }) => props.autoFocus)!.props.onChange as (e: unknown) => void)({ target: { value: name } });
+      await (inside().find(({ props }) => props.onSubmit)!.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
+    },
     join: (clubId: string) => (all().find(({ el }) => el.type === "select")!.props.onChange as (e: unknown) => void)({ target: { value: clubId } }),
     added: () => {
       const line = island.tree().find((el) => propsOf(el)["data-testid"] === "team-added");
       return line && [textOf(line), propsOf(walk(line).find((el) => "href" in propsOf(el))!).href];
     },
-    paywall: () => all().find(({ props }) => "feature" in props)?.props.feature,
+    /** What a bigger plan would allow: in the pop-up, and anywhere. */
+    paywall: () => [dialog() ? inside() : [], all()].map((found) => found.find(({ props }) => "feature" in props)?.props.feature),
   };
 }
 
@@ -178,12 +207,16 @@ describe("adding a club or a team, and putting a team in a club", () => {
     api.mockReset().mockResolvedValue({ id: "new-1" });
   });
 
-  it("a new club opens its page", async () => {
+  it("a new club opens its page; the pop-up says what a club is for", async () => {
     const panel = drive({ clubs: [RIVERSIDE] });
+    expect(panel.dialog(), "closed until it is asked for").toBeUndefined();
     panel.press("New club");
+    expect(panel.dialog()!.title).toBe("New club");
+    expect(panel.dialog()!.text).toContain(en["directory.clubs.desc"]);
     await panel.create(" Harbour ");
     expect(api.mock.calls).toEqual([["/api/v1/clubs", { method: "POST", json: { name: "Harbour" } }]]);
     expect(router.push.mock.calls).toEqual([[`${BASE}/new-1`]]);
+    expect(panel.dialog()).toBeUndefined();
   });
 
   it("a new team is not in a list of clubs, so a line says it was added and leads to it", async () => {
@@ -192,7 +225,7 @@ describe("adding a club or a team, and putting a team in a club", () => {
     await panel.create("Harbour & Co");
     expect(api.mock.calls).toEqual([["/api/v1/teams", { method: "POST", json: { name: "Harbour & Co" } }]]);
     expect(router.refresh).toHaveBeenCalledTimes(1);
-    expect(panel.form(), "the form is closed").toBeUndefined();
+    expect(panel.dialog()).toBeUndefined();
     const [text, href] = panel.added()!;
     expect(text).toContain("Harbour & Co was added to Teams without a club.");
     expect(href, "a list the team is in with or without a club").toBe(`${BASE}?q=Harbour+%26+Co&show=teams`);
@@ -200,16 +233,29 @@ describe("adding a club or a team, and putting a team in a club", () => {
     expect(panel.added(), "the next one starts clean").toBeUndefined();
   });
 
+  it("a refusal stays in the pop-up with what was typed, and goes with it", async () => {
+    api.mockRejectedValueOnce(new ApiV1Error("A club has that name", 409, "CONFLICT", {}));
+    const panel = drive({ clubs: [RIVERSIDE] });
+    panel.press("New club");
+    await panel.create("Riverside FC");
+    expect(panel.dialog()).toMatchObject({ typed: "Riverside FC", text: expect.stringContaining("A club has that name") });
+    expect(router.push).not.toHaveBeenCalled();
+    panel.close();
+    expect(panel.dialog()).toBeUndefined();
+    panel.press("New team");
+    expect(panel.dialog()).toMatchObject({ title: "New team", typed: "", text: expect.not.stringContaining("A club has that name") });
+  });
+
   it("over the plan's limit: the upgrade message for that limit, and nothing is said to be added", async () => {
     api.mockRejectedValueOnce(new ApiV1Error("limit", 402, "PAYMENT_REQUIRED", { feature_key: "teams.max" }));
     const panel = drive({ teams: [CASUALS], query: { show: "teams" } });
     panel.press("New team");
     await panel.create("One Too Many");
-    expect(panel.paywall()).toBe("teams.max");
+    expect(panel.paywall()).toEqual(["teams.max", "teams.max"]);
     expect(panel.added()).toBeUndefined();
     expect(router.refresh).not.toHaveBeenCalled();
-    panel.press("New club");
-    expect(panel.paywall(), "a limit on teams says nothing about a club").toBeUndefined();
+    panel.close();
+    expect(panel.paywall(), "a limit on teams says nothing about the list").toEqual([undefined, undefined]);
   });
 
   it("a team without a club joins one from its row", async () => {
@@ -234,13 +280,12 @@ describe("adding a club or a team, and putting a team in a club", () => {
   });
 
   it("a viewer has nothing to add", () => {
-    const names = (canEdit: boolean) => ["New club", "New team"].filter((name) => drive({ clubs: [RIVERSIDE], canEdit }).button(name));
-    expect([names(true), names(false)]).toEqual([["New club", "New team"], []]);
-    expect(linksOf(render({ clubs: [RIVERSIDE], canEdit: false })).some(([, href]) => href === "/import")).toBe(false);
+    const names = (canEdit: boolean) => drive({ clubs: [RIVERSIDE], canEdit }).actions().map((action) => action.label);
+    expect([names(true), names(false)]).toEqual([["Import", "New team", "New club"], []]);
   });
 });
 
-// The create flow is an in-app inline form, never a native window.prompt/alert (precedent: fixture-console-no-native-prompt.test.ts).
+// The create flow is an in-app pop-up, never a native window.prompt/alert (precedent: fixture-console-no-native-prompt.test.ts).
 describe("clubs-teams-list: no native browser dialogs", () => {
   it("never calls window.prompt/confirm or bare alert", () => {
     const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../clubs-teams-list.tsx"), "utf8");

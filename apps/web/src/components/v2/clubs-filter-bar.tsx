@@ -3,11 +3,12 @@
 // Which of the three lists of Clubs & Teams is on screen, and its search box. The address holds the state (lib/clubs-list.ts); this bar only
 // asks for a new one.
 import { LoaderCircle, Search } from "lucide-react";
-import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
 import { useListFilters, type ListAddress } from "@/components/v2/use-list-filters";
 import { CLUBS_LISTS, clubsHref, clubsQueryOf, type ClubsFilters, type ClubsQuery } from "@/lib/clubs-list";
 import { LIST_SEARCH_MAX } from "@/lib/paged-list";
+import type { ClubsAndTeamsTotals } from "@/server/usecases/clubs-teams-list";
 
 const CLUBS_LIST: ListAddress<ClubsFilters> = {
   filtersOf: ({ q, show }) => ({ q, show }),
@@ -15,9 +16,8 @@ const CLUBS_LIST: ListAddress<ClubsFilters> = {
   queryOf: clubsQueryOf,
 };
 
-export function ClubsFilterBar({ orgSlug, query, total }: { orgSlug: string; query: ClubsQuery; total: number }) {
+export function ClubsFilterBar({ orgSlug, query, totals }: { orgSlug: string; query: ClubsQuery; totals: ClubsAndTeamsTotals }) {
   const msg = useMsg();
-  const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
   const { draft, loading, type, searchNow, pick } = useListFilters(CLUBS_LIST, orgSlug, query);
   const Mark = loading ? LoaderCircle : Search;
@@ -49,7 +49,10 @@ export function ClubsFilterBar({ orgSlug, query, total }: { orgSlug: string; que
                   : "text-slate-700 hover:bg-purple-50 hover:text-purple-700"
               }`}
             >
-              {msg(`clubs.list.show.${show}`)}
+              {/* One run of text: the space between the two is part of the link's name. */}
+              <span>
+                {msg(`clubs.list.show.${show}`)} <span className="tabular-nums">{totals[show].toLocaleString(locale)}</span>
+              </span>
             </Link>
           );
         })}
@@ -81,9 +84,6 @@ export function ClubsFilterBar({ orgSlug, query, total }: { orgSlug: string; que
           />
         </div>
       </form>
-      <p role="status" data-testid="clubs-count" className="text-sm tabular-nums text-slate-600">
-        {plural(`clubs.list.count.${query.show === "clubs" ? "clubs" : "teams"}`, total, { count: total.toLocaleString(locale) })}
-      </p>
     </div>
   );
 }

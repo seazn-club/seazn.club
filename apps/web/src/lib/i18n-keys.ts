@@ -2783,7 +2783,6 @@ export type DictionaryKey =
   | "dialog.cancel"
   | "dialog.typedInstruction"
   | "directory.clubs.desc"
-  | "directory.desc"
   | "directory.eyebrow"
   | "directory.import"
   | "directory.officials.desc"

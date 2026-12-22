@@ -1,7 +1,6 @@
 "use client";
 
-// The Clubs & Teams list: find a club or a team and open its page, add either one. Create runs through an in-app
-// inline form (never window.prompt): a native dialog is unstylable, unlocalisable and inconsistent with the rest of the console.
+// The Clubs & Teams list: find a club or a team and open its page, add either one in a pop-up.
 //
 // `clubs` or `teams` is ONE page of the list, picked by the address (lib/clubs-list.ts); the other one is empty.
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -9,13 +8,17 @@ import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
+import { Modal } from "@/components/modal";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
 import { ClubsFilterBar } from "@/components/v2/clubs-filter-bar";
 import { useClubWrite } from "@/components/v2/club-hub/use-club-write";
+import { ListHeader } from "@/components/v2/list-header";
 import { ListPager, usePageTurn } from "@/components/v2/list-pager";
+import { initialsOf } from "@/lib/account-menu";
 import { clubsHref, type ClubsQuery } from "@/lib/clubs-list";
 import { routes } from "@/lib/routes";
+import type { ClubsAndTeamsTotals } from "@/server/usecases/clubs-teams-list";
 
 export interface ClubListItem {
   id: string;
@@ -23,7 +26,9 @@ export interface ClubListItem {
   short_name: string | null;
   logo_path: string | null;
   team_count: number;
-  primary_contact: string | null;
+  /** The players in its teams, each once. */
+  member_count: number;
+  contact: string | null;
 }
 export interface TeamListItem {
   id: string;
@@ -42,49 +47,35 @@ export interface ClubsListPosition {
   /** Everything that matches, on every page. */
   total: number;
   pages: number;
-  /** The organisation has no club and no team at all. */
-  nothingYet: boolean;
+  /** Everything the organisation has, whatever is searched for. */
+  totals: ClubsAndTeamsTotals;
 }
 
-/** Under `sm` there are no columns: a row is its name with the rest on the line below. One copy of every row at every width. */
-const ROW = "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-3 max-sm:pb-3 max-sm:pt-1";
-const FIRST = "max-sm:block max-sm:w-full max-sm:p-0 [overflow-wrap:anywhere]";
-const CELL = "max-sm:block max-sm:min-w-0 max-sm:p-0 [overflow-wrap:anywhere]";
-const NAME = "flex min-h-11 w-fit max-w-full items-center gap-2 text-left font-medium text-slate-800 hover:text-purple-700 hover:underline";
+/** Under `md` there are no columns: a row is its name with the rest on the line below. One copy of every row at every width. */
+const ROW = "max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:px-3 max-md:py-2.5";
+const FIRST = "max-md:block max-md:w-full max-md:p-0 [overflow-wrap:anywhere]";
+const CELL = "max-md:block max-md:min-w-0 max-md:p-0 [overflow-wrap:anywhere]";
+/** 44px to press, the name line of layout: the negative margin keeps the row as tall as what is in it. */
+const NAME = "-my-3 flex min-h-11 w-fit min-w-11 max-w-full items-center font-medium text-slate-800 hover:text-purple-700 hover:underline";
 
-// Monogram fallback when a club/team has no badge — a small kit-coloured chip
-// keeps the list scannable instead of a blank square.
+/** A club's or a team's badge, or its initials. */
 function Crest({ src, name }: { src: string | null; name: string }) {
   if (src) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" aria-hidden className="h-6 w-6 shrink-0 rounded object-contain" />;
+    return <img src={src} alt="" aria-hidden className="h-8 w-8 shrink-0 rounded-md object-contain" />;
   }
   return (
-    <span
-      aria-hidden
-      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded bg-slate-100 text-[10px] font-semibold text-slate-500"
-    >
-      {name.slice(0, 1).toUpperCase()}
+    <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-slate-100 text-xs font-semibold text-slate-600">
+      {initialsOf(name)}
     </span>
-  );
-}
-
-/** A number under its column's heading; on a phone, where there is no heading, the number in words. */
-function Count({ n, words }: { n: number; words: string }) {
-  const locale = useLocaleOrDefault();
-  return (
-    <>
-      <span className="tabular-nums max-sm:hidden">{n.toLocaleString(locale)}</span>
-      <span className="text-slate-500 sm:hidden">{words}</span>
-    </>
   );
 }
 
 /** `columns`: each heading with its width, so that turning a page does not move them. */
 function RowsTable({ label, columns, children }: { label: string; columns: [header: string, width: string][]; children: ReactNode }) {
   return (
-    <table aria-label={label} className="table max-sm:block sm:table-fixed">
-      <thead className="max-sm:hidden">
+    <table aria-label={label} className="table max-md:block md:table-fixed">
+      <thead className="max-md:hidden">
         <tr>
           {columns.map(([header, width]) => (
             <th key={header} className={width}>
@@ -93,7 +84,7 @@ function RowsTable({ label, columns, children }: { label: string; columns: [head
           ))}
         </tr>
       </thead>
-      <tbody className="max-sm:block">{children}</tbody>
+      <tbody className="max-md:block">{children}</tbody>
     </table>
   );
 }
@@ -118,22 +109,32 @@ export function ClubsTeamsList({
 }) {
   const msg = useMsg();
   const plural = useMsgPlural();
+  const locale = useLocaleOrDefault();
   const router = useRouter();
   const { busy, error, paywall, run, clear } = useClubWrite();
+  /** Which pop-up is open. */
   const [creating, setCreating] = useState<"club" | "team" | null>(null);
   const [draft, setDraft] = useState("");
   /** The team just added. It is often not in front of the organiser: not in a list of clubs, and not on this page of a list of teams. */
   const [added, setAdded] = useState<{ id: string; name: string } | null>(null);
 
-  const { orgSlug, query, total, pages, nothingYet } = list;
+  const { orgSlug, query, total, pages, totals } = list;
+  const nothingYet = totals.clubs + totals.teams === 0;
   const ofClubs = query.show === "clubs";
   const { listTop, onPaged } = usePageTurn(ofClubs ? clubs : teams, clubsHref(orgSlug, query));
 
   function startCreate(kind: "club" | "team") {
-    setCreating((prev) => (prev === kind ? null : kind));
+    setCreating(kind);
     setDraft("");
     clear();
     setAdded(null);
+  }
+
+  /** Not while it is on its way: whether it was added would never be said. */
+  function closeCreate() {
+    if (busy) return;
+    setCreating(null);
+    clear();
   }
 
   /** Puts a team that is in no club into one. The team's page takes it out again. */
@@ -153,82 +154,50 @@ export function ClubsTeamsList({
       if (creating === "club") {
         // A new club goes straight to its page, where badge, contacts and teams live.
         const club = await apiV1<{ id: string }>("/api/v1/clubs", { method: "POST", json: { name } });
+        setCreating(null);
         router.push(routes.directoryClub(orgSlug, club.id));
       } else {
         const team = await apiV1<{ id: string }>("/api/v1/teams", { method: "POST", json: { name } });
         setCreating(null);
-        setDraft("");
         setAdded({ id: team.id, name });
         router.refresh();
       }
     });
   }
 
-  const nameOf = (row: { name: string; short_name: string | null; logo_path: string | null }) => (
+  const crestOf = (row: { logo_path: string | null }) => row.logo_path && `${storageBase}/${row.logo_path}`;
+  const numberOf = (of: "clubs" | "teams", n: number) => plural(`clubs.list.count.${of}`, n, { count: n.toLocaleString(locale) });
+  const refusal = (
     <>
-      <Crest src={row.logo_path ? `${storageBase}/${row.logo_path}` : null} name={row.name} />
-      <span className="min-w-0">
-        {row.name}
-        {row.short_name && <span className="text-xs font-normal text-slate-500"> ({row.short_name})</span>}
-      </span>
+      {paywall && <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />}
+      {error && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
     </>
   );
   const promptKey = creating === "club" ? "clubs.list.newClubPrompt" : "clubs.list.newTeamPrompt";
 
   return (
     <div className="space-y-4">
-      {canEdit && (
-        <div className="flex flex-wrap items-center gap-2">
-          {/* The active kind carries btn-primary — the highlight follows the
-              open form instead of sitting on New club permanently. */}
-          <button
-            type="button"
-            className={`btn min-h-11 ${creating === "club" ? "btn-primary" : ""}`}
-            disabled={busy}
-            aria-expanded={creating === "club"}
-            onClick={() => startCreate("club")}
-          >
-            {msg("clubs.list.newClub")}
-          </button>
-          <button
-            type="button"
-            className={`btn min-h-11 ${creating === "team" ? "btn-primary" : ""}`}
-            disabled={busy}
-            aria-expanded={creating === "team"}
-            onClick={() => startCreate("team")}
-          >
-            {msg("clubs.list.newTeam")}
-          </button>
-          <Link href="/import" className="btn btn-ghost min-h-11">
-            {msg("directory.import")}
-          </Link>
-        </div>
-      )}
+      <ListHeader
+        title={msg("directory.tab.clubs")}
+        // Read out when it changes, so while there is a search it is what the search found.
+        count={
+          query.q === ""
+            ? msg("clubs.list.totals", { clubs: numberOf("clubs", totals.clubs), teams: numberOf("teams", totals.teams) })
+            : numberOf(ofClubs ? "clubs" : "teams", total)
+        }
+        // Importing takes the same rights as adding.
+        actions={
+          canEdit
+            ? [
+                { label: msg("directory.import"), href: "/import" },
+                { label: msg("clubs.list.newTeam"), testId: "new-team-open", onSelect: () => startCreate("team") },
+                { label: msg("clubs.list.newClub"), testId: "new-club-open", onSelect: () => startCreate("club") },
+              ]
+            : []
+        }
+      />
 
-      {canEdit && creating && (
-        <form className="card flex flex-wrap items-end gap-2 p-3" onSubmit={submitCreate}>
-          <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-slate-600">
-            {msg(promptKey)}
-            <input
-              className="input min-h-11 w-full"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              autoFocus
-              required
-              aria-label={msg(promptKey)}
-            />
-          </label>
-          <button type="submit" className="btn btn-primary min-h-11" disabled={busy || !draft.trim()}>
-            {msg("clubs.list.create")}
-          </button>
-          <button type="button" className="btn min-h-11" disabled={busy} onClick={() => setCreating(null)}>
-            {msg("clubs.list.cancel")}
-          </button>
-        </form>
-      )}
-
-      {paywall && <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />}
-      {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+      {!creating && refusal}
       {added && (
         <p
           role="status"
@@ -247,7 +216,7 @@ export function ClubsTeamsList({
       )}
 
       {/* Nothing at all: there is nothing to choose from or to search. */}
-      {!nothingYet && <ClubsFilterBar orgSlug={orgSlug} query={query} total={total} />}
+      {!nothingYet && <ClubsFilterBar orgSlug={orgSlug} query={query} totals={totals} />}
 
       {/* `scroll-mt`: clear of the sticky top bar. */}
       <section ref={listTop} className="card scroll-mt-20 overflow-hidden">
@@ -274,22 +243,33 @@ export function ClubsTeamsList({
           <RowsTable
             label={msg("clubs.list.show.clubs")}
             columns={[
-              [msg("clubs.col.club"), "w-1/2"],
-              [msg("clubs.list.col.teams"), "w-1/6"],
-              [msg("clubs.list.col.contact"), "w-1/3"],
+              [msg("clubs.col.club"), ""],
+              [msg("clubs.form.short"), "w-32"],
+              [msg("clubs.list.col.teams"), "w-24"],
+              [msg("clubs.hub.tab.members"), "w-24"],
+              [msg("clubs.list.col.contact"), "w-1/4"],
             ]}
           >
             {clubs.map((club) => (
               <tr key={club.id} className={ROW}>
                 <td className={FIRST}>
-                  <Link href={routes.directoryClub(orgSlug, club.id)} className={NAME}>
-                    {nameOf(club)}
-                  </Link>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Crest src={crestOf(club)} name={club.name} />
+                    <span className="block min-w-0 flex-1">
+                      <Link href={routes.directoryClub(orgSlug, club.id)} className={NAME}>
+                        <span className="min-w-0">{club.name}</span>
+                      </Link>
+                      <span className="block text-xs tabular-nums text-slate-500 md:hidden">
+                        {numberOf("teams", club.team_count)}
+                        {club.contact && ` · ${club.contact}`}
+                      </span>
+                    </span>
+                  </span>
                 </td>
-                <td className={CELL}>
-                  <Count n={club.team_count} words={plural("clubs.list.count.teams", club.team_count)} />
-                </td>
-                <td className={club.primary_contact ? CELL : "max-sm:hidden"}>{club.primary_contact ?? "—"}</td>
+                <td className="[overflow-wrap:anywhere] max-md:hidden">{club.short_name ?? "—"}</td>
+                <td className="tabular-nums max-md:hidden">{club.team_count.toLocaleString(locale)}</td>
+                <td className="tabular-nums max-md:hidden">{club.member_count.toLocaleString(locale)}</td>
+                <td className="[overflow-wrap:anywhere] max-md:hidden">{club.contact ?? "—"}</td>
               </tr>
             ))}
           </RowsTable>
@@ -305,11 +285,17 @@ export function ClubsTeamsList({
             {teams.map((team) => (
               <tr key={team.id} className={ROW}>
                 <td className={FIRST}>
-                  <Link href={routes.directoryTeam(orgSlug, team.id)} className={NAME}>
-                    {nameOf(team)}
-                  </Link>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Crest src={crestOf(team)} name={team.name} />
+                    <Link href={routes.directoryTeam(orgSlug, team.id)} className={NAME}>
+                      <span className="min-w-0">
+                        {team.name}
+                        {team.short_name && <span className="text-xs font-normal text-slate-500"> ({team.short_name})</span>}
+                      </span>
+                    </Link>
+                  </span>
                 </td>
-                <td className={CELL}>
+                <td className={`${CELL} max-md:pl-[2.625rem]`}>
                   {team.club ? (
                     <Link
                       href={routes.directoryClub(orgSlug, team.club.id, "teams")}
@@ -342,7 +328,9 @@ export function ClubsTeamsList({
                   )}
                 </td>
                 <td className={CELL}>
-                  <Count n={team.squad_count} words={plural("persons.count", team.squad_count)} />
+                  {/* Under its heading, a number; on a phone, where there is no heading, the number in words. */}
+                  <span className="tabular-nums max-md:hidden">{team.squad_count.toLocaleString(locale)}</span>
+                  <span className="text-xs text-slate-500 md:hidden">{plural("persons.count", team.squad_count, { count: team.squad_count.toLocaleString(locale) })}</span>
                 </td>
               </tr>
             ))}
@@ -358,6 +346,32 @@ export function ClubsTeamsList({
           onPaged={onPaged}
         />
       </section>
+
+      {creating && (
+        <Modal
+          title={msg(creating === "club" ? "clubs.list.newClub" : "clubs.list.newTeam")}
+          closeLabel={msg("persons.page.close")}
+          closeSize="lg"
+          onClose={closeCreate}
+        >
+          <form data-testid="new-club-team" className="space-y-4" onSubmit={submitCreate}>
+            {creating === "club" && <p>{msg("directory.clubs.desc")}</p>}
+            {refusal}
+            <label className="flex flex-col gap-1">
+              {msg(promptKey)}
+              <input className="input min-h-11 w-full" value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus required />
+            </label>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={closeCreate}>
+                {msg("clubs.list.cancel")}
+              </button>
+              <button type="submit" className="btn btn-primary min-h-11" disabled={busy || !draft.trim()}>
+                {msg("clubs.list.create")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }
