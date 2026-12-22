@@ -216,6 +216,7 @@ test("consent, an invite and a rename on the second page of a search stay there,
 
   await row(page, nameAt(128)).getByRole("button", { name: "Invite to claim…" }).click();
   const invite = page.getByRole("dialog", { name: `Invite ${nameAt(128)} to claim their profile` });
+  await expect(invite.getByRole("heading"), "the row's actions are aligned right; its dialog is not").toHaveCSS("text-align", "left");
   await invite.getByLabel("Their email").fill(`delivered+players-list-${Date.now()}@resend.dev`);
   await invite.getByRole("button", { name: "Send invite" }).click();
   await invite.getByRole("button", { name: "Done" }).click();

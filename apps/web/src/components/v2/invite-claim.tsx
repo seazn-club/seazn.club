@@ -45,7 +45,7 @@ export function InviteClaim({ personId, personName, claimed, claimPending, size 
       setEmailSent(out.email_sent);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed");
+      setError(err instanceof Error ? err.message : msg("officials.failed"));
     } finally {
       setBusy(false);
     }
@@ -58,27 +58,33 @@ export function InviteClaim({ personId, personName, claimed, claimPending, size 
       await fn();
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed");
+      setError(err instanceof Error ? err.message : msg("officials.failed"));
     } finally {
       setBusy(false);
     }
   }
 
-  const close = () => {
-    setModal(false);
+  // Opened and closed clean: neither the last invite's link nor the row's own error belongs to the next one.
+  const show = (open: boolean) => {
+    setModal(open);
     setLink(null);
     setEmail("");
     setCopied(false);
     setError(null);
   };
+  // An invite on its way cannot be called back, and its link is shown once: the dialog stays until it answers.
+  const close = () => {
+    if (!busy) show(false);
+  };
 
   const button = `btn btn-ghost ${size === "page" ? "min-h-11" : "px-2 py-1 text-xs"}`;
 
   // State chips live in the table's Account column — this component renders
-  // only the verbs.
+  // only the verbs. `text-left` is for the dialogs: a list row's actions are
+  // aligned right, and a dialog's title would follow them.
   if (claimed) {
     return (
-      <span className="inline-flex items-center gap-2">
+      <span className="inline-flex items-center gap-2 text-left">
         <button
           type="button"
           disabled={busy}
@@ -109,7 +115,7 @@ export function InviteClaim({ personId, personName, claimed, claimPending, size 
   }
 
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex items-center gap-2 text-left">
       {claimPending && !modal ? (
         <button
           type="button"
@@ -127,7 +133,7 @@ export function InviteClaim({ personId, personName, claimed, claimPending, size 
         <button
           type="button"
           disabled={busy}
-          onClick={() => setModal(true)}
+          onClick={() => show(true)}
           title={msg("claim.invite.tip")}
           className={`${button} text-purple-700`}
         >
@@ -138,7 +144,7 @@ export function InviteClaim({ personId, personName, claimed, claimPending, size 
 
       {modal && (
         <Modal title={msg("claim.invite.title", { name: personName })} closeLabel={msg("persons.page.close")} closeSize="lg" onClose={close}>
-          <div className="space-y-3 text-left">
+          <div className="space-y-3">
             {link ? (
               <>
                 {emailSent ? (
@@ -174,14 +180,14 @@ export function InviteClaim({ personId, personName, claimed, claimPending, size 
                           setCopied(true);
                         }}
                       >
-                        {copied ? "Copied" : "Copy"}
+                        {copied ? msg("officials.copied") : msg("officials.copy")}
                       </button>
                     </div>
                   </>
                 )}
                 <p className="text-[11px] text-slate-400">{msg("claim.invite.linkNote")}</p>
                 <button type="button" onClick={close} className="btn btn-primary min-h-11 w-full text-xs">
-                  Done
+                  {msg("officials.done")}
                 </button>
               </>
             ) : (
