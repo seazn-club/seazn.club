@@ -863,11 +863,6 @@ export function courtScorerAttention(court: Pick<MatchDayCourt, "state" | "curre
   return court.state === "playing" ? (court.current?.scorer_attention ?? null) : null;
 }
 
-/** The `sessionStorage` item that remembers whether the organiser Hid a court's Remote scoring panel (E2 item 6): one per court
- *  (`memoryKey` is the court's id; a match on no court uses its own), so the choice survives a poll and the next match on the
- *  court, and one court's choice never moves another's. */
-export const scorerMemoryKey = (memoryKey: string): string => `seazn.matchDay.scorer.${memoryKey}`;
-
 /** What a playing court's preview plays (§6.2 "Playing, stream live"): a YouTube video as the public page's replay player plays it, or
  *  the match's Seazn live, which the preview's island reads from the organiser's own video route (so it carries no address). */
 export type StreamPreview = { kind: "youtube"; part: PublicReplayPart } | { kind: "seazn" };

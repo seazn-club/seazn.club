@@ -469,7 +469,8 @@ describe("focused court: called, free, in use elsewhere", () => {
     // Only the phone's back control may be a button here.
     const buttons = html.match(/<button[^>]*>/g) ?? [];
     expect(buttons.every((b) => b.includes('data-testid="md-back"'))).toBe(true);
-    expect(html).not.toContain(t(dict, "matchDay.stream.connect"));
+    // No way to stream it either: "Stream this court" lives in Court tools, which an in-use court does not offer.
+    expect(html).not.toContain('data-testid="md-cs-link"');
   });
 });
 
