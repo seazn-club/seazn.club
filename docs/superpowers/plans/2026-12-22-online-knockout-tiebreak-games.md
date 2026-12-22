@@ -244,9 +244,9 @@ expect(lastView().status).toBe("live");
 
 | Question | If yes | If no | Answer |
 |---|---|---|---|
-| Does the camera rejoin with the token in hand (real vendor)? | Task 10 as written | Token spent: Task 6 mints a new one in the press answer. Rejoin not possible at all: Task 10 keeps the camera on (`cameraEnds` false) from the draw until a result stands, the spec's fallback | |
-| Is a rematch adopted as our extra game after a lost create? | Task 6 also sends `rules=noRematch` on extra games, and on main games when the clock is 5+3 or 3+2 | History check in Task 6 is enough | |
-| Does our room show a rematch? | Stop and report: the spec says it must be ignored | Nothing to do | |
+| Does the camera rejoin with the token in hand (real vendor)? | Task 10 as written | Token spent: Task 6 mints a new one in the press answer. Rejoin not possible at all: Task 10 keeps the camera on (`cameraEnds` false) from the draw until a result stands, the spec's fallback | YES. Staging RealtimeKit, 2026-12-22: left, then rejoined with the same token after 5 s, 1 min and 5 min; the arbiter saw moving video each time |
+| Is a rematch adopted as our extra game after a lost create? | Task 6 also sends `rules=noRematch` on extra games, and on main games when the clock is 5+3 or 3+2 | History check in Task 6 is enough | YES with the colours swapped (fixture server, 2026-12-22). `noRematch` is documented for our endpoint; send it on extra games and on 5+3 or 3+2 main games |
+| Does our room show a rematch? | Stop and report: the spec says it must be ignored | Nothing to do | NO (fixture server, 2026-12-22) |
 
 ### Task 2: The data, and "the current game" in one place
 
