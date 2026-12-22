@@ -110,8 +110,11 @@ describe("the rows", () => {
     const html = render({ clubs: [RIVERSIDE], teams: [] }) + render({ teams: [U12, CASUALS], query: { show: "teams" } });
     expect(html.match(/Riverside U12/g)).toHaveLength(1);
     const pressed = [...html.matchAll(/<(?:a|button|select|input) [^>]*class="([^"]*)"/g)].map(([tag, cls]) => [tag, cls!.split(/\s+/)] as const);
-    for (const [tag, cls] of pressed) expect(cls.some((c) => ["min-h-11", "h-11", "py-3"].includes(c)), tag).toBe(true);
+    for (const [tag, cls] of pressed) expect(cls.some((c) => ["min-h-11", "h-11", "min-h-[44px]"].includes(c)), tag).toBe(true);
     expect(pressed.length).toBeGreaterThan(12);
+    // The club's name reaches over the line below it, which is drawn later and would take the press.
+    const club = [...html.matchAll(/<a ([^>]*)>/g)].map(([, attrs]) => attrs!).find((attrs) => attrs.includes(`href="${BASE}/c-1"`));
+    expect(club).toMatch(/class="relative /);
   });
 });
 

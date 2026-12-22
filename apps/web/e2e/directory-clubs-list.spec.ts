@@ -4,7 +4,7 @@
 // Expected places come from the seeded names, which are numbered in list order. Sport: not applicable, a team here belongs to no sport.
 import { expect, test, type Page } from "@playwright/test";
 import { directoryPath, expectNoHorizontalScroll, failOnNativeDialog, withDb } from "./helpers";
-import { dismissConsent, freshOrg, stamp, waitForHydration } from "./directory-kit";
+import { dismissConsent, expectPressedToTheEdges, freshOrg, stamp, waitForHydration } from "./directory-kit";
 import { uiEn } from "./entrant-rename-kit";
 import { LIST_PER_PAGE } from "../src/lib/paged-list";
 
@@ -189,6 +189,7 @@ test("the lists hold at three widths, with 44px to press", async ({ page }) => {
       await expect(row(page, show, last), "one copy of a row at every width").toHaveCount(1);
       await expect(row(page, show, last)).toBeVisible();
       await expectNoHorizontalScroll(page);
+      await expectPressedToTheEdges(table(page, show).locator("a:visible"), `${show} at ${width}`);
       const pressed = await page.locator("main").locator('nav[aria-label] a:visible, table a:visible, button:visible, select:visible, input:visible, a[href="/import"]:visible').all();
       expect(pressed.length).toBeGreaterThan(6);
       for (const el of pressed) {

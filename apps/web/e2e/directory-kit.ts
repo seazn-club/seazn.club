@@ -77,6 +77,23 @@ export async function chooseAction(row: Page | Locator, testId: string, item: st
   await row.getByTestId(`${testId}-item-${item}`).click();
 }
 
+/**
+ * A press just inside the top or the bottom edge of every one of `links` finds that link. A box says where a link is laid out, not that
+ * nothing lies over it: a line drawn later takes the press and leaves the box 44px.
+ */
+export async function expectPressedToTheEdges(links: Locator, where: string): Promise<void> {
+  const asked = await links.evaluateAll((els) =>
+    els.map((el) => {
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+      const { left, width, top, bottom } = el.getBoundingClientRect();
+      const found = [top + 1, bottom - 1].map((y) => el.contains(document.elementFromPoint(left + width / 2, y)));
+      return { link: el.textContent, top: found[0], bottom: found[1] };
+    }),
+  );
+  expect(asked.length, `${where}: links to press`).toBeGreaterThan(0);
+  expect(asked.filter((link) => !link.top || !link.bottom), where).toEqual([]);
+}
+
 /** An official in the Directory's list. */
 export const officialRow = (page: Page, name: string): Locator =>
   page.getByTestId("official-row").filter({ has: page.getByText(name, { exact: true }) });

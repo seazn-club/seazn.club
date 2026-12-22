@@ -118,7 +118,8 @@ describe("a player's name in the list", () => {
     expect(linksOf(html).filter(([name]) => name!.startsWith("Player "))).toEqual([["Player 1", at("p-1")], ["Player 2", at("p-2")]]);
     const classes = [...html.matchAll(/<a ([^>]*href="[^"]*players\/p-[^>]*)>/g)].map(([, attrs]) => attrs!.match(/class="([^"]*)"/)![1]!.split(/\s+/));
     expect(classes).toHaveLength(2);
-    for (const cls of classes) expect(cls, "44px to press").toEqual(expect.arrayContaining(["min-h-11", "min-w-11"]));
+    // `relative`: above the record on the next line, which it reaches over and which is drawn later.
+    for (const cls of classes) expect(cls, "44px to press").toEqual(expect.arrayContaining(["min-h-11", "min-w-11", "relative"]));
   });
 });
 

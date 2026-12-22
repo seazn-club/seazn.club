@@ -8,7 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, failOnNativeDialog, withDb, directoryPath } from "./helpers";
-import { dismissConsent, freshOrg, waitForHydration } from "./directory-kit";
+import { dismissConsent, expectPressedToTheEdges, freshOrg, waitForHydration } from "./directory-kit";
 import { uiEn } from "./entrant-rename-kit";
 import { createNewPlayer } from "./support/new-player";
 import { LIST_PER_PAGE } from "../src/lib/paged-list";
@@ -326,6 +326,7 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
     const chip = first.getByText(uiEn["persons.account.invited"]!, { exact: true });
     expect((await chip.boundingBox())!.height, `the invite chip is one line at ${width}`).toBeLessThan(28);
     await shot(page, "list", width);
+    await expectPressedToTheEdges(table(page).locator("a:visible"), `players at ${width}`);
 
     await page.goto(`${players}?q=${encodeURIComponent("okafr")}&added=30`);
     const none = page.getByTestId("players-no-match");

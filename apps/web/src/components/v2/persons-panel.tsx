@@ -70,10 +70,11 @@ function PlayerRow({ person: p, href, storageBase }: { person: Person; href: str
             <Avatar name={p.full_name} src={p.photo_path && `${storageBase}/${p.photo_path}`} size={32} />
           </span>
           <span className="block min-w-0 flex-1">
-            {/* 44px to press, the name line of layout: the negative margin keeps the row as tall as its two lines. */}
+            {/* 44px to press on a 20px line; the margin takes the padding back, so the row is as tall as its two lines. `relative`: over the
+                record below, not under it. More of it below than above: the row can be the first of the card, which cuts off what is higher. */}
             <Link
               href={href}
-              className="-my-3 flex min-h-11 w-fit min-w-11 max-w-full items-center rounded-md text-sm font-medium text-slate-800 hover:text-purple-700 hover:underline"
+              className="relative -mb-3.5 -mt-2.5 flex min-h-11 w-fit min-w-11 max-w-full rounded-md pb-3.5 pt-2.5 text-sm font-medium text-slate-800 hover:text-purple-700 hover:underline"
             >
               <span className="block truncate">{p.full_name}</span>
             </Link>

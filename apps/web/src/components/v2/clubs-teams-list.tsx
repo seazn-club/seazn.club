@@ -56,7 +56,10 @@ const ROW = "max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max
 const FIRST = "max-md:block max-md:w-full max-md:p-0 [overflow-wrap:anywhere]";
 const CELL = "max-md:block max-md:min-w-0 max-md:p-0 [overflow-wrap:anywhere]";
 /** 44px to press on one 20px line, and the margin takes the padding back, so a row is as tall as its text however many lines a name takes. */
-const NAME = "-my-3 flex w-fit min-w-11 max-w-full py-3 font-medium text-slate-800 hover:text-purple-700 hover:underline";
+const NAME = "flex min-h-11 w-fit min-w-11 max-w-full font-medium text-slate-800 hover:text-purple-700 hover:underline";
+const TEAM_NAME = `-my-3 py-3 ${NAME}`;
+/** Over the line below it, not under it, and no higher than the row, which on a phone can be the first of the card. */
+const CLUB_NAME = `relative -mb-3.5 -mt-2.5 pb-3.5 pt-2.5 ${NAME}`;
 
 /** A club's or a team's badge, or its initials. */
 function Crest({ src, name }: { src: string | null; name: string }) {
@@ -256,7 +259,7 @@ export function ClubsTeamsList({
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Crest src={crestOf(club)} name={club.name} />
                     <span className="block min-w-0 flex-1">
-                      <Link href={routes.directoryClub(orgSlug, club.id)} className={NAME}>
+                      <Link href={routes.directoryClub(orgSlug, club.id)} className={CLUB_NAME}>
                         <span className="min-w-0">{club.name}</span>
                       </Link>
                       <span className="block text-xs tabular-nums text-slate-500 md:hidden">
@@ -287,7 +290,7 @@ export function ClubsTeamsList({
                 <td className={FIRST}>
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Crest src={crestOf(team)} name={team.name} />
-                    <Link href={routes.directoryTeam(orgSlug, team.id)} className={NAME}>
+                    <Link href={routes.directoryTeam(orgSlug, team.id)} className={TEAM_NAME}>
                       <span className="min-w-0">
                         {team.name}
                         {team.short_name && <span className="text-xs font-normal text-slate-500"> ({team.short_name})</span>}
