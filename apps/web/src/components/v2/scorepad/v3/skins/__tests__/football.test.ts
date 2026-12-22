@@ -34,6 +34,7 @@ import { dedicatedEventTypes, squadStateOf, stampFor } from "../../pad-host";
 import { initClock, startClock } from "../../clock";
 import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
 import type { GuidedSheetSpec, PadHostView, TileSpec } from "../../types";
+import { sideWordsFrom, withSideWords } from "../../side-words";
 import { cricketSkinV3, buildScorebug as buildCricketScorebug } from "../cricket";
 import { buildScorebug as buildTennisScorebug } from "../tennis";
 // R3.5 — the wave's own lesson (`_INDEX.md`: "a mirror agrees with itself"):
@@ -1665,15 +1666,32 @@ function detail(eventType: string, payload: Record<string, unknown>): string | u
 
 describe("footballDetail", () => {
   it("names the scorer, the assist and the flags for a goal", () => {
-    expect(detail("football.goal", { by: "home-1", scorer: "h1" })).toBe("Home One");
+    expect(detail("football.goal", { by: "home-1", scorer: "h1" })).toBe("scorepad.attribution.home · Home One");
     expect(detail("football.goal", { by: "home-1", scorer: "h1", assist: "h2" })).toContain("Home One");
     expect(detail("football.goal", { by: "home-1", scorer: "h1", assist: "h2" })).toContain("Home Two");
     expect(detail("football.goal", { by: "home-1", ownGoal: true })).toContain("pad.football.ribbon.goal.ownGoal");
     expect(detail("football.goal", { by: "home-1", penalty: true })).toContain("pad.football.ribbon.goal.penalty");
   });
 
-  it("returns undefined for a goal with nothing to add, leaving the static caption untouched", () => {
-    expect(detail("football.goal", { by: "home-1" })).toBeUndefined();
+  // P2 #195: "Goal recorded" did not say which team scored. The side comes first, through the side word every skin says
+  // a side with (G9 #110 turns it into the side's name); an own goal counts for the OTHER side (the engine credits
+  // `opponent(by)`), so that is the side named.
+  it("P2 #195: a goal names the side it counts for, even with nothing else to add", () => {
+    expect(detail("football.goal", { by: "home-1" })).toBe("scorepad.attribution.home");
+    expect(detail("football.goal", { by: "away-1" })).toBe("scorepad.attribution.away");
+    expect(detail("football.goal", { by: "home-1", ownGoal: true })).toBe(
+      "scorepad.attribution.away · pad.football.ribbon.goal.ownGoal",
+    );
+  });
+
+  it("P2 #195: with the pad's side words the goal line says the team's NAME", () => {
+    const named = withSideWords(t, sideWordsFrom({ home: "TEST Red Lions", away: "Blue Hawks" }));
+    const line = footballDetail({ t: named, eventType: "football.goal", payload: { by: "home-1", scorer: "h1" }, personNames: NAMES, cfg: cfg(), state: state() });
+    expect(line).toBe("TEST Red Lions · Home One");
+  });
+
+  it("a goal whose side cannot be resolved (a foreign entrant) names no side rather than a raw id", () => {
+    expect(detail("football.goal", { by: "someone-else", scorer: "h1" })).toBe("Home One");
   });
 
   it("names the colour and the player for a card — second_yellow's copy already exists, none was minted", () => {

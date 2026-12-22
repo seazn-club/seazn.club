@@ -29,6 +29,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { isOneSidedAwardBye } from "@/lib/fixture-bye";
 import { isSwissBoardSeated, latestSeatedSwissRound } from "@/lib/swiss-shell";
+import { TOO_FEW_ENTRANTS_REASON } from "@/lib/stage-ready-refusal";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { pairKey, type Colour, type SwissHistory, type SwissStanding } from "@seazn/engine/scheduling";
 import { EngineError, type MatchOutcome } from "@seazn/engine/core";
@@ -639,7 +640,8 @@ for (const sport of SPORTS) {
       const e = err as EngineError;
       const today = await rosterRefusal(auth);
       expect({ message: e.message, dataKeys: Object.keys(e.data as object).sort() }, "today's refusal shape for under 2").toEqual(today);
-      expect(e.data, "naming the stage and the field it counted").toEqual({ stageId, entrants: field });
+      // P2 #314: the reason the organiser's reader maps to its sentence (lib/stage-ready-refusal.ts) rides with the count.
+      expect(e.data, "naming the stage and the field it counted").toEqual({ stageId, entrants: field, reason: TOO_FEW_ENTRANTS_REASON });
     };
 
     for (const kept of [1, 0]) {

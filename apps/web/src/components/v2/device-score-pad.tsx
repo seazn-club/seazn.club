@@ -987,7 +987,7 @@ export function DeviceScorePad({
             disabled={busy || padSyncing}
             onClick={() => send("core.void", { event_id: lastVoidable.id })}
             className="flex h-12 items-center justify-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-6 text-sm font-semibold text-amber-300 transition hover:border-amber-400/60 hover:bg-amber-500/20 active:scale-[0.98] disabled:opacity-50"
-            title={msg("score.voidLastTitle", { type: lastVoidable.type, seq: lastVoidable.seq })}
+            title={msg("score.voidLastTitle", { type: entryWords(lastVoidable, home, away, msg), seq: lastVoidable.seq })}
           >
             <span aria-hidden className="text-base leading-none">⟲</span>
             {msg(voidsScreenEntry ? "device.undoScreen" : "device.undoMine")}
@@ -1021,6 +1021,7 @@ export function DeviceScorePad({
           <ScoringErrorBoundary>
             <ScorePad
               fixtureId={fixture.id}
+              divisionId={scorePadV2.divisionId}
               sportKey={sport.key}
               moduleVersion={scorePadV2.moduleVersion}
               resolvedConfig={chromeRules?.cfg ?? scorePadV2.resolvedConfig}

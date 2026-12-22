@@ -66,10 +66,7 @@ export function ruleFormState(input: {
     if (declared.length > 0 && declared.every((e) => !ruleKeyApplies(facts[e]!, null, input.variantKey))) hidden.add(f.key);
   }
 
-  // The merged config the way Save sends it: the form's override laid over the base (a shallow assign - the door's own merge).
-  const effective: Record<string, unknown> = { ...input.base };
-  for (const [k, v] of Object.entries(buildRuleOverride(input.sportKey, input.values, input.base))) if (v !== undefined) effective[k] = v;
-  const parsed = sportModule.configSchema.safeParse(effective);
+  const parsed = sportModule.configSchema.safeParse(effectiveRuleCfg(input.sportKey, input.values, input.base));
   if (!parsed.success) return { ...NONE, hidden };
   const resolved = parsed.data as Record<string, unknown>;
 
@@ -83,6 +80,14 @@ export function ruleFormState(input: {
   }
 
   return { hidden, held, ...ruleProblemsOf(input.sportKey, resolved, hidden) };
+}
+
+/** The merged config the way Save sends it: the form's override laid over the base (a shallow assign - the door's own merge).
+ *  `ruleFormState` judges it; the Division rules strip's meaning line words it (P2 #339). */
+export function effectiveRuleCfg(sportKey: string, values: Record<string, string>, base: Record<string, unknown>): Record<string, unknown> {
+  const effective: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(buildRuleOverride(sportKey, values, base))) if (v !== undefined) effective[k] = v;
+  return effective;
 }
 
 /**

@@ -2906,6 +2906,8 @@
   "schedule.error.previousStageIncomplete": "{source} hasn't finished — the fixtures for {stage} are drawn once {source} completes.",
   "schedule.error.swissUnfinished": "Finish these matches before the next round can be drawn:",
   "schedule.error.swissUnfinishedAny": "Finish the current round before the next one can be drawn.",
+  "schedule.error.noStagesToStart": "This division has no stages yet, so there is nothing to start. On its Fixtures tab, pick its format with Format, under Division rules, then start it.",
+  "entrants.error.kindNotAllowed": "This division doesn't take {kind} entrants. Turn {kind} on under Entrant kinds at the top of this tab, or add the entrant as a kind the division takes.",
   "schedule.error.swissAbandonedRef": "round {round} board {board}",
   "schedule.error.swissAbandonedOne": "The next round can't be drawn yet: {boards} was abandoned without a result. Open that match and settle it first.",
   "schedule.error.swissAbandonedMany": "The next round can't be drawn yet: {boards} were abandoned without a result. Open those matches and settle them first.",

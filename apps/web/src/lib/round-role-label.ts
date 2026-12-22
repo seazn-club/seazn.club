@@ -9,7 +9,7 @@
 //
 // `@seazn/engine` has no bare root export (its package.json exports map is
 // subpaths only) — import from `@seazn/engine/competition`.
-import { roundRole, type RoundRole } from "@seazn/engine/competition";
+import { BRACKET_STAGE_KINDS, roundRole, type RoundRole } from "@seazn/engine/competition";
 import type { MessageKey } from "@/lib/messages";
 
 // No shared `Msg` type exists in this codebase (verified — every consumer
@@ -206,4 +206,44 @@ export function roundRoleFor(
     conditional: target.conditional,
     extKey,
   });
+}
+
+/** One match's bracket position, as a fixture row carries it (`FixtureRow`, `RunSheetFixture`, the page's own read). */
+export interface RoundRoleFixture {
+  round_no: number;
+  lane?: "WB" | "LB" | "GF" | null;
+  is_final?: boolean | null;
+  third_place?: boolean | null;
+  conditional?: boolean | null;
+  ext_key?: string | null;
+}
+
+/**
+ * P2 #8/#210: ONE match's round, as the organiser reads it on the match page's header and the run sheet's row. A bracket stage's
+ * match says its role - "Final", "Semi-finals", "Third place" - by its place among `stageFixtures` (every fixture of its stage), the
+ * same `roundRoleFor` + `roundRoleLabel` the stage card's bars read (`bracketRoundLabel`), with this match's own flags (the
+ * third-place match shares the final's round and is not called the final). Every other kind - and an unknown one - is "Round N".
+ */
+export function fixtureRoundLabel(
+  msg: Msg,
+  stageKind: string | null | undefined,
+  fixture: RoundRoleFixture,
+  stageFixtures: readonly Pick<RoundRoleFixture, "round_no" | "lane">[],
+): string {
+  if (stageKind == null || !BRACKET_STAGE_KINDS.has(stageKind)) return msg("schedule.round", { n: fixture.round_no });
+  return roundRoleLabel(
+    msg,
+    roundRoleFor(
+      stageFixtures.map((f) => ({ round_no: f.round_no, lane: f.lane ?? null })),
+      {
+        round_no: fixture.round_no,
+        lane: fixture.lane ?? null,
+        is_final: fixture.is_final === true,
+        third_place: fixture.third_place === true,
+        conditional: fixture.conditional === true,
+      },
+      stageKind,
+      fixture.ext_key ?? null,
+    ),
+  );
 }

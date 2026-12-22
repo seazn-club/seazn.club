@@ -166,6 +166,7 @@ export function RunSheetRow({
   matchDayHref,
   venueNoun = "court",
   inRound = false,
+  roundLabel,
   poolLabel,
   stageKind,
   showBoardNo = false,
@@ -229,6 +230,9 @@ export function RunSheetRow({
    *  does not: no "Round N" in its meta line, and an open match with no time says so in words ("No time yet") where the
    *  "Not yet scheduled" group used to say it for it. Absent = the row names its own round, as every other mount reads it. */
   inRound?: boolean;
+  /** P2 #8/#210: the match's round as its stage card's bar says it - a knockout's "Final", "Semi-finals" (`fixtureRoundLabel`, read by
+   *  the sheet, which holds the stage's fixtures). Absent = "Round N", as every round-numbered stage reads. */
+  roundLabel?: string;
   /** Match Day E1 fix round 3: the pool this match belongs to, in the viewer's words ("Group A"), for a group stage's card - which has ONE
    *  bar per round across its pools, so the row has to say which pool it is. Drawn as a small chip (a label, not a control: no tap
    *  floor owed). Absent = the match belongs to no pool the page can name: no chip. */
@@ -270,6 +274,7 @@ export function RunSheetRow({
   feedLabels?: Record<string, FeedLabelPair>;
 }) {
   const msg = useMsg();
+  const roundWord = roundLabel ?? msg("schedule.round", { n: fixture.round_no });
   // The non-throwing plural reader, like `useMsg`: the stages-panel suites render this row bare (no DictProvider).
   const plural = useMsgPlural();
   const router = useRouter();
@@ -333,7 +338,7 @@ export function RunSheetRow({
         data-row-action={action.kind}
         {...(notNeeded ? { "data-reset-form": "not_owed" } : {})}
       >
-        {inRound ? null : `${msg("schedule.round", { n: fixture.round_no })} · `}
+        {inRound ? null : `${roundWord} · `}
         {notNeeded ? msg("fixture.status.notNeeded") : msg("schedule.voidLine")}
       </li>
     );
@@ -365,7 +370,7 @@ export function RunSheetRow({
           );
     return (
       <li className="px-4 py-2 text-sm text-slate-500 italic" data-testid="run-sheet-bye">
-        {inRound ? null : `${msg("schedule.round", { n: fixture.round_no })} · `}
+        {inRound ? null : `${roundWord} · `}
         {`${name} · ${msg(byeWordKey(stageKind))}`}
       </li>
     );
@@ -523,7 +528,7 @@ export function RunSheetRow({
   const metaLine = [
     stageName ? stageName : null,
     courtLabel ? courtLabel : null,
-    inRound ? null : msg("schedule.round", { n: fixture.round_no }),
+    inRound ? null : roundWord,
     showBoardNo ? msg("arbiter.boardNo", { n: fixture.seq_in_round }) : null,
     noTimeYet ? msg("runsheet.noTimeYet") : null,
   ]

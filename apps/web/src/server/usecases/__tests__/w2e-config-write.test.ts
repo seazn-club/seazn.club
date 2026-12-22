@@ -203,6 +203,7 @@ describe.skipIf(!HAS_DB)("W2e write doors refuse a config below ruling 31's floo
       identity: { recordedBy: null, deviceLinkId: null },
       stageKind: pad.stageKind,
       rulesVersion: pad.rulesVersion,
+      divisionId: "div-1",
     });
     expect(boot, "fidelity.ts parses it: the pad renders").not.toBeNull();
     expect(boot!.resolvedConfig).toMatchObject({ setTo: 3 });

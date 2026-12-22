@@ -2906,6 +2906,8 @@
   "schedule.error.previousStageIncomplete": "{source} is nog niet afgerond — de wedstrijden van {stage} worden gegenereerd zodra {source} is afgerond.",
   "schedule.error.swissUnfinished": "Rond deze wedstrijden af voordat de volgende ronde kan worden geloot:",
   "schedule.error.swissUnfinishedAny": "Rond de huidige ronde af voordat de volgende kan worden geloot.",
+  "schedule.error.noStagesToStart": "Deze divisie heeft nog geen fases, dus er valt niets te starten. Kies op het tabblad Wedstrijden het formaat met Formaat, onder Divisieregels, en start de divisie daarna.",
+  "entrants.error.kindNotAllowed": "Deze divisie neemt geen deelnemers van het type {kind} aan. Zet {kind} aan bij Soorten deelnemer bovenaan dit tabblad, of voeg de deelnemer toe als een type dat de divisie aanneemt.",
   "schedule.error.swissAbandonedRef": "ronde {round} bord {board}",
   "schedule.error.swissAbandonedOne": "De volgende ronde kan nog niet worden geloot: {boards} is gestaakt zonder uitslag. Open die wedstrijd en regel hem eerst.",
   "schedule.error.swissAbandonedMany": "De volgende ronde kan nog niet worden geloot: {boards} zijn gestaakt zonder uitslag. Open die wedstrijden en regel ze eerst.",

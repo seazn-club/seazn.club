@@ -308,7 +308,7 @@ describe("the host wires the cap only for a quick match (the seam, read in the s
   const src = readFileSync(resolve(import.meta.dirname, "../pad-host.tsx"), "utf8");
   it("the ceiling is read only when the pad is a quick match's, and the band, the chip's rows and the strip all take it", () => {
     expect(src).toContain("() => padBandCeiling(props.quickMatch, props.module.key, spec),");
-    expect(src).toContain("const [band, onBandChange] = usePadBand(props.fixtureId, spec.fidelity, bandCeiling);");
+    expect(src).toContain("const [band, onBandChange] = usePadBand(props.fixtureId, spec.fidelity, bandCeiling, props.divisionId ?? null);");
     expect(src).toMatch(/<RecordingChip\s+activeBand=\{band\}\s+onBandChange=\{onBandChange\}\s+bands=\{bandsUpTo\(bandCeiling\)\}/);
     expect(src).toMatch(/bandCeiling === null \? raw : withoutPersonSlots\(raw\)/);
   });

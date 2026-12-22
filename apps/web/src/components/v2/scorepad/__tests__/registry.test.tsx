@@ -319,8 +319,10 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
 
   it("a sportKey resolvePad reports as v3 renders PadHostV3 with the resolved skin", () => {
     const onRulesChanged = () => {};
+    const onStateChange = () => {};
     const island = renderIsland(ScorePad, {
       fixtureId: "fx-1",
+      divisionId: "div-1",
       sportKey: "generic",
       moduleVersion: "1.0.0",
       resolvedConfig: genericConfig,
@@ -333,6 +335,7 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
       stageKind: "knockout",
       rulesVersion: 4,
       onRulesChanged,
+      onStateChange,
       canOrganise: false,
     });
     const output = hostOf(island.tree()[0]);
@@ -349,6 +352,10 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
     expect((output?.props as { entrantNames?: unknown }).entrantNames).toEqual({ home: "Riverside Chess Club", away: "Summit Knights" });
     expect((output?.props as { skin?: unknown }).skin).toBe(FAKE_V3_SKIN);
     expect((output?.props as { fixtureId?: unknown }).fixtureId).toBe("fx-1");
+    // P2 #15/#197: the division reaches the host, which opens a match at the division's latest band pick.
+    expect((output?.props as { divisionId?: unknown }).divisionId).toBe("div-1");
+    // P2 #194: the pad's own fold reaches the console's header through the host's onStateChange, by identity.
+    expect((output?.props as { onStateChange?: unknown }).onStateChange).toBe(onStateChange);
     expect((output?.props as { queueDbName?: unknown }).queueDbName).toBe("scorepad-fx-1");
     // Hall TV task 10 re-review: no prop, no scan.
     expect((output?.props as { screenScan?: unknown }).screenScan).toBeUndefined();

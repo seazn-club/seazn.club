@@ -5,6 +5,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { swissDrawSeed } from "@/lib/swiss-draw";
 import { HttpError } from "@/lib/errors";
+import { TOO_FEW_ENTRANTS_REASON } from "@/lib/stage-ready-refusal";
 import { knockoutRefusal } from "../knockout-refusal";
 import { doubleElimRefusal } from "../double-elim-refusal";
 import { swissRoundsNoticeOf, type SwissRoundsNotice } from "@/lib/swiss-rounds";
@@ -430,9 +431,12 @@ export async function generateStageFixturesTx(
   // entrants), and refuses fewer than 4 by name with the count (`americanoGen`) - so it is not answered here, where an empty or one-player
   // field got the generic sentence with no reason the organiser's copy could name.
   if (entrants.length < 2 && stage.kind !== "americano") {
+    // P2 #314: the reason rides with the count so the organiser reads it in their language with the next step
+    // (lib/stage-ready-refusal.ts), never this English.
     throw new EngineError("STAGE_NOT_READY", "need at least 2 active entrants to generate", {
       stageId,
       entrants: entrants.length,
+      reason: TOO_FEW_ENTRANTS_REASON,
     });
   }
 

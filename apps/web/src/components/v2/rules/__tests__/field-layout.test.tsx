@@ -4,8 +4,9 @@
 //     used to flip between "label left of the select" at 1280 and "label above" at 320, because a `w-full` select capped at 24rem left
 //     room for the label's text on its line;
 //   - a select is full width below `md` and capped at 20rem (`md:max-w-xs`) from `md` up, so a three-letter choice is not a 700px bar;
-//   - under the Variant select, ONE line says what the variant plays, worded by the public rules line's own describer
-//     (`describeMatchRules`) from the variant's declared preset - never a typed table of variant meanings.
+//   - under the Variant select, ONE line says what the division plays, worded by the public rules line's own describer
+//     (`describeMatchRules`) from the division's own config under the picked variant, with the grid's edits laid over it (P2 #339:
+//     it used to read the variant's preset alone, so a "Best of 1" pick still read "best of 3") - never a typed table of meanings.
 //
 // Static markup (node env, no DOM - AGENTS.md class 2): classes, order and words. The painted geometry (label above, 320px cap, full
 // width on a phone) is `mobile.spec.ts`'s "rules strip field layout" test. Every sweep runs the sport registry and counts what it
@@ -13,6 +14,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { builtinModules } from "@seazn/engine/sports";
 import type { AnySportModule, TableStageKind } from "@seazn/engine/sport";
 import { DictProvider } from "@/components/i18n/dict-provider";
@@ -20,6 +22,7 @@ import enUi from "@/dictionaries/en/ui.json";
 import enPublic from "@/dictionaries/en/public.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { rulesLineDict, rulesLineText } from "@/lib/rules-line";
+import { rulesFor } from "@/lib/match-rules";
 import { describeMatchRules } from "@/server/public-site/describe-rules";
 import { TiebreaksEditor } from "../tiebreaks-editor";
 import { PointsEditor, divisionPointsKeys, divisionPointsOf, hydrateDivisionPoints } from "../points-editor";
@@ -205,13 +208,14 @@ describe("Points and Tie-breaks panels", () => {
 });
 
 describe("What the variant plays: one line under the Variant select", () => {
-  it("every declared variant of every sport: the line is the public describer's words for that variant's preset, or absent when it has none", () => {
+  it("every declared variant of every sport: the line is the public describer's words for a division saved on that variant, or absent when it has none", () => {
     let swept = 0;
     let said = 0;
     for (const m of SPORTS) {
       for (const v of variantsOf(m)) {
-        const h = strip(m, { variantKey: v.key });
-        const clauses = describeMatchRules(m.key, m, v.config) ?? [];
+        const saved = cfgOf(m, v.key) as Record<string, unknown>;
+        const h = strip(m, { variantKey: v.key, divisionConfig: saved });
+        const clauses = describeMatchRules(m.key, m, saved) ?? [];
         const at = h.indexOf('data-testid="division-variant-meaning"');
         if (clauses.length === 0) {
           expect(at, `${m.key}/${v.key}: nothing to say, so no line`).toBe(-1);
@@ -234,8 +238,9 @@ describe("What the variant plays: one line under the Variant select", () => {
     const bwf = presets.bwf!;
     const short = presets.short!;
     expect([bwf.setTo, bwf.cap], "premise: the two presets disagree on both numbers").not.toEqual([short.setTo, short.cap]);
-    const lineOf = (variantKey: string, divisionConfig?: Record<string, unknown>) => {
-      const h = strip(badminton, { variantKey, ...(divisionConfig === undefined ? {} : { divisionConfig }) });
+    // A division saved on a variant stores that variant's numbers (as the create writes them): the line reads the division (P2 #339).
+    const lineOf = (variantKey: string, divisionConfig: Record<string, unknown> = cfgOf(badminton, variantKey) as Record<string, unknown>) => {
+      const h = strip(badminton, { variantKey, divisionConfig });
       const at = h.indexOf('data-testid="division-variant-meaning"');
       expect(at, `${variantKey}: drawn`).toBeGreaterThan(-1);
       return text(h.slice(h.lastIndexOf("<p", at), h.indexOf("</p>", at)));
@@ -245,8 +250,60 @@ describe("What the variant plays: one line under the Variant select", () => {
     expect(short1).toContain(String(short.cap));
     expect(short1, "the other variant's target is not said").not.toContain(String(bwf.setTo));
     expect(short1).not.toBe(lineOf("bwf"));
-    // THE VARIANT's meaning, not the division's own numbers: a division saved on `short` but overridden to 21 still says what `short` is.
-    expect(lineOf("short", { ...divisionCfg(badminton), setTo: bwf.setTo, cap: bwf.cap })).toBe(short1);
+    // P2 #339: THE DIVISION's own numbers, not the variant's: a division saved on `short` but overridden to 21 says 21.
+    const overridden = lineOf("short", { ...divisionCfg(badminton), setTo: bwf.setTo, cap: bwf.cap });
+    expect(overridden, "the division's own target").toContain(String(bwf.setTo));
+    expect(overridden).not.toBe(short1);
+  });
+
+  // P2 #339 (walkthrough: "the summary under Variant still said 'Best of 3' after I picked Best of 1"). Every sport whose grid has a
+  // best-of field: a division saved on its first variant with a different best-of says ITS best-of, in the describer's words for the
+  // division's config - and so differs from what the preset alone says.
+  it("#339 every sport with a best-of: a saved division whose best-of differs from its variant's says its own", () => {
+    let checked = 0;
+    for (const m of SPORTS) {
+      const v = variantsOf(m)[0];
+      // The grid's own field list (`rulesFor`), as the strip draws it.
+      if (v === undefined || !rulesFor(m.key).some((f) => f.edits.includes("bestOf"))) continue;
+      const base = cfgOf(m, v.key) as Record<string, unknown>;
+      // A best-of the sport takes that the describer words differently from the variant's own (the engine decides both).
+      const other = [1, 3, 5, 7]
+        .filter((n) => n !== base.bestOf)
+        .map((n) => ({ ...base, bestOf: n }))
+        .find((c) => m.configSchema.safeParse(c).success && JSON.stringify(describeMatchRules(m.key, m, c)) !== JSON.stringify(describeMatchRules(m.key, m, v.config)));
+      if (other === undefined) continue;
+      const h = strip(m, { variantKey: v.key, divisionConfig: other });
+      const at = h.indexOf('data-testid="division-variant-meaning"');
+      expect(at, `${m.key}: drawn`).toBeGreaterThan(-1);
+      const line = text(h.slice(h.lastIndexOf("<p", at), h.indexOf("</p>", at)));
+      expect(line, `${m.key}: the division's own best-of`).toBe(rulesLineText(RULE_DICT, describeMatchRules(m.key, m, other) ?? []).replace(/\s+/g, " "));
+      expect(line, `${m.key}: not the preset's`).not.toBe(rulesLineText(RULE_DICT, describeMatchRules(m.key, m, v.config) ?? []).replace(/\s+/g, " "));
+      checked++;
+    }
+    expect(checked, "sports with a best-of swept").toBeGreaterThanOrEqual(3);
+  });
+
+  it("#339 the editor: choosing Best of 1 in the grid re-words the line before any save", () => {
+    const badminton = SPORTS.find((m) => m.key === "badminton")!; // single-sport: the walkthrough's own case; the sweep above covers the rest
+    const saved = cfgOf(badminton, "bwf") as Record<string, unknown>;
+    const island = renderIsland(DivisionRulesStrip, {
+      viewerPlan: "pro", divisionId: ID, sportKey: "badminton", variantKey: "bwf", divisionConfig: saved, divisionTiebreakers: null,
+      tableKinds: ["league"], canEdit: true, ruleDict: RULE_DICT, variants: variantsOf(badminton), lockedFields: [], onlineChessOffered: false,
+      initialOpen: ["format"],
+    });
+    const line = () => {
+      const p = island.tree().find((e) => propsOf(e)["data-testid"] === "division-variant-meaning");
+      expect(p, "the line is drawn").toBeDefined();
+      return textOf(p!).replace(/\s+/g, " ").trim();
+    };
+    const before = line();
+    expect(saved.bestOf, "premise: the division plays more than one game").not.toBe(1);
+    const grid = island.tree().find((e) => propsOf(e).sportKey === "badminton" && propsOf(e).values !== undefined && typeof propsOf(e).onChange === "function");
+    expect(grid, "the rule grid is drawn").toBeDefined();
+    (propsOf(grid!).onChange as (next: Record<string, string>) => void)({ ...(propsOf(grid!).values as Record<string, string>), bestOf: "1" });
+    const after = line();
+    expect(after, "the line follows the pick").not.toBe(before);
+    expect(after).toBe(rulesLineText(RULE_DICT, describeMatchRules("badminton", badminton, { ...saved, bestOf: 1 }) ?? []).replace(/\s+/g, " ").trim());
   });
 
   it("the empty cases: a variant with no stored preset, and a page with no public dictionary, say nothing (and the picker is still there)", () => {

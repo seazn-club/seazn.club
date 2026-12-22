@@ -1,6 +1,7 @@
 import "server-only";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { DIVISION_NO_STAGES } from "@/lib/stage-ready-refusal";
 import { RECONCILING_BRACKET_KINDS } from "@/lib/bracket-reconcile";
 import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lock";
 import { byeLineSql, storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
@@ -296,7 +297,8 @@ export async function startDivision(
                                     or (f.home_entrant_id is null and f.away_entrant_id is null))))) as roster_drift
       from stages s where s.division_id = ${divisionId}
       order by s.seq limit 1`;
-    if (!firstStage) throw new HttpError(422, "division has no stages to start");
+    // P2 #314: a code, so the organiser reads it in their language with the next step (lib/stage-ready-refusal.ts).
+    if (!firstStage) throw new HttpError(422, "division has no stages to start", DIVISION_NO_STAGES);
     // W3 T11 (X-SW-16): a Swiss above its field's hard maximum is refused here, before Start's first write (the
     // quick-start Generate below runs in its own transaction). A withdrawal racing past this read is caught by the Pair's
     // own judgement (`swissGen`), which every Generate runs. An active division's Start is a no-op, never refused.

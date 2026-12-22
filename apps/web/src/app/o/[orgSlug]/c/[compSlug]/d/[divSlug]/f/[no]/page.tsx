@@ -65,6 +65,7 @@ import { lineupCatalogFor } from "@/server/usecases/lineup-catalog";
 import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
 import { doubleWalkoverRefused } from "@/lib/double-walkover-next-match";
 import { routes, searchOf } from "@/lib/routes";
+import { fixtureRoundLabelOf } from "@/server/usecases/fixture-round-label";
 
 /** A search param as `URLSearchParams.get` reads it: the first value of a repeated key. */
 const first = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
@@ -227,7 +228,7 @@ export default async function FixturePage({
   const locale = await resolveLocale();
   const ui = await getDictionary(locale, "ui");
   const organiserRules = offersMatchRules({ canEdit, frozen });
-  const [streamContext, openStreams, matchRules, formatLine] = await Promise.all([
+  const [streamContext, openStreams, matchRules, formatLine, roundLabel] = await Promise.all([
     loadStreamPanelContext({
       auth,
       competitionId: competition.id,
@@ -250,6 +251,9 @@ export default async function FixturePage({
           .then((dict) => fixtureFormatLines(auth, [id], dict))
           .then((lines) => lines.get(id) ?? null)
           .catch(() => null),
+    // P2 #8/#210: a bracket match's header says its round as the stage card's bar does ("Final"); null = "Round N". Like
+    // the format line above, a failing read costs only the label (the header falls back to "Round N"), never the page.
+    fixtureRoundLabelOf(auth, id, stageKind, (key, vars) => t(ui, key, vars)).catch(() => null),
   ]);
   const streamMode = fixtureStreamMode({
     canEdit,
@@ -317,6 +321,7 @@ export default async function FixturePage({
     identity: { recordedBy: auth.userId, deviceLinkId: null },
     stageKind,
     rulesVersion,
+    divisionId: fixture.division_id,
   });
 
   // Player self-check-in QR (PROMPT-53) — top of the match panel, and only BEFORE the match starts (owner feedback
@@ -384,6 +389,7 @@ export default async function FixturePage({
             venue_name: fixture.venue_name,
             court_name: fixture.court_name,
             round_no: fixture.round_no,
+            ...(roundLabel === null ? {} : { round_label: roundLabel }),
             home_slot_label: fixture.home_slot_label,
             away_slot_label: fixture.away_slot_label,
             home_unseated_name: homeUnseatedName,

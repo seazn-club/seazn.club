@@ -203,6 +203,12 @@ export function bandStorageKey(fixtureId: string): string {
   return `seazn.pad.band.${fixtureId}`;
 }
 
+/** P2 #15/#197 (owner walkthrough: "Remember it per division"): the division's latest pick on this device, the band a
+ *  match of that division opens at when it has no pick of its own. Cannot collide with a fixture's key (a uuid). */
+export function divisionBandStorageKey(divisionId: string): string {
+  return `seazn.pad.band.division.${divisionId}`;
+}
+
 /**
  * The band the pad opens at when the scorer has never picked one: the HIGHEST
  * band this sport's own `padSpec(cfg).fidelity` actually declares.
@@ -254,6 +260,7 @@ export function usePadBand(
   fixtureId: string,
   fidelity: PadSpec["fidelity"],
   ceiling: FidelityBand | null = null,
+  divisionId: string | null = null,
 ): [FidelityBand, (next: FidelityBand) => void] {
   // THE FIRST RENDER NEVER TOUCHES STORAGE (W1/Task 4 review, I-2). This used
   // to read `localStorage` in the `useState` initializer. `<ScorePad/>` SERVER
@@ -290,11 +297,16 @@ export function usePadBand(
   // would need its own ruling.
   const bandKey = bandStorageKey(fixtureId);
   const storedBand = useLocalStorageItem(bandKey);
+  // P2 #15/#197: a match with no pick of its own opens at its division's latest pick (`divisionBandStorageKey`).
+  const divisionKey = divisionId ? divisionBandStorageKey(divisionId) : null;
+  const divisionBand = useLocalStorageItem(divisionKey ?? bandKey);
   const [pickedBand, setPickedBand] = useState<{ key: string; band: FidelityBand } | null>(null);
   // Quick match (decision log 2026-11-13): a guest's pad never goes above its sport's ceiling, whatever this device
   // stored or the sport's default says (`capBand`; the chip offers no row above it either).
   const band = capBand(
-    pickedBand?.key === bandKey ? pickedBand.band : resolveInitialBand(storedBand, fidelity),
+    pickedBand?.key === bandKey
+      ? pickedBand.band
+      : resolveInitialBand(storedBand ?? (divisionKey === null ? null : divisionBand), fidelity),
     ceiling,
   );
   const onBandChange = useCallback(
@@ -303,8 +315,9 @@ export function usePadBand(
       // A pad whose band cannot be REMEMBERED still has to be a pad whose
       // band can be CHANGED — the pick above is already set.
       writeLocalStorageItem(bandKey, String(next));
+      if (divisionKey !== null) writeLocalStorageItem(divisionKey, String(next));
     },
-    [bandKey],
+    [bandKey, divisionKey],
   );
   return [band, onBandChange];
 }
@@ -2014,6 +2027,9 @@ export interface PadHostV3Props {
    *  forgotten producer is a tsc error, never a pad back on Home/Away. */
   sideWords: SideWords;
   fixtureId: string;
+  /** P2 #15/#197 — the fixture's division: a match with no band pick of its own opens at the division's latest
+   *  (`usePadBand`). Absent (a hand-built mount): the band is remembered per fixture only. */
+  divisionId?: string | null;
   lineups: LineupPair;
   identity: OwnIdentity;
   transport: PadTransport;
@@ -2071,7 +2087,8 @@ export interface PadHostV3Props {
    *  before choosing the v3 lane at all, so passing it explicitly keeps
    *  ONE place deciding which skin renders. */
   skin: SkinDefV3;
-  onStateChange?: (state: unknown, summary: unknown) => void;
+  /** The pad's fold, its summary, and the highest seq it knows (held and queued taps included) — see the report effect. */
+  onStateChange?: (state: unknown, summary: unknown, tip: number) => void;
   onEvents?: (events: readonly EventEnvelope[]) => void;
   /** Scorer sheets §4.5 — fired when the pipeline's latest refusal is one that
    *  ends this surface's rights on the fixture (`CHROME_TERMINAL_CODES`), so the
@@ -2210,10 +2227,14 @@ export function PadHostV3(props: PadHostV3Props) {
   // after a correction. Read below in place of `props.cfg`, so the board, the actions and the fold never disagree.
   const cfg = pipeline.cfg;
 
+  // P2 #194 (C1): reported with the fold, so the console can tell a pad that is ahead of its own server read (a held tap)
+  // from one that is behind it (a stream that died). The highest seq of every event the pad knows: its queued and held
+  // taps carry the seq they expect, and they come after the ledger in `events` but may expect a seq below its tip.
+  const padTip = useMemo(() => pipeline.events.reduce((tip, e) => Math.max(tip, e.seq), 0), [pipeline.events]);
   useEffect(() => {
-    props.onStateChange?.(pipeline.state, pipeline.summary);
+    props.onStateChange?.(pipeline.state, pipeline.summary, padTip);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pipeline.state, pipeline.summary]);
+  }, [pipeline.state, pipeline.summary, padTip]);
   useReportLedgerChanges(pipeline.events, props.onEvents);
   useEffect(() => {
     const terminal = terminalRefusalOf(pipeline.lastRejection);
@@ -2243,7 +2264,7 @@ export function PadHostV3(props: PadHostV3Props) {
     () => padBandCeiling(props.quickMatch, props.module.key, spec),
     [props.quickMatch, props.module.key, spec],
   );
-  const [band, onBandChange] = usePadBand(props.fixtureId, spec.fidelity, bandCeiling);
+  const [band, onBandChange] = usePadBand(props.fixtureId, spec.fidelity, bandCeiling, props.divisionId ?? null);
   // Quick match: the guest's pad draws its tiles, its scorebug, its refusals and its chip's counts with the capped skin
   // (`quickMatchSkin`). A court screen's scan draws its sheets with no ending (`screenScanSkin`). Every other skin call below
   // reads `props.skin`, which neither adapter changes.

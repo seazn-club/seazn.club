@@ -37,7 +37,9 @@ Change it whenever you like. It applies straight away.
 
 The level you pick applies to your own screen. Another scorer, or a [device link](/help/scoring/device-links) at the other end of the court, can be on a different level at the same time.
 
-A match you have never picked a level for opens at the finest level its sport has. For some sports that is **Key moments** (generic, carrom and chess), because they have nothing finer.
+Your screen remembers the level you last picked in each division. A match you have never picked a level for opens at that level, so you pick once and every match of the division follows. A level you pick on one match stays with that match, and becomes the one the division's next match opens at.
+
+With no pick in the division yet, a match opens at the finest level its sport has. For some sports that is **Key moments** (generic, carrom and chess), because they have nothing finer.
 
 ## Common questions
 

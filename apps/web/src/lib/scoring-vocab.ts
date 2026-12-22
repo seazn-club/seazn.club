@@ -1640,9 +1640,9 @@ export function renderDecidedOutcome(
  * this function has no engine import and no opinion on any one sport's
  * `detail` shape, so the two numbers arrive already resolved.
  *
- * Returns null for anything this task was not asked to describe (`draw`,
- * `no_result`, or no outcome at all) — callers render nothing rather than
- * invent copy nobody specified.
+ * Returns null for anything this task was not asked to describe
+ * (`no_result`, or no outcome at all) — callers render nothing rather than
+ * invent copy nobody specified. A `draw` reads "Draw" (P2 #196).
  *
  * R3.5/Task O: now a thin composition of `decidedOutcomeTemplates` +
  * `renderDecidedOutcome` above, kept so every existing server-side caller
@@ -1659,6 +1659,9 @@ export function decidedOutcomeText(
   /** See `renderDecidedOutcome` — W2a's chess tie-break score. */
   tiebreakScore?: string | null,
 ): string | null {
+  // P2 #196: a decided draw says so ("Draw"), in the run sheet's own word (`outcomeText`), on the console, the hub and
+  // the share text. Not in `renderDecidedOutcome`: the overlay words a draw itself ("Match drawn", no context line).
+  if (outcome?.kind === "draw") return m("schedule.outcome.draw");
   return renderDecidedOutcome(outcome, entrantNames, decidedOutcomeTemplates(m, sportKey), shootoutScore, tiebreakScore);
 }
 

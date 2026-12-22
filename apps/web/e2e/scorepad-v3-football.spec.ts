@@ -201,6 +201,36 @@ test("football v3: the goal dock narrows to the scoring side, and every chip rea
   });
 });
 
+// P2 #194: while a goal waits out its hold, the match page's header score follows the pad's, not the server's (which has no
+// goal yet). P2 #195: the console's list of entries names the team the goal counts for.
+test("football v3: the header score moves with the pad during the hold, and the goal line names the team", async ({ page }) => {
+  test.setTimeout(120_000);
+  const fx = await seedRosteredFixture(page.request, {
+    label: `V3 FB Head ${TAG}`,
+    sportKey: "football",
+    variantKey: "11-a-side",
+    home: [{ fullName: `V3 FBH Scorer ${TAG}`, positionKey: "FW" }],
+    away: [{ fullName: `V3 FBH Away ${TAG}`, positionKey: "GK" }],
+  });
+  await openLiveConsole(page, fx);
+  const header = page.locator("header.card p.font-mono").first();
+  await expect(header).toBeVisible();
+  const before = (await header.innerText()).trim();
+
+  await v3Tile(page, "goal-home").click();
+  await expect(v3Dock(page)).toBeVisible({ timeout: 10_000 });
+  await expect(header, "the held goal is on the header at once").not.toHaveText(before, { timeout: 2_000 });
+  const held = (await header.innerText()).trim();
+  expect(await countOf(page.request, fx.fixtureId, "football.goal"), "premise: the server has no goal yet").toBe(0);
+
+  await sendHeldNow(page);
+  await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.goal"), { timeout: 20_000 }).toBe(1);
+  await expect(header, "the server's score, once it has the goal, is the one the header already showed").toHaveText(held);
+
+  const row = page.locator('[data-role="v3-activity"] [data-role="v3-activity-row"]').first();
+  await expect(row).toContainText(`Home V3 FB Head ${TAG}`);
+});
+
 // ---------------------------------------------------------------------------
 // Cards — three colours, second_yellow its own, and the band-2 offence step
 // ---------------------------------------------------------------------------

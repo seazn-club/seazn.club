@@ -29,6 +29,7 @@ import {
   assertOneOf,
 } from "../http";
 import { CreateDivision, CreateStages, ReplaceStages } from "../schemas";
+import { TOO_FEW_ENTRANTS_REASON } from "@/lib/stage-ready-refusal";
 
 // Only `captureException` is used by the kernel; the spy is what proves a 422
 // does not page anyone.
@@ -535,6 +536,17 @@ describe("v1 envelope", () => {
       throw new EngineError("INVALID_EVENT", "m", { reason: DIVISION_GATE_REASON.notStarted });
     });
     expect((await body(other)).error).toEqual({ code: "INVALID_EVENT", message: "m" });
+  });
+
+  // P2 #314: fewer than 2 active entrants to draw (generate-tx.ts, swiss-gen.ts) - the reason and the count reach the JSON body, so the
+  // organiser reads it in their language (lib/stage-ready-refusal.ts), never the English `message`.
+  it("STAGE_NOT_READY reason=too_few_entrants forwards the reason and the count (P2 #314)", async () => {
+    const res = await v1(async () => {
+      throw new EngineError("STAGE_NOT_READY", "need at least 2 active entrants to generate", { stageId: "s9", entrants: 1, reason: TOO_FEW_ENTRANTS_REASON });
+    });
+    expect(res.status).toBe(422);
+    const json = await body(res);
+    expect(json.error).toEqual({ code: "STAGE_NOT_READY", message: "need at least 2 active entrants to generate", reason: TOO_FEW_ENTRANTS_REASON, entrants: 1 });
   });
 
   // The empty case of the block above: every OTHER STAGE_NOT_READY (Swiss

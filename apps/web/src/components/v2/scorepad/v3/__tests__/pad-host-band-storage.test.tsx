@@ -69,7 +69,7 @@ describe("usePadBand — the Recording band remembered per device", () => {
     // under the node harness, old code and new alike), so the wiring is pinned
     // here and driven for real by e2e/scoring-free.spec.ts's hydration test.
     const src = readFileSync(resolve(__dirname, "../pad-host.tsx"), "utf8");
-    expect(src).toContain("const [band, onBandChange] = usePadBand(props.fixtureId, spec.fidelity, bandCeiling);");
+    expect(src).toContain("const [band, onBandChange] = usePadBand(props.fixtureId, spec.fidelity, bandCeiling, props.divisionId ?? null);");
     expect(src).toMatch(/<RecordingChip\s+activeBand=\{band\}\s+onBandChange=\{onBandChange\}/);
   });
 
@@ -114,6 +114,28 @@ describe("usePadBand — the Recording band remembered per device", () => {
     pick(island, 2);
     expect(bandOf(island), "a pick above the ceiling, capped").toBe(1);
     expect(bandOf(renderIsland(Capped, { fixtureId: "fx-1", ceiling: null }, undefined, { hydrate: true })), "no ceiling").toBe(2);
+  });
+
+  // P2 #15/#197 (owner walkthrough: "Remember it per division"): a scorer used to re-pick the band on every match.
+  it("P2 #15/#197: a pick on one match opens the next match of the same division; a match's own pick still wins; another division is untouched", () => {
+    function InDivision({ fixtureId, divisionId }: { fixtureId: string; divisionId: string }) {
+      const [band, onBandChange] = usePadBand(fixtureId, fidelity, null, divisionId);
+      return <i data-band={band} onClick={onBandChange as unknown as () => void} />;
+    }
+    const island = renderIsland(InDivision, { fixtureId: "fx-1", divisionId: "div-a" }, undefined, { hydrate: true });
+    expect(bandOf(island), "nothing picked anywhere yet").toBe(DEFAULT);
+    pick(island, 1);
+
+    island.rerender({ fixtureId: "fx-2", divisionId: "div-a" });
+    expect(bandOf(island), "the next match of the division opens at the pick").toBe(1);
+    expect(bandOf(renderIsland(InDivision, { fixtureId: "fx-9", divisionId: "div-b" }, undefined, { hydrate: true })), "another division").toBe(DEFAULT);
+
+    // A different pick on match 2 becomes the division's; match 1 keeps its own.
+    pick(island, 0);
+    island.rerender({ fixtureId: "fx-1", divisionId: "div-a" });
+    expect(bandOf(island), "match 1's own pick wins for match 1").toBe(1);
+    island.rerender({ fixtureId: "fx-3", divisionId: "div-a" });
+    expect(bandOf(island), "a third match opens at the division's latest pick").toBe(0);
   });
 
   it("a storage that throws: mounts at the default and a pick still changes the band", () => {

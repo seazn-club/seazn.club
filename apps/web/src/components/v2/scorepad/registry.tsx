@@ -211,10 +211,15 @@ export interface ScorePadBootstrap {
    *  never applied under the new one. Optional on the TYPE only so a hand-built test bootstrap need not carry one:
    *  `resolveScorePadBootstrap` — the one producer both pages call — requires it and always sets it. */
   rulesVersion?: number;
+  /** P2 #15/#197 — the fixture's division, so the pad opens at the division's latest band pick (`usePadBand`). Optional on
+   *  the TYPE only, as `rulesVersion`: `resolveScorePadBootstrap` always sets it. */
+  divisionId?: string;
 }
 
 export interface ScorePadProps {
   fixtureId: string;
+  /** P2 #15/#197 — forwarded to `PadHostV3.divisionId`: a match opens at its division's latest band pick. */
+  divisionId?: string | null;
   sportKey: string;
   moduleVersion: string;
   resolvedConfig: unknown;
@@ -225,6 +230,9 @@ export interface ScorePadProps {
    *  chrome around this pad (fixture console, device pad) keeps its own event
    *  list for "Undo last" and cannot otherwise see what the pad submitted. */
   onEvents?: (events: readonly EventEnvelope[]) => void;
+  /** P2 #194: forwarded straight to `PadHostV3.onStateChange` — the pad's own fold (held taps included), its summary and
+   *  the highest seq it knows, so the console's header can show the score the pad shows while the pad is not behind. */
+  onStateChange?: (state: unknown, summary: unknown, tip: number) => void;
   /** Forwarded straight to `PadHostV3.onTerminalRefusal` (scorer sheets §4.5):
    *  a refusal that ends this surface's rights on the fixture, so the chrome
    *  can leave the pad. Only the device pad passes it. */
@@ -357,6 +365,7 @@ export function ScorePad(props: ScorePadProps) {
       entrantNames={entrantNames}
       sideWords={sideWords}
       fixtureId={props.fixtureId}
+      divisionId={props.divisionId}
       lineups={lineups}
       identity={props.identity}
       transport={transport}
@@ -364,6 +373,7 @@ export function ScorePad(props: ScorePadProps) {
       entitlements={props.entitlements}
       initialEvents={props.initialEvents}
       onEvents={props.onEvents}
+      onStateChange={props.onStateChange}
       onTerminalRefusal={props.onTerminalRefusal}
       onRulesChanged={props.onRulesChanged}
       queueDbName={`scorepad-${props.fixtureId}`}

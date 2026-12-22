@@ -27,6 +27,8 @@ You pick a format when you create the division. A new football division starts o
 
 Tap **Goal** for the side that scored. The goal is recorded at once, and a **Goal detail** panel opens under the pad. Use it to say **Own goal** or **Penalty**, or pick the scorer from the roster. Once you pick a scorer, the panel asks **Who assisted?** Ignore the panel and the goal still counts. See [crediting the player](/help/scoring/attribution).
 
+In the match's list of entries, each goal names the team it counts for, then the scorer. An own goal names the other team, since it counts for them.
+
 ## Cards and substitutions
 
 - **Card** asks **Which card?**: **Yellow card**, **Red card** or **Second yellow**. Second yellow is greyed out with "Nobody is on a yellow" until a player has a yellow. The pad then asks **What was the offence?**
