@@ -5,7 +5,7 @@ import { sql } from "@/lib/db";
 import { EVENTS } from "@/lib/analytics-events";
 import { captureServer } from "@/lib/posthog-server";
 import { cacheGet, cacheSet, cacheDelPattern } from "@/lib/cache";
-import type { Organization, OrgMembership, OrgRole, User } from "@/lib/types";
+import { ORG_NAME_MAX, type Organization, type OrgMembership, type OrgRole, type User } from "@/lib/types";
 import { AuthError, HttpError, PaymentRequiredError } from "@/lib/errors";
 import { QUICK_MATCH_SYSTEM_USER_ID } from "@/lib/quick-match-constants";
 import { getLimit } from "@/lib/entitlements";
@@ -371,17 +371,20 @@ export async function assertMayOwnAnotherOrg(userId: string): Promise<void> {
  */
 export async function createOrgForUser(
   userId: string,
-  name: string,
+  rawName: string,
   opts: {
     revshareRefCode?: string | null;
     /** `source` is `organization_created`'s: "auto" when the org is provisioned without the person naming it. */
     source: "auto" | "manual";
     /** The APP made this name up (`ensureActiveOrg`, the funnel claim), not the person: stored as
-     *  `name_unconfirmed`, so the organisation home asks for a real one (org-name banner, V592).
+     *  `name_unconfirmed`, so the organisation home asks for a real one (org-name banner, V593).
      *  A name the person typed leaves it out. */
     nameInvented?: boolean;
   },
 ): Promise<Organization> {
+  // An invented name is cut to what a rename accepts: the funnel claim names the org after an event name of up to 200
+  // characters, and the org-name banner's Keep and Save send the name back through that rename's bound.
+  const name = opts.nameInvented ? rawName.slice(0, ORG_NAME_MAX).trimEnd() : rawName;
   // Revshare affiliate attribution: every caller gets it from the rs_ref cookie
   // (consumed here whether or not it ends up stamped); an explicit value, even
   // null, overrides. Stamped on the new billing GROUP, first org only — below.

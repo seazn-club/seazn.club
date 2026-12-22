@@ -17,6 +17,7 @@ vi.mock("next/headers", () => ({
 
 import { sql } from "@/lib/db";
 import { createOrgForUser, ensureActiveOrg } from "@/lib/auth";
+import { renameOrgSchema } from "@/lib/types";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
@@ -46,7 +47,18 @@ describe.skipIf(!HAS_DB)("the organisation-name mark at creation", () => {
 
   it("a name the person typed (the create-organisation form's call) is never marked", async () => {
     const typed = `Riverside Badminton ${uniq()}`;
-    const org = await createOrgForUser(await newUser(), typed);
+    const org = await createOrgForUser(await newUser(), typed, { source: "manual" });
     expect(await markOf(org.id)).toEqual({ name: typed, name_unconfirmed: false });
+  });
+
+  it("an invented name longer than a rename accepts is cut, so the banner's Keep and Save can send it back", async () => {
+    // The funnel claim names the organisation after the event, and an event name runs to 200 characters.
+    const long = `${"Riverside Summer Open Badminton Championship ".repeat(5)}${uniq()}`;
+    expect(renameOrgSchema.safeParse({ name: long }).success, "premise: the rename refuses the uncut name").toBe(false);
+    const org = await createOrgForUser(await newUser(), long, { source: "auto", nameInvented: true });
+    const stored = await markOf(org.id);
+    expect(stored.name_unconfirmed).toBe(true);
+    expect(long.startsWith(stored.name), "the stored name is the start of the invented one").toBe(true);
+    expect(renameOrgSchema.safeParse({ name: stored.name }).success, "the rename accepts the stored name").toBe(true);
   });
 });
