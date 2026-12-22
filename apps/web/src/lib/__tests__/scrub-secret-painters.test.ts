@@ -719,13 +719,9 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
       // Show on a TV (hall TV Task 10): the doors' base rides the island's `tv` prop, written inline in the same element.
       ["attribute tv", true],
     ]);
-    // In the island, the path becomes the URL its field shows, and the URL it hands to the share sheet (a component whose
-    // own file paints nothing of it: share-button.tsx is no painter).
+    // In the island, the path becomes the URL the field shows once a Copy is refused.
     const share = painters.get("components/quick-match/share.tsx") ?? [];
     expect(share.filter((site) => site.tag === "input").map((site) => [site.how, site.blocked])).toEqual([["attribute value", true]]);
-    expect(share.filter((site) => site.tag === "ShareButton").map((site) => [site.how, site.component])).toEqual([["attribute url", true]]);
-    expect(known.props).toEqual(expect.arrayContaining([{ component: "ShareButton", prop: "url", from: "components/quick-match/share.tsx" }]));
-    expect(painters.has("components/share-button.tsx")).toBe(false);
   });
 
   it("the home's Add a match (Task 8): the page hands its action to QuickMatchAddMatch inline; the island's host <form> carries the class", () => {

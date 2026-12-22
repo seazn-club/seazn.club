@@ -411,10 +411,12 @@ describe("/<lang>/play?sport=: the hero's sport, preselected", () => {
 // server's HTML, which is the whole page without the script. Expected: the offer's first sport or the `?sport=` read, the
 // dictionaries' words, and `/<lang>/start` as /start's parser reads it.
 describe("/<lang>/play: the door to a season, under the Start", () => {
+  /** The campaign the door carries: the quick match, from its setup page. */
+  const TAGS = "utm_source=quick-match&utm_medium=setup&utm_campaign=plg";
   /** Every `qm-register-season` link in the HTML: its href and its text. */
   const doors = (html: string) =>
     [...html.matchAll(/<a\b([^>]*\bdata-testid="qm-register-season"[^>]*)>([^<]*)<\/a>/g)].map((m) => ({
-      href: m[1]!.match(/\bhref="([^"]*)"/)?.[1],
+      href: m[1]!.match(/\bhref="([^"]*)"/)?.[1]?.replaceAll("&amp;", "&"),
       text: m[2]!,
     }));
 
@@ -432,7 +434,7 @@ describe("/<lang>/play: the door to a season, under the Start", () => {
       const [html, d] = await Promise.all([render(lang), getDictionary(lang, "marketing")]);
       const found = doors(html);
       expect(found, `${lang}: one door`).toHaveLength(1);
-      expect(html, lang).toContain(`href="/${lang}/start?sport=${OFFER[0]!.sport_key}"`);
+      expect(found[0]!.href, lang).toBe(`/${lang}/start?sport=${OFFER[0]!.sport_key}&${TAGS}`);
       expect(found[0]!.text.replace(/&#x27;/g, "'"), lang).toBe(d["quickMatch.setup.registerSeason"]);
       const door = html.search(/data-testid="qm-register-season"/);
       expect(door, `${lang}: after the Start`).toBeGreaterThan(html.search(/data-testid="qm-start"/));
@@ -446,7 +448,7 @@ describe("/<lang>/play: the door to a season, under the Start", () => {
     vi.mocked(listQuickMatchSports).mockResolvedValueOnce(OFFER);
     const html = await render("en", { sport: OFFER[1]!.sport_key });
     expect(OFFER[1]!.sport_key, "premise: not the default").not.toBe(OFFER[0]!.sport_key);
-    expect(doors(html).map((d) => d.href)).toEqual([`/en/start?sport=${OFFER[1]!.sport_key}`]);
+    expect(doors(html).map((d) => d.href)).toEqual([`/en/start?sport=${OFFER[1]!.sport_key}&${TAGS}`]);
   });
 });
 

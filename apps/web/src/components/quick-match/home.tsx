@@ -31,6 +31,10 @@
 // a lot ordered the tie), "Setting up the knockout" (with a Refresh, the `refresh` slot) while an advance has not filled it,
 // then the knockout's next round, then the champion — the FINAL's winner, never the table's leader. Once the knockout fills,
 // it moves above the table (§12), the table is the final league table, and Add a match is gone (§6, D3).
+//
+// The actions end with the invitation to the organiser's /start wizard (owner 2026-12-22, event-invite.tsx): a quiet row
+// while a match is left to score, a clear button once none is. "Left to score" is `QuickMatchHome.finished`, the one
+// predicate, so a knockout waiting on its league, a tie at the cut and a knockout being set up all keep the row.
 import type { CSSProperties, ReactNode } from "react";
 import { Check, RotateCw, Trophy } from "lucide-react";
 import Link from "next/link";
@@ -59,6 +63,7 @@ import type {
   QuickMatchSide,
 } from "@/server/usecases/quick-match-home";
 import { QuickMatchDeletionLine } from "./deletion-line";
+import { eventInvite, eventInviteFor, goneInviteFor, type EventInvite } from "./event-invite";
 import { QuickMatchStandings, type FullTableData, type StandingsView } from "./standings";
 import { QuickMatchDraw, type DrawCard, type DrawRound, type DrawSeat } from "./draw";
 import { QuickMatchList, type MatchView, type RowMenuSlot, type ScoreSlot, type SeatView, type SkipCopy } from "./match-list";
@@ -220,6 +225,8 @@ interface Built {
   champion: { kicker: string; name: string; beat: string | null; topToo: string | null } | null;
   /** A League + Knockout whose knockout has filled: the bracket above the table (§12). */
   knockoutFirst: boolean;
+  /** The way to /start, the quiet row or the button: on every home. */
+  invite: EventInvite;
 }
 
 /** A league rank's words, for the ranks a knockout of 2 or 4 seats (D7: keys per rank, no ordinal arithmetic). */
@@ -729,6 +736,7 @@ export function buildHomeView(home: QuickMatchHome, copy: QuickMatchCopy, fullTa
     cutResult,
     champion,
     knockoutFirst: lk !== null && lk.ko.state === "filled",
+    invite: eventInviteFor(copy.locale, home.sport.key, home.finished),
   };
 }
 
@@ -942,12 +950,11 @@ export function QuickMatchHomeView({
             {v.champion ? championCard(v.champion) : null}
             {v.winner ? winnerCard(v.winner) : null}
             {v.noPlay ? noPlayCard(v.noPlay, routes.quickMatchSetup(copy.locale), t("quickMatch.dead.startNew")) : null}
-            {slots.share || saveNode ? (
-              <div data-testid="qm-actions" className="flex min-w-0 flex-col gap-3">
-                {slots.share ?? null}
-                {saveNode}
-              </div>
-            ) : null}
+            <div data-testid="qm-actions" className="flex min-w-0 flex-col gap-3">
+              {slots.share ?? null}
+              {saveNode}
+              {eventInvite(v.invite, t)}
+            </div>
           </div>
           <div className="flex min-w-0 flex-col gap-6">
             {/* A League + Knockout's bracket moves above the table once it has filled (§12): it is what people watch. */}
@@ -1291,8 +1298,9 @@ function noPlayCard(noPlay: NonNullable<Built["noPlay"]>, startHref: string, sta
 // ── the dead link ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** An unknown, malformed, changed, expired or deleted home token (§5, Review Focus 3): one screen for all of them, so the
- *  page never says which. Its own test id (`qm-dead-link`), never the pad's `scan-dead-link`. */
-export function QuickMatchDead({ locale, t }: { locale: Locale; t: QuickMatchCopy["t"] }) {
+ *  page never says which. Its own test id (`qm-dead-link`), never the pad's `scan-dead-link`. `invite` ends it with the
+ *  invitation to /start, as the home it stands in for ends (the home page asks; the save page, a step of saving, does not). */
+export function QuickMatchDead({ locale, t, invite = false }: { locale: Locale; t: QuickMatchCopy["t"]; invite?: boolean }) {
   return (
     <div className="flex min-h-screen flex-col bg-night text-cream">
       {gantry(t)}
@@ -1315,6 +1323,7 @@ export function QuickMatchDead({ locale, t }: { locale: Locale; t: QuickMatchCop
           >
             {t("quickMatch.dead.startNew")}
           </a>
+          {invite ? eventInvite(goneInviteFor(locale), t) : null}
         </section>
       </main>
     </div>

@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { stageDefaultsFor } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { expectNoHorizontalScroll, overflowingIn, TAG, withDb } from "./helpers";
-import { expectQrDecodesAsPainted, expectQrEnlarges, expectWholeModuleScale } from "./helpers/qr-enlarge";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
@@ -262,83 +261,72 @@ test("Score (Task 6): the hero's Score lands in the pad on its match; Back, then
 // ── Task 7: Share ───────────────────────────────────────────────────────────────────────────────────────────────────
 //
 // The island's unit test (components/quick-match/__tests__/share.test.tsx) proves its wiring with doubles; this is what only
-// a browser shows: the link built on the page's real origin, the real clipboard, the Seazn QR as painted (it must decode to
-// exactly the home link, logo and all), the row's width with a 43-character side on the page, and the share sheet handed
-// the home link. The link, Copy and the share sheet are on first paint (one tap to WhatsApp); only the QR is behind "Show
-// QR" (controller ruling 2026-11-08). Desktop Chrome on Linux has no `navigator.share`, so each case sets it explicitly:
-// removed for the first, a recording stand-in for the second (the real sheet is the operating system's).
+// a browser shows: the link built on the page's real origin, the real clipboard, the row Copy shares with Show on a TV as laid
+// out with a 43-character side on the page, and, where the clipboard refuses, the link's field really focused and selected.
 
-test("Share (Task 7): the link and Copy on first paint, the QR closed; Copy fills the clipboard, Show QR draws exactly the link, at 320, 768 and 1280", async ({ guest: page }) => {
-  await page.addInitScript(() => {
-    delete (Navigator.prototype as { share?: unknown }).share;
-  });
+test("Share (Task 7): Copy on first paint fills the clipboard with the home link, and shares its row evenly with Show on a TV, at 320, 768 and 1280", async ({ guest: page }) => {
   await createThroughSetup(page, [LONG, "Priya & Tom", "Lee & Ana", "Jo & Max"]);
   // The home link a guest shares is the page's own address: `/q/<token>` on this origin, never the pad's device link.
   const homeUrl = page.url();
   expect(new URL(homeUrl).pathname).toMatch(/^\/q\/qm_[A-Za-z0-9_-]+$/);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(homeUrl).origin });
   await atEachWidth(page, async (width) => {
-    // First paint, no tap: the link and Copy are there; the QR is not.
-    const field = page.getByTestId("qm-share-url");
-    await expect(field, `${width}: the home link on this origin`).toHaveValue(homeUrl);
-    await expect(field, `${width}`).toBeVisible();
-    await expect(field, `${width}`).toHaveClass(/\bph-no-capture\b/);
+    // First paint, no tap: Copy and Show on a TV, one line, each half of it.
     const copy = page.getByTestId("qm-share-copy");
-    await expect(copy, `${width}`).toBeVisible();
+    const tv = page.getByTestId("qm-tv-toggle");
     await expect(copy, `${width}`).toHaveText("Copy link");
-    const toggle = page.getByTestId("qm-share-toggle");
-    await expect(toggle, `${width}`).toHaveText("Show QR");
-    await expect(toggle, `${width}: the QR is closed on first paint`).toHaveAttribute("aria-expanded", "false");
-    await expect(page.getByTestId("qm-share-qr"), `${width}: no QR before the tap`).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Share on WhatsApp" }), `${width}: no share sheet on this browser`).toHaveCount(0);
+    await expect(tv, `${width}`).toHaveText("Show on a TV");
     await expectTappable(copy, `${width}: Copy link`);
-    await expectTappable(toggle, `${width}: Show QR`);
+    await expectTappable(tv, `${width}: Show on a TV`);
+    const [c, t, row] = [await copy.boundingBox(), await tv.boundingBox(), await page.getByTestId("qm-share-actions").boundingBox()];
+    expect(Math.abs(c!.y - t!.y), `${width}: one line`).toBeLessThanOrEqual(1);
+    expect(Math.abs(c!.width - t!.width), `${width}: the same width`).toBeLessThanOrEqual(1);
+    expect(Math.abs(t!.x + t!.width - (row!.x + row!.width)), `${width}: they fill the row`).toBeLessThanOrEqual(1);
+    expect(Math.abs(c!.x - row!.x), `${width}: from its start`).toBeLessThanOrEqual(1);
 
-    // One tap copies, without opening anything.
+    // One tap copies.
+    await page.evaluate(() => navigator.clipboard.writeText("not the link"));
+    await pressHydrated(copy, `${width}: Copy link`);
+    await expect(copy, `${width}`).toHaveText("Copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText()), `${width}: the clipboard holds the home link`).toBe(homeUrl);
+  });
+});
+
+test("Share (Task 7): where the clipboard refuses, Copy shows the whole home link in a field, focused and selected; a Copy that works takes it away, at 320, 768 and 1280", async ({ guest: page }) => {
+  // The page's own clipboard refuses until the test lets it through (a browser that denies the permission does the same).
+  await page.addInitScript(() => {
+    const real = Clipboard.prototype.writeText;
+    Clipboard.prototype.writeText = function writeText(this: Clipboard, text: string) {
+      return (window as unknown as { __qmClipboardOn?: boolean }).__qmClipboardOn
+        ? real.call(this, text)
+        : Promise.reject(new DOMException("Write permission denied.", "NotAllowedError"));
+    };
+  });
+  await createThroughSetup(page, [LONG, "Priya & Tom"]);
+  const homeUrl = page.url();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(homeUrl).origin });
+  await atEachWidth(page, async (width) => {
+    const copy = page.getByTestId("qm-share-copy");
+    const field = page.getByTestId("qm-share-url");
+    await pressHydrated(copy, `${width}: Copy link`);
+    await expect(field, `${width}: the home link on this origin`).toHaveValue(homeUrl);
+    await expect(field, `${width}`).toBeFocused();
+    await expect(field, `${width}`).toHaveAccessibleName("Share link");
+    await expect(field, `${width}`).toHaveClass(/\bph-no-capture\b/);
+    expect(
+      await field.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)),
+      `${width}: the whole link is selected`,
+    ).toBe(homeUrl);
+    await expect(copy, `${width}: not claimed`).toHaveText("Copy link");
+    await expectNoHorizontalScroll(page);
+
+    // The clipboard takes the next one: Copied, and the field has done its job.
+    await page.evaluate(() => void ((window as unknown as { __qmClipboardOn?: boolean }).__qmClipboardOn = true));
     await copy.click();
     await expect(copy, `${width}`).toHaveText("Copied");
     expect(await page.evaluate(() => navigator.clipboard.readText()), `${width}: the clipboard holds the home link`).toBe(homeUrl);
-    await expect(toggle, `${width}: Copy never opens the QR`).toHaveAttribute("aria-expanded", "false");
-
-    // Show QR: the Seazn QR, drawn on the tap, painted sensitive, whole device px per module, decoding to exactly the link.
-    await toggle.click();
-    await expect(toggle, `${width}`).toHaveAttribute("aria-expanded", "true");
-    const qr = page.getByTestId("qm-share-qr");
-    await expect(qr, `${width}`).toBeVisible();
-    await expect(qr, `${width}`).toHaveClass(/\bph-no-capture\b/);
-    await expectWholeModuleScale(page, qr, { minPerModule: 3, what: `${width}: the share QR` });
-    await expectQrDecodesAsPainted(qr, homeUrl, `${width}: the share QR`);
+    await expect(field, `${width}`).toHaveCount(0);
   });
-  // One tap enlarges it (D10), and the enlarged QR is blocked from replay too.
-  await expectQrEnlarges(page, "qm-share-qr", { sensitive: true });
-});
-
-test("Share (Task 7): where the phone has a share sheet, 'Share on WhatsApp' is on first paint and ONE tap hands it the home link, the name and the message", async ({ guest: page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(Navigator.prototype, "share", {
-      configurable: true,
-      value: async function share(data: ShareData) {
-        const w = window as unknown as { __qmShared?: ShareData[] };
-        (w.__qmShared ??= []).push(data);
-      },
-    });
-  });
-  await createThroughSetup(page, ["Ravi & Sam", "Priya & Tom"]);
-  const homeUrl = page.url();
-  const name = `e2e home ${TAG}`;
-  await atEachWidth(page, async (width) => {
-    const native = page.getByRole("button", { name: "Share on WhatsApp" });
-    await expect(native, `${width}: on first paint, no toggle`).toBeVisible();
-    await expect(page.getByTestId("qm-share-copy"), `${width}`).toBeVisible();
-    await expect(page.getByTestId("qm-share-qr"), `${width}: the QR stays closed`).toHaveCount(0);
-    await expectTappable(native, `${width}: Share on WhatsApp`);
-  });
-  await page.setViewportSize({ width: 320, height: 900 });
-  await page.getByRole("button", { name: "Share on WhatsApp" }).click();
-  // `ShareButton` hands the sheet `{ title, text, url }` (share-button.tsx); the text is quickMatch.home.shareNative (en).
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __qmShared?: ShareData[] }).__qmShared ?? []))
-    .toEqual([{ title: name, text: `${name}: our quick match on Seazn. Open the link to score or follow the results.`, url: homeUrl }]);
 });
 
 test("home (Task 5): an unknown link is the dead screen at 320, 768 and 1280, and it offers a new quick match", async ({ guest: page }) => {
@@ -346,6 +334,7 @@ test("home (Task 5): an unknown link is the dead screen at 320, 768 and 1280, an
   await atEachWidth(page, async (width) => {
     await expect(page.getByTestId("qm-dead-title"), `${width}`).toHaveText("This link has ended or doesn't exist");
     await expect(page.getByTestId("qm-dead-start"), `${width}`).toHaveAttribute("href", "/en/play");
+    await expectTappable(page.getByTestId("qm-invite-start"), `${width}: Set up an event`);
     await expect(page.getByTestId("qm-home"), `${width}`).toHaveCount(0);
   });
 });
@@ -938,6 +927,54 @@ test("No play: a league of 2, its only match skipped (the sheet warns it is the 
   await page.getByTestId("qm-no-play-start").click();
   await expect(page).toHaveURL(/\/en\/play$/);
   await expect(form(page)).toBeVisible();
+});
+
+// Owner 2026-12-22: the way from a quick match to /start, last in the actions. What only a browser shows: the quiet row's
+// words and link never meeting, in every language (French and Dutch are the longest), and both looks as 44px targets. Which
+// look a home gets, and its address, are the page test's (app/q/[token]/__tests__/page.test.tsx) and the walkthrough's.
+test("The invitation to /start, in every language at 320, 768 and 1280: a quiet row while the match is left to score, the button once it is not", async ({ guest: page }) => {
+  // Two looks in four languages, each a reload; the widths after it only resize. Then the create and the skip.
+  test.setTimeout(10 * 20_000);
+  await createThroughSetup(page, [LONG, "Priya & Tom"]);
+  const speak = async (lang: string) => {
+    await page.context().addCookies([{ name: "seazn_locale", value: lang, url: new URL(page.url()).origin }]);
+    await page.reload();
+    return readDict(`../src/dictionaries/${lang}/ui.json`);
+  };
+  const LANGS = ["en", "fr", "es", "nl"] as const;
+  let checked = 0;
+  const everyLanguage = async (state: "playing" | "finished", check: (dict: Dict, what: string) => Promise<void>) => {
+    for (const lang of LANGS) {
+      const dict = await speak(lang);
+      await atEachWidth(
+        page,
+        async (width) => {
+          const what = `${lang} ${width} ${state}`;
+          const invite = page.getByTestId("qm-invite");
+          await expect(invite, what).toHaveAttribute("data-state", state);
+          await expect(invite, what).toContainText(dict["quickMatch.invite.title"]!);
+          await expect(invite.getByTestId("qm-invite-start"), what).toHaveText(dict["quickMatch.invite.start"]!);
+          await expectTappable(invite.getByTestId("qm-invite-start"), what);
+          await check(dict, what);
+          checked++;
+        },
+        { reload: false },
+      );
+    }
+  };
+
+  await everyLanguage("playing", async (dict, what) => {
+    const words = (await page.getByTestId("qm-invite").getByText(dict["quickMatch.invite.short"]!, { exact: true }).boundingBox())!;
+    const link = (await page.getByTestId("qm-invite-start").boundingBox())!;
+    expect(link.x >= words.x + words.width || link.y >= words.y + words.height, `${what}: the link is beside the words or under them`).toBe(true);
+  });
+
+  await speak("en");
+  await skipThroughSheet(page, (await nextMatch(page)).row, en("quickMatch.skip.bodyLast"), "the only match");
+  await everyLanguage("finished", async (dict, what) => {
+    await expect(page.getByTestId("qm-invite"), what).toContainText(dict["quickMatch.invite.body"]!);
+  });
+  expect(checked, "looks x languages x widths").toBe(2 * LANGS.length * WIDTHS.length);
 });
 
 /** A second guest's own browser: the same link, another phone. */

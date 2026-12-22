@@ -79,7 +79,7 @@ To score from a phone without a TV, use a [device link](/help/scoring/device-lin
 
 ## Quick matches
 
-On a quick match's page, **Show on a TV** sits with the share buttons. The link is made when you press it. The screen shows the live match, then the next one to play, then the table.
+On a quick match's page, **Show on a TV** sits beside **Copy link**. The link is made when you press it. The screen shows the live match, then the next one to play, then the table.
 
 The scoring QR starts **on** for a quick match, so anyone who can see that TV can score. Untick **Score from a phone by scanning the QR** to show the score only.
 

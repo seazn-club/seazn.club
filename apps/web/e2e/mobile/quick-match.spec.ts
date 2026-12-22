@@ -77,7 +77,7 @@ async function qmGuest(browser: import("@playwright/test").Browser) {
 
 /** Nothing clipped inside `root` at this width; the count of boxes scanned (zero would pass anything, so it fails). */
 async function qmNotClipped(page: Page, root: string, label: string): Promise<number> {
-  // A turning chevron mid-transition (Show QR's) reads as a clip for ~100 ms on a fast runner: settle every FINITE
+  // A turning chevron mid-transition (a fold's) reads as a clip for ~100 ms on a fast runner: settle every FINITE
   // animation under the root first (a live dot's pulse is infinite and would never settle, so it is left out).
   await page.locator(root).evaluate((el) =>
     Promise.all(
@@ -163,7 +163,7 @@ async function qmStart(page: Page): Promise<string> {
   return new URL(page.url()).pathname;
 }
 
-test("quick match (guest): the setup form, the home with Share's QR and Add a match open, the pad after one rally and its way back, and the save page hold at this width; the home reads the rally", async ({
+test("quick match (guest): the setup form, the home with Add a match open, the pad after one rally and its way back, and the save page hold at this width; the home reads the rally", async ({
   browser,
 }) => {
   // Six page loads or redirects, the rally's hold before it is sent and the record read back, and ~30 local acts.
@@ -197,7 +197,7 @@ test("quick match (guest): the setup form, the home with Share's QR and Add a ma
     await hitFloor(page.getByTestId("qm-start"), "Start", 44);
     const home = await qmStart(page);
 
-    // ── 2. The home: hero, Share (its QR drawn) and Add a match, opened ──
+    // ── 2. The home: hero, Share and Add a match, opened ──
     const hero = page.getByTestId("qm-hero");
     await expect(hero.getByTestId("qm-hero-kicker")).toHaveText(qmUi("quickMatch.home.upNext", { n: 1, total: 3 }));
     const heroNames = [(await hero.getByTestId("qm-hero-home").textContent())!.trim(), (await hero.getByTestId("qm-hero-away").textContent())!.trim()];
@@ -211,15 +211,13 @@ test("quick match (guest): the setup form, the home with Share's QR and Add a ma
     await hitFloor(hero.getByTestId("qm-score"), "the hero's Score", 44);
     await expect(page.getByTestId("qm-share-copy"), "Copy is on first paint").toBeVisible();
     await hitFloor(page.getByTestId("qm-share-copy"), "Copy link", 44);
-    await hitFloor(page.getByTestId("qm-share-toggle"), "Show QR", 44);
-    await page.getByTestId("qm-share-toggle").click();
-    await expect(page.getByTestId("qm-share-qr"), "Show QR draws the code").toBeVisible({ timeout: QM_NAV_MS });
+    await hitFloor(page.getByTestId("qm-tv-toggle"), "Show on a TV", 44);
     await hitFloor(page.getByTestId("qm-add-match-open"), "+ Add a match", 44);
     await page.getByTestId("qm-add-match-open").click();
     await expect(page.getByTestId("qm-add-match-form")).toBeVisible();
     await hitFloor(page.getByTestId("qm-add-match-submit"), "Add the match", 44);
     await expectNoHorizontalScroll(page);
-    scanned += await qmNotClipped(page, '[data-testid="qm-home"]', "the home, Share and Add a match open");
+    scanned += await qmNotClipped(page, '[data-testid="qm-home"]', "the home, Add a match open");
     // The Full table open (owner 2026-11-12): where it is wider than the screen it scrolls in its own region (overflow-x
     // auto, tabindex 0, a role and a name; AGENTS.md rule 23), which the scan counts as reachable, never as a clip. Closed
     // again after, so the rest of the walk meets the home as a guest first sees it.
@@ -942,7 +940,10 @@ test("start wizard: every step holds at this width with Planning open, and /play
     const door = page.getByTestId("qm-register-season");
     await expect(door).toHaveText(qmMk("quickMatch.setup.registerSeason"));
     await form.getByText(qmUi("sport.tennis"), { exact: true }).click();
-    await expect(door, "the door follows the chip").toHaveAttribute("href", "/en/start?sport=tennis");
+    await expect(door, "the door follows the chip").toHaveAttribute(
+      "href",
+      "/en/start?sport=tennis&utm_source=quick-match&utm_medium=setup&utm_campaign=plg",
+    );
     await hitFloor(door, "Or register to start a season", 44);
     // At its resting place: the door at the screen's foot, where a docked Start bar would cover it if it sat inside the bar.
     const atFoot = await door.evaluate((el) => {

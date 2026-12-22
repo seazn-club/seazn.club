@@ -6,8 +6,8 @@
 //   (A) a badminton LEAGUE of three, one side named with 40+ characters. Marketing page → "Quick match" → the setup
 //       form → Start → the home → for EACH match: Score → Start match → every rally tapped on the pad until the match
 //       is decided → "Back to the quick match" → the home read back (the winner-first result, the table, the next match).
-//       Before the first match, Share (plan 2 T7): Copy puts the home's link on the clipboard, Show QR draws its QR,
-//       and the copied link opens the same home in a second browser with no cookie.
+//       Before the first match, Share (plan 2 T7): Copy puts the home's link on the clipboard, and the
+//       copied link opens the same home in a second browser with no cookie.
 //       The match between the two short-named sides is then CORRECTED (branch-fix A review I1): Edit result in its row's ⋯ →
 //       the pad's decided screen (the quick match's own line, review Q2) → "Void my last entry" → the match reopens one
 //       rally short → every rally tapped for the OTHER side until it has the match → Back → the corrected result and table.
@@ -228,9 +228,8 @@ const LEG_CAP_MS = 20 * 60_000;
 const PER_MATCH = { navs: 3, acts: 4, reads: 2 } as const;
 /** A correction (review I1) costs what a match does: Edit result → the pad, Back → the home, a reload; Edit result, Void,
  *  Back and a check; the void and the ledger read back. So the budget counts it as one more plan of its own rallies. */
-/** Share (step 3b): the QR drawn (its encoder and logo load on the tap) and the second browser's page load; Copy, the
- *  clipboard read, Show QR and its close. */
-const SHARE = { navs: 2, acts: 4 } as const;
+/** Share (step 3b): the second browser's page load; Copy and the clipboard read. */
+const SHARE = { navs: 1, acts: 2 } as const;
 /** Add a match (step 7): the post's 303 back to the home; the disclosure opened, the two selects read, their targets
  *  measured, the submit, and the home read back; the ad-hoc row and the stored table read from the record. Its match is
  *  one more plan, counted with the others. */
@@ -481,6 +480,21 @@ async function expectPlayedLine(p: Page, c: Counts): Promise<void> {
     playedWords(c, !finished),
   );
   if (finished) await expect(p.getByTestId("qm-not-saved"), "finished: its deletion is the dated line").toHaveText(notSavedLine());
+}
+
+/** The home's invitation to /start (owner 2026-12-22): the quiet row while a match is left to score, the button once none
+ *  is. Its address carries the match's sport and which of the two it was. Badminton's homes (A and B) ask. */
+async function expectInvite(p: Page, state: "playing" | "finished"): Promise<void> {
+  const invite = p.getByTestId("qm-invite");
+  await expect(invite, `the invitation, ${state}`).toHaveAttribute("data-state", state);
+  await expect(invite).toContainText(ui("quickMatch.invite.title"));
+  await expect(invite).toContainText(ui(state === "playing" ? "quickMatch.invite.short" : "quickMatch.invite.body"));
+  const start = invite.getByTestId("qm-invite-start");
+  await expect(start).toHaveText(ui("quickMatch.invite.start"));
+  await expect(start).toHaveAttribute(
+    "href",
+    `/en/start?sport=badminton&utm_source=quick-match&utm_medium=home-${state}&utm_campaign=plg`,
+  );
 }
 
 // ── the pad ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -945,26 +959,17 @@ test("(A) a guest plays a badminton league of three from the marketing page to i
   // ── EXTENSION POINT: Share (plan 2 T7), filled ──────────────────────────────────────────────────────────────────
   // The home as first created: nothing played, `made.path` is `/q/<token>`, the guest's visitor cookie is set.
 
-  // ---- 3b. Share: Copy is on first paint (one tap), the QR behind Show QR; the copied link opens the home elsewhere ----
+  // ---- 3b. Share: Copy is on first paint (one tap); the copied link opens the home elsewhere ----
   const origin = new URL(page.url()).origin;
   await guest!.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   const copy = page.getByTestId("qm-share-copy");
   await expect(copy, "Copy is on the home's first paint, behind no toggle").toHaveText(ui("quickMatch.home.copy"));
-  await expect(page.getByTestId("qm-share-qr"), "the QR is closed on first paint").toHaveCount(0);
   await copy.click();
   await expect(copy).toHaveText(ui("quickMatch.home.copied"));
   // The link as the home offers it (the clipboard), never constructed: this page's own address on this origin.
   const shared = await page.evaluate(() => navigator.clipboard.readText());
   expect(shared, "the clipboard holds the home's own link").toBe(page.url());
   expect(new URL(shared).pathname, "the home, never the pad's device link").toBe(made.path);
-  const showQr = page.getByTestId("qm-share-toggle");
-  await expect(showQr).toHaveText(ui("dlink.showQr"));
-  await showQr.click();
-  await expect(showQr).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByTestId("qm-share-qr"), "the Seazn QR of the link, drawn on the tap").toBeVisible({ timeout: STEP_MS });
-  await expectNoHorizontalScroll(page);
-  await showQr.click();
-  await expect(page.getByTestId("qm-share-qr"), "Show QR again closes it").toHaveCount(0);
   // A friend opens the copied link: a second browser with no cookie lands on the same home. It plays nothing, so the
   // table tallied below from `results` stays true.
   const friend = await browser.newContext({ storageState: await consentedAnonymousState(), viewport: PHONE });
@@ -1001,6 +1006,7 @@ test("(A) a guest plays a badminton league of three from the marketing page to i
       await expect(page.getByTestId("qm-hero-kicker")).toHaveText(ui("quickMatch.home.upNext", { n: after + 1, total }));
       await expect(page.getByTestId("qm-hero").getByTestId("qm-score")).toBeVisible();
       await expect(page.locator('[data-testid="qm-match"][data-next="true"]')).toHaveAttribute("data-state", "ready");
+      await expectInvite(page, "playing");
     }
     expect(await expectRecorded(made, [played])).toBe(1);
 
@@ -1031,6 +1037,7 @@ test("(A) a guest plays a badminton league of three from the marketing page to i
   await expect(page.getByTestId("qm-hero"), "nothing left to play: no Up next").toHaveCount(0);
   await expect(page.getByTestId("qm-winner-kicker")).toHaveText(ui("quickMatch.home.winner"));
   await expect(page.getByTestId("qm-winner-name")).toHaveText([LONG]);
+  await expectInvite(page, "finished");
   await expect(page.getByTestId("qm-standings-row").getByRole("rowheader")).toHaveText(table.map((t) => t.name));
   await expect(page.locator('[data-testid="qm-standings-row"] td:first-child')).toHaveText(table.map((_, i) => String(i + 1)));
   await expectTable(page, table);
@@ -1086,6 +1093,7 @@ test("(A) a guest plays a badminton league of three from the marketing page to i
   );
   // Something to play again: the winner card gives way to the new match, Up next, the last of four, seated as picked.
   await expect(page.getByTestId("qm-winner"), "no winner while a match is left").toHaveCount(0);
+  await expectInvite(page, "playing");
   await expect(page.getByTestId("qm-hero-kicker")).toHaveText(ui("quickMatch.home.upNext", { n: withAdded, total: withAdded }));
   await expect(page.getByTestId("qm-hero-home")).toHaveText(table[0]!.name);
   await expect(page.getByTestId("qm-hero-away")).toHaveText(table[1]!.name);
@@ -1142,7 +1150,7 @@ test("(B) a guest plays a second badminton league, of two sides each playing onc
   const plans: readonly (readonly Game[])[] = [[[rules.setTo, 2], [rules.setTo, 6]]];
   expect(plans, "one plan per match a round robin of two plays").toHaveLength(total);
   plans.forEach((g, i) => checkPlan(rules, g, `league of two, match ${i + 1}`));
-  setBudget(budgetFor({ navs: 2, acts: 16, reads: 1, plans }));
+  setBudget(budgetFor({ navs: 3, acts: 17, reads: 1, plans }));
 
   // ---- 1. The setup page again, where the first match is already listed ----
   await page.goto("/en/play");
@@ -1161,6 +1169,7 @@ test("(B) a guest plays a second badminton league, of two sides each playing onc
   await expect(page.getByTestId("qm-standings-row")).toHaveCount(sides.length);
   for (const name of sides) await expect(tableRow(page, name).getByTestId("qm-cell")).toHaveText(["0", "0", "0"]);
   await expect(page.locator('[data-testid="qm-standings-row"][data-leader="true"]'), "nothing counted: no leader").toHaveCount(0);
+  await expectInvite(page, "playing");
   await expectNoHorizontalScroll(page);
 
   // ---- 3. The one match, tapped; its away side takes it ----
@@ -1180,6 +1189,12 @@ test("(B) a guest plays a second badminton league, of two sides each playing onc
   await expectTable(page, table);
   await expectNoHorizontalScroll(page);
   expect(await expectRecorded(made, [played])).toBe(total);
+
+  // ---- 5. The match over, the invitation is the page's button; pressed, /start opens on this match's sport ----
+  await expectInvite(page, "finished");
+  await page.getByTestId("qm-invite-start").click();
+  await page.waitForURL((u) => u.pathname === "/en/start" && u.searchParams.get("utm_medium") === "home-finished", { timeout: STEP_MS });
+  await expect(page.locator("[data-start-wizard]").getByRole("radio", { name: ui("sport.badminton"), exact: true })).toBeChecked();
 
   pair = made;
 });
@@ -2553,7 +2568,10 @@ test("(G) the season door: /play's Tennis opens the /start wizard on Tennis, and
     await expect(door).toHaveText(mk("quickMatch.setup.registerSeason"));
     await choice(p, ui("sport.tennis")).click();
     await expect(form(p).getByRole("radio", { name: ui("sport.tennis"), exact: true })).toBeChecked();
-    await expect(door, "the door names the chosen sport").toHaveAttribute("href", "/en/start?sport=tennis");
+    await expect(door, "the door names the chosen sport").toHaveAttribute(
+      "href",
+      "/en/start?sport=tennis&utm_source=quick-match&utm_medium=setup&utm_campaign=plg",
+    );
     await expectNoHorizontalScroll(p);
 
     // ---- 2. Through the door: B1 opens on Tennis, and only Tennis ----

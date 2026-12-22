@@ -621,10 +621,12 @@ const playedOf = (played: number, total: number) => plural_("quickMatch.home.pla
 describe("the plain formats stay as they were (plan 5 Task 7 (g))", () => {
   // Captured from the pre-plan-5 view over these same literals (the markup was byte-identical after the change): a plain
   // League keeps its leader, list and Add a match; a plain Knockout keeps `qm-draw`, its cards and its list. No `qm-knockout`,
-  // no cut, no champion: the League + Knockout's blocks never reach them.
+  // no cut, no champion: the League + Knockout's blocks never reach them. Since 2026-12-22 the actions end with the
+  // invitation to /start.
   const LEAGUE_IDS = [
     "qm-home", "qm-eyebrow", "qm-name", "qm-played", "qm-hero", "qm-hero-kicker", "qm-hero-home", "qm-hero-away", "slot-score",
-    "qm-actions", "slot-share", "qm-standings", "qm-standings-title", "qm-standings-short", "qm-standings-head",
+    "qm-actions", "slot-share", "qm-invite", "qm-invite-start",
+    "qm-standings", "qm-standings-title", "qm-standings-short", "qm-standings-head",
     ...times(4, ["qm-standings-row", "qm-cell", "qm-cell", "qm-cell"]).flat(),
     ...times(4, ["qm-match", "qm-match-no", "qm-match-sides", "slot-score", "slot-row-menu"]).flat(),
     ...times(2, ["qm-match", "qm-match-no", "qm-match-sides", "qm-match-score", "slot-row-menu"]).flat(),
@@ -632,7 +634,7 @@ describe("the plain formats stay as they were (plan 5 Task 7 (g))", () => {
   ];
   const KNOCKOUT_IDS = [
     "qm-home", "qm-eyebrow", "qm-name", "qm-played", "qm-hero", "qm-hero-kicker", "qm-hero-home", "qm-hero-away", "slot-score",
-    "qm-actions", "slot-share", "qm-draw", "qm-draw-title",
+    "qm-actions", "slot-share", "qm-invite", "qm-invite-start", "qm-draw", "qm-draw-title",
     "qm-draw-card", "qm-draw-round", "qm-draw-seat", "qm-draw-name", "qm-draw-seat-score", "qm-draw-seat", "qm-draw-name",
     ...times(2, ["qm-draw-card", "qm-draw-round", "qm-draw-seat", "qm-draw-name", "qm-draw-seat", "qm-draw-name"]).flat(),
     "qm-match", "qm-match-no", "qm-match-sides", "slot-score",
@@ -641,8 +643,8 @@ describe("the plain formats stay as they were (plan 5 Task 7 (g))", () => {
     "qm-anyone",
   ];
   it("a plain League's and a plain Knockout's composition: membership, order and repeats of every test id", async () => {
-    expect(LEAGUE_IDS, "the captured league composition").toHaveLength(63);
-    expect(KNOCKOUT_IDS, "the captured knockout composition").toHaveLength(44);
+    expect(LEAGUE_IDS, "the captured league composition").toHaveLength(65);
+    expect(KNOCKOUT_IDS, "the captured knockout composition").toHaveLength(46);
     const league = await renderView(plainLeague());
     expect(testIds(league.tree)).toEqual(LEAGUE_IDS);
     expect(league.slots.cut).not.toHaveBeenCalled();
@@ -978,6 +980,28 @@ describe("a League + Knockout's home, state by state (plan 5 Task 7)", () => {
     // TIE_NOT_OPEN also lands when no tie is open at all (the league reopened, or the knockout filled): its line says the
     // table moved and shows where it stands, never "decide again" (T7 review m5, controller ruling: neutral copy).
     expect(en_("quickMatch.flash.tieChanged")).toBe("The table changed since you opened this page. Here is where it stands.");
+  });
+});
+
+describe("the invitation to /start over a League + Knockout (owner 2026-12-22)", () => {
+  it("stays the quiet row through every state with a match left, the finished league's included, and turns into the button on the final's result", async () => {
+    // Which states still have a match to score is the format's: the league done leaves the knockout, up to its final.
+    const cases: [string, QuickMatchHome, "playing" | "finished"][] = [
+      ["mid-league", midLeague(), "playing"],
+      ["the league done, a tie at the cut to answer", tieFor2nd(), "playing"],
+      ["the league done, the knockout being set up", settingUp(), "playing"],
+      ["a semi-final live, the final waiting", semisOn(), "playing"],
+      ["the final won", championInes(), "finished"],
+    ];
+    for (const [name, home, state] of cases) {
+      const { tree } = await renderView(home);
+      const invite = oneByTestId(tree, "qm-invite");
+      expect(invite.props["data-state"], name).toBe(state);
+      expect(oneByTestId(invite, "qm-invite-start").props.href, name).toBe(
+        `/en/start?sport=badminton&utm_source=quick-match&utm_medium=home-${state}&utm_campaign=plg`,
+      );
+    }
+    expect(cases).toHaveLength(5);
   });
 });
 

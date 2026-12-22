@@ -124,7 +124,7 @@ test.describe("quick match: Show on a TV", () => {
       await expect(toggle).toBeVisible();
       await expect(toggle).toHaveText("Show on a TV");
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await expect(page.getByTestId("qm-share-actions").getByTestId("qm-tv-toggle"), "beside Copy, Share and Show QR").toHaveCount(1);
+      await expect(page.getByTestId("qm-share-actions").getByTestId("qm-tv-toggle"), "beside Copy").toHaveCount(1);
       expect(await linksOf(name), "nothing exists until the guest asks").toEqual([]);
       await page.reload();
       expect(await linksOf(name), "a reload makes none either").toEqual([]);

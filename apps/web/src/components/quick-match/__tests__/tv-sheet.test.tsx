@@ -17,9 +17,8 @@
 // Sport: not applicable (the island knows no sport).
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
-import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage } from "@/components/v2/seazn-qr-image";
 import en from "@/dictionaries/en/ui.json";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import { routes } from "@/lib/routes";
@@ -31,7 +30,6 @@ const ORIGIN = "https://play.seazn.example";
 const NAME = "Sunday doubles, court 3";
 const BASE = routes.quickMatchTv(TOKEN);
 const PROPS: QuickMatchTvProps = { base: BASE, name: NAME };
-const SYMBOL = { src: "data:image/svg+xml;charset=utf-8,QM-TV", modules: 49 };
 
 // ---- the fake server ---------------------------------------------------------------------------------------------------------------
 type Row = { id: string; code: string; scoring_qr: boolean; revoked: boolean };
@@ -97,15 +95,6 @@ const fakeFetch = vi.fn(async (url: string, init?: { method?: string; body?: str
   throw new Error(`unexpected call ${method} ${url}`);
 });
 
-const seaznQr = vi.hoisted(() => ({ renderSeaznQr: vi.fn<(text: string) => Promise<{ src: string; modules: number }>>() }));
-vi.mock("@/lib/seazn-qr", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/seazn-qr")>()),
-  renderSeaznQr: seaznQr.renderSeaznQr,
-}));
-beforeAll(async () => {
-  expect((await import("@/lib/seazn-qr")).renderSeaznQr, "the double, for a lone import").toBe(seaznQr.renderSeaznQr);
-});
-
 // ---- the island --------------------------------------------------------------------------------------------------------------------
 type Island = ReturnType<typeof renderIsland<QuickMatchTvProps>>;
 /** `doc` stands in for `document`; it always has a `getElementById` (every browser's does; the island focuses through it), answering null. */
@@ -148,8 +137,6 @@ beforeEach(() => {
   server.bodyNext = null;
   server.gate = null;
   fakeFetch.mockClear();
-  seaznQr.renderSeaznQr.mockReset();
-  seaznQr.renderSeaznQr.mockImplementation(async () => SYMBOL);
   vi.stubGlobal("fetch", fakeFetch);
 });
 afterEach(async () => {
@@ -204,7 +191,7 @@ describe("the first tap makes the screen; the sheet shows what the server answer
     expect(textOf(one(i, "qm-tv-text")).replace(/\s+/g, "")).toBe(`play.seazn.example/tv/${CODES[0]}`);
   });
 
-  it("every element that paints the address or its picture carries ph-no-capture, the QR is drawn sensitive, Open is a new tab on the SCREEN's address", async () => {
+  it("every element that paints the address carries ph-no-capture, Open is a new tab on the SCREEN's address", async () => {
     browser();
     const i = mount();
     await open(i);
@@ -214,14 +201,6 @@ describe("the first tap makes the screen; the sheet shows what the server answer
     expect(open_.target).toBe("_blank");
     expect(String(open_.rel)).toContain("noopener");
     expect(open_["aria-label"]).toBe(tRuntime(en, "tvScreens.openAria", { name: NAME }));
-    click(one(i, "qm-tv-qr-toggle"));
-    await flush();
-    expect(classOf(one(i, "qm-tv-qr"))).toContain("ph-no-capture");
-    const image = walk(one(i, "qm-tv-qr")).find((el) => el.type === SeaznQrImage)!;
-    expect(propsOf(image).sensitive).toBe(true);
-    expect(propsOf(image).maxSize).toBe(PHONE_HANDOVER_QR_MAX_PX);
-    expect(seaznQr.renderSeaznQr).toHaveBeenCalledTimes(1);
-    expect(seaznQr.renderSeaznQr, "the QR carries the screen's address, never a score link").toHaveBeenCalledWith(`${ORIGIN}/tv/${CODES[0]}`);
   });
 
   it("the island assumes nothing about the switch: a link the server holds OFF is shown unchecked with no badge", async () => {
@@ -402,15 +381,12 @@ describe("Regenerate and Revoke", () => {
     expect(server.calls, "nothing was sent but the first tap").toHaveLength(1);
   });
 
-  it("Regenerate posts THIS link's regenerate, shows the NEW code with the switch kept, closes an open QR (no stale picture), and a second regenerate works on the new link", async () => {
+  it("Regenerate posts THIS link's regenerate, shows the NEW code with the switch kept, and a second regenerate works on the new link", async () => {
     browser();
     const i = mount();
     await open(i);
     tick(i, false);
     await flush();
-    click(one(i, "qm-tv-qr-toggle"));
-    await flush();
-    expect(has(i, "qm-tv-qr")).toBe(true);
     const first = server.links[0]!;
     click(one(i, "qm-tv-regenerate"));
     click(one(i, "qm-tv-confirm-yes"));
@@ -418,7 +394,6 @@ describe("Regenerate and Revoke", () => {
     expect(calls("POST").at(-1)).toEqual({ method: "POST", url: routes.quickMatchTvRegenerate(TOKEN, first.id), json: undefined });
     expect(fieldValue(i)).toBe(`${ORIGIN}/tv/${CODES[1]}`);
     expect(checked(i), "the switch the guest left is kept").toBe(false);
-    expect(has(i, "qm-tv-qr"), "the old code's picture is closed").toBe(false);
     click(one(i, "qm-tv-regenerate"));
     click(one(i, "qm-tv-confirm-yes"));
     await flush();
@@ -608,15 +583,22 @@ describe("Copy's confirmation expires", () => {
   });
 });
 
-describe("where it sits: beside Show QR in Share's row", () => {
-  const LABELS: QuickMatchShareProps["labels"] = { share: "Share link", copy: "Copy link", copied: "Copied", qrAlt: "QR", showQr: "Show QR", shareNative: "Join" };
-  it("with `tv` the row ends with Show on a TV after Show QR; without it the row is exactly what it was (no TV control at all)", () => {
-    const withTv = renderToStaticMarkup(<QuickMatchShare path={routes.quickMatch(TOKEN)} title={NAME} labels={LABELS} tv={PROPS} />);
-    const without = renderToStaticMarkup(<QuickMatchShare path={routes.quickMatch(TOKEN)} title={NAME} labels={LABELS} />);
-    const order = (html: string) => [...html.matchAll(/data-testid="(qm-share-copy|qm-share-toggle|qm-tv-toggle)"/g)].map((m) => m[1]);
-    expect(order(withTv)).toEqual(["qm-share-copy", "qm-share-toggle", "qm-tv-toggle"]);
-    expect(order(without)).toEqual(["qm-share-copy", "qm-share-toggle"]);
+describe("where it sits: beside Copy in Share's row", () => {
+  const LABELS: QuickMatchShareProps["labels"] = { share: "Share link", copy: "Copy link", copied: "Copied" };
+  it("with `tv` the row is Copy then Show on a TV, both growing from the same basis so they share it evenly; without it Copy is alone and fills it", () => {
+    const withTv = renderToStaticMarkup(<QuickMatchShare path={routes.quickMatch(TOKEN)} labels={LABELS} tv={PROPS} />);
+    const without = renderToStaticMarkup(<QuickMatchShare path={routes.quickMatch(TOKEN)} labels={LABELS} />);
+    const row = (html: string) =>
+      [...html.matchAll(/<button[^>]*>/g)].map(([tag]) => ({
+        id: /data-testid="([^"]+)"/.exec(tag)?.[1],
+        grows: ["flex-1", "basis-32", "min-h-11"].every((c) => (/class="([^"]*)"/.exec(tag)?.[1] ?? "").split(" ").includes(c)),
+      }));
+    expect(row(withTv)).toEqual([
+      { id: "qm-share-copy", grows: true },
+      { id: "qm-tv-toggle", grows: true },
+    ]);
+    expect(row(without)).toEqual([{ id: "qm-share-copy", grows: true }]);
     expect(without).not.toContain("qm-tv-");
-    expect(withTv.split(TOKEN).length - 1, "the token is still in the field alone: the island paints no address of its own").toBe(1);
+    expect(withTv, "the row paints the token nowhere").not.toContain(TOKEN);
   });
 });

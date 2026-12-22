@@ -1,29 +1,26 @@
 "use client";
 // The quick match home's "Show on a TV" (hall TV court screens, plan Task 10; spec docs/superpowers/specs/2026-12-06-hall-tv-court-screens-and-
-// slideshow-design.md §5.4, §5.5), the button beside Share's Show QR and the sheet it opens on its own line of that row. A quick match has no
+// slideshow-design.md §5.4, §5.5), the button beside Share's Copy and the sheet it opens on its own line of that row. A quick match has no
 // courts, so this is its ONE implicit court's screen: the live match, else the next one to play, else the table.
 //
 //   - The link is made ON THE TAP, never at creation: the first tap asks `POST /q/<token>/tv` (idempotent: a second tap, a second phone and a
 //     reload get the same link), and the sheet shows what the SERVER answers. Later taps on the button only open and close the sheet.
-//   - The sheet: the screen's address in a read-only field (Copy, Open in a new tab, a QR of the address for a phone to carry it to the TV), the
-//     scoring QR checkbox, Regenerate and Revoke, each behind an on-screen question, never a native dialog.
+//   - The sheet: the screen's address in a read-only field (Copy, Open in a new tab), the scoring QR checkbox, Regenerate and
+//     Revoke, each behind an on-screen question, never a native dialog.
 //   - The scoring QR checkbox (owner copy, the shared `tvScoringQr.*` keys) is CHECKED for a new link, because the server made it ON; it is
 //     READ BACK from every answer, never assumed. Ticked, the TV shows a QR that lets anyone who can see the screen score the match now up, so the
 //     sheet carries the Private badge. Untick: the TV shows the score only, and what it had minted stops working. The tap shows at once (a slow hall
 //     connection must not look like a dead tap) and settles on the answer: a refused or failed request snaps back to what the server holds.
 //   - One request at a time (`inFlight`, a ref, because a second tap can beat state), so a double tap cannot mint two codes.
 //   - A screen's address is the screen's lookup key, not a credential (opening it scores nothing), but it is the screen's address, so every element
-//     that paints it carries `ph-no-capture` and the QR is drawn `sensitive` (scrub-secret-painters.test.ts).
+//     that paints it carries `ph-no-capture` (scrub-secret-painters.test.ts).
 //   - A 404 from any door means the link is gone (the sweep, another phone's Revoke): the sheet forgets it, and the next tap asks the server again.
 // The island learns the doors from `base` alone, `routes.quickMatchTv(token)`; the two below it are `<base>/<link id>` and `<base>/<link id>/regenerate`.
 // Words are the `tvScreens.*`, `tvScoringQr.*` and `quickMatch.tv.*` keys the page's DictProvider holds.
 import { useEffect, useId, useRef, useState } from "react";
-import { ExternalLink, Lock, QrCode, Tv } from "lucide-react";
+import { ExternalLink, Lock, Tv } from "lucide-react";
 import { useMsg } from "@/components/i18n/dict-provider";
-import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/components/v2/seazn-qr-image";
 import { routes } from "@/lib/routes";
-// A TYPE only: the encoder (`qrcode`) and the logo fetch load on the tap.
-import type { SeaznQr } from "@/lib/seazn-qr";
 import { useOrigin } from "@/lib/use-client-snapshot";
 import { FOCUS, GHOST } from "./ghost-button";
 
@@ -96,13 +93,9 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
   const [tapped, setTapped] = useState<boolean | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [failed, setFailed] = useState(false);
-  const [qrOpen, setQrOpen] = useState(false);
-  /** The drawn symbols, by CODE (a regenerated screen has a new code, so never a stale picture). */
-  const [qrs, setQrs] = useState<Record<string, SeaznQr | "failed">>({});
   const [copied, setCopied] = useState(false);
   const [copies, setCopies] = useState(0);
   const inFlight = useRef(false);
-  const drawing = useRef(false);
   /** The control keyboard focus goes to after the next render (review m2), when the one it was on leaves the page or the question closes:
    *  the question goes back to the button that opened it, a Revoke or a 404 that forgets the screen to Show on a TV. Focused from an effect,
    *  so the element is drawn and enabled by then. A tick keeps its own focus: the checkbox is never disabled. */
@@ -145,7 +138,6 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
       setFailed(true);
       if (err instanceof DoorError && err.status === 404) {
         setScreen(null);
-        setQrOpen(false);
         // Whatever control the guest was on went with the screen.
         focusTo = toggleId;
       }
@@ -180,13 +172,11 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
     act(async () => {
       const next = await door(`${base}/${current.id}/regenerate`, "POST");
       if (next !== null) setScreen(next);
-      setQrOpen(false);
     }, regenerateId);
   const revoke = (current: Screen) =>
     act(async () => {
       await door(`${base}/${current.id}`, "DELETE");
       setScreen(null);
-      setQrOpen(false);
       setOpen(false);
       return toggleId;
     }, revokeId);
@@ -205,28 +195,6 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
     }
     setCopied(true);
     setCopies((n) => n + 1);
-  }
-
-  async function toggleQr(code: string) {
-    if (qrOpen) {
-      setQrOpen(false);
-      return;
-    }
-    setQrOpen(true);
-    const have = qrs[code];
-    if ((have !== undefined && have !== "failed") || drawing.current) return;
-    drawing.current = true;
-    try {
-      const { renderSeaznQr } = await import("@/lib/seazn-qr");
-      const symbol = await renderSeaznQr(new URL(routes.tv(code), window.location.origin).href);
-      setQrs((m) => ({ ...m, [code]: symbol }));
-    } catch {
-      // No symbol (the encoder's chunk or the page went away): close the toggle so no empty card stays open; its next tap retries.
-      setQrs((m) => ({ ...m, [code]: "failed" }));
-      setQrOpen(false);
-    } finally {
-      drawing.current = false;
-    }
   }
 
   const BTN = `${GHOST} flex-1 basis-28 text-xs`;
@@ -271,7 +239,6 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
   }
 
   function sheet(current: Screen) {
-    const symbol = qrs[current.code];
     const parts = addressParts(current.code);
     return (
       <div data-testid="qm-tv-sheet" className="flex min-w-0 flex-col gap-3">
@@ -311,10 +278,6 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
           <button type="button" data-testid="qm-tv-copy" onClick={() => copy(current.code)} className={BTN}>
             {copied ? msg("tvScreens.copied") : msg("tvScreens.copy")}
           </button>
-          <button type="button" data-testid="qm-tv-qr-toggle" aria-expanded={qrOpen} onClick={() => toggleQr(current.code)} className={BTN}>
-            <QrCode aria-hidden="true" className="h-4 w-4 flex-none" strokeWidth={1.75} />
-            <span className="min-w-0">{qrOpen ? msg("tvScreens.hideQr") : msg("tvScreens.showQr")}</span>
-          </button>
           <a
             data-testid="qm-tv-open"
             href={addressOf(current.code)}
@@ -327,16 +290,6 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
             <span className="min-w-0">{msg("tvScreens.open")}</span>
           </a>
         </div>
-        {qrOpen ? (
-          // White under the symbol: a QR scans dark on light. The address is on the page already; this is a phone's way to carry it.
-          <div data-testid="qm-tv-qr" className="ph-no-capture mx-auto w-full max-w-[24rem] min-w-0 rounded-xl bg-white p-3">
-            {symbol === undefined || symbol === "failed" ? (
-              <SeaznQrPlaceholder maxSize={PHONE_HANDOVER_QR_MAX_PX} modules={null} />
-            ) : (
-              <SeaznQrImage qr={symbol} alt={msg("tvScreens.qrAlt")} testId="qm-tv-qr-image" sensitive maxSize={PHONE_HANDOVER_QR_MAX_PX} />
-            )}
-          </div>
-        ) : null}
         <label className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-lg border border-[#4a3885] p-3">
           <input
             type="checkbox"
