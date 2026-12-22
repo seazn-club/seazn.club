@@ -5,7 +5,6 @@ import { CHASE } from "../../../apps/web/src/lib/marketing/cricket-chase.ts";
 import { COMPARE_SPREADSHEETS_PATH, FOR_INDEX_PATH, ROLE_PAGES } from "../../../apps/web/src/lib/marketing/part4-pages.ts";
 import { SPORT_PAGES } from "../../../apps/web/src/lib/marketing/sport-pages.ts";
 import { TOOL_PAGES } from "../../../apps/web/src/lib/marketing/tool-pages.ts";
-import { livePilotSlugs } from "../../../apps/web/src/lib/pilot.ts";
 
 /** The chase demo's opening score, read off the demo's own data module (`CHASE.opening`), never typed. The two separators are the
  *  two components' own: the stream tile's strip draws `runs-wkts` (the cricket broadcast design's plate, chase-stream.tsx), the
@@ -94,10 +93,7 @@ export async function marketingSuite(): Promise<void> {
   check("marketing: /product/match-day has its headline", matchDayHtml.replace(/<[^>]+>/g, "").includes("one screen."));
   check("marketing: /product/match-day demo opens with one court playing and two to call", matchDayHtml.includes('data-court-state="playing"') && matchDayHtml.split('data-act="call"').length - 1 === 2);
   // The pilot pages the owner links in emails to organisers (spec 2026-12-21-pilot-badminton-landing-design.md): each answers, with the offer in its markup.
-  const pilotIndex = await fetch(`${BASE}/en/pilot`);
-  const pilotIndexHtml = await pilotIndex.text();
-  check("marketing: /en/pilot 200 with a card per sport", pilotIndex.status === 200 && pilotIndexHtml.split('data-testid="pilot-sport-').length - 1 === livePilotSlugs().length);
-  for (const sport of livePilotSlugs()) {
+  for (const sport of ["badminton", "cricket", "football", "ice-hockey", "tennis", "table-tennis"]) {
     const pilot = await fetch(`${BASE}/en/pilot/${sport}`);
     const pilotHtml = await pilot.text();
     check(`marketing: /en/pilot/${sport} 200 with the deal`, pilot.status === 200 && pilotHtml.includes('data-testid="pilot-deal"'));

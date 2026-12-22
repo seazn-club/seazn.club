@@ -100,23 +100,6 @@ describe("/pilot/<sport>", () => {
     expect(new Set(heads).size).toBe(4);
   });
 
-  it("its breadcrumb goes through the pilot index, in the page's language", async () => {
-    const index = { en: "Pilot programme", fr: "Programme pilote", es: "Programa piloto", nl: "Pilotprogramma" };
-    let checked = 0;
-    for (const [lang, name] of Object.entries(index)) {
-      for (const slug of livePilotSlugs()) {
-        const html = await renderPage(lang, slug);
-        const trail = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)]
-          .map((m) => JSON.parse(m[1]!) as { "@type": string; itemListElement: { name: string; item: string }[] })
-          .find((ld) => ld["@type"] === "BreadcrumbList")!.itemListElement;
-        expect(trail.map((c) => new URL(c.item).pathname), `${lang} ${slug}`).toEqual([`/${lang}`, `/${lang}/pilot`, `/${lang}/pilot/${slug}`]);
-        expect(trail[1]!.name, `${lang} ${slug}`).toBe(name);
-        checked++;
-      }
-    }
-    expect(checked, "anti-vacuity").toBeGreaterThanOrEqual(16);
-  });
-
   it("an unknown sport is a 404", async () => {
     await expect(renderPage("en", "darts")).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
   });

@@ -122,6 +122,10 @@ async function expectSharedStaffUntouched(rig: OwnAdminRig): Promise<void> {
   ).toEqual(rig.sharedStaff);
 }
 
+/** The platform-fee card. /admin/settings holds other cards with a Save, a "Saved." and a "Superadmin only." of their own, so the words
+ *  alone do not name this one's. */
+const feeCard = (page: Page) => page.getByTestId("admin-platform-fee");
+
 interface FeeBody {
   platform_fee_percent: number;
 }
@@ -272,7 +276,7 @@ test.describe("admin platform settings", () => {
         "requireStaff() must have passed — a zero-row role update would redirect instead",
       ).toBeVisible();
 
-      const save = page.getByRole("button", { name: "Save" });
+      const save = feeCard(page).getByRole("button", { name: "Save" });
       await expect(save).toBeAttached();
       await expect(save, "support staff must not be offered a Save that cannot work").toBeDisabled();
 
@@ -281,7 +285,7 @@ test.describe("admin platform settings", () => {
       // role at staff-but-not-superadmin, which is the only state this test is
       // about.
       await expect(
-        page.getByText("Superadmin only."),
+        feeCard(page).getByText("Superadmin only."),
         "the form must say why the Save is dead",
       ).toBeVisible();
 
@@ -336,7 +340,7 @@ test.describe("admin platform settings", () => {
 
       await page.goto("/admin/settings");
       const input = page.getByLabel("Platform fee percent");
-      const save = page.getByRole("button", { name: "Save" });
+      const save = feeCard(page).getByRole("button", { name: "Save" });
 
       // Pin what the control OPENS AT, derived from the route's own answer
       // rather than a constant typed into this test.
@@ -424,7 +428,7 @@ test.describe("admin platform settings", () => {
 
       await page.goto("/admin/settings");
       const input = page.getByLabel("Platform fee percent");
-      const save = page.getByRole("button", { name: "Save" });
+      const save = feeCard(page).getByRole("button", { name: "Save" });
 
       // What the control opens at, derived from the route's own answer rather
       // than a constant typed here — a reachability check would pass on any
@@ -438,7 +442,7 @@ test.describe("admin platform settings", () => {
         ),
         save.click(),
       ]);
-      await expect(page.getByText("Saved."), "the form must confirm the write").toBeVisible();
+      await expect(feeCard(page).getByText("Saved."), "the form must confirm the write").toBeVisible();
 
       // Persisted, and served back on the next load — the page is
       // `force-dynamic` and `setPlatformFeeDefault` drops the 300s cache entry,
