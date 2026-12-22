@@ -186,8 +186,9 @@ test("the list and every tab fit a phone, a tablet and a desktop", async ({ page
   ]);
   const today = zonedDateInput(new Date(), "UTC");
   const ids = courts.map((c) => c.id);
+  // Ten past nine is off the quarters, so the picker has a fifth minute on offer.
   const week = [1, 2, 3, 4, 5].flatMap((weekday) => [
-    { weekday, open_min: 540, close_min: 720 },
+    { weekday, open_min: 550, close_min: 720 },
     { weekday, open_min: 840, close_min: 1320 },
   ]);
   const hours = await apiJson(page.request, `/api/v1/orgs/${orgId}/venues/${venueId}/hours`, "PUT", { court_ids: ids, hours: week });
@@ -198,6 +199,17 @@ test("the list and every tab fit a phone, a tablet and a desktop", async ({ page
   expect(dates.status).toBe(200);
 
   let checked = 0;
+  const fits = async (where: string) => {
+    await expectNoHorizontalScroll(page);
+    const small = await page
+      .getByRole("main")
+      .locator("button:visible, input:not([type=checkbox]):not([type=radio]):visible, a.btn:visible")
+      .evaluateAll((els) => els.map((el) => [el.textContent || el.getAttribute("aria-label"), el.getBoundingClientRect()] as const)
+        .filter(([, box]) => box.height < 44 || box.width < 44)
+        .map(([name, box]) => `${name} ${Math.round(box.width)}x${Math.round(box.height)}`));
+    expect(small, `controls under 44px ${where}`).toEqual([]);
+    checked += 1;
+  };
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     for (const path of [await directoryPath(page, "venues"), url, `${url}/hours`, `${url}/closures`]) {
@@ -208,18 +220,14 @@ test("the list and every tab fit a phone, a tablet and a desktop", async ({ page
         const chip = day(page, 1).getByRole("button", { name: /: change / }).first();
         await waitForHydration(chip);
         await chip.click();
-        await expect(day(page, 1).getByRole("group", { name: "Hour" })).toBeVisible();
+        const minutes = day(page, 1).getByRole("group", { name: "Minutes" }).getByRole("button");
+        await expect(minutes).toHaveCount(5);
+        await fits(`at ${width} with five minutes on offer`);
+        await day(page, 1).getByRole("button", { name: /^Closes \d/ }).click();
+        await expect(minutes).toHaveCount(4);
       }
-      await expectNoHorizontalScroll(page);
-      const small = await page
-        .getByRole("main")
-        .locator("button:visible, input:not([type=checkbox]):not([type=radio]):visible, a.btn:visible")
-        .evaluateAll((els) => els.map((el) => [el.textContent || el.getAttribute("aria-label"), el.getBoundingClientRect()] as const)
-          .filter(([, box]) => box.height < 44 || box.width < 44)
-          .map(([name, box]) => `${name} ${Math.round(box.width)}x${Math.round(box.height)}`));
-      expect(small, `controls under 44px at ${width} on ${path}`).toEqual([]);
-      checked += 1;
+      await fits(`at ${width} on ${path}`);
     }
   }
-  expect(checked).toBe(12);
+  expect(checked).toBe(15);
 });

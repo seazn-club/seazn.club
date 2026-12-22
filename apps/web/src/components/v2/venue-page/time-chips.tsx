@@ -171,7 +171,12 @@ export function RangePicker({
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <div role="group" aria-label={msg("venues.times.minutes")} className="grid flex-1 auto-cols-fr grid-flow-col gap-1.5 sm:max-w-64">
+        {/* On a phone the minutes have the line to themselves; a fifth one, off the quarters, wraps rather than shrinks them all. */}
+        <div
+          role="group"
+          aria-label={msg("venues.times.minutes")}
+          className="grid flex-1 grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-1.5 max-sm:basis-full sm:max-w-64"
+        >
           {quarters.map((m) => (
             <button
               key={m}
@@ -186,7 +191,7 @@ export function RangePicker({
           ))}
         </div>
         {onDone && (
-          <button type="button" onClick={onDone} className="btn btn-ghost min-h-11 px-3">
+          <button type="button" onClick={onDone} className="btn btn-ghost min-h-11 px-3 max-sm:w-full">
             {msg("venues.court.done")}
           </button>
         )}
