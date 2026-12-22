@@ -22,6 +22,7 @@ import "server-only";
 // Candidates are the divisions in `setup` or `scheduled` that are not archived (the console hides archived divisions). An
 // `active` or `completed` division is listed as already started - never an error - so a second call is a report and
 // starts nothing new.
+import * as Sentry from "@sentry/nextjs";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -92,13 +93,21 @@ async function divisionsOf(auth: AuthCtx, competitionId: string): Promise<Divisi
   });
 }
 
-/** A refusal (4xx) blocks the division; anything else is a fault of the operation, logged, and the run goes on. */
+/** A refusal (4xx) blocks the division; anything else is a fault of the operation, paged and logged as `v1` pages a 5xx
+ *  (`reportServerFault`, http.ts), and the run goes on. The bulk route answers 200, so its own catch never sees this one. */
 function classify(err: unknown, divisionId: string): { outcome: "blocked" | "failed"; reason: CompetitionStartReason } {
   const e = errorEnvelopeOf(err);
   const reason: CompetitionStartReason = { status: e.status, code: e.code, message: e.message, ...(e.extra ? { extra: e.extra } : {}) };
   if (e.status < 500) return { outcome: "blocked", reason };
+  Sentry.captureException(err);
   log.error({ err, divisionId }, "start_competition_division_failed");
   return { outcome: "failed", reason };
+}
+
+/** The division's status now, read after a refused start: another organiser may have started it in the meantime. */
+async function statusNow(auth: AuthCtx, divisionId: string): Promise<string | null> {
+  const [d] = await withTenant(auth.orgId, (tx) => tx<{ status: string }[]>`select status from divisions where id = ${divisionId}`);
+  return d?.status ?? null;
 }
 
 function row(d: DivisionRow, outcome: CompetitionStartOutcome, more: Partial<CompetitionStartDivision> = {}): CompetitionStartDivision {
@@ -153,6 +162,14 @@ export async function startCompetition(auth: AuthCtx, competitionId: string): Pr
       // `started: false` is a division someone else started between the rehearsal and this call.
       divisions.push(out.started ? row(d, "started", { generated: out.generated }) : row(d, "already_started"));
     } catch (err) {
+      // Two organisers pressing at once: the other one's start landed between this rehearsal and this start, and its draw or
+      // its board turned this call's step down. The division is running - report it as such, not as a refusal to fix.
+      // A read that fails too (the database is the fault) leaves the first error to be classified.
+      const now = await statusNow(auth, d.id).catch(() => null);
+      if (now !== null && STARTED_STATUSES.has(now)) {
+        divisions.push(row(d, "already_started"));
+        continue;
+      }
       const { outcome, reason } = classify(err, d.id);
       divisions.push(row(d, outcome, { reason }));
     }
