@@ -206,6 +206,8 @@ describe("adding a club or a team, and putting a team in a club", () => {
     expect(panel.paywall()).toBe("teams.max");
     expect(panel.added()).toBeUndefined();
     expect(router.refresh).not.toHaveBeenCalled();
+    panel.press("New club");
+    expect(panel.paywall(), "a limit on teams says nothing about a club").toBeUndefined();
   });
 
   it("a team without a club joins one from its row", async () => {

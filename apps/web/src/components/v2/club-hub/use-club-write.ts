@@ -1,6 +1,6 @@
 "use client";
 
-// One write at a time from a club's or a team's page, and what came of it when it was refused.
+// One write at a time from the clubs list, a club's page or a team's page, and what came of it when it was refused.
 import { useState } from "react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { ApiV1Error } from "@/lib/client-v1";
@@ -12,11 +12,16 @@ export function useClubWrite() {
   const [error, setError] = useState<string | null>(null);
   const [paywall, setPaywall] = useState<string | null>(null);
 
+  /** Takes the last refusal away. */
+  function clear() {
+    setError(null);
+    setPaywall(null);
+  }
+
   /** True when it worked, so that a caller that moves on afterwards can stay where the refusal is shown. */
   async function run(work: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
-    setError(null);
-    setPaywall(null);
+    clear();
     try {
       await work();
       return true;
@@ -28,5 +33,5 @@ export function useClubWrite() {
       setBusy(false);
     }
   }
-  return { busy, error, paywall, run };
+  return { busy, error, paywall, run, clear };
 }

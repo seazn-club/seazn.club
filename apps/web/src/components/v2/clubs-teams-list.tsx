@@ -6,12 +6,13 @@
 // `clubs` or `teams` is ONE page of the list, picked by the address (lib/clubs-list.ts); the other one is empty.
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { apiV1, ApiV1Error } from "@/lib/client-v1";
+import { apiV1 } from "@/lib/client-v1";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
 import { ClubsFilterBar } from "@/components/v2/clubs-filter-bar";
+import { useClubWrite } from "@/components/v2/club-hub/use-club-write";
 import { ListPager, usePageTurn } from "@/components/v2/list-pager";
 import { clubsHref, type ClubsQuery } from "@/lib/clubs-list";
 import { routes } from "@/lib/routes";
@@ -118,9 +119,7 @@ export function ClubsTeamsList({
   const msg = useMsg();
   const plural = useMsgPlural();
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
-  const [paywall, setPaywall] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, paywall, run, clear } = useClubWrite();
   const [creating, setCreating] = useState<"club" | "team" | null>(null);
   const [draft, setDraft] = useState("");
   /** The team just added. It is often not in front of the organiser: not in a list of clubs, and not on this page of a list of teams. */
@@ -133,29 +132,13 @@ export function ClubsTeamsList({
   function startCreate(kind: "club" | "team") {
     setCreating((prev) => (prev === kind ? null : kind));
     setDraft("");
-    setError(null);
-    setPaywall(null);
+    clear();
     setAdded(null);
-  }
-
-  /** One write at a time. A plan limit shows the way to a bigger plan, any other refusal the server's own words. */
-  async function write(work: () => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    setPaywall(null);
-    try {
-      await work();
-    } catch (err) {
-      if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") setPaywall(String(err.extra.feature_key ?? ""));
-      else setError(err instanceof Error ? err.message : msg("officials.failed"));
-    } finally {
-      setBusy(false);
-    }
   }
 
   /** Puts a team that is in no club into one. The team's page takes it out again. */
   const joinClub = (teamId: string, clubId: string) =>
-    write(async () => {
+    run(async () => {
       await apiV1(`/api/v1/teams/${teamId}`, { method: "PATCH", json: { club_id: clubId } });
       // The line about it says that it is in no club.
       setAdded((team) => (team?.id === teamId ? null : team));
@@ -166,7 +149,7 @@ export function ClubsTeamsList({
     e.preventDefault();
     const name = draft.trim();
     if (!name || !creating) return;
-    await write(async () => {
+    await run(async () => {
       if (creating === "club") {
         // A new club goes straight to its page, where badge, contacts and teams live.
         const club = await apiV1<{ id: string }>("/api/v1/clubs", { method: "POST", json: { name } });
