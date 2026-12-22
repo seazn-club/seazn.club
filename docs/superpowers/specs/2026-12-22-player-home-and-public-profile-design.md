@@ -186,3 +186,15 @@ This wins over everything above.
 - The share panel shows that same switch for each club, with one line: "This also shows your name on the club's public
   pages." Changing it here or in Settings is the same change.
 - Storage is one table: user, address, name, on or off.
+
+## Player / App switch (2026-12-22, owner)
+
+Replaces "Events you run" in the top bar.
+
+- `/me` and the console both show one two-part switch, **Player | App**, with the current side marked. "App" opens the
+  organisation home; "Player" opens `/me`.
+- On `/me` it shows to anyone in an organisation, viewers included. In the console it shows to anyone with a claimed
+  player record, the rule today's "Player home" menu item uses.
+- On phones the console keeps "Player home" in the account menu, because its bar has no room; from tablet width up the
+  switch replaces that item.
+- The "no matches yet" screen still offers "Events you run", to owners and admins only.
