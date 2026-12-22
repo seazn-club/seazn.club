@@ -75,8 +75,10 @@ export function CourtList({
   const foldId = useId();
   const { shown, folded } = foldFreeCourts(courts, selectedId);
   const noun = sharedNoun(folded);
-  // The closed courts are the list's tail (m2): after the free ones, so after the fold row too.
-  const live = shown.filter((c) => courtGroup(c) !== "closed");
+  // The fold row ends THIS competition's free courts, so what cannot be used from here draws after it: another competition's
+  // courts, then the closed ones, the list's tail (m2). `orderCourts` already ranks them so; only the fold row sits between.
+  const live = shown.filter((c) => courtGroup(c) !== "closed" && courtGroup(c) !== "elsewhere");
+  const away = shown.filter((c) => courtGroup(c) === "elsewhere");
   const shut = shown.filter((c) => courtGroup(c) === "closed");
   return (
     <ul aria-label={t(dict, "matchDay.list.label")} className="card divide-y divide-purple-50 overflow-hidden">
@@ -118,7 +120,7 @@ export function CourtList({
           )}
         </li>
       )}
-      {shut.map((c) => (
+      {[...away, ...shut].map((c) => (
         <CourtRow key={c.court_id} court={c} selected={c.court_id === selectedId} dict={dict} words={words} locale={locale} tz={tz} onSelect={onSelect} viewNow={viewNow} onTailEnd={onTailEnd} />
       ))}
     </ul>
