@@ -104,6 +104,10 @@ Two things this deliberately does NOT change, so a narrowed run stays honest:
   `GALLERY_WIDTHS` says, and lands in `manifest.json`. Excluding the 320 PNGs
   must never leave a zero in that field — a missing measurement recorded as `0`
   reads later as "no overflow at 320" when nothing was measured.
+  The one exception is a sport with a phone pad (`phonePad` in
+  `apps/web/e2e/v3-skin-catalog.ts`, today cricket): below 768 it has another
+  pad, on a screen of its own, so its states are captured and measured from 768
+  up and nothing is written for 320. `phone-pad-cricket.spec.ts` holds the other.
 - **The seven-width e2e matrix is the real enforcement**, not this gallery.
   The `apps/web/e2e/mobile/` specs cover 320/360/375/390/430/768/834; trimming the sign-off
   sheet trims evidence for the owner's eye, never coverage.

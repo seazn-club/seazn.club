@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
+import { phoneDoor as door, phoneKey as key, phonePad as frame } from "../helpers/phone-pad";
 import { projectTag, projectViewport } from "./_shared";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 
@@ -25,10 +26,6 @@ async function ledger(request: APIRequestContext, fixtureId: string): Promise<En
 /** Runs off the bat of every ball in the ledger, in order. */
 const balls = async (request: APIRequestContext, fixtureId: string) =>
   (await ledger(request, fixtureId)).filter((e) => e.type === "cricket.ball").map((e) => e.payload.runs?.bat);
-
-const frame = (page: Page) => page.locator('[data-role="phone-pad"]');
-const door = (page: Page) => page.getByTestId("phone-pad-open");
-const key = (page: Page, id: string) => frame(page).locator(`[data-key="${id}"]`);
 
 /** How far down the page can be scrolled right now, by the wheel, as a person would. Back at the top afterwards. */
 async function scrolls(page: Page): Promise<boolean> {
@@ -129,7 +126,9 @@ test("open, start, score, Back: the page is back with the ball in it; a reload k
   letGo();
   await expect.poll(() => balls(request, fixtureId), { timeout: LANDS_MS }).toEqual([1]);
   await expect(page.locator('[data-role="phone-pad-score"]')).toContainText("1/0", { timeout: 20_000 });
-  expect(await scrolls(page), "the page scrolls again").toBe(true);
+  // On the tallest phone the page fits, and then there is nothing to scroll.
+  const taller = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight);
+  expect(await scrolls(page), "the page scrolls again").toBe(taller);
   await expect(page.locator('[data-role="phone-unsent"]')).toHaveCount(0);
   await expectNoHorizontalScroll(page);
 

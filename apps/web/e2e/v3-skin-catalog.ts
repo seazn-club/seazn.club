@@ -52,6 +52,8 @@ export interface V3SkinCase {
   /** One line on what this skin is, so a failure names a product surface
    *  rather than a string. */
   readonly note: string;
+  /** Below 768 this skin has the phone pad, on a screen of its own (`SkinDef.phoneBoard`), so the sweep measures that one there. */
+  readonly phonePad?: true;
 }
 
 const SOLO: readonly V3SkinRosterSlot[] = [{}];
@@ -91,6 +93,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: [{}, {}],
     away: SOLO,
     note: "R2 — the first conversion; densest tile grid and a 3-slot context strip.",
+    phonePad: true,
   },
   {
     key: "football",

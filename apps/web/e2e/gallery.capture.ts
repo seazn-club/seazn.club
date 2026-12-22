@@ -23,6 +23,7 @@ import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { officialLabelKey } from "../src/lib/official-label";
 import { gallerySportBudgetMs } from "./gallery-budget";
+import { V3_SKIN_CASES } from "./v3-skin-catalog";
 
 /** en/ui.json, read as the page renders it — a JSON-backed `src` import would
  *  stop this file collecting (the run-sheet.spec.ts idiom). */
@@ -99,6 +100,11 @@ function parseActiveWidths(): readonly (typeof WIDTHS)[number][] {
   return parsed;
 }
 const ACTIVE_WIDTHS = parseActiveWidths();
+
+/** A skin with a phone pad has another pad below 768, on a screen of its own. A resize to 320 takes the one being captured away,
+ *  with whatever sheet is open on it, so its states are captured from 768 up. `e2e/mobile/phone-pad-cricket.spec.ts` has the other. */
+const PHONE_PAD_SPORTS: ReadonlySet<string> = new Set(V3_SKIN_CASES.filter((skin) => skin.phonePad === true).map((skin) => skin.key));
+const widthsOf = (slug: string): readonly (typeof WIDTHS)[number][] => (PHONE_PAD_SPORTS.has(slug) ? ACTIVE_WIDTHS.filter((width) => width >= 768) : ACTIVE_WIDTHS);
 
 const STATES = ["01-pre", "02-live", "03-scored", "04-dock", "05-devicelink"] as const;
 type GalleryState = (typeof STATES)[number];
@@ -526,24 +532,26 @@ async function captureState(
   measurements: Measurement320[],
   probe: StateProbe,
 ): Promise<void> {
-  await page.setViewportSize({ width: 320, height: HEIGHTS[320] });
-  // BEFORE the measurement, not after: 320 is the width the overflow gate
-  // always runs on, so measuring a board that has not folded yet records a
-  // meaningless `0` and calls it clean (see `StateProbe`).
-  await probe();
-  const { scrollWidth, clientWidth } = await measureScroll(page);
-  const overflowPx = Math.max(0, scrollWidth - clientWidth);
   const padRowsByWidth: Record<string, number> = {};
-  measurements.push({ state, scrollWidth, clientWidth, overflowPx, padRowsByWidth });
-  // Deliberate console.log: the raw numbers are the whole point of this
-  // measurement, and the wave gate reads them straight from the run's own
-  // stdout as well as manifest.json.
-  console.log(
-    `[gallery] ${slug} ${state} @320: scrollWidth=${scrollWidth} clientWidth=${clientWidth} overflowPx=${overflowPx}`,
-  );
-  await expectNoHorizontalScroll(page);
+  if (!PHONE_PAD_SPORTS.has(slug)) {
+    await page.setViewportSize({ width: 320, height: HEIGHTS[320] });
+    // BEFORE the measurement, not after: 320 is the width the overflow gate
+    // always runs on, so measuring a board that has not folded yet records a
+    // meaningless `0` and calls it clean (see `StateProbe`).
+    await probe();
+    const { scrollWidth, clientWidth } = await measureScroll(page);
+    const overflowPx = Math.max(0, scrollWidth - clientWidth);
+    measurements.push({ state, scrollWidth, clientWidth, overflowPx, padRowsByWidth });
+    // Deliberate console.log: the raw numbers are the whole point of this
+    // measurement, and the wave gate reads them straight from the run's own
+    // stdout as well as manifest.json.
+    console.log(
+      `[gallery] ${slug} ${state} @320: scrollWidth=${scrollWidth} clientWidth=${clientWidth} overflowPx=${overflowPx}`,
+    );
+    await expectNoHorizontalScroll(page);
+  }
 
-  for (const width of ACTIVE_WIDTHS) {
+  for (const width of widthsOf(slug)) {
     await page.setViewportSize({ width, height: HEIGHTS[width] });
     // A resize re-renders; the probe runs again so no width can write a PNG
     // of a board that is not the declared state. This is the whole fix for
@@ -3092,7 +3100,7 @@ function buildIndexHtml(sports: SportManifestEntry[]): string {
             : "";
         // ACTIVE_WIDTHS, not WIDTHS: index.html must only link the widths
         // this run actually wrote a file for (GALLERY_WIDTHS override).
-        const figures = ACTIVE_WIDTHS.map(
+        const figures = widthsOf(s.slug).map(
           (w) =>
             `<figure><figcaption>${w}px</figcaption><img loading="lazy" src="${s.slug}/${st}-${w}.png" alt="${s.label} ${st} ${w}px"></figure>`,
         ).join("");

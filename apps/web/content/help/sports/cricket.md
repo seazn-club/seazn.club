@@ -8,7 +8,22 @@ related: scoring/basics, scoring/knockout-deciders, scoring/fidelity, scoring/li
 
 You score cricket one delivery at a time. The striker, non-striker and bowler stay at the top of the pad, so you do not enter them again for each ball.
 
-![The cricket pad after five balls of a T20 match, as it looks on a phone. The header reads T20, Over 0.5 and a run rate of 15.6, and the score board reads Batting Harbour CC 13/0 and Overs 0.5, with the batters and bowler on the strip below. Under the board are the run tiles 0, 1, 2, 3, 4 and 6, then Wide, Wicket, No-ball, Bye, Leg bye, Penalty, Review, Retire, Close innings and More, then the notice Ball recorded with Take back, the three player chips and the Recording chip set to Every detail.](/help/sports/cricket-pad.webp "The cricket pad in a T20 match, five balls into the first over")
+![The cricket pad after five balls of a T20 match. The header reads T20, Over 0.5 and a run rate of 15.6, and the score board reads Batting Harbour CC 13/0 and Overs 0.5, with the batters and bowler on the strip below. Under the board are the run tiles 0, 1, 2, 3, 4 and 6, then Wide, Wicket, No-ball, Bye, Leg bye, Penalty, Review, Retire, Close innings and More, then the notice Ball recorded with Take back, the three player chips and the Recording chip set to Every detail.](/help/sports/cricket-pad.webp "The cricket pad in a T20 match, five balls into the first over")
+
+## On a phone
+
+On a phone, cricket has a pad of its own that fills the screen. A [scoring link](/help/scoring/device-links) opens on it. On the match page, press **Start match**, or **Score** once the match is under way, to open it, and **Close** to go back to the page.
+
+1. **Start match** asks **Who won the toss?** and then **Bat or bowl?**. Press **Start without the toss** to skip both.
+2. The pad asks who opens. The first two names in the lineup are marked: press **Confirm**, or choose others first. Then it asks who bowls first.
+3. Tap each ball. The runs, **Wide**, **No-ball**, **Bye**, **Leg bye** and **Wicket** have a key each. When an over ends, the pad asks **Who bowls next?** and greys anyone who cannot, with the reason.
+
+- **Undo** takes back your latest entry. Press it again for the one before. It is greyed when somebody else made the newest entry.
+- **More** has everything else, such as **Penalty**, **Review**, **Retire**, **Close innings** and **Swap strike**.
+- **Match**, at the top, has the **Activity** feed with **Void**, the recording level and the match details.
+- Tap the score or a player for the **Players** list: who is batting, who is out and who is yet to bat.
+
+On a tablet, a computer or a phone turned on its side you get the pad described in the rest of this page. The rules and the entries are the same on both.
 
 ## Choose the format
 

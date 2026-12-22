@@ -16,6 +16,7 @@ import { V3_SKIN_CASES, type V3SkinRosterSlot } from "../v3-skin-catalog";
 import { WIDTH_MATRIX_CLOCK_SPORTS } from "../v3-width-matrix-coverage";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { consolePanel, openConsolePanel } from "../helpers/console-panels";
+import { answerBowler, answerOpeners, closePhonePad, isPhoneWidth, openPhoneMore, openPhonePad, phoneDoor, phoneGuardGone, phoneKey, phonePad, phoneSheet, startWithToss } from "../helpers/phone-pad";
 import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, v3Sheet } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -23,8 +24,9 @@ import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertT
 /** Phone composition (spec 2026-09-02-scorepad-v3-phone-composition-design.md §6.2).
  *  Prints the visible control list so a reviewer can diff phone vs desktop by
  *  eye, then asserts the composition — not the box sizes — at this project's
- *  width. `model` "S": the scorebug halves are the rally buttons; "T": the
- *  first tile is the primary tap. */
+ *  width. `model` "S": the scorebug halves are the rally buttons; "T": a tile
+ *  pad, which on a phone is a screen of its own, so the button that opens it
+ *  is the page's primary tap (phone pad, 2026-12-21). Close the pad first. */
 async function expectPhoneComposition(page: Page, model: "S" | "T"): Promise<void> {
   const vp = projectViewport();
   if (!vp) return;
@@ -83,7 +85,7 @@ async function expectPhoneComposition(page: Page, model: "S" | "T"): Promise<voi
     const target =
       model === "S"
         ? page.locator('button[data-role="v3-scorebug-half"]').first()
-        : page.locator('[data-role="v3-tiles"] button[data-tile-id]').first();
+        : phoneDoor(page);
     const box = await target.boundingBox();
     expect(box, "primary tap target must render").not.toBeNull();
     // Claim 3 evidence: printed regardless of pass/fail, since Playwright
@@ -250,7 +252,14 @@ test("cricket v3 pad: tiles + over-summary sheet + context strip hold the 44px f
   });
 
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
-  const pad = page.getByTestId("score-pad");
+  // Below `md` cricket has the phone pad: the same tiles are keys and rows of More there. What is asserted of them is the same.
+  const onPhone = isPhoneWidth(page);
+  const pad = onPhone ? phonePad(page) : page.getByTestId("score-pad");
+  const tile = (id: string) => (onPhone ? phoneKey(page, id) : pad.locator(`[data-tile-id="${id}"]`));
+  if (onPhone) {
+    await openPhonePad(page);
+    await startWithToss(page, "home", "bat");
+  }
   await expect(pad).toBeVisible({ timeout: 20_000 });
   // Click until the ledger actually moves. `waitUntil: "load"` resolves
   // before React has hydrated, so on a loaded machine the first click lands
@@ -260,7 +269,7 @@ test("cricket v3 pad: tiles + over-summary sheet + context strip hold the 44px f
   // rather than anywhere near the click. Observed at all seven widths while
   // the same flow passed under the `parallel` project on a quieter machine.
   const startBtn = page.getByRole("button", { name: "Start match", exact: true });
-  await expect(startBtn).toBeEnabled({ timeout: 20_000 });
+  if (!onPhone) await expect(startBtn).toBeEnabled({ timeout: 20_000 });
   await expect
     .poll(
       async () => {
@@ -295,6 +304,8 @@ test("cricket v3 pad: tiles + over-summary sheet + context strip hold the 44px f
 
   const assertFloor = async (locator: Locator, label: string) => {
     await expect(locator, `${label} not visible`).toBeVisible({ timeout: 20_000 });
+    // Not while a sheet of the phone pad slides in: a box measured then is a rounding error off its size.
+    await phoneGuardGone(page);
     const box = await locator.boundingBox();
     expect(box, `${label} has no box`).not.toBeNull();
     expect(box!.height, `${label} touch target is ${box!.height}px`).toBeGreaterThanOrEqual(44);
@@ -303,8 +314,8 @@ test("cricket v3 pad: tiles + over-summary sheet + context strip hold the 44px f
   // The run tiles are the pad's most-tapped control (D-14's replacement for
   // the old "This over" selects) — assert the floor BEFORE tapping one,
   // since the tap itself is what this same assertion is proving is safe.
-  await assertFloor(pad.locator('[data-tile-id="run1"]'), "run tile \"1\"");
-  await assertFloor(pad.locator('[data-tile-id="wicket"]'), "wicket tile");
+  await assertFloor(tile("run1"), "run tile \"1\"");
+  await assertFloor(tile("wicket"), "wicket tile");
 
   // R2b: the over-by-over guided sheet (SheetNumberStep, guided-sheet.tsx) is
   // a brand-new surface with zero width coverage until it lands here — same
@@ -314,9 +325,15 @@ test("cricket v3 pad: tiles + over-summary sheet + context strip hold the 44px f
   // fidelity and the tile disappears entirely (R2b's own mutually-exclusive
   // gate), so this is the only point in the flow where the sheet is still
   // reachable.
-  await assertFloor(pad.locator('[data-tile-id="overSummary"]'), "over-summary tile");
-  await pad.locator('[data-tile-id="overSummary"]').click();
-  const sheet = pad.locator('[data-role="v3-sheet"]');
+  // On a phone it is in More, reached here from the Match menu: the openers' question covers the keys.
+  if (onPhone) {
+    await expect(pad.locator('[data-role="phone-question"]')).toBeVisible({ timeout: 20_000 });
+    await openPhoneMore(page);
+  }
+  const overSummary = onPhone ? pad.locator('[data-more="overSummary"]') : tile("overSummary");
+  await assertFloor(overSummary, "over-summary tile");
+  await overSummary.click();
+  const sheet = onPhone ? phoneSheet(page) : pad.locator('[data-role="v3-sheet"]');
   await expect(sheet, "guided sheet must open").toBeVisible({ timeout: 10_000 });
   // Fix 1f7403c0 (review finding 2): the stepper buttons' accessible names
   // now come from dedicated pad.sheet.decrease/.increase dictionary keys
@@ -341,14 +358,21 @@ test("cricket v3 pad: tiles + over-summary sheet + context strip hold the 44px f
   // COARSE fidelity and remove the run tiles the rest of this test still
   // needs to exercise below.
   await sheet.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(sheet, "cancel must close the sheet without dispatching").not.toBeVisible({ timeout: 10_000 });
+  // On a phone the question the sheet stood over is there again, in a sheet of its own.
+  if (onPhone) await expect(sheet.getByRole("spinbutton"), "cancel must close the sheet without dispatching").toHaveCount(0);
+  else await expect(sheet, "cancel must close the sheet without dispatching").not.toBeVisible({ timeout: 10_000 });
 
   // S2-4 Task 3: the openers and the opening bowler are the scorer's picks before ball 1 (the tiles wait for them).
-  await pickCricketPeople(page, {
-    striker: `Mobile V3 Striker ${TAG}`,
-    nonStriker: `Mobile V3 NonStriker ${TAG}`,
-    bowler: `Mobile V3 Bowler ${TAG}`,
-  });
+  if (onPhone) {
+    await answerOpeners(page, fx.personIds[`Mobile V3 Striker ${TAG}`]!, fx.personIds[`Mobile V3 NonStriker ${TAG}`]!);
+    await answerBowler(page, fx.personIds[`Mobile V3 Bowler ${TAG}`]!);
+  } else {
+    await pickCricketPeople(page, {
+      striker: `Mobile V3 Striker ${TAG}`,
+      nonStriker: `Mobile V3 NonStriker ${TAG}`,
+      bowler: `Mobile V3 Bowler ${TAG}`,
+    });
+  }
   await pad.getByRole("button", { name: "1", exact: true }).click();
   await expect
     .poll(
@@ -370,7 +394,8 @@ test("cricket v3 pad: tiles + over-summary sheet + context strip hold the 44px f
   // === null`) because mid-over the same fold refuses it. Selecting on
   // `button` would skip the read-only chips, and the 44px floor applies to
   // every chip's footprint, which is what a thumb meets, not to whether it
-  // happens to be a control.
+  // happens to be a control. On a phone the strip is in the Players sheet.
+  if (onPhone) await pad.locator('[data-role="phone-open-players"]').first().click();
   const chips = pad.locator('[data-role="context-chip"]');
   await expect(chips.first(), "context strip must render once an innings exists").toBeVisible({ timeout: 20_000 });
   const chipCount = await chips.count();
@@ -403,6 +428,7 @@ test("cricket v3 pad: tiles + over-summary sheet + context strip hold the 44px f
   await expect(liveChips).toHaveAccessibleName(/^Striker: /);
 
   await expectNoHorizontalScroll(page);
+  await closePhonePad(page);
   await expectPhoneComposition(page, "T");
 });
 

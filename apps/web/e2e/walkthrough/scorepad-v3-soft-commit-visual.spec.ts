@@ -142,10 +142,10 @@ async function openAndStart(page: Page, fixtureId: string): Promise<void> {
 }
 
 let shotNo = 0;
-async function shot(page: Page, caption: string): Promise<void> {
+async function shot(page: Page, caption: string, widths: readonly number[] = [1280, 768, 320]): Promise<void> {
   shotNo += 1;
   const n = String(shotNo).padStart(2, "0");
-  for (const width of [1280, 768, 320]) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 1100 });
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: `${ARTIFACT}/${n}-${caption}-${width}.png`, fullPage: true });
@@ -191,7 +191,8 @@ test("walkthrough — soft-commit vs immediate, visual", async ({ page }) => {
   const noBallSheet = pad(page).locator('[data-role="v3-sheet"]');
   await expect(noBallSheet, "noball: its sheet opens").toBeVisible({ timeout: 10_000 });
   await expect(dock(page), "noball: the tap holds nothing").toHaveCount(0);
-  await shot(page, "cricket-noball-sheet");
+  // Not at 320: there cricket has the phone pad on a screen of its own, and this pad goes, with the sheet open on it.
+  await shot(page, "cricket-noball-sheet", [1280, 768]);
   await noBallSheet.locator('[data-choice-option-id="bat:4"]').click();
   await expect(dock(page), "noball: the answer opens no dock").toHaveCount(0, { timeout: 3_000 });
   await expect

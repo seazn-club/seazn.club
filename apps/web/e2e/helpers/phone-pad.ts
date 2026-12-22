@@ -1,0 +1,126 @@
+import { expect, type Locator, type Page } from "@playwright/test";
+
+// How a spec reaches the phone pad (components/v2/scorepad/v3/phone): the full-screen layout a sport with a `phoneBoard` takes below
+// `md`. Only how to get at a control is here; what must be true of it is each spec's own.
+
+/** Tailwind's `md`. From here up the page keeps the pad it has always had. */
+export const PHONE_PAD_BELOW = 768;
+
+/** How long the pad ignores taps after a sheet opens, changes or closes (`DOUBLE_TAP_MS`, phone/tap-guard.tsx). */
+export const TAP_GUARD_MS = 300;
+
+/** For `scanPadContrast`: the pad's own box, and what proves the scan met the pad. */
+export const PHONE_PAD_SCOPE = '[data-role="phone-pad"]';
+export const PHONE_PAD_MARKER = '[data-role="phone-board"]';
+
+export const phonePad = (page: Page): Locator => page.locator('[data-role="phone-pad"]');
+/** The button of the organiser's fixture page that opens the pad. A courtside link has none: there the pad is the page. */
+export const phoneDoor = (page: Page): Locator => page.getByTestId("phone-pad-open");
+export const phoneKeys = (page: Page): Locator => phonePad(page).locator('[data-role="phone-keys"]');
+/** A key by the id of its tile (`run4`, `wide`, `wicket`), or `undo` and `more`. */
+export const phoneKey = (page: Page, id: string): Locator => phoneKeys(page).locator(`[data-key="${id}"]`);
+export const phoneSheet = (page: Page): Locator => phonePad(page).locator('[data-role="phone-sheet"]');
+export const phoneQuestion = (page: Page): Locator => phonePad(page).locator('[data-role="phone-question"]');
+/** An answer of a guided sheet (an extra's runs, how a batter was out). */
+export const phoneOption = (page: Page, id: string): Locator => phoneSheet(page).locator(`[data-choice-option-id="${id}"]`);
+/** A person offered by a question or by a step of a sheet. */
+export const phonePerson = (page: Page, personId: string): Locator => phoneSheet(page).locator(`[data-candidate-id="${personId}"]`);
+export const phoneStart = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-match"]');
+export const phoneStartAnswers = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-answer"]');
+
+/** Is this page wide enough for the pad it has always had? */
+export const isPhoneWidth = (page: Page): boolean => (page.viewportSize()?.width ?? PHONE_PAD_BELOW) < PHONE_PAD_BELOW;
+
+/** Taps by coordinate land on whatever is there, and just after a sheet that is the guard. Locator taps wait for it by themselves. */
+export async function phoneGuardGone(page: Page): Promise<void> {
+  await expect(phonePad(page).locator('[data-role="phone-tap-guard"]')).toHaveCount(0);
+}
+
+/** The organiser's fixture page at a phone width: open the pad over it. Above `md` the pad is on the page already. */
+export async function openPhonePad(page: Page): Promise<void> {
+  if (!isPhoneWidth(page)) return;
+  // A reload can come back to the open pad (`?pad=open`): then there is nothing to press.
+  await expect(phoneDoor(page).or(phonePad(page)).first()).toBeVisible({ timeout: 30_000 });
+  if ((await phonePad(page).count()) === 0) await phoneDoor(page).click();
+  await expect(phonePad(page)).toBeVisible();
+}
+
+export async function closePhonePad(page: Page): Promise<void> {
+  if ((await phonePad(page).count()) === 0) return;
+  await phonePad(page).locator('[data-role="phone-exit"]').click();
+  await expect(phonePad(page)).toHaveCount(0);
+}
+
+/** Start match with a toss. `about` is read once the first question is answered, so a spec can see whom the second one names. */
+export async function startWithToss(page: Page, winner: "home" | "away", elected: "bat" | "bowl"): Promise<void> {
+  await phoneStart(page).click();
+  const answers = phoneStartAnswers(page);
+  await expect(answers).toHaveCount(2);
+  await answers.nth(winner === "home" ? 0 : 1).click();
+  await expect(phonePad(page).locator('[data-role="phone-start-about"]'), "the second question names the side that won").toBeVisible();
+  await answers.nth(elected === "bat" ? 0 : 1).click();
+  await expect(answers).toHaveCount(0, { timeout: 30_000 });
+}
+
+/** Name the openers in the question that asks for them, whoever it had marked. */
+export async function answerOpeners(page: Page, striker: string, nonStriker: string): Promise<void> {
+  const question = phoneQuestion(page);
+  await expect(question.locator('[data-role="phone-question-slot"]')).toHaveCount(2, { timeout: 30_000 });
+  for (const [slot, id] of [["striker", striker], ["nonStriker", nonStriker]] as const) {
+    const end = question.locator(`[data-slot-id="${slot}"]`);
+    await end.click();
+    await expect(end).toHaveAttribute("aria-pressed", "true");
+    const person = phonePerson(page, id);
+    if ((await person.getAttribute("aria-pressed")) !== "true") await person.click();
+    await expect(person).toHaveAttribute("aria-pressed", "true");
+  }
+  await question.locator('[data-role="phone-question-confirm"]').click();
+  await expect(question.locator('[data-role="phone-question-slot"]')).toHaveCount(0);
+}
+
+/** Name the bowler in the question that asks for one: one tap, and the question is gone. */
+export async function answerBowler(page: Page, bowler: string): Promise<void> {
+  await expect(phoneQuestion(page)).toBeVisible({ timeout: 30_000 });
+  await phonePerson(page, bowler).click();
+  await expect(phoneQuestion(page)).toHaveCount(0);
+}
+
+/** Open More: from its key, or from the Match menu while a question covers the keys or the match is over and has none. */
+export async function openPhoneMore(page: Page): Promise<void> {
+  if ((await phoneSheet(page).count()) > 0 || (await phoneKey(page, "more").count()) === 0) {
+    await openPhoneMenu(page);
+    await phoneSheet(page).locator('[data-key="more"]').click();
+  } else {
+    await phoneKey(page, "more").click();
+  }
+  await expect(phoneSheet(page)).toHaveAttribute("aria-label", "More actions");
+}
+
+export async function openPhoneMenu(page: Page): Promise<void> {
+  await phonePad(page).locator('[data-role="phone-menu"]').click();
+  await expect(phoneSheet(page)).toHaveAttribute("aria-label", "Match");
+}
+
+/** Tap beside the sheet that is open. A question stays: it has to be answered. */
+export async function dismissPhoneSheet(page: Page): Promise<void> {
+  await phoneGuardGone(page);
+  await phonePad(page).locator('[data-role="phone-sheet-outside"]').click({ position: { x: 5, y: 5 } });
+}
+
+export interface KeyBox {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+/** Where every key is right now, from one reading of the page. */
+export const keyBoxes = (page: Page): Promise<KeyBox[]> =>
+  phoneKeys(page)
+    .locator("[data-key]")
+    .evaluateAll((keys) =>
+      keys.map((key) => {
+        const { x, y, width, height } = key.getBoundingClientRect();
+        return { id: key.getAttribute("data-key")!, x, y, width, height };
+      }),
+    );

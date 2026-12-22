@@ -16,6 +16,8 @@ A **device link** turns a phone or tablet into the scorer for exactly one match.
 
 The phone opens a card headed **Check the match before you start**, with both names. When they are the right players, the holder presses **Start match** and scores on the same pad you use.
 
+Cricket on a phone fills the screen instead: both names and **Start match**, then the toss, the openers and the first bowler, one question at a time. See [cricket on a phone](/help/sports/cricket#on-a-phone).
+
 On an Android phone the page also offers **Open in app**, which opens the same match in the Seazn Sports Mobile App. Nothing has to be installed to score in the browser. An Americano or Mexicano match has no **Open in app** button: score it in the browser.
 
 Come back to the panel later and it reads "A scoring link is live for this match until it is over", with **Show QR**, **Revoke** and **Revoke & reissue**. **Show QR** shows the same code every time, so a QR you printed on a [scorer sheet](/help/scoring/scorer-sheets) keeps working.
@@ -23,7 +25,7 @@ Come back to the panel later and it reads "A scoring link is live for this match
 ## What the holder can do
 
 - Score that one match, with the same pad, [detail levels](/help/scoring/fidelity) and [player credits](/help/scoring/attribution) you have.
-- Void the link's own entries with the pad button **Void my last entry**, until the result moves the competition on. A link cannot void an organiser's entry or one made through a different link. See [fixing a mistake](/help/scoring/corrections).
+- Void the link's own entries with the pad button **Void my last entry** (on the phone pad for cricket, the **Undo** key), until the result moves the competition on. A link cannot void an organiser's entry or one made through a different link. See [fixing a mistake](/help/scoring/corrections).
 
 What the holder cannot do:
 

@@ -11,6 +11,7 @@ import { test, expect, type Page, type Locator } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expectNoHorizontalScroll, overflowingIn } from "../helpers";
+import { openPhonePad, phoneDoor, phoneGuardGone, phonePad } from "../helpers/phone-pad";
 import {
   HIT_TARGET_FLOOR_PX,
   floorViolationLines,
@@ -90,10 +91,18 @@ export async function auditRoute(
     // #349 404 vacuity this file already records above: a route that
     // "passed" without ever rendering the surface it was meant to audit.
     // Opt-in, not the default — most routes here legitimately have no pad.
+    // A sport with a phone board has its pad on a screen of its own there: the page is held to the same bar with the way to it, and
+    // so is the open pad below.
+    // The door comes first in the page, and the box of the pad it opens is there too, empty.
     await expect(
-      page.getByTestId("score-pad"),
+      phoneDoor(page).or(page.getByTestId("score-pad")).first(),
       `${path}: expected the score pad to be visible, not just a ${response!.status()} response`,
     ).toBeVisible();
+    if ((await phoneDoor(page).count()) > 0) {
+      await expectNoHorizontalScroll(page, opts);
+      await openPhonePad(page);
+      await expect(phonePad(page).locator('[data-role="phone-board"]'), `${path}: the phone pad opened with no board`).toBeVisible();
+    }
   }
   if (opts.requireTestId !== undefined) {
     // The same vacuity, for a route a QUERY STRING picks: the sponsor's page and the deal's page are `?sponsor=` / `?deal=` on the
@@ -140,6 +149,8 @@ export function padTile(page: Page, id: string): Locator {
  */
 export async function assertTapFloor(locator: Locator, label: string): Promise<void> {
   await expect(locator, `${label} not visible`).toBeVisible({ timeout: 20_000 });
+  // Just after one of its sheets changes the phone pad takes no taps, and a hit test would find that and not the control.
+  await phoneGuardGone(locator.page());
   // CENTRE it, don't merely bring it on-screen. `scrollIntoViewIfNeeded()`
   // scrolls the minimum distance, which parks the element FLUSH with the
   // viewport top — directly beneath the app's sticky nav — and the top-edge
@@ -211,6 +222,8 @@ export function v3Sheet(page: Page): Locator {
 /** A tap target hit-tested at both edges, with its floor: 44 where `floor` says so, otherwise only that the centre column reaches it. */
 export async function hitFloor(locator: Locator, label: string, floor: number): Promise<void> {
   await expect(locator, `${label} is not visible`).toBeVisible({ timeout: 20_000 });
+  // Just after one of its sheets changes the phone pad takes no taps, and a hit test would find that and not the control.
+  await phoneGuardGone(locator.page());
   await locator.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
   const probe = await locator.evaluate((el) => {
     const r = el.getBoundingClientRect();

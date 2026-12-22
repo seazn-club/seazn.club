@@ -82,6 +82,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { expectNoHorizontalScroll, loginUi, overflowingIn, TAG, withDb } from "../helpers";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { waitForHydration } from "../directory-kit";
+import { openPhoneMore, phoneKey, phoneKeys, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { QUICK_MATCH_EXPIRY_DAYS } from "../../src/lib/quick-match-constants";
@@ -2654,13 +2655,13 @@ test("(G) the season door: /play's Tennis opens the /start wizard on Tennis, and
 // AWAY side bats first: without a toss the engine seats the home side first, so the winner below tells the two apart); one
 // over of 9; Close innings; the home side's chase passes 9 in one over and the match is decided. The home reads the side
 // batting second as the winner, first in the table, and the Full table carries the engine's net run rate. The record
-// holds exactly what was tapped. Expected values: the engine's own variant (its balls per over) and the rulebook (the side
+// holds exactly what was tapped. A phone has the phone pad (2026-12-21): the toss, the over and the close are on it. Expected values: the engine's own variant (its balls per over) and the rulebook (the side
 // batting second wins once it passes the total), never the page.
 
 /** An over through the over sheet: this over's runs, no wicket, a full over (the sheet's own prefill). */
 async function cricketOver(p: Page, runs: number): Promise<void> {
-  await pad(p).locator('[data-tile-id="overSummary"]').click();
-  const sheet = p.locator('[data-role="v3-sheet"]');
+  await phoneKey(p, "overSummary").click();
+  const sheet = phoneSheet(p);
   await expect(sheet).toBeVisible({ timeout: STEP_MS });
   const confirm = () => sheet.getByRole("button", { name: ui("scorepad.action.confirm"), exact: true }).click();
   await sheet.getByRole("spinbutton", { name: ui("pad.cricket.sheet.overSummary.runs.title") }).fill(String(runs));
@@ -2715,26 +2716,31 @@ test("(H) cricket, League only: a guest plays a league of two by overs — the t
     expect(sides).toEqual(expect.arrayContaining([home, away]));
     await p.getByTestId("qm-hero").getByTestId("qm-score").click();
     await p.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: STEP_MS });
-    await expect(p.getByTestId("scan-confirm")).toBeVisible({ timeout: STEP_MS });
-    await p.getByTestId("score-start-match").click();
-    const question = p.getByTestId("score-start-toss");
-    await expect(question).toContainText(ui("pad.cricket.sheet.toss.wonBy.title"), { timeout: STEP_MS });
-    await expect(question.getByTestId("pad-dock-chip-away")).toContainText(away);
-    await question.getByTestId("pad-dock-chip-away").click();
-    await expect(question).toContainText(ui("pad.cricket.sheet.toss.elected.title"));
-    await question.getByTestId("pad-dock-chip-bat").click();
-    await expect(pad(p).locator('[data-role="v3-scorebug"]'), "the toss answered, the pad opens").toBeVisible({ timeout: STEP_MS });
-    await expect(pad(p).locator('[data-tile-id="run0"]'), "no ball tile on the guest's pad").toHaveCount(0);
-    await expect(pad(p).locator('[data-role="context-chip"]'), "no batter or bowler to pick").toHaveCount(0);
-    // Sign-off 2026-11-14: no Review on the guest's pad, and the scorebug names the side batting (the away side, its toss).
-    await expect(pad(p).locator('[data-tile-id="review"]'), "no Review tile on the guest's pad").toHaveCount(0);
-    await expect(pad(p).locator('[data-role="v3-scorebug"]')).toContainText(ui("scorepad.skin.cricket.scorebug.battingSide", { side: away }));
+    await phoneStart(p).click({ timeout: STEP_MS });
+    const [homeAnswer, awayAnswer] = [phoneStartAnswers(p).first(), phoneStartAnswers(p).last()];
+    await expect(phonePad(p)).toContainText(ui("pad.cricket.sheet.toss.wonBy.title"), { timeout: STEP_MS });
+    await expect(awayAnswer).toContainText(away);
+    await awayAnswer.click();
+    await expect(phonePad(p)).toContainText(ui("pad.cricket.sheet.toss.elected.title"));
+    await homeAnswer.click(); // Bat is the first of the two answers.
+    const board = phonePad(p).locator('[data-role="phone-board"]');
+    await expect(board, "the toss answered, the pad opens").toBeVisible({ timeout: STEP_MS });
+    await expect(phoneKeys(p)).toBeVisible();
+    await expect(phoneKey(p, "run0"), "no key for a ball on the guest's pad").toHaveCount(0);
+    await expect(phonePad(p).locator('[data-role="phone-question"], [data-role="phone-open-players"]'), "no batter or bowler to pick").toHaveCount(0);
+    // Sign-off 2026-11-14: no Review on the guest's pad, and the board names the side batting (the away side, its toss).
+    await openPhoneMore(p);
+    await expect(phoneSheet(p).locator('[data-more="inningsClose"]')).toBeVisible();
+    await expect(phoneSheet(p).locator('[data-more="review"]'), "no Review on the guest's pad").toHaveCount(0);
+    await phoneSheet(p).getByRole("button", { name: ui("pad.recording.close"), exact: true }).click();
+    await expect(board.locator("p").first()).toHaveText(away);
 
     // ---- 3. The away side bats first (its toss): one over of 9, then Close innings ----
     await cricketOver(p, 9);
-    await expect(pad(p).locator('[data-role="v3-scorebug"]')).toContainText("9/0");
-    await pad(p).locator('[data-tile-id="inningsClose"]').click();
-    const close = p.locator('[data-role="v3-sheet"]');
+    await expect(board).toContainText("9/0");
+    await openPhoneMore(p);
+    await phoneSheet(p).locator('[data-more="inningsClose"]').click();
+    const close = phoneSheet(p);
     await expect(close).toContainText(ui("pad.cricket.sheet.inningsClose.reason.title"), { timeout: STEP_MS });
     await close.getByRole("button", { name: ui("pad.cricket.sheet.inningsClose.reason.other"), exact: true }).click();
     await expect(close).toHaveCount(0, { timeout: STEP_MS });
@@ -2747,13 +2753,15 @@ test("(H) cricket, League only: a guest plays a league of two by overs — the t
 
     // ---- 4. The home side's chase: 10 in one over passes 9, and the match is decided ----
     await cricketOver(p, 10);
-    await expect(p.getByText(ui("device.quickMatch.resultSaved")), "the device page says the match is decided").toBeVisible({ timeout: DECIDE_MS });
-    // The device page's header holds the decided score whole (sign-off qmc14a: "10/0 (1) — 9/0 (1)" at the LED size is wider
-    // than a phone's header card, which clipped it mid-number). Each side's score is one unbreakable run and the line may
-    // break between the two sides, so nothing overflows the card.
-    const header = await overflowingIn(p, 'header:has([data-testid="scan-scorebug-line"])', "p,span", "the device page's header was not in the DOM");
-    expect(header.clipped, "the decided score fits the device header").toEqual([]);
-    await p.getByTestId("quick-match-back-link").click();
+    const result = phonePad(p).locator('[data-role="phone-result"]');
+    await expect(result, "the pad says the match is decided, and who won it").toContainText(home, { timeout: DECIDE_MS });
+    await expect(result, "with both scores").toContainText("10/0 (1)");
+    await expect(result).toContainText("9/0 (1)");
+    await expect(phonePad(p).locator('[data-key="undo"]'), "and the last over can still be taken back").toBeEnabled();
+    // The decided score is held whole (sign-off qmc14a: a phone's header once clipped "10/0 (1) — 9/0 (1)" mid-number).
+    const shown = await overflowingIn(p, '[data-role="phone-pad"]', "p,span", "the phone pad was not in the DOM");
+    expect(shown.clipped, "the decided score fits the pad").toEqual([]);
+    await phonePad(p).locator('[data-role="phone-exit"]').click();
     await p.waitForURL((url) => url.pathname === path, { timeout: STEP_MS });
 
     // ---- 5. The home: the side batting second won, first in the table; the Full table's NRR ----
