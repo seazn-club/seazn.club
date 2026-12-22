@@ -48,14 +48,14 @@ async function capture(holder: Locator, name: string, testInfo: import("@playwri
 
 for (const width of [320, 768, 1280]) {
   test(`the directory's ✎ at ${width}px: a real target, and opening it moves nothing`, async ({ page }, testInfo) => {
-    // A dedicated org: the Players tab lists only an org's OLDEST 200 people
-    // (directory-kit's `freshOrg`), and the shared PRO org has more than that.
+    // A dedicated org: the Players tab shows one page of 25 in name order
+    // (directory-kit's `freshOrg`), and the shared PRO org has far more people.
     await mintSpectatorOrg(page.request, { name: `Directory ✎ ${width} ${TAG}`, plan: "community" });
-    // A long name first (oldest first, so it is the first row), a short one
-    // under it: the long one is what truncates, the short one is the next
-    // row whose ✎ must not move.
+    // A long name first (the list is in name order, so it is the first row), a
+    // short one under it: the long one is what truncates, the short one is the
+    // next row whose ✎ must not move.
     const name = `Venkatesh Subramanian Iyer ${TAG}`;
-    const next = `Asha ${TAG}`;
+    const next = `Zara ${TAG}`;
     await seedPerson(page.request, name);
     await seedPerson(page.request, next);
     await page.setViewportSize({ width, height: 900 });

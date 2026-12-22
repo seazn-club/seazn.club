@@ -7,6 +7,7 @@ import { resolveLatestModule, resolveModule } from "@/server/engine-db/registry"
 import { lineupCatalogFor } from "@/server/usecases/lineup-catalog";
 import { HttpError } from "@/lib/errors";
 import { mayHoldBearerCredential } from "@/lib/types";
+import { likePattern } from "@/lib/like-pattern";
 import { SPOT_HOLDERS } from "@/lib/registration-status";
 import { parseSearchReference, referenceFragmentsOf } from "@/lib/ref-code";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -364,16 +365,7 @@ export async function listRegistrations(
       competitionId = filters.competition_id;
     }
     const text = filters.text?.trim();
-    // LIKE metacharacters (`%`/`_`) in the search text must match LITERALLY,
-    // not as wildcards (RS005 F1 finding 4) — a registrant's own contact
-    // details routinely contain them ("100% Effort", "john_smith@…"), and
-    // left unescaped they turned an ordinary-looking search into an
-    // accidental wildcard that over-matched unrelated rows. `\` is escaped
-    // too: it is Postgres's OWN default LIKE escape character even with no
-    // explicit ESCAPE clause, so a literal `\` in the search text would
-    // otherwise start escaping whatever follows it instead of matching
-    // itself.
-    const likePattern = (s: string) => "%" + s.replace(/[\\%_]/g, "\\$&") + "%";
+    // The search text matches LITERALLY (RS005 F1 finding 4): see `likePattern` (lib/like-pattern.ts).
     // B5 T19 (spec §6.4): the same box finds an entry by the reference its player quotes. `parseSearchReference` is the search's own
     // reader (lib/ref-code.ts): looser than /r/'s, because a bank statement strips the dashes and spaces (`SZABCDEFGH2`), and it still
     // checks the checksum so a name is never read as a reference. A suffixed reference names ONE entry (`cart_position`); a bare one

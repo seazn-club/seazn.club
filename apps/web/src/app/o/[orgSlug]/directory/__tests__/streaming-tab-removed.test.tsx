@@ -20,9 +20,9 @@ vi.mock("@/server/usecases/stream-targets", () => ({ listStreamTargets: m.listSt
 vi.mock("@/server/usecases/stream-sessions", () => ({
   expireTargetHolders: m.expireTargetHolders, defaultDeps: () => ({}), relayCredits: async () => ({ total: 0, monthly: 0, pack: 0, monthlyAllowance: 0 }),
 }));
-vi.mock("@/server/usecases/persons", () => ({ listPersons: async () => ({ items: [] }) }));
+vi.mock("@/server/usecases/persons", () => ({ listPersonsForConsole: async () => ({ items: [], total: 0, page: 1, pages: 1 }) }));
 vi.mock("@/server/usecases/person-duplicates", () => ({ listDuplicateCandidates: async () => ({ items: [] }) }));
-vi.mock("@/server/usecases/clubs", () => ({ listClubsWithMeta: async () => [] }));
+vi.mock("@/server/usecases/clubs", () => ({ listClubs: async () => [], listClubsWithMeta: async () => [] }));
 vi.mock("@/server/usecases/teams", () => ({ listTeams: async () => [] }));
 vi.mock("@/server/usecases/officials", () => ({ listOfficialsForConsole: async () => [] }));
 vi.mock("@/server/usecases/venues", () => ({ listVenues: async () => [] }));

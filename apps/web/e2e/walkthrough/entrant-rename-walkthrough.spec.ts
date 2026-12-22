@@ -114,9 +114,9 @@ test("an organiser renames a pair three ways, and every screen that names it fol
   };
 
   // ---- Reach: a public league whose pair "Sankar & Ritwik" is in fixtures ----
-  // A dedicated org, because the directory's Players tab lists only an org's
-  // OLDEST 200 people (directory-kit's `freshOrg`), and the shared PRO org has
-  // far more than that: the players seeded here would never be on the page.
+  // A dedicated org, because the directory's Players tab shows one page of 25
+  // in name order (directory-kit's `freshOrg`), and the shared PRO org has far
+  // more people than that: the players seeded here could be on any page.
   const org = await mintSpectatorOrg(page.request, { name: `Rename Walk ${TAG}`, plan: "pro" });
   const comp = await publicCompetition(page.request, { name: `Rename Walk ${TAG}`, orgId: org.id });
   const doubles = await division(page.request, comp.id, {

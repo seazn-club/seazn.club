@@ -1,17 +1,25 @@
 "use client";
 
-// Players directory: add/edit players, rename in place, consent toggles, merge
-// duplicates.
-import { useEffect, useMemo, useRef, useState } from "react";
+// Players directory: add/edit players, search and page the list, rename in place,
+// consent toggles, merge duplicates.
+//
+// `persons` is ONE page of the list, picked by the address (lib/players-list.ts).
+// Moving to another page or search keeps this panel mounted, so a player picked
+// with Merge… is still picked when the other half of the pair is found.
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
+import Link from "@/components/ui/console-link";
 import { InviteClaim } from "@/components/v2/invite-claim";
 import { MergeConfirmDialog } from "@/components/v2/duplicates-panel";
 import { Tip } from "@/components/ui/tip";
 import { PersonForm, uploadPersonPhoto } from "@/components/v2/person-form";
+import { PlayersFilterBar } from "@/components/v2/players-filter-bar";
+import { PlayersPager } from "@/components/v2/players-pager";
 import { nameFieldCommit, nameFieldEnterCommits, nameFieldEscapeCancels } from "@/lib/inline-name-edit";
 import { PERSON_NAME_MAX } from "@/lib/person-name";
+import { playersHref, type PlayersQuery } from "@/lib/players-list";
 import {
   ResponsiveTable,
   type ResponsiveColumn,
@@ -29,18 +37,31 @@ interface Person {
   claim_pending?: boolean;
 }
 
+/** Where `persons` sits in the whole list. */
+export interface PlayersListPosition {
+  orgSlug: string;
+  /** The filters in force, and the page on screen (inside 1..`pages`). */
+  query: PlayersQuery;
+  /** Everyone who matches, on every page. */
+  total: number;
+  pages: number;
+  /** The clubs the club filter offers. */
+  clubs: { id: string; name: string }[];
+}
+
 export function PersonsPanel({
   persons,
   storageBase,
   canEdit,
+  list,
 }: {
   persons: Person[];
   storageBase: string;
   canEdit: boolean;
+  list: PlayersListPosition;
 }) {
   const msg = useMsg();
   const router = useRouter();
-  const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mergeSource, setMergeSource] = useState<Person | null>(null);
@@ -51,11 +72,37 @@ export function PersonsPanel({
   // nobody had been shown the consequences of.
   const [mergePair, setMergePair] = useState<{ survivor: Person; absorbed: Person } | null>(null);
 
-  const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return persons;
-    return persons.filter((p) => p.full_name.toLowerCase().includes(q));
-  }, [persons, filter]);
+  const { orgSlug, query, total, pages, clubs } = list;
+  const picky = query.club !== "" || query.added;
+  const narrowed = picky || query.q !== "";
+  const address = playersHref(orgSlug, query);
+
+  /** A player this panel just added or renamed, who is not in front of the organiser: the list is in name order, one page of it. */
+  const [elsewhere, setElsewhere] = useState<{ how: "added" | "renamed"; name: string } | null>(null);
+  /** A rename that is saved, and the list it was made on, until the list answers and shows whether the player is still there. */
+  const [renamed, setRenamed] = useState<{ id: string; name: string; query: PlayersQuery } | null>(null);
+  // The same page, or the last one when the rename emptied the page it was on and the list fell back.
+  const samePlace =
+    renamed !== null &&
+    playersHref(orgSlug, { ...renamed.query, page: query.page }) === address &&
+    (query.page === renamed.query.page || (query.page < renamed.query.page && query.page === pages));
+  const [shown, setShown] = useState({ persons, address });
+  if (shown.persons !== persons) {
+    setShown({ persons, address });
+    setRenamed(null);
+    if (renamed && samePlace && !persons.some((p) => p.id === renamed.id)) setElsewhere({ how: "renamed", name: renamed.name });
+    else if (elsewhere?.how === "renamed" && shown.address !== address) setElsewhere(null);
+  }
+
+  // A page turned from the pager starts at its first player. Only the pager does this: Back keeps the browser's own scroll position.
+  // `persons` changes with every answer, so a turn that something newer overtook is forgotten with the answer to that.
+  const listTop = useRef<HTMLElement>(null);
+  const turningTo = useRef<string | null>(null);
+  useEffect(() => {
+    const landed = turningTo.current === address;
+    turningTo.current = null;
+    if (landed) listTop.current?.scrollIntoView({ block: "start" });
+  }, [persons, address]);
 
   const fail = (err: unknown) => setError(err instanceof Error ? err.message : "Failed");
 
@@ -80,7 +127,8 @@ export function PersonsPanel({
   async function saveName(personId: string, full_name: string): Promise<boolean> {
     setError(null);
     try {
-      await apiV1(`/api/v1/persons/${personId}`, { method: "PATCH", json: { full_name } });
+      const person = await apiV1<Person>(`/api/v1/persons/${personId}`, { method: "PATCH", json: { full_name } });
+      setRenamed({ id: personId, name: person.full_name, query });
       router.refresh();
       return true;
     } catch (err) {
@@ -100,10 +148,12 @@ export function PersonsPanel({
           busy={busy}
           onSubmit={(payload, photo) =>
             run(async () => {
+              setElsewhere(null);
               const person = await apiV1<Person>("/api/v1/persons", {
                 method: "POST",
                 json: payload,
               });
+              setElsewhere({ how: "added", name: person.full_name });
               if (photo) await uploadPersonPhoto(person.id, photo);
             })
           }
@@ -112,6 +162,26 @@ export function PersonsPanel({
 
       {error && (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
+      )}
+      {elsewhere && (
+        <p
+          role="status"
+          data-testid={`player-${elsewhere.how}`}
+          // A rename happens at the row, which can be a long way down from here, so its line follows the window.
+          className={`flex flex-wrap items-center gap-x-3 rounded-md bg-emerald-50 px-3 text-sm text-emerald-800 ${
+            elsewhere.how === "renamed" ? "sticky top-16 z-10 shadow-sm ring-1 ring-emerald-200" : ""
+          }`}
+        >
+          <span className="min-w-0 break-words py-2">{msg(`persons.${elsewhere.how}`, { name: elsewhere.name })}</span>
+          <Link
+            href={playersHref(orgSlug, { q: elsewhere.name })}
+            scroll={false}
+            onNavigate={() => setElsewhere(null)}
+            className="inline-flex min-h-11 items-center font-medium underline"
+          >
+            {msg("persons.added.find")}
+          </Link>
+        </p>
       )}
       {mergeSource && (
         <p className="rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-700">
@@ -127,12 +197,8 @@ export function PersonsPanel({
         </p>
       )}
 
-      <input
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        placeholder={msg("persons.search")}
-        className="input max-w-xs"
-      />
+      {/* Nobody at all: there is nothing to search. */}
+      {(total > 0 || narrowed) && <PlayersFilterBar orgSlug={orgSlug} query={query} total={total} clubs={clubs} />}
 
       {(() => {
         const identity = (p: Person) => (
@@ -279,16 +345,41 @@ export function PersonsPanel({
         ];
 
         return (
-          <section className="card p-0 sm:p-0">
+          // `scroll-mt`: clear of the sticky top bar.
+          <section ref={listTop} className="card scroll-mt-20 p-0 sm:p-0">
             <ResponsiveTable
               aria-label={msg("persons.tableLabel")}
               columns={columns}
-              rows={filtered}
+              rows={persons}
               keyOf={(p) => p.id}
               empty={
-                <p className="px-4 py-6 text-center text-sm text-slate-500">
-                  {msg("persons.empty")}
-                </p>
+                narrowed ? (
+                  <div className="flex flex-col items-center gap-3 px-4 py-8 text-center" data-testid="players-no-match">
+                    <p className="max-w-full break-words text-sm font-medium text-slate-700">
+                      {query.q === ""
+                        ? msg("persons.noMatch.filters")
+                        : msg(picky ? "persons.noMatch.both" : "persons.noMatch.search", { q: query.q })}
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {query.q !== "" && (
+                        <Link href={playersHref(orgSlug, { ...query, q: "", page: 1 })} scroll={false} className="btn btn-ghost min-h-11">
+                          {msg("persons.clearSearch")}
+                        </Link>
+                      )}
+                      {picky && (
+                        <Link
+                          href={playersHref(orgSlug, { ...query, club: "", added: false, page: 1 })}
+                          scroll={false}
+                          className="btn btn-ghost min-h-11"
+                        >
+                          {msg("persons.clearFilters")}
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="px-4 py-6 text-center text-sm text-slate-500">{msg("persons.empty")}</p>
+                )
               }
               renderCard={(p) => (
                 <div className="space-y-2.5">
@@ -304,6 +395,15 @@ export function PersonsPanel({
                   )}
                 </div>
               )}
+            />
+            <PlayersPager
+              orgSlug={orgSlug}
+              query={query}
+              total={total}
+              pages={pages}
+              onPaged={(href) => {
+                turningTo.current = href;
+              }}
             />
           </section>
         );
