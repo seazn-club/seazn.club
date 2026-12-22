@@ -25,7 +25,7 @@
 // the same reason: clock.ts imports nothing at all (not even React), it owns
 // the clock vocabulary, and restating `PadClockSpec` here would fork the shape
 // the chassis reads from the shape the skin writes.
-import type { EventEnvelope, SquadState } from "@seazn/engine/core";
+import type { EventEnvelope, LineupPair, SquadState } from "@seazn/engine/core";
 import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
@@ -1639,6 +1639,9 @@ export interface PadHostView {
   readonly personNames: Readonly<Record<string, string>>;
   readonly squads: SquadState;
   readonly events: readonly EventEnvelope[];
+  /** The lineups the ledger was folded against: what an engine helper that reads `events` again needs beside them. Absent in a view
+   *  built without them, and then a skin leaves out what it would have read. */
+  readonly lineups?: LineupPair;
   readonly contextOverrides: Readonly<Record<string, string>>;
   /**
    * W2a Task 12 (spec §5.5; addendum 4) — the fixture's stage kind, or null for a fixture with no stage (a pre-W2a

@@ -2383,6 +2383,7 @@ export function PadHostV3(props: PadHostV3Props) {
       // building an over-dots strip needs the raw stream. The SAME list this
       // component's own ribbon reads (`pipeline.events`), never a second copy.
       events: pipeline.events,
+      lineups: props.lineups,
       // G5: pending context-strip picks not yet reflected by the fold — see
       // types.ts's own doc on PadHostView.contextOverrides and this file's
       // contextOverridesStale/render-phase-reset block above.
@@ -2393,7 +2394,7 @@ export function PadHostV3(props: PadHostV3Props) {
       // S2-4 (cricket) review I2: see PadHostView.sheetOpen (types.ts).
       sheetOpen: openSheet !== null && openSheet.kind !== "action",
     }),
-    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, pipeline.events, openSheet, contextOverrides, clockAt],
+    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, pipeline.events, openSheet, contextOverrides, clockAt],
   );
 
   // `sheets` is resolved BEFORE the tiles so the band filter below can read a
@@ -3368,6 +3369,12 @@ export function PadHostV3(props: PadHostV3Props) {
       onStep={onStep}
     />
   );
+  /** Opens the sheet the skin has for an engine action. False when it has none now, and the action's own form is the way. */
+  const openActionSheet = (type: string): boolean => {
+    const spec = props.skin.moreSheet?.(type, view) ?? null;
+    if (spec !== null) setOpenSheet({ kind: "more", eventType: type });
+    return spec !== null;
+  };
   const moreList = (
     <ActionFormList
       actions={moreActionsList}
@@ -3382,11 +3389,7 @@ export function PadHostV3(props: PadHostV3Props) {
       lineups={props.lineups}
       personNames={personNames}
       // S2-4 (cricket) Task 8: an entry the skin answers with its own sheet (SkinDefV3.moreSheet, types.ts).
-      onOpenSheet={(type) => {
-        const spec = props.skin.moreSheet?.(type, view) ?? null;
-        if (spec !== null) setOpenSheet({ kind: "more", eventType: type });
-        return spec !== null;
-      }}
+      onOpenSheet={openActionSheet}
     />
   );
   const activityPanel = (collapsible: boolean, onAmend: (eventId: string) => void) => (
@@ -3463,6 +3466,7 @@ export function PadHostV3(props: PadHostV3Props) {
           onUndo={undoId === null || voidingId !== null ? null : () => void handleUndo(undoId)}
           onAction={handleTileAction}
           onOpenSheet={handleOpenSheet}
+          onOpenAction={openActionSheet}
           onSelect={selectContext}
           context={contextSpec === null ? null : { spec: contextSpec, pool: combinedPool(squads) }}
           personNames={personNames}

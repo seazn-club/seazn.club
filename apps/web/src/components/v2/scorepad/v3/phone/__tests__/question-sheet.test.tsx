@@ -20,6 +20,7 @@ import { PadHostV3, type PadHostV3Props } from "../../pad-host";
 import { resolvePad } from "../../registry";
 import { tiedWithSuperOver } from "../../__tests__/_cricket-fold";
 import type { ContextSlot, TileSpec } from "../../types";
+import { fitBoard } from "../fit-board";
 import { InningsBoard } from "../innings-board";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
 import { PhoneSheet } from "../phone-sheet";
@@ -27,6 +28,7 @@ import { PhoneShell } from "../phone-shell";
 import { PlayersSheet } from "../players-sheet";
 import { QuestionSheet } from "../question-sheet";
 import { TapGuard } from "../tap-guard";
+import type { PhoneInningsBoard } from "../types";
 
 vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -78,9 +80,9 @@ const by = (tree: readonly ReactElement[], attr: string, value: string) => tree.
 const NAMES = { a: "Ada", b: "Bea", c: "Cid" };
 const slot = (id: string, over: Partial<ContextSlot> = {}): ContextSlot => ({ id, label: `pad.cricket.context.${id}`, pool: "all", required: true, candidates: ["a", "b", "c"], ...over });
 const POOL = { squad: { players: [] } } as never;
-function mountQuestion(slots: ContextSlot[], preselect: Record<string, string> = {}, onUndo: (() => void) | null = () => {}) {
+function mountQuestion(slots: ContextSlot[], preselect: Record<string, string> = {}, onUndo: (() => void) | null = () => {}, onClose?: () => void) {
   const picked: [string, string][] = [];
-  const props = { question: { id: "q", title: "Who?", slots: slots.map(({ id }) => id), preselect }, slots, pool: POOL, personNames: NAMES, figures: new Map([["c", "1.0-4-0"]]), t: en, onSelect: (s: string, p: string) => void picked.push([s, p]), onUndo };
+  const props = { question: { id: "q", title: "Who?", slots: slots.map(({ id }) => id), preselect }, slots, pool: POOL, personNames: NAMES, figures: new Map([["c", "1.0-4-0"]]), t: en, onSelect: (s: string, p: string) => void picked.push([s, p]), onUndo, onClose };
   const island = renderIsland(QuestionSheet as (p: typeof props) => ReactNode, props);
   undo.push(() => island.unmount());
   const row = (id: string) => by(island.tree(), "data-candidate-id", id);
@@ -152,6 +154,28 @@ describe("the question sheet", () => {
     press(mountQuestion([slot("bowler")], {}, back).control("phone-question-undo"));
     expect(back).toHaveBeenCalledTimes(1);
     expect(propsOf(mountQuestion([slot("bowler")], {}, null).control("phone-question-undo")!).disabled).toBe(true);
+  });
+});
+
+describe("a question the scorer opened", () => {
+  it("has Close in the place of Undo, no title of its own, and marks who it is now; the pad's own question is as it was", () => {
+    const close = vi.fn();
+    const own = mountQuestion([slot("bowler", { personId: "a" })], {}, () => {}, close);
+    expect(own.control("phone-question-undo")).toBeUndefined();
+    expect(own.html(), "the sheet around it has the title").not.toContain("<h2");
+    expect(["a", "b", "c"].map((id) => propsOf(own.row(id)!)["aria-current"])).toEqual([true, undefined, undefined]);
+    press(own.control("phone-question-close"));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(own.picked).toEqual([]);
+
+    const asked = mountQuestion([slot("bowler")]);
+    expect(asked.control("phone-question-close")).toBeUndefined();
+    expect(asked.html()).toContain("<h2");
+  });
+
+  it("does not mark a pick that may no longer be one", () => {
+    const sheet = mountQuestion([slot("bowler", { personId: "b", blocked: { b: "Bowled the last over" } })]);
+    expect(propsOf(sheet.row("b")!)["aria-current"]).toBeUndefined();
   });
 });
 
@@ -277,6 +301,9 @@ describe("cricket's questions through the real pad", () => {
     }
     expect(pad.sent).toHaveLength(6);
     expect(pad.question()!.title).toBe("Over 1 done. Who bowls next?");
+    const { previous, facts } = pad.pad().spec!.board as PhoneInningsBoard;
+    expect(previous, "the over just bowled, read from the pad's own ledger").toMatchObject({ label: "Over 1, Away 11", total: "0 runs", chips: { length: 6 } });
+    expect(facts.map(({ label, value }) => [label, value])).toEqual([["Partnership", "0 (6)"], ["Last wicket", "None"], ["Extras", "0"]]);
     expect(propsOf(pad.question()!.row(A(11))!).disabled).toBe(true);
     pad.question()!.tap("data-role", "phone-question-undo");
     await settle();
@@ -408,13 +435,115 @@ describe("a wicket in a super over through the real pad", () => {
   });
 });
 
+/** The buttons on the board, as it is drawn at a height. */
+const boardButtons = (pad: ReturnType<typeof mountCricket>, height = 568) => {
+  const own = renderIsland(InningsBoard as (p: Parameters<typeof InningsBoard>[0]) => ReactNode, { ...(propsOf(pad.find(InningsBoard)!) as unknown as Parameters<typeof InningsBoard>[0]), fit: fitBoard(height) });
+  undo.push(() => own.unmount());
+  return own.tree().filter((e) => e.type === "button");
+};
+
+describe("Change, beside the bowler, through the real pad", () => {
+  const change = (pad: ReturnType<typeof mountCricket>) => boardButtons(pad, 844).find((e) => propsOf(e)["data-role"] === "phone-person-action");
+  const sheet = (pad: ReturnType<typeof mountCricket>) => pad.find(PhoneSheet);
+  async function openersAndBowler() {
+    const pad = mountCricket();
+    await settle();
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    pad.question()!.tap("data-candidate-id", A(11));
+    return pad;
+  }
+
+  it("before the first ball: asks again, records nothing, and the next ball is the new bowler's", async () => {
+    const pad = await openersAndBowler();
+    expect(propsOf(change(pad)!)["aria-label"]).toBe("Change bowler, Away 11");
+    press(change(pad));
+    expect(pad.question()!.title).toBe("Innings 1: who bowls first?");
+    expect(propsOf(sheet(pad)!).title, "the sheet has the title, so the question does not draw it again").toBe("Innings 1: who bowls first?");
+    expect(pad.html()).not.toContain('data-role="phone-question-undo"');
+    expect(propsOf(change(pad)!).disabled, "covered by its own sheet").toBe(true);
+    expect(propsOf(pad.question()!.row(A(11))!)["aria-current"], "who it is now").toBe(true);
+    expect(propsOf(pad.question()!.row(A(10))!)["aria-current"]).toBeUndefined();
+
+    pad.question()!.tap("data-candidate-id", A(10));
+    expect(sheet(pad), "one tap answers it").toBeUndefined();
+    expect(propsOf(change(pad)!)["aria-label"]).toBe("Change bowler, Away 10");
+    await settle();
+    expect(pad.sent, "a pick is not an entry").toEqual([]);
+    pad.key("run1");
+    await settle();
+    expect(pad.sent).toHaveLength(1);
+    expect(pad.sent[0]).toMatchObject({ type: "cricket.ball", payload: { bowler: A(10), striker: H(1), nonStriker: H(2) } });
+    expect(pad.pad().refusal).toBeNull();
+  });
+
+  it("closed without an answer, by its button or by a tap outside, he stays", async () => {
+    const pad = await openersAndBowler();
+    const ways = [() => pad.question()!.tap("data-role", "phone-question-close"), () => (propsOf(sheet(pad)!).onDismiss as () => void)()];
+    for (const leave of ways) {
+      press(change(pad));
+      expect(sheet(pad)).toBeDefined();
+      leave();
+      expect(sheet(pad)).toBeUndefined();
+    }
+    pad.key("run0");
+    await settle();
+    expect(pad.sent[0]!.payload).toMatchObject({ bowler: A(11) });
+  });
+
+  it("a ball bowled meanwhile takes the question away, and Undo of that ball does not bring it back", async () => {
+    const pad = await openersAndBowler();
+    press(change(pad));
+    // Not a tap on this phone, whose keys are covered: as if from the other device.
+    const run = pad.pad().tiles.find(({ id }) => id === "run0")!;
+    pad.pad().onAction(run.action);
+    await settle();
+    expect(pad.sent).toHaveLength(1);
+    expect(sheet(pad)).toBeUndefined();
+    pad.key("undo");
+    await settle();
+    expect(pad.question()!.title, "the pad's own question: the picks went with the ball").toBe("Innings 1: who opens for Riverside?");
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    pad.question()!.tap("data-candidate-id", A(11));
+    expect(sheet(pad), "the one the scorer had open is not").toBeUndefined();
+  });
+
+  it("after a ball of the over: More's own sheet, who and then why, and one entry", async () => {
+    const pad = await openersAndBowler();
+    pad.key("run1");
+    await settle();
+    press(change(pad));
+    expect(propsOf(sheet(pad)!).title).toBe(en("pad.cricket.action.bowlerChange"));
+    expect(pad.pad().openSheet).toEqual({ kind: "more", eventType: "cricket.bowler.change" });
+    pad.guided([A(9), "incapacitated"]);
+    await settle();
+    expect(pad.sent.map(({ type }) => type)).toEqual(["cricket.ball", "cricket.bowler.change"]);
+    expect(pad.sent[1]!.payload).toEqual({ bowler: A(9), reason: "incapacitated" });
+    expect(sheet(pad)).toBeUndefined();
+    expect(propsOf(change(pad)!)["aria-label"]).toBe("Change bowler, Away 9");
+    pad.key("run0");
+    await settle();
+    expect(pad.sent[2]!.payload).toMatchObject({ bowler: A(9), over: 0, ballInOver: 2 });
+    expect(pad.pad().refusal).toBeNull();
+  });
+
+  it("is not drawn while the pad does not offer the change, nor while nobody can be picked", async () => {
+    const pad = await openersAndBowler();
+    const drawn = (over: Partial<PhonePadProps>) => {
+      const own = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...pad.pad(), ...over });
+      const { act, board } = propsOf(own.tree().find((e) => e.type === InningsBoard)!) as unknown as Parameters<typeof InningsBoard>[0];
+      own.unmount();
+      return act(board.people.at(-1)!.action!) !== null;
+    };
+    expect(drawn({})).toBe(true);
+    expect(drawn({ context: null })).toBe(false);
+    pad.key("run1");
+    await settle();
+    expect(drawn({})).toBe(true);
+    expect(drawn({ moreActions: pad.pad().moreActions.filter(({ type }) => type !== "cricket.bowler.change") })).toBe(false);
+  });
+});
+
 describe("the Players sheet", () => {
-  const boardButtons = (pad: ReturnType<typeof mountCricket>) => {
-    const { board, fit, players, covered } = propsOf(pad.find(InningsBoard)!) as unknown as Parameters<typeof InningsBoard>[0];
-    const own = renderIsland(InningsBoard as (p: Parameters<typeof InningsBoard>[0]) => ReactNode, { board, fit, players, covered });
-    undo.push(() => own.unmount());
-    return own.tree().filter((e) => e.type === "button");
-  };
 
   it("the score and the players both open it, with today's picks in it, and neither acts under a sheet", async () => {
     const pad = mountCricket();

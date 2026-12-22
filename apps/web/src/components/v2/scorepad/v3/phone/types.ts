@@ -20,11 +20,32 @@ export interface PhonePerson {
   mark?: "on" | null;
   /** Of the other side: drawn quieter than the ones the board is about. */
   quiet?: true;
+  /** A button in the row, where the screen has room for it. Only a `quiet` row keeps that room. */
+  action?: PhoneAction;
+}
+
+/** What a button on the board opens: a question of the pad's own, which records nothing and can be closed without an answer, or the
+ *  sheet of an engine action that More lists too. The frame draws the button only while it can open it. */
+export interface PhoneAction {
+  label: string;
+  /** The accessible name: what it does, and to whom. */
+  name: string;
+  open: { question: PhoneQuestion } | { event: string };
 }
 
 export interface PhoneChip {
   text: string;
   tone: "dot" | "run" | "boundary" | "extra" | "wicket";
+}
+
+/** One figure in a box of its own. */
+export interface PhoneFact {
+  label: string;
+  /** Whose figure it is. Cut short when the box is narrow; the value never is. */
+  who?: string;
+  value: string;
+  /** How much of the row the box takes, beside the others. */
+  share: number;
 }
 
 export interface PhoneInningsBoard {
@@ -37,6 +58,9 @@ export interface PhoneInningsBoard {
   joined?: string;
   people: readonly PhonePerson[];
   strip: { label: string; chips: readonly PhoneChip[] } | null;
+  /** The over before the strip's, and what it cost. */
+  previous: { label: string; total: string; chips: readonly PhoneChip[] } | null;
+  facts: readonly PhoneFact[];
   notice: string | null;
 }
 

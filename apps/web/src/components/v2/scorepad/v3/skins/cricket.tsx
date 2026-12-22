@@ -123,7 +123,7 @@ import { cricketPhoneBoard } from "./cricket-phone";
 
 export const BALL_EVENT_TYPES = new Set(["cricket.ball", "cricket.superover.ball"]);
 /** S2-4 Task 8 (CK-BC-1, ruling 278): the mid-over bowler change, offered in More (ruling 84). */
-const BOWLER_CHANGE = "cricket.bowler.change";
+export const BOWLER_CHANGE = "cricket.bowler.change";
 
 // ---------------------------------------------------------------------------
 // Defensive shape probes — `view.cfg`/`view.state` are `unknown` by

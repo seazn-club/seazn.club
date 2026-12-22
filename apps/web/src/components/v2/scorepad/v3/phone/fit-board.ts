@@ -2,12 +2,19 @@
 
 // What the innings board and the keys under it look like at each screen height. A phone in a browser is short: 664px for a 390
 // wide one, 460 for the smallest. The keys come in three sizes, by height alone. A board that does not fit over its keys gives
-// things up in a fixed order, and only as far as it must: the gaps, the lines joined, the strip's label, the large score, the
-// strip, the last-tap line. Each step takes away less of what the scorer needs than the next.
+// things up in a fixed order, and only as far as it must: the boxes, the previous over, the button in the bowler's row, then the
+// gaps, the lines joined, the strip's label, the large score, the strip, the last-tap line. Each step takes away less of what the
+// scorer needs than the next.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { PhoneRow } from "./types";
 
 export interface BoardFit {
+  /** The boxes under the balls. */
+  facts: boolean;
+  /** The over before this one. */
+  previous: boolean;
+  /** A row tall enough for its button. */
+  action: boolean;
   gap: 4 | 6 | 8;
   linesJoined: boolean;
   /** `row`: smaller balls and no label, with a notice beside them. */
@@ -24,8 +31,12 @@ const BOARD_TOP = 4;
 const SCORE = { full: 22 + 67, compact: 20 + 48 };
 const LINE = 20;
 const PEOPLE = { full: 3 * 25, compact: 3 * 24 };
+/** What a row with a button is taller than one without. */
+const ACTION = 36 - 25;
 /** Off, the strip leaves the height of a notice, which can still come. */
 const STRIP: Record<BoardFit["strip"], number> = { full: 20 + 40, row: 32, off: 16 };
+const PREVIOUS = 20 + 32;
+const FACTS = 54;
 const LAST = 44;
 const KEYS_PADDING = 4 + 8;
 
@@ -40,11 +51,16 @@ const FULL_ROWS: readonly PhoneRow["height"][] = ["run", "run", "extra", "action
 const keysHeight = (keys: Keys, rows: readonly PhoneRow["height"][], gap: number) => rows.reduce((sum, row) => sum + keys[row], 0) + Math.max(0, rows.length - 1) * gap;
 
 type Rung = Omit<BoardFit, "keys">;
-const AS_DESIGNED: Rung = { gap: 8, linesJoined: false, strip: "full", compact: false, last: true };
+const AS_DESIGNED: Rung = { facts: false, previous: false, action: false, gap: 8, linesJoined: false, strip: "full", compact: false, last: true };
+const WITH_ACTION: Rung = { ...AS_DESIGNED, action: true };
+const WITH_PREVIOUS: Rung = { ...WITH_ACTION, previous: true };
 const JOINED: Rung = { ...AS_DESIGNED, gap: 6, linesJoined: true };
-const NO_STRIP: Rung = { gap: 4, linesJoined: true, strip: "off", compact: true, last: true };
+const NO_STRIP: Rung = { ...AS_DESIGNED, gap: 4, linesJoined: true, strip: "off", compact: true };
 const SMALLEST: Rung = { ...NO_STRIP, last: false };
 const RUNGS: readonly Rung[] = [
+  { ...WITH_PREVIOUS, facts: true },
+  WITH_PREVIOUS,
+  WITH_ACTION,
   AS_DESIGNED,
   { ...AS_DESIGNED, gap: 6 },
   JOINED,
@@ -54,20 +70,22 @@ const RUNGS: readonly Rung[] = [
   SMALLEST,
 ];
 
-function needs({ gap, linesJoined, strip, compact, last }: Rung, keys: Keys): number {
+function needs({ facts, previous, action, gap, linesJoined, strip, compact, last }: Rung, keys: Keys): number {
   const size = compact ? "compact" : "full";
-  const board = BOARD_TOP + SCORE[size] + (linesJoined ? 1 : 2) * LINE + gap + PEOPLE[size] + gap + STRIP[strip];
+  const detail = (previous ? gap + PREVIOUS : 0) + (facts ? gap + FACTS : 0);
+  const board = BOARD_TOP + SCORE[size] + (linesJoined ? 1 : 2) * LINE + gap + PEOPLE[size] + (action ? ACTION : 0) + gap + STRIP[strip] + detail;
   return BAR + board + (last ? LAST : 0) + keysHeight(keys, FULL_ROWS, gap) + KEYS_PADDING;
 }
 
-/** The height that holds everything as designed, with no room to spare: what is drawn until the screen has been measured. */
+/** The height that holds the board without its detail, with no room to spare: what is drawn until the screen has been measured. */
 export const DESIGN_HEIGHT = needs(AS_DESIGNED, MIDDLE);
 
 /** `height` is the pad's, from the top of the bar to the bottom of the keys, without the phone's own safe areas. */
 export function fitBoard(height: number): BoardFit {
   const keys = keysAt(height);
-  // The smaller keys make room for a strip again. It stays away, or it would come back on a screen shorter than one without it.
-  const rungs = keys === SHORT ? [NO_STRIP, SMALLEST] : RUNGS;
+  // Smaller keys make room again: for a strip under the middle size, for the previous over under the tall one. It stays away, or it
+  // would come back on a screen shorter than one without it.
+  const rungs = keys === SHORT ? [NO_STRIP, SMALLEST] : keys === MIDDLE ? RUNGS.filter(({ previous }) => !previous) : RUNGS;
   const rung = rungs.find((candidate) => needs(candidate, keys) <= height) ?? SMALLEST;
   const missing = needs(rung, keys) - height;
   if (missing <= 0) return { ...rung, keys };

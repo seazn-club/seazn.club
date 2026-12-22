@@ -70,7 +70,7 @@ const UNPLACED: TileSpec = { ...PLUS_ONE, id: "plus-three", labelText: "Three" }
 const MORE_TILE: TileSpec = { ...PLUS_ONE, id: "more-tile", labelText: "Desktop more", action: { sheet: MORE_SHEET_KEY } };
 
 const BOARD: PhoneBoardSpec = {
-  board: { kind: "innings", title: "Riverside", big: "0", bigNote: "", lines: [], people: [], strip: null, notice: null },
+  board: { kind: "innings", title: "Riverside", big: "0", bigNote: "", lines: [], people: [], strip: null, previous: null, facts: [], notice: null },
   rows: [
     { height: "run", keys: [{ tile: "plus-one", look: "run" }, { tile: "plus-two", look: "boundary" }] },
     { height: "extra", keys: [{ tile: "not-offered", look: "extra" }] },

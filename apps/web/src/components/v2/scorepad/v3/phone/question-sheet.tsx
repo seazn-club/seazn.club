@@ -2,7 +2,8 @@
 
 // A question the pad asks by itself (`PhoneQuestion`), answered through the skin's own context slots. One slot with nobody marked: a tap
 // on a name is the answer. Otherwise the picks are marked, and nothing is sent until the scorer confirms them. A name that may not
-// be picked stays in the list with the reason. The pad's own Undo is covered while this is open, so the same Undo is on it.
+// be picked stays in the list with the reason. The pad's own Undo is covered while this is open, so the same Undo is on it. A
+// question the scorer opened, to pick somebody else, can be closed instead, and who is picked now is marked.
 import { useRef, useState, type ReactNode } from "react";
 import { resolvePool, type PoolView, type TFn } from "../context-strip";
 import type { ContextSlot } from "../types";
@@ -17,6 +18,7 @@ export function QuestionSheet({
   t,
   onSelect,
   onUndo,
+  onClose = null,
 }: {
   question: PhoneQuestion;
   /** The slots the question names, in its order. */
@@ -28,6 +30,8 @@ export function QuestionSheet({
   t: TFn;
   onSelect: (slotId: string, personId: string) => void;
   onUndo: (() => void) | null;
+  /** The scorer opened this himself. The sheet around it then has its title, and leaving it changes nothing. */
+  onClose?: (() => void) | null;
 }): ReactNode {
   const [marked, setMarked] = useState(question.preselect);
   // Who may be picked can change while this is open (another device). A mark on somebody who no longer may be is no pick.
@@ -68,8 +72,8 @@ export function QuestionSheet({
   return (
     <div data-role="phone-question">
       {/* `-top-1 -mt-1`: over the sheet's own top padding, or the list shows in it. The corners are the sheet's. */}
-      <div className="sticky -top-1 z-10 -mt-1 flex flex-col gap-2.5 rounded-t-[20px] bg-phone-raised px-3.5 pb-2.5 pt-4">
-        <h2 className="break-words font-phone text-2xl font-bold leading-[1.1]">{question.title}</h2>
+      <div className={onClose === null ? "sticky -top-1 z-10 -mt-1 flex flex-col gap-2.5 rounded-t-[20px] bg-phone-raised px-3.5 pb-2.5 pt-4" : "pt-2"}>
+        {onClose === null && <h2 className="break-words font-phone text-2xl font-bold leading-[1.1]">{question.title}</h2>}
         {several && (
           <div role="group" aria-label={question.title} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))` }}>
             {slots.map((slot) => (
@@ -95,6 +99,7 @@ export function QuestionSheet({
             const reason = active.blocked?.[id];
             const place = slots.find((slot) => picks[slot.id] === id);
             const here = place?.id === active.id;
+            const now = !confirms && reason === undefined && id === active.personId;
             const note = reason ?? (place === undefined ? figures.get(id) : t(place.label));
             return (
               <li key={id}>
@@ -102,10 +107,11 @@ export function QuestionSheet({
                   type="button"
                   data-candidate-id={id}
                   {...(confirms ? { "aria-pressed": here } : {})}
+                  aria-current={now || undefined}
                   data-blocked={reason !== undefined || undefined}
                   disabled={reason !== undefined}
                   onClick={reason !== undefined ? undefined : () => pick(id)}
-                  className={`phone-option flex w-full min-w-0 items-center justify-between gap-2.5 text-left transition-colors ${here ? "phone-chosen" : ""}`}
+                  className={`phone-option flex w-full min-w-0 items-center justify-between gap-2.5 text-left transition-colors ${here || now ? "phone-chosen" : ""}`}
                 >
                   <span className="min-w-0 break-words">{nameOf(id)}</span>
                   {note !== undefined && note !== "" && <small className="shrink-0 break-words tabular-nums">{note}</small>}
@@ -116,9 +122,15 @@ export function QuestionSheet({
         </ul>
       )}
       <div className="sticky bottom-0 z-10 flex gap-2 bg-phone-raised px-3.5 py-2.5">
-        <button type="button" data-role="phone-question-undo" disabled={onUndo === null} onClick={onUndo ?? undefined} className="phone-option phone-quiet min-w-0 flex-1 transition-colors disabled:cursor-not-allowed disabled:opacity-40">
-          {t("history.undo")}
-        </button>
+        {onClose === null ? (
+          <button type="button" data-role="phone-question-undo" disabled={onUndo === null} onClick={onUndo ?? undefined} className="phone-option phone-quiet min-w-0 flex-1 transition-colors disabled:cursor-not-allowed disabled:opacity-40">
+            {t("history.undo")}
+          </button>
+        ) : (
+          <button type="button" data-role="phone-question-close" onClick={onClose} className="phone-option phone-quiet min-w-0 flex-1 transition-colors">
+            {t("pad.recording.close")}
+          </button>
+        )}
         {confirms && (
           <button
             type="button"

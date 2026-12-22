@@ -1,12 +1,12 @@
 // Cricket on the phone pad (`SkinDefV3.phoneBoard`): what its board says and which of its tiles are keys. Plain data, no React.
-// Every fact is one the skin already reads for the desktop pad, through the skin's own helpers, or a figure the fold already
-// holds. This file only words them and puts them in place; it scores nothing.
+// Every fact is one the skin already reads for the desktop pad, through the skin's own helpers, or a figure the engine already
+// holds, in its fold or in its scorecard. This file only words them and puts them in place; it scores nothing.
 import { resolveVoids } from "@seazn/engine/core";
 import { cricketPadRules } from "@seazn/engine/pad";
-import { soEligibleBatters } from "@seazn/engine/sports/cricket";
+import { deriveCricketScorecard, soEligibleBatters, type CricketCfg, type CricketScorecard } from "@seazn/engine/sports/cricket";
 import { outcomeText } from "@/lib/outcome-text";
 import { summaryHeadline } from "../../view-model";
-import type { PhoneBoardSpec, PhoneChip, PhoneInningsBoard, PhoneKeyLook, PhonePerson, PhoneQuestion, PhoneRow } from "../phone/types";
+import type { PhoneAction, PhoneBoardSpec, PhoneChip, PhoneFact, PhoneInningsBoard, PhoneKeyLook, PhonePerson, PhoneQuestion, PhoneRow } from "../phone/types";
 import type { ContextSlot, PadHostView } from "../types";
 import {
   asCfg,
@@ -14,7 +14,10 @@ import {
   BALL_EVENT_TYPES,
   ballEventType,
   ballsPerOverOf,
+  BOWLER_CHANGE,
   bowlerBlockReason,
+  bowlerChangeOpen,
+  bowlerIsReadOnly,
   buildContext,
   buildTiles,
   chaseTarget,
@@ -122,15 +125,74 @@ function chipOf(event: ReturnType<typeof ballsOf>[number], bpo: number): PhoneCh
 }
 
 /**
- * The balls of the over under way; once the match is over, of the one that ended it. Which balls belong to the over is read from
- * the balls themselves, with the taken back ones out, so an over that opens with a wide shows it.
+ * The number on the strip, that of the over under way (once the match is over, of the one that ended it), and the balls of any
+ * over of this innings. Which balls belong to an over is read from the balls themselves, with the taken back ones out, so an over
+ * that opens with a wide shows it.
  */
-function strip(view: PadHostView, { scoring, live, bpo }: Read, t: TFn): PhoneInningsBoard["strip"] {
+function oversOf(view: PadHostView, { scoring, live, bpo }: Read) {
   const balls = scoring === null ? [] : ballsOfInnings(view, scoring);
   const overOf = (ball: (typeof balls)[number]) => ((ball.payload as Ball).over ?? 0) + 1;
   const lastBall = balls.at(-1);
-  const over = live || lastBall === undefined ? nextOverNumber(scoring, bpo) : overOf(lastBall);
-  return { label: `${t("scorepad.skin.cricket.context.over")} ${over}`, chips: balls.filter((ball) => overOf(ball) === over).map((ball) => chipOf(ball, bpo)) };
+  return {
+    now: live || lastBall === undefined ? nextOverNumber(scoring, bpo) : overOf(lastBall),
+    chips: (over: number) => balls.filter((ball) => overOf(ball) === over).map((ball) => chipOf(ball, bpo)),
+  };
+}
+type Overs = ReturnType<typeof oversOf>;
+
+const overLabel = (over: number, t: TFn) => `${t("scorepad.skin.cricket.context.over")} ${over}`;
+
+/** The engine's scorecard of a ledger. It folds the ledger once more, and a board is drawn far more often than a ball is bowled. */
+const CARDS = new WeakMap<PadHostView["events"], { cfg: unknown; lineups: unknown; card: CricketScorecard | null }>();
+function cardOf({ events, cfg, lineups }: PadHostView): CricketScorecard | null {
+  if (lineups === undefined) return null;
+  const known = CARDS.get(events);
+  if (known?.cfg === cfg && known?.lineups === lineups) return known.card;
+  let card: CricketScorecard | null = null;
+  try {
+    card = deriveCricketScorecard({ events, cfg: cfg as CricketCfg, lineups });
+  } catch {
+    // An entry the pad's own fold has refused as well. The pad says so; here there is no card until it is gone.
+  }
+  CARDS.set(events, { cfg, lineups, card });
+  return card;
+}
+
+/**
+ * What the board has room for on a tall screen: the over before this one, and three figures. The fold keeps none of them, so they
+ * are read off the engine's scorecard of the same ledger. The score on the screen can be another ledger's, while an entry is
+ * refused or on its way: then there is nothing here, and nothing before the first ball, between innings, once the match is over or
+ * in an innings that is not scored ball by ball.
+ */
+function detail(view: PadHostView, seen: Read, { now, chips }: Overs, t: TFn): Pick<PhoneInningsBoard, "previous" | "facts"> {
+  const nothing = { previous: null, facts: [] };
+  const { scoring } = seen;
+  if (!seen.byBall || scoring === null) return nothing;
+  const card = cardOf(view);
+  const innings = card?.innings.at(-1);
+  if (card == null || card.live === null || innings === undefined) return nothing;
+  const { runs, wickets, legalBalls } = innings.total;
+  if (runs !== scoring.runs || wickets !== scoring.wickets || legalBalls !== scoring.legalBalls) return nothing;
+
+  const { name } = linesOf(view, seen);
+  const { partnership, lastWicket } = card.live;
+  const facts: PhoneFact[] = [
+    // Between a wicket and the next ball of a super over nobody has walked in, and there is no stand.
+    ...(partnership === null ? [] : [{ label: t("pad.cricket.phone.partnership"), value: `${partnership.runs} (${partnership.balls})`, share: 7 }]),
+    { label: t("pad.cricket.phone.lastWicket"), share: 8, ...(lastWicket === null ? { value: t("pad.cricket.phone.noWicket") } : { who: name(lastWicket.batter), value: lastWicket.scoreAt }) },
+    ...(innings.extras === null ? [] : [{ label: t("pad.cricket.panel.extras"), value: String(innings.extras.total), share: 4.5 }]),
+  ];
+
+  const over = innings.overs.find(({ number }) => number === now - 1);
+  if (over === undefined) return { previous: null, facts };
+  // After a change in the middle of it, whoever finished it.
+  const bowler = over.bowlers?.at(-1) ?? over.bowler;
+  const previous = {
+    label: bowler === null ? overLabel(over.number, t) : `${overLabel(over.number, t)}, ${name(bowler)}`,
+    total: over.runs === 1 ? t("pad.cricket.ribbon.ball.run") : t("pad.cricket.ribbon.ball.runs", { runs: over.runs }),
+    chips: chips(over.number),
+  };
+  return { previous, facts };
 }
 
 /** One person's line in the innings under way, as a batter and as a bowler. */
@@ -151,10 +213,12 @@ function batters(view: PadHostView, seen: Read): PhonePerson[] {
   return [...(striker === "" ? [] : [{ ...batter(striker), mark: "on" as const }]), ...(nonStriker === "" ? [] : [batter(nonStriker)])];
 }
 
-function peopleIn(view: PadHostView, seen: Read): PhonePerson[] {
+function peopleIn(view: PadHostView, seen: Read, t: TFn): PhonePerson[] {
   if (inningsFidelity(seen.scoring) === "coarse") return [];
   const { bowler } = seen.people;
-  return [...batters(view, seen), ...(bowler === "" ? [] : [{ ...linesOf(view, seen).bowler(bowler), quiet: true as const }])];
+  if (bowler === "") return batters(view, seen);
+  const action = changeBowler(view, seen, t);
+  return [...batters(view, seen), { ...linesOf(view, seen).bowler(bowler), quiet: true, ...(action === null ? {} : { action }) }];
 }
 
 /** The Players sheet: both sides of the innings under way, read from the fold. An empty group is left out. */
@@ -194,21 +258,44 @@ function inningsName(state: Read["state"], shown: Read["scoring"], t: TFn): stri
   return number > 1 ? t("pad.cricket.phone.superOver", { number }) : t("pad.cricket.context.superOver.label");
 }
 
+/** Who may be picked for a slot now, by the desktop strip (`buildContext`). */
+function freeFor(slots: readonly ContextSlot[], id: string): string[] {
+  const slot = slots.find((s) => s.id === id);
+  return (slot?.candidates ?? []).filter((person) => slot?.blocked?.[person] === undefined);
+}
+
+/** The innings a question is asked in, for its id. */
+const inningsId = ({ state, scoring, people }: Read) => `${state.superOver ? "so" : "in"}${(state.superOver?.innings ?? state.innings ?? []).length + (scoring === null ? 1 : 0)}-${people.battingSide}`;
+
+function bowlerQuestion(seen: Read, t: TFn): PhoneQuestion {
+  const done = nextOverNumber(seen.scoring, seen.bpo) - 1;
+  const title = done === 0 ? t("pad.cricket.phone.question.firstBowler", { innings: inningsName(seen.state, seen.scoring, t) }) : t("pad.cricket.phone.question.bowler", { over: done });
+  return { id: `${inningsId(seen)}-bowler-${done}`, title, slots: ["bowler"], preselect: {} };
+}
+
+/**
+ * The button beside the bowler. Until he has bowled in this over he is only this pad's pick, so it asks for him again; from his
+ * first ball on it is the change the engine records (MCC Law 17.8), exactly while More offers it, which is never in a super over.
+ * Null when nobody else may bowl.
+ */
+function changeBowler(view: PadHostView, seen: Read, t: TFn): PhoneAction | null {
+  const { state, cfg, scoring, people, byBall } = seen;
+  if (!byBall) return null;
+  const words = { label: t("pad.cricket.phone.change"), name: t("pad.cricket.phone.changeBowler", { name: linesOf(view, seen).name(people.bowler) }) };
+  if (bowlerChangeOpen(state, cfg)) return { ...words, open: { event: BOWLER_CHANGE } };
+  if (bowlerIsReadOnly(scoring) || !freeFor(buildContext(view, t)?.slots ?? [], "bowler").some((id) => id !== people.bowler)) return null;
+  return { ...words, open: { question: bowlerQuestion(seen, t) } };
+}
+
 /**
  * Who is needed before the next ball: the openers of an innings, who walks in after a super over's wicket, the bowler of each
  * over. Who may be picked, and why somebody may not, is the desktop strip's (`buildContext`). With nobody left who may be picked it asks nothing, and the
  * board's notice says why play has stopped.
  */
 function question(view: PadHostView, seen: Read, t: TFn): PhoneQuestion | null {
-  const { state, cfg, scoring, people, empty, byBall, bpo } = seen;
+  const { state, cfg, scoring, people, empty, byBall } = seen;
   if (!byBall || view.sheetOpen === true) return null;
   const slots = buildContext(view, t)?.slots ?? [];
-  const free = (id: string) => {
-    const slot = slots.find((s): s is ContextSlot & { candidates: string[] } => s.id === id && s.candidates !== undefined);
-    return (slot?.candidates ?? []).filter((person) => slot?.blocked?.[person] === undefined);
-  };
-  const innings = inningsName(state, scoring, t);
-  const inningsId = `${state.superOver ? "so" : "in"}${(state.superOver?.innings ?? state.innings ?? []).length + (scoring === null ? 1 : 0)}-${people.battingSide}`;
   const ends = [
     ["striker", people.striker],
     ["nonStriker", people.nonStriker],
@@ -218,24 +305,21 @@ function question(view: PadHostView, seen: Read, t: TFn): PhoneQuestion | null {
     if (scoring !== null) {
       if (empty === null || empty.free.length === 0) return null;
       const { slot, named } = empty;
-      return { id: `${inningsId}-next-${scoring.wickets ?? 0}-${slot}`, title: t("pad.cricket.sheet.wicket.incoming.title"), slots: [slot], preselect: Object.fromEntries(named.map((id) => [slot, id])) };
+      return { id: `${inningsId(seen)}-next-${scoring.wickets ?? 0}-${slot}`, title: t("pad.cricket.sheet.wicket.incoming.title"), slots: [slot], preselect: Object.fromEntries(named.map((id) => [slot, id])) };
     }
     const preselect: Record<string, string> = {};
     for (const [slot, id] of ends) if (id !== "") preselect[slot] = id;
     for (const [slot, id] of ends) {
       if (id !== "") continue;
-      const opener = free(slot).find((person) => !Object.values(preselect).includes(person));
+      const opener = freeFor(slots, slot).find((person) => !Object.values(preselect).includes(person));
       if (opener === undefined) return null;
       preselect[slot] = opener;
     }
     const side = view.entrantNames[people.battingSide] || t("scorepad.skin.cricket.scorebug.batting");
-    return { id: `${inningsId}-openers`, title: t("pad.cricket.phone.question.openers", { innings, side }), slots: ends.map(([slot]) => slot), preselect };
+    return { id: `${inningsId(seen)}-openers`, title: t("pad.cricket.phone.question.openers", { innings: inningsName(state, scoring, t), side }), slots: ends.map(([slot]) => slot), preselect };
   }
 
-  if (bowlerBlockReason(state, people, cfg) === null || free("bowler").length === 0) return null;
-  const done = nextOverNumber(scoring, bpo) - 1;
-  const title = done === 0 ? t("pad.cricket.phone.question.firstBowler", { innings }) : t("pad.cricket.phone.question.bowler", { over: done });
-  return { id: `${inningsId}-bowler-${done}`, title, slots: ["bowler"], preselect: {} };
+  return bowlerBlockReason(state, people, cfg) === null || freeFor(slots, "bowler").length === 0 ? null : bowlerQuestion(seen, t);
 }
 
 /** Today's hand swap of the two ends (the strip's striker chip), as a row of its own. Tapped again it swaps them back. */
@@ -284,6 +368,7 @@ function board(view: PadHostView, seen: Read, t: TFn): PhoneInningsBoard {
   // An innings with no ball in it is not in the fold yet: the target is what the skin's own rule gives once it is, at 0 for 0.
   const chasing = shown === null && !state.superOver ? { ...state, innings: [...(state.innings ?? []), { battingSide: people.battingSide, runs: 0 }] } : state;
   const target = live && !between ? chaseTarget(cfg, chasing) : null;
+  const overs = oversOf(view, seen);
   const limit = shown === null ? (state.superOver ? bpo : state.quota) : shown.ballsLimit;
   const need = target === null ? 0 : target.value - runs;
   let joined: string | undefined;
@@ -306,8 +391,9 @@ function board(view: PadHostView, seen: Read, t: TFn): PhoneInningsBoard {
     bigNote: t("pad.cricket.phone.overs", { overs: oversText(legalBalls, bpo) }),
     lines,
     ...(joined === undefined ? {} : { joined }),
-    people: between ? [] : peopleIn(view, seen),
-    strip: between || (live ? !seen.byBall : scoring?.fine == null) ? null : strip(view, seen, t),
+    people: between ? [] : peopleIn(view, seen, t),
+    strip: between || (live ? !seen.byBall : scoring?.fine == null) ? null : { label: overLabel(overs.now, t), chips: overs.chips(overs.now) },
+    ...detail(view, seen, overs, t),
     notice: notice(view, seen, t),
   };
 }

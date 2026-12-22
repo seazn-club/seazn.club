@@ -18,7 +18,7 @@ import { placeKeys, type PlacedKey } from "./place-keys";
 import { PlayersSheet } from "./players-sheet";
 import { QuestionSheet } from "./question-sheet";
 import { TapGuard } from "./tap-guard";
-import type { PhoneBoardSpec, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
+import type { PhoneAction, PhoneBoardSpec, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
 
 /** A sheet the host has already built, with the name it is announced by. */
 export interface PhoneSheetContent {
@@ -43,6 +43,8 @@ export interface PhonePadProps {
   onUndo: (() => void) | null;
   onAction: (action: TileSpec["action"]) => void;
   onOpenSheet: (sheetKey: string) => void;
+  /** Opens the sheet of an engine action, as its row in More does. */
+  onOpenAction: (eventType: string) => void;
   onSelect: (slotId: string, personId: string) => void;
   /** Today's context strip: who the next entry names, who else may be picked, and the squads its open pools draw on. */
   context: { spec: ContextStripSpec; pool: PoolView } | null;
@@ -119,6 +121,7 @@ interface BoardFrame {
   covered: boolean;
   fit: BoardFit;
   players: { label: string; open: () => void } | null;
+  act: (action: PhoneAction) => (() => void) | null;
 }
 
 /** The seam for the two boards. Task 9 draws "halves" here, whose taps go to `PhonePadProps.onAction`. */
@@ -152,6 +155,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const [detailFor, setDetailFor] = useState<string | null>(null);
   /** Counts the steps of guided sheets. Every step is under the same title, so the title cannot tell the guard of a new one. */
   const [steps, setSteps] = useState(0);
+  /** The question a button on the board opened, by its id. The skin offers it for as long as an answer still counts. */
+  const [askingFor, setAskingFor] = useState<string | null>(null);
 
   const tiles = props.tiles.map((tile) => (spec?.waiting?.includes(tile.id) === true ? { ...tile, disabled: true } : tile));
   const placed = placeKeys(spec?.rows ?? [], tilesForPhase(tiles, props.phase));
@@ -172,13 +177,23 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return candidates === undefined ? slot : { ...slot, candidates: [...candidates] };
   });
 
-  /** The question the skin asks, with the slots it is answered through. A tap still held here can take its detail first. */
-  const asked = ((): { question: PhoneQuestion; slots: readonly ContextSlot[]; pool: PoolView } | null => {
-    const question = spec?.question ?? null;
-    if (question === null || context === null || (held !== null && props.detail !== null)) return null;
+  /** A question with the slots it is answered through. Null while one of them cannot be picked for. */
+  const answerable = (question: PhoneQuestion): { question: PhoneQuestion; slots: readonly ContextSlot[]; pool: PoolView } | null => {
+    if (context === null) return null;
     const slots = question.slots.flatMap((id) => contextSlots.filter((slot) => slot.id === id && !isStatic(slot)));
     return slots.length > 0 && slots.length === question.slots.length ? { question, slots, pool: context.pool } : null;
-  })();
+  };
+  /** The question the skin asks. A tap still held here can take its detail first. */
+  const asked = spec === null || spec.question === null || (held !== null && props.detail !== null) ? null : answerable(spec.question);
+  /** The one the scorer opened from the board. Another device can bowl meanwhile, and then it is gone for good. */
+  const offered = (spec?.board.kind === "innings" ? spec.board.people : []).flatMap(({ action }) => (action !== undefined && "question" in action.open ? [action.open.question] : []));
+  const asking = offered.find(({ id }) => id === askingFor);
+  if (askingFor !== null && asking === undefined) setAskingFor(null);
+  const changing = asking === undefined ? null : answerable(asking);
+  const act = ({ open }: PhoneAction): (() => void) | null => {
+    if ("question" in open) return answerable(open.question) === null ? null : () => setAskingFor(open.question.id);
+    return moreActions.some(({ type }) => type === open.event) ? () => props.onOpenAction(open.event) : null;
+  };
 
   /** Routed by the action's shape, as the desktop grid does (tile-grid.tsx). */
   const tapTile = ({ action }: TileSpec) => ("sheet" in action ? props.onOpenSheet(action.sheet) : props.onAction(action));
@@ -287,14 +302,22 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         ? { title: openedBy({ ...props, openSwapId: null }), body: borrowed(props.guided(() => setSteps((count) => count + 1))), onDismiss: props.onCloseSheet }
         : { title: t("pad.host.moreTitle"), body: more(), onDismiss: props.onCloseSheet };
     }
-    if (asked !== null) {
-      const { question, slots, pool } = asked;
+    const questionSheet = ({ question, slots, pool }: NonNullable<typeof asked>, onSelect: PhonePadProps["onSelect"], onClose: (() => void) | null) => {
       const figures = new Map((players ?? []).flatMap(({ people }) => people.map((person) => [person.id, person.figures] as const)));
       return {
         title: question.title,
-        onDismiss: null,
-        body: <QuestionSheet key={question.id} question={question} slots={slots} pool={pool} personNames={props.personNames} figures={figures} t={t} onSelect={props.onSelect} onUndo={props.onUndo} />,
+        onDismiss: onClose,
+        body: <QuestionSheet key={question.id} question={question} slots={slots} pool={pool} personNames={props.personNames} figures={figures} t={t} onSelect={onSelect} onUndo={props.onUndo} onClose={onClose} />,
       };
+    };
+    if (asked !== null) return questionSheet(asked, props.onSelect, null);
+    if (changing !== null) {
+      const close = () => setAskingFor(null);
+      const answer = (slotId: string, personId: string) => {
+        close();
+        props.onSelect(slotId, personId);
+      };
+      return questionSheet(changing, answer, close);
     }
     if (playersOpen && players !== null) {
       const close = () => setPlayersOpen(false);
@@ -379,7 +402,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           {props.above !== null && <div ref={above} className="flex flex-col gap-2 p-2">{props.above}</div>}
           {spec !== null && (
             <div data-role="phone-board" className="flex flex-1 flex-col">
-              {drawBoard(spec.board, { covered, fit, players: players === null ? null : { label: t("persons.tableLabel"), open: () => setPlayersOpen(true) } })}
+              {drawBoard(spec.board, { covered, fit, act, players: players === null ? null : { label: t("persons.tableLabel"), open: () => setPlayersOpen(true) } })}
             </div>
           )}
         </div>

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { fitBoard, type BoardFit } from "../fit-board";
 import { InningsBoard } from "../innings-board";
-import type { PhoneInningsBoard } from "../types";
+import type { PhoneAction, PhoneInningsBoard } from "../types";
 
 const LONG = "Venkataraghavan Subramaniam Ramakrishnan XI"; // 43 characters
 const BOARD: PhoneInningsBoard = {
@@ -19,10 +19,13 @@ const BOARD: PhoneInningsBoard = {
     { id: "p3", name: "Third", figures: "2.3-18-1" },
   ],
   strip: { label: "Over 13", chips: [{ text: "1", tone: "run" }, { text: "W", tone: "wicket" }] },
+  previous: null,
+  facts: [],
   notice: null,
 };
-const FULL = fitBoard(664);
-const html = (board: Partial<PhoneInningsBoard> = {}, fit: Partial<BoardFit> = {}) => renderToStaticMarkup(<InningsBoard board={{ ...BOARD, ...board }} fit={{ ...FULL, ...fit }} players={null} covered={false} />);
+const FULL = fitBoard(844);
+const html = (board: Partial<PhoneInningsBoard> = {}, fit: Partial<BoardFit> = {}, more: Partial<Parameters<typeof InningsBoard>[0]> = {}) =>
+  renderToStaticMarkup(<InningsBoard board={{ ...BOARD, ...board }} fit={{ ...FULL, ...fit }} players={null} covered={false} act={() => () => {}} {...more} />);
 const count = (markup: string, needle: string) => markup.split(needle).length - 1;
 
 describe("InningsBoard", () => {
@@ -59,5 +62,75 @@ describe("InningsBoard", () => {
     for (const n of [4, 9]) expect(drawn).toContain(`>b${n}<`);
     expect(drawn).toContain("…");
     expect(html(), "a short over is whole").not.toContain("…");
+  });
+});
+
+describe("the match detail", () => {
+  const DETAIL: Partial<PhoneInningsBoard> = {
+    previous: { label: `Over 12, ${LONG}`, total: "14 runs", chips: [{ text: "4", tone: "boundary" }, { text: "2", tone: "run" }] },
+    facts: [
+      { label: "Partnership", value: "31 (18)", share: 7 },
+      { label: "Last wicket", who: LONG, value: "122/6", share: 8 },
+      { label: "Extras", value: "9", share: 4 },
+    ],
+  };
+
+  it("under this over: the over before with what it cost, then the boxes", () => {
+    const drawn = html(DETAIL);
+    const order = ["Over 13", "Over 12", "14 runs", ">4<", ">2<", "Partnership", "31 (18)", "Last wicket", "122/6", "Extras", ">9<"].map((text) => drawn.indexOf(text));
+    expect(order, "each is drawn").not.toContain(-1);
+    expect(order, "in this order").toEqual([...order].sort((a, b) => a - b));
+    expect(count(drawn, 'data-role="phone-ball"'), "this over's balls").toBe(2);
+    expect(count(drawn, 'data-role="phone-ball-before"'), "the over before's").toBe(2);
+    expect(count(drawn, 'data-role="phone-fact"')).toBe(3);
+  });
+
+  it("each part goes when the fit has no room for it, the one without the other", () => {
+    const noBoxes = html(DETAIL, { facts: false });
+    expect(noBoxes).toContain("Over 12");
+    expect(noBoxes).not.toContain("Partnership");
+    const neither = html(DETAIL, { facts: false, previous: false });
+    expect(neither).not.toContain("Over 12");
+    expect(neither, "this over stays").toContain("Over 13");
+  });
+
+  it("before the first ball of an over the place of its balls is kept, so the over before does not move", () => {
+    const place = (drawn: string) => /<div class="([^"]*)"[^>]*>(?=<span data-role="phone-ball"|<\/div><\/div><div data-role="phone-previous")/.exec(drawn)?.[1];
+    expect(place(html(DETAIL))).toMatch(/\bh-10\b/);
+    expect(place(html({ ...DETAIL, strip: { label: "Over 13", chips: [] } }))).toBe(place(html(DETAIL)));
+  });
+
+  it("with no detail there is no empty frame of one", () => {
+    const drawn = html();
+    for (const role of ["phone-previous", "phone-facts", "phone-fact"]) expect(drawn).not.toContain(`data-role="${role}"`);
+  });
+});
+
+describe("a button beside somebody", () => {
+  const CHANGE: PhoneAction = { label: "Change", name: "Change bowler, Third", open: { event: "some.event" } };
+  const people = BOARD.people.map((person, index) => (index === 2 ? { ...person, quiet: true as const, action: CHANGE } : person));
+  const button = (drawn: string) => /<button[^>]*data-role="phone-person-action"[^>]*>/.exec(drawn)?.[0];
+
+  it("is in his row, after his name and before his figures, and is not inside the button over the board", () => {
+    const drawn = html({ people }, {}, { players: { label: "Players", open: () => {} } });
+    expect(button(drawn)).toContain('aria-label="Change bowler, Third"');
+    expect(drawn).toMatch(/>Third<\/span><button[^>]*phone-person-action[^>]*>.*?Change<\/span><\/button><span[^>]*>2\.3-18-1</);
+    const over = [...drawn.matchAll(/<button[^>]*data-role="phone-open-players"[^>]*>(.*?)<\/button>/g)];
+    expect(over).toHaveLength(2);
+    for (const [, inside] of over) expect(inside, "the Players button holds nothing").toBe("");
+  });
+
+  it("is not there without room, or when the pad cannot do it now; under a sheet it cannot be tapped", () => {
+    expect(button(html({ people }, { action: false }))).toBeUndefined();
+    expect(button(html({ people }, {}, { act: () => null }))).toBeUndefined();
+    expect(button(html({ people }))).not.toContain("disabled");
+    expect(button(html({ people }, {}, { covered: true }))).toContain('disabled=""');
+  });
+
+  it("his row and the list are as tall without the button as with it, so nothing under them moves", () => {
+    const sizes = (drawn: string) => [/<ul class="[^"]*"/.exec(drawn)![0], ...[...drawn.matchAll(/<li[^>]*class="([^"]*)"/g)].map(([, list]) => list!)];
+    const without = BOARD.people.map((person, index) => (index === 2 ? { ...person, quiet: true as const } : person));
+    expect(sizes(html({ people }))).toHaveLength(4);
+    expect(sizes(html({ people: without }))).toEqual(sizes(html({ people })));
   });
 });

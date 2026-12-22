@@ -1197,7 +1197,7 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
     ["ground", "ink", "ground", TEXT], // a wicket in the over strip
     ["ink", "warn", "ground", TEXT], // a refusal on the last-tap line
     ["ink", "warn", "raised", TEXT], // and at the top of a sheet
-    ["line", "surface", "ground", SHAPE],
+    ["line", "surface", "ground", TEXT], // the outline of an extra's key, and the label of a figure under this over's balls
     ["ink", "press", "ground", TEXT],
     ["ink", "press", "raised", TEXT],
     ["led", "press", "ground", SHAPE], // 4 and 6 while a finger is on them
