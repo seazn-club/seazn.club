@@ -10,6 +10,8 @@ import type { TFn } from "../context-strip";
 import type { OpenSheetRef } from "../pad-host";
 import { tilesForPhase } from "../tile-grid";
 import { MORE_SHEET_KEY, type PadPhase, type TileSpec } from "../types";
+import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, type BoardFit } from "./fit-board";
+import { InningsBoard } from "./innings-board";
 import { PhoneSheet } from "./phone-sheet";
 import { PhoneShell, type PhoneHostProps } from "./phone-shell";
 import { placeKeys, type PlacedKey } from "./place-keys";
@@ -63,7 +65,7 @@ export interface PhonePadProps {
   recording: ReactNode;
 }
 
-/** Task 4's `fitBoard` sets the variables on a short screen; these are the heights with room to spare. */
+/** `fitBoard` sets the variables for a board that has to be fitted to the screen; these are the heights without one. */
 const ROW_HEIGHT_CLASS: Record<PhoneRow["height"], string> = {
   run: "h-[var(--phone-key-run,64px)]",
   extra: "h-[var(--phone-key-extra,48px)]",
@@ -103,11 +105,17 @@ function openedBy(props: Pick<PhonePadProps, "openSheet" | "openSwapId" | "tiles
   return action === undefined ? t("pad.host.moreTitle") : padLabel(action.labelKey.key, t as MsgFn, action.labelKey.label);
 }
 
-/** The seam for the two boards. Task 4 draws "innings" here and Task 9 "halves", whose taps go to `PhonePadProps.onAction`. */
-function drawBoard(board: PhoneBoardSpec["board"]): ReactNode {
+/** What a board needs from the frame. `covered`: a sheet is open, so nothing on the board may act. */
+interface BoardFrame {
+  covered: boolean;
+  fit: BoardFit;
+}
+
+/** The seam for the two boards. Task 9 draws "halves" here, whose taps go to `PhonePadProps.onAction`. */
+function drawBoard(board: PhoneBoardSpec["board"], frame: BoardFrame): ReactNode {
   switch (board.kind) {
     case "innings":
-      return null;
+      return <InningsBoard board={board} fit={frame.fit} />;
     case "halves":
       return null;
     default: {
@@ -138,6 +146,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const extraActions = spec?.extraActions ?? [];
   const hasMore = placed.more.length + moreActions.length + extraActions.length > 0;
   const undoOnLine = spec !== null && (spec.undo === "line" || !hasControl("undo"));
+  const { height, probe, above } = useUsableHeight(props.above !== null);
+  const fit = fitBoard((height ?? DESIGN_HEIGHT) + missingKeys(rows));
+  const fitted = spec?.board.kind === "innings";
 
   /** Routed by the action's shape, as the desktop grid does (tile-grid.tsx). */
   const tapTile = ({ action }: TileSpec) => ("sheet" in action ? props.onOpenSheet(action.sheet) : props.onAction(action));
@@ -253,6 +264,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     </div>
   );
   const lineRefusal = covered ? false : refusal;
+  const canAddDetail = held !== null && props.detail !== null;
+  /** On a short screen the line gives its place up, but never while it holds a refusal or something to tap. */
+  const showLast = !fitted || fit.last || lineRefusal !== false || canAddDetail || undoOnLine;
 
   const undoKey = (className: string) => (
     <button key="undo" type="button" data-key="undo" disabled={covered || props.onUndo === null} onClick={props.onUndo ?? undefined} className={`${KEY_CLASS} ${LOOK_CLASS.control} ${className}`}>
@@ -298,12 +312,13 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         setMenuOpen(true);
       }}
     >
+      <div ref={probe} aria-hidden className="pointer-events-none invisible absolute inset-x-0 bottom-[max(0px,calc(env(safe-area-inset-bottom)-0.5rem))] top-0" />
       {/* Scrolls only when even the smallest board does not fit, so the score can always be reached. Focusable for that reason. */}
       <div role="group" aria-label={t("pad.scorebug.strip.label")} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime-400">
-        {props.above !== null && <div className="flex flex-col gap-2 p-2">{props.above}</div>}
+        {props.above !== null && <div ref={above} className="flex flex-col gap-2 p-2">{props.above}</div>}
         {spec !== null && (
           <div data-role="phone-board" className="pad-board pad-ink flex flex-1 flex-col">
-            {drawBoard(spec.board)}
+            {drawBoard(spec.board, { covered, fit })}
           </div>
         )}
       </div>
@@ -314,14 +329,14 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       )}
       <div
         data-role="phone-last"
-        className={`flex min-h-12 shrink-0 items-center gap-2 border-b px-3 py-0.5 text-sm ${lineRefusal ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white text-slate-700"}`}
+        className={showLast ? `flex min-h-12 shrink-0 items-center gap-2 border-b px-3 py-0.5 text-sm ${lineRefusal ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white text-slate-700"}` : "sr-only"}
       >
         {lineRefusal || (
           <>
             <p aria-live="polite" className="line-clamp-2 min-w-0 flex-1 break-words">
               {props.last}
             </p>
-            {held !== null && props.detail !== null && (
+            {canAddDetail && (
               <button type="button" data-role="phone-add-detail" onClick={() => setDetailFor(held.id)} className={`min-h-11 max-w-24 shrink-0 rounded-lg px-1 text-sm font-semibold leading-tight text-violet-700 active:bg-violet-50 ${FOCUS_CLASS}`}>
                 {t("pad.phone.addDetail")}
               </button>
@@ -331,7 +346,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         {undoOnLine && undoKey("h-11 shrink-0 px-3")}
       </div>
       {rows.length > 0 && (
-        <div data-role="phone-keys" className="flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
+        <div data-role="phone-keys" style={fitted ? keyVariables(fit) : undefined} className="flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
           {rows.map((row, index) => (
             <div key={index} data-role="phone-key-row" className="grid gap-[var(--phone-key-gap,8px)]" style={{ gridTemplateColumns: `repeat(${row.keys.length}, minmax(0, 1fr))` }}>
               {row.keys.map((key) => drawKey(key, ROW_HEIGHT_CLASS[row.height]))}

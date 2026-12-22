@@ -111,6 +111,7 @@ import {
   type StripItem,
   type TileSpec,
 } from "../types";
+import { cricketPhoneBoard } from "./cricket-phone";
 
 // ---------------------------------------------------------------------------
 // Closed vocabularies: the engine's (`cricketPadRules`, @seazn/engine/pad).
@@ -120,7 +121,7 @@ import {
 // back. The skin keeps only presentation: labels, tile weight, dock presets.
 // ---------------------------------------------------------------------------
 
-const BALL_EVENT_TYPES = new Set(["cricket.ball", "cricket.superover.ball"]);
+export const BALL_EVENT_TYPES = new Set(["cricket.ball", "cricket.superover.ball"]);
 /** S2-4 Task 8 (CK-BC-1, ruling 278): the mid-over bowler change, offered in More (ruling 84). */
 const BOWLER_CHANGE = "cricket.bowler.change";
 
@@ -159,6 +160,11 @@ interface CricketFineShape {
    *  this shape until this fix; see `resolvePeople`'s own doc for why. */
   prevOverBowler?: string | null;
   bowlerBalls?: Record<string, number>;
+  /** The other figures `FineInnings` keeps per person, shown on the phone pad's board (`cricket-phone.ts`). */
+  batterRuns?: Record<string, number>;
+  batterBalls?: Record<string, number>;
+  bowlerRuns?: Record<string, number>;
+  bowlerWickets?: Record<string, number>;
   /** R3.5 F1 (review finding, BLOCKER) — mirrors the engine's own
    *  `FineInnings.dismissed` (cricket.ts:413). Needed by `resolvePeople`'s
    *  super-over crease default: the ONE ground, alongside `superOver.
@@ -189,6 +195,8 @@ interface CricketInningsShape {
   runs?: number;
   wickets?: number;
   legalBalls?: number;
+  /** The innings' own quota of legal balls, moved by a revision; null when it has none (`InningsState.ballsLimit`). */
+  ballsLimit?: number | null;
   closed?: boolean;
   fine?: CricketFineShape | null;
   /** R2c / C3 — the per-side review ledger the engine's own `reviewsRemaining`
@@ -244,10 +252,10 @@ interface CricketStateShape {
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
-function asCfg(cfg: unknown): CricketCfgShape {
+export function asCfg(cfg: unknown): CricketCfgShape {
   return asRecord(cfg) as CricketCfgShape;
 }
-function asState(state: unknown): CricketStateShape {
+export function asState(state: unknown): CricketStateShape {
   return asRecord(state) as CricketStateShape;
 }
 
@@ -553,7 +561,7 @@ export function dueBattingSide(state: CricketStateShape, cfg: CricketCfgShape): 
  * the one place that DOES tell the two `null`-producing cases apart, and
  * every caller needing that distinction reads it separately.
  */
-function scoringInnings(state: CricketStateShape, cfg: CricketCfgShape): CricketInningsShape | null {
+export function scoringInnings(state: CricketStateShape, cfg: CricketCfgShape): CricketInningsShape | null {
   return dueBattingSide(state, cfg) !== null ? null : currentInnings(state);
 }
 
@@ -3075,6 +3083,7 @@ export function cricketSkinV3(t: TFn): SkinDefV3<PadHostView> {
     dock: (eventType, _view, payload) => buildDock(eventType, t, payload),
     context: (view) => buildContext(view, t),
     sheets: (view) => buildSheets(view, t),
+    phoneBoard: cricketPhoneBoard,
     // R3.5 F2 (review finding, BLOCKER) — closes the gap that let the More
     // sheet re-offer review/retire/inningsClose/declare/overSummary as
     // dead-end taps during a super over (this function's own doc, above).
