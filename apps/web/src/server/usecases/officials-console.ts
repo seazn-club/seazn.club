@@ -80,9 +80,9 @@ async function rolesInUse(tx: Tx, orgId: string): Promise<string[]> {
   return rows.map((row) => row.role);
 }
 
-/** The ticked officials, each once. Refuses a request for nobody, and one for more than `max`. */
+/** The ticked officials, each once, written the way the database answers them. Refuses a request for nobody, and one for more than `max`. */
 function distinctIds(officialIds: readonly string[], max: number): string[] {
-  const ids = [...new Set(officialIds)];
+  const ids = [...new Set(officialIds.map((id) => id.toLowerCase()))];
   if (ids.length === 0 || ids.length > max) throw new HttpError(422, `choose 1 to ${max} officials`);
   return ids;
 }

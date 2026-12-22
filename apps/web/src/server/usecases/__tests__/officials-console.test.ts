@@ -254,6 +254,16 @@ describe.skipIf(!HAS_DB)("inviteOfficials", () => {
     expect((await inviteOfficials(auth, [ana], ORIGIN)).skipped, "a second time").toEqual([{ id: ana, reason: "pending" }]);
   });
 
+  it("an id in capitals is the same official, for an invite and for roles", async () => {
+    const { auth } = await seedOrg();
+    const to = address("ana");
+    const ana = await official(auth, "Ana", { email: to });
+    expect(ana.toUpperCase()).not.toBe(ana);
+    expect(await inviteOfficials(auth, [ana.toUpperCase(), ana], ORIGIN)).toEqual({ sent: [ana], skipped: [], failed: [] });
+    expect(mailed()).toEqual([to]);
+    expect(await setOfficialsRoles(auth, [ana, ana.toUpperCase()], ["judge"], "replace")).toBe(1);
+  });
+
   it("a mail that fails does not lose the others, and is named", async () => {
     const { auth } = await seedOrg();
     const bad = address("bad");
