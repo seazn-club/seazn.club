@@ -423,6 +423,99 @@ describe.skipIf(!process.env.DATABASE_URL)("loadOnlinePlayFixture (the online-pl
     expect(checked, "anti-vacuity: 5 statuses × with/without a challenge").toBe(10);
   });
 
+  // -------------------------------------------------------------------
+  // Extra games of an online knockout (spec 2026-12-22): the row holds the CURRENT game, so the guard's clock is that game's, and a row
+  // that waits for the players to press ready is never a "rescheduled, start over" row.
+  // -------------------------------------------------------------------
+
+  /** A 10+5 board of a stage that plays two extra games, on `gameNo` (above 1: waiting, with its time limit), its basis the board's own time. */
+  async function onGame(gameNo: number, readyBy: Date | null) {
+    const s = await seedOnlineChessFixture({
+      onlinePlay: "lichess",
+      divisionStarted: true,
+      scheduledAt: T,
+      linked: true,
+      clock: { base: 600, increment: 5 },
+    });
+    await sql`update stages set config = config || '{"extraGames":"two"}'::jsonb where id = ${s.stageId}`;
+    await sql`
+      insert into fixture_external_play (fixture_id, org_id, status, scheduled_at_basis, game_no, ready_by)
+      values (${s.fixtureId}, ${s.orgId}, 'pending', ${T}, ${gameNo}, ${readyBy})`;
+    return s;
+  }
+  const READY_BY = new Date("2026-10-01T13:05:00.000Z");
+  const bridgeOf = async (fixtureId: string) => {
+    const [row] = await sql<Record<string, unknown>[]>`select * from fixture_external_play where fixture_id = ${fixtureId}`;
+    return row!;
+  };
+
+  it("the clock is the CURRENT game's: the division's 10+5 for game 1, then the stage's 5+3 and 3+2", async () => {
+    const s = await onGame(1, null);
+    const f = (await loadOnlinePlayFixture(s.fixtureId))!;
+    expect(f.extraGames).toBe("two");
+    expect(f.clock).toEqual({ limit: 600, increment: 5 });
+    expect(f.bridge).toMatchObject({ game_no: 1, ready_by: null, home_ready_at: null, away_ready_at: null });
+
+    let checked = 0;
+    for (const [gameNo, clock] of [[2, { limit: 300, increment: 3 }], [3, { limit: 180, increment: 2 }]] as const) {
+      await sql`
+        update fixture_external_play set game_no = ${gameNo}, ready_by = ${READY_BY}, away_ready_at = ${T}
+         where fixture_id = ${s.fixtureId}`;
+      const g = (await loadOnlinePlayFixture(s.fixtureId))!;
+      expect(g.clock, `game ${gameNo}`).toEqual(clock);
+      // The jsonb's strings are dates again.
+      expect(g.bridge).toMatchObject({ game_no: gameNo, ready_by: READY_BY, home_ready_at: null, away_ready_at: T });
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: both extra games").toBe(2);
+  });
+
+  it("a stage without the setting has none, and its board keeps the division's clock", async () => {
+    const s = await seedOnlineChessFixture({ onlinePlay: "lichess", divisionStarted: true, scheduledAt: T, linked: true });
+    const f = (await loadOnlinePlayFixture(s.fixtureId))!;
+    expect(f.extraGames).toBeNull();
+    expect(f.clock).toEqual({ limit: 900, increment: 10 });
+  });
+
+  it("a game the stage's setting does not have is refused out loud, never given the division's clock", async () => {
+    // The setting locks at the stage's first result, so no product path gets here: the state is written by SQL.
+    const s = await onGame(4, READY_BY);
+    await expect(loadOnlinePlayFixture(s.fixtureId)).rejects.toThrow(/game 4 .*"two"/);
+  });
+
+  it("a match rescheduled while an extra game waits: the row is not stale and not one column of it is reset", async () => {
+    const s = await onGame(2, READY_BY);
+    await sql`
+      update fixture_external_play
+         set white_side = 'away', white_lichess_id = ${s.away.lichessId}, black_lichess_id = ${s.home.lichessId}, home_ready_at = ${T}
+       where fixture_id = ${s.fixtureId}`;
+    await sql`update fixtures set scheduled_at = ${new Date(T.getTime() + 60 * 60_000)} where id = ${s.fixtureId}`;
+    const before = await bridgeOf(s.fixtureId);
+    const f = (await loadOnlinePlayFixture(s.fixtureId))!;
+    expect(f.bridge!.scheduled_at_basis.getTime(), "premise: the match really moved").not.toBe(f.scheduledAt!.getTime());
+
+    expect(isStale(f)).toBe(false);
+    expect(effectiveBridge(f), "the room still reads the waiting game").toBe(f.bridge);
+    await resetStaleBridge(f);
+    const after = await bridgeOf(s.fixtureId);
+    expect(after).toMatchObject({ game_no: 2, status: "pending", ready_by: READY_BY, white_side: "away", home_ready_at: T });
+    expect(after).toEqual(before);
+  });
+
+  it("resetStaleBridge does not clobber a row that moved on to an extra game after the read (SQL guard)", async () => {
+    // f read game 1 as rescheduled; by the time of the reset the game has been played, drawn, and the row waits for game 2.
+    const s = await onGame(1, null);
+    await sql`update fixtures set scheduled_at = ${new Date(T.getTime() + 60 * 60_000)} where id = ${s.fixtureId}`;
+    const f = (await loadOnlinePlayFixture(s.fixtureId))!;
+    expect(isStale(f), "premise: f's own view of game 1").toBe(true);
+    await sql`
+      update fixture_external_play set game_no = 2, ready_by = ${READY_BY}, white_side = 'away' where fixture_id = ${s.fixtureId}`;
+    const before = await bridgeOf(s.fixtureId);
+    await resetStaleBridge(f);
+    expect(before).toMatchObject({ game_no: 2, white_side: "away" });
+    expect(await bridgeOf(s.fixtureId)).toEqual(before);
+  });
+
   it("ensureBridgeRow inserts a pending row once; a second call does not clobber an existing one", async () => {
     const s = await seedOnlineChessFixture({
       onlinePlay: "lichess",
