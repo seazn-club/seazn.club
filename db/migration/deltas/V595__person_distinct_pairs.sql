@@ -6,7 +6,7 @@
 --
 -- A merge removes nothing from this table: undoing it must find the answer still given. The number is re-checked at merge time.
 
--- The foreign keys lock `persons` and `organizations` for a moment; do not queue behind a long transaction (V413's reasoning).
+-- The foreign keys lock `persons`, `organizations` and `users` for a moment; do not queue behind a long transaction (V413's reasoning).
 set local lock_timeout = '5s';
 
 create table if not exists person_distinct_pairs (
