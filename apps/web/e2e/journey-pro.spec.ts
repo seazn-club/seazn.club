@@ -107,7 +107,7 @@ test.describe.serial("pro lifecycle", () => {
     // Competition Desk W2 (Task 4): the fixtures tab's run sheet gives an
     // UNSCHEDULED row exactly one action — "Set time" — never "Score"
     // (`fixtureRowAction`'s ladder, Task 2, already reviewed and approved).
-    // This journey used to jump straight from "Start tournament" to a
+    // This journey used to jump straight from "Start division" to a
     // "Score" link on a never-timed fixture; that entry point is retired by
     // design, so this now times every fixture first, the same way a real
     // organiser would have to. The day must NOT be today: the ladder's
@@ -160,7 +160,7 @@ test.describe.serial("pro lifecycle", () => {
     expect(published.data?.status, "the competition must actually be published").toBe("published");
 
     await page.goto(await divisionPath(page.request, divisionId));
-    await page.getByRole("button", { name: "Start tournament" }).click();
+    await page.getByRole("button", { name: "Start division" }).click();
     // Start now confirms first (design 2026-09-20) — the button opens a dialog
     // and POSTs nothing. The consequences the organiser is shown are asserted
     // here, not just the presence of a sheet: a dialog that renders an empty

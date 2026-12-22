@@ -522,7 +522,7 @@ interface Props {
     >;
   };
   viewerPlan: ViewerPlan;
-  /** The division header shows its own "Start tournament" (`startShownInHeader`), so this board does not draw a second one (owner,
+  /** The division header shows its own "Start division" (`startShownInHeader`), so this board does not draw a second one (owner,
    *  2026-12-15: a division has one Start). The competition board never sets it and keeps its own. */
   startInHeader?: boolean;
   /** The print button's data. Omitted where printing is not offered (a viewer, a billing-frozen club) or on a board that does not

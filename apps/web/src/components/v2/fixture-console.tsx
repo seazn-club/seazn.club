@@ -105,6 +105,10 @@ import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3
 import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useKeptDrafts, useReportPlayersChanged } from "@/components/v2/players-changed-gate";
+import { StartConfirmDialog } from "@/components/v2/start-confirm-dialog";
+import { startDivisionGateDialog, startDivisionRefusalLines, useStartDivision } from "@/components/v2/use-start-division";
+import type { StartEntrantsLine } from "@/lib/open-entry-stages";
+import type { BoardFixture } from "@/components/v2/board/types";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { WriterForfeitReason } from "@/lib/forfeit-phase-refusal";
 
@@ -509,6 +513,22 @@ interface Props {
   /** W7a app PR B Task 10 (RB7-T6): a timed americano/mexicano round's length (`loadFixturePadCfg`'s `americanoTiming`), shown on the
    *  Call time row only - it never gates the control (`timeCallOffer` does). Absent/null: nothing to show. */
   roundMinutes?: number | null;
+  /** Owner ruling 2026-12-22: sent by the page only when Start match has to start the division first
+   *  (`startMatchStartsDivision`: nobody has started it and this organiser can). Absent: Start match is the plain one. */
+  divisionStart?: DivisionStartIn;
+}
+
+/** What Start match needs to start the division first: the division's own Start confirmation and its refusals. */
+export interface DivisionStartIn {
+  divisionId: string;
+  /** The confirmation's facts, read by the page as the division header reads them (`launch-actions.tsx`). */
+  entrantsLine: StartEntrantsLine;
+  competitionPromotes: boolean;
+  unlistedDraft: boolean;
+  settingsHref: string;
+  /** The division's matches and entrant names, only so the publish gate's refusal can name the matches it refuses. */
+  board: BoardFixture[];
+  entrantNames: Record<string, string>;
 }
 
 /** Payload keys that carry a person id across the sport modules (card, goal,
@@ -674,6 +694,7 @@ export function FixtureConsole({
   matchFormatLine,
   viewerPlan,
   roundMinutes = null,
+  divisionStart,
 }: Props) {
   const msg = useMsg();
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider, as stages-panel.
@@ -1020,6 +1041,46 @@ export function FixtureConsole({
     },
     onTossThenStart: tossThenStart,
   });
+
+  // Owner ruling 2026-12-22: in a division nobody has started, Start match asks the division's own Start confirmation first, and
+  // on confirm starts the division, then this match. The POST and every refusal are the division header's (`use-start-division.tsx`);
+  // a refusal stays beside the button and the match is not started.
+  const [confirmingDivision, setConfirmingDivision] = useState(false);
+  /** The division started from here: the page's own status is stale until it reads itself again, so the next press is plain. */
+  const [divisionStartedHere, setDivisionStartedHere] = useState(false);
+  const asksDivisionStart = divisionStart !== undefined && !divisionStartedHere;
+  /** The division's start can move this match (a root knockout reconciles its first round in place, publish.ts `roster_drift`), so
+   *  the match is read again before it is started. Moved or gone: the gate loads the page and says why, and nothing is sent. A read
+   *  that fails says nothing either way, and the Start goes ahead: its write carries `sides`, which the server refuses for a moved
+   *  match (FIXTURE_PLAYERS_CHANGED). */
+  const matchMovedByStart = useCallback(async (): Promise<boolean> => {
+    try {
+      const state = await apiV1<{ home_entrant_id?: string | null; away_entrant_id?: string | null }>(
+        `/api/v1/fixtures/${fixture.id}/state`,
+      );
+      if (!rereadMoved({ home: homeId, away: awayId }, state)) return false;
+      reportPlayersChanged({ lost: false, byDivisionStart: true });
+      return true;
+    } catch (err) {
+      if (!matchGone(err)) return false;
+      reportPlayersChanged({ lost: false, gone: true, byDivisionStart: true });
+      return true;
+    }
+  }, [fixture.id, homeId, awayId, reportPlayersChanged]);
+  const divisionRun = useStartDivision({
+    divisionId: divisionStart?.divisionId ?? "",
+    onStarted: async () => {
+      setDivisionStartedHere(true);
+      if (await matchMovedByStart()) return;
+      // The press the organiser made, now that the division is open: the plain Start, or a tennis toss question first.
+      start.press();
+    },
+  });
+  const pressStart = () => {
+    if (!asksDivisionStart) return start.press();
+    divisionRun.clearError();
+    setConfirmingDivision(true);
+  };
 
   // 2026-11-10 — "Void back to here" on an older cricket wicket (docs/specs/2026-11-10-cricket-wicket-void-latest-only.md).
   // Each void is the ordinary `core.void` of the then-latest entry, newest first, so the server's wicket rule never blocks
@@ -2098,14 +2159,22 @@ export function FixtureConsole({
                 <button
                   type="button"
                   data-testid="score-start-match"
-                  disabled={busy || padSyncing}
-                  onClick={start.press}
+                  disabled={busy || padSyncing || divisionRun.busy || divisionRun.redrawing}
+                  onClick={pressStart}
                   className="btn btn-primary min-h-11"
-                  aria-busy={starting}
+                  aria-busy={starting || divisionRun.busy}
                 >
-                  {starting ? msg("score.starting") : msg("score.startMatch")}
+                  {starting || divisionRun.busy ? msg("score.starting") : msg("score.startMatch")}
                 </button>
               )}
+              {/* The division start's refusal, beside the button that asked for it. An inline Update draw may have drawn this
+                  match again, so the gate reads the page afresh and says what happened to it. */}
+              {divisionStart &&
+                !started &&
+                startDivisionRefusalLines(divisionRun, {
+                  viewerPlan,
+                  onRedrawn: () => reportPlayersChanged({ lost: false, gone: true }),
+                })}
             </div>
           </div>
           {/* S2-7 (TN-TS-1): a tennis Start asks "Who serves first?" in place of the button, then sends the toss first. */}
@@ -2336,7 +2405,28 @@ export function FixtureConsole({
           }}
         />
       )}
-
+      {/* Owner ruling 2026-12-22: the division header's own Start confirmation, opened by Start match while nobody has started the
+          division; closed BEFORE the POST, so a refusal can land in the publish gate's dialog below without two sheets at once. */}
+      {divisionStart && (
+        <StartConfirmDialog
+          open={confirmingDivision}
+          fromMatch
+          entrantsLine={divisionStart.entrantsLine}
+          competitionPromotes={divisionStart.competitionPromotes}
+          // This match is one of them.
+          fixturesExist
+          unlistedDraft={divisionStart.unlistedDraft}
+          settingsHref={divisionStart.settingsHref}
+          busy={divisionRun.busy}
+          onConfirm={() => {
+            setConfirmingDivision(false);
+            void divisionRun.start();
+          }}
+          onCancel={() => setConfirmingDivision(false)}
+        />
+      )}
+      {divisionStart &&
+        startDivisionGateDialog(divisionRun, { board: divisionStart.board, entrantNames: divisionStart.entrantNames })}
     </div>
   );
   // Spec §2 (T9b): ONE `current` poller per fixture page — the Stream button's dot and the panel read the same session.

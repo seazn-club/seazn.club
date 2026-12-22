@@ -132,7 +132,7 @@ export function divisionChrome(p: DivisionChromeProps): ReactElement {
             {p.billingFrozen && <StatusChip state="frozen" locale={locale} />}
           </div>
           <div className="flex-1" />
-          {/* The three buttons (Start tournament, Open, Registration) are one group from md (owner-approved board redesign mock,
+          {/* The three buttons (Start division, Open, Registration) are one group from md (owner-approved board redesign mock,
               section 7): on the title's row, right-aligned, all as tall as each other. If a long division name leaves no room the
               whole group wraps to the row below, still right-aligned (`md:ms-auto md:justify-end`), never split. Below md the
               wrapper is `contents` (it makes no box, so `relative` there anchors nothing and the title row stays the phone sheet's

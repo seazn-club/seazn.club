@@ -7,6 +7,7 @@ import { requireFixturePage } from "@/server/page-auth";
 import {
   eventRecorderNames,
   fixtureFeedsNextMatch,
+  listDivisionFixtures,
   getFixture,
   getFixtureState,
   getLineup,
@@ -18,7 +19,12 @@ import {
 import { getDivision } from "@/server/usecases/divisions";
 import { getScheduleSettings } from "@/server/usecases/schedule";
 import { getCompetition } from "@/server/usecases/competitions";
-import { DEPARTED_STATUSES, getEntrant } from "@/server/usecases/entrants";
+import { DEPARTED_STATUSES, getEntrant, listEntrants } from "@/server/usecases/entrants";
+import { listStages } from "@/server/usecases/stages";
+import { startMatchStartsDivision } from "@/lib/division-start";
+import { startEntrantsLine } from "@/lib/open-entry-stages";
+import { startPromotesCompetition } from "@/lib/start-promotes-competition";
+import { publishWouldList } from "@/lib/competition-listing";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { entrantDisplayName } from "@/lib/entrant-name";
 import { isStoredVoidLine } from "@/lib/bye-line";
@@ -27,6 +33,7 @@ import { VoidLineMatch } from "@/components/v2/void-line-match";
 import { resolveModule } from "@/server/engine-db";
 import {
   FixtureConsole,
+  type DivisionStartIn,
   type FixtureStreamMount,
   type SideInfo,
   type LineupSlotIn,
@@ -196,6 +203,27 @@ export default async function FixturePage({
   // `canScore`. The context loader reads nothing unless the full panel is offered (an organiser on a page that
   // is not billing-frozen), and the session read runs only for an organiser: a scorer's or viewer's refresh pays nothing.
   const frozen = competition.frozen ?? false;
+  // Owner ruling 2026-12-22: Start match in a division nobody has started asks the division's own Start confirmation first, of an
+  // organiser who can start it (role and not billing-frozen, as the division header's Start). Read only then: the stages (what
+  // starting does to the entrant list), and the division's matches and names, so the publish gate's refusal can name them.
+  const divisionStart: DivisionStartIn | undefined = startMatchStartsDivision({
+    divisionStatus: division.status,
+    canStartDivision: canEdit && !frozen,
+  })
+    ? await Promise.all([
+        listStages(auth, division.id),
+        listDivisionFixtures(auth, division.id),
+        listEntrants(auth, division.id),
+      ]).then(([stages, board, entrants]) => ({
+        divisionId: division.id,
+        entrantsLine: startEntrantsLine(stages),
+        competitionPromotes: startPromotesCompetition(competition.status),
+        unlistedDraft: publishWouldList({ visibility: competition.visibility, status: competition.status }),
+        settingsHref: routes.competitionSettings(orgSlug, compSlug),
+        board,
+        entrantNames: Object.fromEntries(entrants.map((e) => [e.id, e.display_name])),
+      }))
+    : undefined;
   const locale = await resolveLocale();
   const ui = await getDictionary(locale, "ui");
   const organiserRules = offersMatchRules({ canEdit, frozen });
@@ -438,6 +466,7 @@ export default async function FixturePage({
           matchRules={matchRules === null ? undefined : matchRulesBlockProps(id, matchRules)}
           matchFormatLine={formatLine ?? undefined}
           viewerPlan={viewerPlan}
+          divisionStart={divisionStart}
         />
         </PlayersChangedGate>
         {replaysAlone.length > 0 && <FixtureReplaysSection fixtureId={id} replays={replaysAlone} memberFrozen={memberFrozen} />}

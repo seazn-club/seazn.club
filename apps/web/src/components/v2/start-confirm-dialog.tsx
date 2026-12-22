@@ -1,6 +1,6 @@
 "use client";
 
-// The always-on confirmation on Start tournament (design of record:
+// The always-on confirmation on Start division (design of record:
 // docs/superpowers/specs/2026-09-20-start-tournament-confirmation-design.md,
 // owner-approved 2026-09-20, scope amended the same day).
 //
@@ -64,6 +64,9 @@ export function StartConfirmDialog({
   unlistedDraft,
   /** Where the competition is published: its settings page. */
   settingsHref,
+  /** Opened by Start match on a match page whose division nobody has started (owner ruling 2026-12-22): one line above the
+   *  consequences says why a press on a match asks about the division, and that the match starts right after. */
+  fromMatch = false,
   busy = false,
   onConfirm,
   onCancel,
@@ -74,6 +77,7 @@ export function StartConfirmDialog({
   fixturesExist: boolean;
   unlistedDraft: boolean;
   settingsHref: string;
+  fromMatch?: boolean;
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -95,6 +99,7 @@ export function StartConfirmDialog({
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
+      {fromMatch && <p data-testid="start-confirm-from-match">{msg("launch.confirm.fromMatch")}</p>}
       <p>{msg("launch.confirm.lead")}</p>
       <ul className="list-disc space-y-1 pl-5" data-testid="start-confirm-consequences">
         {entrantsLine === "closes" && (

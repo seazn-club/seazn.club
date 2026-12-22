@@ -55,7 +55,7 @@ Plan each round around both clocks plus time to change over. At 15 minutes with 
 3. Choose **Classical**, **Rapid** or **Blitz**. A new chess division starts on **Blitz**.
 4. Add players on the **Entrants** tab, one by one or with **Import CSV**. You can also let them [register themselves](/help/registration/registering-for-a-competition).
 5. Press **Draw round 1**. It makes the matches and pairs the first round.
-6. Press **Start tournament**. It appears once the matches exist.
+6. Press **Start division**. It appears once the matches exist.
 
 ## On the day
 
