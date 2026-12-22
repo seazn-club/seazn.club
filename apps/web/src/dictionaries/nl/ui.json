@@ -1119,7 +1119,7 @@
   "startAll.banner.other": "{count} divisies zijn nog niet gestart",
   "startAll.button": "Competitie starten",
   "startAll.title": "Competitie starten?",
-  "startAll.lead": "Divisies die klaar zijn starten nu en hun speelschema gaat live voor spelers. Geblokkeerde divisies blijven zoals ze zijn.",
+  "startAll.lead": "Divisies die klaar zijn starten nu. Geblokkeerde divisies blijven zoals ze zijn.",
   "startAll.leadDraft": "Divisies die klaar zijn starten nu, en de competitie wordt gepubliceerd en gaat live. Geblokkeerde divisies blijven zoals ze zijn.",
   "startAll.result.published": "De competitie is gepubliceerd en live.",
   "startAll.result.publishFailed": "De divisies zijn gestart, maar de competitie kon niet worden gepubliceerd, dus het is nog een concept. Publiceer het via de instellingen.",

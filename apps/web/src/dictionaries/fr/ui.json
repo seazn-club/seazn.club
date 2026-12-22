@@ -1119,7 +1119,7 @@
   "startAll.banner.other": "{count} divisions n'ont pas commencé",
   "startAll.button": "Démarrer la compétition",
   "startAll.title": "Démarrer la compétition ?",
-  "startAll.lead": "Les divisions prêtes démarrent maintenant et leur calendrier devient visible par les joueurs. Les divisions bloquées restent telles quelles.",
+  "startAll.lead": "Les divisions prêtes démarrent maintenant. Les divisions bloquées restent telles quelles.",
   "startAll.leadDraft": "Les divisions prêtes démarrent maintenant, et la compétition est publiée puis passe en direct. Les divisions bloquées restent telles quelles.",
   "startAll.result.published": "La compétition est publiée et en direct.",
   "startAll.result.publishFailed": "Les divisions ont démarré, mais la compétition n'a pas pu être publiée : elle reste un brouillon. Publiez-la depuis ses réglages.",

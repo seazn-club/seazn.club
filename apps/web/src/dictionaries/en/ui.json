@@ -1119,7 +1119,7 @@
   "startAll.banner.other": "{count} divisions have not started",
   "startAll.button": "Start competition",
   "startAll.title": "Start competition?",
-  "startAll.lead": "Ready divisions start now and their timetables go live to players. Blocked divisions stay as they are.",
+  "startAll.lead": "Ready divisions start now. Blocked divisions stay as they are.",
   "startAll.leadDraft": "Ready divisions start now, and the competition is published and goes live. Blocked divisions stay as they are.",
   "startAll.result.published": "The competition is published and live.",
   "startAll.result.publishFailed": "The divisions started, but the competition could not be published, so it is still a draft. Publish it from its settings.",

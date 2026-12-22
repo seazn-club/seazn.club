@@ -1119,7 +1119,7 @@
   "startAll.banner.other": "{count} divisiones no han empezado",
   "startAll.button": "Iniciar competición",
   "startAll.title": "¿Iniciar competición?",
-  "startAll.lead": "Las divisiones listas empiezan ahora y su calendario se publica para los jugadores. Las divisiones bloqueadas se quedan como están.",
+  "startAll.lead": "Las divisiones listas empiezan ahora. Las divisiones bloqueadas se quedan como están.",
   "startAll.leadDraft": "Las divisiones listas empiezan ahora, y la competición se publica y pasa a en vivo. Las divisiones bloqueadas se quedan como están.",
   "startAll.result.published": "La competición está publicada y en vivo.",
   "startAll.result.publishFailed": "Las divisiones empezaron, pero la competición no se pudo publicar, así que sigue en borrador. Publícala desde sus ajustes.",
