@@ -47,8 +47,8 @@ describe("privacy — the online-chess camera and the Lichess account link (I-4)
     expect(section).not.toBe("");
   });
 
-  it("is dated 21 December 2026: section 2 and 3 name the server-side activity records (owner 2026-12-21); before that, on 17 December, the brand became Seazn Sports and section 1 names the trading company (Onryde UK Ltd, owner 2026-12-17); before that, the phone app's sponsor proof pictures and the Sponsors hub's showing of both kinds of picture were added that day (airtime T8, R66; the phone app's section, 17 November; the sponsor stills and short-link entries, R4, 8 November; the YouTube API Services section, T19, 29 October; the sign-in wording 19 October; the camera sentence, D16, 15 October)", () => {
-    expect(privacy).toContain("Last updated: 21 December 2026");
+  it("is dated 22 December 2026: section 2 names the campaign tags (owner 2026-12-22); before that, on 21 December, sections 2 and 3 name the server-side activity records (owner 2026-12-21); before that, on 17 December, the brand became Seazn Sports and section 1 names the trading company (Onryde UK Ltd, owner 2026-12-17); before that, the phone app's sponsor proof pictures and the Sponsors hub's showing of both kinds of picture were added that day (airtime T8, R66; the phone app's section, 17 November; the sponsor stills and short-link entries, R4, 8 November; the YouTube API Services section, T19, 29 October; the sign-in wording 19 October; the camera sentence, D16, 15 October)", () => {
+    expect(privacy).toContain("Last updated: 22 December 2026");
   });
 
   it("says what is processed: camera video during a match, the Lichess username and the OAuth token", () => {

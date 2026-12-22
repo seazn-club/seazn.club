@@ -6,6 +6,7 @@ import { analyticsConsented } from "@/lib/consent";
 import { stopReplayBeforeNavigatingTo } from "@/lib/replay-guard";
 import { maskCapturedNetworkRequest, posthogBeforeSend, scrubStoredAddresses } from "@/lib/scrub-score-url";
 import { captureRouterTransitionStart, scheduleBrowserSentry } from "@/lib/sentry-browser";
+import { noteUtm, syncUtm } from "@/lib/utm";
 
 // The browser Sentry client (owner 2026-11-23): errors and warnings only, no session replay, no tracing, and only with the
 // visitor's analytics consent. The SDK is NOT in the first-load JS: lib/sentry-browser.ts fetches it with a dynamic import()
@@ -16,6 +17,13 @@ import { captureRouterTransitionStart, scheduleBrowserSentry } from "@/lib/sentr
 // ../instrumentation.ts, which runs sentry.server.config / sentry.edge.config.
 scheduleBrowserSentry();
 
+// The campaign tags of this page's address, for the /start setup, as far as the visitor's cookie choice allows (lib/utm.ts).
+// Here, before React: the setup rewrites its own URL on the first answer. A page opened by a link inside the site is noted below.
+noteUtm();
+// A choice made in another tab holds in this one at once: a `storage` event is how a tab hears of it. (`?.`: the node
+// test runs that import this file have no such method.)
+globalThis.addEventListener?.("storage", syncUtm);
+
 // Exported because without it @sentry/nextjs logs an ACTION REQUIRED at build (withSentryConfig reads this file for the name).
 // It is a no-op until the SDK has loaded, and after: the client installs no tracing integration. The client has no Replay
 // integration, so the replay guard (lib/replay-guard) finds none to stop; it stays for the day a replay is turned on: it stops
@@ -24,6 +32,7 @@ scheduleBrowserSentry();
 export function onRouterTransitionStart(href: string, navigationType: "push" | "replace" | "traverse"): void {
   captureRouterTransitionStart(href, navigationType);
   stopReplayBeforeNavigatingTo(href);
+  noteUtm(href);
 }
 
 const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
@@ -40,6 +49,8 @@ function analyticsSuppressed(): boolean {
 // after explicit opt-in against the CURRENT policy version. analyticsConsented
 // (lib/consent) reads the banner's localStorage keys; PostHog stays opted-out
 // until it returns true (accepted AND version current — a policy bump revokes).
+// The SDK keeps its own opt-in in the browser and knows nothing of our versions, so a bump has to be told to it: below, an
+// opt-in our choice no longer covers is taken back before the first event.
 
 if (key && !analyticsSuppressed()) {
   try {
@@ -83,6 +94,7 @@ if (key && !analyticsSuppressed()) {
       session_recording: { maskCapturedNetworkRequestFn: maskCapturedNetworkRequest, recordBody: false },
     });
     if (analyticsConsented()) posthog.opt_in_capturing();
+    else if (posthog.has_opted_in_capturing()) posthog.opt_out_capturing();
   } catch {
     // Analytics must never break the app — swallow init failures.
   }

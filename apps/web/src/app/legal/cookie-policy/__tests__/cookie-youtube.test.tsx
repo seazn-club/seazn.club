@@ -167,7 +167,7 @@ describe("cookie policy — regression: the sections and the cookie table that e
 
   it("still lists the cookies we set", () => {
     const names = [...html.matchAll(/<td class="font-mono">([^<]+)<\/td>/g)].map((m) => m[1]);
-    expect(names.length, "anti-vacuity: the table was read").toBe(5);
+    expect(names.length, "anti-vacuity: the table was read").toBe(6);
     expect(names).toContain("seazn_session");
     expect(names).toContain("seazn_cookie_consent");
   });

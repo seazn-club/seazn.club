@@ -14,6 +14,7 @@
 // card's numbers are the event the emailed link builds. Its "≈" hours are the shortest day the schedule can reach.
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Check, ChevronDown, Info, Mail, Minus, Plus } from "lucide-react";
+import { EVENTS, track } from "@/lib/analytics";
 import { maxCompetitionDate } from "@/lib/competition-date-limit";
 import { api, ApiError } from "@/lib/client";
 import { FUNNEL_MORE_FORMATS, funnelFormatMin, type FunnelFormat } from "@/lib/funnel-formats";
@@ -22,6 +23,8 @@ import { clearToolHandoff, readToolHandoff } from "@/lib/marketing/tool-handoff"
 import { routes } from "@/lib/routes";
 import { isTurnstileRefusal } from "@/lib/turnstile";
 import { withTurnstile } from "@/lib/turnstile-client";
+import { useAnalyticsConsent } from "@/lib/use-analytics-consent";
+import { syncUtm } from "@/lib/utm";
 import { LegalNotice } from "@/components/legal-notice";
 import { useLocale, usePlural, useT } from "@/components/i18n/dict-provider";
 import { TurnstileWidget, useTurnstile } from "@/components/turnstile-widget";
@@ -46,6 +49,7 @@ import {
   plausibleEmail,
   sendBody,
   sportLabelKey,
+  stepView,
   wizardCards,
   wizardField,
   wizardQuery,
@@ -125,6 +129,17 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
     window.history.replaceState(null, "", `${window.location.pathname}?${query}`);
   }, [query]);
 
+  // One view per step that comes on screen, the one landed on and Sent included. The ref drops the repeats an answer or Strict
+  // Mode's second effect run would send; a step come back to is a new view. Until the visitor accepts cookies nothing is sent or
+  // marked, so the step on screen at the Accept goes then.
+  const viewedStep = useRef<string | null>(null);
+  const consented = useAnalyticsConsent();
+  useEffect(() => {
+    if (!consented || viewedStep.current === s.step) return;
+    viewedStep.current = s.step;
+    track(EVENTS.START_STEP_VIEWED, stepView(s));
+  }, [s, consented]);
+
   // Pre-fill competition name if the visitor drafted one in /tools/*, and keep the names they typed there for the send:
   // the claim link opens in another tab, so they travel on the draft. Strict post-mount read keeps SSR deterministic and
   // never writes names into the URL query.
@@ -188,7 +203,9 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
     setError(null);
     try {
       const names = toolNames.current;
-      const body = { ...buildFunnelBody(s, locale, defaultName), ...(names.length > 0 ? { names } : {}) };
+      // Asked at every send: a visitor who has withdrawn since sends none.
+      const utm = syncUtm();
+      const body = { ...buildFunnelBody(s, locale, defaultName), ...(names.length > 0 ? { names } : {}), ...(utm ? { utm } : {}) };
       const res = await withTurnstile(turnstile, (headers) =>
         api<{ claim_url?: unknown }>("/api/funnel/start", {
           method: "POST",

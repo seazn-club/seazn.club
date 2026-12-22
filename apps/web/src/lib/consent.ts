@@ -11,6 +11,10 @@ export const CONSENT_VERSION_KEY = "seazn_cookie_consent_version";
 /** Custom DOM event that reopens the consent banner (withdraw/change choice). */
 export const CONSENT_REOPEN_EVENT = "seazn:cookie-settings";
 
+/** Custom DOM event sent in the tab where a choice was just made, once it is in force (a `storage` event reaches only the
+ *  other tabs). */
+export const CONSENT_CHANGED_EVENT = "seazn:consent-changed";
+
 /**
  * Bump when the cookie policy materially changes or a new third party is added.
  * A visitor whose stored consent version differs is re-prompted (their old

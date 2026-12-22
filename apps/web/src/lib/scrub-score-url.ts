@@ -127,6 +127,7 @@ import type * as Sentry from "@sentry/nextjs";
 import type { CaptureResult, CapturedNetworkRequest, PostHog } from "posthog-js";
 import { LOCALES } from "./i18n-constants";
 import { OVERLAY_KEY_PARAM } from "./realtime-purpose";
+import { isEmailLike, maskEmailTags } from "./utm";
 
 // @sentry/nextjs re-exports `Event` but not `Integration` (that lives in
 // @sentry/core, which is not a dependency here), so take it from a signature.
@@ -442,18 +443,37 @@ export function scrubScoreUrl(value: string): string {
  * reference, so a clean event costs a walk and no copies.
  */
 export function scrubScoreTokens<T>(value: T): T {
-  return deep(value, new WeakMap()) as T;
+  return deep(value, new WeakMap(), SECRETS) as T;
 }
 
-function deep(value: unknown, seen: WeakMap<object, unknown>): unknown {
-  if (typeof value === "string") return scrubScoreUrl(value);
+/** What a walk cleans: every string (a key is one too), and the properties it leaves out whole. */
+interface Rules {
+  text: (raw: string) => string;
+  leavesOut?: (key: string, value: unknown) => boolean;
+}
+const SECRETS: Rules = { text: scrubScoreUrl };
+
+/**
+ * PostHog's rules: the secrets above, and an email address in a campaign link. The SDK copies the page's `utm_*` values onto
+ * every event by itself (`utm_source`, `$session_entry_utm_source`, `$initial_utm_source`), and the address they came in as
+ * well. A tag that looks like an email address is left out (lib/utm.ts `isEmailLike`, the rule our own copy follows), and in an
+ * address it reads `[email]`.
+ */
+const POSTHOG: Rules = {
+  text: (raw) => maskEmailTags(scrubScoreUrl(raw)),
+  leavesOut: (key, value) => /(?:^|_)utm_/i.test(key) && typeof value === "string" && isEmailLike(value),
+};
+const cleanForPosthog = <T>(value: T): T => deep(value, new WeakMap(), POSTHOG) as T;
+
+function deep(value: unknown, seen: WeakMap<object, unknown>, rules: Rules): unknown {
+  if (typeof value === "string") return rules.text(value);
   if (typeof value !== "object" || value === null) return value;
   if (seen.has(value)) return seen.get(value);
   if (Array.isArray(value)) {
     seen.set(value, value);
     let copy: unknown[] | undefined;
     value.forEach((item, i) => {
-      const next = deep(item, seen);
+      const next = deep(item, seen, rules);
       if (!Object.is(next, item)) (copy ??= value.slice())[i] = next;
     });
     const out = copy ?? value;
@@ -466,11 +486,15 @@ function deep(value: unknown, seen: WeakMap<object, unknown>): unknown {
   let copy: Record<string, unknown> | undefined;
   let keyHolds = false;
   for (const [key, item] of Object.entries(value)) {
-    const next = deep(item, seen);
+    if (rules.leavesOut?.(key, item)) {
+      delete (copy ??= { ...value })[key];
+      continue;
+    }
+    const next = deep(item, seen, rules);
     if (!Object.is(next, item)) (copy ??= { ...value })[key] = next;
-    keyHolds ||= scrubScoreUrl(key) !== key;
+    keyHolds ||= rules.text(key) !== key;
   }
-  const out = keyHolds ? scrubKeys(copy ?? value) : (copy ?? value);
+  const out = keyHolds ? scrubKeys(copy ?? value, rules) : (copy ?? value);
   seen.set(value, out);
   return out;
 }
@@ -479,10 +503,10 @@ function deep(value: unknown, seen: WeakMap<object, unknown>): unknown {
  * The same entries under scrubbed keys (PostHog's `$$heatmap` keys its points by page address). Two addresses can become one:
  * two arrays are then joined, and any other value keeps its own numbered key, so nothing is lost.
  */
-function scrubKeys(value: object): Record<string, unknown> {
+function scrubKeys(value: object, rules: Rules): Record<string, unknown> {
   const out = new Map<string, unknown>();
   for (const [key, item] of Object.entries(value)) {
-    const clean = scrubScoreUrl(key);
+    const clean = rules.text(key);
     const held = out.get(clean);
     if (Array.isArray(held) && Array.isArray(item)) {
       out.set(clean, [...held, ...item]);
@@ -509,18 +533,19 @@ export function isAdminPath(pathname: string): boolean {
  * pageview, pageleave, autocapture (`$elements` hrefs, `$external_click_url`),
  * custom captures and `$snapshot`.
  *  1. It drops every event from a staff page. posthog-js stamps `$pathname` on
- *     every event it builds, cookie-consent's manual `$pageview` included.
+ *     every event it builds.
  *     Server-side captureServer is not involved: staff are filtered there
  *     through PostHog's internal-user filter.
- *  2. It scrubs device-link tokens from the properties plus `$set` /
- *     `$set_once`, where the `$initial_*` URLs live.
+ *  2. It scrubs device-link tokens, and an email address in a campaign
+ *     link (`POSTHOG` above), from the properties plus `$set` / `$set_once`,
+ *     where the `$initial_*` URLs live.
  * A dropped event (null) stays dropped.
  */
 export function posthogBeforeSend(event: CaptureResult | null): CaptureResult | null {
   if (event === null) return null;
   const pathname: unknown = event.properties?.$pathname;
   if (typeof pathname === "string" && isAdminPath(pathname)) return null;
-  return scrubScoreTokens(event);
+  return cleanForPosthog(event);
 }
 
 /**
@@ -540,7 +565,7 @@ const STORED_ADDRESS_KEYS = ["$initial_person_info", "$initial_referrer_info", "
 export function scrubStoredAddresses(client: Pick<PostHog, "get_property" | "register">): void {
   for (const key of STORED_ADDRESS_KEYS) {
     const stored: unknown = client.get_property(key);
-    const clean = scrubScoreTokens(stored);
+    const clean = cleanForPosthog(stored);
     if (clean !== stored) client.register({ [key]: clean });
   }
 }
@@ -554,7 +579,7 @@ export function scrubStoredAddresses(client: Pick<PostHog, "get_property" | "reg
  * and is returned (never dropped: a replay keeps its timing). A request with nothing to scrub keeps its reference.
  */
 export function maskCapturedNetworkRequest(request: CapturedNetworkRequest): CapturedNetworkRequest {
-  return scrubScoreTokens(request);
+  return cleanForPosthog(request);
 }
 
 /** A phone route's event (capture QR v2 §6.3): its request URL or its transaction names `/api/v1/capture/`. */

@@ -8,6 +8,7 @@ import {
   CONSENT_KEY,
   CONSENT_VERSION_KEY,
   CONSENT_REOPEN_EVENT,
+  CONSENT_CHANGED_EVENT,
   COOKIE_POLICY_VERSION,
   needsConsentPrompt,
   type ConsentChoice,
@@ -17,6 +18,7 @@ import { DEFAULT_LOCALE } from "@/lib/i18n-constants";
 import { subscribeToStorage } from "@/lib/use-client-snapshot";
 import { isPublicHubPath } from "@/lib/routes";
 import { clearBreadcrumbs, scheduleBrowserSentry } from "@/lib/sentry-browser";
+import { syncUtm } from "@/lib/utm";
 
 /** The one route prefix that renders no chrome at all. Named rather than
  *  inlined so a future overlay route cannot forget it. */
@@ -111,11 +113,13 @@ export function recordConsentChoice(choice: ConsentChoice): void {
   localStorage.setItem(CONSENT_KEY, choice);
   // Stamp the version this choice covers, so a later policy bump re-prompts.
   localStorage.setItem(CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION);
+  // The campaign tags follow the choice: stored on an Accept, dropped on a Reject or a withdrawal (lib/utm.ts).
+  syncUtm();
   try {
     if (posthog.__loaded) {
       if (choice === "accepted") {
+        // The SDK counts the page on screen itself, once per load, as part of this call: a `$pageview` of our own is a second.
         posthog.opt_in_capturing();
-        posthog.capture("$pageview"); // count the current page now that we may
       } else {
         posthog.opt_out_capturing();
       }
@@ -135,6 +139,9 @@ export function recordConsentChoice(choice: ConsentChoice): void {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ choice, policy_version: COOKIE_POLICY_VERSION }),
   }).catch(() => {});
+  // Last, with the choice in force everywhere: what was waiting for it on this page may go now (lib/use-analytics-consent.ts).
+  // (`?.`: the node test runs that call this have no such method.)
+  globalThis.dispatchEvent?.(new Event(CONSENT_CHANGED_EVENT));
 }
 
 /**

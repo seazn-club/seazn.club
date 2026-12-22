@@ -93,7 +93,7 @@ export async function POST(req: Request) {
     await captureServer({
       event: EVENTS.FUNNEL_DRAFT_CREATED,
       distinctId: `funnel:${draftId}`,
-      properties: { sport: payload.sport, entrants: payload.entrants },
+      properties: { sport: payload.sport, entrants: payload.entrants, ...payload.utm },
     });
 
     return {
