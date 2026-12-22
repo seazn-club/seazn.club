@@ -1,6 +1,6 @@
 # Online knockout: extra games after a draw
 
-Status: DRAFT for owner approval. Mockup: `~/seazn-artifacts/2026-12-22_knockout-tiebreak_ktb01/index.html`.
+Status: APPROVED by the owner, 2026-12-22 (5 minutes to be ready; not ready in time goes out; two extra games by default). Mockup: `~/seazn-artifacts/2026-12-22_knockout-tiebreak_ktb01/index.html`.
 
 ## Why
 
