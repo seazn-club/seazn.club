@@ -3,6 +3,7 @@
 // early pageviews are captured. Kept lightweight per the Next docs (<16ms).
 import posthog from "posthog-js";
 import { analyticsConsented } from "@/lib/consent";
+import { syncFlags } from "@/lib/posthog-flags";
 import { stopReplayBeforeNavigatingTo } from "@/lib/replay-guard";
 import { maskCapturedNetworkRequest, posthogBeforeSend, scrubStoredAddresses } from "@/lib/scrub-score-url";
 import { captureRouterTransitionStart, scheduleBrowserSentry } from "@/lib/sentry-browser";
@@ -22,7 +23,11 @@ scheduleBrowserSentry();
 noteUtm();
 // A choice made in another tab holds in this one at once: a `storage` event is how a tab hears of it. (`?.`: the node
 // test runs that import this file have no such method.)
-globalThis.addEventListener?.("storage", syncUtm);
+globalThis.addEventListener?.("storage", () => {
+  syncUtm();
+  // The flags stop here for a withdrawal; for an Accept in another tab they wait for this one's next load, as its replay does.
+  if (!analyticsConsented()) syncFlags();
+});
 
 // Exported because without it @sentry/nextjs logs an ACTION REQUIRED at build (withSentryConfig reads this file for the name).
 // It is a no-op until the SDK has loaded, and after: the client installs no tracing integration. The client has no Replay
@@ -93,6 +98,7 @@ if (key && !analyticsSuppressed()) {
       // setting beats the project's remote one (`canRecordBody`), so no body is ever recorded.
       session_recording: { maskCapturedNetworkRequestFn: maskCapturedNetworkRequest, recordBody: false },
     });
+    syncFlags();
     if (analyticsConsented()) posthog.opt_in_capturing();
     else if (posthog.has_opted_in_capturing()) posthog.opt_out_capturing();
   } catch {
