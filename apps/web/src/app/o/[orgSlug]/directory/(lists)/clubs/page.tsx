@@ -27,11 +27,9 @@ export default async function DirectoryClubsPage({
   const viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
   const { show, ...asked } = clubsQueryOf(sp);
   const ofClubs = show === "clubs";
-  const [clubs, teams, joinable] = await Promise.all([
-    ofClubs ? listClubsForConsole(auth, asked) : null,
-    ofClubs ? null : listTeamsForConsole(auth, { ...asked, unattached: show === "unattached" }),
-    canEdit && !ofClubs ? listClubs(auth) : [],
-  ]);
+  const clubs = ofClubs ? await listClubsForConsole(auth, asked) : null;
+  const teams = ofClubs ? null : await listTeamsForConsole(auth, { ...asked, unattached: show === "unattached" });
+  const joinable = canEdit && teams?.items.some((team) => team.club_id === null) ? await listClubs(auth) : [];
   const { total, page, pages } = (clubs ?? teams)!;
   const nothingYet = total === 0 && asked.q === "" && !(await hasClubsOrTeams(auth));
   return (

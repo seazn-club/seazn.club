@@ -66,7 +66,7 @@ export async function listTeamsForConsole(
 ): Promise<ConsoleListPage<TeamListRow>> {
   const text = query.q.trim();
   return withTenant(auth.orgId, (tx) => {
-    // `team_display_v` does not apply the row security of `teams`, so without this `org_id` it answers every organisation's teams.
+    // The teams of one organisation, by `org_id`; then those in no club, and those whose name or short name holds the words.
     const matching = tx`
       v.org_id = ${auth.orgId}
       ${query.unattached ? tx`and v.club_id is null` : tx``}

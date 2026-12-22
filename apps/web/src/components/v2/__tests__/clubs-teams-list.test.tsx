@@ -3,11 +3,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
-import { TeamSquadPanel } from "@/components/v2/club-hub/team-squad-editor";
+import { TeamSquadEditor, TeamSquadPanel } from "@/components/v2/club-hub/team-squad-editor";
 import { ClubsTeamsList, type ClubListItem, type TeamListItem } from "@/components/v2/clubs-teams-list";
 import { ApiV1Error } from "@/lib/client-v1";
 import type { ClubsQuery } from "@/lib/clubs-list";
@@ -104,7 +105,14 @@ describe("an empty list says which one is empty", () => {
       expect(html).not.toContain(en["clubs.list.invite"]);
       return textIn(html).match(/No [^.]*\./)?.[0];
     });
-    expect(said).toEqual(["No clubs yet.", "No teams yet.", "No teams without a club."]);
+    expect(said).toEqual(["No clubs yet, but there are teams.", "No teams yet.", "No teams without a club."]);
+  });
+
+  it("teams but no club: the first view says so and leads to them, at the page size in force", () => {
+    const pointer = ["Show the teams", `${BASE}?show=teams&per=50`];
+    expect(linksOf(render({ query: { per: 50 } }))).toContainEqual(pointer);
+    for (const other of [{ query: { per: 50, q: "zz" } }, { query: { per: 50, show: "unattached" } }, { query: { per: 50 }, nothingYet: true }] as Shown[])
+      expect(linksOf(render(other)).map(([name]) => name), JSON.stringify(other)).not.toContain("Show the teams");
   });
 
   it("no match: names the search and the list, and clears it in the same list", () => {
@@ -187,7 +195,7 @@ describe("adding a club or a team, and putting a team in a club", () => {
     expect(panel.form(), "the form is closed").toBeUndefined();
     const [text, href] = panel.added()!;
     expect(text).toContain("Harbour & Co was added to Teams without a club.");
-    expect(href).toBe(`${BASE}?q=Harbour+%26+Co&show=unattached`);
+    expect(href, "a list the team is in with or without a club").toBe(`${BASE}?q=Harbour+%26+Co&show=teams`);
     panel.press("New team");
     expect(panel.added(), "the next one starts clean").toBeUndefined();
   });
@@ -207,6 +215,40 @@ describe("adding a club or a team, and putting a team in a club", () => {
     panel.join("c-2");
     await vi.waitFor(() => expect(router.refresh).toHaveBeenCalledTimes(1));
     expect(api.mock.calls).toEqual([["/api/v1/teams/t-2", { method: "PATCH", json: { club_id: "c-2" } }]]);
+  });
+
+  it("the line about a new team goes when that team is put in a club, and stays when another one is", async () => {
+    for (const [id, stays] of [["t-2", false], ["t-9", true]] as const) {
+      router.refresh.mockReset();
+      api.mockReset().mockResolvedValueOnce({ id }).mockResolvedValue({});
+      const panel = drive({ teams: [CASUALS], query: { show: "teams" } });
+      panel.press("New team");
+      await panel.create("Sunday Casuals");
+      expect(panel.added()).toBeDefined();
+      panel.join("c-1");
+      await vi.waitFor(() => expect(router.refresh, "after the team, and after the club").toHaveBeenCalledTimes(2));
+      expect(panel.added() !== undefined, id).toBe(stays);
+    }
+  });
+
+  it("a saved squad brings the row's number up to date", async () => {
+    const saved = [{ person_id: "p-1", full_name: "Aisha Okafor", squad_number: null, default_position_key: null, is_captain: false, roles: [] }];
+    api.mockImplementation(async (url: string, options?: { method?: string }) =>
+      url.startsWith("/api/v1/persons") ? { items: [{ id: "p-1", full_name: "Aisha Okafor" }], nextCursor: null }
+      : options?.method === "PUT" ? { members: saved, eligibility_warnings: [] } : { members: [] });
+    const list = drive({ teams: [CASUALS], query: { show: "teams" } });
+    list.toggle("Sunday Casuals");
+    // The real squad panel and its real editor, with the props each is given.
+    const inside = <P,>(tree: ReactElement[], type: (props: P) => ReactNode) => renderIsland(type, propsOf(tree.find((el) => el.type === type)!) as P);
+    const squad = inside(list.island.tree(), TeamSquadPanel);
+    await vi.waitFor(() => expect(propsOf(squad.tree().find((el) => el.type === TeamSquadEditor)!).persons).toHaveLength(1));
+    const editor = inside(squad.tree(), TeamSquadEditor);
+    const press = (name: string) => (propsOf(editor.tree().find((el) => el.type === "button" && textOf(el).includes(name))!).onClick as () => unknown)();
+    press("Aisha Okafor");
+    expect(router.refresh, "nothing is saved yet").not.toHaveBeenCalled();
+    await press("Save squad");
+    expect(api.mock.lastCall).toEqual(["/api/v1/teams/t-2/squad", { method: "PUT", json: { members: [expect.objectContaining({ person_id: "p-1" })] } }]);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("a team's name opens its squad in place, one squad at a time", () => {

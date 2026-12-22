@@ -126,7 +126,7 @@ export function ClubsTeamsList({
   const [creating, setCreating] = useState<"club" | "team" | null>(null);
   const [draft, setDraft] = useState("");
   /** The team just added. It is often not in front of the organiser: not in a list of clubs, and not on this page of a list of teams. */
-  const [added, setAdded] = useState<string | null>(null);
+  const [added, setAdded] = useState<{ id: string; name: string } | null>(null);
 
   const { orgSlug, query, total, pages, nothingYet } = list;
   const ofClubs = query.show === "clubs";
@@ -159,6 +159,8 @@ export function ClubsTeamsList({
   const joinClub = (teamId: string, clubId: string) =>
     write(async () => {
       await apiV1(`/api/v1/teams/${teamId}`, { method: "PATCH", json: { club_id: clubId } });
+      // The line about it says that it is in no club.
+      setAdded((team) => (team?.id === teamId ? null : team));
       router.refresh();
     });
 
@@ -172,10 +174,10 @@ export function ClubsTeamsList({
         const club = await apiV1<{ id: string }>("/api/v1/clubs", { method: "POST", json: { name } });
         router.push(`/clubs/${club.id}`);
       } else {
-        await apiV1("/api/v1/teams", { method: "POST", json: { name } });
+        const team = await apiV1<{ id: string }>("/api/v1/teams", { method: "POST", json: { name } });
         setCreating(null);
         setDraft("");
-        setAdded(name);
+        setAdded({ id: team.id, name });
         router.refresh();
       }
     });
@@ -252,9 +254,9 @@ export function ClubsTeamsList({
           data-testid="team-added"
           className="flex flex-wrap items-center gap-x-3 rounded-md bg-emerald-50 px-3 text-sm text-emerald-800"
         >
-          <span className="min-w-0 py-2 [overflow-wrap:anywhere]">{msg("clubs.list.teamAdded", { name: added })}</span>
+          <span className="min-w-0 py-2 [overflow-wrap:anywhere]">{msg("clubs.list.teamAdded", { name: added.name })}</span>
           <Link
-            href={clubsHref(orgSlug, { show: "unattached", q: added })}
+            href={clubsHref(orgSlug, { show: "teams", q: added.name })}
             scroll={false}
             className="inline-flex min-h-11 items-center font-medium underline underline-offset-2"
           >
@@ -278,6 +280,12 @@ export function ClubsTeamsList({
             {query.q !== "" && (
               <Link href={clubsHref(orgSlug, { ...query, q: "", page: 1 })} scroll={false} className="btn btn-ghost min-h-11">
                 {msg("persons.clearSearch")}
+              </Link>
+            )}
+            {/* No clubs, and still not an empty organisation: it has teams. */}
+            {ofClubs && query.q === "" && !nothingYet && (
+              <Link href={clubsHref(orgSlug, { show: "teams", per: query.per })} scroll={false} className="btn btn-ghost min-h-11">
+                {msg("clubs.list.empty.clubs.teams")}
               </Link>
             )}
           </div>
@@ -363,7 +371,13 @@ export function ClubsTeamsList({
                   {open && (
                     <tr className="border-t-0 max-sm:block max-sm:px-3 max-sm:pb-3">
                       <td colSpan={3} className="max-sm:block max-sm:p-0">
-                        <TeamSquadPanel teamId={team.id} canEdit={canEdit} viewerPlan={viewerPlan} />
+                        <TeamSquadPanel
+                          teamId={team.id}
+                          canEdit={canEdit}
+                          viewerPlan={viewerPlan}
+                          // The row above says how many players there are.
+                          onSaved={() => router.refresh()}
+                        />
                       </td>
                     </tr>
                   )}

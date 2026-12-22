@@ -2126,6 +2126,7 @@ export type DictionaryKey =
   | "clubs.list.count.teams.other"
   | "clubs.list.create"
   | "clubs.list.empty.clubs"
+  | "clubs.list.empty.clubs.teams"
   | "clubs.list.empty.teams"
   | "clubs.list.empty.unattached"
   | "clubs.list.invite"

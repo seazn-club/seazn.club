@@ -117,16 +117,25 @@ test("a team is added, found, given a club and its squad opened; over the plan's
   const added = page.getByTestId("team-added");
   await expect(added).toContainText("Sunday Casuals was added to Teams without a club.");
   await added.getByRole("link").click();
-  const casuals = row(page, "unattached", "Sunday Casuals");
-  await expect(casuals).toBeVisible();
+  const casuals = row(page, "teams", "Sunday Casuals");
+  await expect(casuals.getByText(uiEn["clubs.list.standalone"]!)).toBeVisible();
   await expect(box(page)).toHaveValue("Sunday Casuals");
 
   await casuals.getByRole("combobox").selectOption({ label: "Riverside Shuttlers" });
-  await expect(page.getByTestId("clubs-none"), "it is in a club now").toBeVisible();
-  await choose(page, "teams").click();
-  await expect(row(page, "teams", "Sunday Casuals").getByRole("link", { name: "Riverside Shuttlers" })).toBeVisible();
-  await row(page, "teams", "Sunday Casuals").getByRole("button").click();
-  await expect(table(page, "teams").getByText(uiEn["clubs.squad.empty"]!)).toBeVisible();
+  await expect(casuals.getByRole("link", { name: "Riverside Shuttlers" })).toBeVisible();
+  await expect(added, "it is in a club now").toHaveCount(0);
+
+  // A squad saved here shows in the row above it.
+  const players = casuals.getByRole("cell").nth(2);
+  await expect(players).toHaveText("0", { useInnerText: true });
+  await casuals.getByRole("button").click();
+  const squad = table(page, "teams");
+  await expect(squad.getByText(uiEn["clubs.squad.empty"]!)).toBeVisible();
+  await squad.getByPlaceholder(uiEn["clubs.squad.find"]!).fill("Aisha Okafor");
+  await squad.getByRole("button", { name: /Aisha Okafor/ }).click();
+  await expect(squad.getByText(uiEn["clubs.squad.empty"]!)).toHaveCount(0);
+  await squad.getByRole("button", { name: uiEn["clubs.squad.save"], exact: true }).click();
+  await expect(players).toHaveText("1", { useInnerText: true });
 
   // Past the plan's number of teams.
   await withDb((sql) => sql`insert into teams (org_id, name) select ${orgId}, 'More ' || n from generate_series(1, 40) n`);
@@ -135,6 +144,16 @@ test("a team is added, found, given a club and its squad opened; over the plan's
   await page.getByRole("button", { name: uiEn["clubs.list.create"], exact: true }).click();
   await expect(page.locator('[data-feature="teams.max"]')).toBeVisible();
   await expect(page.getByTestId("team-added")).toHaveCount(0);
+});
+
+test("with teams but no club, the first view leads to the teams", async ({ page }) => {
+  const { orgId, clubs } = await openOrg(page, "clubs-none", 3);
+  await withDb((sql) => sql`delete from clubs where org_id = ${orgId}`);
+  await page.goto(clubs);
+  const none = page.getByTestId("clubs-none");
+  await expect(none).toContainText(uiEn["clubs.list.empty.clubs"]!);
+  await none.getByRole("link", { name: uiEn["clubs.list.empty.clubs.teams"], exact: true }).click();
+  await expect.poll(() => listed(page, "teams")).toEqual(run(1, 3));
 });
 
 test("a member without edit rights reads the lists and changes nothing", async ({ page }) => {

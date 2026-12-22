@@ -20,6 +20,9 @@ const open = async (sp: Record<string, string | string[]>) => {
   return m.panel.mock.lastCall![0];
 };
 const NONE = { items: [], total: 0, page: 1, pages: 1 };
+const TEAM = { short_name: null, club_short_name: null, logo_path: null, latest_entrant_id: "e-1", squad_count: 8 };
+const ONE = { ...TEAM, id: "t-1", name: "One", club_id: "c-1", club_name: "Northgate" };
+const TWO = { ...TEAM, id: "t-2", name: "Two", club_id: null, club_name: null };
 
 beforeEach(() => {
   m.canEdit = true;
@@ -27,7 +30,7 @@ beforeEach(() => {
   m.any.mockReset().mockResolvedValue(true);
   m.all.mockReset().mockResolvedValue([{ id: "c-1", name: "Northgate", notes: "private" }]);
   m.clubs.mockReset().mockResolvedValue({ items: [], total: 60, page: 3, pages: 3 });
-  m.teams.mockReset().mockResolvedValue({ items: [], total: 60, page: 3, pages: 3 });
+  m.teams.mockReset().mockResolvedValue({ items: [ONE, TWO], total: 60, page: 3, pages: 3 });
 });
 
 describe("Directory, Clubs & Teams", () => {
@@ -60,21 +63,21 @@ describe("Directory, Clubs & Teams", () => {
       items: [{ id: "c-1", name: "Northgate", short_name: "NBC", logo_path: null, team_count: 2, primary_contact: "Jo", notes: "private", slug: "n", created_at: "2026-01-01" }],
     });
     expect((await open({})).clubs).toEqual([{ id: "c-1", name: "Northgate", short_name: "NBC", logo_path: null, team_count: 2, primary_contact: "Jo" }]);
-    const team = { short_name: null, club_short_name: null, logo_path: null, latest_entrant_id: "e-1", squad_count: 8 };
-    m.teams.mockResolvedValue({
-      ...NONE, total: 2,
-      items: [{ ...team, id: "t-1", name: "One", club_id: "c-1", club_name: "Northgate" }, { ...team, id: "t-2", name: "Two", club_id: null, club_name: null }],
-    });
     expect((await open({ show: "teams" })).teams).toEqual([
       { id: "t-1", name: "One", short_name: null, club: { id: "c-1", name: "Northgate" }, logo_path: null, squad_count: 8 },
       { id: "t-2", name: "Two", short_name: null, club: null, logo_path: null, squad_count: 8 },
     ]);
   });
 
-  it("a viewer's page does not read the clubs a team could join", async () => {
+  it("reads the clubs a team could join only for an editor, and only when a team on the page is in none", async () => {
+    m.teams.mockResolvedValue({ ...NONE, items: [ONE], total: 1 });
+    expect((await open({ show: "teams" })).joinable).toEqual([]);
     m.canEdit = false;
+    m.teams.mockResolvedValue({ ...NONE, items: [ONE, TWO], total: 2 });
     expect((await open({ show: "teams" })).joinable).toEqual([]);
     expect(m.all).not.toHaveBeenCalled();
+    m.canEdit = true;
+    expect((await open({ show: "teams" })).joinable).toHaveLength(1);
   });
 
   it("tells an organisation with nothing yet from an empty list, and asks only when it could be one", async () => {

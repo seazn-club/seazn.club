@@ -313,10 +313,13 @@ export function TeamSquadPanel({
   teamId,
   canEdit,
   viewerPlan,
+  onSaved,
 }: {
   teamId: string;
   canEdit: boolean;
   viewerPlan: ViewerPlan;
+  /** The squad was saved: whatever the caller shows of it is out of date. */
+  onSaved?: () => void;
 }) {
   const msg = useMsg();
   const [squad, setSquad] = useState<SquadMember[] | null>(null);
@@ -364,7 +367,10 @@ export function TeamSquadPanel({
         initial={squad}
         persons={persons}
         canEdit={canEdit}
-        onSaved={setSquad}
+        onSaved={(members) => {
+          setSquad(members);
+          onSaved?.();
+        }}
         onError={(m) => setError(m || null)}
         onPaywall={setPaywall}
       />
