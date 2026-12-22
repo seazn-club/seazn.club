@@ -64,12 +64,14 @@ async function league(auth: AuthCtx, name: string, teams: Record<string, string[
   const { fixtures } = await generateStageFixtures(auth, stage!.id);
   await startDivision(auth, division.id);
   const idOf = new Map(entrants.map((e) => [e.display_name, e.id]));
+  /** The match's number in its division, which its page is addressed by. */
+  const noOf = (fixtureId: string) => fixtures.find((f) => f.id === fixtureId)!.fixture_no;
   /** The one match between these two. */
   const between = (a: string, b: string) => {
     const pair = [idOf.get(a)!, idOf.get(b)!];
     return fixtures.find((f) => pair.includes(f.home_entrant_id!) && pair.includes(f.away_entrant_id!))!;
   };
-  return { competition, division, stageId: stage!.id, idOf, between };
+  return { competition, division, stageId: stage!.id, idOf, noOf, between };
 }
 type League = Awaited<ReturnType<typeof league>>;
 
@@ -174,12 +176,14 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
     await at(calledOff.id, calledOffAt!);
 
     const page = await personPage(auth, pat);
-    const cup = { competitionSlug: l.competition.slug, divisionSlug: l.division.slug, divisionName: "Cup Open" };
+    const cup = { competitionSlug: l.competition.slug, competitionName: l.competition.name, divisionSlug: l.division.slug, divisionName: "Cup Open" };
     expect(page.recent, "newest first, each from Pat's side, the result in the run sheet's words").toEqual([
-      { ...cup, fixtureId: lost, scheduledAt: lostAt, opponent: "Greens", result: "Greens won", score: "0 — 1", won: false },
+      { ...cup, fixtureId: lost, fixtureNo: l.noOf(lost), scheduledAt: lostAt, opponent: "Greens", result: "Greens won", score: "0 — 1", won: false },
       {
         fixtureId: friendly,
+        fixtureNo: other.noOf(friendly),
         competitionSlug: other.competition.slug,
+        competitionName: other.competition.name,
         divisionSlug: other.division.slug,
         divisionName: "Friendly Open",
         scheduledAt: friendlyAt,
@@ -188,8 +192,8 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
         score: "1 — 0",
         won: true,
       },
-      { ...cup, fixtureId: won, scheduledAt: wonAt, opponent: "Blues", result: "Reds won", score: "1 — 0", won: true },
-      { ...cup, fixtureId: calledOff.id, scheduledAt: calledOffAt, opponent: "Whites", result: "Aband.", score: "1 — 0", won: null },
+      { ...cup, fixtureId: won, fixtureNo: l.noOf(won), scheduledAt: wonAt, opponent: "Blues", result: "Reds won", score: "1 — 0", won: true },
+      { ...cup, fixtureId: calledOff.id, fixtureNo: calledOff.fixture_no, scheduledAt: calledOffAt, opponent: "Whites", result: "Aband.", score: "1 — 0", won: null },
     ]);
     const career = await careerMatchesByDivision(sql, { by: "person", personId: pat }, [l.division.id, other.division.id]);
     for (const { division } of [l, other]) {
@@ -267,7 +271,9 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
 
     expect((await personPage(auth, pat)).next).toEqual({
       fixtureId: l.between("Reds", "Greens").id,
+      fixtureNo: l.between("Reds", "Greens").fixture_no,
       competitionSlug: l.competition.slug,
+      competitionName: l.competition.name,
       divisionSlug: l.division.slug,
       divisionName: "Cup Open",
       scheduledAt: soonest,

@@ -7,7 +7,7 @@ import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { likePattern } from "@/lib/like-pattern";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import type { AuthCtx } from "@/server/api-v1/auth";
+import { assertUuid, type AuthCtx } from "@/server/api-v1/auth";
 import { page, type ListQuery, type Page } from "@/server/api-v1/http";
 import type { CreatePerson, PatchPerson, PutProfile } from "@/server/api-v1/schemas";
 import { retireOrgPlayerMatches } from "@/server/public-site/player-matches-cache-keys";
@@ -29,7 +29,7 @@ export interface PersonRow {
    *  (persons_lane_check, V348/V356) — a person-registration fact, distinct
    *  from the per-fixture LineupSlot.role a coach is also named with. */
   lane: string;
-  /** The two list reads only: an open, unexpired claim invite exists. */
+  /** The two list reads and the player page's read only: an open, unexpired claim invite exists. */
   claim_pending?: boolean;
 }
 
@@ -191,6 +191,31 @@ export async function getPerson(auth: AuthCtx, id: string): Promise<PersonRow> {
   return withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<PersonRow[]>`
       select ${tx(COLS)} from persons where id = ${id} and merged_into is null`;
+    if (!row) throw new HttpError(404, "person not found");
+    return row;
+  });
+}
+
+/**
+ * The record behind a player's own page in the Directory. The id of a player who was merged away answers with the one that was kept, to
+ * the end of the chain, so an old link still opens them: the page compares the ids and moves the address along.
+ */
+export async function getPersonForConsole(auth: AuthCtx, id: string): Promise<PersonRow> {
+  assertUuid(id, "person");
+  return withTenant(auth.orgId, async (tx) => {
+    // `union`, not `union all`: a record met twice ends the walk, so a chain that closed on itself would be a 404 and not a hang.
+    const [row] = await tx<PersonRow[]>`
+      with recursive chain as (
+        select id, merged_into from persons where id = ${id}
+        union
+        select kept.id, kept.merged_into from persons kept join chain on kept.id = chain.merged_into
+      )
+      select ${tx(COLS)},
+             exists(select 1 from person_claims pc
+                    where pc.person_id = persons.id and pc.claimed_at is null
+                      and pc.revoked_at is null and pc.expires_at > now()) as claim_pending
+      from persons
+      where merged_into is null and id in (select id from chain)`;
     if (!row) throw new HttpError(404, "person not found");
     return row;
   });

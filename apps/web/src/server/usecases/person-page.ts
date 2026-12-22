@@ -26,7 +26,10 @@ type EntrantStatus = z.infer<typeof EntrantStatusSchema>;
 
 export interface PersonMatch {
   fixtureId: string;
+  /** The match's number in its division, which its page is addressed by (`routes.fixture`). */
+  fixtureNo: number;
   competitionSlug: string;
+  competitionName: string;
   divisionSlug: string;
   divisionName: string;
   /** ISO instant; null when the match never had a time. */
@@ -110,20 +113,22 @@ async function entriesOf(tx: Tx, personId: string): Promise<PersonPage["entries"
 
 interface MatchRow {
   id: string;
+  fixture_no: number;
   scheduled_at: Date | null;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
   home_name: string | null;
   away_name: string | null;
   comp_slug: string;
+  comp_name: string;
   div_slug: string;
   div_name: string;
 }
 
 /** A `MatchRow`'s columns, and what they are read from beside the fixtures row `f`. */
 const matchColumns = (tx: Tx) => tx`
-  f.id, f.scheduled_at, f.home_entrant_id, f.away_entrant_id, h.display_name as home_name, a.display_name as away_name,
-  c.slug as comp_slug, d.slug as div_slug, d.name as div_name`;
+  f.id, f.fixture_no, f.scheduled_at, f.home_entrant_id, f.away_entrant_id, h.display_name as home_name, a.display_name as away_name,
+  c.slug as comp_slug, c.name as comp_name, d.slug as div_slug, d.name as div_name`;
 const matchJoins = (tx: Tx) => tx`
   join divisions d on d.id = f.division_id
   join competitions c on c.id = d.competition_id
@@ -132,7 +137,9 @@ const matchJoins = (tx: Tx) => tx`
 
 const toMatch = (r: MatchRow, mySide: string, played: Pick<PersonMatch, "result" | "score" | "won">): PersonMatch => ({
   fixtureId: r.id,
+  fixtureNo: r.fixture_no,
   competitionSlug: r.comp_slug,
+  competitionName: r.comp_name,
   divisionSlug: r.div_slug,
   divisionName: r.div_name,
   scheduledAt: isoDateTime(r.scheduled_at),
