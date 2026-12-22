@@ -23,7 +23,10 @@ vi.mock("@/server/usecases/persons", () => ({ listPersonsForConsole: async () =>
 vi.mock("@/server/usecases/person-duplicates", () => ({ countDuplicateCandidates: m.count }));
 vi.mock("@/server/usecases/clubs", () => ({ listClubs: async () => [] }));
 vi.mock("@/server/usecases/clubs-teams-list", () => ({ listClubsForConsole: async () => ({ items: [], total: 0, page: 1, pages: 1 }) }));
-vi.mock("@/server/usecases/officials", () => ({ listOfficialsForConsole: async () => [] }));
+vi.mock("@/server/usecases/officials-console", () => ({
+  listOfficialsPage: async () => ({ items: [], total: 0, page: 1, pages: 1 }),
+  listOfficialRolesInUse: async () => [],
+}));
 vi.mock("@/server/usecases/venues", () => ({ listVenues: async () => [] }));
 // Client islands → identifiable markers.
 vi.mock("@/components/v2/persons-panel", () => ({ PersonsPanel: () => <div data-testid="players-panel" /> }));

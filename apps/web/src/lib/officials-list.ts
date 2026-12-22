@@ -16,7 +16,7 @@ export interface OfficialsFilters {
 export type OfficialsQuery = OfficialsFilters & ListPaging;
 
 /** `value` when it is a day of the calendar, else "". */
-function dayOf(value: string): string {
+export function dayOf(value: string): string {
   if (!/^[12]\d{3}-\d{2}-\d{2}$/.test(value)) return "";
   const at = new Date(`${value}T00:00:00Z`);
   // The parser rolls 30 February over to March, so the day is compared with what was asked for.

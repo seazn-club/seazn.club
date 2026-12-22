@@ -74,7 +74,8 @@ export function OfficialInviteForm({
         { method: "POST", json: { email: email.trim() } },
       );
       setResult(res);
-      router.refresh();
+      // The link is shown once, and a refresh can take the row away with it (a list of those not invited): it waits until they are done.
+      if (res.email_sent) router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : msg("officials.failed"));
     } finally {
@@ -99,7 +100,7 @@ export function OfficialInviteForm({
             <input
               id={`off-invite-${officialId}`}
               type="email"
-              className="input w-full"
+              className="input h-11 w-full"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -107,10 +108,10 @@ export function OfficialInviteForm({
             />
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <button type="submit" className="btn btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary min-h-11" disabled={busy}>
               {msg("officials.inviteSend")}
             </button>
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
+            <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
               {msg("officials.cancel")}
             </button>
           </div>
@@ -130,7 +131,7 @@ export function OfficialInviteForm({
                 </code>
                 <button
                   type="button"
-                  className="btn btn-ghost py-1 text-xs"
+                  className="btn btn-ghost min-h-11 text-xs"
                   onClick={() => {
                     void navigator.clipboard.writeText(result.claim_url);
                     setCopied(true);
@@ -141,7 +142,14 @@ export function OfficialInviteForm({
               </div>
             </>
           )}
-          <button type="button" className="btn btn-ghost py-1 text-xs" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-ghost min-h-11 text-xs"
+            onClick={() => {
+              onClose();
+              if (!result.email_sent) router.refresh();
+            }}
+          >
             {msg("officials.done")}
           </button>
         </div>
@@ -171,6 +179,30 @@ export function nextOfficialRoles(
   if (multiAllowed) return { roles: [...current, role], blocked: false };
   if (current.length === 0) return { roles: [role], blocked: false };
   return { roles: [role], blocked: true }; // swap, never stack
+}
+
+/** The roles as chips to press, the chosen ones filled. Which press is allowed is the caller's to say. */
+export function RoleChips({ roles, value, onToggle }: { roles: string[]; value: string[]; onToggle: (role: string) => void }) {
+  const msg = useMsg();
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label={msg("officials.roles")}>
+      {roles.map((role) => (
+        <button
+          key={role}
+          type="button"
+          aria-pressed={value.includes(role)}
+          onClick={() => onToggle(role)}
+          className={`rounded-full border px-2.5 py-1 text-xs capitalize transition max-sm:min-h-11 max-sm:min-w-11 max-sm:px-3.5 ${
+            value.includes(role)
+              ? "border-purple-600 bg-purple-600 text-white"
+              : "border-slate-200 bg-white text-slate-600 hover:border-purple-300"
+          }`}
+        >
+          {role.replace(/_/g, " ")}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -215,29 +247,10 @@ export function RoleChipPicker({
   return (
     <div className="space-y-1.5">
       <span className="label">{msg("officials.roles")}</span>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label={msg("officials.roles")}>
-        {chips.map((role) => {
-          const active = value.includes(role);
-          return (
-            <button
-              key={role}
-              type="button"
-              aria-pressed={active}
-              onClick={() => toggle(role)}
-              className={`rounded-full border px-2.5 py-1 text-xs capitalize transition ${
-                active
-                  ? "border-purple-600 bg-purple-600 text-white"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-purple-300"
-              }`}
-            >
-              {role.replace(/_/g, " ")}
-            </button>
-          );
-        })}
-      </div>
+      <RoleChips roles={chips} value={value} onToggle={toggle} />
       <div className="flex items-center gap-2">
         <input
-          className="input w-full sm:w-56"
+          className="input h-11 w-full sm:w-56"
           value={custom}
           onChange={(e) => setCustom(e.target.value)}
           placeholder={msg("officials.roleCustomPlaceholder")}
@@ -251,7 +264,7 @@ export function RoleChipPicker({
         />
         <button
           type="button"
-          className="btn btn-ghost shrink-0 whitespace-nowrap"
+          className="btn btn-ghost min-h-11 shrink-0 whitespace-nowrap"
           disabled={!custom.trim()}
           onClick={addCustom}
         >

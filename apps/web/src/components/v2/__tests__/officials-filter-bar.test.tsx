@@ -1,0 +1,80 @@
+// The search box and the three filters above the Officials list. The race handling between typing, links and slow answers is the shared hook's
+// (use-list-filters, tested through players-filter-bar.test.tsx); here is what this bar asks for. Sport: not applicable.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+import { OfficialsFilterBar } from "@/components/v2/officials-filter-bar";
+import type { OfficialsQuery } from "@/lib/officials-list";
+
+const BASE = "/o/riverside/directory/officials";
+const PAUSE = 1_000; // longer than the bar waits
+
+function mount(over: Partial<OfficialsQuery> = {}, { total = 60, roles = ["judge", "table_lead"] } = {}) {
+  const query: OfficialsQuery = { q: "", role: "", notInvited: false, free: "", page: 1, per: 25, ...over };
+  const island = renderIsland(OfficialsFilterBar, { orgSlug: "riverside", query, total, roles });
+  const find = (type: string, inputType?: string) => island.tree().find((el) => el.type === type && (!inputType || propsOf(el).type === inputType));
+  const change = (type: string, inputType?: string) => (value: string) =>
+    (propsOf(find(type, inputType)!).onChange as (e: unknown) => void)({ target: { value } });
+  return {
+    island,
+    text: () => textOf(island.tree()[0]!),
+    search: change("input", "search"),
+    role: change("select"),
+    day: change("input", "date"),
+    dayShown: () => propsOf(find("input", "date")!).value,
+    options: () => island.tree().filter((el) => el.type === "option").map((el) => [propsOf(el).value, textOf(el)]),
+    notInvited: () => propsOf(island.tree().find((el) => "aria-pressed" in propsOf(el))!),
+  };
+}
+const went = () => [...router.push.mock.calls, ...router.replace.mock.calls].map((call) => call[0]);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  router.push.mockReset();
+  router.replace.mockReset();
+  vi.stubGlobal("window", { location: { origin: "https://seazn.test", pathname: BASE, search: "" }, addEventListener: () => {}, removeEventListener: () => {} });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("OfficialsFilterBar", () => {
+  it("each filter keeps the others and the page size, and goes back to page 1", () => {
+    const on = { q: "ana", role: "judge", free: "2027-05-10", notInvited: true, page: 3, per: 50 };
+    const asked: [string, (bar: ReturnType<typeof mount>) => void, string][] = [
+      ["role", (bar) => bar.role("table_lead"), `${BASE}?q=ana&role=table_lead&invited=no&free=2027-05-10&per=50`],
+      ["day", (bar) => bar.day("2027-06-01"), `${BASE}?q=ana&role=judge&invited=no&free=2027-06-01&per=50`],
+      ["not invited", (bar) => (bar.notInvited().onClick as () => void)(), `${BASE}?q=ana&role=judge&free=2027-05-10&per=50`],
+      ["search", (bar) => (bar.search("ben"), vi.advanceTimersByTime(PAUSE)), `${BASE}?q=ben&role=judge&invited=no&free=2027-05-10&per=50`],
+    ];
+    for (const [name, act, address] of asked) {
+      router.push.mockReset();
+      act(mount(on));
+      expect(went(), name).toEqual([address]);
+    }
+    expect(asked).toHaveLength(4);
+  });
+
+  it("a year half typed is not asked for, stays in the box, and clearing the day drops the filter", () => {
+    const bar = mount({ free: "2027-05-10" });
+    bar.day("0002-05-10");
+    expect([went(), bar.dayShown()]).toEqual([[], "0002-05-10"]);
+    bar.day("2028-05-10");
+    expect([went(), bar.dayShown()]).toEqual([[`${BASE}?free=2028-05-10`], "2028-05-10"]);
+    bar.day("");
+    expect(went()).toEqual([`${BASE}?free=2028-05-10`, BASE]);
+  });
+
+  it("offers the roles somebody has, by their names, and the one in the address even when nobody has it any more", () => {
+    expect(mount().options()).toEqual([["", "All roles"], ["judge", "Judge"], ["table_lead", "Table Lead"]]);
+    expect(mount({ role: "scorer" }).options()).toContainEqual(["scorer", "Scorer"]);
+  });
+
+  it("says how many match", () => {
+    expect([mount({}, { total: 1 }).text(), mount({}, { total: 1240 }).text()].map((t) => t.match(/[\d,]+ \w+$/)?.[0])).toEqual(["1 official", "1,240 officials"]);
+  });
+});
