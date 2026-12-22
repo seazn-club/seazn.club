@@ -17,8 +17,11 @@ test.describe("navigation shell", () => {
     // Nav collapses People + Clubs into a single Directory item.
     await expect(page.getByRole("link", { name: "Directory" })).toBeVisible();
     // Clubs & Teams tab exposes the New club affordance (clubs-teams-list).
-    await page.getByRole("link", { name: "Clubs & Teams", exact: true }).click();
+    const clubs = page.getByRole("link", { name: "Clubs & Teams", exact: true });
+    await clubs.click();
     await expect(page.getByRole("button", { name: "New club" })).toBeVisible();
+    // The strip outlives the click (its layout is not rendered again), so it has to move its own mark.
+    await expect(clubs).toHaveAttribute("aria-current", "page");
   });
 
   test("import participants (Jul3/01) renders with a file input", async ({ page }) => {

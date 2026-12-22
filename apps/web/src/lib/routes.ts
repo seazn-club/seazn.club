@@ -242,3 +242,9 @@ export const routes = {
    *  so this never builds a root path (`/join/play`) out of whatever it was handed. */
   quickMatchSetup: (locale: string) => `/${toLocale(locale)}/play`,
 } as const;
+
+/** Where an address of the Directory without a section leads: the section an old `?tab=` names, else Players. The rest of the query goes along. */
+export function directoryHrefOf(org: Slug, query: Record<string, string | string[] | undefined>): string {
+  const { tab, ...rest } = query;
+  return routes.orgDirectory(org, DIRECTORY_SECTIONS.find((section) => section === tab) ?? "players") + searchOf(rest);
+}

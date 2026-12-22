@@ -11,7 +11,7 @@
 //
 // ARCHIVED COURTS (A5, gap closed): `listVenues(auth, {includeArchived:true})`
 // (server/usecases/venues.ts) threads the SAME flag into both the venues AND
-// the nested courts query, and directory/page.tsx's VenuesTab always fetches
+// the nested courts query, and directory/(lists)/venues/page.tsx always fetches
 // with it on — so the full court list (active + archived) is already in the
 // `venues` prop. The one "Show archived" toggle below is a client-side
 // filter applied at BOTH levels (`filterVenuesByArchived` /
