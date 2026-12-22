@@ -35,7 +35,7 @@ afterAll(async () => {
 });
 
 /** Main's Start-lock sentence (entrants.ts), typed here. */
-const LOCKED = "This tournament has started — the entrant list is locked. Withdrawing entrants still works.";
+const LOCKED = "This division has started — the entrant list is locked. Withdrawing entrants still works.";
 const KNOBS = { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 };
 
 function player(name: string, seed: number | null) {

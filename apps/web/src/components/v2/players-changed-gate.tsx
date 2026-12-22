@@ -16,6 +16,9 @@ type Report = (
     gone?: boolean;
     /** The two entrants the refused entry was made for. When the page already shows others there is nothing to load. */
     madeFor?: ShownSides;
+    /** Owner ruling 2026-12-22: Start match started the division first, and that start moved this match (a root knockout reconciles
+     *  its first round in place), so the match itself was not started. The notice says so. */
+    byDivisionStart?: boolean;
   },
 ) => void;
 const ReportContext = createContext<Report>(() => {});
@@ -58,8 +61,11 @@ function draftStore() {
 }
 
 /** What the notice says, mildest first. A milder word never takes the place of a stronger one the scorer has not dismissed. */
-const WORDS = ["pad.playersChanged", "pad.playersChangedUnsaved", "pad.playersChangedLost"] as const;
+const WORDS = ["pad.playersChanged", "pad.playersChangedByStart", "pad.playersChangedUnsaved", "pad.playersChangedLost"] as const;
 type Word = (typeof WORDS)[number];
+/** The words a page that mounts the gate outside its dictionary passes in: all but the division-start one, which only the
+ *  organiser's match page raises, and that page mounts the gate inside its dictionary. */
+type PassedWord = Exclude<Word, "pad.playersChangedByStart">;
 const stronger = (a: Word | null, b: Word | null): Word | null => (a === null || (b !== null && WORDS.indexOf(b) > WORDS.indexOf(a)) ? b : a);
 
 /** Does this page's own address say there is no match (any more)? Asked before the page is loaded again, because a page with no match is the plain 404 it has
@@ -72,7 +78,7 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
   home: string | null;
   away: string | null;
   /** The notice in the viewer's language, for a page that mounts the gate outside its dictionary. Left out: from the dictionary around the gate. */
-  words?: Record<Word | "pad.rulesChangedDismiss", string>;
+  words?: Record<PassedWord | "pad.rulesChangedDismiss", string>;
   children: ReactNode;
 }) {
   const msg = useMsg();
@@ -115,10 +121,16 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
     onScreen.current = key;
   }, [key]);
   const report = useCallback<Report>(
-    ({ lost, unsaved, gone, madeFor }) => {
+    ({ lost, unsaved, gone, madeFor, byDivisionStart }) => {
       // A pad that has left the page still tells what it could not send. The names that replaced its own are up already.
       const replaced = onScreen.current !== key || (madeFor !== undefined && sidesMoved(madeFor, { home, away }));
-      const word: Word | null = lost ? "pad.playersChangedLost" : unsaved ? "pad.playersChangedUnsaved" : null;
+      const word: Word | null = lost
+        ? "pad.playersChangedLost"
+        : unsaved
+          ? "pad.playersChangedUnsaved"
+          : byDivisionStart
+            ? "pad.playersChangedByStart"
+            : null;
       (gone && !replaced ? setHeld : setNotice)((w) => stronger(w, word));
       if (replaced || asked.current) return;
       asked.current = true;
@@ -142,7 +154,7 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
             className="sticky top-2 z-20 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
           >
             <div className="min-w-0 flex-1 space-y-1 break-words">
-              <p>{words?.[notice] ?? msg(notice)}</p>
+              <p>{(notice === "pad.playersChangedByStart" ? undefined : words?.[notice]) ?? msg(notice)}</p>
               {dropped.map((name) => (
                 <p key={name}>{msg("pad.playersChangedLineup", { name })}</p>
               ))}

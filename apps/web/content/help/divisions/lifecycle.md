@@ -9,13 +9,13 @@ A division is **Draft**, then **Live**, then **Completed**. The badge next to th
 
 ## Draft
 
-You are setting up. Add entrants and seeds, pick a format, generate fixtures, clear them and try another format. Nothing is scored yet. **Start tournament** appears once the division has matches (a ladder, which has no fixture list, shows it straight away). When the fixtures look right, choose it.
+You are setting up. Add entrants and seeds, pick a format, generate fixtures, clear them and try another format. Nothing is scored yet. **Start division** appears once the division has matches (a ladder, which has no fixture list, shows it straight away). When the fixtures look right, choose it.
 
 While the division is a draft, changing the format with fixtures already generated asks first. The **Format** button lists what it will clear: the stages, the unplayed fixtures. It says entrants, seeds and division rules stay, and that you generate the new fixtures afterwards. Choose **Clear and change format** to go ahead, or the keep button to stay on the current format.
 
 ## Live
 
-**Start tournament** locks the entrant list for most formats. The Start dialog says which case you are in. A format that closes the list says "Entrant list closes. Withdrawals still work; no one new can be added.", and the Entrants tab then says the list is locked and that withdrawals still work. A format that takes late players says so instead, and the table below lists them.
+**Start division** locks the entrant list for most formats. The Start dialog says which case you are in. A format that closes the list says "Entrant list closes. Withdrawals still work; no one new can be added.", and the Entrants tab then says the list is locked and that withdrawals still work. A format that takes late players says so instead, and the table below lists them.
 
 Once a stage is running, the **Format** button on **Division rules** shows a lock, and the stage card says "Locked: the stage has started". After the first match has started, the **Division rules** card folds into a **Division rules** button in the **Fixtures** tab's filter bar; press it to open the card.
 
@@ -27,7 +27,7 @@ Who can still join a live division depends on the format and on how far play has
 | Double elimination that draws from the whole entrant list, with a free place in round 1 of the winners' bracket (a bye, or a withdrawn player's place) | Accepted and seated straight away |
 | The same double elimination, with no free place and no match played yet | Added, but waits outside the bracket |
 | The same double elimination, with no free place and a match already played | Refused with "Round 1 complete; no slot left." The player is not added |
-| Double elimination that takes its places from an earlier stage | Refused: "This tournament has started — the entrant list is locked." |
+| Double elimination that takes its places from an earlier stage | Refused: "This division has started — the entrant list is locked." |
 | A stage that takes its places from an earlier stage, such as a knockout after a league | Takes no one itself. The add goes to the division's first stage, so the row for that format applies |
 | Ladder | Accepted. The new entrant joins the bottom of the ladder, below everyone, and nobody else moves. They can challenge upward straight away |
 | Americano | Accepted, as exactly one person (pick one person from Players); when you add or import them, or approve or promote their registration, anything else is refused by name. On an Americano the rounds after the last started one are redrawn to seat them, and the form says so: "Rounds 5–9 will be redrawn to seat Ana. Rounds 1–4 stay as they are." (**Add and redraw**). On a Mexicano the late player is included at the next draw, and starts level with whoever in the field has sat out the fewest rounds (among ties the lowest placed sits, so a new player with no points can sit next). An add, an import, or your approval or promotion of a registration that would make a 33rd player is refused |

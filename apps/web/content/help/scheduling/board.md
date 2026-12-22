@@ -54,7 +54,7 @@ Set your play hours first: [scheduling constraints](/help/scheduling/constraints
 
 ## The tabs of the schedule page
 
-The division's own tabs run along the top of the page: **Entrants**, **Fixtures**, **Schedule**, **Standings** and **Stats**, and **Settings** for people who can edit. **Schedule** is the one this page is about, and the header above the tabs, with **Start tournament**, **Open** and **Registration**, stays the same on every tab.
+The division's own tabs run along the top of the page: **Entrants**, **Fixtures**, **Schedule**, **Standings** and **Stats**, and **Settings** for people who can edit. **Schedule** is the one this page is about, and the header above the tabs, with **Start division**, **Open** and **Registration**, stays the same on every tab.
 
 Under them, a switch picks the schedule's own view. **Board** is the board. **Times** holds the schedule's start and end dates, play hours, match length (with a different length for a stage, if you need one) and rest between matches. **Courts** picks the courts the division may use. **More** holds the four you open now and then: **Health**, **Constraints**, **Officials** and **History**. While one of those is open, the **More** button shows its name, for example **Health**. An old link to any of them still opens the same view, and the schedule keeps its address.
 
@@ -74,7 +74,7 @@ On a phone, **Publish** stays in the bar. **Lock the whole schedule** and **Prin
 
 ## Publish the schedule to players
 
-Until you publish, players and visitors see **Time TBD** on the public page, even though you see every time on the board. **Publish** sits at the right of the bar above the board, between **Lock** and **QR sheets**. Once the division has matches, **Start tournament** is in its header, on every tab, until you start it. Select **Publish** and a window asks **Publish schedule to players?** It says **Players and visitors see these times on the public page, and calendar feeds update. No email or message is sent.** Select **Publish schedule to players** again to go ahead.
+Until you publish, players and visitors see **Time TBD** on the public page, even though you see every time on the board. **Publish** sits at the right of the bar above the board, between **Lock** and **QR sheets**. Once the division has matches, **Start division** is in its header, on every tab, until you start it. Select **Publish** and a window asks **Publish schedule to players?** It says **Players and visitors see these times on the public page, and calendar feeds update. No email or message is sent.** Select **Publish schedule to players** again to go ahead.
 
 If the board has warnings, a second window asks **Publish this schedule anyway?** A clash that cannot be played is refused: the window says **This schedule cannot go live yet** and lists what to fix first.
 

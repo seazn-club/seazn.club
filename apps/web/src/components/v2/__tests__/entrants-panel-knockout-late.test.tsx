@@ -164,7 +164,7 @@ describe("W6 the note above the add form names a double elimination as one", () 
     };
     const english = mount();
     await english.add(refuse);
-    expect(english.error()).toBe("This tournament has started — the entrant list is locked. Withdrawing entrants still works.");
+    expect(english.error()).toBe("This division has started — the entrant list is locked. Withdrawing entrants still works.");
     active.locale = "fr";
     const french = mount();
     await french.add(refuse);

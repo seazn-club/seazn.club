@@ -38,7 +38,7 @@ The variant and the match rules decide how a match is scored. They start from th
 
 **What this makes** shows an estimate, such as 15 matches in 4 rounds for 16 entrants on 2 courts. You add the real entrants after you create the division. When the time is more than your **Hours**, a line above the stages says "Over your 4 hours". Each choice has an **Edit** button and a note about where to change it later. Press **Create division**. The button reads **Creating division and format…**, then **Opening division…**. The division and its format are saved together: if either is refused, neither is made.
 
-You land on the division's **Fixtures** tab. The stage is **Pending** with a **Generate fixtures** button (**Draw round 1** on a Swiss). A knockout adds "Needs at least 4 entrants". **Start tournament** appears once there are matches. Next: [add entrants](/help/getting-started/add-entrants).
+You land on the division's **Fixtures** tab. The stage is **Pending** with a **Generate fixtures** button (**Draw round 1** on a Swiss). A knockout adds "Needs at least 4 entrants". **Start division** appears once there are matches. Next: [add entrants](/help/getting-started/add-entrants).
 
 ## Limits
 

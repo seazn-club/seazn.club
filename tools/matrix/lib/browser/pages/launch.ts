@@ -4,12 +4,13 @@
 //    closed (setup, scheduled); it only OPENS StartConfirmDialog, whose
 //    confirm is `start-confirm-confirm` (start-confirm-dialog.tsx:81, via
 //    ConfirmDialog's `${testId}-confirm`).
-//  - start() (:95-130) POSTs /api/v1/divisions/<id>/start with NO body, or
+//  - the shared Start (components/v2/use-start-division.tsx, since 2026-12-22)
+//    POSTs /api/v1/divisions/<id>/start with NO body, or
 //    `{acknowledge_warnings: true}` on the retry; a refusal coded
-//    PUBLISH_UNACKNOWLEDGED — lib/schedule-board.ts:61
+//    PUBLISH_UNACKNOWLEDGED — lib/schedule-board.ts
 //    "SCHEDULE_UNACKNOWLEDGED_WARNINGS" — opens ScheduleGateDialog, whose
-//    `board-gate-confirm` (schedule-gate-dialog.tsx:98) is `start(true)` (:188);
-//    PUBLISH_BLOCKED (:57) opens it with no way through.
+//    `board-gate-confirm` (schedule-gate-dialog.tsx) is `run.start(true)`;
+//    PUBLISH_BLOCKED opens it with no way through.
 //  - on success: router.push("?tab=fixtures") when fixtures were generated,
 //    then router.refresh() — the division is active and the button is gone.
 // HttpDriver's start sends acknowledge_warnings up front; the UI asks first

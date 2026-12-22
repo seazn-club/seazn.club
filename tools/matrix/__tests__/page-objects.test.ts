@@ -784,11 +784,21 @@ describe("hydration: no act before React has hydrated the control it targets (I-
 
 describe("the launch and the builder", () => {
   it("the start is retried through the gate on exactly the product's unacknowledged-warnings refusal", () => {
-    // schedule-board.ts names the code; launch-actions.tsx opens the gate on it.
+    // schedule-board.ts names the code; the shared Start (use-start-division.tsx) opens the gate on it and the gate's
+    // confirm retries acknowledged; launch-actions.tsx is the division header that renders that gate.
     const code = /export const PUBLISH_UNACKNOWLEDGED = "([A-Z_]+)";/.exec(src("apps/web/src/lib/schedule-board.ts"))?.[1];
     expect(code).toBeDefined();
     expect(START_UNACKNOWLEDGED).toBe(code);
-    expect(src(`${V2}/launch-actions.tsx`)).toContain("onConfirm={() => void start(true)}");
+    const shared = src(`${V2}/use-start-division.tsx`);
+    expect(shared).toContain("err.code === PUBLISH_UNACKNOWLEDGED");
+    expect(shared).toContain("onConfirm={() => void run.start(true)}");
+    expect(shared).toContain("json: acknowledgeWarnings ? { acknowledge_warnings: true } : undefined");
+    const header = src(`${V2}/launch-actions.tsx`);
+    expect(header).toContain("const run = useStartDivision(");
+    expect(header).toContain("{startDivisionGateDialog(run, ");
+    // The page object takes that way through on exactly this refusal, and only after the confirm was refused.
+    const po = src("tools/matrix/lib/browser/pages/launch.ts");
+    expect(po).toMatch(/if \(!isUnacknowledgedStart\(e\)\) throw e;\s*\(\{ data: out \} = await actAndAwait<StartOut>\(page, want, \(\) => page\.getByTestId\(TESTID\.gateConfirm\.id\)\.click/);
     expect(isUnacknowledgedStart(new RefusedCall("POST", "/api/v1/divisions/d/start", 422, code!, "warnings"))).toBe(true);
     const blocking = /export const PUBLISH_BLOCKED = "([A-Z_]+)";/.exec(src("apps/web/src/lib/schedule-board.ts"))?.[1];
     expect(isUnacknowledgedStart(new RefusedCall("POST", "/api/v1/divisions/d/start", 422, blocking!, "blocked"))).toBe(false);

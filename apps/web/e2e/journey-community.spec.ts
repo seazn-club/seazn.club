@@ -81,10 +81,10 @@ test.describe.serial("community lifecycle", () => {
     // Fixtures are pre-generated → quick-start refreshes without redirecting;
     // poll the API for the status flip (the button label churns meanwhile).
     await page.goto(await divisionPath(page.request, divisionId));
-    await page.getByRole("button", { name: "Start tournament" }).click();
+    await page.getByRole("button", { name: "Start division" }).click();
     // Start now confirms first (design 2026-09-20) — the button opens a dialog
     // and POSTs nothing. Selected by testid, not by copy: the confirm carries
-    // the same "Start tournament" label as the trigger.
+    // the same "Start division" label as the trigger.
     //
     // The competition is still a PUBLIC DRAFT (the wizard creates drafts and
     // Start never publishes one), so the confirmation says it is listed once published

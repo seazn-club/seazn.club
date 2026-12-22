@@ -22,7 +22,7 @@
     "waitingTitle": "Waiting to join the table",
     "addToTable": "Add to the table",
     "rebuildButton": "Rebuild fixtures",
-    "lockedNote": "This tournament has started — the entrant list is locked. Withdrawals still work; no one new can be added.",
+    "lockedNote": "This division has started — the entrant list is locked. Withdrawals still work; no one new can be added.",
     "sportCount": 11
   },
   "table": {

@@ -9,7 +9,7 @@ When your fixtures look right, you start the division and score its matches. Sco
 
 ## Start the division
 
-**Start tournament** appears at the top of the division once it has matches. A ladder has no fixture list, so it shows there straight away. Press it. A dialog asks "Start this tournament?" and lists what changes; for a ladder it says "A ladder has no fixture list: matches come from challenges. The format can still be changed until scoring starts." It says the timetable goes live to players, and what is still open: who can still join, whether the format can still change, and which match rules stay editable. Press **Start tournament** again to confirm, or **Cancel**. The badge changes from **Draft** to **Live**.
+**Start division** appears at the top of the division once it has matches. A ladder has no fixture list, so it shows there straight away. Press it. A dialog asks "Start this division?" and lists what changes; for a ladder it says "A ladder has no fixture list: matches come from challenges. The format can still be changed until scoring starts." It says the timetable goes live to players, and what is still open: who can still join, whether the format can still change, and which match rules stay editable. Press **Start division** again to confirm, or **Cancel**. The badge changes from **Draft** to **Live**.
 
 If the competition is a **Public** draft, the dialog adds "Still a draft. Listed once you publish." and a **Publish in settings** link. See [create a competition](/help/getting-started/create-a-competition). Starting does not publish it. [A division's life](/help/divisions/lifecycle) shows what Start locks.
 
@@ -17,6 +17,8 @@ If the competition is a **Public** draft, the dialog adds "Still a draft. Listed
 
 1. On the **Fixtures** tab, press a match. **Find a player or team** above the list narrows it to the names you type, across every round. The match's page opens, headed **Match 1** and the two sides, with the state **scheduled**.
 2. Press **Start match**. The state becomes **in play** and the pad wakes up. The **Activity** list gets its first entry, **Match started**.
+
+   If the division has not started yet, **Start match** first opens the same "Start this division?" dialog, with "This division has not started yet. Start it, and this match starts right after." at the top. Press **Start division**: the division starts, then the match. **Cancel** leaves both as they were. If starting the division changes who plays this match (a knockout gives a withdrawn player's match a bye), the match is not started and the page says "Starting the division changed this match, so it was not started. Check the names." The dialog is for owners and admins; an official who presses **Start match** there reads "This division hasn't started yet. The organiser starts it."
 3. Score it on the pad. Each sport has its own: tap a side to add a point or award a rally, or use **Enter final score** where the sport offers it. See [scoring basics](/help/scoring/basics) and [the sports](/help/sports/generic).
 4. When the result is in, the match reads **decided** and names the winner. Press **Finalize result**. It then reads **finalized**, the pad goes away and **Match finalized** joins the **Activity** list. **Share on WhatsApp** sits beside **Finalize result** until you do.
 
