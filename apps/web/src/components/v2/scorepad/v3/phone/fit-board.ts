@@ -21,6 +21,8 @@ export interface BoardFit {
   strip: "full" | "row" | "off";
   compact: boolean;
   last: boolean;
+  /** Between the keys. The board's own gap, unless the board has made room for a tall last-tap line: the keys stay where they are. */
+  keyGap: Rung["gap"];
   /** `figure` is the size of the number on a run key. */
   keys: { run: number; extra: number; action: number; figure: number };
 }
@@ -33,7 +35,8 @@ const LINE = 20;
 const PEOPLE = { full: 3 * 25, compact: 3 * 24 };
 /** What a row with a button is taller than one without. */
 const ACTION = 36 - 25;
-/** Off, the strip leaves the height of a notice, which can still come. */
+/** `full` holds a notice of two lines as well: it takes the second from the balls. Off, the strip leaves the height of a line of
+ *  notice, which can still come. */
 const STRIP: Record<BoardFit["strip"], number> = { full: 20 + 40, row: 32, off: 16 };
 const PREVIOUS = 20 + 32;
 const FACTS = 54;
@@ -50,7 +53,7 @@ const KEY_MIN = 44;
 const FULL_ROWS: readonly PhoneRow["height"][] = ["run", "run", "extra", "action"];
 const keysHeight = (keys: Keys, rows: readonly PhoneRow["height"][], gap: number) => rows.reduce((sum, row) => sum + keys[row], 0) + Math.max(0, rows.length - 1) * gap;
 
-type Rung = Omit<BoardFit, "keys">;
+type Rung = Omit<BoardFit, "keys" | "keyGap">;
 const AS_DESIGNED: Rung = { facts: false, previous: false, action: false, gap: 8, linesJoined: false, strip: "full", compact: false, last: true };
 const WITH_ACTION: Rung = { ...AS_DESIGNED, action: true };
 const WITH_PREVIOUS: Rung = { ...WITH_ACTION, previous: true };
@@ -70,30 +73,37 @@ const RUNGS: readonly Rung[] = [
   SMALLEST,
 ];
 
-function needs({ facts, previous, action, gap, linesJoined, strip, compact, last }: Rung, keys: Keys): number {
+function needs({ facts, previous, action, gap, linesJoined, strip, compact, last }: Rung, keys: Keys, keyGap = gap): number {
   const size = compact ? "compact" : "full";
   const detail = (previous ? gap + PREVIOUS : 0) + (facts ? gap + FACTS : 0);
   const board = BOARD_TOP + SCORE[size] + (linesJoined ? 1 : 2) * LINE + gap + PEOPLE[size] + (action ? ACTION : 0) + gap + STRIP[strip] + detail;
-  return BAR + board + (last ? LAST : 0) + keysHeight(keys, FULL_ROWS, gap) + KEYS_PADDING;
+  return BAR + board + (last ? LAST : 0) + keysHeight(keys, FULL_ROWS, keyGap) + KEYS_PADDING;
 }
 
 /** The height that holds the board without its detail, with no room to spare: what is drawn until the screen has been measured. */
 export const DESIGN_HEIGHT = needs(AS_DESIGNED, MIDDLE);
 
-/** `height` is the pad's, from the top of the bar to the bottom of the keys, without the phone's own safe areas. */
-export function fitBoard(height: number): BoardFit {
+/** `height` is the pad's, from the top of the bar to the bottom of the keys, without the phone's own safe areas. `beyond` is what the
+ *  last-tap line takes above its own height, for a refusal of several lines. It comes and goes, so only the board makes room for it. */
+export function fitBoard(height: number, beyond = 0): BoardFit {
   const keys = keysAt(height);
   // Smaller keys make room again: for a strip under the middle size, for the previous over under the tall one. It stays away, or it
   // would come back on a screen shorter than one without it.
   const rungs = keys === SHORT ? [NO_STRIP, SMALLEST] : keys === MIDDLE ? RUNGS.filter(({ previous }) => !previous) : RUNGS;
   const rung = rungs.find((candidate) => needs(candidate, keys) <= height) ?? SMALLEST;
   const missing = needs(rung, keys) - height;
-  if (missing <= 0) return { ...rung, keys };
+  const keyGap = rung.gap;
+  if (missing <= 0) {
+    if (beyond === 0) return { ...rung, keyGap, keys };
+    // On from what is given up already. The line is there whatever the height, so the smallest board is the one that still counts it.
+    const beside = rungs.slice(rungs.indexOf(rung)).find((candidate) => candidate.last && needs(candidate, keys, keyGap) + beyond <= height) ?? NO_STRIP;
+    return { ...beside, keyGap, keys };
+  }
   // Too short even with everything given up: the keys shrink together, each reaching the floor at the same height.
   const canGive = FULL_ROWS.reduce((sum, row) => sum + keys[row] - KEY_MIN, 0);
   const share = Math.min(1, missing / canGive);
   const shrunk = (full: number) => Math.floor(full - (full - KEY_MIN) * share);
-  return { ...rung, keys: { ...keys, run: shrunk(keys.run), extra: shrunk(keys.extra), action: shrunk(keys.action) } };
+  return { ...rung, keyGap, keys: { ...keys, run: shrunk(keys.run), extra: shrunk(keys.extra), action: shrunk(keys.action) } };
 }
 
 /** The room a board with fewer rows of keys has over a full set of them: a pad with one big key gives nothing up at 460. Counted
@@ -103,41 +113,51 @@ export function missingKeys(rows: readonly { height: PhoneRow["height"] }[]): nu
 }
 
 /** The variables phone-pad.tsx sizes its keys by. */
-export function keyVariables({ gap, keys }: BoardFit): CSSProperties {
+export function keyVariables({ keyGap, keys }: BoardFit): CSSProperties {
   return {
     "--phone-key-run": `${keys.run}px`,
     "--phone-key-extra": `${keys.extra}px`,
     "--phone-key-action": `${keys.action}px`,
     "--phone-key-figure": `${keys.figure}px`,
-    "--phone-key-gap": `${gap}px`,
+    "--phone-key-gap": `${keyGap}px`,
   } as CSSProperties;
 }
 
 /**
  * The height to fit, read off `probe`: an empty box that fills everything under the bar except the bottom safe area. Whatever
  * else shares that space with the board is taken off: `above`, over it (corrected rules, a clock), and `result`, under it. Null
- * until measured; the first reading is in a layout effect, so it is on screen from the first paint and nothing jumps.
+ * until measured; the first reading is in a layout effect, so it is on screen from the first paint and nothing jumps. `beyond` is what
+ * the last-tap line is taller than its 44px. The height of that line depends on its words and the width, never on the fit.
  */
-export function useUsableHeight(has: { above: boolean; result: boolean }): {
+export function useUsableHeight(has: { above: boolean; result: boolean; refusal: string | null }): {
   height: number | null;
+  beyond: number;
   probe: RefObject<HTMLDivElement | null>;
   above: RefObject<HTMLDivElement | null>;
   result: RefObject<HTMLParagraphElement | null>;
+  last: RefObject<HTMLDivElement | null>;
 } {
   const probe = useRef<HTMLDivElement>(null);
   const above = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
+  const last = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number | null>(null);
+  const [beyond, setBeyond] = useState(0);
   useLayoutEffect(() => {
     const box = probe.current;
     if (box === null) return;
     const others = [has.above ? above.current : null, has.result ? result.current : null].filter((part) => part !== null);
-    const measure = () => setHeight(BAR + Math.floor(box.getBoundingClientRect().height) - others.reduce((sum, part) => sum + part.offsetHeight, 0));
+    const line = last.current;
+    const measure = () => {
+      setHeight(BAR + Math.floor(box.getBoundingClientRect().height) - others.reduce((sum, part) => sum + part.offsetHeight, 0));
+      setBeyond(Math.max(0, (line?.offsetHeight ?? 0) - LAST));
+    };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(box);
-    for (const part of others) watch.observe(part);
+    for (const part of line === null ? others : [...others, line]) watch.observe(part);
     return () => watch.disconnect();
-  }, [has.above, has.result]);
-  return { height, probe, above, result };
+    // `has.refusal`: a new one is measured before it is painted.
+  }, [has.above, has.result, has.refusal]);
+  return { height, beyond, probe, above, result, last };
 }

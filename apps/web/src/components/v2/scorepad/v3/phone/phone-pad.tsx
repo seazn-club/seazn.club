@@ -166,8 +166,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const hasMore = placed.more.length + moreActions.length + extraActions.length > 0;
   const undoOnLine = spec !== null && (spec.undo === "line" || !hasControl("undo"));
   const hasResult = spec !== null && spec.result !== null;
-  const { height, probe, above, result } = useUsableHeight({ above: props.above !== null, result: hasResult });
-  const fit = fitBoard((height ?? DESIGN_HEIGHT) + missingKeys(rows));
+  const { height, beyond, probe, above, result, last } = useUsableHeight({ above: props.above !== null, result: hasResult, refusal: props.refusal?.text ?? null });
+  const fit = fitBoard((height ?? DESIGN_HEIGHT) + missingKeys(rows), beyond);
   const fitted = spec?.board.kind === "innings";
   const players = spec?.players ?? null;
 
@@ -412,6 +412,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           </p>
         )}
         <div
+          ref={last}
           data-role="phone-last"
           className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""}` : "sr-only"}
         >

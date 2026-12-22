@@ -62,7 +62,7 @@ function personAction(action: PhoneAction, press: () => void, covered: boolean):
   );
 }
 
-const BALL_SIZE = { full: "h-10 w-10", row: "h-8 w-9", before: "h-8 w-8" } as const;
+const BALL_SIZE = { full: "w-10", row: "h-8 w-9", before: "h-8 w-8" } as const;
 
 /** `row`: with a notice beside it, on a short screen. The notice is first in the wrap, so it is the balls that go when it is a
  *  sentence and needs the row for itself. `before`: of the over before this one. */
@@ -192,8 +192,10 @@ export function InningsBoard({ board, fit, players, covered, act }: BoardProps):
         </div>
       )}
       {!beside && (strip !== null || board.notice !== null) && (
-        <div className="min-w-0">
-          <div className="flex min-h-5 min-w-0 items-start gap-3 text-[12.5px] leading-4 text-phone-line">
+        // One box, whatever the notice: its second line comes out of the 40px of the balls. A notice that long is about who may bat or
+        // bowl next, when this over has hardly a ball in it.
+        <div className={`flex min-w-0 flex-col ${strip === null ? "" : "h-[60px]"}`}>
+          <div className="flex min-h-5 min-w-0 shrink-0 items-start gap-3 text-[12.5px] leading-4 text-phone-line">
             {strip !== null && <span className="shrink-0">{strip.label}</span>}
             {board.notice !== null && <Notice text={board.notice} />}
           </div>

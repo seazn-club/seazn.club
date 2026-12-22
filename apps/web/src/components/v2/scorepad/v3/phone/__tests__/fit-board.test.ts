@@ -87,6 +87,53 @@ describe("fitBoard", () => {
     expect(now).toEqual(before);
   });
 
+  it("a last-tap line taller than its 44: the board gives up as little as it must, and the keys keep their size and place", () => {
+    /** The height of everything drawn, from the design's own numbers: `beyond` is what the line has above its 44. */
+    const drawn = ({ keys, ...fit }: BoardFit, beyond: number) => {
+      const parts = [
+        fit.compact ? 20 + 48 : 22 + 67,
+        (fit.linesJoined ? 1 : 2) * 20,
+        fit.gap + (fit.compact ? 3 * 24 : 3 * 25) + (fit.action ? 11 : 0),
+        fit.gap + { full: 60, row: 32, off: 16 }[fit.strip],
+        fit.previous ? fit.gap + 52 : 0,
+        fit.facts ? fit.gap + 54 : 0,
+        fit.last ? 44 + beyond : 0,
+        keys.run * 2 + keys.extra + keys.action + 3 * fit.keyGap,
+      ];
+      return 48 + 4 + 4 + 8 + parts.reduce((sum, part) => sum + part, 0);
+    };
+    const givenUp = (fit: BoardFit) => GIVES_UP.filter(([, gone]) => gone(fit)).length;
+    // A refusal is up to 84 more, on a screen 320 wide: one line of 16 after another, measured in Chromium on 2026-12-22.
+    const BEYOND = [4, 20, 36, 52, 68, 84];
+    const seen = { fits: 0, gaveUpMore: 0, tooShort: 0 };
+    for (const height of HEIGHTS.filter((at) => at >= 460)) {
+      const before = fitBoard(height);
+      expect(drawn(before, 0), `${height}: premise, it fits without`).toBeLessThanOrEqual(height);
+      for (const beyond of BEYOND) {
+        const where = `${height}, ${beyond} more`;
+        const fit = fitBoard(height, beyond);
+        expect([fit.keys, fit.keyGap], where).toEqual([before.keys, before.keyGap]);
+        expect(fit.last, `${where}: the line that is tall is there`).toBe(true);
+        const gone = GIVES_UP.map(([, test]) => test(fit));
+        expect(gone.slice(0, -2), `${where}: in the spec's order`).toEqual([...gone.slice(0, -2)].sort((a, b) => Number(b) - Number(a)));
+        if (drawn(fit, beyond) <= height) seen.fits++;
+        else {
+          // Nothing is left to give: no strip, the small score, one line.
+          expect(fit, where).toMatchObject({ facts: false, previous: false, action: false, gap: 4, linesJoined: true, strip: "off", compact: true });
+          seen.tooShort++;
+        }
+        const asBefore = { ...before, last: true };
+        if (drawn(asBefore, beyond) <= height) expect(fit, `${where}: there was room for it`).toEqual(asBefore);
+        else if (givenUp(fit) > givenUp(asBefore)) seen.gaveUpMore++;
+      }
+    }
+    // The keys of 54 leave 504 for the smallest board with its line: below that a taller one does not fit.
+    expect(seen.fits + seen.tooShort).toBe(441 * BEYOND.length);
+    expect(seen.tooShort).toBeGreaterThan(0);
+    expect(seen.gaveUpMore).toBeGreaterThan(100);
+    expect(HEIGHTS.filter((height) => height >= 644).every((height) => drawn(fitBoard(height, 84), 84) <= height), "and from 644 on every one of them does").toBe(true);
+  });
+
   it("at no height is a key smaller than 44", () => {
     const smallest = Math.min(...HEIGHTS.flatMap((height) => tappable(fitBoard(height))));
     expect(smallest).toBe(KEY_FLOOR);

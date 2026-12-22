@@ -37,6 +37,12 @@ describe("InningsBoard", () => {
     expect(drawn.indexOf('aria-current="true"')).toBeLessThan(drawn.indexOf("21 (34)"));
   });
 
+  it("the strip with its label is one box of 60, whatever the notice beside it: a second line takes its room from the balls", () => {
+    const box = (drawn: string) => /<div class="([^"]*)"><div class="[^"]*"><span[^>]*>Over 13/.exec(drawn)?.[1];
+    expect(box(html())).toMatch(/(?:^| )h-\[60px\](?= |$)/);
+    for (const notice of ["Free hit", "No bowler is eligible to open the next over."]) expect(box(html({ notice })), notice).toBe(box(html()));
+  });
+
   it("a strip without its label keeps every ball, and a notice beside them", () => {
     const drawn = html({ notice: "Free hit" }, { strip: "row" });
     expect(count(drawn, 'data-role="phone-ball"')).toBe(BOARD.strip!.chips.length);
@@ -132,5 +138,19 @@ describe("a button beside somebody", () => {
     const without = BOARD.people.map((person, index) => (index === 2 ? { ...person, quiet: true as const } : person));
     expect(sizes(html({ people }))).toHaveLength(4);
     expect(sizes(html({ people: without }))).toEqual(sizes(html({ people })));
+  });
+
+  it("between overs the list has the two batters only, and is as tall as with the bowler in it, so the strip stays", () => {
+    const px = (list: string, name: "h" | "min-h") => {
+      const [, exact, step] = new RegExp(`(?:^|\\s)${name}-(?:\\[(\\d+)px\\]|(\\d+))(?=\\s|$)`).exec(list) ?? [];
+      return exact !== undefined ? Number(exact) : Number(step) * 4;
+    };
+    const tall = (drawn: string) => {
+      const rows = [...drawn.matchAll(/<li[^>]*class="([^"]*)"/g)].map(([, list]) => px(list!, "h"));
+      return { rows, list: Math.max(px(/<ul class="([^"]*)"/.exec(drawn)![1]!, "min-h"), rows.reduce((sum, row) => sum + row, 0)) };
+    };
+    // Two rows of 25, and one of 36 for the button, whether the bowler is there or not.
+    expect(tall(html({ people }))).toEqual({ rows: [25, 25, 36], list: 86 });
+    expect(tall(html({ people: people.slice(0, 2) }))).toEqual({ rows: [25, 25], list: 86 });
   });
 });
