@@ -266,6 +266,34 @@ describe.skipIf(!HAS_DB)("the wizard's body → POST /api/funnel/start → the c
     ]);
   });
 
+  it("the campaign tags are stored on the draft, on the one that replaces it (Change email) too, and no bad one refuses the start", async () => {
+    const first = address();
+    const second = address();
+    const today = wizardToday(new Date());
+    const s = drive("badminton", { maxEntrants: await funnelEntrantCap(), today }, [
+      { type: "name", value: `${RUN} campaign` },
+      { type: "next" },
+      { type: "format", slug: "league" },
+    ]);
+    // Half an emoji and a NUL are the two characters Postgres refuses inside JSON: left in, the insert is a 500.
+    const utm = { utm_source: "news\ud83dlet\u0000ter", utm_campaign: "spring-cup", utm_term: "sam@harbourvale.org" };
+    const stored = { utm_source: "newsletter", utm_campaign: "spring-cup" };
+    const one = await postFor(sendBody({ ...buildFunnelBody({ ...s, email: first }, "en", "unused default"), utm }, null));
+    expect(one.status).toBe(200);
+    const two = await postFor(sendBody({ ...buildFunnelBody({ ...s, email: second }, "en", "unused default"), utm }, heldStart(one.json)));
+    expect(two.status).toBe(200);
+    const drafts = await sql<{ utm: unknown; live: boolean }[]>`
+      select payload->'utm' as utm, (replaced_at is null) as live from funnel_drafts where email in (${first}, ${second}) order by created_at, id`;
+    expect(drafts, "the replaced draft and the one that replaced it").toEqual([
+      { utm: stored, live: false },
+      { utm: stored, live: true },
+    ]);
+    const events = posthog.captureServer.mock.calls.map((c) => c[0] as { event: string; properties: unknown }).filter((e) => e.event === "funnel_draft_created");
+    expect(events.map((e) => e.properties)).toEqual(Array(2).fill({ sport: "Badminton", entrants: s.entrants, ...stored }));
+    const [{ token }] = await sql<{ token: string }[]>`select token from funnel_drafts where email = ${second}`;
+    expect((await consumeFunnelDraft(token))?.payload.utm, "what the claim reads").toEqual(stored);
+  });
+
   it("an address the wizard holds back as short of its ending is one the route refuses: no draft, no email, no event", async () => {
     const email = `${RUN}-${randomUUID().slice(0, 8)}@harbourvale`;
     expect(plausibleEmail(email), "premise: the wizard's own reading").toBe("missingTld");

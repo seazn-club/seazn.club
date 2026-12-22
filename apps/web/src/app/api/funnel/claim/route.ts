@@ -114,7 +114,7 @@ export async function POST(req: Request) {
     await captureServer({
       event: EVENTS.FUNNEL_CLAIMED,
       distinctId: userId,
-      properties: { sport: draft.payload.sport, entrants: draft.payload.entrants },
+      properties: { sport: draft.payload.sport, entrants: draft.payload.entrants, ...draft.payload.utm },
     });
 
     return { redirect };

@@ -35,6 +35,7 @@ import { createStages } from "@/server/usecases/stages";
 import { createCourt, createVenue, listVenues } from "@/server/usecases/venues";
 import { pickVariant } from "@/lib/preferred-variant";
 import { routes } from "@/lib/routes";
+import { cleanUtm } from "@/lib/utm";
 import type { AuthCtx } from "@/server/api-v1/auth";
 
 const DRAFT_TTL_DAYS = 7;
@@ -61,6 +62,9 @@ export const funnelPayloadSchema = z
     // A free tool's names. The claim writes no entrant from them: the event it builds OFFERS them (funnelOfferedNames) until
     // they are added or dismissed. Carried here because the claim link opens in another tab than the tool.
     names: funnelNamesSchema.optional(),
+    // The campaign tags the visitor arrived with (lib/utm.ts), for the two funnel events and nothing else. On the draft, so the
+    // claim has them on another device too. Cleaned, never refused: a bad tag is dropped and the setup goes on.
+    utm: z.unknown().transform(cleanUtm).optional(),
   })
   .strict();
 

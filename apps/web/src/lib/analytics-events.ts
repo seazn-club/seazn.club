@@ -29,8 +29,15 @@ export const EVENTS = {
   CHECKOUT_STARTED: "checkout_started",
   // Start-a-competition funnel (v3/07 §6): draft-created → claimed, then
   // COMPETITION_CREATED continues into the activation funnel below.
+  // Both carry { sport, entrants } and, when the visitor accepted cookies and arrived from a campaign link, its utm_source,
+  // utm_medium, utm_campaign, utm_content and utm_term (lib/utm.ts).
   FUNNEL_DRAFT_CREATED: "funnel_draft_created",
   FUNNEL_CLAIMED: "funnel_claimed",
+  /** The /start setup (client): a step came on screen, the one landed on and `sent` included; Back and forward again is a new
+   *  view. Carries { step: "sport" | "size" | "date" | "email" | "sent", sport, format, entrants } as they stand at that
+   *  moment, `sport` the catalogue name the two events above carry; never the event's name, an address, the reference or a
+   *  free tool's names. Sent only to a visitor who has accepted cookies: a step already on screen at the Accept is not sent. */
+  START_STEP_VIEWED: "start_step_viewed",
   COMPETITION_CREATED: "competition_created",
   DIVISION_CREATED: "division_created",
   SCHEDULE_GENERATED: "schedule_generated",

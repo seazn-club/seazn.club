@@ -17,6 +17,7 @@ import { DEFAULT_LOCALE } from "@/lib/i18n-constants";
 import { subscribeToStorage } from "@/lib/use-client-snapshot";
 import { isPublicHubPath } from "@/lib/routes";
 import { clearBreadcrumbs, scheduleBrowserSentry } from "@/lib/sentry-browser";
+import { syncUtm } from "@/lib/utm";
 
 /** The one route prefix that renders no chrome at all. Named rather than
  *  inlined so a future overlay route cannot forget it. */
@@ -111,6 +112,8 @@ export function recordConsentChoice(choice: ConsentChoice): void {
   localStorage.setItem(CONSENT_KEY, choice);
   // Stamp the version this choice covers, so a later policy bump re-prompts.
   localStorage.setItem(CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION);
+  // The campaign tags follow the choice: stored on an Accept, dropped on a Reject or a withdrawal (lib/utm.ts).
+  syncUtm();
   try {
     if (posthog.__loaded) {
       if (choice === "accepted") {

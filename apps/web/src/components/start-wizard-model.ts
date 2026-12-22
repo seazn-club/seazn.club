@@ -309,6 +309,13 @@ export function sendBody(body: Record<string, unknown>, held: HeldStart | null):
   return held === null ? body : { ...body, previousReference: held.reference, replaceKey: held.replaceKey };
 }
 
+/** What `start_step_viewed` carries (lib/analytics-events.ts): the step and the answers that shape the setup, never what the
+ *  organiser typed. `sport` is the catalogue name, the word `funnel_draft_created` carries, so the two compare. */
+export function stepView(s: WizardState): Pick<WizardState, "step" | "format" | "entrants"> & { sport: string } {
+  const sport = sportOf(s.sportKey) ?? sportOf(WIZARD_DEFAULTS.sportKey)!;
+  return { step: s.step, sport: sport.name, format: s.format, entrants: s.entrants };
+}
+
 /** Every dictionary prefix the wizard and what it mounts read: its own copy (`start.`), the sport chips (`sport.`), the
  *  format cards (`format.`), <LegalNotice/> (`legal.`) and the bot check's refusal (`turnstile.`). The page hands its island
  *  only these (review-t4 (b): the whole marketing + ui catalogue was ~600KB on every /start load). */

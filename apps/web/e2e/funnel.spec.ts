@@ -17,6 +17,7 @@ const EMAILS_EN = dictionary("en", "emails");
 const EMAILS_FR = dictionary("fr", "emails");
 const MARKETING = { en: dictionary("en", "marketing"), fr: dictionary("fr", "marketing") } as const;
 const UI_EN = dictionary("en", "ui");
+const COMMON_EN = dictionary("en", "common");
 
 /** A dictionary value, or a red that names the missing key (a locator or a comparison built from `undefined` fails
  *  somewhere unhelpful). Called inside a test body, never at module scope, so a missing key is a red test rather than
@@ -737,6 +738,48 @@ test("a bad address is refused in place: the line says what is missing and nothi
     await ctx.close();
   }
 });
+
+// A campaign's tags (lib/utm.ts): the landing page is not /start and its address is gone by the send, so only the browser's own
+// copy can carry them there, and it may keep one only for a visitor who accepted cookies. The analytics events themselves are not
+// read here: the server holds no PostHog key in CI (their tests are start-wizard-analytics.test.tsx and utm-events.test.ts).
+for (const choice of ["accept", "reject"] as const) {
+  const accepted = choice === "accept";
+  test(`campaign tags from the page a visitor landed on ${accepted ? "reach the setup once cookies are accepted" : "are not sent when cookies are declined"}`, async ({ browser }) => {
+    test.setTimeout(3 * NAV_MS + 25 * ACT_MS);
+    // No cookie choice yet: the banner is part of the walk.
+    const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const page = await ctx.newPage();
+    const email = `delivered+e2e-funnel-utm-${choice}-${TAG}@resend.dev`;
+    try {
+      await page.goto("/en/pricing?utm_source=newsletter&utm_medium=email&utm_campaign=spring-cup&utm_term=sam%40example.com");
+      const banner = page.getByTestId("cookie-consent");
+      await banner.getByRole("button", { name: need(COMMON_EN, `cookie.${choice}`, "en/common.json"), exact: true }).click();
+      await expect(banner).toHaveCount(0);
+
+      // A full page load, so nothing held in the landing page's memory can be what arrives.
+      await page.goto("/en/start?sport=badminton&entrants=8");
+      const w = wizardOf(page, "en");
+      await waitForHydration(w.next());
+      await advance(w, "size");
+      await w.card("league").click();
+      await expect(w.format("league")).toBeChecked();
+      await advance(w, "date");
+      await advance(w, "email");
+      await w.email().fill(email);
+      const sending = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/funnel/start");
+      await sendAndExpectSent(w);
+
+      const body = (await sending).postDataJSON() as Record<string, unknown>;
+      expect(body.email, "premise: this visitor's own send").toBe(email);
+      const tags = { utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring-cup" };
+      expect(body.utm, "the submit body").toEqual(accepted ? tags : undefined);
+      const stored = await withDb((sql) => sql<{ utm: unknown }[]>`select payload->'utm' as utm from funnel_drafts where email = ${email}`);
+      expect(stored, "the draft the claim will read").toEqual([{ utm: accepted ? tags : null }]);
+    } finally {
+      await ctx.close();
+    }
+  });
+}
 
 test("a claim whose first day has passed says so, builds nothing, and starts again on its sport", async ({ browser }) => {
   test.setTimeout(3 * NAV_MS + 10 * ACT_MS);
