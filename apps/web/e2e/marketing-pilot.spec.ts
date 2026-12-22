@@ -14,6 +14,7 @@ const PAGES = [
   { lang: "fr", sport: "badminton" },
   { lang: "en", sport: "cricket" },
   { lang: "en", sport: "football" },
+  { lang: "en", sport: "ice-hockey" },
 ] as const;
 
 /** Opens the page and answers the cookie banner, which only a hydrated page draws. */

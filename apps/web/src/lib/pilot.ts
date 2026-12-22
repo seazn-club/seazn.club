@@ -20,7 +20,7 @@ export interface PilotClipDef {
   media: PilotMedia;
 }
 
-/** `live: false` is a sport whose page is not built yet: it has no clips, its hero file may not be in public/ and its slug does not resolve. */
+/** `live: false` takes a sport's page down, or holds back one that is not built yet (no clips, no files in public/): its slug does not resolve. */
 export interface PilotSport {
   key: PilotSportKey;
   slug: string;
@@ -44,6 +44,8 @@ const PILOT_FAQ = ["free", "scoring", "phones", "accounts", "entries", "after"];
 const BADMINTON_SCORING: PilotMedia = { kind: "clip", file: "badminton-scoring", width: 720, height: 1438, frame: "phone" };
 const CRICKET_SCORING: PilotMedia = { kind: "clip", file: "cricket-scoring", width: 720, height: 1438, frame: "phone" };
 const FOOTBALL_SCORING: PilotMedia = { kind: "clip", file: "football-scoring", width: 720, height: 1438, frame: "phone" };
+// Recorded in the phone's browser, not in the app: this page's copy claims neither the app nor scoring without a signal.
+const ICEHOCKEY_SCORING: PilotMedia = { kind: "clip", file: "icehockey-pad-penalty", width: 780, height: 1688, frame: "phone" };
 
 /** The six clips, in the order the event runs. Every sport's are recorded alike, in its own folder; only the scoring clip differs. */
 function eventClips(scoring: PilotMedia): PilotClipDef[] {
@@ -85,9 +87,9 @@ export const PILOT_SPORTS: Record<PilotSportKey, PilotSport> = {
   icehockey: {
     key: "icehockey",
     slug: "ice-hockey",
-    live: false,
-    hero: { kind: "clip", file: "icehockey-pad-goal", width: 780, height: 1688, frame: "phone" },
-    clips: [],
+    live: true,
+    hero: ICEHOCKEY_SCORING,
+    clips: eventClips(ICEHOCKEY_SCORING),
     faq: PILOT_FAQ,
   },
 };

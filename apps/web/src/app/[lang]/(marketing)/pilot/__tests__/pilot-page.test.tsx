@@ -40,6 +40,16 @@ describe("/pilot/<sport>", () => {
     expect(html).not.toMatch(/badminton|cricket|pilot\.football\./i);
   });
 
+  it("renders the ice hockey pilot, scored in the phone's browser and not in the app", async () => {
+    const html = await renderPage("en", "ice-hockey");
+    expect(h1Of(html)).toContain("ice hockey");
+    expect(html).toContain("The scoring pad in a phone browser.");
+    expect(html).toContain("It needs a connection at the rink.");
+    expect(html).toContain("/media/pilot/icehockey/icehockey-pad-penalty.mp4");
+    expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(6);
+    expect(html).not.toMatch(/badminton|cricket|football|pilot\.icehockey\.|mobile app|no signal/i);
+  });
+
   it("every language has its own headline", async () => {
     const heads = await Promise.all(["en", "fr", "es", "nl"].map(async (l) => h1Of(await renderPage(l, "badminton"))));
     expect(new Set(heads).size).toBe(4);
