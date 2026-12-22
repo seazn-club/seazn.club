@@ -619,7 +619,13 @@ test.describe("on a phone", () => {
           shown: parts.map((it) => it.dataset.role!.replace("phone-", "")),
           scrolls: el.parentElement!.scrollHeight - el.parentElement!.clientHeight,
           outside: parts.filter((it) => { const r = it.getBoundingClientRect(); return r.bottom > box.bottom + 0.5 || r.left < 12 - 0.5 || r.right > window.innerWidth - 12 + 0.5; }).map((it) => it.dataset.role),
-          cut: whole.filter((it) => it.scrollWidth > it.clientWidth + 1 || it.getBoundingClientRect().right > it.parentElement!.getBoundingClientRect().right + 0.5).map((it) => it.textContent),
+          // The words' own width against the room they have: a box rounds its widths, and an ellipsis takes half a pixel too much.
+          cut: whole.filter((it) => {
+            const words = document.createRange();
+            words.selectNodeContents(it);
+            const { width, right } = it.getBoundingClientRect();
+            return words.getBoundingClientRect().width > width + 0.01 || right > it.parentElement!.getBoundingClientRect().right + 0.5;
+          }).map((it) => it.textContent),
           keysUnderTheEdge: Math.max(0, Math.round(keys.bottom - window.innerHeight)),
         };
         return { seen, texts: whole.length };
@@ -661,6 +667,99 @@ test.describe("on a phone", () => {
     }
     console.log(`[phone-pad ${projectTag()}] match detail at ${LADDER.length} heights and in 3 more languages, ${looked} texts whole`);
     expect(looked).toBeGreaterThan(100);
+  });
+
+  test("a notice of two lines and a refusal of several: the board makes room for them, never a scroll, and the keys stay", async ({ browser, request }) => {
+    test.setTimeout(budget(60));
+    // A chase, for its second line, with two people who bowl: one is relieved by the other in the first over, so neither may bowl the next.
+    const match = await seedMatch(request, `Phone room ${TAG}-${projectTag()}`, { home: HOME.slice(0, 2), away: AWAY });
+    const [a, b] = match.home as [string, string];
+    const [f, g] = match.away as [string, string];
+    const bowl = (over: number, ballInOver: number, [striker, nonStriker]: [string, string], bowler: string, bat: number) => post(request, match.fixtureId, "cricket.ball", { over, ballInOver, striker, nonStriker, bowler, runs: { bat } });
+    await post(request, match.fixtureId, "core.start", {});
+    await bowl(0, 1, [a, b], f, 6);
+    await post(request, match.fixtureId, "cricket.innings.close", { reason: "other" });
+    for (const ball of [1, 2, 3]) await bowl(0, ball, [f, g], a, 0);
+
+    const width = viewport().width;
+    const page = await courtside(browser, request, match.fixtureId, { width, height: 844 });
+    const LOCALES = ["en", "es", "fr", "nl"] as const;
+    const speak = async (locale: string) => {
+      await page.context().addCookies([{ name: "seazn_locale", value: locale, url: page.url() }]);
+      await page.reload({ waitUntil: "load" });
+      await expect(phoneKeys(page)).toBeVisible({ timeout: 30_000 });
+      await phoneGuardGone(page);
+    };
+    const refusal = phonePad(page).locator('[data-role="v3-rejection"]');
+    const notice = board(page).locator('[data-role="phone-board-notice"]');
+    /** What does not fit: the board over its box, words cut off, the keys under the edge. */
+    const tooMuch = () =>
+      board(page).evaluate((el) => {
+        const box = el.parentElement!;
+        const words = document.querySelectorAll<HTMLElement>('[data-role="v3-rejection"], [data-role="phone-board-notice"]');
+        const keys = document.querySelector('[data-role="phone-keys"]')!.getBoundingClientRect();
+        return {
+          scrolls: box.scrollHeight - box.clientHeight,
+          cut: [...words].filter((it) => it.scrollHeight > it.clientHeight).map((it) => it.textContent),
+          keysUnderTheEdge: Math.max(0, Math.round(keys.bottom - window.innerHeight)),
+        };
+      });
+    const NOTHING = { scrolls: 0, cut: [], keysUnderTheEdge: 0 };
+    const tall = async (part: Locator, one: number) => ((await part.evaluate((el) => (el as HTMLElement).offsetHeight)) > one ? 1 : 0);
+    let looked = 0;
+
+    // The refusals are the words of real ones, answered here in the place of the server.
+    let longLines = 0;
+    const REFUSALS: [code: string, status: number, heights: number[]][] = [
+      ["UNDO_WICKET_NOT_LATEST", 409, [844, 821, 759, 664, 655, 568]],
+      ["ALREADY_DECIDED", 422, [844, 821, 759, 664, 655, 644]],
+    ];
+    for (const locale of LOCALES) {
+      for (const [code, status, heights] of REFUSALS) {
+        await page.setViewportSize({ width, height: 844 });
+        await speak(locale);
+        const keysAt = new Map<number, KeyBox[]>();
+        for (const height of heights) {
+          await page.setViewportSize({ width, height });
+          await expect.poll(tooMuch, { message: `${locale} ${width}x${height} with no refusal` }).toEqual(NOTHING);
+          keysAt.set(height, await keyBoxes(page));
+        }
+        await page.route(/\/events$/, (route) => (route.request().method() === "POST" ? route.fulfill({ status, json: { ok: false, error: { code, message: "refused by the test" } } }) : route.continue()), { times: 1 });
+        await phoneKey(page, "run1").tap();
+        await expect(refusal).toBeVisible({ timeout: LANDS_MS });
+        for (const height of heights) {
+          const where = `${locale} ${width}x${height} with ${code}`;
+          const were = keysAt.get(height)!;
+          const moved = async () => (await keyBoxes(page)).filter((key, i) => (["x", "y", "width", "height"] as const).some((side) => Math.abs(key[side] - were[i]![side]) > 0.5)).map(({ id }) => id);
+          await page.setViewportSize({ width, height });
+          await expect.poll(async () => ({ ...(await tooMuch()), moved: await moved() }), { message: where }).toEqual({ ...NOTHING, moved: [] });
+          expect(were, `${where}: rig, all the keys were compared`).toHaveLength(13);
+          looked++;
+        }
+        longLines += await tall(phonePad(page).locator('[data-role="phone-last"]'), 44);
+      }
+    }
+    expect(longLines, "rig: a refusal took more than the line has").toBeGreaterThanOrEqual(LOCALES.length);
+
+    await post(request, match.fixtureId, "cricket.bowler.change", { bowler: b, reason: "incapacitated" });
+    for (const ball of [4, 5, 6]) await bowl(0, ball, [f, g], b, 0);
+    let twoLines = 0;
+    for (const locale of LOCALES) {
+      await page.setViewportSize({ width, height: 844 });
+      await speak(locale);
+      await expect(notice, `${locale}: nobody may bowl`).toBeVisible({ timeout: 30_000 });
+      await expect(phoneSheet(page), "and nobody is asked for").toHaveCount(0);
+      // The ends and the middle of the three spans in which one line more was a scroll.
+      for (const height of [832, 826, 821, 770, 764, 759, 666, 664, 659, 655]) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(tooMuch, { message: `${locale} ${width}x${height} with nobody to bowl` }).toEqual(NOTHING);
+        looked++;
+      }
+      twoLines += await tall(notice, 16);
+    }
+    console.log(`[phone-pad ${projectTag()}] ${looked} boards with a long notice or refusal, ${longLines} tall lines, ${twoLines} notices of two lines`);
+    expect(looked).toBe(4 * 12 + 4 * 10);
+    expect(twoLines, "rig: French needs two lines at every width").toBeGreaterThan(0);
   });
 
   test("a super over with a wicket: the batter named to walk in is the one who faces, though another was next", async ({ browser, request }) => {

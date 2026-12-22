@@ -115,7 +115,8 @@ change. It is 36 to look at and 44 to tap, in a row of 36. More and the Players 
 
 **Match detail, under this over's balls** (owner, 2026-12-22): the over before, with its bowler, what it cost and its balls,
 smaller than this over's; then three boxes.
-- *The over before* is of the same innings only. Its runs are everything the side scored off it, byes and penalties too. After a
+- *The over before* is of the same innings only. Both overs are cut the way the engine counts them, by the balls that count: when a
+  ball in a finished over is taken back, the ones after it move up. Its runs are everything the side scored off it, byes and penalties too. After a
   change in the middle of it, it is in the name of the bowler who finished it.
 - *Partnership*: the runs of the side since the last wicket, extras too, and the balls that count. A batter who retires hurt does
   not end it; one who retires out does. Left out between a wicket in a super over and the next ball, when nobody has walked in.
@@ -132,6 +133,13 @@ the Change button (from 655); gaps; the
 chase joins the innings line, which then leaves the run rate out ("Need 6 from 118 balls · Innings 2"; beside a DLS par the innings goes too, it is always the second); the over strip loses its heading and its balls get smaller; the score gets smaller; the strip
 hides; the last-tap line hides (a refusal always shows); only then the keys, never below 44. The strip still shows at
 320 x 568. Checked down to 320 x 460.
+
+Two things are taller than one line now and then, and neither may make the board scroll or move a key. A notice of two lines
+("No bowler is eligible to open the next over.") takes its second line from the room of the balls, which are few or none when it
+shows, so the strip is 60 either way. A refusal of three lines or more is taller than the 44 of the last-tap line: the board gives
+up what it must, in the order above, for as long as the refusal shows, and the keys keep the size and the gaps of the height. From
+a height of 644 every refusal fits. At 320 x 568 one of up to five lines does; the longest ("this match already has a result", eight
+lines in Spanish and Dutch) is 38 too much there, and the board scrolls by that until it is dismissed.
 
 **Look:** the board's ground from the bar to the keys, colours from the sport's board palette, and the condensed display face
 for everything that is read at a glance (names, score, overs, keys, titles, answers). Run keys are outlined, 4 and 6 in the
