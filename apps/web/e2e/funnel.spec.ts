@@ -389,11 +389,12 @@ test("wizard → claim: the division holds the chosen format and the courts from
     const cards = page.locator("section.card[data-stage-id]");
     await expect(cards).toHaveCount(built.stages.length);
     expect(await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-stage-id")))).toEqual(built.stages.map((s) => s.id));
-    // The venues directory: one row per court, each named by the dictionary.
+    // The venues directory: the one venue, and on its page one row per court, each named by the dictionary.
     await page.goto(await directoryPath(page, "venues"));
-    const courtNames = page.locator(`input[aria-label="${ui("venues.court.editName")}"]`);
+    await page.getByTestId("venue-row").getByRole("link").click();
+    const courtNames = page.getByTestId("court-row").getByRole("heading");
     await expect(courtNames).toHaveCount(COURTS);
-    expect(await courtNames.evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value))).toEqual(built.courts);
+    expect(await courtNames.allTextContents()).toEqual(built.courts);
 
     // Single-use: revisiting the link fails cleanly with a way forward.
     await page.goto(claimPath);

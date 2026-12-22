@@ -3353,17 +3353,14 @@ test("gallery: venues (P8)", async ({ page }) => {
     "POST",
     { name: "Court 1", tags: ["indoor", "hardwood"] },
   );
-  // A realistic week: open Mon-Sat, longer on Fri, closed Sun (no row at
-  // all — the calendar editor shows "Closed all day." for it), plus one
-  // holiday exception — so 02-calendar is a genuinely populated editor
-  // rather than every day showing "Add a time range" and nothing else.
+  // A realistic week: open Mon-Sat, longer on Fri, closed Sun (no row at all), plus one holiday, so that every tab has something in it.
   await apiJson(page.request, `/api/v1/orgs/${org.id}/courts/${court1.data!.id}/calendar`, "PUT", {
     hours: [1, 2, 3, 4, 5, 6].map((weekday) => ({
       weekday,
       open_min: 9 * 60,
       close_min: weekday === 5 ? 22 * 60 : weekday === 6 ? 17 * 60 : 21 * 60,
     })),
-    exceptions: [{ date: "2026-12-25", closed: true, open_min: null, close_min: null }],
+    exceptions: [{ date: "2030-12-25", closed: true, open_min: null, close_min: null }],
   });
   await apiJson(page.request, `/api/v1/orgs/${org.id}/venues/${venue.data!.id}/courts`, "POST", {
     name: "Court 2",
@@ -3371,19 +3368,12 @@ test("gallery: venues (P8)", async ({ page }) => {
   });
 
   await page.goto(await directoryPath(page, "venues"), { waitUntil: "load" });
-  // Two "Venue name"-labelled fields exist once a venue card renders: the
-  // always-present Add form's (empty) field, and this new card's (filled)
-  // one — count, not text, since the name is an input VALUE, never static
-  // text, anywhere in this component.
-  await expect(page.getByLabel("Venue name")).toHaveCount(2, { timeout: 20_000 });
+  await expect(page.getByTestId("venue-row")).toHaveCount(1, { timeout: 20_000 });
   await captureVenuesState(page, dir, "01-list");
 
-  // Court 1 sorts first (alphabetical tiebreak on equal `sort`) and is the
-  // one with tags + a populated calendar — open ITS editor, not Court 2's.
-  await page.getByRole("button", { name: "Hours", exact: true }).first().click();
-  // exact: true — the page's own eyebrow copy ends "...with each court's
-  // own weekly hours.", a case-insensitive substring match for the bare
-  // query and a strict-mode violation without it.
-  await expect(page.getByText("Weekly hours", { exact: true })).toBeVisible();
-  await captureVenuesState(page, dir, "02-calendar");
+  for (const [state, tail] of [["02-courts", ""], ["03-hours", "/hours"], ["04-closures", "/closures"]] as const) {
+    await page.goto(`${await directoryPath(page, "venues")}/${venue.data!.id}${tail}`, { waitUntil: "load" });
+    await expect(page.getByRole("navigation", { name: "Venue sections" })).toBeVisible();
+    await captureVenuesState(page, dir, state);
+  }
 });

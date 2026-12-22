@@ -107,6 +107,17 @@ async function seedSponsorsSweep(request: APIRequestContext): Promise<NonNullabl
 // DATABASE_URL role bypasses the tenant fence), and the API delete then removes a sponsor with no deals. The org's invoice counter
 // is left as it is: numbers are never reused, so the next run's deal simply takes the next one. Never throws: a teardown must not
 // fail a green run.
+/** A venue's page on each of its tabs, for a venue made here: two courts, a week, and a closure to come. */
+async function venuePaths(request: APIRequestContext): Promise<string[]> {
+  const { venueId, courts } = await seedVenueWithCourts(request, ["Court 1", "The Riverside Community Trust show court"], { orgId: setupOrgId });
+  const court_ids = courts.map((c) => c.id);
+  const url = `/api/v1/orgs/${setupOrgId}/venues/${venueId}`;
+  const hours = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, open_min: 18 * 60, close_min: 22 * 60 }));
+  expect((await apiJson(request, `${url}/hours`, "PUT", { court_ids, hours })).status).toBe(200);
+  expect((await apiJson(request, `${url}/dates`, "PUT", { court_ids, from: "2030-12-24", to: "2030-12-26", rule: { closed: true } })).status).toBe(200);
+  return ["", "/hours", "/closures"].map((tab) => `/o/${orgSlug}/directory/venues/${venueId}${tab}`);
+}
+
 test.afterAll(async ({ request }) => {
   if (sponsorsSweep === null) return;
   const { orgId, sponsorId, packageId } = sponsorsSweep;
@@ -427,12 +438,10 @@ test("console routes: no horizontal scroll", async ({ page, request }) => {
       allowancePx: test.info().project.name === "mobile-320" ? 6 : undefined,
     },
     { path: "/directory" },
-    // D5/P8 venues & courts — a Directory section, not org settings (A2). Without
-    // this entry the seven width projects never render the venue list or
-    // the per-court calendar editor at all; gallery.capture.ts's own
-    // "venues" capture (320/768/1280) shows the calendar editor OPEN, which
-    // this route-level pass cannot — see that harness for the layout check.
+    // The Directory's venues, and one venue's page on each of its tabs. directory-venue-page.spec.ts opens the time picker, which this
+    // route-level pass cannot.
     { path: `/o/${orgSlug}/directory/venues` },
+    ...(await venuePaths(request)).map((path) => ({ path })),
     // The Streaming page (owner, 2026-10-27: its own top-nav page, formerly the Directory's fifth tab) — and with it the gantry's
     // FIFTH nav item, which is the width budget this sweep exists to hold at every phone and tablet project.
     { path: "/streaming" },
@@ -799,6 +808,7 @@ test("axe: no serious/critical violations on key surfaces (v3/11 gap 11)", async
     // on a read of the rule, not a run — and the Directory's scrolling tab strip (class 23's scrollable-region-focusable) with it.
     "/streaming",
     `/o/${orgSlug}/directory/venues`,
+    ...(await venuePaths(request)),
   ];
   for (const path of routes) {
     const response = await page.goto(path, { waitUntil: "load" });
