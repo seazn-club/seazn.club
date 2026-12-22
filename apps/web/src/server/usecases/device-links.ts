@@ -329,9 +329,16 @@ export async function ensureDeviceLink(
   auth: AuthCtx,
   fixtureId: string,
   label: string | null = null,
+  /** Runs inside the transaction when a NEW link was minted (never for a re-show): the route spends the mint budget there, and
+   *  a throw (its 429) rolls the mint back - the Match Day code's `onMint` (match-day-code-open.ts), the same rule. */
+  opts: { onMint?: () => Promise<void> } = {},
 ): Promise<EnsuredDeviceLink> {
   requireSessionEditor(auth);
-  return withTenant(auth.orgId, (tx) => ensureInTx(tx, auth, fixtureId, label));
+  return withTenant(auth.orgId, async (tx) => {
+    const got = await ensureInTx(tx, auth, fixtureId, label);
+    if (got.minted) await opts.onMint?.();
+    return got;
+  });
 }
 
 /**

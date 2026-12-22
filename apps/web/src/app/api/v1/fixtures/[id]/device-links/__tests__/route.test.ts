@@ -6,7 +6,8 @@
 //     SAME secret — the status is the only thing that tells a caller which;
 //   - POST …/device-links/reissue is Revoke & reissue: 201, fresh secret, the
 //     printed QR dies;
-//   - both spend the ONE per-IP mint bucket (a reissue IS a mint);
+//   - both spend the ONE per-IP mint bucket (a reissue IS a mint), and ensure spends it only when it MINTS: a re-show (Match
+//     Day's Scoring QR asks on every open) is free, and a mint past the limit is rolled back (Opus review 2026-12-22, minor a);
 //   - a server without DEVICE_LINK_KEK says so on the wire (503 with the code
 //     the panel reads), never a bare 500 (owner ruling Q1).
 // Real Postgres required; skipped without DATABASE_URL.
@@ -132,7 +133,7 @@ describe.skipIf(!HAS_DB)("POST /fixtures/{id}/device-links[/reissue] (scorer she
     expect(DEVICE_LINK_MINT_LIMIT).toEqual({ max: 10, windowSeconds: 60 });
   });
 
-  it("POST ensures: 201 when it mints, then 200 with the SAME link — both on the mint bucket", async () => {
+  it("POST ensures: 201 when it mints, then 200 with the SAME link — only the mint spends the bucket", async () => {
     const fixtureId = await seedFixture();
 
     const first = await read(await ensurePost(req({ label: "Court 3 phone" }), ctx(fixtureId)));
@@ -153,10 +154,36 @@ describe.skipIf(!HAS_DB)("POST /fixtures/{id}/device-links[/reissue] (scorer she
       id: first.body.data!.id,
     });
 
-    expect(rateLimit.mock.calls).toEqual([
-      [`dlmint:${IP}`, DEVICE_LINK_MINT_LIMIT],
-      [`dlmint:${IP}`, DEVICE_LINK_MINT_LIMIT],
-    ]);
+    expect(rateLimit.mock.calls, "the mint spent the bucket once; the re-show spent nothing").toEqual([[`dlmint:${IP}`, DEVICE_LINK_MINT_LIMIT]]);
+  });
+
+  it("the bucket spent: a re-show still answers 200 with the link, a mint is refused 429 and leaves no link behind", async () => {
+    const shown = await seedFixture();
+    const shownUser = authState.userId;
+    const live = await read(await ensurePost(req(), ctx(shown)));
+    expect(live.status).toBe(201);
+    const fresh = await seedFixture(); // its own org: the session below is switched to each fixture's organiser
+    const freshUser = authState.userId;
+    rateLimit.mockClear();
+    const { HttpError } = await import("@/lib/errors");
+    rateLimit.mockImplementation(async () => {
+      throw new HttpError(429, "too many requests", "RATE_LIMITED");
+    });
+    try {
+      authState.userId = shownUser;
+      const again = await read(await ensurePost(req(), ctx(shown)));
+      expect(again.status, "a re-show is never limited").toBe(200);
+      expect(again.body.data!.secret).toBe(live.body.data!.secret);
+      authState.userId = freshUser;
+      const refused = await read(await ensurePost(req(), ctx(fresh)));
+      expect(refused.status, "a mint past the limit").toBe(429);
+    } finally {
+      rateLimit.mockImplementation(async () => {});
+    }
+    expect(rateLimit.mock.calls, "only the refused mint asked the bucket").toEqual([[`dlmint:${IP}`, DEVICE_LINK_MINT_LIMIT]]);
+    // Rolled back: the next ask mints (201), it does not re-show a link the refusal left behind.
+    const after = await read(await ensurePost(req(), ctx(fresh)));
+    expect(after.status, "the refused mint left nothing").toBe(201);
   });
 
   it("a Community org mints over the route and the link scores over the events route — remote scoring is free on every plan", async () => {

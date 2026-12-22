@@ -14,16 +14,20 @@ type Ctx = { params: Promise<{ id: string }> };
  * only. Re-shows the live sealed link unchanged (200) or mints one (201),
  * replacing a legacy hash-only link. Never revokes a sealed link — Revoke &
  * reissue is `POST …/device-links/reissue`. Free on every plan.
+ * Only a MINT spends the per-IP mint bucket, inside the mint's transaction (a
+ * 429 rolls it back); a re-show is free - Match Day's Scoring QR asks on every
+ * open, and an organiser re-showing a QR mints nothing (Opus review 2026-12-22).
  */
 export async function POST(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;
     // Task 25d: the limiter keys the client's SUBJECT (lib/client-ip.ts `limiterSubject`): an IPv6 /64 is one client.
     const ip = limiterSubject(clientIp(req.headers));
-    await rateLimit(`dlmint:${ip}`, DEVICE_LINK_MINT_LIMIT);
     const body = await parseBody(req, CreateDeviceLink);
     const auth = await requireResourceAuth(req, "fixture", id, "write");
-    const { row, secret, minted } = await ensureDeviceLink(auth, id, body.label ?? null);
+    const { row, secret, minted } = await ensureDeviceLink(auth, id, body.label ?? null, {
+      onMint: () => rateLimit(`dlmint:${ip}`, DEVICE_LINK_MINT_LIMIT),
+    });
     return reply(minted ? 201 : 200, { ...row, secret });
   });
 }
