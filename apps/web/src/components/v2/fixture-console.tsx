@@ -4,7 +4,7 @@
 // POST /api/v1/fixtures/{id}/events with optimistic concurrency: every event
 // carries expected_seq + an idempotency key (doc 08 §4); a 409 resyncs from
 // the ledger and replays the UI.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { PadSpec } from "@seazn/engine/sport";
 import type { EventEnvelope } from "@seazn/engine/core";
@@ -89,7 +89,11 @@ import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 // decided, and a finalized fixture must still show what happened.
 import { ActivityPanel, type ActivityDetailResolver, type ActivityEvent } from "@/components/v2/scorepad/v3/activity";
 import { activeTimeCallEventId, disqualifiedForfeiters, timeCallDetailResolver } from "@/components/v2/scorepad/v3/ribbon";
-import { resolvePad } from "@/components/v2/scorepad/v3/registry";
+import { hasPhoneBoard, resolvePad } from "@/components/v2/scorepad/v3/registry";
+import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
+import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
+import { usePadOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
+import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
 import { cricketHasNoInnings } from "@/components/v2/scorepad/v3/skins/cricket";
 import { genericHasNoResult } from "@/components/v2/scorepad/v3/skins/generic";
 import { JointWinnersDeclared, JointWinnersOffer } from "@/components/v2/joint-winners-block";
@@ -410,6 +414,7 @@ interface Props {
     round_no: number;
     /** P2 #8/#210: a bracket match's round as its stage card's bar says it ("Final"), read by the page; absent = "Round N". */
     round_label?: string;
+    division_name?: string;
     /** D4b (P6) — {key, params} i18n pattern ref while `home`/`away` (below)
      *  is null (V360's fixtures.home/away_slot_label). */
     home_slot_label?: SlotLabel | null;
@@ -729,6 +734,10 @@ export function FixtureConsole({
   const [savedNotRefreshed, setSavedNotRefreshed] = useState(false);
   /** G4 #271: the plain Start is in flight (the button says so; every other write only greys it). */
   const [starting, setStarting] = useState(false);
+  /** A toss and Start were sent and the read after them was lost, so this screen may not know that the toss is in. */
+  const [behind, setBehind] = useState(false);
+  /** The pad crashed while drawing: the phone frame went with it, so today's page is back, with the way to reload in it. */
+  const [padCrashed, setPadCrashed] = useState(false);
   /** G4 #271: what the pad mounts on once Start lands — the console's own fresh ledger (see `padSeed` below). `null`
    *  until the console has seen the match start; then the page's bootstrap is the fallback. */
   const [padSeed, setPadSeed] = useState<readonly EventEnvelope[] | null>(null);
@@ -812,7 +821,7 @@ export function FixtureConsole({
    *  (`apps/web` vitest is `environment: "node"`). Clearing the timer on
    *  settle is also strictly better than leaving one armed per refresh. */
   const resync = useCallback(
-    async (opts?: { timeoutMs?: number }) => {
+    async (opts?: { timeoutMs?: number }): Promise<LiveState | null> => {
       const budget = opts?.timeoutMs;
       const controller = budget === undefined ? null : new AbortController();
       const timer =
@@ -853,14 +862,16 @@ export function FixtureConsole({
         // was read earlier, and landing it would put back exactly the stale ledger the catch-up above exists to
         // prevent. Not a failure — what is on screen is newer — so it returns rather than throws. An EQUAL pair
         // lands: a status can change at the same seq (an award cleared at last_seq 0).
-        if (state.last_seq < shownSeqs.current.state || ledgerTip(all) < shownSeqs.current.ledger) return;
+        if (state.last_seq < shownSeqs.current.state || ledgerTip(all) < shownSeqs.current.ledger) return null;
         shownSeqs.current = { state: state.last_seq, ledger: ledgerTip(all) };
         setLive(state);
         setEvents(all);
         // G4 #267: the screen is current again, so "saved, could not refresh" no longer holds.
         setSavedNotRefreshed(false);
+        setBehind(false);
         // Fix round 4 (item 7): the match has other players than this screen shows. The page loads them.
         if (rereadMoved({ home: homeId, away: awayId }, state)) reportPlayersChanged({ lost: false });
+        return state;
       } catch (err) {
         // A mexicano round drawn again has new matches under the same numbers, and an undone one has none: the page finds out which.
         if (matchGone(err)) reportPlayersChanged({ lost: false, gone: true });
@@ -944,6 +955,8 @@ export function FixtureConsole({
       payload: unknown,
       /** "Void back to here": a sequence of voids carries its own running seq and refreshes once, at its end. */
       sequence?: { expectedSeq: number },
+      /** The ledger's last seq, when the caller has read it since this was drawn. */
+      seq: number = live.last_seq,
     ): Promise<{ ok: true } | { ok: false; message: string | null }> => {
       setError(null);
       // Review M-2: an old forfeit refusal answers the write it came from, not the next one — any new write clears it,
@@ -961,7 +974,7 @@ export function FixtureConsole({
             method: "POST",
             retryTransient: true,
             json: {
-              expected_seq: sequence?.expectedSeq ?? live.last_seq,
+              expected_seq: sequence?.expectedSeq ?? seq,
               type,
               payload,
               idempotency_key: crypto.randomUUID(),
@@ -1016,9 +1029,9 @@ export function FixtureConsole({
     [fixture.id, live.last_seq, resync, refreshAfterWrite, msg, locale, setForfeitRefusal, homeId, awayId, reportPlayersChanged],
   );
 
-  const send: SendEvent = useCallback(
-    async (type, payload) => {
-      const r = await post(type, payload);
+  const send = useCallback(
+    async (type: string, payload: unknown, seq?: number) => {
+      const r = await post(type, payload, undefined, seq);
       if (!r.ok && r.message !== null) setError(r.message);
       return r.ok;
     },
@@ -1036,21 +1049,40 @@ export function FixtureConsole({
           return r.ok;
         });
       } finally {
-        await resync().catch(() => undefined);
+        await resync().catch(() => setBehind(true));
         router.refresh();
       }
     },
     [live.last_seq, post, resync, router],
   );
+  // The phone pad (spec 2026-12-21, section 6): a sport with a phone board is scored full screen on a phone, while the address says
+  // the pad is open. Everything it adds hangs on `onPhone`, or on `sizing` until the width is known.
+  const phoneMode = usePhonePad();
+  const phoneSport = useMemo(() => scorePadV2 !== null && hasPhoneBoard(sport.key), [scorePadV2, sport.key]);
+  const pad = usePadOpen();
+  /** For a Start pressed while this screen is `behind`: the match as it is now, or null when it cannot be read or has started. */
+  const readAgain = async () => {
+    setError(null);
+    try {
+      const now = await resync();
+      return now === null || now.status !== "scheduled" ? null : { state: now.state, seq: now.last_seq };
+    } catch {
+      setError(msg("device.failed"));
+      return null;
+    }
+  };
   const start = useStartWithToss({
     sportKey: sport.key,
     state: live.state,
-    onStart: () => {
+    onStart: (seq) => {
       // G4 #271: the button says so while the write and the read-back run (the 20-30 s the owner stared at a greyed button).
       setStarting(true);
-      void send("core.start", {}).finally(() => setStarting(false));
+      return send("core.start", {}, seq).finally(() => setStarting(false));
     },
     onTossThenStart: tossThenStart,
+    // The engine refuses a toss after the Start, and on a phone the pad with the Toss tile only comes after it.
+    cricketToss: phoneSport && phoneMode === "phone",
+    catchUp: behind && phoneSport && phoneMode === "phone" ? readAgain : null,
   });
 
   // Owner ruling 2026-12-22: in a division nobody has started, Start match asks the division's own Start confirmation first, and
@@ -1521,10 +1553,34 @@ export function FixtureConsole({
       resolvePadSpecForMount(sport.key, scorePadV2?.moduleVersion ?? "", scorePadV2?.resolvedConfig ?? sport.config),
     [scorePadV2, sport.key, sport.config],
   );
-  const mountPad = shouldMountPad({ decided, padSpec: padSpecForMount });
+  const framed = phoneSport && scoring && home !== null && away !== null && !padCrashed;
+  const onPhone = framed && phoneMode === "phone";
+  const inFrame = onPhone && pad.open;
+  // The server cannot know the width, so until it is known the page holds both what a phone shows in the pad's place and what a wider
+  // screen shows, each hidden where it does not belong.
+  const sizing = framed && phoneMode === "unknown";
+  const mountPad = shouldMountPad({ decided, padSpec: padSpecForMount, keepOnPhone: onPhone });
   // P2 #194: no pad, no pad score — the header goes back to the server's (adjusted during render, so no frame shows a stale one).
   if (!(scorePadV2 && mountPad) && padReport !== null) setPadReport(null);
   const started = live.status !== "scheduled";
+  // Opening takes the focus into the pad, closing gives it back to the button that opened it. A "No roster available yet." in the pad
+  // leads to a panel of this page, so there the pad closes first and the panel opens once the page is back.
+  const scoringRef = useRef<HTMLElement | null>(null);
+  const doorRef = useRef<HTMLButtonElement | null>(null);
+  const lineupNext = useRef(false);
+  const wasInFrame = useRef(false);
+  useEffect(() => {
+    if (wasInFrame.current === inFrame) return;
+    wasInFrame.current = inFrame;
+    if (inFrame) scoringRef.current?.focus({ preventScroll: true });
+    else if (lineupNext.current) openLineupFromPad();
+    else doorRef.current?.focus({ preventScroll: true });
+    lineupNext.current = false;
+  }, [inFrame, openLineupFromPad]);
+  const closeForLineup = () => {
+    lineupNext.current = true;
+    pad.closePad();
+  };
   // G4 #271: the pad learns of `core.start` from a NEW `initialEvents` prop, and the page's own bootstrap only changes when
   // `router.refresh()` returns a whole new RSC page (the fixture page loads ~15 things) — so a console Start used to leave
   // the winner buttons waiting on that. Seed the pad with the ledger THIS console just read, the way `device-score-pad.tsx`
@@ -1589,6 +1645,28 @@ export function FixtureConsole({
     // Once, on the first render: a match that cannot start (started already, no scorer rights, sides undecided) is left as it is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // What the phone pad says of the match besides its score: before the Start on the board, then in its Match menu.
+  const place = [fixture.venue_name, fixture.court_name].filter(Boolean).join(" · ");
+  const matchFacts = (label: string, ink: string) => (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      {(
+        [
+          ["device.scan.court", place],
+          ["device.scan.time", fixture.scheduled_at && <ClientTime value={fixture.scheduled_at} mode="datetime" tz={fixture.scheduled_tz} showZone />],
+          ["device.scan.match", fixture.division_name],
+        ] as const
+      ).map(
+        ([key, fact]) =>
+          fact && (
+            <Fragment key={key}>
+              <dt className={label}>{msg(key)}</dt>
+              <dd className={`min-w-0 break-words ${ink}`}>{fact}</dd>
+            </Fragment>
+          ),
+      )}
+    </dl>
+  );
+  const padExit = { label: msg("pad.recording.close"), onExit: pad.closePad };
   // Stream is a bar button, not part of the Scoring card, so Stop stays reachable on a finalized, cancelled, read-only or
   // TBD-sided fixture too (spec 2026-09-30 §2, Review Focus 4).
   const streamBody =
@@ -2201,10 +2279,12 @@ export function FixtureConsole({
           that question wrong. */}
       {scoring && home && away && (
         <section
-          className={`card p-5 max-md:order-1 max-md:p-3${consoleScoringEmpty ? " hidden" : consoleScoringEmptyOnPhone ? " max-md:hidden" : ""}`}
+          className={`card p-5 max-md:order-1 max-md:p-3${consoleScoringEmpty ? (sizing ? " md:hidden" : " hidden") : consoleScoringEmptyOnPhone ? " max-md:hidden" : ""}${onPhone ? " outline-none" : ""}`}
           data-role="console-scoring"
+          {...(onPhone ? { ref: scoringRef, tabIndex: -1 } : {})}
+          {...(inFrame ? { role: "dialog", "aria-modal": true, "aria-label": msg("score.scoring") } : {})}
         >
-          <div className={`mb-3 flex flex-wrap items-center justify-between gap-2${started ? " max-md:hidden" : ""}`}>
+          {!onPhone && <div className={`mb-3 flex flex-wrap items-center justify-between gap-2${started || sizing ? " max-md:hidden" : ""}`}>
             <h2 className="text-sm font-semibold text-slate-700 max-md:hidden">{msg("score.scoring")}</h2>
             <div className="flex flex-wrap items-center gap-2">
               {!started && !start.asking && (
@@ -2228,9 +2308,9 @@ export function FixtureConsole({
                   onRedrawn: () => reportPlayersChanged({ lost: false, gone: true }),
                 })}
             </div>
-          </div>
+          </div>}
           {/* S2-7 (TN-TS-1): a tennis Start asks "Who serves first?" in place of the button, then sends the toss first. */}
-          {!started && start.asking && (
+          {!onPhone && !started && start.asking && (
             <div className="mb-3">
               <StartTossQuestion
                 home={{ id: home.id, name: entrantDisplayName(home) }}
@@ -2239,6 +2319,40 @@ export function FixtureConsole({
                 start={start}
               />
             </div>
+          )}
+
+          {(sizing || (onPhone && !inFrame)) && (
+            <div className={sizing ? "md:hidden" : undefined}>
+              <PhonePadDoor
+                sportKey={sport.key}
+                score={started && !suppressHeadline ? (summary?.headline ?? null) : null}
+                label={msg(started ? "runsheet.action.score" : "score.startMatch")}
+                onOpen={pad.openPad}
+                buttonRef={doorRef}
+              />
+            </div>
+          )}
+          {inFrame && !started && (
+            <PhoneStart
+              exit={padExit}
+              sportKey={sport.key}
+              title={msg("schedule.round", { n: fixture.round_no })}
+              card={matchFacts("pad-ink-70", "pad-ink")}
+              notice={
+                paywallFeature ? (
+                  <UpgradeGate feature={paywallFeature} viewerPlan={viewerPlan} />
+                ) : error !== null ? (
+                  <p role="alert" className="break-words rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {error}
+                  </p>
+                ) : null
+              }
+              home={{ id: home.id, name: entrantDisplayName(home) }}
+              away={{ id: away.id, name: entrantDisplayName(away) }}
+              start={start}
+              busy={busy || padSyncing}
+              msg={msg}
+            />
           )}
 
           {/* Sport pad — S13/#422: the v2 registry, unconditionally (the flag
@@ -2252,8 +2366,8 @@ export function FixtureConsole({
               `cricket.player.line` becomes reachable; every sport without one
               is unaffected. */}
           {scorePadV2 && mountPad && (
-            <div data-testid="score-pad">
-              <ScoringErrorBoundary fixtureId={fixture.id}>
+            <div data-testid="score-pad" className={sizing ? "max-md:hidden" : undefined}>
+              <ScoringErrorBoundary fixtureId={fixture.id} onCrash={() => setPadCrashed(true)}>
                 <ScorePad
                   fixtureId={fixture.id}
                   divisionId={scorePadV2.divisionId}
@@ -2281,7 +2395,17 @@ export function FixtureConsole({
                   // renders.
                   onPartialResolver={adoptPartialResolver}
                   // P0 (staging match #1): "No roster available yet." gets a way to the editor, while one can still save.
-                  onOpenLineup={padCanOpenLineup ? openLineupFromPad : undefined}
+                  onOpenLineup={padCanOpenLineup ? (inFrame ? closeForLineup : openLineupFromPad) : undefined}
+                  // Closed on a phone it draws nothing, but it stays, because a tap may still be waiting in it to be sent.
+                  phone={
+                    framed
+                      ? {
+                          open: inFrame && started,
+                          exit: padExit,
+                          menu: <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">{matchFacts("text-slate-600", "text-slate-900")}</div>,
+                        }
+                      : undefined
+                  }
                 />
               </ScoringErrorBoundary>
             </div>

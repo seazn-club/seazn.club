@@ -1,0 +1,140 @@
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
+import { projectTag, projectViewport } from "./_shared";
+import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
+
+// The organiser's fixture page on a phone (docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md, section 6): one button
+// opens the pad over the whole screen, the open pad is in the address, and a tap waiting on this phone survives closing the pad, a
+// reload and a lost network. From 768 up the page has no such button, so there is nothing here to test.
+// Cricket: the only sport with a phone board today.
+
+const MD = 768;
+/** A tap is held on the phone for `HOLD_MS`, then sent. The rest is the request and the page's own reading. */
+const LANDS_MS = HOLD_MS + 20_000;
+
+interface Entry {
+  id: string;
+  type: string;
+  payload: { runs?: { bat?: number }; event_id?: string };
+}
+async function ledger(request: APIRequestContext, fixtureId: string): Promise<Entry[]> {
+  const read = await apiJson<Entry[]>(request, `/api/v1/fixtures/${fixtureId}/events?since_seq=0`);
+  expect(read.status, JSON.stringify(read.error)).toBe(200);
+  return read.data!;
+}
+/** Runs off the bat of every ball in the ledger, in order. */
+const balls = async (request: APIRequestContext, fixtureId: string) =>
+  (await ledger(request, fixtureId)).filter((e) => e.type === "cricket.ball").map((e) => e.payload.runs?.bat);
+
+const frame = (page: Page) => page.locator('[data-role="phone-pad"]');
+const door = (page: Page) => page.getByTestId("phone-pad-open");
+const key = (page: Page, id: string) => frame(page).locator(`[data-key="${id}"]`);
+
+/** How far down the page can be scrolled right now, by the wheel, as a person would. Back at the top afterwards. */
+async function scrolls(page: Page): Promise<boolean> {
+  await page.mouse.move(150, 300);
+  await page.mouse.wheel(0, 400);
+  await page.waitForTimeout(300);
+  const moved = (await page.evaluate(() => window.scrollY)) > 0;
+  await page.evaluate(() => window.scrollTo(0, 0));
+  return moved;
+}
+
+async function openFixture(page: Page, request: APIRequestContext, label: string): Promise<string> {
+  const people = (side: string) => ["One", "Two", "Three"].map((name) => ({ fullName: `${side} ${name} ${TAG}` }));
+  const { fixtureId } = await seedRosteredFixture(request, {
+    label: `Phone pad ${label} ${TAG}-${projectTag()}`,
+    sportKey: "cricket",
+    variantKey: "t20",
+    home: people("Home"),
+    away: people("Away"),
+  });
+  await page.goto(await fixturePath(request, fixtureId), { waitUntil: "load" });
+  await expect(door(page)).toHaveText("Start match", { timeout: 30_000 });
+  return fixtureId;
+}
+
+/** Start, the toss (the home side bats), the openers as offered, and the first name for the bowler. */
+async function startMatch(page: Page): Promise<void> {
+  await frame(page).locator('[data-role="phone-start-match"]').click();
+  const answers = frame(page).locator('[data-role="phone-start-answer"]');
+  await answers.first().click();
+  await expect(answers.first()).toHaveText(/bat/i);
+  await answers.first().click();
+  const question = frame(page).locator('[data-role="phone-question"]');
+  await question.locator('[data-role="phone-question-confirm"]').click({ timeout: 30_000 });
+  await expect(question.locator('[data-role="phone-question-slot"]')).toHaveCount(0);
+  await question.locator("[data-candidate-id]").first().click();
+  await expect(question).toHaveCount(0);
+}
+
+test.beforeEach(() => {
+  test.skip((projectViewport()?.width ?? MD) >= MD, "the page keeps today's pad from 768 up");
+});
+
+test("open, start, score, Back: the page is back with the ball in it; a reload keeps the pad and its Undo", async ({ page, request }) => {
+  test.setTimeout(120_000 + 2 * LANDS_MS);
+  const fixtureId = await openFixture(page, request, "back");
+  await expect(frame(page)).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+
+  // A quick double tap: one entry in the history, and the Start under it is not pressed.
+  const entries = await page.evaluate(() => history.length);
+  await door(page).dblclick();
+  await expect(frame(page)).toBeVisible();
+  await expect(page).toHaveURL(/[?&]pad=open(&|$)/);
+  expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+  expect((await ledger(request, fixtureId)).length, "opening sends nothing").toBe(0);
+  await startMatch(page);
+  expect((await ledger(request, fixtureId)).map((e) => e.type)).toEqual(["cricket.toss", "core.start"]);
+
+  // Back while the tap is still held on the phone: it is neither lost nor sent twice.
+  await key(page, "run1").click();
+  expect(await scrolls(page), "the page behind stays where it is").toBe(false);
+  await page.goBack();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/pad=open/);
+  await expect(door(page)).toHaveText("Score");
+  expect(await scrolls(page), "the page scrolls again").toBe(true);
+  await expect.poll(() => balls(request, fixtureId), { timeout: LANDS_MS }).toEqual([1]);
+  await expect(page.locator('[data-role="phone-pad-score"]')).toContainText("1/0", { timeout: 20_000 });
+  await expectNoHorizontalScroll(page);
+
+  // Forward opens it again, and so does a reload.
+  await page.goForward();
+  await expect(frame(page)).toBeVisible();
+  await page.reload({ waitUntil: "load" });
+  await expect(key(page, "run1")).toBeVisible({ timeout: 30_000 });
+
+  // Undo after a reload takes back this scorer's own ball, and the ledger says which.
+  await key(page, "undo").click();
+  await expect.poll(async () => (await ledger(request, fixtureId)).filter((e) => e.type === "core.void").length, { timeout: LANDS_MS }).toBe(1);
+  const all = await ledger(request, fixtureId);
+  expect(all.find((e) => e.type === "core.void")!.payload.event_id).toBe(all.find((e) => e.type === "cricket.ball")!.id);
+
+  // The button closes it like Back does, and the page under it is still this one.
+  await frame(page).locator('[data-role="phone-exit"]').click();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(door(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/f\/\d+$/);
+});
+
+test("a ball tapped with no network, and a reload once it is back: the ledger holds it once", async ({ page, request, context }) => {
+  test.setTimeout(120_000 + 3 * LANDS_MS);
+  const fixtureId = await openFixture(page, request, "offline");
+  await door(page).click();
+  await startMatch(page);
+
+  await context.setOffline(true);
+  await key(page, "run2").click();
+  await expect(frame(page).locator('[data-role="v3-queue-status"]')).toContainText("Offline", { timeout: LANDS_MS });
+  expect(await balls(request, fixtureId), "premise: nothing got out").toEqual([]);
+
+  await context.setOffline(false);
+  await page.reload({ waitUntil: "load" });
+  await expect(key(page, "run2")).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => balls(request, fixtureId), { timeout: LANDS_MS }).toEqual([2]);
+  // Long enough for a second send of the same tap to have landed too.
+  await page.waitForTimeout(HOLD_MS + 3_000);
+  expect(await balls(request, fixtureId)).toEqual([2]);
+});

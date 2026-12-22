@@ -374,6 +374,7 @@ export default async function FixturePage({
             court_name: fixture.court_name,
             round_no: fixture.round_no,
             ...(roundLabel === null ? {} : { round_label: roundLabel }),
+            division_name: division.name,
             home_slot_label: fixture.home_slot_label,
             away_slot_label: fixture.away_slot_label,
             home_unseated_name: homeUnseatedName,

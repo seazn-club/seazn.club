@@ -1,0 +1,304 @@
+// The organiser's fixture page on a phone (spec 2026-12-21, section 6): the pad's place holds the page's own score and one button,
+// and the pad is full screen while the address says it is open. The fake server keeps a ledger and refuses a stale seq, and a toss
+// after the Start, as the engine does, so the order of the writes is read from what it accepted.
+// Sport: cricket, the only one with a phone board today. Badminton stands for every sport without one.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
+import { badminton } from "@seazn/engine/sports/setbased";
+import { cricket } from "@seazn/engine/sports/cricket";
+import { FixtureConsole, type SideInfo } from "@/components/v2/fixture-console";
+import { ScorePad } from "@/components/v2/scorepad/registry";
+import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
+import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
+import { PhonePadDoor, type PhonePadDoorProps } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
+import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
+import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
+import { tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import en from "@/dictionaries/en/ui.json";
+
+const view = vi.hoisted(() => ({ mode: "phone" as "phone" | "wide" | "unknown", open: false, openPad: vi.fn(), closePad: vi.fn() }));
+vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad: () => view.mode }));
+vi.mock("@/components/v2/scorepad/v3/phone/use-pad-open", () => ({
+  usePadOpen: () => ({ open: view.open, openPad: view.openPad, closePad: view.closePad }),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+
+const server = vi.hoisted(() => ({
+  ledger: [] as { id: string; seq: number; type: string; payload: unknown; recorded_at: string; recorded_by: string | null; device_link_id: null; voids_event_id: string | null }[],
+  asked: [] as string[],
+  loseReads: false,
+  /** Refuse the next write of this type. */
+  refuse: null as string | null,
+  outcome: null as unknown,
+}));
+const has = (type: string) => server.ledger.some((e) => e.type === type);
+const HEADLINE = "12/1 (2.3) — 0/0 (0)";
+const stateNow = () => ({
+  status: server.outcome !== null ? "decided" : has("core.start") ? "in_play" : "scheduled",
+  last_seq: server.ledger.length,
+  summary: { headline: has("cricket.ball") ? HEADLINE : "— — —" },
+  state: server.ledger.length === 0 ? null : { phase: has("core.start") ? "live" : "pre", tossTaken: has("cricket.toss"), innings: has("cricket.ball") ? [{}] : [] },
+  outcome: server.outcome,
+});
+const accept = (type: string, payload: unknown = {}) =>
+  void server.ledger.push({ id: `ev-${server.ledger.length + 1}`, seq: server.ledger.length + 1, type, payload, recorded_at: "2026-12-22T10:00:00.000Z", recorded_by: "u1", device_link_id: null, voids_event_id: null });
+
+vi.mock("@/lib/client-v1", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/client-v1")>();
+  return {
+    ...actual,
+    apiV1: vi.fn(async (url: string, options?: { method?: string; json?: { type: string; payload: unknown; expected_seq: number } }) => {
+      if (options?.method !== "POST") {
+        if (server.loseReads) throw new TypeError("Failed to fetch");
+        return url.includes("/events") ? [...server.ledger] : stateNow();
+      }
+      const { type, payload, expected_seq } = options.json!;
+      server.asked.push(type);
+      if (server.refuse === type) {
+        server.refuse = null;
+        throw new actual.ApiV1Error("refused", 422, "DIVISION_NOT_STARTED");
+      }
+      if (expected_seq !== server.ledger.length) throw new actual.ApiV1Error("stale", 409, "SEQ_CONFLICT");
+      if (type === "cricket.toss" && has("core.start")) throw new actual.ApiV1Error("late", 422, "WRONG_PHASE");
+      accept(type, payload);
+      return {};
+    }),
+  };
+});
+
+type ConsoleProps = Parameters<typeof FixtureConsole>[0];
+const side = (id: string, name: string): SideInfo => ({ id, name, members: [], lineup: [] });
+function props(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof badminton = cricket): ConsoleProps {
+  const config = module.configSchema.parse(Object.values(module.variants)[0]);
+  return {
+    fixture: { id: "f1", status: stateNow().status, scheduled_at: null, venue_name: "Oval", court_name: "Court 2", round_no: 3, division_name: "Open" },
+    sport: { key: module.key, config: {}, scorerLabel: "Scorer", positionGroups: [], roles: [], lineupSize: 11, benchMax: 4 },
+    home: side("H", "Riverside"),
+    away: side("A", "Summit"),
+    initialState: stateNow(),
+    initialEvents: [...server.ledger],
+    canEdit: true,
+    canOrganise: true,
+    stageKind: "league",
+    viewerPlan: "community",
+    scorePadV2: {
+      moduleVersion: module.version,
+      resolvedConfig: config,
+      initialEvents: [],
+      entitlements: {},
+      stageKind: "league",
+      identity: { recordedBy: "u1", deviceLinkId: null },
+    },
+    ...over,
+  };
+}
+
+const settle = async () => {
+  for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
+};
+function open(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof badminton = cricket) {
+  const base = props(over, module);
+  const island = renderIsland(FixtureConsole, base);
+  const find = (type: unknown): ReactElement | undefined => island.tree().find((el) => el.type === type);
+  const section = () => island.tree().find((el) => propsOf(el)["data-role"] === "console-scoring");
+  return {
+    island,
+    again: () => island.rerender(base),
+    section,
+    door: () => find(PhonePadDoor)?.props as PhonePadDoorProps | undefined,
+    start: () => find(PhoneStart)?.props as PhoneStartProps | undefined,
+    pad: () => find(ScorePad),
+    phone: () => propsOf(find(ScorePad)!).phone as PhoneHostProps | undefined,
+    startButton: () => island.tree().find((el) => propsOf(el)["data-testid"] === "score-start-match"),
+    /** The pad's place among the section's children: React keeps a component only while it stays in the same one. */
+    padSlot: () => (propsOf(section()!).children as ReactNode[]).findIndex((child) => walk(child).some((el) => el.type === ScorePad)),
+    answer: (id: string) => {
+      const screen = find(PhoneStart)!.props as PhoneStartProps;
+      const { spec } = tossQuestion(screen.start, screen.home, screen.away, (key) => key);
+      screen.start.choose(spec.chips.find((chip) => chip.id === id)!);
+    },
+    /** What is on the page, for "nothing is different": every element, its class and its test id, in order. */
+    shape: () => island.tree().map((el) => [typeof el.type === "string" ? el.type : ((el.type as { name?: string }).name ?? "?"), propsOf(el).className, propsOf(el)["data-testid"], propsOf(el)["data-role"]].join("|")),
+  };
+}
+const accepted = () => server.ledger.map((e) => e.type);
+
+beforeEach(() => {
+  view.mode = "phone";
+  view.open = false;
+  view.openPad.mockReset();
+  view.closePad.mockReset();
+  server.ledger = [];
+  server.asked = [];
+  server.loseReads = false;
+  server.refuse = null;
+  server.outcome = null;
+});
+
+describe("closed, on a phone", () => {
+  it("the pad's place is the page's own score and Score; the pad is there, drawing nothing, and the rest of the page stays", () => {
+    accept("core.start");
+    accept("cricket.ball");
+    const page = open();
+    expect(page.door()).toMatchObject({ score: HEADLINE, label: en["runsheet.action.score"] });
+    expect(page.phone()).toMatchObject({ open: false });
+    expect(page.start()).toBeUndefined();
+    const roles = page.island.tree().map((el) => propsOf(el)["data-role"]);
+    expect(roles).toContain("console-panel-bar");
+    expect(page.island.tree().some((el) => el.type === ActivityPanel)).toBe(true);
+    page.door()!.onOpen();
+    expect(view.openPad).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no ball bowled there is no score to show, and before the start the button says Start match and sends nothing", () => {
+    const page = open();
+    expect(page.door()).toMatchObject({ score: null, label: en["score.startMatch"] });
+    expect(page.startButton(), "one Start, not two").toBeUndefined();
+    page.door()!.onOpen();
+    expect(view.openPad).toHaveBeenCalledTimes(1);
+    expect(server.asked).toEqual([]);
+    accept("core.start");
+    expect(open().door()).toMatchObject({ score: null, label: en["runsheet.action.score"] });
+  });
+
+  it("a decided match can be opened again to see its result", () => {
+    accept("core.start");
+    accept("cricket.ball");
+    server.outcome = { kind: "win", winner: "H" };
+    const page = open();
+    expect(page.island.tree().some((el) => propsOf(el)["data-testid"] === "console-decided-line")).toBe(true);
+    expect(page.door()).toMatchObject({ score: HEADLINE });
+    view.open = true;
+    page.again();
+    expect(page.phone()).toMatchObject({ open: true });
+  });
+});
+
+describe("open, on a phone", () => {
+  it("Start, the toss, then the Start; the pad takes the frame over, never two at once, and it was mounted all along", async () => {
+    view.open = true;
+    const page = open();
+    expect(page.phone(), "one frame: the start screen's").toMatchObject({ open: false });
+    const slot = page.padSlot();
+    expect(slot).toBeGreaterThanOrEqual(0);
+    expect(page.start()!.exit!.label).toBe(en["pad.recording.close"]);
+    page.start()!.exit!.onExit();
+    expect(view.closePad).toHaveBeenCalledTimes(1);
+    const card = walk(page.start()!.card).map(textOf).join("\n");
+    for (const fact of ["Court 2", "Open"]) expect(card).toContain(fact);
+
+    page.start()!.start.press();
+    page.answer("away");
+    expect(server.asked).toEqual([]);
+    page.answer("bowl");
+    await settle();
+    expect(accepted()).toEqual(["cricket.toss", "core.start"]);
+    expect(page.start()).toBeUndefined();
+    expect(page.phone()).toMatchObject({ open: true, exit: { label: en["pad.recording.close"], onExit: view.closePad } });
+    expect(page.padSlot()).toBe(slot);
+    view.open = false;
+    page.again();
+    expect(page.phone()).toMatchObject({ open: false });
+    expect(page.padSlot(), "closed: still mounted, with its queue").toBe(slot);
+  });
+
+  it("the toss is saved but the read after it is lost: the next Start reads the match first and asks nothing twice", async () => {
+    view.open = true;
+    const page = open();
+    page.start()!.start.press();
+    page.answer("home");
+    server.loseReads = true;
+    server.refuse = "core.start";
+    page.answer("bat");
+    await settle();
+    expect(accepted()).toEqual(["cricket.toss"]);
+    page.start()!.start.press();
+    await settle();
+    expect(page.start()!.start.asking, "nothing could be read").toBe(false);
+    expect(textOf(page.start()!.notice).length, "and it says so").toBeGreaterThan(0);
+    server.loseReads = false;
+    page.start()!.start.press();
+    await settle();
+    expect(accepted()).toEqual(["cricket.toss", "core.start"]);
+    expect(page.phone()).toMatchObject({ open: true });
+  });
+
+  it("the pad's way to the lineup closes the pad first, and the panel opens on the page it is part of", () => {
+    accept("core.start");
+    view.open = true;
+    const page = open();
+    const lineupOpen = () => page.island.tree().some((el) => propsOf(el).panel === "lineup" && propsOf(el).hidden === false);
+    expect(lineupOpen()).toBe(false);
+    (propsOf(page.pad()!).onOpenLineup as () => void)();
+    expect(view.closePad).toHaveBeenCalledTimes(1);
+    expect(lineupOpen(), "not under the open pad").toBe(false);
+    view.open = false;
+    page.again();
+    expect(lineupOpen()).toBe(true);
+  });
+
+  it("the section around the frame is never hidden, whatever the match's state", () => {
+    let checked = 0;
+    for (const [started, decided] of [[false, false], [true, false], [true, true]] as const) {
+      server.ledger = [];
+      if (started) accept("core.start");
+      server.outcome = decided ? { kind: "win", winner: "H" } : null;
+      view.open = true;
+      expect(String(propsOf(open().section()!).className)).not.toMatch(/(^|\s)(max-md:)?(hidden|invisible)(\s|$)/);
+      checked += 1;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("a pad that crashes gives today's page back", () => {
+    accept("core.start");
+    view.open = true;
+    const page = open();
+    const boundary = page.island.tree().find((el) => el.type === ScoringErrorBoundary)!;
+    (propsOf(boundary).onCrash as () => void)();
+    expect(page.phone()).toBeUndefined();
+    expect(page.door()).toBeUndefined();
+    expect(page.island.tree().some((el) => el.type === ScoringErrorBoundary), "its reload is on the page").toBe(true);
+  });
+});
+
+describe("where nothing changes", () => {
+  it("?pad=open does nothing at 768 and up, for a sport with no phone board, and for a viewer who may not score", () => {
+    accept("core.start");
+    const cases = [
+      { name: "wide", mode: "wide" as const, over: {}, module: cricket },
+      { name: "no board", mode: "phone" as const, over: {}, module: badminton },
+      { name: "viewer", mode: "phone" as const, over: { canEdit: false, canOrganise: false }, module: cricket },
+    ];
+    for (const { name, mode, over, module } of cases) {
+      view.mode = mode;
+      view.open = false;
+      const closed = open(over, module).shape();
+      expect(closed.length, name).toBeGreaterThan(20);
+      view.open = true;
+      const page = open(over, module);
+      expect(page.shape(), name).toEqual(closed);
+      expect([page.door(), page.start()], name).toEqual([undefined, undefined]);
+      if (page.pad() !== undefined) expect(page.phone()?.open ?? false, name).toBe(false);
+    }
+  });
+
+  it("at 768 and up a cricket Start is the plain one, from today's button", async () => {
+    view.mode = "wide";
+    const page = open();
+    (propsOf(page.startButton()!).onClick as () => void)();
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+  });
+
+  it("before the width is known both are in the page, each hidden where it is not for", () => {
+    view.mode = "unknown";
+    accept("core.start");
+    const page = open();
+    const inSection = walk(propsOf(page.section()!).children as ReactNode);
+    const around = (type: unknown) => inSection.find((el) => typeof el.type === "string" && walk(propsOf(el).children as ReactNode).some((child) => child.type === type));
+    expect(propsOf(around(PhonePadDoor)!).className).toBe("md:hidden");
+    expect(propsOf(around(ScorePad)!).className).toBe("max-md:hidden");
+  });
+});
