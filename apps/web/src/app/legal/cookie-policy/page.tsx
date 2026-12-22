@@ -66,6 +66,12 @@ export default function CookiePolicyPage() {
                     <td>1 year</td>
                     <td>Analytics (opt-in)</td>
                   </tr>
+                  <tr>
+                    <td className="font-mono">seazn_utm</td>
+                    <td>Holds the campaign tags (such as utm_source) of the link you arrived from — only set after you Accept</td>
+                    <td>Until you close the tab (sessionStorage)</td>
+                    <td>Analytics (opt-in)</td>
+                  </tr>
                 </tbody>
               </table>
             </div>

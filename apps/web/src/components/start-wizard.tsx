@@ -23,6 +23,7 @@ import { clearToolHandoff, readToolHandoff } from "@/lib/marketing/tool-handoff"
 import { routes } from "@/lib/routes";
 import { isTurnstileRefusal } from "@/lib/turnstile";
 import { withTurnstile } from "@/lib/turnstile-client";
+import { useAnalyticsConsent } from "@/lib/use-analytics-consent";
 import { syncUtm } from "@/lib/utm";
 import { LegalNotice } from "@/components/legal-notice";
 import { useLocale, usePlural, useT } from "@/components/i18n/dict-provider";
@@ -129,13 +130,15 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
   }, [query]);
 
   // One view per step that comes on screen, the one landed on and Sent included. The ref drops the repeats an answer or Strict
-  // Mode's second effect run would send; a step come back to is a new view.
+  // Mode's second effect run would send; a step come back to is a new view. Until the visitor accepts cookies nothing is sent or
+  // marked, so the step on screen at the Accept goes then.
   const viewedStep = useRef<string | null>(null);
+  const consented = useAnalyticsConsent();
   useEffect(() => {
-    if (viewedStep.current === s.step) return;
+    if (!consented || viewedStep.current === s.step) return;
     viewedStep.current = s.step;
     track(EVENTS.START_STEP_VIEWED, stepView(s));
-  }, [s]);
+  }, [s, consented]);
 
   // Pre-fill competition name if the visitor drafted one in /tools/*, and keep the names they typed there for the send:
   // the claim link opens in another tab, so they travel on the draft. Strict post-mount read keeps SSR deterministic and

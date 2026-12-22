@@ -19,7 +19,24 @@ vi.mock("react", async (importOriginal) => {
     }, deps);
   return { ...actual, useEffect };
 });
-const posthog = vi.hoisted(() => ({ __loaded: true, capture: vi.fn<(event: string, properties?: Record<string, unknown>) => void>() }));
+// Like the SDK, it hears an event only while it is opted in.
+const posthog = vi.hoisted(() => {
+  const client = {
+    __loaded: true,
+    on: false,
+    heard: [] as { event: string; properties?: Record<string, unknown> }[],
+    capture: (event: string, properties?: Record<string, unknown>): void => {
+      if (client.on) client.heard.push({ event, properties });
+    },
+    opt_in_capturing: (): void => {
+      client.on = true;
+    },
+    opt_out_capturing: (): void => {
+      client.on = false;
+    },
+  };
+  return client;
+});
 vi.mock("posthog-js", () => ({ default: posthog }));
 const net = vi.hoisted(() => ({ bodies: [] as Record<string, unknown>[] }));
 vi.mock("@/lib/client", async (importOriginal) => ({
@@ -41,6 +58,7 @@ vi.mock("@/components/i18n/dict-provider", () => ({
 
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { parseStartPrefill } from "@/app/[lang]/(marketing)/start/prefill";
+import { recordConsentChoice } from "@/components/cookie-consent";
 import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION, type ConsentChoice } from "@/lib/consent";
 import { saveToolHandoff } from "@/lib/marketing/tool-handoff";
 import { noteUtm } from "@/lib/utm";
@@ -50,7 +68,7 @@ const TODAY = "2026-11-12";
 const evt = { preventDefault: () => {} };
 type Island = ReturnType<typeof renderIsland<StartWizardProps>>;
 const mount = (search: Record<string, string> = {}): Island =>
-  renderIsland<StartWizardProps>(StartWizard, { initial: parseStartPrefill(search, TODAY), maxEntrants: 64, today: TODAY, utcDay: "2026-11-13", playSports: [] });
+  renderIsland<StartWizardProps>(StartWizard, { initial: parseStartPrefill(search, TODAY), maxEntrants: 64, today: TODAY, utcDay: "2026-11-13", playSports: [] }, undefined, { hydrate: true });
 const find = (island: Island, what: string, test: (el: ReactElement) => boolean): ReactElement => {
   const el = island.tree().find(test);
   if (!el) throw new Error(`no ${what} on this step`);
@@ -68,16 +86,19 @@ const storage = (m: Map<string, string>) => ({
   setItem: (k: string, v: string) => void m.set(k, v),
   removeItem: (k: string) => void m.delete(k),
 });
+/** A choice an earlier page left behind (the banner itself is `recordConsentChoice`). */
 const choose = (choice: ConsentChoice) => {
   local.set(CONSENT_KEY, choice);
   local.set(CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION);
+  posthog.on = choice === "accepted";
 };
-const views = () => posthog.capture.mock.calls.filter(([event]) => event === "start_step_viewed").map(([, properties]) => properties!);
+const views = () => posthog.heard.filter(({ event }) => event === "start_step_viewed").map(({ properties }) => properties!);
 const steps = () => views().map((v) => v.step);
 
 beforeEach(() => {
   strict.on = false;
-  posthog.capture.mockClear();
+  posthog.on = false;
+  posthog.heard.length = 0;
   net.bodies = [];
   local.clear();
   tab.clear();
@@ -85,7 +106,11 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", storage(local));
   vi.stubGlobal("sessionStorage", storage(tab));
   vi.stubGlobal("location", location);
-  vi.stubGlobal("window", { location, history: { replaceState: () => {} } });
+  const page = new EventTarget();
+  const events = { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), dispatchEvent: page.dispatchEvent.bind(page) };
+  for (const [name, method] of Object.entries(events)) vi.stubGlobal(name, method);
+  vi.stubGlobal("window", { location, history: { replaceState: () => {} }, ...events });
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
 });
 afterEach(() => void vi.unstubAllGlobals());
 
@@ -93,6 +118,7 @@ describe("start_step_viewed", () => {
   for (const doubled of [false, true]) {
     it(`once per step that comes on screen, the landing one and Sent included; answers send nothing${doubled ? " (every effect run twice)" : ""}`, async () => {
       strict.on = doubled;
+      choose("accepted");
       saveToolHandoff({ eventTitle: "Harbour Vale Open", entrants: ["Ann Lee"], format: "knockout" });
       const island = mount();
       expect(steps(), "the step landed on").toEqual(["sport"]);
@@ -118,11 +144,34 @@ describe("start_step_viewed", () => {
       expect(views()[0], "as it stood when the step came up").toEqual({ step: "sport", sport: "Badminton", format: expect.any(String), entrants: 16 });
       expect(views()[4], "sport is the word the server's funnel events carry").toEqual({ step: "date", sport: "Table Tennis", format: "league", entrants: 12 });
       expect(net.bodies[0], "premise: the send carried what the events must not").toMatchObject({ name: "Harbour Vale Masters", email: "sam@harbourvale.org", names: ["Ann Lee"] });
-      expect(JSON.stringify(posthog.capture.mock.calls)).not.toMatch(/harbour|sam@|ann lee|SZ-|kkk/i);
+      expect(JSON.stringify(posthog.heard)).not.toMatch(/harbour|sam@|ann lee|SZ-|kkk/i);
     });
   }
 
+  it("accepted on a step: that step is sent then, and the next one after it, once each", async () => {
+    const island = mount();
+    type(island, find(island, "name box", (e) => e.type === "input" && propsOf(e).placeholder !== undefined), "Harbour Vale Masters");
+    await submit(island);
+    expect(steps(), "no choice made: nothing").toEqual([]);
+    recordConsentChoice("accepted");
+    expect(steps(), "the step on screen, not the one before it").toEqual(["size"]);
+    recordConsentChoice("accepted");
+    await submit(island);
+    expect(steps()).toEqual(["size", "date"]);
+  });
+
+  it("declined: nothing is ever sent; accepted in another tab: the step on screen is", async () => {
+    const island = mount({ step: "date" });
+    recordConsentChoice("rejected");
+    await submit(island);
+    expect(steps()).toEqual([]);
+    choose("accepted");
+    window.dispatchEvent(new Event("storage"));
+    expect(steps()).toEqual(["email"]);
+  });
+
   it("a link that opens on a later step counts that step, not the ones before it", () => {
+    choose("accepted");
     mount({ sport: "tabletennis", entrants: "8", format: "league", step: "date" });
     expect(views()).toEqual([{ step: "date", sport: "Table Tennis", format: "league", entrants: 8 }]);
   });

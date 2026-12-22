@@ -28,7 +28,16 @@ describe("cleanUtm: what may be a campaign tag", () => {
       { utm_campaign: "spring" },
     ],
     ["an address past the cap is still seen", { utm_source: `${"x".repeat(99)}@harbourvale.org` }, undefined],
-    ["a social handle is not an address", { utm_source: "@seazn" }, { utm_source: "@seazn" }],
+    [
+      "an address spelled another way: a full-width sign, spaces round it, the sign twice, the two mail encodings",
+      { utm_source: "sam\uFF20harbourvale.org", utm_medium: "sam @ harbourvale.org", utm_content: "sam@@harbourvale.org", utm_term: "sam&#64;harbourvale.org", utm_campaign: "sam=40harbourvale.org" },
+      undefined,
+    ],
+    [
+      "a normal campaign name passes",
+      { utm_source: "@seazn", utm_medium: "price=400", utm_campaign: "Spring 2026: U12/U14 - 40% off", utm_content: "north_east+cup&co #64", utm_term: "caf\u00e9 \u65e5\u672c" },
+      { utm_source: "@seazn", utm_medium: "price=400", utm_campaign: "Spring 2026: U12/U14 - 40% off", utm_content: "north_east+cup&co #64", utm_term: "caf\u00e9 \u65e5\u672c" },
+    ],
     ["values that are not text", { utm_source: 7, utm_medium: null, utm_campaign: ["a"], utm_content: { a: 1 }, utm_term: true }, undefined],
     ["blank values", { utm_source: "", utm_medium: "  ", utm_campaign: "\u0000" }, undefined],
     ["nothing", {}, undefined],
@@ -71,6 +80,9 @@ describe("the browser keeps them only as the visitor's choice allows", () => {
     removeItem: (k: string) => void m.delete(k),
   });
 
+  /** What the page does when another tab writes the shared storage. */
+  let onStorage: (() => void) | undefined;
+
   /** A full page load: every module anew, the real boot file; only the browser's storage lives on. */
   async function open(address: string) {
     vi.resetModules();
@@ -78,6 +90,8 @@ describe("the browser keeps them only as the visitor's choice allows", () => {
     const { onRouterTransitionStart } = await import("../../instrumentation-client");
     const { recordConsentChoice } = await import("@/components/cookie-consent");
     const { syncUtm } = await import("@/lib/utm");
+    onStorage = undefined;
+    for (const [type, listener] of vi.mocked(addEventListener).mock.calls) if (type === "storage") onStorage = listener as () => void;
     return { navigate: (href: string) => onRouterTransitionStart(href, "push"), choose: recordConsentChoice, toSend: syncUtm };
   }
 
@@ -86,6 +100,7 @@ describe("the browser keeps them only as the visitor's choice allows", () => {
     tab.clear();
     vi.stubGlobal("localStorage", storage(local));
     vi.stubGlobal("sessionStorage", storage(tab));
+    vi.stubGlobal("addEventListener", vi.fn());
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
   });
   afterEach(() => void vi.unstubAllGlobals());
@@ -129,12 +144,36 @@ describe("the browser keeps them only as the visitor's choice allows", () => {
     page.choose("rejected");
     expect(tab.size).toBe(0);
     expect(page.toSend()).toBeUndefined();
-    // Withdrawn in another tab: this one learns it from the shared choice at its next page.
-    const other = await open(LANDING);
-    other.choose("accepted");
+  });
+
+  it("a withdrawal in another tab clears this one at once, memory too", async () => {
+    const page = await open(LANDING);
+    page.choose("accepted");
+    expect(tab.size, "premise: stored").toBe(1);
     local.set("seazn_cookie_consent", "rejected");
-    expect(other.toSend(), "not sent the moment it is withdrawn").toBeUndefined();
+    onStorage!();
     expect(tab.size).toBe(0);
+    local.set("seazn_cookie_consent", "accepted");
+    onStorage!();
+    expect(page.toSend(), "gone, not held back").toBeUndefined();
+  });
+
+  it("a new cookie policy: the stored copy goes at the next page, and comes back only with a new Accept", async () => {
+    (await open(LANDING)).choose("accepted");
+    expect(tab.size, "premise: stored").toBe(1);
+    local.set("seazn_cookie_consent_version", "2025-01-01");
+    const page = await open(START);
+    expect(tab.size, "nothing stored without a choice that stands").toBe(0);
+    expect(page.toSend()).toBeUndefined();
+    page.choose("accepted");
+    expect(page.toSend(), "held in memory until then").toEqual(SPRING);
+    expect(tab.size).toBe(1);
+
+    local.set("seazn_cookie_consent_version", "2025-01-01");
+    const again = await open(START);
+    again.choose("rejected");
+    again.choose("accepted");
+    expect(again.toSend(), "a Reject drops them").toBeUndefined();
   });
 
   it("an accepted visitor's first tags can come from a link inside the site; a page without any leaves none", async () => {

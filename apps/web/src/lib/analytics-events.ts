@@ -36,7 +36,8 @@ export const EVENTS = {
   /** The /start setup (client): a step came on screen, the one landed on and `sent` included; Back and forward again is a new
    *  view. Carries { step: "sport" | "size" | "date" | "email" | "sent", sport, format, entrants } as they stand at that
    *  moment, `sport` the catalogue name the two events above carry; never the event's name, an address, the reference or a
-   *  free tool's names. Sent only to a visitor who has accepted cookies: a step already on screen at the Accept is not sent. */
+   *  free tool's names. Sent only for a visitor who has accepted cookies: the step on screen at the Accept is sent
+   *  then, the steps before it never. */
   START_STEP_VIEWED: "start_step_viewed",
   COMPETITION_CREATED: "competition_created",
   DIVISION_CREATED: "division_created",

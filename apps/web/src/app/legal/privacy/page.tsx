@@ -17,7 +17,7 @@ export default function PrivacyPage() {
       <MarketingNav />
       <main className="mx-auto max-w-3xl px-4 py-16">
         <h1 className="mb-2 text-3xl font-bold text-purple-900">Privacy Policy</h1>
-        <p className="mb-8 text-sm text-slate-400">Last updated: 21 December 2026</p>
+        <p className="mb-8 text-sm text-slate-400">Last updated: 22 December 2026</p>
         <div className="prose prose-slate max-w-none space-y-6 text-sm text-slate-700">
 
           <section>
@@ -33,6 +33,7 @@ export default function PrivacyPage() {
               <li><strong>Tournament data:</strong> player names, results, standings, audit logs.</li>
               <li><strong>Billing data:</strong> subscription status, plan. Card details are held by Stripe and never stored on our servers.</li>
               <li><strong>Usage data in your browser:</strong> page views, clicks and similar product analytics collected via PostHog, only with your consent. Withdraw anytime by clearing cookies or rejecting the cookie banner.</li>
+              <li><strong>Campaign tags:</strong> if you accept cookies and arrive from a link that carries campaign tags (such as utm_source), we keep them in your browser for that visit and save them with the event you set up, so we know which campaign it came from.</li>
               <li><strong>Service activity records:</strong> our servers record actions taken in the service (e.g. an account, organisation or competition created, a result entered, a subscription started) and counts of public page renders, and send them to PostHog with internal identifiers. This sets no cookie and does not depend on your cookie banner choice.</li>
               <li><strong>Communication preferences:</strong> email suppression list (bounces / complaints).</li>
               <li><strong>Consent records:</strong> when you create an account or submit a competition registration we record the time and policy version of your acceptance, so we can demonstrate it later.</li>

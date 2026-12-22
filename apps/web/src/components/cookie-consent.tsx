@@ -8,6 +8,7 @@ import {
   CONSENT_KEY,
   CONSENT_VERSION_KEY,
   CONSENT_REOPEN_EVENT,
+  CONSENT_CHANGED_EVENT,
   COOKIE_POLICY_VERSION,
   needsConsentPrompt,
   type ConsentChoice,
@@ -117,8 +118,8 @@ export function recordConsentChoice(choice: ConsentChoice): void {
   try {
     if (posthog.__loaded) {
       if (choice === "accepted") {
+        // The SDK counts the page on screen itself, once per load, as part of this call: a `$pageview` of our own is a second.
         posthog.opt_in_capturing();
-        posthog.capture("$pageview"); // count the current page now that we may
       } else {
         posthog.opt_out_capturing();
       }
@@ -138,6 +139,9 @@ export function recordConsentChoice(choice: ConsentChoice): void {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ choice, policy_version: COOKIE_POLICY_VERSION }),
   }).catch(() => {});
+  // Last, with the choice in force everywhere: what was waiting for it on this page may go now (lib/use-analytics-consent.ts).
+  // (`?.`: the node test runs that call this have no such method.)
+  globalThis.dispatchEvent?.(new Event(CONSENT_CHANGED_EVENT));
 }
 
 /**
