@@ -377,7 +377,7 @@ export async function createOrgForUser(
     /** `source` is `organization_created`'s: "auto" when the org is provisioned without the person naming it. */
     source: "auto" | "manual";
     /** The APP made this name up (`ensureActiveOrg`, the funnel claim), not the person: stored as
-     *  `name_unconfirmed`, so the organisation home asks for a real one (org-name banner, V593).
+     *  `name_unconfirmed`, so the organisation home asks for a real one (org-name banner, V594).
      *  A name the person typed leaves it out. */
     nameInvented?: boolean;
   },

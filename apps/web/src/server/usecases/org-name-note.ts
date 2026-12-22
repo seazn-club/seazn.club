@@ -2,7 +2,7 @@ import "server-only";
 // The banner that asks an organisation for its name, on the organisation home (org-name banner, spec 2026-12-21). One question: should
 // this viewer see it, and which name does it show?
 //
-//  - Only while the stored mark (`organizations.name_unconfirmed`, V593) says the app invented the name - "My organization" from
+//  - Only while the stored mark (`organizations.name_unconfirmed`, V594) says the app invented the name - "My organization" from
 //    `ensureActiveOrg`, "{name} organisers" from the funnel claim - and nobody has saved or kept it since.
 //  - Only to people who may edit the organisation: the same roles as the PATCH /api/orgs/{id} the banner saves through.
 //  - The name is read with the mark, in one row, never from the cached membership list: the banner quotes what the public pages show.

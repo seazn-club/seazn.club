@@ -254,7 +254,7 @@ export function matrixSqlOver(db: ReturnType<typeof postgres>, expectedDataDir: 
           values (${userId}, 'community', 'active', 1, ${null})
           returning id`;
         if (sub === undefined) throw new Error("seed-org: subscriptions insert returned no row");
-        // name_unconfirmed false: the harness names the org itself, as createOrgForUser does without `nameInvented` (V593).
+        // name_unconfirmed false: the harness names the org itself, as createOrgForUser does without `nameInvented` (V594).
         const [org] = await tx<{ id: string; slug: string }[]>`
           insert into organizations (name, slug, created_by, subscription_id, name_unconfirmed)
           values (${name}, ${slug}, ${userId}, ${sub.id}, ${false})
