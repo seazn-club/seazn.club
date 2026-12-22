@@ -644,7 +644,7 @@ function renderNumberStep(
           +
         </button>
       </div>
-      <button type="button" data-testid="pad-sheet-confirm" onClick={onConfirm} style={{ minHeight: 44 }} className={choiceButtonClass}>
+      <button type="button" data-role="sheet-confirm" data-testid="pad-sheet-confirm" onClick={onConfirm} style={{ minHeight: 44 }} className={choiceButtonClass}>
         {t("scorepad.action.confirm")}
       </button>
     </div>

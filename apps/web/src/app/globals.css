@@ -2103,7 +2103,9 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
    2. The platform colours that the desktop pad's sheets are written in, turned to their dark counterparts. Tailwind's utilities
       read `var(--color-*)`, so `bg-white` inside this scope is the raised surface and `text-slate-700` is the ink.
 
-   `__tests__/contrast.test.ts` computes every pair, for every sport. */
+   `__tests__/contrast.test.ts` works out 1 over every sport's palette, and 2 (with the extras and Wicket keys under a finger) only
+   over the palettes of the sports that have a phone board. A sport that gets one is added there by itself, and some of today's
+   palettes would fail 2. */
 .phone-night {
   color-scheme: dark;
   --phone-ground: var(--sport-board);
@@ -2178,6 +2180,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .phone-borrowed button[data-blocked] > span + span {
   max-width: 50%;
   font: 400 13px/1.2 var(--font-geist-sans);
+  font-variant-numeric: tabular-nums;
   text-align: right;
   color: var(--phone-ink-2);
 }
@@ -2186,13 +2189,13 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   color: var(--phone-line);
 }
 .phone-option.phone-chosen,
-.phone-borrowed button.bg-violet-600 {
+.phone-borrowed button:is(.bg-violet-600, [data-role="sheet-confirm"]) {
   border-color: var(--phone-led);
   background-color: var(--phone-led);
   color: var(--phone-raised);
 }
 .phone-option.phone-chosen:active:enabled,
-.phone-borrowed button.bg-violet-600:active:enabled {
+.phone-borrowed button:is(.bg-violet-600, [data-role="sheet-confirm"]):active:enabled {
   background-color: color-mix(in srgb, var(--phone-led) 80%, var(--phone-raised));
 }
 .phone-option.phone-chosen small {
@@ -2230,8 +2233,9 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .phone-borrowed .mk-eyebrow::before {
   content: none;
 }
-/* Back, beside the question. */
+/* Back, beside the question: not an answer, so not in an answer's lime. */
 .phone-borrowed .justify-between > button {
+  border-color: var(--phone-line);
   padding-block: 0;
   font-size: 17px;
 }

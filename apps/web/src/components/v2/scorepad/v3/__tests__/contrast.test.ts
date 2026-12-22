@@ -423,6 +423,7 @@ import {
   sportCustomProperty,
 } from "../sport-theme";
 import { parseCss, readGlobalsCss } from "./_globals-css";
+import { V3_SKINS, hasPhoneBoard } from "../registry";
 
 /** Default + one entry per sport that overrides. Named so a failure message
  *  says WHICH sport is unreadable, not merely that something is. */
@@ -1184,11 +1185,12 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
   }
 
   const TEXT = 4.5;
-  /** Outlines of keys and answers (WCAG 1.4.11), and words of 18px semi-bold and up while a finger is on them. */
+  /** Outlines of keys and answers (WCAG 1.4.11), and the run figures, 38px bold at their smallest. */
   const SHAPE = 3;
+  type Pair = readonly [what: string, on: string, under: string, floor: number];
   /** What is drawn on what. A translucent ground lies over the one after it. */
-  const DRAWN: readonly [what: string, on: string, under: string, floor: number][] = [
-    ...["ink", "ink-2", "line", "led", "caution"].flatMap((what) => ["ground", "raised"].map((on) => [what, on, "ground", TEXT] as [string, string, string, number])),
+  const DRAWN: readonly Pair[] = [
+    ...["ink", "ink-2", "line", "led", "caution"].flatMap((what) => ["ground", "raised"].map((on): Pair => [what, on, "ground", TEXT])),
     ["ink", "surface", "ground", TEXT],
     ["caution", "surface", "ground", TEXT],
     ["raised", "led", "ground", TEXT], // the words of a chosen answer and of Confirm
@@ -1198,23 +1200,38 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
     ["line", "surface", "ground", SHAPE],
     ["ink", "press", "ground", TEXT],
     ["ink", "press", "raised", TEXT],
-    ["led", "press", "ground", SHAPE],
-    ["caution", "press", "ground", SHAPE],
+    ["led", "press", "ground", SHAPE], // 4 and 6 while a finger is on them
+    ["caution", "press", "ground", SHAPE], // an extra or Wicket; held to more below
   ];
+  /** What a sport owes only once it has a phone board. An extra or Wicket under a finger is 18px semi-bold, which WCAG does not
+   *  count as large; and the platform's colours as the desktop pad's sheets pair them (guided-sheet, swap-sheet, action-form,
+   *  context-strip and the prompts of pad-host), turned dark by the scope. */
+  const DRAWN_WITH_A_BOARD: readonly Pair[] = [
+    ["caution", "press", "ground", TEXT],
+    ...["slate-500", "slate-600", "slate-700", "slate-800", "slate-900", "red-600", "red-700", "amber-700", "violet-700"].map((what): Pair => [`color-${what}`, "color-white", "ground", TEXT]),
+    ...["slate-500", "slate-600", "slate-700", "slate-900"].map((what): Pair => [`color-${what}`, "color-slate-50", "raised", TEXT]),
+    ...["slate-600", "slate-700", "slate-900"].map((what): Pair => [`color-${what}`, "color-slate-100", "raised", TEXT]),
+    ["color-violet-700", "color-violet-50", "raised", TEXT],
+    ["color-white", "color-violet-600", "raised", TEXT],
+    ["color-red-700", "color-red-50", "raised", TEXT],
+    ["color-amber-900", "color-amber-50", "raised", TEXT],
+  ];
+  /** The palettes a phone board is drawn in today. A sport without a palette of its own is on the default one. */
+  const WITH_A_BOARD = new Set(Object.keys(V3_SKINS).filter(hasPhoneBoard).map((key) => (key in SPORT_PALETTES ? key : PALETTES[0]![0])));
 
-  it("in every sport", () => {
+  it("the pad's own in every sport, the borrowed sheets' in every sport with a phone board", () => {
     let checked = 0;
     const low: string[] = [];
     for (const [name, palette] of PALETTES) {
       const own = name in SPORT_PALETTES;
       const sport = Object.fromEntries(Object.entries(palette).map(([token, value]) => [`--sport-${token}`, value]));
       const vars = { ...ROOT, ...NIGHT, ...(own ? THEMED : {}), ...sport };
-      const colour = (token: string) => work(`var(--phone-${token})`, vars);
+      const colour = (token: string) => work(`var(--${token.startsWith("color-") ? token : `phone-${token}`})`, vars);
       const solid = (token: string, under: string) => {
         const { hex, alpha } = colour(token);
         return alpha === 1 ? hex : compositeOver(hex, alpha, colour(under).hex);
       };
-      for (const [what, on, under, floor] of DRAWN) {
+      for (const [what, on, under, floor] of [...DRAWN, ...(WITH_A_BOARD.has(name) ? DRAWN_WITH_A_BOARD : [])]) {
         const ground = solid(on, under);
         const { hex, alpha } = colour(what);
         const ratio = contrastRatio(alpha === 1 ? hex : compositeOver(hex, alpha, ground), ground);
@@ -1223,7 +1240,8 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
       }
     }
     expect(low).toEqual([]);
-    expect(checked).toBe(PALETTES.length * DRAWN.length);
+    expect(WITH_A_BOARD.size, "cricket has a phone board").toBeGreaterThan(0);
+    expect(checked).toBe(PALETTES.length * DRAWN.length + WITH_A_BOARD.size * DRAWN_WITH_A_BOARD.length);
     expect(checked).toBeGreaterThan(100);
   });
 });
