@@ -1,6 +1,6 @@
 # Player home (`/me`) redesign and public player profile
 
-Status: approved by the owner, 2026-12-22 (builder check still running; any change it causes is listed at the end).
+Status: approved by the owner, 2026-12-22 (builder check done; what it settled is at the end, with one question open).
 Mockups: `~/seazn-artifacts/2026-12-22_player-home-and-public-profile_php01/index.html`
 (local server: `http://127.0.0.1:8765/2026-12-22_player-home-and-public-profile_php01/index.html`).
 Mockups decide layout and behaviour. The build uses the house theme and components.
@@ -150,3 +150,33 @@ ending, and the order of work. Suggested: `/me` first, then sharing and the publ
 
 Clubs joined later start off (rule 5); divisions that shorten names are left out; unlisted
 competitions are left out; the page stays out of search engines; the address keeps its name after a rename.
+
+## Settled after the builder check (2026-12-22, builder's calls)
+
+These override the text above where they differ.
+
+1. **Name before address.** The sheet asks for the name before the link is turned on and shows the address it will
+   give. Many accounts get their display name from their email address, so the field is never filled from a name that
+   matches the start of the account's email; the player types one.
+2. **Opponents and partners.** Hidden only when the person explicitly turned their public name off, the rule the
+   club's own public pages follow (`name-display.ts`). They then show as "Opponent" or "Partner".
+3. **Results match the totals.** The public page lists only matches that count towards the career total, newest first,
+   falling back to last-updated time when undated. Walkovers that do not count are left out. `/me` keeps listing them.
+4. **Result rows** read "vs X". Doubles adds the partner, team sports add the team. A club's listed name for the
+   player is never shown.
+5. **Turning a club's name switch off clears the club from the profile.** Turning it on again does not bring it back;
+   the player includes it again.
+6. **Share profile shows** only to someone with a player record on a roster. Organisers and officials without one do
+   not see it.
+7. **Draws.** With any draw, the headline reads won, drawn, lost ("5-6-1"). A sport that records wins but no losses
+   shows wins alone.
+8. **Several records in one club.** Player records only; clubs are counted once. If any of the player's records in a
+   club has the public name off, that club cannot be included.
+9. **Pending officiating invites** show above the tabs only. The Officiating tab needs an accepted official record.
+10. **Add your photo** on the new-player screen shows only when the player is on a roster, where a photo can be kept.
+11. **Account deletion** keeps the user row, so the profile is deleted explicitly in that transaction.
+
+## Open: owner's decision
+
+Players added by an organiser start with "Show my name publicly" off, so they would have no club to include. Should
+the share panel offer to turn it on, knowing it also shows their name on that club's public pages?
