@@ -82,7 +82,7 @@
  * production build and a METERED fixture host, with the cron at its production cadence (LOAD_SWEEP_EVERY_S=300). The round is opened by the
  * real organiser path, then its stamp is moved by SQL (time only): LOAD_OPENED_AGO_S puts the open that many seconds in the past, and
  * LOAD_STAGGERED=0 stores a one-batch round (every board shares a deadline, which B-end's model needs). Required rounds stagger by
- * themselves (10 boards a batch, one gap apart), so every board waits for its batch exactly as the card tells the player.
+ * themselves (20 boards a batch, one gap apart), so every board waits for its batch exactly as the card tells the player.
  *
  * Every leg is one invocation of the command above with these variables added (LOAD_REPORT and LOAD_SERVER_LOG as in the knobs; LOAD_SWEEP_EVERY_S=300 on
  * all of them). The scenario name is a LABEL and a bar selector: `B`, `B-honest` and every name starting `B-slow` are the burst runs (the
@@ -114,7 +114,7 @@
  *   B-end       LOAD_SCENARIO=B-end LOAD_BOARDS=30 LOAD_ARRIVAL_SPREAD_S=60 LOAD_OPENED_AGO_S=500 LOAD_STAGGERED=0 LOAD_ARRIVE_AT_DEADLINE=1
  *               LOAD_STRICT=0 LOAD_CAMERA_LAG_MIN_S=0 LOAD_CAMERA_LAG_MAX_S=0 (60 players in the last 60 s before the deadline; RECORDED)
  *   B-end slow  as B-end with LOAD_SCENARIO=B-end-slow-10 LOAD_CAMERA_LAG_MIN_S=10 LOAD_CAMERA_LAG_MAX_S=10 (the spec's walkover count)
- *   regress     LOAD_SCENARIO=regress LOAD_BOARDS=20 LOAD_OPENED_AGO_S=0 (two batches of 10: the line must stay inert - 0 rows with
+ *   regress     LOAD_SCENARIO=regress LOAD_BOARDS=20 LOAD_OPENED_AGO_S=0 (one batch of 20: the line must stay inert - 0 rows with
  *               queued_at or admitted_at; the run is the old 20-board load A with the batches in front of it)
  *   mixed       LOAD_SCENARIO=mixed LOAD_BOARDS=30 LOAD_POLICY_MIX=required:10,optional:10,off:10 LOAD_ARRIVAL_SPREAD_S=60 LOAD_OPENED_AGO_S=0
  *               (no off or optional player has a held or admitted row)
@@ -128,7 +128,7 @@
  * code's own account. The arithmetic is e2e/load/line-load.ts, proved on hand-counted cases in line-load.test.ts.
  *
  * THE OLD DEFAULT RUN (30 Required boards, a 60 s arrival, a round opened a moment ago) is scenario A with a wider arrival: the first batch
- * is open at once, the other two open one gap apart, and the report says what the line did. The runs that stay expected green are
+ * is open at once, the second opens one gap later, and the report says what the line did. The runs that stay expected green are
  * `regress` (about 605 calls, 0 deferrals, 0 held rows) and `mixed` (D16's load C, 366 calls).
  */
 import { test, expect } from "@playwright/test";

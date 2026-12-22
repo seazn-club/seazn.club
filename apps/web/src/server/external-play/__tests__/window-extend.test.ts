@@ -8,7 +8,7 @@
 // Single-sport reason: no sport is involved - this is clock arithmetic on a board's anchor.
 import { describe, expect, it } from "vitest";
 import {
-  CHECKIN_BATCH_GAP_MS,
+  CHECKIN_BATCH_GAP_MS, CHECKIN_BATCH_SIZE,
   CHECKIN_EXTEND_MAX,
   CHECKIN_EXTEND_STEP_MS,
   DEADLINE_AFTER_MS,
@@ -98,7 +98,7 @@ describe("windowFor / roomPhase / checkInCounts / boardCap with an extension", (
   });
 
   it("a later batch keeps its OWN start: batch 2 + 2 presses closes at T + 2 gaps + DEADLINE + 2 steps (not the round's, not batch 0's)", () => {
-    const a = boardAnchor(T, 20, true, 2 * CHECKIN_EXTEND_STEP_MS);
+    const a = boardAnchor(T, 2 * CHECKIN_BATCH_SIZE, true, 2 * CHECKIN_EXTEND_STEP_MS);
     const w = windowFor(a);
     expect(w.opensAt.getTime()).toBe(T.getTime() + 2 * CHECKIN_BATCH_GAP_MS);
     expect(w.deadline.getTime()).toBe(T.getTime() + 2 * CHECKIN_BATCH_GAP_MS + DEADLINE_AFTER_MS + 2 * CHECKIN_EXTEND_STEP_MS);
@@ -137,7 +137,7 @@ describe("extendRefusal - may this board's check-in be extended now? (spec §3.2
   });
 
   it("before the board's check-in opens it is `not_open`; at its opening instant it may (a later batch's opening, exactly)", () => {
-    const b2 = boardAnchor(T, 20, true, 0);
+    const b2 = boardAnchor(T, 2 * CHECKIN_BATCH_SIZE, true, 0);
     const opens = windowFor(b2).opensAt.getTime() - T.getTime();
     expect(extendRefusal({ ...ok, anchor: b2, now: at(opens - 1) })).toBe("not_open");
     expect(extendRefusal({ ...ok, anchor: b2, now: at(opens) })).toBeNull();
@@ -168,7 +168,7 @@ describe("extendRefusal - may this board's check-in be extended now? (spec §3.2
       extendRefusal({ ...ok, playable: false }),
       extendRefusal({ ...ok, gameOnFile: true }),
       extendRefusal({ ...ok, now: at(DEADLINE_AFTER_MS) }),
-      extendRefusal({ ...ok, anchor: boardAnchor(T, 20, true, 0) }),
+      extendRefusal({ ...ok, anchor: boardAnchor(T, 2 * CHECKIN_BATCH_SIZE, true, 0) }),
       extendRefusal({ ...ok, anchor: capped, extensions: CHECKIN_EXTEND_MAX }),
     ]) {
       expect(r).not.toBeNull();

@@ -10,8 +10,8 @@ import type { StayFacts } from "./line-checks";
 
 export const LINE_LOAD = {
   /** window.ts: a board's rank divides by the batch size; each batch starts one gap after the last. */
-  batchSize: 10,
-  batchGapMs: 120_000,
+  batchSize: 20,
+  batchGapMs: 60_000,
   windowLeadMs: 600_000,
   deadlineAfterMs: 600_000,
   /** window.ts LINE_DEADLINE_GRACE_MS: the line's grace past the deadline (the board's cap). */
@@ -87,8 +87,7 @@ export const RUN_FLOOR_MS = 30 * 60_000;
 /** The run's wall clock (the test's timeout) for a run whose biggest division seats `largestDivisionBoards` boards: the floor plus where
  *  that division's LAST batch starts, (batches - 1) gaps after its first. Everything after a batch opens - its arrivals, its games, the
  *  teardown and the evidence wait behind the last result - runs from there, so a flat clock is a latent red (AGENTS.md #20): 128 boards
- *  are 13 batches, the last 24 minutes in - twelve minutes past the 64-board division's, whose real-lila run (45088539154) took 968 s
- *  after seeding, which puts 128 at about 29.5 of the flat 30 minutes. Derived from the batch constants, so a retuned gap moves it. */
+ *  are 7 batches, the last 6 minutes in. Derived from the batch constants, so a retuned gap moves it. */
 export function runTimeoutMs(largestDivisionBoards: number): number {
   if (!Number.isInteger(largestDivisionBoards) || largestDivisionBoards < 1) {
     throw new RangeError(`a division's board count is a positive integer, got ${largestDivisionBoards}`);

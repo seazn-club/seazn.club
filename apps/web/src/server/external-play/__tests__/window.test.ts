@@ -63,7 +63,7 @@ describe("batchOfRank / boardAnchor — the batch boundaries (capacity test 1)",
     expect(checked, "anti-vacuity: boundary ranks checked").toBe(want.length);
   });
 
-  it("a 25-board round gives batches of 10, 10 and 5 (the per-batch counts, 25 in total)", () => {
+  it("a 50-board round gives batches of 20, 20 and 10 (the per-batch counts, 50 in total)", () => {
     const boards = 2 * S + Math.floor(S / 2);
     const perBatch = new Map<number, number>();
     for (let rank = 0; rank < boards; rank++) {
@@ -89,9 +89,9 @@ describe("batchOfRank / boardAnchor — the batch boundaries (capacity test 1)",
 
 describe("boardAnchor — T_batch and the window of a batch (capacity tests 4, 5a)", () => {
   it("the gap and the size are the owner's values, pinned HERE so changing either is deliberate and no other test moves (C1)", () => {
-    // The typed numbers in this block: the OWNER's, copied from the ruling (2026-10-15: start at 120 s; the load re-run may
-    // tighten the gap to 60 s, which is a change to this one line). Every other test derives from the constants.
-    expect([CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS]).toEqual([10, 120_000]);
+    // The typed numbers in this block: the OWNER's, copied from the ruling (2026-12-22: 20 boards every minute; it was 10
+    // every 2 minutes from 2026-10-15). Every other test derives from the constants.
+    expect([CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS]).toEqual([20, 60_000]);
   });
 
   it("T_batch(i) = round_opened_at + i x CHECKIN_BATCH_GAP_MS, for every batch up to the ninth (100 boards)", () => {
