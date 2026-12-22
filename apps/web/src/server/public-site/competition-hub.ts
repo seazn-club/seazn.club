@@ -30,7 +30,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { inTheField } from "@/lib/entrant-field";
 import { isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
-import { hasFeature } from "@/lib/entitlements";
+import { competitionIsEnded, hasFeature } from "@/lib/entitlements";
 import { toLocale } from "@/lib/i18n-constants";
 import { getDictionary, t, type TKey } from "@/lib/i18n";
 import { msgFor } from "@/lib/messages-i18n";
@@ -81,6 +81,7 @@ import {
   readPublicCompetitionShell,
   REVALIDATE_FAST,
   type EntrantMemberRef,
+  type PublicCompetition,
   type PublicDivision,
   type PublicEntrant,
   type PublicFixture,
@@ -434,16 +435,24 @@ export function hubSwissRound(stage: PublicStage, fixtures: readonly PublicFixtu
 
 /**
  * #293 - whether a division still has a round or a stage to DRAW: something the document's matches cannot show, because it has
- * none yet. Two shapes, both of a stage that is not complete: no match drawn (a knockout waiting on its groups), or a mexicano,
- * whose next round is drawn only once this one is over and which goes on until the organiser finishes it (RB7-M5).
+ * none yet. Three shapes: a division with no stage at all, a stage with no match drawn (a knockout waiting on its groups), and a
+ * stage that draws as it goes - a mexicano, whose next round is drawn only once this one is over (RB7-M5), or a ladder, whose
+ * matches come from challenges - and so goes on until the organiser completes it.
  *
  * Every other format draws all its rounds at once (a Swiss as unpaired boards), so a round to come is already an upcoming match.
  * A stage with every match played that nobody completed owes nothing here: its division reads finished, as it always has.
+ *
+ * The organiser's word ends it: a competition that has ended, or a division marked completed, has nothing more to come, whatever
+ * was never drawn. An archived division needs no rule: `public_divisions_v` leaves it out of the page.
  */
 export function hubMoreToCome(
+  competition: Pick<PublicCompetition, "status">,
+  division: Pick<PublicDivision, "status">,
   stages: readonly Pick<PublicStage, "id" | "status" | "draws_as_it_goes">[],
   fixtures: readonly Pick<PublicFixture, "stage_id">[],
 ): boolean {
+  if (competitionIsEnded(competition.status) || division.status === "completed") return false;
+  if (stages.length === 0) return true;
   return stages.some((s) => s.status !== "complete" && (s.draws_as_it_goes === true || !fixtures.some((f) => f.stage_id === s.id)));
 }
 
@@ -922,7 +931,7 @@ export async function loadCompetitionHub(
       description: d.description ? (await renderProse(d.description)) || null : null,
       suspensions: squads.suspensions,
       ...(cameraPolicy !== undefined ? { onlinePlay: { cameraPolicy } } : {}),
-      ...(hubMoreToCome(stages, fixtures) ? { moreToCome: true as const } : {}),
+      ...(hubMoreToCome(competition, d, stages, fixtures) ? { moreToCome: true as const } : {}),
     };
     hubDivisions.push(hubDivision);
     leaderDivisions.push({

@@ -132,8 +132,8 @@ async function readPublicDivisionDetailBefore(division: PublicDivision) {
            has_rank_overrides, qualify_best_nth, qualified,
            (select x.config->'rules' from stages x where x.id = public_stages_v.id) as rules,
            (select x.config->'round_byes' from stages x where x.id = public_stages_v.id) as round_byes,
-           -- #293, mirrored after the freeze: whether the stage is a mexicano, drawn one round at a time.
-           (select x.kind = 'americano' and x.config->>'mode' = 'mexicano' from stages x where x.id = public_stages_v.id) as draws_as_it_goes,
+           -- #293, mirrored after the freeze: whether the stage draws as it goes (a mexicano or a ladder).
+           (select x.kind = 'ladder' or (x.kind = 'americano' and x.config->>'mode' = 'mexicano') from stages x where x.id = public_stages_v.id) as draws_as_it_goes,
            (select x.progression from stages x where x.id = public_stages_v.id) as progression
     from public_stages_v where division_id = ${division.id} order by seq`;
   // `table_rules`: W2d Task 9's one table-rules loader, which landed on this read after the freeze; carried likewise.
