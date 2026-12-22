@@ -8,6 +8,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { NoticeOverPad, OVER_PAD } from "@/components/v2/scorepad/v3/phone/cover-page";
 import { sidesMoved, type RefusedEntry, type ShownSides } from "@/lib/players-changed";
 
 type Report = (
@@ -148,6 +149,7 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
       <ReloadContext.Provider value={reload}>
         {notice !== null && (
           <div
+            {...{ [OVER_PAD]: "" }}
             data-testid="players-changed"
             data-lost={notice === "pad.playersChangedLost"}
             role="alert"
@@ -170,16 +172,18 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
             </button>
           </div>
         )}
-        <DraftsContext.Provider value={kept}>
-          {empty ? (
-            <section data-testid="match-gone" role="alert" className="card border-dashed p-5 max-md:p-3">
-              <h1 className="text-lg font-semibold tracking-tight text-slate-700 max-md:text-base">{msg("pad.matchGone.title")}</h1>
-              <p className="mt-1 text-sm text-slate-600">{msg("pad.matchGone.body")}</p>
-            </section>
-          ) : (
-            <Fragment key={key}>{children}</Fragment>
-          )}
-        </DraftsContext.Provider>
+        <NoticeOverPad.Provider value={notice !== null}>
+          <DraftsContext.Provider value={kept}>
+            {empty ? (
+              <section data-testid="match-gone" role="alert" className="card border-dashed p-5 max-md:p-3">
+                <h1 className="text-lg font-semibold tracking-tight text-slate-700 max-md:text-base">{msg("pad.matchGone.title")}</h1>
+                <p className="mt-1 text-sm text-slate-600">{msg("pad.matchGone.body")}</p>
+              </section>
+            ) : (
+              <Fragment key={key}>{children}</Fragment>
+            )}
+          </DraftsContext.Provider>
+        </NoticeOverPad.Provider>
       </ReloadContext.Provider>
     </ReportContext.Provider>
   );

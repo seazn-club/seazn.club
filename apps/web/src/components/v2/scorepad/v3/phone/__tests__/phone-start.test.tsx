@@ -14,7 +14,7 @@ const LONG = "Kingston upon Thames and Surbiton Wanderers"; // 43 characters
 const msg = (key: MessageKey) => (en as Record<string, string>)[key] ?? key;
 
 function startOf(over: Partial<StartWithToss> = {}): StartWithToss {
-  return { asking: false, kind: "cricket", wonBy: null, press: vi.fn(), choose: vi.fn(), cancel: vi.fn(), skip: vi.fn(), ...over };
+  return { asking: false, sending: false, kind: "cricket", wonBy: null, press: vi.fn(), choose: vi.fn(), cancel: vi.fn(), skip: vi.fn(), ...over };
 }
 function draw(over: Partial<PhoneStartProps> = {}) {
   const props: PhoneStartProps = {
@@ -58,6 +58,14 @@ describe("before the question", () => {
     page.island.rerender({ ...page.props, busy: false });
     page.island.rerender({ ...page.props, busy: true });
     expect(page.buttons().map(textOf), "refused, then a re-read").toEqual([en["score.startMatch"]]);
+  });
+
+  it("Start is disabled for as long as the hook takes no tap, not only while a write is out", () => {
+    const page = draw();
+    press(page.by("phone-start-match")[0]);
+    page.island.rerender({ ...page.props, start: startOf({ sending: true }) });
+    expect(propsOf(page.buttons()[0]!).disabled).toBe(true);
+    expect(page.buttons().map(textOf)).toEqual([en["score.starting"]]);
   });
 
   it("the focus comes back to Start after Cancel and after a refusal, and never moves by itself", () => {

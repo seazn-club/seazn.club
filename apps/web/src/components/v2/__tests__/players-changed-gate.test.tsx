@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Fragment, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { NoticeOverPad, OVER_PAD } from "@/components/v2/scorepad/v3/phone/cover-page";
 import { PhoneShell } from "@/components/v2/scorepad/v3/phone/phone-shell";
 import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
@@ -46,6 +47,8 @@ function mount(props = at()) {
     text: () => island.text(),
     dismiss: () => (propsOf(tree().find((e) => e.type === "button")!).onClick as () => void)(),
     key: () => screen().key,
+    marked: () => OVER_PAD in propsOf(notice()!),
+    sheetsKnow: () => propsOf(tree().find((e) => e.type === NoticeOverPad)!).value,
   };
 }
 
@@ -92,6 +95,16 @@ describe("the players of an open screen changed", () => {
     expect(g.says(), "dismissed is dismissed").toBeNull();
     g.report(true);
     expect(g.says(), "the next lost tap of the queue is said again").toBe(LOST);
+  });
+
+  it("marks itself as over the phone pad, and tells the sheets in there while it is up", () => {
+    const g = mount();
+    expect(g.sheetsKnow()).toBe(false);
+    g.report(true);
+    expect(g.sheetsKnow()).toBe(true);
+    expect(g.marked()).toBe(true);
+    g.dismiss();
+    expect(g.sheetsKnow()).toBe(false);
   });
 
   it("is read over the full-screen phone pad, which covers the page the notice is on", () => {

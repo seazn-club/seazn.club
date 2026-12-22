@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { badminton } from "@seazn/engine/sports/setbased";
 import { cricket } from "@seazn/engine/sports/cricket";
-import { FixtureConsole, type SideInfo } from "@/components/v2/fixture-console";
+import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, type SideInfo } from "@/components/v2/fixture-console";
 import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
 import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
@@ -28,6 +28,8 @@ const server = vi.hoisted(() => ({
   ledger: [] as { id: string; seq: number; type: string; payload: unknown; recorded_at: string; recorded_by: string | null; device_link_id: null; voids_event_id: string | null }[],
   asked: [] as string[],
   loseReads: false,
+  /** Reads never answer; they end only when their time limit aborts them. */
+  hangReads: false,
   /** Refuse the next write of this type. */
   refuse: null as string | null,
   outcome: null as unknown,
@@ -48,9 +50,10 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
   return {
     ...actual,
-    apiV1: vi.fn(async (url: string, options?: { method?: string; json?: { type: string; payload: unknown; expected_seq: number } }) => {
+    apiV1: vi.fn(async (url: string, options?: { method?: string; signal?: AbortSignal; json?: { type: string; payload: unknown; expected_seq: number } }) => {
       if (options?.method !== "POST") {
         if (server.loseReads) throw new TypeError("Failed to fetch");
+        if (server.hangReads) await new Promise((_, no) => options?.signal?.addEventListener("abort", () => no(new Error("timed out"))));
         return url.includes("/events") ? [...server.ledger] : stateNow();
       }
       const { type, payload, expected_seq } = options.json!;
@@ -132,7 +135,9 @@ beforeEach(() => {
   server.ledger = [];
   server.asked = [];
   server.loseReads = false;
+  server.hangReads = false;
   server.refuse = null;
+  vi.useRealTimers();
   server.outcome = null;
 });
 
@@ -203,7 +208,37 @@ describe("open, on a phone", () => {
     expect(page.padSlot(), "closed: still mounted, with its queue").toBe(slot);
   });
 
+  it("the toss and the Start are saved but the read after them hangs: it says it is busy, then that they are saved, and Start goes on", async () => {
+    vi.useFakeTimers();
+    view.open = true;
+    const page = open();
+    page.start()!.start.press();
+    page.answer("home");
+    server.hangReads = true;
+    page.answer("bat");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(accepted()).toEqual(["cricket.toss", "core.start"]);
+    expect(page.start()!.start.sending).toBe(true);
+    await vi.advanceTimersByTimeAsync(OPPORTUNISTIC_RESYNC_MS);
+    expect(page.start()!.start).toMatchObject({ sending: false, asking: false });
+    expect(textOf(page.start()!.notice)).toContain(en["score.savedNotRefreshed"]);
+
+    page.start()!.start.press();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(page.start()!.start.sending, "a hanging read has a limit too, and says it is busy").toBe(true);
+    await vi.advanceTimersByTimeAsync(OPPORTUNISTIC_RESYNC_MS);
+    expect(page.start()!.start.sending).toBe(false);
+    expect(textOf(page.start()!.notice)).toContain(en["device.failed"]);
+
+    server.hangReads = false;
+    page.start()!.start.press();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(accepted(), "nothing is sent twice").toEqual(["cricket.toss", "core.start"]);
+    expect(page.phone()).toMatchObject({ open: true });
+  });
+
   it("the toss is saved but the read after it is lost: the next Start reads the match first and asks nothing twice", async () => {
+    vi.useFakeTimers();
     view.open = true;
     const page = open();
     page.start()!.start.press();
@@ -211,15 +246,15 @@ describe("open, on a phone", () => {
     server.loseReads = true;
     server.refuse = "core.start";
     page.answer("bat");
-    await settle();
+    await vi.advanceTimersByTimeAsync(0);
     expect(accepted()).toEqual(["cricket.toss"]);
     page.start()!.start.press();
-    await settle();
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(page.start()!.start.asking, "nothing could be read").toBe(false);
     expect(textOf(page.start()!.notice).length, "and it says so").toBeGreaterThan(0);
     server.loseReads = false;
     page.start()!.start.press();
-    await settle();
+    await vi.advanceTimersByTimeAsync(0);
     expect(accepted()).toEqual(["cricket.toss", "core.start"]);
     expect(page.phone()).toMatchObject({ open: true });
   });

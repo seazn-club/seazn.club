@@ -37,7 +37,8 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
   const step = question?.step ?? "match";
   /** The tap on its way, so a slow network does not look like one that was missed. */
   const [answered, setAnswered] = useState<string | null>(null);
-  const sending = busy && answered !== null;
+  const waiting = busy || start.sending;
+  const sending = waiting && answered !== null;
   // A tap is over when another question is up, and when Start is back. What makes the page busy after that is not its doing.
   const [was, setWas] = useState({ step, sending });
   if (was.step !== step || was.sending !== sending) {
@@ -56,11 +57,11 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
       owesFocus.current = true;
     } else if (sending) {
       owesFocus.current = true;
-    } else if (owesFocus.current && !busy) {
+    } else if (owesFocus.current && !waiting) {
       startButton.current?.focus();
       owesFocus.current = false;
     }
-  }, [step, sending, busy]);
+  }, [step, sending, waiting]);
 
   return (
     <div className="contents" style={sportThemeStyle(sportKey)} data-sport-theme={sportThemeAttr(sportKey)}>
@@ -84,7 +85,7 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
                 ref={startButton}
                 type="button"
                 data-role="phone-start-match"
-                disabled={busy}
+                disabled={waiting}
                 onClick={() => {
                   setAnswered("start");
                   start.press();
@@ -119,7 +120,7 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
                     type="button"
                     data-role="phone-start-answer"
                     aria-pressed={chosen}
-                    disabled={busy}
+                    disabled={waiting}
                     onClick={() => {
                       setAnswered(`${step} ${chip.id}`);
                       start.choose(chip);
@@ -132,14 +133,14 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
               })}
             </div>
             <div className={FOOT_CLASS}>
-              <button type="button" data-role="phone-start-cancel" disabled={busy} onClick={start.cancel} className={FOOT_BUTTON_CLASS}>
+              <button type="button" data-role="phone-start-cancel" disabled={waiting} onClick={start.cancel} className={FOOT_BUTTON_CLASS}>
                 {msg("pad.dock.choice.cancel")}
               </button>
               {start.skip !== null && (
                 <button
                   type="button"
                   data-role="phone-start-skip"
-                  disabled={busy}
+                  disabled={waiting}
                   onClick={() => {
                     setAnswered("skip");
                     start.skip?.();

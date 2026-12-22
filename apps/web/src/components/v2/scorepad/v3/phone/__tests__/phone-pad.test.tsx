@@ -6,7 +6,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
-import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
@@ -298,6 +298,7 @@ describe("sheets", () => {
     expect(sheet).toContain('data-role="v3-activity"');
     expect(sheet).toContain('data-role="v3-recording"');
     expect(sheet).toContain("Page extra");
+    expect(sheet, "not the Close of the bar, which leaves the pad").toMatch(new RegExp(`>${en("console.phone.hideDetails")}</button>`));
     expect(allDisabled(pad.html())).toBe(true);
   });
 
@@ -495,16 +496,32 @@ describe("the host's branch", () => {
     expect(html.match(ROOT)![1]).toBe(`${today().match(ROOT)![1]} max-md:invisible`);
   });
 
-  it("closed on a phone: nothing on the screen, and the pad is still there with its entry when it opens again", async () => {
-    const { island, props, pad, html } = mountHost();
+  it("closed on a phone: nothing on the screen but a word on a tap still waiting, and the pad has its entry when it opens again", async () => {
+    const { island, props, pad, html } = mountHost({ skin: fakeSkin({ dock: () => ({ title: "Who scored?", chips: [CHIP] }) }) });
     await settle();
+    const closed = { ...props, phone: { open: false, exit: null } };
+    island.rerender(closed);
+    expect(island.tree(), "nothing waits").toHaveLength(0);
+    island.rerender(props);
     pad().onAction(PLUS_ONE.action);
     await settle();
     const line = section(html(), "phone-last");
-    island.rerender({ ...props, phone: { open: false, exit: null } });
-    expect(island.tree()).toHaveLength(0);
-    island.rerender({ ...props, phone: PHONE });
+    const status = pad().sync.label;
+    island.rerender(closed);
+    expect(island.tree().map((el) => [propsOf(el)["data-role"], textOf(el)])).toEqual([["phone-unsent", status]]);
+    expect(status, "the pad's own words").toBe(en("scorepad.queue.pending", { count: 1 }));
+    island.rerender(props);
     expect(section(html(), "phone-last")).toBe(line);
+  });
+
+  it("closed on a phone, a refused tap says why, in the pad's words", async () => {
+    const { island, props, pad } = mountHost({}, true);
+    await settle();
+    pad().onAction(PLUS_ONE.action);
+    await settle();
+    const { text } = pad().refusal!;
+    island.rerender({ ...props, phone: { open: false, exit: null } });
+    expect(island.tree().map(textOf)).toEqual([text]);
   });
 
   it("the way out carries the page's own words, and is absent when the page gives none", () => {

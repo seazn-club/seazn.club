@@ -52,14 +52,40 @@ export interface StartWithTossInput {
   /** Phone mode: a cricket Start asks the toss on any match, because the engine refuses one after the Start. */
   cricketToss?: boolean;
   /** Set while the page may be behind its own ledger: something was saved, and the read after it was lost. A press then reads the
-   *  match again before it decides what to ask, so a toss that is in is not asked for twice. Answers null when there is nothing
-   *  left to start, or nothing could be read. */
-  catchUp?: (() => Promise<{ state: unknown; seq: number } | null>) | null;
+   *  match again before it decides what to ask, so a toss that is in is not asked for twice. */
+  catchUp?: CatchUp | null;
+}
+
+export interface CatchUp {
+  /** The match as it is now, or null when there is nothing left to start. Rejects when it could not be read. */
+  read: () => Promise<{ state: unknown; seq: number } | null>;
+  /** It could not be read, and a question would be asked on an old state, so the press ends here. The page says so. */
+  failed: () => void;
+}
+
+/** A read that fails is tried again after these waits, as a Start that fails on its way is: a blip must not cost a press. */
+const READ_AGAIN_AFTER_MS = [800, 1_600, 2_400];
+/** A read that ran into its time limit has kept the scorer waiting long enough. */
+const READ_AGAIN_WITHIN_MS = 8_000;
+
+async function readInTime(read: CatchUp["read"]): ReturnType<CatchUp["read"]> {
+  const began = Date.now();
+  for (const wait of READ_AGAIN_AFTER_MS) {
+    try {
+      return await read();
+    } catch (err) {
+      if (Date.now() - began > READ_AGAIN_WITHIN_MS) throw err;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return read();
 }
 
 export interface StartWithToss {
   /** True while a toss question is on screen (and until the writes its answer started have settled). */
   asking: boolean;
+  /** True while a press or an answer is being carried out, reads included. A tap does nothing until then. */
+  sending: boolean;
   /** Which toss this Start asks: tennis's one question, cricket's two, carrom's one, or none. */
   kind: "tennis" | "cricket" | "carrom" | null;
   /** Cricket's first answer (the entrant who won the toss), null until given: the second question is then on screen. */
@@ -101,24 +127,34 @@ export function useStartWithToss(input: StartWithTossInput): StartWithToss {
     setAsking(true);
   };
   // One request at a time: the second tap of a quick double can come before the page has drawn its buttons disabled.
-  const sending = useRef(false);
+  const inFlight = useRef(false);
+  const [sending, setSending] = useState(false);
   const once = (write: () => unknown, settled: () => void = () => {}) => {
-    if (sending.current) return;
-    sending.current = true;
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
     void Promise.resolve(write()).finally(() => {
-      sending.current = false;
+      inFlight.current = false;
+      setSending(false);
       settled();
     });
   };
   return {
     asking,
+    sending,
     kind,
     wonBy,
     press: () => {
       const { catchUp } = input;
       if (catchUp) {
         return once(async () => {
-          const now = await catchUp();
+          let now: Awaited<ReturnType<CatchUp["read"]>>;
+          try {
+            now = await readInTime(catchUp.read);
+          } catch {
+            // The server refuses a second Start by itself, so one that asks nothing goes out unread, as it does without a `catchUp`.
+            return kind === null ? input.onStart() : catchUp.failed();
+          }
           if (now === null) return;
           const owed = tossKindOf({ ...input, state: now.state });
           if (owed === null) await input.onStart(now.seq);

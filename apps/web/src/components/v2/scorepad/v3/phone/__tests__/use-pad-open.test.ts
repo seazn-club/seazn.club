@@ -46,7 +46,7 @@ function openWindow(href: string, state: unknown = null) {
         entries.splice(at + 1, Infinity, { href: url, state: next });
         at += 1;
       },
-      replaceState: (next: unknown, _: string, url: string) => void (entries[at] = { href: url, state: next }),
+      replaceState: (next: unknown, _: string, url?: string) => void (entries[at] = { href: url ?? entries[at]!.href, state: next }),
       back: () => void asked.push(-1),
     },
     addEventListener: (type: string, listener: () => void) => {
@@ -75,7 +75,7 @@ function openWindow(href: string, state: unknown = null) {
 }
 function mount() {
   const island = renderIsland(Probe, {}, walk, { hydrate: true });
-  return { pad: () => propsOf(island.tree()[0]!).pad as ReturnType<typeof usePadOpen>, unmount: () => island.unmount() };
+  return { rerender: () => island.rerender({}), pad: () => propsOf(island.tree()[0]!).pad as ReturnType<typeof usePadOpen>, unmount: () => island.unmount() };
 }
 
 describe("usePadOpen", () => {
@@ -133,6 +133,21 @@ describe("usePadOpen", () => {
     expect(win.settle()).toBe(1);
     expect(win.here()).toBe(PAGE);
     page.unmount();
+  });
+
+  it("the same, and then a reload: the page's next drawing told the entry again, and kept the router's own state", () => {
+    const win = openWindow(PAGE);
+    const page = mount();
+    page.pad().openPad();
+    win.routerRefresh();
+    page.rerender();
+    expect(win.state()).toMatchObject({ __NA: true });
+    page.unmount();
+    const reloaded = mount();
+    reloaded.pad().closePad();
+    expect(win.settle(), "back over the entry, so no dead entry is left before it").toBe(1);
+    expect(win.here()).toBe(PAGE);
+    reloaded.unmount();
   });
 
   it("a pad opened by its address closes in place: the entry before it is another page", () => {

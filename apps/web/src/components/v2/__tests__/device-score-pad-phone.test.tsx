@@ -37,6 +37,8 @@ const server = vi.hoisted(() => ({
   refuse: null as { type: string; code: string } | null,
   /** Lose the next reads: the two of one re-read, or more. */
   loseReads: 0,
+  /** Lose the next writes on their way: no answer, and nothing recorded. */
+  loseWrites: 0,
   outcome: null as unknown,
 }));
 const standing = () => server.ledger.filter((e) => e.type !== "core.void" && !server.ledger.some((v) => v.voids_event_id === e.id));
@@ -63,6 +65,10 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
       if (options?.method !== "POST") return url.includes("/events") ? server.ledger.map((e) => ({ ...e, recorded_at: "2026-12-22T10:00:00.000Z" })) : stateNow();
       const { type, payload, expected_seq } = options.json!;
       server.asked.push(type);
+      if (server.loseWrites > 0) {
+        server.loseWrites -= 1;
+        throw new TypeError("Failed to fetch");
+      }
       const no = (code: string) => new actual.ApiV1Error("refused", 422, code);
       if (server.refuse?.type === type) {
         const { code } = server.refuse;
@@ -143,8 +149,10 @@ beforeEach(() => {
   server.asked = [];
   server.refuse = null;
   server.loseReads = 0;
+  server.loseWrites = 0;
   server.outcome = null;
   view.exit = null;
+  vi.useRealTimers();
 });
 
 describe("shouldMountPad", () => {
@@ -201,24 +209,48 @@ describe("before the start", () => {
   });
 
   it("the toss is in but the read after it is lost: the next Start reads the match again and asks nothing twice", async () => {
+    vi.useFakeTimers();
     const page = open();
     page.startScreen()!.start.press();
     page.answer("home");
     server.loseReads = 2;
     page.answer("bat");
-    await settle();
+    await vi.advanceTimersByTimeAsync(0);
     expect(accepted(), "saved, and this page has not seen it").toEqual(["cricket.toss"]);
     expect(page.startScreen()!.start.asking).toBe(false);
 
+    server.loseReads = Infinity;
+    page.startScreen()!.start.press();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(page.startScreen()!.start.sending, "it is still trying, and the screen can say so").toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(page.startScreen()!.start.asking, "nothing is asked on an old state").toBe(false);
+    expect(page.startScreen()!.start.sending).toBe(false);
+    expect(textOf(page.startScreen()!.notice)).toContain(en["device.failed"]);
+    expect(server.asked).toEqual(["cricket.toss"]);
+
+    // One lost read is ridden out within the same press.
     server.loseReads = 2;
     page.startScreen()!.start.press();
-    await settle();
-    expect(page.startScreen()!.start.asking, "still offline: nothing is asked on an old state").toBe(false);
-    expect(textOf(page.startScreen()!.notice)).toContain(en["device.failed"]);
-
-    page.startScreen()!.start.press();
-    await settle();
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(server.asked).toEqual(["cricket.toss", "core.start"]);
+    expect(page.pad()).toBeDefined();
+  });
+
+  it("a Start that owes no question goes out even when the match cannot be read, as it always did", async () => {
+    vi.useFakeTimers();
+    accept("cricket.toss", { wonBy: "H", elected: "bat" });
+    const page = open();
+    server.loseWrites = 4; // the first try and its three retries
+    page.startScreen()!.start.press();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(server.asked).toHaveLength(4);
+    expect(accepted()).toEqual(["cricket.toss"]);
+
+    server.loseReads = 8; // the read before the Start and its three retries
+    page.startScreen()!.start.press();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(accepted()).toEqual(["cricket.toss", "core.start"]);
     expect(page.pad()).toBeDefined();
   });
 

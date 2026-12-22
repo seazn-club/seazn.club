@@ -107,7 +107,7 @@ import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { ForfeitDialog, forfeitBaseState, forfeitDialogModel, forfeitPlayRecorded, forfeitTimeCalled, type ForfeitDialogModel, type ForfeitResult } from "@/components/v2/forfeit-dialog";
 import { lineupPairFrom } from "@/components/v2/scorepad/registry";
 import { lineupSaveRefusal } from "@/lib/lineup-late-save";
-import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
+import { StartTossQuestion, useStartWithToss, type CatchUp } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useKeptDrafts, useReportPlayersChanged } from "@/components/v2/players-changed-gate";
@@ -1038,38 +1038,44 @@ export function FixtureConsole({
     [post],
   );
 
-  // S2-7 (TN-TS-1): the toss, then the Start, at consecutive seqs (`runTossThenStart`); one refresh at the end, like
-  // "Void back to here" below. The first refusal stops it and paints its own line.
-  const tossThenStart = useCallback(
-    async (toss: { type: string; payload: Record<string, unknown> }) => {
-      try {
-        await runTossThenStart(live.last_seq, toss, async (type, payload, expectedSeq) => {
-          const r = await post(type, payload, { expectedSeq });
-          if (!r.ok && r.message !== null) setError(r.message);
-          return r.ok;
-        });
-      } finally {
-        await resync().catch(() => setBehind(true));
-        router.refresh();
-      }
-    },
-    [live.last_seq, post, resync, router],
-  );
   // The phone pad (spec 2026-12-21, section 6): a sport with a phone board is scored full screen on a phone, while the address says
   // the pad is open. Everything it adds hangs on `onPhone`, or on `sizing` until the width is known.
   const phoneMode = usePhonePad();
   const phoneSport = useMemo(() => scorePadV2 !== null && hasPhoneBoard(sport.key), [scorePadV2, sport.key]);
+  const framesSport = phoneSport && phoneMode === "phone";
   const pad = usePadOpen();
-  /** For a Start pressed while this screen is `behind`: the match as it is now, or null when it cannot be read or has started. */
-  const readAgain = async () => {
-    setError(null);
-    try {
-      const now = await resync();
+
+  // S2-7 (TN-TS-1): the toss, then the Start, at consecutive seqs (`runTossThenStart`); one refresh at the end, like
+  // "Void back to here" below. The first refusal stops it and paints its own line.
+  const tossThenStart = useCallback(
+    async (toss: { type: string; payload: Record<string, unknown> }) => {
+      let saved = false;
+      try {
+        await runTossThenStart(live.last_seq, toss, async (type, payload, expectedSeq) => {
+          const r = await post(type, payload, { expectedSeq });
+          if (!r.ok && r.message !== null) setError(r.message);
+          saved ||= r.ok;
+          return r.ok;
+        });
+      } finally {
+        // In the phone frame this read is all that can take the scorer on to the pad, so it may not hang, and a lost one is said.
+        await resync(framesSport ? { timeoutMs: OPPORTUNISTIC_RESYNC_MS } : undefined).catch(() => {
+          setBehind(true);
+          if (framesSport && saved) setSavedNotRefreshed(true);
+        });
+        router.refresh();
+      }
+    },
+    [live.last_seq, post, resync, router, framesSport],
+  );
+  /** For a Start pressed on the phone frame while this screen is `behind`. */
+  const readAgain: CatchUp = {
+    read: async () => {
+      setError(null);
+      const now = await resync({ timeoutMs: OPPORTUNISTIC_RESYNC_MS });
       return now === null || now.status !== "scheduled" ? null : { state: now.state, seq: now.last_seq };
-    } catch {
-      setError(msg("device.failed"));
-      return null;
-    }
+    },
+    failed: () => setError(msg("device.failed")),
   };
   const start = useStartWithToss({
     sportKey: sport.key,
@@ -1081,8 +1087,8 @@ export function FixtureConsole({
     },
     onTossThenStart: tossThenStart,
     // The engine refuses a toss after the Start, and on a phone the pad with the Toss tile only comes after it.
-    cricketToss: phoneSport && phoneMode === "phone",
-    catchUp: behind && phoneSport && phoneMode === "phone" ? readAgain : null,
+    cricketToss: framesSport,
+    catchUp: behind && framesSport ? readAgain : null,
   });
 
   // Owner ruling 2026-12-22: in a division nobody has started, Start match asks the division's own Start confirmation first, and
@@ -2282,7 +2288,7 @@ export function FixtureConsole({
           className={`card p-5 max-md:order-1 max-md:p-3${consoleScoringEmpty ? (sizing ? " md:hidden" : " hidden") : consoleScoringEmptyOnPhone ? " max-md:hidden" : ""}${onPhone ? " outline-none" : ""}`}
           data-role="console-scoring"
           {...(onPhone ? { ref: scoringRef, tabIndex: -1 } : {})}
-          {...(inFrame ? { role: "dialog", "aria-modal": true, "aria-label": msg("score.scoring") } : {})}
+          {...(inFrame ? { role: "dialog", "aria-label": msg("score.scoring") } : {})}
         >
           {!onPhone && <div className={`mb-3 flex flex-wrap items-center justify-between gap-2${started || sizing ? " max-md:hidden" : ""}`}>
             <h2 className="text-sm font-semibold text-slate-700 max-md:hidden">{msg("score.scoring")}</h2>
@@ -2344,6 +2350,10 @@ export function FixtureConsole({
                 ) : error !== null ? (
                   <p role="alert" className="break-words rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
                     {error}
+                  </p>
+                ) : savedNotRefreshed ? (
+                  <p role="status" className="break-words rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-800">
+                    {msg("score.savedNotRefreshed")}
                   </p>
                 ) : null
               }

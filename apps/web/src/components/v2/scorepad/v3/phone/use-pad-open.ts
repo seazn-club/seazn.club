@@ -6,12 +6,12 @@
 //
 // The history calls are the browser's own. Next's router follows them ("Native History API" in its docs) and asks the server for
 // nothing. They tell no listener of ours, so this file tells its readers itself.
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 const PARAM = "pad";
 const OPEN = "open";
 /** Put on the history entry that opening pushes: the entry before it is this page with the pad closed, so closing may go back. An
- *  entry without it was reached by its address, and what is before it is another page. The browser keeps it over a reload. */
+ *  entry without it was reached by its address, and what is before it is another page. A reload keeps what the entry holds. */
 const PUSHED = "seaznPadPushed";
 
 /** The same address with the pad open or closed. The other parameters and the hash stay. */
@@ -74,5 +74,11 @@ function closePad(): void {
 
 export function usePadOpen(): { open: boolean; openPad: () => void; closePad: () => void } {
   const open = useSyncExternalStore(subscribe, isOpen, closedOnServer);
+  // Every Start is followed by a refresh, and a refresh draws the page again: the entry is told again here, for a reload to find.
+  // Not when the page goes: what `pagehide` writes to the entry is lost in Chromium, and iOS sends no `beforeunload`. Added to what
+  // the entry holds, because without the router's own part the router could not come back to it.
+  useEffect(() => {
+    if (pushedHere && isOpen() && !entryIsPushed()) window.history.replaceState({ ...window.history.state, [PUSHED]: true }, "");
+  });
   return { open, openPad, closePad };
 }

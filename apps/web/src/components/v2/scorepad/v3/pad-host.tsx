@@ -3429,9 +3429,16 @@ export function PadHostV3(props: PadHostV3Props) {
   );
 
   if (phone !== undefined && phoneMode === "phone") {
-    // Closed: nothing on the screen, but this component stays, and the queue with it.
-    if (!phone.open) return null;
     const refusal = rejectionMsg ?? dispatchRefusal;
+    // Closed: this component stays, and the queue with it. The page has no other word on a tap that is still here, or was refused.
+    if (!phone.open) {
+      const unsent = refusal ?? (pipeline.queueDepth > 0 ? queueLabel : null);
+      return unsent === null ? null : (
+        <p data-role="phone-unsent" role="status" className="mt-3 break-words rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {unsent}
+        </p>
+      );
+    }
     const dismissRefusal = () => {
       pipeline.dismissRejection();
       setDispatchRefusal(null);

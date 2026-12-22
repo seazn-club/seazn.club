@@ -5,10 +5,11 @@
 //
 // The bar belongs to the scoreboard, not to the controls: it takes the sport's board colours (`--sport-*`, set by an ancestor) and
 // runs into the board below it.
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { useWakeLock } from "@/components/public-site/match-room/use-wake-lock";
+import { coverPage } from "./cover-page";
 
 /** What a page gives the pad to run it full screen on a phone. `exit` is null where there is nowhere to go back to. */
 export interface PhoneHostProps {
@@ -48,12 +49,16 @@ export function PhoneShell({
   children: ReactNode;
 }): ReactNode {
   const msg = useMsg();
+  const frame = useRef<HTMLDivElement>(null);
   usePageScrollLock();
+  // Given back by the cleanup, so also when the pad crashes: React takes the frame away, and this with it.
+  useEffect(() => (frame.current === null ? undefined : coverPage(frame.current)), []);
   useWakeLock(true);
   return (
     // `top-0 h-dvh`, not `inset-0`: a fixed `inset-0` box is as tall as the screen with the browser's bars hidden, so the keys at
     // the bottom would sit under them (globals.css, the note at `.modal-overlay`). `touch-manipulation`: quick taps must not zoom.
     <div
+      ref={frame}
       data-role="phone-pad"
       className="fixed inset-x-0 top-0 z-50 flex h-dvh touch-manipulation select-none flex-col overflow-hidden bg-[var(--background)]"
     >

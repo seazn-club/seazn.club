@@ -4,8 +4,9 @@
 //
 // Tapping outside and Escape dismiss it, and dismissing records nothing. `onDismiss: null` is a question that must be answered, or
 // cancelled from its own button. Its title is then read out and not drawn, because those questions draw their own.
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FOCUSABLE_SELECTOR, nextTrapFocus } from "@/components/modal";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { FOCUSABLE_SELECTOR } from "@/components/modal";
+import { NoticeOverPad, OVER_PAD, sheetTabTarget } from "./cover-page";
 
 export function PhoneSheet({
   title,
@@ -20,6 +21,7 @@ export function PhoneSheet({
   children: ReactNode;
 }): ReactNode {
   const hasNotice = notice !== null;
+  const noticeOverPad = useContext(NoticeOverPad);
   const sheetRef = useRef<HTMLDivElement>(null);
   const onDismissRef = useRef(onDismiss);
   useEffect(() => {
@@ -46,10 +48,10 @@ export function PhoneSheet({
         return;
       }
       if (event.key !== "Tab") return;
-      const stops = Array.from(sheet.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-      const active = document.activeElement as HTMLElement | null;
-      const onAStop = active !== null && active !== sheet && sheet.contains(active);
-      const target = onAStop ? nextTrapFocus(stops, active, event.shiftKey) : (event.shiftKey ? stops.at(-1) : stops[0]) ?? sheet;
+      const stopsIn = (at: Element) => Array.from(at.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      const over = Array.from(document.querySelectorAll(`[${OVER_PAD}]`)).flatMap(stopsIn);
+      const inside = stopsIn(sheet);
+      const target = over.length + inside.length === 0 ? sheet : sheetTabTarget(over, inside, document.activeElement as HTMLElement | null, event.shiftKey);
       if (target === null) return;
       event.preventDefault();
       target.focus();
@@ -68,7 +70,7 @@ export function PhoneSheet({
         ref={sheetRef}
         data-role="phone-sheet"
         role="dialog"
-        aria-modal="true"
+        aria-modal={noticeOverPad ? undefined : true}
         aria-label={title}
         tabIndex={-1}
         // `starting:` slides it in and leaves no transform behind. One that stayed would become the frame of anything `fixed` inside.

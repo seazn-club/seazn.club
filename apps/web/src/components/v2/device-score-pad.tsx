@@ -40,7 +40,7 @@ import { TimeCallControl } from "@/components/v2/time-call-control";
 import { timeCallOffer, type TimeCallOffer } from "@/lib/time-call-offer";
 import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { RulesChangedBanner } from "@/components/v2/scorepad/v3/rules-changed-banner";
-import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
+import { StartTossQuestion, useStartWithToss, type CatchUp } from "@/components/v2/scorepad/v3/start-match-control";
 import { isVoidableEventType } from "@/components/v2/scorepad/v3/activity";
 import { ownEntriesKey, useRememberedEntries } from "@/components/v2/scorepad/v3/phone/own-entries";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
@@ -356,20 +356,21 @@ export function DeviceScorePad({
    *  BOUNDED (G1): the only clear of `padSyncing` is this `finally`, and the
    *  tab-return listener below now fires this too. See
    *  `OPPORTUNISTIC_RESYNC_MS`. */
-  const refresh = useCallback(() => {
+  const boundedRead = useCallback(() => {
     setPadSyncing(true);
     return resync({ timeoutMs: OPPORTUNISTIC_RESYNC_MS })
-      .then(
-        (read) => read,
-        (err: unknown) => {
-          if (err instanceof ApiV1Error && DEAD_CODES.has(err.code)) setDead(err.code);
-          // Fix round 4 (item 7): a mexicano's redraw gave the court a new match, and this link went with it.
-          else if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: false });
-          return null;
-        },
-      )
+      .catch((err: unknown) => {
+        const code = err instanceof ApiV1Error ? err.code : null;
+        if (code !== null && DEAD_CODES.has(code)) setDead(code);
+        // Fix round 4 (item 7): a mexicano's redraw gave the court a new match, and this link went with it.
+        else if (code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: false });
+        // Null: the page has moved on to a screen that says it. Reading again would not change that.
+        else throw err;
+        return null;
+      })
       .finally(() => setPadSyncing(false));
   }, [resync, reportPlayersChanged]);
+  const refresh = useCallback(() => boundedRead().catch(() => null), [boundedRead]);
   const handlePadEvents = useCallback(() => void refresh(), [refresh]);
 
   /** Quick match plan 4, FR3 (T5 finding 1): the Not played screen's own re-read — its clock's tick, "Check again" and
@@ -636,11 +637,14 @@ export function DeviceScorePad({
   const phoneMode = usePhonePad();
   const phoneSport = useMemo(() => scorePadV2 !== null && hasPhoneBoard(sport.key), [scorePadV2, sport.key]);
   const rememberedHere = useRememberedEntries(phoneSport && scorePadV2 !== null ? ownEntriesKey(fixture.id, scorePadV2.identity) : null);
-  /** For a Start pressed while this screen is `behind`: the match as it is now, or null when it cannot be read or has started. */
-  const readAgain = async () => {
-    const read = await refresh();
-    setError(read === null ? msg("device.failed") : null);
-    return read === null || read.state.status !== "scheduled" ? null : { state: read.state.state, seq: read.state.last_seq };
+  /** For a Start pressed on the phone frame while this screen is `behind`. */
+  const readAgain: CatchUp = {
+    read: async () => {
+      setError(null);
+      const read = await boundedRead();
+      return read === null || read.state.status !== "scheduled" ? null : { state: read.state.state, seq: read.state.last_seq };
+    },
+    failed: () => setError(msg("device.failed")),
   };
   // S2-7 (TN-TS-1): a tennis Start asks "Who serves first?" and sends the toss first (`runTossThenStart`). A quick match's
   // cricket Start asks the toss too (decision log 2026-11-13; skins/cricket-start-toss.ts says why at Start), and a quick
@@ -652,7 +656,7 @@ export function DeviceScorePad({
     onTossThenStart: (toss) => runTossThenStart(live.last_seq, toss, send),
     // Phone mode asks the toss on any cricket link, where it can be skipped (spec 2026-12-21, section 7).
     cricketToss: phoneSport && phoneMode === "phone",
-    catchUp: behind ? readAgain : null,
+    catchUp: behind && phoneSport && phoneMode === "phone" ? readAgain : null,
     quickMatchToss: quickMatch,
   });
 

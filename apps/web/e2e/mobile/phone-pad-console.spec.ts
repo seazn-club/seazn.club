@@ -9,7 +9,7 @@ import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 // Cricket: the only sport with a phone board today.
 
 const MD = 768;
-/** A tap is held on the phone for `HOLD_MS`, then sent. The rest is the request and the page's own reading. */
+/** The longest a tap may take: a sport may hold one for `HOLD_MS`, and the rest is the request and the page's own reading. */
 const LANDS_MS = HOLD_MS + 20_000;
 
 interface Entry {
@@ -38,6 +38,28 @@ async function scrolls(page: Page): Promise<boolean> {
   const moved = (await page.evaluate(() => window.scrollY)) > 0;
   await page.evaluate(() => window.scrollTo(0, 0));
   return moved;
+}
+
+/** Where 40 presses of Tab go, and the few more that end on a control: how many different controls of the pad they reached, and what
+ *  outside it. Ending outside the document would leave the next click to bring the focus back to the window, and the page then reads
+ *  the match again, with Start disabled between the press and the release. */
+async function tabs(page: Page): Promise<{ controls: number; outside: string[] }> {
+  const inside = new Set<string>();
+  const outside: string[] = [];
+  for (let press = 0, onAControl = false; press < 40 || (!onAControl && press < 50); press++) {
+    await page.keyboard.press("Tab");
+    const at = await page.evaluate(() => {
+      const active = document.activeElement;
+      // The body: Tab has gone past the last control, and comes round to the first one again.
+      if (active === null || active === document.body) return null;
+      const name = `${active.tagName} ${active.getAttribute("data-key") ?? ""} ${active.textContent?.slice(0, 40)}`;
+      return { inPad: active.closest('[data-role="phone-pad"]') !== null, name };
+    });
+    onAControl = at !== null;
+    if (at?.inPad) inside.add(at.name);
+    else if (at !== null) outside.push(at.name);
+  }
+  return { controls: inside.size, outside };
 }
 
 async function openFixture(page: Page, request: APIRequestContext, label: string): Promise<string> {
@@ -88,16 +110,27 @@ test("open, start, score, Back: the page is back with the ball in it; a reload k
   await startMatch(page);
   expect((await ledger(request, fixtureId)).map((e) => e.type)).toEqual(["cricket.toss", "core.start"]);
 
-  // Back while the tap is still held on the phone: it is neither lost nor sent twice.
+  // Back while the tap is still on the phone: it is neither lost nor sent twice. Cricket sends a ball at once, so it is the network
+  // that keeps this one.
+  let letGo = () => {};
+  const slow = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route(/\/events$/, async (route) => {
+    if (route.request().method() === "POST") await slow;
+    await route.continue();
+  });
   await key(page, "run1").click();
   expect(await scrolls(page), "the page behind stays where it is").toBe(false);
+  expect(await balls(request, fixtureId), "premise: the tap is still on the phone").toEqual([]);
   await page.goBack();
   await expect(frame(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/pad=open/);
   await expect(door(page)).toHaveText("Score");
-  expect(await scrolls(page), "the page scrolls again").toBe(true);
+  await expect(page.locator('[data-role="phone-unsent"]'), "the page says that a tap waits").toHaveText("1 queued");
+  letGo();
   await expect.poll(() => balls(request, fixtureId), { timeout: LANDS_MS }).toEqual([1]);
   await expect(page.locator('[data-role="phone-pad-score"]')).toContainText("1/0", { timeout: 20_000 });
+  expect(await scrolls(page), "the page scrolls again").toBe(true);
+  await expect(page.locator('[data-role="phone-unsent"]')).toHaveCount(0);
   await expectNoHorizontalScroll(page);
 
   // Forward opens it again, and so does a reload.
@@ -111,12 +144,59 @@ test("open, start, score, Back: the page is back with the ball in it; a reload k
   await expect.poll(async () => (await ledger(request, fixtureId)).filter((e) => e.type === "core.void").length, { timeout: LANDS_MS }).toBe(1);
   const all = await ledger(request, fixtureId);
   expect(all.find((e) => e.type === "core.void")!.payload.event_id).toBe(all.find((e) => e.type === "cricket.ball")!.id);
+  expect(await balls(request, fixtureId), "the ball was sent once, and a void leaves it in the ledger").toEqual([1]);
 
   // The button closes it like Back does, and the page under it is still this one.
   await frame(page).locator('[data-role="phone-exit"]').click();
   await expect(frame(page)).toHaveCount(0);
   await expect(door(page)).toBeVisible();
   await expect(page).toHaveURL(/\/f\/\d+$/);
+});
+
+test("the keyboard stays in the open pad; after a Start and a reload, closing leaves no dead entry in the history", async ({ page, request }) => {
+  test.setTimeout(150_000);
+  await page.goto("/dashboard", { waitUntil: "load" });
+  const before = page.url();
+  await openFixture(page, request, "keys");
+  const inert = () => page.locator("[inert]").count();
+  const inertOnThePage = await inert();
+
+  await door(page).click();
+  await expect(frame(page)).toBeVisible();
+  const start = await tabs(page);
+  expect(start.outside).toEqual([]);
+  expect(start.controls, "rig: Tab went round something").toBeGreaterThan(1);
+  await startMatch(page);
+  const pad = await tabs(page);
+  expect(pad.outside).toEqual([]);
+  expect(pad.controls).toBeGreaterThan(5);
+
+  await page.reload({ waitUntil: "load" });
+  await expect(key(page, "run1")).toBeVisible({ timeout: 30_000 });
+  await frame(page).locator('[data-role="phone-exit"]').click();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(door(page)).toBeFocused();
+  expect(await inert(), "the page has its keyboard back").toBe(inertOnThePage);
+  await page.goBack();
+  await expect.poll(() => page.url(), { message: "one Back leaves the match" }).toBe(before);
+});
+
+test("the keyboard stays in the pad of a courtside link too", async ({ page, request, browser }) => {
+  const fixtureId = await openFixture(page, request, "link");
+  const link = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${fixtureId}/device-links`, "POST", { label: "Court 1" });
+  // Signed out: the link is all a scorer has.
+  const phone = await browser.newContext({ viewport: projectViewport()!, storageState: { cookies: [], origins: [] } });
+  try {
+    const courtside = await phone.newPage();
+    await courtside.goto(`/score/${link.data!.secret}`, { waitUntil: "load" });
+    await expect(frame(courtside)).toBeVisible({ timeout: 30_000 });
+    await startMatch(courtside);
+    const pad = await tabs(courtside);
+    expect(pad.outside).toEqual([]);
+    expect(pad.controls).toBeGreaterThan(5);
+  } finally {
+    await phone.close();
+  }
 });
 
 test("a ball tapped with no network, and a reload once it is back: the ledger holds it once", async ({ page, request, context }) => {

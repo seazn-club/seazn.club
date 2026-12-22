@@ -187,9 +187,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     setMenuOpen(false);
     props.onOpenSheet(MORE_SHEET_KEY);
   };
-  const closeButton = (onClose: () => void) => (
+  const closeButton = (onClose: () => void, label = "pad.recording.close") => (
     <button type="button" onClick={onClose} className={`${ROW_BUTTON_CLASS} border-dashed border-slate-300 text-slate-600`}>
-      {t("pad.recording.close")}
+      {t(label)}
     </button>
   );
 
@@ -252,7 +252,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
             {props.activity(amend)}
             <div data-role="v3-recording">{props.recording}</div>
             {props.menu}
-            {closeButton(close)}
+            {/* The bar above stays in reach, and its Close may leave the pad. */}
+            {closeButton(close, "console.phone.hideDetails")}
           </div>
         ),
       };
