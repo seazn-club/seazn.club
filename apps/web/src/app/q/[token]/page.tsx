@@ -116,7 +116,7 @@ export default async function QuickMatchHomePage({
     return (
       <>
         <HtmlLang lang={locale} />
-        <QuickMatchDead locale={locale} t={copy.t} />
+        <QuickMatchDead locale={locale} t={copy.t} invite />
       </>
     );
   }

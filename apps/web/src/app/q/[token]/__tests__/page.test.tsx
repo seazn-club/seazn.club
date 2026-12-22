@@ -49,6 +49,7 @@ import * as saveFormModule from "@/components/quick-match/save-form";
 import {
   buildHomeView,
   homeFlash,
+  QuickMatchDead,
   QuickMatchHomeShapeError,
   QuickMatchHomeView,
   type AddMatchView,
@@ -62,11 +63,15 @@ import { QuickMatchRowMenu } from "@/components/quick-match/row-menu";
 import { QuickMatchShare } from "@/components/quick-match/share";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
 import enPublic from "@/dictionaries/en/public.json";
 import { builtinModules } from "@seazn/engine/sports";
 import type { StandingsRow } from "@seazn/engine/competition";
-import type { Dict } from "@/lib/i18n-constants";
+import { LOCALES, type Dict } from "@/lib/i18n-constants";
+import { cleanUtm } from "@/lib/utm";
+import { parseStartPrefill } from "@/app/[lang]/(marketing)/start/prefill";
 import { withTenant } from "@/lib/db";
 import { QUICK_MATCH_ERRORS, QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
@@ -967,6 +972,81 @@ describe("the empty case: a quick match with no match left", () => {
       expect(byTestId(tree, "qm-match").map((r) => r.props["data-fixture-id"])).toEqual(["f-3", "f-6", "f-2", "f-5", "f-1", "f-4"]);
       expect(byTestId(tree, "qm-match").map((r) => words(oneByTestId(r, "qm-match-no"))), "D12's numbers follow the match").toEqual(["3", "6", "2", "5", "1", "4"]);
     });
+
+    // Owner 2026-12-22: the way from a quick match to /start, on this page always. A quiet row while a match is left to
+    // score, a clear button once none is. The League + Knockout's states are page-league-knockout.test.tsx's.
+    describe("the invitation to /start", () => {
+      const inviteOf = (tree: ReactNode) => {
+        const box = oneByTestId(tree, "qm-invite");
+        const start = oneByTestId(box, "qm-invite-start");
+        return { state: box.props["data-state"], words: words(box), start: words(start), href: String(start.props.href) };
+      };
+      const won = { standings: leaderTable };
+
+      it("is the quiet row while a match is left to score, and the button once every match is played or Not played", async () => {
+        const cases: [string, QuickMatchHome, "playing" | "finished"][] = [
+          ["one single match, still to play", homeWith([fx("f-1", 1)], { played: 0, notPlayed: 0, finished: false }), "playing"],
+          ["the same match, played", homeWith([settled("f-1", 1)], { played: 1, notPlayed: 0, finished: true }, won), "finished"],
+          ["a league with one match left", homeWith([settled("f-1", 1), settled("f-2", 2), fx("f-3", 3)], { played: 2, notPlayed: 0, finished: false }), "playing"],
+          ["the league finished, a match of it Not played", homeWith([settled("f-1", 1), settled("f-2", 2), skipped("f-3", 3)], { played: 2, notPlayed: 1, finished: true }, won), "finished"],
+          ["nothing played, nothing left", homeWith([skipped("f-1", 1)], { played: 0, notPlayed: 1, finished: true }), "finished"],
+        ];
+        for (const [name, home, state] of cases) {
+          const invite = inviteOf((await renderView(home)).tree);
+          expect(invite.state, name).toBe(state);
+          expect(invite.href, name).toBe(
+            `/en/start?sport=badminton&utm_source=quick-match&utm_medium=home-${state}&utm_campaign=plg`,
+          );
+        }
+        expect(cases).toHaveLength(5);
+      });
+
+      it("speaks each language, and its address opens /start there, on the match's sport, with its campaign", async () => {
+        const uis = { en, es, fr, nl };
+        let checked = 0;
+        for (const lang of LOCALES) {
+          const ui = uis[lang];
+          const copy: QuickMatchCopy = { ...enCopy(), locale: lang, t: (k, v) => tRuntime(ui, k, v), plural: (k, n, v) => pluralRuntime(ui, k, n, lang, v) };
+          for (const [home, state, line] of [
+            [homeWith([fx("f-1", 1)], { played: 0, notPlayed: 0, finished: false }), "playing", ui["quickMatch.invite.short"]],
+            [homeWith([settled("f-1", 1)], { played: 1, notPlayed: 0, finished: true }, won), "finished", ui["quickMatch.invite.body"]],
+          ] as const) {
+            const invite = inviteOf(await expand(<QuickMatchHomeView home={home} copy={copy} slots={stubSlots()} />));
+            expect(invite.words, `${lang} ${state}`).toBe(`${ui["quickMatch.invite.title"]}${line}${ui["quickMatch.invite.start"]}`);
+            if (lang !== "en") expect(line, `${lang} ${state} is translated`).not.toBe(en[state === "playing" ? "quickMatch.invite.short" : "quickMatch.invite.body"]);
+            // Read as /start reads it: its own parser for the sport, the campaign reader for the tags.
+            const url = new URL(invite.href, "https://seazn.test");
+            const query = Object.fromEntries(url.searchParams);
+            expect(url.pathname, lang).toBe(`/${lang}/start`);
+            expect(parseStartPrefill(query, "2026-12-22").sportKey, lang).toBe("badminton");
+            expect(cleanUtm(query), lang).toEqual({ utm_source: "quick-match", utm_medium: `home-${state}`, utm_campaign: "plg" });
+            checked++;
+          }
+        }
+        expect(checked).toBe(LOCALES.length * 2);
+      });
+
+      it("comes last in the actions: under Save and its deletion line, or under Saved", async () => {
+        const at = new Date("2026-11-19T10:00:00.000Z");
+        const home = homeWith([fx("f-1", 1)], { played: 0, notPlayed: 0, finished: false });
+        const slots = { ...stubSlots(), save: <form data-testid="slot-save" /> };
+        const orderOf = async (row: Partial<QuickMatchHome["row"]>, viewerId: string | null) =>
+          all(
+            oneByTestId(await expand(<QuickMatchHomeView home={{ ...home, row: { ...home.row, ...row } }} copy={enCopy()} slots={slots} viewerId={viewerId} />), "qm-actions"),
+            (el) => ["slot-share", "slot-save", "qm-saved", "qm-invite"].includes(String(el.props["data-testid"])) || el.type === QuickMatchDeletionLine,
+          ).map((el) => (el.type === QuickMatchDeletionLine ? "deletion-line" : el.props["data-testid"]));
+        expect(await orderOf({ expiresAt: at, savedByUserId: null }, null)).toEqual(["slot-share", "slot-save", "deletion-line", "qm-invite"]);
+        expect(await orderOf({ expiresAt: null, savedByUserId: "u-1" }, "u-1")).toEqual(["slot-share", "qm-saved", "qm-invite"]);
+      });
+
+      it("a dead link has nothing left to score either: the button, with no sport to name", async () => {
+        const tree = await expand(<QuickMatchDead locale="fr" t={(k, v) => tRuntime(fr, k, v)} invite />);
+        const invite = inviteOf(oneByTestId(tree, "qm-dead-link"));
+        expect(invite.state).toBe("finished");
+        expect(invite.start).toBe(fr["quickMatch.invite.start"]);
+        expect(invite.href).toBe("/fr/start?utm_source=quick-match&utm_medium=home-finished&utm_campaign=plg");
+      });
+    });
   });
 });
 
@@ -1059,6 +1139,7 @@ describe.skipIf(!HAS_DB)("the quick match home page", () => {
       const start = oneByTestId(screen, "qm-dead-start");
       expect(start.props.href, why).toBe("/en/play");
       expect(words(start)).toBe(en_("quickMatch.dead.startNew"));
+      expect(oneByTestId(screen, "qm-invite").props["data-state"], why).toBe("finished");
       expect(html, why).not.toContain("scan-dead-link");
       expect(byTestId(tree, "qm-home"), why).toHaveLength(0);
       expectBannerOutsideMain(tree);

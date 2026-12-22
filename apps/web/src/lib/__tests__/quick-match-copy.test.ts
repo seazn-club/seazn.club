@@ -233,6 +233,11 @@ const UI_KEYS = [
   "quickMatch.flash.tieChanged",
   "quickMatch.flash.pickInvalid",
   "quickMatch.flash.leagueComplete",
+  // The invitation to /start (owner 2026-12-22): one title over the quiet row's line or the finished home's, one link.
+  "quickMatch.invite.title",
+  "quickMatch.invite.short",
+  "quickMatch.invite.body",
+  "quickMatch.invite.start",
 ] as const;
 
 /** Every `quickMatch.*` key of one file in one locale, sorted. */

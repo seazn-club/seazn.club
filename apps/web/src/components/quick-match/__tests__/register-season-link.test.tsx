@@ -186,12 +186,23 @@ describe("the door's href: /start with the sport, or plain /start", () => {
     expect(checked, "locale x sport checked").toBe(LOCALES.length * OFFERED_KEYS.length);
   });
 
+  it("a quick match surface names itself: the campaign after the sport, or alone when /start takes no sport from it", () => {
+    const from = ["setup", "home-playing", "home-finished"] as const;
+    for (const medium of from) {
+      const tags = `utm_source=quick-match&utm_medium=${medium}&utm_campaign=plg`;
+      expect(startHrefForSport("nl", "tennis", medium)).toBe(`/nl/start?sport=tennis&${tags}`);
+      expect(startHrefForSport("nl", null, medium)).toBe(`/nl/start?${tags}`);
+      expect(arrival(startHrefForSport("nl", "tennis", medium)).sport, `${medium}: /start still opens on it`).toBe("tennis");
+    }
+    expect(from).toHaveLength(3);
+  });
+
   it("renders a quiet 44px link with the words it is given", () => {
     const html = renderToStaticMarkup(<RegisterSeasonLink lang="es" sportKey="football" label={words("es")} />);
     const a = html.match(/<a\b[^>]*>/)?.[0];
     expect(a, "one link").toBeDefined();
     expect(html.match(/<a\b/g)).toHaveLength(1);
-    expect(a).toContain('href="/es/start?sport=football"');
+    expect(a).toContain('href="/es/start?sport=football&amp;utm_source=quick-match&amp;utm_medium=setup&amp;utm_campaign=plg"');
     expect(a).toContain('data-testid="qm-register-season"');
     expect(a).toMatch(/\bclass="[^"]*\bmin-h-11\b/);
     expect(html).toContain(`>${words("es")}</a>`);

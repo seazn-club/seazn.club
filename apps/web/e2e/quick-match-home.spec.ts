@@ -334,6 +334,7 @@ test("home (Task 5): an unknown link is the dead screen at 320, 768 and 1280, an
   await atEachWidth(page, async (width) => {
     await expect(page.getByTestId("qm-dead-title"), `${width}`).toHaveText("This link has ended or doesn't exist");
     await expect(page.getByTestId("qm-dead-start"), `${width}`).toHaveAttribute("href", "/en/play");
+    await expectTappable(page.getByTestId("qm-invite-start"), `${width}: Set up an event`);
     await expect(page.getByTestId("qm-home"), `${width}`).toHaveCount(0);
   });
 });
@@ -926,6 +927,54 @@ test("No play: a league of 2, its only match skipped (the sheet warns it is the 
   await page.getByTestId("qm-no-play-start").click();
   await expect(page).toHaveURL(/\/en\/play$/);
   await expect(form(page)).toBeVisible();
+});
+
+// Owner 2026-12-22: the way from a quick match to /start, last in the actions. What only a browser shows: the quiet row's
+// words and link never meeting, in every language (French and Dutch are the longest), and both looks as 44px targets. Which
+// look a home gets, and its address, are the page test's (app/q/[token]/__tests__/page.test.tsx) and the walkthrough's.
+test("The invitation to /start, in every language at 320, 768 and 1280: a quiet row while the match is left to score, the button once it is not", async ({ guest: page }) => {
+  // Two looks in four languages, each a reload; the widths after it only resize. Then the create and the skip.
+  test.setTimeout(10 * 20_000);
+  await createThroughSetup(page, [LONG, "Priya & Tom"]);
+  const speak = async (lang: string) => {
+    await page.context().addCookies([{ name: "seazn_locale", value: lang, url: new URL(page.url()).origin }]);
+    await page.reload();
+    return readDict(`../src/dictionaries/${lang}/ui.json`);
+  };
+  const LANGS = ["en", "fr", "es", "nl"] as const;
+  let checked = 0;
+  const everyLanguage = async (state: "playing" | "finished", check: (dict: Dict, what: string) => Promise<void>) => {
+    for (const lang of LANGS) {
+      const dict = await speak(lang);
+      await atEachWidth(
+        page,
+        async (width) => {
+          const what = `${lang} ${width} ${state}`;
+          const invite = page.getByTestId("qm-invite");
+          await expect(invite, what).toHaveAttribute("data-state", state);
+          await expect(invite, what).toContainText(dict["quickMatch.invite.title"]!);
+          await expect(invite.getByTestId("qm-invite-start"), what).toHaveText(dict["quickMatch.invite.start"]!);
+          await expectTappable(invite.getByTestId("qm-invite-start"), what);
+          await check(dict, what);
+          checked++;
+        },
+        { reload: false },
+      );
+    }
+  };
+
+  await everyLanguage("playing", async (dict, what) => {
+    const words = (await page.getByTestId("qm-invite").getByText(dict["quickMatch.invite.short"]!, { exact: true }).boundingBox())!;
+    const link = (await page.getByTestId("qm-invite-start").boundingBox())!;
+    expect(link.x >= words.x + words.width || link.y >= words.y + words.height, `${what}: the link is beside the words or under them`).toBe(true);
+  });
+
+  await speak("en");
+  await skipThroughSheet(page, (await nextMatch(page)).row, en("quickMatch.skip.bodyLast"), "the only match");
+  await everyLanguage("finished", async (dict, what) => {
+    await expect(page.getByTestId("qm-invite"), what).toContainText(dict["quickMatch.invite.body"]!);
+  });
+  expect(checked, "looks x languages x widths").toBe(2 * LANGS.length * WIDTHS.length);
 });
 
 /** A second guest's own browser: the same link, another phone. */

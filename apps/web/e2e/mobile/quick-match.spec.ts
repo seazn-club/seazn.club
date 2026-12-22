@@ -940,7 +940,10 @@ test("start wizard: every step holds at this width with Planning open, and /play
     const door = page.getByTestId("qm-register-season");
     await expect(door).toHaveText(qmMk("quickMatch.setup.registerSeason"));
     await form.getByText(qmUi("sport.tennis"), { exact: true }).click();
-    await expect(door, "the door follows the chip").toHaveAttribute("href", "/en/start?sport=tennis");
+    await expect(door, "the door follows the chip").toHaveAttribute(
+      "href",
+      "/en/start?sport=tennis&utm_source=quick-match&utm_medium=setup&utm_campaign=plg",
+    );
     await hitFloor(door, "Or register to start a season", 44);
     // At its resting place: the door at the screen's foot, where a docked Start bar would cover it if it sat inside the bar.
     const atFoot = await door.evaluate((el) => {
