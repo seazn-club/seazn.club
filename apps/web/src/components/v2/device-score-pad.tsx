@@ -238,6 +238,9 @@ export function DeviceScorePad({
    *  bounded (it never voids the wrong event) but an unearned error where a
    *  clean undo was expected. Found in review (S13 follow-ups). */
   const [padSyncing, setPadSyncing] = useState(false);
+  /** Something this screen sent is, or may be, in the ledger without having been read back. The next read that lands clears it. */
+  const [behind, setBehind] = useState(false);
+  const [padCrashed, setPadCrashed] = useState(false);
   /** What the inner pad mounts on. The page's bootstrap when the page itself
    *  rendered the match started; otherwise the ledger of whichever read first
    *  saw it started (`seededStarted`, below the dead-link return). */
@@ -327,6 +330,7 @@ export function DeviceScorePad({
         setLive(state);
         // Fix round 4 (item 7): the match has other players than this screen shows. The page loads them.
         if (rereadMoved({ home: homeId, away: awayId }, state)) reportPlayersChanged({ lost: false });
+        setBehind(false);
         return { events: all, state };
       } finally {
         if (timer !== null) clearTimeout(timer);
@@ -356,11 +360,12 @@ export function DeviceScorePad({
     setPadSyncing(true);
     return resync({ timeoutMs: OPPORTUNISTIC_RESYNC_MS })
       .then(
-        () => undefined,
+        (read) => read,
         (err: unknown) => {
           if (err instanceof ApiV1Error && DEAD_CODES.has(err.code)) setDead(err.code);
           // Fix round 4 (item 7): a mexicano's redraw gave the court a new match, and this link went with it.
           else if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: false });
+          return null;
         },
       )
       .finally(() => setPadSyncing(false));
@@ -439,6 +444,7 @@ export function DeviceScorePad({
       // One idempotency key per action: flaky venue Wi-Fi retries are safe —
       // the server replays the cached answer instead of double-writing.
       const idempotencyKey = crypto.randomUUID();
+      let landed = false;
       try {
         for (let attempt = 0; ; attempt++) {
           try {
@@ -463,10 +469,13 @@ export function DeviceScorePad({
             throw err;
           }
         }
+        landed = true;
         // A Start's re-read is what seeds the inner pad (`seededStarted`).
         await resync();
         return true;
       } catch (err) {
+        // Saved but not read back, or sent with no answer: the ledger may be ahead of this screen (`catchUp`, below).
+        if (landed || !(err instanceof ApiV1Error)) setBehind(true);
         if (err instanceof ApiV1Error && DEAD_CODES.has(err.code)) {
           setDead(err.code);
         } else if (err instanceof ApiV1Error && err.code === "RESULT_CARRIED_FORWARD") {
@@ -627,16 +636,23 @@ export function DeviceScorePad({
   const phoneMode = usePhonePad();
   const phoneSport = useMemo(() => scorePadV2 !== null && hasPhoneBoard(sport.key), [scorePadV2, sport.key]);
   const rememberedHere = useRememberedEntries(phoneSport && scorePadV2 !== null ? ownEntriesKey(fixture.id, scorePadV2.identity) : null);
+  /** For a Start pressed while this screen is `behind`: the match as it is now, or null when it cannot be read or has started. */
+  const readAgain = async () => {
+    const read = await refresh();
+    setError(read === null ? msg("device.failed") : null);
+    return read === null || read.state.status !== "scheduled" ? null : { state: read.state.state, seq: read.state.last_seq };
+  };
   // S2-7 (TN-TS-1): a tennis Start asks "Who serves first?" and sends the toss first (`runTossThenStart`). A quick match's
   // cricket Start asks the toss too (decision log 2026-11-13; skins/cricket-start-toss.ts says why at Start), and a quick
   // match's carrom Start asks who breaks first (whole review m6; skins/carrom-start-toss.ts).
   const start = useStartWithToss({
     sportKey: sport.key,
     state: live.state,
-    onStart: () => send("core.start", {}),
+    onStart: (seq) => send("core.start", {}, seq),
     onTossThenStart: (toss) => runTossThenStart(live.last_seq, toss, send),
     // Phone mode asks the toss on any cricket link, where it can be skipped (spec 2026-12-21, section 7).
     cricketToss: phoneSport && phoneMode === "phone",
+    catchUp: behind ? readAgain : null,
     quickMatchToss: quickMatch,
   });
 
@@ -742,7 +758,8 @@ export function DeviceScorePad({
 
   // The phone's full-screen frame, from Start to the result. Not for a court screen's scan once the match is decided: that link dies
   // with the result, so there is no Undo to keep a pad for.
-  const framed = phoneSport && canAct && scoring && home !== null && away !== null && !(tvScan && decided);
+  // Nor once the pad has crashed: the frame's bar and menu went with it, so today's page is back, with the way to reload in it.
+  const framed = phoneSport && canAct && scoring && home !== null && away !== null && !(tvScan && decided) && !padCrashed;
   const inFrame = framed && phoneMode === "phone";
   // The server cannot know the width, so a phone gets today's page first. It is kept out of sight until the width is known.
   const sizing = framed && phoneMode === "unknown";
@@ -1104,7 +1121,7 @@ export function DeviceScorePad({
           {/* W2c Task 15: this chrome's own write was refused for a correction — the same banner the pad shows for its
            *  taps, above the pad. Once the pad reloads on its own, its banner speaks instead. */}
           {!inFrame && rulesBanner && <div className="mb-3">{rulesBanner}</div>}
-          <ScoringErrorBoundary>
+          <ScoringErrorBoundary onCrash={() => setPadCrashed(true)}>
             <ScorePad
               fixtureId={fixture.id}
               divisionId={scorePadV2.divisionId}
@@ -1133,7 +1150,7 @@ export function DeviceScorePad({
               onEvents={handlePadEvents}
               onTerminalRefusal={enterCarriedForward}
               phone={
-                phoneSport
+                framed
                   ? {
                       open: true,
                       exit: phoneExit,

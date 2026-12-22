@@ -237,6 +237,12 @@ describe("the result", () => {
     expect(won.question).toBeNull();
   });
 
+  it("a walkover before a ball names the winner and shows no score, because there is none", () => {
+    const walkover = viewOf(T20, [["core.forfeit", { by: "A", reason: "walkover" }]]);
+    expect(cricket.outcome(walkover.state as never), "premise: the match is decided").not.toBeNull();
+    expect(spec(walkover).result).toMatch(/^Riverside won[^\n]*$/);
+  });
+
   it("says a tie is a tie, and says nothing while the match is on", () => {
     const noSuperOver = cricket.configSchema.parse({ ballsPerInnings: 6, minOversForResult: 1 });
     expect(spec(viewOf(noSuperOver, TIED)).result).toMatch(/^Tie/);

@@ -151,8 +151,9 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
             data-testid="players-changed"
             data-lost={notice === "pad.playersChangedLost"}
             role="alert"
-            // Over the full-screen phone pad when there is one: a scorer in there has to read it too.
-            className="sticky top-2 z-20 [:root:has([data-role=phone-pad])_&]:z-60 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
+            // Over the full-screen phone pad when there is one: a scorer in there has to read it too. Under its 48px bar, so the way
+            // out and the Match menu stay free, and fixed, because the page this stands on may be scrolled.
+            className="sticky top-2 z-20 [:root:has([data-role=phone-pad])_&]:fixed [:root:has([data-role=phone-pad])_&]:inset-x-2 [:root:has([data-role=phone-pad])_&]:top-[calc(env(safe-area-inset-top)+3.5rem)] [:root:has([data-role=phone-pad])_&]:z-60 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
           >
             <div className="min-w-0 flex-1 space-y-1 break-words">
               <p>{(notice === "pad.playersChangedByStart" ? undefined : words?.[notice]) ?? msg(notice)}</p>
@@ -163,7 +164,7 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
             <button
               type="button"
               onClick={dismiss}
-              className="min-h-9 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+              className="min-h-9 max-md:min-h-11 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
             >
               {words?.["pad.rulesChangedDismiss"] ?? msg("pad.rulesChangedDismiss")}
             </button>

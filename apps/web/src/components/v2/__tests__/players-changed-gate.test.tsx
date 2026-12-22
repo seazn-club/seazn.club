@@ -100,6 +100,9 @@ describe("the players of an open screen changed", () => {
     const over = /\[:root:has\(\[data-role=phone-pad\]\)_&\]:z-(\d+)/.exec(g.className());
     const frame = /data-role="phone-pad"[^>]*class="[^"]*\bz-(\d+)/.exec(renderToStaticMarkup(<PhoneShell exit={null} status={null}>pad</PhoneShell>));
     expect(Number(over?.[1])).toBeGreaterThan(Number(frame?.[1]));
+    // The bar is 48px (h-12) under the safe area, and the notice starts lower, so Back and Match stay free.
+    expect(g.className()).toContain("[:root:has([data-role=phone-pad])_&]:fixed");
+    expect(g.className()).toContain("[:root:has([data-role=phone-pad])_&]:top-[calc(env(safe-area-inset-top)+3.5rem)]");
   });
 
   it("a seat that was empty is filled without a notice, unless something the scorer entered was refused", () => {

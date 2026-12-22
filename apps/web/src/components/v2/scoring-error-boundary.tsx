@@ -9,6 +9,8 @@ interface Props {
   /** Console surface: link back to the fixture page. Omit (device pad, where
    *  dl_ tokens cannot open /fixtures) to reload the current page instead. */
   fixtureId?: string;
+  /** Told once, when the pad crashes: a page that had given the pad the whole screen takes it back. */
+  onCrash?: () => void;
   children: ReactNode;
 }
 
@@ -24,6 +26,10 @@ export class ScoringErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(): State {
     return { crashed: true };
+  }
+
+  override componentDidCatch(): void {
+    this.props.onCrash?.();
   }
 
   override render() {

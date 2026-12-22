@@ -41,8 +41,9 @@ export interface StartWithTossInput {
   sportKey: string;
   /** The server's stored fold (`/state`'s `state`): null until the ledger holds an event. */
   state: unknown;
-  /** The plain Start, as before. A promise it returns holds back a second one until it has settled. */
-  onStart: () => unknown;
+  /** The plain Start, as before. A promise it returns holds back a second one until it has settled. `seq`: the ledger's last,
+   *  when `catchUp` has just read it. */
+  onStart: (seq?: number) => unknown;
   /** The toss, then the Start; resolves once both writes have settled, whatever their answer. */
   onTossThenStart: (toss: { type: string; payload: Record<string, unknown> }) => Promise<unknown>;
   /** Quick match: a cricket Start (decision log 2026-11-13) and a carrom Start (whole review m6) ask the toss first, the
@@ -50,6 +51,10 @@ export interface StartWithTossInput {
   quickMatchToss?: boolean;
   /** Phone mode: a cricket Start asks the toss on any match, because the engine refuses one after the Start. */
   cricketToss?: boolean;
+  /** Set while the page may be behind its own ledger: something was saved, and the read after it was lost. A press then reads the
+   *  match again before it decides what to ask, so a toss that is in is not asked for twice. Answers null when there is nothing
+   *  left to start, or nothing could be read. */
+  catchUp?: (() => Promise<{ state: unknown; seq: number } | null>) | null;
 }
 
 export interface StartWithToss {
@@ -91,6 +96,10 @@ export function useStartWithToss(input: StartWithTossInput): StartWithToss {
     setWonBy(null);
     setAsked(null);
   };
+  const ask = (owed: StartWithToss["kind"]) => {
+    setAsked(owed);
+    setAsking(true);
+  };
   // One request at a time: the second tap of a quick double can come before the page has drawn its buttons disabled.
   const sending = useRef(false);
   const once = (write: () => unknown, settled: () => void = () => {}) => {
@@ -106,9 +115,18 @@ export function useStartWithToss(input: StartWithTossInput): StartWithToss {
     kind,
     wonBy,
     press: () => {
-      if (kind === null) return once(input.onStart);
-      setAsked(kind);
-      setAsking(true);
+      const { catchUp } = input;
+      if (catchUp) {
+        return once(async () => {
+          const now = await catchUp();
+          if (now === null) return;
+          const owed = tossKindOf({ ...input, state: now.state });
+          if (owed === null) await input.onStart(now.seq);
+          else ask(owed);
+        });
+      }
+      if (kind === null) return once(() => input.onStart());
+      ask(kind);
     },
     choose: (chip) => {
       if (kind === "cricket" && wonBy === null) {
@@ -125,7 +143,7 @@ export function useStartWithToss(input: StartWithTossInput): StartWithToss {
       once(() => input.onTossThenStart(toss), done);
     },
     cancel: done,
-    skip: kind === "cricket" && input.quickMatchToss !== true ? () => once(input.onStart, done) : null,
+    skip: kind === "cricket" && input.quickMatchToss !== true ? () => once(() => input.onStart(), done) : null,
   };
 }
 

@@ -599,7 +599,7 @@ describe("DeviceScorePad — Confirm (scorer sheets §4.5.1)", () => {
 
     it("a Start that landed but whose re-read failed: the second tap's re-read seeds the pad", async () => {
       const server: Server = { status: "scheduled", ledger: [], posts: [], failReads: 0, posted: [] };
-      const ApiV1Error = await serve(server);
+      await serve(server);
       const OWN_START = { ...OTHER_START, id: "ev-start-own", device_link_id: DEVICE_LINK_ID, recorded_by: "u1" };
       server.posts = [
         () => {
@@ -608,8 +608,6 @@ describe("DeviceScorePad — Confirm (scorer sheets §4.5.1)", () => {
           server.failReads = 2; // the re-read's /state and /events both drop
           return Promise.resolve({});
         },
-        // The second tap still carries expected_seq 0: the server's tip is 1.
-        () => Promise.reject(new ApiV1Error("stale", 409, "SEQ_CONFLICT")),
       ];
       const island = renderIsland(DeviceScorePad, scheduled());
       (propsOf(byTestId(island.tree(), "score-start-match")!).onClick as () => void)();
@@ -617,7 +615,7 @@ describe("DeviceScorePad — Confirm (scorer sheets §4.5.1)", () => {
       expect(byTestId(island.tree(), "scan-confirm"), "the failed re-read left the phone on Confirm").toBeDefined();
       (propsOf(byTestId(island.tree(), "score-start-match")!).onClick as () => void)();
       await flush();
-      expect(server.posted).toEqual(["core.start", "core.start"]);
+      expect(server.posted, "the second tap reads the match first, and it has started").toEqual(["core.start"]);
       expect(seedOf(island.tree())).toEqual([["core.start", 1, "u1"]]);
     });
 

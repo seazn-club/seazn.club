@@ -18,6 +18,7 @@ import {
   buildContext,
   buildTiles,
   chaseTarget,
+  cricketHasNoInnings,
   currentInnings,
   foldFreeHitPending,
   inningsFidelity,
@@ -220,7 +221,8 @@ function swapStrike(view: PadHostView, { state, scoring, byBall }: Read, t: TFn)
   return personId === undefined ? [] : [{ id: "swapStrike", label: t("pad.cricket.phone.swapStrike"), select: { slotId: "striker", personId } }];
 }
 
-/** Who won, in the words of the fixture list, and both scores on a line of their own. */
+/** Who won, in the words of the fixture list, and both scores on a line of their own. With no innings played there is no score:
+ *  the engine's headline is then only dashes. */
 function result(view: PadHostView, { state }: Read, t: TFn): string | null {
   if (resolvePhase(view) !== "post") return null;
   const names: Record<string, string> = {};
@@ -228,7 +230,7 @@ function result(view: PadHostView, { state }: Read, t: TFn): string | null {
     const [id, name] = [state.entrants?.[side], view.entrantNames[side]];
     if (id !== undefined && name !== undefined) names[id] = name;
   }
-  const said = [outcomeText(t, state.outcome, names, view.stageKind), summaryHeadline(view.summary)].filter((line) => line !== null);
+  const said = [outcomeText(t, state.outcome, names, view.stageKind), cricketHasNoInnings(view.state) ? null : summaryHeadline(view.summary)].filter((line) => line !== null);
   return said.length === 0 ? null : said.join("\n");
 }
 

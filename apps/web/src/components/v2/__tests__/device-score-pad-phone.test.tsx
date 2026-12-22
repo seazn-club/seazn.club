@@ -4,11 +4,13 @@
 // Sport: cricket, the only one with a phone board today. Badminton stands for every sport without one.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
+import { cricket } from "@seazn/engine/sports/cricket";
 import { DeviceScorePad, type PadEventIn } from "@/components/v2/device-score-pad";
 import { shouldMountPad, type SideInfo } from "@/components/v2/fixture-console";
 import { OpenInAppRow } from "@/components/v2/open-in-app";
 import { TimeCallControl } from "@/components/v2/time-call-control";
 import { ScorePad } from "@/components/v2/scorepad/registry";
+import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
 import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
 import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { StartTossQuestion, tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
@@ -25,12 +27,16 @@ vi.mock("@/components/v2/scorepad/v3/phone/own-entries", async (importOriginal) 
 vi.mock("@/components/v2/quick-match-back-link", () => ({ useQuickMatchExit: () => view.exit }));
 
 const ME = "link-me";
+/** A real format, parsed as the server's bootstrap parses it: with one that does not parse the page mounts no pad once decided. */
+const T20 = cricket.configSchema.parse(cricket.variants.t20);
 const server = vi.hoisted(() => ({
   ledger: [] as { id: string; seq: number; type: string; payload: unknown; device_link_id: string; voids_event_id: string | null; screen_entry_voidable?: true }[],
   /** Requests as they came: the refused ones too. */
   asked: [] as string[],
   /** Refuse the next write of this type, with this code. */
   refuse: null as { type: string; code: string } | null,
+  /** Lose the next reads: the two of one re-read, or more. */
+  loseReads: 0,
   outcome: null as unknown,
 }));
 const standing = () => server.ledger.filter((e) => e.type !== "core.void" && !server.ledger.some((v) => v.voids_event_id === e.id));
@@ -50,6 +56,10 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   return {
     ...actual,
     apiV1: vi.fn(async (url: string, options?: { method?: string; json?: { type: string; payload: { event_id?: string }; expected_seq: number } }) => {
+      if (options?.method !== "POST" && server.loseReads > 0) {
+        server.loseReads -= 1;
+        throw new TypeError("Failed to fetch");
+      }
       if (options?.method !== "POST") return url.includes("/events") ? server.ledger.map((e) => ({ ...e, recorded_at: "2026-12-22T10:00:00.000Z" })) : stateNow();
       const { type, payload, expected_seq } = options.json!;
       server.asked.push(type);
@@ -82,8 +92,8 @@ function props(over: Partial<PadProps> = {}): PadProps {
     initialState: stateNow() as PadProps["initialState"],
     initialEvents: events,
     scorePadV2: {
-      moduleVersion: "1.0.0",
-      resolvedConfig: {},
+      moduleVersion: sportKey === "cricket" ? cricket.version : "1.0.0",
+      resolvedConfig: sportKey === "cricket" ? T20 : {},
       initialEvents: [],
       entitlements: {},
       stageKind: "league",
@@ -132,6 +142,7 @@ beforeEach(() => {
   server.ledger = [];
   server.asked = [];
   server.refuse = null;
+  server.loseReads = 0;
   server.outcome = null;
   view.exit = null;
 });
@@ -186,6 +197,28 @@ describe("before the start", () => {
     refused.start.press();
     await settle();
     expect(server.asked).toEqual(["cricket.toss", "core.start", "core.start"]);
+    expect(page.pad()).toBeDefined();
+  });
+
+  it("the toss is in but the read after it is lost: the next Start reads the match again and asks nothing twice", async () => {
+    const page = open();
+    page.startScreen()!.start.press();
+    page.answer("home");
+    server.loseReads = 2;
+    page.answer("bat");
+    await settle();
+    expect(accepted(), "saved, and this page has not seen it").toEqual(["cricket.toss"]);
+    expect(page.startScreen()!.start.asking).toBe(false);
+
+    server.loseReads = 2;
+    page.startScreen()!.start.press();
+    await settle();
+    expect(page.startScreen()!.start.asking, "still offline: nothing is asked on an old state").toBe(false);
+    expect(textOf(page.startScreen()!.notice)).toContain(en["device.failed"]);
+
+    page.startScreen()!.start.press();
+    await settle();
+    expect(server.asked).toEqual(["cricket.toss", "core.start"]);
     expect(page.pad()).toBeDefined();
   });
 
@@ -276,7 +309,7 @@ describe("scoring and the result", () => {
     expect(rowIn(open().phone()!.menu, "device-void-mine"), "the pad's own Undo takes it back").toBeUndefined();
   });
 
-  it("a decided match keeps the pad, with none of today's page around it; from 768 up nothing is different", () => {
+  it("a decided match keeps the pad full screen; from 768 up it is on today's page, for the scorecard cricket still takes", () => {
     accept("core.start");
     accept("cricket.ball");
     server.outcome = { winner: "H" };
@@ -286,17 +319,32 @@ describe("scoring and the result", () => {
     expect(page.today().words).not.toContain(en[decidedKey(false, false, false)]);
     view.mode = "wide";
     const wide = open();
-    expect(wide.pad()).toBeUndefined();
+    expect(wide.pad()).toBeDefined();
     expect(wide.today()).toMatchObject({ header: true, voidMine: true });
     expect(wide.today().words).toContain(en[decidedKey(false, false, false)]);
   });
 
-  it("a court screen's scan dies with the result, so there is no pad to undo on: today's page says how it ended", () => {
+  it("a court screen's scan dies with the result, so nothing is full screen: today's page, with its pad in it, says how it ended", () => {
     accept("core.start");
     server.outcome = { winner: "H" };
     const page = open({ tvScan: true });
-    expect(page.pad()).toBeUndefined();
+    expect(page.pad()).toBeDefined();
+    expect(page.phone(), "no frame of its own on a page that is already there").toBeUndefined();
     expect(page.today().header).toBe(true);
+    expect(page.today().words).toContain(en[decidedKey(false, true, false)]);
+  });
+
+  it("a pad that crashes gives the page back: the score, Void, Open in app and the reload, none of them in the frame that is gone", () => {
+    accept("core.start");
+    accept("cricket.ball");
+    const page = open();
+    expect(page.today()).toMatchObject({ header: false, voidMine: false });
+    const boundary = page.island.tree().find((el) => el.type === ScoringErrorBoundary)!;
+    new ScoringErrorBoundary(boundary.props as ConstructorParameters<typeof ScoringErrorBoundary>[0]).componentDidCatch();
+    expect(page.today()).toMatchObject({ header: true, voidMine: true });
+    expect(page.island.tree().some((el) => el.type === OpenInAppRow)).toBe(true);
+    expect(page.phone()).toBeUndefined();
+    expect(page.island.tree().some((el) => el.type === ScoringErrorBoundary), "its reload is on the page").toBe(true);
   });
 });
 

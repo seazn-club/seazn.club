@@ -35,15 +35,32 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
   const t = (key: string, vars?: Record<string, string | number>) => msg(key as MessageKey, vars);
   const question = start.asking ? tossQuestion(start, home, away, t) : null;
   const step = question?.step ?? "match";
-  /** The answer on its way, so a slow network does not look like a tap that was missed. */
+  /** The tap on its way, so a slow network does not look like one that was missed. */
   const [answered, setAnswered] = useState<string | null>(null);
   const sending = busy && answered !== null;
+  // A tap is over when another question is up, and when Start is back. What makes the page busy after that is not its doing.
+  const [was, setWas] = useState({ step, sending });
+  if (was.step !== step || was.sending !== sending) {
+    setWas({ step, sending });
+    if (was.step !== step || (step === "match" && !sending)) setAnswered(null);
+  }
 
-  // The button that opened a question goes away with its screen and would take the focus with it.
+  // The button that opened a question goes away with its screen, and a disabled one lets go of the focus: both would take it away
+  // from a keyboard or a screen reader. A question gets it on its heading; Start gets it back after Cancel and after a refusal.
   const heading = useRef<HTMLHeadingElement>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const owesFocus = useRef(false);
   useEffect(() => {
-    if (step !== "match") heading.current?.focus();
-  }, [step]);
+    if (step !== "match") {
+      heading.current?.focus();
+      owesFocus.current = true;
+    } else if (sending) {
+      owesFocus.current = true;
+    } else if (owesFocus.current && !busy) {
+      startButton.current?.focus();
+      owesFocus.current = false;
+    }
+  }, [step, sending, busy]);
 
   return (
     <div className="contents" style={sportThemeStyle(sportKey)} data-sport-theme={sportThemeAttr(sportKey)}>
@@ -64,16 +81,17 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
             {notice !== null && <div className="shrink-0 px-3 pt-3">{notice}</div>}
             <div className={FOOT_CLASS}>
               <button
+                ref={startButton}
                 type="button"
                 data-role="phone-start-match"
                 disabled={busy}
                 onClick={() => {
-                  setAnswered(null);
+                  setAnswered("start");
                   start.press();
                 }}
                 className={`min-h-16 w-full rounded-xl bg-violet-600 px-4 text-xl font-bold text-white transition-colors active:bg-violet-700 disabled:opacity-40 ${FOCUS_CLASS} focus-visible:outline-offset-2`}
               >
-                {msg("score.startMatch")}
+                {msg(sending ? "score.starting" : "score.startMatch")}
               </button>
             </div>
           </>

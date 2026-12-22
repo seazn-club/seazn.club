@@ -47,8 +47,38 @@ describe("before the question", () => {
     expect(propsOf(page.island.tree().find((el) => el.type === PhoneShell)!).exit).toBeNull();
   });
 
-  it("while a write is out Start is disabled", () => {
-    expect(propsOf(draw({ busy: true }).buttons()[0]!).disabled).toBe(true);
+  it("while a write is out Start is disabled; once pressed it says it is starting, and a re-read of the match says nothing", () => {
+    const page = draw({ busy: true });
+    expect(propsOf(page.buttons()[0]!).disabled).toBe(true);
+    expect(page.buttons().map(textOf)).toEqual([en["score.startMatch"]]);
+    page.island.rerender({ ...page.props, busy: false });
+    press(page.by("phone-start-match")[0]);
+    page.island.rerender({ ...page.props, busy: true });
+    expect(page.buttons().map(textOf)).toEqual([en["score.starting"]]);
+    page.island.rerender({ ...page.props, busy: false });
+    page.island.rerender({ ...page.props, busy: true });
+    expect(page.buttons().map(textOf), "refused, then a re-read").toEqual([en["score.startMatch"]]);
+  });
+
+  it("the focus comes back to Start after Cancel and after a refusal, and never moves by itself", () => {
+    const page = draw();
+    const focus = vi.fn();
+    const startButton = () => page.by("phone-start-match")[0]!;
+    const give = () => void ((propsOf(startButton()).ref as { current: unknown }).current = { focus });
+    give();
+    page.island.rerender({ ...page.props, busy: true });
+    page.island.rerender({ ...page.props, busy: false });
+    expect(focus, "nobody pressed anything").not.toHaveBeenCalled();
+
+    page.island.rerender({ ...page.props, start: startOf({ asking: true }) });
+    page.island.rerender(page.props);
+    expect(focus, "Cancel").toHaveBeenCalledTimes(1);
+
+    press(startButton());
+    page.island.rerender({ ...page.props, busy: true });
+    expect(focus).toHaveBeenCalledTimes(1);
+    page.island.rerender({ ...page.props, busy: false });
+    expect(focus, "a Start that was refused").toHaveBeenCalledTimes(2);
   });
 });
 

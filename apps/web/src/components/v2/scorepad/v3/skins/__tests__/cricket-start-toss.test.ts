@@ -233,7 +233,7 @@ describe("the question on screen stays the one the press asked (whole review I-1
   });
 });
 
-describe("only the quick match pad asks (the seam, read in the source)", () => {
+describe("only the quick match pad must ask, with no way to skip it (the seam, read in the source)", () => {
   // The harness cannot mount either page; the e2e cricket leg (e2e/mobile/quick-match.spec.ts) drives the remote pad.
   const read = (rel: string) => readFileSync(resolve(import.meta.dirname, rel), "utf8");
   it("the remote pad passes its quick match flag; the console passes none", () => {
