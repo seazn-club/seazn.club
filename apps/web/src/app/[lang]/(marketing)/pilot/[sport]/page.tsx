@@ -4,13 +4,15 @@ import { notFound } from "next/navigation";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { PilotClips, PilotHeroClip } from "@/components/marketing/pilot/pilot-clips";
 import { PilotBand, PilotDeal, PilotHero, PilotSteps } from "@/components/marketing/pilot/pilot-parts";
+import { PilotKitLink } from "@/components/marketing/pilot/pilot-kit-link";
 import { PilotSignupLink } from "@/components/marketing/pilot/pilot-signup-link";
 import { ProductPage, Questions } from "@/components/marketing/product/parts";
 import { contactHref } from "@/lib/contact";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
-import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotMediaSrc, type PilotMedia } from "@/lib/pilot";
-import { marketingMeta } from "@/lib/seo-meta";
+import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotMediaSrc, pilotShareImagePath, type PilotMedia } from "@/lib/pilot";
+import { marketingMeta, withShareImage } from "@/lib/seo-meta";
+import { BRAND_NAME } from "@/lib/site-config";
 
 /** The questions whose answer is the sport's own. `entries` is asked the same way everywhere and answered in the sport's words. */
 const SPORT_QUESTIONS = ["scoring", "phones"];
@@ -26,12 +28,16 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   const sport = pilotBySlug(slug);
   if (!hasLocale(lang) || !sport) return {};
   const d = await getDictionary(lang, "marketing");
-  return marketingMeta({
+  const title = t(d, `pilot.${sport.key}.meta.title`);
+  const meta = marketingMeta({
     lang,
     path: `/pilot/${sport.slug}`,
-    title: t(d, `pilot.${sport.key}.meta.title`),
+    title,
     description: t(d, `pilot.${sport.key}.meta.description`),
+    keywords: t(d, `pilot.${sport.key}.meta.keywords`),
   });
+  // The title is also the picture's alt: it says what the picture does (the sport's pilot, "your next event, on us", the brand).
+  return withShareImage(meta, pilotShareImagePath(lang, sport.slug), title);
 }
 
 /** The offer's last streaming day, written out. English is en-GB: "31 December 2027". UTC, so the day is the same on any server. */
@@ -67,7 +73,7 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage>
+      <ProductPage breadcrumbs={[{ name: BRAND_NAME, path: `/${lang}` }, { name: own("eyebrow"), path: `/${lang}/pilot/${sport.slug}` }]}>
         <PilotHero
           eyebrow={own("eyebrow")}
           title={own("h1")}
@@ -141,6 +147,12 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
               {shared("cta")}
             </PilotSignupLink>
           </div>
+          <p className="plt-kit">
+            {shared("kit.before")}{" "}
+            <PilotKitLink lang={lang} sport={sport.key}>
+              {shared("kit.link")}
+            </PilotKitLink>
+          </p>
         </PilotBand>
       </ProductPage>
     </MarketingShell>

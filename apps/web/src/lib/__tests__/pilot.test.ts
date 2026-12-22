@@ -30,7 +30,7 @@ describe("pilot sports", () => {
         checked++;
       }
     }
-    // The hero and six clips, per live sport.
-    expect(checked).toBe(4 * 7);
+    // The hero and seven clips, per live sport.
+    expect(checked).toBe(4 * 8);
   });
 });

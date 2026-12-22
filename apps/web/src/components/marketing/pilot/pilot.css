@@ -36,6 +36,9 @@
 .plt-sub { margin-top: 10px; max-width: 60ch; font-size: 17px; color: #5d5873; }
 .plt-band-night .plt-sub { margin-inline: auto; color: #d9d2f3; }
 .plt-band-night .mkp-btns { justify-content: center; }
+/* The affiliate line: quieter than the button above it. The link's padding makes it a 44px tap target without moving the text. */
+.plt-kit { margin-top: 18px; font-size: 14px; color: #b9b0d8; }
+.plt-kit a { display: inline-block; padding: 12px 0; margin: -12px 0; color: var(--mk-cream); text-decoration: underline; text-underline-offset: 3px; }
 
 /* A clip in its frame. The caption and the Play/Pause button share the row under it, so nothing covers the picture. */
 .plt-clip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; align-items: center; min-width: 0; width: 100%; }

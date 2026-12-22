@@ -73,3 +73,25 @@ export function marketingMeta(opts: {
     },
   };
 }
+
+/** The size of a share image: the site-wide card's (`OG_SIZE` in server/og/card.tsx). */
+const SHARE_IMAGE_SIZE = { width: 1200, height: 630 } as const;
+
+/**
+ * `meta` (from `marketingMeta`) with the site-wide share image swapped for the page's own, a PNG served at `url`. Twitter is set explicitly:
+ * a page-level `twitter` object replaces the layout's, so it carries the card type and the title and description the preview already showed.
+ */
+export function withShareImage(meta: Metadata, url: string, alt: string): Metadata {
+  const images = [{ url, ...SHARE_IMAGE_SIZE, type: "image/png", alt }];
+  const og = meta.openGraph;
+  return {
+    ...meta,
+    openGraph: { ...og, images },
+    twitter: {
+      card: "summary_large_image",
+      title: og?.title ?? undefined,
+      description: og?.description ?? undefined,
+      images,
+    },
+  };
+}

@@ -32,7 +32,20 @@ export interface PilotSport {
 
 export const PILOT_OFFER: { proMonths: 6; streamingUntil: "2027-12-31" } = { proMonths: 6, streamingUntil: "2027-12-31" };
 
-export const PILOT_SIGNUP_HREF = "/login?tab=signup&utm_source=pilot&utm_medium=landing&utm_campaign=pilot";
+/** Every link out of a pilot page is tagged alike; the campaign ends in the sport's key (`pilot-badminton`). */
+const PILOT_UTM = "utm_source=pilot&utm_medium=landing&utm_campaign=pilot";
+
+export const PILOT_SIGNUP_HREF = `/login?tab=signup&${PILOT_UTM}`;
+
+/** The affiliate kit, in the page's language. */
+export function pilotKitHref(lang: string, sport: PilotSportKey): string {
+  return `/${lang}/affiliates/kit?${PILOT_UTM}-${sport}`;
+}
+
+/** The page's share image, drawn by app/og/pilot/[lang]/[sport]/card.png/route.tsx. Under /og for the reason /media is below. */
+export function pilotShareImagePath(lang: string, slug: string): string {
+  return `/og/pilot/${lang}/${slug}/card.png`;
+}
 
 // Under /media, not /pilot: /pilot/ is a locale-prefixed route, so a file under it would be rewritten to a page.
 const PILOT_MEDIA_DIR = "/media/pilot";
@@ -47,9 +60,10 @@ const FOOTBALL_SCORING: PilotMedia = { kind: "clip", file: "football-scoring", w
 // Recorded in the phone's browser, not in the app: this page's copy claims neither the app nor scoring without a signal.
 const ICEHOCKEY_SCORING: PilotMedia = { kind: "clip", file: "icehockey-pad-penalty", width: 780, height: 1688, frame: "phone" };
 
-/** The six clips, in the order the event runs. Every sport's are recorded alike, in its own folder; only the scoring clip differs. */
+/** The seven clips, in the order the event runs. Every sport's are recorded alike, in its own folder; only the scoring clip differs. */
 function eventClips(scoring: PilotMedia): PilotClipDef[] {
   return [
+    { id: "create", media: { kind: "clip", file: "create", width: 1560, height: 1080, frame: "web" } },
     { id: "draw", media: { kind: "clip", file: "entrants-draw", width: 1560, height: 1080, frame: "web" } },
     { id: "schedule", media: { kind: "clip", file: "schedule", width: 1560, height: 1080, frame: "web" } },
     { id: "score", media: scoring },

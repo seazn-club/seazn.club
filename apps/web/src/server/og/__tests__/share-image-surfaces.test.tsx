@@ -202,6 +202,7 @@ const GamesOg = (await import("@/app/games/opengraph-image")).default;
 const GameOg = (await import("@/app/games/[slug]/opengraph-image")).default;
 const BlogOg = (await import("@/app/blog/[slug]/opengraph-image")).default;
 const ChessOgPng = (await import("@/app/og/chess.png/route")).GET;
+const PilotOgPng = (await import("@/app/og/pilot/[lang]/[sport]/card.png/route")).GET;
 const { allBlogPosts } = await import("@/server/blog-content");
 
 const slugs = {
@@ -240,6 +241,8 @@ interface Surface {
  *    as text on the house slab, in divs and spans.
  *  - `app/og/chess.png/route.tsx` — the /sports/chess card: no org, no logo, no
  *    `<img>` at all. A constant tree of divs (the board is 64 coloured squares).
+ *  - `app/og/pilot/[lang]/[sport]/card.png/route.tsx` — the pilot pages' card: no
+ *    org. Its only `<img>` is Seazn's own logo, a `data:` constant in the code.
  *
  * Every OTHER derived surface gets the logo cases by default: a new share image
  * is driven through the fetcher unless someone edits this set, whose members
@@ -256,6 +259,7 @@ const NO_LOGO_SURFACES: ReadonlySet<string> = new Set([
   "app/games/[slug]/opengraph-image.tsx",
   "app/blog/[slug]/opengraph-image.tsx",
   "app/og/chess.png/route.tsx",
+  "app/og/pilot/[lang]/[sport]/card.png/route.tsx",
 ]);
 
 /**
@@ -306,6 +310,9 @@ const DRIVERS: Record<string, Surface> = {
   },
   "app/og/chess.png/route.tsx": {
     render: async () => ChessOgPng(),
+  },
+  "app/og/pilot/[lang]/[sport]/card.png/route.tsx": {
+    render: () => PilotOgPng(req("/og/pilot/en/badminton/card.png"), { params: Promise.resolve({ lang: "en", sport: "badminton" }) }),
   },
 };
 
@@ -417,7 +424,7 @@ describe("every public share image draws its logo through the guarded fetcher", 
     ]);
   });
 
-  it("exempts exactly these seven surfaces, by name, and each is really driven", () => {
+  it("exempts exactly these eight surfaces, by name, and each is really driven", () => {
     // Pinned by NAME, not by size. A size pin stays green when one exempt file
     // is swapped for a logo surface: the swapped-in surface quietly loses its
     // three cases, and the only red is the swapped-out one's, downstream, and
@@ -430,6 +437,7 @@ describe("every public share image draws its logo through the guarded fetcher", 
       "app/games/opengraph-image.tsx",
       "app/join/[token]/opengraph-image.tsx",
       "app/og/chess.png/route.tsx",
+      "app/og/pilot/[lang]/[sport]/card.png/route.tsx",
       "app/opengraph-image.tsx",
     ]);
     expect([...NO_LOGO_SURFACES].filter((file) => !(file in DRIVERS))).toEqual([]);

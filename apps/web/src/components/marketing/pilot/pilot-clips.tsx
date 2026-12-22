@@ -1,6 +1,6 @@
 "use client";
 
-// The pilot pages' silent product clips: the player ("the whole event in six clips") and the phone clip in the hero. The behaviour is the
+// The pilot pages' silent product clips: the player ("the whole event in 7 clips") and the phone clip in the hero. The behaviour is the
 // affiliate kit's player's (affiliate-kit/clip-player.tsx), without the download: a clip shows its poster until the video plays, plays only
 // while it is on screen, and stays still for a visitor who prefers reduced motion until they press Play. It differs in one way: nothing of
 // a video is fetched before it is first played (preload="none"), so it is the first play, not the metadata, that brings the video in.

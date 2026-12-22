@@ -7,7 +7,7 @@ import { expectNoHorizontalScroll } from "./helpers";
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const WIDTHS = [320, 768, 1280] as const;
-const CLIPS = 6;
+const CLIPS = 7;
 /** The pages whose layout is checked: every live sport in English, and one translation, whose longer words wrap differently. */
 const PAGES = [
   { lang: "en", sport: "badminton" },
@@ -60,15 +60,15 @@ test.describe("pilot pages", () => {
     await expect.poll(() => currentTime(page), { timeout: 15_000 }).toBeGreaterThan(0);
   });
 
-  test("picking the third clip puts it on the stage", async ({ page }) => {
+  test("picking the fourth clip puts it on the stage", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 844 });
     await visit(page, "en", "badminton");
     const video = stageOf(page).locator("video");
-    await expect(video).toHaveAttribute("src", /\/entrants-draw\.mp4$/);
+    await expect(video).toHaveAttribute("src", /\/create\.mp4$/);
 
-    const third = page.getByTestId("pilot-clip-tab").nth(2);
-    await third.click();
-    await expect(third).toHaveAttribute("aria-pressed", "true");
+    const fourth = page.getByTestId("pilot-clip-tab").nth(3);
+    await fourth.click();
+    await expect(fourth).toHaveAttribute("aria-pressed", "true");
     await expect(video).toHaveAttribute("src", /\/badminton-scoring\.mp4$/);
   });
 
