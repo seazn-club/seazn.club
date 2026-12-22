@@ -48,8 +48,6 @@ import { needsYouCount, needsYouTone } from "@/lib/match-day/view";
 import { DivisionLedger, type LedgerRow } from "@/components/v2/desk/division-ledger";
 import { log } from "@/server/logger";
 import { onlineChessOffered } from "@/server/usecases/external-play/online-chess-flag";
-import { StartCompetitionBanner } from "@/components/v2/start-competition";
-import { unstartedDivisionsOffered } from "@/lib/start-competition";
 import { listUnpaidOnlineDivisions } from "@/server/usecases/online-package";
 
 export default async function CompetitionPage({
@@ -119,8 +117,6 @@ export default async function CompetitionPage({
       })
     : [];
   const compPhase = desk ? competitionPhase(desk) : null;
-  // Start competition (owner-approved 2026-12-22): the banner's count, 0 for no banner (`unstartedDivisionsOffered`, the rule Match Day reads too).
-  const unstarted = unstartedDivisionsOffered({ canEdit, competitionStatus: competition.status, divisionStatuses: divisions.map((d) => d.status) });
   // Owner, Option 1: a FINISHED competition (the derived phase, whose empty set is `setting_up`) drops the tools that run a live
   // event and demotes "Add division"; a completed / archived one offers no "Add division" at all, in any phase - the write
   // refuses it (409 COMPETITION_ENDED), so the button must not be there. One rule, `deskChrome`; this page only reads it.
@@ -562,9 +558,6 @@ export default async function CompetitionPage({
           {/* Match Day B1 (spec §9): the live strip that sat here (W3's InPlayBand) is gone — live state is Match Day's — and
               the Needs-you list lives in one place at a time: here before the day, in Match Day on a match day, where this
               page keeps one line pointing at it. */}
-          {unstarted > 0 && (
-            <StartCompetitionBanner className="mb-6" competitionId={competition.id} orgSlug={orgSlug} compSlug={compSlug} unstarted={unstarted} />
-          )}
           {chrome.showNeedsYou && <NeedsYou dict={dict} items={needsHere} />}
           {needsInMatchDay > 0 && needsInMatchDayTone !== null && (
             <NeedsYouInMatchDay

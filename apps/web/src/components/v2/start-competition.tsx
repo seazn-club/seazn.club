@@ -1,7 +1,7 @@
 "use client";
 
-// Start competition (owner-approved 2026-12-22): a slim banner - "N divisions have not started" and the button - on the
-// competition page and on Match Day, for the organiser who may start divisions, while any division has not started.
+// Start competition (owner-approved 2026-12-22): a slim banner - "N divisions have not started" and the button - on Match Day
+// (only there: owner, 2026-12-22), for the organiser who may start divisions, while any division has not started.
 //
 // The button opens a dialog that asks the server first (GET /competitions/{id}/start-preview, which rehearses each
 // division's own Start and writes nothing) and lists every division as Ready, Blocked (the reason in plain words and a

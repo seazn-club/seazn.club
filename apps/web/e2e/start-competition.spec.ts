@@ -1,4 +1,4 @@
-// Start competition (owner-approved 2026-12-22): the competition page's banner opens a dialog that lists each division as
+// Start competition (owner-approved 2026-12-22): Match Day's banner (the one page that shows it, owner 2026-12-22) opens a dialog that lists each division as
 // Ready or Blocked (with its reason), starts only the ready one, and reports what happened. Driven through the real
 // browser against a real server: the preview is the server's rehearsal of each division's own Start, so a "Ready" here is
 // the start gate's own verdict, and the blocked division is left exactly as it was.
@@ -31,7 +31,7 @@ async function seedLeague(request: Parameters<typeof apiJson>[0], competitionId:
   return div.data!.id;
 }
 
-test("Start competition starts the ready division, leaves the blocked one, and the competition goes live", async ({ page }) => {
+test("Start competition on Match Day starts the ready division, leaves the blocked one, and the competition goes live", async ({ page }) => {
   test.setTimeout(120_000);
   const request = page.request;
   const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
@@ -48,7 +48,7 @@ test("Start competition starts the ready division, leaves the blocked one, and t
   // One entrant: the draw refuses a field under two (STAGE_NOT_READY, reason too_few_entrants), so Start would refuse it.
   const tooFew = await seedLeague(request, competitionId, "Too few league", ["Lonely Lu"]);
 
-  await page.goto(await competitionPath(request, competitionId));
+  await page.goto(await competitionPath(request, competitionId, "/match-day"));
   await dismissCookieBanner(page);
   const banner = page.getByTestId("start-competition-banner");
   await expect(banner).toContainText(say("startAll.banner", { count: 2 }), { timeout: STEP_MS });
@@ -81,9 +81,7 @@ test("Start competition starts the ready division, leaves the blocked one, and t
   expect(await statusOf(`/api/v1/divisions/${tooFew}`)).toBe("setup");
   expect(await statusOf(`/api/v1/competitions/${competitionId}`)).toBe("live");
 
-  // Closed, the page reads itself again: one division is still unstarted, and Match Day says the same.
+  // Closed, the page reads itself again: one division is still unstarted.
   await dialog.getByTestId("start-competition-cancel").click();
   await expect(banner).toContainText(say("startAll.banner", { count: 1 }), { timeout: STEP_MS });
-  await page.goto(await competitionPath(request, competitionId, "/match-day"));
-  await expect(page.getByTestId("start-competition-banner")).toContainText(say("startAll.banner", { count: 1 }), { timeout: STEP_MS });
 });
