@@ -9,7 +9,7 @@ import { OFFICIALS_INVITE_MAX, OFFICIALS_ROLES_MAX, usableOfficialRoles } from "
 import { resolveVenueTz } from "@/lib/tz";
 import { zonedDateInput } from "@/lib/zoned-datetime";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { dispatchNow } from "@/server/email-outbox";
+import { dispatchNow, type AttemptOutcome } from "@/server/email-outbox";
 import { log } from "@/server/logger";
 import type { ConsoleListPage, ConsoleListQuery } from "./clubs-teams-list";
 import { inviteOfficial, type OfficialConsoleRow } from "./officials";
@@ -165,10 +165,10 @@ export async function setOfficialsRoles(
 export type InviteSkip = "no_email" | "linked" | "pending";
 
 export interface OfficialsInvited {
-  /** Their email went out, or is queued behind the others and goes out in the next minutes. */
+  /** Their email went out, or is still queued: behind the others, or to be tried again after a first attempt that did not get through. */
   sent: string[];
   skipped: { id: string; reason: InviteSkip }[];
-  /** Their email did not go out. */
+  /** Their email did not go out and is not tried again. They have no invite from this request, so they can be invited again. */
   failed: string[];
 }
 
@@ -189,21 +189,26 @@ export async function inviteOfficials(auth: AuthCtx, officialIds: string[], orig
   const byId = new Map(rows.map((row) => [row.id, row]));
 
   const result: OfficialsInvited = { sent: [], skipped: [], failed: [] };
-  const queued: { id: string; outboxId: string }[] = [];
-  /** Two entries can be one person, whose second invite would end the first. */
-  const invited = new Set<string>();
+  const made: { id: string; claimId: string; outboxId: string | null }[] = [];
+  /** Who was invited for a person: two entries can be one person, whose second invite would end the first. */
+  const invitedAs = new Map<string, string>();
+  const twins: { id: string; of: string }[] = [];
   for (const id of ids) {
     const { person_id, email, claimed, invite_pending } = byId.get(id)!;
-    const reason: InviteSkip | null = claimed ? "linked" : invite_pending || (person_id && invited.has(person_id)) ? "pending" : email ? null : "no_email";
-    if (reason) {
-      result.skipped.push({ id, reason });
+    const reason: InviteSkip | null = claimed ? "linked" : invite_pending ? "pending" : null;
+    const twin = reason === null && person_id ? invitedAs.get(person_id) : undefined;
+    if (twin !== undefined) {
+      twins.push({ id, of: twin });
+      continue;
+    }
+    if (reason || !email) {
+      result.skipped.push({ id, reason: reason ?? "no_email" });
       continue;
     }
     try {
-      const { outboxId } = await inviteOfficial(auth, id, email!, origin);
-      if (person_id) invited.add(person_id);
-      if (outboxId) queued.push({ id, outboxId });
-      else result.failed.push(id);
+      const { claim, outboxId } = await inviteOfficial(auth, id, email, origin);
+      if (person_id) invitedAs.set(person_id, id);
+      made.push({ id, claimId: claim.id, outboxId });
     } catch (err) {
       // They accepted an invite since the read above.
       if (err instanceof HttpError && err.code === "ALREADY_CLAIMED") result.skipped.push({ id, reason: "linked" });
@@ -215,11 +220,29 @@ export async function inviteOfficials(auth: AuthCtx, officialIds: string[], orig
   }
 
   // Every invite is committed. The first attempts are spaced out and share one time budget, so the last of a long list stay queued for the
-  // outbox's worker ("deferred"); any other answer means that this one's email did not go out.
-  const outcomes = await dispatchNow(queued.map((q) => q.outboxId));
-  for (const { id, outboxId } of queued) {
-    const outcome = outcomes.get(outboxId);
-    (outcome === "sent" || outcome === "deferred" ? result.sent : result.failed).push(id);
+  // outbox's worker ("deferred"), as does one to be tried again ("retrying"). Three answers are final: that email never goes out.
+  const outcomes = await dispatchNow(made.flatMap((m) => m.outboxId ?? []));
+  const never = new Set<AttemptOutcome | undefined>(["dead", "suppressed", "expired"]);
+  const lost = made.filter((m) => m.outboxId === null || never.has(outcomes.get(m.outboxId)));
+  result.sent = made.filter((m) => !lost.includes(m)).map((m) => m.id);
+  result.failed.push(...lost.map((m) => m.id));
+  for (const { id, of } of twins) {
+    if (!result.failed.includes(of)) result.skipped.push({ id, reason: "pending" });
+    else if (byId.get(id)!.email) result.failed.push(id);
+    else result.skipped.push({ id, reason: "no_email" });
   }
+  await takeBack(auth, lost.map((m) => m.claimId));
   return result;
+}
+
+/** Ends invites nobody received: these ones by id, and not whatever is open for the person, which can be somebody else's newer invite. */
+async function takeBack(auth: AuthCtx, claimIds: string[]): Promise<void> {
+  if (claimIds.length === 0) return;
+  try {
+    await withTenant(auth.orgId, (tx) => tx`
+      update person_claims set revoked_at = now() where id in ${tx(claimIds)} and claimed_at is null and revoked_at is null`);
+  } catch (err) {
+    // The other emails have left, and the answer has to say so: these stay open, and a new invite replaces them.
+    log.error({ err, orgId: auth.orgId, claims: claimIds.length }, "officials: invites whose email failed could not be taken back");
+  }
 }

@@ -122,9 +122,11 @@ describe("Invite", () => {
     expect(router.refresh).toHaveBeenCalledTimes(1);
     const { title, says } = bar.dialog()!;
     expect(title).toBe("Invites");
-    expect(says).toContain("1 official was invited.");
+    expect(says).toContain("1 official was invited. If the email does not get through at once, it is tried again");
     for (const [heading, name] of [["Skipped: no email saved", "Ben Cole"], ["Skipped: already have a login", "Cat Diaz"], ["The email did not go out", "Dev Shah"]])
       expect(says).toMatch(new RegExp(`${heading}\\s*${name}`));
+    // Their row has the button, and not the menu item, once the invite is taken back.
+    expect(says).toMatch(/Dev Shah\s*Choose Invite on their row/);
     expect(says, "nobody was skipped for that").not.toContain("Skipped: already invited");
     expect(says, "whoever was invited is counted, not listed").not.toContain("Ana Ruiz");
   });

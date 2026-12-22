@@ -336,17 +336,50 @@ describe.skipIf(!HAS_DB)("inviteOfficials", () => {
     expect(await setOfficialsRoles(auth, [ana, ana.toUpperCase()], ["judge"], "replace")).toBe(1);
   });
 
-  it("a mail that fails does not lose the others, and is named", async () => {
+  const refusal = { ok: false, reason: "http", status: 422, errorName: "validation_error", detail: "refused" };
+
+  it("a mail that fails for good does not lose the others and is named, and its invite is taken back, so they can be invited again", async () => {
     const { auth } = await seedOrg();
     const bad = address("bad");
     const [ana, ben, cat] = [
       await official(auth, "Ana", { email: address("ana") }), await official(auth, "Ben", { email: bad }), await official(auth, "Cat", { email: address("cat") }),
     ];
     transport.deliver.mockImplementation(async (mail: Delivered) =>
-      mail.to === bad
-        ? { ok: false, reason: "http", status: 422, errorName: "validation_error", detail: "refused" }
-        : { ok: true, providerId: `re_test_${randomUUID()}` });
+      mail.to === bad ? refusal : { ok: true, providerId: `re_test_${randomUUID()}` });
     expect(await inviteOfficials(auth, [ana, ben, cat], ORIGIN)).toEqual({ sent: [ana, cat], skipped: [], failed: [ben] });
+    expect([(await openInvites(ana)).length, await openInvites(ben), (await openInvites(cat)).length]).toEqual([1, [], 1]);
+    transport.deliver.mockImplementation(async () => ({ ok: true, providerId: `re_test_${randomUUID()}` }));
+    expect(await inviteOfficials(auth, [ana, ben, cat], ORIGIN), "the next time").toEqual({
+      sent: [ben], skipped: [{ id: ana, reason: "pending" }, { id: cat, reason: "pending" }], failed: [],
+    });
+    expect(await openInvites(ben)).toEqual([bad]);
+  });
+
+  it("a mail that will be tried again counts as sent, and its invite stays", async () => {
+    const { auth } = await seedOrg();
+    const [busy, cut] = [address("busy"), address("cut")];
+    const [ana, ben] = [await official(auth, "Ana", { email: busy }), await official(auth, "Ben", { email: cut })];
+    transport.deliver.mockImplementation(async (mail: Delivered) => {
+      if (mail.to === cut) throw new Error("the connection was cut");
+      return { ok: false, reason: "http", status: 503, errorName: "unavailable", detail: "busy" };
+    });
+    expect(await inviteOfficials(auth, [ana, ben], ORIGIN)).toEqual({ sent: [ana, ben], skipped: [], failed: [] });
+    expect(mailed().sort(), "premise: both were tried").toEqual([busy, cut].sort());
+    expect([await openInvites(ana), await openInvites(ben)]).toEqual([[busy], [cut]]);
+  });
+
+  it("an invite this request did not make is never taken back: not one from before, nor one made while the mail was on its way", async () => {
+    const { auth } = await seedOrg();
+    const [ana, ben] = [await official(auth, "Ana", { email: address("ana") }), await official(auth, "Ben", { email: address("ben") })];
+    await inviteOfficial(auth, ana, address("ana"), ORIGIN);
+    const before = await openInvites(ana);
+    const other = address("ben-other");
+    transport.deliver.mockImplementation(async () => {
+      await inviteOfficial(auth, ben, other, ORIGIN);
+      return refusal;
+    });
+    expect(await inviteOfficials(auth, [ana, ben], ORIGIN)).toEqual({ sent: [], skipped: [{ id: ana, reason: "pending" }], failed: [ben] });
+    expect([before.length, await openInvites(ana), await openInvites(ben)]).toEqual([1, before, [other]]);
   });
 
   it("two entries of one person get one invite", async () => {
@@ -357,6 +390,17 @@ describe.skipIf(!HAS_DB)("inviteOfficials", () => {
     await sql`update officials set person_id = ${person!.id} where id in ${sql([ana, again])}`;
     expect(await inviteOfficials(auth, [ana, again], ORIGIN)).toEqual({ sent: [ana], skipped: [{ id: again, reason: "pending" }], failed: [] });
     expect(mailed()).toEqual([email]);
+  });
+
+  it("the other entries of a person whose mail fails have no invite either: each is named for its own reason", async () => {
+    const { auth } = await seedOrg();
+    const email = address("ana");
+    const [ana, again, silent] = [await official(auth, "Ana", { email }), await official(auth, "Ana again", { email }), await official(auth, "Ana, no email")];
+    const [person] = await sql<{ id: string }[]>`insert into persons (org_id, full_name, lane) values (${auth.orgId}, 'Ana', 'official') returning id`;
+    await sql`update officials set person_id = ${person!.id} where id in ${sql([ana, again, silent])}`;
+    transport.deliver.mockImplementation(async () => refusal);
+    expect(await inviteOfficials(auth, [ana, again, silent], ORIGIN)).toEqual({ sent: [], skipped: [{ id: silent, reason: "no_email" }], failed: [ana, again] });
+    expect([mailed(), await openInvites(ana)]).toEqual([[email], []]);
   });
 
   it("an official it does not know, or one of another organisation, invites nobody", async () => {
