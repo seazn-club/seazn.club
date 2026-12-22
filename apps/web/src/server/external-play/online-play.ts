@@ -1,5 +1,6 @@
 import "server-only";
 import { HttpError } from "@/lib/errors";
+import { ONLINE_PLAY_LOCKED_CODE } from "@/lib/online-chess";
 
 /** The most entrants one online chess division holds, on every plan (owner ruling 2026-11-21). Declared in lib/online-chess.ts (client-safe,
  *  so the islands that say the refusal read the same number) and re-exported here beside the predicate it applies to: the cap binds a
@@ -31,7 +32,7 @@ export function divisionPlaysOnline(d: { sport_key: string; config: unknown }): 
   return supportsOnlinePlay(d.sport_key) && readOnlinePlay(d.config) === "lichess";
 }
 
-/** Validate and normalise an onlinePlay patch value for a sport. */
+/** Validate and normalise an onlinePlay value for a sport. */
 export function assertOnlinePlayValue(
   sportKey: string,
   value: unknown,
@@ -49,6 +50,19 @@ export function assertOnlinePlayValue(
     );
   }
   return mode;
+}
+
+/** Online or over the board is fixed when a division is created (owner ruling 2026-12-21), in both directions: a save that names the
+ *  other one is 422 ONLINE_PLAY_LOCKED. Naming the stored one passes, because every settings save re-sends the whole config; null,
+ *  absent and "off" are the same mode. `named` is validated first, so a value or a sport that was never allowed keeps its own refusal. */
+export function assertOnlinePlayUnchanged(stored: { sport_key: string; config: unknown }, named: unknown): void {
+  const mode: OnlinePlayMode = divisionPlaysOnline(stored) ? "lichess" : "off";
+  if (assertOnlinePlayValue(stored.sport_key, named) === mode) return;
+  throw new HttpError(
+    422,
+    "A chess division stays online or over the board once it is created. To play the other way, create a new division.",
+    ONLINE_PLAY_LOCKED_CODE,
+  );
 }
 
 /** Apply a validated onlinePlay value onto a parsed sport config snapshot. */

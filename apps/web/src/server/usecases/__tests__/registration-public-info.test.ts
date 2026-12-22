@@ -218,7 +218,7 @@ describe.skipIf(!HAS_DB)("publicRegistrationInfo — online play and the camera 
     const { competition, division } = await rig(owner);
     await putRegistrationSettings(owner, division.id, { enabled: true, entrant_kind: "individual", fee_cents: 0, payment_method: "offline", form_fields: [] });
     const d = (await publicRegistrationInfo(orgSlug, competition.slug)).divisions[0]!;
-    expect([d.sport_key, d.online_play, d.camera_policy]).toEqual(["generic", false, "off"]);
+    expect([d.sport_key, d.online_play, d.play_mode, d.camera_policy]).toEqual(["generic", false, null, "off"]);
   });
 
   it("another sport: every registered sport but boardgame plays nothing online, whatever its stored config says (registry sweep)", async () => {
@@ -253,7 +253,7 @@ describe.skipIf(!HAS_DB)("publicRegistrationInfo — online play and the camera 
                config = config || ${sql.json({ onlinePlay: "lichess" })}
          where id = ${division.id}`;
       const got = await byId();
-      expect([got.get(division.id)!.online_play, got.get(division.id)!.camera_policy], mod.key).toEqual([false, "off"]);
+      expect([got.get(division.id)!.online_play, got.get(division.id)!.play_mode, got.get(division.id)!.camera_policy], mod.key).toEqual([false, null, "off"]);
       expect(got.get(chess.id)!.online_play, `${mod.key}: premise — the club is offered, the chess division plays online`).toBe(true);
       checked += 1;
     }
@@ -299,6 +299,18 @@ describe.skipIf(!HAS_DB)("publicRegistrationInfo — online play and the camera 
     expect([otb.online_play, otb.camera_policy], "over the board").toEqual([false, "off"]);
     const dark = await division({ online: true, division: "required", competition: "off", offered: false });
     expect([dark.online_play, dark.camera_policy], "flag off").toEqual([false, "off"]);
+  });
+
+  // Spec 2026-12-21: `play_mode` is where the division is PLAYED, off its stored config; `online_play` is what registration asks for.
+  it("play_mode follows the stored config, whether or not the club is offered online chess, and reaches the wire", async () => {
+    const wire = PublicRegistrationInfo.shape.divisions.element;
+    const read = async (online: boolean, offered: boolean) => {
+      const d = wire.parse(await division({ online, division: null, competition: "off", offered }));
+      return [d.online_play, d.play_mode];
+    };
+    expect(await read(true, false), "online, not offered").toEqual([false, "online"]);
+    expect(await read(true, true), "online, offered").toEqual([true, "online"]);
+    expect(await read(false, true), "over the board").toEqual([false, "over_the_board"]);
   });
 });
 

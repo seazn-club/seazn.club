@@ -34,7 +34,9 @@ import { describe, expect, it, vi } from "vitest";
 import { propsOf, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { plural as pluralRuntime, t as tRuntime } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
+import { PlayModeTag } from "@/components/play-mode-tag";
 import { DivisionCard, windowDate } from "../division-card";
+import { OnlinePlayNote } from "../online-play-note";
 import type { DivisionLike } from "../types";
 
 vi.mock("@/components/i18n/dict-provider", () => ({
@@ -468,5 +470,64 @@ describe("capacity copy — all four locales, through the real plural and interp
         expect(JSON.stringify(DICTS[l]).includes(`"${key}"`), `${l} ${key}`).toBe(false);
       }
     }
+  });
+});
+
+// Chess online or over the board (plan 2026-12-21, Task 6): the badge row says where a chess division is played, from the division's own
+// `play_mode`. `online_play` is a different fact (what registration asks for: a linked Lichess account), so its note stands on its own.
+describe("DivisionCard - online or over the board", () => {
+  const DIVISION: DivisionLike = {
+    division_id: "div-1",
+    name: "Open Rapid",
+    entrant_kind: "individual",
+    category: null,
+    age_min: null,
+    age_max: null,
+    requires_dob: false,
+    requires_gender: false,
+    allow_free_agents: false,
+    open: true,
+    closed_reason: null,
+    capacity: null,
+    remaining: null,
+    taken: 0,
+    opens_at: null,
+    closes_at: null,
+    fee_cents: 0,
+    free_agent_fee_cents: null,
+    currency: "USD",
+    payment_method: "offline",
+    form_fields: [],
+    eligibility_note: null,
+  };
+  const draw = (over: Partial<DivisionLike>) =>
+    walk(DivisionCard({ division: { ...DIVISION, ...over }, locale: "en", selfEligibility: null, imPlaying: false }));
+  const tags = (tree: ReturnType<typeof walk>) => tree.filter((el) => el.type === PlayModeTag).map((el) => propsOf(el));
+  /** The badge row: the element whose own children hold the category badge. */
+  const badgeRow = (tree: ReturnType<typeof walk>) =>
+    tree.find((el) => el.type === "div" && String(propsOf(el).className).includes("flex-wrap gap-1.5"))!;
+
+  it("play_mode draws the matching tag in the badge row, with its words at every width", () => {
+    const cases = [["online", "playMode.online"], ["over_the_board", "playMode.overTheBoard"]] as const;
+    for (const [mode, label] of cases) {
+      const tree = draw({ play_mode: mode });
+      expect(tags(tree), mode).toEqual([{ mode, label }]);
+      expect(tags(walk(badgeRow(tree))), `${mode}: in the badge row`).toHaveLength(1);
+    }
+  });
+
+  it("null (another sport) and absent (a caller that does not say) draw none, whatever online_play says", () => {
+    for (const over of [{ play_mode: null }, {}, { play_mode: null, online_play: true }, { online_play: true }]) {
+      expect(tags(draw(over)), JSON.stringify(over)).toEqual([]);
+    }
+  });
+
+  it("the online note stays when online_play is true, beside the tag", () => {
+    const notes = (tree: ReturnType<typeof walk>) => tree.filter((el) => el.type === OnlinePlayNote).length;
+    const both = draw({ play_mode: "online", online_play: true });
+    expect([tags(both).length, notes(both)]).toEqual([1, 1]);
+    // An online division whose registration does not ask for Lichess: the tag alone.
+    const tagOnly = draw({ play_mode: "online", online_play: false });
+    expect([tags(tagOnly).length, notes(tagOnly)]).toEqual([1, 0]);
   });
 });

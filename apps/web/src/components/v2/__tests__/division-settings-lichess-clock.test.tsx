@@ -2,9 +2,9 @@
 // fields (time per side, increment, move delay), and saving anything off the server's curated list answered "Online
 // play needs one of the supported time controls: 3+0, 3+2, …". The organiser could only find the list by failing.
 //
-// Now, while Online play is Lichess, ONE select of the supported controls replaces the free time and increment
-// inputs; move delay is not offered (Lichess has none); the clock family follows from the choice. Online play = Off
-// brings the free fields back. UX only: the server still validates, and the select writes the SAME config fields the
+// Now an online division has ONE select of the supported controls in place of the free time and increment inputs; move
+// delay is not offered (Lichess has none); the clock family follows from the choice. An over-the-board division has the
+// free fields. UX only: the server still validates, and the select writes the SAME config fields the
 // free inputs write (`clock.base`/`clock.increment` in seconds, `variant` the family).
 //
 // The options come from the server's own catalogue (`SHIP1_TIME_CONTROLS`) — the test reads it from there and from the
@@ -43,7 +43,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 const EN = uiEn as Record<string, string>;
 
 type Cfg = Record<string, unknown>;
-// Match Day C2: Online play and the clock moved with the match rules to the Division rules strip (Fixtures tab).
+// Match Day C2: the clock moved with the match rules to the Division rules strip (Fixtures tab).
 const propsFor = (config: Cfg, onlineChessOffered = true, sport = "boardgame") =>
   stripPropsOf({
     division: { id: "d1", sport_key: sport, variant_key: sport === "boardgame" ? "classical" : "standard", config },
@@ -63,10 +63,6 @@ const optionsOf = (island: Island) =>
     .map((o) => ({ value: String(propsOf(o).value), label: textOf(o).trim() }));
 const pickedValue = (island: Island) => String(propsOf(picker(island)!).value);
 
-function setOnline(island: Island, value: "off" | "lichess") {
-  const select = byTestId(island, "division-online-play")[0]!;
-  (propsOf(select).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
-}
 function choose(island: Island, key: string) {
   (propsOf(picker(island)!).onChange as (e: { target: { value: string } }) => void)({ target: { value: key } });
 }
@@ -122,7 +118,7 @@ beforeEach(() => {
   net.calls.length = 0;
 });
 
-describe("Online play = Lichess: the clock is a picker of the supported controls", () => {
+describe("an online division: the clock is a picker of the supported controls", () => {
   it("offers exactly the server's catalogue — read from it and from the server's own refusal, never retyped", () => {
     const island = mount({ variant: "rapid", onlinePlay: "lichess", clock: { base: 600, increment: 5 } });
     expect(picker(island), "the picker renders for a Lichess division").toBeDefined();
@@ -178,9 +174,9 @@ describe("Online play = Lichess: the clock is a picker of the supported controls
     expect(free, "the one field the picker does not stand in for").toEqual([RUNGS_LABEL]);
   });
 
-  it("Online play = Off keeps the free fields and no picker (the control is a Lichess aid, not a replacement)", () => {
+  it("over the board: the free fields and no picker", () => {
     const island = mount({ variant: "classical" });
-    expect(picker(island), "no picker while Off").toBeUndefined();
+    expect(picker(island), "no picker over the board").toBeUndefined();
     const free = freeFieldLabels(island);
     expect(free, "anti-vacuity: the grid renders its fields").toHaveLength(5);
     expect(free).toEqual(expect.arrayContaining([TIME_LABEL, INCREMENT_LABEL, DELAY_LABEL, FAMILY_LABEL, RUNGS_LABEL]));
@@ -195,9 +191,8 @@ describe("Online play = Lichess: the clock is a picker of the supported controls
     expect(freeFieldLabels(island).length, "anti-vacuity: football has rule fields").toBeGreaterThan(0);
   });
 
-  it("the picker follows the online-play STATE, not the club's flag: a division already online keeps its picker when the flag is off", () => {
+  it("the picker follows the division's TYPE, not the club's flag: an online division keeps its picker when the flag is off", () => {
     const island = mount({ variant: "rapid", onlinePlay: "lichess", clock: { base: 600, increment: 5 } }, false);
-    expect(byTestId(island, "division-online-play"), "premise: the Online play select is hidden").toHaveLength(0);
     expect(pickedValue(island)).toBe("10+5");
   });
 });
@@ -221,23 +216,21 @@ describe("choosing a control saves the matching clock, in the shape the free inp
     expect(checked).toBe(SHIP1_TIME_CONTROLS.length);
   });
 
-  it("the saved config is IDENTICAL to what the free inputs write for the same clock", async () => {
+  it("the saved clock and family are IDENTICAL to what an over-the-board division's free inputs write for the same clock", async () => {
     const tc = SHIP1_TIME_CONTROLS.find((t) => t.key === "10+5")!;
     // Via the picker.
     const viaPicker = mount({ variant: "classical", onlinePlay: "lichess" });
     choose(viaPicker, tc.key);
     const pickerConfig = await save(viaPicker);
-    // Via the free fields: Online play Off, type 10 and 5, family Rapid, then Online play Lichess at the end.
+    // Via the free fields of an over-the-board division: type 10 and 5, family Rapid.
     net.calls.length = 0;
     const viaFields = mount({ variant: "classical" });
     const grid = viaFields.tree().find((n) => n.type === MatchRuleFields)!;
     const gridProps = grid.props as Parameters<typeof MatchRuleFields>[0];
     gridProps.onChange({ ...gridProps.values, variant: "rapid", clockBaseMinutes: "10", clockIncrementSeconds: "5" });
-    setOnline(viaFields, "lichess");
-    // The picker now stands in for those fields and already reads 10+5 from them.
-    expect(pickedValue(viaFields)).toBe("10+5");
     const fieldConfig = await save(viaFields);
-    expect(pickerConfig).toEqual(fieldConfig);
+    expect(fieldConfig.clock, "premise: the free inputs wrote a clock").toEqual({ base: 600, increment: 5 });
+    expect(pickerConfig).toEqual({ ...fieldConfig, onlinePlay: "lichess" });
   });
 });
 
@@ -294,46 +287,13 @@ describe("opening an existing division", () => {
   });
 });
 
-describe("the sequence: Lichess → Off → Lichess", () => {
-  it("the free fields come back on Off, carrying what was picked, and the pick survives the round trip", () => {
-    const island = mount({ variant: "classical" });
-    // Off: free fields.
-    expect(freeFieldLabels(island)).toContain(TIME_LABEL);
-    expect(picker(island)).toBeUndefined();
-    // → Lichess: picker, no free time/increment/delay.
-    setOnline(island, "lichess");
-    expect(picker(island), "picker appears").toBeDefined();
-    expect(freeFieldLabels(island)).not.toContain(TIME_LABEL);
-    expect(pickedValue(island), "nothing stored, nothing selected").toBe("");
-    choose(island, "5+3");
-    expect(pickedValue(island)).toBe("5+3");
-    // → Off: the free fields return, holding the pick (5 minutes, 3 seconds, no delay, Blitz).
-    setOnline(island, "off");
-    expect(picker(island), "picker gone").toBeUndefined();
-    expect(freeFieldLabels(island)).toEqual(expect.arrayContaining([TIME_LABEL, INCREMENT_LABEL, DELAY_LABEL, FAMILY_LABEL]));
-    const grid = island.tree().find((n) => n.type === MatchRuleFields)!;
-    expect((grid.props as { values: Record<string, string> }).values).toMatchObject({
-      clockBaseMinutes: "5",
-      clockIncrementSeconds: "3",
-      clockDelaySeconds: "",
-      variant: "blitz",
-    });
-    // → Lichess again: still 5+3.
-    setOnline(island, "lichess");
-    expect(pickedValue(island)).toBe("5+3");
-  });
-
-  it("a free-typed clock off the list, then Lichess: no selection; editing the delay out makes it a pick again", () => {
-    const island = mount({ variant: "classical" });
-    const grid = () => island.tree().find((n) => n.type === MatchRuleFields)!.props as Parameters<typeof MatchRuleFields>[0];
-    grid().onChange({ ...grid().values, clockBaseMinutes: "10", clockIncrementSeconds: "5", clockDelaySeconds: "3" });
-    setOnline(island, "lichess");
+describe("the sequence: a pick after what was stored", () => {
+  it("a stored control with a move delay opens unpicked; choosing the control clears the delay (its field is not offered online)", async () => {
+    const island = mount({ variant: "rapid", onlinePlay: "lichess", clock: { base: 600, increment: 5, delay: 3 } });
     expect(pickedValue(island), "10+5 with a delay is not 10+5").toBe("");
-    // The delay field is hidden under Lichess, so choosing the control is the way out — and it clears the delay.
     choose(island, "10+5");
     expect(pickedValue(island)).toBe("10+5");
-    setOnline(island, "off");
-    expect((grid().values as Record<string, string>).clockDelaySeconds).toBe("");
+    expect((await save(island)).clock).toEqual({ base: 600, increment: 5 });
   });
 
   it("the picker follows the SAVED config after a refresh (a new division prop), not a stale choice", () => {

@@ -714,7 +714,7 @@ async function DivisionBody({
   // the ask is made when either the card or the hint needs the answer.
   const awaitsStart = editable && divisionScoringClosed(division.status);
   // ONE answer per render, however many parts of the tab read it: the boards predicate (here) and the Division rules strip's Online
-  // play select (`onlineChessOn`, below). A second `await onlineChessOffered(auth)` would be hidden by the helper's 60 s PostHog
+  // Chess settings (`onlineChessOn`, below). A second `await onlineChessOffered(auth)` would be hidden by the helper's 60 s PostHog
   // cache, so only the arbiter-entry-link and online-start-hint-wiring suites, which spy on the helper itself, can see it.
   let chessFlag: Promise<boolean> | undefined;
   const clubOffersOnlineChess = () => (chessFlag ??= onlineChessOffered(auth));
@@ -731,8 +731,8 @@ async function DivisionBody({
   // starts): the first stage card says to start it. The Start button is on this tab, so the hint stays here.
   const onlineAwaitsStart = clubOffered && awaitsStart;
   // T16: the online-play queue (Held | Flagged) above the run sheet, and the sheet's own chips (camera, flags, held).
-  // An organiser who can act, on a chess division's fixtures tab. Read whether or not online play is switched on now:
-  // a board held or flagged before it was switched off is still owed its decision. Every control these feed FINISHES
+  // An organiser who can act, on a chess division's fixtures tab. Read for an over-the-board one too: a division switched to it before
+  // the type was fixed at creation (2026-12-21) may still owe a decision on a board held or flagged online. Every control these feed FINISHES
   // or reviews play, so none is gated by the online-chess flag (T20). The queue is mounted on every chess desk (owner O2): Match Day is
   // the primary place to decide a board, and each row says "Open in Match Day", the decision stays one press from where it was read.
   const onlineDesk = tab === "fixtures" && editable && division.sport_key === "boardgame";
@@ -790,36 +790,34 @@ async function DivisionBody({
   // tab offers "Remove (added by mistake)" only where the server says yes. Before Start the plain Delete stands in; a viewer never sees it.
   const removableIds: readonly string[] =
     tab === "entrants" && editable && division.status !== "setup" ? [...(await removableEntrantIds(auth, id))] : [];
-  // T20: the controls that START online chess (turning it on, the camera policy) render only while the club is
+  // T20: the controls of online chess (an online division's size, the camera policy) render only while the club is
   // offered it (the PostHog flag `online-chess`). Asked only where one of them can render: a chess division's settings
   // here, and (above) the fixtures tab's entry into the panel of a division that plays online.
   // (The queue no longer offers the invite resend: the server refuses it for every held board - 409 BOARD_HELD.)
-  // Match Day C2: the Online play select moved with the match format into the Division rules strip (the fixtures tab); the
-  // camera policy it gates stays in Settings - so both tabs ask.
+  // Match Day C2: the size is set in the Division rules strip (the fixtures tab), the camera policy in Settings - so both tabs ask.
   const onlineChessOn =
     division.sport_key === "boardgame" && ((tab === "settings" && canEdit) || (tab === "fixtures" && editable)) ? await clubOffersOnlineChess() : false;
-  // The warning under the Online play select (owner ruling 2026-10-25: switching to online with players who cannot be paired
-  // WARNS, it never blocks) names whoever in the field holds no Lichess link, and, in a sentence of its own, whoever holds one
-  // that cannot play and must be reconnected. Read wherever that select renders - the SAME gate as `onlineChessOn`, so a club
-  // that is not offered online chess pays nothing - and whether or not the division is online yet, since the switch moment is
-  // exactly when it is not. A courtesy beside the form, not the form: a reader that throws is logged and the tab renders without
-  // the warning, rather than the whole Settings tab answering 500 over a hint.
+  // What only an ONLINE division's strip draws (its type is fixed at creation): the link warning and the package, below.
+  const onlineStrip = onlineChessOn && tab === "fixtures" && divisionPlaysOnline(division);
+  // The warning in the Division rules strip (owner ruling 2026-10-25: players who cannot be paired WARN, they never block) names whoever
+  // in the field holds no Lichess link, and, in a sentence of its own, whoever holds one that cannot play and must be reconnected. A
+  // courtesy beside the form, not the form: a reader that throws is logged and the tab renders without the warning, rather than the
+  // whole Fixtures tab answering 500 over a hint.
   let lichessGaps: ReturnType<typeof summariseLinkGaps> | undefined;
-  if (onlineChessOn && tab === "fixtures") {
+  if (onlineStrip) {
     try {
       lichessGaps = summariseLinkGaps(await listLichessLinkGaps(auth, id));
     } catch (err) {
-      log.error({ err, divisionId: id }, "online-switch warning: reading who cannot be paired online failed; the Settings tab renders without it");
+      log.error({ err, divisionId: id }, "online link warning: reading who cannot be paired online failed; the Fixtures tab renders without it");
     }
   }
 
-  // Online Chess credits (spec 2026-11-23 §8.1, §8.6): what the strip's "Players, up to" select, its price line and the Lichess
-  // option's format refusal are drawn from - ONE server read (the quote's own facts and balance, the live package row, the stage
-  // kinds), asked only where the strip's online play control renders (the SAME gate as `onlineChessOn`), plus the checkout return's
+  // Online Chess credits (spec 2026-11-23 §8.1, §8.6): what the strip's "Players, up to" select and its price line are drawn
+  // from - ONE server read (the quote's own facts and balance, the live package row), plus the checkout return's
   // receipt request (`?oc=pay`, with the ladder-only `size` an upgrade named; Task 12 draws the receipt). A courtesy beside the form:
   // a read that throws is logged and the strip renders without the select (the server still defaults the size), never a 500.
   let onlinePackage: OnlinePackageStrip | undefined;
-  if (onlineChessOn && tab === "fixtures") {
+  if (onlineStrip) {
     try {
       // The currency the credits chooser inside the receipt charges in (the relay-checkout route's own `preferredCurrency`), read with the facts.
       // Discount switch Task 3b: the sale on the Seazn credit packs rides with the currency, for the same tiles (a cached setting read that fails soft).
@@ -842,7 +840,7 @@ async function DivisionBody({
   // The danger zone's Online Chess line (spec 2026-11-23 §11; final review m2 + Q7): what a refund of the division's paid, unfrozen
   // package gives back, read by the refund's own split, and whether a delete would take it. Asked only where the danger zone
   // renders (the settings tab of an editor's page), never flag-gated (the delete's refund is not). A courtesy beside the buttons: a
-  // read that throws is logged and the zone renders without the line - the delete and the switch-off still refund.
+  // read that throws is logged and the zone renders without the line - the delete still refunds.
   const dangerPackageRefund = async (): Promise<DivisionPackageRefund | null> => {
     try {
       return await divisionPackageRefund(auth, id);
@@ -1495,7 +1493,7 @@ async function DivisionBody({
                 // charge uses; the client is told, never asked to derive it.
                 slotHeldOnArchive={await divisionConsumesSlotOnArchive(auth, id)}
                 // A paid Online Chess package's refund, as the server reads it: the delete dialog's "credits come back" line,
-                // and archive's "switch Online Chess off to get them back" (archive holds the package); `{ frozen: true }` once a
+                // and archive's "deleting the division returns them" (archive holds the package); `{ frozen: true }` once a
                 // round has opened, and both dialogs say it is not refunded. Null: no money was paid.
                 packageRefund={await dangerPackageRefund()}
               />

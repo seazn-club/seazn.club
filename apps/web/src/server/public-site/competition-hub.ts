@@ -62,6 +62,7 @@ import {
 } from "@/lib/matches-hub";
 import { resolveModule } from "@/server/engine-db";
 import { tableOrderOf } from "@/server/engine-db/table-rules";
+import { playModeOf } from "@/server/external-play/play-mode";
 import { publicRegistrationInfo } from "@/server/usecases/registrations";
 import { fixturesStatsReading } from "@/server/usecases/player-stats";
 import { activePublicSuspensionEntries } from "@/server/usecases/discipline";
@@ -929,6 +930,8 @@ export async function loadCompetitionHub(
     });
     const fixtureById = new Map(fixtures.map((x) => [x.id, x]));
     const forfeitPlayed = await forfeitPlayedById(fixtures, d, module_);
+    // From the division's own config, never from `onlinePlay` above (absent without a registration panel): a wrong tag is worse than none.
+    const playMode = playModeOf({ sport_key: d.sport_key, config: d.config });
     // This division's cards start here: the Champions panel's deciding final is read off its own card (round name, forfeit tag).
     const firstCard = matches.length;
     for (const f of fixtures) {
@@ -977,6 +980,7 @@ export async function loadCompetitionHub(
         ...(isCatchUpRoundExtKey(f.ext_key) ? { catchUp: true } : {}),
         // T47: the card's camera, the enum only. Absent for a match with neither a live stream nor a replay.
         ...(streamByFixture.has(f.id) ? { stream: streamByFixture.get(f.id) } : {}),
+        ...(playMode === null ? {} : { playMode }),
         // #240: a stale match is filed under Results but never finished, so it names no winner (the Knockout tab would say
         // she "goes through").
         winnerIndex:

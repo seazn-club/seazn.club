@@ -1,6 +1,6 @@
 // T20 — online chess behind the PostHog flag `online-chess` (owner 2026-10-11). Every gate that STARTS online play is
 // driven here through its REAL usecase, against the real database, with the flag on, off, and PostHog throwing (=
-// off): turning online play on for a division (create and patch), opening a round, creating a game, re-sending an
+// off): creating a division played online, opening a round, creating a game, re-sending an
 // invite, and demanding a Lichess link at sign-up (registration, the join link, the organiser's roster). Expected
 // answers come from the brief (task-20-brief.md: 403 ONLINE_CHESS_DISABLED, fallback off), never from the gates.
 //
@@ -207,7 +207,7 @@ async function storedOnlinePlay(divisionId: string): Promise<unknown> {
 }
 
 // ---------------------------------------------------------------------------
-// The organiser turning online play ON.
+// The organiser creating an online division (its type is fixed there: online-play-locked.test.ts).
 
 describe.skipIf(!HAS_DB)("gate: creating a division played online", () => {
   it("flag ON creates it online; flag OFF or PostHog throwing refuses 403 ONLINE_CHESS_DISABLED and writes no division", async () => {
@@ -256,42 +256,8 @@ describe.skipIf(!HAS_DB)("gate: creating a division played online", () => {
   });
 });
 
-describe.skipIf(!HAS_DB)("gate: patching a division's online play on", () => {
-  async function otbDivision() {
-    const owner = await seedOwner();
-    const competition = await competitionFor(owner);
-    const division = await createDivision(owner, competition.id, {
-      name: "Open",
-      sport_key: "boardgame",
-      variant_key: "classical",
-      config: { variant: "classical", clock: CLOCK },
-    });
-    return { owner, division };
-  }
-
-  it("off → lichess: flag ON turns it on; flag OFF or PostHog throwing refuses 403 and the division stays off", async () => {
-    let checked = 0;
-    for (const s of FLAG_STATES) {
-      overrideOn();
-      const { owner, division } = await otbDivision();
-      flagIs(s);
-      const patched = patchDivision(owner, division.id, {
-        config: { ...(division.config as Record<string, unknown>), onlinePlay: "lichess" },
-      });
-      if (s.offered) {
-        await patched;
-        expect(await storedOnlinePlay(division.id), s.label).toBe("lichess");
-      } else {
-        expect(await refusal(patched), s.label).toEqual(DISABLED);
-        expect(await storedOnlinePlay(division.id), `${s.label}: still off`).toBeNull();
-      }
-      expectAsked(owner.orgId, owner.userId!);
-      checked++;
-    }
-    expect(checked).toBe(FLAG_STATES.length);
-  });
-
-  it("flag OFF never refuses what does not turn it on: a re-send of 'lichess' on a division already online, turning it off, and an OTB save", async () => {
+describe.skipIf(!HAS_DB)("no gate: saving a division that exists", () => {
+  it("flag OFF never refuses a save: a re-send of 'lichess' on a division already online, and an OTB save", async () => {
     const owner = await seedOwner();
     const competition = await competitionFor(owner);
     // Online while the flag was on (the override): what a club whose flag later went off still has.
@@ -316,10 +282,8 @@ describe.skipIf(!HAS_DB)("gate: patching a division's online play on", () => {
     await patchDivision(owner, otb.id, { config: { ...(otb.config as Record<string, unknown>), onlinePlay: "off" } });
     expect(await storedOnlinePlay(otb.id), "an OTB save").toBeNull();
     checked++;
-    await patchDivision(owner, online.id, { config: { ...(online.config as Record<string, unknown>), onlinePlay: "off" } });
-    expect(await storedOnlinePlay(online.id), "turning it OFF is never gated").toBeNull();
-    checked++;
-    expect(checked).toBe(3);
+    expect(checked).toBe(2);
+    expect(flags.isServerFeatureEnabled, "and the flag is not asked").not.toHaveBeenCalled();
   });
 });
 

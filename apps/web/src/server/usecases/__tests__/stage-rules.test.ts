@@ -27,7 +27,7 @@ import { appendEvent } from "@/server/engine-db";
 import { resolveModule } from "@/server/engine-db";
 import { recomputeStandings } from "@/server/engine-db/competition";
 import { createCompetition } from "../competitions";
-import { createDivision, patchDivision } from "../divisions";
+import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { createStages, generateStageFixtures, replaceStages } from "../stages";
 import { formatLockedStageIds, putStageRules } from "../stage-rules";
@@ -254,34 +254,6 @@ describe.skipIf(!HAS_DB)("putStageRules (design §T3)", () => {
     const stageId = await seedStage(auth, divisionId, 1);
     await putStageRules(auth, stageId, { rules: { variant: "blitz", clock: { base: 300, increment: 3 } } });
     expect((await stageConfig(stageId)).rules).toEqual({ variant: "blitz", clock: { base: 300, increment: 3 } });
-  }, 30_000);
-
-  it("chess (D1), the sequence: online play turned ON over a stage that keeps its own clock is refused naming the stage; cleared, it goes through, twice", async () => {
-    const auth = await seedOrg();
-    const { divisionId } = await seedDivision(auth, "boardgame", "classical", 2, { variant: "classical", clock: LICHESS_CLOCK });
-    const stageId = await seedStage(auth, divisionId, 1, "knockout");
-    await putStageRules(auth, stageId, { rules: { clock: { base: 300, increment: 3 }, tiebreakRungs: ["blitz"] } });
-    const err = await refusalOf(patchDivision(auth, divisionId, { config: lichessConfig }));
-    expect(err).toMatchObject({
-      status: 400,
-      code: "RULE_NOT_SETTABLE",
-      extra: { field: "clock", stage_id: stageId, stage_name: "S1", reason: "online_division" },
-    });
-    // Final review M1: the client names the STAGE and the reason, as the server's English does - and in Spanish, in Spanish.
-    expect(ruleRefusalText(err.code, err.extra, msgEn), "the client's English is the server's").toBe(err.message);
-    expect(err.message.startsWith("S1"), "the stage is named").toBe(true);
-    const es = ruleRefusalText(err.code, err.extra, msgEs as never)!;
-    expect(es.startsWith("S1"), "the stage is named in Spanish too").toBe(true);
-    expect(es).toContain(ES[RULE_NOT_SETTABLE_REASON_KEYS.online_division]!);
-    expect((await divisionRow(divisionId)).onlinePlay, "nothing was written: still over the board").toBeUndefined();
-    await putStageRules(auth, stageId, { rules: { clock: null } });
-    expect((await stageConfig(stageId)).rules, "the stage keeps its rungs, not its clock").toEqual({ tiebreakRungs: ["blitz"] });
-    await patchDivision(auth, divisionId, { config: lichessConfig });
-    expect((await divisionRow(divisionId)).onlinePlay).toBe("lichess");
-    // A second save re-sends the same config: still accepted, and the rungs are still the stage's.
-    await patchDivision(auth, divisionId, { config: lichessConfig });
-    expect((await divisionRow(divisionId)).onlinePlay).toBe("lichess");
-    expect((await stageConfig(stageId)).rules).toEqual({ tiebreakRungs: ["blitz"] });
   }, 30_000);
 
   // Final review I1: the CREATE doors (POST /divisions/{id}/stages = createStages, the Format tab's Apply =

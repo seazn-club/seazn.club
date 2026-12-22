@@ -1,6 +1,5 @@
 // The Online Chess size choice in the Division rules strip (spec 2026-11-23-online-chess-credits-design.md §8.1, §8.2; plan Task 11):
-// the "Players, up to" select and its price line under a Lichess division, the format refusal beside the Lichess option, the size a
-// Save sends, what a paid pick opens, what a save says it did to the capacity, and the four package refusals in the organiser's words.
+// the "Players, up to" select and its price line of an online division, the size a Save sends, what a paid pick opens, what a save says it did to the capacity, and the four package refusals in the organiser's words.
 // Driven through the REAL strip (hook harness: handlers are the strip's own), with the select and price line opened one level so
 // their text is what a person reads. The refusals are the server's real ones (`format.ts` builders); prices, ladder and rounds are
 // the leaf's and the spec's, never read back from the strip.
@@ -16,18 +15,16 @@ import { OnlinePackageHost } from "@/components/v2/online-chess/package-host";
 import { OnlinePriceLine } from "@/components/v2/online-chess/price-line";
 import { OnlineSizeSelect } from "@/components/v2/online-chess/size-select";
 import type { DivisionRulesDraft, OnlinePackageStrip } from "@/components/v2/rules/division-rules-strip";
-import { ONLINE_PACKAGE_CODES, packagePrice } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
 import { ApiV1Error as RealApiV1Error } from "@/lib/client-v1";
 import { camerasNeedUpgrade, formatNotSupported, roundsAboveMax, roundsNeedSize } from "@/server/usecases/online-package/format";
 import uiEn from "@/dictionaries/en/ui.json";
 import { ALL_PANELS, DivisionRulesStrip, expandRules, stripPropsOf } from "./_rules-strip";
 
-const { refreshMock, confirmMock, confirmState } = vi.hoisted(() => ({ refreshMock: vi.fn(), confirmMock: vi.fn(), confirmState: { mounted: true } }));
+const { refreshMock } = vi.hoisted(() => ({ refreshMock: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: refreshMock, push: vi.fn(), replace: vi.fn() }),
 }));
-// The house confirm dialog (a provider the root layout mounts): the answer each test hands back, or no dialog mounted at all.
-vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => (confirmState.mounted ? confirmMock : null) }));
 vi.mock("@/components/i18n/dict-provider", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/i18n/dict-provider")>()),
   useLocale: () => "en" as const,
@@ -49,7 +46,7 @@ const OFF = { variant: "classical", clock: CLOCK };
 
 /** The strip's facts about a division with an unpaid 16 that holds nothing, on a plan with no cap and 11 credits. */
 const unpaid = (over: Partial<OnlinePackageStrip> = {}): OnlinePackageStrip => ({
-  planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, balance: 11, buyMoreHref: "/o/acme/settings/credits?kind=stream", stageKinds: ["swiss"],
+  planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, balance: 11, buyMoreHref: "/o/acme/settings/credits?kind=stream",
   stored: { size: 16, paid: null, frozen: false }, receipt: null, buy: { orgId: "org-1", currency: "gbp" }, ...over,
 });
 
@@ -77,24 +74,19 @@ const byTestId = (island: Strip, id: string) => island.tree().find((e) => propsO
 const sizeSelect = (island: Strip) => island.tree().find((e) => e.type === OnlineSizeSelect);
 const hostOf = (island: Strip) => island.tree().find((e) => e.type === OnlinePackageHost);
 const optionsOf = (island: Strip) => island.tree().filter((e) => e.type === "option");
-const lichessOption = (island: Strip) => island.tree().find((e) => e.type === "option" && propsOf(e).value === "lichess");
 const saveButton = (island: Strip) => island.tree().find((n) => n.type === "button" && textOf(n).trim() === "Save match rules");
 const lastPatch = () => {
   const calls = apiV1Mock.mock.calls.filter(([url, o]) => url === "/api/v1/divisions/d1" && (o as { method?: string }).method === "PATCH");
   expect(calls.length, "premise: the save went to the server").toBeGreaterThan(0);
   return (calls.at(-1)![1] as { json: Record<string, unknown> }).json;
 };
-const pickOnlinePlay = (island: Strip, value: "off" | "lichess") =>
-  (propsOf(byTestId(island, "division-online-play")!).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
 
 beforeEach(() => {
   apiV1Mock.mockReset().mockResolvedValue({});
   refreshMock.mockReset();
-  confirmMock.mockReset().mockResolvedValue(true);
-  confirmState.mounted = true;
 });
 
-describe("the size select appears under a Lichess division, and only there", () => {
+describe("the size select appears on an online division, and only there", () => {
   it("is drawn for a division that plays on Lichess, with the places, rounds, plan and package the page read", () => {
     const island = mount(ON, unpaid({ held: 3, rounds: 5, planCap: 64 }), { viewerPlan: "community" });
     const select = sizeSelect(island);
@@ -104,13 +96,10 @@ describe("the size select appears under a Lichess division, and only there", () 
     expect(optionsOf(island).filter((o) => /up to \d+ rounds/.test(textOf(o))).map((o) => propsOf(o).value)).toEqual([16, 32, 64, 128]);
   });
 
-  it("is absent when online play is off, appears the moment Lichess is chosen, and goes when it is turned off again", () => {
+  it("an over-the-board chess division has none, and no price line", () => {
     const island = mount(OFF, unpaid({ stored: null }));
+    expect(saveButton(island), "premise: the match rules are drawn").toBeDefined();
     expect(sizeSelect(island)).toBeUndefined();
-    pickOnlinePlay(island, "lichess");
-    expect(sizeSelect(island), "Lichess chosen: the select").toBeDefined();
-    pickOnlinePlay(island, "off");
-    expect(sizeSelect(island), "off again: gone").toBeUndefined();
     expect(byTestId(island, "online-price-line")).toBeUndefined();
   });
 
@@ -140,9 +129,8 @@ describe("the size a Save sends", () => {
     expect(lastPatch()).not.toHaveProperty("online_size");
   });
 
-  it("turning Lichess on sends the size the select shows - the default for the places and rounds, never the server's own 16", async () => {
-    const island = mount(OFF, unpaid({ stored: null, held: 20, rounds: 7 }));
-    pickOnlinePlay(island, "lichess");
+  it("an online division with no package yet sends the size the select shows - the default for the places and rounds, never the server's own 16", async () => {
+    const island = mount(ON, unpaid({ stored: null, held: 20, rounds: 7 }));
     expect(propsOf(sizeSelect(island)!).value, "20 places and 7 rounds: 32 is the smallest that holds both").toBe(32);
     (propsOf(saveButton(island)!).onClick as () => void)();
     await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalled());
@@ -155,14 +143,6 @@ describe("the size a Save sends", () => {
     (propsOf(saveButton(island)!).onClick as () => void)();
     await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalled());
     expect(lastPatch().online_size).toBe(64);
-  });
-
-  it("switching online play OFF sends no size", async () => {
-    const island = mount(ON, unpaid());
-    pickOnlinePlay(island, "off");
-    (propsOf(saveButton(island)!).onClick as () => void)();
-    await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalled());
-    expect(lastPatch()).not.toHaveProperty("online_size");
   });
 
   it("a PAID package never sends a size, and a pick opens the receipt instead of saving", async () => {
@@ -250,14 +230,14 @@ describe("the package line (amber pay line, paid chip) and the receipt request t
     expect(propsOf(hostOf(mount(ON, unpaid()))!).buy, "no sale said: none handed over").toEqual({ orgId: "org-1", currency: "gbp" });
   });
 
-  it("is drawn for every stored state (unpaid, paid, frozen) and for none of: no live row, online play off, the builder's draft, another sport", () => {
+  it("is drawn for every stored state (unpaid, paid, frozen) and for none of: no live row, over the board, the builder's draft, another sport", () => {
     let checked = 0;
     for (const stored of [{ size: 16, paid: null, frozen: false }, { size: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false }, { size: 64, paid: null, frozen: true }] as const) {
       expect(hostOf(mount(ON, unpaid({ stored }))), JSON.stringify(stored)).toBeDefined();
       checked += 1;
     }
     expect(hostOf(mount(ON, unpaid({ stored: null }))), "no live row").toBeUndefined();
-    expect(hostOf(mount(OFF, unpaid({ stored: null }))), "online play off").toBeUndefined();
+    expect(hostOf(mount(OFF, unpaid({ stored: null }))), "over the board").toBeUndefined();
     expect(hostOf(mount(ON, unpaid(), { sport: "badminton" })), "another sport never gets it").toBeUndefined();
     expect(checked).toBe(3);
   });
@@ -326,37 +306,6 @@ describe("the price line", () => {
   });
 });
 
-describe("Online Chess runs Swiss and knockout events: the Lichess option and the format", () => {
-  it("a division holding a league (or group, or ladder) cannot be switched to Lichess: the option is disabled and says why", () => {
-    for (const kind of ["league", "group", "ladder", "americano"]) {
-      const island = mount(OFF, unpaid({ stored: null, stageKinds: ["swiss", kind] }));
-      expect(propsOf(lichessOption(island)!).disabled, kind).toBe(true);
-      expect(textOf(byTestId(island, "division-online-format-refused")!), kind).toBe(UI["onlineChess.format.stripLine"]);
-    }
-    expect(UI["onlineChess.format.stripLine"]).toBe("Online Chess runs Swiss and knockout events. Change the format to play online.");
-  });
-
-  it("Swiss and knockout formats leave the option open, with no reason shown (the positive pair)", () => {
-    for (const kinds of [["swiss"], ["knockout"], ["swiss", "knockout"], ["double_elim"], []]) {
-      const island = mount(OFF, unpaid({ stored: null, stageKinds: kinds }));
-      expect(propsOf(lichessOption(island)!).disabled, kinds.join()).toBeFalsy();
-      expect(byTestId(island, "division-online-format-refused"), kinds.join()).toBeUndefined();
-    }
-  });
-
-  it("a division ALREADY online that holds one stays readable and keeps saving: the option stays open", () => {
-    const island = mount(ON, unpaid({ stageKinds: ["league"] }));
-    expect(propsOf(lichessOption(island)!).disabled).toBeFalsy();
-    expect(byTestId(island, "division-online-format-refused")).toBeUndefined();
-  });
-
-  it("the sequence: that legacy division switched off in the form keeps the way back open (its stored play is still Lichess)", () => {
-    const island = mount(ON, unpaid({ stageKinds: ["league"] }));
-    pickOnlinePlay(island, "off");
-    expect(propsOf(lichessOption(island)!).disabled, "stored online play is still Lichess: the way back stays open").toBeFalsy();
-  });
-});
-
 describe("a refreshed package (after a save, or another tab's) re-seeds the pick", () => {
   it("the page's new stored size replaces the organiser's old pick; an unchanged package leaves the pick alone (the sequence)", () => {
     const island = mount(ON, unpaid());
@@ -373,7 +322,7 @@ describe("a refreshed package (after a save, or another tab's) re-seeds the pick
 
 describe("what a save says it did to the registration capacity", () => {
   it("one localized line with the size, when the save lowered the capacity", async () => {
-    apiV1Mock.mockResolvedValue({ id: "d1", online: { capacityLoweredTo: 32, refunded: null } });
+    apiV1Mock.mockResolvedValue({ id: "d1", online: { capacityLoweredTo: 32 } });
     const island = mount(ON, unpaid());
     (propsOf(saveButton(island)!).onClick as () => void)();
     await vi.waitFor(() => expect(byTestId(island, "division-capacity-lowered")).toBeDefined());
@@ -382,7 +331,7 @@ describe("what a save says it did to the registration capacity", () => {
   });
 
   it("nothing when it lowered none, and the line goes with the next save that lowers none (the sequence)", async () => {
-    apiV1Mock.mockResolvedValueOnce({ online: { capacityLoweredTo: 16, refunded: null } }).mockResolvedValue({ online: { capacityLoweredTo: null, refunded: null } });
+    apiV1Mock.mockResolvedValueOnce({ online: { capacityLoweredTo: 16 } }).mockResolvedValue({ online: { capacityLoweredTo: null } });
     const island = mount(ON, unpaid());
     (propsOf(saveButton(island)!).onClick as () => void)();
     await vi.waitFor(() => expect(byTestId(island, "division-capacity-lowered")).toBeDefined());
@@ -420,15 +369,14 @@ describe("the four package refusals, said in the organiser's words off the code"
 
 describe("the builder's draft: the same select, owned by the builder", () => {
   const draftOn = (over: Partial<DivisionRulesDraft> = {}): DivisionRulesDraft => ({
-    variantKey: "classical", onVariantChange: vi.fn(), ruleValues: {}, setRuleValues: vi.fn(), onlinePlay: "lichess", setOnlinePlay: vi.fn(),
+    variantKey: "classical", onVariantChange: vi.fn(), ruleValues: {}, setRuleValues: vi.fn(), onlinePlay: "lichess",
     pointsValues: null, setPointsValues: vi.fn(), order: null, setOrder: vi.fn(), ...over,
   });
-  const facts = { planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, balance: 11, buyMoreHref: "/o/acme/settings/credits?kind=stream", stageKinds: ["swiss"] };
-  /** `config`: what the builder hands the strip - the variant's preset, plus `onlinePlay` when the draft is on Lichess. */
-  const mountDraft = (draft: DivisionRulesDraft, config: Record<string, unknown> = {}) =>
+  const facts = { planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, balance: 11, buyMoreHref: "/o/acme/settings/credits?kind=stream" };
+  const mountDraft = (draft: DivisionRulesDraft) =>
     renderIsland(
       DivisionRulesStrip,
-      stripPropsOf({ division: { id: "", sport_key: "boardgame", variant_key: "classical", config: { ...(mod("boardgame").variants.classical as object), ...config } }, variants: CHESS_VARIANTS, onlineChessOffered: true }, { draft, initialOpen: ALL_PANELS, tableKinds: ["league"] }),
+      stripPropsOf({ division: { id: "", sport_key: "boardgame", variant_key: "classical", config: mod("boardgame").variants.classical as Record<string, unknown> }, variants: CHESS_VARIANTS, onlineChessOffered: true }, { draft, initialOpen: ALL_PANELS, tableKinds: ["league"] }),
       expandAll,
     );
 
@@ -460,19 +408,7 @@ describe("the builder's draft: the same select, owned by the builder", () => {
     expect(textOf(byTestId(island, "online-price-line")!).replace(/\s+/g, " ")).toContain("Online Chess: 4 credits · You have 11 credits");
   });
 
-  it("the Lichess option is disabled while the drafted format holds a refused stage, whatever was saved before", () => {
-    const island = mountDraft(draftOn({ onlinePlay: "off", onlinePackage: { ...facts, stageKinds: ["league"], size: null, setSize: vi.fn() } }));
-    expect(propsOf(lichessOption(island)!).disabled).toBe(true);
-    expect(byTestId(island, "division-online-format-refused")).toBeDefined();
-  });
-
-  it("a draft already on Lichess whose format then turned to a refused one keeps the option greyed and says why (the combination the step check also stops)", () => {
-    const island = mountDraft(draftOn({ onlinePlay: "lichess", onlinePackage: { ...facts, stageKinds: ["group"], size: null, setSize: vi.fn() } }), { onlinePlay: "lichess" });
-    expect(propsOf(lichessOption(island)!).disabled).toBe(true);
-    expect(byTestId(island, "division-online-format-refused")).toBeDefined();
-  });
-
-  it("is absent while online play is off in the draft", () => {
+  it("is absent while the draft is over the board", () => {
     expect(sizeSelect(mountDraft(draftOn({ onlinePlay: "off", onlinePackage: { ...facts, size: null, setSize: vi.fn() } })))).toBeUndefined();
   });
 });
@@ -480,214 +416,16 @@ describe("the builder's draft: the same select, owned by the builder", () => {
 /** A draft draws no Save button anywhere (the builder sends it at Create). */
 const lastNoSave = (island: Strip) => island.tree().every((e) => !(e.type === "button" && /Save/.test(textOf(e))));
 
-describe("the wire shape of a switch-off (found by driving a real server: an omitted key kept the division online and refunded nothing)", () => {
-  const configOf = (island: Strip) => {
-    (propsOf(saveButton(island)!).onClick as () => void)();
-    return vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalled()).then(() => lastPatch().config as Record<string, unknown>);
-  };
-
-  it("a division stored ONLINE, switched off, says onlinePlay: off (the key the server reads; absent means keep what is stored)", async () => {
-    const island = mount(ON, unpaid());
-    pickOnlinePlay(island, "off");
-    expect(await configOf(island)).toHaveProperty("onlinePlay", "off");
-  });
-
-  it("a division stored offline sends no online key at all, and one staying on says lichess (the pair)", async () => {
-    const offline = mount(OFF, unpaid({ stored: null }));
-    expect(await configOf(offline)).not.toHaveProperty("onlinePlay");
+describe("a save re-sends the stored type", () => {
+  it("an online division says lichess, an over-the-board one names no online key (the server keeps what a save does not name)", async () => {
+    const configOf = async (island: Strip) => {
+      (propsOf(saveButton(island)!).onClick as () => void)();
+      await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalled());
+      return lastPatch().config as Record<string, unknown>;
+    };
+    expect(await configOf(mount(ON, unpaid()))).toHaveProperty("onlinePlay", "lichess");
     apiV1Mock.mockClear();
-    const staying = mount(ON, unpaid());
-    expect(await configOf(staying)).toHaveProperty("onlinePlay", "lichess");
-  });
-});
-
-describe("switching Online play off a PAID package: asked first, and the refund said after (T11 fix round 1, the review's gap)", () => {
-  const paid = (size: 16 | 32 | 64 | 128 | 256, camerasPaid = false, frozen = false) => unpaid({ stored: { size, paid: { size, camerasPaid, creditsPer16: OLD_RATE }, frozen } });
-  const save = (island: Strip) => (propsOf(saveButton(island)!).onClick as () => void)();
-  const confirmOpts = () => confirmMock.mock.calls[0]![0] as { title: string; body: string; confirmLabel: string; cancelLabel: string; tone: string };
-
-  it("asks once, before any request, with what was paid, what comes back and what may not - and a yes saves the switch-off", async () => {
-    const island = mount(ON, paid(64));
-    pickOnlinePlay(island, "off");
-    save(island);
-    await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalledTimes(1));
-    expect(confirmMock).toHaveBeenCalledTimes(1);
-    expect(confirmMock.mock.invocationCallOrder[0], "asked BEFORE the request").toBeLessThan(apiV1Mock.mock.invocationCallOrder[0]!);
-    const price = packagePrice(64, false, OLD_RATE); // 4 credits, from the leaf
-    expect(price, "premise: a plural price, so the sentence is the .other one").toBeGreaterThan(1);
-    expect(confirmOpts()).toMatchObject({
-      title: UI["onlineChess.switchOff.title"],
-      body: fill(UI["onlineChess.switchOff.body.other"]!, { count: price, size: 64 }),
-      confirmLabel: UI["onlineChess.switchOff.confirm"],
-      cancelLabel: UI["confirm.cancel"],
-      tone: "danger",
-    });
-    expect(confirmOpts().body, "what may not come back is said").toMatch(/expired since you paid do not come back/);
-    expect(confirmOpts().body, "the amount and the size are in the sentence").toContain("4 credits for up to 64 players");
-    expect((lastPatch().config as Record<string, unknown>).onlinePlay, "the switch-off is NAMED: the server keeps a stored value a save does not name").toBe("off");
-  });
-
-  it("the Fair-play camera's price is part of what was paid: 64 with cameras says 8, and a single credit says 'credit'", async () => {
-    const island = mount(ON, paid(64, true));
-    pickOnlinePlay(island, "off");
-    save(island);
-    await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
-    expect(packagePrice(64, true, OLD_RATE)).not.toBe(packagePrice(64, false, OLD_RATE));
-    expect(confirmOpts().body).toContain(`${packagePrice(64, true, OLD_RATE)} credits for up to 64 players`);
-    confirmMock.mockClear();
-    const one = mount(ON, paid(16));
-    pickOnlinePlay(one, "off");
-    save(one);
-    await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
-    expect(packagePrice(16, false, OLD_RATE), "premise").toBe(1);
-    expect(confirmOpts().body).toContain("1 credit for up to 16 players");
-  });
-
-  it("a no sends nothing and says nothing; asking again later asks again (the sequence)", async () => {
-    confirmMock.mockResolvedValueOnce(false).mockResolvedValue(true);
-    const island = mount(ON, paid(32));
-    pickOnlinePlay(island, "off");
-    save(island);
-    await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
-    await Promise.resolve();
-    expect(apiV1Mock, "refused: no request").not.toHaveBeenCalled();
-    expect(byTestId(island, "division-rules-feedback")).toBeUndefined();
-    save(island);
-    await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalledTimes(1));
-    expect(confirmMock, "the second Save asked again").toHaveBeenCalledTimes(2);
-  });
-
-  it("asks nothing when nothing is refunded and nothing is running: an unpaid package, a division that stays online, and one that was never online", async () => {
-    const cases: [string, Record<string, unknown>, OnlinePackageStrip, "off" | "lichess"][] = [
-      ["unpaid", ON, unpaid(), "off"],
-      ["paid but staying online (the ordinary rules save)", ON, paid(32), "lichess"],
-      ["frozen but staying online (the ordinary rules save)", ON, paid(32, false, true), "lichess"],
-      ["paid row of a division that was not online", OFF, paid(32), "off"],
-    ];
-    for (const [label, config, pkg, play] of cases) {
-      apiV1Mock.mockClear();
-      const island = mount(config, pkg);
-      pickOnlinePlay(island, play);
-      save(island);
-      await vi.waitFor(() => expect(apiV1Mock, label).toHaveBeenCalledTimes(1));
-    }
-    expect(confirmMock, "none of them asked").not.toHaveBeenCalled();
-    expect(cases.length).toBe(4);
-  });
-
-  it("a FROZEN package (round 1 has opened) asks first too: the event is running and nothing comes back - paid or grandfathered - and a yes saves the switch-off (owner ruling 6)", async () => {
-    let checked = 0;
-    for (const [label, pkg] of [["paid then frozen", paid(32, false, true)], ["grandfathered (frozen, never paid)", unpaid({ stored: { size: 64, paid: null, frozen: true } })]] as const) {
-      confirmMock.mockClear();
-      apiV1Mock.mockClear();
-      const island = mount(ON, pkg);
-      pickOnlinePlay(island, "off");
-      save(island);
-      await vi.waitFor(() => expect(apiV1Mock, label).toHaveBeenCalledTimes(1));
-      expect(confirmMock, label).toHaveBeenCalledTimes(1);
-      expect(confirmMock.mock.invocationCallOrder[0], `${label}: asked BEFORE the request`).toBeLessThan(apiV1Mock.mock.invocationCallOrder[0]!);
-      expect(confirmOpts(), label).toMatchObject({
-        title: UI["onlineChess.switchOff.frozen.title"],
-        body: UI["onlineChess.switchOff.frozen.body"],
-        confirmLabel: UI["onlineChess.switchOff.frozen.confirm"],
-        cancelLabel: UI["confirm.cancel"],
-        tone: "danger",
-      });
-      expect(confirmOpts().body, `${label}: says the event is running`).toMatch(/this event is running/);
-      expect(confirmOpts().body, `${label}: and that no credits come back`).toMatch(/no credits come back/);
-      expect((lastPatch().config as Record<string, unknown>).onlinePlay, label).toBe("off");
-      checked += 1;
-    }
-    expect(checked).toBe(2);
-  });
-
-  it("a frozen switch-off the organiser declines sends nothing; with no dialog mounted it is refused in the product's words", async () => {
-    confirmMock.mockResolvedValueOnce(false);
-    const island = mount(ON, paid(32, false, true));
-    pickOnlinePlay(island, "off");
-    save(island);
-    await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
-    await Promise.resolve();
-    expect(apiV1Mock, "declined: no request").not.toHaveBeenCalled();
-    confirmState.mounted = false;
-    const bare = mount(ON, paid(32, false, true));
-    pickOnlinePlay(bare, "off");
-    save(bare);
-    await vi.waitFor(() => expect(byTestId(bare, "division-settings-error")).toBeDefined());
-    expect(textOf(byTestId(bare, "division-settings-error")!)).toBe(UI["divset.failed"]);
-    expect(apiV1Mock).not.toHaveBeenCalled();
-  });
-
-  it("with no dialog mounted a paid switch-off is NOT saved: the organiser is told, in the product's words, and no request leaves", async () => {
-    confirmState.mounted = false;
-    const island = mount(ON, paid(32));
-    pickOnlinePlay(island, "off");
-    save(island);
-    await vi.waitFor(() => expect(byTestId(island, "division-settings-error")).toBeDefined());
-    expect(textOf(byTestId(island, "division-settings-error")!)).toBe(UI["divset.failed"]);
-    expect(apiV1Mock).not.toHaveBeenCalled();
-    // ... and an unpaid switch-off needs no dialog, so it still saves.
-    const unpaidIsland = mount(ON, unpaid());
-    pickOnlinePlay(unpaidIsland, "off");
-    save(unpaidIsland);
-    await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalledTimes(1));
-  });
-
-  it("the save's refund is one line: switched off, what came back, what did not (singular and plural)", async () => {
-    apiV1Mock.mockResolvedValue({ id: "d1", online: { capacityLoweredTo: null, refunded: { pack: 2, pass: 1, monthly: 1, forfeited: 2, passEnded: 1 } } });
-    const island = mount(ON, paid(64));
-    pickOnlinePlay(island, "off");
-    save(island);
-    await vi.waitFor(() => expect(byTestId(island, "division-online-refunded")).toBeDefined());
-    expect(textOf(byTestId(island, "division-online-refunded")!)).toBe(
-      "Online Chess switched off. 4 credits returned to your balance. 2 credits had expired and were not returned.",
-    );
-    expect(byTestId(island, "division-capacity-lowered"), "no capacity line beside it").toBeUndefined();
-
-    apiV1Mock.mockResolvedValue({ online: { refunded: { pack: 1, pass: 0, monthly: 0, forfeited: 1, passEnded: 0 } } });
-    const one = mount(ON, paid(16));
-    pickOnlinePlay(one, "off");
-    save(one);
-    await vi.waitFor(() => expect(byTestId(one, "division-online-refunded")).toBeDefined());
-    expect(textOf(byTestId(one, "division-online-refunded")!)).toBe(
-      "Online Chess switched off. 1 credit returned to your balance. 1 credit had expired and was not returned.",
-    );
-  });
-
-  it("nothing forfeited says nothing about it; nothing returned says nothing about that; nothing moved (unpaid, frozen) draws no line", async () => {
-    apiV1Mock.mockResolvedValue({ online: { refunded: { pack: 0, pass: 0, monthly: 2, forfeited: 0, passEnded: 0 } } });
-    const island = mount(ON, paid(32));
-    pickOnlinePlay(island, "off");
-    save(island);
-    await vi.waitFor(() => expect(byTestId(island, "division-online-refunded")).toBeDefined());
-    expect(textOf(byTestId(island, "division-online-refunded")!)).toBe("Online Chess switched off. 2 credits returned to your balance.");
-
-    apiV1Mock.mockResolvedValue({ online: { refunded: { pack: 0, pass: 0, monthly: 0, forfeited: 3, passEnded: 0 } } });
-    const lost = mount(ON, paid(32));
-    pickOnlinePlay(lost, "off");
-    save(lost);
-    await vi.waitFor(() => expect(byTestId(lost, "division-online-refunded")).toBeDefined());
-    expect(textOf(byTestId(lost, "division-online-refunded")!)).toBe("Online Chess switched off. 3 credits had expired and were not returned.");
-
-    for (const refunded of [null, { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 }]) {
-      apiV1Mock.mockClear().mockResolvedValue({ online: { refunded } });
-      const quiet = mount(ON, unpaid());
-      pickOnlinePlay(quiet, "off");
-      save(quiet);
-      await vi.waitFor(() => expect(byTestId(quiet, "division-rules-saved")).toBeDefined());
-      expect(byTestId(quiet, "division-online-refunded"), JSON.stringify(refunded)).toBeUndefined();
-    }
-  });
-
-  it("the refund line goes with the next save that refunds nothing (the sequence)", async () => {
-    apiV1Mock.mockResolvedValueOnce({ online: { refunded: { pack: 2, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } }).mockResolvedValue({ online: { refunded: null } });
-    const island = mount(ON, paid(32));
-    pickOnlinePlay(island, "off");
-    save(island);
-    await vi.waitFor(() => expect(byTestId(island, "division-online-refunded")).toBeDefined());
-    save(island);
-    await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(byTestId(island, "division-online-refunded")).toBeUndefined());
+    expect(await configOf(mount(OFF, unpaid({ stored: null })))).not.toHaveProperty("onlinePlay");
   });
 });
 

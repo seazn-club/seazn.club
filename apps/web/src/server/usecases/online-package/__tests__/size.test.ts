@@ -1,11 +1,10 @@
 // The package half of the division SAVE (spec 2026-11-23-online-chess-credits-design.md §7.1, §7.3, §7.4 item 2, §7.6; P14,
-// P17; plan Task 6): the create door, the switch on and off, a size named on a save. REAL doors (`createDivision`,
+// P17; plan Task 6): the create door, and a size named on a save. REAL doors (`createDivision`,
 // `patchDivision`, `payOnlinePackage`) against a REAL database (skipped without DATABASE_URL), each a tenant transaction as
 // app_user with the package rows written in its privileged epilogue.
 //
 // Where the expected numbers come from — never from size.ts, quote.ts or the leaf's helpers:
-//   * P14's default is "the smallest size that holds the places held" over the ladder 16/32/64/128/256 (Global Constraints):
-//     none held → 16, 20 held → 32, 40 held → 64, typed here;
+//   * P14's default is the smallest size of the ladder 16/32/64/128/256 (Global Constraints), since a new division holds nobody: 16;
 //   * the rounds each size includes are the Global Constraints' (16 → 6, 32 → 7, …, 256 → 10): 7 Swiss rounds need 32, 11
 //     need more than any size;
 //   * the plan caps are read from the catalogue as PREMISES only (community's cap is below 128, so 128 is above it; the positive
@@ -17,8 +16,6 @@
 //   Z1 `effective.online_size` not deleted (a column that does not exist)   -> every patch naming a size
 //   Z2 the re-send guard dropped (a stored lichess re-sent writes a row)    -> "re-sending onlinePlay lichess …"
 //   Z3 the paid-row refusal dropped                                          -> "unpaid size change … a paid row refused"
-//   Z4 the default computed as 16 regardless of places held                  -> "create … with entrants already, at sizeFor(held)"
-//   Z5 the switch-off epilogue skipped (no refund, no delete)                -> "online off: …"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/posthog-server", async (importOriginal) => {
@@ -33,8 +30,8 @@ import { assertSizeFits } from "..";
 import { createDivision, patchDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import {
-  balance, buy, catalogue, CLOCK, divisionExists, expectBooks, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision,
-  ocOrg, packageById, packagesOf, pay, refusal, seedEntrants, seedSwiss, spendTheMonth, suffix, type Org,
+  buy, catalogue, CLOCK, expectBooks, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision,
+  ocOrg, packagesOf, pay, refusal, seedEntrants, seedSwiss, spendTheMonth, suffix, type Org,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -65,12 +62,10 @@ afterAll(async () => {
 });
 
 const ON = { variant: "classical", onlinePlay: "lichess", clock: CLOCK };
-const OFF = { variant: "classical", onlinePlay: "off", clock: CLOCK };
-const switchOn = (o: Org, id: string, extra: Record<string, unknown> = {}) => patchDivision(o.auth, id, { config: ON, ...extra });
-const switchOff = (o: Org, id: string) => patchDivision(o.auth, id, { config: OFF });
+const reSend = (o: Org, id: string, extra: Record<string, unknown> = {}) => patchDivision(o.auth, id, { config: ON, ...extra });
 
 describe.skipIf(!HAS_DB)("the create door writes the unpaid package (P14)", () => {
-  it("create with onlinePlay lichess writes one unpaid row at 16; with entrants already, at sizeFor(held)", async () => {
+  it("create with onlinePlay lichess writes one unpaid row at 16, or at the size named; over the board none", async () => {
     const o = await ocOrg();
     const c = await ocCompetition(o);
     const d = await ocDivision(o, c);
@@ -83,19 +78,6 @@ describe.skipIf(!HAS_DB)("the create door writes the unpaid package (P14)", () =
     expect((await liveOf(named.id)).size).toBe(64);
     const off = await ocDivision(o, c, { online: false });
     expect(await packagesOf(off.id), "an over-the-board division has no package").toEqual([]);
-
-    // "With entrants already": a division switched on while it holds places opens at the smallest size that holds them.
-    let checked = 0;
-    for (const [held, want] of [[20, 32], [40, 64]] as const) {
-      const late = await ocDivision(o, c, { online: false });
-      await seedEntrants(o.orgId, late.id, held);
-      await switchOn(o, late.id);
-      const live = await packagesOf(late.id);
-      expect(live, `${held} held: one row`).toHaveLength(1);
-      expect(live[0], `${held} held → ${want}`).toMatchObject({ size: want, paid_at: null });
-      checked += 1;
-    }
-    expect(checked).toBe(2);
   });
 
   it("create refuses a size for a division that is not online, and one above the plan — and creates nothing", async () => {
@@ -123,8 +105,8 @@ describe.skipIf(!HAS_DB)("the create door writes the unpaid package (P14)", () =
   });
 });
 
-describe.skipIf(!HAS_DB)("a save that names online play or a size", () => {
-  it("256 is off sale: a request for it is refused by name and writes nothing, and a larger field than 128 has no size to open at", async () => {
+describe.skipIf(!HAS_DB)("a save that re-sends the type or names a size", () => {
+  it("256 is off sale: a request for it is refused by name and writes nothing", async () => {
     const o = await ocOrg();
     const c = await ocCompetition(o);
     const d = await ocDivision(o, c, { size: 64 });
@@ -132,25 +114,7 @@ describe.skipIf(!HAS_DB)("a save that names online play or a size", () => {
     expect(() => assertSizeFits(256 as never, { held: 0, rounds: 0, planCap: null } as never), "the size door itself").toThrow(RangeError);
     await expect(patchDivision(o.auth, d.id, { online_size: 256 } as never), "through the save").rejects.toThrow(RangeError);
     expect((await liveOf(d.id)).size, "the row did not move").toBe(64);
-    // A division switched on holding more places than the largest size on sale: ONLINE_SIZE_FULL naming 128, nothing above it.
-    let checked = 0;
-    for (const held of [129, 200, 256]) {
-      const late = await ocDivision(o, c, { online: false });
-      await seedEntrants(o.orgId, late.id, held);
-      const e = await refusal(switchOn(o, late.id));
-      expect({ status: e.status, code: e.code, extra: e.extra }, `${held} held`).toEqual({
-        status: 422, code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: 128, nextSize: null },
-      });
-      expect(await packagesOf(late.id), `${held} held: no package was written`).toEqual([]);
-      checked += 1;
-    }
-    expect(checked, "the counts above the largest size on sale").toBe(3);
-    // The positive pair: exactly 128 held opens at 128.
-    const edge = await ocDivision(o, c, { online: false });
-    await seedEntrants(o.orgId, edge.id, 128);
-    await switchOn(o, edge.id);
-    expect((await liveOf(edge.id)).size).toBe(128);
-  }, 120_000);
+  });
 
   it("re-sending onlinePlay lichess on a later save leaves the row untouched — unpaid and paid", async () => {
     const o = await ocOrg();
@@ -158,13 +122,13 @@ describe.skipIf(!HAS_DB)("a save that names online play or a size", () => {
     await buy(o.orgId, 10);
     const d = await ocDivision(o, await ocCompetition(o));
     const before = await liveOf(d.id);
-    await switchOn(o, d.id); // the Entrants and format saves re-send the whole config
+    await reSend(o, d.id); // the Entrants and format saves re-send the whole config
     await patchDivision(o.auth, d.id, { name: `Renamed ${suffix()}` }); // and a save that names neither
     expect(await packagesOf(d.id), "the same one row, as it was").toEqual([before]);
     await pay(o, d.id, 32);
     const paid = await liveOf(d.id);
-    await switchOn(o, d.id);
-    await switchOn(o, d.id, { online_size: 32 }); // a re-send of the paid size: a no-op, never the paid refusal
+    await reSend(o, d.id);
+    await reSend(o, d.id, { online_size: 32 }); // a re-send of the paid size: a no-op, never the paid refusal
     expect(await packagesOf(d.id)).toEqual([paid]);
     expect(await expectBooks(paid.id, "after the re-sends")).toBe(2);
   });
@@ -224,73 +188,10 @@ describe.skipIf(!HAS_DB)("a save that names online play or a size", () => {
     expect(await packagesOf(off.id)).toEqual([]);
   });
 
-  it("online off: paid → refunded row; unpaid → row deleted; frozen → left; on again → one new unpaid row at the default", async () => {
-    const o = await ocOrg();
-    await spendTheMonth(o.orgId);
-    await buy(o.orgId, 10);
-    const c = await ocCompetition(o);
-
-    // Unpaid: deleted, the division saved.
-    const u = await ocDivision(o, c);
-    const unpaid = await liveOf(u.id);
-    const saved = await switchOff(o, u.id);
-    expect((saved.config as Record<string, unknown>).onlinePlay, "the save landed").toBeUndefined();
-    expect(await packageById(unpaid.id), "no 'closed, unpaid' row").toBeNull();
-
-    // Paid: refunded in full, the row kept as history; on again a fresh unpaid row at the default, paid at the full price.
-    const p = await ocDivision(o, c);
-    await pay(o, p.id, 64);
-    const paid = await liveOf(p.id);
-    expect((await balance(o.orgId)).pack).toBe(10 - gcPrice(64));
-    await switchOff(o, p.id);
-    expect(await packageById(paid.id)).toMatchObject({ credits_refunded: gcPrice(64), division_id: p.id });
-    expect((await packageById(paid.id))!.refunded_at).not.toBeNull();
-    expect((await balance(o.orgId)).pack, "the 4 came back").toBe(10);
-    await seedEntrants(o.orgId, p.id, 20);
-    await switchOn(o, p.id);
-    const fresh = await liveOf(p.id);
-    expect(fresh.id).not.toBe(paid.id);
-    expect(fresh, "20 held → 32, the earlier choice of 64 not remembered").toMatchObject({ size: 32, paid_at: null, credits_paid: 0 });
-    const again = await pay(o, p.id, 32);
-    expect(again.quote.owed, "the full price again").toBe(gcPrice(32));
-    expect(await packagesOf(p.id), "the refunded row and the new one").toHaveLength(2);
-
-    // Frozen: left as it is, and the switch-off still saves.
-    const f = await ocDivision(o, c);
-    await pay(o, f.id, 16);
-    const held = await liveOf(f.id);
-    await freeze(held.id);
-    await switchOff(o, f.id);
-    expect(await packageById(held.id)).toMatchObject({ credits_refunded: 0, refunded_at: null, credits_paid: gcPrice(16) });
-    expect(await divisionExists(f.id)).toBe(true);
-  });
-
-  it("switching off is never flag-gated: the flag off, a paid division still switches off and is refunded", async () => {
-    const o = await ocOrg();
-    await spendTheMonth(o.orgId);
-    await buy(o.orgId, 10);
-    const d = await ocDivision(o, await ocCompetition(o));
-    await pay(o, d.id, 32);
-    const paid = await liveOf(d.id);
-    const was = process.env.ONLINE_CHESS_ALWAYS;
-    delete process.env.ONLINE_CHESS_ALWAYS;
-    forgetOnlineChessFlagCache();
-    try {
-      const on = await refusal(patchDivision(o.auth, (await ocDivisionOff(o)).id, { config: ON }));
-      expect(on.code, "premise: the flag is off for this club").toBe("ONLINE_CHESS_DISABLED");
-      await switchOff(o, d.id);
-    } finally {
-      process.env.ONLINE_CHESS_ALWAYS = was;
-      forgetOnlineChessFlagCache();
-    }
-    expect(await packageById(paid.id)).toMatchObject({ credits_refunded: gcPrice(32) });
-    expect((await balance(o.orgId)).pack).toBe(10);
-  });
-
   // Review I2: the row a save answers is the tenant callback's, written BEFORE the package epilogue, so what the epilogue did
   // reaches the caller only through `online`.
-  it("the save's response carries what it did to the package: a capacity lowered by a size, a switch-off's refund by bucket", async () => {
-    const NOTHING = { capacityLoweredTo: null, refunded: null };
+  it("the save's response carries what it did to the package: a capacity lowered by a size, and nothing otherwise", async () => {
+    const NOTHING = { capacityLoweredTo: null };
     const o = await ocOrg();
     const c = await ocCompetition(o);
     const capacity = async (id: string) =>
@@ -299,27 +200,9 @@ describe.skipIf(!HAS_DB)("a save that names online play or a size", () => {
     // A size below a stored capacity lowers it and says so; the same size again, or a save naming nothing online, says nothing.
     const d = await ocDivision(o, c, { size: 64 });
     await sql`insert into registration_settings (division_id, org_id, enabled, capacity) values (${d.id}, ${o.orgId}, true, 50)`;
-    expect((await patchDivision(o.auth, d.id, { online_size: 32 })).online, "50 > 32").toEqual({ capacityLoweredTo: 32, refunded: null });
+    expect((await patchDivision(o.auth, d.id, { online_size: 32 })).online, "50 > 32").toEqual({ capacityLoweredTo: 32 });
     expect(await capacity(d.id)).toBe(32);
     expect((await patchDivision(o.auth, d.id, { online_size: 32 })).online, "the same size: nothing moved").toEqual(NOTHING);
     expect((await patchDivision(o.auth, d.id, { name: `Renamed ${suffix()}` })).online, "a save naming nothing online").toEqual(NOTHING);
-
-    // Switch-offs: the month's included credits come back to the month (P4: paid from them first), bought ones to the pack, and
-    // an unpaid row is deleted with nothing to give back.
-    const monthly = await ocDivision(o, c);
-    await pay(o, monthly.id, 32);
-    expect((await switchOff(o, monthly.id)).online).toEqual({ capacityLoweredTo: null, refunded: { pack: 0, pass: 0, monthly: gcPrice(32), forfeited: 0, passEnded: 0 } });
-    await spendTheMonth(o.orgId);
-    await buy(o.orgId, 10);
-    const bought = await ocDivision(o, c);
-    await pay(o, bought.id, 64);
-    expect((await switchOff(o, bought.id)).online).toEqual({ capacityLoweredTo: null, refunded: { pack: gcPrice(64), pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
-    const unpaid = await ocDivision(o, c);
-    expect((await switchOff(o, unpaid.id)).online).toEqual({ capacityLoweredTo: null, refunded: { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
   });
 });
-
-/** An over-the-board division, made while the flag is still on (the create door asks it only for an online one). */
-async function ocDivisionOff(o: Org) {
-  return ocDivision(o, await ocCompetition(o), { online: false });
-}

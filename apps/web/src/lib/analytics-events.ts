@@ -122,8 +122,8 @@ export const EVENTS = {
   /** Online Chess credits: a package that was already paid moved - a bigger size, cameras added, or a move down (a negative `credits`
    *  returns them). Same properties as `ONLINE_CHESS_PACKAGE_BOUGHT`. */
   ONLINE_CHESS_PACKAGE_RESIZED: "online_chess_package_resized",
-  /** Online Chess credits: a paid, unfrozen package was refunded in full - a division delete, a competition delete, online play
-   *  switched off. One event per package. Same properties as `ONLINE_CHESS_PACKAGE_BOUGHT`. */
+  /** Online Chess credits: a paid, unfrozen package was refunded in full - a division delete or a competition
+   *  delete. One event per package. Same properties as `ONLINE_CHESS_PACKAGE_BOUGHT`. */
   ONLINE_CHESS_PACKAGE_REFUNDED: "online_chess_package_refunded",
 } as const;
 

@@ -1,6 +1,5 @@
-// Switching a chess division to online play WARNS about the players who cannot be paired online yet (owner ruling
-// 2026-10-25, "apply rec": allow the switch, say who is not ready; blocking is rejected - organisers switch first and
-// collect links later). `listLichessLinkGaps` is the list that warning prints, so it is driven here against the real
+// An online chess division's strip WARNS about the players who cannot be paired online yet (owner ruling 2026-10-25, "apply
+// rec": say who is not ready, block nothing - organisers set up first and collect links later). `listLichessLinkGaps` is the list that warning prints, so it is driven here against the real
 // database, through the real usecases that build the roster, with the real Lichess-link reader behind it - not a second
 // linked-ness query. "Cannot be paired online" is the SEAT gate's word, so the lists are held against the seat gate itself
 // (`playGrantRefusal`, the function `seatPlayer` calls), not against a table typed here.
@@ -18,9 +17,7 @@
 //   - it names only people in the FIELD: a withdrawn or disqualified entrant's players are not owed a link;
 //   - it is empty when nobody is short, and for a division with no entrants at all (the empty case, stated first);
 //   - a player who links drops off it, and one who unlinks comes back (state in both directions, a second call included);
-//   - it is the same list before and after the division is switched, and it is scoped to the caller's club.
-// And the other half of the ruling: the SAVE is not blocked. `patchDivision` turns online play on with unlinked players on
-// the roster - through the use-case and through the PATCH route - so a later "just refuse it" fails here.
+//   - it is scoped to the caller's club.
 //
 // Boardgame only: it is the one sport that plays online (online-play.ts `supportsOnlinePlay`); the component suite owns the
 // "another sport never shows the warning" case.
@@ -40,7 +37,7 @@ vi.mock("../external-accounts", async (importOriginal) => {
   };
 });
 
-// Outside a Next request there is no incrementalCache (the use-cases already swallow it); a passthrough keeps the route honest.
+// Outside a Next request there is no incrementalCache (the use-cases already swallow it).
 vi.mock("next/cache", () => ({
   unstable_cache: (fn: (...args: unknown[]) => unknown) => fn,
   revalidateTag: vi.fn(),
@@ -48,17 +45,14 @@ vi.mock("next/cache", () => ({
 }));
 
 import { sql, type Tx } from "@/lib/db";
-import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { createApiKey } from "../api-keys";
 import { createCompetition } from "../competitions";
-import { createDivision, getDivision, patchDivision } from "../divisions";
+import { createDivision } from "../divisions";
 import { createEntrants, listLichessLinkGaps, patchEntrant } from "../entrants";
 import { PLAY_SCOPES, lichessLinkStatesByPerson, unlinkLichess, upsertLichessLink } from "../external-accounts";
 import { loadSides } from "../external-play/guard";
 import { playGrantRefusal } from "../external-play/preflight";
 import { seedOwner, seedPlayer, type SeedPlayer } from "./_external-play-seed";
-import { PATCH } from "@/app/api/v1/divisions/[id]/route";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -70,8 +64,7 @@ afterAll(async () => {
   if (HAS_DB) await sql.end({ timeout: 2 }).catch(() => undefined);
 });
 
-const ONLINE_CONFIG = { variant: "classical", onlinePlay: "lichess", clock: { base: 600, increment: 5 } } as const;
-
+/** Over the board, so the real entrant door takes a player with no link; the list asks who is in the field, never how the division is played. */
 async function seedDivisionOf(auth: AuthCtx): Promise<string> {
   const competition = await createCompetition(auth, {
     name: "Unlinked " + randomUUID().slice(0, 6),
@@ -124,7 +117,7 @@ const names = (rows: { name: string }[]) => rows.map((r) => r.name);
 /** The no-link half of the answer. The reconnect half has its own suite below. */
 const unlinkedOf = async (auth: AuthCtx, divisionId: string) => (await listLichessLinkGaps(auth, divisionId)).unlinked;
 
-describe.skipIf(!HAS_DB)("listLichessLinkGaps.unlinked - who the online-switch warning names as having no link", () => {
+describe.skipIf(!HAS_DB)("listLichessLinkGaps.unlinked - who the strip's warning names as having no link", () => {
   it("empty case first: a division with no entrants names nobody", async () => {
     const auth = await seedOwner();
     const divisionId = await seedDivisionOf(auth);
@@ -581,55 +574,5 @@ describe.skipIf(!HAS_DB)("the link-state read is scoped to the division's own pe
     expect(Object.fromEntries(await read([ready.personId, none.personId])), "a named person with no link is absent").toEqual({ [ready.personId]: "plays" });
     expect(Object.fromEntries(await read([])), "naming nobody asks about nobody").toEqual({});
     expect(Object.fromEntries(await read([foreign.personId])), "another org's person, named").toEqual({});
-  });
-});
-
-describe.skipIf(!HAS_DB)("switching online play ON with unlinked players: the save is allowed (owner ruling 2026-10-25)", () => {
-  it("patchDivision saves onlinePlay = lichess with unlinked players on the roster, and the list is the same before and after", async () => {
-    const auth = await seedOwner();
-    const divisionId = await seedDivisionOf(auth);
-    const a = await player(auth, "Ann Unlinked", false);
-    const b = await player(auth, "Ben Unlinked", false);
-    await enter(auth, divisionId, a, "Ann Unlinked");
-    await enter(auth, divisionId, b, "Ben Unlinked");
-    await enter(auth, divisionId, await player(auth, "Cat Linked", true), "Cat Linked");
-    const before = await unlinkedOf(auth, divisionId);
-    expect(names(before), "premise: two are unlinked going in").toEqual(["Ann Unlinked", "Ben Unlinked"]);
-
-    const saved = await patchDivision(auth, divisionId, { variant_key: "classical", config: { ...ONLINE_CONFIG } });
-
-    expect(saved.refused, "nothing was refused").toEqual([]);
-    expect((saved.config as { onlinePlay?: string }).onlinePlay).toBe("lichess");
-    expect(((await getDivision(auth, divisionId)).config as { onlinePlay?: string }).onlinePlay, "it was stored").toBe("lichess");
-    // The warning stays: the same two are still owed a link once the division is online.
-    expect(await unlinkedOf(auth, divisionId)).toEqual(before);
-  });
-
-  it("the PATCH route accepts the switch with unlinked players: 200, stored, nobody blocked", async () => {
-    const auth = await seedOwner();
-    const divisionId = await seedDivisionOf(auth);
-    await enter(auth, divisionId, await player(auth, "Route Unlinked", false), "Route Unlinked");
-    // `pro` carries `api.access` but not `api.write` - the override the sibling route suites use to mint a manage key.
-    await sql`
-      insert into org_entitlement_overrides (org_id, feature_key, bool_value, reason)
-      values (${auth.orgId}, 'api.write', true, 'test')
-      on conflict (org_id, feature_key) do update set bool_value = true`;
-    await invalidateOrgEntitlements(auth.orgId);
-    const { secret } = await createApiKey(auth, { name: "manager", scopes: ["manage"] });
-
-    const res = await PATCH(
-      new Request(`https://test.local/api/v1/divisions/${divisionId}`, {
-        method: "PATCH",
-        headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
-        body: JSON.stringify({ variant_key: "classical", config: ONLINE_CONFIG }),
-      }),
-      { params: Promise.resolve({ id: divisionId }) },
-    );
-    const body = (await res.json()) as { data?: { config?: { onlinePlay?: string } }; error?: { code: string } };
-
-    expect(res.status, JSON.stringify(body.error)).toBe(200);
-    expect(body.data?.config?.onlinePlay).toBe("lichess");
-    const [{ stored }] = await sql<{ stored: string | null }[]>`select config->>'onlinePlay' as stored from divisions where id = ${divisionId}`;
-    expect(stored).toBe("lichess");
   });
 });

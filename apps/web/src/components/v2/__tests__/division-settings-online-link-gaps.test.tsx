@@ -1,9 +1,9 @@
-// Owner ruling 2026-10-25 ("apply rec", older item 6): switching a chess division to online play while players cannot be
-// paired online must WARN, naming who, and must NOT block - clubs switch first and collect links later. Fix rounds 1 and 2
-// (controller): "cannot be paired" covers three kinds, each in its OWN sentence - players with no Lichess link, players whose
-// link must be reconnected, and entrants with no player on them. This drives the real Division rules strip (Match Day C2 moved Online play there from Settings): the warning sits under the Online
-// play select the moment Lichess is chosen (before any save), stays while the SAVED division is online, is absent when
-// nobody is short, each sentence shows independently of the other, and the select and the save stay usable.
+// Owner ruling 2026-10-25 ("apply rec", older item 6): an online chess division with players who cannot be paired online must
+// WARN, naming who, and must NOT block - clubs set up first and collect links later. Fix rounds 1 and 2 (controller): "cannot
+// be paired" covers three kinds, each in its OWN sentence - players with no Lichess link, players whose link must be
+// reconnected, and entrants with no player on them. This drives the real Division rules strip: the warning is drawn in the
+// Match rules panel of an online division, is absent when nobody is short, each sentence shows independently of the others,
+// and Save match rules stays usable.
 //
 // Expected sentences come from the shipped dictionary and Intl (plural rules, list format), never from the helper that
 // builds them. The island is rendered bare, so these read the English catalogue; the other three locales are covered by the
@@ -44,7 +44,6 @@ type List = { count: number; names: string[] };
 type Gaps = { unlinked: List; reconnect: List; empty: List };
 const NONE: List = { count: 0, names: [] };
 const NO_GAPS: Gaps = { unlinked: NONE, reconnect: NONE, empty: NONE };
-// Match Day C2: Online play moved with the match rules to the Division rules strip (Fixtures tab), its warning with it.
 const propsFor = (config: Cfg, gaps: Gaps | undefined, onlineChessOffered = true, sport = "boardgame") =>
   stripPropsOf({
     division: { id: "d1", sport_key: sport, variant_key: sport === "boardgame" ? "classical" : "standard", config },
@@ -62,10 +61,7 @@ const warning = (island: Island) => byTestId(island, "division-online-unlinked")
 const reconnectWarning = (island: Island) => byTestId(island, "division-online-reconnect");
 const emptyWarning = (island: Island) => byTestId(island, "division-online-empty");
 const box = (island: Island) => byTestId(island, "division-online-link-gaps");
-const select = (island: Island) => byTestId(island, "division-online-play")[0]!;
-function setOnline(island: Island, value: "off" | "lichess") {
-  (propsOf(select(island)).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
-}
+const saveButton = (island: Island) => island.tree().find((n) => n.type === "button" && textOf(n).trim() === EN["rulesStrip.format.save"]);
 
 const OFF: Cfg = { variant: "classical", clock: { base: 600, increment: 5 } };
 const ON: Cfg = { variant: "classical", onlinePlay: "lichess", clock: { base: 600, increment: 5 } };
@@ -81,51 +77,31 @@ const listEn = (items: string[]) => new Intl.ListFormat("en", { style: "long", t
 const fill = (template: string, vars: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
 
-describe("the online-play switch warns about players who cannot be paired online, and never blocks", () => {
-  it("empty case first: nobody short -> no warning at all, for an absent summary and for a zero one, on and off", () => {
+describe("an online division warns about players who cannot be paired online, and never blocks", () => {
+  it("empty case first: nobody short -> no warning at all, for an absent summary and for a zero one", () => {
     let checked = 0;
-    for (const cfg of [OFF, ON]) {
-      for (const gaps of [undefined, NO_GAPS]) {
-        const island = mount(cfg, gaps);
-        setOnline(island, "lichess");
-        const where = `saved ${String(cfg.onlinePlay)}, gaps ${JSON.stringify(gaps)}`;
-        expect(warning(island), `${where}: no-link sentence`).toHaveLength(0);
-        expect(reconnectWarning(island), `${where}: reconnect sentence`).toHaveLength(0);
-        expect(emptyWarning(island), `${where}: empty-entrant sentence`).toHaveLength(0);
-        expect(box(island), `${where}: no empty amber box either`).toHaveLength(0);
-        checked++;
-      }
+    for (const gaps of [undefined, NO_GAPS]) {
+      const island = mount(ON, gaps);
+      const where = `gaps ${JSON.stringify(gaps)}`;
+      expect(saveButton(island), `${where}: premise, the match rules are drawn`).toBeDefined();
+      expect(warning(island), `${where}: no-link sentence`).toHaveLength(0);
+      expect(reconnectWarning(island), `${where}: reconnect sentence`).toHaveLength(0);
+      expect(emptyWarning(island), `${where}: empty-entrant sentence`).toHaveLength(0);
+      expect(box(island), `${where}: no empty amber box either`).toHaveLength(0);
+      checked++;
     }
-    expect(checked, "anti-vacuity: every combination was checked").toBe(4);
+    expect(checked, "anti-vacuity: every combination was checked").toBe(2);
   });
 
-  it("the switch moment: choosing Lichess shows the warning, naming the players, before anything is saved", () => {
-    const island = mount(OFF, two);
-    expect(warning(island), "premise: not shown while online play is Off").toHaveLength(0);
-
-    setOnline(island, "lichess");
-
+  it("an online division shows it, naming the players; an over-the-board one never does, whoever has no link", () => {
+    const island = mount(ON, two);
     expect(warning(island)).toHaveLength(1);
-    expect(net.calls.filter((c) => c.url === "/api/v1/divisions/d1"), "nothing was saved: this is the switch, not the save").toHaveLength(0);
     // 2 -> "other"; two names -> "A and B". Template from the dictionary, the list from Intl.
     expect(textOf(warning(island)[0]!).trim()).toBe(fill(EN["divset.onlinePlay.unlinked.other"]!, { count: 2, names: listEn(twoList.names) }));
-  });
 
-  it("turning it back to Off takes the warning away again (negative with its positive pair)", () => {
-    const island = mount(OFF, two);
-    setOnline(island, "lichess");
-    expect(warning(island)).toHaveLength(1);
-
-    setOnline(island, "off");
-
-    expect(warning(island)).toHaveLength(0);
-  });
-
-  it("after the switch: a division SAVED as online keeps showing the warning while anyone is unlinked", () => {
-    const island = mount(ON, two);
-
-    expect(warning(island)).toHaveLength(1);
-    expect(textOf(warning(island)[0]!)).toContain("Ann Unlinked");
+    const otb = mount(OFF, all3);
+    expect(saveButton(otb), "premise: its match rules are drawn").toBeDefined();
+    expect(box(otb)).toHaveLength(0);
   });
 
   it("a single unlinked player reads in the singular, from the dictionary's .one", () => {
@@ -157,33 +133,34 @@ describe("the online-play switch warns about players who cannot be paired online
     expect(text).not.toContain(fill(EN["divset.onlinePlay.gapMore.other"]!, { count: 1 }));
   });
 
-  // The ruling: ALLOW the switch. These are the guards a later "just disable it" would break - each is mutated by hand.
-  it("the warning does not block: the Online play select is enabled, and Save match rules still saves Lichess", async () => {
-    const island = mount(OFF, two);
-    setOnline(island, "lichess");
-
-    expect(propsOf(select(island)).disabled, "the select is not disabled by the warning").toBe(false);
-    const button = island.tree().find((n) => n.type === "button" && textOf(n).trim() === EN["rulesStrip.format.save"]);
-    expect(button, "premise: the Save match rules button is there").toBeDefined();
-    expect(propsOf(button!).disabled, "the save button is not disabled by the warning").toBe(false);
-
-    (propsOf(button!).onClick as () => void)();
-    await vi.waitFor(() => expect(net.calls.filter((c) => c.url === "/api/v1/divisions/d1")).toHaveLength(1));
-    const sent = net.calls.find((c) => c.url === "/api/v1/divisions/d1")!;
-    expect((sent.json as { config: Cfg }).config.onlinePlay, "the PATCH carries the switch").toBe("lichess");
+  // The ruling: warn, never block. Each kind alone, and all three.
+  it("the warning does not block: Save match rules is enabled and saves the division online", async () => {
+    let checked = 0;
+    for (const gaps of [two, reconnectOnly, emptyOnly, all3]) {
+      net.calls.length = 0;
+      const island = mount(ON, gaps);
+      expect(box(island), "premise: the warning is there").toHaveLength(1);
+      expect(propsOf(saveButton(island)!).disabled, "the save button is not disabled by the warning").toBe(false);
+      (propsOf(saveButton(island)!).onClick as () => void)();
+      await vi.waitFor(() => expect(net.calls.filter((c) => c.url === "/api/v1/divisions/d1")).toHaveLength(1));
+      const sent = net.calls.find((c) => c.url === "/api/v1/divisions/d1")!;
+      expect((sent.json as { config: Cfg }).config.onlinePlay).toBe("lichess");
+      checked++;
+    }
+    expect(checked).toBe(4);
   });
 
-  it("another sport never shows it: no Online play control, so no warning, even handed an unlinked list", () => {
+  it("another sport never shows it, even handed an unlinked list", () => {
     const island = mount({}, two, true, "football");
 
-    expect(byTestId(island, "division-online-play")).toHaveLength(0);
+    expect(saveButton(island), "premise: its match rules are drawn").toBeDefined();
     expect(warning(island)).toHaveLength(0);
   });
 
-  it("a club not offered online chess has no online control and no warning", () => {
+  it("a club not offered online chess has no warning", () => {
     const island = mount(ON, two, false);
 
-    expect(byTestId(island, "division-online-play")).toHaveLength(0);
+    expect(saveButton(island), "premise: its match rules are drawn").toBeDefined();
     expect(warning(island)).toHaveLength(0);
   });
 
@@ -272,21 +249,6 @@ describe("three sentences, each shown on its own account (controller rulings, fi
     expect(textOf(emptyWarning(island)[0]!).trim()).toBe(fill(EN["divset.onlinePlay.empty.other"]!, { count: total, names: listEn([...shown, more]) }));
   });
 
-  it("the empty-entrant sentence follows the form's choice and does not block: absent while Off, shown at the switch, select and Save enabled", () => {
-    const island = mount(OFF, emptyOnly);
-    expect(emptyWarning(island), "premise: not shown while online play is Off").toHaveLength(0);
-
-    setOnline(island, "lichess");
-
-    expect(emptyWarning(island)).toHaveLength(1);
-    expect(propsOf(select(island)).disabled).toBe(false);
-    const button = island.tree().find((n) => n.type === "button" && textOf(n).trim() === EN["rulesStrip.format.save"]);
-    expect(button).toBeDefined();
-    expect(propsOf(button!).disabled).toBe(false);
-    setOnline(island, "off");
-    expect(box(island)).toHaveLength(0);
-  });
-
   it("both kinds at once: two separate sentences, in one box, each with its own count and names", () => {
     const island = mount(ON, both);
 
@@ -300,18 +262,6 @@ describe("three sentences, each shown on its own account (controller rulings, fi
     expect(textOf(reconnectWarning(island)[0]!)).not.toContain("Ann Unlinked");
   });
 
-  it("the reconnect sentence follows the form's choice too: absent while Off, shown at the switch, gone again on Off", () => {
-    const island = mount(OFF, reconnectOnly);
-    expect(reconnectWarning(island), "premise: not shown while online play is Off").toHaveLength(0);
-
-    setOnline(island, "lichess");
-    expect(reconnectWarning(island)).toHaveLength(1);
-
-    setOnline(island, "off");
-    expect(reconnectWarning(island)).toHaveLength(0);
-    expect(box(island)).toHaveLength(0);
-  });
-
   it("a long reconnect list is cut at the same cap and folds the rest into the shared 'N more'", () => {
     const total = LINK_GAP_NAMES_SHOWN + 2;
     const shown = Array.from({ length: LINK_GAP_NAMES_SHOWN }, (_, i) => `Re ${i + 1}`);
@@ -319,17 +269,6 @@ describe("three sentences, each shown on its own account (controller rulings, fi
 
     const more = fill(EN["divset.onlinePlay.gapMore.other"]!, { count: 2 });
     expect(textOf(reconnectWarning(island)[0]!).trim()).toBe(fill(EN["divset.onlinePlay.reconnect.other"]!, { count: total, names: listEn([...shown, more]) }));
-  });
-
-  it("a reconnect-only warning does not block either: the select and Save stay enabled", () => {
-    const island = mount(OFF, reconnectOnly);
-    setOnline(island, "lichess");
-
-    expect(reconnectWarning(island)).toHaveLength(1);
-    expect(propsOf(select(island)).disabled).toBe(false);
-    const button = island.tree().find((n) => n.type === "button" && textOf(n).trim() === EN["rulesStrip.format.save"]);
-    expect(button).toBeDefined();
-    expect(propsOf(button!).disabled).toBe(false);
   });
 });
 

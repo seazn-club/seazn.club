@@ -362,7 +362,7 @@ export async function lichessLinkStatesByUser(
  *  the order the player would have to act: a person with NO link is `LICHESS_LINK_REQUIRED` (you cannot reconnect what
  *  was never linked), else a person whose link does not play is `LICHESS_RECONSENT_REQUIRED`. Each carries
  *  `extra.person_ids`: exactly the people that reason is true of, once each, in roster order. `null` is "never read for
- *  this transaction" (the division turned online after the prelude looked) - no answer, so it REFUSES as not linked,
+ *  this transaction" (the prelude saw no online division) - no answer, so it REFUSES as not linked,
  *  like an unasked flag does. */
 export function assertPersonIdsLinkedForOnlinePlay(
   states: ReadonlyMap<string, LichessLinkState> | null,

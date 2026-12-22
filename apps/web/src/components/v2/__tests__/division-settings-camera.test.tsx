@@ -253,53 +253,37 @@ describe("contrast: no text-slate-400 on the Settings tab (axe: 2.63:1 at 11px f
   });
 });
 
-// Match Day C2 fix round 1, M3 (ruling: online play stays in the strip): Settings says where online play went, in both places
-// it is missed - the camera hint that waits on it, and the pointer that replaced the match rules.
-describe("online play lives on the Division rules strip, and Settings says where", () => {
+// The type is fixed at creation (owner ruling 2026-12-21): the size of an online division is set on the Fixtures tab's strip, and Settings
+// says so; an over-the-board one is offered no camera control and reads the plain sentence.
+describe("Settings of an online chess division, and of an over-the-board one", () => {
   const LOCALES: [string, Record<string, string>][] = [
     ["en", EN],
     ["es", esUi as Record<string, string>],
     ["fr", frUi as Record<string, string>],
     ["nl", nlUi as Record<string, string>],
   ];
-  const OFF = { variant: "classical", clock: { base: 600, increment: 5 } };
+  const OTB = { variant: "classical", clock: { base: 600, increment: 5 } };
+  const byId = (tree: ReturnType<ReturnType<typeof renderIsland>["tree"]>, id: string) => tree.find((e) => propsOf(e)["data-testid"] === id);
 
-  it("online play not saved: the camera hint links to the Fixtures tab, by the strip's own name, in every locale (counted)", () => {
-    let checked = 0;
-    for (const [loc, dict] of LOCALES) {
-      activeDict.current = dict;
-      // The camera Group's body is folded in a static render, so the island's tree is read (the harness walks a Group's children).
-      const tree = renderIsland(DivisionSettings, chessProps(null, "off", OFF)).tree();
-      const hint = tree.find((e) => propsOf(e)["data-testid"] === "division-camera-needs-online");
-      expect(hint, `${loc}: premise, the hint is on the page`).toBeDefined();
-      expect(textOf(hint!), `${loc}: the sentence`).toContain(dict["divset.camera.needsOnlinePlay"]!);
-      const link = tree.find((e) => propsOf(e)["data-testid"] === "division-camera-online-link");
-      expect(link, `${loc}: the link`).toBeDefined();
-      expect(propsOf(link!).href, `${loc}: to the Fixtures tab`).toBe("/o/org/c/comp/d/div/fixtures");
-      expect(textOf(link!), `${loc}: named as the strip is`).toBe(dict["divset.rulesMovedLink"]!);
-      expect(textOf(hint!), `${loc}: inside the hint`).toContain(dict["divset.rulesMovedLink"]!);
-      checked++;
-    }
-    expect(checked, "locales").toBe(4);
-    // The contrast: online play saved, no hint and no link.
-    activeDict.current = EN;
-    const saved = renderIsland(DivisionSettings, chessProps(null, "off")).tree();
-    expect(saved.find((e) => propsOf(e)["data-testid"] === "division-camera-online-link")).toBeUndefined();
-  });
-
-  it("the pointer a chess division reads (online chess offered) names online play, in every locale (counted)", () => {
-    // Match Day C4: the pointer names online play only where the strip draws the control (the other sports read the plain
-    // sentence; division-settings-cleanup.test.tsx sweeps that across the registry).
+  it("the pointer an online division reads says where its size is; an over-the-board one reads the plain sentence, in every locale (counted)", () => {
     let checked = 0;
     for (const [loc, dict] of LOCALES) {
       activeDict.current = dict;
       const tree = renderIsland(DivisionSettings, chessProps(null, "off")).tree();
-      const pointer = tree.find((e) => propsOf(e)["data-testid"] === "division-rules-moved");
+      const pointer = byId(tree, "division-rules-moved");
       expect(pointer, `${loc}: premise, the pointer is on the page`).toBeDefined();
-      expect(textOf(pointer!).toLowerCase(), loc).toContain(dict["divset.onlinePlay.label"]!.toLowerCase());
       expect(textOf(pointer!), `${loc}: the online sentence`).toContain(dict["divset.rulesMovedOnline"]!);
+      const otb = byId(renderIsland(DivisionSettings, chessProps(null, "off", OTB)).tree(), "division-rules-moved");
+      expect(textOf(otb!), `${loc}: over the board`).toContain(dict["divset.rulesMoved"]!);
       checked++;
     }
     expect(checked, "locales").toBe(4);
+  });
+
+  it("the camera control is an online division's; an over-the-board one has none", () => {
+    expect(byId(renderIsland(DivisionSettings, chessProps(null, "off")).tree(), "division-camera-policy"), "online").toBeDefined();
+    const otb = renderIsland(DivisionSettings, chessProps(null, "off", OTB)).tree();
+    expect(byId(otb, "division-rules-moved"), "premise: the tab is drawn").toBeDefined();
+    expect(byId(otb, "division-camera-policy")).toBeUndefined();
   });
 });

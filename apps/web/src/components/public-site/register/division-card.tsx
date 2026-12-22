@@ -6,7 +6,9 @@
 // regardless, because only the CONTACT's own eligibility is in question,
 // never whether the division accepts entries at all (that's `open`).
 import { usePlural, useT } from "@/components/i18n/dict-provider";
+import { PlayModeTag } from "@/components/play-mode-tag";
 import { formatMoneyExact } from "@/lib/currency";
+import { PLAY_MODE_LABEL_KEY } from "@/lib/play-mode";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { capacityState } from "./capacity";
 import { INELIGIBLE_MESSAGE_KEY, type SelfEligibility } from "./eligibility-presentation";
@@ -168,6 +170,9 @@ export function DivisionCard({
       </div>
 
       <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {/* Chess only: where it is played, from the division's own config. First, because where they would play comes before
+            who may enter. Not `online_play`, which is what registration asks for and can be false for an online division; its note is below. */}
+        {division.play_mode && <PlayModeTag mode={division.play_mode} label={t(PLAY_MODE_LABEL_KEY[division.play_mode])} />}
         <span className={`${BADGE} ${selfIneligible ? "bg-zinc-100 text-ink-muted" : "bg-accent-soft text-accent-strong"}`}>
           {t(categoryKey)}
         </span>

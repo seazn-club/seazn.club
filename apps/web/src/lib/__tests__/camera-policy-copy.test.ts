@@ -72,7 +72,6 @@ describe("camera policy copy", () => {
       "divset.camera.inheritOption",
       "divset.camera.inheritSummary",
       "divset.camera.inheritPending",
-      "divset.camera.needsOnlinePlay",
       "divset.err.cameraPolicyLocked",
       "divset.err.timeControlUnsupported",
       "onlineChess.camera.playerNotice",
@@ -171,19 +170,10 @@ describe("camera policy copy", () => {
       }
     }
     // 4 locales × (label, help, playerNoticeLabel, save, saved, inherited,
-    // inheritOption, inheritSummary, inheritPending, needsOnlinePlay,
-    // 3 options, the lock error, the notice) = 4 × 15; plus registration's online line and its two camera
-    // sentences (T16) = 4 × 18.
-    expect(checked, "anti-vacuity: every camera sentence in every locale").toBe(72);
-  });
-
-  it("the online-play help no longer promises games played on Lichess (D3 deleted that mode)", () => {
-    let checked = 0;
-    for (const loc of LOCALES) {
-      expect(DICTS[loc]["divset.onlinePlay.help"], loc).not.toMatch(/run on Lichess|se juegan en Lichess|se jouent sur Lichess|op Lichess gespeeld/i);
-      checked += 1;
-    }
-    expect(checked).toBe(4);
+    // inheritOption, inheritSummary, inheritPending,
+    // 3 options, the lock error, the notice) = 4 × 14; plus registration's online line and its two camera
+    // sentences (T16) = 4 × 17.
+    expect(checked, "anti-vacuity: every camera sentence in every locale").toBe(68);
   });
 });
 

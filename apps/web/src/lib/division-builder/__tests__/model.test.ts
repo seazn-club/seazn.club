@@ -158,7 +158,8 @@ describe("steps", () => {
     expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["stages", 0, "kind"] }] } })).toBe("format");
     expect(stepForCreateError({ code: "CONFIG_INVALID" })).toBe("rules");
     expect(stepForCreateError({ code: "INVALID_TIME_CONTROL" })).toBe("rules");
-    expect(stepForCreateError({ code: "ONLINE_CHESS_DISABLED" })).toBe("rules");
+    // Online is picked with the sport, on Who plays.
+    expect(stepForCreateError({ code: "ONLINE_CHESS_DISABLED" })).toBe("who");
     expect(stepForCreateError({ code: "CHESS_INDIVIDUAL_ONLY" })).toBe("who");
     expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["name"] }] } })).toBe("who");
     expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["age_max"] }] } })).toBe("who");

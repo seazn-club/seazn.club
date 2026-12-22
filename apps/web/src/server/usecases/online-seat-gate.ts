@@ -11,7 +11,7 @@ import "server-only";
 //   1. WHETHER to ask at all. Only while the club is offered online chess (the PostHog flag `online-chess`: a remote call,
 //      so asked here, before any transaction, and only when the scope is online as the pooled connection sees it) - a
 //      club without the flag is never asked to link an account for a feature it cannot see. Not asked (`null`) is not the
-//      same as said no (`false`): a division that turned online between this read and the transaction is held to the bar.
+//      same as said no (`false`): a division this read did not see as online is held to the bar if the transaction does.
 //   2. WHERE the links can be read. `user_external_accounts` is sealed from `app_user` (V451), so the link states are read
 //      BEFORE the role drops (`withTenant`'s `privilegedPrelude`, `gate.tenant`) or, on a superuser transaction, by
 //      `gate.load(tx)` - never through the pooled `sql` from inside a held transaction (a second connection: the pool
@@ -110,7 +110,7 @@ async function openGate(asker: OnlineChessAsker, scope: Scope): Promise<SeatGate
       if (!division) throw new HttpError(404, "division not found");
       if (!divisionPlaysOnline(division)) return;
       try {
-        // No states read (the division turned online after the prelude looked) is no answer: it refuses, like an unasked flag does.
+        // No states read (the prelude saw no online scope) is no answer: it refuses, like an unasked flag does.
         assertPersonIdsLinkedForOnlinePlay(statesFor ? await statesFor(tx, personIds) : null, personIds);
       } catch (err) {
         throw scope.mintsPersons && isLichessRosterRefusal(err) ? await refusalNamingSurvivors(tx, err) : err;

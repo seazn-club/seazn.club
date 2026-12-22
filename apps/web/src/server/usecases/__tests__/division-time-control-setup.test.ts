@@ -142,7 +142,7 @@ describe.skipIf(!HAS_DB)("createDivision refuses an unplayable online clock", ()
 
 describe.skipIf(!HAS_DB)("patchDivision refuses an unplayable online clock", () => {
   it("the SEQUENCE on an unlocked division: 1+0 refused and not written, then 3+0 accepted", async () => {
-    const { owner, division } = await createBoardgame("off", THREE_PLUS_ZERO);
+    const { owner, division } = await createBoardgame("lichess", TEN_PLUS_ZERO);
     expect(
       await refusal(
         patchDivision(owner, division.id, {
@@ -151,7 +151,7 @@ describe.skipIf(!HAS_DB)("patchDivision refuses an unplayable online clock", () 
       ),
     ).toEqual({ status: 400, code: "INVALID_TIME_CONTROL" });
     const after = await getDivision(owner, division.id);
-    expect((after.config as { onlinePlay?: string }).onlinePlay, "nothing was written").toBeUndefined();
+    expect((after.config as { clock?: Clock }).clock, "nothing was written").toEqual(TEN_PLUS_ZERO);
     const ok = await patchDivision(owner, division.id, {
       config: { variant: "classical", onlinePlay: "lichess", clock: THREE_PLUS_ZERO },
     });
@@ -175,23 +175,10 @@ describe.skipIf(!HAS_DB)("patchDivision refuses an unplayable online clock", () 
     expect((after.config as { clock?: Clock }).clock, "nothing was written").toEqual(TEN_PLUS_ZERO);
   });
 
-  it("turning online play ON over a stored unplayable clock is refused", async () => {
-    const { owner, division } = await createBoardgame("off", ONE_PLUS_ZERO);
-    expect(
-      await refusal(
-        patchDivision(owner, division.id, {
-          config: { variant: "classical", onlinePlay: "lichess", clock: ONE_PLUS_ZERO },
-        }),
-      ),
-    ).toEqual({ status: 400, code: "INVALID_TIME_CONTROL" });
-  });
-
-  it("turning online play OFF is never blocked by the clock", async () => {
-    const { owner, division } = await createBoardgame("lichess", THREE_PLUS_ZERO);
-    const out = await patchDivision(owner, division.id, {
-      config: { variant: "classical", onlinePlay: "off", clock: ONE_PLUS_ZERO },
-    });
-    expect((out.config as { onlinePlay?: string }).onlinePlay).toBeUndefined();
+  it("an over-the-board division is never asked about its clock: 3+0 moves to 1+0", async () => {
+    const { owner, division } = await createBoardgame("off", THREE_PLUS_ZERO);
+    const out = await patchDivision(owner, division.id, { config: { variant: "classical", onlinePlay: "off", clock: ONE_PLUS_ZERO } });
+    expect((out.config as { clock?: Clock }).clock).toEqual(ONE_PLUS_ZERO);
   });
 
   it("a format-locked division keeps the lock's precedence: a clock change is 409, never 400", async () => {
@@ -217,10 +204,9 @@ describe.skipIf(!HAS_DB)("patchDivision refuses an unplayable online clock", () 
   });
 });
 
-// T6 fix round 1 (review I-1). The gate judges a CHANGE of the clock or of
-// online play, never a save that merely carries the stored ones. Otherwise a
-// locked division saved before the gate existed could never save its entrants
-// again: the Entrants save re-sends the whole stored config (the format lock's
+// T6 fix round 1 (review I-1). The gate judges a CHANGE of the clock, never a
+// save that merely carries the stored one. Otherwise a locked division saved
+// before the gate existed could never save its entrants again: the Entrants save re-sends the whole stored config (the format lock's
 // one exception door), and the only repair, changing the clock, is itself 409.
 describe.skipIf(!HAS_DB)("the clock gate judges a change, not a re-send", () => {
   // PRE-GATE LEGACY DATA. Each clock below is one the division save path now
@@ -307,31 +293,7 @@ describe.skipIf(!HAS_DB)("the clock gate judges a change, not a re-send", () => 
     ).toEqual({ status: 409, code: "DIVISION_FORMAT_LOCKED", field: "clock" });
   });
 
-  it("a LOCKED division turning online play ON over a pre-gate clock is refused, and nothing is written", async () => {
-    // The format lock's SECOND door (re-review N-1): withoutDivisionMetaKeys
-    // strips onlinePlay as well as entrants, so a division with fixtures may
-    // still switch online play on. An over-the-board division mid-season on
-    // an off-list 20+0 must not reach Lichess that way. A gate keyed on
-    // `!locked` would let it through; the change predicate's onlinePlay arm
-    // must not.
-    const { auth, divisionId } = await lockedPreGateDivision(TWENTY_PLUS_ZERO);
-    // PRE-GATE LEGACY DATA, continued: the same division saved over the board.
-    await sql`update divisions set config = config - 'onlinePlay' where id = ${divisionId}`;
-    // The fixture's stage is a league, which Online Chess does not run (422 ONLINE_FORMAT_NOT_SUPPORTED answers first, Task 8);
-    // this test is about the CLOCK arm, so the stage is a knockout, a format online play takes.
-    await sql`update stages set kind = 'knockout' where division_id = ${divisionId}`;
-    const before = (await getDivision(auth, divisionId)).config as Record<string, unknown>;
-    expect(before.onlinePlay, "premise: online play is off (absent)").toBeUndefined();
-    expect(
-      await refusal(patchDivision(auth, divisionId, { config: { ...before, onlinePlay: "lichess" } })),
-    ).toEqual({ status: 400, code: "INVALID_TIME_CONTROL" });
-    const after = (await getDivision(auth, divisionId)).config as Record<string, unknown>;
-    expect(after.onlinePlay, "nothing was written").toBeUndefined();
-  });
-
   it("an unlocked online division changing ONLY its clock to an unplayable one is still refused", async () => {
-    // Online play is already on and stays on, so only the clock arm of the
-    // "did it change" predicate can fire here.
     const { owner, division } = await createBoardgame("lichess", THREE_PLUS_ZERO);
     expect(
       await refusal(

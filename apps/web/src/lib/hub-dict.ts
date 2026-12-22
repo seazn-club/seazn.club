@@ -57,6 +57,8 @@ export const HUB_DICT_PREFIXES = [
   "title.",
   // W5 follow-ups C: a big division's Matches tab by round (`matches-hub/hub-rounds.tsx`) - its round states, counts and load words.
   "paging.",
+  // A chess match card's Online / Over the board tag. The card computes the key from the mode, so no literal read names it.
+  "playMode.",
 ] as const;
 
 /**

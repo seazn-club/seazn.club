@@ -1,7 +1,7 @@
 // The online chess entrant cap (owner ruling 2026-11-21) as the ORGANISER reads it: the server's two refusals - ONLINE_DIVISION_FULL (add,
-// promote, approve, a capacity above the cap) and ONLINE_PLAY_TOO_MANY_ENTRANTS (turning online play on) - are said in the organiser's
+// promote, approve, a capacity above the cap) and ONLINE_SIZE_FULL (the size chosen or bought) - are said in the organiser's
 // language off the code, with the numbers the server read, and never as an upgrade: a CAPACITY limit, so no UpgradeGate, no "raise your
-// plan". The refusals under test are the REAL ones (`onlineDivisionFullError`, `assertOnlinePlayFits`), fed through the mounted screens
+// plan". The refusals under test are the REAL ones (`onlineDivisionFullError`, `onlineSizeFullError`, `assertSizeFits`), fed through the mounted screens
 // by the handlers a click would call (hook harness, no jsdom here). The pure mapping is the same module every screen shares
 // (online-entrant-cap-refusal.ts); a green mapping suite is blind to a screen that never calls it, so each screen is mounted.
 // The config panel's capacity field has its own case in components/__tests__/registration-hub-config-panel.test.tsx.
@@ -65,10 +65,11 @@ import { UpgradeGate } from "@/components/upgrade-gate";
 import { RegistrationHubRegistrantActions } from "@/components/registration-hub-registrant-actions";
 import { EntrantsPanel, type EntrantsPanelEligibility } from "@/components/v2/entrants-panel";
 import { DivisionRulesStrip, expandRules, stripPropsOf } from "./_rules-strip";
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_DIVISION_FULL, ONLINE_PLAY_TOO_MANY_ENTRANTS } from "@/lib/online-chess";
-import { assertOnlinePlayFits, onlineDivisionFullError, onlineSizeFullError } from "@/server/external-play/online-entrant-cap";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_DIVISION_FULL } from "@/lib/online-chess";
+import { onlineDivisionFullError, onlineSizeFullError } from "@/server/external-play/online-entrant-cap";
 import { ONLINE_PACKAGE_CODES, ONLINE_SIZES } from "@/lib/online-chess-package";
 import { v1 } from "@/server/api-v1/http";
+import { assertSizeFits } from "@/server/usecases/online-package";
 import type { EffectiveEntrantModel } from "@seazn/engine/sport";
 
 beforeEach(() => {
@@ -102,15 +103,6 @@ const SIZE_WORDS = () => tRuntime(EN_UI, "onlineChess.sizeFull", { size: 16, nex
 const LARGEST = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
 const SIZE_FULL_LARGEST = (): Refusal => asRefusal(onlineSizeFullError(LARGEST));
 const LARGEST_WORDS = () => tRuntime(EN_UI, "onlineChess.sizeFull.largest", { size: LARGEST });
-/** The REAL refusal of the online switch for a division holding `n` entrants. */
-function tooMany(n: number): Refusal {
-  try {
-    assertOnlinePlayFits(n, null); // an unlimited plan: the switch's own refusal, never the plan's
-  } catch (e) {
-    return asRefusal(e as { message: string; status: number; code?: string; extra?: unknown });
-  }
-  throw new Error("anti-vacuity: the switch must refuse " + n);
-}
 
 // ─── the entrants panel: adding an entrant ───────────────────────────────────────────────────────────────────
 
@@ -328,22 +320,23 @@ describe("the registrant hub: Promote and Approve of an entry the full online di
   });
 });
 
-// ─── the Division rules strip: turning online play on ────────────────────────────────────────────────────────
+// ─── the Division rules strip: saving another size ───────────────────────────────────────────────────────────
 
-/** The REAL refusal of the online switch where a LOWER plan binds (cap-256 re-review I-F1), through the REAL v1 envelope: the switch throws
- *  the plan's PaymentRequiredError and `v1()` serialises it as the 402 PAYMENT_REQUIRED the client reads (`feature_key`, `reason`). Its
- *  wording is replaced as every refusal's here; the server's own sentence is kept aside to prove the screen never shows it. */
-async function planRefusalOf(held: number, planCap: number): Promise<Refusal & { serverMessage: string }> {
+/** The REAL refusal of a size save for a division holding `held` places on a plan of `planCap`, through the REAL v1 envelope: where the plan
+ *  binds, the door throws the plan's PaymentRequiredError and `v1()` serialises it as the 402 PAYMENT_REQUIRED the client reads
+ *  (`feature_key`, `reason`). Its wording is replaced as every refusal's here; the server's own sentence is kept aside to prove the screen
+ *  never shows it. */
+async function sizeRefusalOf(size: 16 | 64, held: number, planCap: number | null): Promise<Refusal & { serverMessage: string }> {
   const res = await v1(async () => {
-    assertOnlinePlayFits(held, planCap);
-    throw new Error(`anti-vacuity: the switch must refuse ${held} held on a plan of ${planCap}`);
+    assertSizeFits(size, { held, rounds: 0, planCap } as Parameters<typeof assertSizeFits>[1]);
+    throw new Error(`anti-vacuity: size ${size} must be refused with ${held} held on a plan of ${planCap}`);
   });
   const body = (await res.json()) as { error: { code: string; message: string } & Record<string, unknown> };
   const { code, message, ...extra } = body.error;
   return { message: SERVER_WORDING, status: res.status, code, extra, serverMessage: message };
 }
 
-describe("the Division rules strip: Save match rules that turn online play on for a division holding too many entrants", () => {
+describe("the Division rules strip: Save match rules with a size the server refuses", () => {
   const stripOf = (viewerPlan: "community" | "pro") => {
     const division = {
       id: "d1",
@@ -383,21 +376,8 @@ describe("the Division rules strip: Save match rules that turn online play on fo
   const gateOf = (island: Strip) => island.tree().find((e) => e.type === UpgradeGate);
   const errorLine = (island: Strip) => island.tree().find((e) => propsOf(e)["data-testid"] === "division-settings-error");
 
-  it("says the entrants it holds and the limit, in the dictionary's words - never the server's English, never an upgrade", async () => {
-    const refusal = tooMany(MAX + 1);
-    net.refuse.set("division", refusal);
-    const island = stripOf("pro");
-    clickSave(island);
-    const want = tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: MAX + 1, limit: SHOWN_LIMIT });
-    await vi.waitFor(() => expect(island.text()).toContain(want));
-    expect(want).toContain(String(MAX + 1));
-    expect(island.text(), "the server's sentence is never shown").not.toContain(refusal.message);
-    expect(net.calls.some((c) => c === "PATCH /api/v1/divisions/d1"), "premise: the save went to the server").toBe(true);
-    expect(gateOf(island), "a capacity limit: no upgrade gate").toBeUndefined();
-  });
-
-  it("the plan's own refusal (a plan limit below the online cap: a refusal naming 64, 65 held - cap-256 re-review I-F1) opens the upgrade gate on the viewer's plan, with no red line and never the server's English; a later cap refusal replaces it", async () => {
-    const refusal = await planRefusalOf(65, 64);
+  it("a size above the plan's cap opens the upgrade gate on the viewer's plan, with no red line and never the server's English; a later size refusal replaces it with the dictionary's sentence", async () => {
+    const refusal = await sizeRefusalOf(64, 0, 32);
     expect(refusal.status, "premise: the real envelope is the plan's 402").toBe(402);
     expect(refusal.code).toBe("PAYMENT_REQUIRED");
     expect(refusal.extra.feature_key, "premise: the feature the gate is opened for").toBe("entrants.per_division.max");
@@ -412,11 +392,13 @@ describe("the Division rules strip: Save match rules that turn online play on fo
     expect(island.text(), "neither the replaced wording").not.toContain(SERVER_WORDING);
     expect(island.text(), "nor the server's own sentence").not.toContain(refusal.serverMessage);
     expect(net.calls.filter((c) => c === "PATCH /api/v1/divisions/d1"), "premise: the save went to the server").toHaveLength(1);
-    // The sequence: the next save is refused by the switch's own 422 (the plan raised, the cap now binds): its sentence replaces the gate.
-    net.refuse.set("division", tooMany(MAX + 1));
+    // The sequence: the next save is refused by the size's own 422 (20 places held, 16 asked): its sentence replaces the gate.
+    const full = await sizeRefusalOf(16, 20, null);
+    expect(full.code, "premise").toBe(ONLINE_PACKAGE_CODES.sizeFull);
+    net.refuse.set("division", full);
     clickSave(island);
-    const want = tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: MAX + 1, limit: SHOWN_LIMIT });
-    await vi.waitFor(() => expect(island.text()).toContain(want));
+    await vi.waitFor(() => expect(island.text()).toContain(SIZE_WORDS()));
+    expect(island.text(), "the server's sentence is never shown").not.toContain(full.serverMessage);
     expect(gateOf(island), "the stale gate is gone").toBeUndefined();
   });
 });
@@ -429,10 +411,9 @@ describe("the two sentences exist in all four locales, each in its own words, wi
   ) as Record<(typeof LOCALES)[number], Dict>;
   const KEYS = {
     [ONLINE_DIVISION_FULL]: ["{limit}"],
-    [ONLINE_PLAY_TOO_MANY_ENTRANTS]: ["{limit}", "{entrants}"],
     [ONLINE_PACKAGE_CODES.sizeFull]: ["{size}", "{nextSize}"],
   } as const;
-  /** The fourth sentence: the size's refusal with no size above it (`nextSize` null), `ONLINE_SIZE_FULL_LARGEST_KEY`. */
+  /** The third sentence: the size's refusal with no size above it (`nextSize` null), `ONLINE_SIZE_FULL_LARGEST_KEY`. */
   const LARGEST_KEY = "onlineChess.sizeFull.largest";
 
   it("every locale carries every key with its placeholders, and es/fr/nl are not the English text", async () => {
@@ -448,7 +429,7 @@ describe("the two sentences exist in all four locales, each in its own words, wi
         checked++;
       }
     }
-    expect(checked, "anti-vacuity: 4 locales x 3 keys").toBe(LOCALES.length * 3);
+    expect(checked, "anti-vacuity: 4 locales x 2 keys").toBe(LOCALES.length * 2);
     // The largest-size sentence, in each locale: its own words, the size it names, and no `{nextSize}` to leave unfilled.
     const { ONLINE_SIZE_FULL_LARGEST_KEY } = await import("../online-entrant-cap-refusal");
     expect(ONLINE_SIZE_FULL_LARGEST_KEY, "the production key is the one this table reads").toBe(LARGEST_KEY);
@@ -465,14 +446,14 @@ describe("the two sentences exist in all four locales, each in its own words, wi
   });
 
   it("English says capacity and nothing about plans, upgrading or Pro (a capacity limit is not an upsell)", () => {
-    for (const key of ["onlineChess.entrantCap", "onlineChess.turnOnTooMany", "onlineChess.sizeFull", LARGEST_KEY]) {
+    for (const key of ["onlineChess.entrantCap", "onlineChess.sizeFull", LARGEST_KEY]) {
       expect(DICTS.en[key] as string, key).not.toMatch(/upgrade|plan\b|raise|pro\b/i);
     }
   });
 });
 
 describe("onlineEntrantCapText: only the two codes, and only with the numbers it names", () => {
-  it("any other code is null (the screen keeps its own handling); the full sentence falls back to the shared limit; the turn-on sentence needs the count", async () => {
+  it("any other code is null (the screen keeps its own handling); the full sentence falls back to the shared limit", async () => {
     const { onlineEntrantCapText } = await import("../online-entrant-cap-refusal");
     const say = (key: string, vars: Record<string, string | number>) => tRuntime(EN_UI, key, vars);
     expect(onlineEntrantCapText({ code: "PROMOTE_PLAN_LIMIT", extra: { limit: 64 } }, say), "another refusal").toBeNull();
@@ -482,14 +463,10 @@ describe("onlineEntrantCapText: only the two codes, and only with the numbers it
     expect(onlineEntrantCapText({ code: ONLINE_DIVISION_FULL, extra: { limit: MAX } }, say), "the platform line the server read is not stated").toBe(FULL_WORDS());
     expect(FULL_WORDS(), "premise: that sentence does not carry the platform line").not.toContain(String(MAX));
     expect(SHOWN_LIMIT, "premise: the largest size on sale is under the platform line").toBeLessThan(MAX);
-    expect(onlineEntrantCapText({ code: ONLINE_PLAY_TOO_MANY_ENTRANTS, extra: { limit: MAX } }, say), "no count to name: the server's own words stay").toBeNull();
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: 16, nextSize: 32 } }, say), "the size's sentence").toBe(SIZE_WORDS());
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: LARGEST, nextSize: null } }, say), "no next size: the largest-size sentence").toBe(LARGEST_WORDS());
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: 16 } }, say), "a next size left out (not null): the server's own words stay").toBeNull();
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { nextSize: null } }, say), "no size to name: the server's own words stay").toBeNull();
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull }, say), "no numbers at all").toBeNull();
-    expect(onlineEntrantCapText({ code: ONLINE_PLAY_TOO_MANY_ENTRANTS, extra: { limit: MAX, entrants: 130 } }, say)).toBe(
-      tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: 130, limit: SHOWN_LIMIT }),
-    );
   });
 });

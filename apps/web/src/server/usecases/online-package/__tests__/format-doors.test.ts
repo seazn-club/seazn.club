@@ -1,7 +1,6 @@
 // Online Chess covers Swiss and knockout only (spec 2026-11-23-online-chess-credits-design.md §3 decision 9, §7.6 "Format", P16;
-// plan Task 8). The refusal lives at BOTH ends, or one covers for the other: the online switch (a division holding a refused
-// stage cannot turn online play on) and every door that adds or changes a stage of an online division (`createStages` and
-// `replaceStages`, which share `insertStageBatch`). REAL doors against a REAL database (skipped without DATABASE_URL).
+// plan Task 8). The refusal is at every door that adds or changes a stage of an online division (`createStages` and `replaceStages`,
+// which share `insertStageBatch`); a division's type is fixed when it is created, before it holds any stage. REAL doors against a REAL database (skipped without DATABASE_URL).
 //
 // Where the expected verdicts come from — never from the leaf's lists or the gate:
 //   * P16 types them: swiss, knockout, double_elim, page_playoff and stepladder are allowed; league, group and ladder are refused;
@@ -10,17 +9,15 @@
 //     and the count judged equals its length, and is above zero.
 //   * the refusal's body is `{ kind }`, the kind that was refused.
 //
-// Legacy: online + league divisions exist on staging (test data). The gates refuse only on CHANGE (turning online play on, adding or
-// changing a stage), so a legacy division stays readable and its unrelated saves keep working.
+// Legacy: online + league divisions exist on staging (test data). The gate refuses only on CHANGE (adding or changing a
+// stage), so a legacy division stays readable and its unrelated saves keep working.
 //
-// single-sport: Online Chess is boardgame only (`supportsOnlinePlay`); every other sport cannot turn online play on at all.
+// single-sport: Online Chess is boardgame only (`supportsOnlinePlay`); every other sport cannot play online at all.
 //
 // Mutant table (each run once by hand; results in the commit message):
-//   F1 the switch gate removed (patch.ts)                       -> the switch sweep's four refused kinds
 //   F2 the add gate removed (insertStageBatch)                  -> the add sweep's three refused kinds, the replace refusal
 //   F3 the allow-list read as the refused list (americano slips) -> the americano cells
 //   F4 the add gate asked of a division that is not online      -> "a division that is not online takes every kind"
-//   F5 the switch gate asked of a re-send of a stored lichess   -> the legacy division's unrelated saves
 //   F6 the add gate asked of a frozen package                    -> "once a round has opened the format is not asked
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -36,7 +33,7 @@ import { patchDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { createStages, previewReplaceStages, replaceStages } from "@/server/usecases/stages";
 import {
-  CLOCK, freezeGrandfathered, liveOf, ocCompetition, ocDivision, ocOrg, packagesOf, refusal, seedStageKind, stageKindsOf, suffix, type Org,
+  CLOCK, freezeGrandfathered, liveOf, ocCompetition, ocDivision, ocOrg, refusal, seedStageKind, stageKindsOf, suffix,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -60,7 +57,6 @@ afterAll(async () => {
 });
 
 const ON = { variant: "classical", onlinePlay: "lichess", clock: CLOCK };
-const switchOn = (o: Org, id: string) => patchDivision(o.auth, id, { config: ON });
 const storedOnline = async (id: string) => (await sql<{ m: string | null }[]>`select config->>'onlinePlay' as m from divisions where id = ${id}`)[0]!.m;
 
 /** A progression a stepladder or page playoff takes (the product refuses either with none): the top of the previous stage's table. */
@@ -88,49 +84,6 @@ describe.skipIf(!HAS_DB)("the registry's stage kinds, and which of them Online C
     const registry = [...StageKind.options];
     expect(registry.length, "the registry holds kinds").toBeGreaterThan(0);
     expect([...SPEC_ALLOWED, ...SPEC_REFUSED].sort()).toEqual([...registry].sort());
-  });
-});
-
-describe.skipIf(!HAS_DB)("the online switch: a division holding a stage turns online play on, or answers ONLINE_FORMAT_NOT_SUPPORTED", () => {
-  it("every stage kind in the registry: the allowed turn it on and get an unpaid row; the refused answer the kind, and nothing is written", async () => {
-    const o = await ocOrg();
-    const c = await ocCompetition(o);
-    let checked = 0;
-    for (const kind of StageKind.options) {
-      const d = await ocDivision(o, c, { online: false });
-      await seedStageKind(o.orgId, d.id, kind, kind === "swiss" ? { rounds: 3 } : {});
-      if (ALLOWED.has(kind)) {
-        await switchOn(o, d.id);
-        expect(await storedOnline(d.id), `${kind}: online play is on`).toBe("lichess");
-        expect(await packagesOf(d.id), `${kind}: one unpaid row`).toHaveLength(1);
-      } else {
-        const err = await refusal(switchOn(o, d.id));
-        expect({ status: err.status, code: err.code, extra: err.extra }, `${kind}`).toEqual(formatRefusal(kind));
-        expect(await storedOnline(d.id), `${kind}: the division stays off`).not.toBe("lichess");
-        expect(await packagesOf(d.id), `${kind}: no package row`).toEqual([]);
-      }
-      checked += 1;
-    }
-    expect(checked, "kinds judged").toBeGreaterThan(0);
-    expect(checked, "every kind of the registry").toBe(StageKind.options.length);
-  });
-
-  it("the first refused kind is named, and removing it lets the second attempt through (the sequence)", async () => {
-    const o = await ocOrg();
-    const c = await ocCompetition(o);
-    const d = await ocDivision(o, c, { online: false });
-    await seedStageKind(o.orgId, d.id, "swiss", { rounds: 3 });
-    const group = await seedStageKind(o.orgId, d.id, "group");
-    await seedStageKind(o.orgId, d.id, "league");
-    const first = await refusal(switchOn(o, d.id));
-    expect(first.extra, "seq order: the group, not the league").toEqual({ kind: "group" });
-    await sql`delete from stages where id = ${group}`;
-    const second = await refusal(switchOn(o, d.id));
-    expect(second.extra, "the league is the next").toEqual({ kind: "league" });
-    await sql`delete from stages where division_id = ${d.id} and kind = 'league'`;
-    await switchOn(o, d.id);
-    expect(await storedOnline(d.id)).toBe("lichess");
-    expect(await stageKindsOf(d.id)).toEqual(["swiss"]);
   });
 });
 
@@ -216,7 +169,7 @@ describe.skipIf(!HAS_DB)("a legacy online division holding a league: readable, i
 
     const renamed = await patchDivision(o.auth, d.id, { name: `Legacy ${suffix()}` });
     expect(renamed.name).toMatch(/^Legacy /);
-    await switchOn(o, d.id); // every Entrants and format save re-sends the whole config
+    await patchDivision(o.auth, d.id, { config: ON }); // every Entrants and format save re-sends the whole config
     await patchDivision(o.auth, d.id, { config: ON, online_size: 16 }); // and a re-send of the stored size
     await patchDivision(o.auth, d.id, { camera_policy: "optional" });
     expect(await liveOf(d.id), "none of them touched the package").toMatchObject({ id: row.id, size: 16, paid_at: null });
@@ -229,7 +182,7 @@ describe.skipIf(!HAS_DB)("a legacy online division holding a league: readable, i
   });
 });
 
-describe.skipIf(!HAS_DB)("once a round has opened (the package is frozen) the format is not asked (all three gates are before round 1)", () => {
+describe.skipIf(!HAS_DB)("once a round has opened (the package is frozen) the format is not asked (the gate is before round 1)", () => {
   it("a frozen online division takes a league batch; the same batch is refused the moment before it froze", async () => {
     const o = await ocOrg();
     const d = await ocDivision(o, await ocCompetition(o));

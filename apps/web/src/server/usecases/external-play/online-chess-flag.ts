@@ -8,7 +8,7 @@ import "server-only";
 // `ONLINE_CHESS_ALWAYS=1` forces it on for local, CI and e2e (staging and production leave it unset). Deliberately
 // not NODE_ENV.
 //
-// It gates what STARTS online play only: turning online play on for a division, opening a round, creating a game,
+// It gates what STARTS online play only: creating a division that plays online, opening a round, creating a game,
 // sending an invite, linking a Lichess account, and demanding one at sign-up. It never gates what FINISHES play —
 // moves, offers and resigns on a live game (play.ts), reconcile, result writing, the sweeps, or the match room of a
 // board that already has a game, or the crash recovery that adopts a game an earlier create already sent (fix round 1,

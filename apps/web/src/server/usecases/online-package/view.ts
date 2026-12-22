@@ -1,6 +1,6 @@
 import "server-only";
-// server/usecases/online-package/view.ts — what the Division rules strip draws its Online Chess controls from (spec
-// 2026-11-23-online-chess-credits-design.md §8.1, §8.6): the size select's options, its price line and the format refusal. ONE read
+// server/usecases/online-package/view.ts — what the Division rules strip draws an online division's Online Chess controls from (spec
+// 2026-11-23-online-chess-credits-design.md §8.1, §8.6): the size select's options and its price line. ONE read
 // with the quote's own facts (`readPackageFacts`) and balance (`quoteLocked`), so the page and the quote door cannot judge a
 // division differently; the live package row says what is stored and what is paid. Read-only: it writes and locks nothing.
 //
@@ -27,11 +27,9 @@ export interface OnlinePackageView {
   balance: number;
   /** The catalogue's credits per 16 players: what a package bought or changed today is priced at. */
   creditsPer16: number;
-  /** The live package row, or null when the division has none (online play off). `paid` is the paid state at the row's own size, and
+  /** The live package row, or null when the division has none. `paid` is the paid state at the row's own size, and
    *  the rate it was priced at (a package keeps it until it is changed); `frozen` a round has opened. */
   stored: { size: OnlineSize; paid: { size: OnlineSize; camerasPaid: boolean; creditsPer16: number } | null; frozen: boolean } | null;
-  /** The division's stage kinds in stage order: the format refusal's input (Online Chess runs Swiss and knockout only). */
-  stageKinds: string[];
 }
 
 export async function onlinePackageView(a: { orgId: string; competitionId: string; divisionId: string }): Promise<OnlinePackageView> {
@@ -45,7 +43,6 @@ export async function onlinePackageView(a: { orgId: string; competitionId: strin
     const row = await livePackage(tx, a.divisionId);
     // The quote is asked at the row's own size (any ladder size answers the balance and facts; the stored one is the honest one).
     const quote = await quoteLocked(tx, { orgId: a.orgId, divisionId: a.divisionId, size: row?.size ?? ONLINE_SIZES[0], rate, creditsPer16 }, facts);
-    const stages = await tx<{ kind: string }[]>`select kind from stages where division_id = ${a.divisionId} order by seq`;
     return {
       planCap,
       held: facts.held,
@@ -61,7 +58,6 @@ export async function onlinePackageView(a: { orgId: string; competitionId: strin
               paid: row.paidAt === null ? null : { size: row.size, camerasPaid: row.camerasPaid === true, creditsPer16: row.creditsPer16 },
               frozen: row.frozenAt !== null,
             },
-      stageKinds: stages.map((s) => s.kind),
     } satisfies OnlinePackageView;
   }) as Promise<OnlinePackageView>;
 }

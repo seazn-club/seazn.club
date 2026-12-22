@@ -223,7 +223,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage under its locks", () => {
     expect(p2).toEqual({ size: 32, credits_paid: PRICE_32 });
   });
 
-  it("a division switched off online play while the pay waited on the division lock is refused 422, and nothing is written", async () => {
+  it("whether the division plays online is read under the division lock (moved by SQL while the pay waits; no save moves it): over the board is refused 422, nothing written", async () => {
     const r = await rig();
     const holder = await hold(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext(${"division:" + r.divisionId}))`;

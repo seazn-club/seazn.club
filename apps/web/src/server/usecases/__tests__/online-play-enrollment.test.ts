@@ -49,7 +49,7 @@ afterAll(async () => {
 });
 
 describe.skipIf(!HAS_DB)("onlinePlay division + enrollment gate", () => {
-  it("patch round-trips onlinePlay on boardgame divisions", async () => {
+  it("an online boardgame division is stored online, and a save that re-sends its config keeps it", async () => {
     const owner = await seedOwner();
     const competition = await createCompetition(owner, {
       name: "Chess Cup",
@@ -58,31 +58,16 @@ describe.skipIf(!HAS_DB)("onlinePlay division + enrollment gate", () => {
       starts_on: "2026-10-01",
       ends_on: "2026-10-02",
     });
-    // A curated clock (10+5): since T6 the division save path refuses online
-    // play without a Board-API-playable clock, so turning onlinePlay on below
-    // needs one already stored.
+    // A curated clock (10+5): since T6 online play needs a Board-API-playable one at setup.
     const division = await createDivision(owner, competition.id, {
       name: "Open",
       sport_key: "boardgame",
       variant_key: "classical",
-      config: { variant: "classical", clock: { base: 600, increment: 5 } },
+      config: { variant: "classical", onlinePlay: "lichess", clock: { base: 600, increment: 5 } },
     });
-
-    const patched = await patchDivision(owner, division.id, {
-      config: { ...(division.config as Record<string, unknown>), onlinePlay: "lichess" },
-    });
-    expect((patched.config as Record<string, unknown>).onlinePlay).toBe("lichess");
-
-    await expect(
-      patchDivision(owner, division.id, {
-        config: { ...(patched.config as Record<string, unknown>), onlinePlay: "lichess" },
-      }),
-    ).resolves.toBeTruthy();
-
-    const cleared = await patchDivision(owner, division.id, {
-      config: { ...(patched.config as Record<string, unknown>), onlinePlay: "off" },
-    });
-    expect((cleared.config as Record<string, unknown>).onlinePlay).toBeUndefined();
+    expect((division.config as Record<string, unknown>).onlinePlay).toBe("lichess");
+    const saved = await patchDivision(owner, division.id, { config: { ...(division.config as Record<string, unknown>) } });
+    expect((saved.config as Record<string, unknown>).onlinePlay).toBe("lichess");
   });
 
   it("createEntrants rejects unlinked players when onlinePlay is lichess", async () => {

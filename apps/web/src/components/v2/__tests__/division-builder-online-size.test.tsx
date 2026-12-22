@@ -20,10 +20,11 @@ import { DivisionBuilder, type SportOption } from "@/components/v2/division-buil
 import { ApiV1Error } from "@/lib/client-v1";
 import { sportOptionsFrom } from "@/lib/sport-options";
 import { formatNotSupported, roundsAboveMax, roundsNeedSize } from "@/server/usecases/online-package/format";
+import { onlineRefusedKind, templateRefusedOnline } from "@/lib/online-format-refusal";
 import { timeControlRuleValues } from "@/lib/online-time-control";
 import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
 import uiEn from "@/dictionaries/en/ui.json";
-import { builderStrip, byTestId, currentStep, goToStep, next, pickTemplate, pressCreate, rulesDraft, selectSport, setName, stepError, templateCards } from "./_division-builder-driver";
+import { builderStrip, byTestId, currentStep, goToStep, next, pickChess, pickTemplate, pickedTemplate, pressCreate, rulesDraft, selectSport, setName, stepError, templateCards } from "./_division-builder-driver";
 
 const { apiV1Mock } = vi.hoisted(() => ({ apiV1Mock: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -95,7 +96,7 @@ function swiss(h: H, rounds: number) {
 }
 function lichessOn(h: H) {
   goToStep(h, "rules");
-  rulesDraft(h).setOnlinePlay("lichess");
+  pickChess(h, "online");
   rulesDraft(h).setRuleValues((v) => ({ ...v, ...timeControlRuleValues(SHIP1_TIME_CONTROLS[0]!.key)! }));
 }
 const toReview = (h: H) => goToStep(h, "review");
@@ -107,13 +108,13 @@ beforeEach(() => {
 });
 
 describe("the strip's draft carries the facts the select is drawn from", () => {
-  it("no places held, the drafted Swiss rounds and stage kinds, the plan's cap and the club's balance", () => {
+  it("no places held, the drafted Swiss rounds, the plan's cap and the club's balance", () => {
     const h = mount({ onlinePackage: { ...FACTS, planCap: 64 } });
     swiss(h, 7);
     lichessOn(h);
     const pkg = rulesDraft(h).onlinePackage!;
     expect(pkg, "the draft carries a package").toBeDefined();
-    expect(pkg).toMatchObject({ held: 0, rounds: 7, stageKinds: ["swiss"], planCap: 64, balance: 11, cameras: false, buyMoreHref: FACTS.buyMoreHref, size: null });
+    expect(pkg).toMatchObject({ held: 0, rounds: 7, planCap: 64, balance: 11, cameras: false, buyMoreHref: FACTS.buyMoreHref, size: null });
   });
 
   it("without the page's package facts the draft carries none (no select), yet Create still sends the size that covers the rounds - never the server's 16 under 7 rounds", async () => {
@@ -127,27 +128,25 @@ describe("the strip's draft carries the facts the select is drawn from", () => {
     expect(divisionBody().online_size).toBe(32);
   });
 
-  it("the controls read in the spec's order: Online play, Camera, Players up to, then the price line (spec 8.1)", () => {
+  it("the controls read in the spec's order: Camera, Players up to, then the price line (spec 8.1)", () => {
     const h = mount();
     swiss(h, 7);
     lichessOn(h);
     const tree = builderStrip(h).tree();
     const at = (pred: (e: (typeof tree)[number]) => boolean) => tree.findIndex(pred);
     const order = {
-      onlinePlay: at((e) => propsOf(e)["data-testid"] === "division-online-play"),
       camera: at((e) => propsOf(e)["data-testid"] === "division-builder-camera"),
       sizeBlock: at((e) => propsOf(e)["data-testid"] === "division-online-package"),
       priceLine: at((e) => e.type === OnlinePriceLine),
     };
     for (const [name, i] of Object.entries(order)) expect(i, `${name} is drawn`).toBeGreaterThanOrEqual(0);
-    expect(order.onlinePlay, "Online play first").toBeLessThan(order.camera);
     expect(order.camera, "the Camera before the size (it changes the price)").toBeLessThan(order.sizeBlock);
     expect(order.sizeBlock, "the size select before its price line").toBeLessThan(order.priceLine);
-    // the sequence: Lichess off again drops the camera and the package together
-    rulesDraft(h).setOnlinePlay("off");
+    // the sequence: over the board again drops the camera and the package together
+    pickChess(h, "over_the_board");
     const off = builderStrip(h).tree();
-    expect(off.some((e) => propsOf(e)["data-testid"] === "division-builder-camera"), "no camera with online off").toBe(false);
-    expect(off.some((e) => propsOf(e)["data-testid"] === "division-online-package"), "no package with online off").toBe(false);
+    expect(off.some((e) => propsOf(e)["data-testid"] === "division-builder-camera"), "no camera over the board").toBe(false);
+    expect(off.some((e) => propsOf(e)["data-testid"] === "division-online-package"), "no package over the board").toBe(false);
   });
 
   it("the Fair-play camera follows the division's effective policy: its own pick, else the competition's", () => {
@@ -225,12 +224,12 @@ describe("Create sends the size the select shows", () => {
     expect(rulesDraft(h).onlinePackage!.size, "the old pick is gone").toBeNull();
   });
 
-  it("online play off sends no size, and turning it off after a pick sends none", async () => {
+  it("over the board after a size was picked online sends no size", async () => {
     const h = mount();
     swiss(h, 7);
     lichessOn(h);
     rulesDraft(h).onlinePackage!.setSize(64);
-    rulesDraft(h).setOnlinePlay("off");
+    pickChess(h, "over_the_board");
     toReview(h);
     pressCreate(h);
     await flush();
@@ -254,19 +253,20 @@ describe("no stage-less online division: the combination is refused before the d
     expect(divisionPosts(), "no division was created").toHaveLength(0);
   });
 
-  it("a format Online Chess does not run, then online play on: the rules step refuses the same way (both directions)", async () => {
+  it("a format Online Chess does not run, then Online: the format is dropped for one it runs, and the division is made with that", async () => {
     const h = mount();
     setName(h, "Online");
     goToStep(h, "format");
     pickTemplate(h, "league");
     lichessOn(h);
-    expect(rulesDraft(h).onlinePackage!.stageKinds).toEqual(["league"]);
+    expect(templateRefusedOnline(pickedTemplate(h)!)).toBe(false);
     next(h);
-    // the first step that cannot go on is the Format step (its own check), so Next lands there, naming the refusal
-    expect(currentStep(h), "Next does not reach Review").toBe("format");
-    expect(stepError(h)).toBe(UI["onlineChess.format.stripLine"]);
+    expect(currentStep(h), "Next reaches Review").toBe("review");
+    pressCreate(h);
     await flush();
-    expect(divisionPosts()).toHaveLength(0);
+    const kinds = (divisionBody().stages as { kind: string }[]).map((s) => s.kind);
+    expect(kinds.length, "anti-vacuity: stages were sent").toBeGreaterThan(0);
+    expect(onlineRefusedKind(kinds)).toBeNull();
   });
 
   it("the same league format with online play OFF goes through (the positive pair)", async () => {

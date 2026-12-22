@@ -4,8 +4,8 @@ import "server-only";
 //
 //   online_chess_package_bought    a first payment: the pay door, or the first open's "Pay and open"
 //   online_chess_package_resized   a later payment on a paid package: a bigger size, cameras added, a move down
-//   online_chess_package_refunded  the full refund of a paid, unfrozen package: a division delete, a competition delete, online play
-//                                  switched off (one event per package)
+//   online_chess_package_refunded  the full refund of a paid, unfrozen package: a division delete or a competition delete
+//                                  (one event per package)
 //
 // Properties, exactly: `size`, `cameras`, `credits`, `monthly`, `pass`, `pack`, `forfeited`, `plan`, `at_round_one`. `credits` is SIGNED, the
 // ledger's own convention: positive is a debit, negative a return, so a move down reads as one. `monthly`, `pass` and `pack` are the

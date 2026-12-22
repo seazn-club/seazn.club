@@ -3,7 +3,7 @@
 // never say the game is played ON Lichess, and never claim Seazn analyses move timing.
 //
 // Three claims, checked against the four shipped dictionaries (every file in each locale's folder):
-//  - the five product sentences are the owner-approved wording VERBATIM in en. Typed here from the ruling, the
+//  - the product sentences are the owner-approved wording VERBATIM in en. Typed here from the ruling, the
 //    authority, never read back from the dictionary; es/fr/nl are checked structurally (they name Seazn's board AND
 //    Lichess, differ from en, and keep their {division} slot).
 //  - a sweep: no string in any locale says games are played on Lichess, and none says "Seazn Hosted Chess" or claims
@@ -42,14 +42,11 @@ const get = (loc: Locale, file: string, key: string): string => {
 };
 
 // The owner's sentences (2026-11-18), verbatim.
-const HELP =
-  "Players link Lichess in Settings. They play on Seazn's board, and every move goes to a real Lichess game that Seazn creates with this time control. Lichess runs the clock, checks each move and records the result; Seazn flags any move made outside its board.";
 const NOTE = "Played on Seazn's board, recorded on Lichess. Entering needs a linked Lichess account.";
 const NOTE_NAMED = "{division} is played on Seazn's board, recorded on Lichess. Entering needs a linked Lichess account.";
 const DETAILS_ONLINE = "Online — Seazn board, Lichess game";
 
 const PRODUCT_KEYS: readonly { file: string; key: string; en: string }[] = [
-  { file: "ui", key: "divset.onlinePlay.help", en: HELP },
   { file: "public", key: "info.onlinePlay.body", en: NOTE },
   { file: "public", key: "info.onlinePlay.named", en: NOTE_NAMED },
   { file: "ui", key: "register.online.lichess", en: NOTE },
@@ -59,7 +56,7 @@ const PRODUCT_KEYS: readonly { file: string; key: string; en: string }[] = [
   { file: "ui", key: "divBuilder.review.lichess", en: DETAILS_ONLINE + ", {control}" },
 ];
 
-describe("online chess copy: the five product sentences", () => {
+describe("online chess copy: the product sentences", () => {
   it("en is the owner's wording verbatim", () => {
     for (const p of PRODUCT_KEYS) expect(get("en", p.file, p.key), p.key).toBe(p.en);
   });
@@ -145,7 +142,7 @@ describe("online chess copy: no string says it is played on Lichess, or claims m
 const UI: Record<Locale, Dict> = { en: enUi as Dict, es: esUi as Dict, fr: frUi as Dict, nl: nlUi as Dict };
 
 /** The key families the credits feature owns (plan Task 13 interfaces): `onlineChess.*` (size, price, payLine, receipt, chip, flag,
- *  format, review, refusals, switch-off, ...) and the three credit-history row kinds. */
+ *  format, review, refusals, ...) and the three credit-history row kinds. */
 const PACKAGE_KEY = /^(?:onlineChess\.|settings\.credits\.stream\.kind\.onlinePackage)/;
 const packageKeys = (): string[] => Object.keys(UI.en).filter((k) => PACKAGE_KEY.test(k));
 const placeholders = (v: string): string[] => [...v.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();
@@ -225,14 +222,13 @@ describe("Online Chess credits copy: every key exists in all four locales", () =
 });
 
 describe("Online Chess credits copy: the proper names", () => {
-  /** Keys outside the `onlineChess.*` family that also name the feature: the Online play control's two labels, the pointer to where
+  /** Keys outside the `onlineChess.*` family that also name the feature: the match-rules summary, the pointer to where
    *  the rules moved, and the two "not available for this club" refusals. Typed here so the sweep reaches them. */
   const NAMED_ELSEWHERE = [
-    "divset.onlinePlay.label",
     "divset.onlinePlay.summaryOn",
     "divset.rulesMovedOnline",
-    "divset.err.onlineChessDisabled",
     "runsheet.round.err.disabled",
+    "divBuilder.err.onlineChessDisabled",
   ];
   const namedKeys = (): string[] => [...packageKeys(), ...NAMED_ELSEWHERE];
 
@@ -295,15 +291,13 @@ describe("Online Chess credits copy: the proper names", () => {
     expect(swept, "anti-vacuity: every es and fr string swept").toBeGreaterThan(2000);
   });
 
-  it("the Online play control's label and its summary say Online Chess (spec §10.3), in every locale, spelled the same way", () => {
+  it("the match-rules summary says Online Chess (spec §10.3), in every locale, spelled the same way", () => {
     let checked = 0;
     for (const loc of LOCALES) {
-      for (const key of ["divset.onlinePlay.label", "divset.onlinePlay.summaryOn"]) {
-        expect(UI[loc][key] as string, `${loc} ${key}`).toContain(NAMES[loc].game);
-        checked += 1;
-      }
+      expect(UI[loc]["divset.onlinePlay.summaryOn"] as string, loc).toContain(NAMES[loc].game);
+      checked += 1;
     }
-    expect(checked).toBe(LOCALES.length * 2);
+    expect(checked).toBe(LOCALES.length);
   });
 
   it("the English summary keeps the owner's 2026-11-18 wording after the name", () => {
@@ -406,8 +400,8 @@ describe("Online Chess credits copy: every refusal code has words, in every loca
     expect(checked).toBe(36);
   });
 
-  // 256 came off sale (2026-12-13), so the largest size, 128, has no size above it: ONLINE_SIZE_FULL then carries `nextSize: null` (a division
-  // turning online play on that holds more places than the largest size, and the size's own full line at it). The sentence that names a next
+  // 256 came off sale (2026-12-13), so the largest size, 128, has no size above it: ONLINE_SIZE_FULL then carries `nextSize: null` (the
+  // size's own full line at the largest). The sentence that names a next
   // size to choose cannot say that; its own words say no package size holds more.
   it("ONLINE_SIZE_FULL with no size above says so in each locale, naming the largest size, never an unfilled template and never the choose-a-larger-size line", () => {
     let checked = 0;

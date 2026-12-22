@@ -9,6 +9,7 @@
 import type { ReactElement } from "react";
 import Link from "@/components/ui/console-link";
 import { UserPlus } from "lucide-react";
+import { PlayModeTag } from "@/components/play-mode-tag";
 import type { EntrantKind } from "@seazn/engine/sport";
 import { StatusChip, divisionChipState } from "@/components/ui/status-chip";
 import { ScrollActiveTabIntoView } from "@/components/ui/scroll-active-tab-into-view";
@@ -21,11 +22,13 @@ import { stripTabs, type StripTab } from "@/lib/division-console-tabs";
 import { plural, t } from "@/lib/i18n";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import type { EntryStage } from "@/lib/open-entry-stages";
+import { PLAY_MODE_LABEL_KEY } from "@/lib/play-mode";
 import { routes } from "@/lib/routes";
 import { sportLabel } from "@/lib/scoring-vocab";
 import { variantWord } from "@/lib/variant-label-keys";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { playModeOf } from "@/server/external-play/play-mode";
 
 export interface DivisionChromeProps {
   /** The tab the page is on. */
@@ -41,7 +44,7 @@ export interface DivisionChromeProps {
   /** Role and not billing-frozen: Start, and the getting-started panel. */
   editable: boolean;
   billingFrozen: boolean;
-  division: { id: string; name: string; status: string; sport_key: string; variant_key: string };
+  division: { id: string; name: string; status: string; sport_key: string; variant_key: string; config: unknown };
   competition: { id: string; name: string; slug: string; status: string; visibility: string; starts_on: string | null };
   stages: readonly EntryStage[];
   /** The division's fixtures, for the Start gate dialog to name the matches it refuses (sent on only while Start is offered). */
@@ -62,6 +65,8 @@ export interface DivisionChromeProps {
 
 export function divisionChrome(p: DivisionChromeProps): ReactElement {
   const { orgSlug, compSlug, divSlug, dict, locale, division, competition } = p;
+  // Chess only: the tag under the title says online or over the board. Null for every other sport, whose header is just the title.
+  const playMode = playModeOf(division);
   // Match Day C5b: the header's "Open" menu - the three tools that were buttons, with the labels, hrefs, new tabs, arrows and
   // accessible names they had, gated as they were (Slideshow always; the public page and the QR poster only on a non-private
   // competition; nothing on `canEdit`). The competition page builds the same menu from the competition's own routes.
@@ -107,18 +112,25 @@ export function divisionChrome(p: DivisionChromeProps): ReactElement {
   return (
     <>
       <div className="mb-6">
-        <div className="relative mt-1 flex flex-wrap items-center gap-3">
-          <h1 className="page-title">
-            {division.name}
-          </h1>
-          {/* The sport and variant as WORDS in the viewer's locale. This chip printed the stored keys and `.chip`'s
-              `capitalize` made "boardgame" read "Boardgame" (owner staging test 2026-10-19). The keys themselves
-              stay the identity everywhere else; only what is shown changes. */}
-          <span className="chip" data-testid="division-variant-chip">
-            {`${sportLabel(division.sport_key, (k) => t(dict, k))} · ${variantWord(division.sport_key, division.variant_key, (k) => t(dict, k))}`}
-          </span>
-          <StatusChip state={divisionChipState(division.status)} locale={locale} />
-          {p.billingFrozen && <StatusChip state="frozen" locale={locale} />}
+        {/* With a tag under the title, the row lines up on its top from md: the chips and the buttons sit level with the title, not with
+            the middle of the title and the tag together. Below md, and with no tag, the row is centred as before. */}
+        <div className={`relative mt-1 flex flex-wrap items-center gap-3 ${playMode ? "md:items-start" : ""}`}>
+          <div className="flex flex-col items-start gap-1.5">
+            <h1 className="page-title">
+              {division.name}
+            </h1>
+            {playMode && <PlayModeTag mode={playMode} label={t(dict, PLAY_MODE_LABEL_KEY[playMode])} />}
+          </div>
+          <div className={playMode ? "contents md:flex md:min-h-8 md:flex-wrap md:items-center md:gap-3" : "contents"}>
+            {/* The sport and variant as WORDS in the viewer's locale. This chip printed the stored keys and `.chip`'s
+                `capitalize` made "boardgame" read "Boardgame" (owner staging test 2026-10-19). The keys themselves
+                stay the identity everywhere else; only what is shown changes. */}
+            <span className="chip" data-testid="division-variant-chip">
+              {`${sportLabel(division.sport_key, (k) => t(dict, k))} · ${variantWord(division.sport_key, division.variant_key, (k) => t(dict, k))}`}
+            </span>
+            <StatusChip state={divisionChipState(division.status)} locale={locale} />
+            {p.billingFrozen && <StatusChip state="frozen" locale={locale} />}
+          </div>
           <div className="flex-1" />
           {/* The three buttons (Start tournament, Open, Registration) are one group from md (owner-approved board redesign mock,
               section 7): on the title's row, right-aligned, all as tall as each other. If a long division name leaves no room the
@@ -126,7 +138,7 @@ export function divisionChrome(p: DivisionChromeProps): ReactElement {
               wrapper is `contents` (it makes no box, so `relative` there anchors nothing and the title row stays the phone sheet's
               anchor): Open and Registration stay on the title row and Start takes the row under it
               (`max-md:order-last max-md:basis-full`): the buttons do not fit beside a title at 320. One DOM, no second copy. */}
-          <div className="relative max-md:contents md:ms-auto md:flex md:min-w-0 md:flex-wrap md:items-center md:justify-end md:gap-3">
+          <div className={`relative max-md:contents md:ms-auto md:flex md:min-w-0 md:flex-wrap md:items-center md:justify-end md:gap-3 ${playMode ? "md:-mt-0.5" : ""}`}>
             <div className="flex min-w-0 items-center max-md:order-last max-md:basis-full">
               <LaunchActions
                 divisionId={division.id}

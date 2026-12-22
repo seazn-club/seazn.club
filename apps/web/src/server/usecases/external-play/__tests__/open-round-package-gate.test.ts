@@ -136,7 +136,7 @@ import {
 } from "../../__tests__/_external-play-seed";
 import { OLD_RATE, pinCatalogueRate } from "../../__tests__/_catalogue-rate";
 import { addMany, fillEntrants, sizeRig } from "../../__tests__/_online-size-rig";
-import { expectLeafPrices, freezeGrandfathered, gcPriceOld as gcPrice, liftEntrantLimit, liveOf, packageLedger, spendTheMonth } from "../../online-package/__tests__/_oc-rig";
+import { expectLeafPrices, freezeGrandfathered, gcPriceOld as gcPrice, liftEntrantLimit, liveOf, packageLedger, refundThenReopen, spendTheMonth } from "../../online-package/__tests__/_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 /** This suite types its figures at the table of a package bought before the rate was stored (16 -> 1, 32 -> 2 ...): its orgs are pinned
@@ -1001,12 +1001,10 @@ describe.skipIf(!HAS_DB)("Open round: the payment door (Online Chess credits §7
   });
 
   describe("sequences", () => {
-    it("after a full refund (online switched off, then on again): the new package is asked again, and pays and opens", async () => {
+    it("after a full refund (a refunded package beside a new unpaid one): the new package is asked again, and pays and opens", async () => {
       const s = await seedOnlineSwiss({ players: 4, divisionStarted: false, onlinePackage: "unpaid" });
       await payOnlinePackage(s.owner, s.divisionId, await confirmFor(s.owner, s.divisionId, 16));
-      const clock = { base: 900, increment: 10 };
-      await patchDivision(s.owner, s.divisionId, { config: { variant: "classical", onlinePlay: "off", clock } });
-      await patchDivision(s.owner, s.divisionId, { config: { variant: "classical", onlinePlay: "lichess", clock } });
+      await refundThenReopen(s.orgId, s.divisionId, 16);
       const fresh = await liveOf(s.divisionId);
       expect([fresh.paid_at, fresh.frozen_at], "premise: a new, unpaid package").toEqual([null, null]);
       await startDivision(s.owner, s.divisionId);

@@ -92,16 +92,12 @@ describe("Variant row: the label is above, the select is content-sized", () => {
     expect(checked, "sports with variants swept").toBeGreaterThan(0);
   });
 
-  it("the Lichess rows: online play and the time control wear the same label-above, content-sized shape", () => {
+  it("the Lichess row: the time control wears the same label-above, content-sized shape", () => {
     const chess = SPORTS.find((s) => s.key === "boardgame")!; // single-sport: online play is the board games' only
     const h = strip(chess, { onlineChessOffered: true, divisionConfig: { ...divisionCfg(chess), onlinePlay: "lichess" } });
-    const online = tagWith(h, "division-online-play");
     const clock = tagWith(h, "division-time-control");
-    expect(online, "premise: the online-play select is drawn").toBeDefined();
     expect(clock, "premise: the time-control select is drawn").toBeDefined();
-    expectContentSized(online!, "online play");
     expectContentSized(clock!, "time control");
-    expect(h).toContain(`<span class="label">${UI["divset.onlinePlay.label"]}</span><select`);
     expect(h).toContain(`<span class="label">${UI["divset.timeControl.label"]}</span><select`);
   });
 });

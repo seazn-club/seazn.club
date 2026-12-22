@@ -409,6 +409,37 @@ describe("CompetitionHubDoc — a Swiss table's Round X of N (W3 T16, SW-L11)", 
   });
 });
 
+// Chess play mode (spec 2026-12-21): a card's Online / Over the board tag. Optional, never null: a document cached before the field existed
+// has no key, and neither has a card of any sport but chess.
+describe("CompetitionHubDoc - matches[].playMode", () => {
+  const withMode = (playMode: unknown) => {
+    const doc = structuredClone(validDoc() as CompetitionHubDocT) as unknown as { matches: Record<string, unknown>[] };
+    doc.matches[0] = { ...doc.matches[0]!, playMode };
+    return doc;
+  };
+
+  it("a match without it parses and reads as undefined: an older cached document is not a broken hub", () => {
+    const doc = validDoc() as CompetitionHubDocT;
+    expect(doc.matches.length).toBeGreaterThan(0);
+    expect(doc.matches.some((m) => "playMode" in m), "premise: the fixture predates the field").toBe(false);
+    expect(CompetitionHubDoc.parse(doc).matches.map((m) => m.playMode)).toEqual(doc.matches.map(() => undefined));
+  });
+
+  it("both modes round-trip, on the match that carries them", () => {
+    for (const mode of ["online", "over_the_board"]) {
+      const parsed = CompetitionHubDoc.parse(withMode(mode));
+      expect(parsed.matches[0]!.playMode, mode).toBe(mode);
+      expect(parsed.matches[1]!.playMode, `${mode}: the other match`).toBeUndefined();
+    }
+  });
+
+  it("any other value is refused, null included: a wrong tag is worse than none", () => {
+    for (const bad of ["lichess", "", true, null]) {
+      expect(issuesOf(withMode(bad)).map((i) => i.path), String(bad)).toEqual(["matches.0.playMode"]);
+    }
+  });
+});
+
 // Hub Champions panel (owner 2026-12-02, Option A): `divisions[].title` - what each DECIDED division's deciding stage crowned, with the names
 // already resolved (the panel cannot read them off `matches`: a table's champion has no final, and a big division's window drops cards).
 describe("CompetitionHubDoc - divisions[].title (the Champions panel's one field)", () => {

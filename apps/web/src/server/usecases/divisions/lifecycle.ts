@@ -193,22 +193,32 @@ export async function deleteDivision(auth: AuthCtx, id: string): Promise<void> {
 }
 
 /** The danger zone's Online Chess facts (spec §11, final review m2 + Q7): what a refund of the division's paid, unfrozen package
- *  gives back and gives up now (`packageRefundPreview`, the refund's own split), and whether a DELETE would take it — the division
- *  is live and still deletable by delete's own rule (`deleteRefusedForStart`). Once it has started, only switching Online Chess off
- *  refunds it: archive holds the package (§11 "Division archived"). A paid package a round has frozen is `{ frozen: true }`: no
- *  door refunds it (P7), and the dialogs say so (Task 15 fix round 2). Null when no money was paid (no package, unpaid).
- *  Read-only. */
-export type DivisionPackageRefund = { back: number; forfeited: number; onDelete: boolean; frozen?: never } | { frozen: true };
+ *  gives back and gives up (`packageRefundPreview`, the refund's own split), and whether a DELETE would take it now (`onDelete`) — the
+ *  division is live and still deletable by delete's own rule (`deleteRefusedForStart`). Once it has started, the delete is refused and
+ *  archive holds the package (§11 "Division archived"): the delete of the archived division refunds it, `PURGE_COOL_OFF_DAYS` after the
+ *  archive. So the figure is today's where a delete works now, and otherwise what is left at the earliest moment a delete can take it: that
+ *  many days after the archive, counted from now while it is not archived. The credits that run out in the wait are in `forfeited` (Task 5
+ *  fix round 1). Where a delete works now, `expiring` counts the credits of today's figure that archiving first would lose: today's less what
+ *  is left after that wait (fix round 2). A paid package a round has frozen is `{ frozen: true }`: no door refunds it (P7), and the dialogs say so (Task 15 fix
+ *  round 2). Null when no money was paid (no package, unpaid). Read-only. */
+export type DivisionPackageRefund =
+  | { back: number; forfeited: number; onDelete: true; expiring: number; frozen?: never }
+  | { back: number; forfeited: number; onDelete: false; frozen?: never }
+  | { frozen: true };
 export async function divisionPackageRefund(auth: AuthCtx, id: string): Promise<DivisionPackageRefund | null> {
-  const refund = await packageRefundPreview(auth.orgId, id);
-  if (refund === null || refund.frozen === true) return refund;
-  const onDelete = await withTenant(auth.orgId, async (tx) => {
-    const [d] = await tx<{ status: string; archived_at: string | null; has_results: boolean }[]>`
-      select status, archived_at, division_has_results(id) as has_results from divisions where id = ${id}`;
+  const today = await packageRefundPreview(auth.orgId, id);
+  if (today === null || today.frozen === true) return today;
+  const { onDelete, deletableAt } = await withTenant(auth.orgId, async (tx) => {
+    const [d] = await tx<{ status: string; archived_at: string | null; has_results: boolean; purge_at: Date }[]>`
+      select status, archived_at, division_has_results(id) as has_results,
+             coalesce(archived_at, now()) + make_interval(hours => ${PURGE_COOL_OFF_DAYS * 24}::int) as purge_at
+        from divisions where id = ${id}`;
     if (!d) throw new HttpError(404, "division not found");
-    return d.archived_at === null && !deleteRefusedForStart(d.status, d.has_results);
+    return { onDelete: d.archived_at === null && !deleteRefusedForStart(d.status, d.has_results), deletableAt: d.purge_at };
   });
-  return { ...refund, onDelete };
+  const later = await packageRefundPreview(auth.orgId, id, deletableAt);
+  if (later === null || later.frozen === true) return later;
+  return onDelete ? { ...today, onDelete, expiring: Math.max(0, today.back - later.back) } : { ...later, onDelete };
 }
 
 /** Archive: hide from console/public/quota, restorable. Idempotent. */

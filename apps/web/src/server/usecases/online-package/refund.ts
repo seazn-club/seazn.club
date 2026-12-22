@@ -1,6 +1,6 @@
 import "server-only";
 // server/usecases/online-package/refund.ts — the full refund of an Online Chess package, and the package half of the doors that
-// take a division away: a division delete, a competition delete, online play switched off (spec
+// take a division away: a division delete and a competition delete (spec
 // 2026-11-23-online-chess-credits-design.md §7.1, §7.3, §7.4 item 4, §7.5, §7.6, §11; decision 14, P6, P7).
 //
 //  * A FULL REFUND is only for a paid, unfrozen, unrefunded row (§7.4 item 4). It returns whatever a move down has not already
@@ -11,7 +11,7 @@ import "server-only";
 //    `credits_forfeited` together: V560 holds refunded ⇒ refunded + forfeited = paid per statement), then the settle step of a
 //    reversed pack (§7.5) on the same transaction. A second call writes nothing. One clock, the database's: no `now` is taken.
 //  * A FROZEN row (a round has opened, P7, P8) is never refunded: the doors leave it, and a direct call is refused by name.
-//  * THE DOORS (§7.3): the delete and the switch-off run as the tenant role inside `withTenant`; the sealed rows are written in its privileged
+//  * THE DOORS (§7.3): the delete runs as the tenant role inside `withTenant`; the sealed rows are written in its privileged
 //    epilogue, so the refund commits or rolls back WITH the delete. The packages are read and locked in its privileged
 //    prelude BEFORE the delete — the delete cascades `division_id` to null (`on delete set null`), so the epilogue
 //    addresses each row by the id the prelude read, never by its division. Lock order (§7.3, §11): the `division:` locks in
@@ -48,7 +48,7 @@ export async function lockCompetitionDivisions(tx: Tx, competitionId: string, mo
  *  the unpaid rows to delete. A frozen row is in neither: it is left alone. */
 export type PackageDeletePlan = { refund: PackageRow[]; drop: string[] /* unpaid ids */ };
 
-/** What a refund (or a door's refunds, summed) gave back, by bucket, and gave up. */
+/** What a refund gave back, by bucket, and gave up. */
 export type RefundResult = ReturnPlan;
 const NOTHING_BACK: RefundResult = { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 };
 /** The credits the organiser has again. */
@@ -83,12 +83,11 @@ export async function planPackageDelete(ptx: Tx, a: { orgId: string; divisionIds
 }
 
 /** The EPILOGUE half (privileged, after the tenant writes, on the same transaction): refund each planned paid row and delete each
- *  planned unpaid one, by the ids the prelude read. Answers the credits returned and forfeited, summed. A refund that fails throws,
- *  and the whole transaction — the delete with it — rolls back: money first (§7.3). */
+ *  planned unpaid one, by the ids the prelude read. A refund that fails throws, and the whole transaction — the delete with it —
+ *  rolls back: money first (§7.3). */
 export async function applyPackageDelete(
   etx: Tx, orgId: string, plan: PackageDeletePlan, refunded?: RefundedPackage[],
-): Promise<RefundResult> {
-  const total: RefundResult = { ...NOTHING_BACK };
+): Promise<void> {
   for (const row of plan.refund) {
     if (row.orgId !== orgId.toLowerCase()) {
       throw new HttpError(500, `Online Chess package ${row.id} does not belong to organisation ${orgId}; nothing was refunded`, "online_package_not_of_org");
@@ -97,7 +96,6 @@ export async function applyPackageDelete(
     // A paid package always holds its size's price in value (V560 and the pay door's books), so a real refund returns or forfeits
     // something: an all-zero answer is `refundOnlinePackageLocked`'s no-op on a row already refunded, which is no event.
     if (refunded !== undefined && cameBack(r) + r.forfeited > 0) refunded.push({ size: row.size, cameras: row.camerasPaid === true, back: r });
-    for (const k of Object.keys(total) as (keyof RefundResult)[]) total[k] += r[k];
   }
   for (const id of plan.drop) {
     // Still unpaid, unfrozen and live under the locks the prelude took: anything else is a writer that changed it on this
@@ -110,7 +108,6 @@ export async function applyPackageDelete(
       throw new HttpError(500, `Online Chess package ${id} was no longer an unpaid package when its division went; nothing was deleted`, "online_package_not_unpaid");
     }
   }
-  return total;
 }
 
 /** The full refund of ONE package (§7.4 item 4), on the caller's transaction, under the division lock (when the division still
@@ -151,23 +148,24 @@ export async function refundOnlinePackageLocked(tx: Tx, row: PackageRow): Promis
 
 /** What a FULL refund of `row` gives back and gives up, read now (§7.4 item 4): the row's value net of what a move down already
  *  returned or forfeited, split by `backFor` (the quote's own P21 order). ONE authority for the refund itself and for the figure the
- *  danger zone shows before it (`packageRefundPreview`). The caller has decided the row is paid, unfrozen and unrefunded. */
-export async function fullRefundOf(tx: Tx, row: PackageRow): Promise<RefundResult> {
+ *  danger zone shows before it (`packageRefundPreview`), which may ask for a later moment `at`; the refund never does. The caller has
+ *  decided the row is paid, unfrozen and unrefunded. */
+export async function fullRefundOf(tx: Tx, row: PackageRow, at?: Date): Promise<RefundResult> {
   const value = row.creditsPaid - row.creditsRefunded - row.creditsForfeited;
-  return value > 0 ? backFor(tx, row, value) : { ...NOTHING_BACK };
+  return value > 0 ? backFor(tx, row, value, at) : { ...NOTHING_BACK };
 }
 
 /** What `packageRefundPreview` reads: the refund's figure, or - for a PAID package a round has frozen - only that it is frozen. */
 export type PackageRefundPreview = { back: number; forfeited: number; frozen?: never } | { frozen: true };
 
-/** What deleting `divisionId` or switching its Online play off would give back NOW (spec §11, review m2): its live package's full
- *  refund (`fullRefundOf`), as the credits that come back and the ones that do not. A PAID package
+/** What deleting `divisionId` would give back NOW (spec §11, review m2), or at `at` when the delete has to wait until then: its live
+ *  package's full refund (`fullRefundOf`), as the credits that come back and the ones that do not. A PAID package
  *  a round has frozen reads `{ frozen: true }` and no figure: no door refunds it (P7), and the danger zone says so (Task 15 fix
- *  round 2, owner). Null when no door would move money and none was paid: no package (online play off) or unpaid (the row is
+ *  round 2, owner). Null when no door would move money and none was paid: no package (over the board) or unpaid (the row is
  *  deleted; frozen-unpaid is V560's backfill). Read-only and lock-free: a figure to show before the organiser confirms; the door
  *  re-decides under its locks. The division is the caller's (the page proved it); a package of another org is a named 500, never a
  *  figure and never the fact that it is frozen. */
-export async function packageRefundPreview(orgId: string, divisionId: string): Promise<PackageRefundPreview | null> {
+export async function packageRefundPreview(orgId: string, divisionId: string, at?: Date): Promise<PackageRefundPreview | null> {
   return sql.begin("read only", async (tx) => {
     const row = await livePackage(tx, divisionId);
     if (row === null || row.paidAt === null) return null;
@@ -175,7 +173,7 @@ export async function packageRefundPreview(orgId: string, divisionId: string): P
       throw new HttpError(500, `Online Chess package ${row.id} does not belong to organisation ${orgId}; no refund was read`, "online_package_not_of_org");
     }
     if (row.frozenAt !== null) return { frozen: true };
-    const r = await fullRefundOf(tx, row);
+    const r = await fullRefundOf(tx, row, at);
     return { back: cameBack(r), forfeited: r.forfeited };
   }) as Promise<PackageRefundPreview | null>;
 }

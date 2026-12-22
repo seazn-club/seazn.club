@@ -293,7 +293,8 @@ test.describe("UI5: the division page's owner fixes, walked", () => {
     const generic = page.locator('label[data-sport="generic"]');
     await expect(generic, "picked, Any other game is shown").toBeVisible();
     await expect(generic).toHaveText(uiEn["divBuilder.sport.generic"]!);
-    expect(await shown(), "five shown, the picked catch-all among them").toHaveLength(5);
+    // Chess has two tiles (`boardgame`, `boardgame:online`) and is one of the five.
+    expect(new Set((await shown()).map((key) => key.split(":")[0])).size, "five sports shown, the picked catch-all among them").toBe(5);
     expect((await tiles()).at(-1), "and it is still the last tile").toBe("generic");
     await expectNoHorizontalScroll(page);
 

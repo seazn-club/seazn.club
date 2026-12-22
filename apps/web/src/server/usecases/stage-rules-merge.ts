@@ -74,8 +74,7 @@ export function refusePairRoundShare(kind: string, sentRules: Record<string, unk
   throw new EngineError("CONFIG_INVALID", PAIR_ROUND_SHARE_REFUSED, { issues: [{ path: ["abandonPolicy"], message: PAIR_ROUND_SHARE_REFUSED }] });
 }
 
-/** D1's half of the allowlist, on its own for a division save that keeps the variant (the full re-ask is the variant's,
- *  `refuseInvalidatedStageRules`): the first key sent that the division keeps for itself, by name. The refusal carries its
+/** D1's half of the allowlist: the first key sent that the division keeps for itself, by name. The refusal carries its
  *  reason as a CODE (`extra.reason: "online_division"`, final review M1), which a client says in the reader's language
  *  (`ruleRefusalText`); the message is the en dictionary's sentence for it. */
 function refuseDivisionOnlyKeys(sportKey: string, divisionConfig: unknown, sent: Iterable<string>): void {
@@ -179,10 +178,8 @@ export function divisionSaveRefusal(p: StageRulesProblem, sportKey: string, stag
  * The keys a stage may set depend on its variant (`stageTopKeysFor`), so a change re-asks the ALLOWLIST first, over the
  * keys each stage stores: a t20 stage's `superOver: false` under a test-match division is a key nothing can remove
  * (`{superOver: null}` is itself refused there). RULE_NOT_SETTABLE (400), naming the stage and the key.
- *
- * Rebase ruling D1 (2026-10-23): a save that keeps the variant still asks every stage's stored keys the division's own
- * question (`divisionOnlyStageKeys`, under the config about to be written): online play turned on over a stage that holds
- * a clock is refused by name, so the organiser clears the stage's clock first rather than leave one no game plays.
+ * A save that keeps the variant has no allowlist to re-ask: whether the division plays online is fixed at creation, so what a stage
+ * may set (`divisionOnlyStageKeys`) is what it was when the stage's own door judged it.
  */
 export async function refuseInvalidatedStageRules(
   tx: Tx,
@@ -200,7 +197,6 @@ export async function refuseInvalidatedStageRules(
     const rules = withoutNulls(s.rules);
     if (Object.keys(rules).length === 0) continue;
     if (nextVariant !== null) namingStage(s, () => refuseUnsettableKeys(module, sportKey, s.kind, nextVariant, nextDivisionConfig, Object.keys(rules)));
-    else namingStage(s, () => refuseDivisionOnlyKeys(sportKey, nextDivisionConfig, Object.keys(rules)));
     const problem = stageRulesProblem(module, nextDivisionConfig, rules);
     if (problem !== null) throw divisionSaveRefusal(problem, sportKey, s);
   }

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { EntrantKind, Uuid } from "./common.ts";
 import { CameraPolicyS } from "./divisions.ts";
 import { LATE_ENTRY_MODES } from "../../../lib/open-entry-stages.ts";
+import { PLAY_MODES } from "../../../lib/play-mode.ts";
 
 // ---------------------------------------------------------------------------
 // Registration & entry fees (doc 16 §1.1, PROMPT-20a)
@@ -431,6 +432,9 @@ export const PublicRegistrationDivision = z.object({
   /** T16 (spec §5.4) — the division plays online on Lichess (and the club is offered online chess): stated on the
    *  ENTRIES step, before signup. */
   online_play: z.boolean(),
+  /** Where a chess division is played, from its own setup: `online` even while `online_play` is false because the club is not
+   *  offered online chess. null for every other sport. */
+  play_mode: z.enum(PLAY_MODES).nullable(),
   /** T16 — the camera requirement a player signs up to (the division's own setting, else the competition's); `off`
    *  whenever `online_play` is false. */
   camera_policy: CameraPolicyS,

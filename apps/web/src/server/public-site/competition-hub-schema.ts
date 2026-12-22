@@ -35,6 +35,8 @@ import { deriveHubTabs } from "../../lib/matches-hub.ts";
 import { SWISS_ROUND_STATES } from "../../lib/swiss-round-state-names.ts";
 // The camera-policy vocabulary, from its import-free leaf (same `.ts`-extension reason as above).
 import { CAMERA_POLICIES } from "../../lib/camera-policy.ts";
+// Where a chess division is played, from its import-free leaf (same reason).
+import { PLAY_MODES } from "../../lib/play-mode.ts";
 import { DEPARTED_STATUS_KEYS } from "../../lib/departed-status-keys.ts";
 
 /** The three lists the Matches hub can show. Restated here as zod because
@@ -240,6 +242,10 @@ export const HubMatch = z.object({
    *  rule, shared with the match page's own). ABSENT when neither: the card is then exactly what it was. Optional, so a document cached
    *  before the field existed (Redis 15s, ISR 30s) parses and reads as no camera, and no cache key moves. */
   stream: z.enum(["live", "replay"]).optional(),
+  /** Where the match's chess division is played (`playModeOf`, from the division's own stored config), for the card's tag. NOT
+   *  `HubDivision.onlinePlay`, which is the registration panel's answer and is absent without one. ABSENT for every other sport.
+   *  Optional, so a document cached before the field existed (Redis 15s, ISR 30s) parses and draws no tag, and no cache key moves. */
+  playMode: z.enum(PLAY_MODES).optional(),
 });
 
 export const TableColumn = z.object({

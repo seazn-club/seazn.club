@@ -819,3 +819,119 @@ describe("#78: a bye card is one line", () => {
     expect(plain).not.toContain('data-testid="mh-match-bye"');
   });
 });
+
+// Chess online or over the board (plan 2026-12-21, Task 6): the card says where a chess match is played, beside its division's name. The
+// card is one link whose `aria-label` replaces its contents, so the tag's words reach a screen reader only through `aria-describedby`.
+describe("MatchCard - online or over the board, beside the division name", () => {
+  const MODES = [
+    { mode: "online", key: "playMode.online" },
+    { mode: "over_the_board", key: "playMode.overTheBoard" },
+  ] as const;
+  const describedBy = (h: string) => /<a [^>]*aria-describedby="([^"]*)"/.exec(h)?.[1] ?? null;
+  const tagOf = (h: string) => /<span id="([^"]*)" data-testid="play-mode-tag" data-mode="([^"]*)"[^>]*>.*?<span class="([^"]*)">([^<]*)<\/span><\/span>/.exec(h);
+  const forfeit = { kind: "forfeit", tag: "w/o", sentence: "Blue Blazers forfeited; Queens were awarded the match" };
+
+  it.each(MODES)("$mode: the tag follows the division's name, and the link's description names it", ({ mode, key }) => {
+    const h = card(hubMatch({ sportKey: "boardgame", playMode: mode }));
+    const tag = tagOf(h);
+    expect(tag, "the tag is drawn").not.toBeNull();
+    const [, id, drawn, words, label] = tag!;
+    expect({ id, drawn, label }).toEqual({ id: "mh-play-f1", drawn: mode, label: en[key] });
+    expect(words, "icon alone on a phone, the words from md").toBe("max-md:sr-only");
+    expect(describedBy(h)).toBe("mh-play-f1");
+    const at = ["mh-match-division", "play-mode-tag", ">League \u00b7 </span>Round 3<", ">Time TBD<", "mh-match-side-0"].map((x) => h.indexOf(x));
+    expect(at.every((i) => i > -1), `premise: all five are drawn (${at.join(", ")})`).toBe(true);
+    expect(at, "name, tag, round, time, then the sides").toEqual([...at].sort((a, b) => a - b));
+  });
+
+  // Final review I1: at 320 to 375 the tag leaves the caption 62 to 89px and "Swiss \u00b7 Round 1" needs 91, so the round's number was cut.
+  it("beside a tag, a phone hides the stage from sight and keeps the round; a screen reader and a wide screen have both", () => {
+    const captionOf = (h: string) => /<span class="(min-w-0 truncate[^"]*)">((?:<span class="[^"]*">[^<]*<\/span>)?[^<]*)<\/span>/.exec(h)?.[2] ?? null;
+    const words = (html: string | null) => html?.replace(/<[^>]*>/g, "");
+    let read = 0;
+    for (const { mode } of MODES) {
+      const caption = captionOf(card(hubMatch({ playMode: mode })));
+      expect(caption, `${mode}: the stage and its separator, then the round`).toBe('<span class="max-md:sr-only">League \u00b7 </span>Round 3');
+      expect(words(caption), `${mode}: nothing is lost to a screen reader`).toBe("League \u00b7 Round 3");
+      expect(captionOf(card(hubMatch({ playMode: mode, roundLabel: "Semi-finals" }))), `${mode}: a named round`).toBe('<span class="max-md:sr-only">League \u00b7 </span>Semi-finals');
+      expect(captionOf(card(hubMatch({ playMode: mode, roundLabel: "" }))), `${mode}: no round to say, so the stage stays`).toBe("League");
+      read += 3;
+    }
+    expect(captionOf(card(hubMatch())), "no tag: as it was").toBe("League \u00b7 Round 3");
+    expect(captionOf(card(hubMatch({ playMode: "online" }), NOW, { showDivision: false })), "no name, so no tag: as it was").toBe("League \u00b7 Round 3");
+    expect(read, "captions read beside a tag").toBe(6);
+  });
+
+  it("beside a tag a numbered round is whole or left out, a named one may be cut (class assertion - node has no layout)", () => {
+    const basis = (h: string) => /<span class="min-w-0 truncate relative max-md:grow (max-md:basis-[a-z0-9]+)">/.exec(h)?.[1] ?? null;
+    const at = (over: Partial<Parameters<typeof hubMatch>[0]>) => basis(card(hubMatch({ playMode: "online", ...over })));
+    expect(at({ roundLabel: null, roundNo: 3 }), "the card's own Round 3").toBe("max-md:basis-auto");
+    expect(at({ roundLabel: "Round 3", roundNo: 3 }), "the builder's Round 3").toBe("max-md:basis-auto");
+    expect(at({ roundLabel: "Round of 16", roundNo: 1 }), "a named round").toBe("max-md:basis-10");
+    expect(at({ roundLabel: "" }), "the stage's name alone").toBe("max-md:basis-10");
+  });
+
+  // Re-review N1: hidden text is `position: absolute`. With no positioned parent it leaves the Live now row, and two live cards
+  // made a 320px page 537px wide. The walkthrough reads the page's width; this names the card's every hidden text.
+  it("every hidden text in the card sits in a positioned parent (class assertion - node has no layout)", () => {
+    const parentsOfHidden = (h: string) => {
+      const open: string[] = [];
+      const parents: string[] = [];
+      for (const [, close, tag, attrs] of h.matchAll(/<(\/?)([a-z0-9]+)([^>]*)>/g)) {
+        if (close) { open.pop(); continue; }
+        const cls = / class="([^"]*)"/.exec(attrs!)?.[1] ?? "";
+        if (/(^|[\s:])sr-only(\s|$)/.test(cls)) parents.push(open.at(-1) ?? "");
+        if (!attrs!.endsWith("/") && tag !== "img") open.push(cls);
+      }
+      expect(open, "the markup was read to its end").toEqual([]);
+      return parents;
+    };
+    for (const stream of ["live", "replay"] as const) {
+      const parents = parentsOfHidden(card(hubMatch({ playMode: "over_the_board", stream })));
+      expect(parents, `${stream}: the tag's words, the stage's name, the camera's words`).toHaveLength(3);
+      for (const cls of parents) expect(cls.split(" "), `"${cls}"`).toContain("relative");
+    }
+  });
+
+  it("a 43-character division name truncates in the room the time leaves: only the name, tag and caption share it (class assertion - node has no layout)", () => {
+    const name = "Riverside Winter Open Under Eighteens Rapid";
+    expect(name).toHaveLength(43);
+    const h = card(hubMatch({ divisionName: name, playMode: "over_the_board", stream: "live" }));
+    const found = /<span class="([^"]*)"><span data-testid="mh-match-division" class="([^"]*)">([^<]*)<\/span>/.exec(h);
+    expect(found?.[3], "the whole name is in the markup").toBe(name);
+    expect(found![1]!.split(" "), "the shared room shrinks").toEqual(expect.arrayContaining(["min-w-0", "flex-1"]));
+    expect(found![2]!.split(" "), "the name truncates").toEqual(expect.arrayContaining(["truncate", "max-w-1/2"]));
+    // The camera's slot closes the row after the shared room, and never shrinks.
+    expect(h).toMatch(/<\/span><\/span><\/span><span class="ml-auto flex shrink-0 [^"]*"><span data-testid="mh-match-stream"/);
+  });
+
+  it("joins the forfeit and stream descriptions, and every id it names is in the markup", () => {
+    const h = card(hubMatch({ bucket: "completed", winnerIndex: 1, playMode: "online", forfeit, stream: "replay" }));
+    const ids = describedBy(h)!.split(" ");
+    expect(ids).toEqual(["mh-forfeit-f1", "mh-stream-f1", "mh-play-f1"]);
+    for (const id of ids) expect(h, id).toContain(`id="${id}"`);
+  });
+
+  it("the card stays one link: the tag is not a control", () => {
+    const h = card(hubMatch({ playMode: "over_the_board" }));
+    expect(tagOf(h), "premise: the tag is drawn").not.toBeNull();
+    expect(h.match(/<(a|button)\b/g)).toEqual(["<a"]);
+    expect(h).not.toContain("tabindex");
+  });
+
+  it("no mode, or no division name on the card: no tag, and the description is what it was", () => {
+    const play = { playMode: "online" } as const;
+    const cases = [
+      { name: "no mode", h: card(hubMatch()), description: null },
+      { name: "no mode, with a forfeit and a replay", h: card(hubMatch({ forfeit, stream: "replay" })), description: "mh-forfeit-f1 mh-stream-f1" },
+      { name: "no division name", h: card(hubMatch(play), NOW, { showDivision: false }), description: null },
+      { name: "no division name, with a forfeit", h: card(hubMatch({ ...play, forfeit }), NOW, { showDivision: false }), description: "mh-forfeit-f1" },
+    ];
+    for (const { name, h, description } of cases) {
+      expect(h, name).not.toContain("play-mode-tag");
+      expect(describedBy(h), name).toBe(description);
+    }
+    // The whole card, not only its description: hiding the name leaves nothing of the tag behind.
+    expect(cases[2]!.h).toBe(card(hubMatch(), NOW, { showDivision: false }));
+  });
+});

@@ -21,7 +21,7 @@ import { OPENING_PLAN, openingKnobs } from "@/lib/division-builder/model";
 import { timeControlRuleValues } from "@/lib/online-time-control";
 import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
 import uiEn from "@/dictionaries/en/ui.json";
-import { byTestId, goToStep, pickTemplate, rulesDraft, selectSport, setName } from "./_division-builder-driver";
+import { byTestId, goToStep, pickChess, pickTemplate, rulesDraft, selectSport, setName } from "./_division-builder-driver";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
@@ -76,7 +76,7 @@ function lineOf(h: ReturnType<typeof mount>): { kind: string | null; text: strin
 }
 function online(h: ReturnType<typeof mount>, on: boolean) {
   goToStep(h, "rules");
-  rulesDraft(h).setOnlinePlay(on ? "lichess" : "off");
+  pickChess(h, on ? "online" : "over_the_board");
   if (on) rulesDraft(h).setRuleValues((v) => ({ ...v, ...timeControlRuleValues(SHIP1_TIME_CONTROLS[0]!.key)! }));
   goToStep(h, "format");
 }

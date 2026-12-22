@@ -176,7 +176,6 @@ const VIEW = {
   cameras: false,
   balance: 11,
   stored: { size: 16, paid: null, frozen: false },
-  stageKinds: ["swiss"],
 };
 type Strip = { onlinePackage?: Record<string, unknown>; format?: { onlinePlay?: unknown } };
 const stripOf = (tree: ReactNode): Strip => {
@@ -200,7 +199,7 @@ const offered = () => flagIs(FLAG_STATES[0]!);
 
 beforeEach(() => {
   division.sport_key = "boardgame";
-  division.onlinePlay = "off";
+  division.onlinePlay = "lichess";
   billing.frozen = false;
   schedule.tz = "UTC";
   fx.rows = [];
@@ -231,7 +230,7 @@ describe("division page: the Online Chess package facts reach the Division rules
     expect(functionProps(strip.onlinePackage!), "the strip is a client island: no function crosses").toEqual([]);
   });
 
-  it("asks the package read only where the strip draws the online play control: the flag, a chess division, the fixtures tab, an editor", async () => {
+  it("asks the package read only where the strip draws the size: the flag, an online chess division, the fixtures tab, an editor", async () => {
     let checked = 0;
     // flag off / PostHog down: not offered
     for (const s of FLAG_STATES.filter((x) => !x.offered)) {
@@ -241,8 +240,15 @@ describe("division page: the Online Chess package facts reach the Division rules
       expect(pkg.view, s.label).not.toHaveBeenCalled();
       checked++;
     }
-    // another sport: no online play control
+    // over the board: no size to set
     offered();
+    division.onlinePlay = "off";
+    pkg.view.mockClear();
+    expect(stripOf(await renderPage("fixtures")).onlinePackage, "over the board").toBeUndefined();
+    expect(pkg.view, "over the board").not.toHaveBeenCalled();
+    checked++;
+    division.onlinePlay = "lichess";
+    // another sport
     division.sport_key = "generic";
     pkg.view.mockClear();
     expect(stripOf(await renderPage("fixtures")).onlinePackage, "generic").toBeUndefined();
@@ -262,7 +268,7 @@ describe("division page: the Online Chess package facts reach the Division rules
     await renderPage("fixtures");
     expect(pkg.view, "viewer").not.toHaveBeenCalled();
     checked++;
-    expect(checked).toBe(7);
+    expect(checked).toBe(8);
     // the positive pair: the same page for an organiser on chess with the flag on does read it
     pageAuth.requireDivisionPage.mockResolvedValue(PAGE);
     await renderPage("fixtures");

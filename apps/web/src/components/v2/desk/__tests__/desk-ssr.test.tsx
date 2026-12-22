@@ -741,7 +741,7 @@ describe("DivisionLedger", () => {
     expect(html).not.toContain("minmax(0,1.4fr)");
     // Not just blank — the cell itself must not be emitted, or the Open
     // column shifts into a dead track.
-    expect(html).not.toContain('class="text-xs text-slate-900"');
+    expect(html).not.toContain('class="text-xs text-slate-900 ');
   });
   it("fix round 2: the desktop next column is present ledger-wide when ANY row has a next fixture, and every row emits its cell (even an empty one) so Open stays on the same axis", () => {
     const withNext = div({
@@ -762,10 +762,10 @@ describe("DivisionLedger", () => {
     expect(html).toContain("minmax(0,1.4fr)");
     const [, row1, row2] = html.split('data-testid="desk-ledger-row"');
     expect(row1).toContain("Riverside FC");
-    expect(row1).toMatch(/<p class="text-xs text-slate-900">[^<]*Riverside FC/);
+    expect(row1).toMatch(/<p class="text-xs text-slate-900 [^"]*">[^<]*Riverside FC/);
     // The row WITHOUT a next fixture still emits the (empty) cell.
     expect(row2).not.toContain("Riverside FC");
-    expect(row2).toMatch(/<p class="text-xs text-slate-900"><\/p>/);
+    expect(row2).toMatch(/<p class="text-xs text-slate-900 [^"]*"><\/p>/);
   });
   // F5 fix (final review, Important): card-stats.ts's shared "next fixture"
   // query has no `>= now()` floor and can hand back a fixture whose

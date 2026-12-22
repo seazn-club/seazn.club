@@ -22,7 +22,7 @@ import { foldTiebreaks, unitExplainKey, unitLabelKey } from "@/lib/stage-card/su
 import { MatchFormatEditor, type MatchFormatEditorProps } from "../match-format-editor";
 import { PointsEditor, divisionPointsKeys, divisionPointsOf, hydrateDivisionPoints, type PointsEditorProps } from "../points-editor";
 import { TiebreaksEditor, divisionSportOrder, type TiebreaksEditorProps } from "../tiebreaks-editor";
-import { DivisionRulesStrip } from "../division-rules-strip";
+import { DivisionRulesStrip, type OnlinePackageStrip } from "../division-rules-strip";
 import { cfgOf, tableRulesOf } from "../../stage-rules/__tests__/_table-rules-fixture";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, replace: () => undefined, push: () => undefined }) }));
@@ -319,21 +319,22 @@ describe("Tie-breaks — every scope × mode, every sport", () => {
 });
 
 describe("the Division rules strip", () => {
-  const strip = (m: AnySportModule, canEdit: boolean, tableKinds: TableStageKind[], lockedFields: readonly RefusedField[] = [], onlineChessOffered = false) =>
+  const strip = (m: AnySportModule, canEdit: boolean, tableKinds: TableStageKind[], lockedFields: readonly RefusedField[] = [], online?: OnlinePackageStrip) =>
     html(
       <DivisionRulesStrip
         viewerPlan="pro"
         divisionId={ID}
         sportKey={m.key}
         variantKey={Object.keys(m.variants)[0] ?? null}
-        divisionConfig={divisionCfg(m)}
+        divisionConfig={online ? { ...divisionCfg(m), onlinePlay: "lichess" } : divisionCfg(m)}
         divisionTiebreakers={null}
         tableKinds={tableKinds}
         canEdit={canEdit}
         ruleDict={RULE_DICT}
         variants={Object.entries(m.variants).map(([key, config]) => ({ key, name: key, system: true, config: config as Record<string, unknown> }))}
         lockedFields={lockedFields}
-        onlineChessOffered={onlineChessOffered}
+        onlineChessOffered={online !== undefined}
+        onlinePackage={online}
         initialOpen={["format", "points", "tiebreaks"]}
       />,
     );
@@ -482,7 +483,7 @@ describe("the Division rules strip", () => {
     expect(drawn, "fields drawn and locked across the registry").toBeGreaterThan(40);
   });
 
-  it("every control locked: the section reads - one line, the chips, no field and no Save (every sport); online play left open keeps the form", () => {
+  it("every control locked: the section reads - one line, the chips, no field and no Save (every sport); an Online Chess size left open keeps the form", () => {
     let checked = 0;
     for (const m of SPORTS) {
       const format = panelOf(strip(m, true, ["league"], everyLock(m)), "format");
@@ -496,12 +497,18 @@ describe("the Division rules strip", () => {
       checked++;
     }
     expect(checked, "sports swept").toBe(SPORTS.length);
-    // Chess with online play offered: that select is never locked (a started stage does not play it), so the section is a form
-    // with one line and its Save, and only the locked controls are read-only.
+    // An online chess division: a started stage never locks the size, so the section is a form with one line and its Save, and only
+    // the locked controls are read-only. Once a round has opened the size is closed too, and the section reads.
     const chess = SPORTS.find((m) => m.key === "boardgame")!;
-    const online = panelOf(strip(chess, true, ["league"], everyLock(chess), true), "format");
+    const pkg = (frozen: boolean): OnlinePackageStrip => ({
+      planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: 2, balance: 0, buyMoreHref: "/x",
+      stored: { size: 16, paid: null, frozen }, receipt: null, buy: { orgId: "org1", currency: "gbp" },
+    });
+    const online = panelOf(strip(chess, true, ["league"], everyLock(chess), pkg(false)), "format");
     expect(lockLines(online), "one line").toBe(1);
     expect(has(online, "division-rules-format-save"), "Save stays for the open control").toBe(true);
-    expect(online, "online play is open").toMatch(/<select(?![^>]*disabled="")[^>]*data-testid="division-online-play"/);
+    expect(online, "the size is open").toMatch(/<select(?![^>]*disabled="")[^>]*data-testid="online-size-select"/);
+    const opened = panelOf(strip(chess, true, ["league"], everyLock(chess), pkg(true)), "format");
+    expect(has(opened, "division-rules-format-save"), "a round has opened: nothing to save").toBe(false);
   });
 });

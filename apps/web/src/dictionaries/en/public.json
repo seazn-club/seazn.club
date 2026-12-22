@@ -697,6 +697,8 @@
   "info.registration.cardPaymentsUnavailable": "Card payments aren't available for this competition right now — registration opens once the organiser turns them on.",
   "info.onlinePlay.body": "Played on Seazn's board, recorded on Lichess. Entering needs a linked Lichess account.",
   "info.onlinePlay.named": "{division} is played on Seazn's board, recorded on Lichess. Entering needs a linked Lichess account.",
+  "playMode.online": "Online",
+  "playMode.overTheBoard": "Over the board",
   "info.camera.required": "Players must keep their camera on during their games.",
   "info.camera.optional": "A camera is optional during games.",
   "info.calendar": "Add to calendar",

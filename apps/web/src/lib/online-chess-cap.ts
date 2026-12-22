@@ -1,6 +1,6 @@
-// The online chess entrant cap and its two refusal codes, in a leaf with no imports so the smoke suite (scripts/smoke, run by bare
+// The online chess entrant cap and its refusal code, in a leaf with no imports so the smoke suite (scripts/smoke, run by bare
 // node, which cannot resolve lib/online-chess.ts's `@/` import) states the SAME number the server enforces. lib/online-chess.ts
-// re-exports all three; the import-free invariant is pinned (import-free-leaves.test.ts).
+// re-exports both; the import-free invariant is pinned (import-free-leaves.test.ts).
 
 /** The most entrants one ONLINE chess division holds, on every plan (owner ruling 2026-11-21 at 128; raised to 256 by the owner
  *  2026-11-23, gated on a 256-board load run against a real lila). A CAPACITY limit, not a plan upsell: no plan lifts it, so its
@@ -14,7 +14,3 @@ export const ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION = 256;
 /** 422: an entrant (or a place) was refused because an online chess division already holds `ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`
  *  entrants. Never a 402: an upgrade does not lift it. The error body carries `limit`. */
 export const ONLINE_DIVISION_FULL = "ONLINE_DIVISION_FULL";
-
-/** 422: turning online play ON was refused because the division already holds more entrants than an online chess division may.
- *  The body carries `limit` and `entrants` (how many it holds). Remove entrants first. */
-export const ONLINE_PLAY_TOO_MANY_ENTRANTS = "ONLINE_PLAY_TOO_MANY_ENTRANTS";

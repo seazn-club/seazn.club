@@ -4,7 +4,7 @@
 // from the functions: a CAPACITY limit, not an upsell - so when the plan cap is lower the plan's 402 (upgrade copy) answers, and when it
 // is not the cap answers with its own 422 code.
 //
-// The doors that call these (createEntrants, sign-up, promote, the online switch, ...) are driven through their real usecases in
+// The doors that call these (createEntrants, sign-up, promote, the size save, ...) are driven through their real usecases in
 // usecases/__tests__/online-entrant-cap-doors.test.ts; this file is the table they all share.
 //
 // The plan caps typed below (32, 64, 96, 128, 255, 256, 512, null) are INPUTS to pure arithmetic - stand-ins for "a plan cap of this size" -
@@ -17,17 +17,12 @@ import { join } from "node:path";
 import { forEachSport } from "@seazn/engine/testkit";
 import { describe, expect, it } from "vitest";
 import { PaymentRequiredError } from "@/lib/errors";
-import {
-  ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION,
-  ONLINE_DIVISION_FULL,
-  ONLINE_PLAY_TOO_MANY_ENTRANTS,
-} from "@/lib/online-chess";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_DIVISION_FULL } from "@/lib/online-chess";
 import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, ONLINE_SIZE_DOORS, type OnlineSize } from "@/lib/online-chess-package";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as FROM_ONLINE_PLAY } from "../online-play";
 import {
   assertEntrantRoom,
   assertOnlineHeldRoom,
-  assertOnlinePlayFits,
   assertOnlineRoom,
   assertSizeRoom,
   capBinder,
@@ -228,58 +223,6 @@ describe("assertEntrantRoom: which refusal answers, and where the line falls", (
     expect(err.message).toContain(String(MAX));
     expect(err.message, "a capacity limit: no upsell").not.toMatch(/upgrade|plan|raise|pro\b/i);
     expect(err).not.toBeInstanceOf(PaymentRequiredError);
-  });
-});
-
-describe("assertOnlinePlayFits: turning online play on", () => {
-  it("the empty case first, then the line: 0 and 256 entrants fit, 257 is refused with its own code and both numbers", () => {
-    expect(() => assertOnlinePlayFits(0, null), "an empty division").not.toThrow();
-    expect(() => assertOnlinePlayFits(MAX - 1, null)).not.toThrow();
-    expect(() => assertOnlinePlayFits(MAX, null), "exactly the cap fits").not.toThrow();
-    const err = (() => {
-      try {
-        assertOnlinePlayFits(MAX + 1, null);
-      } catch (e) {
-        return e as { status: number; code: string; extra: unknown; message: string };
-      }
-      throw new Error("anti-vacuity: 257 entrants must be refused");
-    })();
-    expect(err.status).toBe(422);
-    expect(err.code, "its own code, not the add door's").toBe(ONLINE_PLAY_TOO_MANY_ENTRANTS);
-    expect(err.code).not.toBe(ONLINE_DIVISION_FULL);
-    expect(err.extra).toEqual({ limit: MAX, entrants: MAX + 1 });
-    expect(err.message).toContain(String(MAX + 1));
-    expect(err.message).toContain(String(MAX));
-  });
-
-  // Cap-256 review m1 (controller ruling 2026-11-23): the switch judges the places held against min(plan cap, 256), as every door.
-  // [plan cap, places held, verdict] - typed from the ruling.
-  it("against min(plan cap, 256): a lower plan cap answers with the plan's own 402, the tie and above with the switch's own 422", () => {
-    const table: [number | null, number, "ok" | "plan" | "too_many"][] = [
-      [128, 0, "ok"], // the empty case first
-      [128, 128, "ok"],
-      [128, 129, "plan"], // a plan cap of 128: more than the plan holds is the plan's refusal, and an upgrade lifts it
-      [128, 257, "plan"], // past both: the lower line (the plan's) answers
-      [64, 65, "plan"],
-      [256, 256, "ok"],
-      [256, 257, "too_many"], // a plan cap of 256: the tie goes to the online cap
-      [512, 257, "too_many"],
-      [null, 257, "too_many"],
-    ];
-    let checked = 0;
-    for (const [plan, held, want] of table) {
-      let got: "ok" | "plan" | "too_many" = "ok";
-      try {
-        assertOnlinePlayFits(held, plan);
-      } catch (e) {
-        if (e instanceof PaymentRequiredError) got = "plan";
-        else if ((e as { code?: string }).code === ONLINE_PLAY_TOO_MANY_ENTRANTS) got = "too_many";
-        else throw e;
-      }
-      expect(got, `plan ${plan}, ${held} held`).toBe(want);
-      checked += 1;
-    }
-    expect(checked, "rows checked").toBe(table.length);
   });
 });
 
@@ -581,7 +524,7 @@ describe("Task 7: the door list is data in the leaf, and it names every place th
       .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && !/^\s*import\b/.test(l) && !/^\s*\}?\s*from\b/.test(l));
 
   /** Where `sizeForDoor(` is CALLED (its own definition aside), by file, as the door ids the leaf lists for it. Typed here from the
-   *  spec §5.2 / §7.6 list of doors, not derived: the scan below asserts the source agrees. `online_switch` has no `sizeForDoor` call
+   *  spec §5.2 / §7.6 list of doors, not derived: the scan below asserts the source agrees. `size_save` has no `sizeForDoor` call
    *  - its size is the request's (the save writes the row), judged by `assertSizeFits` (online-package/size.ts). */
   const SITES: Record<string, string[]> = {
     "usecases/entrants.ts": ["add_entrants"],
@@ -604,7 +547,7 @@ describe("Task 7: the door list is data in the leaf, and it names every place th
   };
 
   it("the leaf's list is the ten doors of spec §5.2 / §7.6, each named once", () => {
-    const want = ["add_entrants", "reinstate", "sign_up", "promote", "confirm", "waive", "auto_promotion", "online_switch", "capacity_save", "places_left"];
+    const want = ["add_entrants", "reinstate", "sign_up", "promote", "confirm", "waive", "auto_promotion", "size_save", "capacity_save", "places_left"];
     expect([...ONLINE_SIZE_DOORS].sort()).toEqual([...want].sort());
     expect(new Set(ONLINE_SIZE_DOORS).size, "no door twice").toBe(ONLINE_SIZE_DOORS.length);
     expect(ONLINE_SIZE_DOORS.length, "anti-vacuity").toBe(10);
@@ -624,9 +567,9 @@ describe("Task 7: the door list is data in the leaf, and it names every place th
     }
     expect(found, "every call site of sizeForDoor in source").toEqual(CALLS);
     expect(calls, "anti-vacuity: call sites found").toBe(7);
-    // every door the sites name is in the leaf's list, and every listed door except the switch is named by a site
+    // every door the sites name is in the leaf's list, and every listed door except the size save is named by a site
     const named = Object.values(SITES).flat();
-    expect([...named, "online_switch"].sort()).toEqual([...ONLINE_SIZE_DOORS].sort());
+    expect([...named, "size_save"].sort()).toEqual([...ONLINE_SIZE_DOORS].sort());
   });
 });
 
@@ -661,18 +604,12 @@ describe("I3: every caller of a cap judgement passes the size, or is a named exe
       sites: 1,
       reason: "the same pre-transaction check, choosing which of the plan's and the platform's refusals answers",
     },
-    {
-      file: "server/external-play/online-entrant-cap.ts",
-      fn: "onlineCapBinds",
-      sites: 1,
-      reason: "assertOnlinePlayFits (the online switch): the switch's own size is the request's, judged by assertSizeFits (online-package/size.ts)",
-    },
   ];
   /** What the scan must find, typed here from the doors (spec 7.6), so a deleted caller or a new one fails until named. */
   const EXPECTED_CALLS: Record<Fn, number> = {
     effectiveEntrantCap: 5, // the automatic-promotion guard, the sign-up, the capacity pre-check (exempt), places-left, the desk's plan-limit notice
     capBinder: 5, // inside the module: onlineCapBinds, assertOnlineHeldRoom, assertEntrantRoom; the organiser promote room check; the desk's plan-limit notice
-    onlineCapBinds: 2, // both exempt
+    onlineCapBinds: 1, // exempt
     assertOnlineHeldRoom: 1, // Reinstate
     assertEntrantRoom: 1, // inside assertEntrantRoomIn
     assertEntrantRoomIn: 1, // createEntrants
@@ -769,8 +706,8 @@ describe("I3: every caller of a cap judgement passes the size, or is a named exe
     }
     expect(defects.join("\n"), "every caller passes a size or is a named exemption").toBe("");
     expect(counts, "the callers found, per function").toEqual(EXPECTED_CALLS);
-    expect(calls, "anti-vacuity: call sites checked").toBe(15);
+    expect(calls, "anti-vacuity: call sites checked").toBe(14);
     for (const e of EXEMPT) expect(exempted[`${e.file} ${e.fn}`], `exemption still used: ${e.file} ${e.fn}`).toBe(e.sites);
-    expect(Object.values(exempted).reduce((a, b) => a + b, 0), "exempt sites").toBe(3);
+    expect(Object.values(exempted).reduce((a, b) => a + b, 0), "exempt sites").toBe(2);
   });
 });

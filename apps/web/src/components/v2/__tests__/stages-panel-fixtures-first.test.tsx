@@ -102,7 +102,7 @@ describe("#170: the Division rules card and the fixtures bar", () => {
 
   it("a folded card keeps the Online Chess payment line on screen", () => {
     const onlinePackage = {
-      planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, balance: 11, buyMoreHref: "/x", stageKinds: ["swiss"],
+      planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, balance: 11, buyMoreHref: "/x",
       stored: { size: 16 as const, paid: null, frozen: false }, receipt: null, buy: null,
     };
     const h = renderToStaticMarkup(

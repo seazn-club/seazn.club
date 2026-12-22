@@ -22,6 +22,8 @@ import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
 import { LOCALIZED_CONFIG_ISSUES, configIssueText, configIssuesOf, rulesWriteErrorText, settingsSaveErrorText } from "../config-issue-copy";
 import { PAIR_ROUND_SHARE_REFUSED } from "@/lib/americano-error";
+import { ONLINE_CHESS_DISABLED_CODE } from "@/lib/online-chess";
+import { assertOnlinePlayUnchanged } from "@/server/external-play/online-play";
 
 const invalid = (issues: unknown) => new ApiV1Error("invalid carrom config", 422, "CONFIG_INVALID", { issues });
 
@@ -183,12 +185,51 @@ describe("the config refusals this app owns are localized in all four locales (n
   });
 });
 
+describe("settingsSaveErrorText: Online Chess is not offered to the club", () => {
+  it("names the over-the-board tile to pick, in the reader's language, whatever the server's English says", () => {
+    const refused = new ApiV1Error("Online chess is not available for this organisation", 403, ONLINE_CHESS_DISABLED_CODE);
+    const said = new Set<string>();
+    for (const [loc, dict] of [["en", en], ["es", es], ["fr", fr], ["nl", nl]] as const) {
+      const words = dict as Record<string, string>;
+      const text = settingsSaveErrorText(refused, (key) => words[key]!, "fallback");
+      expect(text, loc).toBe(words["divBuilder.err.onlineChessDisabled"]);
+      expect(text, `${loc}: the tile's own words`).toContain(words["playMode.overTheBoard"]!);
+      said.add(text);
+    }
+    expect(said.size, "a sentence of its own in each language").toBe(4);
+  });
+});
+
 // FU5 (owner-approved, 2026-11-04): a save that never reaches the server used to end `settingsSaveErrorText` with
 // `err.message`, so the BROWSER's English leaked onto a Dutch screen - Chrome "Failed to fetch", Safari "Load failed",
 // Firefox "NetworkError when attempting to fetch resource.". Neither client wrapper catches a fetch rejection (`api()` and
 // `apiV1()` let the TypeError out), so the error that arrives is a bare TypeError. The rule is by SHAPE: "unreachable" is a
 // `TypeError` that carries no numeric `status` (`isUnreachable`); every other Error - a server answer, or a bare local one a
 // component threw on purpose, like the logo upload's "bad image" - keeps its own message.
+describe("settingsSaveErrorText: a chess division's type is fixed once it is created", () => {
+  /** The server's own refusal, as a client holds it. */
+  const locked = (): ApiV1Error => {
+    try {
+      assertOnlinePlayUnchanged({ sport_key: "boardgame", config: { onlinePlay: "lichess" } }, "off");
+    } catch (e) {
+      const { message, status, code } = e as Error & { status: number; code: string };
+      return new ApiV1Error(message, status, code);
+    }
+    throw new Error("premise: the server refuses the other type");
+  };
+  it("says so in the reader's language, with the words of the two tiles", () => {
+    const said = new Set<string>();
+    for (const [loc, dict] of [["en", en], ["es", es], ["fr", fr], ["nl", nl]] as const) {
+      const words = dict as Record<string, string>;
+      const text = settingsSaveErrorText(locked(), (key) => words[key]!, "fallback");
+      expect(text, loc).toBe(words["divset.err.onlinePlayLocked"]);
+      for (const tile of ["playMode.online", "playMode.overTheBoard"]) expect(text.toLowerCase(), `${loc}: ${tile}`).toContain(words[tile]!.toLowerCase());
+      said.add(text);
+    }
+    expect(said.size, "a sentence of its own in each language").toBe(4);
+  });
+});
+
 describe("settingsSaveErrorText: a save that never reached the server", () => {
   const KEY = "save.err.unreachable" as const satisfies MessageKey;
   const LOCALES = [["en", en], ["es", es], ["fr", fr], ["nl", nl]] as const;

@@ -2,12 +2,13 @@
 // builder's controls, so the suites that click it share a single reading of its markup.
 //
 // The Division rules step is the DivisionRulesStrip in its draft mode, a nested component the harness does not expand:
-// a suite reaches its fields through the strip element's own `draft` prop (the variant pick, the rule values, online
-// play, points, the tie-break order) - the same callbacks the strip's controls call.
+// a suite reaches its fields through the strip element's own `draft` prop (the variant pick, the rule values, points, the
+// tie-break order) - the same callbacks the strip's controls call.
 import type { ReactElement, ReactNode } from "react";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DivisionRulesStrip, type DivisionRulesDraft, type DivisionRulesStripProps } from "@/components/v2/rules/division-rules-strip";
 import type { BuilderStep } from "@/lib/division-builder/model";
+import type { PlayMode } from "@/lib/play-mode";
 
 export type BuilderIsland = { tree: () => ReactElement[] };
 
@@ -54,6 +55,11 @@ export function selectSport(h: BuilderIsland, key: string): void {
   const radio = h.tree().find((e) => e.type === "input" && propsOf(e).type === "radio" && propsOf(e).name === "division-sport" && propsOf(e).value === key);
   if (!radio) throw new Error(`no sport tile for ${key}`);
   (propsOf(radio).onChange as () => void)();
+}
+
+/** Pick chess's type, as a tap on its tile does. Where Online Chess is offered chess is two tiles, told apart by their value. */
+export function pickChess(h: BuilderIsland, mode: PlayMode): void {
+  selectSport(h, mode === "online" ? "boardgame:online" : "boardgame");
 }
 
 /** Every format card rendered (folded or not), in the order the builder ranks them. */

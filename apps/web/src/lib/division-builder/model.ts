@@ -267,14 +267,16 @@ export function firstBlockedStep(problems: Partial<Record<BuilderStep, string | 
 const WHO_FIELDS = new Set(["name", "sport_key", "category", "age_min", "age_max", "age_cutoff_month", "age_cutoff_day", "eligibility_note"]);
 /** Fields the Division rules step holds. */
 const RULE_FIELDS = new Set(["config", "tiebreakers", "variant_key"]);
-/** Refusals of the match rules, online play and tie-breaks (createDivision's write doors). */
-const RULE_CODES = new Set(["CONFIG_INVALID", "INVALID_TIME_CONTROL", "ONLINE_PLAY_INVALID", "ONLINE_PLAY_SPORT", "ONLINE_CHESS_DISABLED"]);
+/** Refusals of what Who plays holds: a taken name, chess's entrants, and chess's type (Online is a tile of the Sport picker). */
+const WHO_CODES = new Set(["DIVISION_NAME_TAKEN", "CHESS_INDIVIDUAL_ONLY", "ONLINE_PLAY_INVALID", "ONLINE_PLAY_SPORT", "ONLINE_CHESS_DISABLED"]);
+/** Refusals of the match rules, Lichess's clock and tie-breaks (createDivision's write doors). */
+const RULE_CODES = new Set(["CONFIG_INVALID", "INVALID_TIME_CONTROL"]);
 
-/** The step a create refusal belongs to, so it is shown beside what caused it: a taken name is Who plays'; a format
+/** The step a create refusal belongs to, so it is shown beside what caused it: a taken name or online chess is Who plays'; a format
  *  refusal is Format's (tagged by the server, or named by its issue paths); others are placed by their code or the field
  *  their issues name; anything else (a quota, a finished competition) stays on Review, where Create is. */
 export function stepForCreateError(err: { code?: string; extra?: Record<string, unknown> }): BuilderStep {
-  if (err.code === "DIVISION_NAME_TAKEN" || err.code === "CHESS_INDIVIDUAL_ONLY") return "who";
+  if (err.code !== undefined && WHO_CODES.has(err.code)) return "who";
   // One request writes the division and its format: the server tags a format refusal `part: "format"`, and a refusal of
   // the body's shape says so only by its issue paths (`stages`...).
   const issues = Array.isArray(err.extra?.issues) ? (err.extra!.issues as { path?: unknown }[]) : [];

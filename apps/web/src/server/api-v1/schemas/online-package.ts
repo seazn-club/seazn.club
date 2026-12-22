@@ -106,12 +106,9 @@ export const OnlinePackageRow = z.object({
 
 /** What a division save did to its Online Chess package (PATCH /divisions/{id}'s `online`; usecases/online-package/size.ts
  *  `OnlineSaveResult`). `capacityLoweredTo`: the size, when the save's size write lowered a stored registration capacity above it
- *  to it (the division row in the same response does not carry the capacity). `refunded`: a switch-off's full refund — the
- *  credits given back by bucket and the ones given up (they had expired) — or null when the save turned nothing
- *  off (all zeros for an unpaid or frozen package, which is deleted or left). */
+ *  to it (the division row in the same response does not carry the capacity), else null. */
 export const OnlineSaveResultS = z.object({
   capacityLoweredTo: z.number().int().nullable(),
-  refunded: ReturnPlanS.nullable(),
 });
 
 /** `applied` false: the package was already at the target, so no credits moved and the package row is unchanged - a camera answer the

@@ -158,7 +158,7 @@ export async function payOnlinePackageInTx(
 ): Promise<PayResult> {
   await lockOrg(tx, a.orgId);
   const row = await livePackage(tx, a.divisionId, { forUpdate: true });
-  // An online division always has its live row (the migration wrote one for each, the online switch writes one): meeting none
+  // An online division always has its live row (the migration wrote one for each, the create writes one): meeting none
   // is a bug upstream, never a reason to create one here with no size chosen.
   if (row === null) {
     throw new HttpError(500, `Online Chess division ${a.divisionId} has no live package; nothing was paid`, "online_package_missing");
@@ -278,7 +278,7 @@ export async function payOnlinePackage(auth: AuthCtx, divisionId: string, input:
   if (!division || division.org_id !== auth.orgId.toLowerCase()) throw new HttpError(404, "division not found");
 
   // Before the transaction: the plan cap, the plan's monthly rate, the catalogue's price rate, the flag and the billing freeze (all pooled reads). Whether
-  // the division plays online is asked once, INSIDE, under the division lock: a save switching it off takes the same lock.
+  // the division plays online is asked once, INSIDE, under the division lock.
   const orgId = division.org_id;
   const planCap = await getLimit(orgId, "entrants.per_division.max", division.competition_id);
   const rate = await streamMonthlyRate(orgId);

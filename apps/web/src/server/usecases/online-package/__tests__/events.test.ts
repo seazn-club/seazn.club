@@ -1,6 +1,6 @@
 // The package's analytics events (spec 2026-11-23-online-chess-credits-design.md §14; plan Task 13 step 6): one PostHog event per
 // package action - `online_chess_package_bought` (a first payment), `_resized` (a later payment: a bigger size, cameras added, a
-// move down) and `_refunded` (the full refund the delete doors and the switch-off write) - carrying exactly nine facts:
+// move down) and `_refunded` (the full refund the delete doors write) - carrying exactly nine facts:
 // size, cameras, credits, monthly, pass, pack, forfeited, plan, at_round_one. This file is the PROPS: what each kind sends, the builders
 // that turn the doors' own results into them, and the rule that analytics never throws into the money path. Where the events are
 // SENT from (after the commit, never on a no-op) is the DB-backed `events-doors.test.ts`.

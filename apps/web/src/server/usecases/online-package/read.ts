@@ -30,7 +30,7 @@ interface RawPackageRow {
 }
 
 /** The division's LIVE package: its one row with `refunded_at` null (V560's partial unique index holds at most one), paid,
- *  unpaid or frozen alike; null when it has none (online play off, never chosen, or only refunded history).
+ *  unpaid or frozen alike; null when it has none (over the board, or only refunded history).
  *  `forUpdate` locks the row until the caller's transaction ends: the third lock of spec §7.3 (after the `division:` lock and
  *  the org money lock), so it needs the privileged pool — app_user holds SELECT only, and `for update` needs UPDATE.
  *  As app_user the read policy scopes it to the current org: another org's division reads as none.
@@ -114,7 +114,7 @@ export async function derivedCameras(db: Tx | typeof sql, divisionId: string, di
 
 /** The Swiss rounds the division's size must include (P15): the sum of `config.rounds` over its Swiss stages. Knockout,
  *  double elimination, the play-off and the step ladder count nothing (decision 2: their games are always included), and so
- *  does a kind the online switch refuses. A Swiss stage with no usable round count (absent, null, not a whole number, below 1)
+ *  does a kind online play refuses. A Swiss stage with no usable round count (absent, null, not a whole number, below 1)
  *  counts 0: it plays no round — the stage door refuses to write one (STAGE_SWISS_ROUNDS_REQUIRED) and Generate and Start
  *  refuse to play one (CONFIG_INVALID) — so it costs nothing until a round count is declared, and every door that declares one
  *  re-asks the size (spec §7.6). It is never read as 1, and never as a product default: the round budget is declared up

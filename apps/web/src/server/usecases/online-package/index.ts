@@ -4,7 +4,8 @@
 //   read.ts    livePackage — the division's live package row (optionally `for update`), its size asserted on the ladder
 //   read.ts    + derivedCameras (P9) and countedRounds (P15): what a division's stages say about its price
 //   ledger.ts  planDebit / debitForPackage, returnableFor / planReturn / refundForPackage, OnlineChessNoCreditsError —
-//              the package's consume and refund rows on org_stream_credits, monthly first and P21's return order
+//              the package's consume and refund rows on org_stream_credits, monthly first and P21's return order;
+//              returnableLater - what is left to return once an archived division can be deleted, for the danger zone's figure
 //   rate.ts    readOnlineRate / OnlinePriceUnreadError — the catalogue's credits per 16 players (read before a transaction; null when unreadable),
 //              and the typed 500 a quote that must price at an unreadable one raises
 //   format.ts  assertOnlineFormat / assertRoundsFit / assertDivisionRoundsFit / divisionsNeedingCameraUpgrade / assertCamerasPaidFor —
@@ -19,14 +20,14 @@
 //              optional pay-and-open, then a paid package that covers the division (402 ONLINE_CHESS_UNPAID), then the freeze (P8)
 //   settle.ts  settleReversals — after a package returns credits, take what a reversed pack still owes (§7.5)
 //   refund.ts  refundOnlinePackageLocked / planPackageDelete / applyPackageDelete — the full refund, and the package half of the
-//              division delete, the competition delete and online play switched off (prelude plans, epilogue applies);
+//              division delete and the competition delete (prelude plans, epilogue applies);
 //              fullRefundOf / packageRefundPreview — what a full refund gives back, and the danger zone's read of it before a door
 //   events.ts  capturePackageEvent / payEvent / refundEvents - the package's PostHog events (bought, resized, refunded), sent after the commit
 //   unpaid.ts  listUnpaidOnlineDivisions - the divisions of a competition that still owe their package (the competition page's "Not paid" flag)
-//   view.ts    onlinePackageView — the facts the Division rules strip draws its size select, price line and format refusal from: the
+//   view.ts    onlinePackageView — the facts the Division rules strip draws its size select and price line from: the
 //              quote's own reads (places held, counted rounds, cameras, balance) plus the live row's stored and paid state
-//   size.ts    assertSizeFits / prepareOnlineSave / decideOnlineSize / applyOnlineSave / writeOnlineSize — the package half of the
-//              division save: the unpaid row and its size, written in the save's privileged epilogue
+//   size.ts    assertSizeFits / lockOnlineSize / decideOnlineSize / writeOnlineSize — the package half of the division create and
+//              save: the unpaid row and its size, written in the door's privileged epilogue
 export * from "./types";
 export * from "./ledger";
 export * from "./read";
