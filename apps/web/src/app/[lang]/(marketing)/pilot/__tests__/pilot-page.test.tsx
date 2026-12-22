@@ -103,3 +103,18 @@ describe("/pilot/<sport>", () => {
     await expect(renderPage("en", "darts")).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
   });
 });
+
+describe("/pilot", () => {
+  it("states the offer and links every live sport's page, in the page's language", async () => {
+    const { default: Index } = await import("../page");
+    const { livePilotSlugs } = await import("@/lib/pilot");
+    const html = await render(Index, { lang: "fr" });
+    expect(h1Of(html)).toBe("Votre prochain événement, on vous l'offre.");
+    expect(html).toContain("6 mois");
+    expect(html).toContain("31 décembre 2027");
+    const cards = [...html.matchAll(/<a href="([^"]+)"[^>]*data-testid="pilot-sport-/g)].map((m) => m[1]);
+    expect(cards).toEqual(livePilotSlugs().map((slug) => `/fr/pilot/${slug}`));
+    expect(cards.length).toBeGreaterThanOrEqual(4);
+    expect(html).not.toMatch(/pilot\.index\.|nav\.sport\./);
+  });
+});

@@ -5,7 +5,7 @@
 // Every spectator URL is built from these through `routes.*` in lib/routes.ts — never by hand.
 //
 // Option A: a bare `/live` (and `/<lang>/live`) is NOT the spectator tree. It stays the marketing wall,
-// `app/[lang]/(marketing)/live`, rewritten from `/live` by proxy.ts's MARKETING_UNPREFIXED. Only `/live/<org>/…`
+// `app/[lang]/(marketing)/live`, rewritten from `/live` by proxy.ts (lib/marketing-paths.ts). Only `/live/<org>/…`
 // is the hub (`app/(public)/live/[orgSlug]/…`).
 
 /** The public hub's root: `/live/<org>[/<competition>[/<division>]]`. */

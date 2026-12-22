@@ -1,0 +1,58 @@
+// The home page promotion's pure rules (lib/home-promo.ts): which links staff may set, where a link sends a visitor, and what the pill says.
+import { describe, expect, it } from "vitest";
+import enMarketing from "@/dictionaries/en/marketing.json";
+import { homePromoDefault, homePromoPill, isPromoLink, promoHref, type HomePromo } from "@/lib/home-promo";
+import { PILOT_OFFER } from "@/lib/pilot";
+
+const FALLBACK = homePromoDefault(enMarketing);
+const NOW = new Date("2026-12-22T12:00:00.000Z");
+const promo: HomePromo = {
+  on: true,
+  link: "/pricing",
+  endsAt: null,
+  tag: { en: "Sale", fr: "Promo", es: "", nl: "" },
+  message: { en: "Half price until Friday", fr: "Moitié prix jusqu'à vendredi", es: "", nl: "" },
+};
+
+describe("isPromoLink", () => {
+  it("takes a path on this site or an https:// address, and nothing that runs script or leaves the site unseen", () => {
+    const allowed = ["/", "/pilot", "/fr/pilot", "/pricing?ref=x#plans", "https://example.com/offer"];
+    const refused = [
+      "", "pilot", "javascript:alert(1)", " javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "http://example.com", "mailto:a@b.c",
+      // Each of these starts with a slash and leaves the site in a browser.
+      "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example",
+      "https://", `/${"a".repeat(300)}`,
+    ];
+    for (const link of allowed) expect(isPromoLink(link), link).toBe(true);
+    for (const link of refused) expect(isPromoLink(link), JSON.stringify(link)).toBe(false);
+  });
+});
+
+describe("promoHref", () => {
+  it("puts the visitor's language on a marketing path without one, and leaves every other link as it is", () => {
+    expect(promoHref("/pilot", "fr")).toBe("/fr/pilot");
+    expect(promoHref("/pilot/cricket?utm_source=home#clips", "nl")).toBe("/nl/pilot/cricket?utm_source=home#clips");
+    expect(promoHref("/", "es")).toBe("/es");
+    expect(promoHref("/en/pilot", "fr")).toBe("/en/pilot");
+    expect(promoHref("/help/registration/waitlist", "fr")).toBe("/help/registration/waitlist");
+    expect(promoHref("https://example.com/pilot/x", "fr")).toBe("https://example.com/pilot/x");
+  });
+});
+
+describe("homePromoPill", () => {
+  it("is absent when nothing is stored and when the promotion is off", () => {
+    expect(homePromoPill(null, "en", FALLBACK, NOW)).toBeNull();
+    expect(homePromoPill({ ...promo, on: false }, "en", FALLBACK, NOW)).toBeNull();
+  });
+
+  it("shows until its end, and not from that moment on", () => {
+    expect(homePromoPill({ ...promo, endsAt: "2026-12-22T12:00:01.000Z" }, "en", FALLBACK, NOW)).not.toBeNull();
+    expect(homePromoPill({ ...promo, endsAt: "2026-12-22T12:00:00.000Z" }, "en", FALLBACK, NOW)).toBeNull();
+  });
+
+  it("says the visitor's language, and the pilot message for a language left empty", () => {
+    expect(homePromoPill(promo, "fr", FALLBACK, NOW)).toEqual({ tag: "Promo", message: "Moitié prix jusqu'à vendredi", href: "/fr/pricing" });
+    expect(homePromoPill(promo, "es", FALLBACK, NOW)).toEqual({ ...FALLBACK, href: "/es/pricing" });
+    expect(FALLBACK).toEqual({ tag: "Pilot", message: `Get Pro free for ${PILOT_OFFER.proMonths} months. Join the pilot programme` });
+  });
+});

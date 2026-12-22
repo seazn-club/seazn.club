@@ -1,4 +1,4 @@
-/* The pilot landing pages (/<lang>/pilot/<sport>): the hero, the clip player, the deal and the steps. Prefixed plt-, and used inside the
+/* The pilot landing pages (/<lang>/pilot, /<lang>/pilot/<sport>): the hero, the index's sport cards, the clip player, the deal and the steps. Prefixed plt-, and used inside the
    product pages' .mkp main (product.css: resets, .mkp-wrap, .mkp-d, .mkp-btn), on the shared --mk-* palette. Mobile first; two columns
    from md (768px). */
 
@@ -25,6 +25,10 @@
 .plt-facts li + li { border-top: 1px solid #2c1f66; }
 .plt-facts b { min-width: 0; font-family: var(--mk-font-display, var(--font-geist-sans)); font-weight: 700; font-size: 22px; line-height: 1.05; letter-spacing: 0.01em; text-transform: uppercase; color: var(--mk-lime); }
 .plt-facts span { min-width: 0; font-size: 13.5px; color: #d9d2f3; }
+
+/* The index: a card per sport, two across on a phone and four from there up */
+.plt-hero .plt-pick { margin-top: 36px; font-size: clamp(28px, 4vw, 40px); }
+.mkp-phones.plt-sports { margin-top: 18px; }
 
 /* Bands */
 .plt-band { padding: 48px 0; scroll-margin-top: 64px; }
@@ -90,6 +94,9 @@
 
 @media (min-width: 480px) {
   .plt-hero .mkp-btn { flex: 0 1 auto; }
+}
+@media (min-width: 640px) {
+  .mkp-phones.plt-sports { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (min-width: 768px) {
   .mkp-hero.plt-hero { padding-bottom: 60px; }

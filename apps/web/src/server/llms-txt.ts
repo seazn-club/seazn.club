@@ -50,6 +50,7 @@ function productEntries(): Entry[] {
     ["/en/product/sponsoring", "product.sponsoring.meta.title", "product.sponsoring.meta.description"],
     ["/en/sports", "product.sports.meta.title", "product.sports.meta.description"],
     ["/en/tools", "tool.index.meta.title", "tool.index.meta.description"],
+    ["/en/pilot", "pilot.index.meta.title", "pilot.index.meta.description"],
     ...livePilotSlugs().map((slug): [string, string, string] => {
       const key = pilotBySlug(slug)!.key;
       return [`/en/pilot/${slug}`, `pilot.${key}.meta.title`, `pilot.${key}.meta.description`];

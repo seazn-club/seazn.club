@@ -89,6 +89,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...SPORT_PAGES.map((sport) => marketing(`/sports/${sport}`, { changeFrequency: "monthly", priority: 0.8 })),
     ...TOOL_PAGES.map((tool) => marketing(`/tools/${tool}`, { changeFrequency: "monthly", priority: 0.8 })),
     ...ROLE_PAGES.map((role) => marketing(`${FOR_INDEX_PATH}/${role}`, { changeFrequency: "monthly", priority: 0.8 })),
+    marketing("/pilot", { changeFrequency: "monthly", priority: 0.7 }),
     ...livePilotSlugs().map((slug) => marketing(`/pilot/${slug}`, { changeFrequency: "monthly", priority: 0.7 })),
     { url: `${BASE}/games`, changeFrequency: "weekly", priority: 0.8 },
     ...liveGames().map((g) => ({

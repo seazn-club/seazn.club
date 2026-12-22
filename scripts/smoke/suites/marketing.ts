@@ -93,6 +93,9 @@ export async function marketingSuite(): Promise<void> {
   check("marketing: /product/match-day has its headline", matchDayHtml.replace(/<[^>]+>/g, "").includes("one screen."));
   check("marketing: /product/match-day demo opens with one court playing and two to call", matchDayHtml.includes('data-court-state="playing"') && matchDayHtml.split('data-act="call"').length - 1 === 2);
   // The pilot pages the owner links in emails to organisers (spec 2026-12-21-pilot-badminton-landing-design.md): each answers, with the offer in its markup.
+  const pilotIndex = await fetch(`${BASE}/en/pilot`);
+  const pilotIndexHtml = await pilotIndex.text();
+  check("marketing: /en/pilot 200 with a card per sport", pilotIndex.status === 200 && pilotIndexHtml.split('data-testid="pilot-sport-').length - 1 === 6);
   for (const sport of ["badminton", "cricket", "football", "ice-hockey", "tennis", "table-tennis"]) {
     const pilot = await fetch(`${BASE}/en/pilot/${sport}`);
     const pilotHtml = await pilot.text();

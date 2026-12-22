@@ -24,6 +24,9 @@ export const EVENTS = {
   PILOT_SIGNUP_CLICKED: "pilot_signup_clicked",
   /** The same page: a visitor followed the affiliate kit link under the hero buttons. Carries { sport }. */
   PILOT_KIT_CLICKED: "pilot_kit_clicked",
+  /** The home page: a visitor followed the promotion pill above the headline (staff write it on /admin/settings). Carries { link }: the
+   *  address it led to, which tells one promotion from the next. */
+  HOME_PROMO_CLICKED: "home_promo_clicked",
   PRICING_VIEWED: "pricing_viewed",
   BILLING_VIEWED: "billing_viewed",
   CHECKOUT_STARTED: "checkout_started",

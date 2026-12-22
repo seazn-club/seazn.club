@@ -1,4 +1,4 @@
-// The pilot landing pages' facts (/<lang>/pilot/<sport>): which sports have a page, the clip at the top of each page, and the clips its
+// The pilot landing pages' facts (/<lang>/pilot and /<lang>/pilot/<sport>): which sports have a page, the clip at the top of each page, and the clips its
 // player steps through. Isomorphic and free of I/O. The words live in the dictionaries; a clip's `id` and the `faq` ids say which ones.
 
 export type PilotSportKey = "badminton" | "cricket" | "football" | "icehockey" | "tennis" | "tabletennis";
@@ -31,6 +31,11 @@ export interface PilotSport {
 }
 
 export const PILOT_OFFER: { proMonths: 6; streamingUntil: "2027-12-31" } = { proMonths: 6, streamingUntil: "2027-12-31" };
+
+/** The offer's last streaming day, written out. English is en-GB: "31 December 2027". UTC, so the day is the same on any server. */
+export function pilotStreamingUntil(lang: string): string {
+  return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(PILOT_OFFER.streamingUntil));
+}
 
 /** Every link out of a pilot page is tagged alike; the campaign ends in the sport's key (`pilot-badminton`). */
 const PILOT_UTM = "utm_source=pilot&utm_medium=landing&utm_campaign=pilot";
