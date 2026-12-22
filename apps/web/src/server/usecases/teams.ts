@@ -42,20 +42,26 @@ export interface TeamListRow {
   squad_count: number;
 }
 
-export async function listTeams(auth: AuthCtx): Promise<TeamListRow[]> {
-  // team_display_v is a plain (non-security_invoker) view, so it does NOT
-  // inherit the caller's RLS on `teams` — filter by org_id explicitly or it
-  // leaks every org's teams. The entrants/team_members subqueries read their
-  // tables directly, which ARE RLS-scoped under withTenant.
-  return withTenant(auth.orgId, (tx) => tx<TeamListRow[]>`
-    select v.team_id as id, v.name, v.short_name, v.club_id,
+/** The columns of a `TeamListRow`, from `team_display_v v`. */
+export function teamListColumns(tx: Tx) {
+  return tx`
+           v.team_id as id, v.name, v.short_name, v.club_id,
            v.club_name, v.club_short_name, v.logo_path,
            (select e.id from entrants e
              where e.team_id = v.team_id
              order by e.created_at desc, e.id desc
              limit 1) as latest_entrant_id,
            (select count(*)::int from team_members tm
-             where tm.team_id = v.team_id) as squad_count
+             where tm.team_id = v.team_id) as squad_count`;
+}
+
+export async function listTeams(auth: AuthCtx): Promise<TeamListRow[]> {
+  // team_display_v is a plain (non-security_invoker) view, so it does NOT
+  // inherit the caller's RLS on `teams` — filter by org_id explicitly or it
+  // leaks every org's teams. The entrants/team_members subqueries read their
+  // tables directly, which ARE RLS-scoped under withTenant.
+  return withTenant(auth.orgId, (tx) => tx<TeamListRow[]>`
+    select ${teamListColumns(tx)}
     from team_display_v v
     where v.org_id = ${auth.orgId}
     order by v.name, v.team_id`);
