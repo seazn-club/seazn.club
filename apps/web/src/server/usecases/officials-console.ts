@@ -7,6 +7,7 @@ import { HttpError } from "@/lib/errors";
 import { likePattern } from "@/lib/like-pattern";
 import { OFFICIALS_INVITE_MAX, OFFICIALS_ROLES_MAX, usableOfficialRoles } from "@/lib/official-roles";
 import { resolveVenueTz } from "@/lib/tz";
+import { zonedDateInput } from "@/lib/zoned-datetime";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { dispatchNow } from "@/server/email-outbox";
 import { log } from "@/server/logger";
@@ -16,10 +17,15 @@ import { requireSessionEditor } from "./person-claims";
 
 type Tx = postgres.TransactionSql;
 
-/** An open invite: sent, and neither accepted, revoked nor run out. For a query over `officials o`. */
-const openInvite = (tx: Tx) => tx`
-  exists (select 1 from person_claims pc
-           where pc.person_id = o.person_id and pc.claimed_at is null and pc.revoked_at is null and pc.expires_at > now())`;
+/** The person's open invite: sent, and neither accepted, revoked nor run out. For a query over `officials o`. */
+const openClaim = (tx: Tx) => tx`
+  person_claims pc where pc.person_id = o.person_id and pc.claimed_at is null and pc.revoked_at is null and pc.expires_at > now()`;
+const openInvite = (tx: Tx) => tx`exists (select 1 from ${openClaim(tx)})`;
+
+const timeZoneOf = async (tx: Tx, orgId: string): Promise<string> => {
+  const [org] = await tx<{ timezone: string | null }[]>`select timezone from organizations where id = ${orgId}`;
+  return resolveVenueTz(org?.timezone);
+};
 
 /** An official who can still take a match on `day`: it is not blocked, and there are fewer matches on it than their daily limit. A match
  *  counts once however many roles they have in it, and not when they declined it or it was called off. The day is the organisation's. */
@@ -45,14 +51,13 @@ export async function listOfficialsPage(
 ): Promise<ConsoleListPage<OfficialConsoleRow>> {
   const text = query.q.trim();
   return withTenant(auth.orgId, async (tx) => {
-    const [org] = query.freeOn === null ? [] : await tx<{ timezone: string | null }[]>`
-      select timezone from organizations where id = ${auth.orgId}`;
+    const free = query.freeOn === null ? tx`` : tx`and ${freeOn(tx, query.freeOn, await timeZoneOf(tx, auth.orgId))}`;
     const matching = tx`
       o.org_id = ${auth.orgId}
       ${text ? tx`and o.display_name ilike ${likePattern(text)} escape '\\'` : tx``}
       ${query.role === null ? tx`` : tx`and o.role_keys ? ${query.role}`}
       ${query.notInvited ? tx`and p.user_id is null and not ${openInvite(tx)}` : tx``}
-      ${query.freeOn === null ? tx`` : tx`and ${freeOn(tx, query.freeOn, resolveVenueTz(org?.timezone))}`}`;
+      ${free}`;
     // Counted first, so that a page past the end can show the last one.
     const [{ total }] = await tx<[{ total: number }]>`
       select count(*)::int as total from officials o left join persons p on p.id = o.person_id where ${matching}`;
@@ -66,6 +71,44 @@ export async function listOfficialsPage(
       order by lower(o.display_name), o.id
       limit ${query.per} offset ${(page - 1) * query.per}`;
     return { items, total, page, pages };
+  });
+}
+
+/** What an official's row says beside who they are. Days are of the organisation's calendar, YYYY-MM-DD. */
+export interface OfficialUpNext {
+  /** The next day they blocked, today included. */
+  blockedOn: string | null;
+  /** The day their open invite was sent. */
+  invitedOn: string | null;
+  /** The competition of their next match, how many matches they still have in it, and the division whose schedule holds the next one. */
+  next: { matches: number; competition: string; competitionSlug: string; divisionSlug: string } | null;
+}
+
+/** The above for a page of officials, by official id, in one query. A match is still to come until it is played, even when its time has passed
+ *  (the rule of the official's own list, `me-officiating.ts`); one they declined is not theirs. */
+export async function officialsUpNext(auth: AuthCtx, officialIds: readonly string[]): Promise<Map<string, OfficialUpNext>> {
+  if (officialIds.length === 0) return new Map();
+  return withTenant(auth.orgId, async (tx) => {
+    const tz = await timeZoneOf(tx, auth.orgId);
+    const rows = await tx<(OfficialUpNext & { id: string })[]>`
+      select o.id,
+        (select to_char(min(a.date), 'YYYY-MM-DD') from official_availability a
+          where a.official_id = o.id and a.date >= ${zonedDateInput(new Date(), tz)}::date) as "blockedOn",
+        (select to_char(max(pc.created_at) at time zone ${tz}, 'YYYY-MM-DD') from ${openClaim(tx)}) as "invitedOn",
+        (select jsonb_build_object('matches', count(*) over (partition by m.competition_id), 'competition', m.competition,
+                                   'competitionSlug', m.competition_slug, 'divisionSlug', m.division_slug)
+           from (select distinct f.id, f.scheduled_at, c.id as competition_id, c.name as competition, c.slug as competition_slug, d.slug as division_slug
+                   from fixture_officials fo
+                   join fixtures f on f.id = fo.fixture_id
+                   join divisions d on d.id = f.division_id
+                   join competitions c on c.id = d.competition_id
+                  where fo.official_id = o.id and fo.response in ('accepted', 'pending')
+                    and f.status in ('scheduled', 'in_play', 'needs_decision')) m
+          order by m.scheduled_at nulls last, m.id
+          limit 1) as next
+      from officials o
+      where o.org_id = ${auth.orgId} and o.id in ${tx([...officialIds])}`;
+    return new Map(rows.map(({ id, ...upNext }) => [id, upNext]));
   });
 }
 

@@ -10,15 +10,18 @@ const transport = vi.hoisted(() => ({ deliver: vi.fn() }));
 vi.mock("@/server/email-outbox/transport", () => ({ deliver: transport.deliver }));
 
 import { sql } from "@/lib/db";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
+import { addYmdDays, zonedDateInput } from "@/lib/zoned-datetime";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createOfficial, inviteOfficial } from "../officials";
-import { inviteOfficials, listOfficialsPage, listOfficialRolesInUse, setOfficialsRoles } from "../officials-console";
+import { inviteOfficials, listOfficialsPage, listOfficialRolesInUse, officialsUpNext, setOfficialsRoles } from "../officials-console";
 import { stubOutboxEnv } from "./_invite-mail";
 import { makeUser, seedFutureDivision, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ORIGIN = "https://console.test";
-const ALL = { q: "", page: 1, per: 25, role: null, notInvited: false, freeOn: null };
+const PER = LIST_PER_PAGE[0];
+const ALL = { q: "", page: 1, per: PER, role: null, notInvited: false, freeOn: null };
 const NOBODY = "11111111-1111-4111-8111-111111111111";
 
 const names = (page: { items: { display_name: string }[] }) => page.items.map((o) => o.display_name);
@@ -45,19 +48,20 @@ async function linkLogin(auth: AuthCtx, officialId: string): Promise<void> {
 }
 
 describe.skipIf(!HAS_DB)("listOfficialsPage", () => {
-  it("60 officials are 25, 25 and 10, in name order whatever the capitals, and a page past the end is the last one", async () => {
+  it("two full pages and one of ten, in name order whatever the capitals, and a page past the end is the last one", async () => {
     const { auth } = await seedOrg();
+    const total = 2 * PER + 10;
     await sql`
       insert into officials (org_id, display_name)
-      select ${auth.orgId}, case when n % 2 = 0 then 'OFFICIAL ' else 'official ' end || lpad(n::text, 2, '0') from generate_series(1, 60) n`;
+      select ${auth.orgId}, case when n % 2 = 0 then 'OFFICIAL ' else 'official ' end || lpad(n::text, 3, '0') from generate_series(1, ${total}) n`;
     const seen: string[][] = [];
     for (const page of [1, 2, 3]) {
       const res = await listOfficialsPage(auth, { ...ALL, page });
-      expect([res.total, res.page, res.pages], `page ${page}`).toEqual([60, page, 3]);
+      expect([res.total, res.page, res.pages], `page ${page}`).toEqual([total, page, 3]);
       seen.push(names(res));
     }
-    expect(seen.map((page) => page.length)).toEqual([25, 25, 10]);
-    expect(seen.flat().map((name) => Number(name.slice(-2)))).toEqual(Array.from({ length: 60 }, (_, i) => i + 1));
+    expect(seen.map((page) => page.length)).toEqual([PER, PER, 10]);
+    expect(seen.flat().map((name) => Number(name.slice(-3)))).toEqual(Array.from({ length: total }, (_, i) => i + 1));
     const past = await listOfficialsPage(auth, { ...ALL, page: 99 });
     expect([past.page, names(past)]).toEqual([3, seen[2]]);
   });
@@ -166,6 +170,69 @@ describe.skipIf(!HAS_DB)("listOfficialsPage, free on a day", () => {
     const { auth, assign, free } = await rig("Asia/Kolkata");
     await assign(await official(auth, "Late match", { max: 1 }), `${DAY}T23:30:00Z`);
     expect([await free(DAY), await free("2030-05-11"), await free("2030-05-12")]).toEqual([["Late match"], [], ["Late match"]]);
+  });
+});
+
+describe.skipIf(!HAS_DB)("officialsUpNext", () => {
+  const inDays = (days: number, hour = "12:00") => `${addYmdDays(zonedDateInput(new Date(), "UTC"), days)}T${hour}:00Z`;
+
+  async function assign(auth: AuthCtx, officialId: string, fixtureId: string, at: string | null, more: { status?: string; response?: string; roles?: string[] } = {}) {
+    await sql`update fixtures set scheduled_at = ${at}, status = ${more.status ?? "scheduled"} where id = ${fixtureId}`;
+    for (const role of more.roles ?? ["referee"])
+      await sql`
+        insert into fixture_officials (fixture_id, official_id, org_id, role_key, response)
+        values (${fixtureId}, ${officialId}, ${auth.orgId}, ${role}, ${more.response ?? "accepted"})`;
+  }
+
+  it("the next match's competition, with every match still to come there, and None for somebody with nothing ahead", async () => {
+    const { auth } = await seedOrg();
+    const [cup, league] = [await seedFutureDivision(auth), await seedFutureDivision(auth)];
+    const [cupComp, leagueComp] = [{ name: "City Open", slug: "city-open" }, { name: "Winter League", slug: "winter-league" }];
+    await sql`update competitions set name = ${cupComp.name}, slug = ${cupComp.slug} where id = (select competition_id from divisions where id = ${cup.division.id})`;
+    await sql`update competitions set name = ${leagueComp.name}, slug = ${leagueComp.slug} where id = (select competition_id from divisions where id = ${league.division.id})`;
+    const [ana, ben, cat] = [await official(auth, "Ana"), await official(auth, "Ben"), await official(auth, "Cat")];
+    const [c, l] = [cup.fixtures.map((f) => f.id), league.fixtures.map((f) => f.id)];
+
+    // Ana: the league is next. Two roles in one match are one match, one without a time yet is still ahead, and so is one that is late.
+    await assign(auth, ana, l[0]!, inDays(-1), { roles: ["referee", "judge"], status: "in_play" });
+    await assign(auth, ana, l[1]!, inDays(9), { response: "pending" });
+    await assign(auth, ana, l[2]!, null);
+    await assign(auth, ana, c[0]!, inDays(2));
+    // Ben: nothing that is still his to do.
+    await assign(auth, ben, c[1]!, inDays(1), { response: "declined" });
+    await assign(auth, ben, c[2]!, inDays(1), { status: "cancelled" });
+    await assign(auth, ben, c[3]!, inDays(-3), { status: "finalized" });
+
+    const next = await officialsUpNext(auth, [ana, ben, cat]);
+    expect([...next.keys()].sort()).toEqual([ana, ben, cat].sort());
+    expect(next.get(ana)!.next).toEqual({ matches: 3, competition: "Winter League", competitionSlug: "winter-league", divisionSlug: "open" });
+    expect([next.get(ben)!.next, next.get(cat)!.next]).toEqual([null, null]);
+  });
+
+  it("the next blocked day, today included and yesterday not, and the day an open invite was sent, on the organisation's calendar", async () => {
+    const { auth } = await seedOrg();
+    await sql`update organizations set timezone = 'Pacific/Kiritimati' where id = ${auth.orgId}`;
+    const today = zonedDateInput(new Date(), "Pacific/Kiritimati");
+    const [ana, ben, cat] = [await official(auth, "Ana"), await official(auth, "Ben"), await official(auth, "Cat")];
+    for (const [who, days] of [[ana, [-1, 12, 4]], [ben, [0]], [cat, [-1]]] as const)
+      for (const day of days) await sql`insert into official_availability (org_id, official_id, date) values (${auth.orgId}, ${who}, ${addYmdDays(today, day)})`;
+    for (const [who, sent, expires] of [[ana, "2026-10-27T18:00:00Z", "2099-01-01"], [ben, "2026-10-27T18:00:00Z", "2026-11-10"]] as const)
+      await sql`
+        with p as (insert into persons (org_id, full_name, lane) values (${auth.orgId}, 'P', 'official') returning id),
+             c as (insert into person_claims (org_id, person_id, email, token_hash, created_at, expires_at)
+                   select ${auth.orgId}, id, 'p@x.test', ${randomUUID()}, ${sent}, ${expires} from p returning person_id)
+        update officials set person_id = c.person_id from c where officials.id = ${who}`;
+
+    const next = await officialsUpNext(auth, [ana, ben, cat]);
+    expect([ana, ben, cat].map((id) => next.get(id)!.blockedOn)).toEqual([addYmdDays(today, 4), today, null]);
+    // 18:00 UTC is the next morning fourteen hours ahead. Ben's invite has run out.
+    expect([ana, ben, cat].map((id) => next.get(id)!.invitedOn)).toEqual(["2026-10-28", null, null]);
+  });
+
+  it("asks nothing for nobody, and says nothing of another organisation's official", async () => {
+    const [mine, theirs] = [await seedOrg(), await seedOrg()];
+    const foreign = await official(theirs.auth, "Foreign");
+    expect([(await officialsUpNext(mine.auth, [])).size, (await officialsUpNext(mine.auth, [foreign])).size, (await officialsUpNext(theirs.auth, [foreign])).size]).toEqual([0, 0, 1]);
   });
 });
 
