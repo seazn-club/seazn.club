@@ -130,7 +130,6 @@ export function CourtRow({
   const locale = useLocaleOrDefault();
   const router = useRouter();
   const confirm = useConfirm();
-  const url = `/api/v1/orgs/${orgId}/courts/${court.id}`;
   const archived = court.archived_at !== null;
 
   const archive = async () => {
@@ -139,7 +138,7 @@ export function CourtRow({
       body: msg("venues.court.confirmArchive.body"),
       confirmLabel: msg("venues.court.confirmArchive.confirm"),
     });
-    if (ok) await run(() => apiV1(`${url}/archive`, { method: "POST" }), msg("venues.notice.courtArchived"));
+    if (ok) await run(() => apiV1(`/api/v1/orgs/${orgId}/courts/${court.id}/archive`, { method: "POST" }), msg("venues.notice.courtArchived"));
   };
   const remove = async () => {
     const ok = await confirm({
@@ -148,10 +147,10 @@ export function CourtRow({
       confirmLabel: msg("venues.court.confirmDelete.confirm"),
       tone: "danger",
     });
-    if (ok) await run(() => apiV1(url, { method: "DELETE" }), msg("venues.notice.courtDeleted"));
+    if (ok) await run(() => apiV1(`/api/v1/orgs/${orgId}/courts/${court.id}`, { method: "DELETE" }), msg("venues.notice.courtDeleted"));
   };
   const rename = async (name: string) => {
-    if (await run(() => apiV1(url, { method: "PATCH", json: { name } }), msg("venues.notice.courtUpdated"))) onEdit(null);
+    if (await run(() => apiV1(`/api/v1/orgs/${orgId}/courts/${court.id}`, { method: "PATCH", json: { name } }), msg("venues.notice.courtUpdated"))) onEdit(null);
   };
 
   const items = [
@@ -193,7 +192,7 @@ export function CourtRow({
                 type="button"
                 data-testid="court-restore"
                 disabled={busy}
-                onClick={() => void run(() => apiV1(`${url}/archive`, { method: "DELETE" }), msg("venues.notice.courtUnarchived"))}
+                onClick={() => void run(() => apiV1(`/api/v1/orgs/${orgId}/courts/${court.id}/archive`, { method: "DELETE" }), msg("venues.notice.courtUnarchived"))}
                 className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
               >
                 {msg("venues.court.unarchive")}
@@ -212,7 +211,7 @@ export function CourtRow({
         <EditBox>
           <TagChipInput
             value={court.tags}
-            onChange={(tags) => void run(() => apiV1(url, { method: "PATCH", json: { tags } }))}
+            onChange={(tags) => void run(() => apiV1(`/api/v1/orgs/${orgId}/courts/${court.id}`, { method: "PATCH", json: { tags } }))}
             suggestions={tagSuggestions}
             disabled={busy}
             label={msg("venues.court.tagsLabel")}

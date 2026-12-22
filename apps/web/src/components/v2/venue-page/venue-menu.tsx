@@ -24,7 +24,6 @@ export function VenueMenu({
 }) {
   const msg = useMsg();
   const confirm = useConfirm();
-  const url = `/api/v1/orgs/${orgId}/venues/${venue.id}`;
 
   const archive = async () => {
     const ok = await confirm({
@@ -32,7 +31,7 @@ export function VenueMenu({
       body: msg("venues.venue.confirmArchive.body"),
       confirmLabel: msg("venues.venue.confirmArchive.confirm"),
     });
-    if (ok) await run(() => apiV1(`${url}/archive`, { method: "POST" }), msg("venues.notice.venueArchived"));
+    if (ok) await run(() => apiV1(`/api/v1/orgs/${orgId}/venues/${venue.id}/archive`, { method: "POST" }), msg("venues.notice.venueArchived"));
   };
   const remove = async () => {
     const ok = await confirm({
@@ -41,7 +40,7 @@ export function VenueMenu({
       confirmLabel: msg("venues.venue.confirmDelete.confirm"),
       tone: "danger",
     });
-    if (ok && (await run(() => apiV1(url, { method: "DELETE" }), msg("venues.notice.venueDeleted")))) onDeleted?.();
+    if (ok && (await run(() => apiV1(`/api/v1/orgs/${orgId}/venues/${venue.id}`, { method: "DELETE" }), msg("venues.notice.venueDeleted")))) onDeleted?.();
   };
 
   return (
@@ -51,7 +50,7 @@ export function VenueMenu({
           type="button"
           data-testid="venue-restore"
           disabled={busy}
-          onClick={() => void run(() => apiV1(`${url}/archive`, { method: "DELETE" }), msg("venues.notice.venueUnarchived"))}
+          onClick={() => void run(() => apiV1(`/api/v1/orgs/${orgId}/venues/${venue.id}/archive`, { method: "DELETE" }), msg("venues.notice.venueUnarchived"))}
           className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
         >
           {msg("venues.venue.unarchive")}

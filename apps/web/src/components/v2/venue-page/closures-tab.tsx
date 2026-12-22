@@ -64,7 +64,6 @@ export function ClosuresTab({
   const courtIds = all.filter((id) => ticked.includes(id));
   const ready = days > 0 && days <= MOST_DAYS && courtIds.length > 0 && (how !== "special" || dayProblem([times]) === null);
   const inWords = (a: string, b: string) => dateRangeInWords(a, b, today, locale);
-  const url = `/api/v1/orgs/${orgId}/venues/${venueId}/dates`;
 
   /** Any change to the form is a different question. */
   const change = (apply: () => void) => {
@@ -78,7 +77,7 @@ export function ClosuresTab({
     await run(async () => {
       const rule = how === "special" ? { closed: false, ...times } : { closed: true };
       try {
-        setSaved(await apiV1<SavedCourts>(url, { method: "PUT", json: { court_ids: courtIds, from, to, rule, ...(replace ? { replace } : {}) } }));
+        setSaved(await apiV1<SavedCourts>(`/api/v1/orgs/${orgId}/venues/${venueId}/dates`, { method: "PUT", json: { court_ids: courtIds, from, to, rule, ...(replace ? { replace } : {}) } }));
       } catch (err) {
         if (!(err instanceof ApiV1Error) || err.code !== "SPECIAL_OPENING_EXISTS") throw err;
         setAsked(err.extra.dates as string[]);
@@ -91,7 +90,7 @@ export function ClosuresTab({
   const clear = async (court_ids: string[], first: string, last: string, done: string) => {
     setAsked(null);
     setSaved(null);
-    await run(async () => setSaved(await apiV1<SavedCourts>(url, { method: "DELETE", json: { court_ids, from: first, to: last } })), done);
+    await run(async () => setSaved(await apiV1<SavedCourts>(`/api/v1/orgs/${orgId}/venues/${venueId}/dates`, { method: "DELETE", json: { court_ids, from: first, to: last } })), done);
   };
 
   const submit = () =>
