@@ -1,8 +1,8 @@
-// Cap-256 re-review n2: Reinstate and the online switch judge an online division against min(plan cap, 256), with the plan read BEFORE
+// Cap-256 re-review n2: Reinstate and a save of another size judge an online division against the plan's cap, with the plan read BEFORE
 // their transaction (`openOnlineCapGuard`). A door whose read never happened must fail CLOSED - a missing guard is not an unlimited plan
 // (`planLimit: null` is), and reading it as one would put the flat 256 back where a lower plan binds (the m1 hole). No state the product
-// reaches skips the read, so this file forces it: the two reads (`openPlanCapGuard` for Reinstate, `openOnlineCapGuard` for the switch) answer undefined, and each door is driven through its real
-// usecase. The controls are the same doors where the plan is never asked (a status patch on a live entrant; a re-send of a stored 'lichess').
+// reaches skips the read, so this file forces it: the two reads (`openPlanCapGuard` for Reinstate, `openOnlineCapGuard` for the size save) answer undefined, and each door is driven through its real
+// usecase. The controls are the same doors where the plan is never asked (a status patch on a live entrant; a save that names no size).
 //
 // Real Postgres required (skipped without DATABASE_URL). Single sport: online play exists for boardgame alone.
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -53,8 +53,6 @@ async function withOneWithdrawn(divisionId: string, n: number): Promise<string> 
   return gone!.id;
 }
 const statusOf = async (id: string): Promise<string> => (await sql<{ status: string }[]>`select status from entrants where id = ${id}`)[0]!.status;
-const onlinePlayOf = async (divisionId: string): Promise<string | null> =>
-  ((await sql<{ config: { onlinePlay?: string } }[]>`select config from divisions where id = ${divisionId}`)[0]!.config.onlinePlay ?? null);
 
 describe.skipIf(!HAS_DB)("a door that judges an online division with its plan never read fails closed (cap-256 re-review n2)", () => {
   it("Reinstate into an online division, plan unread: refused by name, the entrant stays withdrawn; a status patch that is not a Reinstate never asks the plan", async () => {
@@ -76,22 +74,22 @@ describe.skipIf(!HAS_DB)("a door that judges an online division with its plan ne
     expect(await statusOf(seed!.id)).toBe("confirmed");
   });
 
-  it("turning online play on, plan unread: refused by name and the division stays over the board; a re-send of a stored 'lichess' is never judged", async () => {
+  it("a save of another size, plan unread: refused by name and the size stays; a save that names no size never asks the plan", async () => {
     const auth = await seedOwner();
-    const otb = await divisionOf(auth, false);
-    await withOneWithdrawn(otb.id, 3);
+    const online = await divisionOf(auth, true);
+    const sizeOf = async () => (await sql<{ size: number }[]>`select size from division_online_packages where division_id = ${online.id}`)[0]!.size;
+    const before = await sizeOf();
+    expect(before, "premise: the size asked below is another one").not.toBe(32);
+    vi.mocked(openOnlineCapGuard).mockClear();
+    await expect(patchDivision(auth, online.id, { online_size: 32 } as never)).rejects.toThrow(PLAN_LIMIT_NOT_READ);
+    expect(vi.mocked(openOnlineCapGuard), "premise: the door went through the (unread) plan read").toHaveBeenCalled();
+    expect(await sizeOf(), "nothing written").toBe(before);
+
     vi.mocked(openOnlineCapGuard).mockClear();
     await expect(
-      patchDivision(auth, otb.id, { config: { ...(otb.config as Record<string, unknown>), onlinePlay: "lichess" } }),
-    ).rejects.toThrow(PLAN_LIMIT_NOT_READ);
-    expect(vi.mocked(openOnlineCapGuard), "premise: the door went through the (unread) plan read").toHaveBeenCalled();
-    expect(await onlinePlayOf(otb.id), "still over the board").toBeNull();
-
-    const online = await divisionOf(auth, true);
-    await expect(
       patchDivision(auth, online.id, { config: { ...(online.config as Record<string, unknown>) } }),
-      "the control: no off -> lichess transition, so the plan is never asked",
+      "the control: a re-sent config names no size",
     ).resolves.toBeTruthy();
-    expect(await onlinePlayOf(online.id)).toBe("lichess");
+    expect(vi.mocked(openOnlineCapGuard), "the plan was not asked").not.toHaveBeenCalled();
   });
 });

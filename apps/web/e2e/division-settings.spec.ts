@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { TAG, addEntrantsViaApi, apiJson, activeOrg, expectNoHorizontalScroll, linkPersonToUserBySql, loginUi, withDb } from "./helpers";
-import { seedOnlineRound, seedUser } from "./match-room-kit";
+import { seedLichessLink, seedOnlineRound, seedUser } from "./match-room-kit";
 import { closeOpenContexts } from "./spectator-public-helpers";
 import { formatButton, openDivisionRules, openFormatDialog, pickFormat, saveFormat, saveFormatDialog, savePoints } from "./helpers/rules-strip";
 import { dictString, publicJson, spectator, uiString, type W2Locale } from "./spectator-w2-kit";
@@ -398,7 +398,7 @@ async function seedChessDivision(
     name: "Camera Open",
     sport_key: "boardgame",
     variant_key: "classical",
-    // 10+5: a ship-1 clock, so turning online play on is a legal save.
+    // 10+5: a ship-1 clock, so an online division takes it.
     config: { variant: "classical", clock: { base: 600, increment: 5 }, ...(opts.online ? { onlinePlay: "lichess" } : {}) },
   });
   expect(div.status, JSON.stringify(div.error)).toBeLessThan(300);
@@ -445,7 +445,7 @@ async function setLocaleCookie(page: Page, locale: W2Locale): Promise<void> {
 }
 
 test.describe("online chess: the division's camera group (Task 6's owed browser checks)", () => {
-  test("chess only; gated on SAVED online play — and a rules save leaves the tab standing (M-6); the inherited hint; the Required notice; Save, reload, and back to the competition's setting (Minor 2)", async ({
+  test("an online chess division only — and a rules save leaves the tab standing (M-6); the inherited hint; the Required notice; Save, reload, and back to the competition's setting (Minor 2)", async ({
     page,
     request,
   }) => {
@@ -460,45 +460,19 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
     await expect(page.getByRole("button", { name: /General/ })).toBeVisible();
     await expect(cameraToggle(page)).toHaveCount(0);
 
-    // 2. A chess division with online play OFF: the group is there, the select and Save are disabled, and it says why.
-    const rig = await seedChessDivision(request, page, { online: false });
-    await gotoSettings(page, rig.settings);
-    await openCameraGroup(page);
-    await expect(page.getByTestId("division-camera-policy")).toBeDisabled();
-    await expect(page.getByTestId("division-camera-save")).toBeDisabled();
-    await expect(page.getByTestId("division-camera-needs-online")).toContainText(uiString("en", "divset.camera.needsOnlinePlay"));
-
-    // ...and the hint says where online play is set now: a link to the Fixtures tab's Division rules (C2 fix round 1, M3).
-    await expect(page.getByTestId("division-camera-needs-online")).toContainText(uiString("en", "divset.camera.needsOnlinePlay"));
-    const onlineLink = page.getByTestId("division-camera-online-link");
-    await expect(onlineLink).toHaveText(uiString("en", "divset.rulesMovedLink"));
-
-    // Online play moved with the match rules to the Division rules strip (Match Day C2). An unsaved choice there does not
-    // unlock the camera: the camera follows the SAVED value (C2 fix round 1, M2 - asserted, not just said).
+    // 2. An online chess division: the group is there and open to edit, before and after a rules save — and (M-6) the refreshed
+    //    config re-syncs the strip without crashing the tab.
+    const rig = await seedChessDivision(request, page, { online: true });
     const divisionUrl = rig.settings.split("?")[0]!;
-    await onlineLink.click();
-    await expect(page, "the link lands on the Fixtures tab").toHaveURL(/[?&]tab=fixtures\b/);
-    const unsaved = await openDivisionRules(page, divisionUrl, "format");
-    await unsaved.getByTestId("division-online-play").selectOption("lichess");
-    await expect(unsaved.getByTestId("division-online-play"), "premise: chosen, not saved").toHaveValue("lichess");
-    await gotoSettings(page, rig.settings);
-    await openCameraGroup(page);
-    await expect(page.getByTestId("division-camera-policy"), "an unsaved choice does not unlock the camera").toBeDisabled();
-    await expect(page.getByTestId("division-camera-needs-online")).toBeVisible();
-    expect((await apiJson<{ config: Record<string, unknown> }>(request, `/api/v1/divisions/${rig.divisionId}`)).data!.config.onlinePlay, "nothing stored").toBeUndefined();
-
     const strip = await openDivisionRules(page, divisionUrl, "format");
-    await expect(strip.getByTestId("division-online-play"), "the strip reads what is stored").toHaveValue("off");
-    await strip.getByTestId("division-online-play").selectOption("lichess");
-    // Saving the rules turns it on — and (M-6) the refreshed config re-syncs the strip without crashing the tab.
+    await strip.getByTestId("division-time-control").selectOption("5+3");
     await saveFormat(strip).click();
     await expect(strip.getByTestId("division-rules-saved")).toHaveText(uiString("en", "divset.notice.rulesSaved"), { timeout: 15_000 });
-    await expect(strip.getByTestId("division-online-play"), "M-6: re-synced to the saved value").toHaveValue("lichess");
+    await expect(strip.getByTestId("division-time-control"), "M-6: re-synced to the saved value").toHaveValue("5+3");
     await expect(page.getByTestId("division-rules-strip"), "M-6: the tab still renders after a rules save").toBeVisible();
     await gotoSettings(page, rig.settings);
     await openCameraGroup(page);
     await expect(page.getByTestId("division-camera-policy")).toBeEnabled({ timeout: 15_000 });
-    await expect(page.getByTestId("division-camera-needs-online")).toHaveCount(0);
     expect(errors, "M-6: no page error from the post-save re-sync").toEqual([]);
 
     // 3. Nothing pinned: the competition's setting applies, and the hint says which (the competition default, Off).
@@ -599,54 +573,58 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
     await expect(select).toHaveValue("off");
   });
 
-  test("a rules save with Lichess on a 1+0 clock names the ship-1 clocks, in the viewer's language (8)", async ({ page, request }) => {
+  test("a rules save of an online division on a stored 1+0 clock names the ship-1 clocks, in the viewer's language (8)", async ({ page, request }) => {
     test.setTimeout(120_000);
-    const rig = await seedChessDivision(request, page, { online: false });
+    const rig = await seedChessDivision(request, page, { online: true });
+    // A clock the server takes no more: written by SQL, as a division made before the clock gate holds it (create and PATCH both refuse it).
+    const OLD_CLOCK = { base: 60, increment: 0 };
+    await withDb(async (sql) => {
+      const done = await sql`update divisions set config = config || ${sql.json({ clock: OLD_CLOCK } as never)} where id = ${rig.divisionId}`;
+      expect(done.count, "premise: the 1+0 clock is stored").toBe(1);
+    });
     await gotoSettings(page, rig.settings);
     await setLocaleCookie(page, "fr");
-    // The Division rules strip's Match rules panel (Match Day C2: the clock moved there from Settings), then the clock fields.
-    // The fields' names are drawn from the dictionary in every locale (W2e PR B localized ALL rule-field labels, not only the
-    // five ruling-157 ones), so each is looked up through the key the product renders (`RuleField.labelKey`) rather than typed
-    // in English - an English literal here is a name that only the `en` page has.
+    // The Division rules strip's Match rules panel (Match Day C2: the clock moved there from Settings).
     const strip = await openDivisionRules(page, rig.settings.split("?")[0]!, "format");
     await expect(strip.getByTestId("division-rules-toggle-format")).toHaveText(uiString("fr", "rulesStrip.format"));
-    // Online play is still Off, so the free clock fields are there: type a 1+0 the server will refuse. THEN turn
-    // Lichess on — the picker takes the fields' place, finds none of the supported controls in the typed clock, and
-    // says so (item 2, 2026-10-19: with Lichess the clock is a picker, not three free inputs).
-    await page.getByRole("spinbutton", { name: uiString("fr", "rules.field.clockBaseMinutes.label") }).fill("1");
-    await page.getByRole("spinbutton", { name: uiString("fr", "rules.field.clockIncrementSeconds.label") }).fill("0");
-    await page.getByTestId("division-online-play").selectOption("lichess");
-    await expect(page.getByTestId("division-time-control"), "a typed 1+0 is none of the supported controls").toHaveValue("");
+    // The clock is a picker of the supported controls (item 2, 2026-10-19): it finds none of them in the stored clock, and says so.
+    await expect(page.getByTestId("division-time-control"), "a stored 1+0 is none of the supported controls").toHaveValue("");
     await expect(page.getByText(uiString("fr", "divset.timeControl.unsupported"))).toBeVisible();
+    // Meanwhile another tab picks 10+5. This one still holds 1+0, so its Save would CHANGE the clock to one the server refuses.
+    const other = await apiJson<{ config: Record<string, unknown> }>(request, `/api/v1/divisions/${rig.divisionId}`);
+    const picked = await apiJson(request, `/api/v1/divisions/${rig.divisionId}`, "PATCH", {
+      config: { ...other.data!.config, clock: { base: 600, increment: 5 } },
+    });
+    expect(picked.status, JSON.stringify(picked.error)).toBeLessThan(300);
     await saveFormat(strip).click();
     await expect(page.getByText(uiString("fr", "divset.err.timeControlUnsupported", { controls: SHIP_1_CLOCKS.join(", ") }))).toBeVisible({
       timeout: 15_000,
     });
-    const stored = await apiJson<{ config: { onlinePlay?: string; clock?: unknown } }>(request, `/api/v1/divisions/${rig.divisionId}`);
-    expect(stored.data?.config.onlinePlay, "the refused save wrote nothing").toBeUndefined();
-    expect(stored.data?.config.clock).toEqual({ base: 600, increment: 5 });
+    const stored = await apiJson<{ config: { clock?: unknown } }>(request, `/api/v1/divisions/${rig.divisionId}`);
+    expect(stored.data?.config.clock, "the refused save wrote nothing").toEqual({ base: 600, increment: 5 });
   });
 
-  test("online play = Lichess: the clock is ONE picker of the supported controls; choosing saves, a reopen keeps it, Off brings the free fields back (item 2)", async ({
+  test("an online division's clock is ONE picker of the supported controls; choosing saves and a reopen keeps it; over the board has the free fields (item 2)", async ({
     page,
     request,
   }) => {
     test.setTimeout(120_000);
     const errors = pageErrors(page);
-    // 10+5 stored, online play OFF: the free fields are there to begin with.
-    const rig = await seedChessDivision(request, page, { online: false });
+    // Over the board, 10+5 stored: the free fields.
+    const otb = await seedChessDivision(request, page, { online: false });
+    await openDivisionRules(page, otb.settings.split("?")[0]!, "format");
+    const freeFields = ["Time per side (minutes)", "Increment per move (seconds, Fischer)", "Move delay (seconds, Bronstein/US delay)"];
+    for (const name of freeFields) await expect(page.getByRole("spinbutton", { name }), `over the board: ${name}`).toBeVisible();
+    await expect(page.getByTestId("division-time-control"), "over the board: no picker").toHaveCount(0);
+
+    // Online: one select, opened on the stored clock, where the free inputs (and the family field) would be.
+    const rig = await seedChessDivision(request, page, { online: true });
     const divisionUrl = rig.settings.split("?")[0]!;
     const strip = await openDivisionRules(page, divisionUrl, "format");
-    const freeFields = ["Time per side (minutes)", "Increment per move (seconds, Fischer)", "Move delay (seconds, Bronstein/US delay)"];
-    for (const name of freeFields) await expect(page.getByRole("spinbutton", { name }), `Off: ${name}`).toBeVisible();
-    await expect(page.getByTestId("division-time-control"), "Off: no picker").toHaveCount(0);
-
-    // Lichess: one select, opened on the stored clock; the free inputs (and the family field) give way to it.
-    await page.getByTestId("division-online-play").selectOption("lichess");
     const picker = page.getByTestId("division-time-control");
     await expect(picker).toBeVisible();
     await expect(picker, "opens on the stored 10+5").toHaveValue("10+5");
-    for (const name of freeFields) await expect(page.getByRole("spinbutton", { name }), `Lichess: ${name}`).toHaveCount(0);
+    for (const name of freeFields) await expect(page.getByRole("spinbutton", { name }), `online: ${name}`).toHaveCount(0);
     await expect(page.getByText("Clock family", { exact: true })).toHaveCount(0);
     // The options are the supported controls — the same list the server's refusal names (test 8 above reads it from there).
     const values = await picker.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
@@ -655,16 +633,9 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
     expect(labels, "each option names its clock family").toContain(`5+3 \u00b7 ${uiString("en", "variant.boardgame.blitz")}`);
     expect(labels).toContain(`10+5 \u00b7 ${uiString("en", "variant.boardgame.rapid")}`);
 
-    // Choose 5+3. Lichess -> Off: the free inputs return carrying the pick (the same form fields); -> Lichess again: still 5+3.
     await picker.selectOption("5+3");
-    await page.getByTestId("division-online-play").selectOption("off");
-    await expect(page.getByTestId("division-time-control")).toHaveCount(0);
-    await expect(page.getByRole("spinbutton", { name: freeFields[0]! })).toHaveValue("5");
-    await expect(page.getByRole("spinbutton", { name: freeFields[1]! })).toHaveValue("3");
-    await page.getByTestId("division-online-play").selectOption("lichess");
-    await expect(page.getByTestId("division-time-control")).toHaveValue("5+3");
 
-    // Save: the same fields the free inputs write (seconds), the family follows, Lichess on.
+    // Save: the same fields the free inputs write (seconds), the family follows, still online.
     await saveFormat(strip).click();
     await expect(strip.getByTestId("division-rules-saved")).toBeVisible({ timeout: 15_000 });
     const stored = await apiJson<{ config: { onlinePlay?: string; variant?: string; clock?: unknown } }>(
@@ -746,60 +717,62 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
     expect(errors).toEqual([]);
   });
 
-  // Owner ruling 2026-10-25 ("apply rec"): switching a chess division to online play while players cannot be paired online
-  // WARNS, naming them, and never blocks - clubs switch first and collect links later. Fix rounds 1 and 2 (controller): "cannot
-  // be paired" is the seat gate's word, so the warning has THREE sentences - players with no Lichess link, players whose link
-  // must be reconnected (identity-only, so the seat says lichess_reconsent_required), and entrants with nobody on them (which
-  // nobody can claim a seat for). Driven end to end: real entrants, the real Settings tab, the real save. The drop-off when a
-  // player links is a database fact (lichess-link-gaps.test.ts): there is no Lichess to link to here.
-  test("online play with players who cannot be paired: nobody short is silent; choosing Lichess warns in three sentences and names them, an unbroken name stays inside the box; the save still lands; the warning stays after it and after a reload, in all four languages, at 320/768/1280; each sentence stands alone", async ({
+  // Owner ruling 2026-10-25 ("apply rec"): an online chess division with players who cannot be paired online WARNS, naming them,
+  // and never blocks. Fix rounds 1 and 2 (controller): "cannot be paired" is the seat gate's word, so the warning has THREE
+  // sentences - players with no Lichess link, players whose link must be reconnected (identity-only, so the seat says
+  // lichess_reconsent_required), and entrants with nobody on them (which nobody can claim a seat for). Driven end to end: real
+  // entrants, the real Division rules strip, the real save. The drop-off when a player links is a database fact
+  // (lichess-link-gaps.test.ts): there is no Lichess to link to here.
+  test("an online division with players who cannot be paired: nobody short is silent; three sentences name them, an unbroken name stays inside the box; a save still lands; in all four languages, at 320/768/1280; each sentence stands alone", async ({
     page,
     request,
   }) => {
     test.setTimeout(300_000);
     const errors = pageErrors(page);
-    const rig = await seedChessDivision(request, page, { online: false });
+    const rig = await seedChessDivision(request, page, { online: true });
     const warning = page.getByTestId("division-online-unlinked");
     const reconnect = page.getByTestId("division-online-reconnect");
     const empty = page.getByTestId("division-online-empty");
     const gaps = page.getByTestId("division-online-link-gaps");
-    // Online play and its warning moved with the match rules to the Division rules strip on the Fixtures tab (Match Day C2).
     const divisionUrl = rig.settings.split("?")[0]!;
     const openFormat = () => openDivisionRules(page, divisionUrl, "format");
 
     // Empty case first: a roster of nobody has nobody to warn about.
     await openFormat();
-    await page.getByTestId("division-online-play").selectOption("lichess");
+    await expect(page.getByTestId("division-time-control"), "premise: an online division's match rules are open").toBeVisible();
     await expect(warning, "no entrants: nothing to warn about").toHaveCount(0);
     await expect(reconnect, "no entrants: nothing to reconnect").toHaveCount(0);
     await expect(empty, "no entrants: no empty entrant").toHaveCount(0);
     await expect(gaps, "no entrants: no box at all").toHaveCount(0);
 
-    // One of each gap (the division is still Off, so no link is demanded of the roster): Ann, Ben and one more are people with
-    // no Lichess account - the last named by 72 unbroken characters, the case the box must hold at 320; Cat has a Seazn account
-    // whose Lichess link is identity-only (no token, no consent); and an entrant with no member at all.
+    // One of each gap. An online division seats only players whose Lichess link plays, so everyone is linked when they are entered;
+    // then Ann, Ben and one more remove their link - the last named by 72 unbroken characters, the case the box must hold at 320 -
+    // and Cat's is left identity-only (no token, no consent). And an entrant with no member at all.
     const LONG = "W".repeat(72);
-    const cat = await seedUser("Cat Reconnect");
-    const catPerson = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: "Cat Reconnect", consent: { public_name: true } });
-    expect(catPerson.status, JSON.stringify(catPerson.error)).toBeLessThan(300);
-    await linkPersonToUserBySql(catPerson.data!.id, cat.userId);
-    const catLichessId = `e2e-gap-${TAG}-${Math.random().toString(36).slice(2, 8)}`.toLowerCase();
-    await withDb(async (sql) => {
-      await sql`
-        insert into user_external_accounts (user_id, provider, external_user_id, username, scopes)
-        values (${cat.userId}, 'lichess', ${catLichessId}, ${catLichessId}, '{}'::text[])`;
-    });
+    const linked = async (name: string): Promise<{ name: string; userId: string; personId: string }> => {
+      const { userId } = await seedUser("Link gap player");
+      const person = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: name, consent: { public_name: true } });
+      expect(person.status, JSON.stringify(person.error)).toBeLessThan(300);
+      await linkPersonToUserBySql(person.data!.id, userId);
+      await seedLichessLink(userId, `e2e-gap-${TAG}-${Math.random().toString(36).slice(2, 8)}`.toLowerCase());
+      return { name, userId, personId: person.data!.id };
+    };
+    const leavers = [await linked("Ann Unlinked"), await linked("Ben Unlinked"), await linked(LONG)];
+    const cat = await linked("Cat Reconnect");
     const added = await apiJson<{ id: string; display_name: string }[]>(request, `/api/v1/divisions/${rig.divisionId}/entrants`, "POST", [
-      ...["Ann Unlinked", "Ben Unlinked", LONG].map((n) => ({
-        kind: "individual",
-        display_name: n,
-        members: [{ new_person: { full_name: n }, is_captain: false, roles: [] }],
-      })),
-      { kind: "individual", display_name: "Cat Reconnect", members: [{ person_id: catPerson.data!.id, is_captain: false, roles: [] }] },
+      ...[...leavers, cat].map((p) => ({ kind: "individual", display_name: p.name, members: [{ person_id: p.personId, is_captain: false, roles: [] }] })),
       { kind: "individual", display_name: "Board 3 (nobody yet)", members: [] },
     ]);
     expect(added.status, JSON.stringify(added.error)).toBeLessThan(300);
     expect(added.data, "anti-vacuity: five entrants were created").toHaveLength(5);
+    await withDb(async (sql) => {
+      const gone = await sql`delete from user_external_accounts where provider = 'lichess' and user_id in ${sql(leavers.map((p) => p.userId))}`;
+      expect(gone.count, "premise: three links removed").toBe(3);
+      const bare = await sql`
+        update user_external_accounts set scopes = '{}'::text[], access_token_enc = null, consented_at = null
+        where provider = 'lichess' and user_id = ${cat.userId}`;
+      expect(bare.count, "premise: Cat's link is identity-only").toBe(1);
+    });
 
     const listIn = (locale: W2Locale, items: string[]) => new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(items);
     // Alphabetical without regard to case. The empty entrant is named by its own name, in its own sentence - it is not a player.
@@ -834,11 +807,8 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
       expect(held, `${where}: anti-vacuity: at least one sentence was measured`).toBeGreaterThan(0);
     };
 
-    // The switch moment: Off is silent, Lichess warns - before anything is saved - and nothing is disabled.
-    await openFormat();
-    await page.getByTestId("division-online-play").selectOption("off");
-    await expect(gaps).toHaveCount(0);
-    await page.getByTestId("division-online-play").selectOption("lichess");
+    // The warning, and nothing disabled by it.
+    const strip = await openFormat();
     await expect(warning).toBeVisible();
     await expect(warning).toHaveText(sentence("en"));
     await expect(reconnect, "the reconnect player is a sentence of their own").toBeVisible();
@@ -848,17 +818,15 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
     await expect(warning, "Cat is not in the no-link sentence").not.toContainText("Cat Reconnect");
     await expect(warning, "the empty entrant is not counted among the players with no link").not.toContainText("Board 3");
     await expect(gaps).toHaveAttribute("role", "status");
-    const stillOff = await apiJson<{ config: { onlinePlay?: string } }>(request, `/api/v1/divisions/${rig.divisionId}`);
-    expect(stillOff.data?.config.onlinePlay, "choosing it saved nothing").toBeUndefined();
-    await expect(page.getByTestId("division-online-play")).toBeEnabled();
     const save = page.getByTestId("division-rules-format-save");
     await expect(save, "the warning does not block the save").toBeEnabled();
 
     // The save lands - 200, stored - and all three sentences are still there on the refreshed page.
+    await strip.getByTestId("division-time-control").selectOption("5+3");
     await save.click();
     await expect(page.getByTestId("division-rules-saved")).toBeVisible({ timeout: 15_000 });
-    const stored = await apiJson<{ config: { onlinePlay?: string } }>(request, `/api/v1/divisions/${rig.divisionId}`);
-    expect(stored.data?.config.onlinePlay, "the switch was saved with three unlinked, one to reconnect and one empty").toBe("lichess");
+    const stored = await apiJson<{ config: { clock?: unknown } }>(request, `/api/v1/divisions/${rig.divisionId}`);
+    expect(stored.data?.config.clock, "the save landed with three unlinked, one to reconnect and one empty").toEqual({ base: 300, increment: 3 });
     await expect(warning, "still warned after the save").toHaveText(sentence("en"));
     await expect(reconnect, "still told to reconnect after the save").toHaveText(reconnectSentence("en"));
     await expect(empty, "still told about the empty entrant after the save").toHaveText(emptySentence("en"));
@@ -906,7 +874,7 @@ test.describe("online chess: the division's camera group (Task 6's owed browser 
     await expect(gaps).toBeVisible();
     await withdraw("Cat Reconnect");
     await openFormat();
-    await expect(page.getByTestId("division-online-play"), "premise: the Online play control is still there").toBeVisible();
+    await expect(page.getByTestId("division-time-control"), "premise: the match rules are open").toBeVisible();
     await expect(gaps, "nobody left: no box").toHaveCount(0);
     expect(errors).toEqual([]);
   });

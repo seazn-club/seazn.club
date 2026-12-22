@@ -4,9 +4,9 @@ import "server-only";
 // Three gates, one module, so the doors that ask them share ONE refusal each:
 //
 //   FORMAT   `assertOnlineFormat(kinds)` — Swiss and knockout only (P16: swiss, knockout, double_elim, page_playoff, stepladder). Asked
-//            where a division turns online play on (its stored stages) and where a stage batch is written to an online division
-//            (the batch's kinds). Every kind that is not on the leaf's allowed list is refused, americano included, and so is a kind
-//            the product adds later: a new format is online-capable only when somebody lists it.
+//            where a stage batch is written to an online division (the batch's kinds). Every kind that is not on the leaf's allowed
+//            list is refused, americano included, and so is a kind the product adds later: a new format is online-capable only when
+//            somebody lists it.
 //   ROUNDS   `assertRoundsFit(rounds, row)` — the Swiss rounds the division's stages declare must fit the size's included rounds
 //            (P1, P15), while the live row is NOT frozen (a round added mid-event is free, P11). `assertDivisionRoundsFit` reads the
 //            row and the counted rounds in the caller's transaction.

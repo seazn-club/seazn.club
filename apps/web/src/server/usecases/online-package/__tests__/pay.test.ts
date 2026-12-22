@@ -56,7 +56,7 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 });
 
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
-import { OLD_RATE, gcPrice, liftEntrantLimit, pinCatalogueRate } from "./_oc-rig";
+import { OLD_RATE, gcPrice, liftEntrantLimit, pinCatalogueRate, refundThenReopen } from "./_oc-rig";
 import { sql, type Tx } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
@@ -73,7 +73,6 @@ import {
   type PackageQuote, type PayDeps, type PayInput, type PayResult,
 } from "@/server/usecases/online-package";
 import { patchDivision } from "@/server/usecases/divisions";
-import { seedBoardgameSport } from "@/server/usecases/__tests__/_external-play-seed";
 import { CAMERA_POLICY_CHANGED } from "@/server/external-play/camera-policy";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -313,26 +312,6 @@ async function seedStage(r: Rig, kind: string, config: unknown): Promise<string>
   return s!.id;
 }
 
-/** Online play switched OFF and back ON through the REAL save door (`patchDivision`, Task 6): the off refunds the paid package in
- *  full in the save's privileged epilogue, and the on writes a fresh unpaid row at P14's default (the smallest size that holds
- *  the places held). What "pay after a refund" meets. The raw-seeded division is first given a curated clock and the catalogue's
- *  boardgame rows, so the save door can parse it (the online switch demands a curated clock). */
-async function fullRefundAndReopen(r: Rig, size: OnlineSize): Promise<string> {
-  const before = await packageRow(r.packageId);
-  await seedBoardgameSport();
-  const clock = { base: 600, increment: 5 };
-  await sql`update divisions set config = ${sql.json({ variant: "classical", onlinePlay: "lichess", clock } as never)} where id = ${r.divisionId}`;
-  await patchDivision(r.auth, r.divisionId, { config: { variant: "classical", onlinePlay: "off", clock } });
-  const refunded = await packageRow(r.packageId);
-  expect(refunded.refunded_at, "premise: switching off refunded the package").not.toBeNull();
-  expect(refunded.credits_refunded + refunded.credits_forfeited, "premise: the refund returned what was paid").toBe(before.credits_paid);
-  await patchDivision(r.auth, r.divisionId, { config: { variant: "classical", onlinePlay: "lichess", clock } });
-  const [fresh] = await sql<{ id: string; size: number }[]>`
-    select id, size from division_online_packages where division_id = ${r.divisionId} and refunded_at is null`;
-  expect(fresh, "premise: switching on again wrote one unpaid row").toBeDefined();
-  expect(fresh!.size, `premise: the default size is the case's ${size}`).toBe(size);
-  return fresh!.id;
-}
 
 // ─── First payment ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -771,10 +750,10 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: upgrade, add cameras, move down", ()
     expect((err.extra as { quote: PackageQuote }).quote.refusal, "20 held, down to 16").toBe("below_held");
     expect(await packageRow(r.packageId)).toMatchObject({ size: 32, credits_refunded: 4 });
     steps += 1;
-    // Online play off (Task 6's full refund, through the real save door), then on again: a new unpaid row at the default for
-    // the 20 places held (32), paid at the full price; the refunded row is history.
+    // A refunded package beside a new unpaid one (a division switched off and on again before the type was locked): the new row is paid
+    // at the full price; the refunded row is history.
     const old = r.packageId;
-    const fresh = await fullRefundAndReopen(r, 32);
+    const fresh = await refundThenReopen(r.orgId, r.divisionId, 32);
     // Task 15: the Yes at 64 wrote the division's camera setting (Required), and the setting is the DIVISION's, so it outlives the
     // refunded package: with no answer the fresh receipt quotes the camera price. The organiser answers No on it.
     expect(await divisionPolicy(r), "the Yes at 64 wrote the setting").toBe("required");

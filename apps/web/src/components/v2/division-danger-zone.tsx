@@ -6,9 +6,10 @@
 // uses a plain danger confirm — it is reversible from competition settings.
 // A paid Online Chess package (spec 2026-11-23 §11): the delete dialog says what
 // its refund gives back, and archive — which holds the package — says how to
-// get the credits back (switch Online Chess off), off the server's own figure,
-// led by WHY it can still come back (no round has opened) and in a paragraph of
-// its own (Task 15 fix round 2, owner: read inside the refused delete's results
+// get the credits back (delete the division: now, or the archived one after its
+// 30 days, the only way once it has started), off the server's own figure, led
+// by WHY it can still come back (no round has opened) and in a paragraph of its
+// own (Task 15 fix round 2, owner: read inside the refused delete's results
 // sentence it promised a refund mid-event). A paid package a round has frozen is
 // never refunded, and both dialogs say so.
 import { useState } from "react";
@@ -78,7 +79,7 @@ export function DivisionDangerZone({
   const refund = packageRefund !== null && packageRefund.frozen !== true ? packageRefund : null;
   // Archive holds the package (§11), so wherever archive is offered and credits would come back, the organiser is told the
   // door that gives them back. Nothing to get back (every credit has expired) is nothing to say.
-  const switchOffBack = refund !== null && refund.back > 0 ? refund.back : null;
+  const archiveHolds = refund !== null && refund.back > 0 ? refund.back : null;
   const router = useRouter();
   const [dialog, setDialog] = useState<"none" | "delete" | "archive">("none");
   const [busy, setBusy] = useState(false);
@@ -219,9 +220,9 @@ export function DivisionDangerZone({
         <p>{msg(slotHeldOnArchive ? "danger.archiveBodySlotHeld" : "danger.archiveBody")}</p>
         {/* The way to get the credits back, led by why they still can (no round has opened yet): from the Archive button and
             under the refused delete's pivot alike, once. A frozen package has no way back, and says so. */}
-        {switchOffBack !== null && (
+        {archiveHolds !== null && (
           <p data-online-archive-hint className="rounded-md bg-amber-50 px-3 py-2 text-amber-700">
-            {plural("danger.archiveOnline", switchOffBack, { count: switchOffBack })}
+            {plural("danger.archiveOnline", archiveHolds, { count: archiveHolds })}
           </p>
         )}
         {frozen && <p data-online-frozen>{msg("danger.onlineFrozen")}</p>}

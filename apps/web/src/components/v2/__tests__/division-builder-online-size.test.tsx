@@ -108,13 +108,13 @@ beforeEach(() => {
 });
 
 describe("the strip's draft carries the facts the select is drawn from", () => {
-  it("no places held, the drafted Swiss rounds and stage kinds, the plan's cap and the club's balance", () => {
+  it("no places held, the drafted Swiss rounds, the plan's cap and the club's balance", () => {
     const h = mount({ onlinePackage: { ...FACTS, planCap: 64 } });
     swiss(h, 7);
     lichessOn(h);
     const pkg = rulesDraft(h).onlinePackage!;
     expect(pkg, "the draft carries a package").toBeDefined();
-    expect(pkg).toMatchObject({ held: 0, rounds: 7, stageKinds: ["swiss"], planCap: 64, balance: 11, cameras: false, buyMoreHref: FACTS.buyMoreHref, size: null });
+    expect(pkg).toMatchObject({ held: 0, rounds: 7, planCap: 64, balance: 11, cameras: false, buyMoreHref: FACTS.buyMoreHref, size: null });
   });
 
   it("without the page's package facts the draft carries none (no select), yet Create still sends the size that covers the rounds - never the server's 16 under 7 rounds", async () => {

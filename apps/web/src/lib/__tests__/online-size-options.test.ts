@@ -8,10 +8,10 @@
 // authority.
 // Anti-vacuity: every sweep reports how many cells it checked, and zero is a failure.
 import { describe, expect, it } from "vitest";
-import { ONLINE_SIZES, ONLINE_SIZES_STORED, includedRounds, packagePrice, sizeAllowedByPlan, type OnlineSize } from "@/lib/online-chess-package";
+import { ONLINE_SIZES, includedRounds, packagePrice, sizeAllowedByPlan, type OnlineSize } from "@/lib/online-chess-package";
 import { formatStagesFor } from "@/lib/division-builder/format-choice";
 import { STAGE_TEMPLATES } from "@/lib/format-templates";
-import { capacityLoweredOf, onlineSizeChoice, onlineSizeDefault, onlineSizeOptions, refundedOf, swissRoundsOf, switchOffFrozenOf, switchOffRefundOf, type OnlineSizeOption } from "@/lib/online-size-options";
+import { capacityLoweredOf, onlineSizeChoice, onlineSizeDefault, onlineSizeOptions, swissRoundsOf, type OnlineSizeOption } from "@/lib/online-size-options";
 import { refusalFor } from "@/server/usecases/online-package/quote";
 
 const reasonOf = (o: readonly OnlineSizeOption[], size: OnlineSize) => o.find((x) => x.size === size)?.disabled;
@@ -284,95 +284,5 @@ describe("capacityLoweredOf: what a save says it did to the registration capacit
     ];
     for (const r of none) expect(capacityLoweredOf(r), JSON.stringify(r)).toBeNull();
     expect(none.length).toBeGreaterThan(10);
-  });
-});
-
-describe("switchOffRefundOf: when switching Online play off refunds a paid package (T11 fix round 1, the review's gap)", () => {
-  const paid = (size: OnlineSize, camerasPaid = false, creditsPer16 = RATE) => ({ size, paid: { size, camerasPaid, creditsPer16 }, frozen: false });
-  const unpaid = (size: OnlineSize) => ({ size, paid: null, frozen: false });
-  const frozen = (size: OnlineSize) => ({ size, paid: { size, camerasPaid: false, creditsPer16: RATE }, frozen: true });
-
-  it("a division that plays online, switched off, holding a PAID unfrozen package: the refund, naming the size and what was paid (the typed price at the package's own rate, camera included)", () => {
-    expect(switchOffRefundOf({ storedOnline: true, onlinePlay: "off", stored: paid(64) })).toEqual({ size: 64, price: 8 });
-    expect(switchOffRefundOf({ storedOnline: true, onlinePlay: "off", stored: paid(64, true) })).toEqual({ size: 64, price: 16 });
-    // a package bought at the old rate gives back what it paid, not today's price
-    expect(switchOffRefundOf({ storedOnline: true, onlinePlay: "off", stored: paid(64, false, 1) })).toEqual({ size: 64, price: 4 });
-    expect(switchOffRefundOf({ storedOnline: true, onlinePlay: "off", stored: paid(64, true, 1) })).toEqual({ size: 64, price: 8 });
-  });
-
-  it("every other case asks nothing (the empty cases first): unpaid, frozen, no package, still online, was never online", () => {
-    const cases: [string, Parameters<typeof switchOffRefundOf>[0]][] = [
-      ["unpaid", { storedOnline: true, onlinePlay: "off", stored: unpaid(32) }],
-      ["frozen: the server's call, nothing is refunded", { storedOnline: true, onlinePlay: "off", stored: frozen(32) }],
-      ["no live package row", { storedOnline: true, onlinePlay: "off", stored: null }],
-      ["still online", { storedOnline: true, onlinePlay: "lichess", stored: paid(32) }],
-      ["was not online (a stale row)", { storedOnline: false, onlinePlay: "off", stored: paid(32) }],
-    ];
-    for (const [label, a] of cases) expect(switchOffRefundOf(a), label).toBeNull();
-    expect(cases.length, "anti-vacuity").toBe(5);
-  });
-
-  it("every size a package can hold (256 included: bought while it was on sale), paid, names its own size and its typed price", () => {
-    const TYPED: Record<number, number> = { 16: 2, 32: 4, 64: 8, 128: 16, 256: 32 };
-    let checked = 0;
-    for (const size of ONLINE_SIZES_STORED) {
-      expect(switchOffRefundOf({ storedOnline: true, onlinePlay: "off", stored: paid(size) })).toEqual({ size, price: TYPED[size] });
-      checked += 1;
-    }
-    expect(checked).toBe(5);
-  });
-});
-
-describe("switchOffFrozenOf: switching Online play off a package whose round 1 has opened says the event is running and nothing comes back (spec 8.7, owner ruling 6)", () => {
-  const frozenPaid = { size: 32 as const, paid: { size: 32 as const, camerasPaid: false, creditsPer16: RATE }, frozen: true };
-  const frozenUnpaid = { size: 64 as const, paid: null, frozen: true }; // grandfathered: round 1 opened before the credits wave
-  it("is true for a frozen package, paid or not, on a division that plays online and is being switched off", () => {
-    expect(switchOffFrozenOf({ storedOnline: true, onlinePlay: "off", stored: frozenPaid })).toBe(true);
-    expect(switchOffFrozenOf({ storedOnline: true, onlinePlay: "off", stored: frozenUnpaid })).toBe(true);
-  });
-  it("is false for everything else (the empty cases): unfrozen paid or unpaid, no row, still online, never online", () => {
-    const cases: [string, Parameters<typeof switchOffFrozenOf>[0]][] = [
-      ["unpaid, unfrozen", { storedOnline: true, onlinePlay: "off", stored: { size: 16, paid: null, frozen: false } }],
-      ["paid, unfrozen (the refund's own question)", { storedOnline: true, onlinePlay: "off", stored: { size: 16, paid: { size: 16, camerasPaid: false, creditsPer16: RATE }, frozen: false } }],
-      ["no live row", { storedOnline: true, onlinePlay: "off", stored: null }],
-      ["frozen but staying online (the ordinary rules save)", { storedOnline: true, onlinePlay: "lichess", stored: frozenPaid }],
-      ["frozen row of a division that was not online (a stale row)", { storedOnline: false, onlinePlay: "off", stored: frozenPaid }],
-    ];
-    for (const [label, a] of cases) expect(switchOffFrozenOf(a), label).toBe(false);
-    expect(cases.length, "anti-vacuity").toBe(5);
-  });
-  it("is never true together with the refund question: a package is asked about ONE of them (sweep over the paid x frozen table)", () => {
-    let checked = 0;
-    for (const paid of [null, { size: 32 as const, camerasPaid: false }]) {
-      for (const frozen of [false, true]) {
-        const a = { storedOnline: true, onlinePlay: "off" as const, stored: { size: 32 as const, paid: paid === null ? null : { size: paid.size, camerasPaid: paid.camerasPaid, creditsPer16: RATE }, frozen } };
-        expect(switchOffFrozenOf(a) && switchOffRefundOf(a) !== null, `paid=${paid !== null} frozen=${frozen}`).toBe(false);
-        checked += 1;
-      }
-    }
-    expect(checked).toBe(4);
-  });
-});
-
-describe("refundedOf: what a save says its switch-off refund gave back and gave up (PATCH /divisions `online.refunded`)", () => {
-  it("returned is every bucket that got credits back; forfeited is what had expired (never added into returned)", () => {
-    expect(refundedOf({ online: { capacityLoweredTo: null, refunded: { pack: 3, pass: 2, monthly: 1, forfeited: 2, passEnded: 1 } } })).toEqual({ returned: 6, forfeited: 2 });
-    expect(refundedOf({ online: { refunded: { pack: 0, pass: 0, monthly: 5, forfeited: 0, passEnded: 0 } } })).toEqual({ returned: 5, forfeited: 0 });
-    expect(refundedOf({ online: { refunded: { pack: 2, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } })).toEqual({ returned: 2, forfeited: 0 });
-    expect(refundedOf({ online: { refunded: { pack: 0, pass: 0, monthly: 0, forfeited: 3, passEnded: 0 } } }), "only forfeited: still worth saying").toEqual({ returned: 0, forfeited: 3 });
-  });
-
-  it("nothing to say: no field, null, all zeros (an unpaid or frozen switch-off), or a malformed answer", () => {
-    const quiet: unknown[] = [
-      undefined, null, {}, { online: null }, { online: {} }, { online: { refunded: null } },
-      { online: { refunded: { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
-      { online: { refunded: { pack: -1, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
-      { online: { refunded: { pack: 1.5, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
-      { online: { refunded: { pack: "3", pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
-      { online: { refunded: { pack: 1 } } },
-      { online: { refunded: { pack: 2, pass: -1, monthly: 0, forfeited: 0 } } },
-    ];
-    for (const saved of quiet) expect(refundedOf(saved), JSON.stringify(saved)).toBeNull();
-    expect(quiet.length, "anti-vacuity").toBe(12);
   });
 });

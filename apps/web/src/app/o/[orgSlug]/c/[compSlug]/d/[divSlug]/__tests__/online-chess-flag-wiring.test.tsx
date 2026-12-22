@@ -88,9 +88,9 @@ vi.mock("@/lib/entitlements", () => ({
   orgPlanKey: vi.fn(async () => "community"),
 }));
 // The page's size-and-price read (Online Chess credits, Task 11) is proved by `online-package-wiring.test.tsx`; this file's subject is the
-// online-switch warning, so the read is doubled at its boundary (it answers, logs nothing) instead of failing on the entitlements mock.
+// link warning, so the read is doubled at its boundary (it answers, logs nothing) instead of failing on the entitlements mock.
 vi.mock("@/server/usecases/online-package", () => ({
-  onlinePackageView: vi.fn(async () => ({ planCap: 16, held: 0, rounds: 0, cameras: false, balance: 0, stored: null, stageKinds: [] })),
+  onlinePackageView: vi.fn(async () => ({ planCap: 16, held: 0, rounds: 0, cameras: false, balance: 0, stored: null })),
 }));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: vi.fn(async () => "gbp") }));
 vi.mock("@/server/usecases/teams", () => ({ listEntrantLogoUrls: vi.fn(async () => ({})) }));
@@ -422,12 +422,11 @@ describe("division page: the online-chess flag's answer reaches the islands", ()
 
 });
 
-// The online-switch warning (owner ruling 2026-10-25: switching to online with players who cannot be paired WARNS, never
-// blocks). The island's own suite (division-settings-online-link-gaps.test.tsx) proves what it prints from a summary; the
-// use-case's (lichess-link-gaps.test.ts) proves the two lists against a real database. This one proves the JOIN between them
-// - the page reads the lists for THIS division as THIS organiser, summarises BOTH, and hands them to the island that renders
-// the Online play select, and only there - which neither end can see on its own (a fixture on both ends proves the fixture).
-// Match Day C2: that island is now the Division rules strip on the Fixtures tab (it was Settings' Match rules block).
+// The link warning (owner ruling 2026-10-25: players who cannot be paired online WARN, they never block). The island's own suite
+// (division-settings-online-link-gaps.test.tsx) proves what it prints from a summary; the use-case's (lichess-link-gaps.test.ts)
+// proves the lists against a real database. This one proves the JOIN between them - the page reads the lists for THIS online
+// division as THIS organiser, summarises them, and hands them to the Division rules strip on the Fixtures tab, and only there -
+// which neither end can see on its own (a fixture on both ends proves the fixture).
 describe("division page: the link-gap summary reaches the Division rules strip", () => {
   type List = { count: number; names: string[] };
   const settingsProps = async () => {
@@ -439,6 +438,9 @@ describe("division page: the link-gap summary reaches the Division rules strip",
   };
   const person = (n: number, prefix = "Player") => ({ kind: "person", id: `p${n}`, name: `${prefix} ${n}` });
   const NONE: List = { count: 0, names: [] };
+  beforeEach(() => {
+    division.onlinePlay = "lichess";
+  });
 
   it("empty case first: offered, nobody short -> zero summaries (so the island prints nothing), read for this division", async () => {
     flagIs(FLAG_STATES[0]!);
@@ -490,20 +492,12 @@ describe("division page: the link-gap summary reaches the Division rules strip",
     });
   });
 
-  it("read whether or not the division is online yet - the switch moment is exactly when it is not", async () => {
-    let checked = 0;
-    for (const online of ["off", "lichess"] as const) {
-      division.onlinePlay = online;
-      unlinked.read.mockReset().mockResolvedValue({ ...NO_GAPS, unlinked: [person(1)] });
-      flagIs(FLAG_STATES[0]!);
-      expect((await settingsProps()).lichessGaps, `online play ${online}`).toEqual({
-        unlinked: { count: 1, names: ["Player 1"] },
-        reconnect: NONE,
-        empty: NONE,
-      });
-      checked++;
-    }
-    expect(checked).toBe(2);
+  it("read for an online division only: an over-the-board one is handed no summary, and the lists are never read", async () => {
+    division.onlinePlay = "off";
+    flagIs(FLAG_STATES[0]!);
+    unlinked.read.mockResolvedValue({ ...NO_GAPS, unlinked: [person(1)] });
+    expect((await settingsProps()).lichessGaps).toBeUndefined();
+    expect(unlinked.read).not.toHaveBeenCalled();
   });
 
   it("not offered (flag off, PostHog down), not chess, or not the Fixtures tab: no summary, and the lists are never read", async () => {
@@ -530,7 +524,7 @@ describe("division page: the link-gap summary reaches the Division rules strip",
     flagIs(FLAG_STATES[0]!);
     unlinked.read.mockClear();
     await renderPage("settings");
-    expect(unlinked.read, "Settings: the Online play select is no longer there").not.toHaveBeenCalled();
+    expect(unlinked.read, "Settings: the strip is not there").not.toHaveBeenCalled();
     checked++;
     expect(checked).toBe(5);
   });
@@ -551,7 +545,7 @@ describe("division page: the link-gap summary reaches the Division rules strip",
     const [context, message] = errorLog.mock.calls[0] as unknown as [{ err: unknown; divisionId: string }, string];
     expect(context.err).toBe(boom);
     expect(context.divisionId).toBe("div-1");
-    expect(message).toMatch(/online-switch warning/);
+    expect(message).toMatch(/online link warning/);
     expect(message, "a log line, never copy: English").toMatch(/^[\x20-\x7e]+$/);
   });
 
@@ -565,13 +559,13 @@ describe("division page: the link-gap summary reaches the Division rules strip",
     expect(errorLog).not.toHaveBeenCalled();
   });
 
-  it("a viewer (not an editor) reads nothing: the strip is read-only for them, with no Online play select and no warning", async () => {
+  it("a viewer (not an editor) reads nothing: the strip is read-only for them, with no warning", async () => {
     pageAuth.requireDivisionPage.mockResolvedValue({ ...PAGE, canEdit: false });
     flagIs(FLAG_STATES[0]!);
 
     const strip = await settingsProps();
     expect((strip as { canEdit?: unknown }).canEdit, "read-only").toBe(false);
-    expect((strip as { onlineChessOffered?: unknown }).onlineChessOffered, "no select to offer").toBe(false);
+    expect((strip as { onlineChessOffered?: unknown }).onlineChessOffered, "nothing of online chess is offered").toBe(false);
     expect(strip.lichessGaps).toBeUndefined();
     expect(unlinked.read).not.toHaveBeenCalled();
     expect(flags.isServerFeatureEnabled, "no flag asked for a reader").not.toHaveBeenCalled();

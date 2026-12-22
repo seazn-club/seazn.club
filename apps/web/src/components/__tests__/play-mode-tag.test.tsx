@@ -52,7 +52,7 @@ describe("PlayModeTag", () => {
 });
 
 describe("the tag's words", () => {
-  // en from the approved spec; es, fr and nl from the words `divset.onlinePlay.off` and `.label` already use.
+  // en from the approved spec; es, fr and nl typed here.
   const WORDS: Record<(typeof LOCALES)[number], [online: string, overTheBoard: string]> = {
     en: ["Online", "Over the board"],
     es: ["En línea", "Presencial"],

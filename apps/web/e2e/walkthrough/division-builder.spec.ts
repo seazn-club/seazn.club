@@ -884,7 +884,7 @@ test("chess: online play is asked first, Lichess is refused without one of its e
 
   await next(page);
   await onStep(page, "review");
-  await expect(reviewRow(page, "rules")).toContainText(L["divset.onlinePlay.lichess"]!);
+  await expect(reviewRow(page, "rules")).toContainText(fill("divBuilder.review.lichess", { control: picked.key }));
   await expect(reviewRow(page, "rules")).toContainText(fill("divBuilder.review.camera", { policy: L["divset.camera.required"]! }));
   await page.getByTestId("division-builder-create").click();
   const slug = await landed(page);

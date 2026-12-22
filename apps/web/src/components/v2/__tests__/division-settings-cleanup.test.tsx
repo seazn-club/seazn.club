@@ -5,8 +5,8 @@
 //
 // What this file pins on the Settings tab itself, for EVERY sport in the registry (counted; zero swept is a failure):
 //   - no Match rules, Standings points, Advanced overrides (JSON), entrant-kind control or Format group is rendered, in any state;
-//   - the pointer that replaced the rules names ONLINE PLAY only where the division's sport offers it (the strip draws that
-//     control for a chess division in a club offered online chess - `onlinePlayShown`), in all four locales.
+//   - the pointer that replaced the rules names the ONLINE CHESS size only for the divisions that have one there (an online chess
+//     division in a club offered online chess), in all four locales.
 // The static render cannot open a collapsed Group, so the tree is read through the hook harness, which walks a Group's children.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps, ReactElement } from "react";
@@ -42,15 +42,20 @@ const LOCALES: [string, Record<string, string>][] = [
   ["nl", nlUi as Record<string, string>],
 ];
 
-function props(over: Partial<ComponentProps<typeof DivisionSettings>> & { sportKey?: string } = {}): ComponentProps<typeof DivisionSettings> {
-  const { sportKey = "football", ...rest } = over;
+/** The product's name in each locale (spec 2026-11-23 §10.3), typed here. */
+const GAME: Record<string, string> = { en: "Online Chess", es: "Ajedrez en línea", fr: "Échecs en ligne", nl: "Online schaken" };
+
+function props(
+  over: Partial<ComponentProps<typeof DivisionSettings>> & { sportKey?: string; config?: Record<string, unknown> } = {},
+): ComponentProps<typeof DivisionSettings> {
+  const { sportKey = "football", config = {}, ...rest } = over;
   return {
     division: {
       id: "d1",
       name: "Open",
       sport_key: sportKey,
       variant_key: "standard",
-      config: {},
+      config,
       logo_url: null,
       logo_storage_path: null,
     },
@@ -137,39 +142,44 @@ describe("Settings has no rules, points, JSON overrides or entrant kinds - every
   });
 });
 
-describe("the pointer to Division rules names online play only where the division's sport offers it", () => {
+describe("the pointer to Division rules names the Online Chess size only for a division that has one", () => {
   const rulesMovedText = (tree: ReactElement[]): string => {
     const el = tree.find((e) => propsOf(e)["data-testid"] === "division-rules-moved");
     expect(el, "premise: the pointer is on the page").toBeDefined();
     return textOf(el!);
   };
 
-  it("football (and every sport but chess): the pointer does not say online play; chess in a club offered online chess: it does", () => {
+  /** Every sport, the club offered online chess or not, the division stored online or over the board. */
+  const cells = builtinModules.flatMap((m) =>
+    [true, false].flatMap((offered) => [true, false].map((online) => ({ m, offered, online, config: online ? { onlinePlay: "lichess" } : {} }))),
+  );
+
+  it("an online chess division in a club offered online chess: it does; over the board, another sport, or a club not offered it: it does not", () => {
     let checked = 0;
-    for (const m of builtinModules) {
-      for (const offered of [true, false]) {
-        const text = rulesMovedText(renderIsland(DivisionSettings, props({ sportKey: m.key, onlineChessOffered: offered })).tree());
-        const named = text.toLowerCase().includes(EN["divset.onlinePlay.label"]!.toLowerCase());
-        // The expected answer is the strip's own predicate (one authority), which this suite also pins to the sport registry below.
-        expect(named, `${m.key} offered=${offered}`).toBe(m.key === CHESS_SPORT_KEY && offered);
-        expect(text, `${m.key} offered=${offered}: still links to the strip`).toContain(EN["divset.rulesMovedLink"]);
-        checked++;
-      }
+    let named = 0;
+    for (const { m, offered, online, config } of cells) {
+      const text = rulesMovedText(renderIsland(DivisionSettings, props({ sportKey: m.key, config, onlineChessOffered: offered })).tree());
+      const where = `${m.key} offered=${offered} online=${online}`;
+      const want = m.key === CHESS_SPORT_KEY && offered && online;
+      expect(text.includes(GAME.en!), where).toBe(want);
+      expect(text, `${where}: still links to the strip`).toContain(EN["divset.rulesMovedLink"]);
+      if (want) named++;
+      checked++;
     }
-    expect(checked).toBe(builtinModules.length * 2);
+    expect(checked).toBe(builtinModules.length * 4);
+    expect(named, "premise: exactly one case names it").toBe(1);
   });
 
-  it("the pointer names online play exactly when the Division rules strip draws the Online play control - read off both rendered surfaces (counted)", () => {
-    const stripDrawsOnline = (sportKey: string, offered: boolean): boolean => {
-      const m = builtinModules.find((x) => x.key === sportKey)!;
+  it("the pointer names the size exactly when the Division rules strip draws it - read off both rendered surfaces (counted)", () => {
+    const stripDrawsSize = (m: (typeof builtinModules)[number], offered: boolean, config: Record<string, unknown>): boolean => {
       const markup = renderToStaticMarkup(
         <DictProvider dict={enUi as Dict} locale="en">
           <DivisionRulesStrip
             viewerPlan="pro"
             divisionId="d1"
-            sportKey={sportKey}
+            sportKey={m.key}
             variantKey={Object.keys(m.variants)[0] ?? null}
-            divisionConfig={{}}
+            divisionConfig={config}
             divisionTiebreakers={null}
             tableKinds={["league"]}
             canEdit
@@ -177,25 +187,27 @@ describe("the pointer to Division rules names online play only where the divisio
             variants={[]}
             lockedFields={[]}
             onlineChessOffered={offered}
+            onlinePackage={{
+              planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: 2, balance: 0, buyMoreHref: "/x",
+              stored: { size: 16, paid: null, frozen: false }, receipt: null, buy: { orgId: "org1", currency: "gbp" },
+            }}
             initialOpen={["format"]}
           />
         </DictProvider>,
       );
-      return markup.includes('data-testid="division-online-play"');
+      return markup.includes('data-testid="online-size-select"');
     };
     let checked = 0;
     let drawn = 0;
-    for (const m of builtinModules) {
-      for (const offered of [true, false]) {
-        const strip = stripDrawsOnline(m.key, offered);
-        const pointer = rulesMovedText(renderIsland(DivisionSettings, props({ sportKey: m.key, onlineChessOffered: offered })).tree());
-        expect(pointer.toLowerCase().includes(EN["divset.onlinePlay.label"]!.toLowerCase()), `${m.key} offered=${offered}: pointer vs strip`).toBe(strip);
-        if (strip) drawn++;
-        checked++;
-      }
+    for (const { m, offered, online, config } of cells) {
+      const strip = stripDrawsSize(m, offered, config);
+      const pointer = rulesMovedText(renderIsland(DivisionSettings, props({ sportKey: m.key, config, onlineChessOffered: offered })).tree());
+      expect(pointer.includes(GAME.en!), `${m.key} offered=${offered} online=${online}: pointer vs strip`).toBe(strip);
+      if (strip) drawn++;
+      checked++;
     }
-    expect(checked).toBe(builtinModules.length * 2);
-    expect(drawn, "premise: the strip draws the control for exactly one case").toBe(1);
+    expect(checked).toBe(builtinModules.length * 4);
+    expect(drawn, "premise: the strip draws the size for exactly one case").toBe(1);
   });
 
   it("onlinePlayShown is true for exactly chess while the club is offered it, over the whole registry (counted)", () => {
@@ -210,18 +222,18 @@ describe("the pointer to Division rules names online play only where the divisio
       }
     }
     expect(checked).toBe(builtinModules.length * 2);
-    expect(shown, "premise: exactly one sport shows online play, once").toBe(1);
+    expect(shown, "premise: exactly one sport can play online").toBe(1);
   });
 
-  it("both sentences exist in every locale, in the locale's own words; only the online one names online play (counted)", () => {
+  it("both sentences exist in every locale, in the locale's own words; only the online one names Online Chess (counted)", () => {
     let checked = 0;
     for (const [loc, dict] of LOCALES) {
       const plain = dict["divset.rulesMoved"];
       const online = dict["divset.rulesMovedOnline"];
       expect(typeof plain === "string" && plain.length > 0, `${loc}: plain sentence`).toBe(true);
       expect(typeof online === "string" && online.length > 0, `${loc}: online sentence`).toBe(true);
-      const word = dict["divset.onlinePlay.label"]!.toLowerCase();
-      expect(online!.toLowerCase(), `${loc}: names online play`).toContain(word);
+      const word = GAME[loc]!.toLowerCase();
+      expect(online!.toLowerCase(), `${loc}: names Online Chess`).toContain(word);
       expect(plain!.toLowerCase(), `${loc}: plain does not`).not.toContain(word);
       expect(plain, `${loc}: the two differ`).not.toBe(online);
       if (loc !== "en") {

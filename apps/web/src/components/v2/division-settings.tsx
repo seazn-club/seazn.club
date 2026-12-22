@@ -17,7 +17,7 @@ import { settingsSaveErrorText } from "@/lib/config-issue-copy";
 import { divisionNameTaken } from "@/components/v2/division-name-taken";
 import { fileToWebp, putLogo } from "@/lib/division-logo-upload";
 import { divisionAccent, monogram } from "@/lib/division-hue";
-import { ONLINE_CHESS_DISABLED_CODE, onlinePlayShown } from "@/lib/online-chess";
+import { onlinePlayShown } from "@/lib/online-chess";
 import { CAMERA_POLICIES, type CameraPolicy } from "@/lib/camera-policy";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -156,7 +156,7 @@ export function DivisionSettings({
   showSeeds: boolean;
   viewerPlan: ViewerPlan;
   /** T20: the club is offered online chess (the PostHog flag `online-chess`, asked by the page). Off ⇒ the camera control
-   *  is not rendered at all (the Online play select itself is in the Division rules strip, Match Day C2). */
+   *  is not rendered at all, and neither is it on a division that plays over the board. */
   onlineChessOffered: boolean;
 }) {
   const msg = useMsg();
@@ -169,15 +169,15 @@ export function DivisionSettings({
   // T6 camera policy. The control shows the EFFECTIVE value (own, else the
   // competition's, else off); `ownCamera === null` is surfaced as inherited
   // rather than collapsed into "off" — the server keeps that distinction.
-  // Online play gates the control on its SAVED value: the camera has its own
-  // Save, so an unsaved choice in the Division rules card must not unlock it.
   // M-4: the select carries "use the competition setting" as its own choice,
   // so a pinned division can go back to inheriting (saved as null).
   const ownCamera: CameraPolicy | null = division.camera_policy ?? null;
   const inheritedCamera: CameraPolicy = division.inherited_camera_policy ?? "off";
   const storedCameraChoice = cameraChoiceOf(ownCamera);
   const cameraOptions = cameraSelectOptions(msg);
-  const onlinePlaySaved = cfg.onlinePlay === "lichess";
+  // An online chess division (its type is fixed at creation), where the club is offered Online Chess: only then does this tab
+  // speak of online play - the camera control, and the pointer to the size on the Fixtures tab.
+  const online = onlinePlayShown(division.sport_key, onlineChessOffered) && cfg.onlinePlay === "lichess";
   const [cameraChoice, setCameraChoice] = useState<CameraChoice>(storedCameraChoice);
   const cameraHint = cameraInheritHint(cameraChoice, storedCameraChoice, inheritedCamera, msg);
   // Same derive-from-props resync as the config block above: a saved change
@@ -255,10 +255,6 @@ export function DivisionSettings({
         // the same in every locale; only the sentence around them is ours.
         const controls = Array.isArray(err.extra.controls) ? err.extra.controls.map(String).join(", ") : "";
         setError(msg("divset.err.timeControlUnsupported", { controls }));
-      } else if (err instanceof ApiV1Error && err.code === ONLINE_CHESS_DISABLED_CODE) {
-        // T20 (fix round 1, m6): turning online play on while the club is not offered online chess — a save racing a
-        // flag change, a kept answer gone stale, PostHog down. Server English otherwise: localise the code.
-        setError(msg("divset.err.onlineChessDisabled"));
       } else {
         // A refused save names its problem (CONFIG_INVALID `issues`) in the reader's language where this app owns it.
         setError(settingsSaveErrorText(err, msg, msg("divset.failed")));
@@ -471,7 +467,7 @@ export function DivisionSettings({
       {/* FMT5: the format, with the match rules, points and tie-breaks (Match Day C2), is set on the Fixtures tab's
           Division rules card; Settings keeps one line pointing there. */}
       <p className="card min-w-0 px-4 py-3 text-xs text-slate-600" data-testid="division-rules-moved">
-        {msg(onlinePlayShown(division.sport_key, onlineChessOffered) ? "divset.rulesMovedOnline" : "divset.rulesMoved")}{" "}
+        {msg(online ? "divset.rulesMovedOnline" : "divset.rulesMoved")}{" "}
         <Link href={fixturesHref} className="inline-flex min-h-11 items-center font-semibold text-purple-700 underline underline-offset-2 md:min-h-0">
           {msg("divset.rulesMovedLink")}
         </Link>
@@ -479,15 +475,15 @@ export function DivisionSettings({
 
       {/* T6 — its own group, OUTSIDE the format lock: the camera requirement
           is edited mostly on divisions that already have fixtures, where the
-          format is read-only. T20: only while the club is offered online chess. */}
-      {division.sport_key === "boardgame" && onlineChessOffered && (
+          format is read-only. T20: only while the club is offered online chess, and only for a division that plays online. */}
+      {online && (
         <SettingsGroup
           title={msg("divset.camera.label")}
           summary={cameraSummary(storedCameraChoice, inheritedCamera, msg)}
         >
           <select
             aria-label={msg("divset.camera.label")}
-            disabled={!canEdit || !onlinePlaySaved}
+            disabled={!canEdit}
             value={cameraChoice}
             onChange={(e) => setCameraChoice(e.target.value as CameraChoice)}
             className="input w-full"
@@ -499,15 +495,6 @@ export function DivisionSettings({
               </option>
             ))}
           </select>
-          {!onlinePlaySaved && (
-            // Online play is set on the Fixtures tab's Division rules strip now (Match Day C2; fix round 1, M3): say where.
-            <p data-testid="division-camera-needs-online" className="text-[11px] text-slate-500">
-              {msg("divset.camera.needsOnlinePlay")}{" "}
-              <Link href={fixturesHref} className="font-semibold text-purple-700 underline underline-offset-2" data-testid="division-camera-online-link">
-                {msg("divset.rulesMovedLink")}
-              </Link>
-            </p>
-          )}
           {cameraHint && (
             <p data-testid="division-camera-inherited" className="text-[11px] text-slate-500">
               {cameraHint}
@@ -523,7 +510,7 @@ export function DivisionSettings({
           {canEdit && (
             <button
               type="button"
-              disabled={busy || !onlinePlaySaved || cameraChoice === storedCameraChoice}
+              disabled={busy || cameraChoice === storedCameraChoice}
               onClick={saveCameraPolicy}
               className="btn btn-primary text-xs"
               data-testid="division-camera-save"

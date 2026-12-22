@@ -271,8 +271,7 @@ export async function createDivision(
         );
     onlineSize = await decideOnlineSize(tx, {
       divisionId: created.id,
-      onlineBefore: false,
-      onlineAfter: divisionPlaysOnline(created),
+      online: divisionPlaysOnline(created),
       requested: input.online_size,
       planCap: onlinePlanCap,
     });
@@ -280,7 +279,7 @@ export async function createDivision(
   }, {
     // Review m1: SHARED, held to the commit, so a competition delete (EXCLUSIVE, its prelude's first statement) never misses a
     // division created behind its read of the list: this create commits before that read, or waits and meets no competition.
-    // Every create, online or not: an over-the-board division can be switched on and paid before the delete's cascade.
+    // Every create takes it, online or not, so the delete's list is every division the cascade will take.
     privilegedPrelude: async (ptx) => {
       await lockCompetitionDivisions(ptx, competitionId, "shared");
     },

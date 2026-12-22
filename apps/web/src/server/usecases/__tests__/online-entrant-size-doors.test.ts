@@ -272,16 +272,14 @@ const DRIVERS: Record<string, Driver> = {
     return checks + 4;
   },
 
-  // The online switch: turning online play on is judged against the size chosen with it (Task 6's assertSizeFits).
-  online_switch: async () => {
-    const r = await sizeRig({ size: null });
+  // The size save: another size chosen in the division's rules is judged against the places held (assertSizeFits).
+  size_save: async () => {
+    const r = await sizeRig({ size: 32 });
     await fillEntrants(r.division.id, 20);
-    const config = { variant: "classical", clock: { base: 600, increment: 5 }, onlinePlay: "lichess" };
-    expect(await outcomeOf(() => patchDivision(r.auth, r.division.id, { config, online_size: 16 } as never)), "20 held, size 16").toEqual(sizeFull(16));
-    const [still] = await sql<{ online: string | null }[]>`select config->>'onlinePlay' as online from divisions where id = ${r.division.id}`;
-    expect(still!.online, "still over the board: nothing written").toBeNull();
-    expect(await outcomeOf(() => patchDivision(r.auth, r.division.id, { config, online_size: 32 } as never)), "20 held, size 32").toMatchObject(OK);
-    expect(await r.sizeNow(), "the package opened at the size chosen").toBe(32);
+    expect(await outcomeOf(() => patchDivision(r.auth, r.division.id, { online_size: 16 } as never)), "20 held, size 16").toEqual(sizeFull(16));
+    expect(await r.sizeNow(), "nothing written: still 32").toBe(32);
+    expect(await outcomeOf(() => patchDivision(r.auth, r.division.id, { online_size: 64 } as never)), "20 held, size 64").toMatchObject(OK);
+    expect(await r.sizeNow(), "the package is at the size chosen").toBe(64);
     return 4;
   },
 
@@ -353,9 +351,9 @@ async function pendingSignUps(r: SizeRig, n: number): Promise<string[]> {
 describe.skipIf(!HAS_DB)("the door sweep: every door of ONLINE_SIZE_DOORS reads the size", () => {
   it("anti-vacuity: the list is the ten doors of spec §7.6 and each has a driver, and no driver is for a door off the list", () => {
     // The ten doors, typed from the spec (§7.6: add and Reinstate, sign-up, promote / confirm / waive, the automatic promotions, the
-    // online switch, the registration capacity and the places-left read).
+    // size save, the registration capacity and the places-left read).
     expect([...ONLINE_SIZE_DOORS].sort()).toEqual(
-      ["add_entrants", "auto_promotion", "capacity_save", "confirm", "online_switch", "places_left", "promote", "reinstate", "sign_up", "waive"].sort(),
+      ["add_entrants", "auto_promotion", "capacity_save", "confirm", "places_left", "promote", "reinstate", "sign_up", "size_save", "waive"].sort(),
     );
     expect(ONLINE_SIZE_DOORS.length).toBeGreaterThan(0);
     expect(Object.keys(DRIVERS).sort(), "one driver per door").toEqual([...ONLINE_SIZE_DOORS].sort());

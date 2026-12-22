@@ -244,10 +244,9 @@ describe("division page: the Match Day entry card", () => {
   });
 
   it("every other cell renders no card - and the card's own parts never ask the flag where an earlier, cheaper part already said no", async () => {
-    // Match Day C2 moved the Online play select into the Division rules strip on this very tab, so an organiser who can act on a
-    // chess division's fixtures tab is asked the flag ONCE for the strip, whatever the card's own parts said (an over-the-board division
-    // is exactly the one that needs the select to switch online). The count is therefore per cell, exact: 0 where nothing reads the
-    // answer (a viewer gets a read-only strip; another sport has no select; the other tabs mount no strip) and 1 where only the strip
+    // The Division rules strip is on this very tab, so an organiser who can act on a chess division's fixtures tab is asked the
+    // flag ONCE for the strip, whatever the card's own parts said. The count is therefore per cell, exact: 0 where nothing reads the
+    // answer (a viewer gets a read-only strip; another sport has no online settings; the other tabs mount no strip) and 1 where only the strip
     // does. Never 2: the card's predicate and the strip share the page's one answer (the test below pins that for the card-offered cell).
     const cells: [string, () => void, string, number][] = [
       ["a viewer", () => pageAuth.requireDivisionPage.mockResolvedValue({ ...PAGE, canEdit: false }), "fixtures", 0],

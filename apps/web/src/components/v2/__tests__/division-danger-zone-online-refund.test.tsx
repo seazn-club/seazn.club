@@ -4,8 +4,8 @@
 //     SERVER read (`divisionPackageRefund`, the refund's own split), never one the client works out. Only when the delete would
 //     take the package: a started division's delete is refused, so the dialog must not promise its refund.
 //   - Archive does NOT refund (archive holds the package). Once a division has started, delete is refused and pivots to archive —
-//     so the archive dialog sends the organiser to switch Online Chess off, which is the door that gives the credits back
-//     (danger-zone-refund.test.ts drives that door). Fix round 2 (owner): that money line LEADS WITH ITS REASON (no round has
+//     so the archive dialog says what does give the credits back: deleting the division, which an archived one can be after
+//     30 days (danger-zone-refund.test.ts drives that sequence). Fix round 2 (owner): that money line LEADS WITH ITS REASON (no round has
 //     opened yet) and is its own paragraph, apart from the refused delete's sentence about results, so it does not read as a
 //     refund promised in the middle of an event.
 //   - A paid package a round has FROZEN is never refunded (P7): both dialogs say so, in one sentence of its own (fix round 2).
@@ -137,7 +137,7 @@ describe("the delete dialog says what a paid Online Chess package gives back", (
   });
 });
 
-describe("archive keeps the package: the copy sends the organiser to switch Online Chess off", () => {
+describe("archive keeps the package: the copy says deleting the division is what returns the credits", () => {
   it("the archive dialog says archiving does not refund, and how to get the credits back", () => {
     const h = mount({ back: 8, forfeited: 0, onDelete: true });
     expect(archiveBody(h)).toContain(en["danger.archiveBody"]);
@@ -194,26 +194,28 @@ describe("a paid package a round has frozen is never refunded, and the dialogs s
   });
 });
 
-describe("the way out the copy names is the screen's own words, in every locale", () => {
-  // The archive copy names where the switch is: the Fixtures tab, its Division rules, the Online Chess control. A rename of any
-  // of the three must move this copy with it, so each locale's sentence is checked against that locale's own labels.
-  it("each locale's switch-off copy names its Fixtures tab, Division rules and Online Chess labels", () => {
+describe("the money lines name the product, in every locale", () => {
+  /** The product's name in each locale (spec 2026-11-23 §10.3), typed here. */
+  const GAME: Record<string, string> = { en: "Online Chess", es: "Ajedrez en línea", fr: "Échecs en ligne", nl: "Online schaken" };
+  /** The days an archived division waits before it can be deleted (`PURGE_COOL_OFF_DAYS`, divisions/lifecycle.ts), said in the sentence. */
+  const PURGE_DAYS = "30";
+  it("each locale's archive copy names Online Chess, the count and the wait; the frozen line names Online Chess and no count", () => {
     const LOCALES = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl } as Record<string, Record<string, string>>;
     let checked = 0;
     for (const [locale, dict] of Object.entries(LOCALES)) {
-      const labels = [dict["div.detail.tab.fixtures"], dict["rulesStrip.title"], dict["divset.onlinePlay.label"]];
-      for (const l of labels) expect(l, `${locale}: premise, the label exists`).toBeTypeOf("string");
+      const game = GAME[locale]!;
       for (const key of ["danger.archiveOnline.one", "danger.archiveOnline.other"]) {
         const copy = dict[key];
         expect(copy, `${locale} ${key}`).toBeTypeOf("string");
-        for (const l of labels) expect(copy, `${locale} ${key} names "${l}"`).toContain(l);
+        expect(copy, `${locale} ${key} names "${game}"`).toContain(game);
+        expect(copy, `${locale} ${key} says how long an archived division waits`).toContain(PURGE_DAYS);
         expect(copy, `${locale} ${key} carries the count`).toContain("{count}");
         checked += 1;
       }
       // The frozen line names the product it is about, in this locale's words, and promises no count.
       const frozen = dict["danger.onlineFrozen"];
       expect(frozen, `${locale} danger.onlineFrozen`).toBeTypeOf("string");
-      expect(frozen, `${locale} danger.onlineFrozen names "${labels[2]}"`).toContain(labels[2]);
+      expect(frozen, `${locale} danger.onlineFrozen names "${game}"`).toContain(game);
       expect(frozen).not.toContain("{count}");
       // P8 freezes the package at ANY round's first online open (round 1 scored by hand, round 2 opened online, included): the line names an
       // Online Chess round, never a round number (fix round 3 m2: "Round 1 has opened" was false for that case).

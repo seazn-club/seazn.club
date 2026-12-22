@@ -250,8 +250,7 @@ export const PatchDivision = z
     camera_policy: CameraPolicyS.nullable(),
     /** Online Chess (spec 2026-11-23 §7.1, §7.4): move the division's UNPAID package to this size (a re-send of the stored size
      *  is a no-op). A paid size changes only through POST /divisions/{id}/online-package (409 `online_size_paid`); a frozen one
-     *  never (409 `online_size_frozen`). Turning online play on without it opens the package at the smallest size that holds
-     *  the places held; turning online play off refunds a paid package, deletes an unpaid one and leaves a frozen one. */
+     *  never (409 `online_size_frozen`). */
     online_size: OnlineSizeS,
   })
   .partial()

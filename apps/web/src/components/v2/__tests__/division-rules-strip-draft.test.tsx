@@ -168,18 +168,24 @@ describe("the Division rules strip in the builder's draft mode", () => {
 
 describe("chess: what online play brings comes before the variant (owner 2026-11-02)", () => {
   const order = (tree: ReactElement[]) =>
-    tree.map((e) => propsOf(e)["data-testid"]).filter((id): id is string => id === "division-online-play" || id === "draft-camera" || id === "division-settings-variant");
+    tree.map((e) => propsOf(e)["data-testid"]).filter((id): id is string => id === "division-online-link-gaps" || id === "draft-camera" || id === "division-settings-variant");
 
-  it("in the draft, the builder's camera and then the variant; in the saved strip, online play and then the variant", () => {
+  it("in the draft, the builder's camera and then the variant; in the saved strip, who cannot be paired online and then the variant", () => {
     const chess = variantsOf("boardgame");
     const cameraControl = <div data-testid="draft-camera" />;
     expect(order(mountDraft("boardgame", draftOn(chess[0]!.key, { onlinePlay: "lichess", cameraControl })).tree())).toEqual(["draft-camera", "division-settings-variant"]);
     const saved = renderIsland(
       DivisionRulesStrip,
-      stripPropsOf({ division: { id: "d1", sport_key: "boardgame", variant_key: chess[0]!.key, config: {} }, variants: chess, onlineChessOffered: true }, { initialOpen: ALL_PANELS }),
+      stripPropsOf(
+        {
+          division: { id: "d1", sport_key: "boardgame", variant_key: chess[0]!.key, config: { onlinePlay: "lichess" } }, variants: chess, onlineChessOffered: true,
+          lichessGaps: { unlinked: { count: 1, names: ["Ann"] }, reconnect: { count: 0, names: [] }, empty: { count: 0, names: [] } },
+        },
+        { initialOpen: ALL_PANELS },
+      ),
       expandRules,
     );
-    expect(order(saved.tree())).toEqual(["division-online-play", "division-settings-variant"]);
+    expect(order(saved.tree())).toEqual(["division-online-link-gaps", "division-settings-variant"]);
   });
 
   it("the draft of an online division offers the eight-control clock; over the board has none", () => {

@@ -3,7 +3,7 @@
 // lib/online-chess.ts through its `@/` import), so nothing moved them when the cap did: this pins every one of them to the constant.
 // Raised 128 -> 256 on 2026-11-23; a summary still saying 128 is a customer reading the wrong limit.
 import { describe, expect, it } from "vitest";
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_DIVISION_FULL, ONLINE_PLAY_TOO_MANY_ENTRANTS } from "@/lib/online-chess";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_DIVISION_FULL } from "@/lib/online-chess";
 import { ROUTES } from "../openapi";
 
 const MAX = ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION;
@@ -13,7 +13,7 @@ const MAX = ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION;
 function capClauses(summary: string): string[] {
   return summary
     .split(/;|\.\s/)
-    .filter((c) => c.includes(ONLINE_DIVISION_FULL) || c.includes(ONLINE_PLAY_TOO_MANY_ENTRANTS) || /online chess division holds/.test(c));
+    .filter((c) => c.includes(ONLINE_DIVISION_FULL) || /online chess division holds/.test(c));
 }
 
 describe("openapi: every summary that states the online cap states the constant", () => {
@@ -32,9 +32,9 @@ describe("openapi: every summary that states the online cap states the constant"
         }
       }
     }
-    // Anti-vacuity: the routes that publish the cap today - the online switch (PATCH division), the add door, the capacity save,
-    // and confirm / waive / promote - and at least one number on each.
-    expect(routes, "routes whose summary states the online cap").toBeGreaterThanOrEqual(6);
+    // Anti-vacuity: the routes that publish the cap today - the add door, the capacity save, and confirm / waive / promote -
+    // and at least one number on each.
+    expect(routes, "routes whose summary states the online cap").toBeGreaterThanOrEqual(5);
     expect(numbers, "numbers checked").toBeGreaterThanOrEqual(routes);
   });
 });

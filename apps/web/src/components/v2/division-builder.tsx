@@ -1581,7 +1581,6 @@ export function DivisionBuilder({
                       creditsPer16: onlinePackage.creditsPer16,
                       balance: onlinePackage.balance,
                       buyMoreHref: onlinePackage.buyMoreHref,
-                      stageKinds: draftStageKinds,
                       size: onlineSizePicked,
                       setSize: setOnlineSizePicked,
                     },

@@ -1,8 +1,8 @@
 // The danger zone's Online Chess read (spec 2026-11-23-online-chess-credits-design.md §11; final review m2 and Q7):
 // `divisionPackageRefund` says what a refund of the division's paid, unfrozen package gives back and gives up NOW, and whether a
 // DELETE would take it. The delete dialog shows the first; once the division has started, delete is refused and archive holds the
-// package, so the archive copy sends the organiser to switch Online Chess off instead — and this file drives that promise through
-// the real switch-off door. A PAID package a round has frozen reads as `{ frozen: true }` - no figure, only the fact, so the dialogs
+// package, so the archive copy says the credits come back when the archived division is deleted, 30 days on — and this file drives
+// that promise through the real doors. A PAID package a round has frozen reads as `{ frozen: true }` - no figure, only the fact, so the dialogs
 // can say it is not refunded (Task 15 fix round 2, owner). REAL doors against a REAL database (skipped without DATABASE_URL).
 //
 // Expected numbers: the Global Constraints' price table (`gcPrice`), over buckets the case put there; and, for each case, the
@@ -39,11 +39,11 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 import { DivisionDangerZone } from "@/components/v2/division-danger-zone";
 import uiEn from "@/dictionaries/en/ui.json";
 import {
-  archiveDivision, deleteDivision, divisionPackageRefund, patchDivision, restoreDivision, type DivisionPackageRefund,
+  archiveDivision, deleteDivision, divisionPackageRefund, restoreDivision, type DivisionPackageRefund,
 } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import {
-  CLOCK, backdateOrgLedger, balance, buy, expectLeafPrices, freeze, freezeGrandfathered, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, packageById,
+  backdateOrgLedger, balance, buy, expectLeafPrices, freeze, freezeGrandfathered, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, packageById,
   pay, refusal, spendTheMonth, type Org,
 } from "./_oc-rig";
 
@@ -127,7 +127,7 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
     expect(checked).toBe(4);
   });
 
-  it("started: the delete would not refund (it is refused) — switching Online Chess off gives back exactly the figure shown", async () => {
+  it("started: the delete would not refund (it is refused) — archived and deleted 30 days on, it gives back exactly the figure shown", async () => {
     const o = await moneyOrg(10);
     const d = await ocDivision(o, await ocCompetition(o));
     await pay(o, d.id, 32);
@@ -140,11 +140,13 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
     expect(refused.code, "premise: delete is refused once the division has started").toBe("DIVISION_HAS_RESULTS");
     expect((await balance(o.orgId)).pack, "nothing came back from the refused delete").toBe(10 - gcPrice(32));
 
-    // The copy's promise: switch Online Chess off (the Division rules save), and the credits come back.
-    await patchDivision(o.auth, d.id, { config: { variant: "classical", onlinePlay: "off", clock: CLOCK } });
-    expect((await balance(o.orgId)).pack, "switching off gave back exactly the figure shown").toBe(10 - gcPrice(32) + figureOf(shown).back);
+    // The copy's promise: archived, it can be deleted after 30 days, and the credits come back.
+    await archiveDivision(o.auth, d.id);
+    expect((await balance(o.orgId)).pack, "archiving returns nothing").toBe(10 - gcPrice(32));
+    await sql`update divisions set archived_at = now() - interval '31 days' where id = ${d.id}`;
+    await deleteDivision(o.auth, d.id);
+    expect((await balance(o.orgId)).pack, "that delete gave back exactly the figure shown").toBe(10 - gcPrice(32) + figureOf(shown).back);
     expect(await packageById(p.id)).toMatchObject({ credits_refunded: figureOf(shown).back, credits_forfeited: 0 });
-    expect(await divisionPackageRefund(o.auth, d.id), "after the switch-off: nothing left to refund").toBeNull();
   });
 
   it("this month's included credits come back; an earlier month's included credits are the figure that does not", async () => {

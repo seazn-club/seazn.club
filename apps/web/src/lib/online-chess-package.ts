@@ -100,7 +100,7 @@ export function sizeAllowedByPlan(size: OnlineSize, planCap: number | null): boo
 /** Stage kinds an online division may hold (decision 9, P16): Swiss and knockout, including double elimination (a knockout), the page
  *  play-off and the step ladder. */
 export const ONLINE_ALLOWED_STAGE_KINDS: readonly string[] = ["swiss", "knockout", "double_elim", "page_playoff", "stepladder"];
-/** Stage kinds that cannot turn online play on, and cannot be added to an online division (422 `ONLINE_FORMAT_NOT_SUPPORTED`). A ladder
+/** Stage kinds that cannot be added to an online division (422 `ONLINE_FORMAT_NOT_SUPPORTED`). A ladder
  *  is open-ended and has no size. `americano` is in neither list: chess already refuses it (lib/chess-individual-only-rule.ts). */
 export const ONLINE_REFUSED_STAGE_KINDS: readonly string[] = ["league", "group", "ladder"];
 
@@ -132,7 +132,7 @@ export const ONLINE_PACKAGE_CODES = {
  *   confirm          the organiser's Confirm of a waitlisted or expired entry
  *   waive            the organiser's Waive (confirm without payment)
  *   auto_promotion   the promotions a freed place triggers: a withdrawal, an expiry, a lapsed pay window, a rejection
- *   online_switch    turning online play on / choosing a size: the size must hold the places held (assertSizeFits)
+ *   size_save        the organiser chooses another size in the division's rules: it must hold the places held (assertSizeFits)
  *   capacity_save    the registration capacity an organiser may promise
  *   places_left      the public register panel's places left */
 export const ONLINE_SIZE_DOORS: readonly string[] = [
@@ -143,7 +143,7 @@ export const ONLINE_SIZE_DOORS: readonly string[] = [
   "confirm",
   "waive",
   "auto_promotion",
-  "online_switch",
+  "size_save",
   "capacity_save",
   "places_left",
 ];

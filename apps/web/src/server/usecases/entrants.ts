@@ -400,8 +400,8 @@ export async function createEntrants(
   );
   // T20: a Lichess link is demanded of an online division's players only while the club is offered online chess
   // (the PostHog flag `online-chess`). A remote call, so asked out here and only for a division this read sees online;
-  // the division read under RLS inside the transaction still decides whether it IS online. `null` ⇒ not asked — the
-  // division turned online in between, which only a club offered online chess can do — so the link is demanded.
+  // the division read under RLS inside the transaction still decides whether it IS online. `null` ⇒ not asked: this
+  // read saw no online division, so the one inside answers the same (the type is fixed at creation) and nothing is demanded.
   const onlineChessOn = readOnlinePlay(ref?.config) === "lichess" ? await onlineChessOffered(auth) : null;
   // WHO HOLDS A LICHESS LINK, AND WHAT IT LETS THEM DO (plays / must reconnect), for an online division's roster check below.
   // The answer lives in a sealed table (`user_external_accounts`: no `app_user` grant), so it cannot be read through
@@ -423,7 +423,7 @@ export async function createEntrants(
     }
   };
   const { rows, competitionId, tableAdmissions } = await withTenant(auth.orgId, async (tx) => {
-    // The held count and the inserts below must not interleave with another add, a sign-up, a Reinstate or the online switch: the
+    // The held count and the inserts below must not interleave with another add, a sign-up or a Reinstate: the
     // division's advisory lock, first, before any row of the division is read or locked (the global order `division:` -> rows). A
     // division takes it when something is counted - a sport that CAN play online, or a plan cap that applies before Start
     // (`takesCapLock`); an arrival into one that nothing counts never queues on it (W3 T9 review m7, swiss-late-entry.test.ts).
@@ -551,8 +551,8 @@ export async function createEntrants(
       assertRosterFits(eff, input.kind ?? eff.defaultKind, members.length);
 
       if (onlineChessOn !== false && readOnlinePlay(division.config) === "lichess" && members.length > 0) {
-        // `linkStates` is null only if the division turned online between the prelude's read and this one — then
-        // there is no answer to give and the roster is refused (see `assertPersonIdsLinkedForOnlinePlay`).
+        // `linkStates` is null only if the prelude's read saw no online division, which this one then does not either (the type is
+        // fixed at creation). A null here has no answer to give: the roster is refused (see `assertPersonIdsLinkedForOnlinePlay`).
         assertPersonIdsLinkedForOnlinePlay(
           linkStates,
           members.map((m) => m.person_id),
@@ -772,9 +772,9 @@ export interface LichessLinkGaps {
   readonly empty: LichessLinkGap[];
 }
 
-/** The people in a division's FIELD who cannot be paired online yet, by name - what the online-play switch warns about
- *  (owner ruling 2026-10-25: the switch is ALLOWED, the organiser is told who is not ready; blocking was rejected because
- *  clubs switch first and collect links later). "Cannot be paired" is the SEAT gate's verdict, so each gap is a reason the
+/** The people in a division's FIELD who cannot be paired online yet, by name - what the strip of an
+ *  online division warns about (owner ruling 2026-10-25: the organiser is told who is not ready, nothing is blocked; clubs
+ *  set up first and collect links later). "Cannot be paired" is the SEAT gate's verdict, so each gap is a reason the
  *  gate would give:
  *   - `unlinked`: no link row at all (`lichess_link_required`);
  *   - `reconnect`: a row that cannot play (`lichess_reconsent_required`), decided by `lichessGrantPlays`, the gate's own

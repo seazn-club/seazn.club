@@ -1,7 +1,7 @@
 // Which divisions of a competition still owe their Online Chess package (spec 2026-11-23-online-chess-credits-design.md §8.8 "Step 1b"; plan
 // Task 12): the competition page's "Not paid" flag is drawn from this ONE read. Runs against a REAL migrated database through the real create, pay
 // and delete doors, and is skipped without DATABASE_URL. Expected membership comes from what the test DID to each division (it created it online,
-// paid it, froze it, switched it off), never from the query.
+// paid it, froze it), never from the query.
 //
 // single-sport: Online Chess is boardgame only (online-play.ts); the other-sport case is the pair that proves a non-chess division is never listed.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,10 +12,10 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 });
 
 import { sql } from "@/lib/db";
-import { createDivision, patchDivision } from "@/server/usecases/divisions";
+import { createDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { listUnpaidOnlineDivisions } from "../unpaid";
-import { buy, expectLeafPrices, freeze, freezeGrandfathered, liveOf, ocCompetition, ocDivision, ocOrg, pay, spendTheMonth, suffix } from "./_oc-rig";
+import { buy, expectLeafPrices, freeze, freezeGrandfathered, liveOf, ocCompetition, ocDivision, ocOrg, pay, refundThenReopen, spendTheMonth, suffix } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
@@ -66,17 +66,6 @@ describe.skipIf(!HAS_DB)("listUnpaidOnlineDivisions: the divisions that still ow
     expect([...after]).toEqual([unpaidB.id]);
   });
 
-  it("a division switched off online play leaves the list (its unpaid row is deleted); switched back on, it returns", async () => {
-    const o = await ocOrg();
-    const competition = await ocCompetition(o);
-    const d = await ocDivision(o, competition);
-    expect([...(await listUnpaidOnlineDivisions({ orgId: o.orgId, competitionId: competition }))]).toEqual([d.id]);
-    await patchDivision(o.auth, d.id, { config: { variant: "classical", onlinePlay: "off", clock: { base: 600, increment: 5 } } });
-    expect([...(await listUnpaidOnlineDivisions({ orgId: o.orgId, competitionId: competition }))]).toEqual([]);
-    await patchDivision(o.auth, d.id, { config: { variant: "classical", onlinePlay: "lichess", clock: { base: 600, increment: 5 } } });
-    expect([...(await listUnpaidOnlineDivisions({ orgId: o.orgId, competitionId: competition }))]).toEqual([d.id]);
-  });
-
   it("is scoped to the ONE competition and the ONE organisation it is asked for", async () => {
     const a = await ocOrg();
     const b = await ocOrg();
@@ -109,7 +98,7 @@ describe.skipIf(!HAS_DB)("listUnpaidOnlineDivisions: the divisions that still ow
     const online = await ocDivision(o, competition);
     const stale = await ocDivision(o, competition);
     expect([...(await listUnpaidOnlineDivisions({ orgId: o.orgId, competitionId: competition }))].sort(), "premise: both owe").toEqual([online.id, stale.id].sort());
-    // Online play off by hand, the row left: the package says "owes", the division says it does not play online.
+    // Over the board by hand, the row left: the package says "owes", the division says it does not play online.
     await sql`update divisions set config = config || '{"onlinePlay":"off"}'::jsonb where id = ${stale.id}`;
     expect([...(await listUnpaidOnlineDivisions({ orgId: o.orgId, competitionId: competition }))], "the division does not play online").toEqual([online.id]);
     // The same, with the sport changed instead: still online-configured, no longer chess.
@@ -119,17 +108,15 @@ describe.skipIf(!HAS_DB)("listUnpaidOnlineDivisions: the divisions that still ow
     expect([...(await listUnpaidOnlineDivisions({ orgId: o.orgId, competitionId: competition }))], "it is not a chess division").toEqual([online.id]);
   });
 
-  it("a refunded package is history, never owed (the schema refuses a refunded row that was not paid, so the pay-then-switch-off path is the one that reaches it)", async () => {
+  it("a refunded package is history, never owed: beside a new unpaid one the division is listed once", async () => {
     const o = await ocOrg();
     await spendTheMonth(o.orgId, 0);
     await buy(o.orgId, 5);
     const competition = await ocCompetition(o);
     const d = await ocDivision(o, competition);
     await pay(o, d.id, 16);
-    await patchDivision(o.auth, d.id, { config: { variant: "classical", onlinePlay: "off", clock: { base: 600, increment: 5 } } }); // the paid package is refunded
-    const [refunded] = await sql<{ n: number }[]>`select count(*)::int as n from division_online_packages where division_id = ${d.id} and refunded_at is not null`;
-    expect(refunded!.n, "premise: the refund left a history row").toBe(1);
-    await patchDivision(o.auth, d.id, { config: { variant: "classical", onlinePlay: "lichess", clock: { base: 600, increment: 5 } } });
-    expect([...(await listUnpaidOnlineDivisions({ orgId: o.orgId, competitionId: competition }))], "back on: one new unpaid row, listed once").toEqual([d.id]);
+    expect([...(await listUnpaidOnlineDivisions({ orgId: o.orgId, competitionId: competition }))], "paid: not owed").toEqual([]);
+    await refundThenReopen(o.orgId, d.id, 16);
+    expect([...(await listUnpaidOnlineDivisions({ orgId: o.orgId, competitionId: competition }))], "one new unpaid row, listed once").toEqual([d.id]);
   });
 });

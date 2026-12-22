@@ -1,5 +1,5 @@
 // WHERE the package's analytics events are sent from (spec 2026-11-23-online-chess-credits-design.md §14; plan Task 13 step 6): the
-// pay door and the three refund doors (a division delete, a competition delete, online play switched off), through the REAL doors
+// pay door and the two refund doors (a division delete, a competition delete), through the REAL doors
 // against a REAL database (skipped without DATABASE_URL). `events.test.ts` owns the PROPS of each kind; this file owns the sending:
 // exactly ONE event per action that moved money, sent AFTER the commit, NEVER on a no-op (a replay, a refused payment, a refund of
 // nothing, a frozen row, an unpaid row), never for a rolled-back door - and never a failure of PostHog thrown at the organiser.
@@ -18,8 +18,7 @@
 //   pay door:       the capture dropped; `paidBefore` pinned false; the no-op guard dropped (applied false still sent)
 //   props:          the return sign lost on a move down and on a refund; `forfeited` dropped; the plan fallback dropped; the never-throws
 //                   wrapper removed; the distinct id left to the user only; `at_round_one` pinned false; an extra property leaked
-//   refund doors:   each of the three doors' capture dropped (division delete, competition delete, online play off); the switch-off
-//                   door's collector not passed on; the collector's "something came back or was forfeited" guard dropped
+//   refund doors:   each door's capture dropped (division delete, competition delete); the collector's "something came back or was forfeited" guard dropped
 //   openRound gate: the event dropped; `at_round_one` false; `paidBefore` false; a frozen row returning an event; the capture dropped
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -59,12 +58,12 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 import { sql } from "@/lib/db";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
 import { deleteCompetition } from "@/server/usecases/competitions";
-import { deleteDivision, patchDivision } from "@/server/usecases/divisions";
+import { deleteDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { applyPackageDelete, onlinePackageQuote, payOnlinePackage, type RefundedPackage } from "@/server/usecases/online-package";
 import { livePackageById } from "@/server/usecases/online-package/read";
 import {
-  buy, CLOCK, expectLeafPrices, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, pay, refusal, spendTheMonth, type Org,
+  buy, expectLeafPrices, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, pay, refusal, spendTheMonth, type Org,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -95,7 +94,6 @@ async function moneyOrg(pack: number, plan?: "community" | "pro"): Promise<Org> 
   return o;
 }
 const eventsOf = (orgId: string) => seen.calls.filter((c) => c.orgId === orgId);
-const OFF = { variant: "classical", onlinePlay: "off", clock: CLOCK };
 
 describe.skipIf(!HAS_DB)("the pay door sends its events after the commit", () => {
   it("the pay door: first payment is ONE `bought`, then a bigger size, a move down and cameras are `resized`, each with its own facts", async () => {
@@ -238,22 +236,6 @@ describe.skipIf(!HAS_DB)("the refund doors send `refunded` after the commit", ()
     expect(e.status).toBe(404);
     expect(seen.calls, "nothing was refunded, nothing was sent").toHaveLength(0);
     expect((await liveOf(d.id)).refunded_at, "premise: the stranger's package is untouched").toBeNull();
-  });
-
-  it("online play off: a paid package is ONE `refunded` event; switching off again sends nothing", async () => {
-    const o = await moneyOrg(30);
-    const d = await ocDivision(o, await ocCompetition(o));
-    await pay(o, d.id, 32);
-    seen.calls.length = 0;
-    await patchDivision(o.auth, d.id, { config: OFF });
-    expect(eventsOf(o.orgId)).toHaveLength(1);
-    expect(eventsOf(o.orgId)[0]!.event).toBe("online_chess_package_refunded");
-    expect(eventsOf(o.orgId)[0]!.properties).toEqual({
-      size: 32, cameras: false, credits: -gcPrice(32), monthly: 0, pass: 0, pack: gcPrice(32), forfeited: 0, plan: "pro", at_round_one: false,
-    });
-    expect(eventsOf(o.orgId)[0]!.committedAtCapture, "online play off: sent after the refund committed").toBe(false);
-    await patchDivision(o.auth, d.id, { config: OFF }); // already off: a second save is a no-op
-    expect(eventsOf(o.orgId), "the second save refunds nothing and sends nothing").toHaveLength(1);
   });
 
   it("delete competition: one `refunded` event per PAID package, none for the unpaid or the frozen", async () => {

@@ -17,7 +17,9 @@ import {
   creditBreakdown, grantMonthlyStreamCredits, recordPurchase, recordStreamPackRefund, streamMonthlyGrantKey, streamMonthlyPeriod,
   streamMonthlyRate, type StreamCreditBreakdown,
 } from "@/server/usecases/stream-credits";
-import { debitForPackage, onlinePackageQuote, payOnlinePackage, type PayResult } from "@/server/usecases/online-package";
+import {
+  applyPackageDelete, debitForPackage, onlinePackageQuote, payOnlinePackage, planPackageDelete, writeOnlineSize, type PayResult,
+} from "@/server/usecases/online-package";
 
 /** The catalogue's credits per 16 players (owner ruling 2026-12-13; V577 seeds it for community and pro): the rate a package bought or changed today is
  *  priced at. A premise, checked against `plan_entitlements` by `expectCatalogueRate`, never read from the catalogue to compute an expectation. */
@@ -62,7 +64,7 @@ export async function expectCatalogueRate(): Promise<void> {
   }
 }
 
-/** 10+5, a curated Board API control: the online switch refuses one outside the catalogue. */
+/** 10+5, a curated Board API control: online play refuses one outside the catalogue. */
 export const CLOCK = { base: 600, increment: 5 };
 
 export const suffix = (): string => randomUUID().replaceAll("-", "").slice(0, 12);
@@ -294,6 +296,21 @@ export async function oldRatePackage(
     size, cameras_paid: cameras, credits_paid: credits, credits_refunded: 0, credits_forfeited: 0, credits_per_16: OLD_RATE,
   });
   return live.id;
+}
+
+/** What a division that was switched to over the board and back before the type was locked (owner ruling 2026-12-21) holds: its paid package
+ *  refunded, kept as history, beside a fresh unpaid row of `size`. No door leaves this state any more, but the divisions that have it are read,
+ *  paid and opened like any other. The refund and the row are the real writers'. Answers the fresh row's id. */
+export async function refundThenReopen(orgId: string, divisionId: string, size: OnlineSize): Promise<string> {
+  const paid = await liveOf(divisionId);
+  await sql.begin(async (tx) => {
+    await applyPackageDelete(tx, orgId, await planPackageDelete(tx, { orgId, divisionIds: [divisionId] }));
+    await writeOnlineSize(tx, { orgId, divisionId, divisionName: paid.division_name, size });
+  });
+  const before = (await packagesOf(divisionId)).find((p) => p.id === paid.id);
+  expect(before?.refunded_at, "premise: the paid package is a refunded history row").toBeTruthy();
+  expect(before!.credits_refunded + before!.credits_forfeited, "premise: the refund returned what was paid").toBe(paid.credits_paid);
+  return (await liveOf(divisionId)).id;
 }
 
 /** The division's one live row (refunded_at null), asserted present. */

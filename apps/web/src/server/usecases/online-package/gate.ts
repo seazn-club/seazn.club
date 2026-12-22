@@ -124,7 +124,7 @@ function unpaidMessage(row: PackageRow, quote: PackageQuote, next: PackageQuote 
 }
 
 /** The division's live package, under the caller's transaction, asserted present: every online division has one (V560's backfill,
- *  the online switch). None is a bug upstream, a named 500, and never a reason to open a round nobody paid for. */
+ *  the create). None is a bug upstream, a named 500, and never a reason to open a round nobody paid for. */
 async function liveOrRefuse(tx: Tx, divisionId: string, forUpdate: boolean): Promise<PackageRow> {
   const row = await livePackage(tx, divisionId, { forUpdate });
   if (row === null) {

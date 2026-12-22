@@ -53,7 +53,7 @@ import {
 import { normalizeTags } from "../venues";
 import {
   applyOnlinePlayToConfig,
-  assertOnlinePlayValue,
+  assertOnlinePlayUnchanged,
   divisionPlaysOnline,
   readOnlinePlay,
   withoutDivisionMetaKeys,
@@ -63,20 +63,15 @@ import { auditDivisionCameraChange, lockDivisionCameraRow } from "../division-ca
 import { anyRoundOpened } from "@/server/external-play/round-open";
 import { assertTimeControl } from "@/server/external-play/time-controls";
 import type { BoardgameClockInput } from "@/server/external-play/clock";
-import { assertOnlinePlayFits, countOnlineHeld, openOnlineCapGuard, readPlanLimit } from "@/server/external-play/online-entrant-cap";
-import { onlineChessDisabled, onlineChessOffered } from "../external-play/online-chess-flag";
+import { openOnlineCapGuard, readPlanLimit } from "@/server/external-play/online-entrant-cap";
 import {
-  applyOnlineSave,
-  captureRefundEvents,
   assertCamerasPaidFor,
-  assertOnlineFormat,
   decideOnlineSize,
   derivedCameras,
-  prepareOnlineSave,
+  lockOnlineSize,
   promoteWaitlistAfterMoveUp,
-  type OnlineSavePrelude,
+  writeOnlineSize,
   type OnlineSaveResult,
-  type RefundedPackage,
 } from "../online-package";
 import type { OnlineSize } from "@/lib/online-chess-package";
 import { type DivisionRow, COLS } from "./types";
@@ -101,8 +96,8 @@ function canonicalJson(value: unknown): string {
 // The top-level config keys whose value differs between two configs — the unit the W2c lock reasons in (X-SR-4). A key
 // either side lacks reads as `undefined`, so an added or a dropped key is a change. The division meta keys never count
 // (`withoutDivisionMetaKeys`, the format lock's two doors): the entrant-shape override is not format, and its own guard
-// (ENTRANT_KIND_IN_USE) covers the dangerous narrowing; online play is a division setting with its own gates (the
-// online-chess flag and the clock, below).
+// (ENTRANT_KIND_IN_USE) covers the dangerous narrowing; online play is fixed when the division is created
+// (`assertOnlinePlayUnchanged`, below), so it is never one of a save's changes.
 function changedConfigKeys(next: Record<string, unknown>, current: Record<string, unknown>): string[] {
   const a = withoutDivisionMetaKeys(next);
   const b = withoutDivisionMetaKeys(current);
@@ -122,9 +117,9 @@ function restoreKey(target: Record<string, unknown>, from: Record<string, unknow
  *  keep their pin, board order. A stage that started with no pin (an ad-hoc match on a pending stage) is pinned by the save
  *  first and listed with them (fix round 1, I1). */
 /** `online` (Online Chess, spec 2026-11-23 §7.1/§7.4, review I2): what the save did to the division's package — the capacity
- *  its size write lowered and what its switch-off refund gave back and gave up — `{ capacityLoweredTo: null, refunded: null }`
- *  when it did neither. The row above is the one the tenant callback wrote, BEFORE the package epilogue: a lowered capacity
- *  lives on the registration settings, never on this row, so `capacityLoweredTo` is the only place the save reports it. */
+ *  its size write lowered, `{ capacityLoweredTo: null }` when it lowered none. The row above is the one the tenant callback
+ *  wrote, BEFORE the package epilogue: a lowered capacity lives on the registration settings, never on this row, so
+ *  `capacityLoweredTo` is the only place the save reports it. */
 export type PatchDivisionResult = DivisionRow & { refused: RefusedField[]; stagesKeptPinned: KeptPinned[]; online: OnlineSaveResult };
 
 // Keys on the constraint NAME, not just the Postgres 23514 code — divisions
@@ -198,35 +193,17 @@ export async function patchDivision(
   if (patch.auto_posts === true) {
     await requireFeature(auth.orgId, "news.auto", competitionId);
   }
-  // T20: turning online play ON starts online play, so the club must be offered it (the PostHog flag `online-chess`).
-  // Asked out here — a remote call, never made inside the tenant transaction — and only when the patch names
-  // 'lichess', the one value that can turn it on. Whether it DOES turn it on (the stored value was not 'lichess') is
-  // judged inside, on the row; `null` ⇒ not asked, and a patch that turns it on without an answer is refused.
-  const onlineOffered =
-    (patch.config as Record<string, unknown> | undefined)?.onlinePlay === "lichess"
-      ? await onlineChessOffered(auth)
-      : null;
-  // The online switch judges the places held against min(plan cap, 256) (cap-256 review m1): the plan's limit is an entitlement
-  // read, asked out here like the flag above and only when the patch names 'lichess'. undefined for a sport that cannot play online.
-  // Online Chess (spec 2026-11-23 §7.1, §7.3): a size the patch names is judged against the same plan limit, read here too.
-  const onlineCapGuard =
-    (patch.config as Record<string, unknown> | undefined)?.onlinePlay === "lichess" || patch.online_size !== undefined
-      ? await openOnlineCapGuard(id)
-      : undefined;
-  // Online Chess (spec 2026-11-23 §7.1, §7.3, §7.4): a save that names online play or a size carries the division's package
-  // with it — turned on, an unpaid row (at the size named, else the smallest that holds the places held); turned off, the row
-  // refunded (paid), deleted (unpaid) or left (frozen); a size named, an unpaid row moved. Read and locked in the privileged
-  // prelude (`division:` lock, then the money lock when there is money to return), judged in the tenant callback, written in
-  // the privileged epilogue: the package table is sealed. A save that names neither touches no package. Never flag-gated.
-  const onlinePatch = patch.config as Record<string, unknown> | undefined;
-  const onlineNamed = (onlinePatch !== undefined && "onlinePlay" in onlinePatch) || patch.online_size !== undefined;
-  const turnsOnlineOff = onlinePatch !== undefined && "onlinePlay" in onlinePatch && onlinePatch.onlinePlay !== "lichess";
-  let onlinePrelude: OnlineSavePrelude | null = null;
+  // Online Chess (spec 2026-11-23 §7.1, §7.3, §7.4): a save that names a size moves the division's UNPAID package to it. The size
+  // before it is read, under the `division:` lock, in the privileged prelude; the move is judged in the tenant callback and written in
+  // the privileged epilogue: the package table is sealed. A save that names none touches no package. Never flag-gated.
+  const sizeNamed = patch.online_size !== undefined;
+  // The size is judged against the plan's limit, an entitlement read, so it is asked out here like the features above. undefined
+  // for a sport that cannot play online.
+  const onlineCapGuard = sizeNamed ? await openOnlineCapGuard(id) : undefined;
+  let priorSize: OnlineSize | null = null;
   let onlineSize: OnlineSize | null = null;
   // Out of the epilogue through this closure (it returns void): the response's `online`.
-  let onlineSaved: OnlineSaveResult = { capacityLoweredTo: null, refunded: null };
-  // The packages a switch-off refunded, for the analytics sent after the commit (a fresh list per attempt).
-  let onlineRefunds: RefundedPackage[] = [];
+  let onlineSaved: OnlineSaveResult = { capacityLoweredTo: null };
   // T6 / D9: the camera requirement. Validated before anything is read. The
   // round-open question is asked INSIDE the write's own transaction (review
   // M9, fix round 1), in withTenant's privileged prelude: stage_round_opens is
@@ -283,7 +260,7 @@ export async function patchDivision(
   };
   const row = await withTenant(auth.orgId, async (tx) => {
     // Online Chess camera gate (P9, P19): set where a camera policy CHANGES (null = this save changes none): whether the division had
-    // cameras before the write. Read again after the UPDATE, where a turn-on of a paid package that did not pay for them is refused.
+    // cameras before the write. Read again after the UPDATE, where cameras turned on for a paid package that did not pay for them are refused.
     let camerasBefore: boolean | null = null;
     // W2c batch-3 I1: the walkovers no event records, read before a format write (`award-rewrite.ts`); none otherwise.
     let held: HeldAward[] = [];
@@ -470,6 +447,10 @@ export async function patchDivision(
         }[]
       >`select sport_key, module_version, variant_key, config, tiebreakers from divisions where id = ${id}`;
       if (!current) throw new HttpError(404, "division not found");
+      // Online or over the board is fixed when the division is created (owner 2026-12-21): a save that names the other one is refused
+      // whole, here on the stored row under the locks above, before the format, the package or the cap is asked anything.
+      const onlinePlayNamed = (patch.config as Record<string, unknown> | undefined)?.onlinePlay;
+      if (onlinePlayNamed !== undefined) assertOnlinePlayUnchanged(current, onlinePlayNamed);
       const currentConfig = (current.config ?? {}) as Record<string, unknown>;
 
       let nextConfig: Record<string, unknown> | undefined;
@@ -525,17 +506,8 @@ export async function patchDivision(
           }
           nextConfig.entrants = incomingEntrants;
         }
-        // Online play rides in config too and the parse strips it: the patch's value when it names one, else the
-        // stored one (a save that does not mention it never switches it).
-        const patchCfg = patch.config as Record<string, unknown> | undefined;
-        if (patchCfg && "onlinePlay" in patchCfg) {
-          applyOnlinePlayToConfig(
-            nextConfig,
-            assertOnlinePlayValue(current.sport_key, patchCfg.onlinePlay),
-          );
-        } else {
-          applyOnlinePlayToConfig(nextConfig, readOnlinePlay(current.config));
-        }
+        // Online play rides in config too and the parse strips it: the stored value, always (a save never changes it, above).
+        applyOnlinePlayToConfig(nextConfig, readOnlinePlay(currentConfig));
         configKeys = changedConfigKeys(nextConfig, currentConfig);
       }
       const tiebreakersChanged =
@@ -643,51 +615,14 @@ export async function patchDivision(
         // config save takes it), the lock the stage create also asks this rule under (`insertStageBatch`), so a racing save
         // and create never both land.
         await refusePairFormatChange(tx, id, current, nextConfig);
-        // T5-I1/T6 (M12): the setup gate for an online clock, as on create.
-        // AFTER the lock so a locked division keeps answering 409 for any
-        // format change, never 400. Judged on the FINAL config, and only when
-        // the clock or online play CHANGES against the stored row: a save that
-        // re-sends both as stored (the Entrants save re-sends the whole config
-        // through one of the format lock's two doors — withoutDivisionMetaKeys
-        // lets `entrants` AND `onlinePlay` change on a locked division) must not
-        // be refused for a clock saved before this gate existed: on a locked
-        // division the only repair, changing the clock, is itself 409, so that
-        // save would be refused for good (review T6-I1). The other door is why
-        // this is not simply `!locked`: online play switched ON over a stored
-        // pre-gate clock on a locked division must still be judged (N-1).
-        // Under W2c's per-field lock (X-SR-4), "after the lock" is after the refusals: the config judged here is the one
-        // left once every refused key is back to its stored value.
-        // T20: only the off → lichess transition starts online play. A re-send of a stored 'lichess' (every Entrants
-        // and format save re-sends the whole config) and turning it off are never gated, so a club whose flag goes
-        // off can still save, and switch online play off, on a division already online. After the lock (409 keeps
-        // its precedence for a format change), before the clock (the feature is not offered at all).
+        // T5-I1/T6 (M12): the setup gate for an online clock, as on create. Judged on the FINAL config, after the lock put every
+        // refused key back, and only when the clock CHANGES against the stored row: a save that re-sends it as stored (the Entrants
+        // save re-sends the whole config) must not be refused for a clock saved before this gate existed - on a locked division
+        // the only repair, changing the clock, is itself refused, so that save would be refused for good (review T6-I1).
         if (
           readOnlinePlay(nextConfig) === "lichess" &&
-          readOnlinePlay(currentConfig) !== "lichess" &&
-          onlineOffered !== true
+          canonicalJson(nextConfig.clock ?? null) !== canonicalJson(currentConfig.clock ?? null)
         ) {
-          throw onlineChessDisabled();
-        }
-        // Online Chess runs Swiss and knockout only (spec 2026-11-23 §7.6, P16): a division holding a league, a group, a ladder or an
-        // americano cannot turn online play on, 422 ONLINE_FORMAT_NOT_SUPPORTED naming the first such stage by seq. The same off ->
-        // lichess transition as the two gates around it, so a legacy online division holding a league stays readable and saves.
-        if (readOnlinePlay(nextConfig) === "lichess" && readOnlinePlay(currentConfig) !== "lichess") {
-          const stored = await tx<{ kind: string }[]>`select kind from stages where division_id = ${id} order by seq`;
-          assertOnlineFormat(stored.map((s) => s.kind));
-        }
-        // Owner ruling 2026-11-21 (256 since 2026-11-23): an online chess division holds at most min(plan cap, 256) entrants (the plan
-        // asked since cap-256 review m1), so a division already holding more cannot be turned online. Only the same off -> lichess transition (a re-send of a stored 'lichess' or turning it off is never gated, for a division
-        // saved before the cap must still save), counted as every online-cap door counts: the places the division HOLDS - live entrants
-        // plus sign-ups already let in (review C1: 200 pending sign-ups and no entrants used to pass, then materialise made 200). The
-        // `division:` lock is held here (the config save and the camera gate both took it above), so the count cannot move under it.
-        if (readOnlinePlay(nextConfig) === "lichess" && readOnlinePlay(currentConfig) !== "lichess") {
-          // Fails closed when the plan was never read (re-review n2): an unread plan is not an unlimited one.
-          assertOnlinePlayFits(await countOnlineHeld(tx, id), readPlanLimit(onlineCapGuard));
-        }
-        const clockOrOnlineChanged =
-          canonicalJson(nextConfig.clock ?? null) !== canonicalJson(currentConfig.clock ?? null) ||
-          readOnlinePlay(nextConfig) !== readOnlinePlay(currentConfig);
-        if (clockOrOnlineChanged && readOnlinePlay(nextConfig) === "lichess") {
           assertTimeControl(nextConfig.clock as BoardgameClockInput | undefined);
         }
         // Narrowing the allowed kinds must not orphan entrants that already exist:
@@ -865,9 +800,7 @@ export async function patchDivision(
     // without them is refused 422 ONLINE_CAMERAS_NEED_UPGRADE, the write rolling back with it. Judged on the derived state after the
     // write (a stage's own policy counts), only on a transition off -> on (a save that leaves cameras on, or turns them off, is
     // never asked), and only while the package is unfrozen. The division lock was taken by the camera prelude.
-    // Not asked of a save that turns online play OFF (fix round 1, M-1): switching off is never refused, the package is refunded in
-    // the epilogue, and a camera policy stored alongside it has no package left to be priced against.
-    if (camerasBefore === false && !turnsOnlineOff) await assertCamerasPaidFor(tx, [id]);
+    if (camerasBefore === false) await assertCamerasPaidFor(tx, [id]);
     // batch-3 I1: under the format the division now plays, in this transaction (`award-rewrite.ts`).
     rewroteAwards = (await rewriteHeldAwards(tx, held)).length > 0;
     // W2c Task 15 fix round 1 (I-1): every unstarted match whose format this save moved gets a new version, so a pad open
@@ -876,35 +809,33 @@ export async function patchDivision(
     // ...and every line a withdrawal expunged before anyone played it (`expunged-line-refreeze.ts`): its expunge froze the format
     // that stood at the withdrawal, and a Reinstate would hand it back to play under that one.
     if (rulesBefore !== undefined) await refreezeExpungedBeforePlay(tx, { divisionId: id });
-    if (onlineNamed) {
-      // Judged on the division as written (a refused or re-sent onlinePlay lands as stored), under the prelude's lock.
-      const onlineAfter = divisionPlaysOnline(written);
+    if (sizeNamed) {
+      const online = divisionPlaysOnline(written);
       onlineSize = await decideOnlineSize(tx, {
         divisionId: id,
-        onlineBefore: onlinePrelude!.storedOnline,
-        onlineAfter,
+        online,
         requested: patch.online_size,
         // Fails closed (readPlanLimit): asked only of a size named for a division that plays online, whose guard was read.
-        planCap: patch.online_size !== undefined && onlineAfter ? readPlanLimit(onlineCapGuard) : null,
+        planCap: online ? readPlanLimit(onlineCapGuard) : null,
       });
     }
     return written;
   }, {
-    ...(cameraPolicyNamed || onlineNamed
+    ...(cameraPolicyNamed || sizeNamed
       ? {
           privilegedPrelude: async (ptx: Tx) => {
             if (cameraPolicyNamed) await cameraGate(ptx);
-            if (onlineNamed) onlinePrelude = await prepareOnlineSave(ptx, { orgId: auth.orgId, divisionId: id, turnsOff: turnsOnlineOff });
+            if (sizeNamed) priorSize = await lockOnlineSize(ptx, { orgId: auth.orgId, divisionId: id });
           },
         }
       : {}),
-    ...(onlineNamed
+    ...(sizeNamed
       ? {
           privilegedEpilogue: async (etx: Tx, written: DivisionRow) => {
-            onlineRefunds = [];
-            onlineSaved = await applyOnlineSave(etx, {
-              orgId: auth.orgId, division: written, prelude: onlinePrelude!, size: onlineSize, refunded: onlineRefunds,
-            });
+            onlineSaved =
+              onlineSize === null
+                ? { capacityLoweredTo: null }
+                : await writeOnlineSize(etx, { orgId: auth.orgId, divisionId: id, divisionName: written.name, size: onlineSize });
           },
         }
       : {}),
@@ -923,15 +854,12 @@ export async function patchDivision(
     if (isAgeCutoffCheckViolation(err)) throw new HttpError(422, AGE_CUTOFF_BOTH_OR_NEITHER);
     throw err;
   });
-  // Online Chess credits §14: the packages a switch-off refunded, reported after the commit (none for any other save). Never throws.
-  await captureRefundEvents(onlineRefunds as RefundedPackage[], { orgId: auth.orgId, actorId: auth.userId });
   // P18 (Online Chess credits): an unpaid size moved UP by this save made room, so the waitlist is promoted into it - after the
-  // commit, best-effort, and only for a division that already had a live size (turning online play on with a default size is not a
-  // move). `onlinePrelude.liveSize` is the size read under the division lock before the write.
+  // commit, best-effort, and only for a division that already had a live size.
   // (Both are assigned inside the write's closures, which control-flow analysis cannot see: read back through their declared types.)
-  const priorSize = (onlinePrelude as OnlineSavePrelude | null)?.liveSize ?? null;
-  const decidedSize = onlineSize as OnlineSize | null;
-  if (decidedSize !== null && priorSize !== null && decidedSize > priorSize) await promoteWaitlistAfterMoveUp(row.id, auth.userId);
+  const sizeBefore = priorSize as OnlineSize | null;
+  const sizeAfter = onlineSize as OnlineSize | null;
+  if (sizeAfter !== null && sizeBefore !== null && sizeAfter > sizeBefore) await promoteWaitlistAfterMoveUp(row.id, auth.userId);
   // W2c Task 11 (carry (b) of the batch-3 re-review): a format save that re-wrote a walkover's stored score must reach
   // the public pages now, not after their cache expires (15-300 s) - the same tags `putStageRules` fires after its own
   // re-write. Synchronous and after the commit, like that one (Next flushes a request's revalidations once).

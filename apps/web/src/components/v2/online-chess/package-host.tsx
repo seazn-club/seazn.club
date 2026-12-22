@@ -32,7 +32,7 @@ import { OnlineReceipt } from "./receipt";
 
 export interface OnlinePackageHostProps {
   divisionId: string;
-  /** The live package row; null while the division has none (online play off): nothing is drawn. */
+  /** The live package row; null while the division has none: nothing is drawn. */
   stored: { size: OnlineSize; paid: { size: OnlineSize; camerasPaid: boolean; creditsPer16: number } | null; frozen: boolean } | null;
   /** The catalogue's credits per 16 players: what an unpaid package costs, and what any change to a paid one is priced at. */
   creditsPer16: number;
