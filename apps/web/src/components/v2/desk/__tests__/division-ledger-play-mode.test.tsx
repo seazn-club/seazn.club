@@ -83,6 +83,13 @@ describe("the divisions list says where a chess division is played", () => {
     expect(columns(null)).toEqual(["36px", "1fr", "140px", "130px", "minmax(0,1.4fr)", "auto"]);
   });
 
+  it("on the desktop row, a long surname wraps inside the Next cell and a format that wraps under the tag keeps a gap", () => {
+    const next = { scheduled_at: "2026-12-28T11:00:00Z", in_play: false, home: "Wolfeschlegelsteinhausenbergerdorff", away: "Bravo" } as DeskDivision["next"];
+    const desktop = layouts(render([row("alpha", { desk: { ...desk, next }, playMode: "over_the_board" })]))[1][1];
+    expect(/<p class="([^"]*)">[^<]*Wolfeschlegel/.exec(desktop)?.[1]?.split(" "), "the Next cell").toContain("[overflow-wrap:anywhere]");
+    expect(/<div class="([^"]*)"><span[^>]*data-testid="play-mode-tag"/.exec(desktop)?.[1]?.split(" "), "the tag and format line").toContain("gap-y-0.5");
+  });
+
   it("a view-only member reads it too", () => {
     expect(tags(render([row("alpha", { playMode: "online" })], { canEdit: false }))).toHaveLength(2);
   });

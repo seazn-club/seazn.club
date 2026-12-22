@@ -191,7 +191,8 @@ export function DivisionLedger({
   const nextByRow = rows.map((r) => (r.desk ? nextLine(dict, r.desk, locale, nowMs) : ""));
   const hasNext = nextByRow.some((n) => n !== "");
   // Beside a Next column the name cell is about 100px at 768 and "Over the board" is about 126px, so the tag would run onto the
-  // bar. The floor is only for a list that draws a tag: another sport's list keeps its columns.
+  // bar. The floor is only for a list that draws a tag: another sport's list keeps its columns. In a mixed list every row gets the
+  // wider name column, tag or not, so the columns line up down the page.
   const hasModeTag = rows.some((r) => r.playMode);
   const desktopGridCols = !hasNext
     ? "md:grid-cols-[36px_1fr_140px_130px_auto]"
@@ -370,7 +371,7 @@ export function DivisionLedger({
                 <div className="min-w-0">
                   <Link href={href} className="block truncate text-sm font-semibold text-slate-900">{r.name}</Link>
                   {(modeTag || r.formatLabel) && (
-                    <div className={`flex flex-wrap items-center gap-x-2 ${modeTag ? "my-0.5" : ""}`}>
+                    <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 ${modeTag ? "my-0.5" : ""}`}>
                       {modeTag}
                       {r.formatLabel && (
                         <p className="min-w-0 truncate text-xs text-slate-500" data-testid="desk-ledger-format">
@@ -401,7 +402,7 @@ export function DivisionLedger({
                     fixture, the track itself is dropped above and this cell
                     must not render at all — an empty `<p>` in a dropped
                     track would shift Open into it. */}
-                {hasNext && <p className="text-xs text-slate-900">{next}</p>}
+                {hasNext && <p className="text-xs text-slate-900 [overflow-wrap:anywhere]">{next}</p>}
                 <div className="flex items-center gap-2">
                   <Link href={href} className="btn btn-ghost px-3 py-1.5 text-xs">{t(dict, "desk.ledger.open")}</Link>
                   {r.menu}
