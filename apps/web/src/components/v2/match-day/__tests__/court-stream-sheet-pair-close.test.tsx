@@ -26,7 +26,9 @@ import { MatchDayCourtStream as CourtStreamSchema } from "@/server/api-v1/schema
 import { courtPhoneStatus } from "@/server/relay/domain/court-stream";
 import { CourtFocus, type MatchDayCtx } from "../court-focus";
 import { CourtStreamBand, CourtStreamSheet } from "../court-stream-sheet";
-import { CourtTools, type CourtToolItem } from "../court-tools";
+import { CourtTools, ScoringLinkSheet, type CourtToolItem } from "../court-tools";
+import { pinOpened } from "@/lib/match-day/view";
+import type { MatchDayFixture } from "@/lib/match-day/types";
 
 const apiV1 = vi.fn<(url: string, options?: { method?: string; json?: unknown; signal?: AbortSignal }) => Promise<unknown>>(async () => []);
 vi.mock("@/lib/client-v1", async (importOriginal) => ({
@@ -199,6 +201,79 @@ describe("CourtFocus — it tells the shell which court's sheet is open, so the 
     expect(sheetIn(island)).toBeDefined();
     (propsOf(sheetIn(island)!).onClose as () => void)();
     expect(sheetIn(island)).toBeUndefined();
+  });
+});
+
+// Opus review (2026-12-22, IMPORTANT 2): the Scoring QR sheet vanished mid-scan and came back by itself. It was never told to the
+// shell, so a poll that re-ordered the list moved the default focus off its court; and it was kept by match alone, so the sheet
+// reopened when the focus came back. The pin is the shell's own (`pinOpened`), fed what the focus told it.
+describe("CourtFocus — the Scoring QR sheet pins its court too, and belongs to the court it was opened on", () => {
+  const match = (id: string): MatchDayFixture =>
+    ({
+      id,
+      division_id: "d-1",
+      division_name: "Open",
+      division_slug: "open",
+      fixture_no: 1,
+      sport_key: "badminton",
+      stage_label: "League",
+      stage_kind: "league",
+      round: { code: "R1", label: "Round 1", coded: false },
+      home: "Zara Khan",
+      away: "Ella Brooks",
+      home_entrant_id: "e-1",
+      away_entrant_id: "e-2",
+      headline: null,
+      summary: null,
+      serving: null,
+      started_at: null,
+      called_at: "2026-10-31T11:55:00.000Z",
+      stream: null,
+      scorer_attention: null,
+      live_video: null,
+      live_seazn: false,
+      format_line: null,
+      court_stream: false,
+      own_stream_code: false,
+    }) as MatchDayFixture;
+  const called2 = court(null, { state: "called", current: match("f-1") });
+  const called3 = court(null, { court_id: "c-3", court_name: "Court 3", state: "called", current: match("f-9") });
+  const scoringIn = (island: { tree: () => ReactElement[] }) => of(island.tree(), ScoringLinkSheet);
+  const openScoring = (island: { tree: () => ReactElement[] }) =>
+    (propsOf(of(island.tree(), CourtTools)!).items as CourtToolItem[]).find((i) => i.testId === "md-scoring-link")!.onSelect!();
+
+  beforeEach(() => {
+    apiV1.mockReset().mockImplementation(async () => []);
+  });
+
+  it("opened: the shell is told this court, and its pin holds the focus there when a poll puts another court first; closed: none", () => {
+    const told: (string | null)[] = [];
+    const island = renderIsland(CourtFocus, props(called2, () => {}, { onSheetCourt: (id: string | null) => told.push(id) }));
+    expect(told.at(-1), "PREMISE: no sheet, none open").toBeNull();
+    openScoring(island);
+    expect(scoringIn(island), "PREMISE: the sheet is open").toBeDefined();
+    expect(told.at(-1), "Scoring QR open: this court").toBe("c-2");
+    // The shell's own pin, over a poll that lists Court 3 first: the focus stays on the court whose sheet is open.
+    expect(pinOpened(null, told.at(-1)!, [called3, called2])).toEqual({ kind: "court", id: "c-2", name: "Court 2" });
+    (propsOf(scoringIn(island)!).onClose as () => void)();
+    expect(told.at(-1), "closed: none open").toBeNull();
+    expect(pinOpened(null, told.at(-1)!, [called3, called2]), "nothing pinned: the default focus is the shell's again").toBeNull();
+  });
+
+  it("the focus moves to another court: the sheet goes, the pin is let go, and coming back does NOT reopen it", () => {
+    const told: (string | null)[] = [];
+    const over = { onSheetCourt: (id: string | null) => told.push(id) };
+    const island = renderIsland(CourtFocus, props(called2, () => {}, over));
+    openScoring(island);
+    expect(told.at(-1)).toBe("c-2");
+    island.rerender(props(called3, () => {}, over));
+    expect(scoringIn(island), "another court: no sheet").toBeUndefined();
+    expect(told.at(-1), "another court: no pin left behind").toBeNull();
+    island.rerender(props(called2, () => {}, over));
+    expect(scoringIn(island), "back on Court 2: the sheet stays shut until asked again").toBeUndefined();
+    expect(told.at(-1)).toBeNull();
+    openScoring(island);
+    expect(scoringIn(island), "asked again: it opens").toBeDefined();
   });
 });
 

@@ -158,8 +158,10 @@ export function CourtFocus({
   // The court stream sheet (link, or its QR again) is the focus's: linking refreshes the board and turns "Stream this court" into the
   // band, so a sheet owned by either would be unmounted mid-QR. Kept for the court it was opened on.
   const [sheet, setSheet] = useState<{ courtId: string; linkId: string | null } | null>(null);
-  // "Scoring QR"'s sheet, for the match it was opened on: the court's next match never shows this one's link.
-  const [scoringFor, setScoringFor] = useState<string | null>(null);
+  // "Scoring QR"'s sheet, for the court AND the match it was opened on: the court's next match never shows this one's link, and a
+  // focus that moves to another court lets it go (adjusted while rendering, as `pairSeen` below), so coming back never reopens it.
+  const [scoringFor, setScoringFor] = useState<{ courtId: string; fixtureId: string } | null>(null);
+  if (scoringFor !== null && (scoringFor.courtId !== court.court_id || f?.id !== scoringFor.fixtureId)) setScoringFor(null);
   // Task 35 Part B (owner 2026-11-24, "...and also in match day court scanning"): the sheet closes by itself, ONCE, when this court's
   // phone pairs while it is open — the read goes from no phone to a phone, or to another link's phone (`closeCodeOnPair` over
   // `courtPairSeen`). A re-read of the same phone closes nothing, so "Show court QR" opens it again and it stays. Adjusted while
@@ -184,8 +186,9 @@ export function CourtFocus({
     latestRead.current = onRead;
   });
   // P1: tell the shell which court's sheet is open, whichever way it opened or closed (a press, the pair-close above, a Close). The
-  // cleanup clears it, so an unmounted focus never leaves a pin behind.
-  const sheetCourtId = sheet?.courtId ?? null;
+  // cleanup clears it, so an unmounted focus never leaves a pin behind. Either sheet pins: the court stream's and Scoring QR's, which
+  // would otherwise vanish mid-scan when a poll re-orders the list and the default focus moves (Opus review, IMPORTANT 2).
+  const sheetCourtId = sheet?.courtId ?? scoringFor?.courtId ?? null;
   const latestSheetCourt = useRef(onSheetCourt);
   useEffect(() => {
     latestSheetCourt.current = onSheetCourt;
@@ -228,7 +231,15 @@ export function CourtFocus({
             <ClosureLine kind={court.closure.kind} text={closureText(dict, court.closure, ctx.locale, ctx.tz) ?? ""} className="mt-1" />
           )}
         </div>
-        <CourtTools ctx={ctx} items={courtToolItems(ctx, court, () => setSheet({ courtId: court.court_id, linkId: null }), setScoringFor)} />
+        <CourtTools
+          ctx={ctx}
+          items={courtToolItems(
+            ctx,
+            court,
+            () => setSheet({ courtId: court.court_id, linkId: null }),
+            (fixtureId) => setScoringFor({ courtId: court.court_id, fixtureId }),
+          )}
+        />
       </header>
 
       {court.stream_link !== null && (
@@ -243,7 +254,7 @@ export function CourtFocus({
       {sheet !== null && sheet.courtId === court.court_id && canWriteCourtStream(ctx) && (
         <CourtStreamSheet ctx={ctx} court={court} linkId={sheet.linkId} onClose={() => setSheet(null)} onChanged={onChanged} />
       )}
-      {f !== null && scoringFor === f.id && offersScoringLink(ctx, court.state) && (
+      {f !== null && scoringFor !== null && scoringFor.fixtureId === f.id && offersScoringLink(ctx, court.state) && (
         <ScoringLinkSheet ctx={ctx} fixture={f} onClose={() => setScoringFor(null)} onChanged={onChanged} />
       )}
 
