@@ -1,8 +1,9 @@
 // What the organiser's page for one player reads: their teams, the divisions they are entered in, the matches they played, and the next
 // one. Real Postgres required (row security, the appearance rule's SQL).
 //
-// Sport: football only. It has teams, a bench and named events, and WHICH match is a match played, in every sport, is asked of
-// `playedFixtures`, which player-stats-career-team-players-r122.test.ts and player-matches-played-x-ps-1.test.ts sweep.
+// Sport: football, and a generic americano for the pairs its draw makes. Football has teams, a bench, named events and draws. What holds in
+// every sport is swept where it lives: which match is a match played in player-stats-career-team-players-r122.test.ts and
+// player-matches-played-x-ps-1.test.ts, the score from the away side in public-player-matches.test.ts.
 //
 // Expected values come from what each test set up, never from the usecase.
 import { afterAll, describe, expect, it } from "vitest";
@@ -22,6 +23,8 @@ import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
 import { createStages, generateStageFixtures } from "../stages";
 import { createTeam, setTeamSquad } from "../teams";
+import { withdrawEntrantCascade } from "../withdrawal";
+import { fixturesOf, truthRig } from "./_americano-truth-rig";
 import { seedFootballCatalog, seedOrg } from "./_seed";
 import { WIN_SCRIPTS } from "./helpers/double-elim-sweep";
 
@@ -90,8 +93,18 @@ async function play(auth: AuthCtx, l: League, a: string, b: string, winner: stri
   return f.id;
 }
 
-const careerTotal = async (personId: string, divisionIds: string[]) =>
-  [...(await careerMatchesByDivision(sql, { by: "person", personId }, divisionIds)).values()].reduce((n, d) => n + d.matches, 0);
+/** Seats `team` on this side of its match with `other`, before the match starts. */
+async function seat(l: League, team: string, side: "home" | "away", other: string) {
+  const f = l.between(team, other);
+  const [home, away] = side === "home" ? [team, other] : [other, team];
+  f.home_entrant_id = l.idOf.get(home)!;
+  f.away_entrant_id = l.idOf.get(away)!;
+  await sql`update fixtures set home_entrant_id = ${f.home_entrant_id}, away_entrant_id = ${f.away_entrant_id} where id = ${f.id}`;
+}
+
+async function score(auth: AuthCtx, fixtureId: string, ...events: [type: string, payload: object][]) {
+  for (const [expected_seq, [type, payload]] of events.entries()) await scoreEvent(auth, fixtureId, { expected_seq, type, payload } as never);
+}
 
 describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player", () => {
   it("lists both of a player's teams in one club, a team without a club, and the divisions they are entered in", async () => {
@@ -107,6 +120,8 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
     const cup = await league(auth, "Cup", { Reds: [pat], Blues: [] });
     const left = await league(auth, "Left", { Reds: [pat], Blues: [] });
     await patchEntrant(auth, left.idOf.get("Reds")!, { status: "withdrawn" });
+    const out = await league(auth, "Out", { Reds: [pat], Blues: [] });
+    await patchEntrant(auth, out.idOf.get("Reds")!, { status: "disqualified" });
 
     const page = await personPage(auth, pat);
     const riverside = { id: club.id, name: "Riverside" };
@@ -115,17 +130,17 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
       { id: second.id, name: "Riverside 2", club: riverside, squad_number: null, is_captain: false },
       { id: alone.id, name: "Office Five", club: null, squad_number: null, is_captain: false },
     ]);
-    // The division they withdrew from is no entry of theirs any more.
-    expect(page.entries).toEqual([
-      {
-        competition: { slug: cup.competition.slug, name: cup.competition.name },
-        division: { slug: cup.division.slug, name: "Cup Open" },
-        entrant: { id: cup.idOf.get("Reds"), name: "Reds" },
-      },
-    ]);
+    // The newest competition first. One they left stays, because the matches they played there are on the page too: its status says so.
+    const entry = (l: League, name: string, status: string) => ({
+      competition: { slug: l.competition.slug, name: l.competition.name },
+      division: { slug: l.division.slug, name },
+      entrant: { id: l.idOf.get("Reds"), name: "Reds" },
+      status,
+    });
+    expect(page.entries).toEqual([entry(out, "Out Open", "disqualified"), entry(left, "Left Open", "withdrawn"), entry(cup, "Cup Open", "registered")]);
   }, 120_000);
 
-  it("counts and lists the matches played on court, in a draft competition too, but no walkover and no unused substitute", async () => {
+  it("lists the matches played on court, in a draft competition too, but no walkover and no unused substitute", async () => {
     const { auth } = await seedOrg();
     const pat = await person(auth.orgId, "Pat Player");
     const sam = await person(auth.orgId, "Sam Mate");
@@ -150,9 +165,7 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
     const friendly = await play(auth, other, "Yellows", "Blacks", "Yellows");
     // Called off after a goal, nobody winning: a match played, with no winner to name.
     const calledOff = l.between("Reds", "Whites");
-    await scoreEvent(auth, calledOff.id, { expected_seq: 0, type: "core.start", payload: {} });
-    await scoreEvent(auth, calledOff.id, { expected_seq: 1, type: "football.goal", payload: { by: l.idOf.get("Reds")!, minute: 10 } });
-    await scoreEvent(auth, calledOff.id, { expected_seq: 2, type: "core.abandon", payload: { reason: "weather" } });
+    await score(auth, calledOff.id, ["core.start", {}], ["football.goal", { by: l.idOf.get("Reds")!, minute: 10 }], ["core.abandon", { reason: "weather" }]);
     const [wonAt, lostAt, unusedAt, friendlyAt, calledOffAt] = [-4 * DAY, -2 * DAY, -1 * DAY, -3 * DAY, -5 * DAY].map(fromNow);
     await at(won, wonAt!);
     await at(lost, lostAt!);
@@ -163,7 +176,7 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
     const page = await personPage(auth, pat);
     const cup = { competitionSlug: l.competition.slug, divisionSlug: l.division.slug, divisionName: "Cup Open" };
     expect(page.recent, "newest first, each from Pat's side, the result in the run sheet's words").toEqual([
-      { ...cup, fixtureId: lost, scheduledAt: lostAt, opponent: "Greens", result: "Greens won" },
+      { ...cup, fixtureId: lost, scheduledAt: lostAt, opponent: "Greens", result: "Greens won", score: "0 — 1", won: false },
       {
         fixtureId: friendly,
         competitionSlug: other.competition.slug,
@@ -172,25 +185,56 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
         scheduledAt: friendlyAt,
         opponent: "Blacks",
         result: "Yellows won",
+        score: "1 — 0",
+        won: true,
       },
-      { ...cup, fixtureId: won, scheduledAt: wonAt, opponent: "Blues", result: "Reds won" },
-      { ...cup, fixtureId: calledOff.id, scheduledAt: calledOffAt, opponent: "Whites", result: "Aband." },
+      { ...cup, fixtureId: won, scheduledAt: wonAt, opponent: "Blues", result: "Reds won", score: "1 — 0", won: true },
+      { ...cup, fixtureId: calledOff.id, scheduledAt: calledOffAt, opponent: "Whites", result: "Aband.", score: "1 — 0", won: null },
     ]);
-    expect(page.matchCount).toBe(4);
-    expect(page.matchCount, "the career's own count").toBe(await careerTotal(pat, [l.division.id, other.division.id]));
+    const career = await careerMatchesByDivision(sql, { by: "person", personId: pat }, [l.division.id, other.division.id]);
+    for (const { division } of [l, other]) {
+      expect(page.recent.filter((m) => m.divisionSlug === division.slug), `${division.name}: the matches the career counts`).toHaveLength(career.get(division.id)!.matches);
+    }
 
     // The pair: Sam started the match Pat sat out, so it is there for him, and the walkover still is not.
     const mate = await personPage(auth, sam);
     expect(mate.recent.map((m) => m.fixtureId)).toEqual([unused.id, lost, won, calledOff.id]);
-    expect(mate.matchCount).toBe(4);
 
     // An archived division leaves the page, as it leaves the career.
     await sql`update divisions set archived_at = now() where id = ${other.division.id}`;
     const after = await personPage(auth, pat);
-    expect([after.matchCount, after.recent.map((m) => m.fixtureId), after.entries.map((e) => e.division.name)]).toEqual([3, [lost, won, calledOff.id], ["Cup Open"]]);
+    expect([after.recent.map((m) => m.fixtureId), after.entries.map((e) => e.division.name)]).toEqual([[lost, won, calledOff.id], ["Cup Open"]]);
   }, 240_000);
 
-  it("shows the latest ten and counts them all", async () => {
+  it("reads the score and the win from the player's own side, home or away", async () => {
+    const { auth } = await seedOrg();
+    const pat = await person(auth.orgId, "Pat Player");
+    const l = await league(auth, "Cup", { Reds: [pat], Blues: [], Greens: [], Golds: [], Greys: [], Whites: [], Blacks: [] });
+    for (const away of ["Blues", "Greens", "Golds", "Greys", "Whites"]) await seat(l, "Reds", "away", away);
+    await seat(l, "Reds", "home", "Blacks");
+    await play(auth, l, "Reds", "Blues", "Blues");
+    await play(auth, l, "Reds", "Greens", "Reds");
+    await score(auth, l.between("Reds", "Golds").id, ["core.start", {}], ["football.period", { phase: "HT" }], ["football.period", { phase: "FT" }]);
+    const unreadable = await play(auth, l, "Reds", "Whites", "Reds");
+    await play(auth, l, "Reds", "Blacks", "Blacks");
+    // Reds leave the league during their last match: Pat played it, and it is no win or loss of his own (owner ruling 127).
+    await score(auth, l.between("Reds", "Greys").id, ["core.start", {}], ["football.goal", { by: l.idOf.get("Greys")!, minute: 10 }]);
+    await withdrawEntrantCascade(auth, l.idOf.get("Reds")!);
+    // What was stored of this one cannot be read any more, so it has no score to turn round.
+    await sql`update match_states set state = '{}'::jsonb where fixture_id = ${unreadable}`;
+    for (const [n, other] of ["Blues", "Greens", "Golds", "Greys", "Whites", "Blacks"].entries()) await at(l.between("Reds", other).id, fromNow(-(n + 1) * DAY));
+
+    expect((await personPage(auth, pat)).recent.map((m) => [m.opponent, m.score, m.won, m.result])).toEqual([
+      ["Blues", "0 — 1", false, "Blues won"],
+      ["Greens", "1 — 0", true, "Reds won"],
+      ["Golds", "0 — 0", null, "Draw"],
+      ["Greys", "0 — 3", null, "Greys won (w/o)"], // football's award, 3-0 (its `awardScore`)
+      ["Whites", null, true, "Reds won"],
+      ["Blacks", "0 — 1", false, "Blacks won"],
+    ]);
+  }, 240_000);
+
+  it("shows the latest ten", async () => {
     const { auth } = await seedOrg();
     const pat = await person(auth.orgId, "Pat Player");
     const l = await league(auth, "Cup", { Reds: [pat], Blues: [] });
@@ -204,9 +248,7 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
       await sql`insert into score_events (id, fixture_id, seq, type, payload, recorded_at) values (gen_random_uuid(), ${f!.id}, 1, 'core.start', '{}', now())`;
       ids.push(f!.id);
     }
-    const page = await personPage(auth, pat);
-    expect(page.matchCount).toBe(12);
-    expect(page.recent.map((m) => m.fixtureId)).toEqual(ids.slice(2).reverse());
+    expect((await personPage(auth, pat)).recent.map((m) => m.fixtureId)).toEqual(ids.slice(2).reverse());
   }, 120_000);
 
   it("the next match is the soonest one from now on that is not decided", async () => {
@@ -231,13 +273,47 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
       scheduledAt: soonest,
       opponent: "Greens",
       result: null,
+      score: null,
+      won: null,
     });
+
+    // Started ahead of its time: on court, not decided, and still ahead by the clock.
+    const early = l.between("Reds", "Blues").id;
+    await at(early, fromNow(HOUR));
+    await score(auth, early, ["core.start", {}]);
+    const next = async () => (await personPage(auth, pat)).next?.fixtureId ?? null;
+    expect(await next()).toBe(early);
+
+    // A finished division or competition has no next match, whatever it left unplayed.
+    await sql`update divisions set status = 'completed' where id = ${l.division.id}`;
+    expect(await next(), "division completed").toBeNull();
+    await sql`update divisions set status = 'active' where id = ${l.division.id}`;
+    expect(await next(), "premise: back in play").toBe(early);
+    await sql`update competitions set status = 'completed' where id = ${l.competition.id}`;
+    expect(await next(), "competition completed").toBeNull();
+  }, 120_000);
+
+  it("an americano is one entry, under the name the player entered with, and its next match is between drawn pairs", async () => {
+    const r = await truthRig({ players: 8, rounds: 3 });
+    const [pat] = r.persons;
+    const pairs = await sql`select 1 from entrant_members em join entrants e on e.id = em.entrant_id where em.person_id = ${pat!} and e.session_pair`;
+    expect(pairs.length, "premise: the draw made pairs of Pat's").toBeGreaterThan(0);
+    const court = (await fixturesOf(r.stageId)).find((f) => f.people.includes(pat!))!;
+    const soon = fromNow(DAY);
+    await at(court.id, soon);
+    const seats = await sql<{ display_name: string; pats: boolean }[]>`
+      select e.display_name, exists (select 1 from entrant_members em where em.entrant_id = e.id and em.person_id = ${pat!}) as pats
+      from entrants e where e.id in (${court.home}, ${court.away})`;
+
+    const page = await personPage(r.auth, pat!);
+    expect(page.entries.map((e) => [e.division.name, e.entrant])).toEqual([["Padel", { id: r.ids[0], name: "Player 1" }]]);
+    expect(page.next).toMatchObject({ fixtureId: court.id, scheduledAt: soon, opponent: seats.find((s) => !s.pats)!.display_name });
   }, 120_000);
 
   it("a player who has done nothing yet has an empty page", async () => {
     const { auth } = await seedOrg();
     const pat = await person(auth.orgId, "Pat Player");
-    expect(await personPage(auth, pat)).toEqual({ teams: [], entries: [], matchCount: 0, recent: [], next: null });
+    expect(await personPage(auth, pat)).toEqual({ teams: [], entries: [], recent: [], next: null });
   });
 
   it("another organisation's player, and a record merged into another, are not found", async () => {
@@ -249,7 +325,7 @@ describe.skipIf(!HAS_DB)("personPage: what the organiser reads about one player"
     await expect(personPage(mine.auth, stranger)).rejects.toMatchObject({ status: 404 });
     await expect(personPage(mine.auth, gone)).rejects.toMatchObject({ status: 404 });
     // The pair: each is found where it belongs.
-    expect((await personPage(theirs.auth, stranger)).matchCount).toBe(0);
-    expect((await personPage(mine.auth, kept)).matchCount).toBe(0);
+    await expect(personPage(theirs.auth, stranger)).resolves.toMatchObject({ recent: [] });
+    await expect(personPage(mine.auth, kept)).resolves.toMatchObject({ recent: [] });
   });
 });
