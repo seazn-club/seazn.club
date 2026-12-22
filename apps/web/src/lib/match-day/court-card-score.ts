@@ -96,12 +96,38 @@ const setRule: Rule = (s, input, words) => {
   return { figures: [liveSide(live, 0, lw), liveSide(live, 1, lw)], marks, line };
 };
 
-/** Cricket: each side's own line (runs, wickets and overs, as the hall TV board draws it), the dot on the side whose innings is
- *  open. Match Day is sent nothing more (the overs limit, the balls left), so there is no quiet line. */
-const cricketRule: Rule = (s, input) => {
-  const innings = Array.isArray(s.detail.innings) ? (s.detail.innings as { entrantId?: unknown; closed?: unknown }[]) : [];
+/** The overs group the engine writes after a limited-overs side's total ("92/3 (11.2)"): its own notation, balls per over included.
+ *  A match of more innings per side carries none. */
+const OVERS = / \((\d+(?:\.\d+)?)\)$/;
+
+/**
+ * Cricket (mock ccl01): each side's runs and wickets are its figure - the engine's own line with its overs group taken off, so an
+ * all-out total, a declaration and a second innings ("&") read as the engine writes them - and the dot is on the side whose innings
+ * is open. The quiet line is that innings' over, in the engine's own notation, then in a chase what is still needed: the target the
+ * engine names (`detail.target`, a revised one), else the first innings' runs + 1. A chase is the second innings of a limited-overs
+ * match (its line carries overs); nothing is said that the summary does not hold (no balls left: Match Day is not sent the limit).
+ */
+const cricketRule: Rule = (s, input, words) => {
+  type Inn = { entrantId?: unknown; runs?: unknown; closed?: unknown };
+  const innings = Array.isArray(s.detail.innings) ? (s.detail.innings as Inn[]) : [];
   const open = innings.find((i) => i.closed === false);
-  return { figures: engineLines(s), marks: markSide("batting", open?.entrantId ?? null, input), line: [] };
+  const marks = markSide("batting", open?.entrantId ?? null, input);
+  const engine = engineLines(s);
+  if (engine === null) return { figures: null, marks, line: [] };
+  const figures: [string, string] = [engine[0].replace(OVERS, ""), engine[1].replace(OVERS, "")];
+  const line: string[] = [];
+  const batting = open === undefined ? -1 : s.perSide.findIndex((p) => p.entrantId === open.entrantId);
+  const overs = batting < 0 ? null : (OVERS.exec(engine[batting === 0 ? 0 : 1])?.[1] ?? null);
+  if (overs !== null) {
+    line.push(t(words.dict, "matchDay.live.over", { overs }));
+    const [first, second] = innings;
+    if (innings.length === 2 && open === second && first?.closed === true && typeof first.runs === "number" && typeof second.runs === "number") {
+      const target = typeof s.detail.target === "number" ? s.detail.target : first.runs + 1;
+      const need = target - second.runs;
+      if (need > 0) line.push(t(words.dict, "matchDay.live.need", { runs: need }));
+    }
+  }
+  return { figures, marks, line };
 };
 
 /** Football, hockey, ice hockey: the goals, and the period in play in the public scoreboard's words - the kernel's own phase,

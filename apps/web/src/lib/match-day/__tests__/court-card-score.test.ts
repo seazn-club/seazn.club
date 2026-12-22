@@ -38,6 +38,8 @@ interface Corpus {
 type Summary = { headline: string; perSide: { entrantId: string; line: string }[]; detail?: Record<string, unknown> };
 interface Moment {
   summary: Summary;
+  /** The stream's config as the engine parsed it (its declarations: cricket's balls per over). */
+  cfg: Record<string, unknown>;
   /** The engine's serve reader over the same prefix: who serves next (set kernels only). */
   serveReader: "home" | "away" | null;
 }
@@ -79,7 +81,7 @@ function* momentsOf(key: string): Generator<Moment> {
               envelopes,
             ).side
           : null;
-      yield { summary: summaryOf(mod, folded) as unknown as Summary, serveReader };
+      yield { summary: summaryOf(mod, folded) as unknown as Summary, serveReader, cfg: cfg as Record<string, unknown> };
     }
   }
 }
@@ -142,18 +144,52 @@ const SPORT_CASES: Record<string, () => void> = {
       `${t(pub, "matchCentre.games")} ${d.games.home}–${d.games.away}`,
     ]);
   },
-  // Cricket: each side's own engine line is its figure (runs, wickets and overs, as the TV board draws it), and the side whose
-  // innings is open bats. Nothing else is sent to Match Day (the overs limit, balls left), so there is no quiet line.
+  // Cricket (mock ccl01): each side's runs and wickets are its figure - never the overs, which go on the quiet line - and the side
+  // whose innings is open bats. The quiet line is "Over x.y" for the open innings, then in a chase "Need N": the target the engine
+  // names (`detail.target`, a revised one), else the first innings' runs + 1. Both cases are read off the summary's own innings and
+  // the config's balls per over, never off the engine's formatted line.
   cricket: () => {
-    const m = momentOf("cricket", "the second innings is open", (s) => {
-      const inns = (s.detail?.innings as { entrantId: string; closed: boolean }[] | undefined) ?? [];
-      return inns.length === 2 && inns[1]!.closed === false;
+    type Inn = { entrantId: string; runs: number; wickets: number; legalBalls: number; closed: boolean };
+    const innsOf = (s: Summary) => (s.detail?.innings as Inn[] | undefined) ?? [];
+    // A side's figure, as the scorebook writes it: runs/wickets; picked below where no side is all out (that drops the wickets).
+    const fig = (i: Inn) => `${i.runs}/${i.wickets}`;
+    const oversOf = (m: Moment, i: Inn) => {
+      const bpo = m.cfg.ballsPerOver as number;
+      expect(bpo, "premise: the config declares its balls per over").toBeGreaterThan(0);
+      const rem = i.legalBalls % bpo;
+      return `${Math.floor(i.legalBalls / bpo)}${rem === 0 ? "" : `.${rem}`}`;
+    };
+    const sideOf = (id: string) => (id === "H" ? 0 : 1);
+
+    // The chase: the first innings closed, the second open with balls bowled and runs still needed.
+    const chase = momentOf("cricket", "a chase is under way with runs still needed and nobody all out", (s) => {
+      const inns = innsOf(s);
+      if (inns.length !== 2 || !inns[0]!.closed || inns[1]!.closed || inns[1]!.legalBalls === 0) return false;
+      const target = typeof s.detail?.target === "number" ? (s.detail.target as number) : inns[0]!.runs + 1;
+      return target - inns[1]!.runs > 0 && inns.every((i) => i.wickets < 9);
     });
-    const batting = (m.summary.detail!.innings as { entrantId: string; closed: boolean }[]).find((i) => !i.closed)!.entrantId;
-    const card = cardOf("cricket", m)!;
-    expect(card.figures).toEqual(lines(m.summary));
-    expect(card.marks).toEqual(batting === "H" ? ["batting", null] : [null, "batting"]);
-    expect(card.line).toEqual([]);
+    const [first, second] = innsOf(chase.summary) as [Inn, Inn];
+    const target = typeof chase.summary.detail!.target === "number" ? (chase.summary.detail!.target as number) : first.runs + 1;
+    const figures: [string, string] = ["", ""];
+    figures[sideOf(first.entrantId)] = fig(first);
+    figures[sideOf(second.entrantId)] = fig(second);
+    const card = cardOf("cricket", chase)!;
+    expect(card.figures).toEqual(figures);
+    for (const f of card.figures!) expect(f, "the overs never sit in the figure").not.toMatch(/\(/);
+    expect(card.marks).toEqual(second.entrantId === "H" ? ["batting", null] : [null, "batting"]);
+    expect(card.line).toEqual([t(ui, "matchDay.live.over", { overs: oversOf(chase, second) }), t(ui, "matchDay.live.need", { runs: target - second.runs })]);
+
+    // The first innings: its side's runs and wickets, the other side's engine mark for "not batted yet", the over - and no Need.
+    const opening = momentOf("cricket", "the first innings is open with balls bowled", (s) => {
+      const inns = innsOf(s);
+      return inns.length === 1 && !inns[0]!.closed && inns[0]!.legalBalls > 0 && inns[0]!.wickets < 9;
+    });
+    const [only] = innsOf(opening.summary) as [Inn];
+    const card1 = cardOf("cricket", opening)!;
+    const other = 1 - sideOf(only.entrantId);
+    expect(card1.figures![sideOf(only.entrantId)]).toBe(fig(only));
+    expect(card1.figures![other]).toBe(lines(opening.summary)[other]);
+    expect(card1.line).toEqual([t(ui, "matchDay.live.over", { overs: oversOf(opening, only) })]);
   },
   // Goal sports: the goals are the figures, no mark, and the quiet line is the period in play in the public scoreboard's own words
   // (`term.<phase>`): the kernel's `detail.phase`, else football's open period (the last of its list).
@@ -229,7 +265,7 @@ describe("courtCardScore: each sport's card, from the engine's own fold", () => 
     console.log(`court card: ${checked.length} sports checked (${checked.join(", ")})`);
     expect(visited).toBeGreaterThan(0);
     expect(checked).toHaveLength(visited);
-  });
+  }, 180_000); // folds every prefix of every golden stream: about 40 s on a loaded machine
 
   it("a set sport between games: the figures are the games won and the line drops the count (the TV board's rule)", () => {
     // One sport stands for the set kernel here: the rule is the kernel's, and the sweep above already ran all three mid-set.

@@ -9193,6 +9193,8 @@
   "matchDay.tools.scoringLinkHint": "Een QR-code zodat elke telefoon {match} kan scoren",
   "matchDay.tools.openPadHint": "Het scorebord hier openen zonder te starten",
   "matchDay.live.board": "Bord {n}",
+  "matchDay.live.over": "Over {overs}",
+  "matchDay.live.need": "Nog {runs} nodig",
   "matchDay.live.noScoreUntilResult": "geen stand tot de uitslag",
   "matchDay.live.white": "Wit",
   "matchDay.live.black": "Zwart",

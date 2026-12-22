@@ -9193,6 +9193,8 @@
   "matchDay.tools.scoringLinkHint": "Un QR pour que n'importe quel téléphone marque {match}",
   "matchDay.tools.openPadHint": "Ouvrir le pupitre ici sans démarrer",
   "matchDay.live.board": "Plateau {n}",
+  "matchDay.live.over": "Over {overs}",
+  "matchDay.live.need": "Besoin de {runs}",
   "matchDay.live.noScoreUntilResult": "pas de score avant le résultat",
   "matchDay.live.white": "Blancs",
   "matchDay.live.black": "Noirs",

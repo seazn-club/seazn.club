@@ -9193,6 +9193,8 @@
   "matchDay.tools.scoringLinkHint": "Un QR para que cualquier móvil anote {match}",
   "matchDay.tools.openPadHint": "Abrir el marcador aquí sin iniciar",
   "matchDay.live.board": "Tablero {n}",
+  "matchDay.live.over": "Over {overs}",
+  "matchDay.live.need": "Faltan {runs}",
   "matchDay.live.noScoreUntilResult": "sin marcador hasta el resultado",
   "matchDay.live.white": "Blancas",
   "matchDay.live.black": "Negras",
