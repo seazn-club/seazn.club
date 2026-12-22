@@ -1149,6 +1149,10 @@ test("round 4: Format opens on the first card shown (I1); icons turn lime on hov
   const picked = page.locator('label[data-sport="badminton"]');
   const resting = page.locator('label[data-sport="football"]');
   const hovered = page.locator('label[data-sport="cricket"]');
+  // Five sports show, the organisation's own first, so what earlier specs played can fold cricket away. Open them all.
+  const more = page.getByTestId("division-builder-sport-more");
+  if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
+  await expect(hovered, "every sport is open").toBeVisible();
   await expect(picked.locator("input")).toBeChecked();
   await expect.poll(() => iconColour(picked), { message: "the picked sport's icon is lime" }).toBe(LIME);
   await expect.poll(() => iconColour(resting), { message: "a resting sport's icon is grey" }).toBe(await token("--color-slate-500"));

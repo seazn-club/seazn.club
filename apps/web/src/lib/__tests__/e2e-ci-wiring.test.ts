@@ -269,6 +269,10 @@ const WALKTHROUGH_SPECS: string[] = [
   // banner, Entrant kinds closed, one person per division, no chess colours
   // switch, the builder's default sport, and the dashboard chip.
   "division-setup-owner-fixes.spec.ts",
+  // Chess's two types: one division of each made by hand on its own tile, the tag
+  // followed to the console, the public cards and the registration card, and a
+  // changed type refused.
+  "chess-play-mode.spec.ts",
   // Match Day FMT5 — the division's format changed from the Fixtures tab's
   // Division rules card: build, generate and schedule, the old Settings
   // address landing on the dialog, a confirm naming what it clears, and one
