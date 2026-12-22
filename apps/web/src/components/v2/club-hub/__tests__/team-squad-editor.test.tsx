@@ -36,10 +36,15 @@ function drive(initial: SquadMember[]) {
       this.typeOnly(text);
       await vi.advanceTimersByTimeAsync(1000);
     },
+    /** As a browser does it: a button that is switched off does nothing. */
     press: async (name: RegExp) => {
-      await (button(name)!.props.onClick as () => unknown)();
+      const { props } = button(name)!;
+      if (props.disabled !== true) await (props.onClick as () => unknown)();
       await vi.advanceTimersByTimeAsync(0);
     },
+    searchText: () => field().props.value,
+    /** Every control that is switched on, by its words or its type. */
+    usable: () => all().filter(({ el, props }) => (el.type === "button" || el.type === "input") && props.disabled !== true).map(({ props, text }) => text || String(props.type)),
     captain: (i: number, on: boolean) =>
       (all().filter(({ props }) => props.type === "checkbox")[i]!.props.onChange as (e: unknown) => void)({ target: { checked: on } }),
     canSave: () => button(/^Save squad$/)!.props.disabled !== true,
@@ -131,6 +136,37 @@ describe("finding a player", () => {
     expect(squad.buttons()).toEqual(["remove", "+ Add ‘jose’ as a new player", "Save squad"]);
   });
 
+  it("twenty found, the most the server names, and all in the squad: there may be more to find, so nobody is offered as new", async () => {
+    const lees = Array.from({ length: 20 }, (_, i) => hit(`p-${i}`, `Lee ${i}`));
+    answers.lee = lees;
+    const squad = drive(lees.map((p) => member(p.id, p.full_name)));
+    await squad.type("lee");
+    expect(squad.text()).toContain("More players match. Type more of the name.");
+    expect(squad.buttons().filter((name) => name !== "remove")).toEqual(["Save squad"]);
+    // One fewer, and the server has named everybody.
+    answers.leeson = lees.slice(0, 19);
+    await squad.type("leeson");
+    expect(squad.buttons().filter((name) => name !== "remove")).toEqual(["+ Add ‘leeson’ as a new player", "Save squad"]);
+  });
+
+  it("a name typed while a new player is being added stays in the box", async () => {
+    let created!: (person: unknown) => void;
+    const squad = drive([]);
+    await squad.type("Nova Lind");
+    api.mockImplementationOnce(() => new Promise((resolve) => (created = resolve)));
+    await squad.press(/as a new player/);
+    expect(squad.usable(), "not a second time").toEqual(["search"]);
+    squad.typeOnly("Zoe");
+    created({ id: "p-new", full_name: "Nova Lind" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(squad.text()).toContain("Nova Lind");
+    expect(squad.searchText()).toBe("Zoe");
+    // Left alone, the box is emptied for the next one.
+    await squad.type("Omar Said");
+    await squad.press(/as a new player/);
+    expect(squad.searchText()).toBe("");
+  });
+
   it("shows eight and says that there are more", async () => {
     answers.lee = Array.from({ length: 9 }, (_, i) => hit(`p-${i}`, `Lee ${i}`));
     answers.lees = (answers.lee as unknown[]).slice(0, 8);
@@ -167,6 +203,26 @@ describe("what there is to save", () => {
     expect(sent.map((m) => [m.person_id, m.is_captain])).toEqual([["p-1", false], ["p-2", true]]);
     squad.captain(1, false);
     expect(squad.canSave()).toBe(true);
+  });
+
+  it("while the squad is being saved only the search can be used, so the answer overwrites nothing", async () => {
+    answers.sam = [hit("p-2", "Sam Reed")];
+    const squad = drive([member("p-1", "Ann Lee")]);
+    await squad.type("sam");
+    squad.captain(0, true);
+    expect(squad.usable(), "the pair: before it, everything can").toEqual(["number", "checkbox", "remove", "search", "+ Sam Reed", "Save squad"]);
+    let saved!: () => void;
+    api.mockImplementationOnce((_url: string, { json }: { json: { members: SquadMember[] } }) =>
+      new Promise((resolve) => (saved = () => resolve({ members: json.members.map((m) => ({ ...m, full_name: "Ann Lee" })), eligibility_warnings: [] }))));
+    await squad.press(/Save squad/);
+    expect(squad.usable()).toEqual(["search"]);
+    await squad.press(/Sam Reed/);
+    expect(squad.buttons(), "not added, and still offered").toEqual(["remove", "+ Sam Reed", "Saving…"]);
+    saved();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(squad.canSave()).toBe(false);
+    await squad.press(/Sam Reed/);
+    expect([squad.canSave(), squad.buttons()], "added now").toEqual([true, ["remove", "remove", "+ Add ‘sam’ as a new player", "Save squad"]]);
   });
 
   it("a refused save keeps the squad and says why, beside the button; a plan limit shows the way to a bigger plan", async () => {

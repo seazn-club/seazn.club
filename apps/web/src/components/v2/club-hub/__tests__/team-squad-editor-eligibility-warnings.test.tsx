@@ -9,11 +9,12 @@
 // it was in what it does with a fetch RESPONSE, which a static render can't
 // exercise at all (repo standing trap: "the inert seam" / "pure-builder
 // tests cannot see wiring").
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { TeamSquadEditor, type SquadMember } from "../team-squad-editor";
 import { t } from "@/lib/i18n-runtime";
 import uiEn from "@/dictionaries/en/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
 
 const testMsg = (key: string, vars?: Record<string, string | number>) => t(uiEn, key, vars);
 
@@ -32,6 +33,16 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
       return api.putResponse;
     }),
   };
+});
+
+/** The language the page is read in. */
+const page = vi.hoisted(() => ({ dict: null as Record<string, string> | null }));
+vi.mock("@/components/i18n/dict-provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/i18n/dict-provider")>()),
+  useMsg: () => (key: string, vars?: Record<string, string | number>) => t(page.dict ?? uiEn, key, vars),
+}));
+beforeEach(() => {
+  page.dict = null;
 });
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
@@ -92,6 +103,18 @@ describe("TeamSquadEditor — eligibility_warnings from PUT /teams/{id}/squad re
     const text = textOf(island.tree());
     expect(text).toContain(testMsg("clubs.squad.eligibilityWarning.label"));
     expect(text).toContain("Alice: This division is not open to your gender category.");
+  });
+
+  it("a warning about a player without a name counts them, in the language of the page", async () => {
+    const issues = [{ code: "CATEGORY_MISMATCH", message: "Not open to them.", playerIndex: 2, playerName: null }];
+    for (const [dict, words] of [[uiEn, "Player 2: Not open to them."], [uiFr, "Joueur 2: Not open to them."]] as const) {
+      page.dict = dict as Record<string, string>;
+      api.putResponse = { members: [member("p1", "Alice")], eligibility_warnings: [{ division_id: "div-1", issues }] };
+      const island = renderIsland(TeamSquadEditor, editorProps());
+      const save = island.tree().find((e) => e.type === "button" && textOf(e) === t(dict, "clubs.squad.save"))!;
+      await (propsOf(save).onClick as () => Promise<void>)();
+      expect(textOf(island.tree())).toContain(words);
+    }
   });
 
   it("a save whose response carries NO warnings renders no eligibility banner at all", async () => {

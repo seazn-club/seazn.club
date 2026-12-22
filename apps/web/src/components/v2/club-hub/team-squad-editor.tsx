@@ -82,6 +82,8 @@ function usePersonSearch(orgId: string) {
     hits: current?.hits ?? null,
     failed: current !== null && current.hits === null,
     search: (text: string) => setAsked({ text }),
+    /** Empties the box, unless something else was typed in it since. */
+    done: (text: string) => setAsked((now) => (now.text.trim() === text ? { text: "" } : now)),
   };
 }
 
@@ -102,7 +104,7 @@ export function TeamSquadEditor({
   const msg = useMsg();
   const router = useRouter();
   const { busy, error, paywall, run } = useClubWrite();
-  const { text, hits, failed, search } = usePersonSearch(orgId);
+  const { text, hits, failed, search, done } = usePersonSearch(orgId);
   const [members, setMembers] = useState<SquadMember[]>(initial);
   const [adding, setAdding] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -113,6 +115,8 @@ export function TeamSquadEditor({
 
   const memberIds = new Set(members.map((m) => m.person_id));
   const candidates = (hits ?? []).filter((p) => !memberIds.has(p.id));
+  /** The server named as many as it does, so there may be others. */
+  const moreMatch = hits !== null && hits.length >= HITS_MAX;
   const newName = text.trim();
 
   function change(next: (prev: SquadMember[]) => SquadMember[]) {
@@ -130,7 +134,7 @@ export function TeamSquadEditor({
     await run(async () => {
       const person = await apiV1<{ id: string; full_name: string }>("/api/v1/persons", { method: "POST", json: { full_name: newName } });
       addMember(person);
-      search("");
+      done(newName);
     });
     setAdding(false);
   }
@@ -161,10 +165,11 @@ export function TeamSquadEditor({
   if (newName !== "" && !failed) {
     if (hits === null) status = msg("clubs.squad.searching");
     else if (hits.length === 0) status = msg("clubs.squad.noMatch");
-    else if (hits.length >= HITS_MAX || candidates.length > OFFERED) status = msg("clubs.squad.more");
+    else if (moreMatch || candidates.length > OFFERED) status = msg("clubs.squad.more");
     else if (candidates.length === 0) status = msg("clubs.squad.allIn");
   }
 
+  // While something is being sent, only the search can be used: the answer to a save replaces the squad, and would undo a change made since.
   return (
     <div className="space-y-4 text-sm">
       {members.length === 0 ? (
@@ -179,6 +184,7 @@ export function TeamSquadEditor({
                 min={0}
                 placeholder={msg("clubs.squad.numberPlaceholder")}
                 value={m.squad_number ?? ""}
+                disabled={busy}
                 onChange={(e) => {
                   const squad_number = e.target.value ? Number(e.target.value) : null;
                   change((prev) => prev.map((mm, j) => (j === i ? { ...mm, squad_number } : mm)));
@@ -190,6 +196,7 @@ export function TeamSquadEditor({
                 <input
                   type="checkbox"
                   checked={m.is_captain}
+                  disabled={busy}
                   onChange={(e) => {
                     const on = e.target.checked;
                     change((prev) => prev.map((mm, j) => ({ ...mm, is_captain: j === i && on })));
@@ -199,7 +206,8 @@ export function TeamSquadEditor({
               </label>
               <button
                 type="button"
-                className="min-h-11 min-w-11 text-red-600 hover:underline"
+                disabled={busy}
+                className="min-h-11 min-w-11 text-red-600 hover:underline disabled:opacity-50"
                 onClick={() => change((prev) => prev.filter((_, j) => j !== i))}
               >
                 {msg("clubs.squad.remove")}
@@ -228,14 +236,15 @@ export function TeamSquadEditor({
               <button
                 key={p.id}
                 type="button"
+                disabled={busy}
                 onClick={() => addMember(p)}
-                className="min-h-11 max-w-full rounded-full border border-slate-200 px-4 py-2 text-left text-slate-700 [overflow-wrap:anywhere] hover:border-purple-300 hover:text-purple-700"
+                className="min-h-11 max-w-full rounded-full border border-slate-200 px-4 py-2 text-left text-slate-700 [overflow-wrap:anywhere] hover:border-purple-300 hover:text-purple-700 disabled:opacity-50"
               >
                 + {p.full_name}
                 {p.external_ref && <span className="text-slate-500"> {p.external_ref}</span>}
               </button>
             ))}
-            {candidates.length === 0 && (
+            {candidates.length === 0 && !moreMatch && (
               <button
                 type="button"
                 disabled={busy}
@@ -280,7 +289,7 @@ export function TeamSquadEditor({
                     {(issue.playerName
                       ? `${issue.playerName}: `
                       : issue.playerIndex != null
-                        ? `Player ${issue.playerIndex}: `
+                        ? `${msg("divset.entrants.eligibilityGate.playerFallback", { n: issue.playerIndex })}: `
                         : "") + issue.message}
                   </li>
                 )),
