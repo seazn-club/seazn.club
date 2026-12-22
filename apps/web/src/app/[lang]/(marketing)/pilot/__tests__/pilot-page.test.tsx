@@ -74,6 +74,26 @@ describe("/pilot/<sport>", () => {
     expect(await shareImages("en", "ice-hockey")).toEqual(shareImageOf("en", "ice-hockey"));
   });
 
+  it("renders the tennis pilot with its own words and clips", async () => {
+    const html = await renderPage("en", "tennis");
+    expect(h1Of(html)).toContain("tennis");
+    expect(html).toContain("Fast4");
+    expect(html).toContain("/media/pilot/tennis/tennis-scoring.mp4");
+    expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(7);
+    expect(html).not.toMatch(/badminton|cricket|football|table tennis|pilot\.tennis\./i);
+    expect(await shareImages("en", "tennis")).toEqual(shareImageOf("en", "tennis"));
+  });
+
+  it("renders the table tennis pilot with its own words and clips", async () => {
+    const html = await renderPage("en", "table-tennis");
+    expect(h1Of(html)).toContain("table tennis");
+    expect(html).toContain("21-point hardbat");
+    expect(html).toContain("/media/pilot/tabletennis/tabletennis-scoring.mp4");
+    expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(7);
+    expect(html).not.toMatch(/badminton|cricket|football|pilot\.tabletennis\./i);
+    expect(await shareImages("en", "table-tennis")).toEqual(shareImageOf("en", "table-tennis"));
+  });
+
   it("every language has its own headline", async () => {
     const heads = await Promise.all(["en", "fr", "es", "nl"].map(async (l) => h1Of(await renderPage(l, "badminton"))));
     expect(new Set(heads).size).toBe(4);
