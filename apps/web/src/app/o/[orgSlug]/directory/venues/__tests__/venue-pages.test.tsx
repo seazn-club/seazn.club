@@ -46,8 +46,8 @@ const tabsOf = (html: string) =>
   ]);
 
 beforeEach(() => {
-  // Wednesday, half past ten in the morning in Paris.
-  vi.useFakeTimers({ now: Date.parse("2026-12-23T09:30:00Z"), toFake: ["Date"] });
+  // Half past midnight on Thursday the 24th in Paris, and still Wednesday the 23rd in UTC.
+  vi.useFakeTimers({ now: Date.parse("2026-12-23T23:30:00Z"), toFake: ["Date"] });
   m.requireOrgPage.mockReset().mockResolvedValue({ auth: { orgId: "org-1" }, org: { id: "org-1", slug: "riverside", timezone: "Europe/Paris" }, canEdit: true });
   m.venueForPage.mockReset().mockResolvedValue(VENUE);
   m.listVenues.mockReset().mockResolvedValue([VENUE]);
@@ -64,13 +64,14 @@ describe("the top of a venue's page", () => {
       "4 courts",
       "Open all day today", // Court 4 has no hours
       "1 closure this week",
-      "Court 1 Open until 22:00",
+      "Today, Thu 24 Dec", // in UTC it is still Wednesday, when these courts are open
+      "Court 1 Closed today",
       "Court 4 No hours set. Open all day.",
       "Court 1–3 Mon–Fri 09:00–22:00",
       "Court 1–3 closed all day",
       "Court 4 open 10:00–14:00 only",
     ]) {
-      expect(text.replace(/ 09:00–22:00 Open until/g, " Open until"), said).toContain(said);
+      expect(text, said).toContain(said);
     }
     expect(text, "a closure after Sunday is not this week's").not.toContain("30 Dec");
     expect(html).toContain('href="/o/riverside/directory/venues"');
