@@ -44,7 +44,7 @@
   "start.wizard.needsAtLeast": "Necesita al menos {min}",
   "start.wizard.moreFormats": "Más formatos",
   "start.wizard.q.date": "¿Cuándo empieza?",
-  "start.wizard.help.date": "Puedes cambiarla más tarde. No se publica nada hasta que tú lo digas.",
+  "start.wizard.help.date": "Puedes cambiarla más tarde. Tu evento no aparecerá en los listados hasta que lo publiques.",
   "start.wizard.firstDay": "Primer día",
   "start.wizard.pickDate": "Elegir una fecha…",
   "start.wizard.notSure": "Aún no lo sé",

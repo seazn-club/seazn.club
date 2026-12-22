@@ -44,7 +44,7 @@
   "start.wizard.needsAtLeast": "Minstens {min} nodig",
   "start.wizard.moreFormats": "Meer speelvormen",
   "start.wizard.q.date": "Wanneer begint het?",
-  "start.wizard.help.date": "Je kunt het later nog verzetten. Er wordt niets gepubliceerd tot jij dat zegt.",
+  "start.wizard.help.date": "Je kunt het later nog verzetten. Je evenement wordt pas vermeld als je het publiceert.",
   "start.wizard.firstDay": "Eerste dag",
   "start.wizard.pickDate": "Kies een datum…",
   "start.wizard.notSure": "Weet ik nog niet",
