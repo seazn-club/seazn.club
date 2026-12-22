@@ -6,9 +6,9 @@
 //
 // Sport: not applicable, a cookie choice is not the sport's.
 import { describe, expect, it } from "vitest";
-import { KEY, boot, choose, documentStub, events, local, nextFlags, sent, useRealPosthog, visit } from "./_real-posthog";
+import { KEY, boot, choose, documentStub, events, local, nextFlags, sent, installRealPosthog, visit } from "./_real-posthog";
 
-useRealPosthog();
+installRealPosthog();
 
 const ORIGIN = "https://seaznsports.com";
 const banner = async () => (await import("@/components/cookie-consent")).recordConsentChoice;

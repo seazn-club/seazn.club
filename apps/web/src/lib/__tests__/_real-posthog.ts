@@ -1,5 +1,5 @@
 // Test-only (no `.test.` in the name, so vitest never collects it): the REAL posthog-js under the REAL
-// src/instrumentation-client.ts, with only the browser around them stood in. Call `useRealPosthog()` at the top of a file.
+// src/instrumentation-client.ts, with only the browser around them stood in. Call `installRealPosthog()` at the top of a file.
 import type { CaptureResult, PostHog } from "posthog-js";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "@/lib/consent";
@@ -103,7 +103,7 @@ export async function nextFlags(after = 0): Promise<Record<string, unknown>> {
   return (flagRequests()[after]!.body as { person_properties: Record<string, unknown> }).person_properties;
 }
 /** A fresh browser before each test, and the globals given back after it. */
-export function useRealPosthog(): void {
+export function installRealPosthog(): void {
   beforeEach(() => {
     for (const store of [local, session, cookies]) store.clear();
     sent.length = 0;

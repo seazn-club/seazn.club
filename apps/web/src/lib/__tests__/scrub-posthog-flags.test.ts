@@ -7,7 +7,7 @@
 //
 // Sport: not applicable - a page address is sport-agnostic.
 import { describe, expect, it } from "vitest";
-import { KEY, boot, choose, documentStub, local, nextFlags, sent, useRealPosthog, visit } from "./_real-posthog";
+import { KEY, boot, choose, documentStub, local, nextFlags, sent, installRealPosthog, visit } from "./_real-posthog";
 
 const STORE = `ph_${KEY}_posthog`;
 const ORIGIN = "https://seaznsports.com";
@@ -25,7 +25,7 @@ function expectNoLeak(): void {
   expect(decodeURIComponent(documentStub.cookie)).not.toMatch(LEAK);
 }
 
-useRealPosthog();
+installRealPosthog();
 
 describe("PostHog's /flags request", () => {
   it.each([
