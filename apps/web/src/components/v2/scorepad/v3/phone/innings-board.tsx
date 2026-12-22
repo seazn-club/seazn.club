@@ -99,8 +99,7 @@ interface BoardProps {
 }
 
 export function InningsBoard({ board, fit, players, covered }: BoardProps): ReactNode {
-  const joined = fit.linesJoined && board.lines.length > 1;
-  const lines = joined ? [board.lines.join(" · ")] : board.lines;
+  const lines = fit.linesJoined && board.joined !== undefined ? [board.joined] : board.lines;
   const strip = fit.strip === "off" ? null : board.strip;
   const beside = fit.strip !== "full";
   return (

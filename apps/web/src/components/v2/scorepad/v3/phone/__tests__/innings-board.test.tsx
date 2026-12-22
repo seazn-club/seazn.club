@@ -11,7 +11,8 @@ const BOARD: PhoneInningsBoard = {
   title: LONG,
   big: "153/7",
   bigNote: "12.3 overs",
-  lines: ["Need 62 from 45 balls", "Innings 2"],
+  lines: ["Need 62 from 45 balls", "Innings 2 · RR 8.4"],
+  joined: "Need 62 from 45 balls · Innings 2",
   people: [
     { id: "p1", name: LONG, figures: "21 (34)", mark: "on" },
     { id: "p2", name: "Second", figures: "8 (11)" },
@@ -43,7 +44,9 @@ describe("InningsBoard", () => {
   it("joins the lines and drops the strip when the fit says so; a notice stays", () => {
     const drawn = html({ notice: "Free hit" }, { linesJoined: true, strip: "off" });
     expect(count(drawn, 'data-role="phone-board-line"')).toBe(1);
-    expect(drawn).toContain("Need 62 from 45 balls · Innings 2");
+    expect(drawn).toContain(">Need 62 from 45 balls · Innings 2<");
+    const alone = html({ lines: ["Innings 1 · RR 8.4"], joined: undefined }, { linesJoined: true });
+    expect(alone, "one line has nothing to join, and is drawn whole").toContain(">Innings 1 · RR 8.4<");
     expect(drawn).not.toContain("Over 13");
     expect(drawn).toContain("Free hit");
   });

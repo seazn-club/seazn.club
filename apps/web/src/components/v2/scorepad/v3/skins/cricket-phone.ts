@@ -286,13 +286,17 @@ function board(view: PadHostView, seen: Read, t: TFn): PhoneInningsBoard {
   const target = live && !between ? chaseTarget(cfg, chasing) : null;
   const limit = shown === null ? (state.superOver ? bpo : state.quota) : shown.ballsLimit;
   const need = target === null ? 0 : target.value - runs;
+  let joined: string | undefined;
   const lines = [rate === null ? which : `${which} · ${t("scorepad.skin.cricket.context.runRate")} ${rate.toFixed(1)}`];
   if (target !== null && need > 0) {
     const balls = limit == null ? null : limit - legalBalls;
     const chase =
       balls === null ? t("pad.cricket.phone.needToWin", { runs: need }) : balls === 1 ? t("pad.cricket.phone.needOneBall", { runs: need }) : t("pad.cricket.phone.need", { runs: need, balls });
-    // First, so it is what stays readable when the two lines are joined and cut.
-    lines.unshift(target.isDls ? `${chase} · ${t("scorepad.skin.cricket.header.dlsPar")} ${target.value}` : chase);
+    // In one line there is no room for the run rate on a narrow screen, nor for the innings beside a DLS par. That one is always
+    // the second: the engine revises only matches of one innings a side.
+    const first = target.isDls ? `${chase} · ${t("scorepad.skin.cricket.header.dlsPar")} ${target.value}` : chase;
+    joined = target.isDls ? first : `${first} · ${which}`;
+    lines.unshift(first);
   }
 
   return {
@@ -301,6 +305,7 @@ function board(view: PadHostView, seen: Read, t: TFn): PhoneInningsBoard {
     big: `${runs}/${wickets}`,
     bigNote: t("pad.cricket.phone.overs", { overs: oversText(legalBalls, bpo) }),
     lines,
+    ...(joined === undefined ? {} : { joined }),
     people: between ? [] : peopleIn(view, seen),
     strip: between || (live ? !seen.byBall : scoring?.fine == null) ? null : strip(view, seen, t),
     notice: notice(view, seen, t),

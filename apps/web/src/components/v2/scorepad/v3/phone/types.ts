@@ -33,6 +33,8 @@ export interface PhoneInningsBoard {
   big: string;
   bigNote: string;
   lines: readonly string[];
+  /** Two lines as one, for a short screen, without what may go. Absent when there is one line. */
+  joined?: string;
   people: readonly PhonePerson[];
   strip: { label: string; chips: readonly PhoneChip[] } | null;
   notice: string | null;

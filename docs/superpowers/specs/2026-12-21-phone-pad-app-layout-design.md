@@ -109,7 +109,7 @@ over's balls. Tapping the score or the players opens the Players sheet.
 
 **Heights:** run keys, extras, and Out/Undo/More are 80, 54 and 62 with run numbers of 50 from a height of 740; 64, 48 and 56
 with 42 below it; 54, 44 and 48 with 38 at 540 and less. Gaps 8. When height is short, give way in this order: gaps; the
-chase joins the innings line; the over strip loses its heading and its balls get smaller; the score gets smaller; the strip
+chase joins the innings line, which then leaves the run rate out ("Need 6 from 118 balls · Innings 2"; beside a DLS par the innings goes too, it is always the second); the over strip loses its heading and its balls get smaller; the score gets smaller; the strip
 hides; the last-tap line hides (a refusal always shows); only then the keys, never below 44. The strip still shows at
 320 x 568. Checked down to 320 x 460.
 

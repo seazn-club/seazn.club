@@ -107,6 +107,19 @@ describe("the board", () => {
     expect(chase(ONE_OVER, 6, 6, dots(5, A)).lines[0]).toBe("Need 7 from 1 ball");
   });
 
+  it("a chase in one line, for a short screen, leaves the run rate out; with no chase there is nothing to join", () => {
+    const chase = board(viewOf(T20, [START, TOTAL(150, 120), ...dots(1, A)]));
+    expect(chase.lines).toEqual(["Need 151 from 119 balls", "Innings 2 · RR 0.0"]);
+    expect(chase.joined).toBe("Need 151 from 119 balls · Innings 2");
+    const first = board(viewOf(T20, [START, ...dots(1, H)]));
+    expect(first.lines, "alone on its line, the rate stays").toEqual(["Innings 1 · RR 0.0"]);
+    expect(first.joined).toBeUndefined();
+    const dls = cricket.configSchema.parse({ dls: { enabled: true, edition: "standard" } });
+    const shorter = board(viewOf(dls, [START, TOTAL(150, 120), ["cricket.revise", { oversPerSide: 10 }], ...dots(1, A)]));
+    expect(shorter.lines).toEqual([expect.stringMatching(/^Need \d+ from 59 balls · DLS par \d+$/), "Innings 2 · RR 0.0"]);
+    expect(shorter.joined, "the par takes the place of the innings: DLS is for one innings a side, so this is the second").toBe(shorter.lines[0]);
+  });
+
   it("the strip holds this over's balls only: a wide that opens it, no ball taken back, none of the last over, none of the other side's", () => {
     const chips = (cfg: CricketCfg, specs: CricketEventSpec[]) => board(viewOf(cfg, specs)).strip!.chips.map(({ text }) => text);
     const ball = ballSeq();
@@ -181,6 +194,7 @@ describe("the board", () => {
     expect(question(viewOf(ONE_OVER, level, { contextOverrides: openers })).title).toBe("Super over 2: who bowls first?");
     expect(board(viewOf(ONE_OVER, level, { contextOverrides: openers })).lines).toEqual(["Super over 2"]);
     expect(board(viewOf(ONE_OVER, [...level, ...dots(1, H, SO)])).lines).toEqual(["Super over 2 · RR 0.0"]);
+    expect(board(viewOf(ONE_OVER, [...level, ...dots(6, H, SO), ...dots(1, A, SO)])).joined).toBe("Need 1 from 5 balls · Super over 2");
 
     const third = [...level, ...dots(6, H, SO), ...dots(6, A, SO)];
     expect(question(viewOf(ONE_OVER, third)).title).toBe("Super over 3: who opens for Summit?");
