@@ -90,4 +90,11 @@ describe.skipIf(!HAS_DB)("PATCH /api/orgs/[id] and the organisation-name mark", 
     expect((await patch(org.id, { timezone: "Europe/London" })).status).toBe(200);
     expect((await stored(org.id)).name_unconfirmed).toBe(true);
   });
+
+  it("Keep is only `keep_name: true` on its own: false, or Keep with a name, is refused and leaves the mark", async () => {
+    const org = await inventedOrg();
+    expect((await patch(org.id, { keep_name: false })).status).toBe(400);
+    expect((await patch(org.id, { keep_name: true, name: "Riverside" })).status).toBe(400);
+    expect(await stored(org.id)).toEqual({ name: org.name, slug: org.slug, name_unconfirmed: true });
+  });
 });
