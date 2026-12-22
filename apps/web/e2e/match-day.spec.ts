@@ -664,7 +664,10 @@ async function scoringLinkFlow(page: Page, request: APIRequestContext, label: st
   const origin = new URL(page.url()).origin;
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   await copy.click();
-  await expect(copy).toHaveText("Link copied");
+  // The compact panel's Copy link keeps its label (it is the hidden row's that said "Link copied"): read the clipboard itself.
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 10_000, message: "the clipboard holds the pad link" })
+    .toContain(`${origin}/score/`);
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied.startsWith(`${origin}/score/`), `the clipboard holds the pad link, got ${copied.slice(0, 60)}`).toBe(true);
   expect(copied.length, "and a secret follows it").toBeGreaterThan(`${origin}/score/`.length + 8);

@@ -113,11 +113,11 @@ export function CourtScoreboard({
           return (
             <div key={i} data-md-side={i === 0 ? "home" : "away"} className="flex min-w-0 items-center gap-3 py-2">
               <MarkDot mark={mark} />
-              {/* `relative`: the sr-only mark below is absolutely placed, and without a positioned ancestor here its box sits after
+              {/* The sr-only mark below is absolutely placed: without `relative` here and its own `left-0 top-0`, its box sits after
                   the whole untruncated name - past a phone's edge, widening the page (142px at 320 with a 48-character pair). */}
               <span className="relative min-w-0 flex-1 truncate text-base font-semibold sm:text-lg" title={names[i]}>
                 {names[i]}
-                {mark !== null && !colour && <span className="sr-only">{`, ${t(dict, MARK_KEY[mark])}`}</span>}
+                {mark !== null && !colour && <span className="sr-only left-0 top-0">{`, ${t(dict, MARK_KEY[mark])}`}</span>}
               </span>
               {figure !== null ? (
                 <span
