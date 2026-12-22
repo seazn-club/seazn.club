@@ -94,11 +94,12 @@ Top to bottom, filling the visible height (`100dvh`, with safe-area padding):
   the activity list for an organiser. This is a new target rule: today's *Take back* works once and, on the fixture page,
   can take another device's entry. Desktop keeps today's behaviour.
 - **Start:** the match card (sides, division, court, time) and Start, then the sport's own questions in the place it needs them.
+  In a division nobody has started, Start on the fixture page first asks the division's own Start confirmation, over the pad.
 - **Result:** the board with a result banner, Undo while today's page allows one, and the way out. No other keys. It stays full
   screen until the scorer leaves.
 - **Screen stays on** while the pad is open, using the existing `useWakeLock`.
 - **Fixture page:** below 768 the pad's place shows the score and a *Score* button (*View score* once the match is over), which
-  opens the pad full screen. The browser's Back closes the pad first. Reloading with it open reopens it.
+  opens the pad full screen. That score is the page header's, so it counts a tap this phone still holds. The browser's Back closes the pad first. Reloading with it open reopens it.
 - **Accessibility:** targets at least 44px, sheets trap and return focus, the last-tap line is announced, contrast AA,
   reduced motion respected.
 

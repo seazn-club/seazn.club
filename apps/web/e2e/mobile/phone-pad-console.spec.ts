@@ -59,7 +59,7 @@ async function tabs(page: Page): Promise<{ controls: number; outside: string[] }
   return { controls: inside.size, outside };
 }
 
-async function openFixture(page: Page, request: APIRequestContext, label: string): Promise<string> {
+async function openFixture(page: Page, request: APIRequestContext, label: string, startDivision = true): Promise<string> {
   const people = (side: string) => ["One", "Two", "Three"].map((name) => ({ fullName: `${side} ${name} ${TAG}` }));
   const { fixtureId } = await seedRosteredFixture(request, {
     label: `Phone pad ${label} ${TAG}-${projectTag()}`,
@@ -67,6 +67,7 @@ async function openFixture(page: Page, request: APIRequestContext, label: string
     variantKey: "t20",
     home: people("Home"),
     away: people("Away"),
+    startDivision,
   });
   await page.goto(await fixturePath(request, fixtureId), { waitUntil: "load" });
   await expect(door(page)).toHaveText("Start match", { timeout: 30_000 });
@@ -76,8 +77,13 @@ async function openFixture(page: Page, request: APIRequestContext, label: string
 /** Start, the toss (the home side bats), the openers as offered, and the first name for the bowler. */
 async function startMatch(page: Page): Promise<void> {
   await frame(page).locator('[data-role="phone-start-match"]').click();
+  await answerStart(page);
+}
+
+/** What a Start asks once it has been pressed. */
+async function answerStart(page: Page): Promise<void> {
   const answers = frame(page).locator('[data-role="phone-start-answer"]');
-  await answers.first().click();
+  await answers.first().click({ timeout: 30_000 });
   await expect(answers.first()).toHaveText(/bat/i);
   await answers.first().click();
   const question = frame(page).locator('[data-role="phone-question"]');
@@ -200,6 +206,29 @@ test("the keyboard stays in the pad of a courtside link too", async ({ page, req
   } finally {
     await phone.close();
   }
+});
+
+// Owner ruling 2026-12-22: Start match in a division nobody has started asks the division's own Start confirmation first. The page
+// behind the pad is inert, so the clicks below also say that the confirmation is over the pad and can be used.
+test("in a division nobody has started, Start asks for the division over the pad, then starts the division and the match", async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const fixtureId = await openFixture(page, request, "division", false);
+  await door(page).click();
+  const start = frame(page).locator('[data-role="phone-start-match"]');
+  const confirmation = page.getByTestId("start-confirm");
+  await start.click();
+  await expect(confirmation).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await confirmation.getByTestId("start-confirm-cancel").click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(start).toBeFocused();
+  expect((await ledger(request, fixtureId)).length, "Cancel sends nothing").toBe(0);
+
+  await start.click();
+  await confirmation.getByTestId("start-confirm-confirm").click();
+  await answerStart(page);
+  expect((await ledger(request, fixtureId)).map((e) => e.type)).toEqual(["cricket.toss", "core.start"]);
+  await expect(key(page, "run1")).toBeEnabled();
 });
 
 test("a ball tapped with no network, and a reload once it is back: the ledger holds it once", async ({ page, request, context }) => {

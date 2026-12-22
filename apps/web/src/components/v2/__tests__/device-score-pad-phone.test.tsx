@@ -104,6 +104,7 @@ function props(over: Partial<PadProps> = {}): PadProps {
       entitlements: {},
       stageKind: "league",
       identity: { recordedBy: null, deviceLinkId: ME },
+      divisionId: "d1",
     },
     ...over,
   };
@@ -189,6 +190,7 @@ describe("before the start", () => {
     expect(page.startScreen(), "never two frames").toBeUndefined();
     expect(page.phone()).toMatchObject({ open: true, exit: null });
     expect((propsOf(page.pad()!).initialEvents as { type: string }[]).map((e) => e.type), "on the ledger that has both").toEqual(["cricket.toss", "core.start"]);
+    expect(propsOf(page.pad()!).divisionId, "the recording level this phone remembers is the division's").toBe("d1");
   });
 
   it("the toss is in and the Start is refused: the reason is on this screen, and the next Start sends no second toss", async () => {
@@ -317,7 +319,10 @@ describe("before the start", () => {
   it("a toss this link recorded can still be taken back from this screen", async () => {
     accept("cricket.toss", { wonBy: "H", elected: "bat" });
     const page = open();
-    (propsOf(rowIn(page.startScreen()!.card, "device-void-mine")!).onClick as () => void)();
+    const undo = rowIn(page.startScreen()!.card, "device-void-mine")!;
+    expect(propsOf(undo).title, "the entry in words, as on a wide screen").toContain(en["event.cricket.toss"]);
+    expect(propsOf(undo).title).not.toContain("cricket.toss");
+    (propsOf(undo).onClick as () => void)();
     await settle();
     expect(accepted()).toEqual(["cricket.toss", "core.void"]);
     page.startScreen()!.start.press();

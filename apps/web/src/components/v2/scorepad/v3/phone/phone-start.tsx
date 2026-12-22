@@ -35,15 +35,17 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
   const t = (key: string, vars?: Record<string, string | number>) => msg(key as MessageKey, vars);
   const question = start.asking ? tossQuestion(start, home, away, t) : null;
   const step = question?.step ?? "match";
-  /** The tap on its way, so a slow network does not look like one that was missed. */
+  /** The answer on its way, so a slow network does not look like a tap that was missed. */
   const [answered, setAnswered] = useState<string | null>(null);
   const waiting = busy || start.sending;
-  const sending = waiting && answered !== null;
-  // A tap is over when another question is up, and when Start is back. What makes the page busy after that is not its doing.
-  const [was, setWas] = useState({ step, sending });
-  if (was.step !== step || was.sending !== sending) {
-    setWas({ step, sending });
-    if (was.step !== step || (step === "match" && !sending)) setAnswered(null);
+  // Start can end in a question of the page's own, about the division, so only the hook knows whether it went out. What else makes
+  // the page busy is not its doing.
+  const sending = step === "match" ? start.sending : waiting && answered !== null;
+  // An answer is over when another question is up, and when Start is back.
+  const [was, setWas] = useState(step);
+  if (was !== step) {
+    setWas(step);
+    setAnswered(null);
   }
 
   // The button that opened a question goes away with its screen, and a disabled one lets go of the focus: both would take it away
@@ -87,10 +89,7 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
                   type="button"
                   data-role="phone-start-match"
                   disabled={waiting}
-                  onClick={() => {
-                    setAnswered("start");
-                    start.press();
-                  }}
+                  onClick={start.press}
                   className="min-h-16 w-full rounded-xl bg-phone-led px-4 font-phone text-2xl font-bold text-phone-ground transition-[filter] active:enabled:brightness-90 disabled:opacity-40"
                 >
                   {msg(sending ? "score.starting" : "score.startMatch")}

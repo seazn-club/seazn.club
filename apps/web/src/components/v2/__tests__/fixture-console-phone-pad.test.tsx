@@ -10,10 +10,12 @@ import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, type SideInfo } from "@/compon
 import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
 import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
+import { OverPad } from "@/components/v2/scorepad/v3/phone/cover-page";
 import { PhonePadDoor, type PhonePadDoorProps } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
 import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
+import { StartConfirmDialog } from "@/components/v2/start-confirm-dialog";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import en from "@/dictionaries/en/ui.json";
 
@@ -32,6 +34,8 @@ const server = vi.hoisted(() => ({
   hangReads: false,
   /** Refuse the next write of this type. */
   refuse: null as string | null,
+  /** False: nobody has started the division, so the server takes no entry for its matches. */
+  divisionOpen: true,
   outcome: null as unknown,
 }));
 const has = (type: string) => server.ledger.some((e) => e.type === type);
@@ -56,12 +60,17 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
         if (server.hangReads) await new Promise((_, no) => options?.signal?.addEventListener("abort", () => no(new Error("timed out"))));
         return url.includes("/events") ? [...server.ledger] : stateNow();
       }
-      const { type, payload, expected_seq } = options.json!;
+      const { type, payload, expected_seq } = url.includes("/divisions/") ? { type: "division.start", payload: {}, expected_seq: 0 } : options.json!;
       server.asked.push(type);
       if (server.refuse === type) {
         server.refuse = null;
         throw new actual.ApiV1Error("refused", 422, "DIVISION_NOT_STARTED");
       }
+      if (type === "division.start") {
+        server.divisionOpen = true;
+        return { generated: 0 };
+      }
+      if (!server.divisionOpen) throw new actual.ApiV1Error("closed", 422, "WRONG_PHASE");
       if (expected_seq !== server.ledger.length) throw new actual.ApiV1Error("stale", 409, "SEQ_CONFLICT");
       if (type === "cricket.toss" && has("core.start")) throw new actual.ApiV1Error("late", 422, "WRONG_PHASE");
       accept(type, payload);
@@ -92,6 +101,7 @@ function props(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof
       entitlements: {},
       stageKind: "league",
       identity: { recordedBy: "u1", deviceLinkId: null },
+      divisionId: "d1",
     },
     ...over,
   };
@@ -137,6 +147,7 @@ beforeEach(() => {
   server.loseReads = false;
   server.hangReads = false;
   server.refuse = null;
+  server.divisionOpen = true;
   vi.useRealTimers();
   server.outcome = null;
 });
@@ -165,6 +176,17 @@ describe("closed, on a phone", () => {
     expect(server.asked).toEqual([]);
     accept("core.start");
     expect(open().door()).toMatchObject({ score: null, label: en["runsheet.action.score"] });
+  });
+
+  it("the score beside Score is the pad's, a tap it still holds included, and the page's own once the page has read past the pad", () => {
+    accept("core.start");
+    accept("cricket.ball");
+    const page = open();
+    const report = propsOf(page.pad()!).onStateChange as (state: unknown, summary: unknown, tip: number) => void;
+    report(null, { headline: "16/1 (2.4) — 0/0 (0)" }, 3);
+    expect(page.door()!.score, "a ball held on this phone").toBe("16/1 (2.4) — 0/0 (0)");
+    report(null, { headline: "0/0 (0.1) — 0/0 (0)" }, 1);
+    expect(page.door()!.score, "a pad that hears nothing more").toBe(HEADLINE);
   });
 
   it("a decided match can be opened again to see its result", () => {
@@ -295,6 +317,73 @@ describe("open, on a phone", () => {
     expect(page.phone()).toBeUndefined();
     expect(page.door()).toBeUndefined();
     expect(page.island.tree().some((el) => el.type === ScoringErrorBoundary), "its reload is on the page").toBe(true);
+  });
+});
+
+describe("the start screen, with what the page knows", () => {
+  it("names the round as the page's header does", () => {
+    view.open = true;
+    expect(open().start()!.title).toBe("Round 3");
+    expect(open({ fixture: { ...props().fixture, round_label: "Final" } }).start()!.title).toBe("Final");
+  });
+
+  it("the pad gets the division, so it opens at the level last picked in it", () => {
+    accept("core.start");
+    view.open = true;
+    expect(propsOf(open().pad()!).divisionId).toBe("d1");
+  });
+});
+
+// Owner ruling 2026-12-22: Start match in a division nobody has started asks the division's own Start confirmation first.
+describe("in a division nobody has started", () => {
+  const divisionStart = { divisionId: "d1", entrantsLine: "closes" as const, competitionPromotes: false, unlistedDraft: false, settingsHref: "/settings", board: [], entrantNames: {} };
+  const confirmation = (page: ReturnType<typeof open>) => propsOf(page.island.tree().find((el) => el.type === StartConfirmDialog)!) as { open: boolean; onConfirm: () => void; onCancel: () => void };
+  beforeEach(() => {
+    server.divisionOpen = false;
+    view.open = true;
+  });
+
+  it("Start asks for the division over the pad; Cancel sends nothing; confirmed, the division starts, then the toss is asked, then the match starts", async () => {
+    const page = open({ divisionStart });
+    expect(confirmation(page).open).toBe(false);
+    page.start()!.start.press();
+    expect(confirmation(page).open).toBe(true);
+    const over = page.island.tree().find((el) => el.type === OverPad)!;
+    expect(propsOf(over).up, "the page is out of reach behind the pad").toBe(true);
+    expect(walk(propsOf(over).children as ReactNode).some((el) => el.type === StartConfirmDialog)).toBe(true);
+    confirmation(page).onCancel();
+    expect(confirmation(page).open).toBe(false);
+    expect(page.start()!.start).toMatchObject({ asking: false, sending: false });
+    expect(server.asked).toEqual([]);
+
+    page.start()!.start.press();
+    confirmation(page).onConfirm();
+    expect(page.start()!.start.sending, "it says that it is starting").toBe(true);
+    await settle();
+    expect(server.asked).toEqual(["division.start"]);
+    expect(page.start()!.start).toMatchObject({ asking: true, sending: false });
+    page.answer("home");
+    page.answer("bat");
+    await settle();
+    expect(accepted()).toEqual(["cricket.toss", "core.start"]);
+    expect(page.phone()).toMatchObject({ open: true });
+  });
+
+  it("a division that may not start says why on the pad's own screen, and the match is not started", async () => {
+    const page = open({ divisionStart });
+    expect(page.start()!.notice).toBeNull();
+    server.refuse = "division.start";
+    page.start()!.start.press();
+    confirmation(page).onConfirm();
+    await settle();
+    expect(textOf(page.start()!.notice)).toContain("refused");
+    expect(page.start()!.start).toMatchObject({ asking: false, sending: false });
+    expect(server.asked).toEqual(["division.start"]);
+  });
+
+  it("closed, the page's dialogs are where they always were", () => {
+    view.open = false;
+    expect(propsOf(open({ divisionStart }).island.tree().find((el) => el.type === OverPad)!).up).toBe(false);
   });
 });
 

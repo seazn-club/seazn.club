@@ -54,8 +54,9 @@ describe("before the question", () => {
     page.island.rerender({ ...page.props, busy: false });
     press(page.by("phone-start-match")[0]);
     page.island.rerender({ ...page.props, busy: true });
+    expect(page.buttons().map(textOf), "pressed, a question about the division cancelled, then a re-read").toEqual([en["score.startMatch"]]);
+    page.island.rerender({ ...page.props, busy: true, start: startOf({ sending: true }) });
     expect(page.buttons().map(textOf)).toEqual([en["score.starting"]]);
-    page.island.rerender({ ...page.props, busy: false });
     page.island.rerender({ ...page.props, busy: true });
     expect(page.buttons().map(textOf), "refused, then a re-read").toEqual([en["score.startMatch"]]);
   });
@@ -83,7 +84,7 @@ describe("before the question", () => {
     expect(focus, "Cancel").toHaveBeenCalledTimes(1);
 
     press(startButton());
-    page.island.rerender({ ...page.props, busy: true });
+    page.island.rerender({ ...page.props, start: startOf({ sending: true }) });
     expect(focus).toHaveBeenCalledTimes(1);
     page.island.rerender({ ...page.props, busy: false });
     expect(focus, "a Start that was refused").toHaveBeenCalledTimes(2);

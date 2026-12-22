@@ -1215,6 +1215,7 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
     ["color-white", "color-violet-600", "raised", TEXT],
     ["color-red-700", "color-red-50", "raised", TEXT],
     ["color-amber-900", "color-amber-50", "raised", TEXT],
+    ["color-emerald-700", "ground", "ground", TEXT], // the start screen: "the draw is updated", after a division that could not start
   ];
   /** The palettes a phone board is drawn in today. A sport without a palette of its own is on the default one. */
   const WITH_A_BOARD = new Set(Object.keys(V3_SKINS).filter(hasPhoneBoard).map((key) => (key in SPORT_PALETTES ? key : PALETTES[0]![0])));

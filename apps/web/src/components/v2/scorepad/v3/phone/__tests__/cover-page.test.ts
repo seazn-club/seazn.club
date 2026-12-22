@@ -1,7 +1,7 @@
 // What a keyboard and a screen reader can reach while the phone pad is up. This environment has no DOM, so the tree below has only
 // what `coverPage` uses. The browser's side of it (Tab, the crash, the page after closing) is e2e/mobile/phone-pad-console.spec.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { coverPage, OVER_PAD, sheetTabTarget } from "../cover-page";
+import { coverPage, OVER_PAD, OverPad, sheetTabTarget } from "../cover-page";
 
 class Node {
   readonly nodeType = 1;
@@ -24,6 +24,16 @@ class Node {
     return this.hasAttribute("inert") ? [this.name] : this.children.flatMap((child) => child.inert());
   }
 }
+
+describe("OverPad", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("draws at the end of the body while the pad is up, and in its own place otherwise", () => {
+    const body = new Node("body");
+    vi.stubGlobal("document", { body });
+    expect(OverPad({ up: true, children: "a dialog" })).toMatchObject({ containerInfo: body, children: "a dialog" });
+    expect(OverPad({ up: false, children: "a dialog" })).toBe("a dialog");
+  });
+});
 
 describe("coverPage", () => {
   afterEach(() => vi.unstubAllGlobals());

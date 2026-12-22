@@ -90,6 +90,7 @@ import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { ActivityPanel, type ActivityDetailResolver, type ActivityEvent } from "@/components/v2/scorepad/v3/activity";
 import { activeTimeCallEventId, disqualifiedForfeiters, timeCallDetailResolver } from "@/components/v2/scorepad/v3/ribbon";
 import { hasPhoneBoard, resolvePad } from "@/components/v2/scorepad/v3/registry";
+import { OverPad } from "@/components/v2/scorepad/v3/phone/cover-page";
 import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { usePadOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
@@ -1673,6 +1674,27 @@ export function FixtureConsole({
     </dl>
   );
   const padExit = { label: msg("pad.recording.close"), onExit: pad.closePad };
+  // An inline Update draw may have drawn this match again, so the gate reads the page afresh and says what happened to it.
+  const divisionRefusal =
+    divisionStart &&
+    !started &&
+    startDivisionRefusalLines(divisionRun, {
+      viewerPlan,
+      onRedrawn: () => reportPlayersChanged({ lost: false, gone: true }),
+    });
+  const divisionRefused = divisionRefusal && (divisionRun.paywall ?? divisionRun.error ?? divisionRun.notice) !== null;
+  /** What went wrong with the match's own write, on the phone's start screen. */
+  const matchNotice = paywallFeature ? (
+    <UpgradeGate feature={paywallFeature} viewerPlan={viewerPlan} />
+  ) : error !== null ? (
+    <p role="alert" className="break-words rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+      {error}
+    </p>
+  ) : savedNotRefreshed ? (
+    <p role="status" className="break-words rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-800">
+      {msg("score.savedNotRefreshed")}
+    </p>
+  ) : null;
   // Stream is a bar button, not part of the Scoring card, so Stop stays reachable on a finalized, cancelled, read-only or
   // TBD-sided fixture too (spec 2026-09-30 §2, Review Focus 4).
   const streamBody =
@@ -2305,14 +2327,8 @@ export function FixtureConsole({
                   {starting || divisionRun.busy ? msg("score.starting") : msg("score.startMatch")}
                 </button>
               )}
-              {/* The division start's refusal, beside the button that asked for it. An inline Update draw may have drawn this
-                  match again, so the gate reads the page afresh and says what happened to it. */}
-              {divisionStart &&
-                !started &&
-                startDivisionRefusalLines(divisionRun, {
-                  viewerPlan,
-                  onRedrawn: () => reportPlayersChanged({ lost: false, gone: true }),
-                })}
+              {/* The division start's refusal, beside the button that asked for it. */}
+              {divisionRefusal}
             </div>
           </div>}
           {/* S2-7 (TN-TS-1): a tennis Start asks "Who serves first?" in place of the button, then sends the toss first. */}
@@ -2331,7 +2347,7 @@ export function FixtureConsole({
             <div className={sizing ? "md:hidden" : undefined}>
               <PhonePadDoor
                 sportKey={sport.key}
-                score={started && !suppressHeadline ? (summary?.headline ?? null) : null}
+                score={started && !suppressHeadline ? (headerScore?.headline ?? null) : null}
                 label={msg(!started ? "score.startMatch" : decided ? "console.phone.viewScore" : "runsheet.action.score")}
                 onOpen={pad.openPad}
                 buttonRef={doorRef}
@@ -2342,25 +2358,24 @@ export function FixtureConsole({
             <PhoneStart
               exit={padExit}
               sportKey={sport.key}
-              title={msg("schedule.round", { n: fixture.round_no })}
+              title={fixture.round_label ?? msg("schedule.round", { n: fixture.round_no })}
               card={matchFacts("pad-ink-70", "pad-ink")}
               notice={
-                paywallFeature ? (
-                  <UpgradeGate feature={paywallFeature} viewerPlan={viewerPlan} />
-                ) : error !== null ? (
-                  <p role="alert" className="break-words rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-                    {error}
-                  </p>
-                ) : savedNotRefreshed ? (
-                  <p role="status" className="break-words rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-800">
-                    {msg("score.savedNotRefreshed")}
-                  </p>
-                ) : null
+                divisionRefused ? (
+                  <div className="flex flex-col gap-2">
+                    <div role="alert" className="phone-borrowed flex flex-col items-start gap-2">
+                      {divisionRefusal}
+                    </div>
+                    {matchNotice}
+                  </div>
+                ) : (
+                  matchNotice
+                )
               }
               home={{ id: home.id, name: entrantDisplayName(home) }}
               away={{ id: away.id, name: entrantDisplayName(away) }}
-              start={start}
-              busy={busy || padSyncing}
+              start={{ ...start, press: pressStart, sending: start.sending || divisionRun.busy }}
+              busy={busy || padSyncing || divisionRun.redrawing}
               msg={msg}
             />
           )}
@@ -2596,25 +2611,26 @@ export function FixtureConsole({
       {/* Owner ruling 2026-12-22: the division header's own Start confirmation, opened by Start match while nobody has started the
           division; closed BEFORE the POST, so a refusal can land in the publish gate's dialog below without two sheets at once. */}
       {divisionStart && (
-        <StartConfirmDialog
-          open={confirmingDivision}
-          fromMatch
-          entrantsLine={divisionStart.entrantsLine}
-          competitionPromotes={divisionStart.competitionPromotes}
-          // This match is one of them.
-          fixturesExist
-          unlistedDraft={divisionStart.unlistedDraft}
-          settingsHref={divisionStart.settingsHref}
-          busy={divisionRun.busy}
-          onConfirm={() => {
-            setConfirmingDivision(false);
-            void divisionRun.start();
-          }}
-          onCancel={() => setConfirmingDivision(false)}
-        />
+        <OverPad up={inFrame}>
+          <StartConfirmDialog
+            open={confirmingDivision}
+            fromMatch
+            entrantsLine={divisionStart.entrantsLine}
+            competitionPromotes={divisionStart.competitionPromotes}
+            // This match is one of them.
+            fixturesExist
+            unlistedDraft={divisionStart.unlistedDraft}
+            settingsHref={divisionStart.settingsHref}
+            busy={divisionRun.busy}
+            onConfirm={() => {
+              setConfirmingDivision(false);
+              void divisionRun.start();
+            }}
+            onCancel={() => setConfirmingDivision(false)}
+          />
+          {startDivisionGateDialog(divisionRun, { board: divisionStart.board, entrantNames: divisionStart.entrantNames })}
+        </OverPad>
       )}
-      {divisionStart &&
-        startDivisionGateDialog(divisionRun, { board: divisionStart.board, entrantNames: divisionStart.entrantNames })}
     </div>
   );
   // Spec §2 (T9b): ONE `current` poller per fixture page — the Stream button's dot and the panel read the same session.

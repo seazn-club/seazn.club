@@ -2138,6 +2138,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   --color-violet-600: var(--phone-led);
   --color-violet-700: var(--phone-led);
   --color-lime-400: var(--phone-led);
+  --color-emerald-700: var(--phone-led);
   --color-red-50: var(--phone-warn);
   --color-red-600: var(--phone-caution);
   --color-red-700: var(--phone-caution);
