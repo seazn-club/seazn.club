@@ -317,6 +317,7 @@ export default async function FixturePage({
     identity: { recordedBy: auth.userId, deviceLinkId: null },
     stageKind,
     rulesVersion,
+    divisionId: fixture.division_id,
   });
 
   // Player self-check-in QR (PROMPT-53) — top of the match panel, and only BEFORE the match starts (owner feedback

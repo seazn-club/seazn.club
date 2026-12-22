@@ -1021,6 +1021,7 @@ export function DeviceScorePad({
           <ScoringErrorBoundary>
             <ScorePad
               fixtureId={fixture.id}
+              divisionId={scorePadV2.divisionId}
               sportKey={sport.key}
               moduleVersion={scorePadV2.moduleVersion}
               resolvedConfig={chromeRules?.cfg ?? scorePadV2.resolvedConfig}

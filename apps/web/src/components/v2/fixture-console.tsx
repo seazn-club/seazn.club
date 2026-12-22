@@ -2207,6 +2207,7 @@ export function FixtureConsole({
               <ScoringErrorBoundary fixtureId={fixture.id}>
                 <ScorePad
                   fixtureId={fixture.id}
+                  divisionId={scorePadV2.divisionId}
                   sportKey={sport.key}
                   moduleVersion={scorePadV2.moduleVersion}
                   resolvedConfig={scorePadV2.resolvedConfig}

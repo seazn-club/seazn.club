@@ -211,10 +211,15 @@ export interface ScorePadBootstrap {
    *  never applied under the new one. Optional on the TYPE only so a hand-built test bootstrap need not carry one:
    *  `resolveScorePadBootstrap` — the one producer both pages call — requires it and always sets it. */
   rulesVersion?: number;
+  /** P2 #15/#197 — the fixture's division, so the pad opens at the division's latest band pick (`usePadBand`). Optional on
+   *  the TYPE only, as `rulesVersion`: `resolveScorePadBootstrap` always sets it. */
+  divisionId?: string;
 }
 
 export interface ScorePadProps {
   fixtureId: string;
+  /** P2 #15/#197 — forwarded to `PadHostV3.divisionId`: a match opens at its division's latest band pick. */
+  divisionId?: string | null;
   sportKey: string;
   moduleVersion: string;
   resolvedConfig: unknown;
@@ -357,6 +362,7 @@ export function ScorePad(props: ScorePadProps) {
       entrantNames={entrantNames}
       sideWords={sideWords}
       fixtureId={props.fixtureId}
+      divisionId={props.divisionId}
       lineups={lineups}
       identity={props.identity}
       transport={transport}

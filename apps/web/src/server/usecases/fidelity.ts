@@ -52,6 +52,8 @@ export async function resolveScorePadBootstrap(params: {
   stageKind: string | null;
   /** W2c Task 15 (X-SR-7) — `loadFixturePadCfg`'s rules version, read with the cfg: the version the pad's taps send. */
   rulesVersion: number;
+  /** P2 #15/#197 — the fixture's division: the pad opens a match at the division's latest band pick. */
+  divisionId: string;
 }): Promise<ScorePadBootstrap | null> {
   try {
     const resolvedConfig: unknown = params.sportModule.configSchema.parse(params.rawConfig);
@@ -66,6 +68,7 @@ export async function resolveScorePadBootstrap(params: {
       identity: params.identity,
       stageKind: params.stageKind,
       rulesVersion: params.rulesVersion,
+      divisionId: params.divisionId,
     };
   } catch {
     return null;

@@ -33,11 +33,14 @@ describe("resolveScorePadBootstrap", () => {
       identity: IDENTITY,
       stageKind: null,
       rulesVersion: 0,
+      divisionId: "div-1",
     });
     expect(result).not.toBeNull();
     expect(result!.moduleVersion).toBe(generic.version);
     expect(result!.resolvedConfig).toEqual(GENERIC_CFG);
     expect(result!.identity).toBe(IDENTITY);
+    // P2 #15/#197: the division rides to the pad, which opens a match at the division's latest band pick.
+    expect(result!.divisionId).toBe("div-1");
   });
 
   it("W2e D6: a config saved before progressScore was deleted still resolves, and the key is dropped, not carried to the pad", async () => {
@@ -50,6 +53,7 @@ describe("resolveScorePadBootstrap", () => {
       identity: IDENTITY,
       stageKind: null,
       rulesVersion: 0,
+      divisionId: "div-1",
     });
     expect(result, "an old config reads without error").not.toBeNull();
     expect(result!.resolvedConfig).toEqual(GENERIC_CFG);
@@ -67,6 +71,7 @@ describe("resolveScorePadBootstrap", () => {
         identity: IDENTITY,
         stageKind,
         rulesVersion: 0,
+        divisionId: "div-1",
       });
       expect(result?.stageKind, String(stageKind)).toBe(stageKind);
       checked++;
@@ -84,6 +89,7 @@ describe("resolveScorePadBootstrap", () => {
       identity: IDENTITY,
       stageKind: null,
       rulesVersion: 0,
+      divisionId: "div-1",
     });
     expect(result).toBeNull();
   });
@@ -108,6 +114,7 @@ describe("resolveScorePadBootstrap", () => {
       identity: IDENTITY,
       stageKind: null,
       rulesVersion: 0,
+      divisionId: "div-1",
     });
     expect(result!.initialEvents).toBe(events);
   });
@@ -127,6 +134,7 @@ describe("resolveScorePadBootstrap", () => {
       identity: IDENTITY,
       stageKind: null,
       rulesVersion: 0,
+      divisionId: "div-1",
     });
     expect(result).not.toBeNull();
     expect(result!.entitlements["scoring.swap_off_step_enforcement"]).toBe(false);
@@ -151,6 +159,7 @@ describe("resolveScorePadBootstrap", () => {
       identity: IDENTITY,
       stageKind: null,
       rulesVersion: 0,
+      divisionId: "div-1",
     });
     expect(result).not.toBeNull();
     expect(hasFeatureFn).toHaveBeenCalledTimes(1);

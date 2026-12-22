@@ -203,6 +203,12 @@ export function bandStorageKey(fixtureId: string): string {
   return `seazn.pad.band.${fixtureId}`;
 }
 
+/** P2 #15/#197 (owner walkthrough: "Remember it per division"): the division's latest pick on this device, the band a
+ *  match of that division opens at when it has no pick of its own. Cannot collide with a fixture's key (a uuid). */
+export function divisionBandStorageKey(divisionId: string): string {
+  return `seazn.pad.band.division.${divisionId}`;
+}
+
 /**
  * The band the pad opens at when the scorer has never picked one: the HIGHEST
  * band this sport's own `padSpec(cfg).fidelity` actually declares.
@@ -254,6 +260,7 @@ export function usePadBand(
   fixtureId: string,
   fidelity: PadSpec["fidelity"],
   ceiling: FidelityBand | null = null,
+  divisionId: string | null = null,
 ): [FidelityBand, (next: FidelityBand) => void] {
   // THE FIRST RENDER NEVER TOUCHES STORAGE (W1/Task 4 review, I-2). This used
   // to read `localStorage` in the `useState` initializer. `<ScorePad/>` SERVER
@@ -290,11 +297,16 @@ export function usePadBand(
   // would need its own ruling.
   const bandKey = bandStorageKey(fixtureId);
   const storedBand = useLocalStorageItem(bandKey);
+  // P2 #15/#197: a match with no pick of its own opens at its division's latest pick (`divisionBandStorageKey`).
+  const divisionKey = divisionId ? divisionBandStorageKey(divisionId) : null;
+  const divisionBand = useLocalStorageItem(divisionKey ?? bandKey);
   const [pickedBand, setPickedBand] = useState<{ key: string; band: FidelityBand } | null>(null);
   // Quick match (decision log 2026-11-13): a guest's pad never goes above its sport's ceiling, whatever this device
   // stored or the sport's default says (`capBand`; the chip offers no row above it either).
   const band = capBand(
-    pickedBand?.key === bandKey ? pickedBand.band : resolveInitialBand(storedBand, fidelity),
+    pickedBand?.key === bandKey
+      ? pickedBand.band
+      : resolveInitialBand(storedBand ?? (divisionKey === null ? null : divisionBand), fidelity),
     ceiling,
   );
   const onBandChange = useCallback(
@@ -303,8 +315,9 @@ export function usePadBand(
       // A pad whose band cannot be REMEMBERED still has to be a pad whose
       // band can be CHANGED — the pick above is already set.
       writeLocalStorageItem(bandKey, String(next));
+      if (divisionKey !== null) writeLocalStorageItem(divisionKey, String(next));
     },
-    [bandKey],
+    [bandKey, divisionKey],
   );
   return [band, onBandChange];
 }
@@ -2014,6 +2027,9 @@ export interface PadHostV3Props {
    *  forgotten producer is a tsc error, never a pad back on Home/Away. */
   sideWords: SideWords;
   fixtureId: string;
+  /** P2 #15/#197 — the fixture's division: a match with no band pick of its own opens at the division's latest
+   *  (`usePadBand`). Absent (a hand-built mount): the band is remembered per fixture only. */
+  divisionId?: string | null;
   lineups: LineupPair;
   identity: OwnIdentity;
   transport: PadTransport;
@@ -2243,7 +2259,7 @@ export function PadHostV3(props: PadHostV3Props) {
     () => padBandCeiling(props.quickMatch, props.module.key, spec),
     [props.quickMatch, props.module.key, spec],
   );
-  const [band, onBandChange] = usePadBand(props.fixtureId, spec.fidelity, bandCeiling);
+  const [band, onBandChange] = usePadBand(props.fixtureId, spec.fidelity, bandCeiling, props.divisionId ?? null);
   // Quick match: the guest's pad draws its tiles, its scorebug, its refusals and its chip's counts with the capped skin
   // (`quickMatchSkin`). A court screen's scan draws its sheets with no ending (`screenScanSkin`). Every other skin call below
   // reads `props.skin`, which neither adapter changes.

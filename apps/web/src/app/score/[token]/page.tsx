@@ -317,6 +317,7 @@ export default async function ScorePadPage({
     identity: { recordedBy: link.issued_by, deviceLinkId: link.id },
     stageKind,
     rulesVersion,
+    divisionId: fixture.division_id,
   });
 
   return (
