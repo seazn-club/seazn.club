@@ -1,0 +1,90 @@
+// "Edit details" on a player's page: the shared person form opened on what is stored. What it saves is the PATCH the list's rename and
+// consent switches send, and the photo route. Sport: not applicable, a person belongs to no sport.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { EditPlayerDialog } from "@/components/v2/player-page/edit-dialog";
+import { PersonForm } from "@/components/v2/person-form";
+
+const m = vi.hoisted(() => ({ api: vi.fn(), photo: vi.fn(), refresh: vi.fn() }));
+vi.mock("@/lib/client-v1", async (original) => ({ ...(await original<typeof import("@/lib/client-v1")>()), apiV1: m.api }));
+vi.mock("@/components/v2/person-form", async (original) => ({
+  ...(await original<typeof import("@/components/v2/person-form")>()),
+  uploadPersonPhoto: m.photo,
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: m.refresh, push: vi.fn(), replace: vi.fn() }) }));
+
+const STORED = {
+  full_name: "Aisha Okafor",
+  dob: "2001-02-04",
+  gender: "f",
+  consent: { public_name: true, public_photo: false },
+  external_ref: "RSH-0412",
+};
+const PERSON = { id: "p-1", ...STORED };
+const PHOTO = { name: "aisha.png" } as unknown as File;
+
+function open() {
+  const onClose = vi.fn();
+  const island = renderIsland(EditPlayerDialog, { person: PERSON, onClose } as never);
+  const form = () => propsOf(island.tree().find((el) => el.type === PersonForm)!);
+  const save = (draft: object, photo: File | null = null) => (form().onSubmit as (d: object, p: File | null) => Promise<void>)({ ...STORED, ...draft }, photo);
+  const error = () => island.tree().filter((el) => propsOf(el).role === "alert").map((el) => textOf([el]));
+  return { island, onClose, form, save, error };
+}
+
+beforeEach(() => {
+  m.api.mockReset().mockResolvedValue({});
+  m.photo.mockReset().mockResolvedValue(undefined);
+  m.refresh.mockReset();
+});
+
+describe("EditPlayerDialog", () => {
+  it("opens on what is stored, and sends only what was changed", async () => {
+    const f = open();
+    expect(f.form().initial).toEqual(PERSON);
+    await f.save({ dob: "2001-03-05", gender: null, external_ref: "RSH-9" });
+    expect(m.api.mock.calls).toEqual([
+      ["/api/v1/persons/p-1", { method: "PATCH", json: { dob: "2001-03-05", gender: null, external_ref: "RSH-9" } }],
+    ]);
+    expect(m.photo).not.toHaveBeenCalled();
+    expect([m.refresh.mock.calls.length, f.onClose.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("sends a name without the spaces round it, and both consent switches when one moved", async () => {
+    const f = open();
+    await f.save({ full_name: "  Aisha Bello ", consent: { public_name: true, public_photo: true } });
+    expect(m.api.mock.calls[0]![1]).toEqual({
+      method: "PATCH",
+      json: { full_name: "Aisha Bello", consent: { public_name: true, public_photo: true } },
+    });
+  });
+
+  it("nothing changed writes nothing and closes; a photo alone goes to the photo route", async () => {
+    const same = open();
+    await same.save({ full_name: " Aisha Okafor " });
+    expect(m.api).not.toHaveBeenCalled();
+    expect(same.onClose).toHaveBeenCalledTimes(1);
+
+    const photo = open();
+    await photo.save({}, PHOTO);
+    expect(m.api).not.toHaveBeenCalled();
+    expect(m.photo.mock.calls).toEqual([["p-1", PHOTO]]);
+    expect(photo.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refusal stays open and says why; the details saved before a refused photo still show on the page", async () => {
+    const refused = open();
+    m.api.mockRejectedValueOnce(new Error("Name is too long"));
+    await refused.save({ full_name: "x" });
+    expect(refused.error()).toEqual(["Name is too long"]);
+    expect(refused.onClose).not.toHaveBeenCalled();
+
+    m.refresh.mockReset();
+    const photo = open();
+    m.photo.mockRejectedValueOnce(new Error("Image is too large"));
+    await photo.save({ gender: "x" }, PHOTO);
+    expect(photo.error()).toEqual(["Image is too large"]);
+    expect(photo.onClose).not.toHaveBeenCalled();
+    expect(m.refresh).toHaveBeenCalledTimes(1);
+  });
+});

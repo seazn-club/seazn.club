@@ -19,7 +19,7 @@ import { PlayersFilterBar } from "@/components/v2/players-filter-bar";
 import { PlayersPager } from "@/components/v2/players-pager";
 import { nameFieldCommit, nameFieldEnterCommits, nameFieldEscapeCancels } from "@/lib/inline-name-edit";
 import { PERSON_NAME_MAX } from "@/lib/person-name";
-import { playersHref, type PlayersQuery } from "@/lib/players-list";
+import { playerHref, playersHref, type PlayersQuery } from "@/lib/players-list";
 import {
   ResponsiveTable,
   type ResponsiveColumn,
@@ -219,6 +219,7 @@ export function PersonsPanel({
               </span>
             )}
             <PersonNameCell
+              href={playerHref(orgSlug, p.id, query)}
               name={p.full_name}
               meta={[p.dob, p.gender, p.external_ref].filter(Boolean).join(" · ") || "—"}
               canEdit={canEdit}
@@ -425,7 +426,7 @@ export function PersonsPanel({
   );
 }
 
-/** A player's name and the line under it (dob · gender · ref), with a ✎
+/** A player's name, a link to their own page, and the line under it (dob · gender · ref), with a ✎
  *  beside the name that renames the player in place (owner design A,
  *  2026-09-22 — before this, a player's name was set once when they were added
  *  and no screen could change it). Editors only. The ✎ lays a field over both
@@ -443,11 +444,14 @@ export function PersonsPanel({
  *  card, one of them hidden, so each copy keeps its own editing state.
  *  Exported for the markup test. */
 export function PersonNameCell({
+  href,
   name,
   meta,
   canEdit,
   onRename,
 }: {
+  /** The player's page, with the list it is opened from in its query (`playerHref`). */
+  href: string;
   name: string;
   meta: string;
   canEdit: boolean;
@@ -483,7 +487,10 @@ export function PersonNameCell({
           layout of its own. */}
       <span className={`block min-w-0${open ? " invisible" : ""}`}>
         <span className="flex min-w-0 items-center gap-1">
-          <span className="block truncate text-sm font-medium text-slate-800">{shown}</span>
+          {/* 44px to tap, the name line of layout: the ✎'s negative margin, for the same reason. */}
+          <Link href={href} className="-my-3 flex min-h-11 min-w-11 items-center rounded-md text-sm font-medium text-slate-800 hover:text-purple-700 hover:underline">
+            <span className="block truncate">{shown}</span>
+          </Link>
           {canEdit && (
             <button
               ref={pencil}

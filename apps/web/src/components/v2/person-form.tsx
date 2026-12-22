@@ -13,7 +13,15 @@ export interface PersonDraft {
   dob: string | null;
   gender: string | null;
   consent: { public_name: boolean; public_photo: boolean };
+  /** Collected only for a player who exists already (`initial`). */
+  external_ref?: string | null;
 }
+
+/** What the form opens on for a player who exists already. */
+export type StoredPerson = PersonDraft & { external_ref: string | null };
+
+/** The longest player ID the API takes (`PatchPerson`). */
+const PERSON_REF_MAX = 200;
 
 /** A chosen photo goes up after the person exists. Throws the server's message when it is refused. */
 export async function uploadPersonPhoto(personId: string, photo: File): Promise<void> {
@@ -37,6 +45,7 @@ export function PersonForm({
   resetOnSubmit = false,
   autoFocusName = false,
   initialName = "",
+  initial,
   testIdPrefix,
   onCancel,
   cancelLabel,
@@ -52,16 +61,19 @@ export function PersonForm({
   autoFocusName?: boolean;
   /** The Full name box opens with this (the pair picker's search text); read once, as the form opens. */
   initialName?: string;
+  /** Edit this player: every field opens on what is stored, and their player ID is a field too. Read once, as the form opens. */
+  initial?: StoredPerson;
   testIdPrefix?: string;
   onCancel?: () => void;
   cancelLabel?: string;
 }) {
   const msg = useMsg();
-  const [name, setName] = useState(initialName);
-  const [dob, setDob] = useState("");
-  const [gender, setGender] = useState("");
-  const [publicName, setPublicName] = useState(false);
-  const [publicPhoto, setPublicPhoto] = useState(false);
+  const [name, setName] = useState(initial?.full_name ?? initialName);
+  const [dob, setDob] = useState(initial?.dob ?? "");
+  const [gender, setGender] = useState(initial?.gender ?? "");
+  const [ref, setRef] = useState(initial?.external_ref ?? "");
+  const [publicName, setPublicName] = useState(initial?.consent.public_name ?? false);
+  const [publicPhoto, setPublicPhoto] = useState(initial?.consent.public_photo ?? false);
   const [photo, setPhoto] = useState<File | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const card = layout === "card";
@@ -80,6 +92,7 @@ export function PersonForm({
             dob: dob || null,
             gender: gender || null,
             consent: { public_name: publicName, public_photo: publicPhoto },
+            ...(initial ? { external_ref: ref.trim() || null } : {}),
           },
           photo,
         );
@@ -102,23 +115,36 @@ export function PersonForm({
           maxLength={PERSON_NAME_MAX}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="input"
+          className="input min-h-11"
           placeholder={msg("persons.form.namePlaceholder")}
         />
       </label>
       <label className="block min-w-0">
         <span className="label">{msg("persons.form.dob")}</span>
-        <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="input" />
+        <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="input min-h-11" />
       </label>
       <label className="block min-w-0">
         <span className="label">{msg("persons.form.gender")}</span>
-        <select value={gender} onChange={(e) => setGender(e.target.value)} className="select">
+        <select value={gender} onChange={(e) => setGender(e.target.value)} className="select min-h-11">
           <option value="">—</option>
           <option value="m">m</option>
           <option value="f">f</option>
           <option value="x">x</option>
         </select>
       </label>
+      {initial && (
+        <label className="block min-w-0">
+          <span className="label">{msg("persons.form.ref")}</span>
+          <input
+            data-testid={testId("ref")}
+            maxLength={PERSON_REF_MAX}
+            autoComplete="off"
+            value={ref}
+            onChange={(e) => setRef(e.target.value)}
+            className="input min-h-11"
+          />
+        </label>
+      )}
       <label className="block min-w-0">
         <span className="label">{msg("persons.form.photo")}</span>
         <input
@@ -126,21 +152,21 @@ export function PersonForm({
           type="file"
           accept="image/png,image/jpeg,image/webp"
           aria-label={msg("persons.form.photoAria")}
-          className="block w-full text-sm text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white hover:file:bg-slate-700"
+          className="block min-h-11 w-full py-1 text-sm text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white hover:file:bg-slate-700"
           onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
         />
       </label>
-      <label className="flex items-center gap-2 text-sm text-slate-600">
+      <label className="flex min-h-11 items-center gap-2 text-sm text-slate-600">
         <input type="checkbox" checked={publicName} onChange={(e) => setPublicName(e.target.checked)} className={CHECKBOX} />
         {msg("persons.form.consentName")}
       </label>
-      <label className="flex items-center gap-2 text-sm text-slate-600">
+      <label className="flex min-h-11 items-center gap-2 text-sm text-slate-600">
         <input type="checkbox" checked={publicPhoto} onChange={(e) => setPublicPhoto(e.target.checked)} className={CHECKBOX} />
         {msg("persons.form.consentPhoto")}
       </label>
       <div className={card ? "flex flex-wrap gap-2 sm:col-span-2" : "flex flex-wrap justify-end gap-2"}>
         {onCancel && (
-          <button type="button" data-testid={testId("cancel")} onClick={onCancel} disabled={busy} className="btn btn-ghost">
+          <button type="button" data-testid={testId("cancel")} onClick={onCancel} disabled={busy} className="btn btn-ghost min-h-11">
             {cancelLabel}
           </button>
         )}
@@ -148,7 +174,7 @@ export function PersonForm({
           type="submit"
           data-testid={testId("add")}
           disabled={busy || !name.trim()}
-          className={card ? "btn btn-primary w-full sm:w-auto" : "btn btn-primary"}
+          className={card ? "btn btn-primary min-h-11 w-full sm:w-auto" : "btn btn-primary min-h-11"}
         >
           {busy ? busyLabel : submitLabel}
         </button>

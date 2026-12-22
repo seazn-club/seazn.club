@@ -1,6 +1,6 @@
 // The Players tab's state lives in its address: what a link says is what the list shows, and a broken link still opens a list.
 import { describe, expect, it } from "vitest";
-import { pagerItems, playersHref, playersQueryOf } from "@/lib/players-list";
+import { pagerItems, playerHref, playersHref, playersQueryOf } from "@/lib/players-list";
 
 const DEFAULTS = { q: "", club: "", added: false, page: 1, per: 25 };
 
@@ -36,6 +36,16 @@ describe("playersHref", () => {
     const sp = Object.fromEntries(new URL(href, "http://x").searchParams);
     expect(sp).toEqual({ q: "100% O'Neil & co_1", club: "c-1", added: "30", page: "4", per: "100" });
     expect(playersQueryOf(sp)).toEqual(state);
+  });
+});
+
+describe("playerHref", () => {
+  it("carries the list it was opened from, so the page can lead back to it", () => {
+    expect(playerHref("riverside", "p-1", DEFAULTS)).toBe("/o/riverside/directory/players/p-1");
+    const state = { q: "100% O'Neil & co_1", club: "c-1", added: true, page: 4, per: 100 };
+    const url = new URL(playerHref("riverside", "p-1", state), "http://x");
+    expect(url.pathname).toBe("/o/riverside/directory/players/p-1");
+    expect(playersQueryOf(Object.fromEntries(url.searchParams))).toEqual(state);
   });
 });
 

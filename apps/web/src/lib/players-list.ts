@@ -43,8 +43,8 @@ export function playersQueryOf(sp: SearchParams): PlayersQuery {
   };
 }
 
-/** The address for a state. Only what differs from the default is written. */
-export function playersHref(orgSlug: string, state: Partial<PlayersQuery>): string {
+/** A state as an address's query. Only what differs from the default is written. */
+function listSearchOf(state: Partial<PlayersQuery>): string {
   const params = new URLSearchParams();
   const q = state.q?.trim();
   if (q) params.set("q", q);
@@ -53,7 +53,17 @@ export function playersHref(orgSlug: string, state: Partial<PlayersQuery>): stri
   if (state.page !== undefined && state.page > 1) params.set("page", String(state.page));
   if (state.per !== undefined && state.per !== PLAYERS_PER_PAGE[0]) params.set("per", String(state.per));
   const rest = params.toString();
-  return routes.orgDirectory(orgSlug, "players") + (rest ? `?${rest}` : "");
+  return rest ? `?${rest}` : "";
+}
+
+/** The list's address for a state. */
+export function playersHref(orgSlug: string, state: Partial<PlayersQuery>): string {
+  return routes.orgDirectory(orgSlug, "players") + listSearchOf(state);
+}
+
+/** A player's page, carrying the state of the list it is opened from: its way back is the same page of the same search. */
+export function playerHref(orgSlug: string, personId: string, state: Partial<PlayersQuery>): string {
+  return routes.directoryPlayer(orgSlug, personId) + listSearchOf(state);
 }
 
 /** The pager's places: every page while there are seven or fewer, otherwise the first, the last and the ones round this page, always in

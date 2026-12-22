@@ -20,10 +20,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 const saved = async () => true;
+const HREF = "/o/riverside/directory/players/p-1?q=sankar";
 
 describe("PersonNameCell — the name and its ✎", () => {
   it("an editor gets a ✎ named for the player, from the dictionary", () => {
-    const html = renderToStaticMarkup(<PersonNameCell name="Sankar K" meta="1990-04-02 · m" canEdit onRename={saved} />);
+    const html = renderToStaticMarkup(<PersonNameCell href={HREF} name="Sankar K" meta="1990-04-02 · m" canEdit onRename={saved} />);
     const accessibleName = t(uiEn, "persons.rename", { name: "Sankar K" });
     expect(accessibleName).toContain("Sankar K");
     expect(html).toContain(`aria-label="${accessibleName}"`);
@@ -34,34 +35,44 @@ describe("PersonNameCell — the name and its ✎", () => {
   });
 
   it("the ✎ is a 44px tap target, however small the glyph looks", () => {
-    const html = renderToStaticMarkup(<PersonNameCell name="Sankar K" meta="1990-04-02 · m" canEdit onRename={saved} />);
+    const html = renderToStaticMarkup(<PersonNameCell href={HREF} name="Sankar K" meta="1990-04-02 · m" canEdit onRename={saved} />);
     const button = html.match(/<button[^>]*class="([^"]*)"/)?.[1] ?? "";
     expect(button.split(/\s+/)).toEqual(expect.arrayContaining(["h-11", "w-11"]));
   });
 
   it("a read-only viewer sees the name and no ✎", () => {
     const html = renderToStaticMarkup(
-      <PersonNameCell name="Sankar K" meta="1990-04-02 · m" canEdit={false} onRename={saved} />,
+      <PersonNameCell href={HREF} name="Sankar K" meta="1990-04-02 · m" canEdit={false} onRename={saved} />,
     );
     expect(html).toContain(">Sankar K</span>");
     expect(html).not.toContain("<button");
     // Positive pair: the same props with canEdit DO render it.
-    expect(renderToStaticMarkup(<PersonNameCell name="Sankar K" meta="1990-04-02 · m" canEdit onRename={saved} />)).toContain(
+    expect(renderToStaticMarkup(<PersonNameCell href={HREF} name="Sankar K" meta="1990-04-02 · m" canEdit onRename={saved} />)).toContain(
       "<button",
     );
   });
 
   it("opens idle: the name is text, not a field, until the ✎ is tapped", () => {
-    const html = renderToStaticMarkup(<PersonNameCell name="Sankar K" meta="1990-04-02 · m" canEdit onRename={saved} />);
+    const html = renderToStaticMarkup(<PersonNameCell href={HREF} name="Sankar K" meta="1990-04-02 · m" canEdit onRename={saved} />);
     expect(html).not.toContain("<input");
     // Idle is VISIBLE: the two lines only turn invisible under an open field.
     expect(html).not.toMatch(/class="[^"]*\binvisible\b/);
   });
 
+  it("the name opens the player's page, for editors and read-only viewers alike, as a 44px target", () => {
+    for (const canEdit of [true, false]) {
+      const html = renderToStaticMarkup(<PersonNameCell href={HREF} name="Sankar K" meta="—" canEdit={canEdit} onRename={saved} />);
+      const [, attrs, body] = html.match(/<a ([^>]*)>([\s\S]*?)<\/a>/)!;
+      expect(attrs).toContain(`href="${HREF}"`);
+      expect(body).toContain("Sankar K");
+      expect(attrs!.match(/class="([^"]*)"/)![1]!.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-11", "min-w-11"]));
+    }
+  });
+
   it("keeps the line under the name, for editors and read-only viewers alike", () => {
     for (const canEdit of [true, false]) {
       const html = renderToStaticMarkup(
-        <PersonNameCell name="Sankar K" meta="1990-04-02 · m" canEdit={canEdit} onRename={saved} />,
+        <PersonNameCell href={HREF} name="Sankar K" meta="1990-04-02 · m" canEdit={canEdit} onRename={saved} />,
       );
       expect(html).toContain(">1990-04-02 · m</span>");
     }

@@ -20,6 +20,7 @@ import type { ConflictDetail } from "@seazn/engine/scheduling";
 import { roundOrderDetailText } from "@/components/v2/board/conflict-detail-format";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { Modal } from "@/components/modal";
 import type { MessageKey } from "@/lib/messages";
 import { americanoErrorText } from "@/lib/americano-error";
 
@@ -521,205 +522,202 @@ export function MergeConfirmDialog({
   }
 
   return (
-    <div className="modal-overlay">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={msg("persons.dupes.dialog.title")}
-        className="modal max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
-      >
-        <span aria-hidden className="sheet-handle" />
-        <h2 className="app-display text-lg font-semibold text-slate-800">
-          {msg("persons.dupes.dialog.title")}
-        </h2>
+    // A merge on its way out cannot be called back, so the dialog stays until it answers.
+    <Modal
+      size="lg"
+      title={msg("persons.dupes.dialog.title")}
+      closeLabel={msg("persons.page.close")}
+      closeSize="lg"
+      onClose={() => {
+        if (!busy) onCancel();
+      }}
+    >
+      {dobDiffer && (
+        <p
+          data-dob-differ="true"
+          className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800"
+        >
+          {msg("persons.dupes.dob.differ")}{" "}
+          <span className="font-semibold tabular-nums">
+            {a.dob} · {b.dob}
+          </span>
+        </p>
+      )}
 
-        {dobDiffer && (
-          <p
-            data-dob-differ="true"
-            className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800"
-          >
-            {msg("persons.dupes.dob.differ")}{" "}
-            <span className="font-semibold tabular-nums">
-              {a.dob} · {b.dob}
-            </span>
-          </p>
-        )}
-
-        {carriesAccount && (
-          <p
-            data-account-note="1"
-            className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700"
-          >
-            {msg("persons.dupes.account.note")}
-            <button
-              type="button"
-              data-swap-account="1"
-              onClick={() => setKeepFirst((v) => !v)}
-              className="font-semibold underline underline-offset-2 hover:text-slate-900"
-            >
-              {msg("persons.dupes.dialog.swap")}
-            </button>
-          </p>
-        )}
-
-        {/* The record diff. Genuinely wide, so it opts into its own scroll
-            container above `sm`; below `sm` each field stacks instead. */}
-        <div className="mt-4 flex justify-end">
+      {carriesAccount && (
+        <p
+          data-account-note="1"
+          className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700"
+        >
+          {msg("persons.dupes.account.note")}
           <button
             type="button"
-            data-swap="1"
+            data-swap-account="1"
             onClick={() => setKeepFirst((v) => !v)}
-            className="rounded px-1 text-xs font-medium text-purple-700 underline underline-offset-2 hover:text-purple-900"
+            className="font-semibold underline underline-offset-2 hover:text-slate-900"
           >
             {msg("persons.dupes.dialog.swap")}
           </button>
-        </div>
-        <div className="scroll-x mt-1">
-          <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-[6.5rem_minmax(0,1fr)_1.75rem_minmax(0,1fr)]">
-            <p className="hidden sm:block" />
-            <p className="hidden text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700 sm:block">
-              {msg("persons.dupes.dialog.keepCol")}
-            </p>
-            <p className="hidden sm:block" />
-            <p className="hidden text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 sm:block">
-              {msg("persons.dupes.dialog.absorbCol")}
-            </p>
+        </p>
+      )}
 
-            {fields.map(({ label, of }) => {
-              const kept = of(survivor);
-              const gone = of(absorbed);
-              const differs = kept !== gone;
-              const shown = (value: string) =>
-                value || <span className="text-slate-300">{msg("persons.dupes.value.none")}</span>;
-              return (
-                <div key={label} className="contents">
-                  <p className="mt-2 text-[11px] uppercase tracking-[0.14em] text-purple-700 sm:mt-3 sm:self-center">
-                    {msg(label)}
-                  </p>
-                  {/* The column headers are the only thing naming the two
-                      sides, and they are off screen once the grid stacks — so
-                      below `sm` every value carries its own side. */}
-                  <p className="flex items-baseline gap-2 text-sm tabular-nums text-slate-800 sm:mt-3 sm:self-center">
-                    <span
-                      data-role="keep"
-                      className="w-16 shrink-0 text-[10px] uppercase tracking-[0.12em] text-purple-400 sm:hidden"
-                    >
-                      {msg("persons.dupes.dialog.keepShort")}
-                    </span>
-                    {shown(kept)}
-                  </p>
-                  <p
-                    aria-hidden
-                    className={`hidden text-center text-xs sm:mt-3 sm:block sm:self-center ${
-                      differs ? "text-amber-500" : "text-slate-300"
-                    }`}
-                  >
-                    {differs ? "≠" : "·"}
-                  </p>
-                  <p
-                    className={`flex items-baseline gap-2 text-sm tabular-nums text-slate-400 sm:mt-3 sm:self-center ${
-                      differs ? "sm:line-through" : ""
-                    }`}
-                  >
-                    <span
-                      data-role="absorb"
-                      className="w-16 shrink-0 text-[10px] uppercase tracking-[0.12em] text-slate-300 sm:hidden"
-                    >
-                      {msg("persons.dupes.dialog.absorbShort")}
-                    </span>
-                    <span className={differs ? "line-through sm:no-underline" : ""}>
-                      {shown(gone)}
-                    </span>
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* The signature: consent as a truth row. Not the survivor's flags —
-            the resolution, spelled out, one row per flag. */}
-        <section className="mt-5 rounded-xl border border-purple-100 bg-purple-50/40 px-3 py-3 sm:px-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700">
-              {msg("persons.dupes.consent.title")}
-            </h3>
-            <p className="text-xs text-purple-500">{msg("persons.dupes.consent.rule")}</p>
-          </div>
-          <ul className="mt-2 space-y-2">
-            {consentOrder(Object.keys(resolved)).map((key) => (
-              <li
-                key={key}
-                data-consent-key={key}
-                data-resolved={resolved[key] ? "on" : "off"}
-                className="flex flex-wrap items-center gap-x-2 gap-y-1"
-              >
-                {/* Full width below `sm` so the equation below it never wraps
-                    mid-way and strands the resolved pill on its own line. */}
-                <span className="w-full text-[11px] uppercase tracking-[0.14em] text-slate-500 sm:w-16 sm:shrink-0">
-                  {key in CONSENT_LABEL ? msg(CONSENT_LABEL[key]!) : key}
-                </span>
-                {pill((survivor.consent ?? {})[key] === true)}
-                <span aria-hidden className="text-sm text-purple-300">
-                  ∧
-                </span>
-                {pill((absorbed.consent ?? {})[key] === true)}
-                <span aria-hidden className="text-sm text-purple-300">
-                  =
-                </span>
-                {pill(resolved[key] === true, true)}
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <p className="mt-4 text-xs text-slate-500">{msg("persons.dupes.undoable")}</p>
-
-        <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            data-affirm="1"
-            checked={affirmed}
-            onChange={(e) => setAffirmed(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 rounded border-purple-200 accent-purple-600"
-          />
-          {msg("persons.dupes.affirm")}
-        </label>
-        {dobDiffer && (
-          <label className="mt-2 flex items-start gap-2 text-sm text-amber-800">
-            <input
-              type="checkbox"
-              data-affirm-dob="1"
-              checked={affirmedDob}
-              onChange={(e) => setAffirmedDob(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-amber-300 accent-amber-600"
-            />
-            {msg("persons.dupes.affirmDob")}
-          </label>
-        )}
-
-        {error && (
-          <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="status">
-            {error}
+      {/* The record diff. Genuinely wide, so it opts into its own scroll
+          container above `sm`; below `sm` each field stacks instead. */}
+      <div className="mt-4 flex justify-end">
+        <button
+          type="button"
+          data-swap="1"
+          onClick={() => setKeepFirst((v) => !v)}
+          className="min-h-11 rounded px-1 text-xs font-medium text-purple-700 underline underline-offset-2 hover:text-purple-900"
+        >
+          {msg("persons.dupes.dialog.swap")}
+        </button>
+      </div>
+      <div className="scroll-x mt-1">
+        <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-[6.5rem_minmax(0,1fr)_1.75rem_minmax(0,1fr)]">
+          <p className="hidden sm:block" />
+          <p className="hidden text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700 sm:block">
+            {msg("persons.dupes.dialog.keepCol")}
           </p>
-        )}
+          <p className="hidden sm:block" />
+          <p className="hidden text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 sm:block">
+            {msg("persons.dupes.dialog.absorbCol")}
+          </p>
 
-        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onCancel} className="btn btn-ghost">
-            {msg("persons.dupes.cancel")}
-          </button>
-          <button
-            type="button"
-            data-merge-confirm="1"
-            disabled={!ready}
-            onClick={submit}
-            className="btn btn-primary"
-          >
-            {busy ? msg("persons.dupes.merging") : msg("persons.dupes.confirm")}
-          </button>
+          {fields.map(({ label, of }) => {
+            const kept = of(survivor);
+            const gone = of(absorbed);
+            const differs = kept !== gone;
+            const shown = (value: string) =>
+              value || <span className="text-slate-300">{msg("persons.dupes.value.none")}</span>;
+            return (
+              <div key={label} className="contents">
+                <p className="mt-2 text-[11px] uppercase tracking-[0.14em] text-purple-700 sm:mt-3 sm:self-center">
+                  {msg(label)}
+                </p>
+                {/* The column headers are the only thing naming the two
+                    sides, and they are off screen once the grid stacks — so
+                    below `sm` every value carries its own side. */}
+                <p className="flex items-baseline gap-2 text-sm tabular-nums text-slate-800 sm:mt-3 sm:self-center">
+                  <span
+                    data-role="keep"
+                    className="w-16 shrink-0 text-[10px] uppercase tracking-[0.12em] text-purple-400 sm:hidden"
+                  >
+                    {msg("persons.dupes.dialog.keepShort")}
+                  </span>
+                  {shown(kept)}
+                </p>
+                <p
+                  aria-hidden
+                  className={`hidden text-center text-xs sm:mt-3 sm:block sm:self-center ${
+                    differs ? "text-amber-500" : "text-slate-300"
+                  }`}
+                >
+                  {differs ? "≠" : "·"}
+                </p>
+                <p
+                  className={`flex items-baseline gap-2 text-sm tabular-nums text-slate-400 sm:mt-3 sm:self-center ${
+                    differs ? "sm:line-through" : ""
+                  }`}
+                >
+                  <span
+                    data-role="absorb"
+                    className="w-16 shrink-0 text-[10px] uppercase tracking-[0.12em] text-slate-300 sm:hidden"
+                  >
+                    {msg("persons.dupes.dialog.absorbShort")}
+                  </span>
+                  <span className={differs ? "line-through sm:no-underline" : ""}>
+                    {shown(gone)}
+                  </span>
+                </p>
+              </div>
+            );
+          })}
         </div>
       </div>
-    </div>
+
+      {/* The signature: consent as a truth row. Not the survivor's flags —
+          the resolution, spelled out, one row per flag. */}
+      <section className="mt-5 rounded-xl border border-purple-100 bg-purple-50/40 px-3 py-3 sm:px-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700">
+            {msg("persons.dupes.consent.title")}
+          </h3>
+          <p className="text-xs text-purple-500">{msg("persons.dupes.consent.rule")}</p>
+        </div>
+        <ul className="mt-2 space-y-2">
+          {consentOrder(Object.keys(resolved)).map((key) => (
+            <li
+              key={key}
+              data-consent-key={key}
+              data-resolved={resolved[key] ? "on" : "off"}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1"
+            >
+              {/* Full width below `sm` so the equation below it never wraps
+                  mid-way and strands the resolved pill on its own line. */}
+              <span className="w-full text-[11px] uppercase tracking-[0.14em] text-slate-500 sm:w-16 sm:shrink-0">
+                {key in CONSENT_LABEL ? msg(CONSENT_LABEL[key]!) : key}
+              </span>
+              {pill((survivor.consent ?? {})[key] === true)}
+              <span aria-hidden className="text-sm text-purple-300">
+                ∧
+              </span>
+              {pill((absorbed.consent ?? {})[key] === true)}
+              <span aria-hidden className="text-sm text-purple-300">
+                =
+              </span>
+              {pill(resolved[key] === true, true)}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <p className="mt-4 text-xs text-slate-500">{msg("persons.dupes.undoable")}</p>
+
+      <label className="mt-3 flex min-h-11 items-start gap-2 text-sm text-slate-700">
+        <input
+          type="checkbox"
+          data-affirm="1"
+          checked={affirmed}
+          onChange={(e) => setAffirmed(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-purple-200 accent-purple-600"
+        />
+        {msg("persons.dupes.affirm")}
+      </label>
+      {dobDiffer && (
+        <label className="mt-2 flex min-h-11 items-start gap-2 text-sm text-amber-800">
+          <input
+            type="checkbox"
+            data-affirm-dob="1"
+            checked={affirmedDob}
+            onChange={(e) => setAffirmedDob(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-amber-300 accent-amber-600"
+          />
+          {msg("persons.dupes.affirmDob")}
+        </label>
+      )}
+
+      {error && (
+        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="status">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onCancel} disabled={busy} className="btn btn-ghost min-h-11">
+          {msg("persons.dupes.cancel")}
+        </button>
+        <button
+          type="button"
+          data-merge-confirm="1"
+          disabled={!ready}
+          onClick={submit}
+          className="btn btn-primary min-h-11"
+        >
+          {busy ? msg("persons.dupes.merging") : msg("persons.dupes.confirm")}
+        </button>
+      </div>
+    </Modal>
   );
 }
 

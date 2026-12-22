@@ -49,6 +49,20 @@ const linksOf = (html: string) =>
     attrs!.match(/href="([^"]*)"/)![1]!.replaceAll("&amp;", "&"),
   ]);
 
+describe("a player's name in the list", () => {
+  it("opens their page with the list's own state, once in the table and once on the phone card", () => {
+    const html = render({ rows: 2, total: 60, pages: 3, query: { q: "a b", club: "c-1", page: 2 } });
+    const names = linksOf(html).filter(([name]) => name!.startsWith("Player "));
+    const at = (id: string) => `${BASE}/${id}?q=a+b&club=c-1&page=2`;
+    expect(names).toEqual([
+      ["Player 1", at("p-1")],
+      ["Player 2", at("p-2")],
+      ["Player 1", at("p-1")],
+      ["Player 2", at("p-2")],
+    ]);
+  });
+});
+
 describe("the Players pager", () => {
   it("says where you are and links every way on, keeping the search and the filters", () => {
     const html = render({ rows: 25, total: 1240, pages: 50, query: { q: "a b", club: "c-1", added: true, page: 5 } });

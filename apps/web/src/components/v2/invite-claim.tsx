@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { Modal } from "@/components/modal";
 import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 
 interface Props {
@@ -16,9 +17,11 @@ interface Props {
   personName: string;
   claimed: boolean;
   claimPending: boolean;
+  /** `row` (the default) sits among a list row's other small buttons; `page` is a button of a player's own page, 44px to tap. */
+  size?: "row" | "page";
 }
 
-export function InviteClaim({ personId, personName, claimed, claimPending }: Props) {
+export function InviteClaim({ personId, personName, claimed, claimPending, size = "row" }: Props) {
   const msg = useMsg();
   const router = useRouter();
   const [modal, setModal] = useState(false);
@@ -69,6 +72,8 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
     setError(null);
   };
 
+  const button = `btn btn-ghost ${size === "page" ? "min-h-11" : "px-2 py-1 text-xs"}`;
+
   // State chips live in the table's Account column — this component renders
   // only the verbs.
   if (claimed) {
@@ -79,7 +84,7 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
           disabled={busy}
           onClick={() => setConfirmUnlink(true)}
           title={msg("claim.unlink.tip")}
-          className="btn btn-ghost px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+          className={`${button} text-red-600 hover:bg-red-50`}
         >
           {msg("claim.unlink")}
         </button>
@@ -113,51 +118,27 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
             run(() => apiV1(`/api/v1/persons/${personId}/claim-invites`, { method: "DELETE" }))
           }
           title={msg("claim.revoke.tip")}
-          className="btn btn-ghost px-2 py-1 text-xs"
+          className={button}
         >
           {msg("claim.revoke")}
         </button>
       ) : (
-        !modal && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setModal(true)}
-            title={msg("claim.invite.tip")}
-            className="btn btn-ghost px-2 py-1 text-xs text-purple-700"
-          >
-            {msg("claim.invite")}…
-          </button>
-        )
+        // Still drawn while its dialog is open: the focus returns to it.
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setModal(true)}
+          title={msg("claim.invite.tip")}
+          className={`${button} text-purple-700`}
+        >
+          {msg("claim.invite")}…
+        </button>
       )}
       {error && !modal && <span className="text-xs text-red-600">{error}</span>}
 
       {modal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={msg("claim.invite.title", { name: personName })}
-          onClick={close}
-        >
-          <div
-            className="w-full max-w-sm space-y-3 rounded-xl bg-white p-5 text-left shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-800">
-                {msg("claim.invite.title", { name: personName })}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={close}
-                className="-m-1 p-1 text-slate-400 hover:text-slate-700"
-              >
-                ✕
-              </button>
-            </div>
-
+        <Modal title={msg("claim.invite.title", { name: personName })} closeLabel={msg("persons.page.close")} closeSize="lg" onClose={close}>
+          <div className="space-y-3 text-left">
             {link ? (
               <>
                 {emailSent ? (
@@ -187,7 +168,7 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
                       </code>
                       <button
                         type="button"
-                        className="btn btn-ghost px-2 py-1 text-xs"
+                        className="btn btn-ghost min-h-11 px-3 text-xs"
                         onClick={() => {
                           void navigator.clipboard.writeText(link);
                           setCopied(true);
@@ -199,7 +180,7 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
                   </>
                 )}
                 <p className="text-[11px] text-slate-400">{msg("claim.invite.linkNote")}</p>
-                <button type="button" onClick={close} className="btn btn-primary w-full text-xs">
+                <button type="button" onClick={close} className="btn btn-primary min-h-11 w-full text-xs">
                   Done
                 </button>
               </>
@@ -220,7 +201,7 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
                     autoFocus
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="input"
+                    className="input min-h-11"
                     placeholder="player@example.com"
                   />
                 </label>
@@ -228,14 +209,14 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
                 <button
                   type="submit"
                   disabled={busy || !email.trim()}
-                  className="btn btn-primary w-full text-xs"
+                  className="btn btn-primary min-h-11 w-full text-xs"
                 >
                   {busy ? msg("claim.invite.sending") : msg("claim.invite.send")}
                 </button>
               </form>
             )}
           </div>
-        </div>
+        </Modal>
       )}
     </span>
   );
