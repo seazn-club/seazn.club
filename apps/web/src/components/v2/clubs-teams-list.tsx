@@ -52,11 +52,11 @@ export interface ClubsListPosition {
 }
 
 /** Under `md` there are no columns: a row is its name with the rest on the line below. One copy of every row at every width. */
-const ROW = "max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:px-3 max-md:py-2.5";
+const ROW = "max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-1.5 max-md:px-3 max-md:py-2.5";
 const FIRST = "max-md:block max-md:w-full max-md:p-0 [overflow-wrap:anywhere]";
 const CELL = "max-md:block max-md:min-w-0 max-md:p-0 [overflow-wrap:anywhere]";
-/** 44px to press, the name line of layout: the negative margin keeps the row as tall as what is in it. */
-const NAME = "-my-3 flex min-h-11 w-fit min-w-11 max-w-full items-center font-medium text-slate-800 hover:text-purple-700 hover:underline";
+/** 44px to press on one 20px line, and the margin takes the padding back, so a row is as tall as its text however many lines a name takes. */
+const NAME = "-my-3 flex w-fit min-w-11 max-w-full py-3 font-medium text-slate-800 hover:text-purple-700 hover:underline";
 
 /** A club's or a team's badge, or its initials. */
 function Crest({ src, name }: { src: string | null; name: string }) {
@@ -299,7 +299,7 @@ export function ClubsTeamsList({
                   {team.club ? (
                     <Link
                       href={routes.directoryClub(orgSlug, team.club.id, "teams")}
-                      className="inline-flex min-h-11 min-w-11 items-center text-slate-700 hover:text-purple-700 hover:underline"
+                      className="inline-flex min-h-11 min-w-11 items-center text-slate-700 hover:text-purple-700 hover:underline md:-my-3"
                     >
                       {team.club.name}
                     </Link>
@@ -354,22 +354,24 @@ export function ClubsTeamsList({
           closeSize="lg"
           onClose={closeCreate}
         >
-          <form data-testid="new-club-team" className="space-y-4" onSubmit={submitCreate}>
+          <div className="space-y-4">
             {creating === "club" && <p>{msg("directory.clubs.desc")}</p>}
             {refusal}
-            <label className="flex flex-col gap-1">
-              {msg(promptKey)}
-              <input className="input min-h-11 w-full" value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus required />
-            </label>
-            <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={closeCreate}>
-                {msg("clubs.list.cancel")}
-              </button>
-              <button type="submit" className="btn btn-primary min-h-11" disabled={busy || !draft.trim()}>
-                {msg("clubs.list.create")}
-              </button>
-            </div>
-          </form>
+            <form className="space-y-4" onSubmit={submitCreate}>
+              <label className="flex flex-col gap-1">
+                {msg(promptKey)}
+                <input className="input min-h-11 w-full" value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus required />
+              </label>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={closeCreate}>
+                  {msg("clubs.list.cancel")}
+                </button>
+                <button type="submit" className="btn btn-primary min-h-11" disabled={busy || !draft.trim()}>
+                  {msg("clubs.list.create")}
+                </button>
+              </div>
+            </form>
+          </div>
         </Modal>
       )}
     </div>
