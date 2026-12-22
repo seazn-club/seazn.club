@@ -3089,6 +3089,7 @@ export function cricketSkinV3(t: TFn): SkinDefV3<PadHostView> {
     context: (view) => buildContext(view, t),
     sheets: (view) => buildSheets(view, t),
     phoneBoard: cricketPhoneBoard,
+    phoneCounts: { bowler: "bowler_picked", [BOWLER_CHANGE]: "bowler_changed" },
     // R3.5 F2 (review finding, BLOCKER) — closes the gap that let the More
     // sheet re-offer review/retire/inningsClose/declare/overSummary as
     // dead-end taps during a super over (this function's own doc, above).

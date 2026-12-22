@@ -569,7 +569,8 @@ describe("the Players sheet", () => {
     expect(groups.map(({ heading }) => heading)).toEqual(["Batting", "Yet to bat", "Bowling"]);
     const strip = picks as ReactElement;
     expect(strip.type).toBe(ContextStrip);
-    expect(propsOf(strip).onSelect).toBe(pad.pad().onSelect);
+    (propsOf(strip).onSelect as PhonePadProps["onSelect"])("striker", H(2));
+    expect(pad.pad().context!.spec.slots.find(({ id }) => id === "striker")!.personId, "a pick here is the pad's").toBe(H(2));
   });
 
   /** What the sheet on the screen has above the picks, as text with a bar between its parts. */

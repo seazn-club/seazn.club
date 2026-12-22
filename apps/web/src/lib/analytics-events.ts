@@ -144,6 +144,20 @@ export const EVENTS = {
   /** Online Chess credits: a paid, unfrozen package was refunded in full - a division delete or a competition
    *  delete. One event per package. Same properties as `ONLINE_CHESS_PACKAGE_BOUGHT`. */
   ONLINE_CHESS_PACKAGE_REFUNDED: "online_chess_package_refunded",
+  /** The scoring pad (client, `v3/pad-events.ts`, as are the two below): it came on the screen, once per match per page load, whatever is
+   *  re-rendered or turned on its side. Carries { sport_key, layout: "phone" | "standard", surface: "courtside" | "console" }, and for the
+   *  phone layout { height: "under_655" | "655_758" | "759_820" | "821_up" }, the height the board gets in px. "courtside" is a device link,
+   *  "console" the match page of a signed-in scorer. None of the three carries a name, a score, an id, a link or its token, and none is
+   *  sent before the visitor accepts cookies: this one then goes at the Accept, what was done before it never. */
+  SCORING_PAD_OPENED: "scoring_pad_opened",
+  /** The first entry this page load recorded in that match, once: when the pad has taken it, so not for a refused tap, a take-back, a
+   *  match clock, or an entry still queued from before a reload. Carries { sport_key, layout, surface }. */
+  SCORING_PAD_FIRST_ENTRY: "scoring_pad_first_entry",
+  /** A control of the pad other than a score key was used. Carries { sport_key, layout, surface, action }: "undo" (an entry taken back, in
+   *  both layouts), and from the phone layout only "players_opened", "more_opened", "bowler_picked" (before the over's first ball) and
+   *  "bowler_changed" (mid-over, when it is recorded). The two for the bowler carry { from: "board" | "more" | "players" } as well; the
+   *  answer to the pad's own question at a new over is not sent. Never one event a ball. */
+  SCORING_PAD_ACTION: "scoring_pad_action",
 } as const;
 
 export type AnalyticsEvent = (typeof EVENTS)[keyof typeof EVENTS];

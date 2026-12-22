@@ -1,0 +1,575 @@
+// What the scoring pad tells analytics: `scoring_pad_opened`, `scoring_pad_first_entry` and `scoring_pad_action`. The REAL pad host and
+// phone pad (queue, transport, fold, skins), the real `track` and the real consent rules. Stood in are PostHog's client, which hears an
+// event only while it is opted in, as the SDK does, so nothing is ever sent; and the two things that need a screen: which layout this
+// width gets, and the height measured on it.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
+import type { EventEnvelope } from "@seazn/engine/core";
+import { builtinModules } from "@seazn/engine/sports";
+import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { recordConsentChoice } from "@/components/cookie-consent";
+import type { SideInfo } from "@/components/v2/fixture-console";
+import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "@/lib/consent";
+import { messages, type MessageKey } from "@/lib/messages";
+import { t as tRuntime } from "@/lib/i18n-runtime";
+import { resolveModuleClient } from "../../module-client";
+import { enqueue } from "../../queue";
+import { indexedDbQueueStore, type QueueStore } from "../../queue-store";
+import { lineupPairFrom, personNamesFrom } from "../../registry";
+import { deviceLinkTransport } from "../../transport";
+import { ActionFormList } from "../action-form";
+import { GuidedSheet } from "../guided-sheet";
+import { PadHostV3, type PadHostV3Props } from "../pad-host";
+import { fitBoard } from "../phone/fit-board";
+import { InningsBoard } from "../phone/innings-board";
+import { PhonePad, type PhonePadProps } from "../phone/phone-pad";
+import { PhoneSheet } from "../phone/phone-sheet";
+import { PlayersSheet } from "../phone/players-sheet";
+import { QuestionSheet } from "../phone/question-sheet";
+import { hasPhoneBoard, resolvePad } from "../registry";
+import { TileGrid } from "../tile-grid";
+import { MORE_SHEET_KEY, type SkinDefV3, type TileSpec } from "../types";
+
+const posthog = vi.hoisted(() => {
+  const client = {
+    __loaded: true,
+    on: false,
+    broken: false,
+    heard: [] as { event: string; properties?: Record<string, unknown> }[],
+    capture: (event: string, properties?: Record<string, unknown>): void => {
+      if (client.broken) throw new Error("the tracker is broken");
+      if (client.on) client.heard.push({ event, properties });
+    },
+    opt_in_capturing: (): void => void (client.on = true),
+    opt_out_capturing: (): void => void (client.on = false),
+  };
+  return client;
+});
+vi.mock("posthog-js", () => ({ default: posthog }));
+
+const screen = vi.hoisted(() => ({ mode: "wide" as "unknown" | "phone" | "wide", height: 844 as number | null }));
+vi.mock("../phone/use-phone-pad", () => ({ usePhonePad: () => screen.mode }));
+vi.mock("../phone/fit-board", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../phone/fit-board")>()),
+  useUsableHeight: () => ({ height: screen.height, beyond: 0, probe: { current: null }, above: { current: null }, result: { current: null }, last: { current: null } }),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+vi.mock("../../queue-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../queue-store")>();
+  const stores = new Map<string, QueueStore>();
+  return { ...actual, indexedDbQueueStore: (name: string) => stores.get(name) ?? (stores.set(name, actual.memoryQueueStore()), stores.get(name)!) };
+});
+vi.mock("@/lib/supabase-browser", () => ({
+  realtimeClient: () => ({
+    realtime: { setAuth: async () => {} },
+    channel: () => {
+      const channel = { on: () => channel, subscribe: (status: (s: string) => void) => (status("SUBSCRIBED"), channel), unsubscribe: () => {} };
+      return channel;
+    },
+  }),
+}));
+// The real fold, answered with the same object for the same events (pad-host-open-sheet.test.tsx says why).
+vi.mock("../../module-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../module-client")>();
+  const seen = new Map<string, ReturnType<typeof actual.foldClientFacts>>();
+  return {
+    ...actual,
+    foldClientFacts: (...args: Parameters<typeof actual.foldClientFacts>) => {
+      const key = JSON.stringify([(args[0] as { key?: string }).key, args[1], args[2], args[3]]);
+      if (!seen.has(key)) seen.set(key, actual.foldClientFacts(...args));
+      return seen.get(key)!;
+    },
+  };
+});
+
+// ------------------------------------------------------------------------------------------------------------------------ the rig
+
+const local = new Map<string, string>();
+const undo: (() => void)[] = [];
+beforeEach(() => {
+  screen.mode = "wide";
+  screen.height = 844;
+  Object.assign(posthog, { on: false, broken: false });
+  posthog.heard.length = 0;
+  local.clear();
+  const storage = { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => void local.set(k, v), removeItem: (k: string) => void local.delete(k) };
+  const page = new EventTarget();
+  const events = { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), dispatchEvent: page.dispatchEvent.bind(page) };
+  vi.stubGlobal("localStorage", storage);
+  for (const [name, method] of Object.entries(events)) vi.stubGlobal(name, method);
+  vi.stubGlobal("window", { localStorage: storage, location: new URL("https://seaznsports.com/score/dl_secret"), matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), ...events });
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
+});
+afterEach(() => {
+  for (const f of undo.splice(0).reverse()) f();
+  vi.unstubAllGlobals();
+});
+/** The choice an earlier page left behind. */
+const accepted = () => {
+  local.set(CONSENT_KEY, "accepted");
+  local.set(CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION);
+  posthog.on = true;
+};
+const settle = async () => {
+  for (let i = 0; i < 40; i++) await new Promise<void>((r) => setTimeout(r, 0));
+};
+const heard = (event: string) => posthog.heard.filter((said) => said.event === `scoring_pad_${event}`).map(({ properties }) => properties!);
+const actions = () => heard("action").map(({ action, from }) => (from === undefined ? action : `${action} from ${from}`));
+
+const HOME = "11111111-1111-4111-8111-111111111111";
+const AWAY = "22222222-2222-4222-8222-222222222222";
+const player = (side: string, i: number) => `${side.slice(0, 8)}-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`;
+const A = (i: number) => player(AWAY, i);
+const side = (id: string, name: string, p: string): SideInfo => {
+  const members = Array.from({ length: 11 }, (_, i) => ({ person_id: player(id, i + 1), full_name: `${p} ${i + 1}` }));
+  return { id, name, members, lineup: members.map((m, i) => ({ ...m, slot: "starting", order_no: i + 1, roles: [], position_key: null })) } as unknown as SideInfo;
+};
+const SIDES = [side(HOME, "Riverside", "Hana"), side(AWAY, "Summit", "Aden")] as const;
+const en = (key: string, params?: Record<string, string | number>) => tRuntime(messages, key as MessageKey, params);
+const env = (seq: number, type: string, payload: unknown): EventEnvelope => ({ id: `e-${seq}`, fixtureId: "fx", seq, type, payload, recordedAt: "2026-12-22T10:00:00.000Z", recordedBy: null });
+
+const POINT: TileSpec = { id: "one", label: "history.undo", labelText: "One", kind: "primary", phases: ["live"], action: { event: { type: "generic.score", payload: { by: HOME, points: 1 } } } } as TileSpec;
+const TWO: TileSpec = { ...POINT, id: "two", action: { event: { type: "generic.score", payload: { by: AWAY, points: 2 } } } } as TileSpec;
+/** The generic pad with keys that record a point, and a phone board of its own: nothing here is a sport's. */
+const plainSkin = (over: Partial<SkinDefV3> = {}): SkinDefV3 => ({
+  ...resolvePad("generic", en),
+  tiles: () => [POINT, TWO, { ...POINT, id: "spare" }],
+  dock: () => null,
+  phoneBoard: () => ({
+    board: { kind: "innings", title: "Riverside", big: "0", bigNote: "", lines: [], people: [], strip: null, previous: null, facts: [], notice: null },
+    rows: [{ height: "action", keys: [{ tile: "one", look: "run" }, { tile: "two", look: "run" }, { control: "undo" }, { control: "more" }] }],
+    undo: "key",
+    question: null,
+    result: null,
+    extraActions: [],
+    players: [{ heading: "Riverside", people: [{ id: player(HOME, 1), name: "Hana 1", figures: "" }] }],
+  }),
+  ...over,
+});
+const generic = { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false };
+
+let n = 0;
+interface Rig { sport?: string; cfg?: unknown; over?: Partial<PadHostV3Props>; refuse?: () => boolean }
+/** The host of one match. Every match is a new one unless `over.fixtureId` says otherwise. */
+function mount({ sport = "generic", cfg, over = {}, refuse = () => false }: Rig = {}) {
+  const sent: string[] = [];
+  const ledger = (over.initialEvents ?? [env(1, "core.start", {})]).map(({ id, seq, type, payload, recordedAt }) => ({ id, fixture_id: "fx", seq, type, payload, recorded_at: recordedAt, recorded_by: null, device_link_id: null as string | null, voids_event_id: null as string | null }));
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const reply = (data: unknown) => new Response(JSON.stringify({ ok: true, data }), { status: 200 });
+    if (init?.method === "POST") {
+      const { type, payload } = JSON.parse(String(init.body));
+      sent.push(type);
+      if (refuse()) return new Response(JSON.stringify({ ok: false, error: { code: "ILLEGAL_EVENT", message: "raw" } }), { status: 422 });
+      const row = { ...ledger[0]!, id: `s-${ledger.length + 1}`, seq: ledger.length + 1, type, payload, device_link_id: "dl-1", voids_event_id: type === "core.void" ? payload.event_id : null };
+      ledger.push(row);
+      return reply({ event_id: row.id, seq: row.seq, state_summary: null, outcome: null, status: "in_play" });
+    }
+    const url = new URL(String(input), "http://test");
+    if (url.pathname.endsWith("/state")) return reply({ status: "in_play", last_seq: ledger.length, state: null, summary: null, outcome: null });
+    return reply(ledger.filter(({ seq }) => seq > Number(url.searchParams.get("since_seq") ?? 0)));
+  }) as typeof fetch;
+  const found = builtinModules.find((m) => m.key === sport)!;
+  const engine = resolveModuleClient(sport, found.version);
+  const id = ++n;
+  const props: PadHostV3Props = {
+    module: engine,
+    cfg: engine.configSchema.parse(cfg ?? (sport === "generic" ? generic : Object.values(found.variants)[0])),
+    stageKind: null,
+    canOrganise: false,
+    entrantNames: { home: "Riverside", away: "Summit" },
+    sideWords: {},
+    fixtureId: `fx-${id}`,
+    lineups: lineupPairFrom(...SIDES),
+    identity: { recordedBy: null, deviceLinkId: "dl-1" },
+    transport: deviceLinkTransport("dl_secret", { fetchFn }),
+    entitlements: {},
+    initialEvents: [env(1, "core.start", {})],
+    queueDbName: `pad-events-${id}`,
+    skin: sport === "generic" ? plainSkin() : resolvePad(sport, en),
+    auth: { kind: "device_link", token: "dl_secret" },
+    personNames: personNamesFrom(...SIDES),
+    phone: { open: true, exit: null },
+    ...over,
+  };
+  const island = renderIsland(PadHostV3, props, undefined, { hydrate: true });
+  undo.push(() => island.unmount());
+  const host = (type: unknown) => island.tree().find((e) => e.type === type);
+  return { sent, hostProps: props, island, host, tap: (tile: TileSpec) => (propsOf(host(TileGrid) ?? host(PhonePad)!).onAction as (a: TileSpec["action"]) => void)(tile.action) };
+}
+
+/** The same on a phone, with the phone pad's own state live over the host's newest props. */
+function mountPhone(rig: Rig = {}) {
+  screen.mode = "phone";
+  const pad = mount(rig);
+  const props = () => propsOf(pad.host(PhonePad)!) as unknown as PhonePadProps;
+  const phone = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, props());
+  undo.push(() => phone.unmount());
+  const tree = () => (phone.rerender(props()), phone.tree());
+  const find = (type: unknown) => tree().find((e) => e.type === type);
+  const inside = (type: unknown): ReactElement[] => {
+    const own = renderIsland(type as (p: never) => ReactNode, propsOf(find(type)!) as never);
+    undo.push(() => own.unmount());
+    return own.tree();
+  };
+  const key = (id: string) => press(by(tree(), "data-key", id));
+  return { ...pad, phone, props, tree, find, inside, key };
+}
+const press = (el: ReactElement | undefined) => {
+  expect(el, "there is something to tap").toBeDefined();
+  expect(propsOf(el!).disabled ?? false, "and it can be tapped").toBe(false);
+  (propsOf(el!).onClick as () => void)();
+};
+const by = (tree: readonly ReactElement[], attr: string, value: string) => tree.find((e) => propsOf(e)[attr] === value);
+
+const STANDARD = { sport_key: "generic", layout: "standard", surface: "courtside" };
+const PHONE = { ...STANDARD, layout: "phone" };
+
+// --------------------------------------------------------------------------------------------------------------------- the events
+
+describe("scoring_pad_opened", () => {
+  it("every sport's pad, in the standard layout: once, with the sport, the layout and the surface and nothing else", () => {
+    accepted();
+    let checked = 0;
+    for (const { key } of builtinModules) {
+      for (const [surface, auth] of [["courtside", { kind: "device_link", token: "dl_secret" }], ["console", { kind: "session" }]] as const) {
+        posthog.heard.length = 0;
+        mount({ sport: key, over: { auth } });
+        expect(posthog.heard, `${key}, ${surface}`).toEqual([{ event: "scoring_pad_opened", properties: { sport_key: key, layout: "standard", surface } }]);
+        checked += 1;
+      }
+    }
+    expect(checked, "sports by surfaces").toBeGreaterThan(20);
+  });
+
+  it("every sport with a phone board, on a phone: once, with the height the board gets as well", () => {
+    accepted();
+    const sports = builtinModules.filter(({ key }) => hasPhoneBoard(key));
+    expect(sports.length, "sports with a phone board").toBeGreaterThan(0);
+    for (const { key } of sports) {
+      posthog.heard.length = 0;
+      mountPhone({ sport: key });
+      expect(posthog.heard, key).toEqual([{ event: "scoring_pad_opened", properties: { sport_key: key, layout: "phone", surface: "courtside", height: "821_up" } }]);
+    }
+  });
+
+  it("the bands of height are the board's own: each name holds exactly the heights with the same detail", () => {
+    accepted();
+    const bands = [["under_655", 0, 654], ["655_758", 655, 758], ["759_820", 759, 820], ["821_up", 821, 1200]] as const;
+    const detail = (height: number) => JSON.stringify([fitBoard(height).action, fitBoard(height).previous, fitBoard(height).facts]);
+    const steps = Array.from({ length: 801 }, (_, i) => 400 + i).filter((height) => detail(height) !== detail(height - 1));
+    expect(steps, "where the board gains a part").toEqual(bands.slice(1).map(([, from]) => from));
+    let checked = 0;
+    for (const [height, from, to] of bands) {
+      for (const at of [Math.max(from, 440), to]) {
+        screen.height = at;
+        posthog.heard.length = 0;
+        mountPhone();
+        expect(heard("opened"), `${at}px`).toEqual([{ ...PHONE, height }]);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(8);
+  });
+
+  it("not again on a re-render, on a phone turned on its side and back, or when the pad is mounted again; another match is its own", () => {
+    accepted();
+    const pad = mountPhone();
+    pad.tree();
+    screen.height = 700;
+    pad.tree();
+    screen.mode = "wide";
+    pad.island.rerender({ ...pad.hostProps, phone: { open: true, exit: null } });
+    screen.mode = "phone";
+    pad.island.rerender({ ...pad.hostProps });
+    pad.tree();
+    const { fixtureId } = pad.hostProps;
+    pad.island.unmount();
+    mountPhone({ over: { fixtureId } });
+    screen.mode = "wide";
+    mount({ over: { fixtureId } });
+    expect(heard("opened")).toEqual([{ ...PHONE, height: "821_up" }]);
+    mount();
+    expect(heard("opened")).toHaveLength(2);
+  });
+
+  it("waits until the pad is on the screen: the layout known, the height measured, the phone pad open", () => {
+    accepted();
+    screen.mode = "unknown";
+    const pad = mount();
+    expect(posthog.heard).toEqual([]);
+    screen.mode = "phone";
+    pad.island.rerender({ ...pad.hostProps, phone: { open: false, exit: null } });
+    expect(posthog.heard, "closed: only the button that opens it is there").toEqual([]);
+
+    screen.height = null;
+    const phone = mountPhone();
+    expect(posthog.heard).toEqual([]);
+    screen.height = 654;
+    phone.tree();
+    expect(heard("opened")).toEqual([{ ...PHONE, height: "under_655" }]);
+  });
+});
+
+describe("consent", () => {
+  it.each([["standard", mount], ["phone", mountPhone]] as const)("%s: nothing before the Accept; opened is sent at it, what was done before it never", async (layout, open) => {
+    const pad = open();
+    await settle();
+    pad.tap(POINT);
+    await settle();
+    expect(pad.sent, "premise: the point is recorded").toEqual(["generic.score"]);
+    expect(posthog.heard).toEqual([]);
+    recordConsentChoice("accepted");
+    if (layout === "phone") (pad as ReturnType<typeof mountPhone>).tree();
+    expect(posthog.heard.map(({ event }) => event)).toEqual(["scoring_pad_opened"]);
+    expect(heard("opened")[0]).toMatchObject({ layout });
+    pad.tap(TWO);
+    await settle();
+    expect(pad.sent).toHaveLength(2);
+    expect(heard("first_entry"), "the second entry is not the first").toEqual([]);
+  });
+
+  it("declined: nothing, ever", async () => {
+    const pad = mountPhone();
+    recordConsentChoice("rejected");
+    pad.key("one");
+    await settle();
+    pad.key("undo");
+    await settle();
+    pad.key("more");
+    expect(pad.sent).toEqual(["generic.score", "core.void"]);
+    expect(posthog.heard).toEqual([]);
+  });
+});
+
+describe("scoring_pad_first_entry", () => {
+  it.each([["standard", mount, STANDARD], ["phone", mountPhone, PHONE]] as const)("%s: once, for the first entry recorded, and never one a ball", async (_layout, open, fields) => {
+    accepted();
+    const pad = open();
+    await settle();
+    expect(heard("first_entry")).toEqual([]);
+    for (const tile of [POINT, TWO, POINT]) {
+      pad.tap(tile);
+      await settle();
+    }
+    expect(pad.sent, "premise: three entries").toHaveLength(3);
+    expect(heard("first_entry")).toEqual([fields]);
+    expect(posthog.heard, "opened, first entry, and nothing for the other two").toHaveLength(2);
+  });
+
+  it("a tap that waits for its detail counts when the pad takes it, not when it is sent", async () => {
+    accepted();
+    const chip = { id: "bonus", label: "history.undo", mutate: (p: Record<string, unknown>) => p } as const;
+    const pad = mount({ over: { skin: plainSkin({ dock: () => ({ title: "Who?", chips: [chip] }) }) } });
+    await settle();
+    pad.tap(POINT);
+    await settle();
+    expect(pad.sent, "premise: held").toEqual([]);
+    expect(heard("first_entry")).toEqual([STANDARD]);
+  });
+
+  it("a key pressed twice at once is one entry, and it counts although the second press is refused", async () => {
+    accepted();
+    const pad = mount();
+    await settle();
+    pad.tap(POINT);
+    pad.tap(POINT);
+    await settle();
+    expect(pad.sent).toEqual(["generic.score"]);
+    expect(by(pad.island.tree(), "data-role", "v3-rejection"), "premise: the second press is on the screen as not recorded").toBeDefined();
+    expect(heard("first_entry")).toEqual([STANDARD]);
+  });
+
+  it("a refused tap is not an entry: the next one the server takes is the first", async () => {
+    accepted();
+    let refuse = true;
+    const pad = mount({ refuse: () => refuse });
+    await settle();
+    pad.tap(POINT);
+    await settle();
+    expect(pad.sent, "premise: sent, and refused").toHaveLength(1);
+    expect(heard("first_entry")).toEqual([]);
+    refuse = false;
+    pad.tap(TWO);
+    await settle();
+    expect(pad.sent).toHaveLength(2);
+    expect(heard("first_entry"), "with the refusal of the other still on the screen").toEqual([STANDARD]);
+  });
+
+  it("nor is a tap the pad's own fold refuses, one the open question turns away, or an entry left in the queue before a reload", async () => {
+    accepted();
+    // Held, so no server has said anything: a point in a match that is over.
+    const chip = { id: "kind", label: "history.undo", mutate: (p: Record<string, unknown>) => ({ ...p, kind: "x" }) } as const;
+    const over = env(2, "generic.result", { p1Score: 2, p2Score: 1 });
+    const folded = mount({ over: { initialEvents: [env(1, "core.start", {}), over], skin: plainSkin({ dock: () => ({ title: "Who?", chips: [chip] }) }) } });
+    await settle();
+    expect(by(folded.island.tree(), "data-role", "v3-rejection")).toBeUndefined();
+    folded.tap(POINT);
+    await settle();
+    expect(folded.sent).toEqual([]);
+    expect(by(folded.island.tree(), "data-role", "v3-rejection"), "premise: the pad itself says it was not recorded").toBeDefined();
+    expect(heard("first_entry")).toEqual([]);
+
+    const asking = mount({ over: { skin: plainSkin({ dock: () => ({ title: "Which?", chips: [chip], requires: "kind" }) }) } });
+    await settle();
+    asking.tap(POINT);
+    asking.tap(TWO);
+    await settle();
+    expect(asking.sent, "premise: the question is open").toEqual([]);
+    expect(heard("first_entry")).toEqual([]);
+
+    const queueDbName = "pad-events-left";
+    await enqueue(indexedDbQueueStore(queueDbName), { localId: "l", idempotencyKey: "k", type: "generic.score", payload: { by: HOME, points: 1 }, expectedSeq: 1, createdAt: "2026-12-22T10:00:01.000Z", attempts: 0 });
+    const left = mount({ over: { queueDbName } });
+    await settle();
+    expect(left.sent, "premise: sent now").toEqual(["generic.score"]);
+    expect(heard("first_entry")).toEqual([]);
+  });
+});
+
+describe("scoring_pad_action", () => {
+  it("undo: once for each use, in both layouts", async () => {
+    accepted();
+    const wide = mount();
+    await settle();
+    wide.tap(POINT);
+    await settle();
+    press(by(wide.island.tree(), "data-role", "v3-ribbon-undo"));
+    await settle();
+    expect(wide.sent).toEqual(["generic.score", "core.void"]);
+    expect(heard("action")).toEqual([{ ...STANDARD, action: "undo" }]);
+
+    const pad = mountPhone();
+    await settle();
+    pad.key("one");
+    await settle();
+    pad.key("two");
+    await settle();
+    for (let back = 0; back < 2; back++) {
+      pad.key("undo");
+      await settle();
+    }
+    expect(pad.sent.filter((type) => type === "core.void")).toHaveLength(2);
+    expect(heard("action").slice(1)).toEqual([{ ...PHONE, action: "undo" }, { ...PHONE, action: "undo" }]);
+    expect(heard("first_entry"), "a take-back is not an entry").toHaveLength(2);
+  });
+
+  it("players and More, from a sport that names no action of its own", () => {
+    accepted();
+    const pad = mountPhone();
+    press(by(pad.inside(InningsBoard), "data-role", "phone-open-players"));
+    expect(pad.find(PlayersSheet)).toBeDefined();
+    (propsOf(pad.find(PhoneSheet)!).onDismiss as () => void)();
+    pad.key("more");
+    expect(heard("action")).toEqual([{ ...PHONE, action: "players_opened" }, { ...PHONE, action: "more_opened" }]);
+  });
+
+  describe("the bowler, in real cricket", () => {
+    // Cricket only: the one skin that names actions of its own.
+    const CRICKET = { sport_key: "cricket", layout: "phone", surface: "courtside" };
+    const change = (pad: ReturnType<typeof mountPhone>) => press(by(pad.inside(InningsBoard), "data-role", "phone-person-action"));
+    const answer = (pad: ReturnType<typeof mountPhone>, attr: string, value: string) => press(by(pad.inside(QuestionSheet), attr, value));
+    /** The sheet of the change that counts as an entry: who, and why. */
+    const confirm = (pad: ReturnType<typeof mountPhone>, who: string) => {
+      const own = renderIsland(GuidedSheet as (p: never) => ReactNode, propsOf(pad.find(GuidedSheet)!) as never);
+      undo.push(() => own.unmount());
+      press(by(own.tree(), "data-candidate-id", who));
+      press(by(own.tree(), "data-choice-option-id", "incapacitated"));
+    };
+    async function openersAndBowler(rig: Rig = {}) {
+      accepted();
+      const pad = mountPhone({ sport: "cricket", ...rig });
+      await settle();
+      answer(pad, "data-role", "phone-question-confirm");
+      answer(pad, "data-candidate-id", A(11));
+      expect(heard("action"), "the pad's own questions are not a control somebody chose").toEqual([]);
+      return pad;
+    }
+
+    it("before the first ball: picked from the board, and from Players", async () => {
+      const pad = await openersAndBowler();
+      change(pad);
+      expect(actions(), "opened is not picked").toEqual([]);
+      answer(pad, "data-candidate-id", A(10));
+      expect(heard("action")).toEqual([{ ...CRICKET, action: "bowler_picked", from: "board" }]);
+
+      press(by(pad.inside(InningsBoard), "data-role", "phone-open-players"));
+      const { picks } = propsOf(pad.find(PlayersSheet)!) as unknown as Parameters<typeof PlayersSheet>[0];
+      const pick = propsOf(picks as ReactElement).onSelect as PhonePadProps["onSelect"];
+      pick("bowler", A(9));
+      pick("striker", player(HOME, 2));
+      expect(actions(), "the striker is no bowler").toEqual(["bowler_picked from board", "players_opened", "bowler_picked from players"]);
+      expect(pad.props().context!.spec.slots.find(({ id }) => id === "bowler")!.personId, "and the pick is the pad's").toBe(A(9));
+    });
+
+    it("mid-over: changed from the board and from More, when it is confirmed and not when it is opened", async () => {
+      const pad = await openersAndBowler();
+      pad.key("run1");
+      await settle();
+      change(pad);
+      (propsOf(pad.find(GuidedSheet)!).onCancel as () => void)();
+      expect(actions(), "left without a change").toEqual([]);
+      pad.key("more");
+      pad.props().onOpenAction("cricket.bowler.change");
+      confirm(pad, A(9));
+      await settle();
+      expect(actions(), "from More, though the board's button was used before it").toEqual(["more_opened", "bowler_changed from more"]);
+      pad.key("run0");
+      await settle();
+      change(pad);
+      confirm(pad, A(8));
+      await settle();
+      expect(actions().slice(2)).toEqual(["bowler_changed from board"]);
+      expect(pad.sent).toEqual(["cricket.ball", "cricket.bowler.change", "cricket.ball", "cricket.bowler.change"]);
+      expect(heard("first_entry")).toEqual([CRICKET]);
+    });
+
+    it("in the standard layout it is an entry like any other", async () => {
+      const pad = await openersAndBowler();
+      pad.key("run1");
+      await settle();
+      screen.mode = "wide";
+      pad.island.rerender({ ...pad.hostProps });
+      (propsOf(pad.host(TileGrid)!).onOpenSheet as (key: string) => void)(MORE_SHEET_KEY);
+      (propsOf(pad.host(ActionFormList)!).onOpenSheet as (type: string) => boolean)("cricket.bowler.change");
+      const own = renderIsland(GuidedSheet as (p: never) => ReactNode, propsOf(pad.host(GuidedSheet)!) as never);
+      undo.push(() => own.unmount());
+      press(by(own.tree(), "data-candidate-id", A(9)));
+      press(by(own.tree(), "data-choice-option-id", "incapacitated"));
+      await settle();
+      expect(pad.sent).toEqual(["cricket.ball", "cricket.bowler.change"]);
+      expect(actions()).toEqual([]);
+    });
+
+    it("a change the server refuses is not one", async () => {
+      let refuse = false;
+      const pad = await openersAndBowler({ refuse: () => refuse });
+      pad.key("run1");
+      await settle();
+      refuse = true;
+      change(pad);
+      confirm(pad, A(9));
+      await settle();
+      expect(pad.sent).toEqual(["cricket.ball", "cricket.bowler.change"]);
+      expect(actions()).toEqual([]);
+    });
+  });
+});
+
+describe("a tracker that throws", () => {
+  it("leaves the tap, the undo and the sheets as they were", async () => {
+    accepted();
+    posthog.broken = true;
+    const pad = mountPhone();
+    await settle();
+    pad.key("one");
+    await settle();
+    pad.key("two");
+    await settle();
+    pad.key("undo");
+    await settle();
+    expect(pad.sent).toEqual(["generic.score", "generic.score", "core.void"]);
+    expect(pad.props().refusal).toBeNull();
+    pad.key("more");
+    expect(pad.props().openSheet).toEqual({ kind: "action" });
+  });
+});

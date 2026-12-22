@@ -30,6 +30,7 @@ import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
 import type { TFn } from "./context-strip";
+import type { PadNamedAction } from "./pad-events";
 import type { PhoneBoardSpec } from "./phone/types";
 import type { SportTone } from "./sport-theme";
 
@@ -1577,6 +1578,8 @@ export interface SkinDefV3<View = unknown> {
    * `null` does not mean "not supported": it means there is no board at this moment, because the match has not started.
    */
   phoneBoard?(view: View, t: TFn): PhoneBoardSpec | null;
+  /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
+  phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }
 
 /**

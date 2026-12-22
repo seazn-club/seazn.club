@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import { padLabel, type MsgFn } from "@/lib/scoring-vocab";
 import type { PadActionView } from "../../view-model";
 import { ContextStrip, isStatic, type PoolView, type TFn } from "../context-strip";
+import { usePhonePadShown, type PadEvents } from "../pad-events";
 import type { OpenSheetRef } from "../pad-host";
 import { tilesForPhase } from "../tile-grid";
 import { MORE_SHEET_KEY, type ContextSlot, type ContextStripSpec, type PadPhase, type TileSpec } from "../types";
@@ -71,6 +72,8 @@ export interface PhonePadProps {
   /** Reopens a row for its missing detail. Answers with the id of the held tap that replaces it, or null when there is none. */
   onAmend: (eventId: string) => Promise<string | null>;
   recording: ReactNode;
+  /** What is counted of the pad's use. Told after the pad's own work, never before it. */
+  events: PadEvents;
 }
 
 /** `fitBoard` sets the variables for a board that has to be fitted to the screen; these are the heights without one. */
@@ -169,6 +172,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const { height, beyond, probe, above, result, last } = useUsableHeight({ above: props.above !== null, result: hasResult, refusal: props.refusal?.text ?? null });
   const fit = fitBoard((height ?? DESIGN_HEIGHT) + missingKeys(rows), beyond);
   const fitted = spec?.board.kind === "innings";
+  usePhonePadShown(props.events, height);
   const players = spec?.players ?? null;
 
   // A slot the skin's board narrows offers those people only, in the question and in the Players sheet alike.
@@ -192,7 +196,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const changing = asking === undefined ? null : answerable(asking);
   const act = ({ open }: PhoneAction): (() => void) | null => {
     if ("question" in open) return answerable(open.question) === null ? null : () => setAskingFor(open.question.id);
-    return moreActions.some(({ type }) => type === open.event) ? () => props.onOpenAction(open.event) : null;
+    if (!moreActions.some(({ type }) => type === open.event)) return null;
+    return () => {
+      props.onOpenAction(open.event);
+      props.events.openedOnBoard();
+    };
   };
 
   /** Routed by the action's shape, as the desktop grid does (tile-grid.tsx). */
@@ -204,6 +212,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const openMore = () => {
     setMenuOpen(false);
     props.onOpenSheet(MORE_SHEET_KEY);
+    props.events.used("more_opened");
+  };
+  const openPlayers = () => {
+    setPlayersOpen(true);
+    props.events.used("players_opened");
   };
   const closeButton = (onClose: () => void) => (
     <div className="sticky bottom-0 bg-phone-raised">
@@ -316,14 +329,19 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       const answer = (slotId: string, personId: string) => {
         close();
         props.onSelect(slotId, personId);
+        props.events.picked(slotId, "board");
       };
       return questionSheet(changing, answer, close);
     }
     if (playersOpen && players !== null) {
       const close = () => setPlayersOpen(false);
+      const pick = (slotId: string, personId: string) => {
+        props.onSelect(slotId, personId);
+        props.events.picked(slotId, "players");
+      };
       // The strip keeps room for lines that may come, so the keys under it never move. Nothing is under it here.
       const picks = context !== null && (
-        <ContextStrip spec={{ slots: contextSlots.map((slot) => ({ ...slot, messageReserve: undefined })) }} view={context.pool} personNames={props.personNames} t={t} onSelect={props.onSelect} />
+        <ContextStrip spec={{ slots: contextSlots.map((slot) => ({ ...slot, messageReserve: undefined })) }} view={context.pool} personNames={props.personNames} t={t} onSelect={pick} />
       );
       return { title: t("persons.tableLabel"), onDismiss: close, body: <PlayersSheet detail={spec?.board.kind === "innings" ? spec.board : null} groups={players} picks={picks} close={closeButton(close)} /> };
     }
@@ -402,7 +420,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           {props.above !== null && <div ref={above} className="flex flex-col gap-2 p-2">{props.above}</div>}
           {spec !== null && (
             <div data-role="phone-board" className="flex flex-1 flex-col">
-              {drawBoard(spec.board, { covered, fit, act, players: players === null ? null : { label: t("persons.tableLabel"), open: () => setPlayersOpen(true) } })}
+              {drawBoard(spec.board, { covered, fit, act, players: players === null ? null : { label: t("persons.tableLabel"), open: openPlayers } })}
             </div>
           )}
         </div>

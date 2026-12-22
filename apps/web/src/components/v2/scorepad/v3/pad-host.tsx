@@ -109,6 +109,7 @@ import {
   type ActivityEvent,
 } from "./activity";
 import { MORE_SHEET_KEY, type ContextStripSpec, type DockChip, type DockSpec, type GuidedSheetSpec, type PadHostView, type PadPhase, type ScorebugSpec, type SkinDefV3, type StripItem, type SwapSlot, type TapEvent, type TileSpec } from "./types";
+import { usePadEvents } from "./pad-events";
 import { sportThemeAttr, sportThemeStyle } from "./sport-theme";
 import { ownEntriesKey, useOwnEntries } from "./phone/own-entries";
 import { PhonePad } from "./phone/phone-pad";
@@ -2230,6 +2231,7 @@ export function PadHostV3(props: PadHostV3Props) {
     // A lineup saved on the console or on another pad reaches this one only by loading the page again.
     onLineupSaved: reloadMatch,
   });
+  const padEvents = usePadEvents(props, pipeline.lastRejection);
   // W2c Task 15 (X-SR-7): the format this pad scores under NOW — the loaded one, or the rules the pipeline reloaded
   // after a correction. Read below in place of `props.cfg`, so the board, the actions and the fold never disagree.
   const cfg = pipeline.cfg;
@@ -2580,9 +2582,10 @@ export function PadHostV3(props: PadHostV3Props) {
         void pipeline.retryDrain();
       });
       if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
+      if (result) padEvents.recorded(type, pipeline.lastRejection);
       return result;
     },
-    [pipeline],
+    [pipeline, padEvents],
   );
   // R55 — `heldSubmit` for a Correct: the same hold, the same release, the same dock over the held replacement.
   const heldCorrection = useCallback(
@@ -2614,11 +2617,12 @@ export function PadHostV3(props: PadHostV3Props) {
         setChoosing(null);
         if (plan === "send") {
           await pipeline.submit(type, payload);
+          padEvents.recorded(type, pipeline.lastRejection);
           return;
         }
         await heldSubmit(type, payload);
       }),
-    [padView, heldSubmit, props.skin, view, pipeline],
+    [padView, heldSubmit, props.skin, view, pipeline, padEvents],
   );
 
   const phone = padSkin.phoneBoard === undefined ? undefined : props.phone;
@@ -3232,6 +3236,7 @@ export function PadHostV3(props: PadHostV3Props) {
     } finally {
       setVoidingId(null);
     }
+    padEvents.used("undo");
   }
 
   // W2e Task 30 — the ending prompt's two answers. Record sends the ending the PENDING sanction calls for (a scorer is
@@ -3484,6 +3489,7 @@ export function PadHostV3(props: PadHostV3Props) {
           activity={(onAmend) => activityPanel(false, onAmend)}
           onAmend={handleAmend}
           recording={recordingChip}
+          events={padEvents}
         />
       </div>
     );
