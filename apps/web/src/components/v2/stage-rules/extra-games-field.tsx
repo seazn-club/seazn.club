@@ -4,7 +4,7 @@
 //
 // Three rows, one under the other at every width, because the choices are sentences (the two-segment controls beside it, Third place and Grand
 // final, are words). House look: their purple edge on the picked one, and the radio itself drawn, so a stack of rows reads as one choice. Once
-// the stage has a result the rows stay on screen, off: what was chosen is still information, and the card's own lock line says why.
+// the stage's first round is opened the rows stay on screen, off: what was chosen is still information, and the card's own lock line says why.
 import { useId } from "react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { EXTRA_GAMES_SETTINGS, type ExtraGamesSetting } from "@/lib/extra-games";
@@ -18,7 +18,7 @@ export function ExtraGamesField({
 }: {
   value: ExtraGamesSetting;
   onChange: (next: ExtraGamesSetting) => void;
-  /** The stage has a result, or the reader may not change it. */
+  /** The stage's first round is open, or the reader may not change it. */
   readOnly?: boolean;
   /** A save is on its way. */
   busy?: boolean;

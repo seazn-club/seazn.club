@@ -18,6 +18,7 @@ import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
 import type { Dict, Locale } from "@/lib/i18n-constants";
+import { ApiV1Error } from "@/lib/client-v1";
 import { rulesLineDict } from "@/lib/rules-line";
 
 const { apiV1Mock, refresh } = vi.hoisted(() => ({ apiV1Mock: vi.fn(), refresh: vi.fn() }));
@@ -84,7 +85,10 @@ function card(config: Record<string, unknown>, over: Record<string, unknown> = {
   const panel = renderIsland(StagesPanel, panelProps(config, over));
   const area = panel.tree().find((e) => typeof e.type === "function" && e.type.name === "StageRulesArea");
   expect(area, "premise: the card has its rules area").toBeDefined();
-  return renderIsland(area!.type as (p: Record<string, unknown>) => ReactNode, area!.props as Record<string, unknown>, expandCard);
+  let props = area!.props as Record<string, unknown>;
+  const island = renderIsland(area!.type as (p: Record<string, unknown>) => ReactNode, props, expandCard);
+  /** What the panel hands the area next: it opens or closes, or the page is read again. */
+  return { ...island, next: (changed: Record<string, unknown>) => island.rerender((props = { ...props, ...changed })) };
 }
 type Card = ReturnType<typeof card>;
 const byId = (c: Card, id: string) => c.tree().find((e) => propsOf(e)["data-testid"] === id);
@@ -133,7 +137,55 @@ describe("an online knockout's Match rules: Extra games after a draw", () => {
     expect(summary(c)).toContain("Extra games after a draw (One game: 3+2)");
   });
 
-  it("a stage with a result: the setting is read, not changed - the radios are off, the card's one lock line says why, and there is no Save", () => {
+  it("a second save starts from what the first one saved, before the page is read again: back to Two games is sent", async () => {
+    const c = card({ extraGames: "two" });
+    const answer = (extraGames: string) => apiV1Mock.mockResolvedValue({ rules: null, points: null, tiebreakers: null, crossGroupTiebreakers: null, extraGames });
+    answer("one");
+    pick(c, "one");
+    pressSave(c);
+    await settle();
+    // The panel closes on a save and is opened again; the page's own props are still the ones from before it.
+    c.next({ formatOpen: false });
+    c.next({ formatOpen: true });
+    expect(picked(c)).toEqual(["one"]);
+    answer("two");
+    pick(c, "two");
+    pressSave(c);
+    await settle();
+    expect(puts().map(([, init]) => (init as { json: unknown }).json)).toEqual([{ extraGames: "one" }, { extraGames: "two" }]);
+    expect(summary(c)).toContain("Extra games after a draw (Two games: 5+3, then 3+2)");
+  });
+
+  it("a failed save: the next one is sent even when the pick is back where it was, and a stage locked meanwhile is read again and shows its lock", async () => {
+    const c = card({ extraGames: "two" });
+    // The answer is lost: the server may have saved One game all the same.
+    apiV1Mock.mockRejectedValue(new TypeError("Failed to fetch"));
+    pick(c, "one");
+    pressSave(c);
+    await settle();
+    expect(refresh, "nothing says the stage moved on").not.toHaveBeenCalled();
+    // Then the arbiter opens the stage's first round, and the server refuses.
+    apiV1Mock.mockRejectedValue(new ApiV1Error("locked", 409, "STAGE_FORMAT_LOCKED", { stage: "Knockout" }));
+    pick(c, "two");
+    pressSave(c);
+    await settle();
+    expect(puts().map(([, init]) => (init as { json: unknown }).json)).toEqual([{ extraGames: "one" }, { extraGames: "two" }]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // What that read brings: the lost save had landed, and the stage is locked.
+    c.next({ stageConfig: { extraGames: "one" }, locked: true });
+    expect(picked(c)).toEqual(["one"]);
+    expect(propsOf(byId(c, "stage-rule-field-extraGames")!).disabled).toBe(true);
+    expect(c.tree().filter((e) => e.type === LockLine)).toHaveLength(1);
+  });
+
+  it("an older stage that stores a rung list follows the division, as its panel shows; the same stage over the board does not", () => {
+    const state = (divisionConfig: Record<string, unknown>) =>
+      propsOf(byId(card({ rules: { tiebreakRungs: ["blitz"] } }, { divisionConfig }), "stage-format")!)["data-stage-format-state"];
+    expect(state(ONLINE)).toBe("inherited");
+    expect(state({ variant: "rapid", clock: { base: 600, increment: 5 } })).toBe("overridden");
+  });
+
+  it("a stage whose first round is open: the setting is read, not changed - the radios are off, the card's one lock line says why, and there is no Save", () => {
     const c = card({ extraGames: "one" }, { formatLockedStageIds: [STAGE_ID] });
     expect(picked(c)).toEqual(["one"]);
     const field = byId(c, "stage-rule-field-extraGames")!;

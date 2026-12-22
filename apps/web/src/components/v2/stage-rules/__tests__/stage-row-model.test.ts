@@ -738,6 +738,8 @@ describe("an online chess knockout says its extra games, not the tie-break games
     const body = (values: Record<string, string>) => stageRulesSaveBody("boardgame", stored, opened, values, online);
     expect(body({ ...opened, extraGames: "one" })).toEqual({ extraGames: "one" });
     expect(body(opened)).toBeNull();
+    // After a failed save what the stage stores is not known: the setting is sent as picked.
+    expect(stageRulesSaveBody("boardgame", stored, opened, opened, online, true)).toEqual({ extraGames: "none" });
     // A stage without the setting saves its rules as before.
     expect(stageRulesSaveBody("football", {}, {}, { bestOf: "" }, {})).toEqual({ rules: {} });
   });

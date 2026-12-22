@@ -371,6 +371,9 @@ export type StageRulesBody = { rules?: Record<string, unknown>; extraGames?: Ext
  * always did (`stageFormatSaveFragment`). An online knockout (its form's values carry `extraGames`) sends only what the organiser changed: the
  * setting alone when only that moved, never the stored rules beside it. An untouched fragment is the stored one, and on a stage from before the
  * setting it may hold a rung list, which an online stage no longer takes.
+ *
+ * `unsure`: an earlier save failed, and may have landed with its answer lost, so what the form opened with is no longer known to be what the
+ * stage stores. The setting is then sent whatever it was opened with.
  */
 export function stageRulesSaveBody(
   sportKey: string,
@@ -378,6 +381,7 @@ export function stageRulesSaveBody(
   opened: Record<string, string>,
   values: Record<string, string>,
   inherited: Record<string, unknown> = {},
+  unsure = false,
 ): StageRulesBody | null {
   const fragment = () => stageFormatSaveFragment(sportKey, stored, opened, values, inherited);
   const extraGames = extraGamesOf(values);
@@ -385,7 +389,7 @@ export function stageRulesSaveBody(
   const edited = [...new Set([...Object.keys(opened), ...Object.keys(values)])].some((k) => k !== "extraGames" && (opened[k] ?? "") !== (values[k] ?? ""));
   const body: StageRulesBody = {
     ...(edited ? { rules: fragment() } : {}),
-    ...(extraGames !== extraGamesOf(opened) ? { extraGames } : {}),
+    ...(unsure || extraGames !== extraGamesOf(opened) ? { extraGames } : {}),
   };
   return Object.keys(body).length === 0 ? null : body;
 }

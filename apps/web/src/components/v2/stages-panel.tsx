@@ -105,6 +105,7 @@ import { TiebreaksEditor, stageLikeOf } from "@/components/v2/rules/tiebreaks-ed
 import { DivisionRulesStrip, TOGGLE_OFF, TOGGLE_ON, type DivisionRulesStripProps, type RulesPanel } from "@/components/v2/rules/division-rules-strip";
 import { thirdPlaceModeOf } from "@/lib/third-place";
 import type { ExtraGamesSetting } from "@/lib/extra-games";
+import { chessPlaysOnline } from "@/lib/online-time-control";
 import { BracketPanel } from "@/components/v2/bracket-panel";
 import { FinalPlacesCard } from "@/components/final-places-card";
 import type { FinalPlacesView } from "@/lib/final-places-view";
@@ -3698,6 +3699,9 @@ function StageRulesArea({
   /** What the last Save answered for the setting below, while `stageConfig` is still the object it was saved over (every re-read of the page
    *  brings a new one). */
   const [savedExtraGames, setSavedExtraGames] = useState<{ over: Record<string, unknown>; value: ExtraGamesSetting } | null>(null);
+  /** The `stageConfig` a Save failed over: until the page is read again that one may have landed with its answer lost, so the next is sent
+   *  whatever it holds (`stageRulesSaveBody`). */
+  const [failedOver, setFailedOver] = useState<Record<string, unknown> | null>(null);
   /** An online knockout's "Extra games after a draw" as stored; null for every other stage, which has no such setting. */
   const extraGames = stageExtraGames(sportKey, kind, divisionConfig, savedExtraGames?.over === stageConfig ? { extraGames: savedExtraGames.value } : stageConfig);
   /** The fragment a stage opens its editor with - the fragment IN FORCE (see the header), never the merge - and the setting beside it. */
@@ -3727,18 +3731,21 @@ function StageRulesArea({
   }, [stageConfig]);
 
   const rules = useMemo(() => stageRulesInForce(saved, stageConfig.rules), [saved, stageConfig.rules]);
-  const overridden = Object.keys(rules).length > 0;
+  // Online, a rung list stored before "Extra games after a draw" is not played and not drawn, so it is no difference from the division.
+  const online = chessPlaysOnline(sportKey, divisionConfig);
+  const overridden = Object.keys(rules).some((key) => !(online && key === "tiebreakRungs"));
 
   // The Match format panel opening hydrates the editor from the fragment in force (the render-phase transition: no effect sets
   // state). Closing it discards the draft, so a reopened panel always starts from what is stored.
   const [wasOpen, setWasOpen] = useState(formatOpen);
   if (formatOpen !== wasOpen) {
     setWasOpen(formatOpen);
+    // Also on a stage a refused Save found locked: the refusal is not said for ever.
+    if (formatOpen) setError(null);
     if (formatOpen && !readOnly) {
       const hydrated = hydrateFrom(rules);
       setValues(hydrated);
       setOpened(hydrated);
-      setError(null);
     }
   }
 
@@ -3813,18 +3820,19 @@ function StageRulesArea({
     // explicit "Use division rules" control below. A Save that reached it would turn "I changed one field" into "I
     // cleared everything" (`stageFormatSaveFragment` falls back to the stored fragment rather than send an empty one).
     // An online knockout sends its extra games alone, and nothing when nothing was picked (`stageRulesSaveBody`).
-    const body = stageRulesSaveBody(sportKey, rules, opened, values, divisionConfig);
+    const body = stageRulesSaveBody(sportKey, rules, opened, values, divisionConfig, failedOver === stageConfig);
+    setError(null);
     if (body === null) {
       onClose("format");
       return;
     }
     setSaving(true);
-    setError(null);
     try {
       const out = await apiV1<{ rules: Record<string, unknown> | null; extraGames?: ExtraGamesSetting | null }>(`/api/v1/stages/${stageId}/rules`, {
         method: "PUT",
         json: body,
       });
+      setFailedOver(null);
       setSaved({ against: propRules.current, rules: out.rules ?? {} });
       if (out.extraGames != null) setSavedExtraGames({ over: propConfig.current, value: out.extraGames });
       onClose("format");
@@ -3832,6 +3840,9 @@ function StageRulesArea({
     } catch (err) {
       // W2c P-5: a refused fragment names its problem (CONFIG_INVALID `issues`), localized where this app owns it.
       setError(rulesWriteErrorText(err, msg));
+      setFailedOver(propConfig.current);
+      // The stage started while this panel was open: read the page again, so the fields go read-only and the card says its lock.
+      if (err instanceof ApiV1Error && err.code === "STAGE_FORMAT_LOCKED") onSaved();
     } finally {
       setSaving(false);
     }
