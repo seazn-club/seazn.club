@@ -738,8 +738,10 @@ export function useBoardActions(
         setConflicts(applied.conflicts);
         setNotice(
           applied.conflicts.length > 0
-            ? msg("board.action.placedWarn", { n: applied.applied, w: applied.conflicts.length })
-            : msg("board.action.placed", { n: applied.applied }),
+            ? plural("board.action.placedWarn", applied.applied, {
+                warnings: plural("board.ai.warnings", applied.conflicts.length),
+              })
+            : plural("board.action.placed", applied.applied),
         );
         setError(leftOut(proposed));
         router.refresh();
