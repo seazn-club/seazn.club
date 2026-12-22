@@ -7489,6 +7489,7 @@
   "reg.hub.config.currencyNote": "Les inscrits sont facturés en {currency}.",
   "reg.hub.config.manageCurrency": "Gérer dans les paramètres de l'organisation",
   "reg.hub.config.feeCut": "Vous conservez {keep}% de chaque inscription payante — les frais de plateforme sont de {pct}%. Ce taux se fixe pour cette compétition dès que votre premier inscrit paie.",
+  "reg.hub.config.feeExample": "Exemple : pour une inscription à {fee}, le joueur paie {fee} et vous recevez {net}. Les frais de carte de Stripe sont pris sur notre commission, pas sur votre part.",
   "reg.hub.config.cardUnsupported": "Les paiements par carte ne sont pas disponibles — votre compte Stripe connecté règle en {currency}, une devise dans laquelle les frais d'inscription ne peuvent pas être facturés.",
   "reg.hub.config.waitlistRepriceWarning.one": "1 personne sur liste d'attente paiera les nouveaux frais lorsque vous la promouvrez.",
   "reg.hub.config.waitlistRepriceWarning.other": "{count} personnes sur liste d'attente paieront les nouveaux frais lorsque vous les promouvrez.",

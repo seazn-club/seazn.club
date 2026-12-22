@@ -9420,6 +9420,7 @@ export type DictionaryKey =
   | "reg.hub.config.eligibilityNote"
   | "reg.hub.config.feeCentsRangeError"
   | "reg.hub.config.feeCut"
+  | "reg.hub.config.feeExample"
   | "reg.hub.config.freeAgentsHint"
   | "reg.hub.config.incompleteDateTime"
   | "reg.hub.config.invalidDate"

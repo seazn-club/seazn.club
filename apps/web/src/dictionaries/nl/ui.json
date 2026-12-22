@@ -7489,6 +7489,7 @@
   "reg.hub.config.currencyNote": "Deelnemers worden belast in {currency}.",
   "reg.hub.config.manageCurrency": "Beheren in organisatie-instellingen",
   "reg.hub.config.feeCut": "Je houdt {keep}% van elke betaalde inschrijving — de platformkosten zijn {pct}%. Dit tarief wordt vastgezet voor deze competitie zodra je eerste deelnemer betaalt.",
+  "reg.hub.config.feeExample": "Voorbeeld: bij een inschrijving van {fee} betaalt de speler {fee} en ontvang je {net}. De kaartkosten van Stripe betalen wij uit onze vergoeding, niet uit jouw deel.",
   "reg.hub.config.cardUnsupported": "Kaartbetalingen zijn niet beschikbaar — je gekoppelde Stripe-account verrekent in {currency}, een valuta waarin inschrijfgeld niet in rekening kan worden gebracht.",
   "reg.hub.config.waitlistRepriceWarning.one": "1 persoon op de wachtlijst betaalt het nieuwe inschrijfgeld zodra je diegene promoveert.",
   "reg.hub.config.waitlistRepriceWarning.other": "{count} personen op de wachtlijst betalen het nieuwe inschrijfgeld zodra je ze promoveert.",
