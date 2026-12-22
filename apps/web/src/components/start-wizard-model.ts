@@ -207,15 +207,26 @@ export function wizardReducer(s: WizardState, a: WizardAction, ctx: WizardContex
   }
 }
 
+/** A whole number written plainly, in digits. */
+const WHOLE = /^[0-9]+$/;
+
 /** What a count box holds while the organiser types: a whole number written plainly, a value above the range read as the
  *  range's top, and anything else — a cleared box, a lone digit below the range on the way to a bigger one, a sign or a
- *  letter — as no count yet (null: the wizard keeps its last count, and the box snaps back to it on blur). */
+ *  letter — as no count yet (null: the wizard keeps its last count, and leaving the box shows it again, unless the box was
+ *  left below the range: `leftBelowRange`). */
 export function parseCount(raw: string, { min, max }: { min: number; max: number }): number | null {
   const v = raw.trim();
-  if (!/^[0-9]+$/.test(v)) return null;
+  if (!WHOLE.test(v)) return null;
   const n = Number(v);
   if (n > max) return max;
   return n >= min ? n : null;
+}
+
+/** A box left holding a whole number under the range (1 player): the organiser asked for something, so the wizard takes the
+ *  least it can and says so, where it once went back to the last count without a word (outside feedback, 2026-12-22). */
+export function leftBelowRange(raw: string, { min }: { min: number }): boolean {
+  const v = raw.trim();
+  return WHOLE.test(v) && Number(v) < min;
 }
 
 const DAY_MS = 86_400_000;

@@ -23,6 +23,7 @@
   "start.wizard.stepper.less": "{label}: one less",
   "start.wizard.stepper.more": "{label}: one more",
   "start.wizard.capHint": "Free events hold up to {cap} per division — we'll add {cap} now, upgrade for more.",
+  "start.wizard.atLeast": "At least {count}",
   "start.wizard.planning": "Courts and time",
   "start.wizard.courts": "Courts / pitches",
   "start.wizard.hours": "Hours available",

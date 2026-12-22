@@ -35,6 +35,7 @@ import {
   sendBody,
   initialWizardState,
   nextEventDays,
+  leftBelowRange,
   parseCount,
   plausibleEmail,
   sportLabelKey,
@@ -122,6 +123,16 @@ describe("the wizard's bounds are the start route's own", () => {
     ];
     for (const [raw, want] of rows) expect(parseCount(raw, b), JSON.stringify(raw)).toBe(want);
     expect(parseCount("1", WIZARD_BOUNDS.courts), "one court is a count").toBe(1);
+  });
+
+  it("a count box left below its range: only a whole number under the bottom, never a cleared box, a word or a count", () => {
+    const rows: [string, { min: number }, boolean][] = [
+      ["1", WIZARD_BOUNDS.entrants, true], [" 0 ", WIZARD_BOUNDS.entrants, true], ["0", WIZARD_BOUNDS.courts, true], ["0", WIZARD_BOUNDS.hours, true],
+      ["1", WIZARD_BOUNDS.courts, false], ["2", WIZARD_BOUNDS.entrants, false], ["300", WIZARD_BOUNDS.entrants, false],
+      ["", WIZARD_BOUNDS.entrants, false], ["  ", WIZARD_BOUNDS.entrants, false], ["-5", WIZARD_BOUNDS.entrants, false], ["1.5", WIZARD_BOUNDS.entrants, false], ["one", WIZARD_BOUNDS.entrants, false],
+    ];
+    for (const [raw, bounds, want] of rows) expect(leftBelowRange(raw, bounds), `${JSON.stringify(raw)} in a box from ${bounds.min}`).toBe(want);
+    expect(rows.length, "anti-vacuity").toBe(12);
   });
 
   it("a name longer than the route takes is cut at its limit", () => {

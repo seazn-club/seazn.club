@@ -23,6 +23,7 @@
   "start.wizard.stepper.less": "{label}: uno menos",
   "start.wizard.stepper.more": "{label}: uno más",
   "start.wizard.capHint": "Los eventos gratuitos admiten hasta {cap} por división: añadiremos {cap} ahora; mejora tu plan para tener más.",
+  "start.wizard.atLeast": "Al menos {count}",
   "start.wizard.planning": "Pistas y horario",
   "start.wizard.courts": "Pistas / campos",
   "start.wizard.hours": "Horas disponibles",

@@ -607,6 +607,99 @@ test("nothing fits: no Best fit and nothing picked, League still offered; a refr
   }
 });
 
+// Outside feedback, 2026-12-22: 1 typed into "Players or teams" went back to the last count without a word. Typing, leaving
+// and Enter are the browser's own here (vitest has no DOM).
+test("the players box: 1 on the way to 12 says nothing; 1 left in it becomes the least and says so, by Tab and by Enter; courts the same", async ({ browser }) => {
+  test.setTimeout(NAV_MS + 45 * ACT_MS);
+  const ctx = await visitor(browser);
+  const page = await ctx.newPage();
+  try {
+    await page.goto("/en/start?sport=badminton&entrants=16&step=size");
+    const w = wizardOf(page, "en");
+    await expect(w.root).toHaveAttribute("data-step", "size");
+    await waitForHydration(w.next());
+    const players = w.field("start.wizard.entrants");
+    const entrantsInUrl = () => new URL(page.url()).searchParams.get("entrants");
+
+    // On the way to 12: after the 1 the count is still 16 (the URL carries the wizard's own count).
+    await players.selectText();
+    await page.keyboard.press("1");
+    await expect(players).toHaveValue("1");
+    expect(entrantsInUrl()).toBe("16");
+    await expect(w.root.getByText(/^At least/), "nothing is said while typing").toHaveCount(0);
+    await page.keyboard.press("2");
+    await expect(players).toHaveValue("12");
+    await expect.poll(entrantsInUrl).toBe("12");
+
+    // Left on 1: the least the wizard takes, not the last count, and the box says why.
+    await players.fill("1");
+    await page.keyboard.press("Tab");
+    await expect(players, "not back to 12").toHaveValue("2");
+    await expect.poll(entrantsInUrl).toBe("2");
+    const least = (count: string) => w.mk("start.wizard.atLeast").replace("{count}", count);
+    const playersHint = w.root.getByText(least(w.mk("start.wizard.playersCount.other").replace("{count}", "2")), { exact: true });
+    await expect(playersHint).toBeVisible();
+    await expect(playersHint).toHaveAttribute("role", "status");
+    await expect(players, "the box is described by the line").toHaveAccessibleDescription((await playersHint.textContent())!);
+
+    // A step up takes the line away.
+    await w.root.getByRole("button", { name: w.mk("start.wizard.stepper.more").replace("{label}", w.mk("start.wizard.entrants")), exact: true }).click();
+    await expect(players).toHaveValue("3");
+    await expect(playersHint).toHaveCount(0);
+
+    // Enter on 1 is leaving the box too: it stays on this step and says so.
+    await players.fill("1");
+    await players.press("Enter");
+    await expect(players).toHaveValue("2");
+    await expect(playersHint).toBeVisible();
+    await expect(w.root).toHaveAttribute("data-step", "size");
+    // A typed count takes it away, and a cleared box only goes back to that count.
+    await players.fill("8");
+    await expect(playersHint).toHaveCount(0);
+    await players.fill("");
+    await page.keyboard.press("Tab");
+    await expect(players).toHaveValue("8");
+    await expect(playersHint).toHaveCount(0);
+
+    // Courts begin at one: 0 left there is the same case.
+    await w.root.locator('button[aria-controls="start-planning"]').click();
+    const courts = w.field("start.wizard.courts");
+    await courts.fill("0");
+    await page.keyboard.press("Tab");
+    await expect(courts).toHaveValue("1");
+    await expect(w.root.getByText(least(w.mk("start.wizard.courtsCount.one").replace("{count}", "1")), { exact: true })).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the answers rail shows the size and the format while they are being chosen, not only after Next", async ({ browser }) => {
+  test.setTimeout(NAV_MS + 20 * ACT_MS);
+  const ctx = await visitor(browser);
+  const page = await ctx.newPage();
+  try {
+    await page.goto("/en/start?sport=badminton&entrants=12&step=size");
+    const w = wizardOf(page, "en");
+    await expect(w.root).toHaveAttribute("data-step", "size");
+    await waitForHydration(w.next());
+    const row = w.root.locator('[data-rail-step="size"]');
+    await expect(row, "premise: the rail is on screen at this width").toBeVisible();
+    await expect(row).toHaveAttribute("aria-current", "step");
+    const says = (n: number, format: string) =>
+      expect(row).toContainText(`${w.mk("start.wizard.playersCount.other").replace("{count}", String(n))} · ${format}`);
+    await w.card("knockout").click();
+    await says(12, ui("format.template.knockout.label"));
+    await w.card("league").click();
+    await says(12, ui("format.template.league.label"));
+    await w.field("start.wizard.entrants").fill("8");
+    await says(8, ui("format.template.league.label"));
+    // The step after it still waits for its own answer.
+    await expect(w.root.locator('[data-rail-step="date"]')).not.toContainText(w.mk("start.wizard.notSure"));
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("a bad address is refused in place: the line says what is missing and nothing is sent", async ({ browser }) => {
   test.setTimeout(2 * NAV_MS + 15 * ACT_MS);
   const ctx = await visitor(browser);
