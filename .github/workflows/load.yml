@@ -36,10 +36,10 @@ on:
         type: string
         default: "100"
       scenario:
-        description: "Burst scenario (B, B-honest, B-slow-5, B-slow-10)"
+        description: "Burst scenario (B, B-honest, B-paced with opened_ago_s 0, B-slow-5, B-slow-10)"
         required: false
         type: choice
-        options: [B, B-honest, B-slow-5, B-slow-10]
+        options: [B, B-honest, B-paced, B-slow-5, B-slow-10]
         default: B
       policy_mix:
         description: "LOAD_POLICY_MIX: boards per division, e.g. required:64,required:64 = two 128-player divisions opened together (empty = one division)"
@@ -116,7 +116,7 @@ jobs:
           bad=0
           if ! [[ "$OPENED_AGO_S" =~ ^(0|[1-9][0-9]{0,3})$ ]]; then echo "::error::opened_ago_s must be a whole number from 0 to 9999"; bad=1; fi
           if ! [[ "$BOARDS" =~ ^[1-9][0-9]{0,3}$ ]]; then echo "::error::boards must be a whole number from 1 to 9999"; bad=1; fi
-          case "$SCENARIO" in B|B-honest|B-slow-5|B-slow-10) ;; *) echo "::error::scenario must be B, B-honest, B-slow-5 or B-slow-10"; bad=1 ;; esac
+          case "$SCENARIO" in B|B-honest|B-paced|B-slow-5|B-slow-10) ;; *) echo "::error::scenario must be B, B-honest, B-paced, B-slow-5 or B-slow-10"; bad=1 ;; esac
           if ! [[ "$POLICY_MIX" =~ ^((required|optional|off):[1-9][0-9]*(,(required|optional|off):[1-9][0-9]*)*)?$ ]]; then
             echo "::error::policy_mix must be empty or policy:boards[,policy:boards...] with policy required, optional or off"; bad=1
           fi
@@ -211,7 +211,7 @@ jobs:
           set +e
           case "$SCENARIO" in
             B)         LAG_MIN=0; LAG_MAX=0 ;;
-            B-honest)  LAG_MIN=1; LAG_MAX=3 ;;
+            B-honest|B-paced) LAG_MIN=1; LAG_MAX=3 ;;
             B-slow-5)  LAG_MIN=5; LAG_MAX=5 ;;
             B-slow-10) LAG_MIN=10; LAG_MAX=10 ;;
             *) echo "::error::unknown scenario"; exit 2 ;;
@@ -301,7 +301,7 @@ jobs:
           bad=0
           if ! [[ "$OPENED_AGO_S" =~ ^(0|[1-9][0-9]{0,3})$ ]]; then echo "::error::opened_ago_s must be a whole number from 0 to 9999"; bad=1; fi
           if ! [[ "$BOARDS" =~ ^[1-9][0-9]{0,3}$ ]]; then echo "::error::boards must be a whole number from 1 to 9999"; bad=1; fi
-          case "$SCENARIO" in B|B-honest|B-slow-5|B-slow-10) ;; *) echo "::error::scenario must be B, B-honest, B-slow-5 or B-slow-10"; bad=1 ;; esac
+          case "$SCENARIO" in B|B-honest|B-paced|B-slow-5|B-slow-10) ;; *) echo "::error::scenario must be B, B-honest, B-paced, B-slow-5 or B-slow-10"; bad=1 ;; esac
           if ! [[ "$POLICY_MIX" =~ ^((required|optional|off):[1-9][0-9]*(,(required|optional|off):[1-9][0-9]*)*)?$ ]]; then
             echo "::error::policy_mix must be empty or policy:boards[,policy:boards...] with policy required, optional or off"; bad=1
           fi
@@ -397,7 +397,7 @@ jobs:
           set +e
           case "$SCENARIO" in
             B)         LAG_MIN=0; LAG_MAX=0 ;;
-            B-honest)  LAG_MIN=1; LAG_MAX=3 ;;
+            B-honest|B-paced) LAG_MIN=1; LAG_MAX=3 ;;
             B-slow-5)  LAG_MIN=5; LAG_MAX=5 ;;
             B-slow-10) LAG_MIN=10; LAG_MAX=10 ;;
             *) echo "::error::unknown scenario"; exit 2 ;;

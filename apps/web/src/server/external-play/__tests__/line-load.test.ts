@@ -558,6 +558,7 @@ describe("which pass bars a capacity scenario owes, by the shape of its run (har
     for (const name of NAMED) expect(barsOf(name).order && barsOf(name).dry, name).toBe(false);
     expect(barsOf("B"), "B (instant cameras): 0 pairs is the shape of the run, and the held count is recorded, not judged").toEqual({ cost: true, order: false, dry: false });
     expect(barsOf("B-honest").order, "B-honest measured 190-210 pairs: it owns the order bars").toBe(true);
+    expect(barsOf("B-paced"), "B-paced: the groups open at their real pace, so no line forms to order").toEqual({ cost: true, order: false, dry: false });
     expect(barsOf("B-dry"), "B-dry owes the dry bars and the product bars every strict leg owes").toEqual({ cost: false, order: false, dry: true });
   });
 

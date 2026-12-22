@@ -245,11 +245,13 @@ export function judgeCosts(costs: readonly StayCost[], reservation: number, rech
  *    B itself does NOT owe it: its demand (426 calls) sits a few tokens from its supply (about 430), so whether a stay is held is run to run
  *    (held in 5 of 6 runs) - B owes the product bars (0 never, late or beyond) and its held count and lowest gate level are only RECORDED.
  *    B-dry is B made short of tokens ON PURPOSE (dryArrivalSpreadS), so the bucket is dry by construction rather than by luck.
+ *  `B-paced` is B-honest's cameras with the groups opening at their real pace (LOAD_OPENED_AGO_S=0). At 20 boards a minute no line forms
+ *  (run 51082331856: 64 boards, 0 held stays), so it owes `cost` and not `order`.
  *  Any other name is a label (A, A-slow, B-end, regress, mixed) and owes none of these. */
 export type ScenarioBars = { cost: boolean; order: boolean; dry: boolean };
 export function barsOf(scenario: string): ScenarioBars {
   const slow = scenario.startsWith("B-slow");
-  return { cost: scenario === "B" || scenario === "B-honest" || slow, order: scenario === "B-honest" || slow, dry: scenario === "B-dry" };
+  return { cost: scenario === "B" || scenario === "B-honest" || scenario === "B-paced" || slow, order: scenario === "B-honest" || slow, dry: scenario === "B-dry" };
 }
 
 /** Stays the budget held: a `queued_at` stamp is the line's own word for it (a stay admitted straight away was never held). */
