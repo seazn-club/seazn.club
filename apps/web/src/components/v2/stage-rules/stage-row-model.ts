@@ -15,9 +15,11 @@ import {
   stageDefaultsFor,
   type AnySportModule,
 } from "@seazn/engine/sport";
+import { extraGamesOf, type ExtraGamesSetting } from "@/lib/extra-games";
 import { alignBestOfOnePoints, buildRuleOverride, showsOnePointsField, type RuleField } from "@/lib/match-rules";
 import { BEST_OF_ONE_PAIR } from "@/lib/match-rules/best-of-one";
 import type { MessageKey } from "@/lib/messages";
+import { chessPlaysOnline } from "@/lib/online-time-control";
 import { moduleFor, stageFieldsFor } from "@/lib/rule-scope";
 import { liveStageCfg, offByFalse } from "@/lib/stage-decider-off";
 import { deciderIsOn, describeAbandon, describeDeciders, describeMatchRules, detailHostIsOn } from "@/server/public-site/describe-rules";
@@ -100,8 +102,49 @@ export function detailIsInert(module: AnySportModule, field: RuleField, resolved
 }
 
 // ---------------------------------------------------------------------------
+// Extra games after a draw (owner, 2026-12-22): an online chess knockout.
+// ---------------------------------------------------------------------------
+
+/**
+ * The setting an online chess knockout's card shows, or null for a stage that has none: any other sport, an over-the-board division, and a kind
+ * that may end level (a league, a Swiss: a draw there is a result, so no extra game could ever follow it). `config` is the stage's config or
+ * the form's values; both name it `extraGames`. A stage from before the setting has no such key and plays no extra game: "none", the organiser
+ * decides. The same stages as the server's `takesExtraGames` (stage-rules-merge.ts, server-only), which refuses the setting anywhere else.
+ */
+export function stageExtraGames(sportKey: string, kind: StageKind, divisionConfig: unknown, config: unknown): ExtraGamesSetting | null {
+  return chessPlaysOnline(sportKey, divisionConfig) && forbidsLevelResult(kind) ? (extraGamesOf(config) ?? "none") : null;
+}
+
+/** Each setting's words. */
+export const EXTRA_GAMES_KEYS = {
+  two: "stages.extraGames.two",
+  one: "stages.extraGames.one",
+  none: "stages.extraGames.none",
+} as const satisfies Record<ExtraGamesSetting, MessageKey>;
+
+/** The setting in the card's one-line summary: "Extra games after a draw (One game: 3+2)". Its words are the console's, not the public line's. */
+export function extraGamesText(setting: ExtraGamesSetting, msg: (key: MessageKey) => string): string {
+  return `${msg("stages.extraGames.label")} (${msg(EXTRA_GAMES_KEYS[setting])})`;
+}
+
+// ---------------------------------------------------------------------------
 // The collapsed row's chips (review I-1).
 // ---------------------------------------------------------------------------
+
+/**
+ * A stage's format as clauses: what it plays, and how a tied match ends for its kind. `extraGames` is the stage's setting (`stageExtraGames`):
+ * with one, the tie-break games are left out, because the online stage plays its extra games and no rung list - the caller says the setting
+ * itself (`extraGamesText`).
+ */
+export function stageFormatClauses(
+  sportKey: string,
+  module: AnySportModule,
+  kind: StageKind,
+  resolved: Record<string, unknown> | null,
+  extraGames: ExtraGamesSetting | null,
+): RulesClause[] {
+  return [...(describeMatchRules(sportKey, module, resolved) ?? []), ...(extraGames === null ? describeDeciders(module, kind, resolved) : [])];
+}
 
 /**
  * The EFFECTIVE format of a stage as clauses, for the collapsed row's chips: what the stage plays under its division and
@@ -116,14 +159,11 @@ export function stageSummaryClauses(
   module: AnySportModule,
   kind: StageKind,
   resolved: Record<string, unknown> | null,
+  extraGames: ExtraGamesSetting | null = null,
 ): RulesClause[] {
   // A cfg the schema refuses (null) says nothing: every describer parses what it is given and answers empty for a refusal,
   // so no guard of its own is kept here (pinned: "a refused cfg says nothing").
-  return [
-    ...(describeMatchRules(sportKey, module, resolved) ?? []),
-    ...describeDeciders(module, kind, resolved),
-    ...describeAbandon(module, resolved),
-  ];
+  return [...stageFormatClauses(sportKey, module, kind, resolved, extraGames), ...describeAbandon(module, resolved)];
 }
 
 /**
@@ -162,14 +202,21 @@ export function variantMeaningClauses(sportKey: string, module: AnySportModule, 
  * Carry G1 (Task 4 re-review): the notice reads THIS, never `stage.rules` alone. Chess's `bracketDeciders` forces its
  * tie-break on, so a read of the raw rules would call a stage with an empty list and tie-breaks "off" while the engine
  * plays them - and a division whose tie-break is off while the bracket plays the default list.
+ *
+ * `stageConfig` is the rest of the stage's own config. One key of it reaches the cfg beside `rules`: an online knockout's `extraGames`, which
+ * decides the tie-break games the engine plays (`stageScopedCfgOf`).
  */
 export function resolvedStageCfg(
   module: AnySportModule,
   divisionConfig: Record<string, unknown>,
   kind: StageKind,
   rules: Record<string, unknown> | null,
+  stageConfig: Record<string, unknown> = {},
 ): Record<string, unknown> | null {
-  const config = rules === null || Object.keys(rules).length === 0 ? {} : { rules };
+  // `rules` stands for the config's own: it is the draft while the editor is open.
+  const config: Record<string, unknown> = { ...stageConfig };
+  if (rules === null || Object.keys(rules).length === 0) delete config.rules;
+  else config.rules = rules;
   const parsed = module.configSchema.safeParse(liveStageCfg(divisionConfig, { kind, config }, module));
   return parsed.success ? (parsed.data as Record<string, unknown>) : null;
 }
@@ -314,4 +361,31 @@ export function stageFormatSaveFragment(
   if (showsOnePointsField(sportKey, values, inherited) && (BEST_OF_ONE_PAIR.shown in out || BEST_OF_ONE_PAIR.shadow in out))
     for (const k of [BEST_OF_ONE_PAIR.shown, BEST_OF_ONE_PAIR.shadow]) if (Object.hasOwn(now, k)) out[k] = sendable(k, now[k]);
   return Object.keys(out).length === 0 ? alignBestOfOnePoints(sportKey, stored, inherited) : out;
+}
+
+/** The body of the rules PUT: the sport's rules, an online knockout's extra games, or both. */
+export type StageRulesBody = { rules?: Record<string, unknown>; extraGames?: ExtraGamesSetting };
+
+/**
+ * What the stage card's Save sends, or null when there is nothing to send. A stage with no "Extra games after a draw" sends its rules, as it
+ * always did (`stageFormatSaveFragment`). An online knockout (its form's values carry `extraGames`) sends only what the organiser changed: the
+ * setting alone when only that moved, never the stored rules beside it. An untouched fragment is the stored one, and on a stage from before the
+ * setting it may hold a rung list, which an online stage no longer takes.
+ */
+export function stageRulesSaveBody(
+  sportKey: string,
+  stored: Record<string, unknown>,
+  opened: Record<string, string>,
+  values: Record<string, string>,
+  inherited: Record<string, unknown> = {},
+): StageRulesBody | null {
+  const fragment = () => stageFormatSaveFragment(sportKey, stored, opened, values, inherited);
+  const extraGames = extraGamesOf(values);
+  if (extraGames === null) return { rules: fragment() };
+  const edited = [...new Set([...Object.keys(opened), ...Object.keys(values)])].some((k) => k !== "extraGames" && (opened[k] ?? "") !== (values[k] ?? ""));
+  const body: StageRulesBody = {
+    ...(edited ? { rules: fragment() } : {}),
+    ...(extraGames !== extraGamesOf(opened) ? { extraGames } : {}),
+  };
+  return Object.keys(body).length === 0 ? null : body;
 }

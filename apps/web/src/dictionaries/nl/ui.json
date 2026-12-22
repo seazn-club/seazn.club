@@ -4069,7 +4069,7 @@
   "rules.err.pointsSplit.noResult": "wedstrijden zonder uitslag",
   "rules.err.pointsSplit.pointsMap": "uitslagen per setstand",
   "rules.err.ruleNotSettableBecause": "{field} kan hier niet worden ingesteld — {reason}.",
-  "rules.err.notSettable.onlineDivision": "een Lichess-divisie neemt haar klok van de divisie",
+  "rules.err.notSettable.onlineDivision": "online geldt de klok voor de hele divisie, en een knock-outfase heeft extra partijen na remise in plaats van tiebreak-partijen",
   "rules.err.fixtureHasOwnFormat": "{match} heeft een eigen format, en dit zou het verwijderen — zet het eerst terug naar het format van de fase.",
   "rules.err.fixtureOwnFormatNoLongerFits": "{match} heeft een eigen format dat niet meer past — zet het eerst terug naar het format van de fase.",
   "rules.err.match": "Wedstrijd {n}",

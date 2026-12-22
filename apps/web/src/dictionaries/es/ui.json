@@ -4069,7 +4069,7 @@
   "rules.err.pointsSplit.noResult": "los partidos sin resultado",
   "rules.err.pointsSplit.pointsMap": "los resultados según el marcador de sets",
   "rules.err.ruleNotSettableBecause": "{field} no se puede ajustar aquí: {reason}.",
-  "rules.err.notSettable.onlineDivision": "una división de Lichess toma el reloj de la división",
+  "rules.err.notSettable.onlineDivision": "en línea, el reloj se fija para toda la división y una fase eliminatoria tiene partidas extra después de unas tablas en lugar de partidas de desempate",
   "rules.err.fixtureHasOwnFormat": "{match} tiene su propio formato y esto lo eliminaría: devuélvelo primero al formato de su fase.",
   "rules.err.fixtureOwnFormatNoLongerFits": "{match} tiene su propio formato, que ya no encaja: devuélvelo primero al formato de su fase.",
   "rules.err.match": "Partido {n}",

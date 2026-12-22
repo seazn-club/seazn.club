@@ -13,14 +13,15 @@
 //                        the format the match plays in one line (the fixture page for a non-organiser, the Match Day court).
 //
 // Modes: "edit" as above; "locked" — read-only, the format as chips worded by the public line's own describers (no input,
-// no select), and for a stage that has started the ONE lock line (item 4).
+// no select; an online knockout's extra games keep their radios, switched off), and for a stage that has started the ONE lock
+// line (item 4).
 //
 // Which fields exist comes from the engine's `ruleKeys` (`visibleRuleFields` / `stageSections`), never a list of sports; every
 // control is the same `RuleFieldControl`, so the scopes cannot drift. One DOM at every width: the grids stack on a phone.
 import { useId, useMemo } from "react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { buildRuleOverride, fieldOptionText, rulePairProblems, setRuleValue, visibleRuleFields, type RuleField } from "@/lib/match-rules";
-import { divisionOnlyStageKeys } from "@/lib/online-time-control";
+import { ONLINE_OMITTED_FIELD_KEYS, chessPlaysOnline, divisionOnlyStageKeys } from "@/lib/online-time-control";
 import type { StageKind } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { Dict } from "@/lib/i18n-constants";
@@ -31,12 +32,14 @@ import { configIssueText } from "@/lib/config-issue-copy";
 import { lockLineFor } from "@/components/v2/division-settings-locks";
 import { MatchRulesBlock, type MatchRulesBlockProps } from "@/components/v2/match-rules-block";
 import { ruleProblemsOf, type RuleFormState } from "@/components/v2/match-rules-state";
+import { ExtraGamesField } from "@/components/v2/stage-rules/extra-games-field";
 import { RuleFieldControl, type OptionState } from "@/components/v2/stage-rules/rule-field-control";
 import {
   abandonOptionStates,
   deciderOfDetail,
   detailIsInert,
   divisionSummaryClauses,
+  stageExtraGames,
   stageSections,
   stageSummaryClauses,
   type StageSectionId,
@@ -86,17 +89,20 @@ export function StageRuleFields({
   // The fields the grid shows: the engine's stage fields, through the same best-of-1 fold as the division editor (one
   // "Points to win", the shadow key hidden).
   // Rebase ruling D1: a field that edits a key the DIVISION keeps for itself (an online chess division's clock and clock
-  // family) is not drawn - the stage save refuses it with the same answer (`divisionOnlyStageKeys`).
+  // family) is not drawn - the stage save refuses it with the same answer (`divisionOnlyStageKeys`). Nor is the rung list, which an
+  // online stage does not play: a knockout there has "Extra games after a draw" in its place (below the grid's sections).
   const visible = useMemo(() => {
     const kept = divisionOnlyStageKeys(sportKey, divisionConfig);
+    const omit = chessPlaysOnline(sportKey, divisionConfig) ? ONLINE_OMITTED_FIELD_KEYS : [];
     const byKey = new Map(visibleRuleFields(sportKey, values, divisionConfig).map((f) => [f.key, f] as const));
     return sections.map((s) => ({
       id: s.id,
       fields: s.fields
         .map((f) => byKey.get(f.key))
-        .filter((f): f is RuleField => f !== undefined && !f.edits.some((path) => kept.has(path.split(".")[0]!))),
+        .filter((f): f is RuleField => f !== undefined && !omit.includes(f.key) && !f.edits.some((path) => kept.has(path.split(".")[0]!))),
     }));
   }, [sportKey, values, divisionConfig, sections]);
+  const extraGames = stageExtraGames(sportKey, kind, divisionConfig, values);
   // The abandon select's unavailable options (owner P-5), judged against the cfg this stage would play with the edit.
   const optionStates = useMemo(() => {
     const built = buildRuleOverride(sportKey, values, divisionConfig);
@@ -178,6 +184,7 @@ export function StageRuleFields({
             </div>
           </section>
         ))}
+      {extraGames !== null && <ExtraGamesField value={extraGames} busy={disabled} onChange={(next) => onChange({ ...values, extraGames: next })} />}
     </div>
   );
 }
@@ -336,7 +343,8 @@ export interface StageFormatProps {
   module: AnySportModule;
   kind: StageKind;
   variant: string | null;
-  /** The stage fragment's raw values (`stageFormatEditorValues`), the parent's state. */
+  /** The stage fragment's raw values (`stageFormatEditorValues`), the parent's state. An online knockout's also carry `extraGames`, its
+   *  "Extra games after a draw" (`stageExtraGames`), in both modes. */
   values: Record<string, string>;
   onChange: (next: Record<string, string>) => void;
   divisionConfig: Record<string, unknown>;
@@ -388,11 +396,13 @@ export function MatchFormatEditor(props: MatchFormatEditorProps) {
     );
   }
   if (props.mode === "locked") {
-    const chips = props.ruleDict === undefined ? [] : stageSummaryClauses(props.sportKey, props.module, props.kind, props.resolved).map((c) => rulesChipText(props.ruleDict!, c));
+    const extraGames = stageExtraGames(props.sportKey, props.kind, props.divisionConfig, props.values);
+    const chips = props.ruleDict === undefined ? [] : stageSummaryClauses(props.sportKey, props.module, props.kind, props.resolved, extraGames).map((c) => rulesChipText(props.ruleDict!, c));
     return (
       <div className="space-y-2" data-testid="match-format-readonly" data-scope="stage">
         {props.started && props.showLockLine !== false && <LockLine testId="stage-format-locked" />}
         <FormatChips chips={chips} label={label} testId="stage-format-chips" />
+        {extraGames !== null && <ExtraGamesField value={extraGames} onChange={() => undefined} readOnly />}
       </div>
     );
   }

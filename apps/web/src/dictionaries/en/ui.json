@@ -4123,7 +4123,7 @@
   "rules.err.pointsSplit.noResult": "no-results",
   "rules.err.pointsSplit.pointsMap": "results by set score",
   "rules.err.ruleNotSettableBecause": "{field} can't be set here — {reason}.",
-  "rules.err.notSettable.onlineDivision": "a Lichess division takes its clock from the division",
+  "rules.err.notSettable.onlineDivision": "online the clock is set for the whole division, and a knockout stage has extra games after a draw instead of tie-break games",
   "rules.err.fixtureHasOwnFormat": "{match} has its own format, and this would delete it — set it back to its stage's format first.",
   "rules.err.fixtureOwnFormatNoLongerFits": "{match} has its own format that no longer fits — set it back to its stage's format first.",
   "rules.err.match": "Match {n}",

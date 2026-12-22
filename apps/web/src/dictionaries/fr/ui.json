@@ -4123,7 +4123,7 @@
   "rules.err.pointsSplit.noResult": "les matchs sans résultat",
   "rules.err.pointsSplit.pointsMap": "les résultats selon le score en sets",
   "rules.err.ruleNotSettableBecause": "{field} ne peut pas être réglé ici : {reason}.",
-  "rules.err.notSettable.onlineDivision": "une division Lichess prend sa pendule dans la division",
+  "rules.err.notSettable.onlineDivision": "en ligne, la pendule se règle pour toute la division, et une phase à élimination directe a des parties supplémentaires après une nulle au lieu de parties de départage",
   "rules.err.fixtureHasOwnFormat": "{match} a son propre format, et cette action le supprimerait : rétablissez d'abord le format de sa phase.",
   "rules.err.fixtureOwnFormatNoLongerFits": "{match} a son propre format, qui ne convient plus : rétablissez d'abord le format de sa phase.",
   "rules.err.match": "Rencontre {n}",
