@@ -116,8 +116,15 @@
 // the span's own sibling url (`url.full`, `url.path`, `http.route`, `http.target`, `url`), names a one-time route, that query
 // loses its `token=` like `request.query_string` does; where it names a body-credential route, the serialised body in
 // `http.request.body.data` goes with the request body (`scrubSpanData`).
+//
+// What an organiser SEARCHES for is not a credential, but it is usually a person's name, and it rides the address of the
+// Players list (`/o/<org>/directory?tab=players&q=…`) and the registrants list. On an organiser page (`/o/…`) and on the
+// registrants call, every `q=` value becomes `[search]`, plain or URL-encoded at any depth. A public page's `q=` stays.
+//
+// PostHog's `/flags` request does not pass through `before_send`: the SDK builds it from what it keeps in the browser, and that
+// holds the visitor's first address and first referrer. So the STORED values are scrubbed too (`scrubStoredAddresses`).
 import type * as Sentry from "@sentry/nextjs";
-import type { CaptureResult, CapturedNetworkRequest } from "posthog-js";
+import type { CaptureResult, CapturedNetworkRequest, PostHog } from "posthog-js";
 import { LOCALES } from "./i18n-constants";
 import { OVERLAY_KEY_PARAM } from "./realtime-purpose";
 
@@ -318,6 +325,30 @@ const ENCODED_ONE_TIME_ROUTE_QUERY = new RegExp(`(${ENCODED_ONE_TIME_ROUTE}(?:%(
 const TOKEN_PARAM = /(^|&)(token=)[^&]+/g;
 /** The same parameter in an ENCODED query: first, or after an encoded `&`; the value ends at its encoded delimiter. */
 const ENCODED_TOKEN_PARAM = /(^|%(?:25)*26)(token%(?:25)*3[Dd])[^%]+/g;
+/**
+ * An organiser page or call whose query can hold SEARCH TEXT, and that query: every organiser page (`/o/…`: the Directory's
+ * Players list, the registrants list) and the registrants call with its CSV export. Group 1 is everything through the `?`. The
+ * path after the root is bounded (a route has at most three slugs, of about 80 characters each: slugs.ts): unbounded, a long run of `/o/` with no `?` costs
+ * its length squared. The query ends at a `\` that escapes a quote, so JSON around the address stays whole; any other `\` was typed.
+ */
+const SEARCH_ROUTE_QUERY = new RegExp(
+  `(${ROUTE_ROOT}(?:\\/o\\/|\\/api\\/v1\\/competitions\\/[^/?#\\s"'<>]+\\/registrations)[^?#\\s"'<>]{0,512}\\?)((?:[^#\\s"'<>\\\\]|\\\\(?!\\\\{0,8}["']))*)`,
+  "g",
+);
+/** The same inside another URL. Group 2 is the encoding depth (`25` once per extra level) of its `?`, so of its `&` and `=` too. */
+const ENCODED_SEARCH_ROUTE_QUERY = new RegExp(
+  `(${ENCODED_ROUTE_ROOT}%(?:25)*2[Ff](?:o%(?:25)*2[Ff]|api%(?:25)*2[Ff]v1%(?:25)*2[Ff]competitions%(?:25)*2[Ff][^%&/?#\\s"'<>]+%(?:25)*2[Ff]registrations)(?:[^%&?#\\s"'<>]|%(?:25)*2[Ff]){0,512}%((?:25)*)3[Ff])([^&#\\s"'<>\\\\]*)`,
+  "g",
+);
+/** `q=` as a parameter of a bare query string, with a value. */
+const SEARCH_PARAM = /(^|&)(q=)[^&]+/g;
+/** Every `q` value of a query encoded `depth` levels deep. An `&` INSIDE a value is encoded once more, so it does not split. */
+function scrubEncodedSearch(query: string, depth: string): string {
+  return query
+    .split(`%${depth}26`)
+    .map((param) => param.replace(new RegExp(`^(q%${depth}3[Dd]).+$`), "$1[search]"))
+    .join(`%${depth}26`);
+}
 /** Cheap pre-check: nothing any of the patterns could match. */
 const MAYBE_TOKEN = new RegExp(
   [
@@ -345,6 +376,8 @@ const MAYBE_TOKEN = new RegExp(
     prefixAlternation("%(?:25)*2[Ff]"),
     ONE_TIME_ROUTE,
     ENCODED_ONE_TIME_ROUTE,
+    "[?&]q=",
+    "%(?:25)*(?:3[Ff]|26)q%",
   ].join("|"),
 );
 
@@ -362,8 +395,9 @@ export function scrubTokenQuery(query: string): string {
  *  one-time sign-in token in the `token=` query value of a one-time route (plain or encoded) becomes `[token]`, a replay CDN
  *  token after `bcdn_token=` becomes `[token]`, the replay host's embed `token` / `expires` values become `[token]` / `[expires]`
  *  (plain or encoded), the playback token after a Cloudflare Stream customer host (plain or encoded)
- *  becomes `[token]`, any fragment after `/app/(stream|score|day)#` (plain or encoded) becomes `[token]`, and a bare quick
- *  match home token `qm_…` left anywhere else becomes `qm_[token]`. */
+ *  becomes `[token]`, any fragment after `/app/(stream|score|day)#` (plain or encoded) becomes `[token]`, an organiser
+ *  page's search text (`q=`, plain or encoded) becomes `[search]`, and a bare quick match home token `qm_…` left anywhere
+ *  else becomes `qm_[token]`. */
 export function scrubScoreUrl(value: string): string {
   if (!MAYBE_TOKEN.test(value)) return value;
   return value
@@ -396,11 +430,13 @@ export function scrubScoreUrl(value: string): string {
     .replace(ENCODED_SECRET_PATH, "$1[token]")
     .replace(ONE_TIME_ROUTE_QUERY, (_m, head: string, query: string) => head + scrubTokenQuery(query))
     .replace(ENCODED_ONE_TIME_ROUTE_QUERY, (_m, head: string, query: string) => head + query.replace(ENCODED_TOKEN_PARAM, "$1$2[token]"))
+    .replace(SEARCH_ROUTE_QUERY, (_m, head: string, query: string) => head + query.replace(SEARCH_PARAM, "$1$2[search]"))
+    .replace(ENCODED_SEARCH_ROUTE_QUERY, (_m, head: string, depth: string, query: string) => head + scrubEncodedSearch(query, depth))
     .replace(BARE_HOME_TOKEN, "qm_[token]");
 }
 
 /**
- * Scrub every string inside a JSON-like value: plain objects and arrays, at any
+ * Scrub every string inside a JSON-like value: plain objects (their keys too) and arrays, at any
  * depth. Anything else (a Date, a class instance) is returned as it was. The
  * input is never mutated. A branch with nothing to scrub keeps its original
  * reference, so a clean event costs a walk and no copies.
@@ -428,13 +464,35 @@ function deep(value: unknown, seen: WeakMap<object, unknown>): unknown {
   if (proto !== Object.prototype && proto !== null) return value;
   seen.set(value, value);
   let copy: Record<string, unknown> | undefined;
+  let keyHolds = false;
   for (const [key, item] of Object.entries(value)) {
     const next = deep(item, seen);
     if (!Object.is(next, item)) (copy ??= { ...value })[key] = next;
+    keyHolds ||= scrubScoreUrl(key) !== key;
   }
-  const out = copy ?? value;
+  const out = keyHolds ? scrubKeys(copy ?? value) : (copy ?? value);
   seen.set(value, out);
   return out;
+}
+
+/**
+ * The same entries under scrubbed keys (PostHog's `$$heatmap` keys its points by page address). Two addresses can become one:
+ * two arrays are then joined, and any other value keeps its own numbered key, so nothing is lost.
+ */
+function scrubKeys(value: object): Record<string, unknown> {
+  const out = new Map<string, unknown>();
+  for (const [key, item] of Object.entries(value)) {
+    const clean = scrubScoreUrl(key);
+    const held = out.get(clean);
+    if (Array.isArray(held) && Array.isArray(item)) {
+      out.set(clean, [...held, ...item]);
+      continue;
+    }
+    let name = clean;
+    for (let n = 2; out.has(name); n++) name = `${clean} (${n})`;
+    out.set(name, item);
+  }
+  return Object.fromEntries(out);
 }
 
 /**
@@ -463,6 +521,28 @@ export function posthogBeforeSend(event: CaptureResult | null): CaptureResult | 
   const pathname: unknown = event.properties?.$pathname;
   if (typeof pathname === "string" && isAdminPath(pathname)) return null;
   return scrubScoreTokens(event);
+}
+
+/**
+ * What posthog-js 1.399 keeps in the browser and copies into the `/flags` request's `person_properties`: the first referrer and
+ * address (`{ r, u }`), the two keys older SDK versions kept them in, and what `identify()` was given (posthog-persistence.js
+ * `get_initial_props`, posthog-featureflags.js `_callFlagsEndpoint`).
+ */
+const STORED_ADDRESS_KEYS = ["$initial_person_info", "$initial_referrer_info", "$initial_campaign_params", "$stored_person_properties"] as const;
+
+/**
+ * Scrubs those stored values where they are, so neither `/flags` nor PostHog's own cookie (it holds `$initial_person_info`, and
+ * can go out with a request to our PostHog proxy) has the raw address. It must run in both places instrumentation-client.ts calls it:
+ *  - `loaded`, before the first `/flags`: a returning visitor's value was stored earlier, and an opted-out one's is still read;
+ *  - `before_send`: `capture()` stores the value itself, just before this hook, on the first event and again after `reset()`.
+ * A value with nothing to scrub is not written again.
+ */
+export function scrubStoredAddresses(client: Pick<PostHog, "get_property" | "register">): void {
+  for (const key of STORED_ADDRESS_KEYS) {
+    const stored: unknown = client.get_property(key);
+    const clean = scrubScoreTokens(stored);
+    if (clean !== stored) client.register({ [key]: clean });
+  }
 }
 
 /**
