@@ -5249,8 +5249,6 @@
   "pad.phone.start.skipToss": "Starten zonder toss",
   "pad.phone.toss.bat": "Batten",
   "pad.phone.toss.bowl": "Bowlen",
-  "pad.phone.unsent.one": "{count} nog te verzenden",
-  "pad.phone.unsent.other": "{count} nog te verzenden",
   "pad.ribbon.fallback": "{event} vastgelegd",
   "pad.ribbon.takeBack": "Terugnemen",
   "pad.ribbon.withDetail": "{base} — {detail}",

@@ -5249,8 +5249,6 @@
   "pad.phone.start.skipToss": "Iniciar sin sorteo",
   "pad.phone.toss.bat": "Batear",
   "pad.phone.toss.bowl": "Lanzar",
-  "pad.phone.unsent.one": "{count} pendiente de enviar",
-  "pad.phone.unsent.other": "{count} pendientes de enviar",
   "pad.ribbon.fallback": "{event} registrado",
   "pad.ribbon.takeBack": "Retirar",
   "pad.ribbon.withDetail": "{base} — {detail}",

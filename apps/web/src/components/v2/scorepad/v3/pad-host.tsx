@@ -790,8 +790,6 @@ export function refusalSurfaceOf(auth: PadAuthMode, quickMatch: boolean | undefi
 export function queueStatusText(
   pipeline: Pick<UsePadPipelineResult, "offline" | "resyncing" | "queueDepth" | "throttled" | "slow">,
   m: MsgFn,
-  /** The count in the reader's own words. The phone pad says what the entries wait for. */
-  pending: (count: number) => string = (count) => m("scorepad.queue.pending", { count }),
 ): string {
   if (pipeline.offline) return m("scorepad.queue.offline");
   // G4 #266/#269: the server is failing, the network is not. Right under Offline (no connection, nothing learned) and above the rest:
@@ -799,7 +797,7 @@ export function queueStatusText(
   if (pipeline.slow) return m("scorepad.queue.slow");
   if (pipeline.resyncing) return m("scorepad.queue.resyncing");
   if (pipeline.throttled) return m("scorepad.queue.throttled");
-  if (pipeline.queueDepth > 0) return pending(pipeline.queueDepth);
+  if (pipeline.queueDepth > 0) return m("scorepad.queue.pending", { count: pipeline.queueDepth });
   return m("scorepad.queue.synced");
 }
 
@@ -3024,8 +3022,7 @@ export function PadHostV3(props: PadHostV3Props) {
   const rejectionMsg = rejectionText(pipeline.lastRejection, msg, refusalSurfaceOf(props.auth, props.quickMatch));
   // See queueStatusText's own doc above — the durable queue's status, ported
   // from the legacy renderer and never rendered on v3 until now.
-  const onPhone = phone !== undefined && phoneMode === "phone";
-  const queueLabel = queueStatusText(pipeline, msg, onPhone ? (count) => pluralMsg("pad.phone.unsent", count) : undefined);
+  const queueLabel = queueStatusText(pipeline, msg);
   const queueAttention = queueStatusAttention(pipeline);
   // No memo, matching the legacy reader's own reasoning: a cheap read, and
   // `pipeline.summary` already changes identity on every fold advance.

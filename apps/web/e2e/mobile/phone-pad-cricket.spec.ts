@@ -481,7 +481,7 @@ test.describe("on a phone", () => {
       }
       await expect(board(page)).toContainText("Free hit");
       await expect(board(page)).toContainText("Need ");
-      await expect(phonePad(page).locator('[data-role="v3-queue-status"]')).toContainText("All synced", { timeout: LANDS_MS });
+      await expect(phonePad(page).locator('[data-role="v3-queue-status"]')).toContainText("All saved", { timeout: LANDS_MS });
 
       const seen = await board(page).evaluate((el) => {
         const box = el.parentElement!.getBoundingClientRect();

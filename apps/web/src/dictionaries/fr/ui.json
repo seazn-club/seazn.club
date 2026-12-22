@@ -5303,8 +5303,6 @@
   "pad.phone.start.skipToss": "Démarrer sans tirage au sort",
   "pad.phone.toss.bat": "Frapper",
   "pad.phone.toss.bowl": "Lancer",
-  "pad.phone.unsent.one": "{count} en attente d'envoi",
-  "pad.phone.unsent.other": "{count} en attente d'envoi",
   "pad.ribbon.fallback": "{event} enregistré",
   "pad.ribbon.takeBack": "Retirer",
   "pad.ribbon.withDetail": "{base} — {detail}",

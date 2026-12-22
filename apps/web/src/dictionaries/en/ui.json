@@ -5303,8 +5303,6 @@
   "pad.phone.start.skipToss": "Start without the toss",
   "pad.phone.toss.bat": "Bat",
   "pad.phone.toss.bowl": "Bowl",
-  "pad.phone.unsent.one": "{count} waiting to send",
-  "pad.phone.unsent.other": "{count} waiting to send",
   "pad.ribbon.fallback": "{event} recorded",
   "pad.ribbon.takeBack": "Take back",
   "pad.ribbon.withDetail": "{base} — {detail}",

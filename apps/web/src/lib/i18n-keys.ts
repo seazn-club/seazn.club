@@ -7916,8 +7916,6 @@ export type DictionaryKey =
   | "pad.phone.start.skipToss"
   | "pad.phone.toss.bat"
   | "pad.phone.toss.bowl"
-  | "pad.phone.unsent.one"
-  | "pad.phone.unsent.other"
   | "pad.playersChanged"
   | "pad.playersChangedByStart"
   | "pad.playersChangedLineup"
