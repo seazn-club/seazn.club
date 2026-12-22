@@ -176,7 +176,7 @@ export const KNOCKOUT_REFUSALS: Record<KnockoutRefusalCode, KnockoutRefusalRow> 
   },
   ENTRANT_LIST_LOCKED: {
     status: 422,
-    en: "This tournament has started — the entrant list is locked. Withdrawing entrants still works.",
+    en: "This division has started — the entrant list is locked. Withdrawing entrants still works.",
     key: "knockout.refusal.ENTRANT_LIST_LOCKED",
   },
   KO_PLATE_TOO_FEW: {

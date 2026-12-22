@@ -3,7 +3,7 @@
 // player search, an enabled "Add entrant" button and Import CSV — seconds
 // after the Start dialog had promised the organiser "Entrant list closes …
 // no one new can be added". Filling it in and pressing Add produced a 422
-// (`This tournament has started — the entrant list is locked`) and nothing
+// (`This division has started — the entrant list is locked`) and nothing
 // else. The product invited the organiser into a failure it already knew about.
 //
 // The form's ABSENCE is the assertion, so every row here states its positive

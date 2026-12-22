@@ -76,7 +76,7 @@ const mod = (key: string): AnySportModule => {
 
 type EntrantKind = "individual" | "pair" | "team";
 const refusal = (code: SwissRefusalCode) => ({ status: SWISS_REFUSALS[code].status, code });
-const LOCKED_SENTENCE = "This tournament has started — the entrant list is locked. Withdrawing entrants still works.";
+const LOCKED_SENTENCE = "This division has started — the entrant list is locked. Withdrawing entrants still works.";
 
 interface Rig {
   sport: Sport;
