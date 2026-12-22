@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { apiJson, TAG, linkPersonToUserBySql, expectNoHorizontalScroll } from "./helpers";
+import { waitForHydration } from "./directory-kit";
 
 // S9/#418 (W7) — the career rollup, driven through the real product.
 //
@@ -137,6 +138,12 @@ async function cardValues(page: Page, sportKey: string): Promise<string[]> {
   return values.map((v) => v.trim());
 }
 
+/** The player home opens on Matches; the career is on its Stats tab. */
+async function openStats(page: Page): Promise<void> {
+  await page.goto("/me");
+  await page.getByTestId("me-tab-stats").click();
+}
+
 test("career rollup: /me sums across competitions, the public card stays scoped to one", async ({
   page,
 }) => {
@@ -145,7 +152,7 @@ test("career rollup: /me sums across competitions, the public card stays scoped 
   // before the fixture below makes it impossible. Kept in this test rather
   // than its own: a sibling test would race, since every test in this file
   // signs in as the same pro user and /me is per-user, not per-test.
-  await page.goto("/me");
+  await openStats(page);
   await expect(page.getByTestId("me-career")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("me-career-empty")).toBeVisible();
 
@@ -257,10 +264,30 @@ test("career rollup: /me sums across competitions, the public card stays scoped 
   const whoami = await apiJson<{ id: string }>(page.request, "/api/users/me");
   expect(whoami.status, "whoami failed — is the storageState session live?").toBe(200);
   await linkPersonToUserBySql(playerId, whoami.data!.id);
-  await page.goto("/me");
+  await openStats(page);
   await expect(page.getByTestId("me-career")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("me-career-empty")).toHaveCount(0);
   expect(await cardValues(page, "football")).toContain("6");
+  // What the 6 is made of folds inside the football card: 2, 1 and 3 goals, and the one conceded in goal.
+  const byDivision = page.getByTestId("me-sport-fold-football");
+  const divisions = page.locator("li", { has: byDivision }).getByTestId("me-sport-divisions");
+  await expect(byDivision).toHaveAttribute("aria-expanded", "false");
+  await expect(divisions).toBeHidden();
+  await waitForHydration(byDivision);
+  await byDivision.click();
+  await expect(byDivision).toHaveAttribute("aria-expanded", "true");
+  await expect(divisions).toBeVisible();
+  await expect(divisions.locator("li"), "the four football divisions").toHaveCount(4);
+  for (const [name, label, value] of [
+    ["Career A", "Goals", "2"],
+    ["Career A2", "Goals", "1"],
+    ["Career B", "Goals", "3"],
+    ["Career K", "Goals conceded", "1"],
+  ] as const) {
+    const row = divisions.locator("li").filter({ has: page.getByText(`${name} ${TAG}`, { exact: true }) });
+    const figure = row.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) });
+    await expect(figure.locator("dd"), `${name}: ${label}`).toHaveText([value]);
+  }
   await expect(page.getByTestId("career-sport-badminton")).toBeVisible();
   // The card states matches ONCE, in its meta line — a folded `matches`
   // metric tile would be a second, differently-counted number under the same
@@ -300,7 +327,11 @@ test("career rollup: /me sums across competitions, the public card stays scoped 
     await expect(publicCareer).toBeVisible();
     await expectNoHorizontalScroll(page);
   }
-  await page.goto("/me");
+  await openStats(page);
+  // With the longest card open, so the divisions inside it are measured too.
+  await waitForHydration(byDivision);
+  await byDivision.click();
+  await expect(divisions).toBeVisible();
   for (const width of [1280, 768, 375, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByTestId("me-career")).toBeVisible();

@@ -116,6 +116,8 @@ test("R115-4: /me and the public card refold an old-version snapshot after the f
 
   await me.setViewportSize({ width: 1280, height: 900 });
   await me.goto("/me");
+  // The tab is in the address, so the reload below comes back to it.
+  await me.getByTestId("me-tab-stats").click();
   const career = me.getByTestId("career-sport-generic");
   await expect(career).toBeVisible({ timeout: 20_000 });
   const meBefore = await readTiles(me, career);

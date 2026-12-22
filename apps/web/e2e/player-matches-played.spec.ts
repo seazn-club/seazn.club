@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { TAG, apiJson, expectNoHorizontalScroll, linkPersonToUserBySql, loginUi } from "./helpers";
+import { waitForHydration } from "./directory-kit";
 import { withDb } from "./rs007-money-kit";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -187,6 +188,7 @@ test("R115-1: /me, the public player card and the console count only matches pla
   await me.goto("/me");
   // A fresh context meets the cookie banner, which would sit over the crops below.
   await me.getByTestId("cookie-accept").click();
+  await me.getByTestId("me-tab-stats").click();
   for (const width of [1280, 768, 320]) {
     await me.setViewportSize({ width, height: 900 });
     await expect(me.getByTestId("me-career")).toBeVisible({ timeout: 20_000 });
@@ -204,9 +206,33 @@ test("R115-1: /me, the public player card and the console count only matches pla
     await expect(gen.getByTestId("career-sport-no-stats"), `/me generic has figures at ${width}`).toHaveCount(0);
     await expect(gen.locator("dl"), `/me generic's tiles at ${width}`).toHaveCount(1);
     await expectNoHorizontalScroll(me);
-    seen.push(`/me@${width}: badminton "${(await bad.locator("p").nth(1).innerText()).trim()}", generic "${(await gen.locator("p").nth(1).innerText()).trim()}" W ${t["wins"]} D ${t["draws"] ?? "-"} L ${t["losses"]}`);
+    seen.push(`/me@${width}: badminton "${(await bad.locator("p").first().innerText()).trim()}", generic "${(await gen.locator("p").first().innerText()).trim()}" W ${t["wins"]} D ${t["draws"] ?? "-"} L ${t["losses"]}`);
     await me.getByTestId("me-career").screenshot({ path: testInfo.outputPath(`me-career-${width}.png`) });
   }
+  // The two badminton divisions are inside their card, each with its own match count: opened, still at 320.
+  const badDivisions = me.getByTestId("me-sport-fold-badminton");
+  await expect(badDivisions).toHaveAttribute("aria-expanded", "false");
+  await waitForHydration(badDivisions);
+  await badDivisions.click();
+  const badList = me.locator("li", { has: badDivisions }).getByTestId("me-sport-divisions");
+  await expect(badList).toBeVisible();
+  for (const name of ["Bad A", "Bad B"]) {
+    const row = badList.locator("li").filter({ has: me.getByText(name, { exact: true }) });
+    await expect(row.locator("dt"), `/me ${name}`).toHaveText(["Matches"]);
+    await expect(row.locator("dd"), `/me ${name}`).toHaveText(["2"]);
+  }
+  await expectNoHorizontalScroll(me);
+  // She entered all three divisions on her own: Teams says so in one row, which opens onto them.
+  await me.getByTestId("me-tab-teams").click();
+  const alone = me.getByTestId("me-teams-self");
+  await expect(alone).toContainText(word(UI_EN, "me.teams.self"));
+  await expect(alone).toContainText("3 divisions");
+  const entries = me.getByTestId("me-club-teams").locator("li");
+  await expect(entries.first()).toBeHidden();
+  await alone.click();
+  await expect(entries).toHaveCount(3);
+  for (const name of ["Bad A", "Bad B", "Gen"]) await expect(entries.getByText(name, { exact: true })).toBeVisible();
+  await expectNoHorizontalScroll(me);
   await playerCtx.close();
 
   // ---- the public player card, anonymous ------------------------------------------------------------------------
@@ -375,6 +401,7 @@ test("ruling 122: the coach is listed with no team match; a bench row follows th
     await linkPersonToUserBySql(id, whoami.data!.id);
     await me.goto("/me");
     await me.getByTestId("cookie-accept").click();
+    await me.getByTestId("me-tab-stats").click();
     for (const width of [1280, 768, 320]) {
       await me.setViewportSize({ width, height: 900 });
       const career = me.getByTestId("me-career");
