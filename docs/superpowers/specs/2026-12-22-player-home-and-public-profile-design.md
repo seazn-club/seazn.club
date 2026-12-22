@@ -1,6 +1,6 @@
 # Player home (`/me`) redesign and public player profile
 
-Status: approved by the owner, 2026-12-22 (builder check done; what it settled is at the end, with one question open).
+Status: approved by the owner, 2026-12-22 (builder check done; what it settled is at the end, simplified at the end).
 Mockups: `~/seazn-artifacts/2026-12-22_player-home-and-public-profile_php01/index.html`
 (local server: `http://127.0.0.1:8765/2026-12-22_player-home-and-public-profile_php01/index.html`).
 Mockups decide layout and behaviour. The build uses the house theme and components.
@@ -176,7 +176,13 @@ These override the text above where they differ.
 10. **Add your photo** on the new-player screen shows only when the player is on a roster, where a photo can be kept.
 11. **Account deletion** keeps the user row, so the profile is deleted explicitly in that transaction.
 
-## Open: owner's decision
+## Simplified (2026-12-22, owner: "don't over complicate")
 
-Players added by an organiser start with "Show my name publicly" off, so they would have no club to include. Should
-the share panel offer to turn it on, knowing it also shows their name on that club's public pages?
+This wins over everything above.
+
+- **One switch per club.** The profile has no club list of its own. A club is on the profile when "Show my name
+  publicly" is on there, and off when it is off. This replaces rules 5 and 6 and settled items 5 and 8's last sentence
+  becomes: every player record in the club must have the name on.
+- The share panel shows that same switch for each club, with one line: "This also shows your name on the club's public
+  pages." Changing it here or in Settings is the same change.
+- Storage is one table: user, address, name, on or off.
