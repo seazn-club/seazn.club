@@ -20,6 +20,10 @@ export const EVENTS = {
   /** The first-run wizard was marked done for the first time (server, `markOnboardingDone`), by finishing it or by
    *  reaching the dashboard. No properties. */
   ONBOARDING_COMPLETED: "onboarding_completed",
+  /** Pilot landing page (/<lang>/pilot/<sport>): a visitor pressed Sign up free. Carries { sport, placement: "hero" | "closing" }. */
+  PILOT_SIGNUP_CLICKED: "pilot_signup_clicked",
+  /** The same page: a visitor followed the affiliate kit link under the hero buttons. Carries { sport }. */
+  PILOT_KIT_CLICKED: "pilot_kit_clicked",
   PRICING_VIEWED: "pricing_viewed",
   BILLING_VIEWED: "billing_viewed",
   CHECKOUT_STARTED: "checkout_started",

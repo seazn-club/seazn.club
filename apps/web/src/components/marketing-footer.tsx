@@ -6,6 +6,7 @@ import { PlayBadge } from "@/components/marketing/play-badge";
 import { PoweredByStripe } from "@/components/powered-by-stripe";
 import { getDictionary, t } from "@/lib/i18n";
 import { toLocale } from "@/lib/i18n-constants";
+import { COMPANY } from "@/lib/company";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import { CONTACT_PATH } from "@/lib/contact";
 import { INSTAGRAM_GLYPH_SRC, INSTAGRAM_URL } from "@/lib/social-links";
@@ -124,6 +125,9 @@ export async function MarketingFooter({ lang = "en" }: { lang?: string }) {
           </div>
           <span className="mk-display tracking-[0.2em]">{t(d, "footer.tagline")}</span>
         </div>
+        <p data-testid="footer-company" className="mt-6 text-balance text-center text-[11px] leading-4 text-[#8d7fc0]">
+          {t(d, "footer.company", COMPANY)}
+        </p>
       </div>
     </footer>
   );

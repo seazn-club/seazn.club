@@ -92,6 +92,12 @@ export async function marketingSuite(): Promise<void> {
   check("marketing: /product/match-day 200", matchDayPage.status === 200);
   check("marketing: /product/match-day has its headline", matchDayHtml.replace(/<[^>]+>/g, "").includes("one screen."));
   check("marketing: /product/match-day demo opens with one court playing and two to call", matchDayHtml.includes('data-court-state="playing"') && matchDayHtml.split('data-act="call"').length - 1 === 2);
+  // The pilot pages the owner links in emails to organisers (spec 2026-12-21-pilot-badminton-landing-design.md): each answers, with the offer in its markup.
+  for (const sport of ["badminton", "cricket", "football", "ice-hockey"]) {
+    const pilot = await fetch(`${BASE}/en/pilot/${sport}`);
+    const pilotHtml = await pilot.text();
+    check(`marketing: /en/pilot/${sport} 200 with the deal`, pilot.status === 200 && pilotHtml.includes('data-testid="pilot-deal"'));
+  }
   // The Android app's band (spec 2026-11-25 §4): on the home page and three product pages, beside the footer's badge, in
   // the server's markup. A page outside the four has the footer's badge alone. `data-testid="` anchors on the markup:
   // the flight payload spells the same attribute with a colon.

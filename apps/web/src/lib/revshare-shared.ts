@@ -14,7 +14,7 @@ export const REVSHARE_PROGRAM_ID = "6ac5012c6a42960a11fbb86b";
 // a page nobody listed (admin, signed-in, credential and club pages) never runs it. revshare-script.test.ts sweeps
 // app/, so a new marketing page that is missing here reds, and so does any other page that would be let in.
 const LANDING_EXACT: ReadonlySet<string> = new Set(["/", "/affiliates", "/affiliates/kit", "/contact", "/live", "/play", "/pricing", "/sports", "/tools", "/for", "/start"]);
-const LANDING_TREE = /^\/(?:(?:blog|help)(?:\/|$)|(?:product|sports|tools|for|compare)\/)/;
+const LANDING_TREE = /^\/(?:(?:blog|help)(?:\/|$)|(?:product|sports|tools|for|compare|pilot)\/)/;
 const LOCALE_ROOT = new RegExp(`^/(?:${LOCALES.join("|")})(?=/|$)`);
 
 export function isAffiliateLandingPath(pathname: string): boolean {

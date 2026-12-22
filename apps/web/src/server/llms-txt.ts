@@ -15,6 +15,7 @@ import { familyDescription, FORMAT_GALLERY_DESCRIPTION, FORMAT_GALLERY_TITLE, HE
 import { SPORT_PAGES, sportKeyOf } from "@/lib/marketing/sport-pages";
 import { COMPARE_SPREADSHEETS_PATH, FOR_INDEX_PATH, ROLE_PAGES, roleKeyOf } from "@/lib/marketing/part4-pages";
 import { TOOL_PAGES, toolKeyOf } from "@/lib/marketing/tool-pages";
+import { livePilotSlugs, pilotBySlug } from "@/lib/pilot";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import { allBlogPosts } from "@/server/blog-content";
 import { allHelpArticles, HELP_SECTIONS, helpSectionLabel, type HelpArticle } from "@/server/help-content";
@@ -49,6 +50,10 @@ function productEntries(): Entry[] {
     ["/en/product/sponsoring", "product.sponsoring.meta.title", "product.sponsoring.meta.description"],
     ["/en/sports", "product.sports.meta.title", "product.sports.meta.description"],
     ["/en/tools", "tool.index.meta.title", "tool.index.meta.description"],
+    ...livePilotSlugs().map((slug): [string, string, string] => {
+      const key = pilotBySlug(slug)!.key;
+      return [`/en/pilot/${slug}`, `pilot.${key}.meta.title`, `pilot.${key}.meta.description`];
+    }),
     [`/en${CONTACT_PATH}`, "contact.meta.title", "contact.meta.description"],
   ];
   const out = pages.map(([path, titleKey, descKey]) => ({ path, title: mkt(titleKey), description: mkt(descKey) }));
