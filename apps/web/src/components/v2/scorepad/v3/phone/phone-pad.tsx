@@ -325,7 +325,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       const picks = context !== null && (
         <ContextStrip spec={{ slots: contextSlots.map((slot) => ({ ...slot, messageReserve: undefined })) }} view={context.pool} personNames={props.personNames} t={t} onSelect={props.onSelect} />
       );
-      return { title: t("persons.tableLabel"), onDismiss: close, body: <PlayersSheet groups={players} picks={picks} close={closeButton(close)} /> };
+      return { title: t("persons.tableLabel"), onDismiss: close, body: <PlayersSheet detail={spec?.board.kind === "innings" ? spec.board : null} groups={players} picks={picks} close={closeButton(close)} /> };
     }
     if (held !== null && props.detail !== null && detailFor === held.id) {
       return { title: t("pad.dock.title"), body: borrowed(props.detail), onDismiss: () => setDetailFor(null) };

@@ -201,9 +201,11 @@ describe("a ball taken back from an over that is finished: the balls after it mo
       ["a super over, after two innings scored ball by ball", ONE_OVER, [START, ...dots(6, H), ...dots(6, A), ...balls(A, [...bat(1), wide, ...bat(2, 0)], SO), VOID(13)], [null, "Over 1: wd 2 ·"]],
       // Twelve balls a side. Summit needs 7 and has them with the second ball of its second over, which is the first once a dot is out.
       ["a match that is over: the over that ended it", TWO_OVERS, [START, ...balls(H, bat(6, 0, 0, 0, 0, 0)), ...by("A-10", dots(6, H)), ...balls(A, bat(1, 0, 1, 1, 1, 1, 0, 2)), VOID(14)], [null, "Over 2: 2"]],
+      // Summit needs 7 off its twelve balls and has 5 after the last of them: that over is full, and there is no third one.
+      ["a match that ends on the last ball of an over", TWO_OVERS, [START, ...balls(H, bat(6, 0, 0, 0, 0, 0)), ...by("A-10", dots(6, H)), ...balls(A, bat(1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0))], [null, "Over 2: · 1 · · 1 ·"]],
     ];
     for (const [name, cfg, specs, said] of CASES) expect.soft(overs(viewOf(cfg, specs)), name).toEqual(said);
-    expect(CASES).toHaveLength(9);
+    expect(CASES).toHaveLength(10);
   });
 });
 

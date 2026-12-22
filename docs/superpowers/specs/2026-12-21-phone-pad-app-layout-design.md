@@ -127,6 +127,16 @@ smaller than this over's; then three boxes.
   innings, once the match is over, scored over by over, or while the score on the screen is not the ledger's (an entry refused or on
   its way), there is no detail at all.
 
+**The same detail at the top of the Players sheet** (owner, 2026-12-22), under its title, on every phone size: in a browser most
+phones are too short for the board to have it (an iPhone 14 page in Safari is about 664 high), and there it is one tap on the score
+or the names away. It is the board's own data and drawing, so all the rules above hold: a part that is not known is left out, and
+with none the sheet starts with the picks. It is 114 high (the over before 52, the boxes 54, a gap of 8) and text only. The picks
+under it are in sight without scrolling from a height of 568. On a sheet, which is as light as the balls are on the board, the balls and the
+boxes have the board's ground instead. A sport whose board gives no detail has the sheet as it was.
+
+**An entry the pad's own fold refuses** while the server has not answered is not in the score, so it is not among this over's balls
+either: they are read from the entries the score was folded from.
+
 **Heights:** run keys, extras, and Out/Undo/More are 80, 54 and 62 with run numbers of 50 from a height of 740; 64, 48 and 56
 with 42 below it; 54, 44 and 48 with 38 at 540 and less. Gaps 8. When height is short, give way in this order: the three boxes
 (shown from 821); the over before (from 759, and not under the keys of 64, where it would come back at 739 after leaving at 758);
@@ -154,7 +164,7 @@ score's colour, extras and Out in the caution colour. Sheets are one step lighte
 - **More:** every other tile and engine action offered now, among them retire, review, close innings, declare, penalty and
   change bowler. *Swap strike* is also there; today it is a pick on the striker chip, not a tile, so it needs its own row.
 - **Players sheet:** both batters and the bowlers used, with figures, who is out, who is yet to bat, and today's picks (striker,
-  non-striker, bowler) with their reasons when blocked. Read from the match state. No reordering of the batting order.
+  non-striker, bowler) with their reasons when blocked, under the match detail. Read from the match state. No reordering of the batting order.
 - **Before the first ball:** toss, with team names, on the whole screen, sent **before** the match starts because the engine
   refuses it afterwards; then the openers; then the first bowler. The toss is new on an ordinary courtside link, where today
   only a quick match asks it; it can be skipped wherever it can be today.

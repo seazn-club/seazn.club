@@ -46,8 +46,8 @@ const BALL_ROWS: readonly PhoneRow[] = [
 ];
 const OVER_ROWS: readonly PhoneRow[] = [row("run", "run", "overSummary"), { height: "action", keys: [{ control: "undo" }, { control: "more" }] }];
 
-/** Every ball that counts, in order. */
-const ballsOf = (view: PadHostView) => resolveVoids(view.events).filter(({ type }) => BALL_EVENT_TYPES.has(type));
+/** Every ball in the score, in order. One the pad's own fold refuses is not, for as long as the server has not answered. */
+const ballsOf = (view: PadHostView) => resolveVoids(view.foldedEvents ?? view.events).filter(({ type }) => BALL_EVENT_TYPES.has(type));
 
 /**
  * The end a wicket in a super over has left empty, and who may walk in there. Only a super over has one: in an innings the fold

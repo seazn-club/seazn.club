@@ -64,6 +64,9 @@ export interface PhoneInningsBoard {
   notice: string | null;
 }
 
+/** The match detail: what a tall screen has under this over's balls, and the Players sheet at its top on every screen. */
+export type PhoneDetail = Pick<PhoneInningsBoard, "previous" | "facts">;
+
 export interface PhoneHalf {
   side: "home" | "away";
   name: string;

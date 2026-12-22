@@ -198,7 +198,8 @@ const START = env(1, "core.start", {});
 const TOTAL = (seq: number, runs: number) => env(seq, "cricket.innings.summary", { runs, wickets: 3, legalBalls: 120 });
 
 let n = 0;
-function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3Props["cfg"]) {
+/** `silent`: a server that takes an entry and does not answer. */
+function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3Props["cfg"], { silent = false } = {}) {
   const sent: { type: string; payload: Record<string, unknown> }[] = [];
   // A server that keeps what it is sent and gives it back, as the pad reads it.
   const ledger = initialEvents.map(({ id, seq, type, payload, recordedAt }) => ({ id, fixture_id: "fx-1", seq, type, payload, recorded_at: recordedAt, recorded_by: null, device_link_id: null as string | null, voids_event_id: null as string | null }));
@@ -207,6 +208,7 @@ function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3P
     if (init?.method === "POST") {
       const { type, payload } = JSON.parse(String(init.body));
       sent.push({ type, payload });
+      if (silent) return new Promise<Response>(() => {});
       const row = { ...ledger[0]!, id: `s-${ledger.length + 1}`, seq: ledger.length + 1, type, payload, device_link_id: "dl-1", voids_event_id: type === "core.void" ? payload.event_id : null };
       ledger.push(row);
       return reply({ event_id: row.id, seq: row.seq, state_summary: null, outcome: null, status: "in_play" });
@@ -570,6 +572,64 @@ describe("the Players sheet", () => {
     expect(propsOf(strip).onSelect).toBe(pad.pad().onSelect);
   });
 
+  /** What the sheet on the screen has above the picks, as text with a bar between its parts. */
+  const top = (pad: ReturnType<typeof mountCricket>) => {
+    const sheet = pad.find(PlayersSheet);
+    expect(sheet, "Players is open").toBeDefined();
+    const drawn = renderToStaticMarkup(sheet!);
+    const picks = drawn.indexOf('<div class="phone-borrowed">');
+    expect(picks, "the picks are under it").toBeGreaterThan(0);
+    return drawn.slice(0, picks).replace(/<[^>]+>/g, "|").split("|").filter(Boolean).join("|");
+  };
+  /** The same figures as the board holds them. */
+  const onTheBoard = (pad: ReturnType<typeof mountCricket>) => {
+    const { previous, facts } = pad.pad().spec!.board as PhoneInningsBoard;
+    return [...(previous === null ? [] : [previous.label, previous.total, ...previous.chips.map(({ text }) => text)]), ...facts.flatMap(({ label, who, value }) => [label, ...(who === undefined ? [] : [who]), value])].join("|");
+  };
+
+  it("starts with the match detail, and it follows a ball, an Undo and a pick while the sheet is open", async () => {
+    const pad = mountCricket();
+    await settle();
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    pad.question()!.tap("data-candidate-id", A(11));
+    press(boardButtons(pad)[0]);
+    expect(top(pad), "before the first ball there is none").toBe("");
+    // Not taps on this phone, whose keys are covered: as if from another device.
+    const bowl = async (id: string) => {
+      pad.pad().onAction(pad.pad().tiles.find((tile) => tile.id === id)!.action);
+      await settle();
+    };
+    await bowl("run1");
+    expect(top(pad)).toBe("Partnership|1 (1)|Last wicket|None|Extras|0");
+    for (const id of ["run4", "run0", "run0", "run0", "run6"]) await bowl(id);
+    // The over is done, so the pad's own question is on top. Players is still there once it is answered.
+    pad.question()!.tap("data-candidate-id", A(10));
+    expect(top(pad)).toBe("Over 1, Away 11|11 runs|1|4|·|·|·|6|Partnership|11 (6)|Last wicket|None|Extras|0");
+    await bowl("run2");
+    expect(top(pad)).toBe("Over 1, Away 11|11 runs|1|4|·|·|·|6|Partnership|13 (7)|Last wicket|None|Extras|0");
+    pad.pad().onUndo!();
+    await settle();
+    pad.question()!.tap("data-candidate-id", A(9));
+    expect(top(pad)).toContain("|Partnership|11 (6)|");
+    const { picks } = propsOf(pad.find(PlayersSheet)!) as unknown as Parameters<typeof PlayersSheet>[0];
+    const swap = pad.pad().spec!.extraActions[0]!.select;
+    (propsOf(picks as ReactElement).onSelect as PhonePadProps["onSelect"])(swap.slotId, swap.personId);
+    expect(top(pad), "a pick changes no figure").toBe(onTheBoard(pad));
+  });
+
+  it("in a super over it has that over's figures, and no stand between a wicket and the next ball", async () => {
+    const six = (seq: number) => env(seq, "cricket.innings.summary", { runs: 6, wickets: 0, legalBalls: 6 });
+    const ball = { over: 0, striker: A(1), nonStriker: A(2), bowler: H(11) };
+    const out = { kind: "bowled", out: A(1), bowlerCredited: true };
+    const pad = mountCricket([START, six(2), six(3), env(4, "cricket.superover.ball", { ...ball, ballInOver: 1, runs: { bat: 4 } }), env(5, "cricket.superover.ball", { ...ball, ballInOver: 2, runs: { bat: 0 }, wicket: out })], tiedWithSuperOver());
+    await settle();
+    pad.question()!.tap("data-candidate-id", A(3));
+    pad.question()?.tap("data-role", "phone-question-confirm");
+    press(boardButtons(pad)[0]);
+    expect(top(pad)).toBe("Last wicket|Away 1|4/1|Extras|0");
+    expect(top(pad)).toBe(onTheBoard(pad));
+  });
+
   it("swap strike from More puts the other batter on strike for the next ball, and records nothing by itself", async () => {
     const pad = mountCricket();
     await settle();
@@ -584,6 +644,32 @@ describe("the Players sheet", () => {
     pad.key("run0");
     await settle();
     expect(pad.sent[1]!.payload).toMatchObject({ striker: H(2), nonStriker: H(1) });
+  });
+});
+
+describe("an entry the pad's own fold refuses, while the server has not answered yet", () => {
+  it("this over keeps every ball it showed, and the refused one is not among them", async () => {
+    // The first ball of the innings and the refused one are the same to the score: a dot. Counting back from the newest ball would
+    // take the one for the other. Seven balls, so that the over before has the first of them.
+    const each = [0, 1, 2, 4, 0, 6, 3];
+    const bowled = each.map((bat, i) => env(i + 2, "cricket.ball", { over: Math.floor(i / 6), ballInOver: (i % 6) + 1, striker: H(1), nonStriker: H(2), bowler: A(i < 6 ? 11 : 10), runs: { bat } }));
+    for (const [count, strip] of [[3, "Over 1: · 1 2"], [7, "Over 2: 3"]] as const) {
+      const pad = mountCricket([START, ...bowled.slice(0, count)], undefined, { silent: true });
+      await settle();
+      const said = () => {
+        const { strip, big } = pad.pad().spec!.board as PhoneInningsBoard;
+        return { strip: `${strip!.label}: ${strip!.chips.map(({ text }) => text).join(" ")}`, big };
+      };
+      const before = said();
+      expect(before.strip, "premise").toBe(strip);
+      // A free hit nobody is owed any more, as when the no-ball was taken back on another device: no fold takes it.
+      const [over, ballInOver, bowler] = count === 3 ? [0, 4, A(11)] : [1, 2, A(10)];
+      pad.pad().onAction({ event: { type: "cricket.ball", payload: { over, ballInOver, striker: H(1), nonStriker: H(2), bowler, runs: { bat: 0 }, freeHit: true } } });
+      await settle();
+      expect(pad.pad().refusal, "premise: the pad refused it, and says so").not.toBeNull();
+      expect(pad.sent, "premise: the server has it, and has not answered").toHaveLength(1);
+      expect(said()).toEqual(before);
+    }
   });
 });
 

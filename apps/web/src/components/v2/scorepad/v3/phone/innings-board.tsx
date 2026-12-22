@@ -15,11 +15,17 @@ const CHIPS_IN_A_ROW = 7;
 /** The least a ball may shrink to in the row it shares with a notice. */
 const CHIP_MIN = 28;
 
+/** What a ball or a box is drawn on. A sheet is as light as the balls are on the board, so there they are cut out of it instead, as
+ *  dark as the board's ground. */
+type Surface = "board" | "sheet";
+const BALL_GROUND: Record<Surface, string> = { board: "bg-phone-raised", sheet: "bg-phone-ground" };
+const BOX_GROUND: Record<Surface, string> = { board: "bg-phone-surface", sheet: "bg-phone-ground" };
+
 const CHIP_CLASS: Record<PhoneChip["tone"], string> = {
-  dot: "bg-phone-raised text-phone-line",
-  run: "bg-phone-raised text-phone-ink",
-  boundary: "bg-phone-raised text-phone-led",
-  extra: "bg-phone-raised text-phone-caution",
+  dot: "text-phone-line",
+  run: "text-phone-ink",
+  boundary: "text-phone-led",
+  extra: "text-phone-caution",
   wicket: "bg-phone-ink text-phone-ground",
 };
 
@@ -66,7 +72,7 @@ const BALL_SIZE = { full: "w-10", row: "h-8 w-9", before: "h-8 w-8" } as const;
 
 /** `row`: with a notice beside it, on a short screen. The notice is first in the wrap, so it is the balls that go when it is a
  *  sentence and needs the row for itself. `before`: of the over before this one. */
-function Balls({ chips, as }: { chips: readonly PhoneChip[]; as: keyof typeof BALL_SIZE }): ReactNode {
+function Balls({ chips, as, on = "board" }: { chips: readonly PhoneChip[]; as: keyof typeof BALL_SIZE; on?: Surface }): ReactNode {
   const cut = chips.length > CHIPS_IN_A_ROW;
   const shown = cut ? chips.slice(1 - CHIPS_IN_A_ROW) : chips;
   const places = shown.length + (cut ? 1 : 0);
@@ -79,7 +85,7 @@ function Balls({ chips, as }: { chips: readonly PhoneChip[]; as: keyof typeof BA
         <span
           key={index}
           data-role={as === "before" ? "phone-ball-before" : "phone-ball"}
-          className={`flex min-w-0 items-center justify-center whitespace-nowrap rounded-sm font-phone font-semibold ${as === "before" ? "text-sm" : "text-[17px]"} ${size} ${CHIP_CLASS[chip.tone]}`}
+          className={`flex min-w-0 items-center justify-center whitespace-nowrap rounded-sm font-phone font-semibold ${as === "before" ? "text-sm" : "text-[17px]"} ${size} ${chip.tone === "wicket" ? "" : `${BALL_GROUND[on]} `}${CHIP_CLASS[chip.tone]}`}
           style={FIGURES}
         >
           {chip.text}
@@ -90,23 +96,23 @@ function Balls({ chips, as }: { chips: readonly PhoneChip[]; as: keyof typeof BA
 }
 
 /** The over before this one, with what it cost. A long name gives way to the runs. */
-function Previous({ label, total, chips }: NonNullable<PhoneInningsBoard["previous"]>): ReactNode {
+export function Previous({ label, total, chips, on = "board" }: NonNullable<PhoneInningsBoard["previous"]> & { on?: Surface }): ReactNode {
   return (
     <div data-role="phone-previous" className="min-w-0 shrink-0">
       <p className="flex h-5 min-w-0 items-start justify-between gap-3 text-[12.5px] leading-4 text-phone-line" style={FIGURES}>
         <span className="min-w-0 truncate">{label}</span>
         <span className="shrink-0">{total}</span>
       </p>
-      <Balls chips={chips} as="before" />
+      <Balls chips={chips} as="before" on={on} />
     </div>
   );
 }
 
-function Facts({ facts }: { facts: readonly PhoneFact[] }): ReactNode {
+export function Facts({ facts, on = "board" }: { facts: readonly PhoneFact[]; on?: Surface }): ReactNode {
   return (
     <dl data-role="phone-facts" className="flex min-w-0 shrink-0 gap-2">
       {facts.map(({ label, who, value, share }) => (
-        <div key={label} data-role="phone-fact" className="h-[54px] min-w-0 rounded-[10px] bg-phone-surface px-2.5 py-2" style={{ flex: `${share} 1 0` }}>
+        <div key={label} data-role="phone-fact" className={`h-[54px] min-w-0 rounded-[10px] px-2.5 py-2 ${BOX_GROUND[on]}`} style={{ flex: `${share} 1 0` }}>
           <dt className="truncate text-[13px] leading-4 text-phone-line">{label}</dt>
           <dd className="flex min-w-0 gap-1.5 font-phone text-lg font-semibold leading-[22px]" style={FIGURES}>
             {who !== undefined && <span className="min-w-0 truncate">{who}</span>}

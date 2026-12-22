@@ -655,6 +655,9 @@ export interface UsePadPipelineResult {
    *  persistent activity feed (timeline.tsx). Same combination `foldedState`
    *  folds, exposed directly rather than re-derived by a caller. */
   events: readonly EventEnvelope[];
+  /** The entries `state` is the fold of: `events`, except while this pad's own fold refuses one of them (`lastRejection`, source
+   *  "fold"). `state` is then the last good fold, and this the list it was made from. */
+  foldedEvents: readonly EventEnvelope[];
   /** S12/#421 — ids of events THIS hook instance is itself responsible for:
    *  submitted via `submit()` this mount, or resumed from this device's own
    *  leftover IndexedDB queue on mount. Survives the pending -> ledger
@@ -1507,27 +1510,30 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // W7a (engine 12.0.0, RB7-T2): the last good fold's kernel FACTS beside its state, so a degraded guess keeps an active Time (and a
   // withdrawal's award) instead of reading a time-called match as live again.
   const lastGoodFactsRef = useRef<FoldedOutcomeFacts<unknown> | undefined>(undefined);
+  // The entries that fold was of (`foldedEvents`).
+  const lastGoodEventsRef = useRef<readonly EventEnvelope[]>([]);
 
   // W2b PF-1, W7a (engine 12.0.0): the fold's kernel facts ride beside the state (`foldedFactsOf`: the withdrawal's award, an active
   // Time), for the headline (`summary` below). A server override is a bare state with its stored outcome: its Time is the stored one
   // (`storedTimeCall`, Task 2 fix round 1 I-3c); no other kernel fact rides beside it. A degraded fold is the last good fold's facts
   // (`lastGoodFactsRef`).
-  const folded = useMemo((): FoldedOutcomeFacts<unknown> => {
+  const { facts: folded, events: foldedEvents } = useMemo((): { facts: FoldedOutcomeFacts<unknown>; events: readonly EventEnvelope[] } => {
     // Only while it is still true: nothing is in flight behind it, and the ledger has not moved past the tip it was decided at.
     if (serverOverride !== undefined && pendingEnvelopes.size === 0 && serverOverride.seq === ledgerTipSeq(ledgerEvents)) {
       const entrants = { home: lineups.home.entrantId, away: lineups.away.entrantId };
       const timeCall = storedTimeCall(sportModule, serverOverride.state, serverOverride.outcome, entrants);
-      return foldedFactsOf({ state: serverOverride.state, settlement: null, timeCall });
+      return { facts: foldedFactsOf({ state: serverOverride.state, settlement: null, timeCall }), events: ledgerEvents };
     }
     const events = [...ledgerEvents, ...pendingEnvelopes.values()];
     try {
       const facts = foldClientFacts(sportModule, cfg, lineups, events);
       lastGoodStateRef.current = facts.state;
       lastGoodFactsRef.current = facts;
+      lastGoodEventsRef.current = events;
       // The fold is sound again, so its earlier refusal was a guess the world has since answered (a read merged the row it was missing,
       // or the tap that poisoned it left): take it down. Only the fold's own - a server's refusal is not this memo's to clear.
       if (lastRejection !== null && lastRejection.source === "fold") setLastRejection(null);
-      return facts;
+      return { facts, events };
     } catch (err) {
       // A violating OPTIMISTIC guess — e.g. this hook's own local knowledge
       // is momentarily stale (the exact S12/#421 class: a foreign event not
@@ -1561,7 +1567,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       ) {
         setLastRejection({ code, message, ...(reason === undefined ? {} : { reason }), source: "fold" });
       }
-      return lastGoodFactsRef.current ?? foldedFactsOf({ state: lastGoodStateRef.current ?? sportModule.init(cfg, lineups), settlement: null, timeCall: null });
+      const facts = lastGoodFactsRef.current ?? foldedFactsOf({ state: lastGoodStateRef.current ?? sportModule.init(cfg, lineups), settlement: null, timeCall: null });
+      return { facts, events: lastGoodEventsRef.current };
     }
   }, [sportModule, cfg, lineups, ledgerEvents, pendingEnvelopes, serverOverride, lastRejection]);
   const foldedState = folded.state;
@@ -2956,6 +2963,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     resyncing,
     submit,
     events,
+    foldedEvents,
     ownEventIds,
     retryDrain: runDrain,
     queueStore: store,

@@ -23,7 +23,7 @@ On a phone, cricket has a pad of its own that fills the screen. A [scoring link]
 - **Match**, at the top, has the **Activity** feed with **Void**, the recording level and the match details.
 - Tap the score or a player for the **Players** list: who is batting, who is out and who is yet to bat.
 - **Change**, beside the bowler, puts somebody else on. Before the first ball of an over you pick again and nothing is recorded. Once the over is under way the pad asks who completes it and why, and records the change. It is not there when nobody else may bowl, in a super over under way, or on a very short screen. **Change bowler** in **More** does the same during an over.
-- A tall screen has room for more under the balls: the over before, with its bowler and its runs, then the **Partnership**, the **Last wicket** and the **Extras** of the innings.
+- The over before, with its bowler and its runs, and the **Partnership**, the **Last wicket** and the **Extras** of the innings are at the top of the **Players** list, on every phone. A tall screen has room for them under the balls as well.
 
 On a tablet, a computer or a phone turned on its side you get the pad described in the rest of this page. The rules and the entries are the same on both.
 

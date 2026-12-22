@@ -2381,6 +2381,7 @@ export function PadHostV3(props: PadHostV3Props) {
       // building an over-dots strip needs the raw stream. The SAME list this
       // component's own ribbon reads (`pipeline.events`), never a second copy.
       events: pipeline.events,
+      foldedEvents: pipeline.foldedEvents,
       lineups: props.lineups,
       // G5: pending context-strip picks not yet reflected by the fold — see
       // types.ts's own doc on PadHostView.contextOverrides and this file's
@@ -2392,7 +2393,7 @@ export function PadHostV3(props: PadHostV3Props) {
       // S2-4 (cricket) review I2: see PadHostView.sheetOpen (types.ts).
       sheetOpen: openSheet !== null && openSheet.kind !== "action",
     }),
-    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, pipeline.events, openSheet, contextOverrides, clockAt],
+    [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, props.lineups, pipeline.events, pipeline.foldedEvents, openSheet, contextOverrides, clockAt],
   );
 
   // `sheets` is resolved BEFORE the tiles so the band filter below can read a

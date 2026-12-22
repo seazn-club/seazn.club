@@ -1639,6 +1639,9 @@ export interface PadHostView {
   readonly personNames: Readonly<Record<string, string>>;
   readonly squads: SquadState;
   readonly events: readonly EventEnvelope[];
+  /** The entries `state` was folded from: `events`, unless the pad's own fold has refused one of them that the server has not answered
+   *  yet. For a skin that draws entries beside the score. Absent in a view built without it, and then they are `events`. */
+  readonly foldedEvents?: readonly EventEnvelope[];
   /** The lineups the ledger was folded against: what an engine helper that reads `events` again needs beside them. Absent in a view
    *  built without them, and then a skin leaves out what it would have read. */
   readonly lineups?: LineupPair;
