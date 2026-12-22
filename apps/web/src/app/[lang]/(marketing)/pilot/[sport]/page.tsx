@@ -8,7 +8,7 @@ import { PilotSignupLink } from "@/components/marketing/pilot/pilot-signup-link"
 import { ProductPage, Questions } from "@/components/marketing/product/parts";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
-import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotMediaSrc, pilotShareImagePath, type PilotMedia } from "@/lib/pilot";
+import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotMediaSrc, pilotShareImagePath, pilotStreamingUntil, type PilotMedia } from "@/lib/pilot";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import { marketingMeta, withShareImage } from "@/lib/seo-meta";
 import { BRAND_NAME } from "@/lib/site-config";
@@ -39,11 +39,6 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   return withShareImage(meta, pilotShareImagePath(lang, sport.slug), title);
 }
 
-/** The offer's last streaming day, written out. English is en-GB: "31 December 2027". UTC, so the day is the same on any server. */
-function streamingUntil(lang: string): string {
-  return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(PILOT_OFFER.streamingUntil));
-}
-
 /**
  * A sport's pilot page (docs/superpowers/specs/2026-12-21-pilot-badminton-landing-design.md, layout A): the page the owner links in his emails
  * to organisers, with one action, Sign up free. Everything but the sport's words and clips is shared, so another sport is data and copy.
@@ -58,7 +53,7 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
   const sport = pilotBySlug(slug);
   if (!hasLocale(lang) || !sport) notFound();
   const d = await getDictionary(lang, "marketing");
-  const vars = { months: PILOT_OFFER.proMonths, until: streamingUntil(lang), count: sport.clips.length };
+  const vars = { months: PILOT_OFFER.proMonths, until: pilotStreamingUntil(lang), count: sport.clips.length };
   const shared = (key: string) => t(d, `pilot.shared.${key}`, vars);
   const own = (key: string) => t(d, `pilot.${sport.key}.${key}`, vars);
 
@@ -72,7 +67,13 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage breadcrumbs={[{ name: BRAND_NAME, path: `/${lang}` }, { name: own("eyebrow"), path: `/${lang}/pilot/${sport.slug}` }]}>
+      <ProductPage
+        breadcrumbs={[
+          { name: BRAND_NAME, path: `/${lang}` },
+          { name: t(d, "pilot.index.eyebrow"), path: `/${lang}/pilot` },
+          { name: own("eyebrow"), path: `/${lang}/pilot/${sport.slug}` },
+        ]}
+      >
         <PilotHero
           eyebrow={own("eyebrow")}
           title={own("h1")}

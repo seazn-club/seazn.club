@@ -59,7 +59,7 @@ describe("CSP for the Turnstile widget", () => {
     for (const mode of ["", "enforce"]) {
       vi.stubEnv("CSP_MODE", mode);
       // /start is not here: it is a marketing path that proxy() rewrites to /<locale>/start WITHOUT a response CSP header (the nonce
-      // rides the request only), so no policy is enforced on it either way (proxy.ts, MARKETING_UNPREFIXED); not this change's to alter.
+      // rides the request only), so no policy is enforced on it either way (proxy.ts, lib/marketing-paths.ts); not this change's to alter.
       for (const path of ["/login", "/live/riverside/summer-league/register", "/live/riverside/summer-league/register/status"]) {
         const csp = headerOf(proxy(new NextRequest(`http://localhost:3000${path}`)));
         const d = directives(csp);

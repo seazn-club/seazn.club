@@ -10,10 +10,13 @@ import { CompetitionFlow } from "@/components/marketing/competition-flow";
 import { TicketStubs } from "@/components/marketing/ticket-stubs";
 import { QuickMatchCta } from "@/components/marketing/quick-match-cta";
 import { HeroEventLink } from "@/components/marketing/hero-event-link";
+import { HomePromoPill } from "@/components/marketing/home-promo-pill";
 import { RecentStrip } from "@/components/quick-match/recent-strip";
 import { viewerCurrency } from "@/lib/viewer-currency";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { activeDiscounts } from "@/lib/discount-read";
+import { homePromoPill } from "@/lib/home-promo";
+import { readHomePromo } from "@/lib/home-promo-settings";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { marketingMeta } from "@/lib/seo-meta";
@@ -74,7 +77,9 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
   //
   // `discounts` (discount switch, spec 2026-12-13): which products are on sale. A read that fails is "no sale", so the finale's
   // ticket falls back to its list price instead of taking the home page down; checkout reads the switch again at the click.
-  const [currency, planMatrix, recentQuickMatches, quickMatchOffer, ui, discounts] = await Promise.all([
+  //
+  // `storedPromo`: the promotion staff write on /admin/settings. A read that fails is no promotion.
+  const [currency, planMatrix, recentQuickMatches, quickMatchOffer, ui, discounts, storedPromo] = await Promise.all([
     // The pass price is quoted in the currency the app quotes: the signed-in visitor's active organisation's, else the visitor's own guess (#21).
     viewerCurrency(user).then((v) => v.currency).catch(() => "usd" as const),
     loadPricingMatrix().catch(() => ({})),
@@ -85,7 +90,9 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
     }),
     getDictionary(lang, "ui"),
     activeDiscounts().catch(() => null),
+    readHomePromo().catch(() => null),
   ]);
+  const promo = homePromoPill(storedPromo, lang, new Date());
   const heroSports = setupSports(quickMatchOffer, ui);
   // Every scene's accessible name, so a swap on the client names the new sport in the page's language.
   const heroSceneLabels = Object.fromEntries(
@@ -111,9 +118,14 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
           <div id="mk-hero-sentinel" aria-hidden className="absolute inset-x-0 top-0 h-[70%]" />
           <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 lg:grid-cols-[1.1fr_0.9fr]">
             <div>
-              <p className="mk-display text-xs font-semibold tracking-[0.22em] text-[var(--mk-lime)]">
-                {t(d, "home.hero.eyebrow")}
-              </p>
+              {/* A running promotion takes the eyebrow's place (option B of the owner's mock, 2026-12-22). */}
+              {promo ? (
+                <HomePromoPill {...promo} />
+              ) : (
+                <p className="mk-display text-xs font-semibold tracking-[0.22em] text-[var(--mk-lime)]">
+                  {t(d, "home.hero.eyebrow")}
+                </p>
+              )}
               <h1 className="mk-display mt-3 max-w-xl text-5xl font-bold leading-[0.95] sm:text-7xl">
                 {t(d, "home.hero.title")}
               </h1>

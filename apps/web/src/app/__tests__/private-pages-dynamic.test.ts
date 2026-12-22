@@ -14,7 +14,7 @@ import { dirname, join, relative } from "node:path";
 // segments under it), and a per-request read on every page. The authority is the header itself, probed against a
 // production build by e2e/quick-match-private-cache.spec.ts; this file catches the intent before a build does.
 //
-// `/` has no file of its own: proxy.ts rewrites it to `/<locale>` (MARKETING_UNPREFIXED), i.e. the [lang] home below.
+// `/` has no file of its own: proxy.ts rewrites it to `/<locale>` (lib/marketing-paths.ts), i.e. the [lang] home below.
 const APP = join(process.cwd(), "src/app");
 const SRC = join(process.cwd(), "src");
 

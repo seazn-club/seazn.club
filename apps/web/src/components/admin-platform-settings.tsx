@@ -59,7 +59,7 @@ export function AdminPlatformSettings({
   }
 
   return (
-    <div className="rounded-lg bg-slate-800 p-4 space-y-3 max-w-xl">
+    <div className="rounded-lg bg-slate-800 p-4 space-y-3 max-w-xl" data-testid="admin-platform-fee">
       <div>
         <h2 className="text-sm font-semibold text-white">Entry-fee platform cut</h2>
         <p className="mt-1 text-xs text-slate-400">
