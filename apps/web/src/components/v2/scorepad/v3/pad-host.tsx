@@ -3350,7 +3350,7 @@ export function PadHostV3(props: PadHostV3Props) {
       onCancel={() => setOpenSwapId(null)}
     />
   );
-  const guidedBody = openSpec !== null && (
+  const guidedBody = (onStep?: () => void) => openSpec !== null && (
     <GuidedSheet
       spec={openSpec}
       views={{ home: sidePool("home", squads), away: sidePool("away", squads) }}
@@ -3362,6 +3362,7 @@ export function PadHostV3(props: PadHostV3Props) {
       }}
       onCancel={() => setOpenSheet(null)}
       confirmExtra={(payload) => dqConsequenceOf(payload.by)}
+      onStep={onStep}
     />
   );
   const moreList = (
@@ -3462,7 +3463,7 @@ export function PadHostV3(props: PadHostV3Props) {
           swap={swapBody || null}
           onCloseSwap={() => setOpenSwapId(null)}
           openSheet={openSheet}
-          guided={guidedBody || null}
+          guided={openSpec === null ? null : guidedBody}
           onCloseSheet={() => setOpenSheet(null)}
           moreActions={moreActionsList}
           moreList={moreList}
@@ -3731,7 +3732,7 @@ export function PadHostV3(props: PadHostV3Props) {
 
       {endingPrompt === null && openSheet && (
         <div data-role="v3-sheet">
-          {guidedBody || (
+          {guidedBody() || (
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center justify-between gap-2 px-4 pt-3">
                 <p className="mk-eyebrow text-slate-600">{t("pad.host.moreTitle")}</p>

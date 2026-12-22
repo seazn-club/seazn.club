@@ -3,7 +3,7 @@
 // The phone pad: the skin's board, the last-tap line, the keys, and one sheet at a time over them. The host (pad-host.tsx) owns
 // every value and every handler here; this file only decides where they go. What a key does is its tile's business (`placeKeys`),
 // and nothing here asks which sport it is.
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { padLabel, type MsgFn } from "@/lib/scoring-vocab";
 import type { PadActionView } from "../../view-model";
 import { ContextStrip, isStatic, type PoolView, type TFn } from "../context-strip";
@@ -18,6 +18,7 @@ import { PhoneShell, type PhoneHostProps } from "./phone-shell";
 import { placeKeys, type PlacedKey } from "./place-keys";
 import { PlayersSheet } from "./players-sheet";
 import { QuestionSheet } from "./question-sheet";
+import { TapGuard } from "./tap-guard";
 import type { PhoneBoardSpec, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
 
 /** A sheet the host has already built, with the name it is announced by. */
@@ -57,8 +58,8 @@ export interface PhonePadProps {
   swap: ReactNode | null;
   onCloseSwap: () => void;
   openSheet: OpenSheetRef | null;
-  /** The open guided sheet. `null` while `openSheet` is set means it is More. */
-  guided: ReactNode | null;
+  /** The open guided sheet, which calls `onStep` when it goes to another step. `null` while `openSheet` is set means it is More. */
+  guided: ((onStep: () => void) => ReactNode) | null;
   onCloseSheet: () => void;
   moreActions: readonly PadActionView[];
   moreList: ReactNode;
@@ -140,30 +141,17 @@ function SyncState({ label, attention }: PhonePadProps["sync"]): ReactNode {
   );
 }
 
-/** How long a tap can still be the second of a quick double. */
-const DOUBLE_TAP_MS = 300;
-
-/**
- * Takes the taps for a moment after a sheet opens, changes or closes. The second tap of a quick double lands where the first one
- * did, and by then that is a name under a key, or a key under a name: it would answer a question or record a ball nobody meant.
- */
-function TapGuard(): ReactNode {
-  const [up, setUp] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setUp(false), DOUBLE_TAP_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return up ? <div aria-hidden data-role="phone-tap-guard" className="absolute inset-0 z-20" /> : null;
-}
-
 export function PhonePad(props: PhonePadProps): ReactNode {
   const { spec, t, held, moreActions, context } = props;
   const [menuOpen, setMenuOpen] = useState(false);
   const [playersOpen, setPlayersOpen] = useState(false);
   /** The held tap whose detail is open. Never set by a tap on a key: only *Add detail*, or a row reopened from the activity. */
   const [detailFor, setDetailFor] = useState<string | null>(null);
+  /** Counts the steps of guided sheets. Every step is under the same title, so the title cannot tell the guard of a new one. */
+  const [steps, setSteps] = useState(0);
 
-  const placed = placeKeys(spec?.rows ?? [], tilesForPhase(props.tiles, props.phase));
+  const tiles = props.tiles.map((tile) => (spec?.waiting?.includes(tile.id) === true ? { ...tile, disabled: true } : tile));
+  const placed = placeKeys(spec?.rows ?? [], tilesForPhase(tiles, props.phase));
   const rows = placed.rows.filter((row) => row.keys.length > 0);
   const hasControl = (control: "undo" | "more") => rows.some((row) => row.keys.some((key) => key.kind === "control" && key.control === control));
   const extraActions = spec?.extraActions ?? [];
@@ -175,11 +163,17 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const fitted = spec?.board.kind === "innings";
   const players = spec?.players ?? null;
 
+  // A slot the skin's board narrows offers those people only, in the question and in the Players sheet alike.
+  const contextSlots = (context?.spec.slots ?? []).map((slot) => {
+    const candidates = spec?.candidates?.[slot.id];
+    return candidates === undefined ? slot : { ...slot, candidates: [...candidates] };
+  });
+
   /** The question the skin asks, with the slots it is answered through. A tap still held here can take its detail first. */
   const asked = ((): { question: PhoneQuestion; slots: readonly ContextSlot[]; pool: PoolView } | null => {
     const question = spec?.question ?? null;
     if (question === null || context === null || (held !== null && props.detail !== null)) return null;
-    const slots = question.slots.flatMap((id) => context.spec.slots.filter((slot) => slot.id === id && !isStatic(slot)));
+    const slots = question.slots.flatMap((id) => contextSlots.filter((slot) => slot.id === id && !isStatic(slot)));
     return slots.length > 0 && slots.length === question.slots.length ? { question, slots, pool: context.pool } : null;
   })();
 
@@ -281,7 +275,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     if (props.swap !== null) return { title: openedBy(props), body: props.swap, onDismiss: props.onCloseSwap };
     if (props.openSheet !== null) {
       return props.guided !== null
-        ? { title: openedBy({ ...props, openSwapId: null }), body: props.guided, onDismiss: props.onCloseSheet }
+        ? { title: openedBy({ ...props, openSwapId: null }), body: props.guided(() => setSteps((count) => count + 1)), onDismiss: props.onCloseSheet }
         : { title: t("pad.host.moreTitle"), body: more(), onDismiss: props.onCloseSheet };
     }
     if (asked !== null) {
@@ -297,7 +291,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       const close = () => setPlayersOpen(false);
       // The strip keeps room for lines that may come, so the keys under it never move. Nothing is under it here.
       const picks = context !== null && (
-        <ContextStrip spec={{ slots: context.spec.slots.map((slot) => ({ ...slot, messageReserve: undefined })) }} view={context.pool} personNames={props.personNames} t={t} onSelect={props.onSelect} />
+        <ContextStrip spec={{ slots: contextSlots.map((slot) => ({ ...slot, messageReserve: undefined })) }} view={context.pool} personNames={props.personNames} t={t} onSelect={props.onSelect} />
       );
       return { title: t("persons.tableLabel"), onDismiss: close, body: <PlayersSheet groups={players} picks={picks} close={closeButton(close)} /> };
     }
@@ -417,7 +411,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           {sheet.body}
         </PhoneSheet>
       )}
-      <TapGuard key={sheet?.title ?? ""} />
+      <TapGuard key={`${steps} ${sheet?.title ?? ""}`} />
     </PhoneShell>
   );
 }

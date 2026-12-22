@@ -111,10 +111,64 @@ describe("the question", () => {
     expect(question(view)).toMatchObject({ slots: OPENERS, preselect: { striker: "A-2", nonStriker: "A-4" } });
   });
 
-  it("a wicket in a super over asks nothing: the next in the order is on the board, and the Players sheet can change him", () => {
-    const view = viewOf(ONE_OVER, [...TIED, ballSeq()(SO, { ...A, ...bowled("A-1") })]);
-    expect(question(view)).toBeNull();
-    expect(board(view).people.map(({ id }) => id)).toEqual(["A-3", "A-2", "H-11"]);
+  describe("after a wicket in a super over, whose fold leaves that end empty", () => {
+    const walksIn = (out: string, incoming?: string) => ({ wicket: { kind: "bowled", out, bowlerCredited: true, ...(incoming === undefined ? {} : { incoming }) } });
+
+    it("asks who walks in, with the wicket's own answer marked and nobody put in until it is confirmed", () => {
+      const view = viewOf(ONE_OVER, [...TIED, ballSeq()(SO, { ...A, ...walksIn("A-1", "A-7") })]);
+      expect(question(view)).toMatchObject({ slots: ["striker"], preselect: { striker: "A-7" }, title: "Who walks in?" });
+      // He is first, so the mark is in sight on the shortest screen.
+      expect(spec(view).candidates).toEqual({ striker: ["A-7", "A-3", "A-4", "A-5", "A-6", "A-8", "A-9", "A-10", "A-11"] });
+      expect(board(view).people.map(({ id }) => id), "the next in the order is not in by himself").toEqual(["A-2", "H-11"]);
+      const answered = picking(view, { striker: "A-7" });
+      expect(question(answered)).toBeNull();
+      expect(board(answered).people.map(({ id }) => id)).toEqual(["A-7", "A-2", "H-11"]);
+    });
+
+    it("marks nobody when the wicket named nobody, and asks at the end that is empty", () => {
+      const runOut = { wicket: { kind: "runout", out: "A-2", bowlerCredited: false } };
+      expect(question(viewOf(ONE_OVER, [...TIED, ballSeq()(SO, { ...A, ...runOut })]))).toMatchObject({ slots: ["nonStriker"], preselect: {} });
+    });
+
+    it("in a second super over nobody out in the first is offered or marked: the engine refuses him", () => {
+      const first = ballSeq();
+      const last = ballSeq();
+      const specs = [
+        ...TIED,
+        first(SO, { ...A, ...walksIn("A-1") }),
+        first(SO, { ...A, striker: "A-3", ...walksIn("A-3") }),
+        ...dots(6, H, SO),
+        ...dots(6, { ...H, bowler: "A-5" }, SO),
+        last(SO, { striker: "A-2", nonStriker: "A-4", bowler: "H-10", ...walksIn("A-2", "A-1") }),
+      ];
+      const next = (striker: string) => () => viewOf(ONE_OVER, [...specs, last(SO, { striker, nonStriker: "A-4", bowler: "H-10" })]);
+      const view = viewOf(ONE_OVER, specs);
+      expect(question(view)).toMatchObject({ slots: ["striker"], preselect: {} });
+      const offered = spec(view).candidates!.striker!;
+      expect(offered).toEqual(["A-5", "A-6", "A-7", "A-8", "A-9", "A-10", "A-11"]);
+      for (const out of ["A-1", "A-2", "A-3"]) expect(next(out), out).toThrow(/already dismissed/);
+      expect(next(offered[0]!)).not.toThrow();
+      expect(question(picking(view, { striker: "A-1" })), "one who may not bat is no answer").not.toBeNull();
+    });
+
+    it("the wicket that ends the innings asks nobody in: the other side opens, or the match is decided", () => {
+      const ball = ballSeq();
+      const ended = [...TIED, ball(SO, { ...A, bat: 1 }), ball(SO, { ...A, striker: "A-2", nonStriker: "A-1", ...walksIn("A-2", "A-3") }), ball(SO, { ...A, striker: "A-3", nonStriker: "A-1", ...walksIn("A-3") })];
+      expect(question(viewOf(ONE_OVER, ended))).toMatchObject({ slots: OPENERS, preselect: { striker: "H-1", nonStriker: "H-2" } });
+      const chase = ballSeq();
+      const lost = viewOf(ONE_OVER, [...ended, chase(SO, { ...H, ...walksIn("H-1", "H-3") }), chase(SO, { ...H, striker: "H-3", ...walksIn("H-3") })]);
+      expect(question(lost)).toBeNull();
+      expect(spec(lost).result).toContain("Summit won");
+    });
+  });
+
+  it("a question is another one when the other side bats: a follow-on enforced while it is up", () => {
+    const twoEach = cricket.configSchema.parse({ ballsPerInnings: null, inningsPerSide: 2, maxOversPerBowler: undefined, superOver: false, minOversForResult: 0, followOn: { enabled: true, lead: 200 } });
+    const allOut = (runs: number): CricketEventSpec => ["cricket.innings.summary", { runs, wickets: 10, legalBalls: 300 }];
+    const before = question(viewOf(twoEach, [START, allOut(400), allOut(50)]))!;
+    const after = question(viewOf(twoEach, [START, allOut(400), allOut(50), ["cricket.followon"]]))!;
+    expect([before.preselect.striker, after.preselect.striker]).toEqual(["H-1", "A-1"]);
+    expect(after.id).not.toBe(before.id);
   });
 
   it("scored over by over, there is nobody to ask for", () => {

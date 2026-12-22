@@ -21,6 +21,7 @@ import { ownEntriesKey } from "../own-entries";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
 import { PhoneSheet } from "../phone-sheet";
 import { PhoneShell, type PhoneHostProps } from "../phone-shell";
+import { TapGuard } from "../tap-guard";
 import type { PhoneBoardSpec } from "../types";
 
 let mode: "unknown" | "phone" | "wide" = "phone";
@@ -325,6 +326,31 @@ describe("sheets", () => {
     expect(one.html()).toContain("Question body");
     expect(one.props(PhoneSheet).onDismiss).toBeNull();
     expect(allDisabled(one.html())).toBe(true);
+  });
+});
+
+describe("the guard against the second tap of a double", () => {
+  it("covers the pad right after a sheet opens and right after it closes, and is gone after 300 ms", () => {
+    const pad = mountPad(mountHost().pad());
+    const guard = () => pad.island.tree().find((e) => e.type === TapGuard)!.key;
+    const keys = [guard()];
+    (pad.props(PhoneShell).onMenu as () => void)();
+    keys.push(guard());
+    (pad.props(PhoneSheet).onDismiss as () => void)();
+    keys.push(guard());
+    expect(keys[1], "a new guard when the sheet opens").not.toBe(keys[0]);
+    expect(keys[2], "and another when it closes").not.toBe(keys[1]);
+
+    vi.useFakeTimers();
+    undo.push(() => vi.useRealTimers());
+    const fresh = renderIsland(TapGuard, {});
+    undo.push(() => fresh.unmount());
+    const up = () => fresh.tree().some((e) => propsOf(e)["data-role"] === "phone-tap-guard");
+    expect(up()).toBe(true);
+    vi.advanceTimersByTime(299);
+    expect(up()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(up()).toBe(false);
   });
 });
 

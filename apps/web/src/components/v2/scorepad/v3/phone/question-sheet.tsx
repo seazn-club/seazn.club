@@ -1,8 +1,8 @@
 "use client";
 
-// A question the pad asks by itself (`PhoneQuestion`), answered through the skin's own context slots. One slot: a tap on a name is
-// the answer. Several: the picks are marked, and nothing is sent until the scorer confirms them. A name that may not be picked
-// stays in the list with the reason. The pad's own Undo is covered while this is open, so the same Undo is on it.
+// A question the pad asks by itself (`PhoneQuestion`), answered through the skin's own context slots. One slot with nobody marked: a tap
+// on a name is the answer. Otherwise the picks are marked, and nothing is sent until the scorer confirms them. A name that may not
+// be picked stays in the list with the reason. The pad's own Undo is covered while this is open, so the same Undo is on it.
 import { useRef, useState, type ReactNode } from "react";
 import { resolvePool, type PoolView, type TFn } from "../context-strip";
 import type { ContextSlot } from "../types";
@@ -32,12 +32,19 @@ export function QuestionSheet({
   onSelect: (slotId: string, personId: string) => void;
   onUndo: (() => void) | null;
 }): ReactNode {
-  const [picks, setPicks] = useState<Readonly<Record<string, string>>>(() =>
-    Object.fromEntries(slots.flatMap(({ id, blocked }) => (question.preselect[id] === undefined || blocked?.[question.preselect[id]] !== undefined ? [] : [[id, question.preselect[id]]]))),
+  const [marked, setMarked] = useState(question.preselect);
+  // Who may be picked can change while this is open (another device). A mark on somebody who no longer may be is no pick.
+  const offered = (slot: ContextSlot) => slot.candidates ?? resolvePool(slot, pool);
+  const picks: Readonly<Record<string, string>> = Object.fromEntries(
+    slots.flatMap((slot) => {
+      const id = marked[slot.id];
+      return id !== undefined && offered(slot).includes(id) && slot.blocked?.[id] === undefined ? [[slot.id, id]] : [];
+    }),
   );
   const [activeId, setActiveId] = useState(slots[0]?.id);
   const active = slots.find(({ id }) => id === activeId);
   const several = slots.length > 1;
+  const confirms = several || Object.keys(question.preselect).length > 0;
   const nameOf = (id: string) => personNames[id] ?? t("eventCopy.unknownPerson");
 
   // The sheet is gone once the pad has the answer. A second tap of a quick double can still come first, with the same answer.
@@ -50,7 +57,7 @@ export function QuestionSheet({
   };
   const pick = (personId: string) => {
     if (active === undefined) return;
-    if (!several) return answer({ [active.id]: personId });
+    if (!confirms) return answer({ [active.id]: personId });
     // Nobody is in two places: a name taken from another slot trades with the one it replaces.
     const from = slots.find(({ id }) => picks[id] === personId)?.id;
     const next: Record<string, string> = { ...picks };
@@ -58,7 +65,7 @@ export function QuestionSheet({
     if (from !== undefined && replaced !== undefined) next[from] = replaced;
     else if (from !== undefined) delete next[from];
     next[active.id] = personId;
-    setPicks(next);
+    setMarked(next);
   };
 
   return (
@@ -87,7 +94,7 @@ export function QuestionSheet({
       </div>
       {active !== undefined && (
         <ul className="flex flex-col gap-2 px-4">
-          {(active.candidates ?? resolvePool(active, pool)).map((id) => {
+          {offered(active).map((id) => {
             const reason = active.blocked?.[id];
             const place = slots.find((slot) => picks[slot.id] === id);
             const here = place?.id === active.id;
@@ -97,7 +104,7 @@ export function QuestionSheet({
                 <button
                   type="button"
                   data-candidate-id={id}
-                  {...(several ? { "aria-pressed": here } : {})}
+                  {...(confirms ? { "aria-pressed": here } : {})}
                   disabled={reason !== undefined}
                   onClick={reason !== undefined ? undefined : () => pick(id)}
                   className={`flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-xl border-2 px-4 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-500 ${here ? "border-violet-600 bg-violet-50 text-violet-900" : "border-slate-200 bg-white text-slate-900 active:bg-slate-100"} ${FOCUS_CLASS}`}
@@ -116,7 +123,7 @@ export function QuestionSheet({
         <button type="button" data-role="phone-question-undo" disabled={onUndo === null} onClick={onUndo ?? undefined} className={`${FOOT_BUTTON_CLASS} flex-1 border-slate-300 bg-slate-100 text-slate-700 active:bg-slate-200`}>
           {t("history.undo")}
         </button>
-        {several && (
+        {confirms && (
           <button
             type="button"
             data-role="phone-question-confirm"

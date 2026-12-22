@@ -15,8 +15,10 @@ import type { QueueStore } from "../../../queue-store";
 import { lineupPairFrom, personNamesFrom } from "../../../registry";
 import { deviceLinkTransport } from "../../../transport";
 import { ContextStrip } from "../../context-strip";
+import { GuidedSheet } from "../../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../../pad-host";
 import { resolvePad } from "../../registry";
+import { tiedWithSuperOver } from "../../__tests__/_cricket-fold";
 import type { ContextSlot, TileSpec } from "../../types";
 import { InningsBoard } from "../innings-board";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
@@ -24,6 +26,7 @@ import { PhoneSheet } from "../phone-sheet";
 import { PhoneShell } from "../phone-shell";
 import { PlayersSheet } from "../players-sheet";
 import { QuestionSheet } from "../question-sheet";
+import { TapGuard } from "../tap-guard";
 
 vi.mock("../use-phone-pad", () => ({ usePhonePad: () => "phone" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -82,7 +85,8 @@ function mountQuestion(slots: ContextSlot[], preselect: Record<string, string> =
   undo.push(() => island.unmount());
   const row = (id: string) => by(island.tree(), "data-candidate-id", id);
   const control = (role: string) => by(island.tree(), "data-role", role);
-  return { island, picked, row, control, html: () => renderToStaticMarkup(island.tree()[0]!) };
+  const update = (next: ContextSlot[]) => island.rerender({ ...props, slots: next });
+  return { island, picked, row, control, update, html: () => renderToStaticMarkup(island.tree()[0]!) };
 }
 
 describe("the question sheet", () => {
@@ -122,6 +126,27 @@ describe("the question sheet", () => {
     expect(sheet.picked).toEqual([["striker", "c"], ["nonStriker", "b"]]);
   });
 
+  it("one slot with a name marked: that is confirmed too, and another tap only moves the mark", () => {
+    const sheet = mountQuestion([slot("striker")], { striker: "b" });
+    expect(propsOf(sheet.row("b")!)["aria-pressed"]).toBe(true);
+    press(sheet.row("c"));
+    expect(sheet.picked).toEqual([]);
+    press(sheet.control("phone-question-confirm"));
+    expect(sheet.picked).toEqual([["striker", "c"]]);
+  });
+
+  it("a pick that stops being offered, or is blocked, while the question is open is dropped: Confirm waits for a new one", () => {
+    const sheet = mountQuestion([slot("striker"), slot("nonStriker")], { striker: "a", nonStriker: "b" });
+    for (const over of [{ candidates: ["b", "c"] }, { blocked: { a: "Cannot play" } }] satisfies Partial<ContextSlot>[]) {
+      sheet.update([slot("striker", over), slot("nonStriker")]);
+      expect(propsOf(sheet.control("phone-question-confirm")!).disabled).toBe(true);
+      expect(sheet.html()).not.toMatch(/Ada<\/span><span[^>]*>Striker/);
+    }
+    press(sheet.row("c"));
+    press(sheet.control("phone-question-confirm"));
+    expect(sheet.picked).toEqual([["striker", "c"], ["nonStriker", "b"]]);
+  });
+
   it("Undo is on it, and is disabled when there is nothing of this scorer's to take back", () => {
     const back = vi.fn();
     press(mountQuestion([slot("bowler")], {}, back).control("phone-question-undo"));
@@ -149,7 +174,7 @@ const START = env(1, "core.start", {});
 const TOTAL = (seq: number, runs: number) => env(seq, "cricket.innings.summary", { runs, wickets: 3, legalBalls: 120 });
 
 let n = 0;
-function mountCricket(initialEvents: EventEnvelope[] = [START]) {
+function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3Props["cfg"]) {
   const sent: { type: string; payload: Record<string, unknown> }[] = [];
   // A server that keeps what it is sent and gives it back, as the pad reads it.
   const ledger = initialEvents.map(({ id, seq, type, payload, recordedAt }) => ({ id, fixture_id: "fx-1", seq, type, payload, recorded_at: recordedAt, recorded_by: null, device_link_id: null as string | null, voids_event_id: null as string | null }));
@@ -169,7 +194,7 @@ function mountCricket(initialEvents: EventEnvelope[] = [START]) {
   const sport = resolveModuleClient("cricket", MODULE.version);
   const props: PadHostV3Props = {
     module: sport,
-    cfg: sport.configSchema.parse({}),
+    cfg: cfg ?? sport.configSchema.parse({}),
     stageKind: null,
     canOrganise: false,
     entrantNames: { home: "Riverside", away: "Summit" },
@@ -203,7 +228,16 @@ function mountCricket(initialEvents: EventEnvelope[] = [START]) {
     return { title: (propsOf(el).question as { title: string }).title, row: (id: string) => by(own.tree(), "data-candidate-id", id), tap: (attr: string, value: string) => press(by(own.tree(), attr, value)) };
   };
   const key = (id: string) => press(by(tree(), "data-key", id));
-  return { sent, pad, tree, find, question, key, html: () => (tree(), renderToStaticMarkup(createElement(PhonePad, pad()))) };
+  /** Answers the open guided sheet step by step: each answer is a choice's or a person's id. `seen` runs after each. */
+  const guided = (answers: readonly string[], seen: () => void = () => {}) => {
+    const own = renderIsland(GuidedSheet as (p: never) => ReactNode, propsOf(find(GuidedSheet)!) as never);
+    undo.push(() => own.unmount());
+    for (const answer of answers) {
+      press(by(own.tree(), "data-choice-option-id", answer) ?? by(own.tree(), "data-candidate-id", answer));
+      seen();
+    }
+  };
+  return { sent, pad, tree, find, question, key, guided, html: () => (tree(), renderToStaticMarkup(createElement(PhonePad, pad()))) };
 }
 
 describe("cricket's questions through the real pad", () => {
@@ -274,9 +308,103 @@ describe("cricket's questions through the real pad", () => {
     const content = { title: "First", body: null };
     expect(title({ ending: { ...content, answerable: true } })).toBe("First");
     expect(title({ choice: content })).toBe("First");
-    expect(title({ openSheet: { kind: "guided", key: "wicket" }, guided: "Wicket" })).toBe(en("pad.cricket.action.wicket"));
+    expect(title({ openSheet: { kind: "guided", key: "wicket" }, guided: () => "Wicket" })).toBe(en("pad.cricket.action.wicket"));
     expect(title({ held: { id: "h" }, detail: "Dock" })).toBeNull();
     expect(title({})).toBe("Innings 1: who opens for Riverside?");
+  });
+});
+
+describe("a wicket in a super over through the real pad", () => {
+  /** Both sides made six in their one over. Summit, who batted second, bat first in the super over, and Home 11 bowls it. */
+  async function superOver() {
+    const six = (seq: number) => env(seq, "cricket.innings.summary", { runs: 6, wickets: 0, legalBalls: 6 });
+    const pad = mountCricket([START, six(2), six(3)], tiedWithSuperOver());
+    await settle();
+    expect(pad.question()!.title).toBe("Super over: who opens for Summit?");
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    pad.question()!.tap("data-candidate-id", H(11));
+    return pad;
+  }
+  const wicket = async (pad: Awaited<ReturnType<typeof superOver>>, ...answers: string[]) => {
+    pad.key("wicket");
+    pad.guided(answers);
+    await settle();
+  };
+
+  it("the batter the wicket named faces the next ball, though he is not next in the order", async () => {
+    const pad = await superOver();
+    await wicket(pad, "bowled", A(7));
+    expect(pad.sent.at(-1)!.payload).toMatchObject({ striker: A(1), wicket: { out: A(1), incoming: A(7) } });
+    expect(pad.question()!.title).toBe("Who walks in?");
+    expect(propsOf(pad.question()!.row(A(7))!)["aria-pressed"], "his answer is marked").toBe(true);
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    expect(pad.question()).toBeNull();
+    pad.key("run0");
+    await settle();
+    expect(pad.sent).toHaveLength(2);
+    expect(pad.sent[1]).toMatchObject({ type: "cricket.superover.ball", payload: { striker: A(7), nonStriker: A(2) } });
+    expect(pad.pad().refusal).toBeNull();
+  });
+
+  it("Undo of that wicket puts the batter back with no question, and the next wicket marks its own answer", async () => {
+    const pad = await superOver();
+    await wicket(pad, "bowled", A(7));
+    pad.question()!.tap("data-role", "phone-question-undo");
+    await settle();
+    expect(pad.sent.map(({ type }) => type)).toEqual(["cricket.superover.ball", "core.void"]);
+    // The openers and the bowler were forgotten with the first ball of the innings.
+    expect(pad.question()!.title).toBe("Super over: who opens for Summit?");
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    pad.question()!.tap("data-candidate-id", H(11));
+    pad.key("run0");
+    await settle();
+    await wicket(pad, "bowled", A(5));
+    expect(propsOf(pad.question()!.row(A(5))!)["aria-pressed"]).toBe(true);
+    expect(propsOf(pad.question()!.row(A(7))!)["aria-pressed"]).toBe(false);
+    pad.question()!.tap("data-role", "phone-question-undo");
+    await settle();
+    expect(pad.question(), "one ball bowled and the opener still in").toBeNull();
+    pad.key("run1");
+    await settle();
+    expect(pad.sent.at(-1)!.payload).toMatchObject({ striker: A(1), nonStriker: A(2), ballInOver: 2 });
+  });
+
+  it("More, reached over the question, records no ball either: nobody has said who faces it", async () => {
+    const pad = await superOver();
+    await wicket(pad, "bowled", A(7));
+    const openMore = () => {
+      (propsOf(pad.find(PhoneShell)!).onMenu as () => void)();
+      // The key under the sheet is off; the menu has a row of its own.
+      press(pad.tree().find((e) => propsOf(e)["data-key"] === "more" && propsOf(e).disabled !== true));
+    };
+    const row = (id: string) => propsOf(by(pad.tree(), "data-more", id)!).disabled;
+    openMore();
+    const ballTiles = pad.pad().tiles.filter(({ id, action }) => "event" in action && action.event.type === "cricket.superover.ball" && by(pad.tree(), "data-more", id) !== undefined).map(({ id }) => id);
+    expect(ballTiles.length, "tiles in More that record a ball").toBeGreaterThan(0);
+    for (const id of ballTiles) expect(row(id), id).toBe(true);
+    pad.pad().onCloseSheet();
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    pad.key("more");
+    for (const id of ballTiles) expect(row(id), `${id} once he is confirmed`).toBe(false);
+  });
+
+  it("the second wicket ends the innings: nobody walks in, the other side opens", async () => {
+    const pad = await superOver();
+    await wicket(pad, "bowled", A(7));
+    pad.question()!.tap("data-role", "phone-question-confirm");
+    await wicket(pad, "bowled");
+    expect(pad.sent.at(-1)!.payload).toMatchObject({ striker: A(7), wicket: { out: A(7) } });
+    expect(pad.question()!.title).toBe("Super over: who opens for Riverside?");
+  });
+
+  it("a guided sheet's next step takes no second tap: the guard is new at every step, and at nothing else", async () => {
+    const pad = await superOver();
+    pad.key("wicket");
+    const guard = () => pad.tree().find((e) => e.type === TapGuard)!.key;
+    const seen = [guard()];
+    expect(guard(), "still the same while nothing changes").toBe(seen[0]);
+    pad.guided(["bowled"], () => seen.push(guard()));
+    expect(new Set(seen).size).toBe(2);
   });
 });
 

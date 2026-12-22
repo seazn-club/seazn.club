@@ -718,6 +718,9 @@ export interface GuidedSheetProps {
   /** W5 T8b (X-WDT-10, ruling 289) — more to read under a confirm step's read-back, from the payload the Confirm would send
    *  (the host shows a disqualification's consequence for the side it names). Absent: the read-back alone. */
   confirmExtra?: (payload: Record<string, unknown>) => ReactNode;
+  /** Called when another step takes this one's place, forward or back. The phone pad only: there a second tap of a double lands
+   *  on the new step's options. */
+  onStep?: () => void;
 }
 
 /**
@@ -731,7 +734,7 @@ export interface GuidedSheetProps {
  * wizard — the same "reset, don't carry stale state forward" posture
  * DetailDock takes on a new `heldId` (render-phase reset, its own header).
  */
-export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel, confirmExtra }: GuidedSheetProps) {
+export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel, confirmExtra, onStep }: GuidedSheetProps) {
   const [state, setState] = useState<GuidedSheetState>(() => initialSheetState());
   const step = currentStep(spec, state);
 
@@ -769,9 +772,13 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
       onComplete(outcome.event);
     } else {
       setState(outcome.state);
+      onStep?.();
     }
   };
-  const handleBack = () => setState((s) => backStep(spec, s));
+  const handleBack = () => {
+    setState((s) => backStep(spec, s));
+    onStep?.();
+  };
   const handleCancel = () => {
     setState(initialSheetState());
     setNumberEditStepId(null);

@@ -3,6 +3,7 @@
 // holds. This file only words them and puts them in place; it scores nothing.
 import { resolveVoids } from "@seazn/engine/core";
 import { cricketPadRules } from "@seazn/engine/pad";
+import { soEligibleBatters } from "@seazn/engine/sports/cricket";
 import { outcomeText } from "@/lib/outcome-text";
 import { summaryHeadline } from "../../view-model";
 import type { PhoneBoardSpec, PhoneChip, PhoneInningsBoard, PhoneKeyLook, PhonePerson, PhoneQuestion, PhoneRow } from "../phone/types";
@@ -15,6 +16,7 @@ import {
   ballsPerOverOf,
   bowlerBlockReason,
   buildContext,
+  buildTiles,
   chaseTarget,
   currentInnings,
   foldFreeHitPending,
@@ -40,17 +42,41 @@ const BALL_ROWS: readonly PhoneRow[] = [
 ];
 const OVER_ROWS: readonly PhoneRow[] = [row("run", "run", "overSummary"), { height: "action", keys: [{ control: "undo" }, { control: "more" }] }];
 
+/** Every ball that counts, in order. */
+const ballsOf = (view: PadHostView) => resolveVoids(view.events).filter(({ type }) => BALL_EVENT_TYPES.has(type));
+
+/**
+ * The end a wicket in a super over has left empty, and who may walk in there. Only a super over has one: in an innings the fold
+ * puts the wicket's own `incoming` in, and here the engine leaves that answer unread. It is `named`, and first of the `free`, so
+ * his mark is in sight. The engine turns away anyone out in this super over or in an earlier one.
+ */
+function emptyEnd(view: PadHostView, state: ReturnType<typeof asState>, scoring: ReturnType<typeof scoringInnings>) {
+  const fine = scoring?.fine;
+  const battingSide = scoring?.battingSide;
+  if (state.phase !== "super_over" || !fine || battingSide === undefined) return null;
+  const crease = [fine.striker, fine.nonStriker].filter((id): id is string => typeof id === "string");
+  if (crease.length !== 1) return null;
+  const eligible = soEligibleBatters(state.orders?.[battingSide] ?? [], fine.dismissed ?? [], state.superOver?.dismissed?.[battingSide] ?? [], crease);
+  const answer = (ballsOf(view).at(-1)?.payload as { wicket?: { incoming?: string } } | undefined)?.wicket?.incoming;
+  const named = eligible.filter((id) => id === answer);
+  return { slot: typeof fine.striker === "string" ? ("nonStriker" as const) : ("striker" as const), named, free: [...named, ...eligible.filter((id) => id !== answer)] };
+}
+
 /** Everything the board and the rows both need to know, read once. */
 function read(view: PadHostView) {
   const state = asState(view.state);
   const cfg = asCfg(view.cfg);
   const scoring = scoringInnings(state, cfg);
-  const people = resolvePeople(state, view.contextOverrides, cfg);
+  const empty = emptyEnd(view, state, scoring);
+  // Today's pad puts the next in the order in. Here nobody is in until the scorer says who: `""` is the skin's own word for that.
+  const unanswered = empty !== null && !empty.free.includes(view.contextOverrides[empty.slot] ?? "");
+  const picks = unanswered ? { ...view.contextOverrides, [empty.slot]: "" } : view.contextOverrides;
+  const people = resolvePeople(state, picks, cfg);
   const live = resolvePhase(view) === "live";
   // A ball names two batters and a bowler, so a side with nobody entered is scored over by over.
   const canName = (state.orders?.[people.battingSide] ?? []).length > 1 && (state.orders?.[people.bowlingSide] ?? []).length > 0;
   const byBall = live && view.band >= cricketPadRules.eventBands[ballEventType(state)]! && inningsFidelity(scoring) !== "coarse" && canName;
-  return { state, cfg, scoring, people, live, byBall, bpo: ballsPerOverOf(view.cfg) };
+  return { state, cfg, scoring, people, picks, empty, live, byBall, bpo: ballsPerOverOf(view.cfg) };
 }
 type Read = ReturnType<typeof read>;
 
@@ -69,7 +95,7 @@ function toneOf(text: string, boundary: boolean): PhoneChip["tone"] {
  * over before.
  */
 function strip(view: PadHostView, { state, scoring, people, live, bpo }: Read, t: TFn): PhoneInningsBoard["strip"] {
-  const balls = resolveVoids(view.events).filter(({ type }) => BALL_EVENT_TYPES.has(type));
+  const balls = ballsOf(view);
   const payloadOf = (ball: (typeof balls)[number]) => ball.payload as { over?: number; ballInOver?: number; striker?: string; boundary?: number };
   const lastBall = balls.at(-1);
   const over = live || lastBall === undefined ? nextOverNumber(scoring, bpo) : (payloadOf(lastBall).over ?? 0) + 1;
@@ -144,12 +170,12 @@ function inningsName(state: Read["state"], shown: Read["scoring"], t: TFn): stri
 }
 
 /**
- * Who is needed before the next ball: the openers of an innings, then the bowler of each over. Who may be picked, and why
- * somebody may not, is the desktop strip's (`buildContext`). With nobody left who may be picked it asks nothing, and the
+ * Who is needed before the next ball: the openers of an innings, who walks in after a super over's wicket, the bowler of each
+ * over. Who may be picked, and why somebody may not, is the desktop strip's (`buildContext`). With nobody left who may be picked it asks nothing, and the
  * board's notice says why play has stopped.
  */
 function question(view: PadHostView, seen: Read, t: TFn): PhoneQuestion | null {
-  const { state, cfg, scoring, people, byBall, bpo } = seen;
+  const { state, cfg, scoring, people, empty, byBall, bpo } = seen;
   if (!byBall || view.sheetOpen === true) return null;
   const slots = buildContext(view, t)?.slots ?? [];
   const free = (id: string) => {
@@ -157,15 +183,18 @@ function question(view: PadHostView, seen: Read, t: TFn): PhoneQuestion | null {
     return (slot?.candidates ?? []).filter((person) => slot?.blocked?.[person] === undefined);
   };
   const innings = inningsName(state, scoring, t);
-  const inningsId = `${state.superOver ? "so" : "in"}${(state.superOver?.innings ?? state.innings ?? []).length + (scoring === null ? 1 : 0)}`;
+  const inningsId = `${state.superOver ? "so" : "in"}${(state.superOver?.innings ?? state.innings ?? []).length + (scoring === null ? 1 : 0)}-${people.battingSide}`;
   const ends = [
     ["striker", people.striker],
     ["nonStriker", people.nonStriker],
   ] as const;
 
   if (people.striker === "" || people.nonStriker === "") {
-    // Once a ball is bowled the skin fills an end itself (the wicket's own sheet, or the next in the order in a super over).
-    if (scoring !== null) return null;
+    if (scoring !== null) {
+      if (empty === null || empty.free.length === 0) return null;
+      const { slot, named } = empty;
+      return { id: `${inningsId}-next-${scoring.wickets ?? 0}`, title: t("pad.cricket.sheet.wicket.incoming.title"), slots: [slot], preselect: Object.fromEntries(named.map((id) => [slot, id])) };
+    }
     const preselect: Record<string, string> = {};
     for (const [slot, id] of ends) if (id !== "") preselect[slot] = id;
     for (const [slot, id] of ends) {
@@ -261,6 +290,8 @@ export function cricketPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | n
     rows: seen.byBall ? BALL_ROWS : seen.live ? OVER_ROWS : [],
     undo: "key",
     question: question(view, seen, t),
+    ...(seen.empty === null ? {} : { candidates: { [seen.empty.slot]: seen.empty.free } }),
+    ...(seen.picks === view.contextOverrides ? {} : { waiting: buildTiles({ ...view, contextOverrides: seen.picks }, t).flatMap(({ id, disabled }) => (disabled === true ? [id] : [])) }),
     result: result(view, seen, t),
     extraActions: swapStrike(view, seen, t),
     players: players(view, seen, t),

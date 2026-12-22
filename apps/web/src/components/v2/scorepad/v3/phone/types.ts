@@ -58,9 +58,11 @@ export interface PhoneHalvesBoard {
 
 /** A question the pad opens by itself, answered through existing context slots. */
 export interface PhoneQuestion {
+  /** A new id is a new question: the picks marked so far are for this one only. */
   id: string;
   title: string;
   slots: readonly string[];
+  /** Who is marked when it opens, by slot. Marked is not picked: the scorer still confirms. */
   preselect: Readonly<Record<string, string>>;
 }
 
@@ -70,6 +72,10 @@ export interface PhoneBoardSpec {
   /** Where Undo sits: a key in `rows`, or beside the last-tap line. */
   undo: "key" | "line";
   question: PhoneQuestion | null;
+  /** By slot id: the only people a context slot may offer here, where the slot's own list has names the next entry would be refused for. */
+  candidates?: Readonly<Record<string, readonly string[]>>;
+  /** Ids of tiles that wait for the question's answer although the desktop pad lets them through. */
+  waiting?: readonly string[];
   result: string | null;
   /** Rows More shows beside tiles and engine actions, e.g. a pending pick that is not a tile. */
   extraActions: readonly { id: string; label: string; select: { slotId: string; personId: string } }[];
