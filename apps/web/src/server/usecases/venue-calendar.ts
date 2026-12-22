@@ -84,7 +84,7 @@ export async function clearVenueDates(
 }
 
 /** The part the three writes share: every court is an active one of this venue or nothing is written, and the answer counts
- *  the matches the write left outside the hours. */
+ *  the unplayed matches now outside the hours on those courts, and the ones among them this write put there. */
 async function writeCourts(
   auth: AuthCtx,
   venueId: string,
@@ -92,7 +92,8 @@ async function writeCourts(
   event: string,
   write: (tx: Tx, courtIds: string[]) => Promise<void>,
 ): Promise<VenueCalendarSaved> {
-  const courtIds = [...new Set(requested)];
+  // Lower case, as the database answers them: the calendars below are looked up by id.
+  const courtIds = [...new Set(requested.map((id) => id.toLowerCase()))];
   const { before, after } = await withTenant(auth.orgId, async (tx) => {
     const [venue] = await tx<{ id: string }[]>`select id from venues where id = ${venueId}`;
     if (!venue) throw new HttpError(404, "venue not found", VENUE_NOT_FOUND_CODE);
@@ -108,11 +109,14 @@ async function writeCourts(
     await write(tx, courtIds);
     return { before, after: await courtCalendars(tx, courtIds) };
   });
+  let strandedFixtureCount = 0;
   let newlyStrandedFixtureCount = 0;
   for (const courtId of courtIds) {
     const [was, is] = await strandedFixtureIdsFor(auth.orgId, courtId, [before(courtId), after(courtId)]);
+    strandedFixtureCount += is!.size;
     newlyStrandedFixtureCount += [...is!].filter((id) => !was!.has(id)).length;
   }
-  log.info({ orgId: auth.orgId, venueId, courts: courtIds.length, newlyStrandedFixtureCount }, event);
-  return { courts: courtIds.length, newlyStrandedFixtureCount };
+  const saved = { courts: courtIds.length, strandedFixtureCount, newlyStrandedFixtureCount };
+  log.info({ orgId: auth.orgId, venueId, ...saved }, event);
+  return saved;
 }

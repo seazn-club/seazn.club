@@ -816,7 +816,9 @@ export async function putCourtCalendar(
   // the fact, which is why the count used to answer a different one.
   let previous: { hours: CourtHoursRange[]; exceptions: CourtException[] } = { hours: [], exceptions: [] };
   await withTenant(auth.orgId, async (tx) => {
-    const [court] = await tx<{ id: string }[]>`select id from courts where id = ${courtId}`;
+    // The lock a whole-venue save takes (venue-calendar.ts), so the two never interleave on one court.
+    const [court] = await tx<{ id: string }[]>`
+      select id from courts where id = ${courtId} for no key update`;
     if (!court) throw new HttpError(404, "court not found", COURT_NOT_FOUND_CODE);
     const priorHours = await tx<CourtHoursRange[]>`
       select weekday, open_min, close_min from court_hours

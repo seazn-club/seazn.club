@@ -56041,7 +56041,7 @@
     },
     "/api/v1/orgs/{id}/venues/{venueId}/hours": {
       "put": {
-        "summary": "Replace the weekly hours of several of a venue's courts at once, all of them or none. Their exceptions are not touched. An empty `hours` clears the week, which opens those courts all day. 404 COURT_NOT_FOUND when a court is archived or not this venue's; 422 COURT_HOURS_OVERLAP when two ranges on the same weekday overlap",
+        "summary": "Replace the weekly hours of several of a venue's courts at once, all of them or none. Their exceptions are not touched. An empty `hours` clears the week, which opens those courts all day. 404 COURT_NOT_FOUND when a court is archived or not this venue's; 422 COURT_HOURS_OVERLAP when two ranges on the same weekday overlap. The two counts are advisory and cover the courts written: `strandedFixtureCount`, every unplayed fixture outside a usable window, and `newlyStrandedFixtureCount`, the ones among them this write put there",
         "tags": [
           "venues"
         ],
@@ -56159,6 +56159,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "strandedFixtureCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "newlyStrandedFixtureCount": {
                           "type": "integer",
                           "minimum": -9007199254740991,
@@ -56167,6 +56172,7 @@
                       },
                       "required": [
                         "courts",
+                        "strandedFixtureCount",
                         "newlyStrandedFixtureCount"
                       ],
                       "additionalProperties": false
@@ -56181,6 +56187,7 @@
                   "ok": true,
                   "data": {
                     "courts": -9007199254740991,
+                    "strandedFixtureCount": -9007199254740991,
                     "newlyStrandedFixtureCount": -9007199254740991
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -56377,7 +56384,7 @@
     },
     "/api/v1/orgs/{id}/venues/{venueId}/dates": {
       "put": {
-        "summary": "Close several of a venue's courts on every date from `from` to `to` (at most 366 days, both ends counted), or open them at special times, all of them or none. Their weekly hours are not touched. A date holds one exception per court, so this replaces what is there. 409 SPECIAL_OPENING_EXISTS, with the `dates`, when it would change a special opening and `replace` is not set. 404 COURT_NOT_FOUND when a court is archived or not this venue's",
+        "summary": "Close several of a venue's courts on every date from `from` to `to` (at most 366 days, both ends counted), or open them at special times, all of them or none. Their weekly hours are not touched. A date holds one exception per court, so this replaces what is there. 409 SPECIAL_OPENING_EXISTS, with the `dates`, when it would change a special opening and `replace` is not set. 404 COURT_NOT_FOUND when a court is archived or not this venue's. The two counts are advisory and cover the courts written: `strandedFixtureCount`, every unplayed fixture outside a usable window, and `newlyStrandedFixtureCount`, the ones among them this write put there",
         "tags": [
           "venues"
         ],
@@ -56523,6 +56530,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "strandedFixtureCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "newlyStrandedFixtureCount": {
                           "type": "integer",
                           "minimum": -9007199254740991,
@@ -56531,6 +56543,7 @@
                       },
                       "required": [
                         "courts",
+                        "strandedFixtureCount",
                         "newlyStrandedFixtureCount"
                       ],
                       "additionalProperties": false
@@ -56545,6 +56558,7 @@
                   "ok": true,
                   "data": {
                     "courts": -9007199254740991,
+                    "strandedFixtureCount": -9007199254740991,
                     "newlyStrandedFixtureCount": -9007199254740991
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -56747,7 +56761,7 @@
         ]
       },
       "delete": {
-        "summary": "Remove every exception, closures and special openings alike, from `from` to `to` for several of a venue's courts, all of them or none. Their weekly hours apply again. The body names the courts and the dates. 404 COURT_NOT_FOUND when a court is archived or not this venue's",
+        "summary": "Remove every exception, closures and special openings alike, from `from` to `to` for several of a venue's courts, all of them or none. Their weekly hours apply again. The body names the courts and the dates. 404 COURT_NOT_FOUND when a court is archived or not this venue's. The two counts are advisory and cover the courts written: `strandedFixtureCount`, every unplayed fixture outside a usable window, and `newlyStrandedFixtureCount`, the ones among them this write put there",
         "tags": [
           "venues"
         ],
@@ -56841,6 +56855,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "strandedFixtureCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "newlyStrandedFixtureCount": {
                           "type": "integer",
                           "minimum": -9007199254740991,
@@ -56849,6 +56868,7 @@
                       },
                       "required": [
                         "courts",
+                        "strandedFixtureCount",
                         "newlyStrandedFixtureCount"
                       ],
                       "additionalProperties": false
@@ -56863,6 +56883,7 @@
                   "ok": true,
                   "data": {
                     "courts": -9007199254740991,
+                    "strandedFixtureCount": -9007199254740991,
                     "newlyStrandedFixtureCount": -9007199254740991
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"

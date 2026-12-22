@@ -242,7 +242,9 @@ export type ClearVenueDates = z.infer<typeof ClearVenueDates>;
 export const VenueCalendarSaved = z.object({
   /** Courts written. */
   courts: z.number().int(),
-  /** Advisory only: unplayed fixtures THIS write left outside a usable window, summed over the courts (`CourtCalendar`). */
+  /** Advisory only, both summed over the courts written and with `CourtCalendar`'s meanings: every unplayed fixture outside
+   *  a usable window, and the ones among them THIS write put there. */
+  strandedFixtureCount: z.number().int(),
   newlyStrandedFixtureCount: z.number().int(),
 });
 export type VenueCalendarSaved = z.infer<typeof VenueCalendarSaved>;

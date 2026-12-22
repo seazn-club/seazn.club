@@ -3,7 +3,7 @@
 // the sport, a fixture is just an instant on a court.
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { sql } from "@/lib/db";
+import { sql, type Tx } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createApiKey } from "@/server/usecases/api-keys";
 import { createCompetition } from "@/server/usecases/competitions";
@@ -84,6 +84,44 @@ async function calendarOf(auth: AuthCtx, venueId: string, courtId: string) {
   return { hours: court.hours, exceptions: court.exceptions };
 }
 
+/**
+ * Runs `next` while another connection is part way through saving `courtId`: that save holds the court's row and has
+ * written, not committed. It commits once `next` waits for it, or has ended without waiting. Answers how `next` ended.
+ */
+async function duringASave<T>(
+  courtId: string,
+  write: (tx: Tx) => Promise<unknown>,
+  next: () => Promise<T>,
+): Promise<PromiseSettledResult<T>> {
+  let holding!: (pid: number) => void;
+  const held = new Promise<number>((resolve) => (holding = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const save = sql.begin(async (tx) => {
+    const [me] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+    await tx`select id from courts where id = ${courtId} for no key update`;
+    await write(tx);
+    holding(me!.pid);
+    await released;
+  });
+  try {
+    const pid = await held;
+    let ended = false;
+    const outcome = Promise.allSettled([next()]).then(([result]) => {
+      ended = true;
+      return result;
+    });
+    await expect
+      .poll(async () => ended || (await sql`select 1 from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`).length > 0, { timeout: 10_000 })
+      .toBe(true);
+    release();
+    return await outcome;
+  } finally {
+    release();
+    await save;
+  }
+}
+
 describe.skipIf(!HAS_DB)("whole-venue hours and dates", () => {
   afterAll(async () => {
     for (const id of orgIds) {
@@ -119,6 +157,7 @@ describe.skipIf(!HAS_DB)("whole-venue hours and dates", () => {
     // A court sent twice is one court.
     expect(await putVenueHours(auth, venueId, { court_ids: [...courtIds, courtIds[0]!], hours: WEEKDAYS })).toEqual({
       courts: 6,
+      strandedFixtureCount: 0,
       newlyStrandedFixtureCount: 0,
     });
     for (const id of courtIds) {
@@ -221,34 +260,34 @@ describe.skipIf(!HAS_DB)("whole-venue hours and dates", () => {
   it("waits for a save of the same courts under way, then asks about the special opening that save set", async () => {
     const auth = await seedOrg();
     const { venueId, courtIds } = await seedVenue(auth, 1);
-    let holding!: (pid: number) => void;
-    const held = new Promise<number>((resolve) => (holding = resolve));
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => (release = resolve));
-    const first = sql.begin(async (tx) => {
-      const [me] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
-      await tx`select id from courts where id = ${courtIds[0]!} for no key update`;
-      await tx`
+    const [court] = courtIds as [string];
+    const second = await duringASave(
+      court,
+      (tx) => tx`
         insert into court_exceptions (court_id, org_id, date, closed, open_min, close_min)
-        values (${courtIds[0]!}, ${auth.orgId}, '2026-12-25', false, 600, 900)`;
-      holding(me!.pid);
-      await released;
-    });
-    try {
-      const pid = await held;
-      const second = putVenueDates(auth, venueId, {
+        values (${court}, ${auth.orgId}, '2026-12-25', false, 600, 900)`,
+      () => putVenueDates(auth, venueId, {
         court_ids: courtIds, from: "2026-12-25", to: "2026-12-25", rule: { closed: true }, replace: false,
-      }).then(() => "written", (err: { code?: string }) => err.code);
-      await expect
-        .poll(async () => (await sql`select 1 from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`).length, { timeout: 10_000 })
-        .toBeGreaterThan(0);
-      release();
-      expect(await second).toBe("SPECIAL_OPENING_EXISTS");
-    } finally {
-      release();
-      await first;
-    }
-    expect((await calendarOf(auth, venueId, courtIds[0]!)).exceptions).toEqual([special("2026-12-25")]);
+      }),
+    );
+    expect(second).toMatchObject({ status: "rejected", reason: { code: "SPECIAL_OPENING_EXISTS" } });
+    expect((await calendarOf(auth, venueId, court)).exceptions).toEqual([special("2026-12-25")]);
+  }, 20_000);
+
+  it("one court's calendar save waits for a whole-venue save too, so two overlapping weeks are never both stored", async () => {
+    const auth = await seedOrg();
+    const { venueId, courtIds } = await seedVenue(auth, 1);
+    const [court] = courtIds as [string];
+    const week = [{ weekday: 1, open_min: 600, close_min: 900 }];
+    const second = await duringASave(
+      court,
+      (tx) => tx`
+        insert into court_hours (court_id, org_id, weekday, open_min, close_min)
+        values (${court}, ${auth.orgId}, 1, 540, 1320)`,
+      () => putCourtCalendar(auth, court, { hours: week, exceptions: [] }),
+    );
+    expect(second).toMatchObject({ status: "fulfilled" });
+    expect((await calendarOf(auth, venueId, court)).hours).toEqual(week);
   }, 20_000);
 
   it("clearing removes the dates in the range from the courts named, and nothing else", async () => {
@@ -258,9 +297,9 @@ describe.skipIf(!HAS_DB)("whole-venue hours and dates", () => {
     const [a, b, untouched] = courtIds as [string, string, string];
 
     const range = { court_ids: [a, b], from: "2026-12-24", to: "2026-12-26" };
-    expect(await clearVenueDates(auth, venueId, range)).toEqual({ courts: 2, newlyStrandedFixtureCount: 0 });
+    expect(await clearVenueDates(auth, venueId, range)).toEqual({ courts: 2, strandedFixtureCount: 0, newlyStrandedFixtureCount: 0 });
     // Nothing left in the range: the same call again is not an error.
-    expect(await clearVenueDates(auth, venueId, range)).toEqual({ courts: 2, newlyStrandedFixtureCount: 0 });
+    expect(await clearVenueDates(auth, venueId, range)).toEqual({ courts: 2, strandedFixtureCount: 0, newlyStrandedFixtureCount: 0 });
     for (const id of [a, b]) {
       expect(await calendarOf(auth, venueId, id)).toEqual({
         hours: SUNDAY,
@@ -270,26 +309,55 @@ describe.skipIf(!HAS_DB)("whole-venue hours and dates", () => {
     expect(await calendarOf(auth, venueId, untouched)).toEqual({ hours: SUNDAY, exceptions });
   });
 
-  it("counts the matches this write left outside the hours, summed over the courts", async () => {
+  it("counts the matches outside the hours on the courts saved, and which of them this write left there", async () => {
     const auth = await seedOrg();
     const { venueId, courtIds } = await seedVenue(auth, 3);
     // Tuesday 18 August 2026, 10:00 UTC; the organisation has no timezone set, so its day is UTC's. Court 3 has no match.
     await seedMatches(auth, courtIds.slice(0, 2), "2026-08-18T10:00:00.000Z");
     const day = { court_ids: courtIds, from: "2026-08-18", to: "2026-08-18" };
+    const counts = (courts: number, strandedFixtureCount: number, newlyStrandedFixtureCount: number) =>
+      ({ courts, strandedFixtureCount, newlyStrandedFixtureCount });
 
     const close = { ...day, rule: { closed: true as const }, replace: false };
-    expect(await putVenueDates(auth, venueId, close)).toEqual({ courts: 3, newlyStrandedFixtureCount: 2 });
-    // Closed already: this write left nobody out.
-    expect(await putVenueDates(auth, venueId, close)).toEqual({ courts: 3, newlyStrandedFixtureCount: 0 });
+    expect(await putVenueDates(auth, venueId, close)).toEqual(counts(3, 2, 2));
+    // Closed already: both are still outside, and this write put neither there.
+    expect(await putVenueDates(auth, venueId, close)).toEqual(counts(3, 2, 0));
+    // The other court's match is outside too, but that court was not saved.
+    expect(await putVenueDates(auth, venueId, { ...close, court_ids: [courtIds[0]!] })).toEqual(counts(1, 1, 0));
 
-    await clearVenueDates(auth, venueId, day);
-    expect(await putVenueHours(auth, venueId, { court_ids: courtIds, hours: SUNDAY })).toEqual({
-      courts: 3,
-      newlyStrandedFixtureCount: 2,
-    });
-    // Reopening the day by hand frees them; taking that opening away strands them again.
-    await putVenueDates(auth, venueId, { ...day, rule: { closed: false, open_min: 0, close_min: 1440 }, replace: false });
-    expect(await clearVenueDates(auth, venueId, day)).toEqual({ courts: 3, newlyStrandedFixtureCount: 2 });
+    expect(await clearVenueDates(auth, venueId, day)).toEqual(counts(3, 0, 0));
+    expect(await putVenueHours(auth, venueId, { court_ids: courtIds, hours: SUNDAY })).toEqual(counts(3, 2, 2));
+    // Opening the day by hand frees them; taking that opening away strands them again.
+    expect(await putVenueDates(auth, venueId, { ...day, rule: { closed: false, open_min: 0, close_min: 1440 }, replace: false }))
+      .toEqual(counts(3, 0, 0));
+    expect(await clearVenueDates(auth, venueId, day)).toEqual(counts(3, 2, 2));
+  });
+
+  it("reads a closed date in the organisation's own day, not UTC's", async () => {
+    const auth = await seedOrg();
+    await sql`update organizations set timezone = 'Pacific/Auckland' where id = ${auth.orgId}`;
+    const { venueId, courtIds } = await seedVenue(auth, 1);
+    // 20:00 on the 18th in UTC is 08:00 on the 19th in Auckland (UTC+12 in August).
+    await seedMatches(auth, courtIds, "2026-08-18T20:00:00.000Z");
+    const close = (date: string) =>
+      putVenueDates(auth, venueId, { court_ids: courtIds, from: date, to: date, rule: { closed: true }, replace: false });
+    expect(await close("2026-08-18")).toMatchObject({ strandedFixtureCount: 0, newlyStrandedFixtureCount: 0 });
+    expect(await close("2026-08-19")).toMatchObject({ strandedFixtureCount: 1, newlyStrandedFixtureCount: 1 });
+  });
+
+  // An id is the same id in either case: the database reads it so.
+  it.each([
+    ["in upper case", (id: string) => [id.toUpperCase()]],
+    ["in both cases", (id: string) => [id.toUpperCase(), id]],
+  ])("a court id sent %s is one court, and its match is counted", async (_, sent) => {
+    const auth = await seedOrg();
+    const { venueId, courtIds } = await seedVenue(auth, 1);
+    await seedMatches(auth, courtIds, "2026-08-18T10:00:00.000Z");
+    expect(
+      await putVenueDates(auth, venueId, {
+        court_ids: sent(courtIds[0]!), from: "2026-08-18", to: "2026-08-18", rule: { closed: true }, replace: false,
+      }),
+    ).toEqual({ courts: 1, strandedFixtureCount: 1, newlyStrandedFixtureCount: 1 });
   });
 
   describe("routes", () => {
@@ -342,7 +410,7 @@ describe.skipIf(!HAS_DB)("whole-venue hours and dates", () => {
         const res = await send(route, method, tail, body);
         expect(res, `${method} ${tail}`).toMatchObject({
           status: 200,
-          body: { ok: true, data: { courts: 2, newlyStrandedFixtureCount: 0 } },
+          body: { ok: true, data: { courts: 2, strandedFixtureCount: 0, newlyStrandedFixtureCount: 0 } },
         });
       }
       expect(await calendarOf(auth, venueId, courtIds[1]!)).toEqual({ hours: WEEKDAYS, exceptions: [] });
@@ -365,7 +433,7 @@ describe.skipIf(!HAS_DB)("whole-venue hours and dates", () => {
       const refused: Record<string, Parameters<typeof send>> = {
         "from after to": [putDatesRoute, "PUT", "dates", { ...range, from: "2026-02-01", rule }],
         "367 days": [putDatesRoute, "PUT", "dates", { ...range, to: "2027-01-02", rule }],
-        "no such day": [putDatesRoute, "PUT", "dates", { ...range, from: "2026-01-32", rule }],
+        "no such day": [putDatesRoute, "PUT", "dates", { ...range, to: "2026-02-30", rule }],
         "no courts": [putDatesRoute, "PUT", "dates", { ...range, court_ids: [], rule }],
         "closed with times": [putDatesRoute, "PUT", "dates", { ...range, rule: { closed: true, open_min: 1, close_min: 2 } }],
         "opens after it closes": [putDatesRoute, "PUT", "dates", { ...range, rule: { closed: false, open_min: 900, close_min: 600 } }],
