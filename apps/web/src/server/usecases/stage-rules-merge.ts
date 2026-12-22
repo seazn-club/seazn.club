@@ -25,6 +25,7 @@ import { RULE_ERROR_STATUS, notSettableReasonEn, ruleErrorMessage } from "@/lib/
 import { divisionOnlyStageKeys } from "@/lib/online-time-control";
 import { isPairRoundStageKind } from "@/lib/pair-round-settle";
 import { PAIR_ROUND_SHARE_REFUSED } from "@/lib/americano-error";
+import { canonicalJson } from "@/lib/canonical-json";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
 
 /**
@@ -103,12 +104,15 @@ export function refuseExtraGames(sportKey: string, kind: StageKind, divisionConf
   if (!takesExtraGames(sportKey, kind, divisionConfig)) throw notSettable("extraGames", "only a knockout stage of an online division has extra games");
 }
 
-/** `rules.tiebreakRungs` in a save of an online stage's rules: refused, a null included. The games after a draw are the stage's `extraGames`
- *  there, which wins over the list (`stageScopedCfgOf`), so a list saved would never be played. Asked by the stage PUT alone, and NOT a member
- *  of `divisionOnlyStageKeys`: that list is asked again over the rules a stage already stores, and would refuse one that holds a rung list from
- *  before the setting. */
-export function refuseOnlineTiebreakRungs(sportKey: string, divisionConfig: unknown, sent: Record<string, unknown>): void {
-  if (Object.hasOwn(sent, "tiebreakRungs") && divisionPlaysOnline({ sport_key: sportKey, config: divisionConfig })) throw onlineDivisionRefusal("tiebreakRungs");
+/** `rules.tiebreakRungs` sent for an online stage: refused, unless it is the list the stage already holds. The games after a draw are the
+ *  stage's `extraGames` there, which wins over the list (`stageScopedCfgOf`), so a new list would never be played. `held` is the rules the
+ *  stage stores (the stage PUT) or carries across a replace (the create door), null for a new stage: a client that sends back what it read
+ *  changes nothing. A null is "no list", so it is a change only where one is held. NOT a member of `divisionOnlyStageKeys`: that list is asked
+ *  again over the rules a stage already stores, and would refuse one that holds a rung list from before the setting. */
+export function refuseOnlineTiebreakRungs(sportKey: string, divisionConfig: unknown, sent: Record<string, unknown>, held: unknown): void {
+  if (!Object.hasOwn(sent, "tiebreakRungs") || !divisionPlaysOnline({ sport_key: sportKey, config: divisionConfig })) return;
+  const standing = isObj(held) ? held.tiebreakRungs : undefined;
+  if (canonicalJson(sent.tiebreakRungs ?? null) !== canonicalJson(standing ?? null)) throw onlineDivisionRefusal("tiebreakRungs");
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);

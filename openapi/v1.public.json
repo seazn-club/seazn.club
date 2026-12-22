@@ -6411,7 +6411,7 @@
                               "type": "boolean"
                             },
                             "extraGames": {
-                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
                               "type": "string",
                               "enum": [
                                 "two",
@@ -19364,7 +19364,7 @@
                             "type": "boolean"
                           },
                           "extraGames": {
-                            "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                            "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
                             "type": "string",
                             "enum": [
                               "two",
@@ -19890,7 +19890,7 @@
                               "type": "boolean"
                             },
                             "extraGames": {
-                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
                               "type": "string",
                               "enum": [
                                 "two",
@@ -20952,7 +20952,7 @@
                             "type": "boolean"
                           },
                           "extraGames": {
-                            "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                            "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
                             "type": "string",
                             "enum": [
                               "two",
@@ -21478,7 +21478,7 @@
                               "type": "boolean"
                             },
                             "extraGames": {
-                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
                               "type": "string",
                               "enum": [
                                 "two",
@@ -31452,7 +31452,7 @@
                     ]
                   },
                   "extraGames": {
-                    "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). `rules.tiebreakRungs` is refused on an online stage (400 RULE_NOT_SETTABLE, `reason: online_division`): this setting decides the games there.",
+                    "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). On an online stage a changed or new `rules.tiebreakRungs` is refused (400 RULE_NOT_SETTABLE, `reason: online_division`): this setting decides the games there.",
                     "type": "string",
                     "enum": [
                       "two",

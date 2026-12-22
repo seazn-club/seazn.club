@@ -203,7 +203,7 @@ export async function putStageRules(
     if (input.rules !== undefined) {
       if (input.rules !== null) refuseUnsettableKeys(module_, stage.sport_key, stage.stage_kind, stage.variant_key, stage.division_config, Object.keys(input.rules));
       if (input.rules !== null) refusePairRoundShare(stage.stage_kind, input.rules);
-      if (input.rules !== null) refuseOnlineTiebreakRungs(stage.sport_key, stage.division_config, input.rules);
+      if (input.rules !== null) refuseOnlineTiebreakRungs(stage.sport_key, stage.division_config, input.rules, stage.stored_rules);
       // "Inherit" is key ABSENCE, never an explicit null — the overlay spreads
       // what it is given, so a null reaching the column blanks the division's
       // value instead of deferring to it. `{rules: null}`, `{rules: {}}` and an

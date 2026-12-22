@@ -831,6 +831,26 @@ describe.skipIf(!HAS_DB)("extra games: an online knockout stage opens at two gam
     expect((await stageConfig(st!.id)).extraGames).toBe("one");
   }, 60_000);
 
+  it("a rung list sent for an online knockout is refused by name and writes nothing; one the replaced stage holds is carried; over the board it is stored", async () => {
+    const auth = await seedOrg();
+    const refusal = { status: 400, code: "RULE_NOT_SETTABLE", extra: { field: "tiebreakRungs", reason: "online_division" } };
+    const { divisionId } = await seedDivision(auth, "boardgame", "classical", 0, ONLINE);
+    await expect(createStages(auth, divisionId, knockout({ rules: { tiebreakRungs: ["rapid"] } }))).rejects.toMatchObject(refusal);
+    expect(await stageCount(divisionId), "nothing written").toBe(0);
+    // A stage from before the setting holds a list of its own.
+    const [old] = await createStages(auth, divisionId, knockout());
+    await sql`update stages set config = (config - 'extraGames') || ${sql.json({ rules: { tiebreakRungs: ["rapid"] } })} where id = ${old!.id}`;
+    await expect(replaceStages(auth, divisionId, knockout({ rules: { tiebreakRungs: ["armageddon"] } }))).rejects.toMatchObject(refusal);
+    expect((await stageConfig(old!.id)).rules, "the refused replace left the stage").toEqual({ tiebreakRungs: ["rapid"] });
+    await replaceStages(auth, divisionId, knockout());
+    const [now] = await sql<{ config: Record<string, unknown> }[]>`select config from stages where division_id = ${divisionId}`;
+    expect(now!.config, "carried").toMatchObject({ extraGames: "two", rules: { tiebreakRungs: ["rapid"] } });
+
+    const otb = await seedDivision(auth, "boardgame", "classical", 0, OVER_THE_BOARD);
+    const [board] = await createStages(auth, otb.divisionId, knockout({ rules: { tiebreakRungs: ["rapid"] } }));
+    expect((await stageConfig(board!.id)).rules).toEqual({ tiebreakRungs: ["rapid"] });
+  }, 60_000);
+
   it("replaceStages keeps a stored value, takes the body's own, and gives a stage from before the setting the default (counted)", async () => {
     const auth = await seedOrg();
     const cases: { name: string; stored: string | null; sent: Record<string, unknown>; expected: string }[] = [

@@ -23,7 +23,7 @@ import { defaultSwissChess } from "@/lib/swiss-draw";
 import { AMERICANO_SETTINGS_DEFAULT } from "@/lib/americano-settings";
 import type { ExtraGamesSetting } from "@/lib/extra-games";
 import { randomInt } from "node:crypto";
-import { refuseExtraGames, refusePairRoundShare, refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal, takesExtraGames } from "./stage-rules-merge";
+import { refuseExtraGames, refuseOnlineTiebreakRungs, refusePairRoundShare, refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal, takesExtraGames } from "./stage-rules-merge";
 import { swissRefusal } from "./swiss-refusal";
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -151,6 +151,7 @@ export function withStageDefaults(
  * Swiss stage on a chess division with no `chess` is given `chess: true`, and one sent `chess: false` is 422
  * SWISS_CHESS_ALWAYS_ON (`withSwissChessDefault`; UI5 fix round 1, ruling Q2). A stage that may not end level in a
  * division that plays online is given its extra games; any other stage sent them is RULE_NOT_SETTABLE (`withExtraGamesDefault`).
+ * A rung list sent to an online stage is RULE_NOT_SETTABLE too, unless it is the one carried (`refuseOnlineTiebreakRungs`).
  */
 export function validatedStageConfig(
   module: AnySportModule,
@@ -173,6 +174,7 @@ export function validatedStageConfig(
   const sent = isObj(config.rules) ? config.rules : {};
   refuseUnsettableKeys(module, sportKey, kind, variant, divisionConfig, Object.keys(sent));
   refusePairRoundShare(kind, sent);
+  refuseOnlineTiebreakRungs(sportKey, divisionConfig, sent, carried);
   const out = withStageDefaults(module, kind, variant, config, carried);
   if (isObj(out.rules)) {
     const problem = stageRulesProblem(module, divisionConfig, out.rules);
