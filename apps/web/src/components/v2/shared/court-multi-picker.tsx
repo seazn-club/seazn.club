@@ -36,7 +36,7 @@ import Link from "next/link";
 import type { Venue as FullVenue, Court as FullCourt } from "@/lib/venue-list";
 
 /** P9: the board side needs court IDENTITY and display only — never the
- *  calendar. `hours`/`exceptions` are the Directory calendar editor's
+ *  calendar. `hours`/`exceptions` are the Directory venue page's
  *  business (and P10's lattice input); shipping them to every board render
  *  put the five-division RSC payload 33KB over its budget
  *  (board-v3.spec.ts:287). Narrowing the TYPE rather than blanking the arrays

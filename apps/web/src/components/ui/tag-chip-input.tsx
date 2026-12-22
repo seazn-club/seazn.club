@@ -4,7 +4,7 @@
 // no registry, no server-side validation (design doc, "Tag semantics": tags
 // are lowercase slugs, dedupe is the only normalisation). Two call sites need
 // identical normalise/dedupe/suggest behaviour — a court's own tags
-// (components/v2/venues-panel.tsx) and a division's required-court-tags
+// (components/v2/venue-page/courts-tab.tsx) and a division's required-court-tags
 // (components/v2/division-settings.tsx) — so it lives here once instead of
 // twice; the P8 design doc names this exact duplication as "the defect shape
 // this programme has found repeatedly."
@@ -41,7 +41,7 @@ export interface TagChipInputProps {
   value: string[];
   onChange: (next: string[]) => void;
   /** Already ranked (most-used first) — see `rankTagsByCount` in
-   *  venues-panel.tsx. Tags already chosen, and (while typing) tags that
+   *  lib/venue-list.ts. Tags already chosen, and (while typing) tags that
    *  don't match the draft, are filtered out here — the caller does not need
    *  to pre-filter. */
   suggestions?: string[];

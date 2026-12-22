@@ -2,7 +2,7 @@
 // The Streaming page's destinations (spec 2026-09-30 §4, owner rulings D1 D2 D6; moved from the Directory 2026-10-27). Destinations
 // are managed HERE only; the fixture panel picks one. A YouTube channel connected through Google (YouTube Connect, youtube-connect-panel.tsx)
 // lists beside the pasted-key destinations and is told apart by DATA (`youtube` on the target), never by its kind. Remove is an archive (D2) and is refused while a match is live OR waiting on it — the row says which.
-// Follows venues-panel.tsx: inline forms and cards, no modals, `useConfirm` for Remove, `router.refresh()` after each
+// Inline forms and cards, no modals, `useConfirm` for Remove, `router.refresh()` after each
 // mutation, `apiV1` for every call.
 //
 // Task 33b: the Seazn Hosted card (seazn-destination-card.tsx) sits at the top when the page hands it the org's switch (`seazn`, read by
@@ -11,8 +11,7 @@
 // (the list leaves Seazn out while the switch is off, and the card must stay to turn it back on).
 //
 // Copy: every refusal is mapped from its machine CODE to this page's own dictionary (`destinationErrorText`). The
-// server's `message` is English API prose and is never rendered — venues-panel's "show err.message" fallback is exactly
-// what this file does not copy (B2 review).
+// server's `message` is English API prose and is never rendered (B2 review).
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Ellipsis, MonitorPlay, Plus } from "lucide-react";

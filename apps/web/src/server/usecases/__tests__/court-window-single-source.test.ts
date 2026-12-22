@@ -115,8 +115,8 @@ describe("apps/web has no second window rule", () => {
   // The marker is a weekday comparison over court hours (`==`/`!=` in either operand order; a presence check is not one): resolving which of a
   // court's weekly ranges apply to a given day is the first step of the window
   // rule and has no other reason to exist server-side. Scoped to `server/` and
-  // `lib/` deliberately — `components/v2/venues-panel.tsx` filters by weekday
-  // too, and legitimately: P8's editor EDITS a court's hours, it never resolves
+  // `lib/` deliberately — `components/v2/venue-page/week-editor.tsx` filters by weekday
+  // too, and legitimately: it EDITS a court's hours, it never resolves
   // them against a fixture. Editing is not the rule.
   it("no server or lib file resolves a court's weekday hours itself", () => {
     const { scanned, offenders, allowed, stale } = weekdayScan(new URL("../../../", import.meta.url), WEEKDAY_ALLOWLIST);

@@ -123,7 +123,7 @@ describe.skipIf(!HAS_DB)("PATCH a court: the columns it did not name survive", (
     expect(renamed.body.data).toMatchObject({ name: "Centre Court", sort: 3, tags: ["clay", "indoor"] });
     expect(await courtOf(courtId)).toMatchObject({ name: "Centre Court", sort: 3, tags: ["clay", "indoor"] });
 
-    // The reorder body (venues-panel swaps two courts' sort with one PATCH each).
+    // The reorder body (a move on the venue's Courts tab sends one PATCH for each court whose place changed).
     expect((await patchCourt(orgId, courtId, { sort: 7 })).status).toBe(200);
     expect(await courtOf(courtId)).toMatchObject({ name: "Centre Court", sort: 7, tags: ["clay", "indoor"] });
 

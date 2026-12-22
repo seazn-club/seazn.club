@@ -192,7 +192,7 @@ export function DivisionSettings({
   const [showSeedsOn, setShowSeedsOn] = useState<boolean>(showSeeds);
   // D5/P8 required-court-tags picker (design doc §"Division settings:
   // required-tags picker"). Staged locally, explicit Save — same shape as
-  // the camera and news blocks, not autosave-per-chip like venues-panel's
+  // the camera and news blocks, not autosave-per-chip like the Directory's
   // court tags, because this file's OWN convention (every other multi-field
   // section here) is stage-then-Save.
   const [requiredCourtTags, setRequiredCourtTags] = useState<string[]>(division.required_court_tags ?? []);
@@ -205,8 +205,8 @@ export function DivisionSettings({
   const hue = divisionAccent(division.id);
 
   // Tag suggestions for the picker below: every tag currently used by any
-  // court in the org, ranked by count (same rule venues-panel.tsx applies to
-  // a court's own tags — see `rankTagsByCount` there). A soft enhancement,
+  // court in the org, ranked by count (the rule the Directory applies to
+  // a court's own tags — `rankTagsByCount`, lib/venue-list.ts). A soft enhancement,
   // not core function: this tab has no other reason to fetch venues, so a
   // failure here is swallowed rather than surfaced as a page error.
   useEffect(() => {

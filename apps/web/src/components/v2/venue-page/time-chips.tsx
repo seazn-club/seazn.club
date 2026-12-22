@@ -76,7 +76,7 @@ export function TimeChips({
                   onChange(ranges.filter((_, n) => n !== i));
                   onOpen(null);
                 }}
-                className="grid min-h-11 w-9 place-items-center rounded-lg"
+                className="grid min-h-11 w-11 place-items-center rounded-lg"
               >
                 <X aria-hidden className="h-4 w-4" strokeWidth={2} />
               </button>

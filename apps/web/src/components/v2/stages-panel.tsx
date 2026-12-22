@@ -798,7 +798,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   const runSheetFeedLabels = useMemo(() => feedLabels(fixtures.map(toFeedRow)), [fixtures]);
   // #622 tag suggestions for the per-stage editors below: every tag any court
   // in the loaded venues carries, ranked by use (the same rule
-  // division-settings.tsx and venues-panel.tsx apply). Read off the `venues`
+  // division-settings.tsx and the Directory apply). Read off the `venues`
   // prop this panel already receives — never a second fetch per stage card.
   const courtTagSuggestions = useMemo(() => {
     const counts = new Map<string, number>();

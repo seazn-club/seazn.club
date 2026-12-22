@@ -3,8 +3,7 @@
 // court-multi-picker.tsx), so every test below passes plain literal strings
 // as props — no DictProvider needed, unlike most v2 component suites.
 //
-// apps/web is vitest `environment: "node"` with no jsdom (see
-// venues-panel.tsx's own test-strategy comment), so interaction (a click
+// apps/web is vitest `environment: "node"` with no jsdom, so interaction (a click
 // actually firing onChange) is NOT testable here — the pure helpers
 // (toggleCourtSelection/reorderSelection/courtGroups/flattenCourts) carry
 // that logic and are tested directly; renderToStaticMarkup only proves what
