@@ -22,8 +22,8 @@ test("directory reads 'Players', and adding a player asks for a photo and the co
   await page.goto("/players");
   await expect(page).toHaveURL(/\/o\/[^/]+\/directory\/players$/);
 
-  // Clubs: the "Clubs & Teams" lists have a search box, once there is something to search, and an
-  // inline create control (badge/contact editing lives on the club's page).
+  // Clubs: the "Clubs & Teams" lists have a search box, once there is something to search, and a
+  // button to add a club (badge/contact editing lives on the club's page).
   expect((await apiJson(page.request, "/api/v1/clubs", "POST", { name: uniqueName("E2E Labels FC") })).status).toBe(201);
   await page.goto(await directoryPath(page, "clubs"));
   await expect(page.getByRole("link", { name: "Clubs & Teams" })).toBeVisible();

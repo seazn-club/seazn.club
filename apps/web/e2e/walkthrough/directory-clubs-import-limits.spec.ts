@@ -230,13 +230,8 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   // same address stands in the Club column. Filtered by the stamp so a future shared-fixture change cannot quietly widen it.
   const clubRows = page.locator('a[href*="/directory/clubs/"]').filter({ hasText: s });
 
-  // The second register. `PersonsPanel` renders through `ResponsiveTable`,
-  // which emits every row TWICE — a `hidden sm:block` <table> and an
-  // `sm:hidden` card <ul>, both carrying `aria-label="Players"`. A CSS or
-  // testid locator would therefore double-count; `getByRole` does not, because
-  // the role engine skips what is hidden from the accessibility tree, and this
-  // project runs Desktop Chrome. Scoped to that table so nothing that stands
-  // above the list can join in.
+  // The second register. Scoped to its table so nothing that stands above the
+  // list can join in.
   const playerRows = page
     .getByRole("table", { name: "Players" })
     .getByRole("row")
@@ -245,8 +240,7 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   await page.goto(await directoryPath(page, "clubs"));
   await expect(clubRows).toHaveCount(HAND_CLUBS);
 
-  // The link's own copy is `directory.clubs.import` = "Bulk import
-  // participants", not "Import" — matched on the href, which is locale-stable.
+  // Matched on the href, which is the same in every language.
   await page.locator('a[href="/import"]').click();
   await expect(page).toHaveURL(/\/import$/);
 

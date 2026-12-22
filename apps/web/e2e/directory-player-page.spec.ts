@@ -11,12 +11,15 @@ import { apiJson, directoryPath, expectNoHorizontalScroll, failOnNativeDialog, w
 import { dismissConsent, freshOrg, stamp, waitForHydration } from "./directory-kit";
 import { GENERIC, seedPair, uiEn } from "./entrant-rename-kit";
 import { division, entrants, eventStream, leagueFixtures, scheduleFixture } from "./spectator-w2-kit";
+import { LIST_PER_PAGE } from "../src/lib/paged-list";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.setTimeout(180_000);
 
 const DAY = 86_400_000;
 const TZ = "Asia/Tokyo";
+/** What the pager says on page 2 of 60 players, where the thirtieth is. */
+const PAGE_2 = `${LIST_PER_PAGE[0] + 1}–${2 * LIST_PER_PAGE[0]} of 60`;
 const nameAt = (n: number) => `Player ${String(n).padStart(3, "0")}`;
 /** Forty-three characters. */
 const LONG = "Wilhelmina Featherstonehaugh-Cholmondeley J";
@@ -89,7 +92,7 @@ test("an organiser opens a player from a search, reads what they have done, corr
   const { pastAt, comingAt } = await seedCareer(page, orgId, [ids[29]!, ids[30]!, ids[31]!], [nameAt(30), nameAt(31), nameAt(32)]);
 
   await page.goto(`${players}?q=Player&page=2`);
-  await expect(page.getByTestId("list-range")).toHaveText("26–50 of 60");
+  await expect(page.getByTestId("list-range")).toHaveText(PAGE_2);
   await page.getByRole("table", { name: uiEn["persons.tableLabel"] }).getByRole("link", { name: nameAt(30), exact: true }).click();
   await expect(heading(page, nameAt(30))).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(`${players}/${ids[29]}`);
@@ -140,7 +143,7 @@ test("an organiser opens a player from a search, reads what they have done, corr
   await corrected();
 
   await page.getByRole("link", { name: uiEn["directory.tab.players"], exact: true }).click();
-  await expect(page.getByTestId("list-range")).toHaveText("26–50 of 60");
+  await expect(page.getByTestId("list-range")).toHaveText(PAGE_2);
   await expect(page.getByRole("searchbox", { name: uiEn["persons.search"] })).toHaveValue("Player");
   await expect(page.getByRole("table").getByRole("link", { name: renamed, exact: true })).toHaveCount(1);
 });

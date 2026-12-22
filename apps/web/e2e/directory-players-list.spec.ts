@@ -11,11 +11,16 @@ import { expectNoHorizontalScroll, failOnNativeDialog, withDb, directoryPath } f
 import { dismissConsent, freshOrg, waitForHydration } from "./directory-kit";
 import { uiEn } from "./entrant-rename-kit";
 import { createNewPlayer } from "./support/new-player";
+import { LIST_PER_PAGE } from "../src/lib/paged-list";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.setTimeout(180_000);
 
 const SEEDED = 230;
+const PER = LIST_PER_PAGE[0];
+const LAST = Math.ceil(SEEDED / PER);
+/** What the pager says on page `n` of a list of `total`. */
+const span = (n: number, total = SEEDED) => `${(n - 1) * PER + 1}–${Math.min(n * PER, total)} of ${total}`;
 /** "Player 001" is the newest and "Player 230" the oldest: 001 to 030 are the ones the old read never reached. */
 const nameAt = (n: number) => `Player ${String(n).padStart(3, "0")}`;
 
@@ -57,12 +62,12 @@ async function openPlayers(page: Page, label: string, seed = true): Promise<stri
 test("every one of 230 players can be found by typing and by turning pages, and Back returns to the page left", async ({ page }) => {
   await openPlayers(page, "players-list");
   await waitForHydration(box(page));
-  await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
-  expect(await listed(page)).toEqual(run(1, 25));
+  await expect(range(page)).toHaveText(span(1));
+  expect(await listed(page)).toEqual(run(1, PER));
 
   await pager(page).getByRole("link", { name: "Page 2", exact: true }).click();
-  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
-  expect(await listed(page)).toEqual(run(26, 50));
+  await expect(range(page)).toHaveText(span(2));
+  expect(await listed(page)).toEqual(run(PER + 1, 2 * PER));
   await expect(page).toHaveURL(/[?&]page=2(&|$)/);
 
   // The last one, typed the way a person types, against a slow server: nothing typed is lost to an answer that lands meanwhile.
@@ -77,25 +82,25 @@ test("every one of 230 players can be found by typing and by turning pages, and 
   await expect(box(page)).toHaveValue("Player 230");
   await expect.poll(() => listed(page)).toEqual([nameAt(230)]);
   await expect(box(page)).toHaveValue("Player 230");
-  await expect(page.getByTestId("players-count")).toHaveText("1 player");
+  await expect(page.getByTestId("list-count")).toHaveText("1 player");
   await expect(pager(page)).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get("q")).toBe("Player 230");
   await page.unroute(/\/directory\/players\?.*_rsc=/);
 
   // The whole search was one step: Back is page 2 of everyone, with an empty box.
   await page.goBack();
-  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
-  expect(await listed(page)).toEqual(run(26, 50));
+  await expect(range(page)).toHaveText(span(2));
+  expect(await listed(page)).toEqual(run(PER + 1, 2 * PER));
   await expect(box(page)).toHaveValue("");
 
   // Inside a search too: "Player 1" is 100 to 199. Page 2 of it, then Back to its page 1, the words still there.
   await box(page).fill("Player 1");
-  await expect(range(page)).toHaveText("1–25 of 100");
+  await expect(range(page)).toHaveText(span(1, 100));
   await pager(page).getByRole("link", { name: uiEn["persons.pager.next"] }).click();
-  await expect(range(page)).toHaveText("26–50 of 100");
+  await expect(range(page)).toHaveText(span(2, 100));
   await page.goBack();
-  await expect(range(page)).toHaveText("1–25 of 100");
-  expect(await listed(page)).toEqual(run(100, 124));
+  await expect(range(page)).toHaveText(span(1, 100));
+  expect(await listed(page)).toEqual(run(100, 99 + PER));
   await expect(box(page)).toHaveValue("Player 1");
 
   // The reference finds a player the old read never loaded, and an address opened cold shows the same list.
@@ -113,9 +118,9 @@ test("a link clicked after typing wins over the search", async ({ page }) => {
   // Before the pause is over.
   await box(page).pressSequentially("Player 2");
   await pager(page).getByRole("link", { name: "Page 2", exact: true }).click();
-  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
+  await expect(range(page)).toHaveText(span(2));
   await page.waitForTimeout(1_000); // longer than the pause: a search that was only late would have landed
-  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
+  await expect(range(page)).toHaveText(span(2));
   await expect(box(page)).toHaveValue("");
   expect(new URL(page.url()).searchParams.get("q")).toBeNull();
 
@@ -129,7 +134,7 @@ test("a link clicked after typing wins over the search", async ({ page }) => {
   await box(page).fill(nameAt(230));
   await asked;
   await page.getByRole("link", { name: "Players", exact: true }).click();
-  await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
+  await expect(range(page)).toHaveText(span(1));
   await expect(box(page)).toHaveValue("");
   await page.unroute(slow);
   await box(page).fill(nameAt(230));
@@ -143,7 +148,7 @@ test("two searches typed and cleared on a slow server leave the organiser on Pla
   const directory = page.getByRole("link", { name: "Directory", exact: true });
   await waitForHydration(directory);
   await directory.click();
-  await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
+  await expect(range(page)).toHaveText(span(1));
 
   const slow = /\/directory\/players\?(.*&)?q=.*_rsc=/;
   await page.route(slow, async (route) => {
@@ -161,7 +166,7 @@ test("two searches typed and cleared on a slow server leave the organiser on Pla
   await box(page).fill("");
 
   const onPlayers = async () => {
-    await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
+    await expect(range(page)).toHaveText(span(1));
     expect(new URL(page.url()).pathname).toMatch(/\/directory\/players$/);
     await expect(box(page)).toHaveValue("");
   };
@@ -174,12 +179,12 @@ test("two searches typed and cleared on a slow server leave the organiser on Pla
 
 test("the keyboard keeps its place at the last page", async ({ page }) => {
   await openPlayers(page, "players-keys");
-  await page.goto(`${await directoryPath(page, "players")}?page=9`);
+  await page.goto(`${await directoryPath(page, "players")}?page=${LAST - 1}`);
   const next = pager(page).getByRole("link", { name: uiEn["persons.pager.next"] });
   await waitForHydration(next);
   await next.focus();
   await page.keyboard.press("Enter");
-  await expect(range(page)).toHaveText(`226–230 of ${SEEDED}`);
+  await expect(range(page)).toHaveText(span(LAST));
   await expect(range(page)).toHaveRole("status");
   await expect(next).toBeFocused();
   await expect(next).toHaveAttribute("aria-disabled", "true");
@@ -194,7 +199,7 @@ test("the keyboard keeps its place at the last page", async ({ page }) => {
   await next.click({ force: true }); // Playwright waits for an aria-disabled control to be enabled
   await page.waitForTimeout(1_000);
   expect(sent).toEqual([]);
-  await pager(page).getByRole("link", { name: "Page 10", exact: true }).click();
+  await pager(page).getByRole("link", { name: `Page ${LAST}`, exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
 });
 
@@ -225,7 +230,7 @@ test("a player is added from the list, and the line that says so leads to their 
   await expect(open).toBeFocused();
   const added = page.getByTestId("player-added");
   await expect(added).toContainText("Zoe Newcomer was added.");
-  await expect(range(page)).toHaveText("26–50 of 100");
+  await expect(range(page)).toHaveText(span(2, 100));
   const stored = await withDb((sql) => sql`select id from persons where org_id = ${orgId} and full_name = 'Zoe Newcomer'`);
   expect(stored, "added once").toHaveLength(1);
 
@@ -233,7 +238,7 @@ test("a player is added from the list, and the line that says so leads to their 
   await expect(page.getByRole("heading", { level: 1, name: "Zoe Newcomer", exact: true })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(`${players}/${stored[0]!.id}`);
   await page.getByRole("link", { name: uiEn["directory.tab.players"], exact: true }).click();
-  await expect(range(page), "and back to the same place").toHaveText("26–50 of 100");
+  await expect(range(page), "and back to the same place").toHaveText(span(2, 100));
   await expect(box(page)).toHaveValue("Player 1");
 });
 
@@ -264,7 +269,11 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
     await shot(page, "empty", width);
     const open = page.getByTestId("add-player-open");
     await waitForHydration(open);
-    expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const button = (await open.boundingBox())!;
+    expect(button.height).toBeGreaterThanOrEqual(44);
+    const title = (await page.getByTestId("list-header").getByRole("heading").boundingBox())!;
+    expect(title.y + title.height, `the title and Add player share a row at ${width}`).toBeGreaterThan(button.y);
+    expect(title.y).toBeLessThan(button.y + button.height);
     await open.click();
     await expect(page.getByTestId("new-player-dialog")).toBeVisible();
     await shot(page, "add", width, false);
@@ -280,11 +289,11 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
     for (const team of ["Northgate 1", "Northgate 2"]) {
       await sql`with t as (insert into teams (org_id, club_id, name) values (${orgId}, ${club!.id}, ${team}) returning id)
         insert into team_members (team_id, person_id, org_id)
-        select t.id, p.id, ${orgId} from t, persons p where p.org_id = ${orgId} and p.full_name = ${nameAt(26)}`;
+        select t.id, p.id, ${orgId} from t, persons p where p.org_id = ${orgId} and p.full_name = ${nameAt(PER + 1)}`;
     }
     const [invited] = await sql<{ id: string }[]>`
-      update persons set full_name = ${`${nameAt(26)} Wilhelmina Featherstonehaugh-Cholmondeley`}, dob = '2001-02-04'
-       where org_id = ${orgId} and full_name = ${nameAt(26)} returning id`;
+      update persons set full_name = ${`${nameAt(PER + 1)} Wilhelmina Featherstonehaugh-Cholmondeley`}, dob = '2001-02-04'
+       where org_id = ${orgId} and full_name = ${nameAt(PER + 1)} returning id`;
     await sql`
       insert into person_claims (org_id, person_id, email, token_hash, expires_at)
       values (${orgId}, ${invited!.id}, 'invited@example.test', gen_random_uuid()::text, now() + interval '7 days')`;
@@ -294,8 +303,8 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${players}?page=2`);
-    await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
-    // Previous, Next and the three sizes everywhere; the page numbers (1 to 5 and 10) only where there is room. All of them 44px.
+    await expect(range(page)).toHaveText(span(2));
+    // Previous, Next and the three sizes everywhere; the page numbers (1 to 5 and the last) only where there is room. All of them 44px.
     const numbers = pager(page).getByRole("link", { name: /^Page \d+$/ });
     await expect(numbers).toHaveCount(width < 640 ? 0 : 6);
     const links = await pager(page).getByRole("link").all();
@@ -304,13 +313,17 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
       const size = (await link.boundingBox())!;
       expect(Math.min(size.width, size.height), (await link.getAttribute("aria-label"))!).toBeGreaterThanOrEqual(44);
     }
-    // Named once, in the table or on the phone card, whichever is on screen.
-    const rows = page.locator(`table[aria-label="${uiEn["persons.tableLabel"]}"], ul[aria-label="${uiEn["persons.tableLabel"]}"]`);
-    await expect(rows.getByText("Northgate Badminton Club", { exact: true }).filter({ visible: true })).toHaveCount(1);
-    await expect(rows.getByText("4 Feb 2001", { exact: true }).filter({ visible: true })).toHaveCount(1);
-    // Two words of 16px lines: a second line would make the chip 36px.
-    const chip = rows.getByText(uiEn["claim.invited"]!, { exact: true }).filter({ visible: true });
-    await expect(chip).toHaveCount(1);
+    // One row for a player at every width: under the headings, and on a phone with the club and the teams on a line of their own.
+    const first = row(page, nameAt(PER + 1));
+    await expect(first).toHaveCount(1);
+    await expect(first).toContainText("4 Feb 2001");
+    const [club, teams] = ["Northgate Badminton Club", "Northgate 1, Northgate 2"];
+    const cells = first.getByRole("cell");
+    await expect(cells).toHaveCount(width < 768 ? 3 : 4);
+    await expect(cells.nth(1)).toHaveText(width < 768 ? `${club} · ${teams}` : club, { useInnerText: true });
+    if (width >= 768) await expect(cells.nth(2)).toHaveText(teams, { useInnerText: true });
+    // One 16px line: a second one would make the chip 36px.
+    const chip = first.getByText(uiEn["persons.account.invited"]!, { exact: true });
     expect((await chip.boundingBox())!.height, `the invite chip is one line at ${width}`).toBeLessThan(28);
     await shot(page, "list", width);
 
@@ -322,7 +335,7 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
     // Exact: the sentence before contains this one, and a click before the answer lands uses the old address.
     await expect(none.getByText('No players match "okafr"', { exact: true })).toBeVisible();
     await none.getByRole("link", { name: uiEn["persons.clearSearch"] }).click();
-    await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
+    await expect(range(page)).toHaveText(span(1));
     await expect(box(page)).toHaveValue("");
     checked++;
   }

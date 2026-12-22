@@ -3,7 +3,7 @@ import { TAG, apiJson, directoryPath } from "./helpers";
 import { uiEn } from "./entrant-rename-kit";
 
 // W1 clubs & teams: the thin Directory → Clubs & Teams list creates a club
-// through an in-app inline form (never a native prompt) and lands on the club's
+// through an in-app pop-up (never a native prompt) and lands on the club's
 // page, where profile, contacts and teams are managed; a team's squad is on the
 // team's own page.
 // Names are namespaced (TAG + timestamp) so parallel workers and retries — which
@@ -17,7 +17,7 @@ test("club hub journey: create → profile → squad → entries", async ({ page
 
   await page.goto(await directoryPath(page, "clubs"));
 
-  // Create through the inline form (no window.prompt), land on the club hub.
+  // Create through the pop-up (no window.prompt), land on the club hub.
   await page.getByRole("button", { name: "New club" }).click();
   const nameField = page.getByLabel("Club name");
   await expect(nameField).toBeVisible();
@@ -72,7 +72,7 @@ test("club hub journey: create → profile → squad → entries", async ({ page
 });
 
 // v3/02 §4 touch-target gate (deferred from Task 8 review to Task 12): the NEW
-// interactive controls — the directory New club/New team form, the club's tab
+// interactive controls — the directory New club/New team pop-up, the club's tab
 // links, and the squad quick-add — must all clear a 44px tap height on a phone.
 test("club controls clear the 44px touch target at 375px", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
@@ -86,7 +86,7 @@ test("club controls clear the 44px touch target at 375px", async ({ page }) => {
     expect(box!.height, `${label} height`).toBeGreaterThanOrEqual(44);
   };
 
-  // Directory: New club / New team + the inline create form.
+  // Directory: New club / New team + the pop-up.
   await page.goto(await directoryPath(page, "clubs"));
   await atLeast44(page.getByRole("button", { name: "New club" }), "New club button");
   await atLeast44(page.getByRole("button", { name: "New team" }), "New team button");
@@ -140,5 +140,6 @@ test("standalone team joins a club from the directory list", async ({ page, requ
   await expect(page.getByRole("row", { name: new RegExp(`Wanderers ${tag}`) })).toHaveCount(0);
   await page.goto(`${clubs}?q=${encodeURIComponent(tag)}`);
   const clubRow = page.getByRole("row", { name: new RegExp(`Adopt FC ${tag}`) });
-  await expect(clubRow.getByRole("cell").nth(1)).toHaveText("1", { useInnerText: true });
+  // Name, short name, then its teams.
+  await expect(clubRow.getByRole("cell").nth(2)).toHaveText("1", { useInnerText: true });
 });

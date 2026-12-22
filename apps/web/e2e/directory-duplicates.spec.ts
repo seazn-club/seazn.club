@@ -45,11 +45,15 @@ test("a suggested pair is told apart, taken back, merged and undone, and the Pla
   const name = "Ines Okonkwo";
   const { players, ids } = await openOrg(page, "dupes", [{ name, ref: "KEEP-1" }, { name, ref: "DUPE-2" }, { name: "Zoe Ng", ref: "ZOE-3" }]);
   const pair = page.locator(`[data-candidate="${ids[0]}:${ids[1]}"]`);
-  const notice = page.getByTestId("players-duplicates");
+  const bar = page.getByTestId("players-duplicates-bar");
+  const there = page.getByTestId("players-duplicates");
+  const marked = roster(page).getByRole("row").filter({ hasText: uiEn["persons.dupes.mark"] });
 
   await page.goto(players);
-  await expect(notice).toContainText("1 possible duplicate");
-  await notice.click();
+  await expect(bar).toContainText("1 possible duplicate. Same name.");
+  await expect(marked, "both of the pair, and not Zoe").toHaveCount(2);
+  await expect(marked.filter({ hasText: name })).toHaveCount(2);
+  await there.click();
   await expect(heading(page, uiEn["persons.dupes.title"]!)).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(`${players}/duplicates`);
   await expect(pair).toBeVisible();
@@ -63,10 +67,10 @@ test("a suggested pair is told apart, taken back, merged and undone, and the Pla
   await expect(toldApart(page)).toContainText("DUPE-2");
   await page.getByRole("link", { name: uiEn["directory.tab.players"], exact: true }).click();
   await expect(roster(page)).toContainText("DUPE-2");
-  await expect(notice, "nothing left to review, and still the way there").toHaveText(uiEn["persons.dupes.open"]!);
+  await expect(there, "nothing left to review, and still the way there").toHaveText(uiEn["persons.dupes.open"]!);
 
   // They are the same after all: restored from the list of pairs, on a page opened again.
-  await notice.click();
+  await there.click();
   await expect(heading(page, uiEn["persons.dupes.title"]!)).toBeVisible();
   await expect(pair).toHaveCount(0);
   await waitForHydration(button(toldApart(page), "persons.dupes.restore"));
@@ -92,7 +96,7 @@ test("a suggested pair is told apart, taken back, merged and undone, and the Pla
   await expect(merges.locator("[data-merge-entry]")).toHaveCount(1);
   await expect(merges).toContainText(uiEn["persons.dupes.history.reversed"]!);
   await page.getByRole("link", { name: uiEn["directory.tab.players"], exact: true }).click();
-  await expect(notice).toContainText("1 possible duplicate");
+  await expect(bar).toContainText("1 possible duplicate");
   for (const ref of ["KEEP-1", "DUPE-2"]) await expect(roster(page)).toContainText(ref);
 });
 

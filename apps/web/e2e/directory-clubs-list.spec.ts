@@ -6,23 +6,28 @@ import { expect, test, type Page } from "@playwright/test";
 import { directoryPath, expectNoHorizontalScroll, failOnNativeDialog, withDb } from "./helpers";
 import { dismissConsent, freshOrg, stamp, waitForHydration } from "./directory-kit";
 import { uiEn } from "./entrant-rename-kit";
+import { LIST_PER_PAGE } from "../src/lib/paged-list";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.setTimeout(180_000);
 
+const PER = LIST_PER_PAGE[0];
+/** What the pager says on page `n` of 60 teams. */
+const span = (n: number) => `${(n - 1) * PER + 1}–${Math.min(n * PER, 60)} of 60`;
 const LONG = "Wilhelmina Featherstonehaugh Memorial Club J";
 const nameAt = (n: number) => `Team ${String(n).padStart(2, "0")}`;
 const run = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => nameAt(from + i));
 
 type Show = "clubs" | "teams" | "unattached";
 const lists = (page: Page) => page.getByRole("navigation", { name: uiEn["clubs.list.show.label"] });
-const choose = (page: Page, show: Show) => lists(page).getByRole("link", { name: uiEn[`clubs.list.show.${show}`], exact: true });
+/** A list's link says how many it has: "Teams 60". */
+const choose = (page: Page, show: Show) => lists(page).getByRole("link", { name: new RegExp(`^${uiEn[`clubs.list.show.${show}`]} [\\d,]+$`) });
 const table = (page: Page, show: Show) => page.getByRole("table", { name: uiEn[`clubs.list.show.${show}`], exact: true });
 const row = (page: Page, show: Show, name: string) => table(page, show).getByRole("row").filter({ hasText: name });
 const box = (page: Page) => page.getByRole("searchbox", { name: uiEn["clubs.list.search"] });
 const range = (page: Page) => page.getByTestId("list-range");
 const next = (page: Page) => page.getByTestId("list-pager").getByRole("link", { name: uiEn["persons.pager.next"] });
-const count = (page: Page) => page.getByTestId("clubs-count");
+const count = (page: Page) => page.getByTestId("list-count");
 /** The seeded teams on screen, in order. */
 const listed = (page: Page, show: Show) => table(page, show).locator("tbody tr").evaluateAll((rows) => rows.map((r) => r.textContent!.match(/Team \d{2}/)?.[0]));
 const inAddress = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams);
@@ -38,6 +43,11 @@ async function openOrg(page: Page, label: string, teams: number): Promise<{ orgI
     await sql`
       insert into teams (org_id, name, club_id)
       select ${orgId}, 'Team ' || lpad(n::text, 2, '0'), case when n % 15 = 0 then null else ${club!.id}::uuid end from generate_series(1, ${teams}) n`;
+    await sql`insert into club_contacts (org_id, club_id, role_key, full_name) values (${orgId}, ${club!.id}, 'secretary', 'Mark Ellis')`;
+    await sql`
+      with p as (insert into persons (org_id, full_name) values (${orgId}, 'Holly Grant') returning id)
+      insert into team_members (team_id, person_id, org_id)
+      select t.id, p.id, ${orgId} from p, teams t where t.org_id = ${orgId} and t.name in ('Team 01', 'Team 02')`;
   });
   await dismissConsent(page);
   return { orgId, clubs: await directoryPath(page, "clubs") };
@@ -47,18 +57,20 @@ test("60 teams by page, by search and by list, and Back, a reload and an old lin
   const { clubs } = await openOrg(page, "clubs-list", 60);
   await page.goto(clubs);
   await waitForHydration(box(page));
-  await expect(count(page)).toHaveText("2 clubs");
-  await expect(row(page, "clubs", "Riverside Shuttlers").getByRole("cell").nth(1)).toHaveText("56", { useInnerText: true });
+  await expect(count(page)).toHaveText("2 clubs with 60 teams");
+  await expect(lists(page).getByRole("link")).toHaveText(["Clubs 2", "Teams 60", "Teams without a club 4"]);
+  // Name, short name, teams, members, contact. Holly Grant is in two of its teams and counts once.
+  await expect(row(page, "clubs", "Riverside Shuttlers").getByRole("cell")).toHaveText([/Riverside Shuttlers$/, "RSH", "56", "1", "Mark Ellis"], { useInnerText: true });
 
   await choose(page, "teams").click();
-  await expect(range(page)).toHaveText("1–25 of 60");
-  expect(await listed(page, "teams")).toEqual(run(1, 25));
+  await expect(range(page)).toHaveText(span(1));
+  expect(await listed(page, "teams")).toEqual(run(1, PER));
   await next(page).click();
-  await expect(range(page)).toHaveText("26–50 of 60");
-  expect(await listed(page, "teams")).toEqual(run(26, 50));
+  await expect(range(page)).toHaveText(span(2));
+  expect(await listed(page, "teams")).toEqual(run(PER + 1, 2 * PER));
   expect(inAddress(page)).toEqual({ show: "teams", page: "2" });
   await page.reload();
-  await expect(range(page)).toHaveText("26–50 of 60");
+  await expect(range(page)).toHaveText(span(2));
 
   // A search starts at page 1 of the same list, and is one step: Back is the page left.
   await waitForHydration(box(page));
@@ -67,7 +79,7 @@ test("60 teams by page, by search and by list, and Back, a reload and an old lin
   await expect(count(page)).toHaveText("1 team");
   expect(inAddress(page)).toEqual({ q: "team 6", show: "teams" });
   await page.goBack();
-  await expect(range(page)).toHaveText("26–50 of 60");
+  await expect(range(page)).toHaveText(span(2));
   await expect(box(page)).toHaveValue("");
 
   // Another list, chosen before the typing has settled, keeps the words.
@@ -82,7 +94,7 @@ test("60 teams by page, by search and by list, and Back, a reload and an old lin
 
   // A link kept from when there were more teams.
   await page.goto(`${clubs}?show=teams&page=99`);
-  await expect(range(page)).toHaveText("51–60 of 60");
+  await expect(range(page)).toHaveText(span(Math.ceil(60 / PER)));
 
   await page.goto(`${clubs}?q=rsh`);
   await expect(row(page, "clubs", "Riverside Shuttlers")).toBeVisible();
@@ -105,14 +117,16 @@ test("another organisation's teams are never found", async ({ page }) => {
   await expect(page.getByTestId("clubs-none"), "three teams, all in a club").toHaveText(uiEn["clubs.list.empty.unattached"]!);
 });
 
-test("a team is added, found, given a club and opened; over the plan's limit the page says so", async ({ page }) => {
+test("a team is added, found, given a club and opened; over the plan's limit the pop-up says so", async ({ page }) => {
   const { orgId, clubs } = await openOrg(page, "clubs-add", 1);
   await page.goto(clubs);
   const add = page.getByRole("button", { name: uiEn["clubs.list.newTeam"], exact: true });
   await waitForHydration(add);
   await add.click();
-  await page.getByLabel(uiEn["clubs.list.newTeamPrompt"]!).fill("Sunday Casuals");
-  await page.getByRole("button", { name: uiEn["clubs.list.create"], exact: true }).click();
+  const popup = page.getByRole("dialog", { name: uiEn["clubs.list.newTeam"], exact: true });
+  await popup.getByLabel(uiEn["clubs.list.newTeamPrompt"]!).fill("Sunday Casuals");
+  await popup.getByRole("button", { name: uiEn["clubs.list.create"], exact: true }).click();
+  await expect(popup).toHaveCount(0);
   // The list on screen is of clubs: the line says it worked, and leads to the team.
   const added = page.getByTestId("team-added");
   await expect(added).toContainText("Sunday Casuals was added to Teams without a club.");
@@ -134,9 +148,10 @@ test("a team is added, found, given a club and opened; over the plan's limit the
   // Past the plan's number of teams.
   await withDb((sql) => sql`insert into teams (org_id, name) select ${orgId}, 'More ' || n from generate_series(1, 40) n`);
   await add.click();
-  await page.getByLabel(uiEn["clubs.list.newTeamPrompt"]!).fill("One Too Many");
-  await page.getByRole("button", { name: uiEn["clubs.list.create"], exact: true }).click();
-  await expect(page.locator('[data-feature="teams.max"]')).toBeVisible();
+  await popup.getByLabel(uiEn["clubs.list.newTeamPrompt"]!).fill("One Too Many");
+  await popup.getByRole("button", { name: uiEn["clubs.list.create"], exact: true }).click();
+  await expect(popup.locator('[data-feature="teams.max"]')).toBeVisible();
+  await expect(popup.getByLabel(uiEn["clubs.list.newTeamPrompt"]!)).toHaveValue("One Too Many");
   await expect(page.getByTestId("team-added")).toHaveCount(0);
 });
 
@@ -169,7 +184,7 @@ test("the lists hold at three widths, with 44px to press", async ({ page }) => {
   let targets = 0;
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [address, show, last] of [["", "clubs", "Riverside Shuttlers"], ["?show=teams&page=3", "teams", nameAt(60)], ["?show=unattached", "unattached", nameAt(60)]] as const) {
+    for (const [address, show, last] of [["", "clubs", "Riverside Shuttlers"], [`?show=teams&page=${Math.ceil(60 / PER)}`, "teams", nameAt(60)], ["?show=unattached", "unattached", nameAt(60)]] as const) {
       await page.goto(clubs + address);
       await expect(row(page, show, last), "one copy of a row at every width").toHaveCount(1);
       await expect(row(page, show, last)).toBeVisible();
