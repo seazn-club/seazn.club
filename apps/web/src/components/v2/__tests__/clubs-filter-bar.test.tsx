@@ -8,12 +8,14 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { ClubsFilterBar } from "@/components/v2/clubs-filter-bar";
 import type { ClubsQuery } from "@/lib/clubs-list";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 
 const BASE = "/o/riverside/directory/clubs";
 const PAUSE = 1_000; // longer than the bar waits
+const [PER, MORE] = LIST_PER_PAGE;
 
 function mount(over: Partial<ClubsQuery> = {}, total = 60) {
-  const query: ClubsQuery = { q: "", show: "clubs", page: 1, per: 25, ...over };
+  const query: ClubsQuery = { q: "", show: "clubs", page: 1, per: PER, ...over };
   const island = renderIsland(ClubsFilterBar, { orgSlug: "riverside", query, total });
   const tabs = () =>
     island.tree().filter((el) => typeof propsOf(el).href === "string").map((el) => ({ ...propsOf(el), name: textOf(el) }) as Record<string, unknown>);
@@ -44,11 +46,11 @@ afterEach(() => {
 
 describe("ClubsFilterBar", () => {
   it("links the three lists, each at page 1 with the search and the page size kept, and marks the one on screen", () => {
-    const bar = mount({ show: "teams", q: "river", page: 3, per: 50 });
+    const bar = mount({ show: "teams", q: "river", page: 3, per: MORE });
     expect(bar.tabs().map((t) => [t.name, t.href, t["aria-current"]])).toEqual([
-      ["Clubs", `${BASE}?q=river&per=50`, undefined],
-      ["Teams", `${BASE}?q=river&show=teams&per=50`, "page"],
-      ["Teams without a club", `${BASE}?q=river&show=unattached&per=50`, undefined],
+      ["Clubs", `${BASE}?q=river&per=${MORE}`, undefined],
+      ["Teams", `${BASE}?q=river&show=teams&per=${MORE}`, "page"],
+      ["Teams without a club", `${BASE}?q=river&show=unattached&per=${MORE}`, undefined],
     ]);
     for (const tab of bar.tabs()) expect((tab.className as string).split(/\s+/), "44px to press").toContain("min-h-11");
   });

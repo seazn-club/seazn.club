@@ -3,7 +3,7 @@
 import { pageNumberOf } from "@/lib/ledger-page";
 
 /** Rows on a page. The first is the default, and the size the pager is drawn for: a list that fits on one has no pager. */
-export const LIST_PER_PAGE = [25, 50, 100] as const;
+export const LIST_PER_PAGE = [15, 50, 100] as const;
 
 /** The longest search text read from an address or typed. As long as the longest name (`PERSON_NAME_MAX`). */
 export const LIST_SEARCH_MAX = 200;

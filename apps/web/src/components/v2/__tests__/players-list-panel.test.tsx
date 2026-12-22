@@ -9,6 +9,7 @@ import { ListPager } from "@/components/v2/list-pager";
 import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
 import { PersonsPanel } from "@/components/v2/persons-panel";
 import { ApiV1Error } from "@/lib/client-v1";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 import type { PlayersQuery } from "@/lib/players-list";
 import type { Locale } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/ui.json";
@@ -20,6 +21,7 @@ vi.mock("@/lib/client-v1", async (original) => ({ ...(await original<typeof impo
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const BASE = "/o/riverside/directory/players";
+const [PER, MORE, MOST] = LIST_PER_PAGE;
 const person = (n: number, over: object = {}) => ({
   id: `p-${n}`, full_name: `Player ${n}`, dob: null, gender: null, external_ref: null, photo_path: null, user_id: null, claim_pending: false,
   clubs: [] as string[], ...over,
@@ -37,7 +39,7 @@ function render(opts: {
         canEdit={opts.canEdit ?? true}
         list={{
           orgSlug: "riverside",
-          query: { q: "", club: "", added: false, page: 1, per: 25, ...opts.query },
+          query: { q: "", club: "", added: false, page: 1, per: PER, ...opts.query },
           total: opts.total,
           pages: opts.pages,
           clubs: [{ id: "c-1", name: "Northgate" }],
@@ -98,9 +100,9 @@ describe("a player's name in the list", () => {
 
 describe("the Players pager", () => {
   it("says where you are and links every way on, keeping the search and the filters", () => {
-    const html = render({ rows: 25, total: 1240, pages: 50, query: { q: "a b", club: "c-1", added: true, page: 5 } });
+    const html = render({ rows: PER, total: 1240, pages: 50, query: { q: "a b", club: "c-1", added: true, page: 5 } });
     const pager = pagerOf(html)!;
-    expect(pager).toContain("101–125 of 1,240");
+    expect(pager).toContain(`${4 * PER + 1}–${5 * PER} of 1,240`);
     const kept = `${BASE}?q=a+b&club=c-1&added=30`;
     const links = linksOf(pager);
     expect(links).toEqual([
@@ -111,9 +113,9 @@ describe("the Players pager", () => {
       ["Page 6", `${kept}&page=6`],
       ["Page 50", `${kept}&page=50`],
       ["Next page", `${kept}&page=6`],
-      ["25 per page", kept],
-      ["50 per page", `${kept}&per=50`],
-      ["100 per page", `${kept}&per=100`],
+      [`${PER} per page`, kept],
+      [`${MORE} per page`, `${kept}&per=${MORE}`],
+      [`${MOST} per page`, `${kept}&per=${MOST}`],
     ]);
     expect(pager.match(/aria-current="page"/g)).toHaveLength(1);
     expect(pager).toMatch(/^<nav[^>]*aria-label="[^"]+"/);
@@ -137,7 +139,7 @@ describe("the Players pager", () => {
       const pager = expandWithHooks(ListPager, {
         label: "Pages of players",
         page,
-        per: 25,
+        per: PER,
         total: 60,
         pages: 3,
         hrefOf: (p: number, per: number) => `${BASE}?page=${p}&per=${per}`,
@@ -154,16 +156,16 @@ describe("the Players pager", () => {
   });
 
   it("says the new range politely", () => {
-    expect(pagerOf(render({ rows: 25, total: 60, pages: 3 }))).toMatch(/<p[^>]*role="status"[^>]*data-testid="list-range"[^>]*>1–25 of 60</);
+    expect(pagerOf(render({ rows: PER, total: 60, pages: 4 }))).toMatch(new RegExp(`<p[^>]*role="status"[^>]*data-testid="list-range"[^>]*>1–${PER} of 60<`));
   });
 
   it("writes its numbers the reader's way", () => {
-    expect(pagerOf(render({ rows: 25, total: 1240, pages: 50, locale: "nl" }))).toContain("1.240");
+    expect(pagerOf(render({ rows: PER, total: 1240, pages: 50, locale: "nl" }))).toContain("1.240");
   });
 
   it("is not drawn when everyone fits on one page of the smallest size, and is drawn for one more", () => {
-    expect(pagerOf(render({ rows: 25, total: 25, pages: 1 }))).toBeNull();
-    expect(pagerOf(render({ rows: 26, total: 26, pages: 1, query: { per: 50 } }))).toContain("1–26 of 26");
+    expect(pagerOf(render({ rows: PER, total: PER, pages: 1 }))).toBeNull();
+    expect(pagerOf(render({ rows: PER + 1, total: PER + 1, pages: 1, query: { per: MORE } }))).toContain(`1–${PER + 1} of ${PER + 1}`);
   });
 });
 
@@ -171,11 +173,11 @@ describe("an empty Players list", () => {
   const text = (html: string) => html.replace(/<[^>]+>/g, " ").replaceAll("&quot;", '"');
 
   it("nobody matches: says so, and offers to clear the search and the filters, each on its own", () => {
-    const html = render({ rows: 0, total: 0, pages: 1, query: { q: "okafr", club: "c-1", per: 50 } });
+    const html = render({ rows: 0, total: 0, pages: 1, query: { q: "okafr", club: "c-1", per: MORE } });
     expect(text(html)).toContain('No players match "okafr" with these filters');
     const links = linksOf(html);
-    expect(links).toContainEqual(["Clear search", `${BASE}?club=c-1&per=50`]);
-    expect(links).toContainEqual(["Clear filters", `${BASE}?q=okafr&per=50`]);
+    expect(links).toContainEqual(["Clear search", `${BASE}?club=c-1&per=${MORE}`]);
+    expect(links).toContainEqual(["Clear filters", `${BASE}?q=okafr&per=${MORE}`]);
     expect(text(html)).not.toContain(en["persons.empty"]);
   });
 
@@ -202,7 +204,7 @@ function drive(rows: number[], first: Partial<PlayersQuery> = {}, canEdit = true
     canEdit,
     list: {
       orgSlug: "riverside",
-      query: { q: "", club: "", added: false, page: 1, per: 25, ...q },
+      query: { q: "", club: "", added: false, page: 1, per: PER, ...q },
       total: 230,
       pages,
       clubs: [],

@@ -4,6 +4,7 @@
 // Expected values come from what the test seeded, never from the usecase.
 import { describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { hasClubsOrTeams, listClubsForConsole, listTeamsForConsole, type ConsoleListQuery } from "../clubs-teams-list";
 import { createClub, createClubContact } from "../clubs";
@@ -11,7 +12,8 @@ import { createTeam, setTeamSquad } from "../teams";
 import { seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const ALL: ConsoleListQuery = { q: "", page: 1, per: 25 };
+const PER = LIST_PER_PAGE[0];
+const ALL: ConsoleListQuery = { q: "", page: 1, per: PER };
 const TEAMS = { ...ALL, unattached: false };
 
 const names = (page: { items: { name: string }[] }) => page.items.map((row) => row.name);
@@ -22,27 +24,28 @@ async function seedTeams(auth: AuthCtx, count: number): Promise<void> {
 }
 
 describe.skipIf(!HAS_DB)("listClubsForConsole and listTeamsForConsole", () => {
-  it("60 teams are 25, 25 and 10, in name order, and a page past the end is the last one", async () => {
+  it("teams come a page at a time in name order, every one once, and a page past the end is the last one", async () => {
     const { auth } = await seedOrg();
-    await seedTeams(auth, 60);
+    const count = 2 * PER + 4;
+    await seedTeams(auth, count);
     const seen: string[][] = [];
     for (const page of [1, 2, 3]) {
       const res = await listTeamsForConsole(auth, { ...TEAMS, page });
-      expect([res.total, res.page, res.pages], `page ${page}`).toEqual([60, page, 3]);
+      expect([res.total, res.page, res.pages], `page ${page}`).toEqual([count, page, 3]);
       seen.push(names(res));
     }
-    expect(seen.map((page) => page.length)).toEqual([25, 25, 10]);
-    expect(seen.flat()).toEqual(Array.from({ length: 60 }, (_, i) => nameAt(i + 1)));
+    expect(seen.map((page) => page.length)).toEqual([PER, PER, 4]);
+    expect(seen.flat()).toEqual(Array.from({ length: count }, (_, i) => nameAt(i + 1)));
     const past = await listTeamsForConsole(auth, { ...TEAMS, page: 99 });
     expect([past.page, names(past)]).toEqual([3, seen[2]]);
   });
 
   it("clubs page the same way", async () => {
     const { auth } = await seedOrg();
-    await sql`insert into clubs (org_id, name, slug) select ${auth.orgId}, 'Club ' || lpad(n::text, 2, '0'), 'club-' || n from generate_series(1, 30) n`;
+    await sql`insert into clubs (org_id, name, slug) select ${auth.orgId}, 'Club ' || lpad(n::text, 2, '0'), 'club-' || n from generate_series(1, ${PER + 5}) n`;
     const second = await listClubsForConsole(auth, { ...ALL, page: 2 });
-    expect([second.total, second.page, second.pages]).toEqual([30, 2, 2]);
-    expect(names(second)).toEqual([26, 27, 28, 29, 30].map((n) => `Club ${n}`));
+    expect([second.total, second.page, second.pages]).toEqual([PER + 5, 2, 2]);
+    expect(names(second)).toEqual([1, 2, 3, 4, 5].map((n) => `Club ${PER + n}`));
   });
 
   it("finds by name and by short name in any capitalisation, and reads %, _ and \\ as themselves", async () => {

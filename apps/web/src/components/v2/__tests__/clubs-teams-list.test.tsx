@@ -10,6 +10,7 @@ import { DictProvider } from "@/components/i18n/dict-provider";
 import { ClubsTeamsList, type ClubListItem, type TeamListItem } from "@/components/v2/clubs-teams-list";
 import { ApiV1Error } from "@/lib/client-v1";
 import type { ClubsQuery } from "@/lib/clubs-list";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 import en from "@/dictionaries/en/ui.json";
 
 const api = vi.hoisted(() => vi.fn());
@@ -18,6 +19,7 @@ vi.mock("@/lib/client-v1", async (original) => ({ ...(await original<typeof impo
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const BASE = "/o/riverside/directory/clubs";
+const [PER, MORE, MOST] = LIST_PER_PAGE;
 const RIVERSIDE: ClubListItem = { id: "c-1", name: "Riverside FC", short_name: "RIV", logo_path: null, team_count: 3, primary_contact: "Sam Lee" };
 const NORTHSIDE: ClubListItem = { id: "c-2", name: "Northside", short_name: null, logo_path: "n.png", team_count: 1, primary_contact: null };
 const U12: TeamListItem = { id: "t-1", name: "Riverside U12", short_name: "U12", club: { id: "c-1", name: "Riverside FC" }, logo_path: null, squad_count: 8 };
@@ -35,7 +37,7 @@ const propsFor = ({ clubs = [], teams = [], canEdit = true, query, total, pages 
   viewerPlan: "community" as const,
   list: {
     orgSlug: "riverside",
-    query: { q: "", show: "clubs", page: 1, per: 25, ...query } as ClubsQuery,
+    query: { q: "", show: "clubs", page: 1, per: PER, ...query } as ClubsQuery,
     total: total ?? clubs.length + teams.length,
     pages,
     nothingYet,
@@ -109,16 +111,16 @@ describe("an empty list says which one is empty", () => {
   });
 
   it("teams but no club: the first view says so and leads to them, at the page size in force", () => {
-    const pointer = ["Show the teams", `${BASE}?show=teams&per=50`];
-    expect(linksOf(render({ query: { per: 50 } }))).toContainEqual(pointer);
-    for (const other of [{ query: { per: 50, q: "zz" } }, { query: { per: 50, show: "unattached" } }, { query: { per: 50 }, nothingYet: true }] as Shown[])
+    const pointer = ["Show the teams", `${BASE}?show=teams&per=${MORE}`];
+    expect(linksOf(render({ query: { per: MORE } }))).toContainEqual(pointer);
+    for (const other of [{ query: { per: MORE, q: "zz" } }, { query: { per: MORE, show: "unattached" } }, { query: { per: MORE }, nothingYet: true }] as Shown[])
       expect(linksOf(render(other)).map(([name]) => name), JSON.stringify(other)).not.toContain("Show the teams");
   });
 
   it("no match: names the search and the list, and clears it in the same list", () => {
     const said = (["clubs", "teams", "unattached"] as const).map((show) => {
-      const html = render({ query: { show, q: "zz", page: 1, per: 50 } });
-      expect(linksOf(html)).toContainEqual(["Clear search", `${BASE}?${show === "clubs" ? "" : `show=${show}&`}per=50`]);
+      const html = render({ query: { show, q: "zz", page: 1, per: MORE } });
+      expect(linksOf(html)).toContainEqual(["Clear search", `${BASE}?${show === "clubs" ? "" : `show=${show}&`}per=${MORE}`]);
       return textIn(html).match(/No [^"]*"zz"/)?.[0];
     });
     expect(said).toEqual(['No clubs match "zz"', 'No teams match "zz"', 'No teams without a club match "zz"']);
@@ -130,7 +132,7 @@ describe("the pager", () => {
     const html = render({ teams: [U12], query: { show: "teams", q: "river", page: 2 }, total: 60, pages: 3 });
     const pager = html.match(/<nav[^>]*data-testid="list-pager"[\s\S]*?<\/nav>/)![0];
     expect(pager).toContain('aria-label="Pages of teams"');
-    expect(textIn(pager)).toContain("26–50 of 60");
+    expect(textIn(pager)).toContain(`${PER + 1}–${2 * PER} of 60`);
     const kept = `${BASE}?q=river&show=teams`;
     expect(linksOf(pager)).toEqual([
       ["Previous page", kept],
@@ -138,9 +140,9 @@ describe("the pager", () => {
       ["Page 2", `${kept}&page=2`],
       ["Page 3", `${kept}&page=3`],
       ["Next page", `${kept}&page=3`],
-      ["25 per page", kept],
-      ["50 per page", `${kept}&per=50`],
-      ["100 per page", `${kept}&per=100`],
+      [`${PER} per page`, kept],
+      [`${MORE} per page`, `${kept}&per=${MORE}`],
+      [`${MOST} per page`, `${kept}&per=${MOST}`],
     ]);
     expect(render({ clubs: [RIVERSIDE], total: 60, pages: 3 })).toContain('aria-label="Pages of clubs"');
   });

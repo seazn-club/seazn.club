@@ -13,12 +13,14 @@ vi.mock("@/server/usecases/clubs-teams-list", () => ({ listClubsForConsole: m.cl
 vi.mock("@/server/usecases/clubs", () => ({ listClubs: m.all }));
 vi.mock("@/components/v2/clubs-teams-list", () => ({ ClubsTeamsList: (props: unknown) => (m.panel(props), <div />) }));
 
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 import ClubsPage from "../(lists)/clubs/page";
 
 const open = async (sp: Record<string, string | string[]>) => {
   await prerender(await ClubsPage({ params: Promise.resolve({ orgSlug: "riverside" }), searchParams: Promise.resolve(sp) }));
   return m.panel.mock.lastCall![0];
 };
+const [PER, MORE] = LIST_PER_PAGE;
 const NONE = { items: [], total: 0, page: 1, pages: 1 };
 const TEAM = { short_name: null, club_short_name: null, logo_path: null, latest_entrant_id: "e-1", squad_count: 8 };
 const ONE = { ...TEAM, id: "t-1", name: "One", club_id: "c-1", club_name: "Northgate" };
@@ -35,24 +37,24 @@ beforeEach(() => {
 
 describe("Directory, Clubs & Teams", () => {
   it("asks for the page the address names, and shows the page the usecase gave", async () => {
-    const shown = await open({ show: "unattached", q: "river", page: "99", per: "50" });
-    expect(m.teams).toHaveBeenCalledWith({ orgId: "org-1" }, { q: "river", page: 99, per: 50, unattached: true });
+    const shown = await open({ show: "unattached", q: "river", page: "99", per: String(MORE) });
+    expect(m.teams).toHaveBeenCalledWith({ orgId: "org-1" }, { q: "river", page: 99, per: MORE, unattached: true });
     expect(shown.list).toEqual({
       orgSlug: "riverside",
-      query: { show: "unattached", q: "river", page: 3, per: 50 },
+      query: { show: "unattached", q: "river", page: 3, per: MORE },
       total: 60,
       pages: 3,
       nothingYet: false,
     });
     expect(shown.joinable, "a club's id and name, and nothing else of it").toEqual([{ id: "c-1", name: "Northgate" }]);
     await open({ show: "teams" });
-    expect(m.teams.mock.lastCall![1]).toEqual({ q: "", page: 1, per: 25, unattached: false });
+    expect(m.teams.mock.lastCall![1]).toEqual({ q: "", page: 1, per: PER, unattached: false });
     expect(m.clubs, "one list is read, not the others").not.toHaveBeenCalled();
   });
 
-  it("a bare address is the first 25 clubs, and reads no teams", async () => {
+  it("a bare address is the first page of clubs, and reads no teams", async () => {
     await open({});
-    expect(m.clubs).toHaveBeenCalledWith({ orgId: "org-1" }, { q: "", page: 1, per: 25 });
+    expect(m.clubs).toHaveBeenCalledWith({ orgId: "org-1" }, { q: "", page: 1, per: PER });
     expect(m.teams).not.toHaveBeenCalled();
     expect(m.all, "no team on it to put in a club").not.toHaveBeenCalled();
   });

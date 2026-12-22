@@ -12,8 +12,10 @@ vi.mock("@/server/usecases/persons", () => ({ listPersonsForConsole: m.list }));
 vi.mock("@/server/usecases/clubs", () => ({ listClubs: m.clubs }));
 vi.mock("@/components/v2/persons-panel", () => ({ PersonsPanel: (props: unknown) => (m.panel(props), <div />) }));
 
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 import PlayersPage from "../(lists)/players/page";
 
+const [PER, MORE] = LIST_PER_PAGE;
 const open = async (sp: Record<string, string | string[]>) => {
   await prerender(await PlayersPage({ params: Promise.resolve({ orgSlug: "riverside" }), searchParams: Promise.resolve(sp) }));
 };
@@ -26,12 +28,12 @@ beforeEach(() => {
 
 describe("Directory, Players", () => {
   it("asks for the page the address names, and shows the page the usecase gave", async () => {
-    await open({ q: "ada", club: "c-1", added: "30", page: "99", per: "50" });
-    expect(m.list).toHaveBeenCalledWith({ orgId: "org-1" }, { q: "ada", clubId: "c-1", addedRecently: true, page: 99, per: 50 });
+    await open({ q: "ada", club: "c-1", added: "30", page: "99", per: String(MORE) });
+    expect(m.list).toHaveBeenCalledWith({ orgId: "org-1" }, { q: "ada", clubId: "c-1", addedRecently: true, page: 99, per: MORE });
     expect(m.panel.mock.calls[0]![0]).toMatchObject({
       list: {
         orgSlug: "riverside",
-        query: { q: "ada", club: "c-1", added: true, page: 5, per: 50 },
+        query: { q: "ada", club: "c-1", added: true, page: 5, per: MORE },
         total: 230,
         pages: 5,
       },
@@ -48,12 +50,12 @@ describe("Directory, Players", () => {
     expect(m.panel.mock.calls[0]![0].persons).toEqual([stored]);
   });
 
-  it("a bare address is the first 25 of everyone, and a club this org does not have is no filter", async () => {
+  it("a bare address is the first page of everyone, and a club this org does not have is no filter", async () => {
     await open({});
     await open({ club: "not-a-club" });
     expect(m.list.mock.calls.map((c) => c[1])).toEqual([
-      { q: "", clubId: null, addedRecently: false, page: 1, per: 25 },
-      { q: "", clubId: null, addedRecently: false, page: 1, per: 25 },
+      { q: "", clubId: null, addedRecently: false, page: 1, per: PER },
+      { q: "", clubId: null, addedRecently: false, page: 1, per: PER },
     ]);
     expect(m.panel.mock.calls[1]![0].list.query.club).toBe("");
   });

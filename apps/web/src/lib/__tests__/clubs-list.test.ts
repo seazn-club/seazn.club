@@ -1,8 +1,10 @@
 // The Clubs & Teams list's state lives in its address: which of the three lists, the search, the page. A broken link still opens a list.
 import { describe, expect, it } from "vitest";
 import { clubsHref, clubsQueryOf } from "@/lib/clubs-list";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 
-const DEFAULTS = { show: "clubs", q: "", page: 1, per: 25 } as const;
+const [PER, MORE] = LIST_PER_PAGE;
+const DEFAULTS = { show: "clubs", q: "", page: 1, per: PER } as const;
 const BASE = "/o/riverside/directory/clubs";
 
 describe("the Clubs & Teams address", () => {
@@ -10,7 +12,7 @@ describe("the Clubs & Teams address", () => {
     const table = [
       [DEFAULTS, BASE],
       [{ ...DEFAULTS, show: "teams" }, `${BASE}?show=teams`],
-      [{ ...DEFAULTS, show: "unattached", q: "50% & co", page: 3, per: 50 }, `${BASE}?q=50%25+%26+co&show=unattached&page=3&per=50`],
+      [{ ...DEFAULTS, show: "unattached", q: "50% & co", page: 3, per: MORE }, `${BASE}?q=50%25+%26+co&show=unattached&page=3&per=${MORE}`],
     ] as const;
     for (const [state, address] of table) {
       expect(clubsHref("riverside", state)).toBe(address);

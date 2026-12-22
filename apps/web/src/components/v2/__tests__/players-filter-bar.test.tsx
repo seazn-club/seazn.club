@@ -8,11 +8,13 @@ const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { PlayersFilterBar } from "@/components/v2/players-filter-bar";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 import type { PlayersQuery } from "@/lib/players-list";
 
 const BASE = "/o/riverside/directory/players";
 const PAUSE = 1_000; // longer than the bar waits
-const query = (over: Partial<PlayersQuery> = {}): PlayersQuery => ({ q: "", club: "", added: false, page: 1, per: 25, ...over });
+const [PER, MORE] = LIST_PER_PAGE;
+const query = (over: Partial<PlayersQuery> = {}): PlayersQuery => ({ q: "", club: "", added: false, page: 1, per: PER, ...over });
 
 const ORIGIN = "https://seazn.test";
 let heard: Record<string, ((event: unknown) => void) | undefined> = {};
@@ -106,7 +108,7 @@ describe("PlayersFilterBar", () => {
   it("a link clicked inside the pause wins: the search never goes out over it", () => {
     const links = [
       `${BASE}?page=2`, // the pager
-      `${BASE}?per=50`, // a page size
+      `${BASE}?per=${MORE}`, // a page size
       BASE, // the Players section, and the current page number
       `${BASE}/p-1`, // a player's own page
       "/o/riverside/directory/clubs",
@@ -211,16 +213,16 @@ describe("PlayersFilterBar", () => {
 
   it("a club picked while a new page size is on its way keeps the new size", () => {
     const bar = mount();
-    clickLink(`${BASE}?per=50`);
+    clickLink(`${BASE}?per=${MORE}`);
     bar.pickClub("c-1");
-    expect(went()).toEqual([[`${BASE}?club=c-1&per=50`], []]);
+    expect(went()).toEqual([[`${BASE}?club=c-1&per=${MORE}`], []]);
   });
 
   it("a player's own page is not the list: a club picked while it is on its way keeps the page size on screen", () => {
-    const bar = mount(query({ per: 50 }));
+    const bar = mount(query({ per: MORE }));
     clickLink(`${BASE}/p-1`);
     bar.pickClub("c-1");
-    expect(went()).toEqual([[`${BASE}?club=c-1&per=50`], []]);
+    expect(went()).toEqual([[`${BASE}?club=c-1&per=${MORE}`], []]);
   });
 
   it("keeps the words typed in the moment before somebody else's answer lands", () => {
@@ -265,10 +267,10 @@ describe("PlayersFilterBar", () => {
   });
 
   it("applies a club at once, with the words still in the box and the page size kept", () => {
-    const bar = mount(query({ page: 4, per: 50 }));
+    const bar = mount(query({ page: 4, per: MORE }));
     bar.type("ada");
     bar.pickClub("c-1");
-    expect(went()).toEqual([[`${BASE}?q=ada&club=c-1&per=50`], []]);
+    expect(went()).toEqual([[`${BASE}?q=ada&club=c-1&per=${MORE}`], []]);
     vi.advanceTimersByTime(PAUSE);
     expect(went()[0], "and the pause does not ask again").toHaveLength(1);
   });
