@@ -1,15 +1,17 @@
 "use client";
 
-// Shared squad editor for the club hub (W1 §5.2). Lifted out of the legacy
-// clubs directory panel so the hub Teams tab and Task 7's directory team list
-// can both drive it.
-// Adds player quick-add — you no longer have to create the person under Players
-// first — plus a self-fetching `TeamSquadPanel` wrapper for the thin list.
+// A team's squad, on the team's page and nowhere else: who is in it, their numbers and the captain. A saved squad fills an entrant's roster
+// whenever the team is entered. People are found by the server's search, so nobody is out of reach however many there are, and someone who
+// is new can be added on the spot, without a visit to Players first.
 import { useEffect, useState } from "react";
-import { apiV1, ApiV1Error } from "@/lib/client-v1";
+import { useRouter } from "next/navigation";
+import { apiV1 } from "@/lib/client-v1";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useMsg } from "@/components/i18n/dict-provider";
+import Link from "@/components/ui/console-link";
+import { routes } from "@/lib/routes";
+import { useClubWrite } from "./use-club-write";
 // RS011 review fix 1: `setTeamSquad` (server/usecases/teams.ts) computes
 // `eligibility_warnings` — one entry per enrolled division whose roster
 // (after this save) fails an eligibility rule, via the SAME `rosterIssues`
@@ -20,10 +22,6 @@ import { useMsg } from "@/components/i18n/dict-provider";
 // `entrants-panel.tsx`'s MISSING_DOB/MISSING_GENDER chips use.
 import type { EligibilityIssue } from "@/lib/registration-rules";
 
-interface PersonLite {
-  id: string;
-  full_name: string;
-}
 export interface SquadMember {
   person_id: string;
   full_name: string;
@@ -45,98 +43,68 @@ export interface SquadEligibilityWarning {
   issues: EligibilityIssue[];
 }
 
-/** Case- and diacritic-folded exact-name match — powers the "did you mean?"
- *  dedupe hint on quick-add so an accented duplicate ("José") isn't created
- *  twice. Pure and DOM-free so it stays unit-testable. */
-export function foldSuggest(
-  name: string,
-  persons: { id: string; full_name: string }[],
-): { id: string; full_name: string } | null {
-  const fold = (s: string) =>
-    s
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[̀-ͯ]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  const target = fold(name);
-  return persons.find((p) => fold(p.full_name) === target) ?? null;
+/** A person as `GET /orgs/{id}/persons/search` names them. */
+interface PersonHit {
+  id: string;
+  full_name: string;
+  external_ref: string | null;
 }
 
-// Inline quick-add (W1 §5.2): when a squad search matches no existing person,
-// offer to create them on the spot — and, if the folded name already exists,
-// surface a "did you mean?" chip so the same player isn't duplicated.
-function QuickAdd({
-  name,
-  persons,
-  busy,
-  onAdded,
-  onError,
-}: {
-  name: string;
-  persons: { id: string; full_name: string }[];
-  busy: boolean;
-  onAdded: (p: { id: string; full_name: string }) => void;
-  onError: (msg: string) => void;
-}) {
-  const msg = useMsg();
-  const [saving, setSaving] = useState(false);
-  const dupe = foldSuggest(name, persons);
-  return (
-    <span className="flex flex-wrap items-center gap-2">
-      {dupe && (
-        <button
-          type="button"
-          className="min-h-[44px] rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-amber-700"
-          onClick={() => onAdded(dupe)}
-        >
-          {msg("clubs.squad.didYouMean", { name: dupe.full_name })}
-        </button>
-      )}
-      <button
-        type="button"
-        disabled={busy || saving}
-        className="min-h-[44px] rounded-full border border-purple-300 px-3 py-2 text-purple-700 hover:bg-purple-50 disabled:opacity-50"
-        onClick={() => {
-          setSaving(true);
-          void apiV1<{ id: string; full_name: string }>("/api/v1/persons", {
-            method: "POST",
-            json: { full_name: name },
-          })
-            .then((p) => onAdded({ id: p.id, full_name: p.full_name }))
-            .catch((err) => onError(err instanceof Error ? err.message : "Failed"))
-            .finally(() => setSaving(false));
-        }}
-      >
-        {saving ? msg("clubs.squad.adding") : msg("clubs.squad.quickAdd", { name })}
-      </button>
-    </span>
-  );
+/** How long the typing pauses before the server is asked. */
+const SEARCH_PAUSE_MS = 250;
+/** How many people the server names at most (`searchPersons`), and how many of them are offered. */
+const HITS_MAX = 20;
+const OFFERED = 8;
+
+/** The person search, a text at a time. `hits`: null until the server has answered for the text in the box; `failed`: it could not. */
+function usePersonSearch(orgId: string) {
+  // A new object for every keystroke and every retry: an answer belongs to the one it was asked for, never to an equal text from before.
+  const [asked, setAsked] = useState({ text: "" });
+  const [answer, setAnswer] = useState<{ to: object; hits: PersonHit[] | null } | null>(null);
+  useEffect(() => {
+    const q = asked.text.trim();
+    if (!q) return;
+    const stop = new AbortController();
+    const answered = (hits: PersonHit[] | null) => {
+      if (!stop.signal.aborted) setAnswer({ to: asked, hits });
+    };
+    const timer = setTimeout(() => {
+      apiV1<PersonHit[]>(`/api/v1/orgs/${orgId}/persons/search?q=${encodeURIComponent(q)}`, { signal: stop.signal }).then(answered, () => answered(null));
+    }, SEARCH_PAUSE_MS);
+    return () => {
+      clearTimeout(timer);
+      stop.abort();
+    };
+  }, [orgId, asked]);
+  const current = answer?.to === asked ? answer : null;
+  return {
+    text: asked.text,
+    hits: current?.hits ?? null,
+    failed: current !== null && current.hits === null,
+    search: (text: string) => setAsked({ text }),
+  };
 }
 
 // The persistent squad editor: add/remove people, squad number, captain. Saved
 // members auto-seed an entrant roster whenever the team is enrolled.
 export function TeamSquadEditor({
   teamId,
+  orgId,
   initial,
-  persons,
-  canEdit,
-  onSaved,
-  onError,
-  onPaywall,
+  viewerPlan,
 }: {
   teamId: string;
+  /** The team's organisation: the one whose people are searched. */
+  orgId: string;
   initial: SquadMember[];
-  persons: PersonLite[];
-  canEdit: boolean;
-  onSaved: (members: SquadMember[]) => void;
-  onError: (msg: string) => void;
-  onPaywall: (feature: string) => void;
+  viewerPlan: ViewerPlan;
 }) {
   const msg = useMsg();
+  const router = useRouter();
+  const { busy, error, paywall, run } = useClubWrite();
+  const { text, hits, failed, search } = usePersonSearch(orgId);
   const [members, setMembers] = useState<SquadMember[]>(initial);
-  const [filter, setFilter] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [dirty, setDirty] = useState(false);
   // RS011 review fix 1: populated from the PUT response's own
   // `eligibility_warnings` — empty until the first save (a GET carries no
@@ -144,236 +112,239 @@ export function TeamSquadEditor({
   const [eligibilityWarnings, setEligibilityWarnings] = useState<SquadEligibilityWarning[]>([]);
 
   const memberIds = new Set(members.map((m) => m.person_id));
-  const candidates = persons
-    .filter((p) => !memberIds.has(p.id))
-    .filter((p) => !filter || p.full_name.toLowerCase().includes(filter.toLowerCase()))
-    .slice(0, 6);
+  const candidates = (hits ?? []).filter((p) => !memberIds.has(p.id));
+  const newName = text.trim();
 
-  function update(i: number, patch: Partial<SquadMember>) {
-    setMembers((prev) => prev.map((m, j) => (j === i ? { ...m, ...patch } : m)));
+  function change(next: (prev: SquadMember[]) => SquadMember[]) {
+    setMembers(next);
     setDirty(true);
+  }
+  const addMember = (p: { id: string; full_name: string }) =>
+    change((prev) => [
+      ...prev,
+      { person_id: p.id, full_name: p.full_name, squad_number: null, default_position_key: null, is_captain: false, roles: [] },
+    ]);
+
+  async function addNewPerson() {
+    setAdding(true);
+    await run(async () => {
+      const person = await apiV1<{ id: string; full_name: string }>("/api/v1/persons", { method: "POST", json: { full_name: newName } });
+      addMember(person);
+      search("");
+    });
+    setAdding(false);
   }
 
   async function save() {
-    setBusy(true);
-    onError("");
-    try {
-      const res = await apiV1<{ members: SquadMember[]; eligibility_warnings: SquadEligibilityWarning[] }>(
-        `/api/v1/teams/${teamId}/squad`,
-        {
-          method: "PUT",
-          json: {
-            members: members.map((m) => ({
-              person_id: m.person_id,
-              squad_number: m.squad_number,
-              default_position_key: m.default_position_key,
-              is_captain: m.is_captain,
-              roles: m.roles,
-            })),
-          },
+    const saved = await run(async () => {
+      const res = await apiV1<{ members: SquadMember[]; eligibility_warnings: SquadEligibilityWarning[] }>(`/api/v1/teams/${teamId}/squad`, {
+        method: "PUT",
+        json: {
+          members: members.map((m) => ({
+            person_id: m.person_id,
+            squad_number: m.squad_number,
+            default_position_key: m.default_position_key,
+            is_captain: m.is_captain,
+            roles: m.roles,
+          })),
         },
-      );
+      });
       setMembers(res.members);
-      onSaved(res.members);
       setEligibilityWarnings(res.eligibility_warnings ?? []);
       setDirty(false);
-    } catch (err) {
-      if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED")
-        onPaywall(String(err.extra.feature_key ?? ""));
-      else onError(err instanceof Error ? err.message : "Failed");
-    } finally {
-      setBusy(false);
-    }
+    });
+    // The page says how many players there are.
+    if (saved) router.refresh();
+  }
+
+  let status: string | null = null;
+  if (newName !== "" && !failed) {
+    if (hits === null) status = msg("clubs.squad.searching");
+    else if (hits.length === 0) status = msg("clubs.squad.noMatch");
+    else if (hits.length >= HITS_MAX || candidates.length > OFFERED) status = msg("clubs.squad.more");
+    else if (candidates.length === 0) status = msg("clubs.squad.allIn");
   }
 
   return (
-    <div className="space-y-2 rounded-md bg-slate-50 p-2 text-xs">
-      {eligibilityWarnings.length > 0 && (
-        <div
-          data-testid="squad-eligibility-warnings"
-          className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800"
-        >
-          <p className="font-medium">{msg("clubs.squad.eligibilityWarning.label")}</p>
-          <ul className="space-y-0.5">
-            {eligibilityWarnings.flatMap((warning, wi) =>
-              warning.issues.map((issue, ii) => (
-                <li key={`${wi}-${ii}`}>
-                  {(issue.playerName
-                    ? `${issue.playerName}: `
-                    : issue.playerIndex != null
-                      ? `Player ${issue.playerIndex}: `
-                      : "") + issue.message}
-                </li>
-              )),
-            )}
-          </ul>
-        </div>
-      )}
-      {members.length === 0 && <p className="text-slate-400">{msg("clubs.squad.empty")}</p>}
-      {members.map((m, i) => (
-        <div key={m.person_id} className="flex flex-wrap items-center gap-2">
-          <span className="w-40 truncate font-medium text-slate-700">{m.full_name}</span>
-          <input
-            type="number"
-            min={0}
-            placeholder={msg("clubs.squad.numberPlaceholder")}
-            disabled={!canEdit}
-            value={m.squad_number ?? ""}
-            onChange={(e) => update(i, { squad_number: e.target.value ? Number(e.target.value) : null })}
-            // `.input`'s own padding loses to `px-2 py-1` under Tailwind's
-            // utilities layer (S13/#422 W11). `min-h-11` survives it.
-            className="input min-h-11 w-16 px-2 py-1"
-            aria-label={msg("clubs.squad.noAria", { name: m.full_name })}
-          />
-          <label className="flex items-center gap-1 text-slate-500">
-            <input
-              type="checkbox"
-              disabled={!canEdit}
-              checked={m.is_captain}
-              onChange={(e) =>
-                setMembers((prev) =>
-                  prev.map((mm, j) => ({ ...mm, is_captain: j === i ? e.target.checked : false })),
-                )
-              }
-            />
-            {msg("clubs.squad.captain")}
-          </label>
-          {canEdit && (
-            <button
-              type="button"
-              className="text-red-600 hover:underline"
-              onClick={() => {
-                setMembers((prev) => prev.filter((_, j) => j !== i));
-                setDirty(true);
-              }}
-            >
-              {msg("clubs.squad.remove")}
-            </button>
-          )}
-        </div>
-      ))}
-
-      {canEdit && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2">
-          <input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder={msg("clubs.squad.find")}
-            className="input min-h-11 w-40 px-2 py-1"
-          />
-          {candidates.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => {
-                setMembers((prev) => [
-                  ...prev,
-                  { person_id: p.id, full_name: p.full_name, squad_number: null, default_position_key: null, is_captain: false, roles: [] },
-                ]);
-                setDirty(true);
-              }}
-              className="rounded-full border border-slate-200 px-2 py-0.5 text-slate-500 hover:border-purple-300"
-            >
-              + {p.full_name}
-            </button>
+    <div className="space-y-4 text-sm">
+      {members.length === 0 ? (
+        <p className="text-slate-500">{msg("clubs.squad.empty")}</p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {members.map((m, i) => (
+            <li key={m.person_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
+              <span className="min-w-0 flex-1 font-medium text-slate-800 [overflow-wrap:anywhere] max-sm:basis-full">{m.full_name}</span>
+              <input
+                type="number"
+                min={0}
+                placeholder={msg("clubs.squad.numberPlaceholder")}
+                value={m.squad_number ?? ""}
+                onChange={(e) => {
+                  const squad_number = e.target.value ? Number(e.target.value) : null;
+                  change((prev) => prev.map((mm, j) => (j === i ? { ...mm, squad_number } : mm)));
+                }}
+                className="input min-h-11 w-20 px-2 py-1"
+                aria-label={msg("clubs.squad.noAria", { name: m.full_name })}
+              />
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={m.is_captain}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    change((prev) => prev.map((mm, j) => ({ ...mm, is_captain: j === i && on })));
+                  }}
+                />
+                {msg("clubs.squad.captain")}
+              </label>
+              <button
+                type="button"
+                className="min-h-11 min-w-11 text-red-600 hover:underline"
+                onClick={() => change((prev) => prev.filter((_, j) => j !== i))}
+              >
+                {msg("clubs.squad.remove")}
+              </button>
+            </li>
           ))}
-          {filter.trim() && candidates.length === 0 && (
-            <QuickAdd
-              name={filter.trim()}
-              persons={persons}
-              busy={busy}
-              onAdded={(p) => {
-                setMembers((prev) => [
-                  ...prev,
-                  { person_id: p.id, full_name: p.full_name, squad_number: null, default_position_key: null, is_captain: false, roles: [] },
-                ]);
-                setDirty(true);
-                setFilter("");
-              }}
-              onError={onError}
-            />
-          )}
-          {persons.length === 0 && !filter.trim() && (
-            <span className="text-slate-400">{msg("clubs.squad.noPlayers")}</span>
-          )}
-          <div className="flex-1" />
-          <button type="button" className="btn btn-primary px-3 py-1" disabled={busy || !dirty} onClick={save}>
-            {busy ? msg("clubs.squad.saving") : msg("clubs.squad.save")}
-          </button>
-        </div>
+        </ul>
       )}
+
+      <div className="space-y-2 border-t border-slate-200 pt-4">
+        <label htmlFor="squad-search" className="label">
+          {msg("clubs.squad.add")}
+        </label>
+        <input
+          id="squad-search"
+          type="search"
+          value={text}
+          onChange={(e) => search(e.target.value)}
+          placeholder={msg("clubs.squad.find")}
+          autoComplete="off"
+          className="input min-h-11 w-full sm:max-w-sm"
+        />
+        {hits !== null && (
+          <div className="flex flex-wrap gap-2">
+            {candidates.slice(0, OFFERED).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => addMember(p)}
+                className="min-h-11 max-w-full rounded-full border border-slate-200 px-4 py-2 text-left text-slate-700 [overflow-wrap:anywhere] hover:border-purple-300 hover:text-purple-700"
+              >
+                + {p.full_name}
+                {p.external_ref && <span className="text-slate-500"> {p.external_ref}</span>}
+              </button>
+            ))}
+            {candidates.length === 0 && (
+              <button
+                type="button"
+                disabled={busy}
+                className="min-h-11 max-w-full rounded-full border border-purple-300 px-4 py-2 text-left text-purple-700 [overflow-wrap:anywhere] hover:bg-purple-50 disabled:opacity-50"
+                onClick={() => void addNewPerson()}
+              >
+                {adding ? msg("clubs.squad.adding") : msg("clubs.squad.quickAdd", { name: newName })}
+              </button>
+            )}
+          </div>
+        )}
+        <p role="status" className="text-slate-500">
+          {status}
+        </p>
+        {failed && (
+          <p role="alert" className="flex flex-wrap items-center gap-x-3 text-red-600">
+            {msg("clubs.squad.searchFailed")}
+            <button type="button" className="min-h-11 font-medium underline" onClick={() => search(text)}>
+              {msg("routeError.retry")}
+            </button>
+          </p>
+        )}
+      </div>
+
+      <div className="space-y-3 border-t border-slate-200 pt-4">
+        {paywall && <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />}
+        {error && (
+          <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-red-600">
+            {error}
+          </p>
+        )}
+        {eligibilityWarnings.length > 0 && (
+          <div
+            data-testid="squad-eligibility-warnings"
+            className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800"
+          >
+            <p className="font-medium">{msg("clubs.squad.eligibilityWarning.label")}</p>
+            <ul className="space-y-0.5">
+              {eligibilityWarnings.flatMap((warning, wi) =>
+                warning.issues.map((issue, ii) => (
+                  <li key={`${wi}-${ii}`}>
+                    {(issue.playerName
+                      ? `${issue.playerName}: `
+                      : issue.playerIndex != null
+                        ? `Player ${issue.playerIndex}: `
+                        : "") + issue.message}
+                  </li>
+                )),
+              )}
+            </ul>
+          </div>
+        )}
+        <button type="button" className="btn btn-primary min-h-11 w-full sm:w-auto" disabled={busy || !dirty} onClick={() => void save()}>
+          {busy && !adding ? msg("clubs.squad.saving") : msg("clubs.squad.save")}
+        </button>
+      </div>
     </div>
   );
 }
 
-/** Self-fetching squad editor: loads the team's saved squad + the org person
- *  directory, then renders the editor. Used by the hub Teams tab and Task 7's
- *  thin directory list so callers don't have to prime the data. */
+/** A squad to read. */
+function SquadList({ orgSlug, squad }: { orgSlug: string; squad: SquadMember[] }) {
+  const msg = useMsg();
+  if (squad.length === 0) return <p className="text-sm text-slate-500">{msg("clubs.squad.empty")}</p>;
+  return (
+    <ul className="divide-y divide-slate-100 text-sm">
+      {squad.map((m) => (
+        <li key={m.person_id} className="flex flex-wrap items-center gap-x-4 py-1">
+          <Link
+            href={routes.directoryPlayer(orgSlug, m.person_id)}
+            className="inline-flex min-h-11 min-w-11 items-center font-medium text-slate-800 [overflow-wrap:anywhere] hover:text-purple-700 hover:underline"
+          >
+            {m.full_name}
+          </Link>
+          {m.squad_number !== null && <span className="tabular-nums text-slate-500">{msg("persons.page.squadNo", { n: m.squad_number })}</span>}
+          {m.is_captain && <span className="rounded-full bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-700">{msg("persons.page.captain")}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The squad on the team's page: an editor changes it, a viewer reads it. */
 export function TeamSquadPanel({
   teamId,
+  orgId,
+  orgSlug,
+  squad,
   canEdit,
   viewerPlan,
-  onSaved,
 }: {
   teamId: string;
+  orgId: string;
+  orgSlug: string;
+  squad: SquadMember[];
   canEdit: boolean;
   viewerPlan: ViewerPlan;
-  /** The squad was saved: whatever the caller shows of it is out of date. */
-  onSaved?: () => void;
 }) {
   const msg = useMsg();
-  const [squad, setSquad] = useState<SquadMember[] | null>(null);
-  const [persons, setPersons] = useState<PersonLite[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [paywall, setPaywall] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void apiV1<{ members: SquadMember[] }>(`/api/v1/teams/${teamId}/squad`)
-      .then((r) => {
-        if (!cancelled) setSquad(r.members);
-      })
-      .catch(() => {
-        if (!cancelled) setSquad([]);
-      });
-    (async () => {
-      const all: PersonLite[] = [];
-      let cursor: string | null = null;
-      for (let i = 0; i < 20; i++) {
-        const url: string = cursor
-          ? `/api/v1/persons?limit=100&cursor=${encodeURIComponent(cursor)}`
-          : "/api/v1/persons?limit=100";
-        const pageRes: { items: PersonLite[]; nextCursor: string | null } = await apiV1(url);
-        all.push(...pageRes.items);
-        if (!pageRes.nextCursor) break;
-        cursor = pageRes.nextCursor;
-      }
-      if (!cancelled) setPersons(all);
-    })().catch(() => {
-      if (!cancelled) setPersons([]);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [teamId]);
-
-  if (squad === null) return <p className="text-xs text-slate-400">{msg("clubs.team.loadingSquad")}</p>;
   return (
-    <>
-      {paywall && <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />}
-      {error && <p className="text-xs text-red-600">{error}</p>}
-      <TeamSquadEditor
-        teamId={teamId}
-        initial={squad}
-        persons={persons}
-        canEdit={canEdit}
-        onSaved={(members) => {
-          setSquad(members);
-          onSaved?.();
-        }}
-        onError={(m) => setError(m || null)}
-        onPaywall={setPaywall}
-      />
-    </>
+    <section className="card space-y-3 p-4 sm:p-5" aria-labelledby="squad-title">
+      <h2 id="squad-title" className="font-semibold text-slate-900">
+        {msg("clubs.squad.title")}
+      </h2>
+      {canEdit ? (
+        <TeamSquadEditor teamId={teamId} orgId={orgId} initial={squad} viewerPlan={viewerPlan} />
+      ) : (
+        <SquadList orgSlug={orgSlug} squad={squad} />
+      )}
+    </section>
   );
 }

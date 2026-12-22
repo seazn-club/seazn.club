@@ -34,6 +34,8 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   };
 });
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
 function member(id: string, name: string): SquadMember {
   return {
     person_id: id,
@@ -48,19 +50,14 @@ function member(id: string, name: string): SquadMember {
 function editorProps() {
   return {
     teamId: "team-1",
+    orgId: "org-1",
     initial: [member("p1", "Alice")],
-    persons: [{ id: "p1", full_name: "Alice" }],
-    canEdit: true,
-    onSaved: () => {},
-    onError: () => {},
-    onPaywall: () => {},
+    viewerPlan: "pro" as const,
   };
 }
 
 function findSaveButton(tree: ReturnType<ReturnType<typeof renderIsland>["tree"]>) {
-  const el = tree.find(
-    (e) => e.type === "button" && propsOf(e).className === "btn btn-primary px-3 py-1",
-  );
+  const el = tree.find((e) => e.type === "button" && textOf(e) === testMsg("clubs.squad.save"));
   if (!el) throw new Error("save button not found");
   return el;
 }

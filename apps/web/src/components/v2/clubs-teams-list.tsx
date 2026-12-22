@@ -1,21 +1,20 @@
 "use client";
 
-// The Clubs & Teams list: find a club and open its page, find a team and open its squad here, add either one. Create runs through an in-app
+// The Clubs & Teams list: find a club or a team and open its page, add either one. Create runs through an in-app
 // inline form (never window.prompt): a native dialog is unstylable, unlocalisable and inconsistent with the rest of the console.
 //
 // `clubs` or `teams` is ONE page of the list, picked by the address (lib/clubs-list.ts); the other one is empty.
-import { Fragment, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown } from "lucide-react";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
-import { TeamSquadPanel } from "@/components/v2/club-hub/team-squad-editor";
 import { ClubsFilterBar } from "@/components/v2/clubs-filter-bar";
 import { ListPager, usePageTurn } from "@/components/v2/list-pager";
 import { clubsHref, type ClubsQuery } from "@/lib/clubs-list";
+import { routes } from "@/lib/routes";
 
 export interface ClubListItem {
   id: string;
@@ -122,7 +121,6 @@ export function ClubsTeamsList({
   const [error, setError] = useState<string | null>(null);
   const [paywall, setPaywall] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [openTeam, setOpenTeam] = useState<string | null>(null);
   const [creating, setCreating] = useState<"club" | "team" | null>(null);
   const [draft, setDraft] = useState("");
   /** The team just added. It is often not in front of the organiser: not in a list of clubs, and not on this page of a list of teams. */
@@ -155,7 +153,7 @@ export function ClubsTeamsList({
     }
   }
 
-  /** Puts a team that is in no club into one (the reverse of the club page's Detach). */
+  /** Puts a team that is in no club into one. The team's page takes it out again. */
   const joinClub = (teamId: string, clubId: string) =>
     write(async () => {
       await apiV1(`/api/v1/teams/${teamId}`, { method: "PATCH", json: { club_id: clubId } });
@@ -172,7 +170,7 @@ export function ClubsTeamsList({
       if (creating === "club") {
         // A new club goes straight to its page, where badge, contacts and teams live.
         const club = await apiV1<{ id: string }>("/api/v1/clubs", { method: "POST", json: { name } });
-        router.push(`/clubs/${club.id}`);
+        router.push(routes.directoryClub(orgSlug, club.id));
       } else {
         const team = await apiV1<{ id: string }>("/api/v1/teams", { method: "POST", json: { name } });
         setCreating(null);
@@ -301,7 +299,7 @@ export function ClubsTeamsList({
             {clubs.map((club) => (
               <tr key={club.id} className={ROW}>
                 <td className={FIRST}>
-                  <Link href={`/clubs/${club.id}`} className={NAME}>
+                  <Link href={routes.directoryClub(orgSlug, club.id)} className={NAME}>
                     {nameOf(club)}
                   </Link>
                 </td>
@@ -321,69 +319,50 @@ export function ClubsTeamsList({
               [msg("clubs.list.col.players"), "w-1/6"],
             ]}
           >
-            {teams.map((team) => {
-              const open = openTeam === team.id;
-              return (
-                <Fragment key={team.id}>
-                  <tr className={ROW}>
-                    <td className={FIRST}>
-                      <button type="button" className={NAME} aria-expanded={open} onClick={() => setOpenTeam(open ? null : team.id)}>
-                        {nameOf(team)}
-                        <ChevronDown aria-hidden className={`h-4 w-4 shrink-0 text-slate-500 transition ${open ? "rotate-180" : ""}`} />
-                      </button>
-                    </td>
-                    <td className={CELL}>
-                      {team.club ? (
-                        <Link
-                          href={`/clubs/${team.club.id}?tab=teams`}
-                          className="inline-flex min-h-11 min-w-11 items-center text-slate-700 hover:text-purple-700 hover:underline"
+            {teams.map((team) => (
+              <tr key={team.id} className={ROW}>
+                <td className={FIRST}>
+                  <Link href={routes.directoryTeam(orgSlug, team.id)} className={NAME}>
+                    {nameOf(team)}
+                  </Link>
+                </td>
+                <td className={CELL}>
+                  {team.club ? (
+                    <Link
+                      href={routes.directoryClub(orgSlug, team.club.id, "teams")}
+                      className="inline-flex min-h-11 min-w-11 items-center text-slate-700 hover:text-purple-700 hover:underline"
+                    >
+                      {team.club.name}
+                    </Link>
+                  ) : (
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{msg("clubs.list.standalone")}</span>
+                      {canEdit && joinable.length > 0 && (
+                        <select
+                          className="select min-h-11 w-auto max-w-full text-sm"
+                          aria-label={msg("clubs.list.addToClubAria", { name: team.name })}
+                          value=""
+                          disabled={busy}
+                          onChange={(e) => {
+                            if (e.target.value) void joinClub(team.id, e.target.value);
+                          }}
                         >
-                          {team.club.name}
-                        </Link>
-                      ) : (
-                        <span className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{msg("clubs.list.standalone")}</span>
-                          {canEdit && joinable.length > 0 && (
-                            <select
-                              className="select min-h-11 w-auto max-w-full text-sm"
-                              aria-label={msg("clubs.list.addToClubAria", { name: team.name })}
-                              value=""
-                              disabled={busy}
-                              onChange={(e) => {
-                                if (e.target.value) void joinClub(team.id, e.target.value);
-                              }}
-                            >
-                              <option value="">{msg("clubs.list.addToClub")}</option>
-                              {joinable.map((club) => (
-                                <option key={club.id} value={club.id}>
-                                  {club.name}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </span>
+                          <option value="">{msg("clubs.list.addToClub")}</option>
+                          {joinable.map((club) => (
+                            <option key={club.id} value={club.id}>
+                              {club.name}
+                            </option>
+                          ))}
+                        </select>
                       )}
-                    </td>
-                    <td className={CELL}>
-                      <Count n={team.squad_count} words={plural("persons.count", team.squad_count)} />
-                    </td>
-                  </tr>
-                  {open && (
-                    <tr className="border-t-0 max-sm:block max-sm:px-3 max-sm:pb-3">
-                      <td colSpan={3} className="max-sm:block max-sm:p-0">
-                        <TeamSquadPanel
-                          teamId={team.id}
-                          canEdit={canEdit}
-                          viewerPlan={viewerPlan}
-                          // The row above says how many players there are.
-                          onSaved={() => router.refresh()}
-                        />
-                      </td>
-                    </tr>
+                    </span>
                   )}
-                </Fragment>
-              );
-            })}
+                </td>
+                <td className={CELL}>
+                  <Count n={team.squad_count} words={plural("persons.count", team.squad_count)} />
+                </td>
+              </tr>
+            ))}
           </RowsTable>
         )}
         <ListPager

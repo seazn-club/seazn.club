@@ -3,12 +3,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
-import { TeamSquadEditor, TeamSquadPanel } from "@/components/v2/club-hub/team-squad-editor";
 import { ClubsTeamsList, type ClubListItem, type TeamListItem } from "@/components/v2/clubs-teams-list";
 import { ApiV1Error } from "@/lib/client-v1";
 import type { ClubsQuery } from "@/lib/clubs-list";
@@ -64,19 +62,21 @@ describe("the rows", () => {
       ["R|Riverside FC| (RIV)", "3|3 teams", "Sam Lee"],
       ["Northside", "1|1 team", "—"],
     ]);
-    expect(linksOf(html)).toEqual(expect.arrayContaining([["RRiverside FC (RIV)", "/clubs/c-1"], ["Northside", "/clubs/c-2"]]));
+    expect(linksOf(html)).toEqual(expect.arrayContaining([["RRiverside FC (RIV)", `${BASE}/c-1`], ["Northside", `${BASE}/c-2`]]));
     expect(html).toContain('src="https://store.test/n.png"');
     expect(cellsOf(render({ clubs: [RIVERSIDE, NORTHSIDE], canEdit: false }))).toEqual(cellsOf(html));
   });
 
-  it("a team: its club with the way there, or that it has none and, for an editor, the clubs it can join", () => {
+  it("a team: its page, its club with the way there, or that it has none and, for an editor, the clubs it can join", () => {
     const html = render({ teams: [U12, CASUALS], query: { show: "teams" } });
     expect(cellsOf(html)).toEqual([
       ["Team", "Club", "Players"],
       ["R|Riverside U12| (U12)", "Riverside FC", "8|8 players"],
       ["S|Sunday Casuals", "standalone|Add to club…|Riverside FC|Northside", "0|0 players"],
     ]);
-    expect(linksOf(html)).toContainEqual(["Riverside FC", "/clubs/c-1?tab=teams"]);
+    const teamLinks = [["RRiverside U12 (U12)", "/o/riverside/directory/teams/t-1"], ["SSunday Casuals", "/o/riverside/directory/teams/t-2"]];
+    expect(linksOf(html)).toEqual(expect.arrayContaining([...teamLinks, ["Riverside FC", `${BASE}/c-1?tab=teams`]]));
+    expect(linksOf(render({ teams: [U12, CASUALS], query: { show: "teams" }, canEdit: false })), "a viewer opens them too").toEqual(expect.arrayContaining(teamLinks));
     expect(html.match(/<select/g), "a team in a club is not offered another").toHaveLength(1);
     expect(cellsOf(render({ teams: [CASUALS], query: { show: "unattached" }, canEdit: false }))[1]).toEqual(["S|Sunday Casuals", "standalone", "0|0 players"]);
   });
@@ -161,8 +161,6 @@ function drive(shown: Shown) {
     },
     form: () => all().find(({ props }) => props.onSubmit),
     join: (clubId: string) => (all().find(({ el }) => el.type === "select")!.props.onChange as (e: unknown) => void)({ target: { value: clubId } }),
-    toggle: (name: string) => (all().find(({ el, text, props }) => el.type === "button" && "aria-expanded" in props && text.includes(name))!.props.onClick as () => void)(),
-    squads: () => all().filter(({ el }) => el.type === TeamSquadPanel).map(({ props }) => props.teamId),
     added: () => {
       const line = island.tree().find((el) => propsOf(el)["data-testid"] === "team-added");
       return line && [textOf(line), propsOf(walk(line).find((el) => "href" in propsOf(el))!).href];
@@ -183,7 +181,7 @@ describe("adding a club or a team, and putting a team in a club", () => {
     panel.press("New club");
     await panel.create(" Harbour ");
     expect(api.mock.calls).toEqual([["/api/v1/clubs", { method: "POST", json: { name: "Harbour" } }]]);
-    expect(router.push.mock.calls).toEqual([["/clubs/new-1"]]);
+    expect(router.push.mock.calls).toEqual([[`${BASE}/new-1`]]);
   });
 
   it("a new team is not in a list of clubs, so a line says it was added and leads to it", async () => {
@@ -229,37 +227,6 @@ describe("adding a club or a team, and putting a team in a club", () => {
       await vi.waitFor(() => expect(router.refresh, "after the team, and after the club").toHaveBeenCalledTimes(2));
       expect(panel.added() !== undefined, id).toBe(stays);
     }
-  });
-
-  it("a saved squad brings the row's number up to date", async () => {
-    const saved = [{ person_id: "p-1", full_name: "Aisha Okafor", squad_number: null, default_position_key: null, is_captain: false, roles: [] }];
-    api.mockImplementation(async (url: string, options?: { method?: string }) =>
-      url.startsWith("/api/v1/persons") ? { items: [{ id: "p-1", full_name: "Aisha Okafor" }], nextCursor: null }
-      : options?.method === "PUT" ? { members: saved, eligibility_warnings: [] } : { members: [] });
-    const list = drive({ teams: [CASUALS], query: { show: "teams" } });
-    list.toggle("Sunday Casuals");
-    // The real squad panel and its real editor, with the props each is given.
-    const inside = <P,>(tree: ReactElement[], type: (props: P) => ReactNode) => renderIsland(type, propsOf(tree.find((el) => el.type === type)!) as P);
-    const squad = inside(list.island.tree(), TeamSquadPanel);
-    await vi.waitFor(() => expect(propsOf(squad.tree().find((el) => el.type === TeamSquadEditor)!).persons).toHaveLength(1));
-    const editor = inside(squad.tree(), TeamSquadEditor);
-    const press = (name: string) => (propsOf(editor.tree().find((el) => el.type === "button" && textOf(el).includes(name))!).onClick as () => unknown)();
-    press("Aisha Okafor");
-    expect(router.refresh, "nothing is saved yet").not.toHaveBeenCalled();
-    await press("Save squad");
-    expect(api.mock.lastCall).toEqual(["/api/v1/teams/t-2/squad", { method: "PUT", json: { members: [expect.objectContaining({ person_id: "p-1" })] } }]);
-    expect(router.refresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("a team's name opens its squad in place, one squad at a time", () => {
-    const panel = drive({ teams: [U12, CASUALS], query: { show: "teams" } });
-    expect(panel.squads()).toEqual([]);
-    panel.toggle("Riverside U12");
-    expect(panel.squads()).toEqual(["t-1"]);
-    panel.toggle("Sunday Casuals");
-    expect(panel.squads()).toEqual(["t-2"]);
-    panel.toggle("Sunday Casuals");
-    expect(panel.squads()).toEqual([]);
   });
 
   it("a viewer has nothing to add", () => {
