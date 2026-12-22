@@ -16,13 +16,12 @@ import { playerHref, type PlayersQuery } from "@/lib/players-list";
 /** Everybody the organisation has on record, a hundred at a time. */
 async function everyone(): Promise<DupPerson[]> {
   const all: DupPerson[] = [];
-  let cursor: string | null = null;
+  let after = "";
   do {
-    const url: string = `/api/v1/persons?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-    const page: { items: DupPerson[]; nextCursor: string | null } = await apiV1(url);
+    const page: { items: DupPerson[]; nextCursor: string | null } = await apiV1(`/api/v1/persons?limit=100${after}`);
     all.push(...page.items);
-    cursor = page.nextCursor;
-  } while (cursor);
+    after = page.nextCursor ? `&cursor=${encodeURIComponent(page.nextCursor)}` : "";
+  } while (after);
   return all;
 }
 
