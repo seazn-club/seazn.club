@@ -46,7 +46,7 @@ export function PilotHero({
               {watch.label}
             </a>
           </div>
-          <p className="plt-note">{note}</p>
+          {note ? <p className="plt-note">{note}</p> : null}
           <ul className="plt-facts">
             {facts.map((f) => (
               <li key={f.big}>

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { PilotClips, PilotHeroClip } from "@/components/marketing/pilot/pilot-clips";
@@ -7,7 +6,6 @@ import { PilotBand, PilotDeal, PilotHero, PilotSteps } from "@/components/market
 import { PilotKitLink } from "@/components/marketing/pilot/pilot-kit-link";
 import { PilotSignupLink } from "@/components/marketing/pilot/pilot-signup-link";
 import { ProductPage, Questions } from "@/components/marketing/product/parts";
-import { contactHref } from "@/lib/contact";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotMediaSrc, pilotShareImagePath, type PilotMedia } from "@/lib/pilot";
@@ -86,9 +84,15 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
           }
           watch={{ href: "#clips", label: shared("watch") }}
           note={
-            <>
-              {shared("note.before")} <Link href={contactHref("other")}>{shared("note.link")}</Link> {shared("note.after")}
-            </>
+            // The kit is a 404 where the affiliate programme is not live (staging, local), so nothing there links to it.
+            revshareEnabled() ? (
+              <>
+                {shared("kit.before")}{" "}
+                <PilotKitLink lang={lang} sport={sport.key}>
+                  {shared("kit.link")}
+                </PilotKitLink>
+              </>
+            ) : null
           }
           facts={[
             { big: shared("fact.pro.big"), small: shared("fact.pro.small") },
@@ -148,15 +152,6 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
               {shared("cta")}
             </PilotSignupLink>
           </div>
-          {/* The kit is a 404 where the affiliate programme is not live (staging, local), so nothing there links to it. */}
-          {revshareEnabled() ? (
-            <p className="plt-kit">
-              {shared("kit.before")}{" "}
-              <PilotKitLink lang={lang} sport={sport.key}>
-                {shared("kit.link")}
-              </PilotKitLink>
-            </p>
-          ) : null}
         </PilotBand>
       </ProductPage>
     </MarketingShell>
