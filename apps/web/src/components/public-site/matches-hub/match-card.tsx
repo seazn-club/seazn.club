@@ -293,7 +293,8 @@ export function MatchCard({
           // With a tag the name, the tag and the caption share what the status slot leaves, so the time and the camera never move. On a
           // phone the tag is its icon and all three stay on one line: the name keeps up to half, the caption gives way first. From `md`
           // the tag has its words, and three cards abreast leave too little room for them beside a long name: the tag and the caption go
-          // to a second line together. `min-w-0` down the chain is what lets both strings truncate instead of widening the card.
+          // to a second line together, and in the narrowest cards (Next up, 208px) the caption takes a third. `min-w-0` down the chain is
+          // what lets both strings truncate instead of widening the card.
           <span className="flex min-w-0 flex-1 items-center gap-x-2 gap-y-1 md:flex-wrap">
             <span
               data-testid="mh-match-division"
@@ -301,7 +302,7 @@ export function MatchCard({
             >
               {m.divisionName}
             </span>
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 items-center gap-x-2 gap-y-1 md:flex-wrap">
               <PlayModeTag id={playId} mode={playMode} label={t(dict, PLAY_MODE_LABEL_KEY[playMode])} compact />
               {roundCaption}
             </span>
