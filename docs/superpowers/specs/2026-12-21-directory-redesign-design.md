@@ -1,6 +1,6 @@
 # Directory redesign: design
 
-Status: DRAFT, awaiting owner approval (2026-12-21). Checked against `origin/main` f347e93d4c. PR #1431 has merged since (2026-12-21); re-check the officials and venues sections against it before planning steps 5 and 6.
+Status: APPROVED by the owner (2026-12-22). Re-checked against `origin/main` b3d8c88489, which includes PR #1431: nothing in it contradicts this design. Sentences marked **(corrected 12-22)** were changed after approval because the code disproved them; the owner sees them with the plan.
 Mocks (layout only; the build uses the house theme): `~/seazn-artifacts/2026-12-21_directory-redesign-v2/index.html`.
 
 ## Why
@@ -45,13 +45,13 @@ All under `/o/[orgSlug]/directory`, using `requireOrgPage`, so the address decid
 
 ## Players
 
-**List (step 1, its own PR, on `feat/directory-players-list`).** Server search on name and player ID, filters for club and "added in the last 30 days", name order, 25/50/100 a page with a total. Everyone listed today stays listed, officials included: unlinking an official's login, revoking a claim invite and changing consent happen only here. Step 5 moves those actions to the official page and only then takes officials out of this list; coaches and staff stay. Step 1 keeps `?tab=players`; the path address comes with step 2. The "possible duplicates" filter comes with step 3. The mock's sport filter is dropped: a person has no single sport.
+**List (step 1, its own PR, on `feat/directory-players-list`).** Server search on name and player ID, filters for club and "added in the last 30 days", name order, 25/50/100 a page with a total. Everyone listed today stays listed, officials included: unlinking an official's login, revoking a claim invite and changing consent happen only here. Step 5 moves those actions to the official page and only then takes out of this list the people who have an official page. Coaches, staff and the person left behind when an official is deleted stay **(corrected 12-22)**. Step 1 keeps `?tab=players`; the path address comes with step 2. The "possible duplicates" filter comes with step 3. The mock's sport filter is dropped: a person has no single sport.
 
 `listPersons` and `GET /api/v1/persons` do not change. The entrant form and squad editor also use them.
 
-**Player page (step 2).** New organiser reads by person: teams and clubs (`team_members`, then `teams.club_id`), divisions entered, matches played, next match. Matches played reuse the reader behind `careerMatchesByDivision` (`usecases/player-stats.ts`), which also handles bench rows, walkovers and empty abandons. `appearance-rule-one-reader.test.ts` allows two readers; do not add a third. The next-match query needs an exemption entry there. Existing public reads mask names and hide drafts, so they are not reused as they are. Actions: rename, edit birth date, gender and ID, replace photo, consent, invite or unlink, merge with another player. The edit and photo routes already exist. A club is shown as derived from teams; there is no direct membership or "since" date. The page lists recent matches and shows no season or career totals, because totals are the paid career stats (`stats.player.career`). The totals in the mock are dropped.
+**Player page (step 2).** New organiser reads by person: teams and clubs (`team_members`, then `teams.club_id`), divisions entered, matches played, next match. Matches played come from the query inside `careerMatchesByDivision` (`usecases/player-stats.ts`), which also handles bench rows, walkovers and empty abandons. It returns counts today, so it is split: one function returns the matches and the count is taken from it **(corrected 12-22)**. `appearance-rule-one-reader.test.ts` allows two readers; do not add a third. The next-match query needs an exemption entry there. Existing public reads mask names and hide drafts, so they are not reused as they are. Actions: rename, edit birth date, gender and ID, replace photo, consent, invite or unlink, merge with another player. The edit and photo routes already exist. A club is shown as derived from teams; there is no direct membership or "since" date. The page lists recent matches and shows no season or career totals, because totals are the paid career stats (`stats.player.career`). The totals in the mock are dropped.
 
-**Duplicates (step 3).** The review page is the only merge screen; a player page opens it with that player kept. Matching stays exact-name, same lane. Merge, undo and history reuse what exists. "Not the same person" writes a new org-scoped table with row security, forced, holding each pair once in a fixed order, and the candidate query skips those pairs. Merging a person removes nothing from the table; a dismissed pair can be restored from the same page.
+**Duplicates (step 3).** The review page is the only merge screen; a player page opens it with that player kept, and the organiser searches there for the other record, whatever its name, as they can today **(corrected 12-22)**. Suggested pairs stay exact-name, same lane. Merge, undo and history reuse what exists. "Not the same person" writes a new org-scoped table with row security, forced, holding each pair once in a fixed order, and the candidate query skips those pairs. Merging a person removes nothing from the table; a dismissed pair can be restored from the same page.
 
 ## Clubs and teams (step 4)
 
@@ -61,7 +61,7 @@ All under `/o/[orgSlug]/directory`, using `requireOrgPage`, so the address decid
 
 ## Officials (step 5)
 
-- Paged list with filters: role, not invited, and free on a date. There is no "no role" filter: every official has at least one role. "Free" means no blocked date in `official_availability` and fewer matches that day than `max_per_day`.
+- Paged list with filters: role, not invited, and free on a date. There is no "no role" filter: every screen and route requires at least one role. "Free" means no blocked date in `official_availability` and fewer matches that day than `max_per_day`.
 - Tick several officials to set roles or invite. Several roles per official are open to every plan today (V319), and this work changes no plan. The owner ruled on 2026-09-04 that this should be a Pro feature again; that is separate work, and the bulk write goes through one server function so a check can be added there.
 - Official page: roles, daily limit (the API accepts it today, no screen edits it), upcoming assignments linked to their schedule, blocked dates, and a warning where a blocked date has an assignment. The assignments read is new, keyed on the official.
 - An organiser can add and remove blocked dates; the route exists.
@@ -71,7 +71,7 @@ All under `/o/[orgSlug]/directory`, using `requireOrgPage`, so the address decid
 
 - Venue page: today's opening map, hour groups in words, this week's closures; tabs Courts, Hours, Closures.
 - "Today" uses the organisation's timezone. Venues have none.
-- Hours: one shared week written to every court that follows it, plus per-court exceptions. "Follows" is worked out by comparing hours, not stored. Several ranges a day and quarter-hour steps stay. A new court is offered the shared week.
+- Hours: one shared week written to every court that follows it, plus per-court exceptions. "Follows" is worked out by comparing hours, not stored. Several ranges a day and quarter-hour steps stay. A new court added on the venue page is offered the shared week; one added from a court picker is not, and shows as having no hours set **(corrected 12-22)**.
 - Closures: today, tomorrow, this weekend or a range; all courts by default. One date holds one rule per court. Before overwriting an existing special opening, the form says so.
 - New bulk write, all courts in one transaction or none. Hours and closures are separate writes, because today's calendar save replaces both and two editors would overwrite each other.
 - Phones use time chips instead of painting.
@@ -79,7 +79,7 @@ All under `/o/[orgSlug]/directory`, using `requireOrgPage`, so the address decid
 
 ## Landing page and menu (step 7)
 
-One search over all four sections, grouped. Counts per section. Needs attention: possible duplicates, courts with no hours, official invites not accepted. The nav menu shows the four sections; its counts load when it opens, so no other page pays for them.
+One search over all four sections, grouped. Counts per section. Needs attention: possible duplicates, courts with no hours set (the scheduler treats these as open all day, so the page says that, not "Closed all day" **(corrected 12-22)**), official invites not accepted. The Directory nav link becomes a menu of the four sections; its counts load when it opens, so no other page pays for them.
 
 ## Finish (step 8)
 
