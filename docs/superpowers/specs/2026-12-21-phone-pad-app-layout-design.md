@@ -1,7 +1,7 @@
 # Phone pad: app-style scoring in a mobile browser
 
 **Status:** approved by the owner 2026-12-21, including the designer's calls on start, result, undo, toss, picks and Other runs. Layouts picked by the owner 2026-12-21 (cricket option A, badminton option A).
-**Mockups (layout and behaviour only; build with the house theme):**
+**Mockups (layout, behaviour and look: the pad is built with the mockup's dark look, owner 2026-12-22; the *Match* menu keeps the house light theme):**
 `~/seazn-artifacts/2026-12-21_phone-pad-cricket_ppc21a01/` (`index.html` cricket, `badminton.html` badminton), served at
 `http://127.0.0.1:8765/2026-12-21_phone-pad-cricket_ppc21a01/`.
 **Replaces, below 768px and only for sports that have a phone board:** `2026-09-02-scorepad-v3-phone-composition-design.md`.
@@ -107,9 +107,16 @@ Top to bottom, filling the visible height (`100dvh`, with safe-area padding):
 **Board:** batting team; score and overs; chase or innings line; striker (marked), non-striker, bowler with figures; this
 over's balls. Tapping the score or the players opens the Players sheet.
 
-**Heights:** run keys 64, extras 48, Out/Undo/More 56, gaps 8. Run keys may grow on tall screens. When height is short,
-give way in this order: gaps; the chase joins the innings line; the over strip hides; the score gets smaller; the last-tap
-line hides (a refusal always shows); only then the keys, never below 44. Checked down to 320 x 460.
+**Heights:** run keys, extras, and Out/Undo/More are 80, 54 and 62 with run numbers of 50 from a height of 740; 64, 48 and 56
+with 42 below it; 54, 44 and 48 with 38 at 540 and less. Gaps 8. When height is short, give way in this order: gaps; the
+chase joins the innings line; the over strip loses its heading and its balls get smaller; the score gets smaller; the strip
+hides; the last-tap line hides (a refusal always shows); only then the keys, never below 44. The strip still shows at
+320 x 568. Checked down to 320 x 460.
+
+**Look:** the board's ground from the bar to the keys, colours from the sport's board palette, and the condensed display face
+for everything that is read at a glance (names, score, overs, keys, titles, answers). Run keys are outlined, 4 and 6 in the
+score's colour, extras and Out in the caution colour. Sheets are one step lighter than the ground. The values are the
+`--phone-*` tokens in `globals.css` (`.phone-night`), the only place they are named.
 
 **Flow**
 - A run key records at once. Wide, No-ball, Bye and Leg-bye open their sheet and ask the runs. Out opens the wicket sheet.
