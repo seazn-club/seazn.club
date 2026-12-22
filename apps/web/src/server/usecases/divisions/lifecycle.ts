@@ -198,9 +198,13 @@ export async function deleteDivision(auth: AuthCtx, id: string): Promise<void> {
  *  archive holds the package (§11 "Division archived"): the delete of the archived division refunds it, `PURGE_COOL_OFF_DAYS` after the
  *  archive. So the figure is today's where a delete works now, and otherwise what is left at the earliest moment a delete can take it: that
  *  many days after the archive, counted from now while it is not archived. The credits that run out in the wait are in `forfeited` (Task 5
- *  fix round 1). A paid package a round has frozen is `{ frozen: true }`: no door refunds it (P7), and the dialogs say so (Task 15 fix
+ *  fix round 1). Where a delete works now, `expiring` counts the credits of today's figure that archiving first would lose: today's less what
+ *  is left after that wait (fix round 2). A paid package a round has frozen is `{ frozen: true }`: no door refunds it (P7), and the dialogs say so (Task 15 fix
  *  round 2). Null when no money was paid (no package, unpaid). Read-only. */
-export type DivisionPackageRefund = { back: number; forfeited: number; onDelete: boolean; frozen?: never } | { frozen: true };
+export type DivisionPackageRefund =
+  | { back: number; forfeited: number; onDelete: true; expiring: number; frozen?: never }
+  | { back: number; forfeited: number; onDelete: false; frozen?: never }
+  | { frozen: true };
 export async function divisionPackageRefund(auth: AuthCtx, id: string): Promise<DivisionPackageRefund | null> {
   const today = await packageRefundPreview(auth.orgId, id);
   if (today === null || today.frozen === true) return today;
@@ -212,9 +216,9 @@ export async function divisionPackageRefund(auth: AuthCtx, id: string): Promise<
     if (!d) throw new HttpError(404, "division not found");
     return { onDelete: d.archived_at === null && !deleteRefusedForStart(d.status, d.has_results), deletableAt: d.purge_at };
   });
-  if (onDelete) return { ...today, onDelete };
   const later = await packageRefundPreview(auth.orgId, id, deletableAt);
-  return later === null || later.frozen === true ? later : { ...later, onDelete };
+  if (later === null || later.frozen === true) return later;
+  return onDelete ? { ...today, onDelete, expiring: Math.max(0, today.back - later.back) } : { ...later, onDelete };
 }
 
 /** Archive: hide from console/public/quota, restorable. Idempotent. */

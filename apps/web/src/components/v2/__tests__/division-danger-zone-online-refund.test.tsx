@@ -44,7 +44,7 @@ vi.mock("@/lib/client-v1", async () => {
 const api = vi.mocked(apiV1);
 
 const BASE = { divisionId: "d1", divisionName: "Open", orgSlug: "org", compSlug: "comp", createdAt: "2026-12-14T09:30:15.000Z" };
-type Refund = { back: number; forfeited: number; onDelete: boolean } | { frozen: true } | null | undefined;
+type Refund = { back: number; forfeited: number; onDelete: boolean; expiring?: number } | { frozen: true } | null | undefined;
 
 const mount = (packageRefund: Refund) => renderIsland(DivisionDangerZone, { ...BASE, packageRefund });
 
@@ -86,6 +86,7 @@ function paragraphsOf(h: ReturnType<typeof mount>, confirmKey: "danger.deleteCon
 const ONLINE_FRAGMENTS = () => [en["danger.refundedLabel"]!, en["danger.onlineFrozen"]!, ...["one", "other"].flatMap((f) => [
   en[`danger.onlineRefund.${f}`]!.split("{count}")[0]!, en[`danger.archiveOnline.${f}`]!.split("{count}")[0]!,
   en[`danger.archiveOnlineLost.${f}`]!.split("{count}")[1]!, en[`danger.archiveOnlineNone.${f}`]!.split("{count}")[1]!,
+  en[`danger.archiveOnlineExpiring.${f}`]!.split("{count}")[1]!,
 ])];
 
 /** Press Delete's confirm and let the refused DELETE land (a 409 DIVISION_HAS_RESULTS: the division has started). */
@@ -146,6 +147,19 @@ describe("archive keeps the package: the copy says deleting the division is what
     expect(archiveBody(h)).toContain(plural("danger.archiveOnline", 8));
     // A started division too: archive is its only other way out.
     expect(archiveBody(mount({ back: 2, forfeited: 1, onDelete: false }))).toContain(plural("danger.archiveOnline", 2));
+  });
+
+  it("in setup: the line adds how many credits archiving first would lose, one and several, and nothing when it is none; the delete dialog does not change", () => {
+    const setup = (expiring: number) => mount({ back: 4, forfeited: 0, onDelete: true, expiring });
+    const all = plural("danger.archiveOnline", 4);
+    let checked = 0;
+    for (const [expiring, line] of [[0, all], [1, `${all} ${plural("danger.archiveOnlineExpiring", 1)}`], [4, `${all} ${plural("danger.archiveOnlineExpiring", 4)}`]] as const) {
+      const paras = paragraphsOf(setup(expiring), "danger.archiveConfirm").map((p) => p.replace(/\s+/g, " "));
+      expect(paras, `${expiring} expiring`).toEqual([en["danger.archiveBody"], line]);
+      expect(deleteBody(setup(expiring)), `${expiring} expiring: the delete dialog`).toBe(deleteBody(setup(0)));
+      checked += 1;
+    }
+    expect(checked).toBe(3);
   });
 
   it("started: the line says how many come back after the wait and how many do not, one and several, in one paragraph", () => {
@@ -252,6 +266,11 @@ describe("the money lines name the product, in every locale", () => {
         }
         checked += 1;
       }
+      for (const key of ["danger.archiveOnlineExpiring.one", "danger.archiveOnlineExpiring.other"]) {
+        expect(dict[key], `${locale} ${key}`).toBeTypeOf("string");
+        expect(dict[key], `${locale} ${key} carries the count`).toContain("{count}");
+        checked += 1;
+      }
       // The frozen line names the product it is about, in this locale's words, and promises no count.
       const frozen = dict["danger.onlineFrozen"];
       expect(frozen, `${locale} danger.onlineFrozen`).toBeTypeOf("string");
@@ -263,7 +282,7 @@ describe("the money lines name the product, in every locale", () => {
       expect(frozen.toLowerCase(), `${locale} danger.onlineFrozen says a round opened`).toContain(({ en: "round", es: "ronda", fr: "ronde", nl: "ronde" } as Record<string, string>)[locale]!);
       checked += 1;
     }
-    expect(checked, "4 locales x (2 keys + the 4 of the wait + the frozen line)").toBe(28);
+    expect(checked, "4 locales x (2 keys + the 6 of the wait + the frozen line)").toBe(36);
   });
 
   // P8/P20: the package is paid and frozen at the first ONLINE open, whatever its number - round 1 may be scored by hand and round 2 opened

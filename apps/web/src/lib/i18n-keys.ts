@@ -2475,6 +2475,8 @@ export type DictionaryKey =
   | "danger.archiveFailed"
   | "danger.archiveOnline.one"
   | "danger.archiveOnline.other"
+  | "danger.archiveOnlineExpiring.one"
+  | "danger.archiveOnlineExpiring.other"
   | "danger.archiveOnlineLost.one"
   | "danger.archiveOnlineLost.other"
   | "danger.archiveOnlineNone.one"

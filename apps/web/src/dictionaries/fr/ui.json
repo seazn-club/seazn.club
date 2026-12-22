@@ -4355,6 +4355,8 @@
   "danger.onlineForfeit.other": "{count} crédits ont expiré et ne sont pas rendus.",
   "danger.archiveOnline.one": "Aucune ronde d'Échecs en ligne n'a encore été ouverte, donc son {count} crédit peut encore être récupéré. L'archivage ne le rend pas : la suppression de la division, si, et une division archivée peut être supprimée après 30 jours.",
   "danger.archiveOnline.other": "Aucune ronde d'Échecs en ligne n'a encore été ouverte, donc ses {count} crédits peuvent encore être récupérés. L'archivage ne les rend pas : la suppression de la division, si, et une division archivée peut être supprimée après 30 jours.",
+  "danger.archiveOnlineExpiring.one": "Mais {count} crédit aura expiré d'ici là. Pour le récupérer, supprimez la division dès que possible au lieu de l'archiver.",
+  "danger.archiveOnlineExpiring.other": "Mais {count} crédits auront expiré d'ici là. Pour les récupérer, supprimez la division dès que possible au lieu de l'archiver.",
   "danger.archiveOnlineLost.one": "{count} autre crédit ne reviendra pas : d'ici là, les crédits mensuels et ceux d'un Event Pass terminé auront expiré.",
   "danger.archiveOnlineLost.other": "{count} autres crédits ne reviendront pas : d'ici là, les crédits mensuels et ceux d'un Event Pass terminé auront expiré.",
   "danger.archiveOnlineNone.one": "Le {count} crédit payé pour les Échecs en ligne ne reviendra pas. Une division archivée peut être supprimée après 30 jours, mais d'ici là, les crédits mensuels et ceux d'un Event Pass terminé auront expiré.",

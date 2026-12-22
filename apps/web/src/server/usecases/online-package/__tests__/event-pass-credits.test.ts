@@ -171,10 +171,16 @@ describe.skipIf(!HAS_DB)("a package whose pass has ended since", () => {
     const r = await rig({ monthly: 0, pack: 6, passEnds: days(60) });
     await pay(r.o, r.divisionId, 128, true); // 10 of the pass, 6 bought
     const p = await liveOf(r.divisionId);
-    await sql`update divisions set status = 'active' where id = ${r.divisionId}`;
+    const inStatus = (status: string) => sql`update divisions set status = ${status} where id = ${r.divisionId}`;
+    expect(await divisionPackageRefund(r.o.auth, r.divisionId), "in setup, the pass ends in 60 days").toEqual({ back: 16, forfeited: 0, onDelete: true, expiring: 0 });
+    await inStatus("active");
     expect(await divisionPackageRefund(r.o.auth, r.divisionId), "the pass ends in 60 days").toEqual({ back: 16, forfeited: 0, onDelete: false });
     await passStopsAt(r.compId, days(10));
     expect(await packageRefundPreview(r.orgId, r.divisionId), "premise: today the pass still takes its credits back").toEqual({ back: 16, forfeited: 0 });
+    await inStatus("setup");
+    expect(await divisionPackageRefund(r.o.auth, r.divisionId), "in setup, the pass ends in 10 days: archiving first would lose its credits")
+      .toEqual({ back: 16, forfeited: 0, onDelete: true, expiring: 10 });
+    await inStatus("active");
     const shown = { back: 6, forfeited: 10, onDelete: false };
     expect(await divisionPackageRefund(r.o.auth, r.divisionId), "the pass ends in 10 days").toEqual(shown);
     // Archived already: the wait is what is left of ITS 30 days, and the pass outlasts 5 of them.

@@ -84,7 +84,7 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
     expect((await balance(o.orgId)).pack, "premise: the package drew bought credits only").toBe(20 - gcPrice(128));
 
     const shown = await divisionPackageRefund(o.auth, d.id);
-    expect(shown).toEqual({ back: gcPrice(128), forfeited: 0, onDelete: true });
+    expect(shown).toEqual({ back: gcPrice(128), forfeited: 0, onDelete: true, expiring: 0 });
     // Archive holds the package (§11 "Division archived"): the same credits, but no delete takes them (a purge waits 30 days).
     await archiveDivision(o.auth, d.id);
     expect(await divisionPackageRefund(o.auth, d.id), "archived").toEqual({ back: gcPrice(128), forfeited: 0, onDelete: false });
@@ -112,7 +112,7 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
     const frozen = await ocDivision(o, c);
     await pay(o, frozen.id, 16);
     // The positive pair before the freeze: the same division shows a figure while it is unfrozen.
-    expect(await divisionPackageRefund(o.auth, frozen.id), "paid, before the freeze").toEqual({ back: gcPrice(16), forfeited: 0, onDelete: true });
+    expect(await divisionPackageRefund(o.auth, frozen.id), "paid, before the freeze").toEqual({ back: gcPrice(16), forfeited: 0, onDelete: true, expiring: 0 });
     await freeze((await liveOf(frozen.id)).id);
     expect(await divisionPackageRefund(o.auth, frozen.id), "paid and frozen: a round opened, never refunded (P7) - and the dialogs say so")
       .toEqual({ frozen: true });
@@ -156,7 +156,7 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
     await pay(o, d.id, 32);
     expect(await balance(o.orgId), "premise: 1 monthly credit and the rest bought were drawn").toMatchObject({ monthly: 0, pack: 20 - (price - 1) });
     // The pair: in setup a delete works now, in the month of the payment, and everything comes back.
-    expect(await divisionPackageRefund(o.auth, d.id), "in setup").toEqual({ back: price, forfeited: 0, onDelete: true });
+    expect(await divisionPackageRefund(o.auth, d.id), "in setup").toEqual({ back: price, forfeited: 0, onDelete: true, expiring: 1 });
     await sql`update divisions set status = 'active' where id = ${d.id}`;
     const shown = await divisionPackageRefund(o.auth, d.id);
     expect(shown, "started").toEqual({ back: price - 1, forfeited: 1, onDelete: false });
@@ -202,7 +202,7 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
     const a = await ocDivision(now, await ocCompetition(now));
     await pay(now, a.id, 32);
     expect(await balance(now.orgId), "premise: 1 included and the rest bought were drawn").toMatchObject({ monthly: 0, pack: 20 - (price - 1) });
-    expect(await divisionPackageRefund(now.auth, a.id), "same month: everything comes back").toEqual({ back: price, forfeited: 0, onDelete: true });
+    expect(await divisionPackageRefund(now.auth, a.id), "same month: everything comes back").toEqual({ back: price, forfeited: 0, onDelete: true, expiring: 1 });
 
     // The same payment, then the month turns: the included credit is an earlier month's, and only the bought ones come back.
     const then = await moneyOrg(20, 1);
@@ -210,7 +210,7 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
     await pay(then, b.id, 32);
     await backdateOrgLedger(then.orgId);
     const shown = await divisionPackageRefund(then.auth, b.id);
-    expect(shown).toEqual({ back: price - 1, forfeited: 1, onDelete: true });
+    expect(shown).toEqual({ back: price - 1, forfeited: 1, onDelete: true, expiring: 0 });
     const p = await liveOf(b.id);
     await deleteDivision(then.auth, b.id);
     expect(await packageById(p.id), "the delete gave back and gave up exactly what was shown")
@@ -225,7 +225,7 @@ describe.skipIf(!HAS_DB)("divisionPackageRefund: what the danger zone says a ref
     const err = await refusal(divisionPackageRefund(attacker.auth, d.id));
     expect({ status: err.status, code: err.code }).toEqual({ status: 500, code: "online_package_not_of_org" });
     // The positive pair: its own org reads it.
-    expect(await divisionPackageRefund(victim.auth, d.id)).toEqual({ back: gcPrice(16), forfeited: 0, onDelete: true });
+    expect(await divisionPackageRefund(victim.auth, d.id)).toEqual({ back: gcPrice(16), forfeited: 0, onDelete: true, expiring: 0 });
     // Frozen too: "a round has opened" is a fact about another org's division, never told to this one.
     await freeze((await liveOf(d.id)).id);
     const frozenErr = await refusal(divisionPackageRefund(attacker.auth, d.id));
@@ -241,6 +241,7 @@ describe.skipIf(!HAS_DB)("the dialogs, rendered from the read (fix round 2): wha
   const MONEY = [en["danger.refundedLabel"]!, en["danger.onlineFrozen"]!, ...["one", "other"].flatMap((f) => [
     en[`danger.onlineRefund.${f}`]!.split("{count}")[0]!, en[`danger.archiveOnline.${f}`]!.split("{count}")[0]!,
     en[`danger.archiveOnlineLost.${f}`]!.split("{count}")[1]!, en[`danger.archiveOnlineNone.${f}`]!.split("{count}")[1]!,
+    en[`danger.archiveOnlineExpiring.${f}`]!.split("{count}")[1]!,
   ])];
   const zone = (o: Org, divisionId: string, packageRefund: DivisionPackageRefund | null) =>
     renderIsland(DivisionDangerZone, { divisionId, divisionName: "Open", orgSlug: o.orgId, compSlug: "c", createdAt: "2026-12-14T09:30:15.000Z", packageRefund });
@@ -277,6 +278,38 @@ describe.skipIf(!HAS_DB)("the dialogs, rendered from the read (fix round 2): wha
     const p = body(z, "danger.archiveConfirm");
     expect(p).toContain(en["danger.suggestArchive"]);
     expect(p.indexOf(credits("danger.archiveOnline", back)), "the money line follows the results sentence").toBeGreaterThan(p.indexOf(en["danger.suggestArchive"]!));
+  });
+
+  it("in setup, where a delete works now: the archive dialog counts the credits that archiving first would lose, and says nothing more when there are none", async () => {
+    const price = gcPrice(32);
+    const cases = [{ name: "3 monthly, the rest bought", monthly: 3 }, { name: "bought only", monthly: 0 }];
+    let checked = 0;
+    for (const c of cases) {
+      // The same payment twice: one division is deleted now, the other is archived, waits its 30 days and is deleted.
+      const paid = async () => {
+        const o = await moneyOrg(20, c.monthly);
+        const d = await ocDivision(o, await ocCompetition(o));
+        await pay(o, d.id, 32);
+        return { o, d, p: await liveOf(d.id), read: await divisionPackageRefund(o.auth, d.id) };
+      };
+      const [now, later] = [await paid(), await paid()];
+      expect(now.read, c.name).toEqual({ back: price, forfeited: 0, onDelete: true, expiring: c.monthly });
+      await deleteDivision(now.o.auth, now.d.id);
+      await archiveDivision(later.o.auth, later.d.id);
+      await backdateOrgLedger(later.o.orgId);
+      await sql`update divisions set archived_at = now() - interval '31 days' where id = ${later.d.id}`;
+      await deleteDivision(later.o.auth, later.d.id);
+      const [today, afterTheWait] = [(await packageById(now.p.id))!.credits_refunded, (await packageById(later.p.id))!.credits_refunded];
+      expect(today - afterTheWait, `${c.name}: what the two deletes returned differs by the count shown`).toBe(c.monthly);
+
+      const z = zone(now.o, now.d.id, now.read);
+      const said = body(z, "danger.archiveConfirm").replace(/\s+/g, " ");
+      const line = credits("danger.archiveOnline", price);
+      expect(said, c.name).toBe(`${en["danger.archiveBody"]} ${line}${c.monthly > 0 ? ` ${credits("danger.archiveOnlineExpiring", c.monthly)}` : ""}`);
+      expect(body(z, "danger.deleteConfirm"), `${c.name}: the delete dialog keeps today's figure`).toContain(credits("danger.onlineRefund", price));
+      checked += 1;
+    }
+    expect(checked, "part monthly, bought only").toBe(2);
   });
 
   it("started, the month's credits in the payment: the archive dialog and the pivot say how many come back and how many do not; all monthly, that none do", async () => {

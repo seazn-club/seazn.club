@@ -4355,6 +4355,8 @@
   "danger.onlineForfeit.other": "{count} credits have expired and do not come back.",
   "danger.archiveOnline.one": "No Online Chess round has opened yet, so its {count} credit can still come back. Archiving does not return it: deleting the division does, and an archived division can be deleted after 30 days.",
   "danger.archiveOnline.other": "No Online Chess round has opened yet, so its {count} credits can still come back. Archiving does not return them: deleting the division does, and an archived division can be deleted after 30 days.",
+  "danger.archiveOnlineExpiring.one": "But {count} credit will have expired by then. To get it back, delete the division as soon as you can instead of archiving it.",
+  "danger.archiveOnlineExpiring.other": "But {count} credits will have expired by then. To get them back, delete the division as soon as you can instead of archiving it.",
   "danger.archiveOnlineLost.one": "{count} other credit will not come back: monthly credits, and those of an Event Pass that has ended, will have expired by then.",
   "danger.archiveOnlineLost.other": "{count} other credits will not come back: monthly credits, and those of an Event Pass that has ended, will have expired by then.",
   "danger.archiveOnlineNone.one": "The {count} credit paid for Online Chess will not come back. An archived division can be deleted after 30 days, but monthly credits, and those of an Event Pass that has ended, will have expired by then.",

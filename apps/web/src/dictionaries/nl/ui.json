@@ -4301,6 +4301,8 @@
   "danger.onlineForfeit.other": "{count} credits zijn vervallen en komen niet terug.",
   "danger.archiveOnline.one": "Er is nog geen Online schaken-ronde geopend, dus de {count} credit kan nog terugkomen. Archiveren geeft hem niet terug: de divisie verwijderen wel, en een gearchiveerde divisie kan na 30 dagen worden verwijderd.",
   "danger.archiveOnline.other": "Er is nog geen Online schaken-ronde geopend, dus de {count} credits kunnen nog terugkomen. Archiveren geeft ze niet terug: de divisie verwijderen wel, en een gearchiveerde divisie kan na 30 dagen worden verwijderd.",
+  "danger.archiveOnlineExpiring.one": "Maar {count} credit is dan vervallen. Wil je die terug, verwijder de divisie dan zodra het kan in plaats van te archiveren.",
+  "danger.archiveOnlineExpiring.other": "Maar {count} credits zijn dan vervallen. Wil je ze terug, verwijder de divisie dan zodra het kan in plaats van te archiveren.",
   "danger.archiveOnlineLost.one": "{count} andere credit komt niet terug: maandelijkse credits en die van een afgelopen Event Pass zijn dan vervallen.",
   "danger.archiveOnlineLost.other": "{count} andere credits komen niet terug: maandelijkse credits en die van een afgelopen Event Pass zijn dan vervallen.",
   "danger.archiveOnlineNone.one": "De {count} credit die voor Online schaken is betaald, komt niet terug. Een gearchiveerde divisie kan na 30 dagen worden verwijderd, maar maandelijkse credits en die van een afgelopen Event Pass zijn dan vervallen.",

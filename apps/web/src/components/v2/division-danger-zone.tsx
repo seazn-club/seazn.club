@@ -12,7 +12,7 @@
 // own (Task 15 fix round 2, owner: read inside the refused delete's results
 // sentence it promised a refund mid-event). Monthly credits run out in those 30
 // days, so a started division's line also says how many do not come back, or
-// that none do. A paid package a round has frozen is never refunded, and both
+// that none do, and one still in setup says to delete instead. A paid package a round has frozen is never refunded, and both
 // dialogs say so.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -57,11 +57,12 @@ interface Props {
    * unfrozen, the credits that come back, the ones that have run out and do
    * not, and whether a delete would take it now (`onDelete`: false once the
    * division has started, when the delete is refused and the figure is what is
-   * left when the archived division can be deleted); frozen (a round
+   * left when the archived division can be deleted). While a delete works,
+   * `expiring` is how many of `back` archiving first would lose; frozen (a round
    * has opened), `{ frozen: true }` and no figure — it is never refunded (P7).
    * Null or absent: no money was paid (none, unpaid), and no money line shows.
    */
-  packageRefund?: { back: number; forfeited: number; onDelete: boolean; frozen?: never } | { frozen: true } | null;
+  packageRefund?: { back: number; forfeited: number; onDelete: boolean; expiring?: number; frozen?: never } | { frozen: true } | null;
 }
 
 export function DivisionDangerZone({
@@ -84,6 +85,9 @@ export function DivisionDangerZone({
   // door that gives them back - and, where that door only opens after the wait, the credits that will have run out by then.
   const archiveHolds = refund !== null && refund.back > 0 ? refund.back : null;
   const lostInTheWait = refund !== null && !refund.onDelete ? refund.forfeited : 0;
+  // Still in setup, those credits can be saved: by a delete instead of the archive. Said without a promise that the delete works at once
+  // (`onDelete` does not know about open registration or card payments, which refuse it for a time).
+  const expiring = refund !== null && refund.onDelete ? (refund.expiring ?? 0) : 0;
   const router = useRouter();
   const [dialog, setDialog] = useState<"none" | "delete" | "archive">("none");
   const [busy, setBusy] = useState(false);
@@ -228,6 +232,7 @@ export function DivisionDangerZone({
           <p data-online-archive-hint className="rounded-md bg-amber-50 px-3 py-2 text-amber-700">
             {plural("danger.archiveOnline", archiveHolds, { count: archiveHolds })}
             {lostInTheWait > 0 && <> {plural("danger.archiveOnlineLost", lostInTheWait, { count: lostInTheWait })}</>}
+            {expiring > 0 && <> {plural("danger.archiveOnlineExpiring", expiring, { count: expiring })}</>}
           </p>
         )}
         {archiveHolds === null && lostInTheWait > 0 && (

@@ -4301,6 +4301,8 @@
   "danger.onlineForfeit.other": "{count} créditos han caducado y no vuelven.",
   "danger.archiveOnline.one": "Aún no se ha abierto ninguna ronda de Ajedrez en línea, así que su {count} crédito todavía puede volver. Archivar no lo devuelve: eliminar la división sí, y una división archivada se puede eliminar pasados 30 días.",
   "danger.archiveOnline.other": "Aún no se ha abierto ninguna ronda de Ajedrez en línea, así que sus {count} créditos todavía pueden volver. Archivar no los devuelve: eliminar la división sí, y una división archivada se puede eliminar pasados 30 días.",
+  "danger.archiveOnlineExpiring.one": "Pero {count} crédito habrá caducado para entonces. Para recuperarlo, elimina la división en cuanto puedas en lugar de archivarla.",
+  "danger.archiveOnlineExpiring.other": "Pero {count} créditos habrán caducado para entonces. Para recuperarlos, elimina la división en cuanto puedas en lugar de archivarla.",
   "danger.archiveOnlineLost.one": "{count} crédito más no volverá: para entonces habrán caducado los créditos mensuales y los de un pase de evento ya terminado.",
   "danger.archiveOnlineLost.other": "Otros {count} créditos no volverán: para entonces habrán caducado los créditos mensuales y los de un pase de evento ya terminado.",
   "danger.archiveOnlineNone.one": "El {count} crédito pagado por Ajedrez en línea no volverá. Una división archivada se puede eliminar pasados 30 días, pero para entonces habrán caducado los créditos mensuales y los de un pase de evento ya terminado.",
