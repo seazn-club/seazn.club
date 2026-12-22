@@ -8,7 +8,7 @@
 //
 // Sport: badminton, one match; opening hours do not depend on the sport.
 import { expect, test } from "@playwright/test";
-import { addCourt, addVenue, chooseAction, courtRow, dismissConsent, freshOrg, stamp, uniqueName, waitForHydration } from "../directory-kit";
+import { addCourt, addVenue, chooseAction, courtRow, dismissConsent, freshOrg, readCourts, stamp, uniqueName, waitForHydration } from "../directory-kit";
 import { apiJson, directoryPath, failOnNativeDialog, seedRosteredFixture, upcomingUtcDay } from "../helpers";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -40,13 +40,7 @@ test("three courts, hours for the middle one, and the count the scheduler sends 
   const venueId = await addVenue(page, venueName);
   for (const name of courtNames) await addCourt(page, name);
 
-  type Range = { weekday: number; open_min: number; close_min: number };
-  const readCourts = async () =>
-    (await apiJson<{ courts: { id: string; name: string; hours: Range[]; exceptions: { date: string; closed: boolean }[] }[] }>(
-      page.request,
-      `/api/v1/orgs/${orgId}/venues/${venueId}`,
-    )).data!.courts;
-  const courts = await readCourts();
+  const courts = await readCourts(page, orgId, venueId);
   expect(courts.map((c) => c.name)).toEqual(courtNames);
   const restrictedId = courts[1]!.id;
 
@@ -99,7 +93,7 @@ test("three courts, hours for the middle one, and the count the scheduler sends 
   await expect(page.locator(`[data-testid="venue-dates"][data-from="${CLOSED_ON}"]`)).toContainText(`${restricted} closed all day`, { timeout: 15_000 });
 
   // What the server holds: one Wednesday range and one closed day on the middle court, and nothing on the others.
-  const stored = await readCourts();
+  const stored = await readCourts(page, orgId, venueId);
   expect(stored.map((c) => c.hours.map((h) => [h.weekday, h.open_min, h.close_min]))).toEqual([[], [[WEDNESDAY, 18 * 60, 20 * 60]], []]);
   expect(stored.map((c) => c.exceptions.map((e) => [e.date, e.closed]))).toEqual([[], [[CLOSED_ON, true]], []]);
 

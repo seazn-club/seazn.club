@@ -1,7 +1,7 @@
 "use client";
 
 // Opening times as chips. Pressing one opens its hours and quarters underneath: every step is a button, so it works the same with a
-// thumb, a mouse and a keyboard, at every width.
+// thumb, a mouse and a keyboard, at every width. Mount it in a wrapping flex row: the picker takes a line of its own under that row.
 import { useState } from "react";
 import { X } from "lucide-react";
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -36,6 +36,7 @@ export function TimeChips({
   onOpen,
   of,
   single = false,
+  empty,
 }: {
   ranges: OpenRange[];
   onChange: (ranges: OpenRange[]) => void;
@@ -46,12 +47,15 @@ export function TimeChips({
   of: string;
   /** Exactly one range: none is added or removed. */
   single?: boolean;
+  /** What to say where there are no times. */
+  empty?: string;
 }) {
   const msg = useMsg();
   const changing = open === null ? undefined : ranges[open];
   return (
     <>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        {ranges.length === 0 && empty && <span className="text-sm text-slate-500">{empty}</span>}
         {ranges.map((range, i) => (
           <span
             key={i}
@@ -135,7 +139,7 @@ export function RangePicker({
   const plain = "border-slate-200 bg-white text-slate-700 hover:border-purple-300";
 
   return (
-    <div role="group" aria-label={`${of}, ${rangeInWords(range)}`} className="w-full max-w-[39rem] space-y-3 rounded-lg bg-purple-50/60 p-2 sm:p-3">
+    <div role="group" aria-label={`${of}, ${rangeInWords(range)}`} className="order-last w-full max-w-[39rem] space-y-3 rounded-lg bg-purple-50/60 p-2 sm:p-3">
       <div className="flex gap-1.5">
         {(["open_min", "close_min"] as const).map((which) => (
           <button

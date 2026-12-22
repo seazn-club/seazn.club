@@ -2,7 +2,7 @@
 // Sport: not applicable.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addYmdDays, zonedDateInput } from "../src/lib/zoned-datetime";
-import { addCourt, chooseAction, courtRow, dismissConsent, freshOrg, uniqueName, venueRow, waitForHydration } from "./directory-kit";
+import { addCourt, chooseAction, courtRow, dismissConsent, freshOrg, readCourts, uniqueName, venueRow, waitForHydration } from "./directory-kit";
 import { apiJson, directoryPath, expectNoHorizontalScroll, failOnNativeDialog, seedVenueWithCourts } from "./helpers";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -62,16 +62,12 @@ test("one week for every court, a court with its own, and a new court that takes
   await setTime(saturday, "Closes", "12:00");
   await saturday.getByRole("button", { name: "Saturday: add times" }).click();
   await second.getByTestId("week-save").click();
-  await expect(second).toContainText(/Sat 09:00–12:00, 13:00–16:00/, { timeout: 15_000 });
+  await expect(second).toContainText("Sat 09:00–12:00 and 13:00–16:00", { timeout: 15_000 });
   await expect(second.getByRole("button", { name: "Court 2: use the shared week" })).toBeVisible();
 
   // What the server holds, not what the page drew.
-  const stored = await apiJson<{ courts: { name: string; hours: { weekday: number; open_min: number; close_min: number }[] }[] }>(
-    page.request,
-    `/api/v1/orgs/${orgId}/venues/${venueId}`,
-  );
-  const weekOf = (name: string) =>
-    stored.data!.courts.find((c) => c.name === name)!.hours.map((h) => [h.weekday, h.open_min, h.close_min]);
+  const stored = await readCourts(page, orgId, venueId);
+  const weekOf = (name: string) => stored.find((c) => c.name === name)!.hours.map((h) => [h.weekday, h.open_min, h.close_min]);
   const weekdays = [1, 2, 3, 4, 5].map((weekday) => [weekday, 18 * 60 + 30, 22 * 60]);
   expect(weekOf("Court 1")).toEqual(weekdays);
   expect(weekOf("Court 3")).toEqual(weekdays);
@@ -183,13 +179,13 @@ test("a court's menu works by keyboard, and leads to closing that court", async 
 });
 
 test("the list and every tab fit a phone, a tablet and a desktop", async ({ page }) => {
-  const { orgId, venueId, url } = await seed(page, "venue-fit", [
+  const { orgId, venueId, courts, url } = await seed(page, "venue-fit", [
     "Court 1",
     "The Riverside Community Trust memorial show court",
     "Court 3",
   ]);
   const today = zonedDateInput(new Date(), "UTC");
-  const ids = (await apiJson<{ courts: { id: string }[] }>(page.request, `/api/v1/orgs/${orgId}/venues/${venueId}`)).data!.courts.map((c) => c.id);
+  const ids = courts.map((c) => c.id);
   const week = [1, 2, 3, 4, 5].flatMap((weekday) => [
     { weekday, open_min: 540, close_min: 720 },
     { weekday, open_min: 840, close_min: 1320 },

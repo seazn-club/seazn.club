@@ -90,6 +90,16 @@ export async function addVenue(page: Page, name: string): Promise<string> {
   return new URL(page.url()).pathname.split("/venues/")[1]!;
 }
 
+/** A venue's active courts with their hours and dates, as the server holds them. */
+export async function readCourts(page: Page, orgId: string, venueId: string) {
+  type Range = { weekday: number; open_min: number; close_min: number };
+  type StoredCourt = { id: string; name: string; hours: Range[]; exceptions: { date: string; closed: boolean }[] };
+  const { data } = await apiJson<{ id: string; courts: StoredCourt[] }[]>(page.request, `/api/v1/orgs/${orgId}/venues`);
+  const venue = data?.find((v) => v.id === venueId);
+  if (!venue) throw new Error(`readCourts: venue ${venueId} is not in the organisation's list`);
+  return venue.courts;
+}
+
 /** Adds a court on its venue's Courts tab. Answers with its row. */
 export async function addCourt(page: Page, name: string): Promise<Locator> {
   const form = page.getByTestId("court-add-form");

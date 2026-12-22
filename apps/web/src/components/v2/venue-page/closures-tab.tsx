@@ -186,7 +186,7 @@ export function ClosuresTab({
                 {msg("venues.closures.special")}
               </Choice>
               {special && (
-                <>
+                <div className="flex w-full flex-wrap gap-2">
                   <TimeChips
                     single
                     of={msg("venues.closures.special")}
@@ -195,10 +195,10 @@ export function ClosuresTab({
                     open={picking}
                     onOpen={setPicking}
                   />
-                  <p className={`w-full text-sm ${dayProblem([special]) ? "text-amber-800" : "text-slate-500"}`}>
+                  <p className={`order-last w-full text-sm ${dayProblem([special]) ? "text-amber-800" : "text-slate-500"}`}>
                     {msg(dayProblem([special]) ? "venues.times.orderWarning" : "venues.closures.specialNote")}
                   </p>
-                </>
+                </div>
               )}
             </Group>
 

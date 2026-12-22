@@ -55,23 +55,16 @@ export function WeekEditor({
           const name = longWeekday(day, locale);
           return (
             <li key={day} data-testid="week-day" data-weekday={day} className="py-2">
-              <div className="flex items-start gap-2">
+              <div className="flex flex-wrap items-start gap-2">
                 <span className="flex min-h-11 w-10 shrink-0 items-center text-sm font-semibold text-slate-700">{weekdayName(day, msg)}</span>
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                  {ranges.length === 0 && <span className="text-sm text-slate-500">{msg("venues.calendar.dayClosed")}</span>}
-                  <TimeChips
-                    of={name}
-                    ranges={ranges}
-                    onChange={(next) => setDay(day, next)}
-                    open={open?.day === day ? open.range : null}
-                    onOpen={(range) => setOpen(range === null ? null : { day, range })}
-                  />
-                  {problem && (
-                    <p className="w-full text-sm text-amber-800">
-                      {msg(problem === "order" ? "venues.times.orderWarning" : "venues.times.overlapWarning")}
-                    </p>
-                  )}
-                </div>
+                <TimeChips
+                  of={name}
+                  empty={msg("venues.calendar.dayClosed")}
+                  ranges={ranges}
+                  onChange={(next) => setDay(day, next)}
+                  open={open?.day === day ? open.range : null}
+                  onOpen={(range) => setOpen(range === null ? null : { day, range })}
+                />
                 <ActionMenu
                   label={msg("venues.menu.actionsFor", { name })}
                   testId="day-menu"
@@ -80,6 +73,11 @@ export function WeekEditor({
                     { id: "all", label: msg("venues.calendar.copyToAllDays"), onSelect: () => copy(day, MONDAY_FIRST) },
                   ]}
                 />
+                {problem && (
+                  <p className="order-last w-full text-sm text-amber-800">
+                    {msg(problem === "order" ? "venues.times.orderWarning" : "venues.times.overlapWarning")}
+                  </p>
+                )}
               </div>
             </li>
           );
