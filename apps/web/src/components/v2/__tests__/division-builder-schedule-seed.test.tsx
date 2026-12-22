@@ -5,7 +5,7 @@ import { msg } from "@/lib/messages";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import uiEn from "@/dictionaries/en/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
-import type { Court, Venue } from "@/components/v2/venues-panel";
+import type { Court, Venue } from "@/lib/venue-list";
 
 function makeCourt(overrides: Partial<Court> = {}): Court {
   return {

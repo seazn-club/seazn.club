@@ -21,14 +21,17 @@ export interface HoursLabels {
 const byDayAndTime = (a: CourtHoursRange, b: CourtHoursRange): number =>
   a.weekday - b.weekday || a.open_min - b.open_min;
 
-/**
- * The most common non-empty week among a venue's active courts. On a tie, the week of the earliest-created court. No court
- * with hours means no shared week: every list is empty.
- */
-export function sharedWeek(
+/** Active courts that have the same weekly hours. */
+export interface HourGroup {
+  hours: CourtHoursRange[];
+  courtIds: string[];
+}
+
+/** The weeks a venue's active courts have, most common first; on a tie, the week of the earliest-created court. */
+function weeksOf(
   courts: readonly { id: string; created_at: string; hours: readonly CourtHoursRange[]; archived_at?: string | null }[],
-): SharedWeek {
-  const weeks = new Map<string, { hours: CourtHoursRange[]; courtIds: string[] }>();
+): HourGroup[] {
+  const weeks = new Map<string, HourGroup>();
   // Oldest first, so of two equally common weeks the first one met is the earliest court's. `new Date` because the driver
   // hands a timestamptz over as a Date, whatever the row type says; the id settles two courts created in the same instant.
   const oldestFirst = courts
@@ -36,29 +39,74 @@ export function sharedWeek(
     .sort((a, b) => +new Date(a.created_at) - +new Date(b.created_at) || (a.id < b.id ? -1 : 1));
   for (const court of oldestFirst) {
     const hours = [...court.hours].sort(byDayAndTime);
-    const key = hours.map((h) => `${h.weekday}:${h.open_min}-${h.close_min}`).join();
+    const key = weekKey(hours);
     const week = weeks.get(key) ?? { hours, courtIds: [] };
     week.courtIds.push(court.id);
     weeks.set(key, week);
   }
-  let shared: { hours: CourtHoursRange[]; courtIds: string[] } | undefined;
-  for (const week of weeks.values()) {
-    if (!shared || week.courtIds.length > shared.courtIds.length) shared = week;
-  }
+  return [...weeks.values()].sort((a, b) => b.courtIds.length - a.courtIds.length);
+}
+
+/** Two weeks are the same when their keys are, whatever order their rows come in. */
+export const weekKey = (hours: readonly CourtHoursRange[]): string =>
+  [...hours].sort(byDayAndTime).map((h) => `${h.weekday}:${h.open_min}-${h.close_min}`).join();
+
+/**
+ * The most common non-empty week among a venue's active courts. On a tie, the week of the earliest-created court. No court
+ * with hours means no shared week: every list is empty.
+ */
+export function sharedWeek(courts: Parameters<typeof weeksOf>[0]): SharedWeek {
+  const [shared, ...others] = weeksOf(courts);
   if (!shared) return { hours: [], followers: [], exceptions: [] };
-  const followers = shared.courtIds;
+  const own = new Set(others.flatMap((w) => w.courtIds));
   return {
     hours: shared.hours,
-    followers,
-    exceptions: oldestFirst.map((c) => c.id).filter((id) => !followers.includes(id)),
+    followers: shared.courtIds,
+    exceptions: courts.filter((c) => own.has(c.id)).map((c) => c.id),
   };
 }
 
+/** A venue's active courts by weekly hours: the shared week, the other weeks, then the courts with none set. */
+export function hourGroups(courts: Parameters<typeof weeksOf>[0]): HourGroup[] {
+  const inOrder = (ids: readonly string[]) => courts.filter((c) => ids.includes(c.id)).map((c) => c.id);
+  const none = courts.filter((c) => !c.archived_at && c.hours.length === 0).map((c) => c.id);
+  return [
+    ...weeksOf(courts).map((w) => ({ hours: w.hours, courtIds: inOrder(w.courtIds) })),
+    ...(none.length > 0 ? [{ hours: [], courtIds: none }] : []),
+  ];
+}
+
 /** Minutes since midnight as HH:MM. The end of the day is 24:00, not 00:00. */
-const clock = (minutes: number): string =>
+export const clock = (minutes: number): string =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0] as const;
+/** The days of a week as an organiser reads it, in `CourtHoursRange.weekday` numbers. */
+export const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0] as const;
+
+/** One day's opening times: "09:00–12:00 and 14:00–18:00". */
+export function timesInWords(ranges: readonly Pick<CourtHoursRange, "open_min" | "close_min">[], locale: string): string {
+  return new Intl.ListFormat(intlLocaleFor(locale), { style: "long", type: "conjunction" }).format(
+    ranges.map((r) => `${clock(r.open_min)}–${clock(r.close_min)}`),
+  );
+}
+
+/** Court names as a list, a run of three or more numbered ones shortened: "Court 1–4 and Show Court". */
+export function courtNamesInWords(names: readonly string[], locale: string): string {
+  const runs: { first: string; prefix: string; to: number; names: string[] }[] = [];
+  for (const name of names) {
+    // A leading zero is part of the name, so "Court 01" is not number 1.
+    const [, prefix = name, digits = ""] = /^(.*\s)([1-9]\d*)$/.exec(name) ?? [];
+    const n = digits === "" ? NaN : Number(digits);
+    const last = runs.at(-1);
+    if (last && last.prefix === prefix && last.to + 1 === n) {
+      last.to = n;
+      last.names.push(name);
+    } else runs.push({ first: name, prefix, to: n, names: [name] });
+  }
+  return new Intl.ListFormat(intlLocaleFor(locale), { style: "long", type: "conjunction" }).format(
+    runs.flatMap((r) => (r.names.length > 2 ? [`${r.first}–${r.to}`] : r.names)),
+  );
+}
 
 /**
  * Weekly hours as lines, one per run of consecutive days with the same hours, Monday first: "Mon–Fri 09:00–22:00",
@@ -66,12 +114,11 @@ const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0] as const;
  * day, and it is the caller's place to say so.
  */
 export function hoursInWords(hours: readonly CourtHoursRange[], labels: HoursLabels, locale: string): string[] {
-  const list = new Intl.ListFormat(intlLocaleFor(locale), { style: "long", type: "conjunction" });
   const runs: { first: number; last: number; times: string }[] = [];
   let previous = "";
   for (const day of MONDAY_FIRST) {
     const ranges = hours.filter((h) => h.weekday === day).sort(byDayAndTime);
-    const times = list.format(ranges.map((h) => `${clock(h.open_min)}–${clock(h.close_min)}`));
+    const times = timesInWords(ranges, locale);
     if (times !== "" && times === previous) runs.at(-1)!.last = day;
     else if (times !== "") runs.push({ first: day, last: day, times });
     previous = times;

@@ -2,7 +2,7 @@
 // comparing hours, so these two are the only authority on it.
 import { describe, expect, it } from "vitest";
 import type { CourtHoursRange } from "@/server/usecases/venues";
-import { hoursInWords, sharedWeek, type HoursLabels } from "../venue-hours";
+import { courtNamesInWords, hourGroups, hoursInWords, sharedWeek, type HoursLabels } from "../venue-hours";
 
 const at = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 const range = (weekday: number, open: string, close: string): CourtHoursRange => ({
@@ -88,5 +88,39 @@ describe("hoursInWords", () => {
 
   it("has nothing to say about a week with no hours", () => {
     expect(hoursInWords([], EN, "en")).toEqual([]);
+  });
+});
+
+describe("hourGroups", () => {
+  it("puts the shared week first, then the other weeks, then the courts with none, each in the venue's order", () => {
+    const groups = hourGroups([
+      court("odd", "2026-01-01T00:00:00Z", TABLES),
+      court("unset", "2026-01-02T00:00:00Z", []),
+      court("newer", "2026-01-05T00:00:00Z", HALL),
+      court("older", "2026-01-03T00:00:00Z", HALL),
+      { ...court("gone", "2026-01-01T00:00:00Z", HALL), archived_at: "2026-02-01T00:00:00Z" },
+    ]);
+    expect(groups).toEqual([
+      { hours: HALL, courtIds: ["newer", "older"] },
+      { hours: [...TABLES].sort((a, b) => a.weekday - b.weekday), courtIds: ["odd"] },
+      { hours: [], courtIds: ["unset"] },
+    ]);
+    expect(hourGroups([])).toEqual([]);
+  });
+});
+
+describe("courtNamesInWords", () => {
+  it("shortens a run of numbered courts, and names the rest", () => {
+    const table: [string[], string][] = [
+      [["Court 1", "Court 2", "Court 3", "Court 4"], "Court 1–4"],
+      [["Court 1", "Court 2"], "Court 1 and Court 2"],
+      [["Court 1", "Court 2", "Court 3", "Court 5", "Show Court"], "Court 1–3, Court 5 and Show Court"],
+      [["Table 9", "Table 10", "Table 11", "Court 12"], "Table 9–11 and Court 12"],
+      [["Court 01", "Court 02", "Court 03"], "Court 01, Court 02 and Court 03"],
+      [["Centre"], "Centre"],
+      [[], ""],
+    ];
+    for (const [names, want] of table) expect(courtNamesInWords(names, "en"), names.join()).toBe(want);
+    expect(table).toHaveLength(7);
   });
 });

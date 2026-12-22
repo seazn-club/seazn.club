@@ -17,7 +17,7 @@ import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { DivisionBuilder, type SportOption } from "@/components/v2/division-builder";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { CourtMultiPicker } from "@/components/v2/shared/court-multi-picker";
-import type { Court, Venue } from "@/components/v2/venues-panel";
+import type { Court, Venue } from "@/lib/venue-list";
 import { sportOptionsFrom } from "@/lib/sport-options";
 import uiEn from "@/dictionaries/en/ui.json";
 import { byTestId, click, currentStep, goToStep, next, pickTemplate, pressCreate, setName, stepError } from "./_division-builder-driver";

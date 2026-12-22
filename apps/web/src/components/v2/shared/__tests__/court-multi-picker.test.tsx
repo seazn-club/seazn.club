@@ -11,7 +11,7 @@
 // HTML a given `value`/`venues` prop produces.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Court, Venue } from "@/components/v2/venues-panel";
+import type { Court, Venue } from "@/lib/venue-list";
 import {
   CourtMultiPicker,
   type CourtMultiPickerProps,

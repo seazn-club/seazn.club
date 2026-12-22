@@ -49,6 +49,10 @@ const WEEKDAY_ALLOWLIST: Readonly<Record<string, Excuse>> = {
     matches: 1,
     why: "resolves a `fixture_on_weekday` HARD CONSTRAINT to the one bucket date it names (`weekdayOfYmd(ymd) === h.weekday`); no court hours are read",
   },
+  "lib/venue-hours.ts": {
+    matches: 1,
+    why: "puts a week in words, day by day (`h.weekday === day`): it names no date, so it answers nothing about when a court is open",
+  },
 };
 /** The trees the weekday marker is scanned in (see the long comment on the second test below). */
 const ROOTS = ["server", "lib"];
