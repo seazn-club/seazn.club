@@ -1,6 +1,6 @@
 # Directory redesign: design
 
-Status: DRAFT, awaiting owner approval (2026-12-21). Checked against `origin/main` f347e93d4c.
+Status: DRAFT, awaiting owner approval (2026-12-21). Checked against `origin/main` f347e93d4c. PR #1431 has merged since (2026-12-21); re-check the officials and venues sections against it before planning steps 5 and 6.
 Mocks (layout only; the build uses the house theme): `~/seazn-artifacts/2026-12-21_directory-redesign-v2/index.html`.
 
 ## Why
@@ -59,7 +59,7 @@ All under `/o/[orgSlug]/directory`, using `requireOrgPage`, so the address decid
 - Club page tabs: Overview, Teams, Members, Entries, Contacts. Members is read-only and derived from the club's squads, so a person in two teams appears once. Contacts uses today's `club_contacts`.
 - The existing `TeamSquadEditor` is the only squad editor, on the team page for club and standalone teams alike.
 
-## Officials (step 5, after PR #1431)
+## Officials (step 5)
 
 - Paged list with filters: role, not invited, and free on a date. There is no "no role" filter: every official has at least one role. "Free" means no blocked date in `official_availability` and fewer matches that day than `max_per_day`.
 - Tick several officials to set roles or invite. Several roles per official are open to every plan today (V319), and this work changes no plan. The owner ruled on 2026-09-04 that this should be a Pro feature again; that is separate work, and the bulk write goes through one server function so a check can be added there.
@@ -67,7 +67,7 @@ All under `/o/[orgSlug]/directory`, using `requireOrgPage`, so the address decid
 - An organiser can add and remove blocked dates; the route exists.
 - Login invite, unlink and consent for the official's person record, moved here from the Players list.
 
-## Venues (step 6, after PR #1431)
+## Venues (step 6)
 
 - Venue page: today's opening map, hour groups in words, this week's closures; tabs Courts, Hours, Closures.
 - "Today" uses the organisation's timezone. Venues have none.
