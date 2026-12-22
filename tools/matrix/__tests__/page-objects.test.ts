@@ -1475,7 +1475,9 @@ describe("voidLastUi: the console's Void last entry (W1d item 15e)", () => {
     expect(NAME.voidLast.text).toMatch(/Void last entry/);
     const fc = src(`${V2}/fixture-console.tsx`);
     expect(fc).toContain('msg("score.voidLast")');
-    expect(fc).toContain('title={msg("score.voidLastTitle", { type: lastVoidable.type, seq: lastVoidable.seq })}');
+    // P2 #352: the title names the entry in the ledger's own words (describeEvent's label), not its raw event key.
+    expect(fc).toContain('import { describeEvent } from "@/lib/event-copy";');
+    expect(fc).toContain('title={msg("score.voidLastTitle", { type: describeEvent(lastVoidable.type, lastVoidable.payload, entrantNames, msg).label, seq: lastVoidable.seq })}');
     expect(fc).toContain('.find((e) => e.type !== "core.void" && !events.some((v) => v.voids_event_id === e.id));');
     expect(en["score.voidLastTitle"]).toContain("{type}");
     expect(en["score.voidLastTitle"]).toContain("{seq}");
