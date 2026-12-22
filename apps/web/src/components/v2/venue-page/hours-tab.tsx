@@ -34,20 +34,22 @@ export function HoursTab({
   const active = courts.filter((c) => !c.archived_at);
   const [editing, setEditing] = useState(active.length > 1 && active.some((c) => c.id === opened) ? opened! : null);
   const editor = useRef<HTMLLIElement>(null);
-  useEffect(() => editor.current?.scrollIntoView({ block: "center" }), []);
+  useEffect(() => {
+    // In braces: newer browsers answer with a promise, and React would call that as a clean-up.
+    editor.current?.scrollIntoView({ block: "center" });
+  }, []);
 
   const shared = sharedWeek(active);
   const none = shared.hours.length === 0;
   const all = active.map((c) => c.id);
 
-  const save = async (courtIds: string[], hours: CourtHoursRange[]) => {
+  const save = (courtIds: string[], hours: CourtHoursRange[]) => {
     setSaved(null);
-    const done = await run(
+    return run(
       async () =>
         setSaved(await apiV1<SavedCourts>(`/api/v1/orgs/${orgId}/venues/${venueId}/hours`, { method: "PUT", json: { court_ids: courtIds, hours } })),
       msg("venues.hours.saved"),
     );
-    if (done) setEditing(null);
   };
 
   if (active.length === 0) return <p className="card p-6 text-center text-sm text-slate-500">{msg("venues.courts.empty")}</p>;
@@ -125,10 +127,11 @@ export function HoursTab({
                   </div>
                   {editing === court.id && (
                     <WeekEditor
-                      key={weekKey(court.hours)}
                       hours={court.hours}
                       busy={busy}
-                      onSave={(hours) => save([court.id], hours)}
+                      onSave={async (hours) => {
+                        if (await save([court.id], hours)) setEditing(null);
+                      }}
                       onCancel={() => setEditing(null)}
                     />
                   )}

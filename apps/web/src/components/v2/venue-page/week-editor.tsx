@@ -1,7 +1,7 @@
 "use client";
 
-// One week of opening times, day by day. Used for the week a venue's courts share and for a court with its own. Mount it afresh
-// (`key`) for another week: it holds a draft until it is saved.
+// One week of opening times, day by day. Used for the week a venue's courts share and for a court with its own. It shows the saved week
+// until something in it is changed, and then holds that draft. Mount it afresh (`key`) to drop the draft.
 import { useState } from "react";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { ActionMenu } from "@/components/ui/action-menu";
@@ -31,18 +31,19 @@ export function WeekEditor({
 }: {
   hours: CourtHoursRange[];
   busy: boolean;
-  onSave: (hours: CourtHoursRange[]) => Promise<void>;
+  onSave: (hours: CourtHoursRange[]) => Promise<unknown>;
   onCancel?: () => void;
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
-  const [days, setDays] = useState(() => byDay(hours));
+  const [changed, setChanged] = useState<OpenRange[][] | null>(null);
+  const days = changed ?? byDay(hours);
   const [open, setOpen] = useState<{ day: number; range: number } | null>(null);
   const draft = asHours(days);
 
-  const setDay = (day: number, ranges: OpenRange[]) => setDays(days.map((d, i) => (i === day ? ranges : d)));
+  const setDay = (day: number, ranges: OpenRange[]) => setChanged(days.map((d, i) => (i === day ? ranges : d)));
   const copy = (day: number, to: readonly number[]) => {
-    setDays(days.map((d, i) => (to.includes(i) ? days[day]!.map((r) => ({ ...r })) : d)));
+    setChanged(days.map((d, i) => (to.includes(i) ? days[day]!.map((r) => ({ ...r })) : d)));
     setOpen(null);
   };
 

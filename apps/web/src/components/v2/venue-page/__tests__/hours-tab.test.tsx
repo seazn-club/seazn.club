@@ -6,7 +6,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/client-v1", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/client-v1")>()), apiV1: vi.fn() }));
 
 import { ActionMenu, type ActionMenuItem } from "@/components/ui/action-menu";
-import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { apiV1 } from "@/lib/client-v1";
 import type { Court } from "@/lib/venue-list";
 import type { CourtHoursRange } from "@/server/usecases/venues";
@@ -93,6 +93,28 @@ describe("court by court", () => {
     expect(drive(COURTS, "c-9").editors()).toHaveLength(1);
   });
 
+  it("brings the court the address names into view, and can be left where scrollIntoView answers with a promise", () => {
+    const scrollIntoView = vi.fn(() => Promise.resolve());
+    const Placed = (p: Parameters<typeof HoursTab>[0]) => {
+      const page = HoursTab(p);
+      // As React does before it runs effects: the row's element goes into the ref.
+      for (const e of walk(page)) if (propsOf(e).ref) (propsOf(e).ref as { current: unknown }).current = { scrollIntoView };
+      return page;
+    };
+    const tab = renderIsland(Placed, { ...props(), opened: "c-3" });
+    expect(scrollIntoView.mock.calls).toEqual([[{ block: "center" }]]);
+    expect(tab.unmount, "React calls what the effect returned").not.toThrow();
+  });
+
+  it("a court's open editor stays open while the shared week, or another court, is saved", async () => {
+    const { editors, press } = drive(COURTS, "c-4");
+    await editors()[0]!.onSave(week(480, 1320));
+    expect(editors()).toHaveLength(2);
+    await press("Court 3: use the shared week");
+    expect(editors()).toHaveLength(2);
+    expect(sent().map(([, , json]) => (json as { court_ids: string[] }).court_ids)).toEqual([["c-1", "c-2"], ["c-3"]]);
+  });
+
   it("a viewer reads the weeks and is offered nothing to change", () => {
     const html = renderToStaticMarkup(<HoursTab {...props(COURTS, false)} />);
     expect(html).not.toContain("<button");
@@ -120,6 +142,15 @@ describe("WeekEditor", () => {
     void menus()[5]!.find((i) => i.id === "all")!.onSelect();
     (save().onClick as () => void)();
     expect(onSave).toHaveBeenLastCalledWith(week(540, 720, [0, 1, 2, 3, 4, 5, 6]));
+  });
+
+  it("keeps what was changed when the court's saved week changes under it, and otherwise shows the new week", () => {
+    const { editor, chips, onSave } = edit(HALL);
+    editor.rerender({ hours: SCHOOL, busy: false, onSave });
+    expect(chips()[0]!.ranges, "nothing changed here yet").toEqual([{ open_min: 720, close_min: 840 }]);
+    chips()[0]!.onChange([{ open_min: 600, close_min: 660 }]);
+    editor.rerender({ hours: HALL, busy: false, onSave });
+    expect(chips()[0]!.ranges).toEqual([{ open_min: 600, close_min: 660 }]);
   });
 
   it("takes several times in a day, and will not save times that overlap", () => {
