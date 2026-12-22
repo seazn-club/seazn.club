@@ -32,10 +32,11 @@ export function PhoneSheet({
 
   // The sheet itself takes the focus, not its first control: a number field would bring the keyboard up over the question. Again on
   // a new title, because one sheet can turn into another (More into the action it opens) and take the focused button away. A notice
-  // takes its own button away in the same manner.
+  // takes its own button away in the same manner. `preventScroll`: the sheet is still below the screen when this runs, and the
+  // browser would scroll the whole pad up to it.
   useEffect(() => {
     const sheet = sheetRef.current;
-    if (sheet !== null && !sheet.contains(document.activeElement)) sheet.focus();
+    if (sheet !== null && !sheet.contains(document.activeElement)) sheet.focus({ preventScroll: true });
   }, [title, hasNotice]);
 
   useEffect(() => {
