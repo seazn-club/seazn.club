@@ -280,7 +280,7 @@ export function BoardPanelView(p: BoardPanelViewProps) {
 
   const editor = reader.editor;
   const may = { start: mayPress(reader, "start"), finish: mayPress(reader, "finish") };
-  const word = boardWord(ctx.dict, ctx.locale, boardRowWord(board));
+  const word = boardWord(ctx.dict, ctx.locale, boardRowWord(board, nowMs));
   const position = answer?.position ?? null;
 
   // The marks follow the SEAT (`home`/`away`); a board row names White first, so the colour maps through `whiteSide`.

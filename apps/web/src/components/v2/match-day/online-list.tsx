@@ -57,6 +57,7 @@ export function OnlineList({
                 selected={selected?.kind === "board" && selected.id === b.fixtureId}
                 dict={dict}
                 locale={locale}
+                nowMs={nowMs}
                 onOpen={onOpenBoard}
               />
             )),
@@ -81,6 +82,7 @@ export function OnlineList({
                     selected={selected?.kind === "board" && selected.id === b.fixtureId}
                     dict={dict}
                     locale={locale}
+                    nowMs={nowMs}
                     roundChip={earlierRoundChip(dict, b.round_no)}
                     onOpen={onOpenBoard}
                   />

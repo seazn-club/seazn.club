@@ -5720,6 +5720,7 @@ export type DictionaryKey =
   | "matchDay.online.title"
   | "matchDay.online.versus"
   | "matchDay.online.word.cancelled"
+  | "matchDay.online.word.checkinClosed"
   | "matchDay.online.word.checkingIn"
   | "matchDay.online.word.closes"
   | "matchDay.online.word.finished"

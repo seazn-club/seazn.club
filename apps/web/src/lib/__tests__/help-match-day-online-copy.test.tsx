@@ -233,6 +233,7 @@ describe("help: Match Day's online rounds and boards", () => {
     const screens: Record<string, string> = {
       "the page, one online night": shell(night()),
       "the online list": underEnglish(createElement(OnlineList, { rounds: night(), selected: null, dict, locale: "en", nowMs: NOW, onOpenRound: noop, onOpenBoard: noop })),
+      "the online list, check-in over, the no-shows not settled yet": underEnglish(createElement(OnlineList, { rounds: night(), selected: null, dict, locale: "en", nowMs: NOW + 60 * 60_000, onOpenRound: noop, onOpenBoard: noop })),
       "the round panel, paired": roundHtml(paired),
       "the round panel, checking in": roundHtml(checkingIn),
       "the round panel, every board over, the next round paired": roundHtml(overRound("stage-1:3", { pair_next_round: 4 }), { next: pairedRound("stage-1:4") }),

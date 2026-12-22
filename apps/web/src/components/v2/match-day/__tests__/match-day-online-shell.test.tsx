@@ -146,18 +146,18 @@ describe("the online block of the list", () => {
     expect([...same.matchAll(/data-testid="md-round-row"[^>]*?data-key="([^"]*)"/g)].map((m) => m[1])).toEqual(["stage-2:1", "stage-1:3"]);
   });
 
-  it("the counts line adds the boards: '... · 5 boards playing' (check-in and live boards; the held one is not playing)", () => {
+  it("the counts line adds the boards: '... · 2 boards playing' (live boards; one checking in or held is not playing)", () => {
     const html = shell(night());
-    // 2 checking in + 2 live = 4; the held board is the queue's.
-    expect(countsLine(html)).toBe(plural(dict, "matchDay.header.boards", 4, "en"));
-    expect(countsLine(html)).toBe("4 boards playing");
+    // 2 live; the 2 checking in have no game yet, the held board is the queue's.
+    expect(countsLine(html)).toBe(plural(dict, "matchDay.header.boards", 2, "en"));
+    expect(countsLine(html)).toBe("2 boards playing");
     const withCourts = shell({ ...night(), courts: [court("c-1", "Court 1")] });
-    expect(countsLine(withCourts)).toBe("1 court · 0 playing · 1 free · 4 boards playing");
+    expect(countsLine(withCourts)).toBe("1 court · 0 playing · 1 free · 2 boards playing");
   });
 
   it("a match on no court, then the boards: the no-court count first, the boards after", () => {
     const html = shell({ ...night(), playing_no_court: [match("m-1")] });
-    expect(countsLine(html)).toBe(`${plural(dict, "matchDay.header.noCourt.court", 1, "en")} · 4 boards playing`);
+    expect(countsLine(html)).toBe(`${plural(dict, "matchDay.header.noCourt.court", 1, "en")} · 2 boards playing`);
   });
 
   it("a round of one's own boards (none listed) is a row with no board rows under it, and the line says '0 boards playing' not '0 courts'", () => {
@@ -172,7 +172,7 @@ describe("the online block of the list", () => {
     const html = shell(v);
     expect(countOf(html, "md-board-subgroup")).toBe(1);
     expect(countOf(html, "md-board-row")).toBe(3);
-    expect(countsLine(html)).toBe("2 boards playing");
+    expect(countsLine(html)).toBe("0 boards playing");
   });
 });
 

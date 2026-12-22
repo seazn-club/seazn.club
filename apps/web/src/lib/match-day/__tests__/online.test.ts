@@ -345,6 +345,15 @@ describe("roundRowWord - the round row's one line, from the column's own clock a
     expect(roundRowWord(r, NOW + 8 * MIN)).toEqual({ kind: "playing", playing: 1, total: 2 } satisfies RoundRowWord);
   });
 
+  it("a round nobody is playing, every window run out: check-in closed, never '0 of N playing'", () => {
+    const r = onlineRound("s:2", "checkin", arbiterRound([checkingIn(openNow(8)), checkingIn(openNow(8))]));
+    expect(roundRowWord(r, NOW + 8 * MIN - 1).kind).toBe("closes");
+    expect(roundRowWord(r, NOW + 8 * MIN)).toEqual({ kind: "checkin_closed" } satisfies RoundRowWord);
+    const b = rowBoard({ state: { kind: "checking_in" }, checkin: openNow(8) });
+    expect(boardRowWord(b, NOW + 8 * MIN - 1)).toEqual({ kind: "checking_in" });
+    expect(boardRowWord(b, NOW + 8 * MIN)).toEqual({ kind: "checkin_closed" });
+  });
+
   it("playing: boards playing of the boards on screen (a held board is not playing, a finished one is on screen)", () => {
     const r = onlineRound("s:2", "playing", arbiterRound([live(), withState({ kind: "starting" }), done(), withState({ kind: "on_hold" })]));
     expect(roundRowWord(r, NOW)).toEqual({ kind: "playing", playing: 2, total: 4 } satisfies RoundRowWord);
@@ -429,7 +438,7 @@ describe("boardRowWord - one word for every state a listed board can be in", () 
       for (const c of cases) {
         // the LIST read: no cards, only the count
         const b = rowBoard({ state: c.state, flags: [], flagCount: c.flagCount });
-        expect(boardRowWord(b), `${kind} ${JSON.stringify(c.state)} flagCount ${c.flagCount}`).toEqual(c.word);
+        expect(boardRowWord(b, NOW), `${kind} ${JSON.stringify(c.state)} flagCount ${c.flagCount}`).toEqual(c.word);
         checked += 1;
       }
     }
@@ -439,15 +448,15 @@ describe("boardRowWord - one word for every state a listed board can be in", () 
   });
 
   it("the flag count is the board's COUNT, not its card list (the list read leaves the cards out)", () => {
-    expect(boardRowWord(rowBoard({ state: { kind: "on_hold" }, flags: [], flagCount: 2 }))).toEqual({ kind: "on_hold", flags: 2 });
-    expect(boardRowWord(rowBoard({ state: { kind: "cancelled" }, flags: [], flagCount: 1 }))).toEqual({ kind: "cancelled", flags: 1 });
+    expect(boardRowWord(rowBoard({ state: { kind: "on_hold" }, flags: [], flagCount: 2 }), NOW)).toEqual({ kind: "on_hold", flags: 2 });
+    expect(boardRowWord(rowBoard({ state: { kind: "cancelled" }, flags: [], flagCount: 1 }), NOW)).toEqual({ kind: "cancelled", flags: 1 });
   });
 
   it("a board that is over (boardIsOver) never reads as a live word, and a live word is never over", () => {
     let checked = 0;
     for (const cases of Object.values(WORDS)) {
       for (const c of cases) {
-        const word = boardRowWord(rowBoard({ state: c.state, flagCount: c.flagCount }));
+        const word = boardRowWord(rowBoard({ state: c.state, flagCount: c.flagCount }), NOW);
         const overWord = word.kind === "result" || word.kind === "no_result" || word.kind === "cancelled";
         expect(overWord, JSON.stringify(c.state)).toBe(boardIsOver(c.state));
         checked += 1;
@@ -466,7 +475,7 @@ describe("boardRowWord - one word for every state a listed board can be in", () 
     for (const reason of NEEDS_REASONS) {
       const held = rowBoard({ state: { kind: "on_hold" }, hold_reason: reason, tiebreakOwed: reason === "tiebreak_owed", flagCount: 0 });
       expect(held.hold_reason, reason).toBe(reason);
-      expect(boardRowWord(held), reason).toEqual({ kind: "on_hold", flags: 0 });
+      expect(boardRowWord(held, NOW), reason).toEqual({ kind: "on_hold", flags: 0 });
       checked += 1;
     }
     expect(checked).toBe(NEEDS_REASONS.length);
