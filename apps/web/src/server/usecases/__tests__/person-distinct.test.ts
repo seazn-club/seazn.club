@@ -6,8 +6,9 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createPerson } from "../persons";
-import { listDistinctPairs, markDistinct, restorePair } from "../person-distinct";
+import { listDistinctPairs, markDistinct, restorePair, toldApartAt } from "../person-distinct";
 import { countDuplicateCandidates, listDuplicateCandidates } from "../person-duplicates";
+import { mergePersons, reverseMerge } from "../person-merge";
 import { seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -59,10 +60,31 @@ describe.skipIf(!HAS_DB)("not the same person", () => {
     expect(Date.parse(pair!.created_at)).toBeGreaterThan(Date.now() - 10 * 60_000);
 
     // A merge takes nothing out of the table, so an undo finds the answer still given.
-    await sql`update persons set merged_into = ${kept} where id = ${b}`;
+    const { merge_id } = await mergePersons(auth, kept, b, { confirmedBy: auth.userId! });
     expect(await dismissed(auth)).toEqual([]);
-    await sql`update persons set merged_into = null where id = ${b}`;
+    await reverseMerge(auth, merge_id, { confirmedBy: auth.userId! });
     expect(await dismissed(auth)).toEqual([key(a, b)]);
+  });
+
+  it("puts the older record first, whichever of the two has the lower id", async () => {
+    const { auth } = await seedOrg();
+    const [a, b] = [await namesake(auth), await namesake(auth)];
+    await markDistinct(auth, a, b);
+    const inOrder = async () => (await listDistinctPairs(auth)).map((p) => [p.a.id, p.b.id]);
+    expect(await inOrder()).toEqual([[a, b]]);
+    await sql`update persons set created_at = created_at - interval '1 day' where id = ${b}`;
+    expect(await inOrder()).toEqual([[b, a]]);
+  });
+
+  it("says when a pair was told apart, asked either way round, and nothing once it is restored", async () => {
+    const [{ auth }, theirs] = [await seedOrg(), await seedOrg()];
+    const [a, b, c] = [await namesake(auth), await namesake(auth), await namesake(auth)];
+    await markDistinct(auth, b, a);
+    const said = (await listDistinctPairs(auth))[0]!.created_at;
+    expect([await toldApartAt(auth, a, b), await toldApartAt(auth, b, a), await toldApartAt(auth, a, c)]).toEqual([said, said, null]);
+    expect(await toldApartAt(theirs.auth, a, b), "another organisation").toBeNull();
+    await restorePair(auth, a, b);
+    expect(await toldApartAt(auth, a, b)).toBeNull();
   });
 
   it("refuses a person of another organisation, an unknown one, a merged one and the same one twice", async () => {

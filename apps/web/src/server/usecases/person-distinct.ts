@@ -39,15 +39,27 @@ export async function restorePair(auth: AuthCtx, a: string, b: string): Promise<
   });
 }
 
+/** When this pair was told apart, or null when nobody said so. */
+export async function toldApartAt(auth: AuthCtx, a: string, b: string): Promise<string | null> {
+  const [row] = await withTenant(auth.orgId, async (tx) => {
+    return tx<{ created_at: Date }[]>`
+      select created_at from person_distinct_pairs
+       where person_low = least(${a}::uuid, ${b}::uuid) and person_high = greatest(${a}::uuid, ${b}::uuid)`;
+  });
+  return row?.created_at.toISOString() ?? null;
+}
+
 /** The pairs told apart, newest first. A pair with a merged record in it is left out: restoring it would suggest nothing. */
 export async function listDistinctPairs(auth: AuthCtx): Promise<DistinctPair[]> {
   const rows = await withTenant(auth.orgId, async (tx) => {
     return tx<{ a: PersonRow; b: PersonRow; created_at: Date }[]>`
-      with live as (select ${tx(PERSON_COLS)} from persons where merged_into is null)
-      select to_jsonb(a) as a, to_jsonb(b) as b, d.created_at
+      select to_jsonb(case when low_first then low else high end) as a,
+             to_jsonb(case when low_first then high else low end) as b,
+             d.created_at
         from person_distinct_pairs d
-        join live a on a.id in (d.person_low, d.person_high)
-        join live b on b.id in (d.person_low, d.person_high) and (a.created_at, a.id) < (b.created_at, b.id)
+        cross join lateral (select ${tx(PERSON_COLS)} from persons where id = d.person_low and merged_into is null) low
+        cross join lateral (select ${tx(PERSON_COLS)} from persons where id = d.person_high and merged_into is null) high
+        cross join lateral (select (low.created_at, low.id) < (high.created_at, high.id) as low_first) o
        order by d.created_at desc, d.person_low, d.person_high`;
   });
   return rows.map((row) => ({ ...row, created_at: row.created_at.toISOString() }));
