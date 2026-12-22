@@ -30,7 +30,16 @@ import { fileURLToPath } from "node:url";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { Chess } from "chess.js";
 import type { RoomSnapshot } from "../src/components/public-site/match-room/room-snapshot";
-import { apiJson, createStageAndGenerate, linkLichessBySql, linkPersonToUserBySql, TAG, withDb } from "./helpers";
+import {
+  apiJson,
+  createStageAndGenerate,
+  invalidateOrgEntitlements,
+  linkLichessBySql,
+  linkPersonToUserBySql,
+  setEntitlementOverrideSql,
+  TAG,
+  withDb,
+} from "./helpers";
 import { mintMatchRoomLink } from "./match-room-link";
 import { ENDED_BADLY_STATUSES, LIVE_STATUSES, type OutboxStatus } from "../src/server/email-outbox/constants";
 import { sizeFor } from "../src/lib/online-chess-package";
@@ -550,6 +559,9 @@ export type SeededRound = {
   boards: RoundBoard[];
 };
 
+/** `entrants.per_division.max` of the Pro plan (plan_entitlements): the shared e2e club's own limit. */
+const PRO_PLAN_DIVISION_ENTRANTS = 64;
+
 /**
  * One online chess round of `names.length` linked players, through the
  * product: a public competition, a boardgame division played online on a
@@ -623,6 +635,13 @@ export async function seedOnlineRound(
   // them - the leaf's own `sizeFor`, as the organiser's size select offers it.
   const size = sizeFor(names.length);
   if (size === null) throw new Error(`seedOnlineRound: ${names.length} players is past the largest Online Chess size`);
+  // The shared e2e club is on Pro, whose plan holds 64 a division. A bigger round (the load harness) is what an Event Pass sells; the
+  // club's own limit is lifted to the size, so the division's create is judged by the size alone.
+  if (size > PRO_PLAN_DIVISION_ENTRANTS) {
+    const orgId = await withDb(async (sql) => (await sql<{ org_id: string }[]>`select org_id from competitions where id = ${comp.data!.id}`)[0]!.org_id);
+    await setEntitlementOverrideSql(orgId, "entrants.per_division.max", size);
+    await invalidateOrgEntitlements(request, orgId);
+  }
   const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
     name: "Open Rapid",
     sport_key: "boardgame",

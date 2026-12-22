@@ -372,9 +372,9 @@ describe.runIf(HAS_DB)("loadArbiterRound seats: who is here", () => {
     expect(checked, "anti-vacuity: edges read (four per batch, two batches)").toBe(8);
 
     // The differential, both ways round. Batch 0 holds [OPENED - lead, OPENED + deadline); batch 2 holds [OPENED + 2 gaps, + deadline).
-    // Five minutes before the opening is inside batch 0 only; twelve minutes after it is past batch 0's deadline and inside batch 2.
+    // Five minutes before the opening is inside batch 0 only; one gap past batch 0's deadline is inside batch 2.
     const early = new Date(OPENED.getTime() - 5 * MIN);
-    const late = new Date(OPENED.getTime() + 12 * MIN);
+    const late = new Date(closesOf(0).getTime() + CHECKIN_BATCH_GAP_MS);
     expect(early >= opensOf(0) && early < closesOf(0) && early < opensOf(2), "premise: the early instant is in batch 0 only").toBe(true);
     expect(late >= closesOf(0) && late >= opensOf(2) && late < closesOf(2), "premise: the late instant is in batch 2 only").toBe(true);
     const got: boolean[][] = [];

@@ -496,22 +496,22 @@ describe.skipIf(!HAS_DB)("extendCheckin - the rule", () => {
 describe.skipIf(!HAS_DB)("extendRoundCheckin - one action, the same rule on every board", () => {
   it("a mixed round, with exact counts: open, closed, game started, capped, withdrawn, and a later batch that has not opened", async () => {
     // Required camera ⇒ the round STAGGERS (the open stores it). Batch k opens at O + k gaps and closes DEADLINE_AFTER_MS later. `now` is
-    // O + 11 min: batch 0 (ranks 0-9) closed at O + 10; batch 1 (ranks 10-19, opened at O + 1 gap) is open until O + 1 gap + 10; and
-    // batch 6 (rank 60) opens at O + 6 gaps, after `now`.
-    const NOW = at(O, 11 * MIN);
-    expect(6 * CHECKIN_BATCH_GAP_MS, "premise: batch 6 opens after NOW").toBeGreaterThan(11 * MIN);
-    expect(DEADLINE_AFTER_MS, "premise: batch 0 has closed by NOW").toBeLessThan(11 * MIN);
-    expect(CHECKIN_BATCH_GAP_MS + DEADLINE_AFTER_MS, "premise: batch 1 is still open at NOW").toBeGreaterThan(11 * MIN);
-    const r = await openedRound(6, { camera: "required", ranked: [CHECKIN_BATCH_SIZE, 6 * CHECKIN_BATCH_SIZE] });
+    // half a gap past batch 0's close: batch 0 closed at O + 10; batch 1 (opened at O + 1 gap) is open until O + 1 gap + 10; and
+    // batch 12 opens at O + 12 gaps, after `now`.
+    const NOW = at(O, DEADLINE_AFTER_MS + CHECKIN_BATCH_GAP_MS / 2);
+    expect(12 * CHECKIN_BATCH_GAP_MS, "premise: batch 12 opens after NOW").toBeGreaterThan(NOW.getTime() - O.getTime());
+    expect(DEADLINE_AFTER_MS, "premise: batch 0 has closed by NOW").toBeLessThan(NOW.getTime() - O.getTime());
+    expect(CHECKIN_BATCH_GAP_MS + DEADLINE_AFTER_MS, "premise: batch 1 is still open at NOW").toBeGreaterThan(NOW.getTime() - O.getTime());
+    const r = await openedRound(6, { camera: "required", ranked: [CHECKIN_BATCH_SIZE, 12 * CHECKIN_BATCH_SIZE] });
     const [extendedOnce, capped, gameStarted, closedA, closedB, withdrawn] = r.boards.map((b) => b.fixtureId) as [string, string, string, string, string, string];
-    const [batch1, batch6] = r.ranked as [SeedRoundBoard, SeedRoundBoard];
+    const [batch1, batch12] = r.ranked as [SeedRoundBoard, SeedRoundBoard];
     // Pre-states, by the product's own columns.
     await sql`update fixture_external_play set checkin_extra_ms = ${CHECKIN_EXTEND_STEP_MS}, checkin_extensions = 1 where fixture_id = ${extendedOnce}`;
     await sql`update fixture_external_play set checkin_extra_ms = ${CHECKIN_EXTEND_MAX * CHECKIN_EXTEND_STEP_MS}, checkin_extensions = ${CHECKIN_EXTEND_MAX} where fixture_id = ${capped}`;
     await sql`update fixture_external_play set create_sent_at = ${at(O, MIN)} where fixture_id = ${gameStarted}`;
     await sql`update fixtures set status = 'abandoned' where id = ${withdrawn}`;
     const before = new Map<string, number>();
-    const all = [extendedOnce, capped, gameStarted, closedA, closedB, withdrawn, batch1.fixtureId, batch6.fixtureId];
+    const all = [extendedOnce, capped, gameStarted, closedA, closedB, withdrawn, batch1.fixtureId, batch12.fixtureId];
     for (const id of all) before.set(id, await deadlineOf(id));
 
     const out = await pressRound(r.owner, r, NOW);
@@ -534,9 +534,9 @@ describe.skipIf(!HAS_DB)("extendRoundCheckin - one action, the same rule on ever
   });
 
   it("[opens-at:open-round-view] a mixed round's windows are the boards the CLOCK alone stands in the way of - a capped one included, with none left - and every other board is counted by its reason; the windows' count at NOW is the extendable count", async () => {
-    // The same round as above, read through the organiser's Open round view at NOW = O + 11 min.
-    const NOW = at(O, 11 * MIN);
-    const r = await openedRound(6, { camera: "required", ranked: [CHECKIN_BATCH_SIZE, 6 * CHECKIN_BATCH_SIZE] });
+    // The same round as above, read through the organiser's Open round view at half a gap past batch 0's close.
+    const NOW = at(O, DEADLINE_AFTER_MS + CHECKIN_BATCH_GAP_MS / 2);
+    const r = await openedRound(6, { camera: "required", ranked: [CHECKIN_BATCH_SIZE, 12 * CHECKIN_BATCH_SIZE] });
     const [extendedOnce, capped, gameStarted, , , withdrawn] = r.boards.map((b) => b.fixtureId) as [string, string, string, string, string, string];
     await sql`update fixture_external_play set checkin_extra_ms = ${CHECKIN_EXTEND_STEP_MS}, checkin_extensions = 1 where fixture_id = ${extendedOnce}`;
     await sql`update fixture_external_play set checkin_extra_ms = ${CHECKIN_EXTEND_MAX * CHECKIN_EXTEND_STEP_MS}, checkin_extensions = ${CHECKIN_EXTEND_MAX} where fixture_id = ${capped}`;
@@ -545,14 +545,14 @@ describe.skipIf(!HAS_DB)("extendRoundCheckin - one action, the same rule on ever
     const auth = await mintOrgOwnerAuth(r.orgId);
     const view = (await listOpenRounds(auth, r.divisionId, { now: NOW })).find((v) => v.roundNo === 1)!;
     // Expected from the rule, per board: the once-extended batch-0 board (opens O - lead, now closes one step later), the capped batch-0
-    // board (three steps later, none left), the plain batch-1 board (opens O + 1 gap), the batch-6 board (opens O + 6 gaps) - and none of:
+    // board (three steps later, none left), the plain batch-1 board (opens O + 1 gap), the batch-12 board (opens O + 12 gaps) - and none of:
     // batch-0's two closed boards and the started one, which the tally counts by their reason (the withdrawn board is not listed).
     const win = (batch: number, extra: number, left: number) => ({
       opensAt: at(O, batch === 0 ? -WINDOW_OPEN_LEAD_MS : batch * CHECKIN_BATCH_GAP_MS).toISOString(),
       deadlineAt: at(O, batch * CHECKIN_BATCH_GAP_MS + DEADLINE_AFTER_MS + extra).toISOString(),
       extensionsLeft: left,
     });
-    const expected = [win(0, CHECKIN_EXTEND_STEP_MS, CHECKIN_EXTEND_MAX - 1), win(0, CHECKIN_EXTEND_MAX * CHECKIN_EXTEND_STEP_MS, 0), win(1, 0, CHECKIN_EXTEND_MAX), win(6, 0, CHECKIN_EXTEND_MAX)];
+    const expected = [win(0, CHECKIN_EXTEND_STEP_MS, CHECKIN_EXTEND_MAX - 1), win(0, CHECKIN_EXTEND_MAX * CHECKIN_EXTEND_STEP_MS, 0), win(1, 0, CHECKIN_EXTEND_MAX), win(12, 0, CHECKIN_EXTEND_MAX)];
     const byDeadline = (a: { deadlineAt: string }, b: { deadlineAt: string }) => a.deadlineAt.localeCompare(b.deadlineAt);
     expect([...view.extendWindows].sort(byDeadline), "4 windows of 8 boards").toEqual(expected.sort(byDeadline));
     // The withdrawn board is not one of the round's boards at all (an abandoned fixture is not listed by the view): 7 boards, not 8.
