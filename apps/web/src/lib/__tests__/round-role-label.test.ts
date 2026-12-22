@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoundRole } from "@seazn/engine/competition";
-import { laneRoundRank, roundRoleBoardLabel, roundRoleFor, roundRoleLabel, roundRoleShort } from "../round-role-label.ts";
+import { fixtureRoundLabel, laneRoundRank, roundRoleBoardLabel, roundRoleFor, roundRoleLabel, roundRoleShort } from "../round-role-label.ts";
 import { msgFor } from "@/lib/messages-i18n";
 import { LOCALES } from "@/lib/i18n-constants";
 import type { MessageKey } from "@/lib/messages";
@@ -376,4 +376,35 @@ describe("roundRoleBoardLabel", () => {
       }
     });
   }
+});
+
+// P2 #8/#210: the match page's header and the run sheet's row said "Round 3" for a knockout final while the stage card's bar said
+// "Final". One match's round, said by its place in its stage: the role words are the dictionaries' (every locale), the positions an
+// 8-entrant single elimination's (quarter-finals, semi-finals, then the final and the third-place match sharing the last round).
+describe("fixtureRoundLabel (P2 #8/#210)", () => {
+  type Row = { round_no: number; lane: null; is_final: boolean; third_place: boolean; conditional: boolean; ext_key: string | null };
+  const row = (round_no: number, o: Partial<Row> = {}): Row => ({ round_no, lane: null, is_final: false, third_place: false, conditional: false, ext_key: null, ...o });
+  const QF = [1, 1, 1, 1].map((r) => row(r));
+  const SF = [2, 2].map((r) => row(r));
+  const FINAL = row(3, { is_final: true });
+  const BRONZE = row(3, { third_place: true });
+  const STAGE = [...QF, ...SF, FINAL, BRONZE];
+
+  it("a knockout's match says its role, in every locale; a league's says Round N", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const m = (key: MessageKey, vars?: Record<string, string | number>) => msgFor(locale, key, vars);
+      const said = (f: Row, kind: string) => fixtureRoundLabel(m, kind, f, STAGE);
+      expect(said(QF[0]!, "knockout"), locale).toBe(m("bracket.round.quarter"));
+      expect(said(SF[1]!, "knockout"), locale).toBe(m("bracket.round.semi"));
+      expect(said(FINAL, "knockout"), locale).toBe(m("bracket.round.final"));
+      expect(said(BRONZE, "knockout"), `${locale}: the third-place match shares the final's round, and is not called the final`).toBe(m("bracket.round.thirdPlace"));
+      expect(said(FINAL, "knockout"), `${locale}: not the round number`).not.toBe(m("schedule.round", { n: 3 }));
+      // The round-numbered kinds keep their number: a league's round 3 is Round 3, never a final.
+      expect(said(FINAL, "league"), locale).toBe(m("schedule.round", { n: 3 }));
+      expect(fixtureRoundLabel(m, null, FINAL, STAGE), `${locale}: no stage kind known: the number`).toBe(m("schedule.round", { n: 3 }));
+      checked += 7;
+    }
+    expect(checked).toBe(LOCALES.length * 7);
+  });
 });

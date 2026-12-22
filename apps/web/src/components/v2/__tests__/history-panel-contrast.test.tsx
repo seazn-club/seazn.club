@@ -267,7 +267,8 @@ describe("FixtureConsole & MatchRuleFields — contrast sweep completion (R3.5/T
     {
       label: "fixture header — round/scheduled-time line",
       src: fixtureConsoleCode,
-      regex: /<p className="mt-1 text-xs text-slate-(\d+)">\s*\{msg\("schedule\.round"/,
+      // P2 #8/#210: the line now prints the page's bracket round name first (`fixture.round_label`), "Round N" when absent.
+      regex: /<p className="mt-1 text-xs text-slate-(\d+)">\s*\{fixture\.round_label \?\? msg\("schedule\.round"/,
     },
     // R7/C1 (D-4) — these four used to read `fixture-console.tsx`'s own
     // hand-rolled ledger, which this wave DELETED and merged into the pad's

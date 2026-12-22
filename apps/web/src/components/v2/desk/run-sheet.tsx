@@ -39,6 +39,7 @@ import type { FeedLabelPair } from "@/lib/schedule-board";
 import { foldedRoundShows, withFoldedRounds, type FoldedRunSheetRound } from "@/lib/run-sheet-paging";
 import type { Venue } from "@/components/v2/shared/court-multi-picker";
 import { bracketRoundLabel } from "@/components/v2/stages-panel";
+import { fixtureRoundLabel } from "@/lib/round-role-label";
 import type { MessageKey } from "@/lib/messages";
 import { isStoredVoidLine } from "@/lib/bye-line";
 import { resetFormOf } from "@/lib/reset-row";
@@ -662,6 +663,8 @@ export function RunSheet({
                     awaitsSettle={settleIds.has(f.id)}
                     feedLabels={feedLabels}
                     inRound={embedded}
+                    // P2 #8/#210: the row says its round as the bar above it does ("Final", never "Round 2").
+                    roundLabel={fixtureRoundLabel(msg, stage?.kind ?? "knockout", f, allStageFixtures)}
                     showBoardNo={showBoardNo}
                   />
                 ))}

@@ -408,6 +408,8 @@ interface Props {
     venue_name: string | null;
     court_name: string | null;
     round_no: number;
+    /** P2 #8/#210: a bracket match's round as its stage card's bar says it ("Final"), read by the page; absent = "Round N". */
+    round_label?: string;
     /** D4b (P6) — {key, params} i18n pattern ref while `home`/`away` (below)
      *  is null (V360's fixtures.home/away_slot_label). */
     home_slot_label?: SlotLabel | null;
@@ -1842,7 +1844,7 @@ export function FixtureConsole({
               under the WCAG AA 4.5:1 floor); text-slate-600 clears 7.58:1,
               same fix as the "vs" separator above. */}
           <p className="mt-1 text-xs text-slate-600">
-            {msg("schedule.round", { n: fixture.round_no })}
+            {fixture.round_label ?? msg("schedule.round", { n: fixture.round_no })}
             {fixture.scheduled_at ? (
               <>
                 {" · "}
