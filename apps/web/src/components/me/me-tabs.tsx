@@ -71,6 +71,8 @@ export function MeTabs({
               data-testid={`me-tab-${tab.key}`}
               aria-current={tab.key === active ? "page" : undefined}
               onClick={(e) => open(e, tab.key)}
+              // Opened in place: a tap on the open tab moves no address, so nothing would end the top loading bar.
+              data-nav-bar="off"
               className={`inline-flex min-h-11 shrink-0 items-center border-b-2 px-2 text-sm font-medium transition-colors focus-visible:-outline-offset-2 sm:px-4 ${
                 tab.key === active
                   ? "border-purple-600 text-purple-700"

@@ -141,9 +141,16 @@ export type PatchMyConsent = z.infer<typeof PatchMyConsent>;
 export const MyPerson = z.object({
   id: Uuid,
   full_name: z.string(),
+  org_id: Uuid,
   org_name: z.string(),
+  /** What the club holds this record as; one login can hold several in a club. */
+  lane: z.enum(["player", "official", "coach", "staff"]),
   consent: z.object({ public_name: z.boolean().optional(), public_photo: z.boolean().optional() }),
   consent_locked: z.boolean(),
+  /** The record is on a roster, so it can carry a photo. */
+  hasPhotoFeature: z.boolean(),
+  /** The photo's address, null without one. */
+  photo: z.string().nullable(),
 });
 
 export const MyFixture = z.object({

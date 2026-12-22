@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(browser.url.search),
 }));
 
+import { navTargetOf } from "@/components/nav-progress";
 import { MeTabs } from "../me-tabs";
 import type { MeTab } from "../me-tabs-model";
 
@@ -84,6 +85,15 @@ const click = (el: ReactElement, over: Record<string, unknown> = {}) => {
 };
 
 describe("/me tabs: tapping", () => {
+  it("no tab starts the top loading bar, the open one included: nothing on the way would end it", () => {
+    const me = mount("matches");
+    const starts = me.links().map((e) => {
+      const p = propsOf(e);
+      return navTargetOf({ href: String(p.href), navBar: p["data-nav-bar"] as string | undefined }, "https://seazn.test/me");
+    });
+    expect(starts).toEqual([null, null, null, null, null]);
+  });
+
   it("each tab is a link to its own address, and exactly one is current with its panel the only one showing", () => {
     const me = mount("matches");
     expect(me.links().map((e) => propsOf(e).href)).toEqual([

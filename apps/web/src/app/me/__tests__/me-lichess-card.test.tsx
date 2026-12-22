@@ -107,7 +107,7 @@ describe("/me: the Lichess card (shown to every signed-in player)", () => {
     card.myLichessLink.mockResolvedValue({ linkedUsername: null, needsReconsent: false });
     const html = await render();
     // Anti-vacuity: the page rendered, so the card's presence is the rule's doing.
-    expect(html).toContain(escaped(EN["me.title"]!));
+    expect(html).toContain(escaped(EN["me.eyebrow"]!));
     expect(html).toContain('data-testid="lichess-link-card"');
     expect(card.myLichessLink).toHaveBeenCalledWith("u1");
     expect(OWN_START).toBe(lichessLinkStartHref(null, "/me"));

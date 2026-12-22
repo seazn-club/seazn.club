@@ -26538,8 +26538,22 @@
                           "full_name": {
                             "type": "string"
                           },
+                          "org_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
                           "org_name": {
                             "type": "string"
+                          },
+                          "lane": {
+                            "type": "string",
+                            "enum": [
+                              "player",
+                              "official",
+                              "coach",
+                              "staff"
+                            ]
                           },
                           "consent": {
                             "type": "object",
@@ -26555,14 +26569,31 @@
                           },
                           "consent_locked": {
                             "type": "boolean"
+                          },
+                          "hasPhotoFeature": {
+                            "type": "boolean"
+                          },
+                          "photo": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
                           "id",
                           "full_name",
+                          "org_id",
                           "org_name",
+                          "lane",
                           "consent",
-                          "consent_locked"
+                          "consent_locked",
+                          "hasPhotoFeature",
+                          "photo"
                         ],
                         "additionalProperties": false
                       }
@@ -26579,12 +26610,16 @@
                     {
                       "id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                       "full_name": "example",
+                      "org_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                       "org_name": "example",
+                      "lane": "player",
                       "consent": {
                         "public_name": true,
                         "public_photo": true
                       },
-                      "consent_locked": true
+                      "consent_locked": true,
+                      "hasPhotoFeature": true,
+                      "photo": "example"
                     }
                   ],
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -26803,8 +26838,22 @@
                         "full_name": {
                           "type": "string"
                         },
+                        "org_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
                         "org_name": {
                           "type": "string"
+                        },
+                        "lane": {
+                          "type": "string",
+                          "enum": [
+                            "player",
+                            "official",
+                            "coach",
+                            "staff"
+                          ]
                         },
                         "consent": {
                           "type": "object",
@@ -26820,14 +26869,31 @@
                         },
                         "consent_locked": {
                           "type": "boolean"
+                        },
+                        "hasPhotoFeature": {
+                          "type": "boolean"
+                        },
+                        "photo": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "id",
                         "full_name",
+                        "org_id",
                         "org_name",
+                        "lane",
                         "consent",
-                        "consent_locked"
+                        "consent_locked",
+                        "hasPhotoFeature",
+                        "photo"
                       ],
                       "additionalProperties": false
                     },
@@ -26842,12 +26908,16 @@
                   "data": {
                     "id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                     "full_name": "example",
+                    "org_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                     "org_name": "example",
+                    "lane": "player",
                     "consent": {
                       "public_name": true,
                       "public_photo": true
                     },
-                    "consent_locked": true
+                    "consent_locked": true,
+                    "hasPhotoFeature": true,
+                    "photo": "example"
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -27086,8 +27156,22 @@
                         "full_name": {
                           "type": "string"
                         },
+                        "org_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
                         "org_name": {
                           "type": "string"
+                        },
+                        "lane": {
+                          "type": "string",
+                          "enum": [
+                            "player",
+                            "official",
+                            "coach",
+                            "staff"
+                          ]
                         },
                         "consent": {
                           "type": "object",
@@ -27103,14 +27187,31 @@
                         },
                         "consent_locked": {
                           "type": "boolean"
+                        },
+                        "hasPhotoFeature": {
+                          "type": "boolean"
+                        },
+                        "photo": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "id",
                         "full_name",
+                        "org_id",
                         "org_name",
+                        "lane",
                         "consent",
-                        "consent_locked"
+                        "consent_locked",
+                        "hasPhotoFeature",
+                        "photo"
                       ],
                       "additionalProperties": false
                     },
@@ -27125,12 +27226,16 @@
                   "data": {
                     "id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                     "full_name": "example",
+                    "org_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                     "org_name": "example",
+                    "lane": "player",
                     "consent": {
                       "public_name": true,
                       "public_photo": true
                     },
-                    "consent_locked": true
+                    "consent_locked": true,
+                    "hasPhotoFeature": true,
+                    "photo": "example"
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -27455,8 +27560,22 @@
                         "full_name": {
                           "type": "string"
                         },
+                        "org_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
                         "org_name": {
                           "type": "string"
+                        },
+                        "lane": {
+                          "type": "string",
+                          "enum": [
+                            "player",
+                            "official",
+                            "coach",
+                            "staff"
+                          ]
                         },
                         "consent": {
                           "type": "object",
@@ -27472,14 +27591,31 @@
                         },
                         "consent_locked": {
                           "type": "boolean"
+                        },
+                        "hasPhotoFeature": {
+                          "type": "boolean"
+                        },
+                        "photo": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "id",
                         "full_name",
+                        "org_id",
                         "org_name",
+                        "lane",
                         "consent",
-                        "consent_locked"
+                        "consent_locked",
+                        "hasPhotoFeature",
+                        "photo"
                       ],
                       "additionalProperties": false
                     },
@@ -27494,12 +27630,16 @@
                   "data": {
                     "id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                     "full_name": "example",
+                    "org_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                     "org_name": "example",
+                    "lane": "player",
                     "consent": {
                       "public_name": true,
                       "public_photo": true
                     },
-                    "consent_locked": true
+                    "consent_locked": true,
+                    "hasPhotoFeature": true,
+                    "photo": "example"
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }

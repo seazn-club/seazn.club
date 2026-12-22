@@ -248,7 +248,7 @@ describe.skipIf(!HAS_DB)("/me: the account's Quick matches", () => {
     expect(html, "nothing of the list at all, not even its empty live region").not.toContain('data-testid="me-qm-root"');
     expect(unescape(html)).not.toContain(`>${en["quickMatch.me.title"]}<`);
     // The positive pair: the page rendered (its own title), and the "Nothing here yet" card is there for an empty account.
-    expect(unescape(html)).toContain(`>${en["me.title"]}<`);
+    expect(unescape(html)).toContain(`>${en["me.eyebrow"]}<`);
     expect(unescape(html)).toContain(en["me.empty"]);
   });
 

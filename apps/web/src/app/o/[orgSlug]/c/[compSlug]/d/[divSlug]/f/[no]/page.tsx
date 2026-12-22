@@ -61,6 +61,7 @@ import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
 import { doubleWalkoverRefused } from "@/lib/double-walkover-next-match";
 import { routes, searchOf } from "@/lib/routes";
 import { fixtureRoundLabelOf } from "@/server/usecases/fixture-round-label";
+import { meTabHref } from "@/components/me/me-tabs-model";
 
 /** A search param as `URLSearchParams.get` reads it: the first value of a repeated key. */
 const first = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
@@ -82,7 +83,7 @@ export default async function FixturePage({
   // Accepted officials scoring without edit rights get the courtside chrome.
   const isOfficialScorer = canScore && !canEdit;
   // The one way back (top row). Every member can open this division, so it goes to its fixtures tab. An accepted official
-  // who is not a member (role null) cannot open any division page (requireOrgPage 404s them): theirs is their matches.
+  // who is not a member (role null) cannot open any division page (requireOrgPage 404s them): theirs is the matches they officiate.
   const isMember = auth.role !== null;
   const fixture = await getFixture(auth, id);
   // W6 Task 14c (owner option C): a stored VOID line (a double elimination's draw-dead line) is no match - the page says so and mounts no console, so
@@ -94,7 +95,7 @@ export default async function FixturePage({
       <VoidLineMatch
         // W6 app PR B Task 11 fix round 1 (M1): the reset nobody owes reads "Not needed", as the run sheet's row does; any other void line (a draw-dead one) keeps "No match: ...".
         title={t(ui, resetFormOf(fixture) === "not_owed" ? "fixture.status.notNeeded" : "schedule.voidLine")}
-        backHref={isMember ? routes.division(orgSlug, compSlug, divSlug, "fixtures") : "/me"}
+        backHref={isMember ? routes.division(orgSlug, compSlug, divSlug, "fixtures") : meTabHref("officiating")}
         backLabel={t(ui, isMember ? "fixture.back.fixtures" : "fixture.back.myMatches")}
         backPhoneHidden={isMember}
       />
@@ -331,7 +332,7 @@ export default async function FixturePage({
           <BackLink
             emphasis="round"
             className={isMember ? "max-md:hidden" : undefined}
-            href={isMember ? routes.division(orgSlug, compSlug, divSlug, "fixtures") : "/me"}
+            href={isMember ? routes.division(orgSlug, compSlug, divSlug, "fixtures") : meTabHref("officiating")}
             label={t(ui, isMember ? "fixture.back.fixtures" : "fixture.back.myMatches")}
           />
 
@@ -339,7 +340,7 @@ export default async function FixturePage({
             <p className="min-w-0 text-xs text-slate-400">
               {/* A member official also keeps the shortcut to their own matches. For a non-member the back button IS it. */}
               {isMember && (
-                <Link href="/me" className="mr-2 underline underline-offset-2 hover:text-purple-600">
+                <Link href={meTabHref("officiating")} className="mr-2 underline underline-offset-2 hover:text-purple-600">
                   {t(ui, "fixture.myMatches")}
                 </Link>
               )}

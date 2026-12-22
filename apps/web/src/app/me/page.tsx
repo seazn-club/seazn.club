@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getActiveOrgId, getCurrentSession, getUserOrgs } from "@/lib/auth";
-import { routes } from "@/lib/routes";
+import { routes, searchOf } from "@/lib/routes";
 import { lichessFlashKey } from "@/lib/lichess-link";
 import {
   getMySuspensions,
@@ -22,7 +22,7 @@ import { myMarksAverage } from "@/server/usecases/official-marks";
 import { MatchesTab } from "@/components/me/matches-tab";
 import { MeHeader } from "@/components/me/me-header";
 import { MeTabs } from "@/components/me/me-tabs";
-import { defaultMeTab, meCounts, meTabsFor, type MeTab } from "@/components/me/me-tabs-model";
+import { defaultMeTab, meCounts, meTabsFor, onlyOfficiates, type MeTab } from "@/components/me/me-tabs-model";
 import { OfficiatingLane } from "@/components/me/officiating-lane";
 import { PendingInvites } from "@/components/me/pending-invites";
 import { SettingsTab } from "@/components/me/settings-tab";
@@ -44,11 +44,12 @@ import { DictProvider } from "@/components/i18n/dict-provider";
 export default async function MePage({
   searchParams,
 }: {
-  searchParams: Promise<{ claimed?: string; lichess?: string }>;
+  searchParams: Promise<{ tab?: string; claimed?: string; lichess?: string }>;
 }) {
   // The session, not just the user: a staff impersonation sees the person's quick matches without their links (T6 review m3).
   const session = await getCurrentSession();
-  if (!session) redirect("/login?next=/me");
+  // With its query: an officiating email opens a tab, and signing in has to come back to that one.
+  if (!session) redirect(`/login?next=${encodeURIComponent(routes.me() + searchOf(await searchParams))}`);
   const user = session.user;
   const locale = await resolveLocale();
   const [dict, ui] = await Promise.all([
@@ -211,11 +212,12 @@ export default async function MePage({
           </p>
         )}
         {/* The page's own name, for a screen reader and the heading outline: what is painted large is the player's. */}
-        <h1 className="sr-only">{t(ui, "me.title")}</h1>
+        <h1 className="sr-only">{t(ui, "me.eyebrow")}</h1>
         <MeHeader
           name={user.display_name}
           photo={persons.find((p) => p.photo !== null)?.photo ?? null}
           counts={meCounts(persons, career)}
+          onlyOfficiates={onlyOfficiates(officiating.is_official, persons)}
           ui={ui}
           locale={locale}
         />

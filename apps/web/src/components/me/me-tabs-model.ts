@@ -26,9 +26,14 @@ export function isPlayerRecord(p: PersonRecord): boolean {
   return p.lane === "player" || (p.lane === "official" && p.hasPhotoFeature);
 }
 
+/** An official with no player record: their matches are the ones they officiate, none they play. */
+export function onlyOfficiates(isOfficial: boolean, persons: readonly PersonRecord[]): boolean {
+  return isOfficial && !persons.some(isPlayerRecord);
+}
+
 /** The tab that opens when the address names none. */
 export function defaultMeTab(isOfficial: boolean, persons: readonly PersonRecord[]): MeTab {
-  return isOfficial && !persons.some(isPlayerRecord) ? "officiating" : "matches";
+  return onlyOfficiates(isOfficial, persons) ? "officiating" : "matches";
 }
 
 /** The tab on screen: the one the address names, if this account has it; else Settings on the way back from Lichess (its card

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { MyFixture } from "@/server/api-v1/schemas";
+import { MyFixture, MyPerson } from "@/server/api-v1/schemas";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
@@ -216,6 +216,8 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
         [refPerson.id, "official", orgId],
       ].sort(),
     );
+    // The route answers these rows as they are, so the API's own description of one has to name every field of it.
+    for (const row of mine) expect(() => MyPerson.strict().parse(row), row.lane).not.toThrow();
   });
 
   it("withdrawn entrants drop out of /me", async () => {

@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { getDictionary } from "@/lib/i18n";
 import { siteOrigin } from "@/lib/site-origin";
+import { meTabHref } from "@/components/me/me-tabs-model";
 import { BRAND_NAME, siteConfig } from "@/lib/site-config";
 import { type Locale } from "@/lib/i18n-constants";
 // Leaf module (imports nothing) — safe here even though ai-runs-admin.ts, the
@@ -369,12 +370,16 @@ export function appOrigin(): string {
   return siteOrigin();
 }
 
-/** New officiating assignment(s) with accept/decline CTA to /me, RENDERED and not sent. `queueAssignedNotices` (officials.ts) queues
+/** Where an officiating mail opens the player home: /me alone opens Matches for an official who also plays. Somebody whose
+ *  invite is still waiting has no such tab, and lands on their own first one with the invite above it (`pickMeTab`). */
+const officiatingUrl = () => `${appOrigin()}${meTabHref("officiating")}`;
+
+/** New officiating assignment(s) with accept/decline CTA to the Officiating tab, RENDERED and not sent. `queueAssignedNotices` (officials.ts) queues
  *  what this returns on the email outbox (kind `official_assigned`, transactional), in the transaction that commits the assignment
  *  (the auto apply and the manual set), one per official with an address, in the official's language. Nothing sends it directly. */
 export async function officialAssignedEmail(args: Omit<OfficialAssignedArgs, "meUrl">, locale: Locale): Promise<EmailContent> {
   const dict = await getDictionary(locale, "emails");
-  return officialAssignedTemplate({ ...args, meUrl: `${appOrigin()}/me` }, dict, locale);
+  return officialAssignedTemplate({ ...args, meUrl: officiatingUrl() }, dict, locale);
 }
 
 /** D12 (T19): the organiser opened the round - sent once per player, per board, per pairing. RENDERED here and not sent: the
@@ -399,7 +404,7 @@ export async function officialAssignmentChangedEmail(
   locale: Locale,
 ): Promise<EmailContent> {
   const dict = await getDictionary(locale, "emails");
-  return officialAssignmentChangedTemplate({ ...args, meUrl: `${appOrigin()}/me` }, dict, locale);
+  return officialAssignmentChangedTemplate({ ...args, meUrl: officiatingUrl() }, dict, locale);
 }
 
 /** A confirmed suspension (SPEC-1), CTA to the /me suspensions card, RENDERED and not sent. `queueSuspensionConfirmed`

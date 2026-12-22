@@ -2,7 +2,8 @@
 // (owner 2026-11-26). It is a real link to the division's fixtures tab, so it works from a shared link or a new tab.
 // DESKTOP ONLY for an org member (owner, same day): they have the breadcrumb, which already goes there, so below md the
 // button is hidden and the page is laid out as it was before it. An accepted official who is not a member has no
-// breadcrumb and cannot open any division page (requireOrgPage 404s them): theirs shows at every width and goes to /me.
+// breadcrumb and cannot open any division page (requireOrgPage 404s them): theirs shows at every width and goes to
+// the Officiating tab of the player home.
 // What only a browser can settle: what is shown at each side of md, the spacing, the 44px hit test, where a tap lands.
 //
 // single-sport: the button is the page's own, built from the three slugs. No sport reaches it or its destination.
@@ -24,6 +25,8 @@ import { dismissCookieBanner } from "./scorepad-a11y-kit";
 const en = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
 const TO_FIXTURES = en["fixture.back.fixtures"]!;
 const TO_MY_MATCHES = en["fixture.back.myMatches"]!;
+/** Where an official's own matches are: a tab of the player home. */
+const MY_OFFICIATING = "/me?tab=officiating";
 /** Both sides of Tailwind's md (768), plus the narrowest phone and the desktop. */
 const WIDTHS = [320, 767, 768, 1280] as const;
 const isPhone = (width: number): boolean => width < 768;
@@ -238,7 +241,7 @@ for (const member of [true, false]) {
     try {
       const p = o.page;
       const name = member ? TO_FIXTURES : TO_MY_MATCHES;
-      const href = member ? fx.fixtures : "/me";
+      const href = member ? fx.fixtures : MY_OFFICIATING;
       let checked = 0;
       for (const width of WIDTHS) {
         await p.setViewportSize({ width, height: width === 320 ? 568 : 900 });
@@ -248,7 +251,7 @@ for (const member of [true, false]) {
         await expect(p.getByTestId("checkin-open"), `${width}: officials are not offered the QR`).toHaveCount(0);
         await expect(backInDom(p, name)).toHaveAttribute("href", href);
         // A member keeps the courtside shortcut to their own matches; for anyone else the button IS that way back.
-        await expect(p.locator('main a[href="/me"]:visible')).toHaveCount(1);
+        await expect(p.locator(`main a[href="${MY_OFFICIATING}"]:visible`)).toHaveCount(1);
         await expect(p.locator(".app-crumbs"), `${width}: only a member has the breadcrumb`).toHaveCount(member ? 1 : 0);
         await expectNoHorizontalScroll(p);
         const hidden = member && isPhone(width);
@@ -270,8 +273,10 @@ for (const member of [true, false]) {
         await wayBack.click();
         if (member) await expectLandsOnFixtures(p, fx.fixtures, fx.no);
         else {
-          await p.waitForURL((u) => u.pathname === "/me", { timeout: 20_000 });
+          await p.waitForURL((u) => u.pathname + u.search === MY_OFFICIATING, { timeout: 20_000 });
           await expect(p.getByRole("heading", { level: 1 })).toBeVisible();
+          // Not only the address: the match they came from, their only one, is on screen there.
+          await expect(p.getByTestId("me-official-card")).toBeVisible();
         }
         checked++;
       }

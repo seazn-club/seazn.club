@@ -15,6 +15,7 @@ import nl from "@/dictionaries/nl/ui.json";
 type Query = { tab?: string; lichess?: string; claimed?: string };
 const h = vi.hoisted(() => ({
   query: {} as Record<string, string>,
+  signedIn: true,
   locale: "en" as "en" | "es" | "fr" | "nl",
   orgs: [] as { id: string; slug: string; name: string; role: string }[],
   fixtures: { upcoming: [] as unknown[], results: [] as unknown[], teams: [] as unknown[] },
@@ -27,17 +28,20 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  redirect: vi.fn(),
+  // As Next's own: it throws, so nothing after it runs.
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/me",
   // The request's own query, as Next's hook answers it while the server renders a dynamic page.
   useSearchParams: () => new URLSearchParams(h.query),
 }));
 vi.mock("@/lib/auth", () => ({
-  getCurrentSession: async () => ({
-    user: { id: "u1", email: "pat@example.com", display_name: "Pat Player", timezone: "UTC" },
-    impersonated: false,
-  }),
+  getCurrentSession: async () =>
+    h.signedIn
+      ? { user: { id: "u1", email: "pat@example.com", display_name: "Pat Player", timezone: "UTC" }, impersonated: false }
+      : null,
   getActiveOrgId: async () => null,
   getUserOrgs: async () => h.orgs,
 }));
@@ -110,6 +114,7 @@ const sport = (sport_key: string, matches: number) => ({
 
 beforeEach(() => {
   h.query = {};
+  h.signedIn = true;
   h.locale = "en";
   h.orgs = [];
   h.fixtures = { upcoming: [], results: [], teams: [] };
@@ -149,6 +154,13 @@ describe("/me: the tab the address opens", () => {
 });
 
 describe("/me: Officiating", () => {
+  it("opened signed out from an officiating email, signing in comes back to the Officiating tab", async () => {
+    h.signedIn = false;
+    await expect(render({ tab: "officiating" })).rejects.toThrow(
+      `redirect /login?next=${encodeURIComponent("/me?tab=officiating")}`,
+    );
+  });
+
   it("an official with only an official's record gets the tab, last, and lands on it", async () => {
     h.isOfficial = true;
     h.persons = [officialRecord("p1", "org-a")];
@@ -168,12 +180,15 @@ describe("/me: Officiating", () => {
 
   it("someone who only has an invite waiting: the invite above the tabs, once, and no Officiating tab", async () => {
     h.claims = [invite];
-    const p = await render();
-    expect(count(p.html, "Priya Ref")).toBe(1);
-    expect(words(p.above)).toContain("Riverside Cup set up an officiating profile for Priya Ref.");
-    expect(words(p.above)).toContain("Accept");
-    expect(p.tabs).toEqual(["Matches", "Stats", "Teams", "Settings"]);
-    expect(openPanels(p)).toEqual(["matches"]);
+    // Their own address, and the one the officiating emails open.
+    for (const query of [{}, { tab: "officiating" }]) {
+      const p = await render(query);
+      expect(count(p.html, "Priya Ref")).toBe(1);
+      expect(words(p.above)).toContain("Riverside Cup set up an officiating profile for Priya Ref.");
+      expect(words(p.above)).toContain("Accept");
+      expect(p.tabs).toEqual(["Matches", "Stats", "Teams", "Settings"]);
+      expect(openPanels(p)).toEqual(["matches"]);
+    }
   });
 
   it("an official with a new invite from another club: still once, above the tabs, with the lane in its tab", async () => {
@@ -245,7 +260,7 @@ describe("/me: what is where", () => {
 });
 
 describe("/me: the header", () => {
-  const header = (p: Page) => /<div[^>]*data-testid="me-header"[\s\S]*$/.exec(p.above)?.[0] ?? "";
+  const header = (p: Page) => /<div[^>]*data-testid="me-header"[\s\S]*?(?=<nav|$)/.exec(p.above)?.[0] ?? "";
 
   it("a new account: the name, its initials and one plain line, never a row of zeros", async () => {
     const text = words(header(await render()));
@@ -253,6 +268,24 @@ describe("/me: the header", () => {
     expect(text).toContain("PP");
     expect(text).toContain(en["me.header.noMatches"]);
     expect(text).not.toMatch(/\b0 /);
+  });
+
+  it("someone who only officiates: the name alone, for the matches they are at are not ones they play", async () => {
+    h.isOfficial = true;
+    h.persons = [officialRecord("p1", "org-a")];
+    expect(words(header(await render()))).toMatch(/PP Pat Player$/);
+  });
+
+  it("the page's heading names the page, in each language", async () => {
+    const seen = new Set<string>();
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      h.locale = locale;
+      const heads = [...(await render()).html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => unescape(m[1]!));
+      expect(heads, locale).toEqual([{ en, es, fr, nl }[locale]["me.eyebrow"]]);
+      seen.add(heads[0]!);
+    }
+    expect(seen).toContain("Player home");
+    expect(seen.size).toBe(4);
   });
 
   it("counts sports, matches and distinct clubs: two clubs sharing a name are two, one club is one however many records are held there", async () => {

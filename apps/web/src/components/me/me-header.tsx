@@ -1,5 +1,6 @@
 // Who this page is: the player's photo or initials, the account's name, and what they have played (spec 2026-12-22 player
-// home, Part 1). Only what is there is counted: a new account reads one line, never "0 sports, 0 matches, 0 clubs".
+// home, Part 1). Only what is there is counted: a new account reads one line, never "0 sports, 0 matches, 0 clubs", and someone
+// who only officiates reads none, because "No matches yet" would sit above the matches they are at.
 import { initials } from "@/components/ui/entity-logo";
 import { plural, t } from "@/lib/i18n";
 import type { Dict, Locale } from "@/lib/i18n-constants";
@@ -11,12 +12,14 @@ export function MeHeader({
   name,
   photo,
   counts,
+  onlyOfficiates,
   ui,
   locale,
 }: {
   name: string;
   photo: string | null;
   counts: ReturnType<typeof meCounts>;
+  onlyOfficiates: boolean;
   ui: Dict;
   locale: Locale;
 }) {
@@ -25,6 +28,7 @@ export function MeHeader({
     counts.matches > 0 && plural(ui, "career.matches", counts.matches, locale),
     counts.clubs > 0 && plural(ui, "me.header.clubs", counts.clubs, locale),
   ].filter(Boolean);
+  const played = line.length > 0 ? line.join(", ") : onlyOfficiates ? null : t(ui, "me.header.noMatches");
   return (
     <div data-testid="me-header" className="mb-6 flex items-center gap-4">
       {photo ? (
@@ -40,7 +44,7 @@ export function MeHeader({
       )}
       <div className="min-w-0">
         <p className="page-title [overflow-wrap:anywhere]">{name}</p>
-        <p className="mt-1 text-sm text-slate-500">{line.length > 0 ? line.join(", ") : t(ui, "me.header.noMatches")}</p>
+        {played && <p className="mt-1 text-sm text-slate-500">{played}</p>}
       </div>
     </div>
   );
