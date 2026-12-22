@@ -184,9 +184,10 @@ describe.skipIf(!HAS_DB)("every reader follows the mocked gap (capacity tests 2 
     expect(checked, "anti-vacuity").toBe(2);
   });
 
-  it("test 7 [sweep]: three minutes past T + DEADLINE_AFTER_MS the batch-2 board is forfeited at a 60 s gap (deadline T + 12 min) and NOT at the 120 s one (T + 14 min)", async () => {
-    // g = the gap; the board's deadline is T + 2g + DEADLINE_AFTER_MS. `now` is three minutes past the ROUND's.
-    const now = new Date(T.getTime() + DEADLINE_AFTER_MS + 3 * MIN);
+  it("test 7 [sweep]: a gap and a half past T + DEADLINE_AFTER_MS the batch-2 board is forfeited at half the gap (30 s, deadline T + 11 min) and NOT at the default one (60 s, T + 12 min)", async () => {
+    // g = the gap; the board's deadline is T + 2g + DEADLINE_AFTER_MS. `now` is a gap and a half past the ROUND's:
+    // after 2 x half a gap, before 2 whole ones.
+    const now = new Date(T.getTime() + DEADLINE_AFTER_MS + 1.5 * DEFAULT_GAP);
     let checked = 0;
     for (const gap of [null, MOCK_GAP] as const) {
       const g = gap ?? DEFAULT_GAP;
@@ -206,10 +207,10 @@ describe.skipIf(!HAS_DB)("every reader follows the mocked gap (capacity tests 2 
       expect(first, `gap ${g}: premise - the sweep forfeited batch 0 at this now`).toBe("forfeited");
       if (gap === null) {
         expect(now.getTime(), "premise: the default gap's deadline is after `now`").toBeLessThan(deadline);
-        expect(await forfeited(), "120 s gap: not forfeited").toBe(false);
+        expect(await forfeited(), "the default gap: not forfeited").toBe(false);
       } else {
         expect(now.getTime(), "premise: the mocked gap's deadline is before `now`").toBeGreaterThan(deadline);
-        expect(await forfeited(), "60 s gap: forfeited - the sweep read the gap").toBe(true);
+        expect(await forfeited(), "half the gap: forfeited - the sweep read the gap").toBe(true);
         expect(report.noShows, "both forfeits counted").toBe(2);
       }
       checked += 1;

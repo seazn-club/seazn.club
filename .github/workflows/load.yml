@@ -36,10 +36,10 @@ on:
         type: string
         default: "100"
       scenario:
-        description: "Burst scenario (B, B-honest, B-slow-5, B-slow-10)"
+        description: "Burst scenario (B, B-honest, B-paced: always opened_ago_s 0, B-slow-5, B-slow-10)"
         required: false
         type: choice
-        options: [B, B-honest, B-slow-5, B-slow-10]
+        options: [B, B-honest, B-paced, B-slow-5, B-slow-10]
         default: B
       policy_mix:
         description: "LOAD_POLICY_MIX: boards per division, e.g. required:64,required:64 = two 128-player divisions opened together (empty = one division)"
@@ -52,6 +52,11 @@ on:
         type: choice
         options: [fixture, lila]
         default: fixture
+      opened_ago_s:
+        description: "LOAD_OPENED_AGO_S: seconds before the players arrive that the round was opened (250 = every early group is already open; 0 = groups open at their real pace)"
+        required: false
+        type: string
+        default: "250"
 
 # Own group: never cancels, and is never cancelled by, e2e.yml (group e2e-*).
 concurrency:
@@ -106,10 +111,12 @@ jobs:
           SCENARIO: ${{ inputs.scenario }}
           POLICY_MIX: ${{ inputs.policy_mix }}
           LICHESS: ${{ inputs.lichess }}
+          OPENED_AGO_S: ${{ inputs.opened_ago_s }}
         run: |
           bad=0
+          if ! [[ "$OPENED_AGO_S" =~ ^(0|[1-9][0-9]{0,3})$ ]]; then echo "::error::opened_ago_s must be a whole number from 0 to 9999"; bad=1; fi
           if ! [[ "$BOARDS" =~ ^[1-9][0-9]{0,3}$ ]]; then echo "::error::boards must be a whole number from 1 to 9999"; bad=1; fi
-          case "$SCENARIO" in B|B-honest|B-slow-5|B-slow-10) ;; *) echo "::error::scenario must be B, B-honest, B-slow-5 or B-slow-10"; bad=1 ;; esac
+          case "$SCENARIO" in B|B-honest|B-paced|B-slow-5|B-slow-10) ;; *) echo "::error::scenario must be B, B-honest, B-paced, B-slow-5 or B-slow-10"; bad=1 ;; esac
           if ! [[ "$POLICY_MIX" =~ ^((required|optional|off):[1-9][0-9]*(,(required|optional|off):[1-9][0-9]*)*)?$ ]]; then
             echo "::error::policy_mix must be empty or policy:boards[,policy:boards...] with policy required, optional or off"; bad=1
           fi
@@ -197,6 +204,7 @@ jobs:
           SCENARIO: ${{ inputs.scenario }}
           POLICY_MIX: ${{ inputs.policy_mix }}
           LOAD_LICHESS: ${{ inputs.lichess }}
+          OPENED_AGO_S: ${{ inputs.opened_ago_s }}
           LOAD_LILA_URL: http://localhost:8080
           LOAD_LILA_ACCOUNTS: ${{ runner.temp }}/lila-accounts.json
         run: |
@@ -204,6 +212,7 @@ jobs:
           case "$SCENARIO" in
             B)         LAG_MIN=0; LAG_MAX=0 ;;
             B-honest)  LAG_MIN=1; LAG_MAX=3 ;;
+            B-paced)   LAG_MIN=1; LAG_MAX=3; OPENED_AGO_S=0 ;; # its groups open at their real pace, whatever the input says
             B-slow-5)  LAG_MIN=5; LAG_MAX=5 ;;
             B-slow-10) LAG_MIN=10; LAG_MAX=10 ;;
             *) echo "::error::unknown scenario"; exit 2 ;;
@@ -211,7 +220,7 @@ jobs:
           PLAYWRIGHT_BASE=http://localhost:3391 \
           LOAD_SWEEP_EVERY_S=300 LOAD_WEBHOOKS=1 LOAD_PRESENCE_PROOF=0 \
           LOAD_BOARDS="$BOARDS" LOAD_SCENARIO="$SCENARIO" LOAD_POLICY_MIX="$POLICY_MIX" \
-          LOAD_ARRIVAL_SPREAD_S=60 LOAD_OPENED_AGO_S=250 \
+          LOAD_ARRIVAL_SPREAD_S=60 LOAD_OPENED_AGO_S="$OPENED_AGO_S" \
           LOAD_CAMERA_LAG_MIN_S=$LAG_MIN LOAD_CAMERA_LAG_MAX_S=$LAG_MAX \
           LOAD_REPORT="$LOAD_OUT/report.json" LOAD_SERVER_LOG="$LOAD_OUT/server.log" \
           npx playwright test -c playwright.load.config.ts
@@ -288,10 +297,12 @@ jobs:
           SCENARIO: ${{ inputs.scenario }}
           POLICY_MIX: ${{ inputs.policy_mix }}
           LICHESS: ${{ inputs.lichess }}
+          OPENED_AGO_S: ${{ inputs.opened_ago_s }}
         run: |
           bad=0
+          if ! [[ "$OPENED_AGO_S" =~ ^(0|[1-9][0-9]{0,3})$ ]]; then echo "::error::opened_ago_s must be a whole number from 0 to 9999"; bad=1; fi
           if ! [[ "$BOARDS" =~ ^[1-9][0-9]{0,3}$ ]]; then echo "::error::boards must be a whole number from 1 to 9999"; bad=1; fi
-          case "$SCENARIO" in B|B-honest|B-slow-5|B-slow-10) ;; *) echo "::error::scenario must be B, B-honest, B-slow-5 or B-slow-10"; bad=1 ;; esac
+          case "$SCENARIO" in B|B-honest|B-paced|B-slow-5|B-slow-10) ;; *) echo "::error::scenario must be B, B-honest, B-paced, B-slow-5 or B-slow-10"; bad=1 ;; esac
           if ! [[ "$POLICY_MIX" =~ ^((required|optional|off):[1-9][0-9]*(,(required|optional|off):[1-9][0-9]*)*)?$ ]]; then
             echo "::error::policy_mix must be empty or policy:boards[,policy:boards...] with policy required, optional or off"; bad=1
           fi
@@ -380,6 +391,7 @@ jobs:
           SCENARIO: ${{ inputs.scenario }}
           POLICY_MIX: ${{ inputs.policy_mix }}
           LOAD_LICHESS: ${{ inputs.lichess }}
+          OPENED_AGO_S: ${{ inputs.opened_ago_s }}
           LOAD_LILA_URL: http://localhost:8080
           LOAD_LILA_ACCOUNTS: ${{ runner.temp }}/lila-accounts.json
         run: |
@@ -387,6 +399,7 @@ jobs:
           case "$SCENARIO" in
             B)         LAG_MIN=0; LAG_MAX=0 ;;
             B-honest)  LAG_MIN=1; LAG_MAX=3 ;;
+            B-paced)   LAG_MIN=1; LAG_MAX=3; OPENED_AGO_S=0 ;; # its groups open at their real pace, whatever the input says
             B-slow-5)  LAG_MIN=5; LAG_MAX=5 ;;
             B-slow-10) LAG_MIN=10; LAG_MAX=10 ;;
             *) echo "::error::unknown scenario"; exit 2 ;;
@@ -394,7 +407,7 @@ jobs:
           PLAYWRIGHT_BASE=http://localhost:3391 \
           LOAD_SWEEP_EVERY_S=300 LOAD_WEBHOOKS=1 LOAD_PRESENCE_PROOF=1 \
           LOAD_BOARDS="$BOARDS" LOAD_SCENARIO="$SCENARIO" LOAD_POLICY_MIX="$POLICY_MIX" \
-          LOAD_ARRIVAL_SPREAD_S=60 LOAD_OPENED_AGO_S=250 \
+          LOAD_ARRIVAL_SPREAD_S=60 LOAD_OPENED_AGO_S="$OPENED_AGO_S" \
           LOAD_CAMERA_LAG_MIN_S=$LAG_MIN LOAD_CAMERA_LAG_MAX_S=$LAG_MAX \
           LOAD_REPORT="$LOAD_OUT/report.json" LOAD_SERVER_LOG="$LOAD_OUT/server.log" \
           npx playwright test -c playwright.load.config.ts

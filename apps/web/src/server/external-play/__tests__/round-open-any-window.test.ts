@@ -123,9 +123,9 @@ describe.skipIf(!DB)("anyCheckinWindowOpen", () => {
     expect(cases.length, "instants checked").toBe(7);
   });
 
-  it("a staggered round extends the bound by the batch gaps: 1, 10, 11, 20, 21 and 25 rows against the rulebook's batchCount (counted)", async () => {
+  it("a staggered round extends the bound by the batch gaps: 1, 20, 21, 40, 41 and 45 rows against the rulebook's batchCount (counted)", async () => {
     let checked = 0;
-    for (const rows of [1, 10, 11, 20, 21, 25]) {
+    for (const rows of [1, 20, 21, 40, 41, 45]) {
       const opened = new Date("2026-11-18T10:00:00.000Z");
       const r = await roundOpenedAt(opened, { rows, staggered: true });
       const lastBatchStart = opened.getTime() + (batchCount(rows) - 1) * CHECKIN_BATCH_GAP_MS;
@@ -138,11 +138,11 @@ describe.skipIf(!DB)("anyCheckinWindowOpen", () => {
   });
 
   it("the scan is bounded to opens recent enough to be in a window: the cut is exactly `opened_at > now - lookback`, and the lookback must carry the stagger term (the seam names the lookback)", async () => {
-    // 25 rows staggered: three batches, so the window is open until opened + 2 gaps + the tail - and the round is that much older than a
+    // 45 rows staggered: three batches, so the window is open until opened + 2 gaps + the tail - and the round is that much older than a
     // round that is not staggered when it closes.
     const opened = new Date("2026-11-18T10:00:00.000Z");
-    const r = await roundOpenedAt(opened, { rows: 25, staggered: true });
-    const lastOpen = new Date(opened.getTime() + (batchCount(25) - 1) * CHECKIN_BATCH_GAP_MS + TAIL - 1);
+    const r = await roundOpenedAt(opened, { rows: 45, staggered: true });
+    const lastOpen = new Date(opened.getTime() + (batchCount(45) - 1) * CHECKIN_BATCH_GAP_MS + TAIL - 1);
     const age = lastOpen.getTime() - opened.getTime();
     expect(age, "premise: the round is older than the bare tail, and still open").toBe(TAIL + 2 * CHECKIN_BATCH_GAP_MS - 1);
     const cases: [string, number | undefined, boolean][] = [
@@ -158,10 +158,10 @@ describe.skipIf(!DB)("anyCheckinWindowOpen", () => {
     expect(cases.length, "cases checked").toBe(5);
   });
 
-  it("an UNSTAGGERED round of 25 rows does not extend (its flag was stored at the open): its bound is the open's own", async () => {
+  it("an UNSTAGGERED round of 45 rows does not extend (its flag was stored at the open): its bound is the open's own", async () => {
     const opened = new Date("2026-11-18T10:00:00.000Z");
-    const r = await roundOpenedAt(opened, { rows: 25, staggered: false });
-    expect(batchCount(25), "premise: 25 rows would have been three batches").toBe(3);
+    const r = await roundOpenedAt(opened, { rows: 45, staggered: false });
+    expect(batchCount(45), "premise: 45 rows would have been three batches").toBe(3);
     expect(await anyCheckinWindowOpen(sql, new Date(opened.getTime() + TAIL - 1), [r.orgId])).toBe(true);
     expect(await anyCheckinWindowOpen(sql, new Date(opened.getTime() + TAIL), [r.orgId])).toBe(false);
   });
@@ -176,11 +176,11 @@ describe.skipIf(!DB)("anyCheckinWindowOpen", () => {
     expect(await anyCheckinWindowOpen(sql, now), "unscoped: platform-wide, so theirs is seen").toBe(true);
   });
 
-  it("roundWindowBoundSql, selected on its own, is the round's last batch start plus the tail (21 rows, staggered: three batches)", async () => {
+  it("roundWindowBoundSql, selected on its own, is the round's last batch start plus the tail (41 rows, staggered: three batches)", async () => {
     const opened = new Date("2026-11-18T10:00:00.000Z");
-    const r = await roundOpenedAt(opened, { rows: 21, staggered: true });
+    const r = await roundOpenedAt(opened, { rows: 41, staggered: true });
     const [row] = await sql<{ bound: Date }[]>`
       select ${roundWindowBoundSql(sql)} as bound from stage_round_opens o where o.stage_id = ${r.stageId} and o.round_no = ${r.roundNo}`;
-    expect(row!.bound.getTime()).toBe(opened.getTime() + (batchCount(21) - 1) * CHECKIN_BATCH_GAP_MS + TAIL);
+    expect(row!.bound.getTime()).toBe(opened.getTime() + (batchCount(41) - 1) * CHECKIN_BATCH_GAP_MS + TAIL);
   });
 });

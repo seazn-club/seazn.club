@@ -16,10 +16,11 @@ export function liveMintClaimSince(now: Date): Date {
 export const LICHESS_TIMEOUT_MS = 10_000;
 
 /** Check-in is spread over timed BATCHES (spec §3.2.1): a board's rank among every fixture row of its (stage, round) divides
- *  by the batch size, and each batch starts one gap after the last. Declared once, here; the gap is the only knob (it
- *  STARTS at 120 s and the load re-run may tighten it). */
-export const CHECKIN_BATCH_SIZE = 10;
-export const CHECKIN_BATCH_GAP_MS = 120_000;
+ *  by the batch size, and each batch starts one gap after the last. Declared once, here. 20 boards a minute (owner, 2026-12-22;
+ *  it was 10 every 2 minutes). Measured at 64 boards on a real lila (load.yml, scenario B-paced): nobody queued, and the busiest five
+ *  minutes spent about half the camera-call ceiling (video/budget-limits.ts). Read live, not stored with the round. */
+export const CHECKIN_BATCH_SIZE = 20;
+export const CHECKIN_BATCH_GAP_MS = 60_000;
 
 /** The check-in extension (spec §3.2.2): the arbiter adds `CHECKIN_EXTEND_STEP_MS` to ONE board's check-in while it is still open,
  *  at most `CHECKIN_EXTEND_MAX` times (owner, 2026-10-19: +5 minutes a press, three presses). The numbers are declared once, in

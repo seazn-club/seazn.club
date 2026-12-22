@@ -10,8 +10,8 @@ import type { StayFacts } from "./line-checks";
 
 export const LINE_LOAD = {
   /** window.ts: a board's rank divides by the batch size; each batch starts one gap after the last. */
-  batchSize: 10,
-  batchGapMs: 120_000,
+  batchSize: 20,
+  batchGapMs: 60_000,
   windowLeadMs: 600_000,
   deadlineAfterMs: 600_000,
   /** window.ts LINE_DEADLINE_GRACE_MS: the line's grace past the deadline (the board's cap). */
@@ -87,8 +87,7 @@ export const RUN_FLOOR_MS = 30 * 60_000;
 /** The run's wall clock (the test's timeout) for a run whose biggest division seats `largestDivisionBoards` boards: the floor plus where
  *  that division's LAST batch starts, (batches - 1) gaps after its first. Everything after a batch opens - its arrivals, its games, the
  *  teardown and the evidence wait behind the last result - runs from there, so a flat clock is a latent red (AGENTS.md #20): 128 boards
- *  are 13 batches, the last 24 minutes in - twelve minutes past the 64-board division's, whose real-lila run (45088539154) took 968 s
- *  after seeding, which puts 128 at about 29.5 of the flat 30 minutes. Derived from the batch constants, so a retuned gap moves it. */
+ *  are 7 batches, the last 6 minutes in. Derived from the batch constants, so a retuned gap moves it. */
 export function runTimeoutMs(largestDivisionBoards: number): number {
   if (!Number.isInteger(largestDivisionBoards) || largestDivisionBoards < 1) {
     throw new RangeError(`a division's board count is a positive integer, got ${largestDivisionBoards}`);
@@ -246,11 +245,13 @@ export function judgeCosts(costs: readonly StayCost[], reservation: number, rech
  *    B itself does NOT owe it: its demand (426 calls) sits a few tokens from its supply (about 430), so whether a stay is held is run to run
  *    (held in 5 of 6 runs) - B owes the product bars (0 never, late or beyond) and its held count and lowest gate level are only RECORDED.
  *    B-dry is B made short of tokens ON PURPOSE (dryArrivalSpreadS), so the bucket is dry by construction rather than by luck.
+ *  `B-paced` is B-honest's cameras with the groups opening at their real pace (LOAD_OPENED_AGO_S=0). At 20 boards a minute no line forms
+ *  (run 51082331856: 64 boards, 0 held stays), so it owes `cost` and not `order`.
  *  Any other name is a label (A, A-slow, B-end, regress, mixed) and owes none of these. */
 export type ScenarioBars = { cost: boolean; order: boolean; dry: boolean };
 export function barsOf(scenario: string): ScenarioBars {
   const slow = scenario.startsWith("B-slow");
-  return { cost: scenario === "B" || scenario === "B-honest" || slow, order: scenario === "B-honest" || slow, dry: scenario === "B-dry" };
+  return { cost: scenario === "B" || scenario === "B-honest" || scenario === "B-paced" || slow, order: scenario === "B-honest" || slow, dry: scenario === "B-dry" };
 }
 
 /** Stays the budget held: a `queued_at` stamp is the line's own word for it (a stay admitted straight away was never held). */

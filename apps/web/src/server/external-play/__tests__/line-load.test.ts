@@ -167,14 +167,14 @@ describe("runTimeoutMs: the run's wall clock grows with the stagger of its bigge
     expect(checked, "division sizes checked").toBe(256);
   });
 
-  it("hand-counted: 8 boards are one batch (the floor alone); 128 boards are 13 batches, the last 12 gaps of 2 minutes in", () => {
-    expect([CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS], "premise: batches of 10, 2 minutes apart").toEqual([10, 120_000]);
+  it("hand-counted: 8 boards are one batch (the floor alone); 128 boards are 7 batches, the last 6 gaps of a minute in", () => {
+    expect([CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS], "premise: batches of 20, a minute apart").toEqual([20, 60_000]);
     expect(RUN_FLOOR_MS, "the floor: the flat 30 minutes every run had before").toBe(30 * 60_000);
     expect(runTimeoutMs(8)).toBe(30 * 60_000);
-    expect(runTimeoutMs(10)).toBe(30 * 60_000);
-    expect(runTimeoutMs(11)).toBe(32 * 60_000);
-    // The 256-board run's two divisions of 128: the flat 30 minutes is what it would have had, and it is not enough.
-    expect(runTimeoutMs(128)).toBe(54 * 60_000);
+    expect(runTimeoutMs(20)).toBe(30 * 60_000);
+    expect(runTimeoutMs(21)).toBe(31 * 60_000);
+    // The 256-board run's two divisions of 128.
+    expect(runTimeoutMs(128)).toBe(36 * 60_000);
   });
 
   it("refuses a division size that is not a positive integer", () => {
@@ -558,6 +558,7 @@ describe("which pass bars a capacity scenario owes, by the shape of its run (har
     for (const name of NAMED) expect(barsOf(name).order && barsOf(name).dry, name).toBe(false);
     expect(barsOf("B"), "B (instant cameras): 0 pairs is the shape of the run, and the held count is recorded, not judged").toEqual({ cost: true, order: false, dry: false });
     expect(barsOf("B-honest").order, "B-honest measured 190-210 pairs: it owns the order bars").toBe(true);
+    expect(barsOf("B-paced"), "B-paced: the groups open at their real pace, so no line forms to order").toEqual({ cost: true, order: false, dry: false });
     expect(barsOf("B-dry"), "B-dry owes the dry bars and the product bars every strict leg owes").toEqual({ cost: false, order: false, dry: true });
   });
 

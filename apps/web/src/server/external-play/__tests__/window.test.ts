@@ -50,8 +50,8 @@ describe("checkInCounts", () => {
 // ─── Timed check-in batches (spec §3.2.1; capacity tests 1, 4, 5a and the window of a later batch) ────────────────────────
 describe("batchOfRank / boardAnchor — the batch boundaries (capacity test 1)", () => {
   const S = CHECKIN_BATCH_SIZE;
-  it("boards ranked S-1 and S sit in batches 0 and 1; 2S-1 and 2S in batches 1 and 2 (the owner's '10/11 and 20/21' in one-based terms)", () => {
-    // From the RULING (boards 1 to 10 are batch 0, 11 to 20 batch 1, 21 to 30 batch 2), in zero-based ranks - never from
+  it("boards ranked S-1 and S sit in batches 0 and 1; 2S-1 and 2S in batches 1 and 2 ('20/21 and 40/41' in one-based terms)", () => {
+    // From the RULING (boards 1 to 20 are batch 0, 21 to 40 batch 1, 41 to 60 batch 2), in zero-based ranks - never from
     // batchOfRank's own division. S enters only as the constant that names the ruling's "10".
     const want: [number, number][] = [[0, 0], [S - 1, 0], [S, 1], [2 * S - 1, 1], [2 * S, 2]];
     let checked = 0;
@@ -63,7 +63,7 @@ describe("batchOfRank / boardAnchor — the batch boundaries (capacity test 1)",
     expect(checked, "anti-vacuity: boundary ranks checked").toBe(want.length);
   });
 
-  it("a 25-board round gives batches of 10, 10 and 5 (the per-batch counts, 25 in total)", () => {
+  it("a 50-board round gives batches of 20, 20 and 10 (the per-batch counts, 50 in total)", () => {
     const boards = 2 * S + Math.floor(S / 2);
     const perBatch = new Map<number, number>();
     for (let rank = 0; rank < boards; rank++) {
@@ -89,12 +89,12 @@ describe("batchOfRank / boardAnchor — the batch boundaries (capacity test 1)",
 
 describe("boardAnchor — T_batch and the window of a batch (capacity tests 4, 5a)", () => {
   it("the gap and the size are the owner's values, pinned HERE so changing either is deliberate and no other test moves (C1)", () => {
-    // The typed numbers in this block: the OWNER's, copied from the ruling (2026-10-15: start at 120 s; the load re-run may
-    // tighten the gap to 60 s, which is a change to this one line). Every other test derives from the constants.
-    expect([CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS]).toEqual([10, 120_000]);
+    // The typed numbers in this block: the OWNER's, copied from the ruling (2026-12-22: 20 boards every minute; it was 10
+    // every 2 minutes from 2026-10-15). Every other test derives from the constants.
+    expect([CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS]).toEqual([20, 60_000]);
   });
 
-  it("T_batch(i) = round_opened_at + i x CHECKIN_BATCH_GAP_MS, for every batch up to the ninth (100 boards)", () => {
+  it("T_batch(i) = round_opened_at + i x CHECKIN_BATCH_GAP_MS, for every batch up to the ninth (ten batches)", () => {
     let checked = 0;
     for (let rank = 0; rank < 10 * CHECKIN_BATCH_SIZE; rank++) {
       const batch = Math.floor(rank / CHECKIN_BATCH_SIZE);
