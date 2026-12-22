@@ -1,0 +1,147 @@
+# Player home (`/me`) redesign and public player profile
+
+Status: draft for owner approval, 2026-12-22.
+Mockups: `~/seazn-artifacts/2026-12-22_player-home-and-public-profile_php01/index.html`
+(local server: `http://127.0.0.1:8765/2026-12-22_player-home-and-public-profile_php01/index.html`).
+Mockups decide layout and behaviour. The build uses the house theme and components.
+
+## Why
+
+The owner called `/me` "clumsy and messy". On their staging account it is 4,930px tall, about five screens:
+
+- Career and per-division stats show overlapping numbers and take 40% of the height.
+- "Next match" is only the first in the list; all six upcoming matches have no date.
+- In / Maybe / Out repeats on every match, dated or not.
+- 19 team pills, most of them the player's own name.
+- Photo and privacy controls repeat per club at the bottom, with Lichess under them.
+- A new player sees a mostly blank page.
+
+The owner also asked for a link a player can create to share a public profile with their stats. Today's public
+player page covers one competition in one club and needs the organiser's plan.
+
+## Goals
+
+1. A player finds matches, stats, teams and settings without a long scroll.
+2. A player can turn on one public link that shows their career across clubs, and turn it off.
+3. Sharing never publishes something a club, a competition or another player keeps private.
+
+## Not in scope
+
+- Changing the per-competition public player page or its plan rules.
+- Search or a directory of profiles; following players; comments.
+- Choosing which sports lead the card, themes, or editing stats.
+- Merging a player's club records into one.
+- Changing how stats are calculated.
+
+It would be a failure if a player could not reach something they can reach on `/me` today, or if a link that has
+been turned off still opened.
+
+## Approaches
+
+**`/me`.** A: profile header and tabs. B: a dark player card beside one scroll. **Owner picked A** (2026-12-22):
+it cuts the scroll most and keeps everything one tap away.
+
+**Public page.** A: results first, light. B: player card first, night. **Owner picked B** (2026-12-22): it is the
+page people show off, and it still lists recent results.
+
+**Where the public page lives.** Extending the per-competition page was rejected: it belongs to a club, follows the
+club's plan, and cannot add up a career. A new page owned by the player was chosen (builder's call).
+
+## Part 1: `/me`
+
+**Header.** Photo or initials, account display name, "4 sports, 22 matches, 3 clubs", and Share profile. The photo is
+the first one found across the player's claimed club records. "Console" and "Sign out" stay in the top bar.
+
+**Above the tabs, only when present:** the claimed and Lichess messages, active suspensions, officiating invites
+waiting for an answer.
+
+**Tabs.** Matches, Stats, Teams, Settings, plus Officiating for anyone who has it today. Matches opens first; an
+official with no player record opens on Officiating. The tab is in the URL (`?tab=`), so links and Back work.
+Existing links keep working: `/me#quick-matches` opens Matches at that section, and the Lichess return shows its
+message with Settings open.
+
+| Tab | Contents |
+|---|---|
+| Matches | Next dated match, large, with In / Maybe / Out and check-in state. Other dated matches with the same controls. "Waiting for a date (n)" as short rows with no answer buttons, three shown on phones, then "Show n more". Recent results. Quick matches, with rename and delete. |
+| Stats | One card per sport, most matches first. Divisions fold inside their sport, each keeping its public card link when it has one today. |
+| Teams | Grouped by club. Entries under the player's own name collapse into "Playing as yourself, n divisions", which opens the list. |
+| Settings | Public link, privacy and photo per club, connected accounts (Lichess). |
+| Officiating | Today's officiating lane, unchanged inside. |
+
+If no match has a date, the big match card is replaced by one short sentence. An answer already given to a match
+that loses its date is kept and shows again once it has one.
+
+**New player.** One short message, then: start a quick match, add your photo, link Lichess. The "run your own"
+prompt stays for people who run no club, once, at the bottom.
+
+## Part 2: sharing
+
+Share profile opens a sheet on phones and a dialog on desktop.
+
+- **Off (default):** what people will and will not see, and "Turn on link".
+- **On:** the link, Copy link, Preview, the name on the page, and a switch per club.
+
+Rules:
+
+1. Free for every player. The club's plan does not matter.
+2. Turning it off makes the page "not found" on the next load, with no cached copy left. Turning it on again
+   restores the same address.
+3. The address is `/p/<name>`, from the name when first turned on. If taken, it gets a short random ending. A
+   later name change does not change the address.
+4. The name defaults to the account display name and can be edited.
+5. At first turn-on every eligible club is included. A club joined later starts **off**.
+6. A club can be included only while "Show my name publicly" is on there. If that is turned off, the club leaves
+   the page at once and its switch is disabled with the reason.
+7. If any of the player's claimed records is under 16 (the existing consent lock), there is no Share button, and an
+   existing link stops opening. A record with no date of birth is not locked, as today.
+8. Staff viewing as a player cannot turn a link on or change it.
+9. Deleting the account deletes the profile. The personal data export includes it.
+
+## Part 3: the public page
+
+Night stage, using the approved card. Signed-out visitors can open it.
+
+- **Card:** name, photo or initials, matches and clubs, then up to four sports.
+- **Sports:** ordered by matches played, then by name. One to three fill the width. Five or more show four, then
+  "n more sports", which opens a compact list.
+- **Headline number per sport**, first that exists: wins and losses; games or sets won and lost; the first stat the
+  sport declares; matches played.
+- **Recent results:** up to ten, player's side first, won / lost / drawn. Walkovers and similar keep today's `/me`
+  wording.
+- **Footer:** "Results recorded by clubs on Seazn Sports".
+
+**What counts.** Totals, sports and results all use one filter, so they always agree. A division counts only if its
+club is included, its competition is public, it is not archived, and it shows full player names. Divisions that
+shorten names (the youth default) are left out, because the profile would reveal the full name. Unlisted, draft and
+private competitions are left out. Quick matches do not count.
+
+**Other people.** An opponent or partner who has turned their public name off shows as "Opponent" or "Partner".
+Team names show as they are.
+
+**Photo.** From an included club where "Show my photo publicly" is on, otherwise initials.
+
+**Never shown:** email, date of birth, upcoming matches, suspensions, teams list, club names as listed in the sheet.
+
+**Finding it.** Not in search engines or the sitemap; it is a link the player hands out. The chat preview shows the
+card with name and sports. The page is in the visitor's language.
+
+If nothing counts yet, the page shows the name and "No results yet".
+
+## Constraints
+
+- All strings in four languages. Help pages updated in the same PR; marketing checked.
+- Verified at 320, 768 and 1280 with no sideways page scroll.
+- Existing `/me` tests that look for sections on one long page must open the right tab, not be weakened.
+- The privacy filter has tests that fail without each rule: club off, name off, private or unlisted competition,
+  shortened names, under 16, link off.
+- Officiating behaviour, stats calculation and the current public player page do not change.
+
+## Left to the builder
+
+Tables and endpoints, component split, how the tab state is held, caching (subject to rule 2), the exact random
+ending, and the order of work. Suggested: `/me` first, then sharing and the public page, on one branch and one PR.
+
+## Calls made without asking the owner
+
+These were not discussed: clubs joined later start off (rule 5); divisions that shorten names are left out; unlisted
+competitions are left out; the page stays out of search engines; the address keeps its name after a rename.
