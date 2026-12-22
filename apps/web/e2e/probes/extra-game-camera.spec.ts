@@ -4,9 +4,11 @@
 //      stopped the player's camera. The probe then writes by SQL what the feature will write, in its two moments: A, waiting (the row
 //      `pending`, no game) and B, playing (the row `ready` with a second game), with no reload. For each player at each moment it
 //      records the room's screen and how many cameras the room STARTED. A room starts one camera session per spell and each session
-//      opens with one camera-report whose `heartbeat` is false, so those requests are the count (heartbeats are not).
-//   B. A rematch. The two players press Rematch on lichess.org, a game our server never asked for: does either room show it, does
-//      reconcile (the organiser's Resync) touch the row, and does a create whose answer was lost adopt it as its own?
+//      opens with a camera-report whose `heartbeat` is false. The same report sent again because the server did not take it is not a
+//      second start: a start is the first such report since the last one that was taken.
+//   B. A rematch. The two players press Rematch on lichess.org, a game our server never asked for: does either room show it, and does
+//      a create whose answer was lost adopt it as its own? Reconcile is NOT asked: it follows the game id on the board's own row, and
+//      never reads a row that is `pending` or held `tiebreak_owed`, so it would answer "no change" whatever a rematch did.
 //
 // It asserts how many readings it took (a probe that measured nothing must not read as a green), never what they say: the answers go
 // into the plan's table by hand. The premises, that the draw landed and each camera started once before it, are asserted.
@@ -15,16 +17,17 @@
 // `init`: an attempt is counted, and no camera is ever live here. That the real vendor lets one token join twice is the real-account
 // run's. The rematch is modelled (lichess-fixture-server.ts, R in its header), not measured on lichess.org.
 //
-// LOCAL ONLY: it writes SQL and starts both fixture servers (4321, 4322), and the server under test must already point at them with
+// LOCAL ONLY, both the server and the database (checked before this file's first write; `setup` runs first and writes to the same
+// DATABASE_URL): it writes SQL and starts both fixture servers (4321, 4322), and the server under test must already point at them with
 // the chess walkthrough's environment (docs/runbooks/e2e-local.md, step 4; the runner's half is step 5). From apps/web:
 //
 //   PLAYWRIGHT_BASE=http://localhost:<port> npx playwright test e2e/auth.setup.ts e2e/probes/extra-game-camera.spec.ts \
 //     --project=setup --project=probes --workers=1
 //
 // Both files are named on purpose: `setup` is not a dependency of `probes`, so a file argument filters it too, and with the probe
-// alone nobody signs in.
+// alone nobody signs in. The board's row is closed at the end, pass or fail, so no later sweep on that database plays it on.
 import { test, expect, type Browser, type BrowserContext, type Page, type Request } from "@playwright/test";
-import { apiJson, matchRoomPathBySql, TAG, withDb } from "../helpers";
+import { matchRoomPathBySql, TAG, withDb } from "../helpers";
 import { bridgeRow, readRoomAs, seedOnlineRound, type RoundBoard, type RoundPlayer } from "../match-room-kit";
 import { refreshNow, stampCheckIn } from "../match-day-online-kit";
 import { startLichessFixtureServer, type LichessFixtureServer } from "../lichess-fixture-server";
@@ -48,7 +51,9 @@ const SETTLE_MIN_MS = 8_000;
 const SETTLE_MAX_MS = 20_000;
 
 const CAMERA_READINGS = 4; // two players, two moments
-const REMATCH_READINGS = 6; // two rooms, two reconciles, two lost creates
+const REMATCH_READINGS = 4; // two rooms, two lost creates
+
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 type Seat = {
   who: string;
@@ -58,6 +63,8 @@ type Seat = {
   token: string;
   /** When each camera session's first report was sent. */
   cameraStarts: number[];
+  /** The server has taken the last camera report: until it has, another `heartbeat: false` is that report sent again. */
+  reportTaken: boolean;
   /** When each ANSWERED read of the room was asked. */
   reads: number[];
 };
@@ -68,18 +75,55 @@ const say = (line: string) => console.log(`[extra-game] ${line}`);
 let lichess: LichessFixtureServer;
 let video: RealtimeKitFixtureServer;
 const contexts: BrowserContext[] = [];
+/** The board this run wrote to by hand, for `closeBoard`; `foldColour` is what the fold said before the probe changed it. */
+let written: { fixtureId: string; foldColour?: string | null } | null = null;
+
+const hostOf = (url: string | undefined): string => {
+  try {
+    return new URL(url ?? "").hostname;
+  } catch {
+    return "(not a URL)";
+  }
+};
 
 test.beforeAll(async () => {
-  const host = new URL(test.info().project.use.baseURL!).hostname;
-  expect(["localhost", "127.0.0.1", "[::1]"], "this probe writes SQL and plays on local fixture servers: a local server only").toContain(host);
+  expect(LOCAL_HOSTS, "this probe plays on local fixture servers: PLAYWRIGHT_BASE must be a local server").toContain(hostOf(test.info().project.use.baseURL));
+  expect(LOCAL_HOSTS, "this probe writes SQL: DATABASE_URL must be a local database").toContain(hostOf(process.env.DATABASE_URL));
   lichess = await startLichessFixtureServer();
   video = await startRealtimeKitFixtureServer();
 });
 test.afterAll(async () => {
   for (const c of contexts) await c.close().catch(() => undefined);
-  await lichess?.close();
-  await video?.close();
+  try {
+    await closeBoard();
+  } finally {
+    await lichess?.close();
+    await video?.close();
+  }
 });
+
+/** The board left as a closed one: `finished` is the one status no sweep job plays, creates or settles, and with no create marker the
+ *  stray job passes it by. The fold's colour goes back to what it was. Runs whether the test passed or not. */
+async function closeBoard(): Promise<void> {
+  if (written === null) return;
+  const { fixtureId, foldColour } = written;
+  await withDb(async (sql) => {
+    const closed = await sql`
+      update fixture_external_play
+         set status = 'finished', needs_reason = null, revoked_seat = null, draw_offer_by = null,
+             pending_move_ply = null, pending_move_uci = null, pending_move_at = null,
+             mint_claimed_at = null, create_sent_at = null, finished_at = coalesce(finished_at, now()), updated_at = now()
+       where fixture_id = ${fixtureId}`;
+    expect(closed.count, "the probe's board was closed").toBe(1);
+    if (foldColour === undefined) return;
+    // `sql.json(null)` would send SQL NULL, and the column is not null.
+    const restored = await sql`
+      update match_states
+         set state = jsonb_set(state, '{colorOfHome}', coalesce(to_jsonb(${foldColour}::text), 'null'::jsonb))
+       where fixture_id = ${fixtureId}`;
+    expect(restored.count, "the fold's colour was put back").toBe(1);
+  });
+}
 
 /** A player's own browser on their personal link: no session, a camera grant, and nothing reachable but the app. */
 async function openRoom(browser: Browser, board: RoundBoard, who: string, player: RoundPlayer): Promise<Seat> {
@@ -99,15 +143,18 @@ async function openRoom(browser: Browser, board: RoundBoard, who: string, player
   const page = await ctx.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  const seat: Seat = { who, player, ctx, page, token: "", cameraStarts: [], reads: [] };
+  const seat: Seat = { who, player, ctx, page, token: "", cameraStarts: [], reportTaken: true, reads: [] };
+  const isCameraReport = (r: Request) => r.method() === "POST" && new URL(r.url()).pathname === roomRoute(board.fixtureId, "/camera-report");
   const askedAt = new Map<Request, number>();
   page.on("request", (r) => {
     askedAt.set(r, Date.now());
-    if (r.method() !== "POST" || new URL(r.url()).pathname !== roomRoute(board.fixtureId, "/camera-report")) return;
-    if ((r.postDataJSON() as { heartbeat?: boolean } | null)?.heartbeat === false) seat.cameraStarts.push(Date.now());
+    if (!isCameraReport(r) || (r.postDataJSON() as { heartbeat?: boolean } | null)?.heartbeat !== false) return;
+    if (seat.reportTaken) seat.cameraStarts.push(Date.now());
+    seat.reportTaken = false;
   });
   page.on("response", (res) => {
     const r = res.request();
+    if (isCameraReport(r) && res.ok()) seat.reportTaken = true;
     if (r.method() === "GET" && res.ok() && new URL(r.url()).pathname === roomRoute(board.fixtureId)) seat.reads.push(askedAt.get(r) ?? 0);
   });
 
@@ -187,6 +234,10 @@ async function writeRow(
 /** Who the pairing says is White, where the create reads it (`whiteSideOfFold`). */
 async function setFoldColour(fixtureId: string, colorOfHome: "W" | "B"): Promise<void> {
   await withDb(async (sql) => {
+    if (written !== null && written.foldColour === undefined) {
+      const [row] = await sql<{ was: string | null }[]>`select state->>'colorOfHome' as was from match_states where fixture_id = ${fixtureId}`;
+      written.foldColour = row?.was ?? null;
+    }
     const res = await sql`
       update match_states set state = jsonb_set(state, '{colorOfHome}', ${sql.json(colorOfHome)}) where fixture_id = ${fixtureId}`;
     expect(res.count, "the drawn game left a fold on file").toBe(1);
@@ -210,6 +261,7 @@ test("between two games in one room: the camera, and a rematch we did not ask fo
   const round = await seedOnlineRound(request, [`EG Home ${TAG}`, `EG Away ${TAG}`], { stage: "knockout", camera: "required", playable: true, clock: CLOCK });
   const board = round.boards[0]!;
   const { fixtureId, home, away } = board;
+  written = { fixtureId };
   for (const p of [home, away]) {
     lichess.registerToken(p.lichessToken!, p.lichessId);
     await stampCheckIn(fixtureId, round.orgId, p.personId);
@@ -241,6 +293,7 @@ test("between two games in one room: the camera, and a rematch we did not ask fo
   for (const s of seats) {
     await expect(s.page.getByTestId("match-room"), `premise: ${s.who}'s room shows the drawn game over`).toHaveAttribute("data-screen", "over", { timeout: 30_000 });
   }
+  for (const s of seats) expect(s.cameraStarts.length, `premise: ${s.who}'s camera started exactly once in the whole of game 1`).toBe(1);
   const drawn = await bridgeRow(fixtureId);
   say(`game 1 drawn: row=${drawn?.status}/${drawn?.needs_reason ?? "-"}, slowest camera start ${slowestStart} ms, settle ${settleMs} ms`);
 
@@ -253,19 +306,11 @@ test("between two games in one room: the camera, and a rematch we did not ask fo
     const screen = await screenOf(s);
     readRematch(`${s.who}'s room shows it`, `${held === rematch || screen !== "over" ? "YES" : "no"} (screen=${screen})`);
   }
-  /** The organiser's "Resync from Lichess": reconcile, asked for this one board. */
-  const resync = async (when: string) => {
-    const before = await bridgeRow(fixtureId);
-    const res = await apiJson<{ read: boolean }>(request, `/api/v1/fixtures/${fixtureId}/external-play/resync`, "POST");
-    expect(res.status, `resync: ${res.error?.code ?? ""}`).toBe(200);
-    const after = await bridgeRow(fixtureId);
-    const same = JSON.stringify(after) === JSON.stringify(before);
-    readRematch(`reconcile ${when} changes the row`, `${same ? "no" : "YES"} (read Lichess=${res.data!.read}, row=${after?.status})`);
-  };
-  await resync("on the drawn game");
 
   // ── the two moments ──────────────────────────────────────────────────────────────────────────────────────────────────────
   const measure = async (moment: string, write: () => Promise<void>) => {
+    // A report still untaken here would hide the next start behind it: the count could not be trusted, so say that instead.
+    for (const s of seats) await expect.poll(() => s.reportTaken, { message: `${s.who}'s last camera report was taken`, timeout: 10_000 }).toBe(true);
     const before = seats.map((s) => s.cameraStarts.length);
     await write();
     for (const s of seats) await readAgain(s);
@@ -275,7 +320,6 @@ test("between two games in one room: the camera, and a rematch we did not ask fo
     }
   };
   await measure("A waiting", () => writeRow(fixtureId, { gameId: null, whiteSide: "away", white: away, black: home }));
-  await resync("while waiting");
   // The second game is the fixture's one other game of these two, colours swapped: what the feature's own create would have made.
   await measure("B playing", () => writeRow(fixtureId, { gameId: rematch, whiteSide: "away", white: away, black: home }));
 
@@ -284,19 +328,28 @@ test("between two games in one room: the camera, and a rematch we did not ask fo
   await homeSeat.page.close();
   await awaySeat.page.close();
   const challengesSent = () => lichess.calls.filter((c) => c.method === "POST" && /^\/api\/challenge\/[^/]+$/.test(c.path)).length;
+  const lookups = () => lichess.calls.filter((c) => c.method === "GET" && c.path === "/api/account/playing").length;
   const lostCreate = async (colours: string, colorOfHome: "W" | "B") => {
     const swapped = colorOfHome === "B";
     await setFoldColour(fixtureId, colorOfHome);
     await writeRow(fixtureId, {
       gameId: null, whiteSide: swapped ? "away" : "home", white: swapped ? away : home, black: swapped ? home : away, sentAt: rematchAt, cameraExcused: true,
     });
-    const before = challengesSent();
+    const before = { sent: challengesSent(), lookups: lookups() };
     const res = await homeSeat.ctx.request.post(`${roomRoute(fixtureId)}?t=${encodeURIComponent(homeSeat.token)}`, { data: {} });
     expect(res.status(), "the seat claim that asks for the game").toBe(200);
+    // The claim's own answer, by its named reasons only: the body also carries the player's camera token.
+    type Claim = { seat: { seated: boolean; reason?: string } | null; create: { created: boolean; reason?: string } | null };
+    const { seat, create } = ((await res.json()) as { data: Claim }).data;
+    const claim =
+      `seat=${seat === null ? "not asked" : seat.seated ? "taken" : seat.reason}, ` +
+      `create=${create === null ? "not asked" : create.created ? "created" : create.reason}`;
+    expect(seat?.seated, `the seat claim with ${colours} was refused: ${claim}`).toBe(true);
+    expect(lookups() - before.lookups, `the create with ${colours} looked at Lichess for the game it may have sent: ${claim}`).toBeGreaterThan(0);
     const row = await bridgeRow(fixtureId);
-    const sent = challengesSent() - before;
+    const sent = challengesSent() - before.sent;
     const got = row?.challenge_id === rematch ? "ADOPTED the rematch" : row?.challenge_id ? "a new game of our own" : `no game (${row?.needs_reason ?? "no reason"})`;
-    readRematch(`a lost create with ${colours}`, `${got} (challenges sent=${sent}, row=${row?.status})`);
+    readRematch(`a lost create with ${colours}`, `${got} (${claim}, challenges sent=${sent}, row=${row?.status})`);
   };
   await lostCreate("game 1's colours", "W");
   await lostCreate("the colours swapped", "B");

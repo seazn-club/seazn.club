@@ -50,10 +50,14 @@
 //        unaccepted challenge leaves both lists ~30 s after creation (listed
 //        at +2 s, gone by +36 s, `offline` at +32 s), yet stays acceptable and
 //        cancellable. Modelled at CHALLENGE_LISTED_MS, inside that bracket.
-//   R    A rematch (`rematch`) is MODELLED, not measured: a new game at once in
-//        play, same players and clock, colours swapped, unrated and standard,
-//        with no challenge from us. Knockout extra games, Task 1 step 5 owes
-//        the reading of a real one's export on lichess.org.
+//   R    A rematch (`rematch`) is MODELLED from lila's source, still not measured
+//        live: modules/round/src/main/Rematcher.scala (master, read 2026-12-22).
+//        `couldRematch` takes a finished or aborted game unless it carries the
+//        `noRematch` rule; `returnGame` starts a new game at once with the same
+//        clock, variant and rated flag and none of the old game's rules, and
+//        `returnPlayer` swaps the colours (`rematchAlternatesColor` decides;
+//        always swapped here). Knockout extra games, Task 1 step 5 owes the
+//        reading of a real one's export on lichess.org.
 //
 // What is NOT measured, and is modelled from lila's source or left plain:
 // illegal moves (refused before any clock or lastMoveAt is touched), aborts
@@ -133,7 +137,8 @@ export interface LichessFixtureServer {
    *  Lichess's clock is not running yet. */
   expireClock(gameId: string): void;
   /** The two players pressed Rematch on lichess.org (R in the header): a new game in play, same players and clock, colours
-   *  swapped, that our server never asked for. Returns its id. Throws unless `gameId` is a finished game. */
+   *  swapped, that our server never asked for. Returns its id. Throws unless `gameId` is a game that is over and was not created
+   *  with the `noRematch` rule. */
   rematch(gameId: string): string;
   /** Serve a recorded export body verbatim for GET /game/export/{id}. */
   serveRawExport(gameId: string, body: unknown): void;
@@ -195,6 +200,8 @@ type Game = {
   challengedAt: number;
   status: string; // created | canceled | started | <terminal>
   winner: Colour | null;
+  /** The create's `rules` (comma-separated on the wire: noAbort, noRematch, ...). Only `noRematch` changes anything here. */
+  rules: string[];
   chess: Chess;
   uci: string[];
   san: string[];
@@ -481,7 +488,7 @@ export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_P
         if (![...tokens.values()].includes(dest)) return send({ error: `fixture: no Lichess account ${dest}` }, 404);
         const g: Game = {
           id: gameId(), white: me, black: dest, limit, increment, createdAt: now, challengedAt: now, status: "created", winner: null,
-          chess: new Chess(), uci: [], san: [], remaining: { white: limit * 1000, black: limit * 1000 },
+          rules: (body.rules ?? "").split(",").filter((r) => r !== ""), chess: new Chess(), uci: [], san: [], remaining: { white: limit * 1000, black: limit * 1000 },
           plyClocksCs: [], lastMoveAt: now, drawOffer: null, lastOfferPly: { white: null, black: null },
         };
         games.set(g.id, g);
@@ -650,10 +657,11 @@ export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_P
       if (!over || ["created", "started", "canceled"].includes(over.status)) {
         throw new Error(`rematch: ${id} is not a finished game`);
       }
+      if (over.rules.includes("noRematch")) throw new Error(`rematch: ${id} was created with noRematch`);
       const now = Date.now();
       const g: Game = {
         id: gameId(), white: over.black, black: over.white, limit: over.limit, increment: over.increment,
-        createdAt: now, challengedAt: now, status: "started", winner: null,
+        createdAt: now, challengedAt: now, status: "started", winner: null, rules: [],
         chess: new Chess(), uci: [], san: [], remaining: { white: over.limit * 1000, black: over.limit * 1000 },
         plyClocksCs: [], lastMoveAt: now, drawOffer: null, lastOfferPly: { white: null, black: null },
       };

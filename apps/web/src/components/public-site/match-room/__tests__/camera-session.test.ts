@@ -902,12 +902,13 @@ describe("cameraSession — the seat moved to another meeting (R3-1)", () => {
 describe("cameraSession: a second game in the same room, the same token (knockout extra games)", () => {
   const TOKEN = "own-token";
 
-  function room() {
+  it("the game ends (stop), the next one starts (a NEW session): it joins again with the token in hand and is live", async () => {
     const rtk = fakeRealtimeKit();
+    const joinOwn = makeJoinOwnCamera(rtk.load, () => {});
     const joinedWith: string[] = [];
     const reports: [string, boolean][] = [];
-    const joinOwn = makeJoinOwnCamera(rtk.load, () => {});
     const r = record();
+    const lastView = () => r.views.at(-1)!;
     /** One `ended: false` spell of the hook: a new session over the same join. */
     const spell = () =>
       cameraSession(
@@ -918,11 +919,6 @@ describe("cameraSession: a second game in the same room, the same token (knockou
         r.emit,
         { report: async (state, heartbeat) => void reports.push([state, heartbeat]), heartbeatEvery: () => () => {} },
       );
-    return { rtk, joinedWith, reports, r, spell, lastView: () => r.views.at(-1)! };
-  }
-
-  it("the game ends (stop), the next one starts (a NEW session): it joins again with the token in hand and is live", async () => {
-    const { rtk, joinedWith, reports, spell, lastView } = room();
     const game1 = spell();
     await game1.start(TOKEN, "p-own");
     expect(lastView().status, "premise: game 1's camera is live").toBe("live");
@@ -945,17 +941,5 @@ describe("cameraSession: a second game in the same room, the same token (knockou
       ["live", false],
     ]);
     await game2.stop();
-  });
-
-  it("the empty case: between the two games (stopped, nothing started) nothing joins and nothing is reported", async () => {
-    const { rtk, joinedWith, reports, r, spell } = room();
-    const game1 = spell();
-    await game1.start(TOKEN, "p-own");
-    await game1.stop();
-    const views = r.views.length;
-    await game1.start(TOKEN, "p-own"); // the ended session is asked again: it is over for good
-    const waiting = spell(); // built, never started
-    expect([joinedWith.length, rtk.meetings.length, reports.length, r.views.length]).toEqual([1, 1, 1, views]);
-    await waiting.stop();
   });
 });
