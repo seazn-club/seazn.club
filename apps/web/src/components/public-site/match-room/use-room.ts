@@ -51,7 +51,7 @@ export function linePollDelayMs(pollMs: unknown): number {
 }
 
 /** Spec §6.1 (1): a board whose check-in batch has not opened re-reads AT its `opensAt`, plus a jitter of up to this much,
- *  so ten boards' players do not reach the door in the same instant. */
+ *  so one batch's players do not reach the door in the same instant. */
 export const BATCH_REREAD_JITTER_MS = 2_000;
 
 /** How long until the batch-wait re-read: the time to `opensAt` on the SERVER's clock (the client's wall clock plus the

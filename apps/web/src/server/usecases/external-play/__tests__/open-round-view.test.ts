@@ -464,11 +464,11 @@ describe.skipIf(!HAS_DB)("listOpenRounds — timed batches", () => {
     expect(a.batches.every((x) => x.opensAt === null && x.closesAt === null), "nothing is scheduled before the press").toBe(true);
   });
 
-  it("100 boards at the gap: the stagger is 9 x gap long (ten batches)", async () => {
+  it("ten full batches of boards: the stagger is 9 x gap long (ten batches)", async () => {
     const r = await seedOnlineChessRoundWithRankedBoard({ roundNo: 1, cameraPolicy: "required" }, 10 * S - 1);
     const v = roundOf(await view(r, T0), 1);
     expect(v.pairings.length, "two real boards; the rest are abandoned rows that still count in the rank").toBe(2);
-    expect(v.batches.length, "a hundred rows = ten batches of ten").toBe(10);
+    expect(v.batches.length, "ten batches of rows").toBe(10);
     expect(v.staggerSpanMinutes).toBe(Math.ceil((9 * GAP) / MIN));
     expect(v.batches[9]!.offsetMs).toBe(9 * GAP);
   });

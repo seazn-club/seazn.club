@@ -36,7 +36,7 @@ on:
         type: string
         default: "100"
       scenario:
-        description: "Burst scenario (B, B-honest, B-paced with opened_ago_s 0, B-slow-5, B-slow-10)"
+        description: "Burst scenario (B, B-honest, B-paced: always opened_ago_s 0, B-slow-5, B-slow-10)"
         required: false
         type: choice
         options: [B, B-honest, B-paced, B-slow-5, B-slow-10]
@@ -211,7 +211,8 @@ jobs:
           set +e
           case "$SCENARIO" in
             B)         LAG_MIN=0; LAG_MAX=0 ;;
-            B-honest|B-paced) LAG_MIN=1; LAG_MAX=3 ;;
+            B-honest)  LAG_MIN=1; LAG_MAX=3 ;;
+            B-paced)   LAG_MIN=1; LAG_MAX=3; OPENED_AGO_S=0 ;; # its groups open at their real pace, whatever the input says
             B-slow-5)  LAG_MIN=5; LAG_MAX=5 ;;
             B-slow-10) LAG_MIN=10; LAG_MAX=10 ;;
             *) echo "::error::unknown scenario"; exit 2 ;;
@@ -397,7 +398,8 @@ jobs:
           set +e
           case "$SCENARIO" in
             B)         LAG_MIN=0; LAG_MAX=0 ;;
-            B-honest|B-paced) LAG_MIN=1; LAG_MAX=3 ;;
+            B-honest)  LAG_MIN=1; LAG_MAX=3 ;;
+            B-paced)   LAG_MIN=1; LAG_MAX=3; OPENED_AGO_S=0 ;; # its groups open at their real pace, whatever the input says
             B-slow-5)  LAG_MIN=5; LAG_MAX=5 ;;
             B-slow-10) LAG_MIN=10; LAG_MAX=10 ;;
             *) echo "::error::unknown scenario"; exit 2 ;;

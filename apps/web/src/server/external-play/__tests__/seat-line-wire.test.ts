@@ -25,7 +25,7 @@ const base = { position: 1, pool: 0, need: L, now: ROUND, anchor: ANCHOR, left: 
 
 describe("closesAt is the board's cap, and `left` is carried verbatim", () => {
   it("batch 0 and a later batch: the cap is that batch's own start + the deadline + the line's grace (the stagger moves it)", () => {
-    const later = boardAnchor(ROUND, 3 * CHECKIN_BATCH_SIZE, true); // rank 30: batch 3
+    const later = boardAnchor(ROUND, 3 * CHECKIN_BATCH_SIZE, true); // batch 3
     const want0 = ROUND.getTime() + DEADLINE_AFTER_MS + LINE_DEADLINE_GRACE_MS;
     const want3 = ROUND.getTime() + 3 * CHECKIN_BATCH_GAP_MS + DEADLINE_AFTER_MS + LINE_DEADLINE_GRACE_MS;
     expect(lineWire({ ...base }).closesAt).toBe(new Date(want0).toISOString());

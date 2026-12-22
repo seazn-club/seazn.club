@@ -85,7 +85,7 @@
  * themselves (20 boards a batch, one gap apart), so every board waits for its batch exactly as the card tells the player.
  *
  * Every leg is one invocation of the command above with these variables added (LOAD_REPORT and LOAD_SERVER_LOG as in the knobs; LOAD_SWEEP_EVERY_S=300 on
- * all of them). The scenario name is a LABEL and a bar selector: `B`, `B-honest` and every name starting `B-slow` are the burst runs (the
+ * all of them). The scenario name is a LABEL and a bar selector: `B`, `B-honest`, `B-paced` and every name starting `B-slow` are the burst runs (the
  * cost bars of spec §5.6.8 apply); the other names are only labels. Which further bars a burst run owes is by the SHAPE of its run
  * (line-load.ts barsOf, pinned in line-load.test.ts): the ORDER bars (admission pairs >= 1, 0 unexcused inversions, positions looked at >= 1,
  * 0 unexcused rises) belong to the legs where the line forms with two or more stays waiting - `B-honest` and `B-slow-*` - because zero
@@ -114,8 +114,9 @@
  *   B-end       LOAD_SCENARIO=B-end LOAD_BOARDS=30 LOAD_ARRIVAL_SPREAD_S=60 LOAD_OPENED_AGO_S=500 LOAD_STAGGERED=0 LOAD_ARRIVE_AT_DEADLINE=1
  *               LOAD_STRICT=0 LOAD_CAMERA_LAG_MIN_S=0 LOAD_CAMERA_LAG_MAX_S=0 (60 players in the last 60 s before the deadline; RECORDED)
  *   B-end slow  as B-end with LOAD_SCENARIO=B-end-slow-10 LOAD_CAMERA_LAG_MIN_S=10 LOAD_CAMERA_LAG_MAX_S=10 (the spec's walkover count)
+ *   B-paced     as B-honest with LOAD_SCENARIO=B-paced LOAD_OPENED_AGO_S=0: the groups open at their real pace, so no line forms to order
  *   regress     LOAD_SCENARIO=regress LOAD_BOARDS=20 LOAD_OPENED_AGO_S=0 (one batch of 20: the line must stay inert - 0 rows with
- *               queued_at or admitted_at; the run is the old 20-board load A with the batches in front of it)
+ *               queued_at or admitted_at; the run is the old 20-board load A)
  *   mixed       LOAD_SCENARIO=mixed LOAD_BOARDS=30 LOAD_POLICY_MIX=required:10,optional:10,off:10 LOAD_ARRIVAL_SPREAD_S=60 LOAD_OPENED_AGO_S=0
  *               (no off or optional player has a held or admitted row)
  *
