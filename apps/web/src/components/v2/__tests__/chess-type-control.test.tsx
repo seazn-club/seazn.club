@@ -12,9 +12,10 @@ import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hoo
 import { DivisionBuilder } from "@/components/v2/division-builder";
 import { divisionChrome, type DivisionChromeProps } from "@/components/v2/division-chrome";
 import { MatchRuleFields } from "@/components/v2/rules/match-format-editor";
+import { TiebreaksEditor } from "@/components/v2/rules/tiebreaks-editor";
 import { sportOptionsFrom } from "@/lib/sport-options";
 import uiEn from "@/dictionaries/en/ui.json";
-import { builderStrip, byTestId as builderById, currentStep, next, pickChess, pressCreate, setName, stepError } from "./_division-builder-driver";
+import { builderStrip, byTestId as builderById, currentStep, next, pickChess, pickTemplate, pressCreate, setName, stepError } from "./_division-builder-driver";
 import { DivisionRulesStrip, expandRules, stripPropsOf } from "./_rules-strip";
 
 const { apiV1Mock } = vi.hoisted(() => ({ apiV1Mock: vi.fn() }));
@@ -33,7 +34,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => ({
 
 const UI = uiEn as Record<string, string>;
 type Cfg = Record<string, unknown>;
-type Body = { variant_key?: string; config: Cfg };
+type Body = { variant_key?: string; config: Cfg; tiebreakers?: string[] };
 
 const ONLINE: [control: string, type: string, clock: Cfg][] = [
   ["3+0", "blitz", { base: 180, increment: 0 }],
@@ -50,6 +51,8 @@ const TYPES = ["classical", "rapid", "blitz"];
 const chessModule = builtinModules.find((m) => m.key === "boardgame")!;
 const PRESETS = chessModule.variants as Record<string, Cfg>;
 const VARIANTS = ["blitz", "classical", "rapid"].map((key) => ({ key, name: key, system: true, config: PRESETS[key]! }));
+/** An organisation's own preset that says nothing about the clock family. */
+const NO_FAMILY = { key: "club-night", name: "Club night", system: false, config: {} as Cfg };
 
 /** A saved division's Match rules, on the variants the page hands it. */
 const strip = (variantKey: string, config: Cfg, over: { variants?: typeof VARIANTS; lockedFields?: Parameters<typeof stripPropsOf>[0]["lockedFields"] } = {}) =>
@@ -100,14 +103,21 @@ describe("a saved online division: the time control sets the type", () => {
     expect(byId(h, "division-settings-variant")).toBeUndefined();
   });
 
+  it("a division on an own preset that declares no family stays on it; the family still follows the clock", async () => {
+    const h = strip("club-night", { variant: "blitz", onlinePlay: "lichess", clock: { base: 180, increment: 2 } }, { variants: [...VARIANTS, NO_FAMILY] });
+    pick(h, "division-time-control", "10+5");
+    const body = await save(h);
+    expect([body.variant_key, body.config.variant, body.config.clock]).toEqual(["club-night", "rapid", { base: 600, increment: 5 }]);
+  });
+
   it("changing the control keeps every other rule the organiser set", async () => {
     const rungs = ["blitz", "armageddon"];
-    const points = { w: 3, d: 1, l: 0 };
-    const h = strip("rapid", { variant: "rapid", onlinePlay: "lichess", clock: { base: 600, increment: 5 }, tiebreakRungs: rungs, points });
+    const scoring = { win: 3, draw: 1, loss: 0 };
+    const h = strip("rapid", { variant: "rapid", onlinePlay: "lichess", clock: { base: 600, increment: 5 }, tiebreakRungs: rungs, scoring });
     pick(h, "division-time-control", "3+2");
     const body = await save(h);
     expect(body.variant_key).toBe("blitz");
-    expect([body.config.tiebreakRungs, body.config.points]).toEqual([rungs, points]);
+    expect([body.config.tiebreakRungs, body.config.scoring]).toEqual([rungs, scoring]);
   });
 });
 
@@ -142,6 +152,17 @@ describe("a saved over-the-board division: Type of chess sets the variant and th
     pick(h, "division-settings-variant", "club-night");
     const body = await save(h);
     expect([body.variant_key, body.config.variant, body.config.clock]).toEqual(["club-night", "rapid", { base: 300 }]);
+  });
+
+  it("an own preset that declares no family keeps the Clock family box, and what is picked there is saved", async () => {
+    const h = strip("club-night", { variant: "classical" }, { variants: [...VARIANTS, NO_FAMILY] });
+    const { omit, onChange, values } = propsOf(h.tree().find((e) => e.type === MatchRuleFields)!) as {
+      omit?: readonly string[]; onChange: (v: Record<string, string>) => void; values: Record<string, string>;
+    };
+    expect(omit ?? []).toEqual([]);
+    onChange({ ...values, variant: "rapid" });
+    const body = await save(h);
+    expect([body.variant_key, body.config.variant]).toEqual(["club-night", "rapid"]);
   });
 
   it("once matches started, the select is closed and says which stage locks it", () => {
@@ -205,6 +226,8 @@ describe("the division builder", () => {
     setName(h, "Open");
     pickChess(h, mode);
     next(h);
+    // A Swiss: a table, so Points and Tie-breaks are drawn, and Online Chess plays it.
+    pickTemplate(h, "swiss");
     next(h);
     expect(currentStep(h)).toBe("rules");
     return h;
@@ -256,12 +279,30 @@ describe("the division builder", () => {
     expect(checked).toBe(3);
   });
 
+  // Chess keeps its points in `scoring`, which the Points panel has no boxes for, so the order is the one table rule the builder can lose.
+  it("a tie-break order set first is still sent after the type changes, online and over the board", async () => {
+    const sportOrder = chessModule.defaultTiebreakers("swiss", chessModule.configSchema.parse(PRESETS.blitz)) as string[];
+    const order = [sportOrder[0]!, sportOrder.at(-1)!];
+    let checked = 0;
+    for (const [mode, control, value] of [["over_the_board", "division-settings-variant", "rapid"], ["online", "division-time-control", "10+5"]] as const) {
+      const h = onRules(mode);
+      const s = rules(h);
+      (propsOf(byId(s, "division-rules-toggle-tiebreaks")!).onClick as () => void)();
+      (propsOf(s.tree().find((e) => e.type === TiebreaksEditor)!).onChange as (v: string[]) => void)(order);
+      pick(rules(h), control, value);
+      const body = await create(h);
+      expect([body.variant_key, body.tiebreakers], mode).toEqual(["rapid", order]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
   it("the review names an online division's type once, by its time control", () => {
     const h = onRules("online");
     pick(rules(h), "division-time-control", "15+10");
     next(h);
     const row = textOf(h.tree().find((e) => propsOf(e)["data-review-row"] === "rules")!);
     expect(row).toContain(`15+10 · ${UI["variant.boardgame.rapid"]}`);
-    expect(row).not.toContain(UI["variant.boardgame.blitz"]);
+    expect(row.split("Rapid").length - 1, `"Rapid" once in: ${row}`).toBe(1);
   });
 });

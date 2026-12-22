@@ -618,7 +618,7 @@ export function DivisionBuilder({
   function selectVariant(key: string) {
     setPickedVariant(key);
     // "Type of chess" writes the clock family with the variant, and no clock time. The three types differ in nothing else, so moving
-    // between them keeps the points and the tie-break order; a preset of the organisation's own still brings its rules.
+    // between them keeps the tie-break order; a preset of the organisation's own still brings its rules.
     if (isChessSport(sportKey)) setRuleValues((v) => valuesWithChessType(v, chessTypeOf(key, sport?.variants.find((x) => x.key === key)?.config)));
     if (!(isChessSport(sportKey) && isChessType(variantKey) && isChessType(key))) {
       setPointsValues(null);

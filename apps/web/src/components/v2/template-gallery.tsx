@@ -48,6 +48,7 @@ import { isAnyDivision, resolveTemplate, stageShapes } from "@/server/templates/
 import type { SportOption } from "@/components/v2/division-builder";
 import { CATCH_ALL_SPORT } from "@/lib/division-builder/model";
 import { sportLabel } from "@/lib/scoring-vocab";
+import { isChessSport } from "@/lib/chess-individual-only-rule";
 import { variantOptionLabel } from "@/lib/variant-label-keys";
 import {
   choosableSports, initialChoice, pickCount, pickKind, pickSport, pickVariantKey, templateRequestBody, toChoice, type ChoiceState,
@@ -304,7 +305,7 @@ function TemplateChoiceFields({
         </select>
       </label>
       <label className="block min-w-0">
-        <span className="label">{msg("divset.variant")}</span>
+        <span className="label">{msg(isChessSport(choice.sportKey) ? "divset.chessType.label" : "divset.variant")}</span>
         <select
           value={choice.variantKey}
           onChange={(e) => onChange(pickVariantKey(choice, e.target.value))}

@@ -262,9 +262,6 @@ describe.skipIf(!HAS_DB)("Match Day C2: what the builder's Division rules step s
   });
 });
 
-// Fix round 1, M6: the builder's order is edited against one variant and one structure, and either can change after it. Asked
-// of the builder through its real handlers (the strip's variant select and order editor on the Division rules step, a format
-// card's radio, Create), the POST captured; no DB.
 // Chess stores its type twice (`variant_key` and the clock family in the config) and one control writes both (2026-12-22). Here what the
 // strip sends goes through the real route schema and use case, and the strip then opens on what was stored. single-sport: chess alone.
 describe.skipIf(!HAS_DB)("chess: the control on the strip and the stored division agree on the type", () => {
@@ -321,6 +318,9 @@ describe.skipIf(!HAS_DB)("chess: the control on the strip and the stored divisio
   });
 });
 
+// Fix round 1, M6: the builder's order is edited against one variant and one structure, and either can change after it. Asked
+// of the builder through its real handlers (the strip's variant select and order editor on the Division rules step, a format
+// card's radio, Create), the POST captured; no DB.
 describe("Match Day C2: the builder's tie-break order follows the variant and the structure it is sent with", () => {
   const football = () => {
     const m = mod("football");

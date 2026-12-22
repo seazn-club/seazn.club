@@ -34,8 +34,8 @@ export function valuesWithChessType(values: Record<string, string>, type: string
 /**
  * The variant and rule values a chess save writes, type and family the same word. Asked at SAVE, never on open: a division stored with
  * the two apart shows what is stored until then.
- *  - Online the time control names the type. The variant moves only when it is not already of that type, so an organisation's preset
- *    whose family agrees stays. A clock Lichess does not play names none: everything stays as it is.
+ *  - Online the time control names the type. The variant moves only when it is another type, so an organisation's preset stays while
+ *    its family agrees or when it declares none. A clock Lichess does not play names none: everything stays as it is.
  *  - Over the board the variant names it: that is the word players see today.
  */
 export function chessTypeInStep(input: {
@@ -49,7 +49,7 @@ export function chessTypeInStep(input: {
   const own = chessTypeOf(variantKey, presetOf(variantKey));
   const type = online ? timeControlRuleValues(selectedTimeControlKey(ruleValues, savedConfig))?.variant : own;
   if (type === undefined) return { variantKey, ruleValues };
-  return { variantKey: own === type ? variantKey : type, ruleValues: valuesWithChessType(ruleValues, type) };
+  return { variantKey: own === undefined || own === type ? variantKey : type, ruleValues: valuesWithChessType(ruleValues, type) };
 }
 
 /** `after` (the values once a type or preset was picked) with the clock the organiser typed put back. A clock that is only what the

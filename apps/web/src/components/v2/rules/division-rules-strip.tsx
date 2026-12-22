@@ -279,7 +279,9 @@ export function DivisionRulesStrip({
   // "Type of chess". Each writes the variant AND the clock family, so a started stage that plays either one locks it.
   const variantOffered = savedVariantKey !== null && variants.length > 0;
   const chessType = isChessSport(sportKey) && !lichessClock && variantOffered;
-  const variantLock = lockLineFor("variant_key", locks, chessType ? CHESS_TYPE_FIELD_KEYS : []);
+  // The clock family the select writes. Empty for an organisation's preset that declares none: its Clock family box stays in the grid.
+  const typeFields = chessType && chessTypeOf(variantKey, presetOf(variantKey)) !== undefined ? CHESS_TYPE_FIELD_KEYS : [];
+  const variantLock = lockLineFor("variant_key", locks, typeFields);
   const pointsLock = lockLineFor("points", locks);
   const clockLock = lockLineFor("clock", locks, ["variant", "variant_key"]);
   const hint = savedVariantKey === null ? undefined : variantHint(sportKey, variantKey, locale);
@@ -306,7 +308,7 @@ export function DivisionRulesStrip({
   const pkg: OnlinePackageFacts | undefined = draft ? draft.onlinePackage : onlinePackage;
   const stored = draft ? null : (onlinePackage?.stored ?? null);
   const sizeShown = online && pkg !== undefined;
-  const omitted = lichessClock ? LICHESS_CLOCK_FIELD_KEYS : chessType ? CHESS_TYPE_FIELD_KEYS : undefined;
+  const omitted = lichessClock ? LICHESS_CLOCK_FIELD_KEYS : typeFields.length > 0 ? typeFields : undefined;
   const formatControls: (RefusedField | undefined)[] = [
     ...(sizeShown && stored?.frozen !== true ? [undefined] : []),
     ...(variantShown ? [variantLock] : []),
@@ -357,7 +359,7 @@ export function DivisionRulesStrip({
 
   // A refusal keeps what is STORED, so the control it locks shows that again, not what was typed.
   const restoreRefused = (refused: readonly RefusedField[]) => {
-    if (lockLineFor("variant_key", refused, chessType ? CHESS_TYPE_FIELD_KEYS : []) !== undefined) setVariantKey(savedVariantKey ?? "");
+    if (lockLineFor("variant_key", refused, typeFields) !== undefined) setVariantKey(savedVariantKey ?? "");
     if (lockLineFor("points", refused) !== undefined) setPointsValues(hydrateDivisionPoints(sportKey, points));
     const stored = hydrateRuleValues(sportKey, divisionConfig);
     const covered = rulesFor(sportKey).filter((f) => lockLineFor(f.key, refused, f.edits) !== undefined);
@@ -496,7 +498,7 @@ export function DivisionRulesStrip({
       lichessClock
         ? { labelKey: "divset.timeControl.label", keys: ["variant_key", ...LICHESS_CLOCK_CONFIG_KEYS] }
         : chessType
-          ? { labelKey: "divset.chessType.label", keys: ["variant_key", ...CHESS_TYPE_FIELD_KEYS] }
+          ? { labelKey: "divset.chessType.label", keys: ["variant_key", ...typeFields] }
           : undefined,
     );
   const refusedItems = (lines: readonly RefusedLine[]) => (

@@ -49,6 +49,12 @@ describe("super-groups sheet (X-BD-3)", () => {
     }
   });
 
+  it("names chess's variant select as the division rules do: Type of chess; another sport's stays Variant", () => {
+    const only = (key: string) => sheet(SUPER, SPORTS.filter((s) => s.key === key));
+    expect(only("boardgame")).toContain('<span class="label">Type of chess</span><select data-testid="template-choice-variant"');
+    expect(only("football")).toContain('<span class="label">Variant</span><select data-testid="template-choice-variant"');
+  });
+
   it("offers every sport of the registry, and every offered field size with what it builds", () => {
     const html = sheet();
     let sports = 0;
