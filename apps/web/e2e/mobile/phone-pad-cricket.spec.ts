@@ -508,6 +508,161 @@ test.describe("on a phone", () => {
     expect(checks).toBe(13 * sizes.length);
   });
 
+  test("Change, beside the bowler: before a ball it is a new pick, after one it is an entry with its reason", async ({ browser, request }) => {
+    test.setTimeout(budget(14));
+    // The smallest phone of the seven is too short for the button; its width is still checked, on a taller screen.
+    const size = { width: viewport().width, height: Math.max(viewport().height, MEDIUM_SHORT.height) };
+    const match = await seedMatch(request, `Phone change ${TAG}-${projectTag()}`);
+    const [f, g, h] = match.away as [string, string, string];
+    await post(request, match.fixtureId, "core.start", {});
+    const rows = () => ledger(request, match.fixtureId);
+    const page = await courtside(browser, request, match.fixtureId, size);
+    await answerOpeners(page, match.home[0]!, match.home[1]!);
+    await answerBowler(page, f);
+    await phoneGuardGone(page);
+    const stay = keysThatStay(page);
+    await stay.look("with a bowler picked");
+
+    const change = (name: string) => board(page).getByRole("button", { name: `Change bowler, ${name}`, exact: true });
+    /** Every part of its 44px meets the button, and his name beside it still meets the one that opens Players. */
+    const expectOnTop = async (name: string) => {
+      const met = await change(name).evaluate((button) => {
+        const { left, right, top, bottom } = button.getBoundingClientRect();
+        const at = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button");
+        const corners = [left + 1, (left + right) / 2, right - 1].flatMap((x) => [top + 1, (top + bottom) / 2, bottom - 1].map((y) => at(x, y) === button));
+        const beside = button.previousElementSibling!.getBoundingClientRect();
+        return { small: right - left < 44 || bottom - top < 44, corners, name: at((beside.left + beside.right) / 2, (beside.top + beside.bottom) / 2)?.getAttribute("data-role") };
+      });
+      expect(met).toEqual({ small: false, corners: Array(9).fill(true), name: "phone-open-players" });
+    };
+
+    // Nobody has bowled: the pad's own question again, which can be left without an answer.
+    await expectOnTop(AWAY[0]!);
+    await change(AWAY[0]!).tap();
+    await expect(phoneSheet(page)).toHaveAttribute("aria-label", "Innings 1: who bowls first?");
+    await expect(phonePerson(page, f), "who it is now is marked").toHaveAttribute("aria-current", "true");
+    await stay.look("under the question");
+    await phoneGuardGone(page);
+    await phoneSheet(page).locator('[data-role="phone-question-close"]').tap();
+    await expect(phoneSheet(page)).toHaveCount(0);
+    await expect(change(AWAY[0]!)).toBeVisible();
+    await phoneGuardGone(page);
+    await change(AWAY[0]!).tap();
+    await phonePerson(page, g).tap();
+    await expect(phoneSheet(page)).toHaveCount(0);
+    await expect(change(AWAY[1]!)).toBeVisible();
+    await stay.look("with another bowler picked");
+    expect((await rows()).map(({ type }) => type), "a pick is not an entry").toEqual(["core.start"]);
+    await phoneKey(page, "run1").tap();
+    await expect.poll(async () => (await rows()).length, { timeout: LANDS_MS }).toBe(2);
+    expect((await rows())[1]).toMatchObject({ type: "cricket.ball", payload: { over: 0, ballInOver: 1, bowler: g } });
+    await stay.look("after a ball");
+
+    // One ball bowled: who completes the over, and why. One entry at the end of it.
+    await expectOnTop(AWAY[1]!);
+    await change(AWAY[1]!).tap();
+    await expect(phoneSheet(page)).toHaveAttribute("aria-label", "Change bowler");
+    await phonePerson(page, h).tap();
+    expect(await rows(), "nothing is sent until the last answer").toHaveLength(2);
+    await phoneOption(page, "incapacitated").tap();
+    await expect.poll(async () => (await rows()).length, { timeout: LANDS_MS }).toBe(3);
+    expect((await rows())[2]).toMatchObject({ type: "cricket.bowler.change", payload: { bowler: h, reason: "incapacitated" } });
+    await expect(change(AWAY[2]!)).toBeVisible();
+    await phoneGuardGone(page);
+    await stay.look("after the change");
+    await phoneKey(page, "run0").tap();
+    await expect.poll(async () => (await rows()).length, { timeout: LANDS_MS }).toBe(4);
+    expect((await rows())[3]).toMatchObject({ type: "cricket.ball", payload: { over: 0, ballInOver: 2, bowler: h } });
+
+    await board(page).getByText(AWAY[2]!, { exact: true }).tap({ force: true });
+    await expect(phonePad(page).locator('[data-role="phone-players"]'), "a tap on his name is still Players").toBeVisible();
+    await stay.look("under Players");
+    stay.verdict(`${size.width}x${size.height} change`);
+  });
+
+  test("the match detail: all of it on a tall screen, a part less at each step down, and never a scroll or a cut word", async ({ browser, request }) => {
+    test.setTimeout(budget(40));
+    const LONG = 43;
+    const long = (start: string) => `${start} `.padEnd(LONG, "Featherstonehaugh-Konstantinopoulos-Marr");
+    const names = { home: [long("Alexandria"), "Anita Desai", "Meera Nair", "Kavya Iyer"], away: [long("Dominiquea"), "Hannah Boyd", "Ella Marsh"] };
+    const match = await seedMatch(request, `Phone detail ${TAG}-${projectTag()}`, names);
+    const [a, b, c] = match.home as [string, string, string];
+    const [f, g] = match.away as [string, string];
+    const bowl = (over: number, ballInOver: number, [striker, nonStriker]: [string, string], bowler: string, rest: object) => post(request, match.fixtureId, "cricket.ball", { over, ballInOver, striker, nonStriker, bowler, ...rest });
+    // The first over costs 13: 4, a wide with a run on it, a dot, 1, two byes, out, 4. The second has a single so far.
+    await post(request, match.fixtureId, "core.start", {});
+    await bowl(0, 1, [a, b], f, { runs: { bat: 4 }, boundary: 4 });
+    await bowl(0, 2, [a, b], f, { runs: { bat: 0, extras: { kind: "wide", runs: 2 } } });
+    await bowl(0, 2, [b, a], f, { runs: { bat: 0 } });
+    await bowl(0, 3, [b, a], f, { runs: { bat: 1 } });
+    await bowl(0, 4, [a, b], f, { runs: { bat: 0, extras: { kind: "bye", runs: 2 } } });
+    await bowl(0, 5, [a, b], f, { runs: { bat: 0 }, wicket: { kind: "bowled", out: a, bowlerCredited: true, incoming: c } });
+    await bowl(0, 6, [c, b], f, { runs: { bat: 4 }, boundary: 4 });
+    await bowl(1, 1, [b, c], g, { runs: { bat: 1 } });
+
+    const width = viewport().width;
+    const page = await courtside(browser, request, match.fixtureId, { width, height: 844 });
+    const part = (role: string) => board(page).locator(`[data-role="${role}"]`);
+    await expect(part("phone-previous").locator("p > span")).toHaveText([`Over 1, ${names.away[0]}`, "13 runs"], { timeout: 30_000 });
+    await expect(part("phone-ball-before")).toHaveText(["4", "wd2", "·", "1", "b2", "W", "4"]);
+    await expect(part("phone-ball")).toHaveText(["1"]);
+    await expect(part("phone-fact")).toHaveText(["Partnership5 (2)", `Last wicket${names.home[0]}9/1`, "Extras4"]);
+
+    const look = () =>
+      board(page).evaluate((el) => {
+        const box = el.parentElement!.getBoundingClientRect();
+        const keys = document.querySelector('[data-role="phone-keys"]')!.getBoundingClientRect();
+        const parts = ["phone-person-action", "phone-previous", "phone-facts"].flatMap((role) => [...el.querySelectorAll<HTMLElement>(`[data-role="${role}"]`)]);
+        // Names may be cut short, with an ellipsis. No label and no figure may.
+        const whole = [...el.querySelectorAll<HTMLElement>('[data-role="phone-person-action"] > span, [data-role="phone-previous"] p > span:last-child, [data-role="phone-fact"] dt, [data-role="phone-fact"] dd > span:last-child, li > span:last-child')];
+        const seen = {
+          shown: parts.map((it) => it.dataset.role!.replace("phone-", "")),
+          scrolls: el.parentElement!.scrollHeight - el.parentElement!.clientHeight,
+          outside: parts.filter((it) => { const r = it.getBoundingClientRect(); return r.bottom > box.bottom + 0.5 || r.left < 12 - 0.5 || r.right > window.innerWidth - 12 + 0.5; }).map((it) => it.dataset.role),
+          cut: whole.filter((it) => it.scrollWidth > it.clientWidth + 1 || it.getBoundingClientRect().right > it.parentElement!.getBoundingClientRect().right + 0.5).map((it) => it.textContent),
+          keysUnderTheEdge: Math.max(0, Math.round(keys.bottom - window.innerHeight)),
+        };
+        return { seen, texts: whole.length };
+      });
+    const [CHANGE, PREVIOUS, FACTS] = ["person-action", "previous", "facts"];
+    const LADDER: [height: number, shown: string[]][] = [
+      [932, [CHANGE!, PREVIOUS!, FACTS!]],
+      [844, [CHANGE!, PREVIOUS!, FACTS!]],
+      [821, [CHANGE!, PREVIOUS!, FACTS!]],
+      [820, [CHANGE!, PREVIOUS!]],
+      [759, [CHANGE!, PREVIOUS!]],
+      [758, [CHANGE!]],
+      [740, [CHANGE!]],
+      [739, [CHANGE!]],
+      [664, [CHANGE!]],
+      [655, [CHANGE!]],
+      [654, []],
+      [568, []],
+    ];
+    let looked = 0;
+    for (const [height, shown] of LADDER) {
+      await page.setViewportSize({ width, height });
+      // Polled: the pad measures the new screen just after the page has it.
+      await expect.poll(async () => (await look()).seen, { message: `${width}x${height}` }).toEqual({ shown, scrolls: 0, outside: [], cut: [], keysUnderTheEdge: 0 });
+      await expectNoScroll(page, `${width}x${height}`);
+      await expect(part("phone-ball"), `${height}: this over stays`).toHaveCount(1);
+      looked += (await look()).texts;
+    }
+
+    // The longest words the four languages have for it.
+    await page.setViewportSize({ width, height: 844 });
+    for (const [locale, word] of [["es", "Cambiar"], ["fr", "Changer"], ["nl", "Wisselen"]] as const) {
+      await page.context().addCookies([{ name: "seazn_locale", value: locale, url: page.url() }]);
+      await page.reload({ waitUntil: "load" });
+      await expect(part("phone-person-action"), locale).toHaveText(word, { timeout: 30_000 });
+      const { seen, texts } = await look();
+      expect(seen, `${locale} at ${width}`).toEqual({ shown: [CHANGE, PREVIOUS, FACTS], scrolls: 0, outside: [], cut: [], keysUnderTheEdge: 0 });
+      looked += texts;
+    }
+    console.log(`[phone-pad ${projectTag()}] match detail at ${LADDER.length} heights and in 3 more languages, ${looked} texts whole`);
+    expect(looked).toBeGreaterThan(100);
+  });
+
   test("a super over with a wicket: the batter named to walk in is the one who faces, though another was next", async ({ browser, request }) => {
     test.setTimeout(budget(14));
     const match = await seedMatch(request, `Phone super ${TAG}-${projectTag()}`);
