@@ -216,6 +216,17 @@ describe("OpenRoundConfirmBody — what will happen, stated before it happens", 
     });
   });
 
+  it("every window sentence says a knockout final or third-place match nobody comes to waits for the organiser (the sweep's own exception)", () => {
+    const deadline = new Date(Date.parse(OPENED) + DEADLINE_AFTER_MS).toISOString();
+    const rounds = [
+      ROUND(),
+      ROUND({ staggered: true, batches: [1, 2].map((n) => ({ fromBoard: n, toBoard: n, offsetMs: (n - 1) * 60_000, opensAt: null, closesAt: null })), staggerSpanMinutes: 1 }),
+      ROUND({ state: "open", openedAt: OPENED, deadlineAt: deadline, press: "reinvite", pairings: [P(1, { owedSeats: 1, invitedAt: OPENED })] }),
+    ];
+    const said = rounds.filter((r) => body(r).includes("it is scored 0-0, except in a knockout final or third-place match, which waits for your decision."));
+    expect(said.length, "plain, staggered and reinvite").toBe(3);
+  });
+
   it("an untimed round states no scheduled time", () => {
     expect(body(ROUND({ scheduledAt: null }))).not.toContain(esc(en["runsheet.round.confirmScheduled"]!.split("(")[0]!));
   });

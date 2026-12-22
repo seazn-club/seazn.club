@@ -110,16 +110,16 @@ describe("the counts line (§5.3): '... · 6 boards playing'", () => {
     expect(headerCountParts(dict, "en", "court", courts, [], [])).toEqual(["2 courts", "1 playing", "1 free"]);
   });
 
-  it("boards checking in, starting or live join the courts' counts (held and decided do not): '3 boards playing'", () => {
-    expect(headerCountParts(dict, "en", "court", courts, [], [three])).toEqual(["2 courts", "1 playing", "1 free", "3 boards playing"]);
+  it("boards starting or live join the courts' counts (checking in, held and decided do not): '2 boards playing'", () => {
+    expect(headerCountParts(dict, "en", "court", courts, [], [three])).toEqual(["2 courts", "1 playing", "1 free", "2 boards playing"]);
     const six = round("s:4", "playing", arbiterRound([live(), live(), live(), live(), live(), live()]));
     expect(headerCountParts(dict, "en", "court", courts, [], [six])).toEqual(["2 courts", "1 playing", "1 free", "6 boards playing"]);
     expect(headerCountParts(dict, "en", "court", courts, [], [round("s:5", "playing", arbiterRound([live()]))])[3]).toBe("1 board playing");
   });
 
   it("with no court the line is the boards' part alone, after the no-court count when there is one", () => {
-    expect(headerCountParts(dict, "en", "court", [], [], [three])).toEqual(["3 boards playing"]);
-    expect(headerCountParts(dict, "en", "court", [], [{ sport_key: "badminton" }], [three])).toEqual(["1 match with no court", "3 boards playing"]);
+    expect(headerCountParts(dict, "en", "court", [], [], [three])).toEqual(["2 boards playing"]);
+    expect(headerCountParts(dict, "en", "court", [], [{ sport_key: "badminton" }], [three])).toEqual(["1 match with no court", "2 boards playing"]);
   });
 
   it("a round nobody has opened lists '0 boards playing' on a day with no court - not '0 courts'; with courts it adds nothing", () => {

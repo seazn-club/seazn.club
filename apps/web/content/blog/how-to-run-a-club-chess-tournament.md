@@ -52,7 +52,7 @@ Plan each round around both clocks plus time to change over. At 15 minutes with 
 
 1. Create your organisation, then a competition with a name and an end date.
 2. Add a division and choose chess as the sport. Pick your format.
-3. Choose **Classical**, **Rapid** or **Blitz**. A new chess division starts on **Blitz**.
+3. Under **Type of chess**, choose **Classical**, **Rapid** or **Blitz**. A new chess division starts on **Blitz**.
 4. Add players on the **Entrants** tab, one by one or with **Import CSV**. You can also let them [register themselves](/help/registration/registering-for-a-competition).
 5. Press **Draw round 1**. It makes the matches and pairs the first round.
 6. Press **Start division**. It appears once the matches exist.

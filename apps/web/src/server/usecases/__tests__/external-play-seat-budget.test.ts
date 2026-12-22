@@ -1,7 +1,7 @@
 // T17B fix 2, D21 (review I2) — the seat gate inside RealtimeKit's budget.
 //
-// The vendor allows 3,500 REST calls per five minutes for the WHOLE account (RealtimeKit's own documented limit) and refuses every
-// call, for every club, for five minutes past it. A claim for a starting camera costs the vendor four calls (a token refresh, the live session, its
+// The vendor allows 3,500 reads and, counted apart, 1,200 writes per five minutes (video/budget.ts), and past a limit refuses those
+// calls, for every club, for five minutes. A claim for a starting camera costs the vendor four calls (a token refresh, the live session, its
 // participants, the peer report), and the room used to make one every second. Two guards, both driven here through the
 // REAL seat and the REAL adapter against the e2e RealtimeKit fixture server (e2e/realtimekit-fixture-server.ts), counting
 // the calls the FIXTURE saw — never the seat's own idea of what it asked:
@@ -31,7 +31,7 @@ import {
 import { CAMERA_EVIDENCE_DEADLINE_MS } from "@/components/public-site/match-room/room-snapshot";
 import { seatPlayer, type PreflightDeps, type SeatResult } from "../external-play/preflight";
 import { RealtimeKitDeferred, addParticipant, ensureMeeting, peerReportCamera, refreshParticipantToken, seatCameraEvidence } from "@/server/external-play/video/realtimekit";
-import { RTK_BUDGET_BURST, RTK_BUDGET_WINDOW_MS, RTK_CALLS_PER_WINDOW, RTK_VENDOR_LIMIT_PER_WINDOW, takeRealtimeKitCall } from "@/server/external-play/video/budget";
+import { RTK_BUDGET_BURST, RTK_BUDGET_WINDOW_MS, RTK_CALLS_PER_WINDOW, RTK_VENDOR_LIMIT_PER_WINDOW, takeRealtimeKitCall, writeBudgetKey } from "@/server/external-play/video/budget";
 import { cameraEvidenceDelayMs, CAMERA_EVIDENCE_MAX_POLLS } from "@/components/public-site/match-room/room-snapshot";
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
@@ -631,8 +631,8 @@ describe.skipIf(!DB)("thirty boards check in: the vendor's account limit is neve
         }
       }
     } finally {
-      /* the DB bucket row is the test's own key */
-      await sql`delete from realtimekit_call_budget where key = ${key}`;
+      /* the DB bucket rows are the test's own key's */
+      await sql`delete from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
     }
     // The busiest closed five minutes the vendor saw, from the requests the bucket let through (it is the vendor's meter).
     let worst = 0;

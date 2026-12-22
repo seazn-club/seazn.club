@@ -89,7 +89,9 @@ describe("Variant row: the label is above, the select is content-sized", () => {
       expect(tag, `${m.key}: the Variant select is drawn`).toBeDefined();
       expectContentSized(tag!, `${m.key} variant select`);
       // The label's text is the span above the select, inside the same <label>: one source order, label first.
-      expect(h, `${m.key}: the label sits above its select`).toContain(`<label class="block"><span class="label">${UI["divset.variant"]}</span><select`);
+      // Chess's select is named for what it sets: its type (2026-12-22).
+      const label = UI[m.key === "boardgame" ? "divset.chessType.label" : "divset.variant"];
+      expect(h, `${m.key}: the label sits above its select`).toContain(`<label class="block"><span class="label">${label}</span><select`);
       checked++;
     }
     expect(checked, "sports with variants swept").toBeGreaterThan(0);
@@ -208,6 +210,7 @@ describe("Points and Tie-breaks panels", () => {
 });
 
 describe("What the variant plays: one line under the Variant select", () => {
+  // Chess's three types are the exception (2026-12-22): the line would only repeat the type's own word, and "Type of chess" has its hint.
   it("every declared variant of every sport: the line is the public describer's words for a division saved on that variant, or absent when it has none", () => {
     let swept = 0;
     let said = 0;
@@ -215,7 +218,7 @@ describe("What the variant plays: one line under the Variant select", () => {
       for (const v of variantsOf(m)) {
         const saved = cfgOf(m, v.key) as Record<string, unknown>;
         const h = strip(m, { variantKey: v.key, divisionConfig: saved });
-        const clauses = describeMatchRules(m.key, m, saved) ?? [];
+        const clauses = m.key === "boardgame" ? [] : (describeMatchRules(m.key, m, saved) ?? []);
         const at = h.indexOf('data-testid="division-variant-meaning"');
         if (clauses.length === 0) {
           expect(at, `${m.key}/${v.key}: nothing to say, so no line`).toBe(-1);

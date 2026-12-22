@@ -37,6 +37,7 @@ import {
   lineCompletingLevel,
   lineRecheckCost,
   lineReservation,
+  lineStayWrites,
   type StayMint,
 } from "@/server/external-play/seat-line";
 import { LINE_POLL_MS, LINE_POLL_MIN_MS } from "@/components/public-site/match-room/room-snapshot";
@@ -93,6 +94,8 @@ type Stay = {
   name: string;
   reads: number;
   realized: number;
+  /** How many of them were writes: every request that is not a GET. */
+  writes: number;
   verdict: string;
   seated: boolean;
   verdictAt: Date;
@@ -153,6 +156,7 @@ async function driveStay(w: World, b: Board, c: Case, o: Drive = {}): Promise<St
         name: c.name,
         reads: k,
         realized: w.rtk.http.length - before,
+        writes: w.rtk.http.slice(before).filter((h) => !h.startsWith("GET ")).length,
         verdict: got.seat?.seated ? "seated" : String(got.seat?.reason),
         seated: got.seat?.seated === true,
         verdictAt: at,
@@ -470,6 +474,10 @@ describe.skipIf(!DB)("a whole stay costs what the reservation says (test 14 (c))
       expect(s.reads, `${r.name}: the late verdict - SIX reads, the longest schedule a stay runs`).toBe(CAMERA_EVIDENCE_MAX_POLLS + 1);
       expect(s.first, `${r.name}: the first claim's requests are what its kind meets`).toEqual(r.first);
       expect(s.realized, `${r.name}: the stay's realized calls`).toBe(r.realized);
+      // The vendor counts a request that is not a GET against its smaller limit: what the gate asks of the write bucket is what was sent.
+      const writes = { all: 3, room: 2, none: 2 }[r.kind];
+      expect(s.writes, `${r.name}: the stay's realized writes`).toBe(writes + (r.prepare === stale ? 4 : 0));
+      expect(lineStayWrites(r.kind), `${r.name}: the code's count agrees with the hand count`).toBe(writes);
       expect(s.stamp[0], `${r.name}: the gate stamped the price the stay was priced at`).toBe(r.price);
       expect(s.stamp[1], `${r.name}: and the re-verify's cost (one read with the flag, three without)`).toBe(r.proof ? LINE_READ_CALLS : LINE_FALLBACK_READ_CALLS);
       expect(lineReservation(r.kind, r.proof ? LINE_READ_CALLS : LINE_FALLBACK_READ_CALLS), `${r.name}: the code's price agrees with the hand count`).toBe(r.price);

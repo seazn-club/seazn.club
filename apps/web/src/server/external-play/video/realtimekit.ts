@@ -39,7 +39,7 @@ import { sql } from "@/lib/db";
 import { liveMintClaimSince } from "@/server/external-play/window";
 import { log } from "@/server/logger";
 import { LINE_END_ROOM_CALLS } from "@/server/external-play/seat-line";
-import { budgetKey, takeRealtimeKitCall, type CallBudget } from "./budget";
+import { budgetKey, takeRealtimeKitCall, takeRealtimeKitWrite, type CallBudget } from "./budget";
 
 export const REALTIMEKIT_TIMEOUT_MS = 10_000;
 
@@ -61,15 +61,20 @@ export class RealtimeKitError extends Error {
  *  not now"; a caller that can wait (the seat, the sweep) tells it apart with `instanceof`, because reading it as an
  *  outage would tell a player their video is down, and reading it as "no camera" would flag a camera that is fine. */
 export class RealtimeKitDeferred extends RealtimeKitError {
-  constructor(message: string) {
+  /** `bucket`: which of the two refused (budget.ts) - every call's, or the writes' own. For the log line a caller leaves. */
+  constructor(
+    message: string,
+    readonly bucket: "calls" | "writes" = "calls",
+  ) {
     super(429, "deferred", message);
     this.name = "RealtimeKitDeferred";
   }
 }
 
-/** `budget` — who spends a token for each request. Default: the platform's database bucket for the real `fetch` to
- *  Cloudflare's own API (the path that counts against the vendor's limit), and none otherwise (cfEnvelope says why).
- *  A test passes its own to drive a refusal without a database. */
+/** `budget` — who spends a token for each request, read or write, once each. Default: the platform's database bucket for the
+ *  real `fetch` to Cloudflare's own API (the path that counts against the vendor's limits), and none otherwise (cfEnvelope
+ *  says why). A test passes its own to drive a refusal without a database, and a job wraps it to cap its own requests. It never
+ *  stands in for the WRITE bucket: cfEnvelope spends that itself, on every metered base, whatever `budget` is. */
 export type RealtimeKitDeps = { fetch?: typeof fetch; baseUrl?: string; budget?: CallBudget };
 
 type Config = {
@@ -111,7 +116,7 @@ export function baseUrlOf(deps: RealtimeKitDeps): string {
   return (deps.baseUrl ?? (process.env.REALTIMEKIT_BASE_URL || CF_BASE)).replace(/\/$/, "");
 }
 
-/** The bucket this process's requests spend from (budget.ts): the vendor host and the account, which is what `cfEnvelope`
+/** The all-calls bucket this process's requests spend from (budget.ts): the vendor host and the account, which is what `cfEnvelope`
  *  hands the spender for every request. The check-in line (seat-line.ts) orders claims PER BUCKET, so it asks the same
  *  question the adapter answers - `null` when RealtimeKit is not configured, where there is no vendor to spend on. */
 export function currentBudgetKey(): string | null {
@@ -191,7 +196,8 @@ async function cf(
  *  proxy in front of the real account (the case the warning below is about) and for the load test, which has to see the
  *  budget act on the fixture host to measure what a deferral costs a player. Exactly "1"; the bucket is keyed by the base and
  *  account, so it can never spend the real account's. Exported so a job that caps its own calls (`cappedBudget`) composes
- *  with exactly what the adapter would have spent: `cappedBudget(cap, deps.budget ?? platformSpend(deps))`. */
+ *  with exactly what the adapter would have spent: `cappedBudget(cap, deps.budget ?? platformSpend(deps))`. This is the
+ *  all-calls bucket; the write bucket is spent on the same bases, by cfEnvelope, and is no part of the composition. */
 export function platformSpend(deps: RealtimeKitDeps): CallBudget | null {
   const meterAnyBase = process.env.REALTIMEKIT_METER_ANY_BASE === "1";
   const metered = deps.fetch === undefined && (baseUrlOf(deps) === CF_BASE || meterAnyBase);
@@ -241,7 +247,7 @@ function originOf(base: string): string {
 }
 /** Once per process, in production only: RealtimeKit calls are going to a base URL that is not Cloudflare's, so the call
  *  budget (budget.ts) is NOT spending for them. Right for a fixture; wrong for a proxy in front of the real API, whose
- *  traffic would count against the account's limit unmetered. The warning names the base's ORIGIN and nothing else (no
+ *  traffic would count against the vendor's limits unmetered. The warning names the base's ORIGIN and nothing else (no
  *  token, no userinfo, no path). */
 function warnUnmetered(base: string): void {
   if (warnedUnmetered || process.env.NODE_ENV !== "production") return;
@@ -263,14 +269,23 @@ async function cfEnvelope(
   const base = baseUrlOf(deps);
   const url = `${base}/accounts/${cfg.accountId}/realtime/kit/${cfg.appId}${path}`;
   const doFetch = deps.fetch ?? fetch;
-  // D21: ONE token per request, taken BEFORE it is made (never after - a refused request must not reach the vendor, whose
-  // limit is the account's and blocks every call for five minutes once passed). What spends is the caller's own `budget`,
-  // else the platform's (`platformSpend`: which bases it meters, and why).
+  // D21: ONE token per request, taken BEFORE it is made (never after - a refused request must not reach the vendor, which
+  // blocks every club's requests for five minutes once its limit is passed). What spends is the caller's own `budget`, else
+  // the platform's (`platformSpend`: which bases it meters, and why).
   const platform = platformSpend(deps);
   if (platform === null && deps.budget === undefined && deps.fetch === undefined) warnUnmetered(base);
   const spend = deps.budget ?? platform;
-  if (spend && !(await spend(budgetKey(base, cfg.accountId)))) {
+  const key = budgetKey(base, cfg.accountId);
+  if (spend && !(await spend(key))) {
     throw new RealtimeKitDeferred(`RealtimeKit ${init.method} ${path} deferred: the platform's call budget is spent`);
+  }
+  // A WRITE (anything but a GET) is counted by the vendor against a second, smaller limit, so it needs a token from the write
+  // bucket too (budget.ts). Spent HERE and not through `budget`: a job that wraps `budget` to cap its requests (the pre-mint,
+  // the sweep) then counts a write once, as one request, and cannot forget the write bucket. Asked second, so a request the
+  // job's own cap refuses takes nothing from it. A write refused here has already taken its all-calls token, which is not given
+  // back: one token of 525, refilled in a seventh of a second, and the safe direction.
+  if (init.method !== "GET" && platform !== null && !(await takeRealtimeKitWrite(key))) {
+    throw new RealtimeKitDeferred(`RealtimeKit ${init.method} ${path} deferred: the platform's write budget is spent`, "writes");
   }
   let res: Response;
   try {

@@ -178,8 +178,8 @@ describe("an online division: the clock is a picker of the supported controls", 
     const island = mount({ variant: "classical" });
     expect(picker(island), "no picker over the board").toBeUndefined();
     const free = freeFieldLabels(island);
-    expect(free, "anti-vacuity: the grid renders its fields").toHaveLength(5);
-    expect(free).toEqual(expect.arrayContaining([TIME_LABEL, INCREMENT_LABEL, DELAY_LABEL, FAMILY_LABEL, RUNGS_LABEL]));
+    // The family is not among them: "Type of chess" above the grid writes it (2026-12-22).
+    expect([...free].sort()).toEqual([TIME_LABEL, INCREMENT_LABEL, DELAY_LABEL, RUNGS_LABEL].sort());
   });
 
   it("another sport never gets the picker, even with a stray onlinePlay in its config; its rule fields are untouched", () => {
@@ -216,7 +216,7 @@ describe("choosing a control saves the matching clock, in the shape the free inp
     expect(checked).toBe(SHIP1_TIME_CONTROLS.length);
   });
 
-  it("the saved clock and family are IDENTICAL to what an over-the-board division's free inputs write for the same clock", async () => {
+  it("the saved clock and family are IDENTICAL to what an over-the-board division's free inputs and Type of chess write for the same clock", async () => {
     const tc = SHIP1_TIME_CONTROLS.find((t) => t.key === "10+5")!;
     // Via the picker.
     const viaPicker = mount({ variant: "classical", onlinePlay: "lichess" });
@@ -227,7 +227,8 @@ describe("choosing a control saves the matching clock, in the shape the free inp
     const viaFields = mount({ variant: "classical" });
     const grid = viaFields.tree().find((n) => n.type === MatchRuleFields)!;
     const gridProps = grid.props as Parameters<typeof MatchRuleFields>[0];
-    gridProps.onChange({ ...gridProps.values, variant: "rapid", clockBaseMinutes: "10", clockIncrementSeconds: "5" });
+    gridProps.onChange({ ...gridProps.values, clockBaseMinutes: "10", clockIncrementSeconds: "5" });
+    (propsOf(byTestId(viaFields, "division-settings-variant")[0]!).onChange as (e: { target: { value: string } }) => void)({ target: { value: "rapid" } });
     const fieldConfig = await save(viaFields);
     expect(fieldConfig.clock, "premise: the free inputs wrote a clock").toEqual({ base: 600, increment: 5 });
     expect(pickerConfig).toEqual({ ...fieldConfig, onlinePlay: "lichess" });
@@ -312,6 +313,8 @@ describe("copy: the new strings exist in all four locales", () => {
     "divset.timeControl.choose",
     "divset.timeControl.help",
     "divset.timeControl.unsupported",
+    "divset.chessType.label",
+    "divset.chessType.help",
   ] as const;
   const LOCALES = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl } as Record<string, Record<string, string>>;
   it("each key is a non-empty string in en/es/fr/nl, and each locale words it differently from English", () => {

@@ -71,12 +71,26 @@ export interface RefusedLine {
  * a refusal of the visible one - one line, not "other settings".
  *
  * `pointsBox`: this division edits its standings points in the form (the `points` key is then that group, not "other").
+ *
+ * `merged`: a control that writes several of these keys at once (chess's type, or its online time control). They are its one line.
  */
-export function refusedLines(fields: readonly RuleField[], refused: readonly RefusedField[], m: Msg, pointsBox: boolean): RefusedLine[] {
+export function refusedLines(
+  fields: readonly RuleField[],
+  refused: readonly RefusedField[],
+  m: Msg,
+  pointsBox: boolean,
+  merged?: { labelKey: MessageKey; keys: readonly string[] },
+): RefusedLine[] {
   const lines: RefusedLine[] = [];
   const listed = new Set<string>();
   let other: RefusedLine | undefined;
+  let mergedListed = false;
   for (const r of refused) {
+    if (merged?.keys.includes(r.field) === true) {
+      if (!mergedListed) lines.push({ id: r.field, label: m(merged.labelKey), lock: r });
+      mergedListed = true;
+      continue;
+    }
     if (r.field === "variant_key") {
       lines.push({ id: r.field, label: m("divset.variant"), lock: r });
       continue;

@@ -265,6 +265,9 @@ const REST = [
   // Shared places and final places (PR #1431): a finished stage's table reads the real places, and the pinned and tie words.
   // Begins with "s", so it belongs here rather than in C_GLOBBED; this gate reddened on it in the PR's CI (listed=96 vs 95).
   "src/server/public-site/__tests__/standings-final-places.test.ts",
+  // Online chess round status (#293): the public page's status line while a round, a stage or a challenge is still to come. Begins
+  // with "h", so it belongs here rather than in C_GLOBBED.
+  "src/server/public-site/__tests__/hub-stage-to-come-db.test.ts",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 

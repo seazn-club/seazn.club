@@ -91,7 +91,7 @@ export function timedBatches(round: OpenRoundView): (OpenRoundBatch & { opensAt:
 /** The seats of the boards the round column lists, by fixture id (`ArbiterBoard.seats`): the waiting list's own source. */
 export type BoardSeats = ReadonlyMap<string, ArbiterBoard["seats"]>;
 
-/** One pairing's seats in the words the waiting list uses (Task 16 D2): "White: Here · Black: Not delivered". `seatWords` is the one
+/** One pairing's seats in the words the waiting list uses (Task 16 D2): "White: Checked in · Black: Not delivered". `seatWords` is the one
  *  helper both read, so the two can never word a seat two ways. Null when the board has no seat to read, or neither seat has a word
  *  to give: the caller then keeps the stamp line (`inviteState`), which is all it knows. */
 function seatsLine(p: OpenRoundPairing, seats: BoardSeats | undefined, msg: Msg) {

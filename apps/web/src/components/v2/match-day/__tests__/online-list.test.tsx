@@ -404,7 +404,7 @@ describe("clicks (the harness drives what static markup cannot): a row opens ITS
     const openBoard = vi.fn();
     const b = { ...live(), stage_id: "stage-1", round_no: 3 } as MatchDayBoardRow;
     const roundRow = walk(RoundRow({ round: checkinRound("stage-1:3"), selected: false, dict, locale: "en", nowMs: NOW, onOpen: openRound }));
-    const boardRow = walk(BoardRow({ board: b, selected: false, dict, locale: "en", onOpen: openBoard }));
+    const boardRow = walk(BoardRow({ board: b, selected: false, dict, locale: "en", nowMs: NOW, onOpen: openBoard }));
     const press = (tree: ReturnType<typeof walk>, testid: string) => (propsOf(tree.find((e) => propsOf(e)["data-testid"] === testid)!).onClick as () => void)();
     press(roundRow, "md-round-row");
     expect(openRound).toHaveBeenCalledTimes(1);
@@ -442,7 +442,7 @@ describe("the words as data (online-copy.ts)", () => {
   const rowOf = (b: ReturnType<typeof board>): MatchDayBoardRow => ({ ...b, stage_id: "s", round_no: 1 });
 
   it("a board's word, state by state, with a hold's and a cancelled board's reports on a second line (ruling MD-R28: the desk's word) (one/other plural)", () => {
-    const word = (b: ReturnType<typeof board>) => boardWord(dict, "en", boardRowWord(rowOf(b)));
+    const word = (b: ReturnType<typeof board>) => boardWord(dict, "en", boardRowWord(rowOf(b), NOW));
     expect(word(board())).toEqual({ text: "Checking in", sub: null, tone: "wait" });
     expect(word(withState({ kind: "starting" }))).toEqual({ text: "Starting", sub: null, tone: "wait" });
     expect(word(live(12))).toEqual({ text: "Live · move 12", sub: null, tone: "live" });
@@ -483,12 +483,12 @@ describe("the words as data (online-copy.ts)", () => {
     expect(presenceText(dict, null)).toBeNull();
   });
 
-  it("boardsPlaying counts boards checking in, starting or live - not held, decided or cancelled - over the rounds it is given", () => {
+  it("boardsPlaying counts boards starting or live - not checking in, held, decided or cancelled - over the rounds it is given", () => {
     expect(boardsPlaying([])).toBe(0);
     expect(boardsPlaying([pairedRound("s:1")])).toBe(0);
     const mixed = round("s:3", "playing", arbiterRound([board(), withState({ kind: "starting" }), live(), held(1), done(), withState({ kind: "cancelled" })]));
-    expect(boardsPlaying([mixed])).toBe(3);
-    expect(boardsPlaying([mixed, mixed])).toBe(6);
+    expect(boardsPlaying([mixed])).toBe(2);
+    expect(boardsPlaying([mixed, mixed])).toBe(4);
     // A board of an earlier round, even a live one, is the sub-group's and never "playing" here.
     expect(boardsPlaying([round("s:3", "playing", arbiterRound([done()]), { needs_decision: [earlier(2, { state: { kind: "live", moveNo: 3 } })] })])).toBe(0);
     expect(plural(dict, "matchDay.header.boards", 6, "en")).toBe("6 boards playing");

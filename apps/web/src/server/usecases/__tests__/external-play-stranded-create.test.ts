@@ -19,7 +19,7 @@ vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
 import { __resetCreationQueue } from "@/server/external-play/creation-queue";
-import { budgetKey } from "@/server/external-play/video/budget";
+import { budgetKey, writeBudgetKey } from "@/server/external-play/video/budget";
 import {
   REALTIMEKIT_FIXTURE_ENV,
   startRealtimeKitFixtureServer,
@@ -42,6 +42,7 @@ import { claimRoomSeat } from "../external-play/room";
 import { seatPlayer, SEAT_RECHECK_TRUST_MS, type SeatResult } from "../external-play/preflight";
 import { STRANDED_CREATE_AFTER_MS, __retryCandidates, sweepExternalPlay } from "../external-play/sweep";
 import { stampFixtureCheckIn } from "../me";
+import { setWrites } from "./_external-play-line";
 import { NO_PRUNE, seedOnlineChessFixture } from "./_external-play-seed";
 
 const DB = !!process.env.DATABASE_URL;
@@ -60,8 +61,8 @@ const bucketKey = () => budgetKey(fx.url, REALTIMEKIT_FIXTURE_ENV.CLOUDFLARE_ACC
 const drain = () => sql`
   insert into realtimekit_call_budget (key, tokens, refilled_at) values (${bucketKey()}, 0, now() + interval '1 hour')
   on conflict (key) do update set tokens = 0, refilled_at = now() + interval '1 hour'`;
-/** The budget back: no row is a bucket nobody has asked about, which is made full. */
-const refill = () => sql`delete from realtimekit_call_budget where key = ${bucketKey()}`;
+/** The budget back, both buckets: no row is a bucket nobody has asked about, which is made full. */
+const refill = () => sql`delete from realtimekit_call_budget where key in ${sql([bucketKey(), writeBudgetKey(bucketKey())])}`;
 const bucketTokens = async () =>
   (await sql<{ tokens: number }[]>`select tokens from realtimekit_call_budget where key = ${bucketKey()}`)[0]?.tokens ?? null;
 
@@ -226,6 +227,30 @@ describe.skipIf(!DB)("a create the budget deferred is never stranded (D21-fix-3,
     expect(away.second.create, "created on an empty budget: nothing to defer").toMatchObject({ created: true });
     expect(await bridge(s.fixtureId)).toMatchObject({ status: "ready" });
     expect(board.createChallengeToUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("the WRITES spent and the calls not: both players, cameras on and their tokens in hand, are seated, checked in, and get their game", async () => {
+    const s = await seed();
+    const pids = new Map<Side, string>();
+    const base = { now: new Date(), publish: async () => {}, mintRealtime: async () => "rt-token" };
+    for (const side of ["home", "away"] as const) {
+      const first = await claimRoomSeat(identity(s, side), s.fixtureId, base);
+      const pid = first.seat && "participant" in first.seat ? (first.seat.participant?.participantId ?? "") : "";
+      expect(pid, `${side}: premise - handed its own token`).toBeTruthy();
+      fx.setLivePublisher(pid, true, { camera: "on" });
+      pids.set(side, pid);
+    }
+    await setWrites(bucketKey(), 0, new Date(Date.now() + 3_600_000)); // none, and none coming
+    const calls = fx.calls.length;
+    const seats = [];
+    for (const side of ["home", "away"] as const) seats.push(await claimRoomSeat(identity(s, side), s.fixtureId, base, { heldParticipantId: pids.get(side)! }));
+    expect(seats.map((x) => x.seat), "seated, and told to keep the token they hold").toEqual(
+      [1, 2].map(() => ({ seated: true, participant: null, cameraRetry: true })),
+    );
+    expect(fx.calls.slice(calls).filter((c) => !c.route.startsWith("GET ")), "no write reached the vendor").toEqual([]);
+    expect(fx.calls.length - calls, "anti-vacuity: the cameras were read").toBeGreaterThan(0);
+    expect(seats[1]!.create, "the second seat completes the board").toMatchObject({ created: true });
+    expect(await bridge(s.fixtureId)).toMatchObject({ status: "ready" });
   });
 
   it("(c) a create deferred at BOTH players writes nothing, holds nothing, and the next call - budget back, a second on - creates the game", async () => {

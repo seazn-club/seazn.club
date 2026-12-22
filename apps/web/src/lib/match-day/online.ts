@@ -153,10 +153,12 @@ export function linkHolds(r: Pick<MatchDayOnlineRound, "round">, nowMs: number |
  *  - `playing`: boards playing of the boards on screen (`playingTally`); also what a round in check-in says while no window has a
  *    deadline to name (every window has run out, or only a later group is still to open), and a round whose every board is the
  *    viewer's own (`total` 0);
+ *  - `checkin_closed`: every window has run out, no board is playing, and the sweep has not turned the absent boards yet;
  *  - `paired`: paired, not opened; `not_started`: the division has not started; `over`: every board decided. */
 export type RoundRowWord =
   | { kind: "closes"; at: string; here: number; seats: number }
   | { kind: "playing"; playing: number; total: number }
+  | { kind: "checkin_closed" }
   | { kind: "paired" }
   | { kind: "not_started" }
   | { kind: "over" };
@@ -166,8 +168,10 @@ export function roundRowWord(r: MatchDayOnlineRound, nowMs: number | null): Roun
   if (phase === "not_started") return { kind: "not_started" };
   if (phase === "before" || r.round === null) return { kind: "paired" };
   const boards = r.round.boards;
+  let closed = false;
   if (phase === "checkin") {
     const clock = checkinClock(boards, nowMs);
+    closed = clock.kind === "closed";
     if (clock.kind === "closes") {
       const tally = checkinTally(boards, nowMs);
       return { kind: "closes", at: clock.at, here: tally.here, seats: tally.seats };
@@ -175,6 +179,7 @@ export function roundRowWord(r: MatchDayOnlineRound, nowMs: number | null): Roun
   }
   if (roundIsOver(r.round, boardsOwedAnInvite(r.view))) return { kind: "over" };
   const tally = playingTally(boards, boardsOwedAnInvite(r.view));
+  if (closed && tally.playing === 0) return { kind: "checkin_closed" };
   return { kind: "playing", playing: tally.playing, total: tally.total };
 }
 
@@ -184,6 +189,7 @@ export function roundRowWord(r: MatchDayOnlineRound, nowMs: number | null): Roun
  *  bridge status alone), so a link hold (`lichess_unlinked`, `lichess_reconnect`) reads as any other. */
 export type BoardRowWord =
   | { kind: "checking_in" }
+  | { kind: "checkin_closed" }
   | { kind: "starting" }
   | { kind: "live"; moveNo: number }
   | { kind: "on_hold"; flags: number }
@@ -191,11 +197,15 @@ export type BoardRowWord =
   | { kind: "no_result" }
   | { kind: "cancelled"; flags: number };
 
-export function boardRowWord(b: MatchDayBoardRow): BoardRowWord {
+/** A board stays `checking_in` until the sweep turns it, minutes after its deadline. Past the deadline the row says check-in is closed.
+ *  With no clock yet the snapshot's word stands, as `checkinClock` reads it. */
+export function boardRowWord(b: MatchDayBoardRow, nowMs: number | null): BoardRowWord {
   const state = b.state;
   switch (state.kind) {
-    case "checking_in":
-      return { kind: "checking_in" };
+    case "checking_in": {
+      const refusal = b.checkin === null ? null : nowMs === null ? b.checkin.refusal : liveExtendRefusal(b.checkin, nowMs);
+      return { kind: refusal === "closed" ? "checkin_closed" : "checking_in" };
+    }
     case "starting":
       return { kind: "starting" };
     case "live":

@@ -33,8 +33,8 @@ export const CLOCK_ZERO_SPACING_MS = 3_000;
 export const CLOCK_ZERO_MAX_SPACING_MS = 30_000;
 
 /** D21-fix-3 (owner decision): an optional camera seated with no tile because the call budget was spent asks for its token
- *  again - 2, 4, 8, 16 s, then every 30 s - until it holds one, the game finishes, or the server says stop. The budget
- *  refills at two calls a second, so the first asks usually land; the cap keeps a long outage to a call every half minute. */
+ *  again - 2, 4, 8, 16 s, then every 30 s - until it holds one, the game finishes, or the server says stop. A
+ *  token is a write, and the write budget refills at three a second (video/budget.ts), so the first asks usually land; the cap keeps a long outage to a call every half minute. */
 export const CAMERA_RETRY_BASE_MS = 2_000;
 export const CAMERA_RETRY_MAX_MS = 30_000;
 /** The wait before the `attempt`-th ask (0-based). */

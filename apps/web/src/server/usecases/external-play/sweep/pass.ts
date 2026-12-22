@@ -295,7 +295,7 @@ export async function each<T extends { fixtureId: string }>(
       if (err instanceof RealtimeKitDeferred || err instanceof LichessRateLimited) {
         pass.report.deferred += rows.length - i;
         log.info(
-          { job, fixtureId: row.fixtureId, remaining: rows.length - i },
+          { job, fixtureId: row.fixtureId, remaining: rows.length - i, ...(err instanceof RealtimeKitDeferred ? { bucket: err.bucket } : {}) },
           err instanceof LichessRateLimited
             ? "external-play sweep: Lichess answered 429; the rest of the job keeps its place"
             : "external-play sweep: RealtimeKit call budget spent; the rest of the job keeps its place",

@@ -14,7 +14,8 @@ type Ctx = { params: Promise<{ id: string }> };
  *  (key-scopes NEVER_KEY_ROUTES). 400 for a missing or unknown side; 409
  *  VIDEO_NOT_IN_USE (camera off), VIDEO_OVERRIDDEN (let play without video),
  *  VIDEO_MEETING_NOT_STARTED (that player has not checked in), VIDEO_MEETING_ENDED;
- *  429 past ARBITER_JOIN_LIMIT; 503 VIDEO_UNAVAILABLE when RealtimeKit is down. */
+ *  429 past ARBITER_JOIN_LIMIT; 503 VIDEO_UNAVAILABLE when RealtimeKit is down,
+ *  VIDEO_BUSY when our own call budget is short (ask again). */
 export async function POST(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;

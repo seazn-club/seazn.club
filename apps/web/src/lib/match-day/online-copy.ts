@@ -106,6 +106,8 @@ export function roundWordLines(dict: Dict, locale: Locale, tz: string, word: Rou
       return word.total === 0
         ? null
         : { main: t(dict, "matchDay.online.word.playing", { playing: word.playing, total: word.total }), sub: null, tone: "live" };
+    case "checkin_closed":
+      return { main: t(dict, "matchDay.online.word.checkinClosed"), sub: null, tone: "wait" };
     case "paired":
       return { main: t(dict, "matchDay.online.word.paired"), sub: null, tone: "quiet" };
     case "not_started":
@@ -132,6 +134,8 @@ export function boardWord(dict: Dict, locale: Locale, word: BoardRowWord): { tex
   switch (word.kind) {
     case "checking_in":
       return { text: t(dict, "matchDay.online.word.checkingIn"), sub: null, tone: "wait" };
+    case "checkin_closed":
+      return { text: t(dict, "matchDay.online.word.checkinClosed"), sub: null, tone: "wait" };
     case "starting":
       return { text: t(dict, "matchDay.online.word.starting"), sub: null, tone: "wait" };
     case "live":
@@ -169,14 +173,14 @@ export function earlierRoundChip(dict: Dict, roundNo: number): MatchDayRound {
   return { code: `R${roundNo}`, label: t(dict, "matchDay.online.roundN", { n: roundNo }), coded: false };
 }
 
-/** The header's "N boards playing": the boards of the rounds on the list that are checking in, starting or live. A held board waits for
+/** The header's "N boards playing": the boards of the rounds on the list that are starting or live. A board still checking in has no game; a held board waits for
  *  the organiser and a decided one is over, so neither counts; a board of an earlier round (the "Needs a decision" group) is never
  *  playing. */
 export function boardsPlaying(rounds: readonly Pick<MatchDayOnlineRound, "round">[]): number {
   let n = 0;
   for (const r of rounds) {
     for (const b of r.round?.boards ?? []) {
-      if (b.state.kind === "checking_in" || b.state.kind === "starting" || b.state.kind === "live") n++;
+      if (b.state.kind === "starting" || b.state.kind === "live") n++;
     }
   }
   return n;

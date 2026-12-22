@@ -3,7 +3,8 @@
  *
  * WHAT IT ANSWERS. When a club opens a round of 30 online boards at once — 60 players checking in, creating games,
  * playing ~20 plies each and resigning — how many calls leave the platform for each vendor in any five minutes
- * (RealtimeKit's limit is 3,500 per account per five minutes; our own ceiling is 2,625, video/budget.ts), how many
+ * (RealtimeKit allows 3,500 reads and, counted apart, 1,200 writes per five minutes; our own ceiling is 2,625 for the two
+ * together, and a write also spends from a bucket of 900 + 3/s, video/budget.ts), how many
  * Lichess challenges are created (500 per ten minutes per IP, coordinator's brief), how long do the room's reads and
  * the players' moves take at p50/p95, how many database connections are open at the peak (prod budget: 60), and how
  * long does a sweep pass take while all of it is going on.
@@ -25,7 +26,7 @@
  * deferral costs a player: the seat answers `camera_starting`, the screen re-asks on its back-off, and past its bounds a
  * player presses Check in again. UNMETERED (LOAD_METERED=0, a server without the flag): nothing is deferred and the run
  * measures DEMAND - the RealtimeKit calls a round would make if the budget were not there - and replays the recorded
- * call times through the bucket (`budgetReplay`) to say how many it would have refused.
+ * call times through the all-calls bucket (`budgetReplay`) to say how many it would have refused (the write bucket is not replayed).
  *
  * RUN IT (never part of the default projects - this file is not a *.spec.ts, and the main config's testMatch does
  * not see it). From apps/web, against a FRESH DB (leftover meetings from an earlier run are swept into this one's
@@ -689,9 +690,10 @@ test("30 boards, 60 players: check in, create, ~20 plies, resign - the vendors' 
       return { skipped: data.skipped === true };
     }
 
-    // The call budget's bucket for the fixture host starts FULL for this run (a leftover from an earlier run is another
-    // run's spending), so the first minute is the burst and the rest is the refill.
-    await monitor`delete from realtimekit_call_budget where key like ${bucketKeyLike}`;
+    // The call budget's buckets for the fixture host (every call's, and the writes' beside it: budget.ts `writeBudgetKey`) start
+    // FULL for this run (a leftover from an earlier run is another run's spending), so the first minute is the burst and the rest
+    // is the refill.
+    await monitor`delete from realtimekit_call_budget where key like ${bucketKeyLike} or key like ${`writes|${bucketKeyLike}`}`;
     const serverLogLinesAtStart = SERVER_LOG && existsSync(SERVER_LOG) ? readFileSync(SERVER_LOG, "utf8").split("\n").length : 0;
 
     // ------------------------------------------------------------------------------------------------ players
@@ -818,9 +820,11 @@ test("30 boards, 60 players: check in, create, ~20 plies, resign - the vendors' 
           p.checkInMs = p.seatedAt - (p.firstClaimAt ?? began);
           if (seat.participant) p.participantId = seat.participant.participantId;
           if (seat.cameraRetry === true) {
-            // D21-fix-3: only an OPTIONAL camera is ever told to ask again; the explicit field, never a null token alone.
-            if (p.policy !== "optional" || seat.participant) failures.push(`${p.info.name}: a ${p.policy} seat carried cameraRetry${seat.participant ? " with a token" : ""}`);
-            else {
+            // D21-fix-3: an OPTIONAL camera is told to ask again; the explicit field, never a null token alone. A REQUIRED one is
+            // seated so only when this browser holds the token (its refresh was deferred): it keeps it, and asks for nothing.
+            const keepsToken = p.policy === "required" && p.participantId !== null;
+            if ((p.policy !== "optional" && !keepsToken) || seat.participant) failures.push(`${p.info.name}: a ${p.policy} seat carried cameraRetry${seat.participant ? " with a token" : ""}`);
+            else if (!keepsToken) {
               p.tokenless = true;
               startTileRetry(p);
             }
@@ -1546,7 +1550,7 @@ test("30 boards, 60 players: check in, create, ~20 plies, resign - the vendors' 
         perPlayerCheckIn: Math.round((perPhase["check-in"].realtimekit / players.length) * 10) / 10,
       },
       perPhase,
-      // What the call budget (burst 525, 7/s) would have pushed back on, had the fixture host been metered. OPEN LOOP:
+      // What the call budget's all-calls bucket (burst 525, 7/s) would have pushed back on, had the fixture host been metered. OPEN LOOP:
       // a refused call is not retried here, in the product it comes back after the back-off, so this is the demand the
       // bucket would have deferred - not a count of what the product deferred. `byPhase` splits it where the demand is.
       budgetReplay: {
@@ -1659,7 +1663,7 @@ test("30 boards, 60 players: check in, create, ~20 plies, resign - the vendors' 
     expect(createsAccepted ?? lichessCreates.length, "one challenge per played board").toBe(PLAYED);
     expect(lichessCreateWin.max, "Lichess creates in any ten minutes, under 500 per IP").toBeLessThan(LOAD_LIMITS.lichessCreatesPer10Min);
     expect(videoWin.windows, "anti-vacuity: RealtimeKit was called").toBeGreaterThan(players.filter((p) => p.policy !== "off").length);
-    // Metered, the bucket is what keeps the calls that LEAVE the platform under the ceiling: this is the budget working.
+    // Metered, the all-calls bucket is what keeps the calls that LEAVE the platform under the ceiling: this is the budget working.
     // Unmetered, the run measures demand and the ceiling is a finding (budgetReplay says what would have been deferred).
     if (METERED) expect(videoWin.max, "RealtimeKit calls made in any five minutes are under OUR ceiling (video/budget.ts)").toBeLessThanOrEqual(LOAD_LIMITS.rtkCeiling);
     expect(videoWin.max).toBeLessThan(LOAD_LIMITS.rtkVendor);

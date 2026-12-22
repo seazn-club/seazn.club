@@ -11,7 +11,7 @@
 //    grid's sixth cell (`division-builder-show-all`). Every knob is left untouched - the builder's defaults ARE
 //    BUILDER_DEFAULT_KNOBS.
 //  - Division rules: the Division rules strip in its draft mode; the Variant select is the strip's
-//    (`<label><span class="label">divset.variant</span><select>`), options `value={v.key}`.
+//    (`<label><span class="label">divset.variant</span><select>`), options `value={v.key}`. Chess's is labelled divset.chessType.label.
 //  - Create: ONE POST /api/v1/competitions/<compId>/divisions, carrying `stages`, writes the division and its format
 //    (P1 group 2) and answers {id, slug}; a schedule-settings PUT (non-fatal); then router.push(routes.division(org, comp,
 //    slug, "fixtures")) - the division's page on its Fixtures tab (the path is the division's; the tab is the query).
@@ -104,7 +104,7 @@ export async function createDivisionUi(c: PageCtx, compSlug: string, compId: str
   const format = await shoot(c, "02-builder-format", basics);
   // On to Division rules, where the sport's own variant list is.
   await page.getByTestId(TESTID.builderNext.id).click({ timeout: t });
-  const variant = field(NAME.variantSelect.text);
+  const variant = field(input.sportKey === "boardgame" ? NAME.chessTypeSelect.text : NAME.variantSelect.text);
   await awaitScreen(() => variant.locator(`option[value="${selectorValue("variant key", input.variantKey)}"]`).waitFor({ state: "attached", timeout: t }), `variant ${input.variantKey} under sport ${input.sportKey}`, t);
   await variant.selectOption({ value: input.variantKey }, { timeout: t });
   const rules = await shoot(c, "02-builder-rules", format);

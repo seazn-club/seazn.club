@@ -1,14 +1,16 @@
 // T17B fix 2, D21 — the platform-wide RealtimeKit call budget (video/budget.ts, V457 `realtimekit_call_budget`).
 //
-// The vendor allows 3,500 REST calls per five minutes for the WHOLE account (RealtimeKit's documented limit; the global
-// 1,200-per-user Cloudflare API limit was measured NOT to bind these calls, 2026-11-21); past it every call, for every
-// club, is refused for five minutes. The bucket is how we stay under it — so what these tests pin is the property the
-// vendor cares about, not the bucket's internals: in ANY five-minute window no more than the ceiling is ever let through,
-// however hard it is hammered, whatever the clock does, however many machines ask at once.
+// The vendor has TWO limits, both measured 2026-12-22: 3,500 reads (GETs) per five minutes, and 1,200 writes (everything
+// else) per five minutes; past the write limit writes are refused for five minutes while reads go on. Two buckets keep us
+// under them: one that every call spends from (75% of the 3,500), and one that writes spend from as well (75% of the
+// 1,200). What the tests of the first pin is the property the vendor cares about, not the bucket's internals: in ANY
+// five-minute window no more than the ceiling is ever let through, however hard it is hammered, whatever the clock does,
+// however many machines ask at once. The second is the same statement on another row, so its own block pins only its size,
+// its rate and that it is another bucket.
 //
-// The vendor's limit is the one literal below, from the vendor's own page; the ceiling is the ruling's 75% OF it, and every
-// other expectation is derived from the constants the code declares or from the bucket's own algebra, never from a number
-// typed beside the assertion. The time axis is the statement's `at` seam, so a twenty-minute hammering runs in seconds.
+// For the first bucket the vendor's limit is the one literal below, from the vendor's own page; the ceiling is the ruling's
+// 75% OF it, and every other expectation is derived from the constants the code declares or from the bucket's own algebra,
+// never from a number typed beside the assertion. The write bucket's numbers are typed by hand from the measurement. The time axis is the statement's `at` seam, so a twenty-minute hammering runs in seconds.
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
@@ -18,9 +20,14 @@ import {
   RTK_BUDGET_WINDOW_MS,
   RTK_CALLS_PER_WINDOW,
   RTK_VENDOR_LIMIT_PER_WINDOW,
+  RTK_VENDOR_WRITE_LIMIT_PER_WINDOW,
+  RTK_WRITE_BUDGET_BURST,
+  RTK_WRITE_BUDGET_REFILL_PER_S,
   budgetKey,
   peekRealtimeKitCall,
   takeRealtimeKitCall,
+  takeRealtimeKitWrite,
+  writeBudgetKey,
 } from "../budget";
 
 const DB = !!process.env.DATABASE_URL;
@@ -31,7 +38,7 @@ const mint = () => `test|${randomUUID()}`;
 const made: string[] = [];
 const fresh = () => {
   const k = mint();
-  made.push(k);
+  made.push(k, writeBudgetKey(k));
   return k;
 };
 afterAll(async () => {
@@ -41,7 +48,7 @@ afterAll(async () => {
 
 describe("the constants (the ruling, not the algebra of the implementation)", () => {
   it("the ceiling is under the vendor's limit, and the bucket's burst and refill add up to exactly the ceiling over a window", () => {
-    expect(RTK_VENDOR_LIMIT_PER_WINDOW, "RealtimeKit's documented REST limit per account per five minutes").toBe(3_500);
+    expect(RTK_VENDOR_LIMIT_PER_WINDOW, "the vendor's limit on reads per five minutes, documented and measured").toBe(3_500);
     expect(RTK_BUDGET_WINDOW_MS).toBe(5 * 60_000);
     expect(RTK_CALLS_PER_WINDOW).toBeLessThan(RTK_VENDOR_LIMIT_PER_WINDOW);
     expect(RTK_CALLS_PER_WINDOW, "the ceiling is 75% of the vendor's limit").toBe(0.75 * RTK_VENDOR_LIMIT_PER_WINDOW);
@@ -49,13 +56,18 @@ describe("the constants (the ruling, not the algebra of the implementation)", ()
     // window's refill. Sizing the capacity at the whole ceiling would pass twice it.
     expect(RTK_BUDGET_BURST + RTK_BUDGET_REFILL_PER_S * (RTK_BUDGET_WINDOW_MS / 1_000)).toBe(RTK_CALLS_PER_WINDOW);
     expect(RTK_BUDGET_BURST).toBeLessThan(RTK_CALLS_PER_WINDOW);
-    // The split, as ruled (review I4, 2026-11-21): writes are unmeasured, so the burst is the small share - 525 of the 2,625, a fifth -
-    // and the rest refills at 7 a second. Typed here from the ruling, never read back from the constants; a retune changes both.
+    // The split, as ruled (review I4, 2026-11-21): the burst is the small share - 525 of the 2,625, a fifth - and the rest refills
+    // at 7 a second. Typed here from the ruling, never read back from the constants; a retune changes both.
     expect([RTK_BUDGET_BURST, RTK_BUDGET_REFILL_PER_S], "525 burst + 7 a second").toEqual([525, 7]);
     expect(RTK_BUDGET_BURST * 5, "the burst is a fifth of the ceiling").toBe(RTK_CALLS_PER_WINDOW);
     // A whole number of tokens a second: the exact-sum assertion above and the hand-counted tables that read the rate
     // (seat-line-wire.test.ts) are then not at the mercy of a non-terminating fraction.
     expect(Number.isInteger(RTK_BUDGET_REFILL_PER_S), "the refill is a whole number of tokens a second").toBe(true);
+  });
+
+  it("the write bucket is 75% of the vendor's write limit on BOTH terms: 1,200 refilled at 4 a second is theirs, 900 at 3 a second is ours", () => {
+    expect(RTK_VENDOR_WRITE_LIMIT_PER_WINDOW, "the vendor's limit on writes per five minutes, measured 2026-12-22").toBe(1_200);
+    expect([RTK_WRITE_BUDGET_BURST, RTK_WRITE_BUDGET_REFILL_PER_S], "900 burst + 3 a second").toEqual([900, 3]);
   });
 
   it("the key names the vendor host AND the account: another fixture vendor, or another account, is another bucket", () => {
@@ -68,6 +80,31 @@ describe("the constants (the ruling, not the algebra of the implementation)", ()
     ]);
     // The trailing slash is the same vendor; the other three differ.
     expect(keys.size).toBe(4);
+  });
+});
+
+// The write bucket (2026-12-22). Every number here is typed by hand from the measurement: 900 at once, 3 a second.
+describe.skipIf(!DB)("the write bucket", () => {
+  const writesAt = async (key: string, ms: number, asks: number) => {
+    let allowed = 0;
+    for (let i = 0; i < asks; i += 1) if (await takeRealtimeKitWrite(key, { at: at(ms) })) allowed += 1;
+    return allowed;
+  };
+
+  it("starts full at 900, refuses the 901st, and refills at 3 a second: 30 more after ten seconds", async () => {
+    const key = fresh();
+    expect(await writesAt(key, 0, 905), "the burst, no more").toBe(900);
+    expect(await writesAt(key, 10_000, 40), "ten seconds later").toBe(30);
+  });
+
+  it("is a bucket of its own beside the all-calls one: draining it leaves that one full, and the other way round", async () => {
+    const drained = fresh();
+    expect(await writesAt(drained, 0, 901)).toBe(900);
+    expect(await peekRealtimeKitCall(drained, { at: at(0) }), "the all-calls bucket never moved").toBe(525);
+    const other = fresh();
+    for (let i = 0; i < 525; i += 1) await takeRealtimeKitCall(other, { at: at(0) });
+    expect(await takeRealtimeKitCall(other, { at: at(0) }), "premise: the all-calls bucket is empty").toBe(false);
+    expect(await writesAt(other, 0, 901), "the write bucket is still full").toBe(900);
   });
 });
 

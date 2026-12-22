@@ -141,8 +141,8 @@ export type RoomDeps = {
 /** A seat answer as the CLIENT receives it: the caller's own participant
  *  token (to join the meeting and publish their camera) and nothing else. */
 export type SeatWire =
-  // `cameraRetry`: an OPTIONAL camera's token was held back by the platform's call budget - ask for it again at
-  // POST …/room/camera (D21-fix-3). Present on that seat and no other: a tokenless seat without it is final.
+  // `cameraRetry`: the token was held back by the platform's call budget. An OPTIONAL camera asks for it again at
+  // POST …/room/camera (D21-fix-3); a REQUIRED one is seated so only when its browser holds the token, and keeps it. Present on that seat and no other: a tokenless seat without it is final.
   | { seated: true; participant: ParticipantToken | null; cameraRetry?: true }
   | { seated: false; reason: SeatRefusal; participant: ParticipantToken | null }
   // Spec §5.7.3: the call budget is holding the claim in the check-in line. No token (the room keeps the one it holds).

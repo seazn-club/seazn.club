@@ -234,7 +234,6 @@ export function CreatingCard({ busyIn, t }: { busyIn: string | null; t: RoomT })
   );
 }
 
-/** 6 · Check-in closed. */
 /** T17B fix 2 (D10): the organiser closed this board before any game (a No result, then voided). No game will be
  *  set up here; a replay — a Swiss re-pair — opens it here again, and the room keeps reading so it picks that up. */
 export function BoardClosedCard({ fixtureHref, t }: { fixtureHref: string; t: RoomT }) {
@@ -254,7 +253,10 @@ export function BoardClosedCard({ fixtureHref, t }: { fixtureHref: string; t: Ro
   );
 }
 
-export function ClosedCard({ closedAt, fixtureHref, t }: { closedAt: string | null; fixtureHref: string; t: RoomT }) {
+/** 6 · Check-in closed. Shown on a board with no game whose check-in ran out, and on one held for the organiser, which can come
+ *  BEFORE the deadline (a create that failed, a player with no Lichess link). So the body names no time and nobody who decides:
+ *  most boards are settled by the no-show sweep, the held ones by the organiser, and either way this room shows it next. */
+export function ClosedCard({ fixtureHref, t }: { fixtureHref: string; t: RoomT }) {
   return (
     <StateCard
       testId="room-state-closed"
@@ -266,7 +268,7 @@ export function ClosedCard({ closedAt, fixtureHref, t }: { closedAt: string | nu
         </Link>
       }
     >
-      {closedAt !== null ? <Body>{t("externalPlay.room.state.closed.body", { time: closedAt })}</Body> : null}
+      <Body>{t("externalPlay.room.state.closed.body")}</Body>
     </StateCard>
   );
 }

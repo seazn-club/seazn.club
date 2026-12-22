@@ -294,6 +294,8 @@ export interface LandingStatusInput {
   matches: readonly { bucket: MatchBucket; scheduledAt: string | null; tz: string; notFinished?: boolean }[];
   /** How many divisions the competition has — NOT how many have fixtures. */
   divisions: number;
+  /** #293: some division still has a round or a stage to draw (`HubDivision.moreToCome`). Absent reads as no. */
+  moreToCome?: boolean;
   startsOn: string | null;
   endsOn: string | null;
   now: Date;
@@ -317,7 +319,9 @@ export interface LandingStatusInput {
  * nothing to say. `finished` needs every fixture completed AND at least one to
  * exist, so an overdue fixture cannot be mistaken for a finished competition.
  * A `notFinished` match (#240) holds `finished` off too: it reads "Not
- * finished" and can still come back, so the ladder falls to `dates`.
+ * finished" and can still come back, so the ladder falls to `dates`. So does
+ * `moreToCome` (#293): every match LISTED is done, but the next round or stage
+ * is not drawn yet, so it is not in the list to be asked.
  *
  * `match_day` sits BELOW `next` and ABOVE `finished`, and both placements are
  * load-bearing:
@@ -364,7 +368,7 @@ export function landingStatus(a: LandingStatusInput): LandingStatus {
   });
   if (isMatchDay) return { kind: "match_day" };
 
-  if (a.matches.length > 0 && a.matches.every((m) => m.bucket === "completed" && m.notFinished !== true)) {
+  if (a.moreToCome !== true && a.matches.length > 0 && a.matches.every((m) => m.bucket === "completed" && m.notFinished !== true)) {
     return { kind: "finished" };
   }
   return { kind: "dates", startsOn: a.startsOn, endsOn: a.endsOn };

@@ -25,6 +25,7 @@ import { FIXTURE_STATUSES } from "@/lib/fixture-status";
 import { CAMERA_POLICIES } from "@/lib/camera-policy";
 import { effectivePolicy, type CameraPolicy } from "@/server/external-play/camera-policy";
 import { endMeeting, ensureMeeting } from "@/server/external-play/video/realtimekit";
+import { writeBudgetKey } from "@/server/external-play/video/budget";
 import { REALTIMEKIT_FIXTURE_ENV, startRealtimeKitFixtureServer, type RealtimeKitFixtureServer } from "../../../../../e2e/realtimekit-fixture-server";
 import { unpairSwissRound } from "../../stages";
 import { frozenCompetitionIds } from "../../entitlement-freeze";
@@ -680,7 +681,36 @@ describe.skipIf(!DB)("premint pass", () => {
       expect(fx.calls.length, "a refused request never reached the vendor: 0 creates").toBe(before);
       expect(await level(), "and it took nothing").toBe(0);
     } finally {
-      await sql`delete from realtimekit_call_budget where key = ${key}`;
+      await sql`delete from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
+    }
+  });
+
+  it("a room is a WRITE, so the metered pass spends the write bucket too, and still ONCE against its own cap: cap 3 makes 3 rooms and takes 3 from each bucket; the write bucket empty, the pass defers with 0 creates", async () => {
+    const key = `${fx.url}|${REALTIMEKIT_FIXTURE_ENV.CLOUDFLARE_ACCOUNT_ID}`;
+    const keys = { all: key, writes: writeBudgetKey(key) };
+    const setBuckets = async (all: number, writes: number) => {
+      for (const [k, tokens] of [[keys.all, all], [keys.writes, writes]] as const) {
+        await sql`insert into realtimekit_call_budget (key, tokens, refilled_at) values (${k}, ${tokens}, now() + interval '1 hour')
+                  on conflict (key) do update set tokens = excluded.tokens, refilled_at = excluded.refilled_at`;
+      }
+    };
+    const level = async (k: string) => Number((await sql<{ tokens: number }[]>`select tokens from realtimekit_call_budget where key = ${k}`)[0]!.tokens);
+    const r = await seedRound(3);
+    await unseat(ids(r));
+    try {
+      vi.stubEnv("REALTIMEKIT_METER_ANY_BASE", "1");
+      await setBuckets(100, 50);
+      const capped = await run([r.orgId], { callCap: 3 });
+      expect(capped, "6 rows, a cap of 3 requests: 3 rooms, so each request counted once").toMatchObject({ scanned: 6, roomsMade: 3, deferred: 3, failed: 0 });
+      expect(creates().length, "3 requests reached the vendor").toBe(3);
+      expect([await level(keys.all), await level(keys.writes)], "3 from each bucket").toEqual([97, 47]);
+
+      await setBuckets(100, 0);
+      const dry = await run([r.orgId]);
+      expect(dry, "the write bucket is empty: the 3 rows left are deferred, no failure").toMatchObject({ scanned: 3, roomsMade: 0, deferred: 3, failed: 0, failures: [] });
+      expect(creates().length, "no fourth request").toBe(3);
+    } finally {
+      await sql`delete from realtimekit_call_budget where key in ${sql([keys.all, keys.writes])}`;
     }
   });
 

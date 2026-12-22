@@ -141,7 +141,7 @@ function stopsPolling(snap: RoomSnapshot): boolean {
 }
 
 /** D21-fix-3 (owner decision): whether the room should keep asking for the camera token. ONLY when the server said so,
- *  explicitly (`cameraRetry`: an optional camera seated with no token because the call budget was spent) - never inferred
+ *  explicitly (`cameraRetry`: seated with no token because the call budget was spent) - never inferred
  *  from a null token, which for Off and for an organiser's video override is final. Stops once a token is held, the
  *  policy is no longer optional, or the game is over. */
 export function cameraRetryDue(s: RoomState): boolean {
@@ -258,8 +258,8 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
       // D21: `camera_starting` with no token is the platform's RealtimeKit call budget being spent before the server could
       // refresh one — "not yet", never "no camera". The camera has already joined with the token the room holds, so the
       // answer keeps it (and ONLY this answer does: every other tokenless answer means there is none).
-      // D21-fix-3: the same for an optional camera seated with no token because the budget was spent (`cameraRetry`): the
-      // claim could not look, so a token the room already holds stays (and then nothing is owed - cameraRetryDue).
+      // D21-fix-3: the same for a seat with no token because the budget was spent (`cameraRetry`): a token the room already
+      // holds stays (and then nothing is owed - cameraRetryDue). A required camera is seated so only when the room holds one.
       // Spec §5.7.3: the same for `queued` - the budget is holding the claim, it looked at nothing, and the token the room
       // holds (a player queued on a LATER claim already has one) is still the room's.
       const heldToken = s.seat?.participant ?? null;

@@ -18,7 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
 import { captureError } from "@/lib/sentry";
 import { sql } from "@/lib/db";
-import { budgetKey } from "@/server/external-play/video/budget";
+import { budgetKey, writeBudgetKey } from "@/server/external-play/video/budget";
 import {
   REALTIMEKIT_FIXTURE_ENV,
   startRealtimeKitFixtureServer,
@@ -48,7 +48,7 @@ afterAll(async () => {
 });
 
 const bucketKey = () => budgetKey(fx.url, REALTIMEKIT_FIXTURE_ENV.CLOUDFLARE_ACCOUNT_ID);
-const refill = () => sql`delete from realtimekit_call_budget where key = ${bucketKey()}`;
+const refill = () => sql`delete from realtimekit_call_budget where key in ${sql([bucketKey(), writeBudgetKey(bucketKey())])}`;
 /** The platform's budget spent: no token, and a refill stamp in the future so no time passes into one. */
 const drain = () => sql`
   insert into realtimekit_call_budget (key, tokens, refilled_at) values (${bucketKey()}, 0, now() + interval '1 hour')

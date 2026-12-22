@@ -17,7 +17,7 @@ export const LOAD_LIMITS = {
   windowMs: RTK_BUDGET_WINDOW_MS,
   rtkVendor: RTK_VENDOR_LIMIT_PER_WINDOW,
   rtkCeiling: RTK_CALLS_PER_WINDOW,
-  /** The call budget's bucket (RTK_BUDGET_BURST / RTK_BUDGET_REFILL_PER_S): capacity and tokens per second. */
+  /** The call budget's all-calls bucket (RTK_BUDGET_BURST / RTK_BUDGET_REFILL_PER_S): capacity and tokens per second. */
   rtkBurst: RTK_BUDGET_BURST,
   rtkRefillPerS: RTK_BUDGET_REFILL_PER_S,
   lichessCreateWindowMs: 10 * 60_000,

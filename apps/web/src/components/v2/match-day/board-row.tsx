@@ -63,6 +63,7 @@ export function BoardRow({
   selected,
   dict,
   locale,
+  nowMs,
   roundChip = null,
   onOpen,
 }: {
@@ -70,11 +71,13 @@ export function BoardRow({
   selected: boolean;
   dict: Dict;
   locale: Locale;
+  /** The page's clock (null before it starts): past its deadline a board says check-in is closed. */
+  nowMs: number | null;
   /** The round an earlier-round board belongs to (the "Needs a decision" group); null for a board of the round it is listed under. */
   roundChip?: MatchDayRound | null;
   onOpen: (fixtureId: string) => void;
 }) {
-  const word = boardWord(dict, locale, boardRowWord(board));
+  const word = boardWord(dict, locale, boardRowWord(board, nowMs));
   // White first; the mark is the SEAT's (`home`/`away`), which `whiteSide` maps to the colour.
   const blackSide = board.whiteSide === "home" ? "away" : "home";
   return (

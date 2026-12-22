@@ -233,6 +233,7 @@ describe("help: Match Day's online rounds and boards", () => {
     const screens: Record<string, string> = {
       "the page, one online night": shell(night()),
       "the online list": underEnglish(createElement(OnlineList, { rounds: night(), selected: null, dict, locale: "en", nowMs: NOW, onOpenRound: noop, onOpenBoard: noop })),
+      "the online list, check-in over, the no-shows not settled yet": underEnglish(createElement(OnlineList, { rounds: night(), selected: null, dict, locale: "en", nowMs: NOW + 60 * 60_000, onOpenRound: noop, onOpenBoard: noop })),
       "the round panel, paired": roundHtml(paired),
       "the round panel, checking in": roundHtml(checkingIn),
       "the round panel, every board over, the next round paired": roundHtml(overRound("stage-1:3", { pair_next_round: 4 }), { next: pairedRound("stage-1:4") }),
@@ -253,6 +254,12 @@ describe("help: Match Day's online rounds and boards", () => {
     expect(spans.length, "anti-vacuity: the section quotes screen lines").toBeGreaterThanOrEqual(20);
     const undrawn = spans.filter((sp) => !drawn.some((d) => d.includes(sp)));
     if (undrawn.length > 0) throw new Error(`bold lines no Match Day screen draws: ${JSON.stringify(undrawn)}`);
+  });
+
+  it("the page's line on a board nobody came to is the one the Open round box gives", () => {
+    const line = "it is scored 0-0, except in a knockout final or third-place match, which waits for your decision.";
+    expect(en["runsheet.round.confirmWindow"]).toContain(line);
+    expect(section()).toContain(line);
   });
 
   it("the Viewer line is true: a Viewer sees the round panel's board list and none of its presses", () => {

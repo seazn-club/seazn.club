@@ -31,11 +31,12 @@ export const INVITE_WORD_KEYS: Readonly<Record<SeatInviteWord, DictionaryKey>> =
   not_invited: "runsheet.round.notInvited",
 };
 
-/** What one seat shows: "Here" (it has checked in) or an invite word. */
+/** What one seat shows: "Checked in" or an invite word. */
 export type SeatWord = "here" | SeatInviteWord;
 
-/** The key of each seat word. `here` is the column's own "Here"; the invite words are `INVITE_WORD_KEYS`, spread rather than copied, so
- *  the waiting list and the reopen/reinvite confirmation can never word one state two ways. */
+/** The key of each seat word. `here` is "Checked in", never "Here": on a board card it sits beside the presence mark, which can say
+ *  "Not here". The invite words are `INVITE_WORD_KEYS`, spread rather than copied, so the waiting list and the reopen/reinvite
+ *  confirmation can never word one state two ways. */
 export const SEAT_WORD_KEYS: Readonly<Record<SeatWord, DictionaryKey>> = { here: "arbiter.column.here", ...INVITE_WORD_KEYS };
 
 /**

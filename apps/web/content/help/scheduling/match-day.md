@@ -82,7 +82,9 @@ A playing court shows **No scorer** while nobody has started scoring it, no offi
 
 ## Online chess rounds and boards
 
-A division that plays its chess online adds an **Online** block under the courts. Each round has a row with its state: **closes 19:58** over **9 of 12 here** while players check in, then for example **3 of 6 playing**, and at the ends **Not started**, **Paired, not opened** and **Finished**. Its boards are listed under it, each with its own state, such as **Checking in**, **Live · move 12**, **On hold** or the result. **Boards you are playing on are not listed here.**
+A division that plays its chess online adds an **Online** block under the courts. Each round has a row with its state: **closes 19:58** over **9 of 12 here** while players check in, then for example **3 of 6 playing**, and at the ends **Not started**, **Paired, not opened** and **Finished**. Its boards are listed under it, each with its own state, such as **Checking in**, **Check-in closed**, **Live · move 12**, **On hold** or the result. **Boards you are playing on are not listed here.**
+
+A few minutes after a board's check-in closes, Seazn settles a no-show for you. If only one player came, that player wins the board. If neither came, it is scored 0-0, except in a knockout final or third-place match, which waits for your decision.
 
 Select a round or a board to open its panel next to the list. On a phone the panel fills the screen, and **Back to the list** takes you back.
 

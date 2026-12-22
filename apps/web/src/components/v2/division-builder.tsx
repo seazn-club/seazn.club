@@ -55,9 +55,10 @@ import type { MessageKey } from "@/lib/messages";
 import type { Dict } from "@/lib/i18n-constants";
 import { sportLabel } from "@/lib/scoring-vocab";
 import { variantOptionLabel } from "@/lib/variant-label-keys";
+import { chessTypeOf, isChessType, valuesWithChessType } from "@/lib/chess-type";
 import { configIssueText, settingsSaveErrorText } from "@/lib/config-issue-copy";
 import { rulesChipText } from "@/lib/rules-line";
-import { LICHESS_CLOCK_FIELD_KEYS, selectedTimeControlKey, timeControlOptions } from "@/lib/online-time-control";
+import { LICHESS_CLOCK_FIELD_KEYS, ONLINE_OPENING_CONTROL, selectedTimeControlKey, timeControlOptions, timeControlRuleValues } from "@/lib/online-time-control";
 import { onlinePlayShown } from "@/lib/online-chess";
 import { packagePrice, type OnlineSize } from "@/lib/online-chess-package";
 import { onlineRefusedKind, templateRefusedOnline } from "@/lib/online-format-refusal";
@@ -139,6 +140,9 @@ const CHESS_TILES: readonly ChessTile[] = [
   { key: CHESS_SPORT_KEY, mode: "over_the_board", line: "divBuilder.chessTile.overTheBoard" },
   { key: `${CHESS_SPORT_KEY}:online`, mode: "online", line: "divBuilder.chessTile.online" },
 ];
+
+/** The clock a new online division opens on: a Blitz one, as its type is. */
+const ONLINE_OPENING_CLOCK = timeControlRuleValues(ONLINE_OPENING_CONTROL)!;
 
 /** `values` split into the clock's fields (the ones Lichess's control stands in for) and every other rule. */
 function splitClock(values: Record<string, string>): { clock: Record<string, string>; rest: Record<string, string> } {
@@ -422,8 +426,8 @@ export function DivisionBuilder({
   const lichess = onlinePlayShown(sportKey, onlineChessOffered) && onlinePlay === "lichess";
   const playMode: PlayMode | null = !isChessSport(sportKey) ? null : lichess ? "online" : "over_the_board";
   // The other chess tile's clock. Over the board's own clock and Online's Lichess control stand in the same rule fields, so the
-  // type that is not picked keeps its clock here (`selectChess` swaps them).
-  const [otherClock, setOtherClock] = useState<Record<string, string>>({});
+  // type that is not picked keeps its clock here (`selectChess` swaps them). Online not looked at yet waits on its opening control.
+  const [otherClock, setOtherClock] = useState<Record<string, string>>(ONLINE_OPENING_CLOCK);
   // C9 R2: the Sport picker's tiles, in its order (the organisation's own, the popular five, the registry, generic last);
   // five shown until Show more, the picked one never folded away.
   const sportOrder = useMemo(() => sportPickerOrder(sports.map((s) => s.key), recentSports), [sports, recentSports]);
@@ -477,8 +481,12 @@ export function DivisionBuilder({
   const [planCutFrom, setPlanCutFrom] = useState<number | null>(null);
 
   // --- 3 Division rules ---
-  const [variantKey, setVariantKey] = useState(sport ? pickVariant(sport.key, sport.variants) : "");
+  const [pickedVariant, setPickedVariant] = useState(sport ? pickVariant(sport.key, sport.variants) : "");
   const [ruleValues, setRuleValues] = useState<Record<string, string>>({});
+  // Online chess has no variant of its own to pick: the time control names it, so the two cannot disagree and moving the clock resets
+  // nothing else. The over-the-board pick is kept beside it for the other tile.
+  const timeControlKey = lichess ? selectedTimeControlKey(ruleValues, undefined) : "";
+  const variantKey = timeControlRuleValues(timeControlKey)?.variant ?? pickedVariant;
   // C9 review 2 (N1): the kinds the division will take, and the formats it can play - the offer, the ranking, the
   // opening and Next all read this one list. W7a Task 11 (RB7-S5, R1; owner pick 5 "A"): Americano and Mexicano STAY on the Format
   // step when the division cannot play them - a team-only division, or a generic division that records only a winner - disabled, each with
@@ -572,7 +580,7 @@ export function DivisionBuilder({
     setSportKey(key);
     const next = sports.find((s) => s.key === key);
     const firstVariant = next ? pickVariant(next.key, next.variants) : "";
-    setVariantKey(firstVariant);
+    setPickedVariant(firstVariant);
     setRuleValues({}); // rules are sport-specific
     setPointsValues(null);
     setTiebreakOrder(null);
@@ -596,7 +604,8 @@ export function DivisionBuilder({
     const online = mode === "online";
     if (!isChessSport(sportKey)) {
       selectSport(CHESS_SPORT_KEY);
-      setOtherClock({});
+      setRuleValues(online ? ONLINE_OPENING_CLOCK : {});
+      setOtherClock(online ? {} : ONLINE_OPENING_CLOCK);
     } else if (mode !== playMode) {
       const { clock, rest } = splitClock(ruleValues);
       setRuleValues({ ...rest, ...otherClock });
@@ -607,9 +616,14 @@ export function DivisionBuilder({
   }
 
   function selectVariant(key: string) {
-    setVariantKey(key);
-    setPointsValues(null);
-    setTiebreakOrder(null);
+    setPickedVariant(key);
+    // "Type of chess" writes the clock family with the variant, and no clock time. The three types differ in nothing else, so moving
+    // between them keeps the tie-break order; a preset of the organisation's own still brings its rules.
+    if (isChessSport(sportKey)) setRuleValues((v) => valuesWithChessType(v, chessTypeOf(key, sport?.variants.find((x) => x.key === key)?.config)));
+    if (!(isChessSport(sportKey) && isChessType(variantKey) && isChessType(key))) {
+      setPointsValues(null);
+      setTiebreakOrder(null);
+    }
     if (!matchMinutesTouched) setMatchMinutes(defaultMatchMinutes(sportKey, key));
   }
 
@@ -667,7 +681,6 @@ export function DivisionBuilder({
     const problem = ruleState.problems[0];
     return problem === undefined ? null : configIssueText({ path: [], message: problem.sentence }, msg);
   };
-  const timeControlKey = lichess ? selectedTimeControlKey(ruleValues, builderCfg) : "";
   // --- Online Chess credits (§8.1, §8.2): the facts the size select is drawn from and the size Create sends. A draft holds no
   // entrants yet, so no places are held; the rounds are the drafted Swiss stages' own (`formatStagesFor` stamps them); the camera
   // is the division's effective policy (its own pick, else the competition's). Nothing is spent here.
@@ -1054,7 +1067,8 @@ export function DivisionBuilder({
       step: "rules",
       label: msg("rulesStrip.format"),
       value: [
-        variant ? variantOptionLabel(sportKey, variant, msg) : null,
+        // Online, the time control beside it already says Blitz or Rapid.
+        variant && !lichess ? variantOptionLabel(sportKey, variant, msg) : null,
         lichess ? msg("divBuilder.review.lichess", { control: timeControlLabel ?? "—" }) : null,
         lichess ? msg("divBuilder.review.camera", { policy: cameraSummary(cameraChoice, inheritedCameraPolicy, msg) }) : null,
         ...rulesSummary,

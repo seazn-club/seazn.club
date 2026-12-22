@@ -2136,7 +2136,7 @@
     "billing.poweredByStripe": "7c3b00ad21d08c24",
     "divset.timeControl.label": "7346a5e76a21ad99",
     "divset.timeControl.choose": "a166205906c66804",
-    "divset.timeControl.help": "eccaf70fd1bad208",
+    "divset.timeControl.help": "930cd53a4875d063",
     "divset.timeControl.unsupported": "a495305af1926920",
     "externalPlay.openRound.startFirst": "bed7105c59d6756c",
     "externalPlay.room.state.wrongAccount.title": "609a627c6b93a764",
@@ -2152,7 +2152,9 @@
     "reg.remind.confirmRecent.body": "9c0e7933d23cd8b1",
     "reg.remind.limit": "cfa40294e124df9a",
     "register.status.pay.error.paidOnline": "eb2584718beb474a",
-    "regPay.unavailable": "272d81bd2d5e43e3"
+    "regPay.unavailable": "272d81bd2d5e43e3",
+    "divset.chessType.label": "1feef3eedcf3e6a1",
+    "divset.chessType.help": "ca09adcff164257a"
   },
   "fr": {
     "app.name": "7e5417d781739468",
@@ -4291,7 +4293,7 @@
     "billing.poweredByStripe": "7c3b00ad21d08c24",
     "divset.timeControl.label": "7346a5e76a21ad99",
     "divset.timeControl.choose": "a166205906c66804",
-    "divset.timeControl.help": "eccaf70fd1bad208",
+    "divset.timeControl.help": "930cd53a4875d063",
     "divset.timeControl.unsupported": "a495305af1926920",
     "externalPlay.openRound.startFirst": "bed7105c59d6756c",
     "externalPlay.room.state.wrongAccount.title": "609a627c6b93a764",
@@ -4307,7 +4309,9 @@
     "reg.remind.confirmRecent.body": "9c0e7933d23cd8b1",
     "reg.remind.limit": "cfa40294e124df9a",
     "register.status.pay.error.paidOnline": "eb2584718beb474a",
-    "regPay.unavailable": "272d81bd2d5e43e3"
+    "regPay.unavailable": "272d81bd2d5e43e3",
+    "divset.chessType.label": "1feef3eedcf3e6a1",
+    "divset.chessType.help": "ca09adcff164257a"
   },
   "nl": {
     "app.name": "7e5417d781739468",
@@ -6446,7 +6450,7 @@
     "billing.poweredByStripe": "7c3b00ad21d08c24",
     "divset.timeControl.label": "7346a5e76a21ad99",
     "divset.timeControl.choose": "a166205906c66804",
-    "divset.timeControl.help": "eccaf70fd1bad208",
+    "divset.timeControl.help": "930cd53a4875d063",
     "divset.timeControl.unsupported": "a495305af1926920",
     "externalPlay.openRound.startFirst": "bed7105c59d6756c",
     "externalPlay.room.state.wrongAccount.title": "609a627c6b93a764",
@@ -6462,6 +6466,8 @@
     "reg.remind.confirmRecent.body": "9c0e7933d23cd8b1",
     "reg.remind.limit": "cfa40294e124df9a",
     "register.status.pay.error.paidOnline": "eb2584718beb474a",
-    "regPay.unavailable": "272d81bd2d5e43e3"
+    "regPay.unavailable": "272d81bd2d5e43e3",
+    "divset.chessType.label": "1feef3eedcf3e6a1",
+    "divset.chessType.help": "ca09adcff164257a"
   }
 }

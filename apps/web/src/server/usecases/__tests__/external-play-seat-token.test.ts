@@ -221,12 +221,12 @@ describe.skipIf(!DB)("F1 - every other answer carries the token, refreshed after
     expect(tokenRefreshes()).toBe(2);
   });
 
-  it("a deferral at the TOKEN request - after a verdict of `on` - is `camera_starting`, never an outage, and the next claim seats", async () => {
+  it("a deferral at the TOKEN request - after a verdict of `on` - to a browser holding NO token is `camera_starting`, never an outage, and the next claim seats", async () => {
     const info = vi.spyOn(log, "info").mockImplementation(() => undefined);
     const s = await seed();
     const { pid, after } = await joinWith(s, "on");
     // A claim after the join makes its three evidence requests, then asks for the token: the fourth is refused.
-    const got = await claim(s, new Date(after), pid, metered(refusingRequest(4)));
+    const got = await claim(s, new Date(after), null, metered(refusingRequest(4)));
     expect(reasonOf(got)).toBe("camera_starting");
     expect(tokenOf(got), "nothing refreshed, so nothing handed").toBeNull();
     expect(tokenRefreshes(), "the refused request was never made").toBe(0);
@@ -235,6 +235,15 @@ describe.skipIf(!DB)("F1 - every other answer carries the token, refreshed after
     const retry = await claim(s, new Date(after + 1_000), pid);
     expect(reasonOf(retry), "the camera was on all along").toBe("seated");
     expect(tokenOf(retry)?.participantId).toBe(pid);
+  });
+
+  it("the same deferral to a browser that HOLDS this participant's token seats it: the camera was read on, and the room keeps the token it has", async () => {
+    const s = await seed();
+    const { pid, after } = await joinWith(s, "on");
+    const got = await claim(s, new Date(after), pid, metered(refusingRequest(4)));
+    expect(got).toEqual({ seated: true, participant: null, cameraRetry: true });
+    expect([evidenceReads(), tokenRefreshes()], "the camera was read, and no refresh was made").toEqual([1, 0]);
+    expect(vi.mocked(captureError)).not.toHaveBeenCalled();
   });
 
   it("a deferral at the READ spends no token: the claim that cannot look hands over nothing and refreshes nothing", async () => {

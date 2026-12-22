@@ -179,6 +179,8 @@ export const NAME = names({
   withdrawConfirm: { text: "Withdraw entrant", dictKey: "confirm.withdrawEntrant.label", file: `${V2}/entrants-panel.tsx` },
   // Match Day C9: the builder's variant select is the Division rules strip's own (its Division rules step, draft mode).
   variantSelect: { text: "Variant", dictKey: "divset.variant", file: `${V2}/rules/division-rules-strip.tsx` },
+  // Chess over the board (the only chess the matrix builds): the same select, named for what it sets there.
+  chessTypeSelect: { text: "Type of chess", dictKey: "divset.chessType.label", file: `${V2}/rules/division-rules-strip.tsx` },
   formatTab: { text: "Format", dictKey: "wizard.tab.format", file: `${V2}/division-builder.tsx` },
   // The field's label reads "Ends on *" — the required star is the component's,
   // not the dictionary's (review M-4). Match Day C8: the wizard no longer builds a

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { vi } from "vitest";
 import { sql } from "@/lib/db";
 import { currentBudgetKey } from "@/server/external-play/video/realtimekit";
+import { writeBudgetKey } from "@/server/external-play/video/budget";
 
 export type StayRow = {
   fixture_id: string;
@@ -69,6 +70,9 @@ export async function setBucket(key: string, tokens: number, asOf: Date): Promis
     on conflict (key) do update set tokens = excluded.tokens, refilled_at = excluded.refilled_at`;
 }
 
+/** The write bucket beside `key` holds exactly `tokens` as of `asOf`. A test that never calls it leaves that bucket full. */
+export const setWrites = (key: string, tokens: number, asOf: Date): Promise<void> => setBucket(writeBudgetKey(key), tokens, asOf);
+
 /** A vendor base that is a bucket - and so a LINE - of its own. The bucket's key IS the base (budget.ts `budgetKey`), so a repeated
  *  base puts two scenes on one line, each reading the other's stays. A UUID in the host is unique across calls, files and
  *  processes alike; the port this used to draw at random out of 40 000 repeated inside a 36-scene test in ~3% of runs, and CI saw
@@ -93,7 +97,7 @@ export function stubBucket(base: string = uniqueBase()): string {
 /** Remove everything a test left on `key`. */
 export async function clearBucket(key: string): Promise<void> {
   await sql`delete from fixture_seat_line where budget_key = ${key}`;
-  await sql`delete from realtimekit_call_budget where key = ${key}`;
+  await sql`delete from realtimekit_call_budget where key in ${sql([key, writeBudgetKey(key)])}`;
 }
 
 // ─── A gate-level scene: one bucket, boards seeded on demand, claims at a stated instant ─────────────────────────────────

@@ -341,6 +341,18 @@ describe("the room's first paint", () => {
     expect(cases.length).toBe(5);
   });
 
+  it("the closed card says one thing, true whether the sweep or the organiser settles the board, held before the deadline too", () => {
+    const states: Partial<RoomSnapshot>[] = [{ phase: "closed" }, { phase: "closed", held: true }, { phase: "open", held: true }];
+    let checked = 0;
+    for (const s of states) {
+      const html = paint(snap(s));
+      expect(ids(html)).toContain("room-state-closed");
+      expect(html).toContain(">What happens to this game will show here.<");
+      checked += 1;
+    }
+    expect(checked).toBe(3);
+  });
+
   it("no untranslated key reaches the page, in any of the four locales, on any screen", () => {
     const states: Partial<RoomSnapshot>[] = [
       {},

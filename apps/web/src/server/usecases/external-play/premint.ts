@@ -1,7 +1,7 @@
 import "server-only";
 // The pre-mint pass (check-in capacity spec 2026-11-05 §11; owner rulings R3 and 2026-11-17 (2)).
 //
-// A room costs one vendor call and the vendor's limit is the account's, so the cheapest place to pay for the rooms of a
+// A room costs one vendor write and the vendor's limits are shared by every club, so the cheapest place to pay for the rooms of a
 // round is BEFORE its window opens, a call a second, instead of inside the window where every player's first claim pays for
 // its own. This job makes those rooms, and ONLY rooms: through `ensureMeeting` with its own capped, paced budget, for every
 // board of an UNOPENED round in an online, camera-on division, the round that opens next first. A board with no pairing yet

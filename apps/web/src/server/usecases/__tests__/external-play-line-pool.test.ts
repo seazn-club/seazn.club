@@ -37,6 +37,7 @@ import {
   sceneAt,
   seedBoard,
   setBucket,
+  setWrites,
   stayRow,
   stubBucket,
 } from "./_external-play-line";
@@ -238,6 +239,53 @@ describe.skipIf(!DB)("reservations subtract, and release (test 14 (b))", () => {
     expect(kindOf(await claimAt(key, s, "home", sceneAt(1_000))), "its next claim meets the pool test, and fails it").toBe("queued");
     await setBucket(key, L + L, sceneAt(1_100));
     expect(kindOf(await claimAt(key, s, "home", sceneAt(1_100))), "and passes it when the pool holds the reservation").toBe("go:admit");
+  });
+});
+
+// The vendor's second, smaller limit (video/budget.ts): a stay writes as well as reads. By hand, from the calls made: a stay with nothing
+// on file makes the room, the participant and the verdict's token (3); one with a room waiting, the participant and that token (2); one
+// with both, a token at the first claim and one at the verdict (2). The write bucket refills 3 a second. The all-calls bucket is FULL
+// (525) throughout, so only the writes can hold a claim here.
+describe.skipIf(!DB)("the write bucket holds a claim the all-calls pool would admit", () => {
+  const FULL = 525;
+
+  it("empty: a first claim stays queued with nothing admitted, and is admitted by its next poll once the writes have refilled", async () => {
+    const key = scene();
+    const b = await seedBoard();
+    await setBucket(key, FULL, sceneAt(0));
+    await setWrites(key, 0, sceneAt(0));
+    const held = await claimAt(key, b, "home", sceneAt(0));
+    // 3 writes at 3 a second is 1 s; the poll is never faster than 2 s, so the estimate is 1 + 2.
+    expect(held).toMatchObject({ kind: "queued", line: { position: 1, pollMs: 2_000, etaS: 3 } });
+    const row = await stayRow(b.fixtureId, b.home.personId);
+    expect([row!.admitted_at, row!.last_gate], "it waits, not admitted").toEqual([null, "held"]);
+    expect(kindOf(await claimAt(key, b, "home", sceneAt(2_000))), "2 s on: 6 writes, and it needs 3").toBe("go:admit");
+  });
+
+  it("each kind of stay waits for its own writes AND 3 for the admitted stay ahead of it, which may not have written yet", async () => {
+    let checked = 0;
+    for (const [mint, writes] of [["all", 3], ["room", 2], ["none", 2]] as const) {
+      for (const [level, want] of [[3 + writes - 1, "queued"], [3 + writes, "go:admit"]] as const) {
+        const key = scene();
+        await holdReservation(key, sceneAt(0));
+        const c = await seedBoard();
+        await setBucket(key, FULL, sceneAt(1_000));
+        await setWrites(key, level, sceneAt(1_000));
+        expect(kindOf(await claimAt(key, c, "home", sceneAt(1_000), { mint })), `${mint} with ${level} writes`).toBe(want);
+        checked += 1;
+      }
+    }
+    expect(checked, "3 kinds, each a write short and exactly covered").toBe(6);
+  });
+
+  it("two claims pass with no writes left: an ADMITTED stay's, and - on an idle line - one whose room and participant exist", async () => {
+    const key = scene();
+    const b = await seedBoard();
+    await setBucket(key, FULL, sceneAt(0));
+    await setWrites(key, 0, sceneAt(0));
+    expect(kindOf(await claimAt(key, b, "home", sceneAt(0), { mint: "none" })), "its browser may hold the token, and then it writes nothing").toBe("go:idle");
+    const admitted = await holdReservation(key, sceneAt(500));
+    expect(kindOf(await claimAt(key, admitted, "home", sceneAt(500))), "it was counted when it was admitted").toBe("go:admitted");
   });
 });
 

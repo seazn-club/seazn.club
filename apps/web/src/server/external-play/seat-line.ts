@@ -17,7 +17,7 @@ import "server-only";
 import type postgres from "postgres";
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
-import { peekRealtimeKitCall, RTK_BUDGET_REFILL_PER_S } from "@/server/external-play/video/budget";
+import { peekRealtimeKitCall, peekRealtimeKitWrites, RTK_BUDGET_REFILL_PER_S, RTK_WRITE_BUDGET_REFILL_PER_S } from "@/server/external-play/video/budget";
 import {
   CAMERA_EVIDENCE_BACKOFF_MS,
   CAMERA_EVIDENCE_DEADLINE_MS,
@@ -127,6 +127,16 @@ export function lineRecheckCost(readCalls: number): number {
 export function lineCompletingLevel(readCalls: number): number {
   return readCalls + LINE_TOKEN_CALLS + lineRecheckCost(readCalls);
 }
+/** The WRITES among the calls a stay makes: the vendor counts every request that is not a GET against a second, smaller limit
+ *  (video/budget.ts), so a stay needs these from the write bucket as well as its price from the pool. Its first claim's room,
+ *  participant or token - the reads and the session probe are GETs, so that is the first claim without the probe - and the token
+ *  handed with the verdict: all 3, room 2, none 2. DERIVED, never typed. Left out as they are from the price, by design: retiring an
+ *  earlier pairing's rooms, a reload, the dead-camera client re-claims. */
+export function lineStayWrites(mint: StayMint): number {
+  return lineFirstClaimCalls(mint, LINE_READ_CALLS) + LINE_TOKEN_CALLS;
+}
+/** The most writes one stay makes: what a stay whose kind is not known is counted at. */
+export const LINE_STAY_WRITES_MAX = lineStayWrites("all");
 /** The dead-camera bound on an ADMITTED stay, from admission: a camera that never comes on would hold its reservation, and its
  *  protection, to the cap otherwise. The mint-to-read gap, the server's wait for a camera it has seen join, and one back-off step
  *  for the verdict read that follows the deadline. */
@@ -332,6 +342,8 @@ export type GateAnswer =
 
 type Standing = {
   tokens: number;
+  /** The write bucket's level, read beside `tokens`. */
+  writes: number;
   reserved: number;
   waiting: number;
   ahead: number;
@@ -347,6 +359,7 @@ type Standing = {
 async function readStanding(db: Db, a: GateAsk, now: Date, mine: Stay): Promise<Standing> {
   const nowSql = at(now);
   const tokens = await peekRealtimeKitCall(a.budgetKey, { at: a.at, db });
+  const writes = await peekRealtimeKitWrites(a.budgetKey, { at: a.at, db });
   const [s] = await db<
     { reserved: number; waiting: number; ahead: number; ahead_reserved: number; admitted_live: number; mine_admitted: boolean; other_open: boolean }[]
   >`
@@ -375,6 +388,7 @@ async function readStanding(db: Db, a: GateAsk, now: Date, mine: Stay): Promise<
       } as other_open`;
   return {
     tokens,
+    writes,
     reserved: s!.reserved,
     waiting: s!.waiting,
     ahead: s!.ahead,
@@ -394,6 +408,15 @@ async function readStanding(db: Db, a: GateAsk, now: Date, mine: Stay): Promise<
  *  the vendor. */
 function reservationIf(mint: StayMint, completing: boolean, readCalls: number): number {
   return lineReservation(mint, readCalls) + (completing ? lineRecheckCost(readCalls) : 0);
+}
+
+/** How long, in seconds, until the write bucket covers what this claim's stay will write, after every stay with a call on it
+ *  first: the admitted live ones, which may not have written yet, and the places ahead. 0: it covers them now, and the claim may
+ *  be admitted. The ledger keeps no stay's kind, so each of the others is counted at the most a stay writes. That errs towards
+ *  waiting, and seldom: the pool funds at most 65 stays at once (525 at the least price, 8), which is 195 writes of 900. */
+function writeWaitS(st: Standing, mint: StayMint): number {
+  const promised = (st.admittedLive + st.ahead) * LINE_STAY_WRITES_MAX;
+  return Math.max(0, promised + lineStayWrites(mint) - st.writes) / RTK_WRITE_BUDGET_REFILL_PER_S;
 }
 
 /** The `line` object of a `queued` answer: position among WAITING stays, the estimate to ADMISSION (a conservative estimate and
@@ -422,6 +445,8 @@ export function lineWire(a: {
   anchor: BoardAnchor;
   left: LineWire["left"];
   busy?: boolean;
+  /** Seconds until the write bucket covers the stay (`writeWaitS`). The stay needs both buckets, so the longer wait is the one told. */
+  writeWaitS?: number;
 }): LineWire {
   const closesAt = boardCap(a.anchor);
   const secondsToCap = (closesAt.getTime() - a.now.getTime()) / 1_000;
@@ -429,11 +454,11 @@ export function lineWire(a: {
   if (a.busy) pollMs = LINE_POLL_MIN_MS;
   else if (a.position === 1) {
     // The first waiting stay: when the pool will hold what it would hold, clamped to [the floor, the near cadence].
-    const untilMs = (Math.max(0, a.need - a.pool) / RTK_BUDGET_REFILL_PER_S) * 1_000;
+    const untilMs = Math.max(Math.max(0, a.need - a.pool) / RTK_BUDGET_REFILL_PER_S, a.writeWaitS ?? 0) * 1_000;
     pollMs = Math.min(LINE_POLL_MS, Math.max(LINE_POLL_MIN_MS, Math.ceil(untilMs)));
   } else pollMs = a.position <= LINE_NEAR_POSITIONS ? LINE_POLL_MS : LINE_POLL_SLOW_MS;
   const tokensToAdmit = a.aheadReserved + a.need;
-  const etaS = Math.ceil(Math.max(0, tokensToAdmit - a.pool) / RTK_BUDGET_REFILL_PER_S + pollMs / 1_000);
+  const etaS = Math.ceil(Math.max(Math.max(0, tokensToAdmit - a.pool) / RTK_BUDGET_REFILL_PER_S, a.writeWaitS ?? 0) + pollMs / 1_000);
   return {
     position: a.position,
     etaS,
@@ -492,7 +517,10 @@ export async function gateClaim(a: GateAsk): Promise<GateAnswer> {
       const pool = st.tokens - st.reserved;
       const position = st.ahead + 1;
       const trace = (decision: string) =>
-        log.info({ fixtureId: a.fixtureId, decision, position, lockWaitMs, tokens: Math.round(st.tokens * 10) / 10 }, "seat-line: gate decision");
+        log.info(
+          { fixtureId: a.fixtureId, decision, position, lockWaitMs, tokens: Math.round(st.tokens * 10) / 10, writes: Math.round(st.writes * 10) / 10 },
+          "seat-line: gate decision",
+        );
 
       // Step 3. An ADMITTED, live stay is entitled to its reservation: no level check.
       if (st.mineAdmitted) {
@@ -500,10 +528,11 @@ export async function gateClaim(a: GateAsk): Promise<GateAnswer> {
         trace("go_admitted");
         return { kind: "go", decision: "admitted" } as GateAnswer;
       }
+      const waitS = writeWaitS(st, a.mint);
       const hold = async (need: number, why: string): Promise<GateAnswer> => {
         await writeStay(tx, ids, { gate: "held", queuedAt: mine.queuedAt ?? now });
         trace(why);
-        return { kind: "queued", line: lineWire({ position, aheadReserved: st.aheadReserved, pool, need, now, anchor: a.anchor, left: first.left }) };
+        return { kind: "queued", line: lineWire({ position, aheadReserved: st.aheadReserved, pool, need, now, anchor: a.anchor, left: first.left, writeWaitS: waitS }) };
       };
       // Could this claim's seat complete its board? (The other side has an open stay or a counted check-in.) Such a seat triggers the
       // create and its T9 re-verify of the opponent, `lineRecheckCost` reads that are exempt from the line but not from the bucket.
@@ -516,15 +545,21 @@ export async function gateClaim(a: GateAsk): Promise<GateAnswer> {
       // the claim's own spend would defer it INSIDE the create, and the board would wait for the sweep (spec §5.7.3, test 37 (e)). Below
       // it the claim is held like any stay that meets a dry bucket (step 4): it becomes a waiting stay, and its next claim pays the pool
       // test with the reservation it would hold.
+      // And EXCEPT a claim whose room or participant is still to be made, while the write bucket cannot cover the stay: it could only
+      // spend all-calls tokens and be refused at the write. A stay that has both goes: its browser may hold the token and its camera
+      // be on, and that seat needs no write (preflight.ts `verifyRequiredSeat`).
       if (st.waiting === 0 && st.admittedLive === 0) {
+        if (a.mint !== "none" && waitS > 0) return hold(reservationIf(a.mint, completing, a.readCalls), "hold_writes");
         if (!completing || st.tokens >= lineCompletingLevel(a.readCalls)) {
           trace("go_idle");
           return { kind: "go", decision: "idle" } as GateAnswer;
         }
         return hold(reservationIf(a.mint, completing, a.readCalls), "hold_recheck");
       }
-      // Next in order: a candidate. It is admitted only while the pool holds the reservation it WOULD hold.
+      // Next in order: a candidate. It is admitted only while the pool holds the reservation it WOULD hold, and the write bucket the
+      // writes it would make: admitted without them it would be refused at its first write, and its admission could lapse meanwhile.
       const need = reservationIf(a.mint, completing, a.readCalls);
+      if (waitS > 0) return hold(need, "hold_writes");
       if (pool >= need) {
         await writeStay(tx, ids, { gate: "passed", admittedAt: now, completing, releasedAt: now });
         trace("admit");
@@ -558,7 +593,7 @@ export async function answerBusy(a: GateAsk, left: LineWire["left"] = null): Pro
   }
   await writeStay(sql, ids, { gate: "held", queuedAt: mine.queuedAt ?? now });
   const need = reservationIf(a.mint, st.otherOpen || a.otherCounted, a.readCalls);
-  return { kind: "queued", line: lineWire({ position: st.ahead + 1, aheadReserved: st.aheadReserved, pool: st.tokens - st.reserved, need, now, anchor: a.anchor, left: mine.left ?? left, busy: true }) };
+  return { kind: "queued", line: lineWire({ position: st.ahead + 1, aheadReserved: st.aheadReserved, pool: st.tokens - st.reserved, need, now, anchor: a.anchor, left: mine.left ?? left, busy: true, writeWaitS: writeWaitS(st, a.mint) }) };
 }
 
 /** A deferral MID-CLAIM (exempt traffic took the tokens an admitted stay was funded with, or an idle-line claim met a dry
@@ -575,7 +610,7 @@ export async function settleDeferral(a: GateAsk): Promise<GateAnswer> {
   }
   await writeStay(sql, ids, { gate: "held", queuedAt: mine.queuedAt ?? now });
   const need = reservationIf(a.mint, st.otherOpen || a.otherCounted, a.readCalls);
-  return { kind: "queued", line: lineWire({ position: st.ahead + 1, aheadReserved: st.aheadReserved, pool: st.tokens - st.reserved, need, now, anchor: a.anchor, left: mine.left }) };
+  return { kind: "queued", line: lineWire({ position: st.ahead + 1, aheadReserved: st.aheadReserved, pool: st.tokens - st.reserved, need, now, anchor: a.anchor, left: mine.left, writeWaitS: writeWaitS(st, a.mint) }) };
 }
 
 // ─── The end of service (spec §5.7.3 step 5) ──────────────────────────────────────────────────────────────────────────────

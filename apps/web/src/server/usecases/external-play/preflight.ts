@@ -96,9 +96,10 @@ export const SEAT_REFUSAL_REASONS = [
 export type { GrantRefusal };
 
 export type SeatResult =
-  // `cameraRetry` (D21-fix-3): an OPTIONAL camera seated with no token because the platform's call budget was spent - and
-  // for that alone. Absent on every other tokenless seat (camera Off, an organiser's override, a vendor outage, T9's
-  // re-verify): those are final, and the room must not read a missing token as "ask again".
+  // `cameraRetry` (D21-fix-3): seated with no token because the platform's call budget was spent - and for that alone. An
+  // OPTIONAL camera asks for the token again; a REQUIRED one is seated so only when its browser holds the token already.
+  // Absent on every other tokenless seat (camera Off, an organiser's override, a vendor outage, T9's re-verify): those are
+  // final, and the room must not read a missing token as "ask again".
   | { seated: true; participant: ParticipantToken | null; cameraRetry?: true }
   // The camera refusals carry the caller's own token - except where there is none to hand: a `camera_starting` answered
   // to a browser that already holds this participant's (D21-fix-3, F1), one a deferral cut short (D21), and any answer to
@@ -291,7 +292,7 @@ export async function seatPlayer(a: SeatAsk, deps: PreflightDeps = {}): Promise<
         // (cameraTokenForSeat, D21-fix-3) - without it a seated answer ends the room's polling and the player would have
         // no camera until they reload. Not an outage (nothing is wrong at the vendor) and not worth Sentry - but not
         // silent either: this counts how often the platform's call budget costs a player their tile at the seat.
-        log.info({ fixtureId: a.fixtureId, orgId: f.orgId }, "seat: RealtimeKit call budget spent; optional camera seated with no tile");
+        log.info({ fixtureId: a.fixtureId, orgId: f.orgId, bucket: err.bucket }, "seat: RealtimeKit call budget spent; optional camera seated with no tile");
         return { seated: true, participant: null, cameraRetry: true };
       }
       reportOutage(err, f.orgId, a.fixtureId, policy);
@@ -484,7 +485,19 @@ async function verifyRequiredSeat(a: SeatAsk, side: Side, now: Date, video: Vide
     if (verdict.seated === false && verdict.reason === "camera_starting" && a.heldParticipantId === participantId) {
       return { ...verdict, participant: null };
     }
-    const participant = minted ?? (await video.refreshParticipantToken({ meetingId: meeting.meetingId, participantId }));
+    let participant = minted;
+    if (participant === null) {
+      try {
+        participant = await video.refreshParticipantToken({ meetingId: meeting.meetingId, participantId });
+      } catch (err) {
+        // The camera was just read ON and the browser holds this very token: the refresh is a courtesy, and a spent budget (a
+        // refresh is a WRITE, the smaller bucket) must not cost the player the seat. `cameraRetry` tells the room to keep the
+        // token it has (room-state.ts). Any other answer needs the token it could not get, and waits for it below.
+        if (!(err instanceof RealtimeKitDeferred) || !verdict.seated || a.heldParticipantId !== participantId) throw err;
+        log.info({ fixtureId: a.fixtureId, bucket: err.bucket }, "seat: RealtimeKit call budget spent; seated on the token the browser holds");
+        return { seated: true, participant: null, cameraRetry: true };
+      }
+    }
     await stampTokenIssued({ fixtureId: a.fixtureId, participantId }, now);
     return { ...verdict, participant };
   } catch (err) {
@@ -492,7 +505,7 @@ async function verifyRequiredSeat(a: SeatAsk, side: Side, now: Date, video: Vide
     if (err instanceof RealtimeKitDeferred) {
       // The only trace a deferral leaves: the request was never made and the player is told "starting". One line a
       // claim, so how often the platform's call budget holds a check-in back can be counted (D22).
-      log.info({ fixtureId: a.fixtureId }, "seat: RealtimeKit call budget spent; the seat answered camera_starting, the player asks again");
+      log.info({ fixtureId: a.fixtureId, bucket: err.bucket }, "seat: RealtimeKit call budget spent; the seat answered camera_starting, the player asks again");
       // No token: a deferral can only come before the claim has one - the mint is the claim's own token, and the refresh
       // runs only after a verdict (a claim that minted makes no read, so a deferral never meets a minted token).
       return { seated: false, reason: "camera_starting", participant: null, budgetDeferred: true };
