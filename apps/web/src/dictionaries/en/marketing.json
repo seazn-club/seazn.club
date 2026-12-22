@@ -271,6 +271,7 @@
   "footer.link.subProcessors": "Sub-processors",
   "footer.cookieSettings": "Cookie settings",
   "footer.rights": "© {year} Seazn Sports. All rights reserved.",
+  "footer.company": "{name}, company number {number}. Registered office: {office}.",
   "footer.tagline": "ANY SPORT · LIVE IN MINUTES",
   "footer.social.instagram": "Seazn Sports on Instagram",
   "app.playBadge.alt": "Get it on Google Play",

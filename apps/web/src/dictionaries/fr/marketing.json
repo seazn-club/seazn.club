@@ -271,6 +271,7 @@
   "footer.link.subProcessors": "Sous-traitants",
   "footer.cookieSettings": "Paramètres des cookies",
   "footer.rights": "© {year} Seazn Sports. Tous droits réservés.",
+  "footer.company": "{name}, numéro d'entreprise {number}. Siège social : {office}.",
   "footer.tagline": "TOUS LES SPORTS · EN DIRECT EN QUELQUES MINUTES",
   "footer.social.instagram": "Seazn Sports sur Instagram",
   "app.playBadge.alt": "Disponible sur Google Play",

@@ -93,6 +93,17 @@ describe("marketing shell pieces", () => {
     }
   });
 
+  it("footer names the company behind the site, in every locale", async () => {
+    for (const lang of ["en", "fr", "es", "nl"]) {
+      const html = renderToStaticMarkup(await MarketingFooter({ lang }));
+      const line = /<p [^>]*data-testid="footer-company"[^>]*>([^<]*)</.exec(html)?.[1] ?? "";
+      expect(line, lang).toContain("ONRYDE UK LTD");
+      expect(line, lang).toContain("14072563");
+      expect(line, lang).toContain("IP28 7DE");
+      expect(line, lang).not.toMatch(/[{}]/);
+    }
+  });
+
   it("footer carries the official Powered by Stripe badge (links stripe.com)", async () => {
     const html = renderToStaticMarkup(await MarketingFooter({ lang: "en" }));
     expect(html).toContain('href="https://stripe.com"');

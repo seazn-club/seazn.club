@@ -4044,6 +4044,7 @@ export type DictionaryKey =
   | "footer.col.explore"
   | "footer.col.legal"
   | "footer.col.product"
+  | "footer.company"
   | "footer.cookieSettings"
   | "footer.link.affiliates"
   | "footer.link.apiRef"
