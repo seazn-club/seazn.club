@@ -190,7 +190,7 @@ describe.skipIf(!HAS_DB)("officialsUpNext", () => {
     const [cupComp, leagueComp] = [{ name: "City Open", slug: "city-open" }, { name: "Winter League", slug: "winter-league" }];
     await sql`update competitions set name = ${cupComp.name}, slug = ${cupComp.slug} where id = (select competition_id from divisions where id = ${cup.division.id})`;
     await sql`update competitions set name = ${leagueComp.name}, slug = ${leagueComp.slug} where id = (select competition_id from divisions where id = ${league.division.id})`;
-    const [ana, ben, cat] = [await official(auth, "Ana"), await official(auth, "Ben"), await official(auth, "Cat")];
+    const [ana, ben, cat, dan] = [await official(auth, "Ana"), await official(auth, "Ben"), await official(auth, "Cat"), await official(auth, "Dan")];
     const [c, l] = [cup.fixtures.map((f) => f.id), league.fixtures.map((f) => f.id)];
 
     // Ana: the league is next. Two roles in one match are one match, one without a time yet is still ahead, and so is one that is late.
@@ -202,9 +202,14 @@ describe.skipIf(!HAS_DB)("officialsUpNext", () => {
     await assign(auth, ben, c[1]!, inDays(1), { response: "declined" });
     await assign(auth, ben, c[2]!, inDays(1), { status: "cancelled" });
     await assign(auth, ben, c[3]!, inDays(-3), { status: "finalized" });
+    // Dan: the league again, before a later match and one without a time in the cup.
+    await assign(auth, dan, l[3]!, inDays(3));
+    await assign(auth, dan, c[4]!, inDays(20));
+    await assign(auth, dan, c[5]!, null);
 
-    const next = await officialsUpNext(auth, [ana, ben, cat]);
-    expect([...next.keys()].sort()).toEqual([ana, ben, cat].sort());
+    const next = await officialsUpNext(auth, [ana, ben, cat, dan]);
+    expect([...next.keys()].sort()).toEqual([ana, ben, cat, dan].sort());
+    expect(next.get(dan)!.next).toEqual({ matches: 1, competition: "Winter League", competitionSlug: "winter-league", divisionSlug: "open" });
     expect(next.get(ana)!.next).toEqual({ matches: 3, competition: "Winter League", competitionSlug: "winter-league", divisionSlug: "open" });
     expect([next.get(ben)!.next, next.get(cat)!.next]).toEqual([null, null]);
   });
