@@ -10,21 +10,8 @@
 -- outOfOrder, so the number is claimed at merge (the next free one on origin/main).
 -- =============================================================================
 
--- The ACCESS EXCLUSIVE lock is on a table every open match room reads, so it must not queue behind a long transaction (as in V594).
+-- No lock below may queue behind a long transaction (as in V594).
 set local lock_timeout = '5s';
-
--- game_no                       the game of the match this row holds: 1 is the main game, 2 is the first extra game.
--- ready_by                      by when both players must press "I'm ready" for this extra game: the database clock at the draw plus five
---                               minutes. Game 1 has none (its window hangs off the round's open), every later game has one.
--- home_ready_at, away_ready_at  when each side pressed it. By side, not by colour: the colours swap between games.
-alter table fixture_external_play
-  add column game_no int not null default 1 check (game_no >= 1),
-  add column ready_by timestamptz,
-  add column home_ready_at timestamptz,
-  add column away_ready_at timestamptz,
-  add constraint fixture_external_play_extra_game check (
-    (game_no = 1) = (ready_by is null)
-    and (game_no > 1 or (home_ready_at is null and away_ready_at is null)));
 
 -- The finished games of a match that went to extra games, one row each, copied from the bridge row as it is reset.
 --   game_id      Lichess's id, unique: the archive runs once per game, and a lost create can never adopt a game already played.
@@ -63,3 +50,19 @@ create policy fixture_external_games_tenant on fixture_external_games
   using (org_id = current_org_id())
   with check (org_id = current_org_id());
 grant select, insert, update, delete on fixture_external_games to app_user;
+
+-- LAST, on purpose: every open match room reads this table, so its ACCESS EXCLUSIVE lock is taken only when nothing but the commit is
+-- left to do.
+--
+-- game_no                       the game of the match this row holds: 1 is the main game, 2 is the first extra game.
+-- ready_by                      by when both players must press "I'm ready" for this extra game: the database clock at the draw plus five
+--                               minutes. Game 1 has none (its window hangs off the round's open), every later game has one.
+-- home_ready_at, away_ready_at  when each side pressed it. By side, not by colour: the colours swap between games.
+alter table fixture_external_play
+  add column game_no int not null default 1 check (game_no >= 1),
+  add column ready_by timestamptz,
+  add column home_ready_at timestamptz,
+  add column away_ready_at timestamptz,
+  add constraint fixture_external_play_extra_game check (
+    (game_no = 1) = (ready_by is null)
+    and (game_no > 1 or (home_ready_at is null and away_ready_at is null)));

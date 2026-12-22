@@ -825,7 +825,9 @@ async function applyExport(
   // (c): the running side's counted down to this read, as every renderer
   // counts it (V454: each clock is as at `last_move_at`), never sent as at the
   // move. A read that adopted plies has no row clock for them: as stored.
-  if (t.snapshot.status !== "unrecognised") {
+  // A board with no clock (guard.ts currentClock) has no room to tell: its
+  // result is written above all the same, from Lichess's answer.
+  if (t.snapshot.status !== "unrecognised" && g.fixture.clock !== null) {
     const limitMs = g.fixture.clock.limit * 1000;
     const b = g.bridge;
     const stored = { white: b.white_ms ?? limitMs, black: b.black_ms ?? limitMs };

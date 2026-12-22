@@ -1159,7 +1159,8 @@ function reportUnrecorded(fixtureId: string, challengeId: string, why: string): 
 
 /** T5's setup gate, read as a nullable. Only INVALID_TIME_CONTROL means
  *  "unplayable"; anything else propagates. */
-function playableTimeControl(clock: { limit: number; increment: number }): TimeControl | null {
+function playableTimeControl(clock: { limit: number; increment: number } | null): TimeControl | null {
+  if (clock === null) return null; // a broken row (guard.ts currentClock): no clock to make a game on
   try {
     return assertTimeControl({ base: clock.limit, increment: clock.increment });
   } catch (err) {

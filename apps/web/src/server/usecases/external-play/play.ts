@@ -31,7 +31,7 @@ import {
   submitMove as realSubmitMove,
 } from "@/server/external-play/lichess/board-api";
 import { assertUci, invalidUci } from "@/server/external-play/lichess/uci";
-import { SEAT_HOLD_REASONS, isSeatHold, type BoardCall, type BoardErrorCode } from "@/server/external-play/types";
+import { SEAT_HOLD_REASONS, isSeatHold, type BoardCall, type BoardErrorCode, type LichessClock } from "@/server/external-play/types";
 import { log } from "@/server/logger";
 import { getLichessAccessToken } from "../external-accounts";
 import { effectiveBridge, loadOnlinePlayFixture, loadSides, type OnlinePlayFixture, type Side, type SidePlayer } from "./guard";
@@ -150,6 +150,8 @@ const otherColour = (c: Colour): Colour => (c === "white" ? "black" : "white");
 
 export type Game = {
   fixture: OnlinePlayFixture;
+  /** The game's clock, known: a board without one (guard.ts `currentClock`) has no playable game. */
+  clock: LichessClock;
   gameId: string;
   whiteSide: Side;
   whiteLichessId: string;
@@ -204,6 +206,8 @@ export function playableGame(f: OnlinePlayFixture): Game | null {
   // A withdrawn or walked-over board still loads (guard.ts); T8's predicate
   // is the one authority for "still playable".
   if (!isPlayableFixtureStatus(f.fixtureStatus)) return null;
+  // A broken row the guard has logged: a move would write another game's time on it.
+  if (f.clock === null) return null;
   // T9 writes the colours and both accounts in the SAME update as the game
   // id, so a game without them is a broken row, not a state. Colour is READ,
   // never assigned or guessed (global constraint) — without it nobody moves.
@@ -213,6 +217,7 @@ export function playableGame(f: OnlinePlayFixture): Game | null {
   }
   return {
     fixture: f,
+    clock: f.clock,
     gameId: b.challenge_id,
     whiteSide: b.white_side,
     whiteLichessId: b.white_lichess_id,
@@ -406,7 +411,7 @@ async function playMove(
   sent: string,
   ctx: Ctx<{ submit: NonNullable<PlayDeps["submitMove"]> }>,
 ): Promise<PlayResult> {
-  const { fixture: f, gameId, ply } = game;
+  const { fixture: f, clock, gameId, ply } = game;
   // TURN, from OUR accepted-move count. M6 collapses "not your turn" and
   // "game already over" into one 400 we could not read, so we answer it here.
   if (turnAt(ply) !== colour) {
@@ -450,7 +455,7 @@ async function playMove(
     return { ok: false, reconcile: true, reason: answer.code };
   }
 
-  const limitMs = f.clock.limit * 1000;
+  const limitMs = clock.limit * 1000;
   const moverCol = colour === "white" ? "white_ms" : "black_ms";
   const waitingCol = colour === "white" ? "black_ms" : "white_ms";
   // Clocks are RENDERED, never adjudicated: nothing here declares a flag
@@ -468,11 +473,11 @@ async function playMove(
            status = case when status = 'needs_organiser' then status else 'live' end,
            started_at = coalesce(started_at, ${ctx.now}),
            last_move_at = ${ctx.now},
-           clock_increment_s = coalesce(clock_increment_s, ${f.clock.increment}),
+           clock_increment_s = coalesce(clock_increment_s, ${clock.increment}),
            ${sql(moverCol)} = case
              when move_count < 2 then ${mover}
              when ${mover} - ${elapsed} > 0
-               then ${mover} - ${elapsed} + coalesce(clock_increment_s, ${f.clock.increment}) * 1000
+               then ${mover} - ${elapsed} + coalesce(clock_increment_s, ${clock.increment}) * 1000
              else 0
            end,
            ${sql(waitingCol)} = coalesce(${sql(waitingCol)}, ${limitMs}),
@@ -589,7 +594,7 @@ async function draw(
            and draw_offer_by = ${otherColour(colour)}
          returning moves_uci, move_count, white_ms, black_ms, last_move_at, draw_offer_by`;
   const [row] = changed;
-  const body = row ? drawBroadcast(f, row, ctx.now) : null;
+  const body = row ? drawBroadcast(game.clock, row, ctx.now) : null;
   if (body) await ctx.publish(f.fixtureId, body);
   return { ok: true, applied: true };
 }
@@ -598,11 +603,11 @@ async function draw(
  *  and the clocks as they read NOW — the side to move's clock has been
  *  running since the last move (once both sides have moved), so the stored
  *  value would jump back on every screen. Rendering only; clamped at zero. */
-function drawBroadcast(f: OnlinePlayFixture, row: DrawRow, now: Date): RoomBroadcast | null {
+function drawBroadcast(clock: LichessClock, row: DrawRow, now: Date): RoomBroadcast | null {
   // As after a move: a ledger chess.js cannot replay is never broadcast.
   const replay = fenAfter(row.moves_uci);
   if (replay.replayed !== row.moves_uci.length) return null;
-  const limitMs = f.clock.limit * 1000;
+  const limitMs = clock.limit * 1000;
   let whiteMs = row.white_ms ?? limitMs;
   let blackMs = row.black_ms ?? limitMs;
   const turn = turnAt(row.move_count);

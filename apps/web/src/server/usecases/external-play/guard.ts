@@ -8,6 +8,7 @@ import { entrantDisplayName } from "@/lib/entrant-name";
 import { extraGameClock, extraGamesOf, type ExtraGamesSetting } from "@/lib/extra-games";
 import { mapBoardgameClockToLichess, type BoardgameClockInput } from "@/server/external-play/clock";
 import type { ExternalPlayStatus, LichessClock, NeedsReason } from "@/server/external-play/types";
+import { log } from "@/server/logger";
 import { getFixtureState } from "@/server/usecases/fixtures";
 import { roundOpenFor } from "@/server/external-play/round-open";
 import { whiteSideOfFold } from "@/server/external-play/colours";
@@ -99,8 +100,9 @@ export type OnlinePlayFixture = {
   fixtureStatus: string;
   /** The stage's extra games after a draw; null when its config has no such setting. */
   extraGames: ExtraGamesSetting | null;
-  /** The clock of the CURRENT game: the division's for the main game, the stage's for an extra one (`currentClock`). */
-  clock: LichessClock;
+  /** The clock of the CURRENT game: the division's for the main game, the stage's for an extra one. Null on a broken row (`currentClock`):
+   *  its readers refuse that board, and only that board. */
+  clock: LichessClock | null;
   bridge: BridgeRow | null;
 };
 
@@ -217,13 +219,14 @@ export function onlinePlayClock(divisionConfig: unknown) {
 }
 
 /** The clock of the game the row holds: the division's for the main game (and for a board with no row yet), the stage's setting for an
- *  extra one. An extra game the setting does not have is a broken premise, said out loud: a row only moves on to a game the setting
- *  has, and the setting locks at the stage's first result. The division's clock instead would make the wrong game. */
-function currentClock(fixtureId: string, main: LichessClock, extraGames: ExtraGamesSetting | null, bridge: BridgeRow | null): LichessClock {
+ *  extra one. Null, and logged, for an extra game the setting does not have: a broken row, since a row only moves on to a game the setting
+ *  has and the setting locks at the stage's first result. Never the division's clock, which would make the wrong game; never a throw,
+ *  because an Open round loads every board of the round and one broken row must not fail the others. */
+function currentClock(fixtureId: string, main: LichessClock, extraGames: ExtraGamesSetting | null, bridge: BridgeRow | null): LichessClock | null {
   if (bridge === null || bridge.game_no === 1) return main;
   const clock = extraGameClock(extraGames, bridge.game_no);
   if (clock === null) {
-    throw new Error(`currentClock: fixture ${fixtureId} is on game ${bridge.game_no} but its stage's extra games are ${JSON.stringify(extraGames)}`);
+    log.error({ fixtureId, gameNo: bridge.game_no, extraGames }, "external play: a board is on an extra game its stage does not have; it has no clock and is refused");
   }
   return clock;
 }

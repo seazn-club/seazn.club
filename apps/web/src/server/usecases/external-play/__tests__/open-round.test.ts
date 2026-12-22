@@ -352,6 +352,37 @@ describe.skipIf(!HAS_DB)("openRound — idempotent per seat, in BOTH directions"
       "external_play.round_reinvited",
     ]);
   });
+
+  it("a board on an extra game its stage does not have holds itself, not the round: the re-open still invites, and no other board changes", async () => {
+    const r = await seedOnlineChessRound({ roundNo: 1, fixtures: 2, spares: 1 });
+    expect(await open(r)).toMatchObject({ opened: true, invited: 4 });
+    const [bad, good] = [r.boards[0]!, r.boards[1]!];
+    // No product path writes this: the stage has no extra games, and a row only moves on to a game the setting has.
+    await sql`
+      update fixture_external_play set game_no = 2, ready_by = now() + interval '5 minutes' where fixture_id = ${bad.fixtureId}`;
+    const late = r.spares[0]!;
+    const { fixture_id } = await addFixture(r.owner, r.stageId, {
+      home_entrant_id: late.home.entrantId,
+      away_entrant_id: late.away.entrantId,
+      round_no: 1,
+      scheduled_at: "2026-10-01T12:10:00.000Z",
+    });
+    const rows = () => sql`select * from fixture_external_play where fixture_id in ${sql([bad.fixtureId, good.fixtureId])} order by fixture_id`;
+    const before = [...(await rows())];
+    expect(before, "premise: both boards have a row").toHaveLength(2);
+
+    expect(await open(r)).toEqual({ opened: true, invited: 2, retrying: 0, skipped: [], payment: null });
+    expect(mail.sent.slice(4).map((m) => m.to).sort(), "only the new board is mailed").toEqual([late.home.email, late.away.email].sort());
+    expect((await bridgeOf(fixture_id))?.white_emailed_at).not.toBeNull();
+    expect([...(await rows())]).toEqual(before);
+
+    // Every reader of the clock refuses that board and serves the one beside it.
+    const quiet = { publish: async () => undefined };
+    expect(await createGameIfReady(bad.fixtureId, quiet)).toEqual({ created: false, reason: "unplayable" });
+    expect(await createGameIfReady(good.fixtureId, quiet)).toMatchObject({ created: true });
+    await expect(readRoom({ kind: "session", userId: bad.home.userId }, bad.fixtureId)).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect((await readRoom({ kind: "session", userId: good.home.userId }, good.fixtureId)).meta).toMatchObject({ limitSeconds: 900, incrementSeconds: 10 });
+  });
 });
 
 describe.skipIf(!HAS_DB)("openRound — the window (Q2)", () => {

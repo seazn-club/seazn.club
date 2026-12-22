@@ -38,7 +38,7 @@ import { windowFor, type BoardAnchor } from "@/server/external-play/window";
 import { countedCheckIns as checkIns } from "./check-ins";
 // T13's no-show sweep judges "who came" by exactly this reading.
 export { checkIns };
-import { isSeatHold } from "@/server/external-play/types";
+import { isSeatHold, type LichessClock } from "@/server/external-play/types";
 import type { ParticipantToken } from "@/server/external-play/video/realtimekit";
 import { closeGuardFault, GUARD_FAULT_MAX_STAMPS, hasOpenGuardFault, openGuardFault } from "@/server/external-play/video/guard-faults";
 import { verifyMatchRoomToken } from "@/server/usecases/match-room-token";
@@ -185,7 +185,8 @@ function seatTiedToNoAccount(sides: readonly SidePlayer[], personId: string): bo
 }
 
 export type Resolved = {
-  f: OnlinePlayFixture;
+  /** With its clock: `resolveRoom` refuses a board that has none. */
+  f: OnlinePlayFixture & { clock: LichessClock };
   player: SidePlayer & { personId: string };
   home: SidePlayer;
   away: SidePlayer;
@@ -200,7 +201,8 @@ export type Resolved = {
  * schedule — a NULL-time board resolves; a token for another round never
  * does). Every failure — no such fixture, not an online fixture, a bad or
  * expired token, another fixture or round, a person on neither side —
- * collapses to the same 404 so a probe learns nothing — save two (GET and POST room): a board being re-paired, to a
+ * collapses to the same 404 so a probe learns nothing (a board whose clock is not known is one: it is not playable
+ * online, as a division clock Lichess has no game for is not) — save two (GET and POST room): a board being re-paired, to a
  * caller tied to it (boardBeingRepaired, fix round 4b `tellRepairing`), is the 409 the open room reads on through; and a
  * VERIFIED link for a seat tied to no Seazn account (`tellNoAccount`) is the 409 ROOM_SEAT_NO_ACCOUNT.
  */
@@ -211,6 +213,8 @@ export async function resolveRoom(
 ): Promise<Resolved> {
   const f = await loadOnlinePlayFixture(fixtureId);
   if (!f) throw opts.tellRepairing === true && (await boardBeingRepaired(identity, fixtureId)) ? ROOM_REPAIRING() : ROOM_NOT_FOUND();
+  const { clock } = f;
+  if (clock === null) throw ROOM_NOT_FOUND(); // a broken row the guard has logged
   const [{ home, away }, open] = await Promise.all([loadSides(f), boardOpenFor(sql, fixtureId)]);
   let player: SidePlayer | undefined;
   if (identity.kind === "session") {
@@ -226,7 +230,7 @@ export async function resolveRoom(
   }
   // An empty side has personId null; it can never be the caller.
   if (!player || player.personId === null) throw ROOM_NOT_FOUND();
-  return { f, player: player as SidePlayer & { personId: string }, home, away, open };
+  return { f: { ...f, clock }, player: player as SidePlayer & { personId: string }, home, away, open };
 }
 
 /**

@@ -3,9 +3,10 @@
 // Task 7 — the ONE guard fronting every online-play entry point (spec §6),
 // plus side/player loading, colour, and lazy stale-row reset (spec §7.2).
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { appendEvent } from "@/server/engine-db";
+import { log } from "@/server/logger";
 import { seedOrg, seedFutureDivision } from "./_seed";
 import { seedOnlineChessFixture } from "./_external-play-seed";
 import {
@@ -17,6 +18,7 @@ import {
   resetStaleBridge,
   whiteSideOf,
 } from "../external-play/guard";
+import { playableGame } from "../external-play/play";
 import { startDivision } from "../schedule";
 
 const T = new Date("2026-10-01T12:10:00.000Z");
@@ -477,10 +479,27 @@ describe.skipIf(!process.env.DATABASE_URL)("loadOnlinePlayFixture (the online-pl
     expect(f.clock).toEqual({ limit: 900, increment: 10 });
   });
 
-  it("a game the stage's setting does not have is refused out loud, never given the division's clock", async () => {
+  it("a game the stage's setting does not have: that board loads with no clock, it is logged, and no act on its game is taken", async () => {
     // The setting locks at the stage's first result, so no product path gets here: the state is written by SQL.
     const s = await onGame(4, READY_BY);
-    await expect(loadOnlinePlayFixture(s.fixtureId)).rejects.toThrow(/game 4 .*"two"/);
+    await sql`
+      update fixture_external_play
+         set status = 'live', challenge_id = ${`chal-${randomUUID()}`}, white_side = 'home',
+             white_lichess_id = ${s.home.lichessId}, black_lichess_id = ${s.away.lichessId}
+       where fixture_id = ${s.fixtureId}`;
+    const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+    try {
+      const f = (await loadOnlinePlayFixture(s.fixtureId))!;
+      expect(f.clock).toBeNull();
+      expect(f.bridge).toMatchObject({ game_no: 4, status: "live" });
+      expect(error).toHaveBeenCalledWith({ fixtureId: s.fixtureId, gameNo: 4, extraGames: "two" }, expect.any(String));
+      expect(playableGame(f)).toBeNull();
+      // The same row on a game the setting has is a game its players may act on.
+      await sql`update fixture_external_play set game_no = 3 where fixture_id = ${s.fixtureId}`;
+      expect(playableGame((await loadOnlinePlayFixture(s.fixtureId))!)).toMatchObject({ clock: { limit: 180, increment: 2 } });
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("a match rescheduled while an extra game waits: the row is not stale and not one column of it is reset", async () => {
