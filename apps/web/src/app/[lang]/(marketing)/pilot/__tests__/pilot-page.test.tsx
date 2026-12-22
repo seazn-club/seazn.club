@@ -34,7 +34,7 @@ describe("/pilot/<sport>", () => {
     expect(html).toContain('"@type":"FAQPage"');
     expect(html).not.toMatch(/tournament software/i);
     expect(html).not.toMatch(/no card/i);
-    // The closing band's quiet line: the affiliate kit, tagged with the page it was reached from.
+    // The quiet line under the hero buttons: the affiliate kit, tagged with the page it was reached from.
     const kit = html.match(/<a [^>]*data-testid="pilot-kit-link"[^>]*>/)?.[0].match(/href="([^"]+)"/)?.[1];
     expect(kit?.replaceAll("&amp;", "&")).toBe("/en/affiliates/kit?utm_source=pilot&utm_medium=landing&utm_campaign=pilot-badminton");
     expect(html).toContain('"@type":"BreadcrumbList"');
