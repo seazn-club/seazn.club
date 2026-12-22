@@ -26,9 +26,10 @@ describe("Directory addresses", () => {
       [routes.directoryVenue("x", "v-1"), "/o/x/directory/venues/v-1"],
       [routes.directoryVenue("x", "v-1", "hours"), "/o/x/directory/venues/v-1/hours"],
       [routes.directoryVenue("x", "v-1", "closures"), "/o/x/directory/venues/v-1/closures"],
+      [routes.directoryVenue("x", "v-1", "hours", "c-2"), "/o/x/directory/venues/v-1/hours?court=c-2"],
     ];
     for (const [address, want] of table) expect(address).toBe(want);
-    expect(table).toHaveLength(9);
+    expect(table).toHaveLength(10);
   });
 
   it("the duplicates review says which record is kept, which is compared, and what was searched for", () => {

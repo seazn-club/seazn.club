@@ -171,12 +171,8 @@ describe("every page under /o/{org} gives the chain its own path (review I3 swee
       }
       expect(call, `${dir}/page.tsx calls no page-auth gate`).not.toBeNull();
       const [, gate, args] = call!;
-      // A page below a dynamic segment hands on that segment as it came, encoded: `/players/${encodeURIComponent(id)}` is `/players/[id]`.
-      const tail = /\btail:\s*(?:"([^"]*)"|`([^`]*)`)/
-        .exec(args)
-        ?.slice(1)
-        .find((s) => s !== undefined)
-        ?.replaceAll(/\$\{encodeURIComponent\((\w+)\)\}/g, "[$1]");
+      // A page about one thing states its id in the tail, encoded: read back as the folder's name for it.
+      const tail = /\btail:\s*(["`])(.*?)\1/.exec(args)?.[2].replace(/\$\{encodeURIComponent\((\w+)\)\}/g, "[$1]");
       if (gate === "requireFixturePage") {
         // The fixture gate builds the match's own path itself (it settles each level with its own target).
         expect(dir, "the fixture gate serves only the match page").toBe("c/[compSlug]/d/[divSlug]/f/[no]");

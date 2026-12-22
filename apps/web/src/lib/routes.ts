@@ -62,8 +62,9 @@ export const routes = {
     `/o/${org}/directory/clubs/${clubId}${tab ? `?tab=${tab}` : ""}`,
   directoryTeam: (org: Slug, teamId: string) => `/o/${org}/directory/teams/${teamId}`,
   directoryOfficial: (org: Slug, officialId: string) => `/o/${org}/directory/officials/${officialId}`,
-  directoryVenue: (org: Slug, venueId: string, tab?: "hours" | "closures") =>
-    `/o/${org}/directory/venues/${venueId}${tab ? `/${tab}` : ""}`,
+  /** A venue's page. `court`: that tab opened for one of its courts. */
+  directoryVenue: (org: Slug, venueId: string, tab?: "hours" | "closures", court?: string) =>
+    `/o/${org}/directory/venues/${venueId}${tab ? `/${tab}` : ""}${searchOf({ court })}`,
   billing: (org: Slug) => `/o/${org}/settings/billing`,
   /** Settings → Credits, its own Settings tab (moved off the billing page). The bare URL opens the STREAMING
    *  (match-credit) side — the default since 2026-11-11 (owner: streaming credits come first). A link whose context

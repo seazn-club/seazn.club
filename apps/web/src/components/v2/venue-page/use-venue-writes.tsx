@@ -23,13 +23,14 @@ export function useVenueWrites() {
     try {
       await write();
       if (done) setNotice(done);
-      router.refresh();
       return true;
     } catch (err) {
       setError(venueActionError(err, msg));
       return false;
     } finally {
       setBusy(false);
+      // After a refusal too: it often means that somebody else changed the venue meanwhile.
+      router.refresh();
     }
   };
   return { busy, notice, error, run };
