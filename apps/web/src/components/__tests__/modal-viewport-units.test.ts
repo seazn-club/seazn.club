@@ -41,6 +41,17 @@ describe("dialog surfaces use dynamic viewport units", () => {
     expect(rule).not.toMatch(/\binset-0\b/);
   });
 
+  it("the raw .modal class caps its own height and scrolls", () => {
+    // forfeit-dialog, needs-decision, joint-winners-block and
+    // points-adjustment-dialog (all in v2/) use this class directly and get no
+    // help from components/modal.tsx. It had no cap and no scroll, so content
+    // past the fold was unreachable rather than merely scrolled.
+    const css = read("../../app/globals.css");
+    const rule = css.slice(css.indexOf("\n  .modal {"), css.indexOf(".sheet-handle"));
+    expect(rule).toMatch(/max-h-\[\d+dvh\]/);
+    expect(rule).toContain("overflow-y-auto");
+  });
+
   it("confirm-provider's overlay gets the same treatment as .modal-overlay", () => {
     const text = read("../ui/confirm-provider.tsx");
     expect(text).toContain("h-dvh");
