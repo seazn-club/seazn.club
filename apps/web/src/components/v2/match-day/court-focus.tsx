@@ -1,8 +1,8 @@
 "use client";
 // Match Day's focused court (spec 2026-10-31 §6.2, task A3), one panel per state:
-//  - playing: its live stream's preview when it has one to show (court-stream-preview.tsx, task A4), else the sport's scoreboard
-//    (court-scoreboard.tsx) with its stream in the corner; Open pad, the scorer's QR, the queue;
-//  - called: "Called: waiting for players", the match, Undo call (A1's DELETE …/call), the scorer's QR, the queue;
+//  - playing: its live stream's preview when it has one to show (court-stream-preview.tsx, task A4), else the court card in play
+//    (court-scoreboard.tsx: the score, one quiet line, Open pad); the queue;
+//  - called: "Called: waiting for players", the match, Start match, Undo call (A1's DELETE …/call), the queue;
 //  - free: "Court 5 is free" and the candidates (candidate-list.tsx);
 //  - in use by another competition: greyed, named, no call. An editor gets the matches holding it, behind Show, each with
 //    Open (blocker-list.tsx, spec 2026-12-01); a reader sent no list has nothing to press.
@@ -10,15 +10,14 @@
 // A refused call or undo is held ABOVE the state panels (`notice`, kept by the shell per court): the refusal triggers a
 // refresh, and the refresh can change the court's state and unmount the panel that was refused (review M5).
 //
-// The scorer's QR (spec §2, §9: "Match Day … now shows the scorer QR for a called or live match"; task A4) is the console's own
-// Remote scoring panel (`DeviceLinkPanel`, embedded and COMPACT — fix round 1, V5): the same per-match link, ENSURE'd — showing
-// it never kills a printed sheet. The organiser can Hide it to one row (E2 item 6): open by default whenever the match has no device
-// link (a called court's hand-over is next, and a playing match scored without one still wants it - fix round 1, m4: the link decides,
-// never the desk's score events), hidden only while a live link exists (the scoreboard comes first), the No-scorer mark staying on
-// the heading in both shapes; the choice is remembered per court in this tab. Keyed by the match, so
-// another court's match never shows the last one's link.
+// Court card, Option A (owner rulings 2026-12-22): the card keeps ONE filled button. A called match's is Start match - the match's
+// pad, opened to start it (`?start=match`: the console presses its own Start, so a tennis toss question, the division's own "Start
+// this division?" confirmation and every refusal are the console's, never a copy here). The side jobs are in ONE "Court tools" menu
+// by the heading (court-tools.tsx): "Stream this court", "Create scoring link" (the scorer's QR - spec §2, §9 - in a sheet: the
+// console's own Remote scoring panel, ENSURE'd as it opens, so it never kills a printed sheet; the desk's "No scorer" mark rides on
+// the item), and while a match is only called, Open pad without starting it. In play, Open pad is the card's own button instead.
 //
-// Court stream (spec 2026-11-14 §5; web plan Task 12): a court with no link offers "Stream this court" in the header (a writer of an
+// Court stream (spec 2026-11-14 §5; web plan Task 12): a court with no link offers "Stream this court" in Court tools (a writer of an
 // unfrozen competition; court-stream-sheet.tsx); a linked court shows its band under the header — the phone's status chip, the channel,
 // how long the link works — with "Show court QR" and "Stop streaming" for a writer; and its current and queued matches carry the
 // Stream switch (court-stream-switch.tsx; the rule is `switchSpec`, lib/match-day/court-stream.ts). A view-only or frozen desk reads the
@@ -27,14 +26,14 @@
 //
 // Task B4 (owner ruling Q1):
 //  - a match playing on NO court (an untimed bracket match, an online board) opens `NoCourtFocus`: the playing court's own
-//    panel — the match, its scoreboard or live stream, the scorer's QR — with no queue and nothing to call;
+//    panel — its court card or live stream, Court tools with the scorer's QR — with no queue and nothing to call;
 //  - a view-only reader (`ctx.readOnly`: an org member who may view but not edit) sees every panel with nothing that writes:
-//    no Undo call, no Call (candidate-list.tsx), no scorer QR (showing it mints a link), no "+ Connect a stream" and no stream
-//    settings; "Open pad" reads "Open match", since the console decides what that reader may do there. The server refuses
+//    no Undo call, no Call (candidate-list.tsx), no scorer QR (showing it mints a link), no Start match and no stream
+//    settings; the card's button reads "Open match", since the console decides what that reader may do there. The server refuses
 //    every one of those writes on its own (read-only-staff.test.ts); hiding them is the page being honest, not the guard.
 //  - a billing-frozen competition (`ctx.frozen`, task F1) offers no Undo call and no Call: the server refuses both (402). It
-//    still SCORES (Match Day PB2, owner 2026-11-02, option A — scoring.ts asks no freeze), so the scorer QR and "Open pad" stay.
-//    It offers no "+ Connect a stream" (PB2, "hide": a new stream 402s); a stream already up still shows, with its settings.
+//    still SCORES (Match Day PB2, owner 2026-11-02, option A — scoring.ts asks no freeze), so Start match, the scorer QR and Open
+//    pad stay. It offers no "Stream this court" (PB2, "hide": a new stream 402s); a stream already up still shows, with its settings.
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/console-link";
 import { apiV1 } from "@/lib/client-v1";
@@ -46,27 +45,26 @@ import { t } from "@/lib/i18n-runtime";
 import { routes } from "@/lib/routes";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { ATTENTION_SEVERITY } from "@/lib/division-phase";
-import type { MatchDayCourt, MatchDayFixture } from "@/lib/match-day/types";
-import { closureText, courtScorerAttention, matchLabel, matchMeta, scorerMemoryKey, streamPreviewOf } from "@/lib/match-day/view";
+import type { MatchDayCourt, MatchDayFixture, ScorerAttention } from "@/lib/match-day/types";
+import { closureText, courtScorerAttention, matchLabel, matchMeta, streamPreviewOf } from "@/lib/match-day/view";
 import {
   COURT_SHEET_PAIR_POLL_MAX_MS, COURT_SHEET_PAIR_POLL_MS, canLinkCourt, canWriteCourtStream, courtAwaitsPhone, courtPairSeen, switchSpec,
 } from "@/lib/match-day/court-stream";
 import { closeCodeOnPair, type PairSeen } from "@/lib/stream-pair";
 import { venueNoun } from "@/lib/venue";
-import { DeviceLinkPanel } from "@/components/v2/device-link-panel";
 import { BlockerList } from "./blocker-list";
 import { FreeCourt } from "./candidate-list";
 import { ClosureLine } from "./court-list";
 import { failureMessage } from "./call-sheet";
 import { CourtScoreboard } from "./court-scoreboard";
 import { CourtStreamPreview } from "./court-stream-preview";
-import { CourtStreamBand, CourtStreamSheet, LinkCourtAction } from "./court-stream-sheet";
+import { CourtStreamBand, CourtStreamSheet } from "./court-stream-sheet";
 import { CourtStreamSwitch } from "./court-stream-switch";
+import { CourtTools, ScoringLinkSheet, type CourtToolItem } from "./court-tools";
 import { FocusPanel } from "./focus-panel";
 import { MatchRoundChip } from "./round-chip";
 import { Queue } from "./court-queue";
 import { ScorerMark } from "./scorer-mark";
-import { MatchFormatEditor } from "@/components/v2/rules/match-format-editor";
 
 /** What every Match Day panel reads: where it is, who reads it, and in which zone its times print. */
 export interface MatchDayCtx {
@@ -160,6 +158,8 @@ export function CourtFocus({
   // The court stream sheet (link, or its QR again) is the focus's: linking refreshes the board and turns "Stream this court" into the
   // band, so a sheet owned by either would be unmounted mid-QR. Kept for the court it was opened on.
   const [sheet, setSheet] = useState<{ courtId: string; linkId: string | null } | null>(null);
+  // "Create scoring link"'s sheet, for the match it was opened on: the court's next match never shows this one's link.
+  const [scoringFor, setScoringFor] = useState<string | null>(null);
   // Task 35 Part B (owner 2026-11-24, "...and also in match day court scanning"): the sheet closes by itself, ONCE, when this court's
   // phone pairs while it is open — the read goes from no phone to a phone, or to another link's phone (`closeCodeOnPair` over
   // `courtPairSeen`). A re-read of the same phone closes nothing, so "Show court QR" opens it again and it stays. Adjusted while
@@ -228,12 +228,7 @@ export function CourtFocus({
             <ClosureLine kind={court.closure.kind} text={closureText(dict, court.closure, ctx.locale, ctx.tz) ?? ""} className="mt-1" />
           )}
         </div>
-        {(canLinkCourt(ctx, court) || (f !== null && (court.state === "playing" || court.state === "called"))) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {canLinkCourt(ctx, court) && <LinkCourtAction ctx={ctx} onOpen={() => setSheet({ courtId: court.court_id, linkId: null })} />}
-            {f !== null && (court.state === "playing" || court.state === "called") && <OpenPadLink ctx={ctx} fixture={f} />}
-          </div>
-        )}
+        <CourtTools ctx={ctx} items={courtToolItems(ctx, court, () => setSheet({ courtId: court.court_id, linkId: null }), setScoringFor)} />
       </header>
 
       {court.stream_link !== null && (
@@ -247,6 +242,9 @@ export function CourtFocus({
       )}
       {sheet !== null && sheet.courtId === court.court_id && canWriteCourtStream(ctx) && (
         <CourtStreamSheet ctx={ctx} court={court} linkId={sheet.linkId} onClose={() => setSheet(null)} onChanged={onChanged} />
+      )}
+      {f !== null && scoringFor === f.id && offersScoringLink(ctx, court.state) && (
+        <ScoringLinkSheet ctx={ctx} fixture={f} onClose={() => setScoringFor(null)} onChanged={onChanged} />
       )}
 
       {notice !== null && (
@@ -268,42 +266,13 @@ export function CourtFocus({
 
       {court.state === "playing" && f !== null && (
         <>
-          <MatchLine ctx={ctx} fixture={f} />
+          <PlayingCard ctx={ctx} fixture={f} preview={preview} label={t(dict, "matchDay.focus.scoreboard", { court: court.court_name })}
+            previewLabel={t(dict, "matchDay.preview.label", { court: court.court_name })} />
           <MatchStreamSwitch ctx={ctx} court={court} fixture={f} onChanged={onChanged} onRefused={onRefused} />
-          {preview !== null ? (
-            <CourtStreamPreview
-              fixture={f}
-              preview={preview}
-              label={t(dict, "matchDay.preview.label", { court: court.court_name })}
-              streamHref={`${fixtureHref(ctx, f)}?stream=open`}
-              dict={dict}
-              scoreDict={ctx.scoreDict}
-              readOnly={ctx.readOnly}
-            />
-          ) : (
-            <CourtScoreboard
-              fixture={f}
-              label={t(dict, "matchDay.focus.scoreboard", { court: court.court_name })}
-              streamHref={`${fixtureHref(ctx, f)}?stream=open`}
-              dict={dict}
-              scoreDict={ctx.scoreDict}
-              readOnly={ctx.readOnly}
-              frozen={ctx.frozen}
-            />
-          )}
         </>
       )}
       {court.state === "called" && f !== null && <CalledPanel ctx={ctx} fixture={f} onChanged={onChanged} onRefused={onRefused} />}
       {court.state === "called" && f !== null && <MatchStreamSwitch ctx={ctx} court={court} fixture={f} onChanged={onChanged} onRefused={onRefused} />}
-      {f !== null && (court.state === "playing" || court.state === "called") && !ctx.readOnly && (
-        <ScorerPanel
-          ctx={ctx}
-          fixture={f}
-          attention={courtScorerAttention(court)}
-          memoryKey={court.court_id}
-          onChanged={onChanged}
-        />
-      )}
       {court.state === "free" && (
         <FreeCourt
           key={court.court_id}
@@ -361,7 +330,7 @@ export function NoCourtFocus({
   const { dict } = ctx;
   const match = matchLabel(dict, f);
   const preview = streamPreviewOf(f);
-  const streamHref = `${fixtureHref(ctx, f)}?stream=open`;
+  const [scoringFor, setScoringFor] = useState<string | null>(null);
   // Fix round 1, R3: its own sport's word ("Playing, no board" for an online chess match).
   const title = t(dict, `matchDay.noCourt.title.${venueNoun(f.sport_key)}`);
   return (
@@ -369,33 +338,18 @@ export function NoCourtFocus({
       <BackButton label={backLabel} onBack={onBack} />
       <header className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <h2 className="min-w-0 truncate text-xl font-semibold text-purple-950">{title}</h2>
-        <OpenPadLink ctx={ctx} fixture={f} />
+        <CourtTools ctx={ctx} items={ctx.readOnly ? [] : [scoringLinkItem(ctx, f, f.scorer_attention, setScoringFor)]} />
       </header>
-      <MatchLine ctx={ctx} fixture={f} />
-      {preview !== null ? (
-        <CourtStreamPreview
-          fixture={f}
-          preview={preview}
-          label={t(dict, "matchDay.noCourt.preview", { match })}
-          streamHref={streamHref}
-          dict={dict}
-          scoreDict={ctx.scoreDict}
-          readOnly={ctx.readOnly}
-        />
-      ) : (
-        <CourtScoreboard
-          fixture={f}
-          label={t(dict, "matchDay.noCourt.scoreboard", { match })}
-          streamHref={streamHref}
-          dict={dict}
-          scoreDict={ctx.scoreDict}
-          readOnly={ctx.readOnly}
-          frozen={ctx.frozen}
-        />
+      {scoringFor === f.id && !ctx.readOnly && (
+        <ScoringLinkSheet ctx={ctx} fixture={f} onClose={() => setScoringFor(null)} onChanged={onChanged} />
       )}
-      {!ctx.readOnly && (
-        <ScorerPanel ctx={ctx} fixture={f} attention={f.scorer_attention} memoryKey={`fixture-${f.id}`} onChanged={onChanged} />
-      )}
+      <PlayingCard
+        ctx={ctx}
+        fixture={f}
+        preview={preview}
+        label={t(dict, "matchDay.noCourt.scoreboard", { match })}
+        previewLabel={t(dict, "matchDay.noCourt.preview", { match })}
+      />
     </FocusPanel>
   );
 }
@@ -415,41 +369,103 @@ export function BackButton({ label, onBack }: { label: string; onBack: () => voi
   );
 }
 
-/** The match's console page: "Open pad" for an organiser, "Open match" for a view-only reader (the console decides what they
- *  may do there — an accepted official among them still scores). A billing-frozen competition still scores (PB2), so it is
- *  "Open pad" there too. */
-function OpenPadLink({ ctx, fixture }: { ctx: MatchDayCtx; fixture: MatchDayFixture }) {
-  return (
-    <Link
-      href={fixtureHref(ctx, fixture)}
-      data-testid="md-open-pad"
-      className="btn btn-ghost min-h-11 shrink-0 text-sm lg:min-h-0 lg:py-1.5"
-    >
-      {t(ctx.dict, ctx.readOnly ? "matchDay.focus.openMatch" : "matchDay.focus.openPad")}
-    </Link>
-  );
+/** Whether "Create scoring link" is offered: a writer's, for a match called or in play (showing it mints a link). A billing-frozen
+ *  competition still scores (PB2), so it is offered there too. */
+function offersScoringLink(ctx: MatchDayCtx, state: MatchDayCourt["state"]): boolean {
+  return !ctx.readOnly && (state === "playing" || state === "called");
 }
 
-/** The match on court: who, which division and stage, when it started, and the format it plays (Match Day C2: the one Match
- *  format component, read-only — the fixture page's own line, set on a playing match). */
-function MatchLine({ ctx, fixture }: { ctx: MatchDayCtx; fixture: MatchDayFixture }) {
-  const { dict } = ctx;
+/** "Create scoring link", with the desk's scorer mark on it while nobody is scoring (§9). */
+function scoringLinkItem(
+  ctx: MatchDayCtx,
+  f: MatchDayFixture,
+  attention: ScorerAttention | null,
+  open: (fixtureId: string) => void,
+): CourtToolItem {
+  return {
+    testId: "md-scoring-link",
+    label: t(ctx.dict, "matchDay.tools.scoringLink"),
+    hint: t(ctx.dict, "matchDay.tools.scoringLinkHint", { match: matchLabel(ctx.dict, f) }),
+    dialog: true,
+    mark: attention === null ? undefined : <ScorerMark dict={ctx.dict} kind={attention} severity={ATTENTION_SEVERITY[attention]} />,
+    onSelect: () => open(f.id),
+  };
+}
+
+/** A court's Court tools, in order: Stream this court, Create scoring link, and for a match only called, Open pad without
+ *  starting it (in play the card's own button opens the pad, so the menu does not repeat it). */
+function courtToolItems(
+  ctx: MatchDayCtx,
+  court: MatchDayCourt,
+  openStream: () => void,
+  openScoring: (fixtureId: string) => void,
+): CourtToolItem[] {
+  const f = court.current;
+  const items: CourtToolItem[] = [];
+  if (canLinkCourt(ctx, court)) {
+    items.push({
+      testId: "md-cs-link",
+      label: t(ctx.dict, "matchDay.courtStream.link"),
+      hint: t(ctx.dict, "matchDay.tools.streamHint"),
+      dialog: true,
+      onSelect: openStream,
+    });
+  }
+  if (f !== null && offersScoringLink(ctx, court.state)) items.push(scoringLinkItem(ctx, f, courtScorerAttention(court), openScoring));
+  if (f !== null && court.state === "called" && !ctx.readOnly) {
+    items.push({
+      testId: "md-tools-open-pad",
+      label: t(ctx.dict, "matchDay.focus.openPad"),
+      hint: t(ctx.dict, "matchDay.tools.openPadHint"),
+      href: fixtureHref(ctx, f),
+    });
+  }
+  return items;
+}
+
+/** The match in play: its live stream's preview when it has one to show, with Open pad under it, else the court card. */
+function PlayingCard({
+  ctx,
+  fixture,
+  preview,
+  label,
+  previewLabel,
+}: {
+  ctx: MatchDayCtx;
+  fixture: MatchDayFixture;
+  preview: ReturnType<typeof streamPreviewOf>;
+  label: string;
+  previewLabel: string;
+}) {
+  const padHref = fixtureHref(ctx, fixture);
+  if (preview === null) {
+    return (
+      <CourtScoreboard
+        fixture={fixture}
+        label={label}
+        padHref={padHref}
+        dict={ctx.dict}
+        scoreDict={ctx.scoreDict}
+        locale={ctx.locale}
+        tz={ctx.tz}
+        readOnly={ctx.readOnly}
+      />
+    );
+  }
   return (
-    <div className="min-w-0">
-      <p className="text-lg font-semibold text-slate-900 [overflow-wrap:anywhere]">
-        <MatchRoundChip round={fixture.round} /> {matchLabel(dict, fixture)}
-      </p>
-      <p className="text-xs text-slate-600 [overflow-wrap:anywhere]">
-        {matchMeta(fixture)}
-        {fixture.started_at !== null && (
-          <> · {t(dict, "matchDay.focus.started", { time: fmtPublicTime(ctx.locale, ctx.tz, fixture.started_at) })}</>
-        )}
-      </p>
-      {fixture.format_line !== null && (
-        <div className="mt-2" data-testid="md-match-format">
-          <MatchFormatEditor scope="fixture" mode="locked" line={fixture.format_line} />
-        </div>
-      )}
+    <div className="grid min-w-0 gap-3">
+      <CourtStreamPreview
+        fixture={fixture}
+        preview={preview}
+        label={previewLabel}
+        streamHref={`${padHref}?stream=open`}
+        dict={ctx.dict}
+        scoreDict={ctx.scoreDict}
+        readOnly={ctx.readOnly}
+      />
+      <Link href={padHref} data-testid="md-open-pad" className="btn btn-ghost min-h-11 w-full justify-center">
+        {t(ctx.dict, ctx.readOnly ? "matchDay.focus.openMatch" : "matchDay.focus.openPad")}
+      </Link>
     </div>
   );
 }
@@ -492,8 +508,9 @@ function CalledPanel({
       setBusy(false);
     }
   };
+  const padHref = fixtureHref(ctx, fixture);
   return (
-    <div data-testid="md-called-panel" className="rounded-2xl bg-court p-5 text-court-ink shadow-lg sm:p-6">
+    <div data-testid="md-called-panel" className="min-w-0 rounded-2xl bg-court p-4 text-court-ink shadow-lg sm:p-5">
       <p className="flex items-center gap-2 text-sm font-semibold text-amber-300">
         <span aria-hidden className="h-2 w-2 rounded-full bg-amber-400" />
         {t(dict, "matchDay.called.title")}
@@ -507,63 +524,32 @@ function CalledPanel({
           {t(dict, "matchDay.called.at", { time: fmtPublicTime(ctx.locale, ctx.tz, fixture.called_at) })}
         </p>
       )}
+      {/* The card's one filled button: the pad, opened to start the match (the console presses its own Start). A view-only
+          reader gets the match's page instead, where the console decides what they may do. */}
+      {ctx.readOnly ? (
+        <Link
+          href={padHref}
+          data-testid="md-open-pad"
+          className="btn mt-4 min-h-11 w-full justify-center border border-white/30 text-court-ink hover:bg-white/10"
+        >
+          {t(dict, "matchDay.focus.openMatch")}
+        </Link>
+      ) : (
+        <Link href={`${padHref}?start=match`} data-testid="md-start-match" className="btn btn-primary mt-4 min-h-11 w-full justify-center">
+          {t(dict, "matchDay.called.start")}
+        </Link>
+      )}
       {!ctx.readOnly && !ctx.frozen && (
-        <button
-          type="button"
-          data-testid="md-undo-call"
-          disabled={busy}
-          onClick={() => void undo()}
-          className="btn mt-4 min-h-11 border border-white/30 text-court-ink hover:bg-white/10"
-        >{busy ? t(dict, "matchDay.called.undoing") : t(dict, "matchDay.called.undo")}</button>
+        <div className="mt-1 flex justify-center">
+          <button
+            type="button"
+            data-testid="md-undo-call"
+            disabled={busy}
+            onClick={() => void undo()}
+            className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-court-muted underline underline-offset-2 hover:text-court-ink disabled:opacity-60"
+          >{busy ? t(dict, "matchDay.called.undoing") : t(dict, "matchDay.called.undo")}</button>
+        </div>
       )}
     </div>
-  );
-}
-
-/** The match's scorer link as a QR (the console's Remote scoring panel, embedded), under the court's own heading for it — with the
- *  court's scorer mark beside the heading while the desk says nobody is scoring (§9). The organiser can Hide it to one row
- *  (E2 item 6): open by default only where the match has no device link, hidden while a live one exists (the panel's own first
- *  read decides, fix round 1, m4) — and the choice is remembered for this tab, per court. */
-function ScorerPanel({
-  ctx,
-  fixture,
-  attention,
-  memoryKey,
-  onChanged,
-}: {
-  ctx: MatchDayCtx;
-  fixture: MatchDayFixture;
-  attention: ReturnType<typeof courtScorerAttention>;
-  /** What the choice is remembered under: the court (the next match on it inherits the choice) or, with no court, the match. */
-  memoryKey: string;
-  /** A link made, re-shown or revoked here re-reads the board: a live link IS a scorer (the desk, I1), so "No scorer" goes. */
-  onChanged: () => void;
-}) {
-  const { dict } = ctx;
-  const heading = (
-    <>
-      <h3 id={`md-scorer-${fixture.id}`} className="text-xs font-semibold text-slate-600">
-        {t(dict, "dlink.title")}
-      </h3>
-      {attention !== null && <ScorerMark dict={dict} kind={attention} severity={ATTENTION_SEVERITY[attention]} />}
-    </>
-  );
-  return (
-    <section data-testid="md-scorer" aria-labelledby={`md-scorer-${fixture.id}`} className="min-w-0">
-      <DeviceLinkPanel
-        // Keyed by the match: the panel's own state (a shown QR, an open question) is that match's, not the next court's.
-        key={fixture.id}
-        fixtureId={fixture.id}
-        sportKey={fixture.sport_key}
-        stageKind={fixture.stage_kind}
-        embedded
-        compact
-        onChanged={onChanged}
-        viewerPlan={ctx.viewerPlan}
-        // The default is the match's LINK, not the desk's score events (fix round 1, m4): open when the match has no device link,
-        // hidden only while a live one exists - decided by the panel's first read. `initiallyOpen` shows only if that read fails.
-        hide={{ storageKey: scorerMemoryKey(memoryKey), heading, initiallyOpen: true, followLink: true }}
-      />
-    </section>
   );
 }

@@ -80,6 +80,7 @@ export function DeviceLinkPanel({
   compact = false,
   onChanged,
   hide,
+  autoShow = false,
 }: {
   fixtureId: string;
   /** Names the sport's official in the viewer's locale (doc 13 §1:
@@ -111,6 +112,9 @@ export function DeviceLinkPanel({
   viewerPlan?: ViewerPlan;
   /** Opt-in (Match Day, `compact` only): the organiser can Hide the panel to one row. Absent = the panel as it always was. */
   hide?: DeviceLinkHide;
+  /** Match Day's Court tools (owner ruling 2026-12-22): the panel was opened BY "Create scoring link", so it makes the link (or
+   *  shows the live one again) once, as it mounts - the press its own Create / Show QR button would take. ENSURE: never revokes. */
+  autoShow?: boolean;
 }) {
   const msg = useMsg();
   const [active, setActive] = useState<ActiveLink | null>(null);
@@ -269,6 +273,16 @@ export function DeviceLinkPanel({
       setBusy(false);
     }
   }
+
+  // `autoShow`: the one press, at mount. A ref, so React's development double mount does not make it twice.
+  const autoShown = useRef(false);
+  useEffect(() => {
+    if (!autoShow || autoShown.current) return;
+    autoShown.current = true;
+    void show();
+    // Once, at mount: the press belongs to the mount that was opened for it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Hide / Show: remembered for this tab (a tab that refuses storage still follows the choice for as long as it lives). */
   function choose(next: "open" | "hidden") {

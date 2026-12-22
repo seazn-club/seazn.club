@@ -141,6 +141,36 @@ describe("without the `hide` prop the panel is exactly what it was (the fixture 
   });
 });
 
+// Match Day's Court tools (owner rulings 2026-12-22): "Create scoring link" opens this panel in a sheet, and the press that opened it
+// is the one that makes the link - the panel does not ask for a second.
+describe("`autoShow`: the panel makes (or re-shows) the link once, as it mounts", () => {
+  it("one ENSURE at mount and the QR on screen; a re-render makes no second; without the prop nothing is posted (count reported)", async () => {
+    const shown = renderIsland(DeviceLinkPanel, { ...PROPS, autoShow: true });
+    await flush();
+    expect(api.posts).toEqual(["/api/v1/fixtures/f1/device-links"]);
+    expect(dlinkQr(shown.tree()), "the QR is on screen").toBeDefined();
+    shown.rerender({ ...PROPS, autoShow: true });
+    await flush();
+    expect(api.posts, "a re-render is not a second press").toHaveLength(1);
+    expect(api.deletes, "ENSURE never revokes").toEqual([]);
+
+    api.posts = [];
+    const plain = renderIsland(DeviceLinkPanel, PROPS);
+    await flush();
+    expect(api.posts, "the fixture console's mount waits for its button").toEqual([]);
+    expect(dlinkQr(plain.tree())).toBeUndefined();
+  });
+
+  it("the EMPTY case: a match with no link yet gets its first one from that press", async () => {
+    api.active = null;
+    const island = renderIsland(DeviceLinkPanel, { ...PROPS, autoShow: true });
+    await flush();
+    expect(api.posts).toHaveLength(1);
+    expect(api.active, "ENSURE made the first link").not.toBeNull();
+    expect(dlinkQr(island.tree())).toBeDefined();
+  });
+});
+
 describe("open: the panel with Hide ✕ in its heading row", () => {
   it("Hide is a real button, a 44px target, named for what it hides, beside the host's heading and before the body", async () => {
     const island = renderIsland(DeviceLinkPanel, { ...PROPS, hide: hide() });

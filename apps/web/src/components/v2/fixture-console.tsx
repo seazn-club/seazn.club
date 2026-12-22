@@ -502,6 +502,10 @@ interface Props {
   stream?: FixtureStreamMount;
   /** `?stream=open` on the URL: open the stream panel on first render (checkout return, run-sheet chip). */
   streamReturn?: boolean;
+  /** `?start=match` on the URL: Match Day's court card pressed Start match (owner ruling 2026-12-22, Option A), so the console
+   *  presses its own Start once, as soon as that button could be pressed, and drops the parameter. Everything Start match does
+   *  here follows unchanged: a tennis toss question, the division's own Start confirmation (`divisionStart`), every refusal. */
+  startOnOpen?: boolean;
   /** Which header panel is open on the first render (default: none, or Stream for `streamReturn`). Static-markup tests use
    *  it to render a panel's body, since they cannot click its button. */
   /** TEST SEAM: opens a panel on first render so static-markup tests (no DOM, no clicks) can see a panel body. Production never passes it. */
@@ -693,6 +697,7 @@ export function FixtureConsole({
   deviceHandover = false,
   stream,
   streamReturn = false,
+  startOnOpen = false,
   initialPanel,
   matchRules,
   matchFormatLine,
@@ -1558,6 +1563,23 @@ export function FixtureConsole({
   // Remote scoring buttons (Start match is gone once started). With neither, a card that is empty on a phone is a heading
   // over nothing at 768 and 1280 too — an official on a held fixture saw exactly that — so it is hidden at every width.
   const consoleScoringEmpty = consoleScoringEmptyOnPhone;
+  // Match Day's Start match (`startOnOpen`): the same press as the button's, made once, the first render the button is on screen
+  // and pressable (the condition it renders and enables under, below). The parameter leaves the address either way, so a reload or
+  // Back never presses Start again.
+  const startPressable = scoring && !!home && !!away && !started && !start.asking && !busy && !padSyncing && !divisionRun.busy && !divisionRun.redrawing;
+  const startedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!startOnOpen || startedOnOpen.current) return;
+    startedOnOpen.current = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("start")) {
+      url.searchParams.delete("start");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
+    if (startPressable) pressStart();
+    // Once, on the first render: a match that cannot start (started already, no scorer rights, sides undecided) is left as it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Stream is a bar button, not part of the Scoring card, so Stop stays reachable on a finalized, cancelled, read-only or
   // TBD-sided fixture too (spec 2026-09-30 §2, Review Focus 4).
   const streamBody =

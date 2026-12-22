@@ -25,7 +25,8 @@ import { QUIET_POLL_MS } from "@/components/v2/desk/band-poll";
 import { MatchDayCourtStream as CourtStreamSchema } from "@/server/api-v1/schemas/fixtures";
 import { courtPhoneStatus } from "@/server/relay/domain/court-stream";
 import { CourtFocus, type MatchDayCtx } from "../court-focus";
-import { CourtStreamBand, CourtStreamSheet, LinkCourtAction } from "../court-stream-sheet";
+import { CourtStreamBand, CourtStreamSheet } from "../court-stream-sheet";
+import { CourtTools, type CourtToolItem } from "../court-tools";
 
 const apiV1 = vi.fn<(url: string, options?: { method?: string; json?: unknown; signal?: AbortSignal }) => Promise<unknown>>(async () => []);
 vi.mock("@/lib/client-v1", async (importOriginal) => ({
@@ -105,7 +106,9 @@ const props = (c: MatchDayCourt, onRead: () => void = () => {}, over: Partial<Fo
 const of = (tree: ReactElement[], type: unknown) => tree.find((el) => el.type === type);
 const sheetIn = (island: { tree: () => ReactElement[] }) => of(island.tree(), CourtStreamSheet);
 const showQr = (island: { tree: () => ReactElement[] }) => (propsOf(of(island.tree(), CourtStreamBand)!).onShowQr as () => void)();
-const openToLink = (island: { tree: () => ReactElement[] }) => (propsOf(of(island.tree(), LinkCourtAction)!).onOpen as () => void)();
+/** "Stream this court", the court tools' item (court card Option A, 2026-12-22: it left the header for the menu). */
+const openToLink = (island: { tree: () => ReactElement[] }) =>
+  (propsOf(of(island.tree(), CourtTools)!).items as CourtToolItem[]).find((i) => i.testId === "md-cs-link")!.onSelect!();
 
 describe("courtPairSeen — the desk's read of a court's phone, as the close-on-pair rule reads it", () => {
   it("swept over the schema's statuses: the server's no-pairing answer → nothing paired; every other → the same pairing, whatever its status; another claim or another link → another; no link → nothing", () => {

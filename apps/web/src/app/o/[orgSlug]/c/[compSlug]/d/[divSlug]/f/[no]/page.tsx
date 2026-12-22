@@ -76,7 +76,7 @@ export default async function FixturePage({
 }: {
   params: Promise<{ orgSlug: string; compSlug: string; divSlug: string; no: string }>;
   /** The checkout return (relay-checkout/route.ts) and the run-sheet chip land here with `?stream=open`. */
-  searchParams: Promise<{ stream?: string | string[]; checkout?: string | string[]; session_id?: string | string[] }>;
+  searchParams: Promise<{ stream?: string | string[]; start?: string | string[]; checkout?: string | string[]; session_id?: string | string[] }>;
 }) {
   const [{ orgSlug, compSlug, divSlug, no }, sp] = await Promise.all([params, searchParams]);
   const fixtureNo = Number(no);
@@ -469,6 +469,7 @@ export default async function FixturePage({
           }
           stream={streamMount}
           streamReturn={first(sp.stream) === "open"}
+          startOnOpen={first(sp.start) === "match"}
           matchRules={matchRules === null ? undefined : matchRulesBlockProps(id, matchRules)}
           matchFormatLine={formatLine ?? undefined}
           viewerPlan={viewerPlan}

@@ -1,21 +1,23 @@
-// Match Day E2 item 6 — what the HOST (court-focus.tsx's ScorerPanel) tells the shared panel: where the organiser's Hide is
-// remembered, and when the panel starts open. The panel's own behaviour is `device-link-panel-hide.test.tsx`; this file is the
-// seam between them, driven through the real CourtFocus / NoCourtFocus (the inert-seam class: a `hide` prop nothing passes is
-// a Hide button nobody ever sees).
+// Match Day court card, Option A (owner rulings 2026-12-22): the scorer's QR left the page for ONE item in Court tools, "Create
+// scoring link", which opens the console's own Remote scoring panel in a sheet. This file is the seam between the focus and that
+// sheet, driven through the real CourtFocus / NoCourtFocus (the inert-seam class: an item nothing opens, or a sheet nothing mounts,
+// is a scoring link nobody can make). The panel's own ENSURE at open is `device-link-panel-hide.test.tsx`'s.
 //
-// The expected values are the brief's, written as a table, never read back from the component:
-//   - open by default when the court's match is CALLED (the hand-over is next) or PLAYING with the desk saying nobody scores it;
-//   - hidden by default otherwise (a scorer is on: the scoreboard comes first);
-//   - remembered PER COURT (a match on no court: per match).
+// The rules are the owner's, written here, never read back from the component:
+//   - offered to a writer for a match CALLED or PLAYING, on a court or on none; never to a view-only reader;
+//   - the desk's scorer mark rides on the item while it complains (no_scorer / not_recording);
+//   - the sheet is the match's: it names the match, makes the link as it opens, and closes when the court's match changes.
 import { describe, expect, it } from "vitest";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import en from "@/dictionaries/en/ui.json";
 import publicEn from "@/dictionaries/en/public.json";
 import type { Dict } from "@/lib/i18n-constants";
+import { t } from "@/lib/i18n-runtime";
 import type { MatchDayCourt, MatchDayFixture } from "@/lib/match-day/types";
-import { scorerMemoryKey } from "@/lib/match-day/view";
-import { DeviceLinkPanel, type DeviceLinkHide } from "@/components/v2/device-link-panel";
+import { matchLabel } from "@/lib/match-day/view";
+import { DeviceLinkPanel } from "@/components/v2/device-link-panel";
 import { CourtFocus, NoCourtFocus, type MatchDayCtx } from "@/components/v2/match-day/court-focus";
+import { CourtTools, ScoringLinkSheet, type CourtToolItem } from "@/components/v2/match-day/court-tools";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 
 const dict = en as Dict;
@@ -80,127 +82,102 @@ const called = (o: Partial<MatchDayCourt> = {}) =>
 const scored = (attention: MatchDayFixture["scorer_attention"], o: Partial<MatchDayCourt> = {}) =>
   court({ current: fx({ scorer_attention: attention }), ...o });
 
-/** The `hide` prop the focus hands the shared panel, found by expanding the hookless ScorerPanel the focus mounts. */
-const expandScorer = (node: ReactNode) => {
-  const els = walk(node);
-  const scorer = els.filter((e) => typeof e.type === "function" && "memoryKey" in propsOf(e));
-  return [...els, ...scorer.flatMap((e) => walk((e.type as (p: unknown) => ReactNode)(e.props)))];
-};
-const panelsOf = (island: { tree: () => ReactElement[] }) => island.tree().filter((e) => e.type === DeviceLinkPanel);
-const hideOfPanels = (panels: ReactElement[]): DeviceLinkHide | undefined => {
-  expect(panels, "exactly one Remote scoring panel").toHaveLength(1);
-  return propsOf(panels[0]!).hide as DeviceLinkHide | undefined;
-};
-const courtFocus = (c: MatchDayCourt, c2: MatchDayCtx = ctx): Parameters<typeof CourtFocus>[0] => ({
+const courtFocus = (c: MatchDayCourt, c2: MatchDayCtx = ctx, onChanged: () => void = () => {}): Parameters<typeof CourtFocus>[0] => ({
   ctx: c2,
   court: c,
   backLabel: "All courts",
   onBack: () => {},
-  onChanged: () => {},
+  onChanged,
   onRefused: () => {},
   notice: null,
   refreshKey: "k",
   divisions: null,
 });
-const noCourt = (f: MatchDayFixture): Parameters<typeof NoCourtFocus>[0] => ({ ctx, fixture: f, backLabel: "All courts", onBack: () => {}, onChanged: () => {} });
-const hideOf = (props: Parameters<typeof CourtFocus>[0]) => hideOfPanels(panelsOf(renderIsland(CourtFocus, props, expandScorer)));
-const hideOfNoCourt = (props: Parameters<typeof NoCourtFocus>[0]) => hideOfPanels(panelsOf(renderIsland(NoCourtFocus, props, expandScorer)));
+const noCourt = (f: MatchDayFixture, c2: MatchDayCtx = ctx): Parameters<typeof NoCourtFocus>[0] => ({
+  ctx: c2,
+  fixture: f,
+  backLabel: "All courts",
+  onBack: () => {},
+  onChanged: () => {},
+});
 
-describe("the host's rule for when the panel starts open", () => {
-  // [label, court, expected initiallyOpen, expected followLink]. Fix round 1 (m4): the panel's default is the MATCH'S LINK, never the
-  // desk's score events - open when the match has no device link, hidden only while a live one exists - so every row follows the link.
-  // `initiallyOpen` is what shows only if the first read of the link FAILS.
-  const TABLE: [string, MatchDayCourt, boolean, boolean][] = [
-    ["called: the hand-over is next (it checks for a live link at its first read)", called(), true, true],
-    ["playing, the desk says nobody is scoring", scored("no_scorer"), true, true],
-    ["playing, a scorer is on but not recording (events say nothing about a link)", scored("not_recording"), true, true],
-    ["playing, nothing the desk complains of (a match scored with no device link still opens)", scored(null), true, true],
+type Island = { tree: () => ReactElement[] };
+const itemsOf = (island: Island): CourtToolItem[] =>
+  island.tree().filter((e) => e.type === CourtTools).flatMap((e) => propsOf(e).items as CourtToolItem[]);
+const scoringItem = (island: Island) => itemsOf(island).find((i) => i.testId === "md-scoring-link");
+const sheetsOf = (island: Island) => island.tree().filter((e) => e.type === ScoringLinkSheet);
+
+describe("Create scoring link: offered to a writer for a called or playing match", () => {
+  const OFFERED: [string, () => Island][] = [
+    ["a called court", () => renderIsland(CourtFocus, courtFocus(called()))],
+    ["a playing court", () => renderIsland(CourtFocus, courtFocus(court()))],
+    ["a match on no court", () => renderIsland(NoCourtFocus, noCourt(fx()))],
+    ["a frozen competition's playing court (it still scores, PB2)", () => renderIsland(CourtFocus, courtFocus(court(), { ...ctx, frozen: true }))],
+  ];
+  const NOT_OFFERED: [string, () => Island][] = [
+    ["a view-only reader's called court", () => renderIsland(CourtFocus, courtFocus(called(), { ...ctx, readOnly: true }))],
+    ["a view-only reader's playing court", () => renderIsland(CourtFocus, courtFocus(court(), { ...ctx, readOnly: true }))],
+    ["a view-only reader's match on no court", () => renderIsland(NoCourtFocus, noCourt(fx(), { ...ctx, readOnly: true }))],
+    ["a free court", () => renderIsland(CourtFocus, courtFocus(court({ state: "free", current: null })))],
   ];
 
-  it("the table, row by row (count reported; zero fails)", () => {
+  it("the table, row by row: the item, its words naming the match, and the sheet it opens (count reported; zero fails)", () => {
     let checked = 0;
-    for (const [label, c, initiallyOpen, followLink] of TABLE) {
-      const hide = hideOf(courtFocus(c));
-      expect(hide, label).toBeDefined();
-      expect(hide!.initiallyOpen, label).toBe(initiallyOpen);
-      expect(hide!.followLink, label).toBe(followLink);
+    for (const [label, make] of OFFERED) {
+      const island = make();
+      const item = scoringItem(island);
+      expect(item, label).toBeDefined();
+      expect(item!.label, label).toBe(t(dict, "matchDay.tools.scoringLink"));
+      expect(item!.hint, label).toBe(t(dict, "matchDay.tools.scoringLinkHint", { match: matchLabel(dict, fx()) }));
+      expect(item!.dialog, label).toBe(true);
+      expect(sheetsOf(island), `${label}: no sheet before the press`).toHaveLength(0);
+      item!.onSelect!();
+      const sheets = sheetsOf(island);
+      expect(sheets, `${label}: the press opens the sheet`).toHaveLength(1);
+      expect((propsOf(sheets[0]!).fixture as MatchDayFixture).id, label).toBe("f-1");
       checked++;
     }
-    expect(checked).toBe(TABLE.length);
-    expect(checked).toBeGreaterThan(0);
-  });
-
-  it("the heading the host hands over is the court's own: the 'Remote scoring' title, and the scorer mark when the desk raises one", () => {
-    const withMark = hideOf(courtFocus(scored("no_scorer")))!;
-    const plain = hideOf(courtFocus(scored(null)))!;
-    const text = (n: ReactNode): string => JSON.stringify(n);
-    expect(text(withMark.heading)).toContain("Remote scoring");
-    expect(text(withMark.heading)).toContain("no_scorer");
-    expect(text(plain.heading)).toContain("Remote scoring");
-    expect(text(plain.heading)).not.toContain("no_scorer");
-  });
-
-  it("a match on NO court follows its link the same way, remembered per match", () => {
-    for (const attention of ["no_scorer", "not_recording", null] as const) {
-      expect(hideOfNoCourt(noCourt(fx({ scorer_attention: attention }))), String(attention)).toMatchObject({ initiallyOpen: true, followLink: true });
+    for (const [label, make] of NOT_OFFERED) {
+      expect(scoringItem(make()), label).toBeUndefined();
+      checked++;
     }
+    expect(checked).toBe(OFFERED.length + NOT_OFFERED.length);
+  });
+
+  it("the desk's scorer mark rides on the item for both kinds, and is absent when the desk says nothing", () => {
+    let checked = 0;
+    for (const attention of ["no_scorer", "not_recording"] as const) {
+      const item = scoringItem(renderIsland(CourtFocus, courtFocus(scored(attention))))!;
+      expect(JSON.stringify(walk(item.mark).map((e) => propsOf(e).kind ?? null)), attention).toContain(attention);
+      checked++;
+    }
+    expect(scoringItem(renderIsland(CourtFocus, courtFocus(scored(null))))!.mark).toBeUndefined();
+    expect(checked).toBe(2);
   });
 });
 
-describe("where the choice is remembered", () => {
-  it("per COURT: the key follows the court, not the match on it — the next match on a court inherits its organiser's choice", () => {
-    const first = hideOf(courtFocus(scored(null, { court_id: "c-3", current: fx({ id: "m-1" }) })))!;
-    const next = hideOf(courtFocus(scored(null, { court_id: "c-3", current: fx({ id: "m-2" }) })))!;
-    expect(first.storageKey).toBe(scorerMemoryKey("c-3"));
-    expect(next.storageKey).toBe(first.storageKey);
+describe("the sheet is the match's", () => {
+  it("it hands the focus's own onChanged on (a live link IS a scorer, so the mark goes), and closes when the court's match changes", () => {
+    const onChanged = () => {};
+    const island = renderIsland(CourtFocus, courtFocus(court(), ctx, onChanged));
+    scoringItem(island)!.onSelect!();
+    expect(propsOf(sheetsOf(island)[0]!).onChanged).toBe(onChanged);
+    // The next match on the court: the old match's sheet does not carry over to it.
+    (island as unknown as { rerender: (p: Parameters<typeof CourtFocus>[0]) => void }).rerender(
+      courtFocus(court({ current: fx({ id: "f-2" }) }), ctx, onChanged),
+    );
+    expect(sheetsOf(island)).toHaveLength(0);
   });
 
-  it("two courts never share a choice (count reported)", () => {
-    const keys = ["c-1", "c-2", "c-3", "c-4"].map((id) => hideOf(courtFocus(scored(null, { court_id: id })))!.storageKey);
-    expect(keys).toHaveLength(4);
-    expect(new Set(keys).size).toBe(4);
-  });
-
-  it("a called and a playing match on the SAME court share it too (a hide survives the call turning into play)", () => {
-    expect(hideOf(courtFocus(called({ court_id: "c-9" })))!.storageKey).toBe(hideOf(courtFocus(scored(null, { court_id: "c-9" })))!.storageKey);
-  });
-
-  it("a match on no court is remembered under the match, and never collides with a court's key", () => {
-    const key = hideOfNoCourt(noCourt(fx({ id: "m-77" })))!.storageKey;
-    expect(key).toBe(scorerMemoryKey("fixture-m-77"));
-    expect(key).not.toBe(hideOf(courtFocus(scored(null, { court_id: "m-77" })))!.storageKey);
-    expect(hideOfNoCourt(noCourt(fx({ id: "m-78" })))!.storageKey).not.toBe(key);
-  });
-
-  it("the key is namespaced (nothing else on the page can read or clobber it by accident)", () => {
-    expect(scorerMemoryKey("c-3")).toMatch(/^seazn\.matchDay\.scorer\./);
-    expect(scorerMemoryKey("a")).not.toBe(scorerMemoryKey("b"));
-  });
-});
-
-describe("a view-only reader has no panel, so no Hide", () => {
-  it("readOnly: no Remote scoring panel at all (nothing to hide)", () => {
-    const island = renderIsland(CourtFocus, courtFocus(called(), { ...ctx, readOnly: true }), expandScorer);
-    expect(panelsOf(island)).toHaveLength(0);
-    // The sibling case is not vacuous: the same court for an editor does mount one.
-    expect(panelsOf(renderIsland(CourtFocus, courtFocus(called()), expandScorer))).toHaveLength(1);
-  });
-});
-
-// Owner 2026-12-08: the panel hides "Open in app" on an americano or mexicano match, so Match Day must hand it the match's stage kind.
-describe("the panel is told the match's stage kind", () => {
-  it("a court's match and a match with no court, each kind as the board read it - counted", () => {
+  it("the sheet mounts the console's own panel for that match, told to make the link as it opens, with the match's stage kind", () => {
     let checked = 0;
     for (const stage_kind of ["americano", "league"]) {
-      for (const panels of [
-        panelsOf(renderIsland(CourtFocus, courtFocus(court({ current: fx({ stage_kind }) })), expandScorer)),
-        panelsOf(renderIsland(NoCourtFocus, noCourt(fx({ stage_kind })), expandScorer)),
-      ]) {
-        expect(panels).toHaveLength(1);
-        expect(propsOf(panels[0]!).stageKind).toBe(stage_kind);
-        checked++;
-      }
+      const f = fx({ id: `f-${stage_kind}`, stage_kind });
+      const panels = walk(ScoringLinkSheet({ ctx, fixture: f, onClose: () => {}, onChanged: () => {} })).filter((e) => e.type === DeviceLinkPanel);
+      expect(panels, stage_kind).toHaveLength(1);
+      expect(propsOf(panels[0]!), stage_kind).toMatchObject({ fixtureId: f.id, stageKind: stage_kind, autoShow: true, compact: true, embedded: true });
+      checked++;
     }
-    expect(checked).toBe(4);
+    expect(checked).toBe(2);
   });
 });
