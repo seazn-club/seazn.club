@@ -70,8 +70,10 @@ describe.skipIf(!HAS_DB)("a door that judges an online division with its plan ne
     const live = await divisionOf(auth, true);
     await withOneWithdrawn(live.id, 1);
     const [seed] = await sql<{ id: string }[]>`select id from entrants where division_id = ${live.id} and status = 'confirmed' limit 1`;
-    await expect(patchEntrant(auth, seed!.id, { status: "registered" }), "the control: a live entrant's status patch").resolves.toBeTruthy();
-    expect(await statusOf(seed!.id)).toBe("registered");
+    // P2 #259: a "registered" never takes "confirmed" off (the same Reinstate sent twice), so the control moves a live entrant up instead.
+    await sql`update entrants set status = 'registered' where id = ${seed!.id}`;
+    await expect(patchEntrant(auth, seed!.id, { status: "confirmed" }), "the control: a live entrant's status patch").resolves.toBeTruthy();
+    expect(await statusOf(seed!.id)).toBe("confirmed");
   });
 
   it("turning online play on, plan unread: refused by name and the division stays over the board; a re-send of a stored 'lichess' is never judged", async () => {

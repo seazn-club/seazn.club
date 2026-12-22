@@ -1257,6 +1257,9 @@ export async function writeEntrantPatch(
     if (reinstating && fields.status === "registered" && prior.status_before_departure === "confirmed" && !prior.registrant_withdrew) {
       fields.status = "confirmed";
     }
+    // The same Reinstate sent again (a double tap, a stale tab, an API retry) reaches an entrant already back as "confirmed": a
+    // "registered" never takes that mark off.
+    if (prior?.status === "confirmed" && fields.status === "registered") fields.status = "confirmed";
     // W5 T13 fix round 1 (G7): a departure also drops her rank pins (below), which are a division write - the same lock, taken before the
     // row's update for the same order (`division:` -> rows).
     const departing =

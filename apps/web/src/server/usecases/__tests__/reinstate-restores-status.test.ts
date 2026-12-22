@@ -71,6 +71,17 @@ describe.skipIf(!HAS_DB)("Reinstate puts back the status the entrant left from (
     ]);
   });
 
+  it("a Reinstate sent twice (a double tap, a stale tab) takes nothing off: the paid entry stays confirmed", async () => {
+    const { auth, divisionId } = await seedDivision();
+    const [paid] = await createEntrants(auth, divisionId, [{ kind: "individual", display_name: "Paid Twice", members: [] }]);
+    await patchEntrant(auth, paid!.id, { status: "confirmed" });
+    await withdrawEntrantCascade(auth, paid!.id);
+    const first = await patchEntrant(auth, paid!.id, { status: "registered" });
+    expect(first.status, "premise: the first Reinstate put back confirmed").toBe("confirmed");
+    const second = await patchEntrant(auth, paid!.id, { status: "registered" });
+    expect(second.status).toBe("confirmed");
+  });
+
   it("an entry whose registration the registrant withdrew (and was refunded for) is not put back as confirmed", async () => {
     const { auth, divisionId } = await seedDivision();
     const [left] = await createEntrants(auth, divisionId, [{ kind: "individual", display_name: "Left Player", members: [] }]);
