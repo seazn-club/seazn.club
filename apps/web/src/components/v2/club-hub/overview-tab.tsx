@@ -295,7 +295,7 @@ function CrestCard({
     form.append("mapping", JSON.stringify({ [file.name]: clubId }));
     form.append("assign_remaining", "false");
     setUploading(true);
-    await change(() => uploadPicture("/api/v1/clubs/logos", form));
+    await change(() => uploadPicture("/api/v1/clubs/logos", form, msg));
     setUploading(false);
   }
   const remove = () => change(() => apiV1(`/api/v1/clubs/${clubId}`, { method: "PATCH", json: { logo_path: null } }));

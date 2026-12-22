@@ -2639,6 +2639,7 @@
   "clubs.team.short": "Court",
   "clubs.team.add": "Ajouter une équipe",
   "clubs.team.uploading": "Téléversement…",
+  "clubs.team.uploadFailed": "Échec du téléversement ({status})",
   "clubs.team.changeBadge": "Changer l'écusson",
   "clubs.team.inheritedChip": "écusson du club",
   "clubs.team.overrideBadge": "Remplacer l'écusson du club",

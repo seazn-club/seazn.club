@@ -2203,6 +2203,7 @@ export type DictionaryKey =
   | "clubs.team.removeBadge"
   | "clubs.team.short"
   | "clubs.team.uploadBadge"
+  | "clubs.team.uploadFailed"
   | "clubs.team.uploading"
   | "clubs.team.useClubCrest"
   | "clubs.teams.empty"

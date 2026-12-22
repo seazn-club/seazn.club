@@ -48,7 +48,7 @@ export function TeamSettings({
     const form = new FormData();
     form.append("file", file);
     setUploading(true);
-    await write(() => uploadPicture(`/api/v1/teams/${team.id}/logo`, form));
+    await write(() => uploadPicture(`/api/v1/teams/${team.id}/logo`, form, msg));
     setUploading(false);
   }
 

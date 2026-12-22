@@ -2639,6 +2639,7 @@
   "clubs.team.short": "Short",
   "clubs.team.add": "Add team",
   "clubs.team.uploading": "Uploading…",
+  "clubs.team.uploadFailed": "Upload failed ({status})",
   "clubs.team.changeBadge": "Change badge",
   "clubs.team.inheritedChip": "club crest",
   "clubs.team.overrideBadge": "Override club crest",

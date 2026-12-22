@@ -2639,6 +2639,7 @@
   "clubs.team.short": "Corto",
   "clubs.team.add": "Añadir equipo",
   "clubs.team.uploading": "Subiendo…",
+  "clubs.team.uploadFailed": "Error al subir ({status})",
   "clubs.team.changeBadge": "Cambiar escudo",
   "clubs.team.inheritedChip": "escudo del club",
   "clubs.team.overrideBadge": "Sustituir el escudo del club",

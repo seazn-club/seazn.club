@@ -2639,6 +2639,7 @@
   "clubs.team.short": "Kort",
   "clubs.team.add": "Team toevoegen",
   "clubs.team.uploading": "Uploaden…",
+  "clubs.team.uploadFailed": "Uploaden mislukt ({status})",
   "clubs.team.changeBadge": "Embleem wijzigen",
   "clubs.team.inheritedChip": "clubembleem",
   "clubs.team.overrideBadge": "Clubembleem overschrijven",
