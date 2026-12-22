@@ -336,7 +336,9 @@ describe("a page turned from the pager", () => {
     let arrive!: (ids: string[]) => void;
     const after = new Promise<string[]>((done) => (arrive = done));
     panel.answer([2, 3], { page: 2 }, 10, after);
-    expect(panel.rows()).toEqual([["p-2", before], ["p-3", before]]);
+    expect(panel.rows().map(([id]) => id)).toEqual(["p-2", "p-3"]);
+    // One by one with `toBe`: two promises are equal to `toEqual` whatever they are of.
+    for (const [id, marks] of panel.rows()) expect(marks, `${id}`).toBe(before);
     arrive(["p-3"]);
     await vi.waitFor(() => expect(panel.rows()[0]![1]).toBe(after));
   });
