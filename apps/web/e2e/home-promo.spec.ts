@@ -1,4 +1,4 @@
-// The home page promotion in a real browser: a staff member switches it on from /admin/settings, a visitor sees the pill above the headline
+// The home page promotion in a real browser: a superadmin switches it on from /admin/settings, a visitor sees the pill above the headline
 // at the three sign-off widths and follows it to the pilot index, and it goes when staff switch it off.
 //
 // In the `serial` project (SERIAL_SPECS in playwright.config.ts): the promotion is one row for the whole database, so while it is on every
@@ -45,8 +45,12 @@ test("staff switch the home page promotion on, a visitor follows it to the pilot
   const { orgId } = await freshOrg(page, "home-promo");
   await dismissConsent(page);
   staffOrg = orgId;
-  // The lowest staff role: the promotion changes no price, so it is not the superadmin's alone.
+  const card = page.getByTestId("admin-home-promo");
   await setOwnerStaffRoleSql(orgId, "support");
+  await page.goto("/admin/settings");
+  await expect(card.getByText("Superadmin only.")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+  await setOwnerStaffRoleSql(orgId, "superadmin");
 
   const visitor = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage();
   const pill = visitor.getByTestId("home-promo");
@@ -54,6 +58,15 @@ test("staff switch the home page promotion on, a visitor follows it to the pilot
   await dismissConsent(visitor);
   await expect(visitor.getByTestId("hero-event-link")).toBeVisible();
   await expect(pill, "nothing shows before staff switch it on").toHaveCount(0);
+
+  // An end with only its month typed is refused, not saved as "no end".
+  await page.goto("/admin/settings");
+  await waitForHydration(card.getByRole("button", { name: "Save" }));
+  await card.getByLabel("Ends (UTC), optional").focus();
+  await page.keyboard.type("12");
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect(card.getByText("The end needs a full date and time")).toBeVisible();
+  expect(await withDb((sql) => sql`select 1 from platform_settings where key = 'home_promo'`), "nothing was stored").toHaveLength(0);
 
   await savePromo(page, true);
 

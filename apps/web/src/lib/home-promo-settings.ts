@@ -20,7 +20,7 @@ const perLanguage = (what: string, max: number) =>
 /** What staff may store. The read goes through it too, so a row edited by hand that does not fit shows no pill. */
 export const homePromoSchema: z.ZodType<HomePromo> = z.strictObject({
   on: z.boolean(),
-  link: z.string().trim().refine(isPromoLink, "The link must be a path on this site that starts with /, or an https:// address"),
+  link: z.string().trim().refine(isPromoLink, "The link must be a path on this site that starts with /, or an https:// address, with no spaces, username or password"),
   endsAt: z.iso.datetime("The end must be a date and time").nullable(),
   tag: perLanguage("tag", PROMO_TAG_MAX),
   message: perLanguage("message", PROMO_MESSAGE_MAX),

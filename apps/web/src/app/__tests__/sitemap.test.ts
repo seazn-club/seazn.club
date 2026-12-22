@@ -49,6 +49,7 @@ vi.mock("@/server/public-site/data", async (importOriginal) => {
 
 import { resolveRouteData } from "next/dist/build/webpack/loaders/metadata/resolve-route-data";
 import sitemap, * as route from "../sitemap";
+import { livePilotSlugs } from "@/lib/pilot";
 import { marketingMeta } from "@/lib/seo-meta";
 import { listPublicSitemapEntries } from "@/server/public-site/data";
 import { SITEMAP_ENTRIES_CACHE_KEY } from "@/server/public-site/sitemap-cache";
@@ -125,7 +126,7 @@ describe("sitemap.xml: marketing URLs match the page canonicals", () => {
       for (const [k, v] of Object.entries(declared)) expect(langs![k], `${e.url} ${k}`).toBe(`${BASE}${v}`);
     }
     // The product, sport and pilot pages are listed in their /en form.
-    for (const path of ["/product/streaming", "/product/remote-scoring", "/product/format", "/product/scheduling", "/product/sponsoring", "/product/match-day", "/sports", "/sports/cricket", "/pilot", "/pilot/badminton", "/pilot/cricket", "/pilot/football", "/pilot/ice-hockey", "/pilot/tennis", "/pilot/table-tennis"]) expect(out, path).toContain(`${BASE}/en${path}`);
+    for (const path of ["/product/streaming", "/product/remote-scoring", "/product/format", "/product/scheduling", "/product/sponsoring", "/product/match-day", "/sports", "/sports/cricket", "/pilot", ...livePilotSlugs().map((s) => `/pilot/${s}`)]) expect(out, path).toContain(`${BASE}/en${path}`);
     // The contact page: listed bare, in its /en form, never with a ?topic= (a topic is a link's
     // preselect, not a page).
     expect(out).toContain(`${BASE}/en/contact`);

@@ -21,6 +21,10 @@ describe("isPromoLink", () => {
       // Each of these starts with a slash and leaves the site in a browser.
       "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example",
       "https://", `/${"a".repeat(300)}`,
+      // A username or a password before the host.
+      "https://seaznsports.com@evil.example/pilot", "https://user:secret@example.com", "https://:secret@example.com",
+      // Whitespace or a control character anywhere.
+      "/pilot offer", "https://example.com/a b", "/pilot\u00a0", "/pi\tlot", "/pilot\u0000", "https://example.com/\u007f",
     ];
     for (const link of allowed) expect(isPromoLink(link), link).toBe(true);
     for (const link of refused) expect(isPromoLink(link), JSON.stringify(link)).toBe(false);

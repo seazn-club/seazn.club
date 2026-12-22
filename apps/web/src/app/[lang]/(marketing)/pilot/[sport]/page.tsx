@@ -67,7 +67,13 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage breadcrumbs={[{ name: BRAND_NAME, path: `/${lang}` }, { name: own("eyebrow"), path: `/${lang}/pilot/${sport.slug}` }]}>
+      <ProductPage
+        breadcrumbs={[
+          { name: BRAND_NAME, path: `/${lang}` },
+          { name: t(d, "pilot.index.eyebrow"), path: `/${lang}/pilot` },
+          { name: own("eyebrow"), path: `/${lang}/pilot/${sport.slug}` },
+        ]}
+      >
         <PilotHero
           eyebrow={own("eyebrow")}
           title={own("h1")}

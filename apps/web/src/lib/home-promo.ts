@@ -33,13 +33,18 @@ export function homePromoDefault(marketing: Dict): HomePromoText {
   return { tag: t(marketing, "home.promo.tag"), message: t(marketing, "home.promo.message", { months: PILOT_OFFER.proMonths }) };
 }
 
-// A base no real link has. A "path" a browser would resolve to another site (`//x`, `/\x`, a tab after the slash) changes its origin.
+// A base no real link has. A "path" a browser would resolve to another site (`//x`, `/\x`) changes its origin.
 const BASE = "https://promo-link.invalid";
 
-/** Is `link` one staff may set: a path on this site, or an https:// address? */
+/**
+ * Is `link` one staff may set: a path on this site, or an https:// address? No whitespace or control characters (a browser drops some of
+ * them, so the address it opens is not the one that was read), and no username or password (`https://seaznsports.com@other.example` opens
+ * other.example).
+ */
 export function isPromoLink(link: string): boolean {
-  if (link.length > PROMO_LINK_MAX || !URL.canParse(link, BASE)) return false;
-  return link.startsWith("/") ? new URL(link, BASE).origin === BASE : link.startsWith("https://");
+  if (link.length > PROMO_LINK_MAX || /[\s\p{Cc}]/u.test(link) || !URL.canParse(link, BASE)) return false;
+  const url = new URL(link, BASE);
+  return link.startsWith("/") ? url.origin === BASE : link.startsWith("https://") && !url.username && !url.password;
 }
 
 /** Where `link` takes a visitor reading in `lang`: a marketing page's path without a language gets theirs, anything else is used as it is. */

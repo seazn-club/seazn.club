@@ -2,6 +2,7 @@
 // meta copy fits, in every locale, so nothing a searcher reads ends in an ellipsis.
 import { describe, expect, it } from "vitest";
 import { LOCALES } from "@/lib/i18n-constants";
+import { livePilotSlugs } from "@/lib/pilot";
 import en from "@/dictionaries/en/marketing.json";
 import fr from "@/dictionaries/fr/marketing.json";
 import es from "@/dictionaries/es/marketing.json";
@@ -32,7 +33,7 @@ describe("product, sport and pilot page meta copy", () => {
       expect(new Set(titles.map((k) => d[k])).size, `${lang} titles`).toBe(titles.length);
       expect(new Set(descs.map((k) => d[k])).size, `${lang} descriptions`).toBe(descs.length);
     }
-    // 24 pages (8 product, 9 sport, 7 pilot), a title and a description each, four locales.
-    expect(checked).toBe(24 * 2 * 4);
+    // 8 product pages, 9 sport pages, the pilot index and a page per pilot sport: a title and a description each, four locales.
+    expect(checked).toBe((8 + 9 + 1 + livePilotSlugs().length) * 2 * 4);
   });
 });

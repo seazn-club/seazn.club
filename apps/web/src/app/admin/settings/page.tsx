@@ -12,9 +12,11 @@ import { LOCALES, getDictionary, type Locale } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
-/** Platform settings (spec §5) — layout enforces staff; the API re-checks
- *  superadmin on write, so the form must express that same split or a support
- *  user is handed a Save that can only 401. */
+/** Platform settings (spec §5) — any staff member may read this page; every
+ *  card on it (the fee, the sale switches, the home page promotion) is written
+ *  by a superadmin alone. The API re-checks that on write, so each form takes
+ *  `canWrite` and expresses the same split, or a support user is handed a Save
+ *  that can only 401. */
 export default async function AdminSettingsPage() {
   // Check THEN fetch, in that order and not concurrently. `Promise.all` starts
   // the fee read before the authz check has resolved; nothing escapes today
@@ -61,7 +63,12 @@ export default async function AdminSettingsPage() {
       </div>
       <AdminPlatformSettings initialFeePercent={fee} canWrite={canWrite} />
       <AdminDiscountSettings initial={cards} canWrite={canWrite} />
-      <AdminHomePromo initial={promo} live={LOCALES.some((l) => homePromoPill(promo, l, new Date()) !== null)} defaults={promoDefaults} />
+      <AdminHomePromo
+        initial={promo}
+        live={LOCALES.some((l) => homePromoPill(promo, l, new Date()) !== null)}
+        defaults={promoDefaults}
+        canWrite={canWrite}
+      />
       <p className="text-xs text-slate-500">
         See what the cut has earned →{" "}
         <Link href="/admin/revenue" className="text-purple-300 hover:text-white">

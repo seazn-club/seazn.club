@@ -1,13 +1,13 @@
-// The home page promotion from the staff write to the visitor's read, over a real Postgres (skipped without DATABASE_URL). Only the staff
-// guard is replaced; with no REDIS_URL the cache misses, so every read is the row.
+// The home page promotion from the superadmin's write to the visitor's read, over a real Postgres (skipped without DATABASE_URL). Only the
+// superadmin guard is replaced; with no REDIS_URL the cache misses, so every read is the row.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthError } from "@/lib/errors";
 import { sql } from "@/lib/db";
 import type { HomePromo } from "@/lib/home-promo";
 
-const requireStaff = vi.hoisted(() => vi.fn<() => Promise<{ id: string }>>());
-vi.mock("@/lib/admin", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/admin")>()), requireStaff }));
+const requireSuperadmin = vi.hoisted(() => vi.fn<() => Promise<{ id: string }>>());
+vi.mock("@/lib/admin", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/admin")>()), requireSuperadmin }));
 
 import { homePromoPill } from "@/lib/home-promo";
 import { readHomePromo } from "@/lib/home-promo-settings";
@@ -35,7 +35,7 @@ describe.skipIf(!process.env.DATABASE_URL)("PUT /api/admin/settings/home-promo",
     actor = row!.id;
   });
   beforeEach(async () => {
-    requireStaff.mockReset().mockImplementation(async () => ({ id: actor }));
+    requireSuperadmin.mockReset().mockImplementation(async () => ({ id: actor }));
     await sql`delete from platform_settings where key = 'home_promo'`;
   });
   afterAll(async () => {
@@ -43,7 +43,7 @@ describe.skipIf(!process.env.DATABASE_URL)("PUT /api/admin/settings/home-promo",
     if (kept) await sql`insert into platform_settings (key, value) values ('home_promo', ${sql.json(kept.value as never)})`;
   });
 
-  it("is off until staff save it, shows until its end, hides after it, and is in the staff log", async () => {
+  it("is off until a superadmin saves it, shows until its end, hides after it, and is in the staff log", async () => {
     expect(await readHomePromo()).toBeNull();
     expect(await seen("2027-01-01T00:00:00Z")).toBeNull();
 
@@ -60,11 +60,11 @@ describe.skipIf(!process.env.DATABASE_URL)("PUT /api/admin/settings/home-promo",
     expect(log.map((r) => r.detail)).toEqual([promo, { ...promo, on: false }]);
   });
 
-  it("refuses a script link and a caller who is not staff, and stores neither", async () => {
+  it("refuses a script link and a caller who is not a superadmin, and stores neither", async () => {
     const refused = await put({ ...promo, link: "javascript:alert(1)" });
     expect(refused.status).toBe(422);
     expect(((await refused.json()) as { error: string }).error).toContain("https://");
-    requireStaff.mockRejectedValueOnce(new AuthError("Staff access required"));
+    requireSuperadmin.mockRejectedValueOnce(new AuthError("Superadmin access required"));
     expect((await put(promo)).status).toBe(401);
     expect(await readHomePromo()).toBeNull();
   });
