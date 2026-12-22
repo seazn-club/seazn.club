@@ -1,5 +1,6 @@
-// The badminton pilot page (/<lang>/pilot/badminton) in a real browser: its layout at the three sign-off widths, the sign-up link, and the
-// clip player: it plays once it is on screen, a picked clip takes the stage, and nothing moves for a visitor who prefers reduced motion.
+// The pilot pages (/<lang>/pilot/<sport>) in a real browser: each sport's layout at the three sign-off widths and its sign-up link. The clip
+// player is one component for every sport, so it is driven on badminton alone: it plays once it is on screen, a picked clip takes the stage,
+// and nothing moves for a visitor who prefers reduced motion.
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll } from "./helpers";
 
@@ -7,10 +8,16 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const WIDTHS = [320, 768, 1280] as const;
 const CLIPS = 6;
+/** The pages whose layout is checked: every live sport in English, and one translation, whose longer words wrap differently. */
+const PAGES = [
+  { lang: "en", sport: "badminton" },
+  { lang: "fr", sport: "badminton" },
+  { lang: "en", sport: "cricket" },
+] as const;
 
 /** Opens the page and answers the cookie banner, which only a hydrated page draws. */
-async function visit(page: Page, lang: string) {
-  await page.goto(`/${lang}/pilot/badminton`);
+async function visit(page: Page, lang: string, sport: string) {
+  await page.goto(`/${lang}/pilot/${sport}`);
   const banner = page.getByTestId("cookie-consent");
   await banner.locator('button:not([data-testid="cookie-accept"])').click();
   await expect(banner).toBeHidden();
@@ -20,13 +27,13 @@ async function visit(page: Page, lang: string) {
 const stageOf = (page: Page) => page.getByTestId("pilot-stage");
 const currentTime = (page: Page) => stageOf(page).locator("video").evaluate((v: HTMLVideoElement) => v.currentTime);
 
-test.describe("badminton pilot page", () => {
-  for (const lang of ["en", "fr"] as const) {
-    test(`/${lang}: fits 320, 768 and 1280, with every clip and the sign-up link`, async ({ page }) => {
+test.describe("pilot pages", () => {
+  for (const { lang, sport } of PAGES) {
+    test(`/${lang}/pilot/${sport}: fits 320, 768 and 1280, with every clip and the sign-up link`, async ({ page }) => {
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 844 });
-        if (width === WIDTHS[0]) await visit(page, lang);
-        else await page.goto(`/${lang}/pilot/badminton`);
+        if (width === WIDTHS[0]) await visit(page, lang, sport);
+        else await page.goto(`/${lang}/pilot/${sport}`);
         await expectNoHorizontalScroll(page);
 
         const tabs = page.getByTestId("pilot-clip-tab");
@@ -43,7 +50,7 @@ test.describe("badminton pilot page", () => {
   test("the stage plays once it is scrolled into view", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 844 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await visit(page, "en");
+    await visit(page, "en", "badminton");
     const h264 = await page.evaluate(() => document.createElement("video").canPlayType('video/mp4; codecs="avc1.64001f"'));
     test.skip(h264 === "", "this Chromium has no H.264 decoder, so the .mp4 clips cannot play in it");
 
@@ -53,7 +60,7 @@ test.describe("badminton pilot page", () => {
 
   test("picking the third clip puts it on the stage", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 844 });
-    await visit(page, "en");
+    await visit(page, "en", "badminton");
     const video = stageOf(page).locator("video");
     await expect(video).toHaveAttribute("src", /\/entrants-draw\.mp4$/);
 
@@ -66,7 +73,7 @@ test.describe("badminton pilot page", () => {
   test("with reduced motion the stage stays still and offers Play", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await visit(page, "en");
+    await visit(page, "en", "badminton");
     // The server sends a Play button to everybody. A tab that answers a click proves the page is live, so the Play below is its own choice.
     const second = page.getByTestId("pilot-clip-tab").nth(1);
     await second.click();

@@ -1,5 +1,5 @@
 // /pilot/<sport>, rendered with the real dictionaries and parts; only the shell (fonts, nav, footer) is stubbed. Happy path only (owner,
-// 2026-12-21). Badminton is the one live sport.
+// 2026-12-21).
 import { describe, expect, it, vi } from "vitest";
 import { h1Of, renderPage as render } from "../../product/__tests__/_render";
 
@@ -20,6 +20,15 @@ describe("/pilot/<sport>", () => {
     expect(html).toContain('"@type":"FAQPage"');
     expect(html).not.toMatch(/tournament software/i);
     expect(html).not.toMatch(/no card/i);
+  });
+
+  it("renders the cricket pilot with its own words and clips", async () => {
+    const html = await renderPage("en", "cricket");
+    expect(h1Of(html)).toContain("cricket");
+    expect(html).toContain("The Hundred");
+    expect(html).toContain("/media/pilot/cricket/cricket-scoring.mp4");
+    expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(6);
+    expect(html).not.toMatch(/badminton|pilot\.cricket\./i);
   });
 
   it("every language has its own headline", async () => {

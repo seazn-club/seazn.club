@@ -9,13 +9,13 @@ import { livePilotSlugs, pilotBySlug, pilotMediaSrc } from "@/lib/pilot";
 const PUBLIC = path.resolve(__dirname, "../../../public");
 
 describe("pilot sports", () => {
-  it("badminton is live and resolves by slug", () => {
-    expect(pilotBySlug("badminton")?.key).toBe("badminton");
-    expect(livePilotSlugs()).toEqual(["badminton"]);
+  it("each live sport resolves by its slug", () => {
+    expect(livePilotSlugs()).toEqual(["badminton", "cricket"]);
+    expect(livePilotSlugs().map((slug) => pilotBySlug(slug)?.key)).toEqual(["badminton", "cricket"]);
   });
 
   it("a sport that is not live does not resolve", () => {
-    expect(pilotBySlug("cricket")).toBeUndefined();
+    expect(pilotBySlug("football")).toBeUndefined();
     expect(pilotBySlug("darts")).toBeUndefined();
   });
 
@@ -31,6 +31,7 @@ describe("pilot sports", () => {
         checked++;
       }
     }
-    expect(checked).toBe(7);
+    // The hero and six clips, per live sport.
+    expect(checked).toBe(2 * 7);
   });
 });

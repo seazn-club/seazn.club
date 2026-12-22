@@ -42,6 +42,19 @@ const PILOT_FAQ = ["free", "scoring", "phones", "accounts", "entries", "after"];
 // The sizes are the files' own and are checked against them (pilot.test.ts), so the width/height attributes that stop the page jumping
 // while a picture loads cannot drift from the picture.
 const BADMINTON_SCORING: PilotMedia = { kind: "clip", file: "badminton-scoring", width: 720, height: 1438, frame: "phone" };
+const CRICKET_SCORING: PilotMedia = { kind: "clip", file: "cricket-scoring", width: 720, height: 1438, frame: "phone" };
+
+/** The six clips, in the order the event runs. Every sport's are recorded alike, in its own folder; only the scoring clip differs. */
+function eventClips(scoring: PilotMedia): PilotClipDef[] {
+  return [
+    { id: "draw", media: { kind: "clip", file: "entrants-draw", width: 1560, height: 1080, frame: "web" } },
+    { id: "schedule", media: { kind: "clip", file: "schedule", width: 1560, height: 1080, frame: "web" } },
+    { id: "score", media: scoring },
+    { id: "umpire", media: { kind: "clip", file: "umpire-qr", width: 1560, height: 1080, frame: "web" } },
+    { id: "follow", media: { kind: "clip", file: "public-page", width: 780, height: 1688, frame: "phone" } },
+    { id: "stream", media: { kind: "clip", file: "stream-score", width: 1560, height: 878, frame: "web" } },
+  ];
+}
 
 export const PILOT_SPORTS: Record<PilotSportKey, PilotSport> = {
   badminton: {
@@ -49,22 +62,15 @@ export const PILOT_SPORTS: Record<PilotSportKey, PilotSport> = {
     slug: "badminton",
     live: true,
     hero: BADMINTON_SCORING,
-    clips: [
-      { id: "draw", media: { kind: "clip", file: "entrants-draw", width: 1560, height: 1080, frame: "web" } },
-      { id: "schedule", media: { kind: "clip", file: "schedule", width: 1560, height: 1080, frame: "web" } },
-      { id: "score", media: BADMINTON_SCORING },
-      { id: "umpire", media: { kind: "clip", file: "umpire-qr", width: 1560, height: 1080, frame: "web" } },
-      { id: "follow", media: { kind: "clip", file: "public-page", width: 780, height: 1688, frame: "phone" } },
-      { id: "stream", media: { kind: "clip", file: "stream-score", width: 1560, height: 878, frame: "web" } },
-    ],
+    clips: eventClips(BADMINTON_SCORING),
     faq: PILOT_FAQ,
   },
   cricket: {
     key: "cricket",
     slug: "cricket",
-    live: false,
-    hero: { kind: "clip", file: "cricket-scoring", width: 720, height: 1438, frame: "phone" },
-    clips: [],
+    live: true,
+    hero: CRICKET_SCORING,
+    clips: eventClips(CRICKET_SCORING),
     faq: PILOT_FAQ,
   },
   football: {
