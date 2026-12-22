@@ -145,3 +145,13 @@ describe("m7: Review's Tie-breaks row names the order", () => {
     expect(rowValue(h, "tiebreaks")).toBe(fill(UI["divBuilder.review.order.own"]!, { order: orderWords("badminton", mine) }));
   });
 });
+
+describe("Review's Scheduling row says when the first match starts", () => {
+  it("English reads day-month, never the US order", () => {
+    const h = mount("badminton");
+    toReview(h);
+    const field = h.tree().find((e) => propsOf(e).label === UI["boardset.startAt"] && propsOf(e).kind === "datetime-local")!;
+    (propsOf(field).onChange as (value: string) => void)("2026-08-05T10:00");
+    expect(rowValue(h, "schedule")).toContain(fill(UI["divBuilder.review.starts"]!, { date: "5 Aug 2026, 10:00" }));
+  });
+});

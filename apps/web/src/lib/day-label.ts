@@ -1,3 +1,5 @@
+import { intlLocaleFor } from "@/lib/public-date-locale";
+
 // Deterministic day labels for SSR'd client components (the schedule board).
 // A `undefined` locale formats with the runtime's ICU default — Node on the
 // server (en-US on most hosts) vs the visitor's browser differ, which React
@@ -10,11 +12,12 @@
 // app locale through yet — but the schedule board's day tabs DO thread it
 // (via useLocale()), because leaving this hardcoded produced English weekday
 // abbreviations ("Fri 10 Jul") inside an otherwise fully French page
-// (design/fix-ui/05-import-schedule-freetier.md).
+// (design/fix-ui/05-import-schedule-freetier.md). The app locale "en" is
+// written day-month (`intlLocaleFor`): bare "en" is the US order to `Intl`.
 const DEFAULT_LOCALE = "en-GB";
 
 export function dayLabel(dayKey: string, locale: string = DEFAULT_LOCALE): string {
-  return new Date(`${dayKey}T12:00`).toLocaleDateString(locale, {
+  return new Date(`${dayKey}T12:00`).toLocaleDateString(intlLocaleFor(locale), {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -29,7 +32,7 @@ export function dayLabel(dayKey: string, locale: string = DEFAULT_LOCALE): strin
  *  explicit locale is what makes it identical on server and client, so a caller
  *  needs no blank-until-mount gate. */
 export function dayLabelLong(dayKey: string, locale: string = DEFAULT_LOCALE): string {
-  return new Date(`${dayKey}T12:00`).toLocaleDateString(locale, {
+  return new Date(`${dayKey}T12:00`).toLocaleDateString(intlLocaleFor(locale), {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -37,11 +40,11 @@ export function dayLabelLong(dayKey: string, locale: string = DEFAULT_LOCALE): s
 }
 
 export function dayWeekday(dayKey: string, locale: string = DEFAULT_LOCALE): string {
-  return new Date(`${dayKey}T12:00`).toLocaleDateString(locale, { weekday: "short" });
+  return new Date(`${dayKey}T12:00`).toLocaleDateString(intlLocaleFor(locale), { weekday: "short" });
 }
 
 export function dayDateShort(dayKey: string, locale: string = DEFAULT_LOCALE): string {
-  return new Date(`${dayKey}T12:00`).toLocaleDateString(locale, {
+  return new Date(`${dayKey}T12:00`).toLocaleDateString(intlLocaleFor(locale), {
     day: "numeric",
     month: "short",
   });

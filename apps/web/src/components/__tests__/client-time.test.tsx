@@ -41,14 +41,14 @@ describe("ClientTime", () => {
     expect(renderToStaticMarkup(<ClientTime value={AT} tz="Europe/London" />)).toBe("<span></span>");
   });
 
-  it("after hydration: the time in the given zone, in the app locale (en default)", () => {
-    const expected = new Date(AT).toLocaleTimeString("en", {
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: "Europe/London",
-    });
-    expect(expected, "anti-vacuity: the expectation is a real clock reading").toMatch(/\d/);
-    expect(hydrate(ClientTime, { value: AT, tz: "Europe/London" }).text()).toBe(expected);
+  it("after hydration: the time in the given zone, in the app locale (en default, written en-GB)", () => {
+    expect(hydrate(ClientTime, { value: AT, tz: "Europe/London" }).text()).toBe("14:30");
+  });
+
+  it("English dates are day-month, never the US order", () => {
+    const at = { value: AT, tz: "Europe/London" };
+    expect(hydrate(ClientTime, { ...at, mode: "date" as const }).text()).toBe("14 Aug 2026");
+    expect(hydrate(ClientTime, { ...at, mode: "datetime" as const }).text()).toBe("14 Aug 2026, 14:30");
   });
 
   it("a second value re-derives; a value that goes back to null empties (the effect left it stale)", () => {

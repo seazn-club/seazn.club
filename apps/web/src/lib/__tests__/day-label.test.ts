@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayLabel, dayWeekday, dayDateShort, timeLabel } from "@/lib/day-label";
+import { dayLabel, dayLabelLong, dayWeekday, dayDateShort, timeLabel } from "@/lib/day-label";
 
 // Schedule-board hydration fix: day labels used to format with the runtime's
 // default locale — Node's ICU (en-US, "Sat, Jul 11") vs the visitor's browser
@@ -33,6 +33,12 @@ describe("day-label", () => {
     expect(dayLabel("2026-07-11", "fr")).toMatch(/^sam\.?\s*11\s*juil\.?$/i);
     expect(dayWeekday("2026-07-11", "fr").toLowerCase()).toContain("sam");
     expect(dayDateShort("2026-07-11", "fr").toLowerCase()).toContain("juil");
+  });
+
+  it("the app's \"en\" reads day-month, never the US order bare \"en\" gives Intl", () => {
+    expect(dayLabel("2026-07-11", "en")).toBe("Sat 11 Jul");
+    expect(dayLabelLong("2026-07-11", "en")).toBe("Saturday 11 July");
+    expect(dayDateShort("2026-07-11", "en")).toBe("11 Jul");
   });
 
   it("omitting locale still defaults to en-GB (existing callers unaffected)", () => {

@@ -79,7 +79,7 @@ describe("PrintScorerSheets (scorer sheets §4.4)", () => {
     expect(options.map((o) => propsOf(o).value)).toEqual(["2026-09-23", "2026-09-24"]);
     // `dayLabel(day, locale)` — the schedule board's own tab label — in the
     // page's locale ("en" outside a provider), never the runtime's.
-    expect(options.map((o) => propsOf(o).children)).toEqual(["Wed, Sep 23", "Thu, Sep 24"]);
+    expect(options.map((o) => propsOf(o).children)).toEqual(["Wed 23 Sept", "Thu 24 Sept"]);
   });
 
   it("submit POSTs {date} as JSON to the action and hands the blob to the downloader", async () => {

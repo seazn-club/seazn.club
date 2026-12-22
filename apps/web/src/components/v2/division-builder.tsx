@@ -67,6 +67,7 @@ import { ONLINE_MAX_ROUNDS } from "@/lib/online-package-refusal";
 // RS007/V380: the builder and the registration hub config panel edit the SAME first-class `category` column; the value
 // union is imported rather than redeclared so the two screens can never drift onto two different "valid category" lists.
 import type { DivisionCategoryValue } from "@/components/registration-hub-row-derive";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 import { divisionEndBounds, divisionStartBounds, endDateIsBackwards, type CompetitionWindow } from "@/lib/date-order";
 // FMT5: the format picker (cards, Show more, plan locks, knobs) is shared with the Division rules card's Format dialog.
 import { formatPickerFields, TILE_ICON_LIVE, TILE_ICON_MOTION, TILE_ICON_PICKED, paywallReasonForStages, useFormatKnobs } from "@/components/v2/format-picker";
@@ -1124,7 +1125,7 @@ export function DivisionBuilder({
       value: [
         msg("divBuilder.review.minutes", { minutes: matchMinutes }),
         DATETIME_LOCAL_VALUE.test(scheduleStart)
-          ? msg("divBuilder.review.starts", { date: new Date(isoFromZonedDateTime(scheduleStart, orgTz) ?? scheduleStart).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short", timeZone: orgTz }) })
+          ? msg("divBuilder.review.starts", { date: new Date(isoFromZonedDateTime(scheduleStart, orgTz) ?? scheduleStart).toLocaleString(intlLocaleFor(locale), { dateStyle: "medium", timeStyle: "short", timeZone: orgTz }) })
           : msg("divBuilder.review.noStart"),
         courts.length > 0 ? placesText(courts.length) : msg("divBuilder.review.noPlaces"),
       ].join(" · "),
