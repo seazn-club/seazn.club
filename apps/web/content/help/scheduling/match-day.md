@@ -15,6 +15,8 @@ On a day with matches, the competition page shows **Open Match Day**. On other d
 
 Owners and admins run the day. A Viewer in your organisation opens the same page and sees **View only. Calling matches and scorer links are for the competition's organisers.** They cannot call a match, make a scorer link or make a Match Day code. Anyone outside your organisation gets a page-not-found.
 
+While a division of the competition has not started, owners and admins see a bar above the page, such as **1 division has not started**, with **Start competition**. It starts every division that is ready and says why the others cannot start yet; see [start every division at once](/help/getting-started/start-scoring#start-every-division-at-once).
+
 ## Read the court list
 
 The header counts what is on: for example **6 courts**, **1 playing**, **3 free**. Each court row reads **Playing** with its match, **Called** while a match waits for its players, **Free**, or **Closed** with the hours it is shut. **In use: Other Cup** means another competition is using the court, and you can't use it from here until the court is free. That happens once no unfinished match from another competition is left on it. Select the court and owners and admins also see how many there are, for example **1 unfinished match on this court · since 14 Jul**. **Show** lists them with the two sides of each, and **Open** takes you to one. See [what is holding a match or a court](#what-is-holding-a-match-or-a-court).
