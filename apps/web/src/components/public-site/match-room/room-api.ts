@@ -28,8 +28,9 @@ export type CameraFaultBody = { state: "start" | "end"; participantId: string };
 export type CameraReportBody = { state: "live" | "off"; heartbeat: boolean };
 
 export type SeatAnswer =
-  /** `cameraRetry` (D21-fix-3, owner decision): present, and true, ONLY when an optional camera was seated with no token
-   *  because the platform's RealtimeKit call budget was spent - a token can still come (`requestCamera`). Absent on
+  /** `cameraRetry` (D21-fix-3, owner decision): present, and true, ONLY when a player was seated with no token
+   *  because the platform's RealtimeKit call budget was spent. An optional camera's can still come (`requestCamera`); a
+   *  required camera is seated so only when this browser said it holds the token, and keeps it. Absent on
    *  every other tokenless seat (camera Off, an organiser's video override): there the null is final, and no
    *  inference from a null token may say otherwise. */
   | { seated: true; participant: ParticipantWire | null; cameraRetry?: true }

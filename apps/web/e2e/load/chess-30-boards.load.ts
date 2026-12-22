@@ -820,9 +820,11 @@ test("30 boards, 60 players: check in, create, ~20 plies, resign - the vendors' 
           p.checkInMs = p.seatedAt - (p.firstClaimAt ?? began);
           if (seat.participant) p.participantId = seat.participant.participantId;
           if (seat.cameraRetry === true) {
-            // D21-fix-3: only an OPTIONAL camera is ever told to ask again; the explicit field, never a null token alone.
-            if (p.policy !== "optional" || seat.participant) failures.push(`${p.info.name}: a ${p.policy} seat carried cameraRetry${seat.participant ? " with a token" : ""}`);
-            else {
+            // D21-fix-3: an OPTIONAL camera is told to ask again; the explicit field, never a null token alone. A REQUIRED one is
+            // seated so only when this browser holds the token (its refresh was deferred): it keeps it, and asks for nothing.
+            const keepsToken = p.policy === "required" && p.participantId !== null;
+            if ((p.policy !== "optional" && !keepsToken) || seat.participant) failures.push(`${p.info.name}: a ${p.policy} seat carried cameraRetry${seat.participant ? " with a token" : ""}`);
+            else if (!keepsToken) {
               p.tokenless = true;
               startTileRetry(p);
             }

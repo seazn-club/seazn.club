@@ -47,9 +47,9 @@ import {
 } from "../external-play/arbiter";
 import { CAMERA_REPORT_STALE_MS } from "@/components/public-site/match-room/room-snapshot";
 import { reportedCameras } from "../external-play/camera-reported";
-import { configureRealtimeKit } from "./_external-play-rtk-fake";
+import { configureRealtimeKit, fakeRealtimeKit } from "./_external-play-rtk-fake";
 import { bridgeRow, openFlag } from "./_match-day-online-seed";
-import { clearBucket, putStay, setBucket, stubBucket } from "./_external-play-line";
+import { clearBucket, putStay, setBucket, setWrites, stubBucket } from "./_external-play-line";
 import { linePool } from "@/server/external-play/seat-line";
 import { liftDivisionLimit, putVideoMeeting, putVideoParticipant, seedOnlineChessRound, seedOwner, seedPlayer, type SeedOnlineChessRoundResult } from "./_external-play-seed";
 
@@ -1521,6 +1521,28 @@ describe.runIf(HAS_DB)("joinAsArbiter — receive-only, its own participant, nev
       }
     });
 
+    it("the calls are there and the WRITES are not: the join is VIDEO_BUSY, which Match Day asks again by itself - no request, no row, nothing reported - and it joins once writes refill", async () => {
+      configureRealtimeKit();
+      const key = stubBucket();
+      const { r, board } = await liveRequired();
+      const vendor = fakeRealtimeKit();
+      vi.stubGlobal("fetch", vendor.fetch);
+      vi.mocked(captureError).mockClear();
+      try {
+        await setWrites(key, 0, new Date(Date.now() + 3_600_000)); // none, and none coming
+        expect(await linePool({ budgetKey: key }), "premise: the floor would let it through").toBeGreaterThanOrEqual(ARBITER_JOIN_FLOOR);
+        expect(await codeOf(joinAsArbiter(r.owner, board.fixtureId, "home"))).toEqual([503, "VIDEO_BUSY"]);
+        expect(vendor.http, "no request reached the vendor").toEqual([]);
+        expect(await arbiterRows(board.fixtureId), "no row").toEqual([]);
+        expect(vi.mocked(captureError)).not.toHaveBeenCalled();
+        await setWrites(key, 1, new Date(Date.now() + 3_600_000));
+        expect((await joinAsArbiter(r.owner, board.fixtureId, "home")).authToken, "the one write a join makes").toBeTruthy();
+      } finally {
+        vi.unstubAllGlobals();
+        await clearBucket(key);
+      }
+    });
+
     it("no vendor configured: no floor is asked (currentBudgetKey null)", async () => {
       expect(currentBudgetKey(), "premise: nothing configured").toBeNull();
       const { r, board } = await liveRequired();
@@ -1648,9 +1670,9 @@ describe.runIf(HAS_DB)("joinAsArbiter — receive-only, its own participant, nev
     expect((await arbiterRows(board.fixtureId))[0]!.removed_at).toBeNull();
   });
 
-  // D21: the platform's RealtimeKit call budget is spent. The organiser is told to try again — the same 503 as an outage —
-  // but it is not an outage: nothing is reported to Sentry, and nothing is left half done.
-  it("D21: a join the call budget defers is a 503 VIDEO_UNAVAILABLE that is NOT reported as an error - at its one request (D16: the arbiter makes no meeting) - and the retry joins", async () => {
+  // D21: the platform's RealtimeKit call budget is spent. Not an outage: Match Day is told the video is BUSY and asks again by
+  // itself, nothing is reported to Sentry, and nothing is left half done. An outage on the same call is VIDEO_UNAVAILABLE, reported.
+  it("D21: a join the call budget defers is a 503 VIDEO_BUSY that is NOT reported as an error - at its one request (D16: the arbiter makes no meeting) - and the retry joins", async () => {
     const { r, board } = await liveRequired();
     let checked = 0;
     const stages = {
@@ -1659,7 +1681,7 @@ describe.runIf(HAS_DB)("joinAsArbiter — receive-only, its own participant, nev
     for (const [stage, make] of Object.entries(stages)) {
       vi.mocked(captureError).mockClear();
       const deferred = make(new RealtimeKitDeferred("test: budget spent"));
-      expect(await codeOf(joinAsArbiter(r.owner, board.fixtureId, "home", { video: deferred.video })), stage).toEqual([503, "VIDEO_UNAVAILABLE"]);
+      expect(await codeOf(joinAsArbiter(r.owner, board.fixtureId, "home", { video: deferred.video })), stage).toEqual([503, "VIDEO_BUSY"]);
       expect(vi.mocked(captureError), `${stage}: a deferral is not an error`).not.toHaveBeenCalled();
       expect(await arbiterRows(board.fixtureId), `${stage}: nothing half done`).toEqual([]);
       // The pair: a real outage on the same call IS reported.

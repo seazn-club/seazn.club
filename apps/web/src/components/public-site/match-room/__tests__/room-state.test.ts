@@ -432,6 +432,13 @@ describe("an optional camera seated with no token because the budget was spent a
     expect(cameraRetryDue(s)).toBe(false);
   });
 
+  it("a REQUIRED camera seated on the token its browser holds keeps that token, and asks for nothing", () => {
+    const starting = roomReducer(initialRoomState(snap({ cameraPolicy: "required" }), T0), seatAnswer({ seated: false, reason: "camera_required", participant: TOKEN }));
+    const s = roomReducer(starting, seatAnswer({ seated: true, participant: null, cameraRetry: true }, 2));
+    expect(s.seat).toMatchObject({ seated: true, participant: TOKEN });
+    expect(cameraRetryDue(s)).toBe(false);
+  });
+
   it("a tokenless seated answer WITHOUT the field still drops a held token (Off/override are final, nothing is inherited)", () => {
     const holding = roomReducer(initialRoomState(snap({ cameraPolicy: "optional" }), T0), seatAnswer({ seated: true, participant: TOKEN }));
     const s = roomReducer(holding, seatAnswer({ seated: true, participant: null }, 2));

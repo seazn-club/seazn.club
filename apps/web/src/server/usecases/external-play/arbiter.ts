@@ -1181,14 +1181,17 @@ export async function joinAsArbiter(
     joined = await findOrMakeArbiter({ fixtureId, side, userId, meetingId: meeting.meetingId }, video);
   } catch (err) {
     if (!(err instanceof RealtimeKitError)) throw err;
-    // D21: a deferral (the platform's call budget is spent) is the same 503 — try again — but it is not an error to report.
-    if (!(err instanceof RealtimeKitDeferred)) {
-      captureError(err, {
-        orgId: f.orgId,
-        route: "external-play/arbiter",
-        extra: { fixtureId, side, status: err.status, code: err.code },
-      });
+    // D21: a deferral (the platform's call budget is spent) is the floor's answer above - busy, and Match Day asks again by itself.
+    // It is not an outage, so it is not told as one and not an error to report.
+    if (err instanceof RealtimeKitDeferred) {
+      log.info({ fixtureId, bucket: err.bucket }, "arbiter: join refused VIDEO_BUSY");
+      throw new HttpError(503, "video is busy right now, try again in a moment", VIDEO_BUSY);
     }
+    captureError(err, {
+      orgId: f.orgId,
+      route: "external-play/arbiter",
+      extra: { fixtureId, side, status: err.status, code: err.code },
+    });
     throw new HttpError(503, "video is unavailable right now", "VIDEO_UNAVAILABLE");
   }
 

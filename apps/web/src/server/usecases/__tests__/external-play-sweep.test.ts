@@ -131,6 +131,7 @@ import {
   type SeedOnlineChessFixtureResult,
   type SeedOnlineChessRoundResult,
 } from "./_external-play-seed";
+import { clearBucket, setWrites, stubBucket } from "./_external-play-line";
 import { POST as appendEventRoute } from "@/app/api/v1/fixtures/[id]/events/route";
 import { GET as fixtureStateRoute } from "@/app/api/v1/fixtures/[id]/state/route";
 import { POST as withdrawRoute } from "@/app/api/v1/entrants/[id]/withdraw/route";
@@ -2050,6 +2051,36 @@ describe.runIf(HAS_DB)("job 3 — tear the meeting down at the result, or at the
     expect([next.meetingsEnded, next.deferred, next.failures]).toEqual([1, 0, []]);
     expect(rtk.calls.map((c) => c.path)).toEqual([`/meetings/${m}/active-session/kick-all`, `/meetings/${m}`]);
     expect(await endedAt(b.fixtureId)).not.toBeNull();
+  });
+
+  // The vendor's second, smaller limit: ending a room is two writes. Driven through the adapter the cron uses (no `endMeeting` or
+  // `realtimeKit` handed in), its bucket of writes empty and its all-calls bucket untouched.
+  it("a teardown the WRITE bucket defers is kept: no request, the room stays up and is counted `deferred`; the pass after the writes refill ends it", async () => {
+    const b = await openedBoard({ checkedIn: ["home"] });
+    const m = await meetingFor(b);
+    const key = stubBucket();
+    vi.stubGlobal("fetch", RTK.fetch);
+    const info = vi.spyOn(log, "info");
+    try {
+      await setWrites(key, 0, new Date(Date.now() + 3_600_000)); // none, and none coming
+      const held = await sweep(b, { now: b.at(45) });
+      expect([held.deferred, held.meetingsEnded, held.failures]).toEqual([1, 0, []]);
+      expect(rtk.calls, "no request was made").toEqual([]);
+      expect(await endedAt(b.fixtureId), "the room is still up").toBeNull();
+      expect(info.mock.calls.filter((c) => /RealtimeKit call budget spent/.test(String(c[1]))).map((c) => c[0]), "the log says which bucket").toEqual([
+        expect.objectContaining({ fixtureId: b.fixtureId, bucket: "writes" }),
+      ]);
+      await setWrites(key, 2, new Date(Date.now() + 3_600_000));
+      const next = await sweep(b, { now: b.at(50) });
+      expect([next.meetingsEnded, next.deferred, next.failures]).toEqual([1, 0, []]);
+      expect(rtk.calls.map((c) => c.path)).toEqual([`/meetings/${m}/active-session/kick-all`, `/meetings/${m}`]);
+      expect(await endedAt(b.fixtureId)).not.toBeNull();
+    } finally {
+      info.mockRestore();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs(); // the metering above: left on, it would drain the bucket every later test in this file shares
+      await clearBucket(key);
+    }
   });
 
   // D21-fix: the budget is the account's, not the row's. Once one teardown is refused, every later row of the job would be

@@ -61,7 +61,11 @@ export class RealtimeKitError extends Error {
  *  not now"; a caller that can wait (the seat, the sweep) tells it apart with `instanceof`, because reading it as an
  *  outage would tell a player their video is down, and reading it as "no camera" would flag a camera that is fine. */
 export class RealtimeKitDeferred extends RealtimeKitError {
-  constructor(message: string) {
+  /** `bucket`: which of the two refused (budget.ts) - every call's, or the writes' own. For the log line a caller leaves. */
+  constructor(
+    message: string,
+    readonly bucket: "calls" | "writes" = "calls",
+  ) {
     super(429, "deferred", message);
     this.name = "RealtimeKitDeferred";
   }
@@ -281,7 +285,7 @@ async function cfEnvelope(
   // job's own cap refuses takes nothing from it. A write refused here has already taken its all-calls token, which is not given
   // back: one token of 525, refilled in a seventh of a second, and the safe direction.
   if (init.method !== "GET" && platform !== null && !(await takeRealtimeKitWrite(key))) {
-    throw new RealtimeKitDeferred(`RealtimeKit ${init.method} ${path} deferred: the platform's write budget is spent`);
+    throw new RealtimeKitDeferred(`RealtimeKit ${init.method} ${path} deferred: the platform's write budget is spent`, "writes");
   }
   let res: Response;
   try {

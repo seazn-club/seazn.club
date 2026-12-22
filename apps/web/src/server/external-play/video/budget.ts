@@ -89,7 +89,7 @@ const ALL_CALLS: Bucket = { burst: RTK_BUDGET_BURST, refillPerS: RTK_BUDGET_REFI
 const WRITES: Bucket = { burst: RTK_WRITE_BUDGET_BURST, refillPerS: RTK_WRITE_BUDGET_REFILL_PER_S };
 
 /** The bucket's level as of `asOf`, refilled by the time since it was last stamped, capped at the burst, elapsed floored at
- *  zero. THE one formula: the spender (`takeToken`) and the reader (`peekRealtimeKitCall`) both build on it, so the
+ *  zero. THE one formula: the spender (`takeToken`) and the reader (`peekTokens`) both build on it, so the
  *  level the line sees is the level a take would find. The row is the alias `b`. */
 function refilledTokens(bucket: Bucket, asOf: postgres.PendingQuery<postgres.Row[]>) {
   return sql`least(${bucket.burst}::float8,
@@ -147,21 +147,31 @@ export async function takeRealtimeKitWrite(key: string, opts: TakeOpts = {}): Pr
   return takeToken(WRITES, writeBudgetKey(key), opts);
 }
 
+type PeekOpts = { at?: Date; db?: postgres.Sql | postgres.TransactionSql };
+
 /**
- * The all-calls bucket's level, as a take at the same instant would find it, WITHOUT spending (the check-in line's reader, spec §5.7.3:
- * it admits a stay only while the pool - this level less the reservations - holds the stay's reservation). Writes nothing: no
- * token is spent, the stamp does not move, and a vendor nobody has asked about (no row) reads FULL, as the first take will
- * find it. `opts.at` is the same test seam as the spender's.
+ * A bucket's level, as a take at the same instant would find it, WITHOUT spending. Writes nothing: no token is spent, the stamp
+ * does not move, and a vendor nobody has asked about (no row) reads FULL, as the first take will find it. `opts.at` is the same
+ * test seam as the spender's.
  */
-export async function peekRealtimeKitCall(
-  key: string,
-  opts: { at?: Date; db?: postgres.Sql | postgres.TransactionSql } = {},
-): Promise<number> {
+async function peekTokens(bucket: Bucket, key: string, opts: PeekOpts): Promise<number> {
   const clock = opts.at ? sql`${opts.at}::timestamptz` : sql`clock_timestamp()`;
   // `opts.db`: the caller's own connection. The check-in line reads the level INSIDE its gate transaction, which holds one
   // pooled connection for the length of the advisory lock; a peek on a SECOND connection would let every waiter for the lock
   // hold the pool while the holder waited for a connection of its own.
   const [row] = await (opts.db ?? sql)<{ tokens: number }[]>`
-    select ${refilledTokens(ALL_CALLS, clock)} as tokens from realtimekit_call_budget b where b.key = ${key}`;
-  return row ? Number(row.tokens) : RTK_BUDGET_BURST;
+    select ${refilledTokens(bucket, clock)} as tokens from realtimekit_call_budget b where b.key = ${key}`;
+  return row ? Number(row.tokens) : bucket.burst;
+}
+
+/** The all-calls bucket's level (the check-in line's reader, spec §5.7.3: it admits a stay only while the pool - this level less
+ *  the reservations - holds the stay's reservation). */
+export async function peekRealtimeKitCall(key: string, opts: PeekOpts = {}): Promise<number> {
+  return peekTokens(ALL_CALLS, key, opts);
+}
+
+/** The level of the write bucket beside `key` (the all-calls bucket's key, as `takeRealtimeKitWrite` takes it): the line admits a
+ *  stay only while this covers the writes it will make as well. */
+export async function peekRealtimeKitWrites(key: string, opts: PeekOpts = {}): Promise<number> {
+  return peekTokens(WRITES, writeBudgetKey(key), opts);
 }
