@@ -104,10 +104,12 @@ Two things this deliberately does NOT change, so a narrowed run stays honest:
   `GALLERY_WIDTHS` says, and lands in `manifest.json`. Excluding the 320 PNGs
   must never leave a zero in that field — a missing measurement recorded as `0`
   reads later as "no overflow at 320" when nothing was measured.
-  The one exception is a sport with a phone pad (`phonePad` in
-  `apps/web/e2e/v3-skin-catalog.ts`, today cricket): below 768 it has another
-  pad, on a screen of its own, so its states are captured and measured from 768
-  up and nothing is written for 320. `phone-pad-cricket.spec.ts` holds the other.
+  A sport with a phone pad (`phonePad` in `apps/web/e2e/v3-skin-catalog.ts`,
+  today cricket) has another pad below 768. At 320 the harness opens it, checks
+  that its Match menu lists the same entries as the wide pad, and captures and
+  measures that. A state with a sheet or a picker open (`04-dock` and the extras)
+  has no 320 picture, and `null`, never `0`, for its measurement: crossing 768
+  closes the sheet. `phone-pad-cricket.spec.ts` holds the phone pad's own sheets.
 - **The seven-width e2e matrix is the real enforcement**, not this gallery.
   The `apps/web/e2e/mobile/` specs cover 320/360/375/390/430/768/834; trimming the sign-off
   sheet trims evidence for the owner's eye, never coverage.

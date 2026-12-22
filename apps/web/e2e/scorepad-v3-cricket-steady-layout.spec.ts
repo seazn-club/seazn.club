@@ -134,7 +134,9 @@ test("the tile grid and the context strip do not move across a dot, a 4, a wide 
     const modeLine = onPhone
       ? phonePad(page).locator('[data-role="phone-board-line"]').filter({ hasText: /\d\.\d/ })
       : pad(page).locator('[data-role="context-mode"]');
-    const freeHit = onPhone ? phonePad(page).locator('[data-role="phone-board-notice"]') : pad(page).locator('[data-strip-item-id="freeHit"]');
+    const freeHit = onPhone
+      ? phonePad(page).locator('[data-role="phone-board-notice"]').filter({ hasText: "Free hit" })
+      : pad(page).locator('[data-strip-item-id="freeHit"]');
     const bowlerPrompt = onPhone ? phoneQuestion(page) : pad(page).locator('[data-role="context-slot-message"][data-slot-id="bowler"]');
     await expect(modeLine, "premise: no mode is stated before the first ball").toHaveCount(0);
     await expect(bowlerPrompt, "premise: no bowler prompt once the bowler is picked").toHaveCount(0);

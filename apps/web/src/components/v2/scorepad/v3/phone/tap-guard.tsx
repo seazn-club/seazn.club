@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 /** How long a tap can still be the second of a quick double. */
-const DOUBLE_TAP_MS = 300;
+export const DOUBLE_TAP_MS = 300;
 
 /**
  * Takes the taps for a moment after a sheet opens, changes or closes: a new one is mounted (a new `key`) for each. The second

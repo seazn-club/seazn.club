@@ -18,7 +18,7 @@ On a phone, cricket has a pad of its own that fills the screen. A [scoring link]
 2. The pad asks who opens. The first two names in the lineup are marked: press **Confirm**, or choose others first. Then it asks who bowls first.
 3. Tap each ball. The runs, **Wide**, **No-ball**, **Bye**, **Leg bye** and **Wicket** have a key each. When an over ends, the pad asks **Who bowls next?** and greys anyone who cannot, with the reason.
 
-- **Undo** takes back your latest entry. Press it again for the one before. It is greyed when somebody else made the newest entry.
+- **Undo** takes back your latest entry. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.
 - **More** has everything else, such as **Penalty**, **Review**, **Retire**, **Close innings** and **Swap strike**.
 - **Match**, at the top, has the **Activity** feed with **Void**, the recording level and the match details.
 - Tap the score or a player for the **Players** list: who is batting, who is out and who is yet to bat.

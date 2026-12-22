@@ -6,9 +6,6 @@ import { expect, type Locator, type Page } from "@playwright/test";
 /** Tailwind's `md`. From here up the page keeps the pad it has always had. */
 export const PHONE_PAD_BELOW = 768;
 
-/** How long the pad ignores taps after a sheet opens, changes or closes (`DOUBLE_TAP_MS`, phone/tap-guard.tsx). */
-export const TAP_GUARD_MS = 300;
-
 /** For `scanPadContrast`: the pad's own box, and what proves the scan met the pad. */
 export const PHONE_PAD_SCOPE = '[data-role="phone-pad"]';
 export const PHONE_PAD_MARKER = '[data-role="phone-board"]';
@@ -21,12 +18,22 @@ export const phoneKeys = (page: Page): Locator => phonePad(page).locator('[data-
 export const phoneKey = (page: Page, id: string): Locator => phoneKeys(page).locator(`[data-key="${id}"]`);
 export const phoneSheet = (page: Page): Locator => phonePad(page).locator('[data-role="phone-sheet"]');
 export const phoneQuestion = (page: Page): Locator => phonePad(page).locator('[data-role="phone-question"]');
+/** The tiles listed in More, once it is open. A tile the pad gives no key to is here. */
+export const phoneMoreIds = (page: Page): Promise<string[]> =>
+  phoneSheet(page)
+    .locator("[data-more]")
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-more")!));
 /** An answer of a guided sheet (an extra's runs, how a batter was out). */
 export const phoneOption = (page: Page, id: string): Locator => phoneSheet(page).locator(`[data-choice-option-id="${id}"]`);
 /** A person offered by a question or by a step of a sheet. */
 export const phonePerson = (page: Page, personId: string): Locator => phoneSheet(page).locator(`[data-candidate-id="${personId}"]`);
 export const phoneStart = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-match"]');
 export const phoneStartAnswers = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-answer"]');
+
+/** Every cricket tile that bowls a ball (`buildTiles`, skins/cricket.tsx), for a pad that must have none of them. */
+export const CRICKET_BALL_TILES = [
+  "run0", "run1", "run2", "run3", "run4", "run6", "wide", "wicket", "extra-noball", "extra-bye", "extra-legbye", "extra-penalty",
+] as const;
 
 /** Is this page wide enough for the pad it has always had? */
 export const isPhoneWidth = (page: Page): boolean => (page.viewportSize()?.width ?? PHONE_PAD_BELOW) < PHONE_PAD_BELOW;

@@ -19,9 +19,9 @@ import {
   phoneSheet,
   phoneStart,
   startWithToss,
-  TAP_GUARD_MS,
   type KeyBox,
 } from "../helpers/phone-pad";
+import { DOUBLE_TAP_MS } from "../../src/components/v2/scorepad/v3/phone/tap-guard";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { projectTag, projectViewport } from "./_shared";
 
@@ -40,7 +40,7 @@ const MEDIUM_SHORT = { width: 390, height: 664 };
 
 /** What one tap may cost: the pad's own pause after a sheet, the request, and the reads that follow it. Cricket sends a ball at once, so
  *  no hold is in it. A run's budget is counted from its taps, never a flat number beside them. */
-const TAP_MS = TAP_GUARD_MS + 2_700;
+const TAP_MS = DOUBLE_TAP_MS + 2_700;
 const LANDS_MS = 20_000;
 const budget = (taps: number) => Math.max(90_000, 60_000 + taps * TAP_MS);
 
@@ -536,6 +536,52 @@ test.describe("on a phone", () => {
     await expect(board(page)).toContainText("6/1");
   });
 
+  test("who walks in: the name can be changed until they face, and a retirement asks for one too", async ({ browser, request }) => {
+    test.setTimeout(budget(18));
+    const match = await seedMatch(request, `Phone incoming ${TAG}-${projectTag()}`, { home: [...HOME, "Ruth Adeyemi"], away: AWAY });
+    const [one, two, three, four, five] = match.home as [string, string, string, string, string];
+    const sent = async (type: string) => (await ledger(request, match.fixtureId)).filter((entry) => entry.type === type).map(({ payload }) => payload);
+    const balls = async (count: number) => {
+      await expect.poll(async () => (await sent("cricket.ball")).length, { timeout: LANDS_MS }).toBe(count);
+      return (await sent("cricket.ball")).at(-1)!;
+    };
+    await post(request, match.fixtureId, "core.start", {});
+    const page = await courtside(browser, request, match.fixtureId);
+    await answerOpeners(page, one, two);
+    await answerBowler(page, match.away[0]!);
+    await phoneKey(page, "run0").tap();
+    await balls(1);
+
+    // Out: the fourth in the order is named, then the third instead, before the next ball.
+    await phoneKey(page, "wicket").tap();
+    await phoneOption(page, "bowled").tap();
+    await phonePerson(page, four).tap();
+    expect(await balls(2)).toMatchObject({ wicket: { out: one, incoming: four } });
+    const facing = board(page).locator('li[aria-current="true"]');
+    await expect(facing).toContainText(HOME[3]!);
+    await phonePad(page).locator('[data-role="phone-open-players"]').first().tap();
+    await phoneSheet(page).getByRole("button", { name: /^Striker: / }).tap();
+    await phonePerson(page, three).tap();
+    await dismissPhoneSheet(page);
+    await expect(phoneSheet(page)).toHaveCount(0);
+    await expect(facing).toContainText(HOME[2]!);
+    await phoneKey(page, "run0").tap();
+    expect(await balls(3), "the name picked last is the one who faced").toMatchObject({ striker: three, nonStriker: two });
+
+    // Retired: who, why, and who walks in.
+    await openPhoneMore(page);
+    await phoneSheet(page).locator('[data-more="retire"]').tap();
+    await phonePerson(page, two).tap();
+    await phoneOption(page, "hurt").tap();
+    await expect(phoneSheet(page)).toContainText("Who walks in?");
+    const offered = await phoneSheet(page).locator("[data-candidate-id]").evaluateAll((all) => all.map((el) => el.getAttribute("data-candidate-id")));
+    expect(offered, "nobody who is out or at the crease").toEqual([four, five]);
+    await phonePerson(page, five).tap();
+    await expect.poll(async () => (await sent("cricket.retire")).length, { timeout: LANDS_MS }).toBe(1);
+    expect((await sent("cricket.retire"))[0]).toMatchObject({ person: two, reason: "hurt", incoming: five });
+    await expect(board(page)).toContainText("Ruth Adeyemi");
+  });
+
   test("every control the pad has at 1280 is a key, a More row or a row of the Match menu here", async ({ browser, page, request }) => {
     test.skip(viewport().width !== 320, "one width is enough: the layout has one set of controls below 768");
     test.setTimeout(budget(40));
@@ -559,7 +605,7 @@ test.describe("on a phone", () => {
       await expect(pad.locator('[data-role="v3-scorebug"]')).toBeVisible({ timeout: 30_000 });
       const tiles = (await ids(pad.locator("[data-tile-id]"), "data-tile-id")).filter((id) => id !== "more");
       const takesBack = await pad.locator('[data-role="v3-ribbon-undo"]').count();
-      const chips = await ids(pad.locator('[data-role="context-chip"]'), "data-slot-id");
+      const chips = await texts(pad.locator('[data-role="context-chip"]'));
       const recording = await pad.locator('[data-role="v3-recording-chip"]').count();
       const history = await pad.locator('[data-role="v3-activity"]').count();
       const moreTile = pad.locator('[data-tile-id="more"]');
@@ -594,7 +640,6 @@ test.describe("on a phone", () => {
         ...(history > 0 && menu.history === 0 ? ["the activity list"] : []),
       ];
       const count = tiles.length + actions.length + (takesBack > 0 ? 1 : 0) + recording + history;
-      report.push(`${state}: ${count} (${tiles.length} tiles, ${actions.length} More actions, ${chips.length} picks)`);
       compared += count;
       expect(count, `${state}: the wide pad has controls`).toBeGreaterThan(0);
       expect(missing, `${state}: not on the phone`).toEqual([]);
@@ -602,14 +647,17 @@ test.describe("on a phone", () => {
       // The picks are controls too. On a phone they are answers to a question, or in the Players sheet.
       await dismissPhoneSheet(page);
       await expect(phoneSheet(page).and(page.locator('[aria-label="Match"]'))).toHaveCount(0);
+      let picksCompared = 0;
       // An innings scored over by over uses nobody's name: the wide pad still shows its picks there, and the phone lists no players.
       if (!byBall) await expect(phonePad(page).locator('[data-role="phone-open-players"]')).toHaveCount(0);
       else if (chips.length > 0 && (await phoneQuestion(page).count()) === 0) {
         await phonePad(page).locator('[data-role="phone-open-players"]').first().click();
-        const picks = await ids(phonePad(page).locator('[data-role="phone-players"] [data-role="context-chip"]'), "data-slot-id");
+        const picks = await texts(phonePad(page).locator('[data-role="phone-players"] [data-role="context-chip"]'));
         expect(picks, `${state}: the picks`).toEqual(chips);
-        compared += chips.length;
+        picksCompared = chips.length;
+        compared += picksCompared;
       }
+      report.push(`${state}: ${count} (${tiles.length} tiles, ${actions.length} More actions), ${picksCompared} picks`);
     };
 
     const bowl = (ballInOver: number, runs: object) => post(request, match.fixtureId, "cricket.ball", { over: 0, ballInOver, striker: a, nonStriker: b, bowler: f, runs });

@@ -25,7 +25,7 @@ Come back to the panel later and it reads "A scoring link is live for this match
 ## What the holder can do
 
 - Score that one match, with the same pad, [detail levels](/help/scoring/fidelity) and [player credits](/help/scoring/attribution) you have.
-- Void the link's own entries with the pad button **Void my last entry** (on the phone pad for cricket, the **Undo** key), until the result moves the competition on. A link cannot void an organiser's entry or one made through a different link. See [fixing a mistake](/help/scoring/corrections).
+- Void the link's own entries with the pad button **Void my last entry**, until the result moves the competition on. The phone pad for cricket also has an **Undo** key, for what was recorded on that phone. When **Undo** is greyed, because the newest entry was made on another phone with the same link or is the start of the match, press **Match**, then **Void my last entry**. A link cannot void an organiser's entry or one made through a different link. See [fixing a mistake](/help/scoring/corrections).
 
 What the holder cannot do:
 

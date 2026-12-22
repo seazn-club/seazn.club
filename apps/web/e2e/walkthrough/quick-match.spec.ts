@@ -82,7 +82,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { expectNoHorizontalScroll, loginUi, overflowingIn, TAG, withDb } from "../helpers";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { waitForHydration } from "../directory-kit";
-import { openPhoneMore, phoneKey, phoneKeys, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { CRICKET_BALL_TILES, openPhoneMore, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { QUICK_MATCH_EXPIRY_DAYS } from "../../src/lib/quick-match-constants";
@@ -2731,7 +2731,10 @@ test("(H) cricket, League only: a guest plays a league of two by overs — the t
     // Sign-off 2026-11-14: no Review on the guest's pad, and the board names the side batting (the away side, its toss).
     await openPhoneMore(p);
     await expect(phoneSheet(p).locator('[data-more="inningsClose"]')).toBeVisible();
-    await expect(phoneSheet(p).locator('[data-more="review"]'), "no Review on the guest's pad").toHaveCount(0);
+    const rows = await phoneMoreIds(p);
+    expect(rows.length, "rig: More has rows").toBeGreaterThan(0);
+    expect(rows.filter((id) => (CRICKET_BALL_TILES as readonly string[]).includes(id)), "no row for a ball on the guest's pad").toEqual([]);
+    expect(rows, "no Review on the guest's pad").not.toContain("review");
     await phoneSheet(p).getByRole("button", { name: ui("pad.recording.close"), exact: true }).click();
     await expect(board.locator("p").first()).toHaveText(away);
 

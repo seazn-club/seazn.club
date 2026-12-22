@@ -22,7 +22,12 @@ Two shortcuts take back the latest entry without finding it in the feed. They ar
 
 A [device link](/help/scoring/device-links) shows **Void my last entry** on its pad.
 
-On a phone, the cricket pad has an **Undo** key in place of both. It takes back your own latest entry, and you can press it again for the one before. It is greyed when the newest entry is not yours, so it never changes what somebody else recorded. The **Activity** feed is in the **Match** menu at the top of that pad.
+On a phone, the cricket pad has an **Undo** key instead of **Take back**. It takes back your own latest entry, and you can press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone, and when only the start of the match is left. Use one of the other two controls then:
+
+- On the match page, press **Close** on the pad. **⟲ Void last entry** is on the page behind it, and it takes back the latest entry, whoever made it.
+- On a device link, press **Match** at the top of the pad, then **Void my last entry**. It takes back the latest entry made through that link, on any phone, and also the start of the match.
+
+The **Activity** feed is in the **Match** menu too.
 
 > **Example**
 > A badminton rally is recorded four times: Mira, Jonas, Mira, Mira, so 3-1. The second tap was a mistake. Void that entry and the score becomes 3-0 for Mira. The other three entries stand, and the pad works out the server and the court again from what is left.

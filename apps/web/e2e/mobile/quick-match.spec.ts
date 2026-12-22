@@ -10,7 +10,7 @@ import { uiEn } from "../match-room-kit";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
-import { isPhoneWidth, openPhoneMenu, openPhoneMore, phoneKey, phoneKeys, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneMenu, openPhoneMore, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { projectViewport, projectTag, hitFloor, expectScorebugNotClipped, paintedInsideViewport } from "./_shared";
 import { waitForHydration } from "../directory-kit";
 import { PREFERRED_VARIANT } from "../../src/lib/preferred-variant";
@@ -399,7 +399,6 @@ test("quick match (football, a clock sport): the pad after Start and its way bac
 // the Recording sheet offering bands 0 and 1 only — and one over recorded through the over sheet. The record is read
 // back: the toss as answered, the Start, the over's totals. Nothing clipped, no sideways scroll, every surface.
 // Below `md` this is the phone pad (2026-12-21): the same Start, questions and pad over the whole screen, held to the same bar.
-const QM_CRICKET_BALL_TILES = ["run0", "run1", "run4", "run6", "wide", "noball", "bye", "legbye", "wicket"] as const;
 
 test("quick match (cricket, League only): the knockout rows say why, Start asks the toss, the guest's pad has no ball or bowler, and an over is recorded; all hold at this width", async ({
   browser,
@@ -456,7 +455,7 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
       expect(await phoneKeys(page).locator("[data-key]").evaluateAll((keys) => keys.map((el) => el.getAttribute("data-key"))), "no key for a ball").toEqual(["overSummary", "undo", "more"]);
       await expect(pad.locator('[data-role="phone-question"], [data-role="phone-open-players"]'), "nobody is asked for, and nobody to list").toHaveCount(0);
     }
-    for (const id of QM_CRICKET_BALL_TILES) await expect(pad.locator(`[data-tile-id="${id}"]`), `no ${id} tile`).toHaveCount(0);
+    if (!onPhone) for (const id of CRICKET_BALL_TILES) await expect(pad.locator(`[data-tile-id="${id}"]`), `no ${id} tile`).toHaveCount(0);
     await expect(pad.locator('[data-role="context-chip"]'), "no batter or bowler picker").toHaveCount(0);
     await expect(pad.locator('[data-role="context-slot-message"], [data-role="phone-board-notice"]')).toHaveCount(0);
     await expect(pad).not.toContainText(qmUi("pad.cricket.context.bowler.blocked.noEligible"));
@@ -466,7 +465,10 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
     if (onPhone) {
       await openPhoneMore(page);
       await expect(phoneSheet(page).locator('[data-more="inningsClose"]'), "rig: this is the list a Review would be in").toBeVisible();
-      await expect(phoneSheet(page).locator('[data-more="review"]'), "no Review row").toHaveCount(0);
+      const rows = await phoneMoreIds(page);
+      expect(rows.length, "rig: More has rows").toBeGreaterThan(0);
+      expect(rows.filter((id) => (CRICKET_BALL_TILES as readonly string[]).includes(id)), "no row for a ball").toEqual([]);
+      expect(rows, "no Review row").not.toContain("review");
       await phoneSheet(page).getByRole("button", { name: qmUi("pad.recording.close"), exact: true }).click();
       await expect(phoneSheet(page)).toHaveCount(0);
     }
