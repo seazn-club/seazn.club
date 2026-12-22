@@ -351,7 +351,7 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
           <p className="mt-5 text-center text-sm text-[#b7aede]">
             {waitBefore}
             <a
-              href={`${routes.quickMatchSetup(locale)}?sport=${encodeURIComponent(s.sportKey)}`}
+              href={`${routes.quickMatchSetup(locale)}?sport=${encodeURIComponent(s.sportKey)}&utm_source=start&utm_medium=sent&utm_campaign=plg`}
               data-testid="start-play-link"
               className={`inline-flex min-h-11 items-center font-semibold text-[var(--mk-lime)] underline underline-offset-4 ${FOCUS}`}
             >
