@@ -63,6 +63,7 @@ const KNOWN = [
   "pricingV3",
   "discipline",
   "discountSwitch",
+  "orgNameNote",
 ] as const;
 
 describe("SMOKE_ONLY — selectSmokeSuites (review R1)", () => {
@@ -148,7 +149,7 @@ describe("SMOKE_ONLY — selectSmokeSuites (review R1)", () => {
     // extraOrgPlacesStaff (its own payer, staff and support sign-ins, nothing from SubsetCtx); planLimits (plan limits PR 2: its own fresh
     // Community organisation and sign-in, nothing from SubsetCtx); passGrants after it (Event Pass delivery: its own fresh
     // Community organisation and sign-in, nothing from SubsetCtx); passLockEnforcement (two fresh organisations and sign-ins) and pricingV3
-    // (its own buyer) after it, nothing from SubsetCtx; tvSlideshow after finalPlaces (hall TV slideshow Task 7: its own owner, nothing from SubsetCtx); discipline (plan limits C4b: SubsetCtx's admin and its Pro org, then its own free org); discountSwitch last (discount switch Task 8: its own staff, support and buyer sign-ins, nothing from SubsetCtx).
+    // (its own buyer) after it, nothing from SubsetCtx; tvSlideshow after finalPlaces (hall TV slideshow Task 7: its own owner, nothing from SubsetCtx); discipline (plan limits C4b: SubsetCtx's admin and its Pro org, then its own free org); discountSwitch (discount switch Task 8: its own staff, support and buyer sign-ins, nothing from SubsetCtx); orgNameNote last (org-name banner: its own fresh owner and sign-in, nothing from SubsetCtx).
     const block = /const SELECTABLE_SUITES\b[\s\S]*?=\s*\{([\s\S]*?)\n\};/.exec(src)?.[1] ?? "";
     const names = [...block.matchAll(/^\s*(\w+):/gm)].map((m) => m[1]);
     expect(names.length, "the registry block was found and read").toBeGreaterThan(0);

@@ -18,6 +18,8 @@ import { listCompetitionCardStats } from "@/server/usecases/card-stats";
 import { competitionsFixturesToday } from "@/server/usecases/match-day";
 import { timeZoneNoteFor } from "@/server/usecases/org-time-zone-note";
 import { OrgTimeZoneNote } from "@/components/org-time-zone-note";
+import { orgNameNoteFor } from "@/server/usecases/org-name-note";
+import { OrgNameNote } from "@/components/org-name-note";
 import { CardMenu } from "@/components/ui/card-menu";
 import { StatusChip, competitionChipState, CHIP_SORT } from "@/components/ui/status-chip";
 import { SwitchLink } from "@/components/v2/desk/switch-link";
@@ -80,8 +82,9 @@ export default async function OrgHomePage({
   const dict = await getDictionary(locale, "ui");
 
   const { items: competitions } = await listCompetitions(auth, { cursor: null, limit: 100 });
-  // Asked after landing, never while creating the organisation: only an editor, and only while no time zone is set.
-  const zoneNote = await timeZoneNoteFor(auth, org, canEdit);
+  // Asked after landing, never while creating the organisation: only an editor, and only while no time zone is set. And its name,
+  // while the app invented it (org-name banner): only an editor, only until someone saves or keeps one.
+  const [zoneNote, nameNote] = await Promise.all([timeZoneNoteFor(auth, org, canEdit), orgNameNoteFor(org, canEdit)]);
   const [stats, today] = await Promise.all([
     listCompetitionCardStats(auth),
     // One bounded read for the whole list (at most five statements, however many cards), never a query per card.
@@ -321,6 +324,7 @@ export default async function OrgHomePage({
           </div>
         </div>
 
+        {nameNote && <OrgNameNote orgId={nameNote.orgId} orgSlug={org.slug} name={nameNote.name} />}
         {zoneNote && <OrgTimeZoneNote orgId={zoneNote.orgId} example={zoneNote.example} />}
 
         {competitions.length === 0 ? (

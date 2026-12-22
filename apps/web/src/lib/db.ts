@@ -148,6 +148,47 @@ export function connectionOptions(
   return { ssl, prepare, max, schema, idleTimeout: IDLE_TIMEOUT_S };
 }
 
+/** text[]'s type oid. postgres.js registers no array parser of its own, so this one is there only once its type query has run. */
+const TEXT_ARRAY_OID = 1009;
+
+/**
+ * Run postgres.js's array-type query (`select b.oid, b.typarray from pg_catalog.pg_type …`, 577 rows) until the CLIENT has
+ * the array types, then stop: once per client, not once per connection.
+ *
+ * WHY. postgres.js reads `options.fetch_types` every time a socket connects, so with it simply `true` each of the pool's
+ * connections runs the query, and so does every re-dial (idle timeout, `max_lifetime`, a dropped socket). On stg that was
+ * 25,660 calls and 14.8 million rows returned in one pg_stat_statements window. What the query produces, though, is written
+ * to the client's ONE parsed-options object (`parsers`, `serializers` and `shared.typeArrayMap`), which every connection of the
+ * client reads (postgres.js `Connection(options, …)` is given the same object each time): from the second connection on it
+ * only repeats the first one's answer.
+ *
+ * HOW. `fetch_types` becomes a getter that is true until text[]'s parser is registered, so a connection dialled before the
+ * first answer has come back still asks (never fewer than before), and a first fetch that died with its socket leaves the
+ * parser unset, so the next connection asks again. A NEW client has its own options, parsers and all, and asks again too.
+ * It is the same switch as `fetch_types: true`, read later; it never turns array parsing off
+ * (see __tests__/db-array-types.test.ts for what that costs, and __tests__/db-type-fetch.test.ts for this rule).
+ *
+ * RESERVE. postgres.js 3.4.9 answers a `reserve()` that DIALS its connection from the type fetch's round trip: with the fetch
+ * skipped, connection.js's ReadyForQuery drops a reserve that is the new connection's first query, and the reserve never comes
+ * back (the staged-race suites' `sql.reserve()` hung on it). So a client that has reserved once fetches on every connection
+ * again, exactly as `fetch_types: true` did. Nothing in the app reserves today, so production keeps the once-per-client fetch.
+ * Array types CREATED after a client's first fetch (a new enum[] by migration) are read on the next restart, not on a re-dial.
+ */
+function fetchTypesUntilKnown(client: Sql): void {
+  const { options } = client;
+  let reserved = false;
+  const reserve = client.reserve;
+  client.reserve = (() => {
+    reserved = true; // before the library dials, so the connection it dials for this reserve fetches
+    return reserve();
+  }) as Sql["reserve"];
+  Object.defineProperty(options, "fetch_types", {
+    enumerable: true,
+    configurable: true,
+    get: () => reserved || options.parsers[TEXT_ARRAY_OID] === undefined,
+  });
+}
+
 function getClient(): Sql {
   if (globalForDb._sql) return globalForDb._sql;
   const url = process.env.DATABASE_URL;
@@ -170,7 +211,8 @@ function getClient(): Sql {
     max,
     idle_timeout: idleTimeout,
     // Explicit, so a `?fetch_types=false` URL param cannot switch off the
-    // array parsers — see IDLE_TIMEOUT_S.
+    // array parsers — see IDLE_TIMEOUT_S. How often it then RUNS (once per
+    // client) is fetchTypesUntilKnown's, applied just below.
     fetch_types: true,
     connect_timeout: 15,
     connection: { search_path: schema },
@@ -197,6 +239,7 @@ function getClient(): Sql {
       },
     },
   });
+  fetchTypesUntilKnown(client);
   // Stash unconditionally: getClient() is called lazily per sql-proxy access,
   // so without this every production query built a fresh client (its own
   // pool) — one page render held 25+ connections and exhausted stg's 60

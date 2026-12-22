@@ -45,6 +45,16 @@ async function provision(page: Page, email: string): Promise<void> {
   // The browser context is now authenticated — drive setup through it.
   await page.request.post("/api/onboarding/complete", { data: {} });
   await page.request.post("/api/tour", { data: {} }).catch(() => undefined);
+
+  // The sign-in provisioned "My organization" (`ensureActiveOrg`), a name the app invented, so its home asks for a real one (the
+  // org-name banner). The shared organisations keep that name, as an organiser who pressed "Keep this name" does, through the same
+  // request: every spec on them sees the home page it was written against. e2e/org-name-note.spec.ts drives the banner itself.
+  const orgs = (await (await page.request.get("/api/orgs")).json()) as { data?: { id: string }[] };
+  expect(orgs.data?.length ?? 0, "the sign-in provisioned an organisation").toBeGreaterThan(0);
+  for (const org of orgs.data ?? []) {
+    const kept = await page.request.patch(`/api/orgs/${org.id}`, { data: { keep_name: true } });
+    expect(kept.ok(), `keep the provisioned organisation's name: ${kept.status()}`).toBe(true);
+  }
 }
 
 /** Confirm the app renders, pre-dismiss cookie consent, persist storage state. */

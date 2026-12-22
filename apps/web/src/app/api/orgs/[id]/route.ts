@@ -75,6 +75,9 @@ const orgPatchSchema = z.union([
   // than silently reverted by the next syncConnectAccount.
   z.object({ currency: z.string().refine(isRegistrationCurrency, { message: "Unsupported currency" }) }).strict(),
   z.object({ branding: brandingSchema }).strict(),
+  // The org-name banner's "Keep this name" (V594): the name the app invented stays, and the banner is gone for good. Clears the
+  // `name_unconfirmed` mark and writes nothing else. A write of the name (any arm carrying `name`) clears it too.
+  z.object({ keep_name: z.literal(true) }).strict(),
   // The Organisation tab's ONE Save (settings C8, owner 2026-11-11): the name, the brand colour and About together, so a
   // save lands whole or not at all — three requests could rename the org and then fail the About behind it. Each key takes
   // the shape its own arm above takes; any subset is accepted, and an empty body is the "Nothing to update" 400 below.
@@ -103,6 +106,9 @@ export async function PATCH(
     let renameFrom: { slug: string; to: string } | null = null;
     if ("name" in body && body.name !== undefined) {
       updates.name = body.name;
+      // Someone wrote the name (the org-name banner's Save, or Settings), even the same one: it is chosen now, so the banner that
+      // asks for it is gone for good (V594).
+      updates.name_unconfirmed = false;
       // Rename regenerates the slug (v3/01 §2, PROMPT-30); the old slug keeps
       // redirecting via slug_history so shared /o and /live links survive.
       const [current] = await sql<{ name: string; slug: string }[]>`
@@ -113,6 +119,7 @@ export async function PATCH(
       // slug to a concurrent rename in the gap.
       if (body.name !== current.name) renameFrom = { slug: current.slug, to: body.name };
     }
+    if ("keep_name" in body) updates.name_unconfirmed = false;
     if ("logo_storage_path" in body) updates.logo_storage_path = body.logo_storage_path;
     if ("payment_instructions" in body) updates.payment_instructions = body.payment_instructions;
     if ("sponsor_invoice_address" in body) updates.sponsor_invoice_address = body.sponsor_invoice_address;

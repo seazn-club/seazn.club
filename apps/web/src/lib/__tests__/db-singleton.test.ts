@@ -10,6 +10,8 @@ import { FLY_CONFIGS, healthCheckIntervalS } from "./_fly-health-check";
 const postgresMock = vi.fn(() => {
   const client = () => Promise.resolve([]);
   client.begin = vi.fn();
+  // The one thing getClient() reads off the driver's client: its parsed options (lib/db.ts fetchTypesUntilKnown).
+  client.options = { parsers: {} };
   return client;
 });
 vi.mock("postgres", () => ({ default: postgresMock }));
