@@ -58,6 +58,7 @@ import { BYE_CHIP_KEY, byeSitter } from "@/lib/bye-words";
 import { resolveSlotLabel } from "@/lib/slot-label";
 import { entrantDisplayName } from "@/lib/entrant-name";
 import { describeEvent } from "@/lib/event-copy";
+import { sideWordsFrom, withSideWords } from "@/components/v2/scorepad/v3/side-words";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import type { MessageKey } from "@/lib/messages";
 // S13/#422 W11 — the v2 scoring pad is now the only pad this console renders
@@ -1699,7 +1700,8 @@ export function FixtureConsole({
     if (skinDetail) {
       activityDetail = (eventType, payload, history) =>
         skinDetail({
-          t: padT,
+          // P2 #195: the page ledger says a side by its name, as the pad's own rows do (G9 #110, v3/side-words.ts).
+          t: withSideWords(padT, sideWordsFrom({ home: homeName ?? undefined, away: awayName ?? undefined })),
           // R7-28: the SECOND construction site of this context. `pad-host.tsx`
           // builds one for the pad's own ribbon; this one feeds the page
           // ledger, and the two drifted the moment `plural` was added to only

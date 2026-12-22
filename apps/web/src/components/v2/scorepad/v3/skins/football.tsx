@@ -1518,13 +1518,19 @@ export function footballDetail(ctx: ActivityDetailContext): string | undefined {
     typeof id === "string" && id.length > 0 ? (personNames?.[id] ?? t("eventCopy.unknownPerson")) : undefined;
 
   switch (eventType) {
-    case "football.goal":
+    case "football.goal": {
+      // P2 #195: the side the goal counts for comes first ("Goal recorded — Red Lions · …"); an own goal counts for the
+      // other side (the engine credits `opponent(by)`). Unresolvable: no side, never a raw id (as the shoot-out kick).
+      const struck = sideOfEntrant(state, payload.by);
+      const scoredFor = struck === null ? null : payload.ownGoal === true ? (struck === "home" ? "away" : "home") : struck;
       return join([
+        scoredFor === null ? undefined : t(SIDE_LABEL[scoredFor]),
         named(payload.scorer),
         payload.assist === undefined ? undefined : t("pad.football.ribbon.goal.assist", { name: named(payload.assist) ?? "" }),
         payload.ownGoal === true ? t("pad.football.ribbon.goal.ownGoal") : undefined,
         payload.penalty === true ? t("pad.football.ribbon.goal.penalty") : undefined,
       ]);
+    }
     case "football.card":
       return join([vocabText("color", payload.color, t), named(payload.person)]);
     case "football.sub": {
