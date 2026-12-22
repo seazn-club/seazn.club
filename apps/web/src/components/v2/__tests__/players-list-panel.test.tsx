@@ -147,7 +147,7 @@ describe("an empty Players list", () => {
 
 /** The panel with its state, driven without a DOM: a rename from a row, a page turned, and the answers that follow. */
 function drive(rows: number[], first: Partial<PlayersQuery> = {}) {
-  const propsFor = (ids: number[], q: Partial<PlayersQuery>) => ({
+  const propsFor = (ids: number[], q: Partial<PlayersQuery>, pages = 10) => ({
     persons: ids.map(person),
     storageBase: "",
     canEdit: true,
@@ -155,7 +155,7 @@ function drive(rows: number[], first: Partial<PlayersQuery> = {}) {
       orgSlug: "riverside",
       query: { q: "", club: "", added: false, page: 1, per: 25, ...q },
       total: 230,
-      pages: 10,
+      pages,
       clubs: [],
     },
   });
@@ -165,7 +165,7 @@ function drive(rows: number[], first: Partial<PlayersQuery> = {}) {
   (propsOf(find((p) => typeof p.className === "string" && p.className.includes("scroll-mt-"))!).ref as { current: unknown }).current = { scrollIntoView: scrolled };
   return {
     scrolled,
-    answer: (ids: number[], q: Partial<PlayersQuery> = {}) => island.rerender(propsFor(ids, q)),
+    answer: (ids: number[], q: Partial<PlayersQuery> = {}, pages?: number) => island.rerender(propsFor(ids, q, pages)),
     rename: (id: number, to: string) => {
       const columns = propsOf(find((p) => Array.isArray(p.columns))!).columns as { key: string; render: (p: unknown) => ReactNode }[];
       const cell = walk(columns.find((c) => c.key === "player")!.render(person(id))).find((el) => "onRename" in propsOf(el))!;
@@ -194,6 +194,22 @@ describe("a rename", () => {
     panel.answer([1, 3], { q: "Player" });
     expect(panel.notice(), "a refresh of the same page keeps it").toBeDefined();
     panel.answer([4, 5], { page: 2 });
+    expect(panel.notice()).toBeUndefined();
+  });
+
+  it("that empties the last page says so over the page the list falls back to", async () => {
+    const panel = drive([26], { q: "Player", page: 2 });
+    await panel.rename(26, "Zed Okafor");
+    panel.answer([1, 2, 3], { q: "Player", page: 1 }, 1);
+    expect(panel.notice()!.text).toContain("Name changed to Zed Okafor.");
+    panel.answer([1, 2, 3], { q: "Player", page: 1 }, 1);
+    expect(panel.notice(), "a refresh of that page keeps it").toBeDefined();
+  });
+
+  it("followed by an earlier page before the list answered says nothing: the player was never on that one", async () => {
+    const panel = drive([51], { page: 3 });
+    await panel.rename(51, "Player 51b");
+    panel.answer([1, 2, 3], { page: 1 }, 3);
     expect(panel.notice()).toBeUndefined();
   });
 
