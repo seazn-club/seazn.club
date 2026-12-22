@@ -46,7 +46,7 @@ import { rulesChipText, rulesLineText } from "@/lib/rules-line";
 import { variantHint, variantOptionLabel } from "@/lib/variant-label-keys";
 import { configUnderVariant, divisionFormatPatch, ruleValuesAfterVariantSwitch } from "@/components/v2/division-format-patch";
 import { RULE_LOCK_PARTIAL_KEY, lockLineFor, lockSentence, mergeLocks, refusedLines, type RefusedLine } from "@/components/v2/division-settings-locks";
-import { ruleFormState } from "@/components/v2/match-rules-state";
+import { effectiveRuleCfg, ruleFormState } from "@/components/v2/match-rules-state";
 import { divisionSummaryClauses, variantMeaningClauses } from "@/components/v2/stage-rules/stage-row-model";
 import { LockLine } from "./lock-line";
 import { MatchFormatEditor, divisionGridFields } from "./match-format-editor";
@@ -279,8 +279,13 @@ export function DivisionRulesStrip({
   const clockLock = lockLineFor("clock", locks, ["variant"]);
   const hint = savedVariantKey === null ? undefined : variantHint(sportKey, variantKey, locale);
   // Match Day E1 item 4: what the PICKED variant plays, in the public line's own words, under the select (the dated BWF note below
-  // it is a separate, older line). Read from the picked variant's preset - not the division's own cfg, which may override it.
-  const meaning = ruleDict === undefined ? [] : variantMeaningClauses(sportKey, sportModule, presetOf(variantKey));
+  // it is a separate, older line). P2 #339: worded from what the division PLAYS under it - its own cfg under the picked variant with
+  // the grid's edits laid over it, the merge Save sends - so a "Best of 1" pick re-words it; the preset alone kept saying "Best of 3".
+  // No preset known for the picked variant: no line, as before.
+  const meaning =
+    ruleDict === undefined || presetOf(variantKey) === undefined
+      ? []
+      : variantMeaningClauses(sportKey, sportModule, effectiveRuleCfg(sportKey, ruleValues, inheritedCfg));
   const meaningText = meaning.length === 0 || ruleDict === undefined ? undefined : rulesLineText(ruleDict, meaning);
   // The Match format section says its lock ONCE (fix round 1, I1; spec §12 items 4 and 13): every control it draws, each with
   // its lock (undefined: open), in the order they are drawn - the Online Chess size (never locked by a started stage; closed once a
