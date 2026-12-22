@@ -1,7 +1,7 @@
 // The pilot landing pages' facts (/<lang>/pilot/<sport>): which sports have a page, the clip at the top of each page, and the clips its
 // player steps through. Isomorphic and free of I/O. The words live in the dictionaries; a clip's `id` and the `faq` ids say which ones.
 
-export type PilotSportKey = "badminton" | "cricket" | "football" | "icehockey";
+export type PilotSportKey = "badminton" | "cricket" | "football" | "icehockey" | "tennis" | "tabletennis";
 /** How the picture is framed: a phone screen, or a browser window. */
 export type PilotFrame = "phone" | "web";
 
@@ -59,6 +59,8 @@ const CRICKET_SCORING: PilotMedia = { kind: "clip", file: "cricket-scoring", wid
 const FOOTBALL_SCORING: PilotMedia = { kind: "clip", file: "football-scoring", width: 720, height: 1438, frame: "phone" };
 // Recorded in the phone's browser, not in the app: this page's copy claims neither the app nor scoring without a signal.
 const ICEHOCKEY_SCORING: PilotMedia = { kind: "clip", file: "icehockey-pad-penalty", width: 780, height: 1688, frame: "phone" };
+const TENNIS_SCORING: PilotMedia = { kind: "clip", file: "tennis-scoring", width: 720, height: 1438, frame: "phone" };
+const TABLETENNIS_SCORING: PilotMedia = { kind: "clip", file: "tabletennis-scoring", width: 720, height: 1438, frame: "phone" };
 
 /** The seven clips, in the order the event runs. Every sport's are recorded alike, in its own folder; only the scoring clip differs. */
 function eventClips(scoring: PilotMedia): PilotClipDef[] {
@@ -104,6 +106,22 @@ export const PILOT_SPORTS: Record<PilotSportKey, PilotSport> = {
     live: true,
     hero: ICEHOCKEY_SCORING,
     clips: eventClips(ICEHOCKEY_SCORING),
+    faq: PILOT_FAQ,
+  },
+  tennis: {
+    key: "tennis",
+    slug: "tennis",
+    live: true,
+    hero: TENNIS_SCORING,
+    clips: eventClips(TENNIS_SCORING),
+    faq: PILOT_FAQ,
+  },
+  tabletennis: {
+    key: "tabletennis",
+    slug: "table-tennis",
+    live: true,
+    hero: TABLETENNIS_SCORING,
+    clips: eventClips(TABLETENNIS_SCORING),
     faq: PILOT_FAQ,
   },
 };
