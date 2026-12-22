@@ -1,9 +1,8 @@
 // The top of a player's page: who they are and what the public sees of them. What an editor can do with them is passed in as children.
 import type { ReactNode } from "react";
-import { fmtPublicDate, UTC } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Dict, Locale } from "@/lib/i18n-constants";
-import { genderWord } from "@/lib/person-words";
+import { birthDate, genderWord } from "@/lib/person-words";
 import type { PersonRow } from "@/server/usecases/persons";
 
 export function PlayerHeader({
@@ -23,8 +22,7 @@ export function PlayerHeader({
   const shown = (on: boolean | undefined) => t(ui, on ? "persons.dupes.consent.on" : "persons.dupes.consent.off");
   const none = t(ui, "persons.dupes.value.none");
   const facts: [label: string, value: string][] = [
-    // A date of birth is a calendar day, not an instant: no zone may move it.
-    ["persons.dupes.field.dob", person.dob ? fmtPublicDate(locale, UTC, person.dob, { day: "numeric", month: "short", year: "numeric" }) : none],
+    ["persons.dupes.field.dob", birthDate(person.dob, locale) || none],
     ["persons.dupes.field.gender", genderWord(person.gender, (key) => t(ui, key)) || none],
     ["persons.form.ref", person.external_ref || none],
     ["persons.page.publicName", shown(consent.public_name)],

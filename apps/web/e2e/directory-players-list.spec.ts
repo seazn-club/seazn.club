@@ -273,7 +273,7 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
   }
 
   await seedPlayers(orgId);
-  // The first player of page 2 is in two teams of one club.
+  // The first player of page 2 is in two teams of one club, has a long name, a date of birth and an invite that is not answered yet.
   await withDb(async (sql) => {
     const [club] = await sql<{ id: string }[]>`
       insert into clubs (org_id, name, slug) values (${orgId}, 'Northgate Badminton Club', 'northgate-badminton-club') returning id`;
@@ -282,6 +282,12 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
         insert into team_members (team_id, person_id, org_id)
         select t.id, p.id, ${orgId} from t, persons p where p.org_id = ${orgId} and p.full_name = ${nameAt(26)}`;
     }
+    const [invited] = await sql<{ id: string }[]>`
+      update persons set full_name = ${`${nameAt(26)} Wilhelmina Featherstonehaugh-Cholmondeley`}, dob = '2001-02-04'
+       where org_id = ${orgId} and full_name = ${nameAt(26)} returning id`;
+    await sql`
+      insert into person_claims (org_id, person_id, email, token_hash, expires_at)
+      values (${orgId}, ${invited!.id}, 'invited@example.test', gen_random_uuid()::text, now() + interval '7 days')`;
   });
 
   const players = await directoryPath(page, "players");
@@ -301,6 +307,11 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
     // Named once, in the table or on the phone card, whichever is on screen.
     const rows = page.locator(`table[aria-label="${uiEn["persons.tableLabel"]}"], ul[aria-label="${uiEn["persons.tableLabel"]}"]`);
     await expect(rows.getByText("Northgate Badminton Club", { exact: true }).filter({ visible: true })).toHaveCount(1);
+    await expect(rows.getByText("4 Feb 2001", { exact: true }).filter({ visible: true })).toHaveCount(1);
+    // Two words of 16px lines: a second line would make the chip 36px.
+    const chip = rows.getByText(uiEn["claim.invited"]!, { exact: true }).filter({ visible: true });
+    await expect(chip).toHaveCount(1);
+    expect((await chip.boundingBox())!.height, `the invite chip is one line at ${width}`).toBeLessThan(28);
     await shot(page, "list", width);
 
     await page.goto(`${players}?q=${encodeURIComponent("okafr")}&added=30`);

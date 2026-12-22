@@ -66,12 +66,16 @@ describe("a row", () => {
     };
     const editor = cells(true);
     expect(editor.head).toEqual(["|Player|", "|Club|", "|Account|"]);
-    expect(editor.body).toEqual(["|P|Player 1|1990-04-02 · Male · REF-1|", "|Eastfield, Northgate|", "|Claimed|"]);
+    expect(editor.body).toEqual(["|P|Player 1|2 Apr 1990 · Male · REF-1|", "|Eastfield, Northgate|", "|Claimed|"]);
     expect(cells(false).body).toEqual(editor.body);
     const list = editor.html.slice(editor.html.indexOf("scroll-mt-20"));
     expect(list, "nothing to press in a row but the name").not.toContain("<button");
     expect(list.match(/<a /g), "in the table, and on the phone card").toHaveLength(2);
-    expect(cells(true, { claim_pending: true }).body).toEqual(["|P|Player 1|—|", "|—|", "|Invite pending|"]);
+    const invited = cells(true, { claim_pending: true });
+    expect(invited.body).toEqual(["|P|Player 1|—|", "|—|", "|Invite pending|"]);
+    const chips = [...invited.html.matchAll(/class="(badge [^"]*)"/g)].map(([, cls]) => cls!.split(" "));
+    expect(chips, "in the table, and on the phone card").toHaveLength(2);
+    for (const chip of chips) expect(chip, "two words on one line, beside any name").toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap"]));
   });
 });
 

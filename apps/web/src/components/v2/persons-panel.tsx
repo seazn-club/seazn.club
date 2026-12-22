@@ -7,7 +7,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
-import { useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
 import { ListPager, usePageTurn } from "@/components/v2/list-pager";
 import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
@@ -57,6 +57,7 @@ export function PersonsPanel({
   list: PlayersListPosition;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -162,16 +163,17 @@ export function PersonsPanel({
               >
                 <span className="block truncate">{p.full_name}</span>
               </Link>
-              <span className="block text-xs tabular-nums text-slate-500">{recordLine(p, msg) || "—"}</span>
+              <span className="block text-xs tabular-nums text-slate-500">{recordLine(p, locale, msg) || "—"}</span>
             </span>
           </span>
         );
 
+        // `shrink-0`: beside a long name on a phone the name gives way, not the chip.
         const accountChip = (p: Person) =>
           p.user_id ? (
-            <span className="badge bg-emerald-100 text-emerald-700">{msg("claim.claimed")}</span>
+            <span className="badge shrink-0 whitespace-nowrap bg-emerald-100 text-emerald-700">{msg("claim.claimed")}</span>
           ) : p.claim_pending ? (
-            <span className="badge bg-amber-100 text-amber-700">{msg("claim.invited")}</span>
+            <span className="badge shrink-0 whitespace-nowrap bg-amber-100 text-amber-700">{msg("claim.invited")}</span>
           ) : (
             <span className="text-xs text-slate-500">—</span>
           );

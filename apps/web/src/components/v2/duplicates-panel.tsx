@@ -28,7 +28,7 @@ import Link from "@/components/ui/console-link";
 import { MergePicker, type MergePick } from "@/components/v2/merge-picker";
 import type { MessageKey } from "@/lib/messages";
 import { americanoErrorText } from "@/lib/americano-error";
-import { genderWord, recordLine } from "@/lib/person-words";
+import { birthDate, genderWord, recordLine } from "@/lib/person-words";
 import { routes } from "@/lib/routes";
 
 // ---------------------------------------------------------------------------
@@ -410,7 +410,7 @@ export function DuplicatesPanel({
                             <span className="font-medium">{msg(EVIDENCE_LABEL[kind])}</span>
                             {hit && (
                               <span className="truncate tabular-nums text-purple-500">
-                                {hit.detail}
+                                {kind === "dob" ? birthDate(hit.detail, locale) : hit.detail}
                               </span>
                             )}
                           </li>
@@ -537,6 +537,7 @@ export function DuplicatesPanel({
 /** The pair, bracketed: two records reading as one question. Each name leads to that player's page. */
 function PairRecords({ pair, href }: { pair: { a: DupPerson; b: DupPerson }; href: (person: DupPerson) => string }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   return (
     <ul className="min-w-0 max-w-full border-l-2 border-purple-100 pl-3">
       {[pair.a, pair.b].map((person) => (
@@ -548,7 +549,7 @@ function PairRecords({ pair, href }: { pair: { a: DupPerson; b: DupPerson }; hre
             {person.full_name}
           </Link>
           <span className="text-xs tabular-nums text-slate-500 [overflow-wrap:anywhere]">
-            {recordLine(person, msg) || msg("persons.dupes.value.none")}
+            {recordLine(person, locale, msg) || msg("persons.dupes.value.none")}
           </span>
         </li>
       ))}
@@ -577,6 +578,7 @@ export function MergeConfirmDialog({
   onMerged: (result: MergeApiResult, survivor: DupPerson, absorbed: DupPerson) => void;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   const [keepFirst, setKeepFirst] = useState(true);
   const [affirmed, setAffirmed] = useState(false);
   const [affirmedDob, setAffirmedDob] = useState(false);
@@ -604,7 +606,7 @@ export function MergeConfirmDialog({
 
   const fields: { label: MessageKey; of: (p: DupPerson) => string }[] = [
     { label: "persons.dupes.field.name", of: (p) => p.full_name },
-    { label: "persons.dupes.field.dob", of: (p) => p.dob ?? "" },
+    { label: "persons.dupes.field.dob", of: (p) => birthDate(p.dob, locale) },
     { label: "persons.dupes.field.gender", of: (p) => genderWord(p.gender, msg) },
     { label: "persons.form.ref", of: (p) => p.external_ref ?? "" },
     {
@@ -674,7 +676,7 @@ export function MergeConfirmDialog({
         >
           {msg("persons.dupes.dob.differ")}{" "}
           <span className="font-semibold tabular-nums">
-            {a.dob} · {b.dob}
+            {birthDate(a.dob, locale)} · {birthDate(b.dob, locale)}
           </span>
         </p>
       )}

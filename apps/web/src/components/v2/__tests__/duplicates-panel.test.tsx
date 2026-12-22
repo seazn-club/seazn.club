@@ -154,9 +154,9 @@ describe("DuplicatesPanel — the merge confirmation", () => {
       allow_dob_mismatch: true,
     });
     // Both dates are on screen so the organiser can see what they are overriding.
-    expect(renderToStaticMarkup(<MergeConfirmDialog {...dialogProps(SURVIVOR, other)} />)).toContain(
-      "1991-07-07",
-    );
+    const html = renderToStaticMarkup(<MergeConfirmDialog {...dialogProps(SURVIVOR, other)} />).replaceAll("<!-- -->", "");
+    expect(html).toContain(">2 Jan 1990 · 7 Jul 1991<");
+    expect(html.match(/7 Jul 1991/g), "in the warning, and side by side").toHaveLength(2);
   });
 });
 
@@ -234,10 +234,11 @@ describe("DuplicatesPanel — the queue", () => {
         ]}
       />,
     );
-    for (const detail of ["ada lovelace", "1990-01-02", "Riverside Reds", "grace hopper"]) {
+    for (const detail of ["ada lovelace", "Riverside Reds", "grace hopper"]) {
       expect(html).toContain(detail);
     }
-    expect(html).toContain("Same date of birth");
+    // In the signal itself: the records above it show the date too.
+    expect(html.match(/data-evidence-kind="dob"[\s\S]*?<\/li>/)![0]).toMatch(/Same date of birth<.*>2 Jan 1990</);
     expect(html).toContain("Plays for the same team");
     // The second pair has name evidence only, so its other meters are empty.
     expect(html).toMatch(/data-evidence-kind="shared_entrant"[^>]*data-evidence-on="false"/);
@@ -301,7 +302,7 @@ describe("DuplicatesPanel — answering a pair", () => {
     const words: string[] = [];
     for (const [gender, word] of [["m", "Male"], ["f", "Female"], ["x", "Other"]] as const) {
       const a = { ...SURVIVOR, gender };
-      expect(renderToStaticMarkup(<DuplicatesPanel {...props(true, { candidates: [{ ...PAIR, a }], total: 1 })} />)).toContain(`1990-01-02 · ${word}`);
+      expect(renderToStaticMarkup(<DuplicatesPanel {...props(true, { candidates: [{ ...PAIR, a }], total: 1 })} />)).toContain(`2 Jan 1990 · ${word}`);
       const html = renderToStaticMarkup(<MergeConfirmDialog {...dialogProps(a, ABSORBED)} />);
       expect(html).toContain(`</span>${word}</p>`);
       words.push(word);
@@ -379,7 +380,7 @@ describe("DuplicatesPanel — one player picked, the other still to find", () =>
     const html = renderToStaticMarkup(<DuplicatesPanel {...props(true, { picking: picking() })} />);
     expect(html).toContain(">Ada Lovelace<");
     expect(html).toMatch(/<input[^>]*type="search"[^>]*name="q"[^>]*value="a\. l"/);
-    expect(html).toContain("1990-01-02 · Female · REF-3");
+    expect(html).toContain("2 Jan 1990 · Female · REF-3");
     expect(links(html)).toContain(`${PAGE}?keep=p1&with=p3&q=a.+l`);
     expect(links(html), "and the way to the whole queue").toContain(PAGE);
     expect(html).not.toContain("data-dupes-empty");

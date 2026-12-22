@@ -44,7 +44,7 @@ export function MergePicker({ orgSlug, pick }: { orgSlug: string; pick: MergePic
           {kept.full_name}
         </Link>
         <p className="text-sm tabular-nums text-slate-500 [overflow-wrap:anywhere]">
-          {recordLine(kept, msg) || msg("persons.dupes.value.none")}
+          {recordLine(kept, locale, msg) || msg("persons.dupes.value.none")}
         </p>
       </div>
 
@@ -98,7 +98,7 @@ export function MergePicker({ orgSlug, pick }: { orgSlug: string; pick: MergePic
                 className="flex min-h-11 flex-wrap items-center gap-x-3 rounded-md px-2 py-2 transition hover:bg-purple-50"
               >
                 <span className="min-w-0 text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">{person.full_name}</span>
-                <span className="text-xs tabular-nums text-slate-500 [overflow-wrap:anywhere]">{recordLine(person, msg)}</span>
+                <span className="text-xs tabular-nums text-slate-500 [overflow-wrap:anywhere]">{recordLine(person, locale, msg)}</span>
               </Link>
             </li>
           ))}

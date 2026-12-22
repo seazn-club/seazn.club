@@ -133,6 +133,7 @@ test("two players whose names differ are merged from one's own page, and every c
   const found = page.locator("[data-merge-with]");
   await expect(found, "the other one, and never the player themselves").toHaveCount(1);
   await expect(found).toContainText("Minnie Cholmondeley");
+  await expect(found).toContainText("2 Apr 2001");
   const searched = new URL(page.url()).search;
   expect(searched).toBe(`?keep=${ids[0]}&q=cholmondeley`);
 
@@ -157,6 +158,7 @@ test("two players whose names differ are merged from one's own page, and every c
     await expectNoHorizontalScroll(page);
     await found.click();
     await expect(comparison(page).locator('[data-swap-account="1"]')).toBeVisible();
+    await expect(comparison(page).locator("[data-dob-differ]")).toContainText("4 Feb 2001 · 2 Apr 2001");
     await touchable(comparison(page), `the comparison at ${width}`, width);
     await expectNoHorizontalScroll(page);
   }
