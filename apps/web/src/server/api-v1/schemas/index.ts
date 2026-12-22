@@ -180,7 +180,7 @@ export {
 export {
   Club, CreateClub, PatchClub, ClubContact, CreateClubContact, PatchClubContact, CreateTeamStandalone, PatchTeam,
   ClubDetail, LogoAssignment, ImportPreview, ImportCommitRequest, ImportCommitResult, Official, CreateOfficial,
-  PatchOfficial,
+  PatchOfficial, SetOfficialsRoles, OfficialsRolesSet, InviteOfficials, OfficialsInvited,
 } from "./clubs.ts";
 export {
   SponsorTier, SponsorStatus, SponsorDeal, CreateSponsorDeal, SponsorDealCreated, SponsorDealInvoiceSent, Sponsor,

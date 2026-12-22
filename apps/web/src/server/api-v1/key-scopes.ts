@@ -239,6 +239,7 @@ const RULES: RouteRule[] = [
   { method: "POST", path: "/officials/:id/availability", scope: "manage" },
   { method: "DELETE", path: "/officials/:id/availability", scope: "manage" },
   { method: "POST", path: "/officials/import", scope: "manage" },
+  { method: "POST", path: "/orgs/:id/officials/roles", scope: "manage" },
   { method: "GET", path: "/persons", scope: "read" },
   { method: "POST", path: "/persons", scope: "manage" },
   { method: "GET", path: "/persons/:id", scope: "read" },
@@ -553,6 +554,7 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   // Official onboarding (PROMPT-57): the invite mints a login capability and
   // the officiating /me surface is session-personal — same rules as players.
   "POST /officials/:id/invite",
+  "POST /orgs/:id/officials/invites",
   "PATCH /me/fixtures/:id/officiating-response",
   "POST /me/availability/officiating",
   "DELETE /me/availability/officiating",

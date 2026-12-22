@@ -76,7 +76,7 @@ const COLS = [
   "claimed_at", "revoked_at", "created_at",
 ] as const;
 
-function requireSessionEditor(auth: AuthCtx): void {
+export function requireSessionEditor(auth: AuthCtx): void {
   // Claim invites mint a login capability — session editors only, never an
   // API key or device link (same rule as device-links minting).
   if (auth.via !== "session" || !auth.userId) {

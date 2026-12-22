@@ -1,0 +1,182 @@
+import "server-only";
+// The Directory's Officials list: one page of an organisation's officials, searched and filtered in the database, and what is done to several
+// of them at once. Not `listOfficials` and `listOfficialsForConsole`: those answer everybody at once, for the public API and the schedule.
+import type postgres from "postgres";
+import { withTenant } from "@/lib/db";
+import { HttpError } from "@/lib/errors";
+import { likePattern } from "@/lib/like-pattern";
+import { OFFICIALS_INVITE_MAX, OFFICIALS_ROLES_MAX, usableOfficialRoles } from "@/lib/official-roles";
+import { resolveVenueTz } from "@/lib/tz";
+import type { AuthCtx } from "@/server/api-v1/auth";
+import { dispatchNow } from "@/server/email-outbox";
+import { log } from "@/server/logger";
+import type { ConsoleListPage, ConsoleListQuery } from "./clubs-teams-list";
+import { inviteOfficial, type OfficialConsoleRow } from "./officials";
+import { requireSessionEditor } from "./person-claims";
+
+type Tx = postgres.TransactionSql;
+
+/** An open invite: sent, and neither accepted, revoked nor run out. For a query over `officials o`. */
+const openInvite = (tx: Tx) => tx`
+  exists (select 1 from person_claims pc
+           where pc.person_id = o.person_id and pc.claimed_at is null and pc.revoked_at is null and pc.expires_at > now())`;
+
+/** An official who can still take a match on `day`: it is not blocked, and there are fewer matches on it than their daily limit. A match
+ *  counts once however many roles they have in it, and not when they declined it or it was called off. The day is the organisation's. */
+const freeOn = (tx: Tx, day: string, tz: string) => tx`
+  not exists (select 1 from official_availability a where a.official_id = o.id and a.date = ${day}::date)
+  and (o.max_per_day is null or o.max_per_day > (
+    select count(distinct f.id)
+      from fixture_officials fo join fixtures f on f.id = fo.fixture_id
+     where fo.official_id = o.id and fo.response in ('accepted', 'pending') and f.status <> 'cancelled'
+       and f.scheduled_at >= (${day}::date::timestamp at time zone ${tz})
+       and f.scheduled_at < ((${day}::date + 1)::timestamp at time zone ${tz})))`;
+
+export async function listOfficialsPage(
+  auth: AuthCtx,
+  query: ConsoleListQuery & {
+    /** A role key they have, whichever others they have too. */
+    role: string | null;
+    /** Only officials with no login and no open invite, whether or not an email is saved for them. */
+    notInvited: boolean;
+    /** YYYY-MM-DD, a day of the calendar (`officialsQueryOf` lets nothing else through). */
+    freeOn: string | null;
+  },
+): Promise<ConsoleListPage<OfficialConsoleRow>> {
+  const text = query.q.trim();
+  return withTenant(auth.orgId, async (tx) => {
+    const [org] = query.freeOn === null ? [] : await tx<{ timezone: string | null }[]>`
+      select timezone from organizations where id = ${auth.orgId}`;
+    const matching = tx`
+      o.org_id = ${auth.orgId}
+      ${text ? tx`and o.display_name ilike ${likePattern(text)} escape '\\'` : tx``}
+      ${query.role === null ? tx`` : tx`and o.role_keys ? ${query.role}`}
+      ${query.notInvited ? tx`and p.user_id is null and not ${openInvite(tx)}` : tx``}
+      ${query.freeOn === null ? tx`` : tx`and ${freeOn(tx, query.freeOn, resolveVenueTz(org?.timezone))}`}`;
+    // Counted first, so that a page past the end can show the last one.
+    const [{ total }] = await tx<[{ total: number }]>`
+      select count(*)::int as total from officials o left join persons p on p.id = o.person_id where ${matching}`;
+    const pages = Math.max(1, Math.ceil(total / query.per));
+    const page = Math.min(query.page, pages);
+    const items = await tx<OfficialConsoleRow[]>`
+      select o.id, o.person_id, o.entrant_id, o.display_name, o.email, o.role_keys, o.home_pool_id, o.max_per_day, o.created_at,
+             (p.user_id is not null) as claimed, ${openInvite(tx)} as invite_pending
+      from officials o left join persons p on p.id = o.person_id
+      where ${matching}
+      order by lower(o.display_name), o.id
+      limit ${query.per} offset ${(page - 1) * query.per}`;
+    return { items, total, page, pages };
+  });
+}
+
+/** Every role at least one official has, in alphabetical order. */
+export async function listOfficialRolesInUse(auth: AuthCtx): Promise<string[]> {
+  return withTenant(auth.orgId, (tx) => rolesInUse(tx, auth.orgId));
+}
+
+async function rolesInUse(tx: Tx, orgId: string): Promise<string[]> {
+  const rows = await tx<{ role: string }[]>`
+    select distinct jsonb_array_elements_text(role_keys) as role from officials where org_id = ${orgId} order by role`;
+  return rows.map((row) => row.role);
+}
+
+/** The ticked officials, each once. Refuses a request for nobody, and one for more than `max`. */
+function distinctIds(officialIds: readonly string[], max: number): string[] {
+  const ids = [...new Set(officialIds)];
+  if (ids.length === 0 || ids.length > max) throw new HttpError(422, `choose 1 to ${max} officials`);
+  return ids;
+}
+
+/**
+ * Gives every one of these officials these roles: `add` beside the ones they have, `replace` instead of them. Answers with how many officials
+ * that was. All of them or none: one the organisation does not have (another organisation's is the same) refuses the whole request, and so
+ * does a role it cannot use. The one place a plan check on several roles per official goes.
+ */
+export async function setOfficialsRoles(
+  auth: AuthCtx,
+  officialIds: string[],
+  roleKeys: string[],
+  mode: "add" | "replace",
+): Promise<number> {
+  const ids = distinctIds(officialIds, OFFICIALS_ROLES_MAX);
+  const roles = [...new Set(roleKeys)];
+  if (roles.length === 0) throw new HttpError(422, "choose at least one role");
+  return withTenant(auth.orgId, async (tx) => {
+    // Locked in one order, so that two of these at once wait for each other instead of for ever.
+    const found = await tx`select id from officials where org_id = ${auth.orgId} and id in ${tx(ids)} order by id for update`;
+    if (found.length !== ids.length) throw new HttpError(404, "official not found");
+    const usable = usableOfficialRoles(await rolesInUse(tx, auth.orgId));
+    const unknown = roles.find((role) => !usable.includes(role));
+    if (unknown !== undefined) throw new HttpError(422, `unknown role: ${unknown}`);
+    const given = tx`${tx.json(roles)}::jsonb`;
+    const { count } = await tx`
+      update officials o set role_keys = ${mode === "replace" ? given : tx`(
+        select jsonb_agg(role order by place) from (
+          select role, min(place) as place from jsonb_array_elements_text(o.role_keys || ${given}) with ordinality as r (role, place) group by role
+        ) once)`}
+      where o.org_id = ${auth.orgId} and o.id in ${tx(ids)}`;
+    return count;
+  });
+}
+
+export type InviteSkip = "no_email" | "linked" | "pending";
+
+export interface OfficialsInvited {
+  /** Their email went out, or is queued behind the others and goes out in the next minutes. */
+  sent: string[];
+  skipped: { id: string; reason: InviteSkip }[];
+  /** Their email did not go out. */
+  failed: string[];
+}
+
+/**
+ * Invites each of these officials at their saved email, with the single invite's own code (`inviteOfficial`) and so its mail. Officials without
+ * an email, with a login, or with an invite still open are left out and named. One whose invite fails does not stop the others.
+ */
+export async function inviteOfficials(auth: AuthCtx, officialIds: string[], origin: string): Promise<OfficialsInvited> {
+  // The single invite's own rule, asked before anything is read.
+  requireSessionEditor(auth);
+  const ids = distinctIds(officialIds, OFFICIALS_INVITE_MAX);
+  type Asked = { id: string; person_id: string | null; email: string | null; claimed: boolean; invite_pending: boolean };
+  const rows = await withTenant(auth.orgId, (tx) => tx<Asked[]>`
+    select o.id, o.person_id, o.email, (p.user_id is not null) as claimed, ${openInvite(tx)} as invite_pending
+    from officials o left join persons p on p.id = o.person_id
+    where o.org_id = ${auth.orgId} and o.id in ${tx(ids)}`);
+  if (rows.length !== ids.length) throw new HttpError(404, "official not found");
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  const result: OfficialsInvited = { sent: [], skipped: [], failed: [] };
+  const queued: { id: string; outboxId: string }[] = [];
+  /** Two entries can be one person, whose second invite would end the first. */
+  const invited = new Set<string>();
+  for (const id of ids) {
+    const { person_id, email, claimed, invite_pending } = byId.get(id)!;
+    const reason: InviteSkip | null = claimed ? "linked" : invite_pending || (person_id && invited.has(person_id)) ? "pending" : email ? null : "no_email";
+    if (reason) {
+      result.skipped.push({ id, reason });
+      continue;
+    }
+    try {
+      const { outboxId } = await inviteOfficial(auth, id, email!, origin);
+      if (person_id) invited.add(person_id);
+      if (outboxId) queued.push({ id, outboxId });
+      else result.failed.push(id);
+    } catch (err) {
+      // They accepted an invite since the read above.
+      if (err instanceof HttpError && err.code === "ALREADY_CLAIMED") result.skipped.push({ id, reason: "linked" });
+      else {
+        log.error({ err, orgId: auth.orgId, officialId: id }, "officials: an invite of several failed");
+        result.failed.push(id);
+      }
+    }
+  }
+
+  // Every invite is committed. The first attempts are spaced out and share one time budget, so the last of a long list stay queued for the
+  // outbox's worker ("deferred"); any other answer means that this one's email did not go out.
+  const outcomes = await dispatchNow(queued.map((q) => q.outboxId));
+  for (const { id, outboxId } of queued) {
+    const outcome = outcomes.get(outboxId);
+    (outcome === "sent" || outcome === "deferred" ? result.sent : result.failed).push(id);
+  }
+  return result;
+}

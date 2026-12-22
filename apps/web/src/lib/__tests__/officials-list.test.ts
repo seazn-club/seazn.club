@@ -1,0 +1,37 @@
+// The Officials list's state lives in its address: the search, the three filters, the page. A broken link still opens a list.
+import { describe, expect, it } from "vitest";
+import { officialsHref, officialsQueryOf } from "@/lib/officials-list";
+
+const DEFAULTS = { q: "", role: "", notInvited: false, free: "", page: 1, per: 25 };
+const BASE = "/o/riverside/directory/officials";
+
+describe("the Officials address", () => {
+  it("names a search, a role, not invited, a day and a page, and is read back as it was written", () => {
+    const table: [state: typeof DEFAULTS, address: string][] = [
+      [DEFAULTS, BASE],
+      [{ ...DEFAULTS, role: "chair_umpire" }, `${BASE}?role=chair_umpire`],
+      [{ ...DEFAULTS, notInvited: true }, `${BASE}?invited=no`],
+      [{ ...DEFAULTS, free: "2028-02-29" }, `${BASE}?free=2028-02-29`],
+      [
+        { q: "50% & co", role: "table lead", notInvited: true, free: "2027-01-02", page: 3, per: 50 },
+        `${BASE}?q=50%25+%26+co&role=table+lead&invited=no&free=2027-01-02&page=3&per=50`,
+      ],
+    ];
+    for (const [state, address] of table) {
+      expect(officialsHref("riverside", state)).toBe(address);
+      expect(officialsQueryOf(Object.fromEntries(new URL(address, "http://x").searchParams)), address).toEqual(state);
+    }
+    expect(table).toHaveLength(5);
+  });
+
+  it("gives the default for anything missing or malformed, and never throws", () => {
+    const broken = [
+      {}, { q: "\0" }, { role: "\0" }, { invited: "yes" }, { invited: "" }, { page: "0" }, { per: "1000" },
+      // Not a day, not in the calendar, and a year the database does not hold.
+      { free: "tomorrow" }, { free: "2027-02-29" }, { free: "2027-13-01" }, { free: "2027-1-2" }, { free: "0000-01-01" }, { free: "2027-01-02T00:00" },
+    ];
+    for (const sp of broken) expect(officialsQueryOf(sp), JSON.stringify(sp)).toEqual(DEFAULTS);
+    expect(broken).toHaveLength(13);
+    expect(officialsQueryOf({ role: ["judge", "scorer"] }), "a repeated key: the first one").toEqual({ ...DEFAULTS, role: "judge" });
+  });
+});

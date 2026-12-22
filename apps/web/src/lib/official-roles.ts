@@ -57,3 +57,13 @@ export const ALL_OFFICIAL_ROLES: string[] = (() => {
   }
   return out;
 })();
+
+/** The roles an organisation can give: the suggestions above, then the ones of its own that an official already has (`held`). */
+export function usableOfficialRoles(held: readonly string[]): string[] {
+  return [...new Set([...ALL_OFFICIAL_ROLES, ...held])];
+}
+
+/** The most officials one request changes the roles of. A page of the list is at most this long, so a whole page can be ticked. */
+export const OFFICIALS_ROLES_MAX = 100;
+/** The most officials one request invites: each one is an email. */
+export const OFFICIALS_INVITE_MAX = 50;
