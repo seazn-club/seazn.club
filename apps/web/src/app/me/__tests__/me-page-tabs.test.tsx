@@ -267,6 +267,37 @@ describe("/me: what is where", () => {
   });
 });
 
+describe("/me: somebody with no match yet", () => {
+  const steps = (p: Page) => /<section data-testid="me-steps"[\s\S]*?<\/section>/.exec(p.panels.matches!.html)?.[0] ?? null;
+  const hrefs = (html: string | null) => [...(html ?? "").matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+
+  it("reads what they can do now, on Matches: a member of no club is offered to run their own, once on the whole page", async () => {
+    const p = await render();
+    expect(hrefs(steps(p))).toEqual(["/en/play"]);
+    expect(count(p.html, 'data-testid="run-your-own"')).toBe(1);
+    expect(p.html.indexOf('data-testid="run-your-own"')).toBeGreaterThan(p.html.indexOf('id="me-panel-settings"'));
+  });
+
+  it("an owner's own events come first, then a photo where a record of theirs has none", async () => {
+    h.orgs = [{ id: "o1", slug: "riverside", name: "Riverside", role: "owner" }];
+    h.persons = [playerRecord("p1", "org-a")];
+    const p = await render();
+    expect(hrefs(steps(p))).toEqual(["/o/riverside", "/en/play", "/me?tab=settings"]);
+    expect(words(steps(p)!)).toContain("Events you run Riverside");
+    expect(count(p.html, 'data-testid="run-your-own"')).toBe(0);
+  });
+
+  it("on a team with nothing scheduled, and with quick matches alone: the same steps", async () => {
+    h.fixtures.teams = [southXI];
+    expect(hrefs(steps(await render()))).toEqual(["/en/play"]);
+    h.fixtures.teams = [];
+    h.quickMatches = [{ id: "q1", name: "Sunday league", token: "tok", format: "league", played: 0, notPlayed: 0, total: 1 }];
+    const p = await render();
+    expect(hrefs(steps(p))).toEqual(["/en/play"]);
+    expect(p.panels.matches!.html).toContain('data-testid="me-quick-matches"');
+  });
+});
+
 describe("/me: the header", () => {
   const header = (p: Page) => /<div[^>]*data-testid="me-header"[\s\S]*?(?=<nav|$)/.exec(p.above)?.[0] ?? "";
 

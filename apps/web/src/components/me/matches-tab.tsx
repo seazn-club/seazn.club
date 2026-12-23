@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { meEmptyState } from "@/app/me/me-empty-state";
 import { Zoned } from "@/components/client-time";
 import { groupUpcoming, UNDATED_ON_PHONE } from "@/components/me/matches-model";
+import { NextSteps, type NextStep } from "@/components/me/next-steps";
 import { RsvpControl } from "@/components/me/rsvp-control";
 import { UndatedList } from "@/components/me/undated-list";
 import { QuickMatchMyList, type MyQuickMatchItem } from "@/components/quick-match/my-list";
@@ -27,6 +28,7 @@ export function MatchesTab({
   results,
   teamsCount,
   quickMatches,
+  steps,
 }: {
   ui: Dict;
   upcoming: readonly MyFixture[];
@@ -34,19 +36,22 @@ export function MatchesTab({
   /** How many teams and draws the player is in: with none and no match, the line says so. */
   teamsCount: number;
   quickMatches: readonly MyQuickMatchItem[];
+  /** What this account can do while it has no match. */
+  steps: readonly NextStep[];
 }) {
   const { next, later, undated } = groupUpcoming(upcoming, results);
   const empty = meEmptyState(upcoming.length, results.length, teamsCount);
   return (
     <>
-      {/* A saved quick match is something here: the tab is not empty (quick match plan 3 T6, B26). */}
+      {/* No match can also mean one whose results went with her place in a league, so the line is true of both. A saved quick match
+          is something here: then only the steps show (quick match plan 3 T6, B26). */}
       {empty === "unrostered" && quickMatches.length === 0 && (
-        <p className="card flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-500">
-          {t(ui, "me.empty")}
-        </p>
+        <p className="card mb-6 p-6 text-sm text-slate-500">{t(ui, "me.empty")}</p>
       )}
 
-      {empty === "rostered" && <p className="card mb-8 p-6 text-sm text-slate-500">{t(ui, "me.emptyRostered")}</p>}
+      {empty === "rostered" && <p className="card mb-6 p-6 text-sm text-slate-500">{t(ui, "me.emptyRostered")}</p>}
+
+      {empty !== null && <NextSteps steps={steps} ui={ui} />}
 
       {next ? (
         <section data-testid="me-next" className="app-empty-tile mb-8 rounded-2xl p-5 sm:p-6">

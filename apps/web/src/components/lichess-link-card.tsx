@@ -12,11 +12,15 @@ type Props = {
   next?: string;
   /** Linked, but the grant is not enough to play (the play gate answers LICHESS_RECONSENT_REQUIRED). */
   needsReconsent?: boolean;
+  /** The card sits under a heading of its section, so its own are a level lower. */
+  underHeading?: boolean;
 };
 
 /** Control to link / re-link / unlink a Lichess account (account tab, and `/me`). Shown to every signed-in player
  *  (owner 2026-11-18): linking is the player's own, so the start names no club and no club's flag decides the card. */
-export function LichessLinkCard({ linkedUsername, configured, next = "/settings?tab=account", needsReconsent = false }: Props) {
+export function LichessLinkCard({ linkedUsername, configured, next = "/settings?tab=account", needsReconsent = false, underHeading = false }: Props) {
+  const Title = underHeading ? "h3" : "h2";
+  const Subtitle = underHeading ? "h4" : "h3";
   const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -41,7 +45,7 @@ export function LichessLinkCard({ linkedUsername, configured, next = "/settings?
 
   return (
     <section className="card space-y-3 p-5" data-testid="lichess-link-card">
-      <h2 className="text-sm font-semibold text-slate-800">{t("settings.account.lichess.title")}</h2>
+      <Title className="text-sm font-semibold text-slate-800">{t("settings.account.lichess.title")}</Title>
       <p className="text-sm text-slate-500">{t("settings.account.lichess.desc")}</p>
       {!configured ? (
         <p className="text-sm text-amber-700" data-testid="lichess-not-configured">
@@ -60,7 +64,7 @@ export function LichessLinkCard({ linkedUsername, configured, next = "/settings?
               {/* M5 (T16 fix round 1, canvas MePhone): what the re-link asks Lichess for, before the press — the same
                   three lines the account tab's consent copy and the room's re-link card say. */}
               <div data-testid="lichess-scope" className="basis-full space-y-1">
-                <h3 className="text-sm font-semibold text-slate-800">{t("settings.account.lichess.consent.title")}</h3>
+                <Subtitle className="text-sm font-semibold text-slate-800">{t("settings.account.lichess.consent.title")}</Subtitle>
                 <p className="text-xs leading-relaxed text-slate-600">{t("settings.account.lichess.consent.body")}</p>
                 <p className="text-xs text-slate-500">{t("settings.account.lichess.consent.scopes")}</p>
               </div>

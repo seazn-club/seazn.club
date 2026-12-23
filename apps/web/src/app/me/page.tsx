@@ -5,7 +5,6 @@ export const dynamic = "force-dynamic";
 // reads the data and says what goes where; each tab is its own component.
 // Deliberately NOT org-scoped and NO org nav: a player may belong to three
 // clubs and none of their consoles. All plans, free included.
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getActiveOrgId, getCurrentSession, getUserOrgs } from "@/lib/auth";
 import { routes, searchOf } from "@/lib/routes";
@@ -22,6 +21,7 @@ import { myMarksAverage } from "@/server/usecases/official-marks";
 import { MatchesTab } from "@/components/me/matches-tab";
 import { MeHeader } from "@/components/me/me-header";
 import { MeTabs } from "@/components/me/me-tabs";
+import { nextSteps } from "@/components/me/next-steps";
 import { defaultMeTab, meCounts, meTabsFor, onlyOfficiates, type MeTab } from "@/components/me/me-tabs-model";
 import { OfficiatingLane } from "@/components/me/officiating-lane";
 import { PendingInvites } from "@/components/me/pending-invites";
@@ -100,22 +100,23 @@ export default async function MePage({
   // T20 fix round 1 (m5): a Lichess linking flow with no `next` lands here — the start's refusal for a club not
   // offered online chess, and every callback outcome — so the player home says what happened (lib/lichess-link.ts).
   const lichessKey = lichessFlashKey(lichess);
+  const lichessState = {
+    linkedUsername: lichessCard.linkedUsername,
+    needsReconsent: lichessCard.needsReconsent,
+    configured: lichessConfigured(),
+  };
   const panels: Record<MeTab, { label: string; panel: ReactNode }> = {
     matches: {
       label: t(ui, "me.tab.matches"),
       panel: (
-        <>
-          {orgs.length === 0 && (
-            <RunYourOwnCta label={t(ui, "me.runYourOwn.title")} cta={t(ui, "me.runYourOwn.cta")} />
-          )}
-          <MatchesTab
-            ui={ui}
-            upcoming={upcoming}
-            results={results}
-            teamsCount={teams.length}
-            quickMatches={quickMatches}
-          />
-        </>
+        <MatchesTab
+          ui={ui}
+          upcoming={upcoming}
+          results={results}
+          teamsCount={teams.length}
+          quickMatches={quickMatches}
+          steps={nextSteps({ orgs, activeOrgId, persons, lichess: lichessState, locale })}
+        />
       ),
     },
     stats: {
@@ -125,16 +126,7 @@ export default async function MePage({
     teams: { label: t(ui, "me.tab.teams"), panel: <TeamsTab ui={ui} locale={locale} teams={teams} /> },
     settings: {
       label: t(ui, "me.tab.settings"),
-      panel: (
-        <SettingsTab
-          persons={persons}
-          lichess={{
-            linkedUsername: lichessCard.linkedUsername,
-            needsReconsent: lichessCard.needsReconsent,
-            configured: lichessConfigured(),
-          }}
-        />
-      ),
+      panel: <SettingsTab persons={persons} lichess={lichessState} />,
     },
     officiating: {
       label: t(ui, "me.off.title"),
@@ -234,15 +226,9 @@ export default async function MePage({
         />
 
         {/* Growth seam (PROMPT-53): every claimed player is a future
-            organiser. Quiet, last, and only when they run nothing yet — the
-            comment always said so; the orgs gate now actually enforces it. */}
+            organiser. Quiet, last, once, and only when they run nothing yet. */}
         {orgs.length === 0 && (
-          <p className="mt-10 text-center text-xs text-slate-400">
-            {t(ui, "me.growth.q")}{" "}
-            <Link href="/orgs/new" className="text-purple-600 hover:underline">
-              {t(ui, "me.growth.cta")}
-            </Link>
-          </p>
+          <RunYourOwnCta label={t(ui, "me.runYourOwn.title")} cta={t(ui, "me.runYourOwn.cta")} />
         )}
       </main>
       </DictProvider>

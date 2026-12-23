@@ -8,6 +8,7 @@ import { ConsentCard, type ConsentPerson } from "../consent-card";
 const officialOnly: ConsentPerson = {
   id: "p1",
   full_name: "Alex Referee",
+  org_id: "org-a",
   org_name: "Riverside",
   consent: {},
   consent_locked: false,
@@ -17,6 +18,7 @@ const officialOnly: ConsentPerson = {
 const rosteredPlayer: ConsentPerson = {
   id: "p2",
   full_name: "Sam Player",
+  org_id: "org-a",
   org_name: "Riverside",
   consent: {},
   consent_locked: false,

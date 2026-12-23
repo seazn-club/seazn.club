@@ -247,7 +247,7 @@ describe.skipIf(!HAS_DB)("/me: the account's Quick matches", () => {
     expect(sectionOf(html), "no section").toBeNull();
     expect(html, "nothing of the list at all, not even its empty live region").not.toContain('data-testid="me-qm-root"');
     expect(unescape(html)).not.toContain(`>${en["quickMatch.me.title"]}<`);
-    // The positive pair: the page rendered (its own title), and the "Nothing here yet" card is there for an empty account.
+    // The positive pair: the page rendered (its own title), and the line that says there is no match is there for an empty account.
     expect(unescape(html)).toContain(`>${en["me.eyebrow"]}<`);
     expect(unescape(html)).toContain(en["me.empty"]);
   });
@@ -308,7 +308,7 @@ describe.skipIf(!HAS_DB)("/me: the account's Quick matches", () => {
     // Each row offers its saver the two actions (C13), as plain buttons until tapped.
     expect(section!.match(/data-testid="me-qm-rename"/g)).toHaveLength(3);
     expect(section!.match(/data-testid="me-qm-delete"/g)).toHaveLength(3);
-    // The "Nothing here yet" card would be false above a list: it is not printed.
+    // The line that says there is no match would be false above a list: it is not printed.
     expect(unescape(await page())).not.toContain(en["me.empty"]);
   });
 

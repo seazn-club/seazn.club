@@ -57,6 +57,7 @@ function render(
           results={p.results ?? []}
           teamsCount={1}
           quickMatches={p.quickMatches ?? []}
+          steps={[]}
         />
       </DictProvider>
     </ViewerTzProvider>,
@@ -97,7 +98,7 @@ describe("Matches: what is dated", () => {
   it("the large card's answer is its match's own: the next one to take its place does not inherit it", () => {
     // React keeps a control's answer while its key stays, and the page refreshes in place.
     const keyOf = (up: MyFixture[]) =>
-      walk(MatchesTab({ ui: DICTS.en, upcoming: up, results: [], teamsCount: 1, quickMatches: [] })).find((el) => el.type === RsvpControl)!.key;
+      walk(MatchesTab({ ui: DICTS.en, upcoming: up, results: [], teamsCount: 1, quickMatches: [], steps: [] })).find((el) => el.type === RsvpControl)!.key;
     const keys = [keyOf(upcoming), keyOf(upcoming.slice(2))];
     expect(keys.every(Boolean), String(keys)).toBe(true);
     expect(keys[0]).not.toBe(keys[1]);

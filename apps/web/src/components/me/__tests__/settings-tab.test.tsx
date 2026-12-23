@@ -1,7 +1,12 @@
-// /me's Settings tab: a photo saved or removed there is the photo the page's header shows, so the page is read again. Driven
+// /me's Settings tab (spec 2026-12-22 player home, Part 1): one card for each club, with what is public there and the photo, then
+// the connected accounts. A photo saved or removed there is the photo the page's header shows, so the page is read again: driven
 // from the tab's own wiring (the callback it hands the consent card) through the card's real upload and remove.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import en from "@/dictionaries/en/ui.json";
+import { DictProvider } from "@/components/i18n/dict-provider";
+import type { Dict } from "@/lib/i18n-constants";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -13,6 +18,7 @@ import { SettingsTab } from "../settings-tab";
 const PERSON: ConsentPerson = {
   id: "p1",
   full_name: "Sam Player",
+  org_id: "org-a",
   org_name: "Riverside",
   consent: {},
   consent_locked: false,
@@ -58,5 +64,46 @@ describe("SettingsTab photo", () => {
     answer(200, { ok: true, data: { photo: "https://img.test/new.webp" } });
     pick(mountCard());
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("SettingsTab: what is where", () => {
+  const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+  /** Two clubs of one name, and two records in the first. */
+  const persons: ConsentPerson[] = [
+    PERSON,
+    { ...PERSON, id: "p2", full_name: "Sam (referee)", hasPhotoFeature: false, photo: null },
+    { ...PERSON, id: "p3", full_name: "S. Player", org_id: "org-b", photo: null },
+  ];
+
+  it("a card for each club, by id, named once, each record in its own with its photo and choices; then the connected accounts", () => {
+    const html = renderToStaticMarkup(
+      <DictProvider dict={en as unknown as Dict} locale="en">
+        <SettingsTab persons={persons} lichess={LICHESS} />
+      </DictProvider>,
+    );
+    const headings = [...html.matchAll(/<(h[1-6])[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => [m[1], words(m[2]!)]);
+    expect(headings).toEqual([
+      ["h2", en["me.consent.title"]], ["h3", "Riverside"], ["h3", "Riverside"],
+      ["h2", en["me.settings.accounts"]], ["h3", en["settings.account.lichess.title"]],
+    ]);
+    const cards = html.split('data-testid="me-club-settings"').slice(1);
+    expect(cards.map((c) => ["Sam Player", "Sam (referee)", "S. Player"].filter((name) => words(c).includes(name)))).toEqual([
+      ["Sam Player", "Sam (referee)"], ["S. Player"],
+    ]);
+    // Two choices for a player, one for the referee, who has no photo.
+    expect(cards.map((c) => [c.split('type="checkbox"').length - 1, c.split('data-testid="me-photo"').length - 1])).toEqual([[3, 1], [2, 1]]);
+  });
+
+  it("a choice the server refuses goes back, and says why in the block it is about", async () => {
+    answer(403, { ok: false, error: { message: "Not allowed", code: "X" } });
+    const card = renderIsland(ConsentCard, { persons });
+    const box = () => card.tree().filter((e) => propsOf(e).type === "checkbox").at(-2) as ReactElement;
+    (propsOf(box()).onChange as () => void)();
+    expect(propsOf(box()).checked).toBe(true);
+    await vi.waitFor(() => expect(textOf(card.tree()[0])).toContain("Not allowed"));
+    expect(propsOf(box()).checked).toBe(false);
+    const clubs = card.tree().filter((e) => propsOf(e)["data-testid"] === "me-club-settings");
+    expect(clubs.map((c) => textOf(c).includes("Not allowed"))).toEqual([false, true]);
   });
 });
