@@ -169,7 +169,6 @@ test.describe.serial("official marks & match reports", () => {
     // Official files the report on /me.
     await officialPage.goto("/me");
     await expectNoHorizontalScroll(officialPage);
-    await officialPage.locator("summary").filter({ hasText: /completed/i }).click();
     await officialPage.getByRole("button", { name: /file match report/i }).click();
     const form = officialPage.getByTestId("report-form");
     await expect(form).toBeVisible();
