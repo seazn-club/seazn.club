@@ -20,6 +20,7 @@ import { lineupPairFrom } from "../registry";
 import { deviceLinkTransport } from "../transport";
 import { usePadPipeline, type UsePadPipelineParams, type UsePadPipelineResult } from "../use-pad-pipeline";
 import { GuidedSheet, type GuidedSheetProps } from "../v3/guided-sheet";
+import { ChoiceDock } from "../v3/detail-dock";
 import { PadClockBar, PadHostV3, type PadHostV3Props } from "../v3/pad-host";
 import { resolvePad } from "../v3/registry";
 import { Scorebug, type ScorebugProps } from "../v3/scorebug";
@@ -65,14 +66,18 @@ const START: EventEnvelope = { id: "e-1", fixtureId: "fx-1", seq: 1, type: "core
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const now = () => performance.now();
 
-type Fire = { stamp?: number; detail?: number };
-/** The page. `press` is a whole finger or mouse press made at `madeAt` and handled now, `finger` its first half, `click` its second. */
+type Fire = { stamp?: number; detail?: number; pointerId?: number };
+/**
+ * The page. `press` is a whole finger or mouse press made at `madeAt` and handled now, `finger` its first half, `click` its second. Both halves
+ * carry the pointer's id, as browsers send them; Safari before 18.2 sends the click without one.
+ */
 function browser() {
   const page = Object.assign(new EventTarget(), { event: undefined as Event | undefined });
   vi.stubGlobal("window", page);
-  const fire = (type: string, { stamp = now(), detail = 0 }: Fire, handler: () => void = () => {}) => {
+  let pointers = 0;
+  const fire = (type: string, { stamp = now(), detail = 0, pointerId }: Fire, handler: () => void = () => {}) => {
     const event = new Event(type);
-    Object.defineProperties(event, { timeStamp: { value: stamp }, detail: { value: detail } });
+    Object.defineProperties(event, { timeStamp: { value: stamp }, detail: { value: detail }, ...(pointerId === undefined ? {} : { pointerId: { value: pointerId } }) });
     page.event = event;
     try {
       page.dispatchEvent(event);
@@ -83,10 +88,14 @@ function browser() {
   };
   return {
     press(madeAt: number, handler: () => void, clickStamp = madeAt) {
-      fire("pointerup", { stamp: madeAt });
-      fire("click", { stamp: clickStamp, detail: 1 }, handler);
+      const pointerId = this.finger(madeAt);
+      fire("click", { stamp: clickStamp, detail: 1, pointerId }, handler);
     },
-    finger: (madeAt: number) => fire("pointerup", { stamp: madeAt }),
+    /** Returns the pointer's id: a new one each time, as a touch has. */
+    finger(madeAt: number, pointerId = ++pointers + 1): number {
+      fire("pointerup", { stamp: madeAt, pointerId });
+      return pointerId;
+    },
     click: (handler: () => void, opts: Fire = {}) => fire("click", opts, handler),
   };
 }
@@ -200,15 +209,72 @@ describe("the clock a press is judged on", () => {
     expect([pad.scores(), pad.refusal()], "then a deliberate one").toEqual([2, null]);
   });
 
-  it("two deliberate presses whose fingers' events all come before both clicks are two entries", async () => {
+  // A page busy from before the first tap until after the second: Safari hands it both fingers, and only then the two clicks.
+  it.each([
+    ["a double press", 80, 900, 1, "DOUBLE_SUBMIT"],
+    ["two deliberate presses", 400, 200, 2, null],
+  ])("both fingers before both clicks, each click stamped when it is handled: %s", async (_name, gap, busyAfter, entries, refusal) => {
     const pad = await mountPipeline();
     const first = now();
-    await pass(900);
-    page.finger(first);
-    page.finger(first + 400);
-    page.click(pad.by.submitHeld, { stamp: first, detail: 1 });
-    page.click(pad.by.submitHeld, { stamp: first + 400, detail: 1 });
-    expect([pad.scores(), pad.refusal()]).toEqual([2, null]);
+    await pass(gap + busyAfter);
+    const fingers = [page.finger(first), page.finger(first + gap)];
+    for (const pointerId of fingers) page.click(pad.by.submitHeld, { detail: 1, pointerId });
+    expect([pad.scores(), pad.refusal()]).toEqual([entries, refusal]);
+  });
+
+  // Where a click cannot be told to be one finger's, the two presses are judged by when they were handled, which is all the guard did before it
+  // read the press's own time. So no order of events may turn an answer that rule had right into a wrong one.
+  it.each([
+    ["each touch has its own id", "own"],
+    ["every press has the same id, as a mouse's", "shared"],
+    ["the click has no id, as in Safari before 18.2", "none"],
+  ] as const)("no order of events is judged worse than by the time of handling: %s", { timeout: 120_000 }, async (_name, ids) => {
+    /** What the page handles, and when, in ms from the first press; `gap` is how far apart the two presses were made. */
+    const orders: Record<string, (gap: number) => (readonly [what: "finger1" | "click1" | "finger2" | "click2", at: number])[]> = {
+      "at once": (gap) => [["finger1", 0], ["click1", 5], ["finger2", gap], ["click2", gap + 5]],
+      "the second late": (gap) => [["finger1", 0], ["click1", 5], ["finger2", gap + 400], ["click2", gap + 400]],
+      "the first late": (gap) => [["finger1", 0], ["click1", gap - 10], ["finger2", gap], ["click2", gap + 5]],
+      "both late, in turn": (gap) => [["finger1", gap + 900], ["click1", gap + 900], ["finger2", gap + 900], ["click2", gap + 900]],
+      "both late, fingers first": (gap) => [["finger1", gap + 900], ["finger2", gap + 900], ["click1", gap + 900], ["click2", gap + 900]],
+      "both late, fingers first, slow between": (gap) => [["finger1", gap + 900], ["finger2", gap + 900], ["click1", gap + 900], ["click2", gap + 1_300]],
+      "fingers at once, clicks late": (gap) => [["finger1", 0], ["finger2", gap], ["click1", gap + 300], ["click2", gap + 300]],
+    };
+    const pad = await mountPipeline();
+    const wrong: string[] = [];
+    const seen = { checked: 0, handledRight: 0, handledWrong: 0, putRight: 0 };
+    for (const [order, plan] of Object.entries(orders)) {
+      for (const [gap, truth] of [[80, 1], [400, 2]] as const) {
+        // A finger whose press made no click: a long press, or a tap beside the tiles.
+        for (const stray of ["none", "before the first", "before the second"]) {
+          await pass(20_000); // a new pair, long after the last
+          pad.pipeline().dismissRejection();
+          const start = now();
+          const had = pad.scores();
+          const id: Record<string, number> = {};
+          const finger = (madeAt: number) => page.finger(madeAt, ids === "shared" ? 1 : undefined);
+          for (const [what, at] of plan(gap)) {
+            await pass(start + at - now());
+            const which = what.at(-1)!;
+            if (what.startsWith("finger")) {
+              if (stray === (which === "1" ? "before the first" : "before the second")) finger(start + (which === "1" ? -600 : gap / 2));
+              id[which] = finger(start + (which === "1" ? 0 : gap));
+            } else {
+              page.click(pad.by.submitHeld, { detail: 1, ...(ids === "none" ? {} : { pointerId: id[which] }) });
+            }
+          }
+          const handled = Object.fromEntries(plan(gap));
+          const byHandling = handled.click2! - handled.click1! < 250 ? 1 : 2;
+          const entries = pad.scores() - had;
+          seen.checked += 1;
+          seen[byHandling === truth ? "handledRight" : "handledWrong"] += 1;
+          if (byHandling !== truth && entries === truth) seen.putRight += 1;
+          if (entries !== truth && (byHandling === truth || ids === "own")) wrong.push(`${order}, ${gap} ms apart, stray finger: ${stray}: ${entries}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(seen).toMatchObject({ checked: 42, handledRight: 24, handledWrong: 18 });
+    expect(seen.putRight, "the late press the guard was changed for").toBeGreaterThan(0);
   });
 
   it("a keyboard's click is judged by its own time, not by the last finger's", async () => {
@@ -312,6 +378,8 @@ async function mountPad({ sport: key, cfg, lineups, played = [] }: PadRig) {
     tileIsOff: (id: string) => propsOf(tileButton(id)).disabled === true,
     half: (which: "home" | "away") => () =>
       clickOf(child<ScorebugProps>(Scorebug).tree().find((e) => propsOf(e)["data-side"] === which), `the ${which} score`)(),
+    takeBack: () => () => clickOf(island.tree().find((e) => propsOf(e)["data-role"] === "v3-ribbon-undo"), "Take back")(),
+    asks: () => island.tree().some((e) => e.type === ChoiceDock),
     clock: () => propsOf(drawn(PadClockBar)!) as unknown as { onToggle(): void; onAdjust(seconds: number): void },
     /** Open a guided sheet and answer it up to its last button, which is returned unpressed. */
     async lastButton(sheetTile: string, answers: readonly string[]) {
@@ -506,13 +574,67 @@ describe("cricket at the end of an over", () => {
   });
 });
 
-describe("the last button of a guided entry", () => {
+describe("Take back", () => {
+  /** A goal whose hold is over, and a second one still on hold: the one a scorer is taking back. */
+  async function twoGoals() {
+    const pad = await mountPad(football);
+    page.press(now(), pad.tile("goal-home"));
+    await pass(HOLD_MS + 1_000);
+    page.press(now(), pad.tile("goal-away"));
+    await pass(400);
+    expect(pad.made().map((e) => e.type), "rig: both are in").toEqual(["football.goal", "football.goal"]);
+    const [kept] = pad.made();
+    return { pad, kept };
+  }
+
+  it.each([
+    ["handled at once", 80],
+    ["the second handled 400 ms late", 480],
+  ])("a double tap takes back the last entry only, and the scorer is told: %s", async (_name, handledAfter) => {
+    const { pad, kept } = await twoGoals();
+    const first = now();
+    page.press(first, pad.takeBack());
+    await pass(handledAfter);
+    expect([pad.made(), pad.refused()], "rig: the first tap took the second goal back").toEqual([[kept], false]);
+    page.press(first + 80, pad.takeBack());
+    await pass(0);
+    expect([pad.made(), pad.refused()]).toEqual([[kept], true]);
+  });
+
+  it("a second Take back 350 ms after the first takes back the entry before it too", async () => {
+    const { pad } = await twoGoals();
+    page.press(now(), pad.takeBack());
+    await pass(350);
+    page.press(now(), pad.takeBack());
+    await pass(0);
+    expect([pad.made().map((e) => e.type), pad.refused()]).toEqual([["football.goal", "core.void"], false]);
+  });
+
+  it("a double tap while the pad asks a question closes the question, and leaves the entry before it", async () => {
+    const pad = await mountPad({ sport: "hockey" });
+    page.press(now(), pad.tile("advance"));
+    await pass(HOLD_MS + 1_000);
+    const before = pad.made();
+    page.press(now(), pad.tile("goal-home"));
+    await pass(400);
+    expect([before.length, pad.asks()], "rig: one entry, then a question").toEqual([1, true]);
+    page.press(now(), pad.takeBack());
+    await pass(80);
+    page.press(now(), pad.takeBack());
+    await pass(0);
+    expect([pad.made(), pad.asks(), pad.refused()]).toEqual([before, false, true]);
+  });
+});
+
+// The guard's half only: these press again a button the sheet has already taken away. In a browser the second tap lands on whatever is drawn there
+// next, which is not what they show.
+describe("the last button of a guided entry, handled twice", () => {
   it.each([
     ["cricket, a wide", cricket, "wide", ["1"]],
     ["cricket, a no ball with a single off the bat", cricket, "extra-noball", ["bat:1"]],
     ["cricket, a wicket", cricket, "wicket", ["bowled", H(3)]],
     ["football, a card", football, "card-home", ["yellow", "dissent"]],
-  ] as [string, PadRig, string, string[]][])("a double tap on it counts once, and the scorer is told: %s", async (_name, rig, tile, answers) => {
+  ] as [string, PadRig, string, string[]][])("makes one entry, and the scorer is told: %s", async (_name, rig, tile, answers) => {
     const pad = await mountPad(rig);
     const last = await pad.lastButton(tile, answers);
     page.press(now(), last);
@@ -559,6 +681,18 @@ describe("with the match clock running", () => {
     page.press(now(), last);
     await pass(0);
     expect([made().length, pad.refused()]).toEqual([1, true]);
+  });
+
+  it.each([
+    ["a double tap on Start starts it, and the scorer is told", 80, [true], true],
+    ["Start, then Pause 350 ms later, are both recorded", 350, [true, false], false],
+  ])("%s", async (_name, gap, running, refused) => {
+    const pad = await mountPad(football);
+    page.press(now(), () => pad.clock().onToggle());
+    await pass(gap);
+    page.press(now(), () => pad.clock().onToggle());
+    await pass(0);
+    expect([pad.made().map((e) => e.payload.running), pad.refused()]).toEqual([running, refused]);
   });
 
   // The clock's own entry: there `at` IS what the scorer pressed, and + is tapped quickly on purpose.

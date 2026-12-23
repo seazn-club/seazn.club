@@ -2810,10 +2810,13 @@ export function PadHostV3(props: PadHostV3Props) {
 
   // W2d T18 fix round 1 (m2) — the question's own Cancel and the ribbon's Take back are one action: drop the open
   // question (nothing was queued for it) and clear any "that tap was not recorded" line it caused.
+  // The same claim as `handleUndo`'s: once the first half of a double tap has closed the question, Take back is the entry before it.
+  const { claimPress } = pipeline;
   const cancelQuestion = useCallback((): void => {
+    if (!claimPress("take-back")) return;
     setChoosing(null);
     setDispatchRefusal(null);
-  }, []);
+  }, [claimPress]);
 
   // W2d T18 — the scorer answered the open question. The payload already carries the TAP's own `at` (`send` stamped
   // it), so this goes straight to `dispatch`, not back through `send`: a second stamp would move the goal to the
@@ -2889,13 +2892,15 @@ export function PadHostV3(props: PadHostV3Props) {
   const toggleClockNow = useCallback(() => {
     const current = clockRef.current;
     if (!current) return;
+    // The second half of a double tap would undo the first: a clock that starts and stops at 0:00.
+    if (!claimPress("clock")) return;
     const now = Date.now();
     const next = toggleClock(current, now);
     clockRef.current = next;
     setClock(next);
     setNowMs(now);
     void publishClock(next, now);
-  }, [publishClock]);
+  }, [publishClock, claimPress]);
 
   // R6 fix pass 2, gap 7. `adjustClock` touches `base` only — host state — so
   // nothing already stamped moves and nothing is dispatched. `setNowMs` so a
@@ -3196,6 +3201,8 @@ export function PadHostV3(props: PadHostV3Props) {
     // prompt's "Void the sanction". A void resolves whatever "record the ending or void the sanction first" a refused tap left
     // on screen, so it clears the banner like the prompt's own two answers do (N1).
     setDispatchRefusal(null);
+    // Once the first half of a double tap has taken the last entry back, the same button takes back the one before it: the second half did.
+    if (!claimPress("take-back")) return;
     const decision = decideUndo(eventId, held?.id ?? null);
     setVoidingId(eventId);
     try {

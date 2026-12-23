@@ -7,43 +7,81 @@
 //
 // All of it is the `performance.now()` clock, the one events are stamped on. Never compare it with `Date.now()`.
 
+/** One press: when it was made, null where its events do not say for certain, and when the page got to it. */
+export interface Press {
+  madeAt: number | null;
+  handledAt: number;
+}
+
+/**
+ * How far apart two presses are, in ms. By when they were made only if both are known: next to a press whose time is not, the one measure the
+ * two share is when each was handled. That is also all the guard compared before it read the press's own time, so an uncertain time costs
+ * nothing: a guessed one could turn a right answer into a wrong one.
+ */
+export function pressesApart(a: Press, b: Press): number {
+  return a.madeAt !== null && b.madeAt !== null ? Math.abs(a.madeAt - b.madeAt) : Math.abs(a.handledAt - b.handledAt);
+}
+
 export interface PressClock {
-  /** The time of the press being handled, or now when none is. */
-  read(): number;
+  /** The press being handled. With none, an entry made now. */
+  read(): Press;
   /** Follow the page's presses. Returns the undo. */
   watch(): () => void;
 }
 
+/** How long a finger waits for its click before it is taken for one that has none: a long press, a tap beside the tiles. */
+const CLICK_LOST_MS = 10_000;
+/** The most fingers kept waiting. A click whose finger is gone is judged by when it is handled. */
+const MOST_WAITING = 16;
+
 export function createPressClock(): PressClock {
-  // When a finger or a mouse button last came up.
-  let raisedAt = 0;
-  // Kept per event, so everything one press records is recorded at one time.
-  let press: { event: Event; at: number } | null = null;
+  // The fingers and mouse buttons that came up and whose click has not come yet, oldest first. The latest alone is not enough: Safari on
+  // iPhone and iPad hands a busy page every waiting finger, and only then their clicks.
+  let waiting: { id: number; at: number; handledAt: number }[] = [];
+  // Kept per click, so everything one press records is recorded at one time.
+  let last: { click: Event; press: Press } | null = null;
+
+  // A tap's time is its finger's: that Safari stamps the click itself when the page gets to it.
+  function madeAt(click: PointerEvent, now: number): number | null {
+    if (click.detail === 0) return onClock(click.timeStamp, now); // a keyboard's, which has no pointer
+    // The click names its pointer, except in Safari before 18.2. There any waiting finger may be the one, so only a lone one is.
+    const own = waiting.filter((finger) => click.pointerId === undefined || finger.id === click.pointerId);
+    waiting = waiting.filter((finger) => finger !== own[0]);
+    return own.length === 1 ? onClock(own[0]!.at, now) : null;
+  }
+
+  function pressOf(click: Event): Press {
+    const now = performance.now();
+    if (last?.click !== click) last = { click, press: { madeAt: madeAt(click as PointerEvent, now), handledAt: now } };
+    return last.press;
+  }
+
   return {
     read() {
-      const now = performance.now();
       const event = typeof window === "undefined" ? undefined : window.event;
-      if (event === undefined) return now;
-      if (press?.event !== event) {
-        // No stamp, or one from another clock, is no time at all.
-        let at = event.timeStamp > 0 && event.timeStamp <= now ? event.timeStamp : now;
-        // Safari on iPhone and iPad stamps a tap's click when the page gets to it, and only the pointer's own events with the time of the
-        // finger. The pointer's is this click's when it is no later than the click and no earlier press has had it. A keyboard's click
-        // (`detail` 0) has no pointer.
-        const pointed = event.type === "click" && (event as MouseEvent).detail > 0;
-        if (pointed && raisedAt <= at && raisedAt > (press?.at ?? 0)) at = raisedAt;
-        press = { event, at };
-      }
-      return press.at;
+      // Only a click is a press: another event being handled (a message, the store's answer) says nothing of the scorer's finger.
+      return event?.type === "click" ? pressOf(event) : { madeAt: null, handledAt: performance.now() };
     },
     watch() {
       if (typeof window === "undefined") return () => {};
-      const raised = (event: Event): void => {
-        raisedAt = event.timeStamp;
+      const raised = (event: PointerEvent): void => {
+        const now = performance.now();
+        const still = waiting.filter((finger) => now - finger.handledAt < CLICK_LOST_MS);
+        waiting = [...still, { id: event.pointerId, at: event.timeStamp, handledAt: now }].slice(-MOST_WAITING);
       };
-      // Captured at the window: a sheet drawn outside the pad is covered, and nothing on the page can stop it first.
+      // Captured at the window: a sheet drawn outside the pad is covered, and nothing on the page can stop it first. Every click uses up its
+      // finger, whether or not it records an entry.
       window.addEventListener("pointerup", raised, true);
-      return () => window.removeEventListener("pointerup", raised, true);
+      window.addEventListener("click", pressOf, true);
+      return () => {
+        window.removeEventListener("pointerup", raised, true);
+        window.removeEventListener("click", pressOf, true);
+      };
     },
   };
+}
+
+/** A time from another clock, or none at all, is no time. */
+function onClock(at: number, now: number): number | null {
+  return at > 0 && at <= now ? at : null;
 }
