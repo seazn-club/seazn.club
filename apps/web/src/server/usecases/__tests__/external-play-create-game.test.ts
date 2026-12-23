@@ -2302,10 +2302,10 @@ describe.skipIf(!process.env.DATABASE_URL)("I2 — a create that may have reache
         f.inFlight += 1;
         f.max = Math.max(f.max, f.inFlight);
         try {
-          const [row] = await sql<{ status: string; challenge_id: string | null; create_sent_at: Date | null; mint_claimed_at: Date | null }[]>`
-            select status, challenge_id, create_sent_at, mint_claimed_at from fixture_external_play where fixture_id = ${fixtureId}`;
+          const [row] = await sql<{ status: string; challenge_id: string | null; game_no: number; create_sent_at: Date | null; mint_claimed_at: Date | null }[]>`
+            select status, challenge_id, game_no, create_sent_at, mint_claimed_at from fixture_external_play where fixture_id = ${fixtureId}`;
           const live = gameMayBeOnFile({ now: new Date() } as Pass, {
-            bridgeStatus: row!.status, challengeId: row!.challenge_id, createSentAt: row!.create_sent_at, mintClaimedAt: row!.mint_claimed_at,
+            bridgeStatus: row!.status, challengeId: row!.challenge_id, gameNo: row!.game_no, createSentAt: row!.create_sent_at, mintClaimedAt: row!.mint_claimed_at,
           });
           f.calls.push({ name, stamp: row!.mint_claimed_at?.toISOString() ?? "none", live });
           await new Promise((r) => setTimeout(r, 15));
@@ -2361,7 +2361,7 @@ describe.skipIf(!process.env.DATABASE_URL)("I2 — a create that may have reache
     // This test passes `now: NOW` and NO clock: NOW is weeks before the wall clock - exactly a caller whose clock was read long before the
     // create left the queue. The claim is a liveness stamp, so it is the wall clock's; a sweep pass reading it at the moment
     // of each call must see a create in flight (pass.ts gameMayBeOnFile), or it would treat the board as having no game.
-    const premise = gameMayBeOnFile({ now: new Date() } as Pass, { bridgeStatus: "pending", challengeId: null, createSentAt: null, mintClaimedAt: NOW });
+    const premise = gameMayBeOnFile({ now: new Date() } as Pass, { bridgeStatus: "pending", challengeId: null, gameNo: 1, createSentAt: null, mintClaimedAt: NOW });
     expect(premise, "premise: a claim stamped on the caller's past clock reads stale to a pass now").toBe(false);
     let checked = 0;
     // The recovery (claim, renewals) and a fresh create (claim, the marker write before the create, the accept).
