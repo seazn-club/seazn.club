@@ -447,10 +447,11 @@ export const ResolveExternalPlay = z
 export type ResolveExternalPlay = z.infer<typeof ResolveExternalPlay>;
 
 /** `finished`: the board has its result. `tiebreak_owed`: the draw opened a
- *  bracket tie-break, and the board waits for the organiser to pick who goes
- *  through. */
+ *  bracket tie-break, and the board waits for the organiser to pick who wins
+ *  the match. `next_game`: it opened one the two players go on in, with an
+ *  extra game. */
 export const ResolveExternalPlayOut = z.object({
-  status: z.enum(["finished", "tiebreak_owed"]),
+  status: z.enum(["finished", "tiebreak_owed", "next_game"]),
 });
 export type ResolveExternalPlayOut = z.infer<typeof ResolveExternalPlayOut>;
 
