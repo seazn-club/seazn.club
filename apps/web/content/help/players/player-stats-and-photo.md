@@ -2,7 +2,7 @@
 title: Your stats, photo and privacy
 description: See your stats on your player home, choose what is public about you, and know when a public player card exists.
 order: 4
-related: players/claim-your-profile, players/rsvp-and-check-in, billing/event-pass, billing/plans
+related: players/share-your-profile, players/claim-your-profile, players/rsvp-and-check-in, billing/event-pass, billing/plans
 ---
 
 Your numbers come from the matches you play. There is nothing to enter. Play, get scored, and the numbers appear on your **Player home**. This page covers where you see them, what is public, and your photo.
@@ -31,13 +31,17 @@ On the **Settings** tab of your player home, **What's public about you** has a c
 
 ![The What's public about you card on a player home, for one club: the player's initials with an Add photo button, Show my name publicly ticked, and Show my photo publicly not ticked.](/help/players/privacy-card.webp "What's public about you, on the Settings tab.")
 
-A change can take a few minutes to reach public pages.
+A change can take a few minutes to reach a club's public pages. If a club added you from a spreadsheet, **Show my name publicly** starts off, until the club or you turn it on. The club can change both settings too, so look here if something is not as you left it.
 
-Under the clubs, **Connected accounts** is where you link a Lichess account for online chess, or unlink it.
+Above the clubs, **Public profile** is the link you can share. Under them, **Connected accounts** is where you link a Lichess account for online chess, or unlink it.
+
+## Your public profile
+
+**Share profile**, at the top of your player home and on the **Settings** tab, turns on one page with your results from every club where your name is public. It is yours, it is free on every plan, and it is off until you turn it on. See [share your player profile](/help/players/share-your-profile).
 
 ## Your public player card
 
-A public player card shows your name, your matches and your stats in that competition, and your team and squad number. Three things must all be true before one exists:
+A public player card is a different page. It belongs to the club and covers one competition. It shows your name, your matches and your stats in that competition, and your team and squad number. Three things must all be true before one exists:
 
 1. **Show my name publicly** is ticked. Nothing the club pays for turns it on.
 2. The club's plan carries public player cards. Pro does, and so does a competition with an [Event Pass](/help/billing/event-pass). Community does not. See [plans at a glance](/help/billing/plans).
@@ -54,4 +58,4 @@ Once you are on a team, a photo control sits above the tickboxes on that club's 
 
 ## Under 16
 
-If the organiser has your date of birth on file and you are under 16, an organiser manages your public name and photo settings until your 16th birthday. The tickboxes are locked, with the line **An organiser manages this until you're 16.** You cannot upload a photo. Without a date of birth on file there is no lock.
+If the organiser has your date of birth on file and you are under 16, an organiser manages your public name and photo settings until your 16th birthday. The tickboxes are locked, with the line **An organiser manages this until you're 16.** You cannot upload a photo, and you cannot have a public profile. Without a date of birth on file there is no lock, but a public profile asks for your date of birth first.
