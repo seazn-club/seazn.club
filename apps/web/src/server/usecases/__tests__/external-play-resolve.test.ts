@@ -634,8 +634,10 @@ describe.runIf(HAS_DB)("resolveExternalPlay — a knockout draw is never decided
       expect((await roomOf(userId)).result, through).toMatchObject({ outcome: "draw", score: "½–½", through });
       checked += 1;
     }
-    // arbiter.ts reads the same decisive event: the organiser's card shows the GAME's score, ½–½, never a forfeit's or none.
-    expect((await loadArbiterRound(r.owner, r.divisionId))!.boards[0]!.state).toEqual({ kind: "result", score: "½–½", noResult: false });
+    // arbiter.ts reads the same decisive event: the organiser's card shows the GAME's score, ½–½, never a forfeit's or none, and who won.
+    // No pairing card: home plays White.
+    const cardOf = async () => (await loadArbiterRound(r.owner, r.divisionId))!.boards[0]!.state;
+    expect(await cardOf()).toEqual({ kind: "result", score: "½–½", noResult: false, wonBy: "black" });
     // The sequence: the settle voided on the pad puts the tie-break back (nothing decided), and a settle the other way
     // sends the other player through — the room follows the LATEST settle, never the first.
     const [settle] = await sql<{ id: string }[]>`select id from score_events where fixture_id = ${b.fixtureId} and type = 'core.settle'`;
@@ -648,6 +650,7 @@ describe.runIf(HAS_DB)("resolveExternalPlay — a knockout draw is never decided
       expect((await roomOf(userId)).result, `re-settled: ${through}`).toMatchObject({ outcome: "draw", score: "½–½", through });
       checked += 1;
     }
+    expect(await cardOf(), "the card follows the latest settle too").toMatchObject({ kind: "result", wonBy: "white" });
     expect(checked).toBe(4);
   });
 

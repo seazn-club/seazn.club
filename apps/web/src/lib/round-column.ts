@@ -270,6 +270,7 @@ export const ROUND_COLUMN_KEYS: readonly ColumnKey[] = [
   "externalPlay.room.board.blackToMove",
   "externalPlay.room.board.final",
   "externalPlay.room.board.whiteToMove",
+  "externalPlay.settle.wins",
   "matchDay.board.flagsViewer",
   "matchDay.board.loading",
   "matchDay.board.noGame",

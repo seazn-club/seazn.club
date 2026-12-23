@@ -49,6 +49,7 @@ export function board(over: Partial<ArbiterBoard> = {}): ArbiterBoard {
     canSettle: false,
     whiteSide: "home",
     tiebreakOwed: false,
+    drawGoesOn: false,
     extra: null,
     noResultOffer: { kind: "void" },
     checkin: openWindow(),
@@ -72,6 +73,7 @@ export const extraGames = (over: Partial<BoardExtra> = {}): BoardExtra => ({
   homeReady: true,
   awayReady: false,
   owed: null,
+  running: false,
   games: [
     { no: 1, clock: "10+5", whiteSide: "home", score: "½–½" },
     { no: 2, clock: "5+3", whiteSide: "away", score: null },

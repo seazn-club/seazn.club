@@ -78,6 +78,8 @@ describe.skipIf(!HAS_DB)("listNeedsOrganiserExternalPlay", () => {
         // A match of one game, held for something else than its winner.
         tiebreakOwed: false,
         owed: null,
+        gameRuns: false,
+        drawGoesOn: false,
       },
     ]);
   });

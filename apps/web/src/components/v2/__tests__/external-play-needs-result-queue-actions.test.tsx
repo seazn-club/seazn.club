@@ -58,6 +58,8 @@ const HELD = (fixtureId: string, over: Partial<HeldRow> = {}): HeldRow => ({
   noResultOffer: { kind: "void" },
   tiebreakOwed: false,
   owed: null,
+  gameRuns: false,
+  drawGoesOn: false,
   reason: "aborted",
   ...over,
 });
@@ -78,6 +80,7 @@ const FLAGGED = (fixtureId: string, over: Partial<FlaggedBoard> = {}): FlaggedBo
     canSettle: true,
     whiteSide: "home",
     tiebreakOwed: false,
+    drawGoesOn: false,
     extra: null,
     noResultOffer: { kind: "void" },
     flags: [

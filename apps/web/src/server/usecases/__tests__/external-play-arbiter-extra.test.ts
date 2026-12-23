@@ -13,6 +13,8 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { mintOrgOwnerAuth } from "../external-play/auth";
 import { listFlaggedExternalPlay, loadArbiterRound, loadBoardsByIds, loadMatchDayBoard } from "../external-play/arbiter";
 import { listNeedsOrganiserExternalPlay } from "../external-play/queue";
+import { resolveExternalPlay } from "../external-play/resolve";
+import { holdForOrganiser } from "../external-play/result";
 import { settleReadyTime } from "../external-play/room-ready";
 import { getMatchDay } from "../match-day";
 import { putVideoMeeting } from "./_external-play-seed";
@@ -35,6 +37,8 @@ beforeEach(() => vi.clearAllMocks());
 const NOW = new Date("2026-11-19T12:00:00.000Z");
 
 const ownerOf = (g: SeededGame): Promise<AuthCtx> => mintOrgOwnerAuth(g.orgId);
+/** The owner signed in, as a settle asks. */
+const organiserOf = async (g: SeededGame): Promise<AuthCtx> => ({ ...(await ownerOf(g)), via: "session", userId: g.ownerUserId });
 /** A knockout playing 10+5, home White, its main game drawn: it waits for game 2 (5+3), away White. */
 async function waiting(): Promise<SeededGame> {
   const g = await seedKnockoutGame({ extraGames: "two" });
@@ -72,6 +76,7 @@ describe.runIf(HAS_DB)("a match that waits for an extra game", () => {
       homeReady: true,
       awayReady: false,
       owed: null,
+      running: false,
       games: [
         { no: 1, clock: "10+5", whiteSide: "home", score: "½–½" },
         { no: 2, clock: "5+3", whiteSide: "away", score: null },
@@ -107,7 +112,7 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
     for (const [who, b] of reads) {
       expect(b.state, who).toEqual({ kind: "starting" });
       expect(b.clock, who).toMatchObject({ whiteMs: 300_000, blackMs: 300_000 });
-      expect(b.extra, who).toMatchObject({ gameNo: 2, games: [{ no: 1 }, { no: 2, clock: "5+3", score: null }] });
+      expect(b.extra, who).toMatchObject({ gameNo: 2, running: true, games: [{ no: 1 }, { no: 2, clock: "5+3", score: null }] });
       expect(b.tiebreakOwed, `${who}: a winner only`).toBe(true);
     }
   });
@@ -120,6 +125,7 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
     expect(board.state).toEqual({ kind: "result", score: "1–0", noResult: false });
     expect(board.whiteSide, "premise: the colours swapped after game 1").toBe("away");
     expect(board.extra!.games.map((x) => x.score)).toEqual(["½–½", "1–0"]);
+    expect(board.extra!.running, "nothing left to end").toBe(false);
   });
 });
 
@@ -129,7 +135,7 @@ describe.runIf(HAS_DB)("a match the organiser must decide", () => {
     const auth = await ownerOf(g);
     const board = await boardIn(g);
     expect(board.state).toEqual({ kind: "on_hold" });
-    expect(board.extra).toMatchObject({ gameNo: 3, of: 2, owed: "all_drawn" });
+    expect(board.extra).toMatchObject({ gameNo: 3, of: 2, owed: "all_drawn", running: false });
     expect(board.extra!.games.map((x) => [x.no, x.clock, x.whiteSide, x.score])).toEqual([
       [1, "10+5", "home", "½–½"],
       [2, "5+3", "away", "½–½"],
@@ -137,7 +143,33 @@ describe.runIf(HAS_DB)("a match the organiser must decide", () => {
     ]);
     expect(board.tiebreakOwed).toBe(true);
     expect(heldBoards(await getMatchDay(auth, g.competitionId, NOW))).toHaveLength(1);
-    expect(await listNeedsOrganiserExternalPlay(auth, g.divisionId)).toMatchObject([{ fixtureId: g.fixtureId, tiebreakOwed: true, owed: "all_drawn" }]);
+    expect(await listNeedsOrganiserExternalPlay(auth, g.divisionId)).toMatchObject([{ fixtureId: g.fixtureId, tiebreakOwed: true, owed: "all_drawn", gameRuns: false }]);
+  });
+
+  it("held during an extra game: the game may still be on, until a read saw it over; both pages say so", async () => {
+    const g = await waiting();
+    const gameId = await putGameOnFile(g);
+    await holdForOrganiser({ fixtureId: g.fixtureId, reason: "token_revoked", seat: "white", gameId });
+    const auth = await ownerOf(g);
+    const says = async () => [(await boardIn(g)).extra!.running, (await listNeedsOrganiserExternalPlay(auth, g.divisionId))[0]!.gameRuns];
+    expect((await boardIn(g)).state, "premise: held").toEqual({ kind: "on_hold" });
+    expect(await says()).toEqual([true, true]);
+    await sql`update fixture_external_play set game_over_at = now() where fixture_id = ${g.fixtureId}`;
+    expect(await says()).toEqual([false, false]);
+  });
+
+  it("picked after the draws: the score stays the last game's, and the board names who won, by colour", async () => {
+    let checked = 0;
+    for (const [extraGames, kind] of [["two", "away_wins"], ["none", "home_wins"]] as const) {
+      const g = extraGames === "two" ? await allDrawn() : await seedKnockoutGame({ extraGames });
+      if (extraGames === "none") await drawCurrentGame(g);
+      await resolveExternalPlay(await organiserOf(g), g.fixtureId, kind, { defer: () => {} });
+      const board = await boardIn(g);
+      const winner = kind === "home_wins" ? "home" : "away";
+      expect(board.state, extraGames).toEqual({ kind: "result", score: "½–½", noResult: false, wonBy: board.whiteSide === winner ? "white" : "black" });
+      checked += 1;
+    }
+    expect(checked).toBe(2);
   });
 
   it("nobody ready in time: held, `none_ready`, and the game that never was reads as not played", async () => {
@@ -165,6 +197,45 @@ describe.runIf(HAS_DB)("a match the organiser must decide", () => {
     const viewer: AuthCtx = { ...(await ownerOf(g)), role: "viewer" };
     expect((await boardIn(g, viewer)).extra).toMatchObject({ gameNo: 3, owed: null });
     expect((await loadMatchDayBoard(viewer, g.fixtureId, { now: NOW })).extra).toMatchObject({ gameNo: 3, owed: null });
+  });
+});
+
+describe.runIf(HAS_DB)("what a Draw by the organiser brings", () => {
+  it("an extra game on the main game of a stage that plays them, else none: on the board and in the held queue", async () => {
+    const cases: [string, () => Promise<SeededGame>, boolean][] = [
+      ["the main game, two extra games", () => seedKnockoutGame({ extraGames: "two" }), true],
+      ["the main game, one extra game", () => seedKnockoutGame({ extraGames: "one" }), true],
+      ["the main game, the organiser decides", () => seedKnockoutGame({ extraGames: "none" }), false],
+      ["a stage from before the setting", () => seedKnockoutGame(), false],
+      ["already on an extra game", async () => { const g = await waiting(); await putGameOnFile(g); return g; }, false],
+    ];
+    let checked = 0;
+    for (const [label, seed, goesOn] of cases) {
+      const g = await seed();
+      expect((await boardIn(g)).drawGoesOn, label).toBe(goesOn);
+      await holdForOrganiser({ fixtureId: g.fixtureId, reason: "provider_error" });
+      const auth = await ownerOf(g);
+      expect((await listNeedsOrganiserExternalPlay(auth, g.divisionId))[0]!.drawGoesOn, `${label}, held`).toBe(goesOn);
+      // The settle does what the board says.
+      if (goesOn) expect(await resolveExternalPlay(await organiserOf(g), g.fixtureId, "draw", { defer: () => {} }), label).toEqual({ status: "next_game" });
+      checked += 1;
+    }
+    expect(checked).toBe(5);
+  });
+
+  it("the match is over: nothing is left to draw", async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    await winCurrentGame(g, "white");
+    expect(await boardIn(g)).toMatchObject({ state: { kind: "result", score: "1–0" }, drawGoesOn: false });
+  });
+
+  it("no game was made at Lichess: a Draw holds the board for the pick, so none is promised", async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    await sql`
+      update fixture_external_play set status = 'needs_organiser', needs_reason = 'not_started', challenge_id = null, moves_uci = '[]', move_count = 0, started_at = null
+       where fixture_id = ${g.fixtureId}`;
+    expect((await boardIn(g)).drawGoesOn).toBe(false);
+    expect(await resolveExternalPlay(await organiserOf(g), g.fixtureId, "draw", { defer: () => {} })).toEqual({ status: "tiebreak_owed" });
   });
 });
 

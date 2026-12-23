@@ -43,8 +43,9 @@ export type ArbiterBoardState =
   /** Held for the organiser (fixture_external_play.status = needs_organiser). */
   | { kind: "on_hold" }
   /** Over: a result written (score White first, "1–0"), or settled without one. `noResult` (I-3): the board was
-   *  abandoned — VOID, nobody's result — and has no score. */
-  | { kind: "result"; score: string | null; noResult: boolean }
+   *  abandoned — VOID, nobody's result — and has no score. `wonBy`: the score is a draw's and somebody won the match all the same
+   *  (a drawn knockout the organiser decided); left out on every other result, whose score says who won. */
+  | { kind: "result"; score: string | null; noResult: boolean; wonBy?: "white" | "black" }
   /** T16 fix round 1, R4 — the fixture was cancelled: no result will come, but its OPEN flags are still the organiser's
    *  to review. Only the Flagged list carries one; the round panel lists no cancelled board. */
   | { kind: "cancelled" };
@@ -189,6 +190,8 @@ export type BoardExtra = {
   awayReady: boolean;
   /** Set on a held board only, and only for a reader who may decide it (it says who was not there). Null on any other hold: its reason says why. */
   owed: ExtraOwed | null;
+  /** The game on the board is made and nobody has seen it over: the organiser's pick ends it. */
+  running: boolean;
   /** The games in the order they were played, the current one last. `score` is White first, and null for a game with no result: not started,
    *  being played, or stopped by the organiser. */
   games: { no: number; clock: string; whiteSide: "home" | "away"; score: string | null }[];
@@ -225,6 +228,8 @@ export type ArbiterBoard = {
   /** The settle offers a winner only: a drawn knockout game waits for the organiser's pick (held `tiebreak_owed`), or the match is on an
    *  extra game, whatever state that is in. */
   tiebreakOwed: boolean;
+  /** The organiser's Draw is not this match's end: the players go on with its first extra game. */
+  drawGoesOn: boolean;
   /** The extra games of a drawn knockout, from the first one on. Null for a match on its main game. */
   extra: BoardExtra | null;
   /** I-3: what the settle offers in place of a winner — No result, a double walkover, or neither (and why). */

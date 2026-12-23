@@ -106,6 +106,7 @@ function flaggedBoard(): FlaggedBoard {
     canSettle: true,
     whiteSide: "home",
     tiebreakOwed: false,
+    drawGoesOn: false,
     extra: null,
     noResultOffer: { kind: "void" },
     flags: [

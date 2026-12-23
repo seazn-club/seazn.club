@@ -49,7 +49,7 @@ import {
   type ParticipantToken,
 } from "@/server/external-play/video/realtimekit";
 import { currentPeerOf, everJoined, PRESENCE_READ_TRUST_MS } from "@/server/external-play/video/presence";
-import { judgedGameOf, matchGamesOf, onExtraGame, winnerOnly, type JudgedGame, type MatchGames } from "./arbiter-extra";
+import { DRAWN, drawGoesOn, judgedGameOf, matchGamesOf, onExtraGame, winnerOnly, type JudgedGame, type MatchGames } from "./arbiter-extra";
 import { cameraKey, reportedCameras, type ReportedCamera } from "./camera-reported";
 import { linePool } from "@/server/external-play/seat-line";
 import { VIDEO_BUSY } from "@/lib/online-chess";
@@ -88,6 +88,8 @@ type BoardRow = {
   roundNo: number | null;
   stageName: string;
   fixtureStatus: string;
+  /** The entrant the match is decided for; null with no result, and for one nobody won. */
+  winnerEntrantId: string | null;
   homeEntrantId: string;
   awayEntrantId: string;
   bridgeStatus: string | null;
@@ -463,7 +465,7 @@ function boardRows(auth: AuthCtx, where: postgres.Fragment, opts: { cancelled: b
   return sql<BoardRow[]>`
     select f.id as "fixtureId", f.stage_id as "stageId", f.fixture_no as "fixtureNo", f.seq_in_round as "seq",
            f.round_no as "roundNo", s.name as "stageName",
-           f.status as "fixtureStatus",
+           f.status as "fixtureStatus", f.outcome->>'winner' as "winnerEntrantId",
            f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId",
            ep.status as "bridgeStatus", ep.needs_reason as "needsReason", ep.challenge_id as "challengeId", ep.white_side as "whiteSide",
            ms.state->>'colorOfHome' as "colorOfHome",
@@ -761,7 +763,10 @@ async function boardWithSides(
     state = { kind: "result", score: null, noResult: true };
   } else if (!isPlayableFixtureStatus(r.fixtureStatus) || r.bridgeStatus === "finished") {
     // A tie-break that was won has the score of the game that won it; the ledger's last `boardgame.result` is the draw before it.
-    state = { kind: "result", score: match?.wonScore ?? (await scoreOf(r, white.entrantId, black.entrantId)), noResult: false };
+    const score = match?.wonScore ?? (await scoreOf(r, white.entrantId, black.entrantId));
+    state = { kind: "result", score, noResult: false };
+    // The organiser's pick has no score of its own, so the board names who it went to.
+    if (score === DRAWN && r.winnerEntrantId !== null) state.wonBy = r.winnerEntrantId === white.entrantId ? "white" : "black";
   } else if (r.bridgeStatus === "needs_organiser") {
     state = { kind: "on_hold" };
   } else if (!gameOnFile) {
@@ -835,8 +840,9 @@ async function boardWithSides(
     canSettle: playable && r.bridgeStatus !== null,
     whiteSide,
     tiebreakOwed: winnerOnly(r),
+    drawGoesOn: playable && drawGoesOn(r),
     // Why the organiser is asked names who was not there: an editor's fact, like the hold's reason (MD-R21).
-    extra: match === undefined ? null : { ...match.extra, owed: isEditorRole(auth.role) ? match.extra.owed : null },
+    extra: match === undefined ? null : { ...match.extra, running: playable && match.extra.running, owed: isEditorRole(auth.role) ? match.extra.owed : null },
     // I-3 — the settle's own reading (no-result.ts), so the panel never offers a No result the server refuses.
     noResultOffer: noResultOffer({
       stageKind: r.stageKind,

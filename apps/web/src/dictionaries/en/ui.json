@@ -10056,6 +10056,7 @@
   "matchDay.extra.stop": "Stop and pick who wins",
   "matchDay.extra.stopNote": "Nothing to do unless you want to step in.",
   "matchDay.extra.stopPlaying": "The game being played will be ended.",
+  "matchDay.extra.drawBody": "Pick a winner and that is this board's result. Pick a draw and the players play an extra game. Your choice is recorded under your name.",
   "matchDay.extra.allDrawn": "All the games were drawn. Pick who wins.",
   "matchDay.extra.noneReady": "Nobody was ready in time. Pick who wins.",
   "dlink.hide": "Hide",

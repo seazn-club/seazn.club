@@ -5975,6 +5975,7 @@ export type DictionaryKey =
   | "matchDay.empty.schedule"
   | "matchDay.empty.title"
   | "matchDay.extra.allDrawn"
+  | "matchDay.extra.drawBody"
   | "matchDay.extra.noneReady"
   | "matchDay.extra.notReady"
   | "matchDay.extra.notStarted"

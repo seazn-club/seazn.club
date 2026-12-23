@@ -21,6 +21,7 @@ export type ExtraGamesRow = {
   readyBy: Date | null;
   homeReadyAt: Date | null;
   awayReadyAt: Date | null;
+  gameOverAt: Date | null;
   stageConfig: unknown;
 };
 
@@ -48,7 +49,7 @@ type KeptGame = {
   endedAt: Date;
 };
 
-const DRAWN = "½–½";
+export const DRAWN = "½–½";
 
 export const onExtraGame = (r: { gameNo: number | null }): boolean => r.gameNo !== null && r.gameNo > 1;
 
@@ -83,6 +84,7 @@ function matchGames(r: ExtraGamesRow, kept: KeptGame[]): MatchGames {
       homeReady: r.homeReadyAt !== null,
       awayReady: r.awayReadyAt !== null,
       owed: extraOwedOf(r),
+      running: extraGameRuns(r),
       games,
     },
     finished: kept,
@@ -99,11 +101,21 @@ function scoreOf(g: KeptGame): string | null {
 /** Why a board held on an extra game waits for a winner, or null when it is held for another reason, or not held. The two holds that ask for the
  *  tie-break (extra-games.ts `advanceAfterDraw`, room-ready.ts `settleReadyTime`) are told apart by what the row still has: the last drawn
  *  game, or no game and nobody ready. */
-export function extraOwedOf(r: Omit<ExtraGamesRow, "fixtureId" | "whiteSide" | "readyBy">): ExtraOwed | null {
+export function extraOwedOf(r: Omit<ExtraGamesRow, "fixtureId" | "whiteSide" | "readyBy" | "gameOverAt">): ExtraOwed | null {
   if (!onExtraGame(r) || r.bridgeStatus !== "needs_organiser" || r.needsReason !== "tiebreak_owed") return null;
   if (r.challengeId !== null) return extraGameClock(extraGamesOf(r.stageConfig), r.gameNo! + 1) === null ? "all_drawn" : null;
   return r.homeReadyAt === null && r.awayReadyAt === null ? "none_ready" : null;
 }
+
+/** For a match still to be decided: its extra game was made and nobody has seen it over, so it may still be played, held or not, and the
+ *  organiser's pick ends it (end-game.ts `stopExtraGame`). */
+export const extraGameRuns = (r: Pick<ExtraGamesRow, "gameNo" | "challengeId" | "needsReason" | "gameOverAt">): boolean =>
+  onExtraGame(r) && r.challengeId !== null && r.gameOverAt === null && r.needsReason !== "tiebreak_owed";
+
+/** For a match still to be decided: a Draw by the organiser starts its first extra game, because the row holds its main game, made at Lichess,
+ *  in a stage that plays extra games (resolve.ts `afterOrganisersDraw`). */
+export const drawGoesOn = (r: Pick<ExtraGamesRow, "gameNo" | "challengeId" | "bridgeStatus" | "needsReason" | "stageConfig">): boolean =>
+  r.challengeId !== null && !winnerOnly(r) && extraGameClocks(extraGamesOf(r.stageConfig)).length > 0;
 
 /** The settle takes one of the two names and nothing else: the tie-break is owed, or the match is on an extra game. */
 export const winnerOnly = (r: { gameNo: number | null; bridgeStatus: string | null; needsReason: string | null }): boolean =>

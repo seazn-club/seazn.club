@@ -90,11 +90,14 @@ export function BoardDecision({
   const busy = decision.busy !== null || roundBusy;
   const guidance = settleGuidance(board);
   // A match on its extra games goes on by itself, so to settle it is to stop it: the press is quiet and says so. A HELD one waits for nothing but
-  // the pick, so the two names stand there at once.
+  // the pick, so the two names stand there at once - unless its game may still be played: the pick ends that game, so it takes a press that
+  // says so first.
   const onExtraGame = board.canSettle && (board.extra ?? null) !== null;
-  const pickNow = canSettle && onExtraGame && board.state.kind === "on_hold";
-  const gameRunning = board.state.kind === "starting" || board.state.kind === "live";
-  const choices = (buttonClass: string) => (
+  const onHold = board.state.kind === "on_hold";
+  const gameRunning = onExtraGame && board.extra?.running === true;
+  const pickNow = canSettle && onExtraGame && onHold && !gameRunning;
+  const settleBody = board.drawGoesOn ? "matchDay.extra.drawBody" : board.tiebreakOwed && !onExtraGame ? "arbiter.decide.tiebreakBody" : "arbiter.decide.settleBody";
+  const choices = (primary: boolean) => (
     <div className="grid min-w-0 grid-cols-1 gap-2 min-[360px]:grid-cols-2">
       {settleChoices(
         { whiteSide: board.whiteSide, whiteName: board.white.name, blackName: board.black.name, tiebreakOwed: board.tiebreakOwed, noResultOffer: board.noResultOffer },
@@ -112,7 +115,7 @@ export function BoardDecision({
             onClick={() => on.settle(c.choice)}
             disabled={busy}
             aria-busy={decision.busy?.kind === "settle" || undefined}
-            className={`${buttonClass} min-w-0 break-words py-2${sharesRow ? "" : " min-[360px]:col-span-2"}`}
+            className={`${primary ? BUTTON_PRIMARY : BUTTON_QUIET} min-w-0 break-words py-2${sharesRow ? "" : " min-[360px]:col-span-2"}`}
           >
             {c.label}
           </button>
@@ -176,7 +179,7 @@ export function BoardDecision({
       {pickNow && (
         <fieldset data-testid="arbiter-settle" className="m-0 min-w-0 border-0 p-0">
           <legend className="sr-only">{f.t("externalPlay.settle.pickLegend")}</legend>
-          {choices(BUTTON_PRIMARY)}
+          {choices(true)}
         </fieldset>
       )}
       {canSettle && !pickNow && (
@@ -186,11 +189,11 @@ export function BoardDecision({
             onClick={on.toggleSettle}
             aria-expanded={decision.settleOpen}
             aria-controls={settlePanel}
-            className={onExtraGame ? BUTTON_QUIET : BUTTON_PRIMARY}
+            className={onExtraGame && !onHold ? BUTTON_QUIET : BUTTON_PRIMARY}
           >
             {onExtraGame ? f.t("matchDay.extra.stop") : f.t("arbiter.decide.settle")}
           </button>
-          {onExtraGame && !decision.settleOpen && <p className={`m-0 text-xs leading-[1.45] ${MUTED}`}>{f.t("matchDay.extra.stopNote")}</p>}
+          {onExtraGame && !onHold && !decision.settleOpen && <p className={`m-0 text-xs leading-[1.45] ${MUTED}`}>{f.t("matchDay.extra.stopNote")}</p>}
           {decision.settleOpen && !board.canSettle && settleHref !== null && (
             <div id={settlePanel} className="flex min-w-0 flex-col gap-1.5 rounded-[10px] border border-[#e7e3f3] bg-white p-3 text-sm">
               <p className={`m-0 leading-[1.45] ${SOFT}`}>{f.t("arbiter.decide.settleElsewhere")}</p>
@@ -209,10 +212,10 @@ export function BoardDecision({
                 {board.tiebreakOwed ? f.t("externalPlay.settle.pickLegend") : f.t("externalPlay.settle.legend")}
               </legend>
               <p className={`m-0 leading-[1.45] ${SOFT}`}>
-                {onExtraGame && gameRunning && <>{f.t("matchDay.extra.stopPlaying")} </>}
-                {board.tiebreakOwed && !onExtraGame ? f.t("arbiter.decide.tiebreakBody") : f.t("arbiter.decide.settleBody")}
+                {gameRunning && <>{f.t("matchDay.extra.stopPlaying")} </>}
+                {f.t(settleBody)}
               </p>
-              {choices(BUTTON_QUIET)}
+              {choices(false)}
               {guidance !== null && (
                 <p data-testid="arbiter-settle-guidance" data-why={guidance} className={`m-0 text-[13px] leading-[1.45] ${SOFT}`}>
                   {f.t(SETTLE_GUIDANCE_KEY[guidance])}

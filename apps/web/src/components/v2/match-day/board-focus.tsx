@@ -283,6 +283,8 @@ export function BoardPanelView(p: BoardPanelViewProps) {
   const editor = reader.editor;
   const may = { start: mayPress(reader, "start"), finish: mayPress(reader, "finish") };
   const word = boardWord(ctx.dict, ctx.locale, boardRowWord(board, nowMs));
+  // A drawn knockout that was decided for somebody: its score alone says nobody won.
+  const wonBy = board.state.kind === "result" ? (board.state.wonBy ?? null) : null;
   const position = answer?.position ?? null;
   // The extra games of a drawn knockout. `?? null`: a page open across a release can still hold an answer from before the field existed.
   const extra = board.extra ?? null;
@@ -387,6 +389,7 @@ export function BoardPanelView(p: BoardPanelViewProps) {
             <p data-testid="md-online-state" className={`min-w-0 text-sm font-semibold [overflow-wrap:anywhere] ${WORD_TONE[word.tone]}`}>
               {word.text}
               {word.sub !== null && <span className="ml-2 font-medium text-slate-600">{word.sub}</span>}
+              {wonBy !== null && <span className="ml-2 font-medium text-slate-600">{f.t("externalPlay.settle.wins", { name: board[wonBy].name })}</span>}
             </p>
             {(cameras !== null || matchHref !== null) && (
               <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">

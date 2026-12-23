@@ -38,7 +38,7 @@ import { HELD_TITLE_KEYS, heldBody, namesByColour, queueRowAnchor, where } from 
 
 export type HeldRow = Pick<
   NeedsOrganiserExternalPlayRow,
-  "fixtureId" | "homeName" | "awayName" | "reason" | "whiteSide" | "revokedSeat" | "roundNo" | "boardNo" | "stageName" | "canResync" | "seated" | "noResultOffer" | "tiebreakOwed" | "owed"
+  "fixtureId" | "homeName" | "awayName" | "reason" | "whiteSide" | "revokedSeat" | "roundNo" | "boardNo" | "stageName" | "canResync" | "seated" | "noResultOffer" | "tiebreakOwed" | "owed" | "gameRuns" | "drawGoesOn"
 >;
 
 export type ExternalPlayQueueProps = {
@@ -155,6 +155,9 @@ export function ExternalPlayNeedsResultQueue({ held, flagged, ownFlagged, venueT
         <legend className="float-left mb-0.5 w-full p-0 text-sm font-semibold text-[#2e1065]">
           {tiebreak ? f.t("externalPlay.settle.pickLegend") : f.t("externalPlay.settle.legend")}
         </legend>
+        {(row.gameRuns || row.drawGoesOn) && (
+          <p className={`m-0 text-[13px] leading-[1.45] ${SOFT}`}>{f.t(row.gameRuns ? "matchDay.extra.stopPlaying" : "matchDay.extra.drawBody")}</p>
+        )}
         <div className="grid min-w-0 grid-cols-1 gap-2 min-[360px]:grid-cols-2">
           {settleChoices({ whiteSide: row.whiteSide, whiteName, blackName, tiebreakOwed: tiebreak, noResultOffer: row.noResultOffer }, f).map((c) => (
             <button
@@ -218,12 +221,13 @@ export function ExternalPlayNeedsResultQueue({ held, flagged, ownFlagged, venueT
                 {f.t("arbiter.decide.resync")}
               </button>
             )}
-            {tiebreak ? (
+            {/* The pick of a drawn knockout stands open, except over an extra game that may still be played: it ends that game. */}
+            {tiebreak && !row.gameRuns ? (
               fieldset
             ) : (
               <details className="group flex min-w-0 flex-col gap-2">
                 <summary data-testid="external-play-settle-toggle" className={SETTLE_TOGGLE}>
-                  {f.t("externalPlay.queue.settle")}
+                  {f.t(row.gameRuns ? "matchDay.extra.stop" : "externalPlay.queue.settle")}
                 </summary>
                 <div className="mt-2">{fieldset}</div>
               </details>

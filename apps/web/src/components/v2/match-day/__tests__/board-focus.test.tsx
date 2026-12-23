@@ -483,7 +483,7 @@ describe("BoardPanelView: a drawn knockout on its extra games", () => {
   const toggle = (h: string) => /<button[^>]*aria-expanded="[a-z]+"[^>]*>([^<]*)<\/button>/.exec(h);
   const RAVI = { name: "Ravi Kumar", personId: null };
   const MEENA = { name: "Meena Iyer", personId: null };
-  const playing = live(9, { fixtureId: "b-x", white: RAVI, black: MEENA, whiteSide: "away", clock: CLOCK, canSettle: true, tiebreakOwed: true, extra: extraGames({ awayReady: true }) });
+  const playing = live(9, { fixtureId: "b-x", white: RAVI, black: MEENA, whiteSide: "away", clock: CLOCK, canSettle: true, tiebreakOwed: true, extra: extraGames({ awayReady: true, running: true }) });
   const heldOn = (over: Partial<ArbiterBoard>) => held(0, { fixtureId: "b-h", white: RAVI, black: MEENA, whiteSide: "away", canSettle: true, tiebreakOwed: true, extra: extraGames(), ...over });
 
   it("between two games: the block names both players once, nothing is asked, and the way to step in is one quiet press", () => {
@@ -520,13 +520,12 @@ describe("BoardPanelView: a drawn knockout on its extra games", () => {
     expect(/<span>10\+5<\/span>/.test(h)).toBe(false);
   });
 
-  it("held for the organiser: why, the games, and one button per player at once, whatever holds it", () => {
+  it("held with no game being played: why, the games, and one button per player at once, whatever holds it", () => {
     const cases: [string, ArbiterBoard, MatchDayBoard["hold_reason"], string][] = [
       ["all drawn", heldOn({ canResync: true, clock: CLOCK, extra: extraGames({ owed: "all_drawn" }) }), "tiebreak_owed", "All the games were drawn. Pick who wins."],
       ["nobody ready", heldOn({ extra: extraGames({ owed: "none_ready", homeReady: false }) }), "tiebreak_owed", "Nobody was ready in time. Pick who wins."],
       ["a Lichess link lost while it waited", heldOn({}), "token_revoked", "A player revoked Seazn's access to their Lichess account, so the extra game can't start. Pick who wins the match."],
-      // With its game on file the card says what it says of any game: it may be running.
-      ["a Lichess link lost during a game", heldOn({ canResync: true, clock: CLOCK }), "token_revoked", "The game may still be running on Lichess."],
+      ["the draw taken back, and the extra game over", heldOn({ canResync: true, clock: CLOCK }), "mismatch", "Pick who wins the match."],
     ];
     let checked = 0;
     for (const [label, b, reason, says] of cases) {
@@ -539,6 +538,39 @@ describe("BoardPanelView: a drawn knockout on its extra games", () => {
       checked++;
     }
     expect(checked).toBe(4);
+  });
+
+  it("held while its game may still be played: the first press ends nothing, the second names the player, and the text between them says the game ends", () => {
+    const b = heldOn({ canResync: true, clock: CLOCK, extra: extraGames({ running: true }) });
+    const answer = answerOf(b, { hold_reason: "token_revoked" });
+    const h = html(b, { answer });
+    expect(textIn(h, "md-board-hold")).toContain("The game may still be running on Lichess.");
+    expect(settles(h), "no winner is one press away").toEqual([]);
+    expect(toggle(h)![1]).toBe("Stop and pick who wins");
+    expect(toggle(h)![0], "44px high").toContain("min-h-11");
+    expect(has(h, "Nothing to do unless you want to step in."), "the organiser IS asked").toBe(false);
+    const open = html(b, { answer, decision: opened(b) });
+    expect(settles(open)).toEqual(["away_wins", "home_wins"]);
+    expect(has(open, "The game being played will be ended.")).toBe(true);
+  });
+
+  it("the settle of a main game says what a draw brings: an extra game where the stage plays them, else a result", () => {
+    const main = live(12, { fixtureId: "b-m", white: RAVI, black: MEENA, clock: CLOCK, canSettle: true, noResultOffer: { kind: "refused", why: "knockout" } });
+    const says = "Pick a draw and the players play an extra game.";
+    const goesOn = html({ ...main, drawGoesOn: true }, { decision: opened(main) });
+    expect(settles(goesOn)).toEqual(["home_wins", "away_wins", "draw"]);
+    expect(has(goesOn, says)).toBe(true);
+    expect(has(goesOn, "Your choice becomes this board's result")).toBe(false);
+    const ends = html(main, { decision: opened(main) });
+    expect(has(ends, says)).toBe(false);
+    expect(has(ends, "Your choice becomes this board's result")).toBe(true);
+  });
+
+  it("a drawn match that somebody won names them beside the score (the pair: a decisive game says it by its score)", () => {
+    const over = (wonBy?: "white" | "black") => withState({ kind: "result", score: "½–½", noResult: false, ...(wonBy ? { wonBy } : {}) }, { white: RAVI, black: MEENA, extra: extraGames() });
+    expect(textIn(html(over("black")), "md-online-state")).toBe("½–½Meena Iyer wins");
+    expect(textIn(html(over("white")), "md-online-state")).toBe("½–½Ravi Kumar wins");
+    expect(textIn(html(over()), "md-online-state")).toBe("½–½");
   });
 
   it("a reader who cannot press sees the games and who is ready, and no way to stop them", () => {

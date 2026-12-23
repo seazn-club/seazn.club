@@ -42,6 +42,8 @@ function held(over: Partial<HeldRow> & Pick<HeldRow, "fixtureId" | "reason">): H
     // The server's own reading: a drawn main game asks for a winner by its reason alone.
     tiebreakOwed: over.reason === "tiebreak_owed",
     owed: null,
+    gameRuns: false,
+    drawGoesOn: false,
     ...over,
   };
 }
@@ -62,6 +64,7 @@ function flaggedBoard(over: Partial<FlaggedBoard> & Pick<FlaggedBoard, "fixtureI
     canSettle: true,
     whiteSide: "home",
     tiebreakOwed: false,
+    drawGoesOn: false,
     extra: null,
     flags: [{ id: "fl-1", kind: "out_of_band_play", at: "2026-10-12T19:38:00.000Z", game: null, plies: { from: 51, to: 53 } }],
     roundNo: 3,
@@ -225,10 +228,23 @@ describe("a held card", () => {
       checked++;
     }
     expect(checked).toBe(4);
-    // With its game still on file the card says what it always said: the game may be running.
-    expect(text(card(render({ held: [held({ fixtureId: "f1", tiebreakOwed: true, reason: "token_revoked", revokedSeat: "black", canResync: true })] }), "f1"))).toContain(
-      "The game may still be running on Lichess.",
-    );
+  });
+
+  it("an extra game that may still be played: the names are behind a press that says the game ends", () => {
+    const c = card(render({ held: [held({ fixtureId: "f1", tiebreakOwed: true, reason: "token_revoked", revokedSeat: "black", canResync: true, gameRuns: true })] }), "f1");
+    expect(text(c)).toContain("The game may still be running on Lichess.");
+    const [before, inside] = c.split("</summary>");
+    expect(text(before!)).toContain("Stop and pick who wins");
+    expect(before, "no winner is one press away").not.toContain("data-settle=");
+    expect(text(inside!)).toContain("The game being played will be ended.");
+    expect([...inside!.matchAll(/data-settle="([a-z_]+)"/g)].map((m) => m[1])).toEqual(["home_wins", "away_wins"]);
+  });
+
+  it("a held main game: the settle says that a draw brings an extra game, where the stage plays them (the pair: elsewhere it does not)", () => {
+    const says = "Pick a draw and the players play an extra game.";
+    const one = (over: Partial<HeldRow>) => text(card(render({ held: [held({ fixtureId: "f1", reason: "token_revoked", revokedSeat: "black", canResync: true, ...over })] }), "f1"));
+    expect(one({ drawGoesOn: true })).toContain(says);
+    expect(one({})).not.toContain(says);
   });
 
   // I-3, fix round 3: both players absent where W2b takes a double walkover — the queue offers it by its own name.

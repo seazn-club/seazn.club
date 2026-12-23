@@ -10056,6 +10056,7 @@
   "matchDay.extra.stop": "Stoppen en kiezen wie wint",
   "matchDay.extra.stopNote": "Je hoeft niets te doen, tenzij je wilt ingrijpen.",
   "matchDay.extra.stopPlaying": "De partij die nu bezig is, wordt beëindigd.",
+  "matchDay.extra.drawBody": "Kies je een winnaar, dan is dat de uitslag van dit bord. Kies je remise, dan spelen de spelers een extra partij. Je keuze wordt op jouw naam vastgelegd.",
   "matchDay.extra.allDrawn": "Alle partijen eindigden in remise. Kies wie wint.",
   "matchDay.extra.noneReady": "Niemand was op tijd klaar. Kies wie wint.",
   "dlink.hide": "Verbergen",

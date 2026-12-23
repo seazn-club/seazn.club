@@ -74,6 +74,7 @@ function board(over: Partial<ArbiterBoard> = {}): ArbiterBoard {
     canSettle: false,
     whiteSide: "home",
     tiebreakOwed: false,
+    drawGoesOn: false,
     extra: null,
     noResultOffer: { kind: "void" },
     checkin: null,
@@ -160,6 +161,8 @@ function held(over: Partial<NeedsOrganiserExternalPlayRow> = {}): NeedsOrganiser
     noResultOffer: { kind: "void" },
     tiebreakOwed: false,
     owed: null,
+    gameRuns: false,
+    drawGoesOn: false,
     ...over,
   };
 }

@@ -10056,6 +10056,7 @@
   "matchDay.extra.stop": "Arrêter et choisir qui gagne",
   "matchDay.extra.stopNote": "Rien à faire, sauf si vous voulez intervenir.",
   "matchDay.extra.stopPlaying": "La partie en cours sera arrêtée.",
+  "matchDay.extra.drawBody": "Si vous choisissez un vainqueur, c'est le résultat de cet échiquier. Si vous choisissez la nulle, les joueurs disputent une partie supplémentaire. Votre choix est enregistré à votre nom.",
   "matchDay.extra.allDrawn": "Toutes les parties se sont terminées par une nulle. Choisissez qui gagne.",
   "matchDay.extra.noneReady": "Personne n'était prêt à temps. Choisissez qui gagne.",
   "dlink.hide": "Masquer",

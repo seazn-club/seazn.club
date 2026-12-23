@@ -87,6 +87,7 @@ function arbiterBoard(over: Partial<ArbiterBoard> = {}): ArbiterBoard {
     canSettle: false,
     whiteSide: "home",
     tiebreakOwed: false,
+    drawGoesOn: false,
     extra: null,
     noResultOffer: { kind: "void" },
     checkin: null,
