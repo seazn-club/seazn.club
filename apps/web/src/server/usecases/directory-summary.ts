@@ -4,32 +4,39 @@ import "server-only";
 //
 // Nothing here opens a transaction round these reads: each usecase opens its own, and one inside another could wait for a connection that
 // the outer one holds.
-import { withTenant } from "@/lib/db";
 import { listSearchOf } from "@/lib/paged-list";
 import type { DirectorySection } from "@/lib/routes";
+import { isEditorRole } from "@/lib/types";
+import { courtsWithoutHours } from "@/lib/venue-hours";
 import { visibleVenues } from "@/lib/venue-list";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { clubsAndTeamsTotals, listClubsForConsole, listTeamsForConsole } from "./clubs-teams-list";
-import { listOfficialsPage } from "./officials-console";
+import { listOfficialsPage, officialsTotal } from "./officials-console";
 import { waitingDuplicates } from "./person-duplicates";
-import { listPersonsForConsole } from "./persons";
-import { listVenues } from "./venues";
+import { listPersonsForConsole, personsTotal } from "./persons";
+import { listVenues, venuesTotal } from "./venues";
 
-export interface DirectorySummary {
+export interface DirectoryCounts {
   players: number;
   clubs: number;
   teams: number;
   officials: number;
   /** Archived venues are not counted, and neither are archived courts below. */
   venues: number;
-  attention: {
-    /** Pairs of records that may be one person. */
-    duplicates: number;
-    /** Courts whose week is empty, which the scheduler has open all day. */
-    courtsWithoutHours: number;
-    /** Officials whose invite is open: sent, and neither accepted, taken back nor run out. */
-    invitesPending: number;
-  };
+}
+
+export interface DirectoryAttention {
+  /** Pairs of records that may be one person. */
+  duplicates: number;
+  /** Courts whose week is empty, which the scheduler has open all day. */
+  courtsWithoutHours: number;
+  /** Officials with no login whose invite is open: sent, and neither accepted, taken back nor run out. */
+  invitesPending: number;
+}
+
+export interface DirectorySummary extends DirectoryCounts {
+  /** Null for a viewer, whose menu has no use for it. */
+  attention: DirectoryAttention | null;
 }
 
 export interface DirectoryHit {
@@ -48,44 +55,32 @@ export interface DirectoryMatches {
 /** How many of each a search shows before it sends the reader to the list. */
 const HITS = 5;
 
-const ANYONE = { clubId: null, addedRecently: false } as const;
-const ANY_OFFICIAL = { role: null, notInvited: false, freeOn: null } as const;
+const ANYONE = { q: "", clubId: null, addedRecently: false } as const;
+const ANY_OFFICIAL = { q: "", role: null, invited: null, freeOn: null } as const;
 
-export async function directorySummary(auth: AuthCtx): Promise<DirectorySummary> {
-  // One row is the least a list reads; only its total is wanted.
-  const count = { q: "", page: 1, per: 1 };
-  const [players, { clubs, teams }, officials, venues, { pairs }, invitesPending] = await Promise.all([
-    listPersonsForConsole(auth, { ...count, ...ANYONE }),
+export async function directoryCounts(auth: AuthCtx): Promise<DirectoryCounts> {
+  const [players, { clubs, teams }, officials, venues] = await Promise.all([
+    personsTotal(auth, ANYONE),
     clubsAndTeamsTotals(auth),
-    listOfficialsPage(auth, { ...count, ...ANY_OFFICIAL }),
-    listVenues(auth),
-    waitingDuplicates(auth),
-    openInvites(auth),
+    officialsTotal(auth, ANY_OFFICIAL),
+    venuesTotal(auth),
   ]);
-  return {
-    players: players.total,
-    clubs,
-    teams,
-    officials: officials.total,
-    venues: venues.length,
-    attention: {
-      duplicates: pairs,
-      courtsWithoutHours: venues.flatMap((venue) => venue.courts).filter((court) => court.hours.length === 0).length,
-      invitesPending,
-    },
-  };
+  return { players, clubs, teams, officials, venues };
 }
 
-/** The officials the Officials list calls Invited: no login, and an open invite. The list has no filter for them, so they are counted here;
- *  the test holds this to the list's own rows. */
-async function openInvites(auth: AuthCtx): Promise<number> {
-  const [row] = await withTenant(auth.orgId, (tx) => tx<{ open: number }[]>`
-    select count(*)::int as open
-      from officials o join persons p on p.id = o.person_id
-     where o.org_id = ${auth.orgId} and p.user_id is null
-       and exists (select 1 from person_claims pc
-                    where pc.person_id = p.id and pc.claimed_at is null and pc.revoked_at is null and pc.expires_at > now())`);
-  return row!.open;
+export async function directoryAttention(auth: AuthCtx): Promise<DirectoryAttention> {
+  const [{ pairs }, venues, invitesPending] = await Promise.all([
+    waitingDuplicates(auth),
+    listVenues(auth),
+    officialsTotal(auth, { ...ANY_OFFICIAL, invited: "open" }),
+  ]);
+  return { duplicates: pairs, courtsWithoutHours: courtsWithoutHours(venues.flatMap((venue) => venue.courts)).length, invitesPending };
+}
+
+/** Both, for the menu. One after the other: each is several reads at once, and together they would want more connections than a server has. */
+export async function directorySummary(auth: AuthCtx): Promise<DirectorySummary> {
+  const counts = await directoryCounts(auth);
+  return { ...counts, attention: isEditorRole(auth.role) ? await directoryAttention(auth) : null };
 }
 
 /**
@@ -97,10 +92,10 @@ export async function searchDirectory(auth: AuthCtx, q: string): Promise<Directo
   if (words === "") return [];
   const first = { q: words, page: 1, per: HITS };
   const [players, clubs, teams, officials, venues] = await Promise.all([
-    listPersonsForConsole(auth, { ...first, ...ANYONE }),
+    listPersonsForConsole(auth, { ...ANYONE, ...first }),
     listClubsForConsole(auth, first),
     listTeamsForConsole(auth, { ...first, unattached: false }),
-    listOfficialsPage(auth, { ...first, ...ANY_OFFICIAL }),
+    listOfficialsPage(auth, { ...ANY_OFFICIAL, ...first }),
     listVenues(auth),
   ]);
   // The Venues list searches in the browser, by this same rule.

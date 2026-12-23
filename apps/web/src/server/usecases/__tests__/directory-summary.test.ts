@@ -14,7 +14,7 @@ import { LIST_PER_PAGE } from "@/lib/paged-list";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createClub } from "../clubs";
 import { listClubsForConsole, listTeamsForConsole } from "../clubs-teams-list";
-import { directorySummary, searchDirectory } from "../directory-summary";
+import { directoryAttention, directoryCounts, directorySummary, searchDirectory } from "../directory-summary";
 import { createOfficial, inviteOfficial } from "../officials";
 import { listOfficialsPage } from "../officials-console";
 import { createPerson, listPersonsForConsole } from "../persons";
@@ -37,7 +37,7 @@ const court = async (auth: AuthCtx, venueId: string, name: string, open = true) 
 };
 
 const players = (auth: AuthCtx, q = "") => listPersonsForConsole(auth, { ...PAGE, q, clubId: null, addedRecently: false });
-const officials = (auth: AuthCtx, q = "") => listOfficialsPage(auth, { ...PAGE, q, role: null, notInvited: false, freeOn: null });
+const officials = (auth: AuthCtx, q = "", invited: "open" | null = null) => listOfficialsPage(auth, { ...PAGE, q, role: null, invited, freeOn: null });
 
 /** What each of the five lists has. */
 async function listTotals(auth: AuthCtx) {
@@ -84,15 +84,15 @@ describe.skipIf(!HAS_DB)("directorySummary", () => {
     await official(theirs.auth, "Ivy");
     await court(theirs.auth, await venue(theirs.auth, "Elsewhere Hall"), "Court 1", false);
 
-    const seen = await directorySummary(auth);
-    expect(seen).toEqual({
-      players: 5, clubs: 2, teams: 3, officials: 4, venues: 1,
-      attention: { duplicates: 1, courtsWithoutHours: 2, invitesPending: 0 },
-    });
-    expect(seen).toMatchObject(await listTotals(auth));
+    const counts = { players: 5, clubs: 2, teams: 3, officials: 4, venues: 1 };
+    const attention = { duplicates: 1, courtsWithoutHours: 2, invitesPending: 0 };
+    expect([await directoryCounts(auth), await directoryAttention(auth)]).toEqual([counts, attention]);
+    expect(await listTotals(auth)).toEqual(counts);
+    expect(await directorySummary(auth)).toEqual({ ...counts, attention });
+    expect(await directorySummary({ ...auth, role: "viewer" }), "a viewer's menu has no use for what waits").toEqual({ ...counts, attention: null });
   });
 
-  it("an invite waits while the Officials list says Invited: not once it is accepted, taken back or has run out", async () => {
+  it("the invites that wait are the officials on the list it leads to: not once it is accepted, taken back or has run out", async () => {
     const { auth } = await seedOrg();
     const invite = async (name: string) =>
       (await inviteOfficial(auth, await official(auth, name), `${name}-${randomUUID().slice(0, 8)}@x.test`, "https://console.test")).claim.id;
@@ -105,12 +105,12 @@ describe.skipIf(!HAS_DB)("directorySummary", () => {
     const accepted = await invite("accepted");
     await sql`update persons set user_id = ${user.id} where id = (select person_id from person_claims where id = ${accepted})`;
     // Left open on purpose: having a login is what counts.
-    const summary = await directorySummary(auth);
-    expect(summary.attention.invitesPending).toBe(2);
-    const listed = (await officials(auth)).items;
-    expect(listed.filter((o) => !o.claimed && o.invite_pending).map((o) => o.display_name)).toEqual(["another", "open"]);
-    expect([summary.officials, listed.length]).toEqual([6, 6]);
-    expect(summary.players).toBe((await players(auth)).total);
+    expect((await directoryAttention(auth)).invitesPending).toBe(2);
+    const open = await officials(auth, "", "open");
+    expect([open.total, open.items.map((o) => o.display_name)]).toEqual([2, ["another", "open"]]);
+    const counts = await directoryCounts(auth);
+    expect([counts.officials, (await officials(auth)).total]).toEqual([6, 6]);
+    expect(counts.players).toBe((await players(auth)).total);
   });
 
   it("an organisation with nothing yet is noughts", async () => {

@@ -59,7 +59,7 @@ test("the landing page says what there is and what needs a look, and leads to wh
   ]);
 
   const ways: [action: string, to: RegExp][] = [
-    ["persons.dupes.review", /\/directory\/players\/duplicates$/], ["directory.home.courts.open", /\/directory\/venues$/], ["directory.home.invites.open", /\/directory\/officials$/],
+    ["persons.dupes.review", /\/directory\/players\/duplicates$/], ["directory.home.courts.open", /\/directory\/venues$/], ["directory.home.invites.open", /\/directory\/officials\?invited=open$/],
   ];
   for (const [action, to] of ways) {
     await attention(page).getByRole("link", { name: uiEn[action], exact: true }).click();
@@ -67,13 +67,30 @@ test("the landing page says what there is and what needs a look, and leads to wh
     await page.goBack();
     await expect(attention(page)).toBeVisible();
   }
+  // The invites it counts are the officials of the list it leads to, and the filter comes off there.
+  await attention(page).getByRole("link", { name: uiEn["directory.home.invites.open"], exact: true }).click();
+  await expect(page.getByTestId("list-count")).toHaveText("1 official");
+  await expect(page.getByTestId("official-row")).toContainText("Ben Cole");
+  const filter = page.getByTestId("officials-invite-open");
+  await waitForHydration(filter);
+  await filter.click();
+  await expect(page.getByTestId("list-count")).toHaveText("2 officials");
+  await expect(filter).toHaveCount(0);
+  await page.goto(home);
   await counts(page).getByRole("link").first().click();
   await expect(page.getByTestId("list-count")).toHaveText(`${players} players`);
 
   await withDb((sql) => sql`update org_members set role = 'viewer' where org_id = ${orgId}`);
   await page.goto(home);
   await expect(attention(page).getByRole("listitem")).toHaveCount(3);
-  await expect(attention(page).getByRole("link"), "a viewer is offered nothing to put right").toHaveCount(0);
+  await expect(attention(page).getByRole("link"), "a viewer is led to what they may open, not to setting hours").toHaveText(
+    [uiEn["persons.dupes.review"]!, uiEn["directory.home.invites.open"]!],
+  );
+  await waitForHydration(opener(page));
+  await opener(page).click();
+  await expect(menu(page).getByRole("menuitem"), "and is not told in the menu what is to check").toHaveText([
+    "Directory home", /^Players\s*\d+$/, /^Clubs & Teams\s*1 · 2$/, /^Officials\s*2$/, /^Venues\s*1$/,
+  ]);
 });
 
 test("one search finds a player, a club, a team, an official and a venue; each opens, and Back returns to the search and then to the counts", async ({ page }) => {
@@ -133,14 +150,14 @@ test("the menu in the bar: the keyboard opens it, goes round it and leaves it, a
   await page.keyboard.press("Enter");
   const items = menu(page).getByRole("menuitem");
   await expect(items).toHaveText([
-    "Directory home", /^Players\s*1 to check\s*\d+$/, /^Clubs & Teams\s*1 · 2$/, /^Officials\s*1 to check\s*2$/, /^Venues\s*1 to check\s*1$/,
+    "Directory home", /^Players\s*\d+$/, "1 to check", /^Clubs & Teams\s*1 · 2$/, /^Officials\s*2$/, "1 to check", /^Venues\s*1$/, "1 to check",
   ]);
   expect(asked).toHaveLength(1);
   await expect(items.first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(items.nth(1)).toBeFocused();
   await page.keyboard.press("End");
-  await expect(items.nth(4)).toBeFocused();
+  await expect(items.last()).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(items.first(), "round the end").toBeFocused();
   await page.keyboard.press("Escape");
@@ -154,6 +171,14 @@ test("the menu in the bar: the keyboard opens it, goes round it and leaves it, a
   await expect(items.first()).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`${home}$`));
+  await expect(menu(page)).toHaveCount(0);
+
+  // What is to check has a way of its own, beside the way to the whole section.
+  await waitForHydration(opener(page));
+  await opener(page).click();
+  await menu(page).getByTestId("directory-menu-officials-check").click();
+  await expect(page).toHaveURL(new RegExp(`${home}/officials\\?invited=open$`));
+  await expect(page.getByTestId("list-count")).toHaveText("1 official");
   await expect(menu(page)).toHaveCount(0);
 
   // Without the counts it is a menu all the same.
@@ -175,15 +200,20 @@ test("on a phone the menu lists the four sections in rows a thumb can hit, and w
   const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
   expect(await top("directory-attention")).toBeLessThan(await top("directory-counts"));
   await expectPressedToTheEdges(counts(page).getByRole("link"), "the four sections");
+  // The link is under the words: beside them there is no room for both in every language.
+  const under = await attention(page).getByRole("listitem").evaluateAll((lines) =>
+    lines.map((line) => line.querySelector("a")!.getBoundingClientRect().top >= line.querySelector("div")!.getBoundingClientRect().bottom),
+  );
+  expect(under).toEqual([true, true, true]);
 
   await opener(page).click();
   const items = menu(page).getByRole("menuitem");
-  await expect(items).toHaveCount(5);
-  await expect(menu(page).getByTestId("directory-menu-venues")).toHaveText(/1$/);
+  // The landing page, the four sections, and what is to check in three of them.
+  await expect(items).toHaveCount(8);
   await expectPressedToTheEdges(items, "the menu");
   const heights = [...(await items.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height)))];
   heights.push(...(await counts(page).getByRole("link").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))));
-  expect(heights).toHaveLength(9);
+  expect(heights).toHaveLength(12);
   for (const height of heights) expect(height).toBeGreaterThanOrEqual(44);
   await expectNoHorizontalScroll(page);
   await menu(page).getByTestId("directory-menu-clubs").click();

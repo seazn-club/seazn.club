@@ -259,6 +259,7 @@ export const DirectorySummary = z.object({
   officials: Count,
   /** Archived venues and courts are not counted here or below. */
   venues: Count,
+  /** Null for a viewer. */
   attention: z.object({
     /** Pairs of records that may be one person. */
     duplicates: Count,
@@ -266,6 +267,6 @@ export const DirectorySummary = z.object({
     courtsWithoutHours: Count,
     /** Officials whose invite is neither accepted, revoked nor expired. */
     invitesPending: Count,
-  }),
+  }).nullable(),
 });
 export type DirectorySummary = z.infer<typeof DirectorySummary>;

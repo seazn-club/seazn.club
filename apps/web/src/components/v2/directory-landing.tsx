@@ -1,16 +1,18 @@
 // The Directory's landing page: one search over everything in it, how much of each thing there is, and what waits for somebody. Drawn on
 // the server; only the search box runs in the browser.
+import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import Link from "@/components/ui/console-link";
 import { DirectorySearch } from "@/components/v2/directory-search";
 import { clubsHref } from "@/lib/clubs-list";
+import { WAITING } from "@/lib/directory-attention";
 import { plural, t } from "@/lib/i18n";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { officialsHref } from "@/lib/officials-list";
 import { listQueryString, type ListSearch } from "@/lib/paged-list";
 import { playersHref } from "@/lib/players-list";
 import { DIRECTORY_SECTIONS, routes } from "@/lib/routes";
-import type { DirectoryMatches, DirectorySummary } from "@/server/usecases/directory-summary";
+import type { DirectoryAttention, DirectoryCounts, DirectoryMatches } from "@/server/usecases/directory-summary";
 
 /** What is searched, one entry for each list a search can end in: what it is called, how many of it in words, the list of the words
  *  searched for, and the page of one thing in it. */
@@ -36,14 +38,14 @@ interface Shared {
   orgSlug: string;
 }
 
-/** `found` is null when nothing is searched for, and `summary` when something is. */
+/** `found` is null when nothing is searched for, and `counts` when something is. `children`: what waits for somebody. */
 export function DirectoryLanding({
   query,
   found,
-  summary,
-  canEdit,
+  counts,
+  children,
   ...shared
-}: Shared & { query: ListSearch; found: DirectoryMatches[] | null; summary: DirectorySummary | null; canEdit: boolean }) {
+}: Shared & { query: ListSearch; found: DirectoryMatches[] | null; counts: DirectoryCounts | null; children: ReactNode }) {
   const { ui, locale, orgSlug } = shared;
   const total = (found ?? []).reduce((n, group) => n + group.total, 0);
   return (
@@ -70,8 +72,8 @@ export function DirectoryLanding({
           ))}
         </div>
       )}
-      {summary && <Counts summary={summary} {...shared} />}
-      {summary && <Attention waiting={summary.attention} canEdit={canEdit} {...shared} />}
+      {counts && <Counts counts={counts} {...shared} />}
+      {children}
     </div>
   );
 }
@@ -108,7 +110,7 @@ function Group({ group: { section, items, total }, q, ui, locale, orgSlug }: Sha
 }
 
 /** The four sections: rows of one card on a phone, tiles from `md`. */
-function Counts({ summary, ui, locale, orgSlug }: Shared & { summary: DirectorySummary }) {
+function Counts({ counts, ui, locale, orgSlug }: Shared & { counts: DirectoryCounts }) {
   return (
     <ul
       data-testid="directory-counts"
@@ -127,11 +129,11 @@ function Counts({ summary, ui, locale, orgSlug }: Shared & { summary: DirectoryS
             <span className="flex flex-wrap items-baseline gap-x-3 max-md:justify-end">
               {section === "clubs" ? (
                 <>
-                  <Counted phrase="clubs.list.count.clubs" n={summary.clubs} ui={ui} locale={locale} />{" "}
-                  <Counted phrase="clubs.list.count.teams" n={summary.teams} ui={ui} locale={locale} />
+                  <Counted phrase="clubs.list.count.clubs" n={counts.clubs} ui={ui} locale={locale} />{" "}
+                  <Counted phrase="clubs.list.count.teams" n={counts.teams} ui={ui} locale={locale} />
                 </>
               ) : (
-                <span className={FIGURE}>{summary[section].toLocaleString(locale)}</span>
+                <span className={FIGURE}>{counts[section].toLocaleString(locale)}</span>
               )}
             </span>
             <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400 md:hidden" />
@@ -156,32 +158,39 @@ function Counted({ phrase, n, ui, locale }: { phrase: string; n: number; ui: Dic
   );
 }
 
-/** One line for each kind of thing that waits, and nothing at all when none does. Only an editor can put one right, so only an editor is
- *  offered the way to it. */
-function Attention({ waiting, canEdit, ui, locale, orgSlug }: Shared & { waiting: DirectorySummary["attention"]; canEdit: boolean }) {
-  const lines = [
-    { n: waiting.duplicates, title: "persons.dupes.notice", why: "directory.home.duplicates.why", action: "persons.dupes.review", href: routes.directoryDuplicates(orgSlug) },
-    { n: waiting.courtsWithoutHours, title: "directory.home.courts", why: "directory.home.courts.why", action: "directory.home.courts.open", href: routes.orgDirectory(orgSlug, "venues") },
-    { n: waiting.invitesPending, title: "directory.home.invites", why: "directory.home.invites.why", action: "directory.home.invites.open", href: routes.orgDirectory(orgSlug, "officials") },
-  ].filter((line) => line.n > 0);
-  if (lines.length === 0) return null;
+/** What each kind of thing that waits says, and what its link says. Setting hours is an editor's to do; the other two lead to a page that
+ *  everybody may read. */
+const LINES: Record<keyof DirectoryAttention, { title: string; why: string; action: string; editorOnly?: true }> = {
+  duplicates: { title: "persons.dupes.notice", why: "directory.home.duplicates.why", action: "persons.dupes.review" },
+  courtsWithoutHours: { title: "directory.home.courts", why: "directory.home.courts.why", action: "directory.home.courts.open", editorOnly: true },
+  invitesPending: { title: "directory.home.invites", why: "directory.home.invites.why", action: "directory.home.invites.open" },
+};
+
+/** One line for each kind of thing that waits, and nothing at all when none does. */
+export function DirectoryWaiting({ waiting, canEdit, ui, locale, orgSlug }: Shared & { waiting: DirectoryAttention; canEdit: boolean }) {
+  const kinds = (Object.keys(LINES) as (keyof DirectoryAttention)[]).filter((kind) => waiting[kind] > 0);
+  if (kinds.length === 0) return null;
   return (
     <section data-testid="directory-attention" aria-labelledby="directory-attention" className="rounded-2xl border border-amber-200 bg-amber-50 text-sm text-amber-900">
       <h2 id="directory-attention" className="px-4 pb-1 pt-3 text-base font-semibold">{t(ui, "directory.home.attention")}</h2>
       <ul className="divide-y divide-amber-200">
-        {lines.map(({ n, title, why, action, href }) => (
-          <li key={title} className="flex items-center justify-between gap-3 px-4 py-3">
-            <div className="min-w-0">
-              <p className="font-semibold">{plural(ui, title, n, locale, { count: n.toLocaleString(locale) })}</p>{" "}
-              <p>{t(ui, why)}</p>
-            </div>
-            {canEdit && (
-              <Link href={href} className="btn btn-ghost min-h-11 shrink-0">
-                {t(ui, action)}
-              </Link>
-            )}
-          </li>
-        ))}
+        {kinds.map((kind) => {
+          const { title, why, action, editorOnly } = LINES[kind];
+          return (
+            // On a phone the link has a line of its own: beside a long one, as in Dutch, the words have no room.
+            <li key={kind} className="flex items-center justify-between gap-3 px-4 py-3 max-sm:flex-col max-sm:items-start">
+              <div className="min-w-0">
+                <p className="font-semibold">{plural(ui, title, waiting[kind], locale, { count: waiting[kind].toLocaleString(locale) })}</p>{" "}
+                <p>{t(ui, why)}</p>
+              </div>
+              {(canEdit || !editorOnly) && (
+                <Link href={WAITING[kind].href(orgSlug)} className="btn btn-ghost min-h-11 shrink-0">
+                  {t(ui, action)}
+                </Link>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

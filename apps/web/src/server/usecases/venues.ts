@@ -336,6 +336,13 @@ export async function listVenues(
   });
 }
 
+/** How many venues `listVenues` has when it is not asked for the archived ones. */
+export async function venuesTotal(auth: AuthCtx): Promise<number> {
+  const [row] = await withTenant(auth.orgId, (tx) => tx<{ total: number }[]>`
+    select count(*)::int as total from venues where archived_at is null`);
+  return row!.total;
+}
+
 /** One venue with its courts and their calendars: `listVenues`' shape for a venue's own page. Archived or not, both the
  *  venue and its courts are included, because that page is where they are restored: read `archived_at`. */
 export async function getVenue(auth: AuthCtx, venueId: string): Promise<VenueWithCourts> {

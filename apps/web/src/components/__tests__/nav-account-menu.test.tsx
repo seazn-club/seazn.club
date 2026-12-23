@@ -89,7 +89,7 @@ beforeEach(() => {
 });
 
 describe("Nav -> DirectoryMenu: what the bar hands the menu", () => {
-  it("the organisation the chrome shows, whether the reader can edit in it, and each language's own words", async () => {
+  it("the organisation the chrome shows, and each language's own words", async () => {
     const handed = async (orgSlug: string) => {
       await render(orgSlug);
       return m.directory.at(-1);
@@ -99,8 +99,8 @@ describe("Nav -> DirectoryMenu: what the bar hands the menu", () => {
       const words = { name: CONSOLE[locale]!["nav.directory"], home: CONSOLE[locale]!["nav.directory.home"], toCheck: CONSOLE[locale]!["nav.directory.toCheck"] };
       const [players, clubs, officials, venues] = ["players", "clubs", "officials", "venues"].map((section) => UI[locale]![`directory.tab.${section}`]);
       const labels = { ...words, sections: { players, clubs, officials, venues } };
-      expect(await handed("riverside"), locale).toMatchObject({ org: { id: "o-1", slug: "riverside" }, canEdit: true, locale, labels });
-      expect(await handed("kettering"), locale).toMatchObject({ org: { id: "o-2", slug: "kettering" }, canEdit: false, locale, labels });
+      expect(await handed("riverside"), locale).toMatchObject({ org: { id: "o-1", slug: "riverside" }, locale, labels });
+      expect(await handed("kettering"), locale).toMatchObject({ org: { id: "o-2", slug: "kettering" }, locale, labels });
     }
     expect(m.directory).toHaveLength(2 * LOCALES.length);
     expect(CONSOLE.en!["nav.directory.toCheck"]).toContain("{count}");

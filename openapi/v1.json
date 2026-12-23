@@ -22566,7 +22566,7 @@
     },
     "/api/v1/orgs/{id}/directory/summary": {
       "get": {
-        "summary": "What the Directory holds: players, clubs, teams, officials and venues, with the possible duplicates, the courts without hours and the invites still open (session only)",
+        "summary": "What the Directory holds: players, clubs, teams, officials and venues, and for an editor the possible duplicates, the courts without hours and the invites still open; `attention` is null for a viewer (session only)",
         "tags": [
           "persons"
         ],
@@ -22627,30 +22627,37 @@
                           "maximum": 9007199254740991
                         },
                         "attention": {
-                          "type": "object",
-                          "properties": {
-                            "duplicates": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "duplicates": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "courtsWithoutHours": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "invitesPending": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "duplicates",
+                                "courtsWithoutHours",
+                                "invitesPending"
+                              ],
+                              "additionalProperties": false
                             },
-                            "courtsWithoutHours": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "invitesPending": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
+                            {
+                              "type": "null"
                             }
-                          },
-                          "required": [
-                            "duplicates",
-                            "courtsWithoutHours",
-                            "invitesPending"
-                          ],
-                          "additionalProperties": false
+                          ]
                         }
                       },
                       "required": [

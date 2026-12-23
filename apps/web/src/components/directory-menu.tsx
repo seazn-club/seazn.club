@@ -8,10 +8,11 @@ import { Users } from "lucide-react";
 import Link from "@/components/ui/console-link";
 import { GANTRY_GRIP, GANTRY_ITEM, GANTRY_PANEL, GANTRY_SCRIM, gantryPanelStyle, useGantryMenu } from "@/components/use-gantry-menu";
 import { apiV1 } from "@/lib/client-v1";
+import { WAITING } from "@/lib/directory-attention";
 import type { Locale } from "@/lib/i18n-constants";
 import { interpolate } from "@/lib/i18n-runtime";
 import { DIRECTORY_SECTIONS, routes, type DirectorySection } from "@/lib/routes";
-import type { DirectorySummary } from "@/server/usecases/directory-summary";
+import type { DirectoryAttention, DirectoryCounts, DirectorySummary } from "@/server/usecases/directory-summary";
 
 /** Localized copy, resolved by the server parent (Nav), as for its other menus. */
 export interface DirectoryMenuLabels {
@@ -24,25 +25,18 @@ export interface DirectoryMenuLabels {
   sections: Record<DirectorySection, string>;
 }
 
-/** What each section holds, and how much of it waits for an editor. */
-const SHOWN: Record<DirectorySection, (summary: DirectorySummary) => { counts: number[]; toCheck: number }> = {
-  players: ({ players, attention }) => ({ counts: [players], toCheck: attention.duplicates }),
-  // In the order its name says them.
-  clubs: ({ clubs, teams }) => ({ counts: [clubs, teams], toCheck: 0 }),
-  officials: ({ officials, attention }) => ({ counts: [officials], toCheck: attention.invitesPending }),
-  venues: ({ venues, attention }) => ({ counts: [venues], toCheck: attention.courtsWithoutHours }),
-};
+/** What each section holds, in the order its name says it. */
+const HELD: Record<DirectorySection, (keyof DirectoryCounts)[]> = { players: ["players"], clubs: ["clubs", "teams"], officials: ["officials"], venues: ["venues"] };
+const KINDS = Object.keys(WAITING) as (keyof DirectoryAttention)[];
 
 export function DirectoryMenu({
   org,
-  canEdit,
   locale,
   labels,
   className,
   labelClassName,
 }: {
   org: { id: string; slug: string };
-  canEdit: boolean;
   locale: Locale;
   labels: DirectoryMenuLabels;
   /** The look of the bar's links, which this button sits among. */
@@ -96,22 +90,36 @@ export function DirectoryMenu({
               </div>
               <div role="group" className="border-t border-cream/10 p-1.5">
                 {DIRECTORY_SECTIONS.map((section) => {
-                  const shown = summary && SHOWN[section](summary);
+                  // Only an editor's answer says what waits.
+                  const waits = KINDS.find((kind) => WAITING[kind].section === section && (summary?.attention?.[kind] ?? 0) > 0);
+                  const toCheck = waits && interpolate(labels.toCheck, { count: summary!.attention![waits].toLocaleString(locale) });
                   return (
-                    <Link
-                      key={section}
-                      href={routes.orgDirectory(org.slug, section)}
-                      role="menuitem"
-                      data-testid={`directory-menu-${section}`}
-                      onClick={() => close()}
-                      className={GANTRY_ITEM}
-                    >
-                      <span className="min-w-0 flex-1">{labels.sections[section]}</span>{" "}
-                      {canEdit && shown && shown.toCheck > 0 && (
-                        <span className="shrink-0 text-xs text-lime-300">{interpolate(labels.toCheck, { count: shown.toCheck.toLocaleString(locale) })}</span>
-                      )}{" "}
-                      {shown && <span className="shrink-0 tabular-nums text-cream/70">{shown.counts.map((n) => n.toLocaleString(locale)).join(" · ")}</span>}
-                    </Link>
+                    <div key={section} className="flex">
+                      <Link
+                        href={routes.orgDirectory(org.slug, section)}
+                        role="menuitem"
+                        data-testid={`directory-menu-${section}`}
+                        onClick={() => close()}
+                        className={GANTRY_ITEM}
+                      >
+                        <span className="min-w-0">{labels.sections[section]}</span>{" "}
+                        {summary && (
+                          <span className="shrink-0 tabular-nums text-cream/70">{HELD[section].map((held) => summary[held].toLocaleString(locale)).join(" · ")}</span>
+                        )}
+                      </Link>
+                      {waits && (
+                        <Link
+                          href={WAITING[waits].href(org.slug)}
+                          role="menuitem"
+                          data-testid={`directory-menu-${section}-check`}
+                          aria-label={`${labels.sections[section]}: ${toCheck}`}
+                          onClick={() => close()}
+                          className="flex min-h-12 shrink-0 items-center rounded-lg px-2.5 text-xs text-lime-300 underline underline-offset-4 transition-colors hover:bg-cream/10 md:min-h-10"
+                        >
+                          {toCheck}
+                        </Link>
+                      )}
+                    </div>
                   );
                 })}
               </div>

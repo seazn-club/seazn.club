@@ -32,7 +32,7 @@ async function summary(orgId: string): Promise<{ status: number; data: unknown }
 }
 
 describe.skipIf(!HAS_DB)("/orgs/:id/directory/summary", () => {
-  it("answers a member, a viewer too, for the organisation in the address and in the documented shape", async () => {
+  it("answers a member, a viewer too but without what waits for an editor, for the organisation in the address and in the documented shape", async () => {
     const [mine, other] = [await seedOrg(), await seedOrg()];
     const viewer = await makeUser("viewer");
     for (const { auth } of [mine, other]) {
@@ -40,15 +40,17 @@ describe.skipIf(!HAS_DB)("/orgs/:id/directory/summary", () => {
       await createPerson(auth, { full_name: "Sam Reed", consent: {} });
     }
     await createClub(mine.auth, { name: "Riverside" });
-    signedIn.userId = viewer.id;
     // The organisation opened last is the other one.
     signedIn.cookieOrg = other.auth.orgId;
-    const { status, data } = await summary(mine.auth.orgId);
-    expect(status).toBe(200);
-    expect(data).toEqual({
-      players: 1, clubs: 1, teams: 0, officials: 0, venues: 0, attention: { duplicates: 0, courtsWithoutHours: 0, invitesPending: 0 },
-    });
-    expect(DirectorySummary.strict().parse(data)).toEqual(data);
+    const counts = { players: 1, clubs: 1, teams: 0, officials: 0, venues: 0 };
+    const asked: [who: string, attention: unknown][] = [[viewer.id, null], [mine.auth.userId!, { duplicates: 0, courtsWithoutHours: 0, invitesPending: 0 }]];
+    for (const [userId, attention] of asked) {
+      signedIn.userId = userId;
+      const { status, data } = await summary(mine.auth.orgId);
+      expect([status, data]).toEqual([200, { ...counts, attention }]);
+      expect(DirectorySummary.strict().parse(data)).toEqual(data);
+    }
+    expect(asked).toHaveLength(2);
   });
 
   it("refuses someone who is not a member, and an address that is no organisation", async () => {

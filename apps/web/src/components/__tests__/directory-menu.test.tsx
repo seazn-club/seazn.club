@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => h.pathname }));
 import { DirectoryMenu } from "../directory-menu";
 
 const SUMMARY = {
-  players: 1240, clubs: 38, teams: 121, officials: 46, venues: 2, attention: { duplicates: 3, courtsWithoutHours: 1, invitesPending: 0 },
+  players: 1240, clubs: 38, teams: 121, officials: 46, venues: 2, attention: { duplicates: 3, courtsWithoutHours: 0, invitesPending: 2 },
 };
 const LABELS = {
   name: "Directory",
@@ -43,10 +43,10 @@ function expand(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
 const listeners = new Map<string, (e: unknown) => void>();
 const flush = () => new Promise((done) => setTimeout(done, 0));
 
-function mount(over: { canEdit?: boolean; locale?: "en" | "nl" } = {}) {
+function mount(over: { locale?: "en" | "nl" } = {}) {
   const island = renderIsland(
     DirectoryMenu,
-    { org: { id: "org-1", slug: "riverside" }, canEdit: true, locale: "en", labels: LABELS, className: "link-look", labelClassName: "label-look", ...over },
+    { org: { id: "org-1", slug: "riverside" }, locale: "en", labels: LABELS, className: "link-look", labelClassName: "label-look", ...over },
     (node) => expand(node),
   );
   const byId = (id: string) => island.tree().find((el) => propsOf(el)["data-testid"] === id);
@@ -83,7 +83,7 @@ describe("DirectoryMenu", () => {
     expect(h.api).not.toHaveBeenCalled();
   });
 
-  it("open: the landing page, then the four sections, each with what it holds and how much of it to check", async () => {
+  it("open: the landing page, then the four sections with what each holds, and beside it the way to what is to check there", async () => {
     const menu = mount();
     menu.press();
     expect(propsOf(menu.trigger())["aria-expanded"]).toBe(true);
@@ -95,11 +95,14 @@ describe("DirectoryMenu", () => {
     expect(h.api.mock.calls).toEqual([[SUMMARY_URL]]);
     expect(menu.items()).toEqual([
       ["Directory home", BASE],
-      ["Players 3 to check 1,240", `${BASE}/players`],
+      ["Players 1,240", `${BASE}/players`],
+      ["3 to check", `${BASE}/players/duplicates`],
       ["Clubs & Teams 38 · 121", `${BASE}/clubs`],
       ["Officials 46", `${BASE}/officials`],
-      ["Venues 1 to check 2", `${BASE}/venues`],
+      ["2 to check", `${BASE}/officials?invited=open`],
+      ["Venues 2", `${BASE}/venues`],
     ]);
+    expect(propsOf(menu.byId("directory-menu-officials-check")!)["aria-label"], "read out by itself").toBe("Officials: 2 to check");
   });
 
   it("opened again it asks again, and closing asks for nothing", async () => {
@@ -123,8 +126,9 @@ describe("DirectoryMenu", () => {
     expect(menu.items().map(([name]) => name)).toEqual(["Directory home", "Players", "Clubs & Teams", "Officials", "Venues"]);
   });
 
-  it("a viewer sees how much there is, not what an editor has to check; numbers are written the reader's way", async () => {
-    const menu = mount({ canEdit: false, locale: "nl" });
+  it("a viewer, who is not told what waits, sees how much there is; numbers are written the reader's way", async () => {
+    h.api.mockResolvedValue({ ...SUMMARY, attention: null });
+    const menu = mount({ locale: "nl" });
     menu.press();
     await flush();
     expect(menu.items().map(([name]) => name)).toEqual(["Directory home", "Players 1.240", "Clubs & Teams 38 · 121", "Officials 46", "Venues 2"]);

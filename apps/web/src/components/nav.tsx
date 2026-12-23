@@ -239,7 +239,6 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
                 <DirectoryMenu
                   key={activeOrg.id}
                   org={{ id: activeOrg.id, slug: activeOrg.slug }}
-                  canEdit={(EDITOR_ROLES as readonly string[]).includes(activeOrg.role)}
                   locale={locale}
                   labels={{
                     name: t(dict, "nav.directory"),

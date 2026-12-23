@@ -1,7 +1,7 @@
 // The Directory's list of venues: what each row says, and which rows a search keeps. Pure and client-safe.
 import type { CourtHoursRange, CourtWithCalendar, VenueWithCourts } from "@/server/usecases/venues";
 import { venueDates, weekEnd } from "@/lib/venue-dates";
-import { sharedWeek } from "@/lib/venue-hours";
+import { courtsWithoutHours, sharedWeek } from "@/lib/venue-hours";
 import { openOn, openTogether, type OpenRange } from "@/lib/venue-opening";
 
 /** A court and a venue as the screens hold them. */
@@ -39,7 +39,7 @@ export function venueListRows(venues: readonly Venue[], today: string, tz: strin
       openToday: openTogether(active.map((c) => openOn(c, today, tz))),
       hours: week.hours,
       ownHours: week.exceptions.length,
-      noHours: active.filter((c) => c.hours.length === 0).map((c) => c.name),
+      noHours: courtsWithoutHours(active).map((c) => c.name),
       closuresThisWeek: venueDates(active).filter((d) => d.closed && d.to >= today && d.from <= weekEnd(today)).length,
     };
   });

@@ -1,13 +1,15 @@
 // The Directory's own page: what each section holds, what needs somebody, and one search over all of them. The page, the landing and the
-// search box are the real ones; only the gate and the two reads are stood in for (their numbers: directory-summary.test.ts).
+// search box are the real ones; only the gate and the reads are stood in for (their numbers: directory-summary.test.ts).
 //
 // prerender, not renderToStaticMarkup: the page is an async server component. Sport: not applicable.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToReadableStream } from "react-dom/server";
 import { prerender } from "react-dom/static";
 
-const m = vi.hoisted(() => ({ requireOrgPage: vi.fn(), summary: vi.fn(), search: vi.fn(), locale: "en" }));
+const m = vi.hoisted(() => ({ requireOrgPage: vi.fn(), counts: vi.fn(), attention: vi.fn(), search: vi.fn(), logged: vi.fn(), locale: "en" }));
 vi.mock("@/server/page-auth", () => ({ requireOrgPage: m.requireOrgPage }));
-vi.mock("@/server/usecases/directory-summary", () => ({ directorySummary: m.summary, searchDirectory: m.search }));
+vi.mock("@/server/usecases/directory-summary", () => ({ directoryCounts: m.counts, directoryAttention: m.attention, searchDirectory: m.search }));
+vi.mock("@/server/logger", () => ({ log: { error: m.logged } }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => m.locale }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/o/riverside/directory",
@@ -22,7 +24,7 @@ import DirectoryPage from "../page";
 const BASE = "/o/riverside/directory";
 const AUTH = { orgId: "org-1" };
 const NOTHING_WAITS = { duplicates: 0, courtsWithoutHours: 0, invitesPending: 0 };
-const COUNTS = { players: 1240, clubs: 38, teams: 1, officials: 46, venues: 2, attention: NOTHING_WAITS };
+const COUNTS = { players: 1240, clubs: 38, teams: 1, officials: 46, venues: 2 };
 
 async function open(query: Record<string, string | string[] | undefined> = {}): Promise<string> {
   const page = await DirectoryPage({ params: Promise.resolve({ orgSlug: "riverside" }), searchParams: Promise.resolve(query) });
@@ -37,7 +39,9 @@ const part = (html: string, id: string) => html.match(new RegExp(`<(section|ul|p
 beforeEach(() => {
   m.locale = "en";
   m.requireOrgPage.mockReset().mockResolvedValue({ auth: AUTH, org: { id: "org-1", name: "Riverside CC", slug: "riverside" }, canEdit: true });
-  m.summary.mockReset().mockResolvedValue(COUNTS);
+  m.counts.mockReset().mockResolvedValue(COUNTS);
+  m.attention.mockReset().mockResolvedValue(NOTHING_WAITS);
+  m.logged.mockReset();
   m.search.mockReset().mockResolvedValue([]);
 });
 
@@ -51,7 +55,7 @@ describe("the Directory's landing page", () => {
       ["Officials 46", `${BASE}/officials`],
       ["Venues 2", `${BASE}/venues`],
     ]);
-    expect(m.summary).toHaveBeenCalledWith(AUTH);
+    expect([m.counts.mock.calls, m.attention.mock.calls]).toEqual([[[AUTH]], [[AUTH]]]);
     expect(m.search).not.toHaveBeenCalled();
     expect(part(html, "directory-attention"), "nothing waits").toBeUndefined();
   });
@@ -61,32 +65,58 @@ describe("the Directory's landing page", () => {
       const card = part(html, "directory-attention")!;
       return [[...card.matchAll(/<li[\s\S]*?<\/li>/g)].map(([li]) => words(li.replace(/<a [\s\S]*?<\/a>/g, ""))), links(card)];
     };
-    m.summary.mockResolvedValue({ ...COUNTS, attention: { duplicates: 1234, courtsWithoutHours: 1, invitesPending: 2 } });
+    m.attention.mockResolvedValue({ duplicates: 1234, courtsWithoutHours: 1, invitesPending: 2 });
     expect(line(await open())).toEqual([
       [
         "1,234 possible duplicates Records that may be the same person.",
         "1 court has no hours set A court with no hours counts as open all day.",
         "2 officials have not accepted their invite They see their matches in their own account once they accept.",
       ],
-      [["Review", `${BASE}/players/duplicates`], ["Set hours", `${BASE}/venues`], ["See officials", `${BASE}/officials`]],
+      [["Review", `${BASE}/players/duplicates`], ["Set hours", `${BASE}/venues`], ["See officials", `${BASE}/officials?invited=open`]],
     ]);
-    m.summary.mockResolvedValue({ ...COUNTS, attention: { ...NOTHING_WAITS, invitesPending: 1 } });
+    m.attention.mockResolvedValue({ ...NOTHING_WAITS, invitesPending: 1 });
     expect(line(await open())).toEqual([
       ["1 official has not accepted their invite They see their matches in their own account once they accept."],
-      [["See officials", `${BASE}/officials`]],
+      [["See officials", `${BASE}/officials?invited=open`]],
     ]);
   });
 
-  it("a viewer reads the same lines and is offered none of the actions", async () => {
-    m.summary.mockResolvedValue({ ...COUNTS, attention: { duplicates: 3, courtsWithoutHours: 1, invitesPending: 2 } });
+  it("a viewer reads the same lines and is led to what they may open, and not to what only an editor can do", async () => {
+    m.attention.mockResolvedValue({ duplicates: 3, courtsWithoutHours: 1, invitesPending: 2 });
     const imports = (html: string) => links(html).filter(([, href]) => href === "/import");
     expect(imports(await open())).toEqual([["Import", "/import"]]);
     m.requireOrgPage.mockResolvedValue({ auth: AUTH, org: { id: "org-1", name: "Riverside CC", slug: "riverside" }, canEdit: false });
     const html = await open();
-    expect(words(part(html, "directory-attention"))).toContain("3 possible duplicates");
-    expect(links(part(html, "directory-attention")!)).toEqual([]);
+    expect(words(part(html, "directory-attention"))).toMatch(/3 possible duplicates.*1 court has no hours set.*2 officials have not accepted/);
+    expect(links(part(html, "directory-attention")!)).toEqual([["Review", `${BASE}/players/duplicates`], ["See officials", `${BASE}/officials?invited=open`]]);
     expect(imports(html)).toEqual([]);
     expect(links(part(html, "directory-counts")!)).toHaveLength(4);
+  });
+
+  it("the four sections do not wait for what needs somebody, and stand without it when it cannot be read", async () => {
+    let arrive: (waiting: typeof NOTHING_WAITS) => void = () => {};
+    m.attention.mockReturnValue(new Promise((done) => (arrive = done)));
+    const page = await DirectoryPage({ params: Promise.resolve({ orgSlug: "riverside" }), searchParams: Promise.resolve({}) });
+    const reader = (await renderToReadableStream(page)).pipeThrough(new TextDecoderStream()).getReader();
+    let html = "";
+    const readOn = async () => {
+      const { done, value = "" } = await reader.read();
+      html += value;
+      return !done;
+    };
+    while (!part(html, "directory-counts")) expect(await readOn(), "the four sections came").toBe(true);
+    expect(links(part(html, "directory-counts")!)).toHaveLength(4);
+    expect(html).not.toContain("possible duplicate");
+    arrive({ ...NOTHING_WAITS, duplicates: 1 });
+    while (await readOn());
+    expect(html).toContain("1 possible duplicate");
+
+    const err = new Error("timed out");
+    m.attention.mockRejectedValue(err);
+    html = await open();
+    expect(links(part(html, "directory-counts")!)).toHaveLength(4);
+    expect(part(html, "directory-attention")).toBeUndefined();
+    expect(m.logged.mock.calls).toEqual([[{ err, orgId: "org-1" }, expect.stringContaining("Directory")]]);
   });
 
   it("a search shows what was found by section, each thing's own page and the list of the same words", async () => {
@@ -99,7 +129,7 @@ describe("the Directory's landing page", () => {
     ]);
     const html = await open({ q: " harbour & co " });
     expect(m.search).toHaveBeenCalledWith(AUTH, "harbour & co");
-    expect(m.summary, "the counts are not asked for").not.toHaveBeenCalled();
+    expect([m.counts.mock.calls, m.attention.mock.calls], "neither the counts nor what waits is asked for").toEqual([[], []]);
     expect(html).toMatch(/<input[^>]*type="search"[^>]*value="harbour & co"/);
     expect(words(part(html, "directory-found"))).toBe('1,211 results for "harbour & co"');
     const q = "q=harbour+%26+co";
@@ -138,7 +168,7 @@ describe("the Directory's landing page", () => {
 
   it("speaks the reader's language", async () => {
     m.locale = "fr";
-    m.summary.mockResolvedValue({ ...COUNTS, attention: { ...NOTHING_WAITS, courtsWithoutHours: 2 } });
+    m.attention.mockResolvedValue({ ...NOTHING_WAITS, courtsWithoutHours: 2 });
     const html = await open();
     expect(links(part(html, "directory-counts")!)[1]![0]).toMatch(/^Clubs et équipes 38 clubs 1 équipe$/);
     expect(words(part(html, "directory-attention"))).toContain("2 terrains sans horaires");

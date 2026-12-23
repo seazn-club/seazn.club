@@ -66,10 +66,14 @@ export function sharedWeek(courts: Parameters<typeof weeksOf>[0]): SharedWeek {
   };
 }
 
+/** The active courts with none set, which the scheduler has open all day. */
+export const courtsWithoutHours = <C extends { archived_at?: string | null; hours: readonly unknown[] }>(courts: readonly C[]): C[] =>
+  courts.filter((c) => !c.archived_at && c.hours.length === 0);
+
 /** A venue's active courts by weekly hours: the shared week, the other weeks, then the courts with none set. */
 export function hourGroups(courts: Parameters<typeof weeksOf>[0]): HourGroup[] {
   const inOrder = (ids: readonly string[]) => courts.filter((c) => ids.includes(c.id)).map((c) => c.id);
-  const none = courts.filter((c) => !c.archived_at && c.hours.length === 0).map((c) => c.id);
+  const none = courtsWithoutHours(courts).map((c) => c.id);
   return [
     ...weeksOf(courts).map((w) => ({ hours: w.hours, courtIds: inOrder(w.courtIds) })),
     ...(none.length > 0 ? [{ hours: [], courtIds: none }] : []),
