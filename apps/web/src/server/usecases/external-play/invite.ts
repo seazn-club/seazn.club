@@ -149,7 +149,7 @@ export type SeatOutcome = "invited" | "retrying" | "failed";
  *
  * Rows: `chess_invite`, ref `fixture_seat` / `<fixtureId>:<colour>`, expiring at the BOARD's own check-in deadline (after which
  * the invite is worthless), `meta` = the board, the colour and `stampedAt` - the stamp this row is the invite for, which is how
- * the hook finds every row of a stamp. Two members whose addresses are the same mailbox (differing in case, say) get one row: the
+ * the hook finds every row of a stamp - and `pressedAt` when a press of the round wrote it. Two members whose addresses are the same mailbox (differing in case, say) get one row: the
  * outbox replaces a row by recipient case-insensitively, so a second one would only supersede the first.
  */
 export async function queueFixtureInvite(
@@ -172,6 +172,9 @@ export async function queueFixtureInvite(
     /** The stamp these rows are the invite for: this call's own when it claimed the seat, the one already on the seat when a
      *  resend re-mails an invited one. */
     stampedAt: Date;
+    /** The round press these rows belong to (`openRound`'s own instant): what the organiser's progress counts them by (invite-progress.ts).
+     *  Left out by a resend and by the check-in extension's re-render, which are no press of the round's. */
+    pressedAt?: Date;
     /** Write rows ONLY for these mailboxes (`mailboxOf`), not for every recipient of the seat: the check-in extension re-renders
      *  the invites still waiting to go out and must not queue (and so must not replace) a recipient whose mail has gone out. Left
      *  out, the whole seat is queued, as the open and the resend do. */
@@ -232,7 +235,12 @@ export async function queueFixtureInvite(
         // An invite starts a clock against the player: the marketing suppression list must not swallow it.
         transactional: true,
         expiresAt: deadline,
-        meta: { fixtureId: f.fixtureId, colour: seat.colour, stampedAt: a.stampedAt.toISOString() },
+        meta: {
+          fixtureId: f.fixtureId,
+          colour: seat.colour,
+          stampedAt: a.stampedAt.toISOString(),
+          ...(a.pressedAt === undefined ? {} : { pressedAt: a.pressedAt.toISOString() }),
+        },
       }),
     );
   }

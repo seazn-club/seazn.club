@@ -518,8 +518,10 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   // Online chess (T19, D12): opening a round emails real people and starts a
   // clock against them, and its stamp names the USER who opened it
   // (stage_round_opens.opened_by NOT NULL) — a key has no user to name. The
-  // resend is the same invite to the same people.
+  // resend is the same invite to the same people. The read of how far an open's invites have got names players and what became of their
+  // emails, for the organiser who pressed.
   "POST /stages/:id/open-round",
+  "GET /stages/:id/open-round",
   "POST /fixtures/:id/external-play/resend",
   // Online Chess credits (Task 5): the package's quote and its payment spend or return the org's Seazn credits, and the
   // payment names the USER who paid (division_online_packages.paid_by) — money, console-only, a key has no user to name.

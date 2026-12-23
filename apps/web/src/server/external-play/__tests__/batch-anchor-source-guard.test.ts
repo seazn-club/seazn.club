@@ -25,7 +25,8 @@
 //      batch readers (the arbiter's board list; the extend door's answer), and every reader is owed an `[extend-reader:<id>]` test.
 // And the table of READERS (the spec names 15; the scan found a 16th - openRound's re-invite skip; the build's review found a 17th - the
 // QR self check-in, which hands the stamp the board's window; the arbiter column's "who is here" is an 18th - the loader's `seats`
-// pass asks `checkInCounts` with the board's own anchor) is closed over the tests: each
+// pass asks `checkInCounts` with the board's own anchor; the organiser's invite progress is a 19th - each group's opening and deadline, and
+// who of its players is here) is closed over the tests: each
 // reader id appears in exactly one test title as `[reader:<id>]`, and no title carries an id that is not in the table.
 //
 // Anti-vacuity: every sweep reports what it scanned and zero is a failure; the scanner is tested on a fixture that must pass
@@ -64,6 +65,7 @@ const READERS = [
   "reinvite",
   "qr-checkin",
   "arbiter-here",
+  "invite-progress",
 ] as const;
 
 /** The readers the check-in extension adds (spec §3.2.2): the arbiter's board list, which says whether a press is offered and what
@@ -108,6 +110,9 @@ const SITES: readonly { file: string; fn: Consumer; times: number; readers: read
   // `closed` and a batch's `closesAt` are the LATEST deadline among the boards (an extended board outlasts its batch-mates), so they
   // ask `windowFor`, not `roomPhase`, board by board; `roomPhase` is left to the owed-seat count.
   { file: "server/usecases/external-play/open-round-view.ts", fn: "roomPhase", times: 1, readers: ["open-round-view"] },
+  // The progress of a round's invites: each board's window (its group's opening and latest deadline) and who has checked in inside it.
+  { file: "server/usecases/external-play/invite-progress.ts", fn: "windowFor", times: 1, readers: ["invite-progress"] },
+  { file: "server/usecases/external-play/invite-progress.ts", fn: "checkInCounts", times: 1, readers: ["invite-progress"] },
   { file: "server/usecases/external-play/open-round-view.ts", fn: "windowFor", times: 3, readers: ["open-round-view"] },
   // The check-in extension's two new readers (spec §3.2.2): the arbiter's board list (its deadline and whether a press is offered),
   // and the extend door's answer (the new deadline, from the same function the readers above judge by).
@@ -348,7 +353,7 @@ describe("the reader table is closed over the tests", () => {
     const all = titles("reader");
     const seen = new Map<string, number>();
     for (const t of all) for (const m of t.text.matchAll(/\[reader:([a-z-]+)\]/g)) seen.set(m[1]!, (seen.get(m[1]!) ?? 0) + 1);
-    expect(READERS.length, "readers in the table (the spec's 15, openRound's re-invite, the QR self check-in and the arbiter's seats)").toBe(18);
+    expect(READERS.length, "readers in the table (the spec's 15, openRound's re-invite, the QR self check-in, the arbiter's seats and the invite progress)").toBe(19);
     expect([...seen.keys()].sort(), "ids in titles = ids in the table").toEqual([...READERS].sort());
     for (const id of READERS) expect(seen.get(id), `[reader:${id}] in test titles`).toBe(1);
     expect(all.length, "titled tests found").toBeGreaterThanOrEqual(READERS.length - 6);
@@ -367,7 +372,7 @@ describe("the reader table is closed over the tests", () => {
     const all = titles("extend-reader");
     const seen = new Map<string, number>();
     for (const t of all) for (const m of t.text.matchAll(/\[extend-reader:([a-z-]+)\]/g)) seen.set(m[1]!, (seen.get(m[1]!) ?? 0) + 1);
-    expect(EXTEND_READERS.length, "the 18 batch readers and the arbiter's board list and the extend door's answer").toBe(20);
+    expect(EXTEND_READERS.length, "the 19 batch readers and the arbiter's board list and the extend door's answer").toBe(21);
     expect([...seen.keys()].sort(), "ids in titles = ids in the table").toEqual([...EXTEND_READERS].sort());
     for (const id of EXTEND_READERS) expect(seen.get(id), `[extend-reader:${id}] in test titles`).toBe(1);
     expect(all.length, "titled tests found").toBe(EXTEND_READERS.length);
@@ -459,9 +464,9 @@ describe("the check-in extension rides on every anchor (spec §3.2.2)", () => {
     }
     expect(mismatched).toEqual([]);
     // round-open.ts (boardOpenFor) 1, open-round.ts 1, open-round-view.ts 1, sweep/no-show.ts 1, sweep/mint-retry.ts 1,
-    // sweep/teardown.ts 1, sweep/reconcile.ts 1, arbiter.ts 1: a new query that builds a rank
+    // sweep/teardown.ts 1, sweep/reconcile.ts 1, arbiter.ts 1, invite-progress.ts 1: a new query that builds a rank
     // owes the extension beside it, and a number here that moved is the author's cue to say which query it was.
-    expect(files, "anti-vacuity: files that build a rank").toBe(8);
-    expect(ranks, "anti-vacuity: rank interpolations seen").toBe(8);
+    expect(files, "anti-vacuity: files that build a rank").toBe(9);
+    expect(ranks, "anti-vacuity: rank interpolations seen").toBe(9);
   });
 });

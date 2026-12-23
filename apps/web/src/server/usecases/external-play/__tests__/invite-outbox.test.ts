@@ -431,7 +431,9 @@ describe.skipIf(!HAS_DB)("openRound writes the invite rows beside the stamps", (
         expect(row.ref_type).toBe(CHESS_SEAT_REF_TYPE);
         expect(row.org_id).toBe(r.orgId);
         expect(row.transactional, "an invite starts a clock against the player: the suppression list must not swallow it").toBe(true);
-        expect(row.meta).toEqual({ fixtureId: b.fixtureId, colour, stampedAt: OPENED.toISOString() });
+        expect(row.meta, "the seat, its stamp, and the press of the round that wrote it").toEqual({
+          fixtureId: b.fixtureId, colour, stampedAt: OPENED.toISOString(), pressedAt: OPENED.toISOString(),
+        });
         expect(stampOf(stamp, colour)!.getTime(), "the row's stamp IS the seat's stamp").toBe(OPENED.getTime());
         // The board's OWN deadline, written from the window rules (window.ts), not from the code under test.
         expect(row.expires_at.getTime(), `rank ${rank}`).toBe(windowFor(boardAnchor(OPENED, rank, true)).deadline.getTime());

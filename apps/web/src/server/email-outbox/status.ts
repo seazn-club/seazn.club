@@ -1,12 +1,13 @@
 import "server-only";
 // What the outbox knows about the emails of a thing, and the retention of the rows themselves. They run on the PRIVILEGED connection,
 // as the worker does (V470: `app_user` holds INSERT only, so a tenant connection can neither read a row back nor delete one):
-// `latestEmailStatus`, `latestStatusesOfRows`, `emailsQueuedWithin`, `scrubEndedRecipients` and `purgeOldEmails` on the pooled client, `lockQueuedEmails` on the PRIVILEGED
-// TRANSACTION its caller passes in (it takes row locks, which only mean something inside that transaction). None of them sends anything.
+// `latestEmailStatus`, `latestPressEmails`, `latestStatusesOfRows`, `emailsQueuedWithin`, `scrubEndedRecipients` and `purgeOldEmails` on
+// the pooled client, `lockQueuedEmails` on the PRIVILEGED TRANSACTION its caller passes in (it takes row locks, which only mean something inside that transaction). None of them sends anything.
 //
 //  - `latestEmailStatus` is the read the arbiter's phase-2 column will use ("did this seat's invite arrive?"). Its caller is a tenant
 //    page, so it takes the organisation explicitly and filters on it (T8-R1): the connection bypasses RLS, so the filter in the
 //    statement is the only fence between one club's page and another club's addresses.
+//  - `latestPressEmails` is how far one press of a round's invites has got (the organiser's progress), fenced the same way.
 //  - `lockQueuedEmails` is the check-in extension's read of what it may still re-render (see enqueue.ts `carryRetryBudget`).
 //  - `purgeOldEmails` is the worker's last step (RETENTION_DAYS); `scrubEndedRecipients` runs just before it (step 7a), taking the address
 //    out of an ended row of a kind that may keep it only while it can still be sent (SCRUBBED_WHEN_ENDED).
@@ -14,9 +15,9 @@ import { sql, type Tx } from "@/lib/db";
 import { PURGE_BATCH, RETENTION_DAYS, type OutboxKind, type OutboxStatus } from "./constants";
 import { CANCELLED_REASONS } from "./cancel";
 
-// THE RULE for "which row is the email a recipient has about a thing", in one place. THREE statements need it and their call shapes
-// differ - `latestEmailStatus` asks by (organisation, ref type, refs) and answers per recipient; `latestStatusesOfRows` asks by row
-// id (the rows a request has just written, whose org it owns) and answers per row; `lockQueuedEmails` asks by (kind, ref type, refs)
+// THE RULE for "which row is the email a recipient has about a thing", in one place. FOUR statements need it and their call shapes
+// differ - `latestEmailStatus` asks by (organisation, ref type, refs) and answers per recipient; `latestPressEmails` asks the same of the
+// refs one press wrote to; `latestStatusesOfRows` asks by row id (the rows a request has just written, whose org it owns) and answers per row; `lockQueuedEmails` asks by (kind, ref type, refs)
 // and locks what it keeps - so they cannot be one statement, but they share these two fragments and so cannot disagree about what
 // "latest" means:
 //  - `current`: a `replaced` row is never the answer, even when it is the newest on the clock (the V470 replace trigger supersedes
@@ -87,6 +88,51 @@ export async function latestEmailStatus(
     at: r.at,
     queuedAt: r.queuedAt,
   }));
+}
+
+/** One recipient's newest email about one ref of a press, as `latestPressEmails` returns it. */
+export type PressEmailRow = {
+  refId: string;
+  status: OutboxStatus;
+  attempts: number;
+  lastError: string | null;
+  sentAt: Date | null;
+  expiresAt: Date;
+};
+
+/**
+ * The newest PRESS of these refs' emails and how each of its emails stands. A press is one act that queued many emails together, and names
+ * itself on every row it writes (`meta.pressedAt`, the canonical ISO instant; the chess round's open is the one writer). The answer is the
+ * newest such instant and, for every ref the press wrote to, one row per recipient: the newest current email written for it since (`current`
+ * and `newestFirst`, the rule above). So an email that replaced the press's own (a re-render, a resend) speaks for its ref, and adds none.
+ * A ref whose emails have all been voided since answers nothing. Empty `refIds`, or no press on file, answers `pressedAt` null.
+ */
+export async function latestPressEmails(
+  orgId: string,
+  kind: OutboxKind,
+  refType: string,
+  refIds: readonly string[],
+): Promise<{ pressedAt: string | null; rows: PressEmailRow[] }> {
+  if (refIds.length === 0) return { pressedAt: null, rows: [] };
+  const rows = await sql<(PressEmailRow & { pressedAt: string })[]>`
+    with about as materialized (
+      select id, ref_id, recipient, status, attempts, last_error, sent_at, expires_at, created_at,
+             meta->>'pressedAt' as pressed_at, meta->>'stampedAt' as stamped_at
+        from email_outbox
+       where org_id = ${orgId} and kind = ${kind} and ref_type = ${refType} and ref_id = any(${refIds as string[]}::text[])
+    ), press as (
+      select max(pressed_at) as at from about
+    )
+    select distinct on (ref_id, lower(recipient))
+           ref_id as "refId", status, attempts, last_error as "lastError", sent_at as "sentAt", expires_at as "expiresAt", press.at as "pressedAt"
+      from about, press
+     where ref_id in (select a.ref_id from about a, press p where a.pressed_at = p.at)
+       and stamped_at >= press.at and ${current()}
+     order by ref_id, lower(recipient), ${newestFirst()}`;
+  return {
+    pressedAt: rows[0]?.pressedAt ?? null,
+    rows: rows.map((r) => ({ refId: r.refId, status: r.status, attempts: r.attempts, lastError: r.lastError, sentAt: r.sentAt, expiresAt: r.expiresAt })),
+  };
 }
 
 /**
