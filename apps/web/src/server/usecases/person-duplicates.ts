@@ -82,7 +82,7 @@ const livePeople = (tx: Tx, orgId: string) => tx`
  *  - **two different non-null `user_id`s** - the merge refuses this with a 422, so suggesting it is a dead end the organiser cannot
  *    clear.
  *  - **blank names** - they fold to '' and all match each other, so bucketing them would offer to fuse every unnamed person in the org.
- *  - **a pair the organiser said is not the same person** (V595), stored under its lower id first.
+ *  - **a pair the organiser said is not the same person** (V600), stored under its lower id first.
  */
 const suggestedPairs = (tx: Tx) => tx`
   live a

@@ -1,4 +1,4 @@
--- V595: person_distinct_pairs, "Not the same person" (docs/superpowers/specs/2026-12-21-directory-redesign-design.md, Players).
+-- V600: person_distinct_pairs, "Not the same person" (docs/superpowers/specs/2026-12-21-directory-redesign-design.md, Players).
 --
 -- The Directory suggests two people of one name as a possible duplicate. An organiser who knows they are two people says so once, and the
 -- queue (`usecases/person-duplicates.ts`) leaves that pair out until they take the answer back. Pairs are only ever compared, never
