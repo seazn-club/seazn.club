@@ -25,11 +25,11 @@ Open **Directory**, then **Officials**, open the ⋯ menu on a row and select **
 
 ## What the official sees
 
-The official sees only their own average, across every organisation that has marked them, on the **Officiating** tab of their player home. They see it once they have three marks. Until then, if they have a completed match, the same spot reads **Collecting marks…**. They see the average only, not the individual marks.
+The official sees only their own average, across every organisation that has marked them, on the **Officiating** tab of their player home. They see it once they have three marks. Until then, if they have a finished match, the same spot reads **Collecting marks…**. They see the average only, not the individual marks.
 
 ## A mark stays when a result is voided
 
 A mark rates how the official did, not the result. If you void a result, the match goes back to being played and drops out of **Rate officials**. The mark stays and still counts in the average. To remove a mark, use **Clear** before you void the result.
 
 > **Example**
-> Marta Quinn referees three matches. You give her a 4, then a 5, then a 3. After the second mark her home page reads **Collecting marks…**. After the third it shows **4.0** and **AVG · 3**. In the Directory her **Marks** show **4.0**, **AVG · 3** and **3 marks**, with the 3 at the top of the list. You then clear the 4. They now read **AVG · 2** and **2 marks**, still **4.0**, and her own home page reads **Collecting marks…** again.
+> Marta Quinn referees three matches. You give her a 4, then a 5, then a 3. After the second mark her home page reads **Collecting marks…**. After the third it shows **Average mark 4.0 from 3**. In the Directory her **Marks** show **4.0**, **AVG · 3** and **3 marks**, with the 3 at the top of the list. You then clear the 4. They now read **AVG · 2** and **2 marks**, still **4.0**, and her own home page reads **Collecting marks…** again.

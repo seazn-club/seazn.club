@@ -13,10 +13,12 @@ If you officiated a match, you can file a **match report** afterwards: what happ
 
 You need a claimed officiating profile. See [claim your player profile](/help/players/claim-your-profile) and [officials](/help/scheduling/officials).
 
-1. Open your **Player home**, then the **Officiating** tab. **Completed matches** is at the bottom, with the number in brackets. Open it.
+1. Open your **Player home**, then the **Officiating** tab. **Finished** is near the bottom.
 2. Choose the button on the match. It reads **File match report**. Once you have saved a draft it reads **Finish match report**. Once you have filed it reads **Match report filed**.
 
-**Completed matches** lists your finished matches, cancelled ones included. Only a match that is decided, finalised or abandoned, and that you **accepted**, gets the button. A match you did not accept has no button.
+If you had two roles on the match, each has its own button, with the role in front.
+
+**Finished** lists your finished matches, cancelled ones included. The five latest show first; a button such as **Show 3 more** opens the rest. Only a match that is decided, finalised or abandoned, and that you **accepted**, gets the button. A match you did not accept has no button.
 
 ## Write it
 
@@ -42,4 +44,4 @@ A filed report is final. If something needs changing, ask the organiser.
 Reports are not shown on public pages.
 
 > **Example**
-> You refereed **Rovers** against **City**, and the match is decided. **Completed matches (3)** lists it with **File match report**. You write "Tense derby, one sending-off." and add one incident: **Red card**, **Sent Off Player · Rovers**, note "violent conduct in the 88th". **Draft saved** appears, and the button now reads **Finish match report**. You submit. The club's owner and admin are emailed. On a Pro club, the **Discipline** tab shows **Sent Off Player** under **Pending review** with **From match report**, **Matches 1** and a **View report** link. On a Community club whose division never used suspensions, the same report is filed and no suspension appears.
+> You refereed **Rovers** against **City**, and the match is decided. **Finished** lists it with **File match report**. You write "Tense derby, one sending-off." and add one incident: **Red card**, **Sent Off Player · Rovers**, note "violent conduct in the 88th". **Draft saved** appears, and the button now reads **Finish match report**. You submit. The club's owner and admin are emailed. On a Pro club, the **Discipline** tab shows **Sent Off Player** under **Pending review** with **From match report**, **Matches 1** and a **View report** link. On a Community club whose division never used suspensions, the same report is filed and no suspension appears.
