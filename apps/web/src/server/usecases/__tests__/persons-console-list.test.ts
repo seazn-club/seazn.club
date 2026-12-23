@@ -98,16 +98,37 @@ describe.skipIf(!HAS_DB)("listPersonsForConsole: one page of the Directory's Pla
     expect(names(res)).toEqual(SEEDED_NAMES.slice(225));
   });
 
-  it("lists everyone the org holds, a coach and an official included, but not a merged-away record", async () => {
+  it("lists everyone who has no page among the officials, a coach included, but not a merged-away record", async () => {
     const { auth } = await seedOrg();
-    await addPerson(auth.orgId, "A Player");
+    const player = await addPerson(auth.orgId, "A Player");
     await addPerson(auth.orgId, "B Coach", { lane: "coach" });
+    // Their official was deleted, and the record was left behind: here is the only place that still has them.
     await addPerson(auth.orgId, "C Official", { lane: "official" });
     const gone = await addPerson(auth.orgId, "D Merged");
     const kept = await addPerson(auth.orgId, "E Kept");
     await sql`update persons set merged_into = ${kept} where id = ${gone}`;
-    const res = await listPersonsForConsole(auth, ALL);
-    expect([res.total, names(res)]).toEqual([4, ["A Player", "B Coach", "C Official", "E Kept"]]);
+    const official = await addPerson(auth.orgId, "F Official", { lane: "official" });
+    // A player who is an official as well is still a player.
+    for (const [name, person] of [["F Official", official], ["A Player", player]])
+      await sql`insert into officials (org_id, display_name, person_id) values (${auth.orgId}, ${name!}, ${person!})`;
+    const read = async () => {
+      const res = await listPersonsForConsole(auth, ALL);
+      return [res.total, names(res)];
+    };
+    const listed = ["A Player", "B Coach", "C Official", "E Kept"];
+    expect(await read()).toEqual([4, listed]);
+    await sql`delete from officials where person_id = ${official}`;
+    expect(await read(), "deleted from the officials").toEqual([5, [...listed, "F Official"]]);
+  });
+
+  it("an official is offered every other official to be merged with, whichever list they are on", async () => {
+    const { auth } = await seedOrg();
+    const ids: string[] = [];
+    for (const name of ["Ana", "Ana R", "Ana Ruiz"]) ids.push(await addPerson(auth.orgId, name, { lane: "official" }));
+    await addPerson(auth.orgId, "Ana Player");
+    for (const id of ids.slice(0, 2)) await sql`insert into officials (org_id, display_name, person_id) values (${auth.orgId}, 'Ana', ${id})`;
+    const res = await listPersonsForConsole(auth, { ...ALL, mergesWith: { id: ids[0]!, lane: "official" } });
+    expect([res.total, names(res)]).toEqual([2, ["Ana R", "Ana Ruiz"]]);
   });
 
   it("filters by club through the club's teams, and by the last 30 days, together with a search", async () => {

@@ -15,7 +15,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
-import { createPerson } from "../persons";
+import { createPerson, listPersonsForConsole } from "../persons";
 import { countDuplicateCandidates, inWaitingPairs, listDuplicateCandidates, waitingDuplicates, type Candidate } from "../person-duplicates";
 import { makeUser, seedOrg } from "./_seed";
 
@@ -150,6 +150,22 @@ describe.skipIf(!HAS_DB)("#404 duplicate candidates", () => {
     const flat = items.flatMap((c) => [c.a.id, c.b.id]);
     expect(flat).not.toContain(player);
     expect(flat).not.toContain(official);
+  });
+
+  it("counts, marks and suggests only the people the Players list shows, so not two who have pages among the officials", async () => {
+    const { auth } = await seedOrg("pro");
+    const listed = [await insertPerson(auth.orgId, "Nina Whistle"), await insertPerson(auth.orgId, "Nina Whistle")];
+    const officials = [await insertPerson(auth.orgId, "Omar Said", { lane: "official" }), await insertPerson(auth.orgId, "Omar Said", { lane: "official" })];
+    const read = async () => ({
+      suggested: pairsOf((await listDuplicateCandidates(auth, {})).items),
+      count: await countDuplicateCandidates(auth),
+      waiting: (await waitingDuplicates(auth)).pairs,
+      marked: (await inWaitingPairs(auth, [...listed, ...officials])).sort(),
+      onTheList: (await listPersonsForConsole(auth, { q: "", clubId: null, addedRecently: false, page: 1, per: 25 })).items.map((p) => p.id).sort(),
+    });
+    expect((await read()).count, "premise: left behind by deleted officials, both pairs wait").toBe(2);
+    for (const id of officials) await sql`insert into officials (org_id, display_name, person_id) values (${auth.orgId}, 'Omar Said', ${id})`;
+    expect(await read()).toEqual({ suggested: [listed], count: 1, waiting: 1, marked: [...listed].sort(), onTheList: [...listed].sort() });
   });
 
   it("excludes a tombstoned person on either side of the pair", async () => {

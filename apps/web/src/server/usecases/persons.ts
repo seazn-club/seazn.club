@@ -3,6 +3,7 @@ import "server-only";
 // merge (dedupe). DOB/consent live here and are NEVER exposed publicly — the
 // public read model goes through the consent-filtered views only.
 import { createHash } from "node:crypto";
+import type postgres from "postgres";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { likePattern } from "@/lib/like-pattern";
@@ -109,11 +110,21 @@ export interface ConsolePersonsPage {
 }
 
 /**
+ * A row of `persons` that is the record behind an official: it has a page of its own under Officials, with its login, its consent and its
+ * details. The Players list and the duplicates it suggests both leave these out through this one rule, so they agree about who is a player.
+ *
+ * Everybody else stays: a coach or member of staff, whose consent no other screen changes; a player who also officiates, under their record
+ * as a player; and the record an official left behind when they were deleted, which has no other screen either.
+ */
+export const hasOfficialsPage = (tx: postgres.TransactionSql) => tx`
+  (persons.lane = 'official' and exists (select 1 from officials o where o.person_id = persons.id and o.org_id = persons.org_id))`;
+
+/**
  * The Directory's Players tab. Not `listPersons`: that is the public API's cursor read (oldest first, no search, no total) and feeds
  * the player pickers, so it stays as it is.
  *
- * Everyone unmerged is on it, whatever their lane: no other screen unlinks an official's login, withdraws their claim invite or
- * changes a coach's consent.
+ * Everyone unmerged is on it but the officials (`hasOfficialsPage`). Asked who a record can be merged with, it offers its whole lane: an
+ * official is merged with another official from their page.
  */
 export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersonsQuery): Promise<ConsolePersonsPage> {
   const text = query.q.trim();
@@ -128,7 +139,7 @@ export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersons
           : tx``
       }
       ${query.addedRecently ? tx`and created_at >= now() - interval '30 days'` : tx``}
-      ${query.mergesWith ? tx`and id <> ${query.mergesWith.id} and lane = ${query.mergesWith.lane}` : tx``}`;
+      ${query.mergesWith ? tx`and id <> ${query.mergesWith.id} and lane = ${query.mergesWith.lane}` : tx`and not ${hasOfficialsPage(tx)}`}`;
     // Counted on its own, not `count(*) over ()`: a window count comes back on the rows, so a page past the end would have no total
     // to clamp by.
     const [counted] = await tx<{ total: number }[]>`select count(*)::int as total from persons where ${matching}`;
