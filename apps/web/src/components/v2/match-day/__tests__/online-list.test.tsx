@@ -51,6 +51,7 @@ import {
   playingRound,
   present,
   round,
+  waitingExtra,
   withState,
 } from "./_online-fixtures";
 import type { MatchDayBoardRow, MatchDayOnlineRound } from "@/lib/match-day/types";
@@ -446,6 +447,8 @@ describe("the words as data (online-copy.ts)", () => {
     expect(word(board())).toEqual({ text: "Checking in", sub: null, tone: "wait" });
     expect(word(withState({ kind: "starting" }))).toEqual({ text: "Starting", sub: null, tone: "wait" });
     expect(word(live(12))).toEqual({ text: "Live · move 12", sub: null, tone: "live" });
+    expect(word(waitingExtra())).toEqual({ text: "Tie-break", sub: null, tone: "wait" });
+    expect(word(waitingExtra({}, { flagCount: 1 }))).toEqual({ text: "Tie-break", sub: "1 report", tone: "wait" });
     expect(word(held(0))).toEqual({ text: "On hold", sub: null, tone: "hold" });
     expect(word(held(1))).toEqual({ text: "On hold", sub: "1 report", tone: "hold" });
     expect(word(held(2))).toEqual({ text: "On hold", sub: "2 reports", tone: "hold" });
@@ -483,10 +486,10 @@ describe("the words as data (online-copy.ts)", () => {
     expect(presenceText(dict, null)).toBeNull();
   });
 
-  it("boardsPlaying counts boards starting or live - not checking in, held, decided or cancelled - over the rounds it is given", () => {
+  it("boardsPlaying counts boards starting or live - not checking in, between two games, held, decided or cancelled - over the rounds it is given", () => {
     expect(boardsPlaying([])).toBe(0);
     expect(boardsPlaying([pairedRound("s:1")])).toBe(0);
-    const mixed = round("s:3", "playing", arbiterRound([board(), withState({ kind: "starting" }), live(), held(1), done(), withState({ kind: "cancelled" })]));
+    const mixed = round("s:3", "playing", arbiterRound([board(), withState({ kind: "starting" }), live(), waitingExtra(), held(1), done(), withState({ kind: "cancelled" })]));
     expect(boardsPlaying([mixed])).toBe(2);
     expect(boardsPlaying([mixed, mixed])).toBe(4);
     // A board of an earlier round, even a live one, is the sub-group's and never "playing" here.

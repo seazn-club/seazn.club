@@ -169,7 +169,7 @@ async function rowsOfDivision(auth: AuthCtx, d: DivisionRow, ctx: DivisionCtx): 
     if (round === null || round === undefined) return;
     const view = views.find((v) => v.stageId === l.stage.id && v.roundNo === l.roundNo) ?? null;
     const today = l.openedAt.getTime() >= ctx.day.from.getTime() && l.openedAt.getTime() < ctx.day.to.getTime();
-    const moving = openWindowBoards(round.boards, nowMs).length > 0 || round.boards.some((b) => b.state.kind === "starting" || b.state.kind === "live");
+    const moving = openWindowBoards(round.boards, nowMs).length > 0 || round.boards.some((b) => b.state.kind === "starting" || b.state.kind === "live" || b.state.kind === "tie_break");
     if (today || moving || decisionIds.size > 0) opened.push({ stage: l.stage, roundNo: l.roundNo, round, view });
   });
   const inRound = new Set(rounds.flatMap((r) => (r === null ? [] : r.boards.map((b) => b.fixtureId))));

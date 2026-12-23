@@ -206,20 +206,22 @@ describe("timelineSegments — where the off time sits in the match", () => {
 // without an editor's role (a view-only member, an API key) gets which kind of flag it is and when it was opened, nothing else.
 describe("flagsForReader - the evidence is the organiser's", () => {
   const WHOLE: ArbiterFlag[] = [
-    { id: "f1", kind: "out_of_band_play", at: "2026-10-12T19:38:00.000Z", plies: { from: 2, to: 5 } },
+    { id: "f1", kind: "out_of_band_play", at: "2026-10-12T19:38:00.000Z", game: 1, plies: { from: 2, to: 5 } },
     {
       id: "f2",
       kind: "camera_lost",
       at: "2026-10-12T19:40:00.000Z",
+      game: 2,
       personName: "Ada Lovelace",
       report: { offSeconds: 189, windowSeconds: 1260, intervals: [{ from: "2026-10-12T19:31:05.000Z", to: "2026-10-12T19:34:14.000Z", confirmedByEvents: true }], connections: 3, sessions: 2 },
       windowFrom: "2026-10-12T19:18:00.000Z",
     },
-    { id: "f3", kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", personName: "Alan Turing", seconds: 90, stamps: 2 },
+    { id: "f3", kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", game: 2, personName: "Alan Turing", seconds: 90, stamps: 2 },
     {
       id: "f4",
       kind: "multiple_devices",
       at: "2026-10-12T19:43:00.000Z",
+      game: 1,
       personName: "Grace Hopper",
       report: { devices: 2, seconds: 75, intervals: [{ from: "2026-10-12T19:30:00.000Z", to: "2026-10-12T19:31:15.000Z" }] },
     },

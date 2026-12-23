@@ -87,6 +87,7 @@ function arbiterBoard(over: Partial<ArbiterBoard> = {}): ArbiterBoard {
     canSettle: false,
     whiteSide: "home",
     tiebreakOwed: false,
+    extra: null,
     noResultOffer: { kind: "void" },
     checkin: null,
     seats: null,
@@ -409,6 +410,11 @@ const WORDS: Record<ArbiterBoardState["kind"], { state: ArbiterBoardState; flagC
     { state: { kind: "live", moveNo: 1 }, flagCount: 0, word: { kind: "live", moveNo: 1 } }, // "Live · move 1"
     { state: { kind: "live", moveNo: 12 }, flagCount: 0, word: { kind: "live", moveNo: 12 } },
   ],
+  // A drawn knockout between two games: "Tie-break", with the flags of the games already played.
+  tie_break: [
+    { state: { kind: "tie_break" }, flagCount: 0, word: { kind: "tie_break", flags: 0 } },
+    { state: { kind: "tie_break" }, flagCount: 2, word: { kind: "tie_break", flags: 2 } },
+  ],
   on_hold: [
     { state: { kind: "on_hold" }, flagCount: 0, word: { kind: "on_hold", flags: 0 } }, // "On hold"
     { state: { kind: "on_hold" }, flagCount: 1, word: { kind: "on_hold", flags: 1 } }, // "On hold · 1 flag"
@@ -442,9 +448,9 @@ describe("boardRowWord - one word for every state a listed board can be in", () 
         checked += 1;
       }
     }
-    // 1 + 1 + 2 + 3 + 5 + 2, typed: a case dropped from the table drops this
-    expect(checked).toBe(14);
-    expect(Object.keys(WORDS).sort()).toEqual(["cancelled", "checking_in", "live", "on_hold", "result", "starting"]);
+    // 1 + 1 + 2 + 2 + 3 + 5 + 2, typed: a case dropped from the table drops this
+    expect(checked).toBe(16);
+    expect(Object.keys(WORDS).sort()).toEqual(["cancelled", "checking_in", "live", "on_hold", "result", "starting", "tie_break"]);
   });
 
   it("the flag count is the board's COUNT, not its card list (the list read leaves the cards out)", () => {
@@ -462,7 +468,7 @@ describe("boardRowWord - one word for every state a listed board can be in", () 
         checked += 1;
       }
     }
-    expect(checked).toBe(14);
+    expect(checked).toBe(16);
   });
 
   it("EVERY hold reason reads 'On hold', the link holds (lichess_unlinked, lichess_reconnect) included: a board's state carries no reason", () => {

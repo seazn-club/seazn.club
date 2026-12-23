@@ -38,7 +38,7 @@ import { fixtureCameraPolicy } from "@/server/external-play/camera-policy";
 import type { CameraPolicy } from "@/lib/camera-policy";
 import { type BoardgameClockInput } from "@/server/external-play/clock";
 import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
-import { cameraMatchWindow, matchGuardFaults, type MatchTimes } from "@/server/external-play/video/match-window";
+import { matchGuardFaults } from "@/server/external-play/video/match-window";
 import {
   addParticipant,
   currentBudgetKey,
@@ -49,6 +49,7 @@ import {
   type ParticipantToken,
 } from "@/server/external-play/video/realtimekit";
 import { currentPeerOf, everJoined, PRESENCE_READ_TRUST_MS } from "@/server/external-play/video/presence";
+import { judgedGameOf, matchGamesOf, onExtraGame, winnerOnly, type JudgedGame, type MatchGames } from "./arbiter-extra";
 import { cameraKey, reportedCameras, type ReportedCamera } from "./camera-reported";
 import { linePool } from "@/server/external-play/seat-line";
 import { VIDEO_BUSY } from "@/lib/online-chess";
@@ -94,6 +95,12 @@ type BoardRow = {
   challengeId: string | null;
   /** Which game of the match the row holds: above 1, an extra game of a drawn knockout. Null with no row. */
   gameNo: number | null;
+  /** An extra game's wait: until when, and who has said they are ready. Null on the main game. */
+  readyBy: Date | null;
+  homeReadyAt: Date | null;
+  awayReadyAt: Date | null;
+  /** The stage's config: which extra games follow a draw. */
+  stageConfig: unknown;
   /** The facts that make a game "on file" beside the challenge (a sent create, a live mint claim): `bridgeGameOnFile`. */
   createSentAt: Date | null;
   mintClaimedAt: Date | null;
@@ -241,11 +248,11 @@ async function composeBoards(
   // Pass 1 (C24): the boards, exactly as the Flagged list builds them, each with the two sides it resolved.
   // The facts every side's presence, camera and `joinable` read: ONE statement each over the boards in hand (never one per board).
   // The two seats of every board are ONE read for the round, beside the facts (gaps wave A fix round 1, A10: two statements per board before).
-  const [facts, seats] = await Promise.all([readBoardFacts(listed, ctx.now, { seats: true }), loadSidesOfBoards(listed)]);
+  const [facts, seats, matches] = await Promise.all([readBoardFacts(listed, ctx.now, { seats: true }), loadSidesOfBoards(listed), matchGamesOf(listed)]);
   const built = await Promise.all(
     listed.map(async (r, i) => ({
       row: r,
-      ...(await boardWithSides(auth, r, { limitMs: ctx.limitMs, policy: await ctx.policyOf(r), flagRows: ctx.flagRows, now: ctx.now, facts, flags: ctx.flags, sides: seats[i]! })),
+      ...(await boardWithSides(auth, r, { limitMs: ctx.limitMs, policy: await ctx.policyOf(r), flagRows: ctx.flagRows, now: ctx.now, facts, match: matches.get(r.fixtureId), flags: ctx.flags, sides: seats[i]! })),
     })),
   );
   // Pass 2: the seats of the boards in check-in, from ONE read of the round's check-ins (the one the facts above hold) and ONE of its invite mail.
@@ -426,11 +433,11 @@ export async function listFlaggedExternalPlay(
   const flagRows = await openFlagRows(auth, listed.map((r) => r.fixtureId));
   const limitMs = (division.config?.clock?.base ?? 0) * 1_000;
   // The flagged list has no clock of its own (`now: null`): one reading serves the camera judgement of every board in it.
-  const [facts, seats] = await Promise.all([readBoardFacts(listed, new Date(), { seats: false }), loadSidesOfBoards(listed)]);
+  const [facts, seats, matches] = await Promise.all([readBoardFacts(listed, new Date(), { seats: false }), loadSidesOfBoards(listed), matchGamesOf(listed)]);
   const boards = await Promise.all(
     listed.map(async (r, i): Promise<FlaggedBoard> => {
       const policy = await fixtureCameraPolicy(r.fixtureId);
-      const board = await boardOf(auth, r, { limitMs, policy, flagRows, now: null, facts, sides: seats[i]! });
+      const board = await boardOf(auth, r, { limitMs, policy, flagRows, now: null, facts, match: matches.get(r.fixtureId), sides: seats[i]! });
       return { ...board, roundNo: r.roundNo, stageName: r.stageName };
     }),
   );
@@ -460,7 +467,8 @@ function boardRows(auth: AuthCtx, where: postgres.Fragment, opts: { cancelled: b
            f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId",
            ep.status as "bridgeStatus", ep.needs_reason as "needsReason", ep.challenge_id as "challengeId", ep.white_side as "whiteSide",
            ms.state->>'colorOfHome' as "colorOfHome",
-           ep.game_no as "gameNo", ep.create_sent_at as "createSentAt", ep.mint_claimed_at as "mintClaimedAt",
+           ep.game_no as "gameNo", ep.ready_by as "readyBy", ep.home_ready_at as "homeReadyAt", ep.away_ready_at as "awayReadyAt",
+           s.config as "stageConfig", ep.create_sent_at as "createSentAt", ep.mint_claimed_at as "mintClaimedAt",
            o.opened_at as "openedAt", o.staggered, ${boardRankSql(sql)} as rank, ${boardExtraSql(sql)} as "extraMs",
            coalesce(ep.checkin_extensions, 0)::int as extensions,
            ep.white_emailed_at as "whiteEmailedAt", ep.black_emailed_at as "blackEmailedAt",
@@ -665,14 +673,15 @@ export async function readPlayerPresence(
 }
 
 /** Whether `boardWithSides` will read this board as `checking_in` (its state chain, from the row alone): still playable (cancelled and
- *  abandoned fixtures are not), the bridge neither finished nor held, and no game on file. The round view's seats read the check-ins of exactly these. */
+ *  abandoned fixtures are not), the bridge neither finished nor held, no game on file, and none played before it (`tie_break`). The round view's seats read the check-ins of exactly these. */
 function inCheckIn(r: BoardRow): boolean {
   return (
     isPlayableFixtureStatus(r.fixtureStatus) && // the one source for "still to be played": cancelled and abandoned are not
 
     r.bridgeStatus !== "finished" &&
     r.bridgeStatus !== "needs_organiser" &&
-    r.challengeId === null
+    r.challengeId === null &&
+    !onExtraGame(r)
   );
 }
 
@@ -718,19 +727,21 @@ function cameraReportOf(fixtureId: string, sides: { home: ArbiterSideMeeting; aw
 async function boardOf(
   auth: AuthCtx,
   r: BoardRow,
-  ctx: { limitMs: number; policy: CameraPolicy; flagRows: readonly FlagRow[]; now: Date | null; facts: BoardFacts; sides: { home: SidePlayer; away: SidePlayer } },
+  ctx: { limitMs: number; policy: CameraPolicy; flagRows: readonly FlagRow[]; now: Date | null; facts: BoardFacts; match: MatchGames | undefined; sides: { home: SidePlayer; away: SidePlayer } },
 ): Promise<ArbiterBoard> {
   return (await boardWithSides(auth, r, ctx)).board;
 }
 
 /** `boardOf`, with the two sides it resolved by COLOUR kept: the second pass needs each seat's person (for the check-in) and its
- *  mailboxes (for the invite words), and re-reading them per board would undo M4's single read. */
+ *  mailboxes (for the invite words), and re-reading them per board would undo M4's single read. `limitMs` is the DIVISION's clock; a
+ *  match on an extra game (`match`) plays that game's own. */
 async function boardWithSides(
   auth: AuthCtx,
   r: BoardRow,
-  ctx: { limitMs: number; policy: CameraPolicy; flagRows: readonly FlagRow[]; now: Date | null; facts: BoardFacts; flags?: FlagMode; sides: { home: SidePlayer; away: SidePlayer } },
+  ctx: { limitMs: number; policy: CameraPolicy; flagRows: readonly FlagRow[]; now: Date | null; facts: BoardFacts; match: MatchGames | undefined; flags?: FlagMode; sides: { home: SidePlayer; away: SidePlayer } },
 ): Promise<{ board: ArbiterBoard; white: SidePlayer; black: SidePlayer }> {
-  const { limitMs, policy, flagRows } = ctx;
+  const { policy, flagRows, match } = ctx;
+  const limitMs = match?.limitMs ?? ctx.limitMs;
   // The colours: the game's own record when there is one, else the pairing card's (the one rule, `whiteSideOfFold`, the creation and the public page read).
   const whiteSide = r.whiteSide ?? whiteSideOfFold({ colorOfHome: r.colorOfHome });
   // The two seats, read for the whole list by the caller (`loadSidesOfBoards`), never one board at a time.
@@ -749,11 +760,12 @@ async function boardWithSides(
     // settle, if any, decides it): No result, with no score to show.
     state = { kind: "result", score: null, noResult: true };
   } else if (!isPlayableFixtureStatus(r.fixtureStatus) || r.bridgeStatus === "finished") {
-    state = { kind: "result", score: await scoreOf(r, white.entrantId, black.entrantId), noResult: false };
+    // A tie-break that was won has the score of the game that won it; the ledger's last `boardgame.result` is the draw before it.
+    state = { kind: "result", score: match?.wonScore ?? (await scoreOf(r, white.entrantId, black.entrantId)), noResult: false };
   } else if (r.bridgeStatus === "needs_organiser") {
     state = { kind: "on_hold" };
   } else if (!gameOnFile) {
-    state = { kind: "checking_in" };
+    state = { kind: match === undefined ? "checking_in" : "tie_break" };
   } else if ((r.moveCount ?? 0) === 0) {
     state = { kind: "starting" };
   } else {
@@ -779,8 +791,8 @@ async function boardWithSides(
     away: sideMeeting(r.awayRow, r.awaySamePair, r.awayPlayer, r.awayEndedAt, r.awayEvidenceAt, sideFacts(ctx.facts, r.fixtureId, "away", sides.away.personId, anchor)),
   };
   // §5.6.4: a flag's window is its OWN player's row - the sweep judged each player over their own meeting's end, and the
-  // panel must show what job 5 judged. A flag whose player has no row (or no side on this board) is judged on the game's
-  // end alone.
+  // panel must show what job 5 judged, on the game it judged (`judgedGameOf`). A flag whose player has no row (or no side on this
+  // board) is judged on the game's end alone.
   const sideOf = (personId: string | null): Side | null =>
     personId === null ? null : personId === sides.home.personId ? "home" : personId === sides.away.personId ? "away" : null;
   const mine = flagRows.filter((x) => x.fixtureId === r.fixtureId);
@@ -792,7 +804,7 @@ async function boardWithSides(
           mine.map((f) => {
             const side = sideOf(f.personId);
             const endedAt = side === null ? null : side === "home" ? (r.homeSamePair ? r.homeEndedAt : null) : r.awaySamePair ? r.awayEndedAt : null;
-            return flagView(f, { nameOf, side, times: { ...r, meetingEndedAt: endedAt } });
+            return flagView(f, { nameOf, side, judged: judgedGameOf(f, { ...r, meetingEndedAt: endedAt }, match) });
           }),
         );
 
@@ -815,13 +827,16 @@ async function boardWithSides(
           },
     cameraPolicy: policy,
     videoOverridden: r.overrideAt !== null,
-    cameraReport: policy === "required" && r.startedAt !== null && r.overrideAt === null ? cameraReportOf(r.fixtureId, meetings) : null,
+    // Once a game of the match has begun: between two games the row has no start of its own.
+    cameraReport: policy === "required" && (r.startedAt !== null || match !== undefined) && r.overrideAt === null ? cameraReportOf(r.fixtureId, meetings) : null,
     sides: meetings,
     canResync: gameOnFile && playable && r.bridgeStatus !== null && ["ready", "live", "needs_organiser"].includes(r.bridgeStatus),
     playable,
     canSettle: playable && r.bridgeStatus !== null,
     whiteSide,
-    tiebreakOwed: r.bridgeStatus === "needs_organiser" && r.needsReason === "tiebreak_owed",
+    tiebreakOwed: winnerOnly(r),
+    // Why the organiser is asked names who was not there: an editor's fact, like the hold's reason (MD-R21).
+    extra: match === undefined ? null : { ...match.extra, owed: isEditorRole(auth.role) ? match.extra.owed : null },
     // I-3 — the settle's own reading (no-result.ts), so the panel never offers a No result the server refuses.
     noResultOffer: noResultOffer({
       stageKind: r.stageKind,
@@ -959,36 +974,41 @@ function checkinOf(r: BoardRow, now: Date): CheckinExtendState | null {
 
 async function flagView(
   f: FlagRow,
-  ctx: { nameOf: (personId: string | null) => string | null; side: Side | null; times: MatchTimes },
+  ctx: { nameOf: (personId: string | null) => string | null; side: Side | null; judged: JudgedGame },
 ): Promise<ArbiterFlag> {
   const at = f.openedAt.toISOString();
+  const game = ctx.judged.no;
   switch (f.kind) {
     case "out_of_band_play":
-      return { id: f.id, kind: "out_of_band_play", at, plies: parseOutOfBandNote(f.note) };
+      return { id: f.id, kind: "out_of_band_play", at, game, plies: parseOutOfBandNote(f.note) };
     case "camera_lost":
       return {
         id: f.id,
         kind: "camera_lost",
         at,
+        game,
         personName: ctx.nameOf(f.personId),
         report: parseCameraLostNote(f.note),
-        windowFrom: ctx.times.startedAt?.toISOString() ?? null,
+        windowFrom: ctx.judged.startedAt?.toISOString() ?? null,
       };
     case "camera_connection_problems": {
       // The guard's own stamps are the authority, never the note's number
       // (controller addendum 2026-10-12), over job 5's OWN window through
-      // job 5's own function (T15 fix round 1, I1): what the panel shows is
-      // what the sweep judged. No window (no first move on file now, or a
-      // person-less row): no number at all, never a made-up one.
-      const window = cameraMatchWindow(ctx.times);
+      // job 5's own function (T15 fix round 1, I1): the window of the game the
+      // sweep raised the flag for, which in a match with extra games need not
+      // be the one on the board (`judgedGameOf`). No window (no first move on
+      // file now, a note that says no time, or a person-less row): no number
+      // at all, never a made-up one.
+      const { window } = ctx.judged;
       if (window.kind !== "window" || f.personId === null || ctx.side === null) {
-        return { id: f.id, kind: "camera_connection_problems", at, personName: ctx.nameOf(f.personId), seconds: null, stamps: null };
+        return { id: f.id, kind: "camera_connection_problems", at, game, personName: ctx.nameOf(f.personId), seconds: null, stamps: null };
       }
       const { stamped } = await matchGuardFaults(sql, { fixtureId: f.fixtureId, side: ctx.side, personId: f.personId, window });
       return {
         id: f.id,
         kind: "camera_connection_problems",
         at,
+        game,
         personName: ctx.nameOf(f.personId),
         seconds: Math.round(stamped.seconds),
         stamps: stamped.stamps,
@@ -997,7 +1017,7 @@ async function flagView(
     case "multiple_devices":
       // T17B fix 2, D9: read from job 5's note, strictly (a note it cannot
       // read is null, and the card says so in general words).
-      return { id: f.id, kind: "multiple_devices", at, personName: ctx.nameOf(f.personId), report: parseMultipleDevicesNote(f.note) };
+      return { id: f.id, kind: "multiple_devices", at, game, personName: ctx.nameOf(f.personId), report: parseMultipleDevicesNote(f.note) };
     default:
       // V451's CHECK (widened by V455) names exactly four kinds. A guard, not
       // a comment: a fifth is refused loudly rather than drawn as one of them.

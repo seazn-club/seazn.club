@@ -193,6 +193,8 @@ describe("needs-a-result queue: nothing on it starts play, so it takes no flag",
     canResync: true,
     seated: false,
     noResultOffer: { kind: "void" as const },
+    tiebreakOwed: false,
+    owed: null,
   };
   it("no Resend at all; the four settle buttons and Resync — the controls that FINISH a board", () => {
     const tree = renderIsland(ExternalPlayNeedsResultQueue, { held: [ROW], flagged: [], ownFlagged: 0, venueTz: "UTC", orgSlug: "o", compSlug: "c" }).tree();

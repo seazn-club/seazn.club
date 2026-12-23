@@ -1,0 +1,140 @@
+import "server-only";
+// The extra games of a drawn online knockout, as the organiser's pages read them (arbiter.ts composes them into its boards, queue.ts into its
+// rows): what the board shows of them, the clock of the game on it, and which game a flag is about.
+//
+// A board on its main game has nothing here, and costs nothing: `matchGamesOf` reads the history once, for the boards above game 1 only.
+import { sql } from "@/lib/db";
+import type { ArbiterFlag, BoardExtra, ExtraOwed } from "@/lib/arbiter-view";
+import { clockLabel, extraGameClock, extraGameClocks, extraGamesOf } from "@/lib/extra-games";
+import { cameraMatchWindow, gameWindowsOf, type FinishedGame, type MatchTimes, type MatchWindow } from "@/server/external-play/video/match-window";
+import type { Side } from "./guard";
+
+/** The columns of a board's row these reads use. */
+export type ExtraGamesRow = {
+  fixtureId: string;
+  /** Null with no row. */
+  gameNo: number | null;
+  challengeId: string | null;
+  bridgeStatus: string | null;
+  needsReason: string | null;
+  whiteSide: Side | null;
+  readyBy: Date | null;
+  homeReadyAt: Date | null;
+  awayReadyAt: Date | null;
+  stageConfig: unknown;
+};
+
+/** A match that went on with extra games. */
+export type MatchGames = {
+  /** The time each player starts the current game with. */
+  limitMs: number;
+  extra: BoardExtra;
+  /** The games in the history, for `judgedGameOf`. */
+  finished: (FinishedGame & { no: number })[];
+  /** The last game's score when somebody won it: that game decided the match. */
+  wonScore: string | null;
+};
+
+type KeptGame = {
+  fixtureId: string;
+  no: number;
+  gameId: string;
+  limit: number;
+  increment: number;
+  whiteSide: Side;
+  endedBy: string;
+  winner: Side | null;
+  startedAt: Date | null;
+  endedAt: Date;
+};
+
+const DRAWN = "½–½";
+
+export const onExtraGame = (r: { gameNo: number | null }): boolean => r.gameNo !== null && r.gameNo > 1;
+
+/** The matches among `rows` that are on an extra game, by fixture. */
+export async function matchGamesOf(rows: readonly ExtraGamesRow[]): Promise<ReadonlyMap<string, MatchGames>> {
+  const listed = rows.filter(onExtraGame);
+  if (listed.length === 0) return new Map();
+  const kept = await sql<KeptGame[]>`
+    select fixture_id as "fixtureId", game_no as no, game_id as "gameId", clock_limit_s as limit, clock_increment_s as increment,
+           white_side as "whiteSide", ended_by as "endedBy", winner_side as winner, started_at as "startedAt", ended_at as "endedAt"
+      from fixture_external_games where fixture_id in ${sql(listed.map((r) => r.fixtureId))}
+     order by game_no`;
+  return new Map(listed.map((r) => [r.fixtureId, matchGames(r, kept.filter((g) => g.fixtureId === r.fixtureId))]));
+}
+
+function matchGames(r: ExtraGamesRow, kept: KeptGame[]): MatchGames {
+  const gameNo = r.gameNo!;
+  const games: BoardExtra["games"] = kept.map((g) => ({ no: g.no, clock: clockLabel(g), whiteSide: g.whiteSide, score: scoreOf(g) }));
+  // Null for a game the setting does not have: a broken row (guard.ts `currentClock` logs it), whose game has no clock to list.
+  const clock = extraGameClock(extraGamesOf(r.stageConfig), gameNo);
+  // A game that is won, or that ends the extra games, stays on the row AND is in the history (extra-games.ts).
+  if (clock !== null && r.whiteSide !== null && !kept.some((g) => g.no === gameNo)) {
+    games.push({ no: gameNo, clock: clockLabel(clock), whiteSide: r.whiteSide, score: null });
+  }
+  const last = games.at(-1)?.score ?? null;
+  return {
+    limitMs: (clock?.limit ?? 0) * 1_000,
+    extra: {
+      gameNo,
+      of: extraGameClocks(extraGamesOf(r.stageConfig)).length,
+      readyBy: r.readyBy?.toISOString() ?? null,
+      homeReady: r.homeReadyAt !== null,
+      awayReady: r.awayReadyAt !== null,
+      owed: extraOwedOf(r),
+      games,
+    },
+    finished: kept,
+    wonScore: last === DRAWN ? null : last,
+  };
+}
+
+/** White first. A main game the organiser ended was recorded as the draw that brought the extra games; an extra game they ended has no result. */
+function scoreOf(g: KeptGame): string | null {
+  if (g.winner !== null) return g.winner === g.whiteSide ? "1–0" : "0–1";
+  return g.no > 1 && g.endedBy === "organiser" ? null : DRAWN;
+}
+
+/** Why a board held on an extra game waits for a winner, or null when it is held for another reason, or not held. The two holds that ask for the
+ *  tie-break (extra-games.ts `advanceAfterDraw`, room-ready.ts `settleReadyTime`) are told apart by what the row still has: the last drawn
+ *  game, or no game and nobody ready. */
+export function extraOwedOf(r: Omit<ExtraGamesRow, "fixtureId" | "whiteSide" | "readyBy">): ExtraOwed | null {
+  if (!onExtraGame(r) || r.bridgeStatus !== "needs_organiser" || r.needsReason !== "tiebreak_owed") return null;
+  if (r.challengeId !== null) return extraGameClock(extraGamesOf(r.stageConfig), r.gameNo! + 1) === null ? "all_drawn" : null;
+  return r.homeReadyAt === null && r.awayReadyAt === null ? "none_ready" : null;
+}
+
+/** The settle takes one of the two names and nothing else: the tie-break is owed, or the match is on an extra game. */
+export const winnerOnly = (r: { gameNo: number | null; bridgeStatus: string | null; needsReason: string | null }): boolean =>
+  onExtraGame(r) || (r.bridgeStatus === "needs_organiser" && r.needsReason === "tiebreak_owed");
+
+/** The game a flag is about: its number (null in a match of one game, or when the flag cannot be placed), its first move, and the time its
+ *  player's camera was judged over. */
+export type JudgedGame = { no: number | null; startedAt: Date | null; window: MatchWindow };
+
+/** `row` carries the board's current game and the room of the flag's own player. In a match of several games the sweep judges each on its own and
+ *  writes the times it found into the note, so the note's first time says which game; moves made outside Seazn are found while their game is on
+ *  the row, so the flag's own time does. A camera note with no time in it (many stamps, all of no length) belongs to no game we can name. */
+export function judgedGameOf(
+  flag: { kind: ArbiterFlag["kind"] | string; note: string | null; openedAt: Date },
+  row: MatchTimes & { challengeId: string | null; gameNo: number | null },
+  match: MatchGames | undefined,
+): JudgedGame {
+  if (match === undefined) return { no: null, startedAt: row.startedAt, window: cameraMatchWindow(row) };
+  const games = gameWindowsOf({ ...row, gameId: row.challengeId }, match.finished);
+  const at = firstTimeIn(flag.note);
+  const game =
+    flag.kind === "out_of_band_play"
+      ? games.filter((g) => g.startedAt <= flag.openedAt).at(-1)
+      : at === null
+        ? undefined
+        : games.find(({ window: w }) => w.kind === "window" && w.from.getTime() <= at && at <= w.to.getTime());
+  if (game === undefined) return { no: null, startedAt: null, window: { kind: "no_match" } };
+  return { no: match.finished.find((g) => g.gameId === game.gameId)?.no ?? row.gameNo, startedAt: game.startedAt, window: game.window };
+}
+
+function firstTimeIn(note: string | null): number | null {
+  const found = note === null ? null : /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/.exec(note);
+  return found === null ? null : Date.parse(found[0]);
+}

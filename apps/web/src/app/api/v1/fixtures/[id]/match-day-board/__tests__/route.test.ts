@@ -126,7 +126,7 @@ describe.skipIf(!HAS_DB)("/api/v1/fixtures/{id}/match-day-board", () => {
     expect(Object.keys(raw).sort()).toEqual(expect.arrayContaining(["position", "stage_id", "round_no", "hold_reason", "sides", "flags", "flagCount", "state", "clock", "seats", "checkin"]));
     // A read key is not an editor: the flag is there (kind, opening time, the count) and the evidence on it is not (MD-R13).
     expect(raw.flags, "the flag, as a reader without an editor's role gets it").toEqual([
-      { id: s.flagId, kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", personName: null, seconds: null, stamps: null },
+      { id: s.flagId, kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", game: null, personName: null, seconds: null, stamps: null },
     ]);
     expect(raw.flagCount).toBe(1);
     const sides = raw.sides as Record<"home" | "away", Record<string, unknown>>;
@@ -193,8 +193,8 @@ describe.skipIf(!HAS_DB)("/api/v1/fixtures/{id}/match-day-board", () => {
   it("MD-R13 over the wire, by ROLE: an owner and an admin get the flag card whole (name, the guard's seconds and stamps); a viewer member gets kind and time and NULL for the rest - the same board otherwise", async () => {
     const viewer = await member(s.r.orgId, "viewer");
     const admin = await member(s.r.orgId, "admin");
-    const flagWhole = { id: s.flagId, kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", personName: "P1W", seconds: 90, stamps: 2 };
-    const flagStripped = { id: s.flagId, kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", personName: null, seconds: null, stamps: null };
+    const flagWhole = { id: s.flagId, kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", game: null, personName: "P1W", seconds: 90, stamps: 2 };
+    const flagStripped = { id: s.flagId, kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", game: null, personName: null, seconds: null, stamps: null };
     const seen: Record<string, Record<string, unknown>> = {};
     let checked = 0;
     for (const [who, userId, want] of [["owner", s.r.ownerUserId, flagWhole], ["admin", admin, flagWhole], ["viewer", viewer, flagStripped]] as const) {

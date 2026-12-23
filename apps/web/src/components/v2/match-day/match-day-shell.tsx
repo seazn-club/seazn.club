@@ -44,7 +44,7 @@ import { routes } from "@/lib/routes";
 import type { Severity } from "@/lib/division-phase";
 import type { FrozenNames } from "@/lib/match-day/frozen-names";
 import type { MatchDayBoard, MatchDayOnlineRound, MatchDayView } from "@/lib/match-day/types";
-import { nextRoundOf, orderOnlineRounds, resolveOnlineFocus, type OnlineOpened, type Reader } from "@/lib/match-day/online";
+import { nextRoundOf, orderOnlineRounds, resolveOnlineFocus, waitsForExtraGame, type OnlineOpened, type Reader } from "@/lib/match-day/online";
 import { boardName, onlineRoundTitle } from "@/lib/match-day/online-copy";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import {
@@ -251,7 +251,7 @@ export function MatchDayShell({
 
   /** The online rounds the page draws: the view's own (empty when no division of the competition plays online). */
   const online = view.online_rounds;
-  const live = isLive({ courts: view.courts, playing_no_court: view.playing_no_court, online_rounds: online });
+  const live = isLive({ courts: view.courts, playing_no_court: view.playing_no_court, online_rounds: online }) || waitsForExtraGame(online);
   useEffect(() => startBandPolling(live, () => void refresh(), browserBandPollDeps()), [live, refresh]);
 
   // The clock (fix round 1, m1): a closure is true at the view's `now`, and a poll is 90 seconds or a quiet day's minutes away, so

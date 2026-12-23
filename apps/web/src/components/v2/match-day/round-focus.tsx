@@ -91,7 +91,7 @@ type Plural = ReturnType<typeof useMsgPlural>;
  *  organiser's own) prints no count at all - never "0 of 0" - and keeps the heading and the bar. A zero finished clause is not
  *  printed (desk _RULES: an empty cell is not information). The count agrees with the TOTAL ("1 of 1 board"). `owed` is the boards the
  *  round's own press would still invite: the ones of them that are over on screen are "waiting to restart check-in", not finished (D17), so playing,
- *  finished, on hold and waiting add up to the total. */
+ *  finished, on hold, in a tie-break and waiting add up to the total. */
 export function PlayingStatus({
   round,
   roundExtend,
@@ -108,7 +108,7 @@ export function PlayingStatus({
 }) {
   const msg = useMsg();
   const plural = useMsgPlural();
-  const { playing, total, finished, held, waiting } = playingTally(round.boards, owed);
+  const { playing, total, finished, held, tieBreak, waiting } = playingTally(round.boards, owed);
   // MD-R31: Match Day's panel says "2 boards finished" and nothing above it when every board is over - "0 of 2 playing" over "2 finished" says the
   // same thing twice. The key is ALL OVER (every board on screen finished), not "nobody playing": a held or waiting-to-restart board keeps its line.
   const allOver = bare && total > 0 && finished === total;
@@ -140,6 +140,11 @@ export function PlayingStatus({
           {held > 0 && (
             <p data-testid="arbiter-column-onhold" className={`m-0 text-sm ${MUTED}`}>
               {plural("arbiter.column.onHold", held)}
+            </p>
+          )}
+          {tieBreak > 0 && (
+            <p data-testid="arbiter-column-tiebreak" className={`m-0 text-sm ${MUTED}`}>
+              {plural("arbiter.column.tieBreak", tieBreak)}
             </p>
           )}
           {/* A re-armed board (D17) has no result: the restart below is what it waits for. Without this line it would be counted as finished,
@@ -545,7 +550,7 @@ export function CheckinHero({ round, view, tz, nowMs, openRound, roundExtend, ma
 
       {/* A zero clause is never printed (desk _RULES: an empty cell is not information). A held board is the queue's, not playing, and has
           its own line so the counts add up (D7). */}
-      {(tally.playing > 0 || tally.finished > 0 || tally.held > 0) && (
+      {(tally.playing > 0 || tally.finished > 0 || tally.held > 0 || tally.tieBreak > 0) && (
         <div className="flex min-w-0 flex-col gap-0.5">
           {tally.playing > 0 && (
             <p data-testid="arbiter-checkin-playing" className={`m-0 text-sm ${SOFT}`}>
@@ -560,6 +565,11 @@ export function CheckinHero({ round, view, tz, nowMs, openRound, roundExtend, ma
           {tally.held > 0 && (
             <p data-testid="arbiter-checkin-onhold" className={`m-0 text-sm ${MUTED}`}>
               {plural("arbiter.column.onHold", tally.held)}
+            </p>
+          )}
+          {tally.tieBreak > 0 && (
+            <p data-testid="arbiter-checkin-tiebreak" className={`m-0 text-sm ${MUTED}`}>
+              {plural("arbiter.column.tieBreak", tally.tieBreak)}
             </p>
           )}
         </div>

@@ -185,13 +185,15 @@ export function roundRowWord(r: MatchDayOnlineRound, nowMs: number | null): Roun
 
 /** What a board row says on the right, as data. `on_hold` carries the board's open-flag COUNT (`flagCount`, never the card list: the list
  *  read leaves the cards out) and so does `cancelled`, which reaches the list only through `needs_decision`, while it has an open flag
- *  (owner O1, 2026-11-17). A hold is a hold whatever its reason: `ArbiterBoardState` carries none (the loader reads `on_hold` from the
+ *  (owner O1, 2026-11-17). `tie_break` carries it too: a camera report about the games already played can be open while the board waits for
+ *  the next one. A hold is a hold whatever its reason: `ArbiterBoardState` carries none (the loader reads `on_hold` from the
  *  bridge status alone), so a link hold (`lichess_unlinked`, `lichess_reconnect`) reads as any other. */
 export type BoardRowWord =
   | { kind: "checking_in" }
   | { kind: "checkin_closed" }
   | { kind: "starting" }
   | { kind: "live"; moveNo: number }
+  | { kind: "tie_break"; flags: number }
   | { kind: "on_hold"; flags: number }
   | { kind: "result"; score: string | null }
   | { kind: "no_result" }
@@ -210,6 +212,8 @@ export function boardRowWord(b: MatchDayBoardRow, nowMs: number | null): BoardRo
       return { kind: "starting" };
     case "live":
       return { kind: "live", moveNo: state.moveNo };
+    case "tie_break":
+      return { kind: "tie_break", flags: b.flagCount };
     case "on_hold":
       return { kind: "on_hold", flags: b.flagCount };
     case "result":
@@ -217,6 +221,12 @@ export function boardRowWord(b: MatchDayBoardRow, nowMs: number | null): BoardRo
     case "cancelled":
       return { kind: "cancelled", flags: b.flagCount };
   }
+}
+
+/** Some board of the rounds on the list waits for its next extra game. It moves on its own - a player presses Ready, the game is made, or the
+ *  time runs out - so the page polls as it does for a game being played (match-day-shell.tsx, beside `isLive`). */
+export function waitsForExtraGame(rounds: readonly Pick<MatchDayOnlineRound, "round">[]): boolean {
+  return rounds.some((r) => r.round?.boards.some((b) => b.state.kind === "tie_break") ?? false);
 }
 
 /** The mark by a player's name (§5.1): `here` a current peer in the player's room; `off` present with the camera reported off; `away`

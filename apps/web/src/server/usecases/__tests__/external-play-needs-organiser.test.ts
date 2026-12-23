@@ -75,6 +75,9 @@ describe.skipIf(!HAS_DB)("listNeedsOrganiserExternalPlay", () => {
         // A league board: W2b D19 never refuses No result here (the shape-by-shape differential against the server's
         // own refusal lives in external-play-resolve.test.ts).
         noResultOffer: { kind: "void" },
+        // A match of one game, held for something else than its winner.
+        tiebreakOwed: false,
+        owed: null,
       },
     ]);
   });

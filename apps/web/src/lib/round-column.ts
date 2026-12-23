@@ -25,7 +25,8 @@ export type RoundColumnPhase = "none" | "before" | "checkin" | "playing";
  *   1. the page said "not here" or "you play on it" (`requested`): no column, the panel's notice stands alone;
  *   2. no round of the division has been opened: before;
  *   3. some board on screen is `checking_in`: check-in;
- *   4. otherwise playing - every board over, and a round whose every board is your own (`boards` empty), included.
+ *   4. otherwise playing - every board over, a board between two games of a drawn knockout (`tie_break`), and a round whose every
+ *      board is your own (`boards` empty), included.
  *  A pinned older round (`current` false) takes its phase from the round on screen, like any other. */
 export function roundColumnPhase(round: ArbiterRound | null, requested: "unavailable" | "own" | null): RoundColumnPhase {
   if (requested !== null) return "none";
@@ -92,24 +93,30 @@ function isHeld(state: ArbiterBoardState): boolean {
   return state.kind === "on_hold";
 }
 
+/** A drawn knockout waiting for its next extra game: nobody is playing on it and nothing is asked of the organiser, so it has a line of its own. */
+function isBetweenGames(state: ArbiterBoardState): boolean {
+  return state.kind === "tie_break";
+}
+
 /** The hero's tally. `seats` is two for each open-window board; `here` the seats among them that have checked in (a board
- *  whose `seats` is null counts as not here); `playing`, `finished` and `held` are over EVERY board on screen. */
-export type CheckinTally = { here: number; seats: number; playing: number; finished: number; held: number };
+ *  whose `seats` is null counts as not here); `playing`, `finished`, `held` and `tieBreak` are over EVERY board on screen. */
+export type CheckinTally = { here: number; seats: number; playing: number; finished: number; held: number; tieBreak: number };
 
 export function checkinTally(boards: readonly ArbiterBoard[], nowMs: number | null): CheckinTally {
   const open = openWindowBoards(boards, nowMs);
   const here = open.reduce((n, b) => n + (b.seats?.white.here ? 1 : 0) + (b.seats?.black.here ? 1 : 0), 0);
-  const { playing, finished, held } = playingTally(boards);
-  return { here, seats: open.length * 2, playing, finished, held };
+  const { playing, finished, held, tieBreak } = playingTally(boards);
+  return { here, seats: open.length * 2, playing, finished, held, tieBreak };
 }
 
 // ---- playing (§5.5) -------------------------------------------------------------------------------------------
 
-/** "{playing} of {total} boards playing", the finished clause, the held clause and the waiting clause, over the boards on screen. A board
- *  is in at most one of the four, and a board still checking in is in none (`playing + finished + held + waiting + checking in = total`).
+/** "{playing} of {total} boards playing", the finished clause, the held clause, the tie-break clause and the waiting clause, over the boards on
+ *  screen. A board is in at most one of the five, and a board still checking in is in none (`playing + finished + held + tieBreak + waiting +
+ *  checking in = total`).
  *  `waiting` is a board that paints as over but has no result: D17's re-armed board (the arbiter's No result, then the organiser's void),
  *  owed its invite by the round's restart. It is taken OUT of `finished`, so a board is never counted as both. */
-export type PlayingTally = { playing: number; total: number; finished: number; held: number; waiting: number };
+export type PlayingTally = { playing: number; total: number; finished: number; held: number; tieBreak: number; waiting: number };
 
 const NO_BOARDS: ReadonlySet<string> = new Set();
 
@@ -129,6 +136,7 @@ export function playingTally(boards: readonly ArbiterBoard[], owed: ReadonlySet<
     total: boards.length,
     finished: over.length - waiting,
     held: boards.filter((b) => isHeld(b.state)).length,
+    tieBreak: boards.filter((b) => isBetweenGames(b.state)).length,
     waiting,
   };
 }
@@ -241,6 +249,7 @@ export const ROUND_COLUMN_KEYS: readonly ColumnKey[] = [
   "arbiter.column.reopenCta",
   "arbiter.column.review",
   "arbiter.column.reviewThis",
+  "arbiter.column.tieBreak",
   "arbiter.column.toFixtures",
   "arbiter.column.waiting",
   "arbiter.column.waitingToRestart",
@@ -393,16 +402,20 @@ export const ROUND_COLUMN_HELPER_KEYS: readonly ColumnKey[] = [
   "externalPlay.held.providerError",
   "externalPlay.held.tiebreakOwed",
   "externalPlay.held.tokenRevoked",
-  // heldBody(): the sentence of a held card, one per reason and per revoked seat
+  // heldBody(): the sentence of a held card, one per reason and per revoked seat, and those of a match held on its extra games
+  "matchDay.extra.allDrawn",
+  "matchDay.extra.noneReady",
   "externalPlay.reason.abort",
   "externalPlay.reason.accountChanged",
   "externalPlay.reason.accountChangedBlack",
   "externalPlay.reason.accountChangedBoth",
+  "externalPlay.reason.accountChangedExtra",
+  "externalPlay.reason.accountChangedExtraNamed",
   "externalPlay.reason.accountChangedWhite",
-  "externalPlay.reason.accountMismatch",
   "externalPlay.reason.clockFlagUnsettled",
   "externalPlay.reason.createOutcomeUnknown",
   "externalPlay.reason.doubleWalkoverBlocked",
+  "externalPlay.reason.drawGone",
   "externalPlay.reason.fairPlay",
   "externalPlay.reason.lichessReconnect",
   "externalPlay.reason.lichessUnlinked",
@@ -415,6 +428,8 @@ export const ROUND_COLUMN_HELPER_KEYS: readonly ColumnKey[] = [
   "externalPlay.reason.tokenRevoked",
   "externalPlay.reason.tokenRevokedBlack",
   "externalPlay.reason.tokenRevokedBoth",
+  "externalPlay.reason.tokenRevokedExtra",
+  "externalPlay.reason.tokenRevokedExtraNamed",
   "externalPlay.reason.tokenRevokedWhite",
   // the queue's cards: where(), boardStateWord(), and the answer to Mark as reviewed
   "arbiter.notice.failed",
@@ -426,6 +441,7 @@ export const ROUND_COLUMN_HELPER_KEYS: readonly ColumnKey[] = [
   "arbiter.state.onHold",
   "arbiter.state.over",
   "arbiter.state.starting",
+  "arbiter.state.tieBreak",
   "externalPlay.queue.reviewed",
   "externalPlay.queue.reviewedNew",
   "externalPlay.queue.where",

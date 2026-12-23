@@ -2584,7 +2584,7 @@ describe.runIf(HAS_DB)("loadMatchDayBoard - the flags, built in full", () => {
     const board = await loadMatchDayBoard(r.owner, b.fixtureId);
     expect(board.flagCount).toBe(1);
     expect(board.flags).toEqual([
-      { id: flagId, kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", personName: "P1W", seconds: 90, stamps: 2 },
+      { id: flagId, kind: "camera_connection_problems", at: "2026-10-12T19:42:00.000Z", game: null, personName: "P1W", seconds: 90, stamps: 2 },
     ]);
   });
 

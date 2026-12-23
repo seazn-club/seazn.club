@@ -122,6 +122,7 @@ const camera = (): ArbiterFlag => ({
   id: "flag-cam",
   kind: "camera_lost",
   at: iso(NOW - 30 * MIN),
+  game: null,
   personName: "Ben C.",
   report: { offSeconds: 90, windowSeconds: 600, intervals: [{ from: iso(NOW - 20 * MIN), to: iso(NOW - 18 * MIN), confirmedByEvents: true }], connections: 2, sessions: 1 },
   windowFrom: iso(NOW - 40 * MIN),

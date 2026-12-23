@@ -74,6 +74,7 @@ function board(over: Partial<ArbiterBoard> = {}): ArbiterBoard {
     canSettle: false,
     whiteSide: "home",
     tiebreakOwed: false,
+    extra: null,
     noResultOffer: { kind: "void" },
     checkin: null,
     seats: null,
@@ -157,6 +158,8 @@ function held(over: Partial<NeedsOrganiserExternalPlayRow> = {}): NeedsOrganiser
     canResync: false,
     seated: false,
     noResultOffer: { kind: "void" },
+    tiebreakOwed: false,
+    owed: null,
     ...over,
   };
 }
@@ -168,10 +171,12 @@ function flagged(over: Partial<ArbiterBoard> = {}, roundNo: number | null = 2): 
 /** Every state kind the board can be in, with the answer each tally owes it (spec §5.3 / §5.5: "playing" is `starting` +
  *  `live`; a held board is the queue's, not "playing"; "finished" is a board that is over, `boardIsOver`). Keyed by kind
  *  through `Record`, so a new kind in `ArbiterBoardState` is a type error here until it gets a row (and a verdict). */
-const STATE_TABLE: Record<ArbiterBoardState["kind"], { states: ArbiterBoardState[]; playing: boolean; finished: boolean; held: boolean }> = {
+const STATE_TABLE: Record<ArbiterBoardState["kind"], { states: ArbiterBoardState[]; playing: boolean; finished: boolean; held: boolean; tieBreak?: true }> = {
   checking_in: { states: [{ kind: "checking_in" }], playing: false, finished: false, held: false },
   starting: { states: [{ kind: "starting" }], playing: true, finished: false, held: false },
   live: { states: [{ kind: "live", moveNo: 12 }], playing: true, finished: false, held: false },
+  // A drawn knockout between two games: nobody is moving, nothing is decided, and nothing is asked of the organiser.
+  tie_break: { states: [{ kind: "tie_break" }], playing: false, finished: false, held: false, tieBreak: true },
   on_hold: { states: [{ kind: "on_hold" }], playing: false, finished: false, held: true },
   result: {
     states: [
@@ -185,7 +190,7 @@ const STATE_TABLE: Record<ArbiterBoardState["kind"], { states: ArbiterBoardState
   cancelled: { states: [{ kind: "cancelled" }], playing: false, finished: true, held: false },
 };
 /** One entry per state shape in the table (a kind with two shapes, like a played result and a void, appears twice). */
-const EVERY_STATE = Object.values(STATE_TABLE).flatMap((row) => row.states.map((state) => ({ state, playing: row.playing, finished: row.finished, held: row.held })));
+const EVERY_STATE = Object.values(STATE_TABLE).flatMap((row) => row.states.map((state) => ({ state, playing: row.playing, finished: row.finished, held: row.held, tieBreak: row.tieBreak ?? false })));
 
 // ---- roundColumnPhase -----------------------------------------------------------------------------------------
 
@@ -412,7 +417,7 @@ describe("checkinClock", () => {
 
 describe("checkinTally", () => {
   it("empty: all zero", () => {
-    expect(checkinTally([], NOW)).toEqual({ here: 0, seats: 0, playing: 0, finished: 0, held: 0 });
+    expect(checkinTally([], NOW)).toEqual({ here: 0, seats: 0, playing: 0, finished: 0, held: 0, tieBreak: 0 });
   });
 
   it("seats are two per open-window board", () => {
@@ -464,7 +469,7 @@ describe("checkinTally", () => {
       withState({ kind: "result", score: "0-1", noResult: false }),
       checkingIn(later()),
     ];
-    expect(checkinTally(boards, NOW)).toEqual({ here: 2, seats: 2, playing: 1, finished: 1, held: 0 });
+    expect(checkinTally(boards, NOW)).toEqual({ here: 2, seats: 2, playing: 1, finished: 1, held: 0, tieBreak: 0 });
   });
 });
 
@@ -472,7 +477,7 @@ describe("checkinTally", () => {
 
 describe("playingTally", () => {
   it("empty boards: { playing: 0, total: 0, finished: 0 }", () => {
-    expect(playingTally([])).toEqual({ playing: 0, total: 0, finished: 0, held: 0, waiting: 0 });
+    expect(playingTally([])).toEqual({ playing: 0, total: 0, finished: 0, held: 0, tieBreak: 0, waiting: 0 });
   });
 
   it("total is the boards on screen, whatever state each is in", () => {
@@ -485,7 +490,7 @@ describe("playingTally", () => {
     let checked = 0;
     for (const row of EVERY_STATE) {
       const t = playingTally([withState(row.state)]);
-      expect(t, JSON.stringify(row.state)).toEqual({ playing: row.playing ? 1 : 0, total: 1, finished: row.finished ? 1 : 0, held: row.held ? 1 : 0, waiting: 0 });
+      expect(t, JSON.stringify(row.state)).toEqual({ playing: row.playing ? 1 : 0, total: 1, finished: row.finished ? 1 : 0, held: row.held ? 1 : 0, tieBreak: row.tieBreak ? 1 : 0, waiting: 0 });
       // The table's "finished" is the declared `boardIsOver`, not a second opinion.
       expect(row.finished, `${row.state.kind} vs boardIsOver`).toBe(boardIsOver(row.state));
       checked += 1;
@@ -496,10 +501,25 @@ describe("playingTally", () => {
     expect(EVERY_STATE.some((r) => r.finished)).toBe(true);
     expect(EVERY_STATE.some((r) => !r.playing && !r.finished)).toBe(true);
     expect(EVERY_STATE.some((r) => r.held), "the table reaches a held state").toBe(true);
+    expect(EVERY_STATE.some((r) => r.tieBreak), "the table reaches a tie-break").toBe(true);
   });
 
   it("a held board beside a live one is playing 1 of 2, never 2", () => {
-    expect(playingTally([withState({ kind: "on_hold" }), withState({ kind: "live", moveNo: 3 })])).toEqual({ playing: 1, total: 2, finished: 0, held: 1, waiting: 0 });
+    expect(playingTally([withState({ kind: "on_hold" }), withState({ kind: "live", moveNo: 3 })])).toEqual({ playing: 1, total: 2, finished: 0, held: 1, tieBreak: 0, waiting: 0 });
+  });
+});
+
+describe("a board waiting for an extra game (a drawn knockout)", () => {
+  const between = () => withState({ kind: "tie_break" }, { tiebreakOwed: true });
+
+  it("has its own count in both tallies, so the boards on screen still add up", () => {
+    const boards = [between(), withState({ kind: "live", moveNo: 3 }), withState({ kind: "result", score: "1-0", noResult: false }), withState({ kind: "on_hold" })];
+    expect(playingTally(boards)).toEqual({ playing: 1, total: 4, finished: 1, held: 1, tieBreak: 1, waiting: 0 });
+    expect(checkinTally([...boards, checkingIn(openNow())], NOW)).toMatchObject({ playing: 1, finished: 1, held: 1, tieBreak: 1 });
+  });
+
+  it("does not bring the round's check-in back: the round is still playing", () => {
+    expect(roundColumnPhase(round([between(), withState({ kind: "result", score: "1-0", noResult: false })]), null)).toBe("playing");
   });
 });
 
@@ -556,7 +576,7 @@ describe("the held count: a round's tally says where EVERY board is (Task 16 D7)
     const t = playingTally(boards, new Set([rearmed.fixtureId]));
     const checking = boards.filter((b) => b.state.kind === "checking_in").length;
     // Expected numbers are the boards BUILT above: 1 live, 2 decided, 1 re-armed, 1 held, 1 checking in.
-    expect(t).toEqual({ playing: 1, total: 6, finished: 2, held: 1, waiting: 1 });
+    expect(t).toEqual({ playing: 1, total: 6, finished: 2, held: 1, tieBreak: 0, waiting: 1 });
     expect(t.playing + t.finished + t.held + t.waiting + checking, "no board is missing from the sums").toBe(t.total);
     expect(t.finished, "the re-armed board has no result, so it is not among the finished").toBe(2);
   });
@@ -632,17 +652,17 @@ describe("playingTally: a board waiting to restart check-in has no result, so it
     const onHold = withState({ kind: "on_hold" });
     const done = withState({ kind: "result", score: "1-0", noResult: false });
     const t = playingTally([live, onHold, done], new Set([live.fixtureId, onHold.fixtureId, "fx-not-on-screen"]));
-    expect(t).toEqual({ playing: 1, total: 3, finished: 1, held: 1, waiting: 0 });
+    expect(t).toEqual({ playing: 1, total: 3, finished: 1, held: 1, tieBreak: 0, waiting: 0 });
   });
 
-  it("every state kind, owed or not: the five counts and the boards still checking in add up to the total (counted)", () => {
+  it("every state kind, owed or not: the six counts and the boards still checking in add up to the total (counted)", () => {
     let checked = 0;
     for (const row of EVERY_STATE) {
       for (const owed of [false, true]) {
         const b = withState(row.state);
         const t = playingTally([b], owed ? new Set([b.fixtureId]) : new Set());
         const checking = row.state.kind === "checking_in" ? 1 : 0;
-        expect(t.playing + t.finished + t.held + t.waiting + checking, `${JSON.stringify(row.state)} owed=${owed}`).toBe(t.total);
+        expect(t.playing + t.finished + t.held + t.tieBreak + t.waiting + checking, `${JSON.stringify(row.state)} owed=${owed}`).toBe(t.total);
         // The expected answer comes from the declared predicate (boardIsOver, through the table's own `finished`), not from the tally.
         expect(t.waiting, `${JSON.stringify(row.state)} owed=${owed}`).toBe(owed && row.finished ? 1 : 0);
         checked += 1;
@@ -896,7 +916,7 @@ describe("no clock yet (nowMs null): the snapshot's refusal stands as the window
   it("empty: no boards give an empty set, a closed clock and an all-zero tally", () => {
     expect(openWindowBoards([], null)).toEqual([]);
     expect(checkinClock([], null)).toEqual({ kind: "closed" });
-    expect(checkinTally([], null)).toEqual({ here: 0, seats: 0, playing: 0, finished: 0, held: 0 });
+    expect(checkinTally([], null)).toEqual({ here: 0, seats: 0, playing: 0, finished: 0, held: 0, tieBreak: 0 });
   });
 
   it("every declared refusal, and no refusal, is read once (the table covers the declared list)", () => {

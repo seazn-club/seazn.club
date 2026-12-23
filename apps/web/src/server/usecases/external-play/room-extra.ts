@@ -1,7 +1,7 @@
 import "server-only";
 // What the match room says of a drawn knockout's extra games: `RoomSnapshot.extra` (room-snapshot.ts has the contract). Reads only.
 import { sql } from "@/lib/db";
-import { extraGameClocks } from "@/lib/extra-games";
+import { clockLabel, extraGameClocks } from "@/lib/extra-games";
 import type { Colour, RoomResult, RoomSnapshot } from "@/components/public-site/match-room/room-snapshot";
 import type { LichessClock } from "@/server/external-play/types";
 import { isReadyForfeitKey } from "./extra-games";
@@ -79,6 +79,3 @@ function howItEnded(g: { no: number; endedBy: string; winner: Side | null }, sid
   if (g.winner === null) return "draw";
   return g.winner === side ? "won" : "lost";
 }
-
-/** "5+3": minutes and the seconds added on each move, as chess players write a clock. */
-const clockLabel = (c: { limit: number; increment: number }) => `${c.limit / 60}+${c.increment}`;

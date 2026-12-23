@@ -35,6 +35,8 @@ const HELD: HeldRow = {
   canResync: false,
   seated: false,
   noResultOffer: { kind: "void" },
+  tiebreakOwed: false,
+  owed: null,
 };
 
 function headingOf(locale: Locale): string {
