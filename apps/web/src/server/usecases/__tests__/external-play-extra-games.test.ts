@@ -300,6 +300,14 @@ describe.runIf(HAS_DB)("the organiser records the draw before the Lichess game e
     expect(await typesOf(g.fixtureId), "the draw stands, and nothing was added to it").toEqual(["core.start", "boardgame.result"]);
   });
 
+  it("...and with no extra games to play nothing is added: the organiser is choosing the winner already", async () => {
+    const g = await seedKnockoutGame({ extraGames: "none" });
+    await organiserDraws(g);
+    const before = await bridgeOf(g.fixtureId);
+    expect(await writeResultFrom(endedSnapshot(g.gameId, { status: "cheat", winner: "white" }), g.fixtureId)).toEqual({ wrote: "none" });
+    expect(await bridgeOf(g.fixtureId)).toEqual(before);
+  });
+
   it("Lichess's end and the organiser's own advance, in either order: the second is told the board has gone on, and changes nothing (counted)", async () => {
     let checked = 0;
     for (const first of ["the game's end", "the organiser's advance"] as const) {

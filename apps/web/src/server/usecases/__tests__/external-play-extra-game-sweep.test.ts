@@ -23,6 +23,7 @@ import { SEAT_CLAIM_MAX_MS } from "@/server/external-play/seat-ask-limit";
 import { DEADLINE_AFTER_MS, MINT_CLAIM_STALE_MS, NO_SHOW_CLOSE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS } from "@/server/external-play/window";
 import { startLichessFixtureServer, type LichessFixtureServer } from "../../../../e2e/lichess-fixture-server";
 import { mintOrgOwnerAuth } from "../external-play/auth";
+import { giveUpOnExtraGame } from "../external-play/extra-games";
 import { readRoom, type RoomDeps } from "../external-play/room";
 import { pressReady, settleReadyTime } from "../external-play/room-ready";
 import {
@@ -36,6 +37,8 @@ import {
   sweepExternalPlay,
   type SweepDeps,
 } from "../external-play/sweep";
+import { dueExtraGames, settleExtraGames } from "../external-play/sweep/extra-game-time";
+import { startPass } from "../external-play/sweep/pass";
 import { stampFixtureCheckIn } from "../me";
 import { scoreEvent } from "../scoring";
 import { NO_PRUNE, NO_WINDOW, putVideoMeeting } from "./_external-play-seed";
@@ -159,6 +162,16 @@ describe.runIf(HAS_DB)("a board that waits for its players", () => {
     const before = await bridgeOf(g.fixtureId);
     expect(await close([g])).toMatchObject({ scanned: 0, noShows: 0, extraGameSettled: 0, heldForOrganiser: 0, failed: 0 });
     expect(await bridgeOf(g.fixtureId)).toEqual(before);
+  });
+
+  it("its main game was drawn within minutes, so the match's check-in is still open: the main game's retry asks for no game", async () => {
+    const g = await waiting();
+    const opened = new Date(Date.now() - DEADLINE_AFTER_MS / 2);
+    await sql`update stage_round_opens set opened_at = ${opened} where stage_id = ${g.stageId}`;
+    for (const side of ["home", "away"] as const) {
+      await stampFixtureCheckIn(g[side].personId, g.fixtureId, g.orgId, { at: new Date(opened.getTime() + 60_000) });
+    }
+    expect(await sweep([g])).toMatchObject({ mintRetries: 0, noShows: 0, extraGameSettled: 0, failures: [] });
   });
 });
 
@@ -315,7 +328,7 @@ describe.runIf(HAS_DB)("both players were ready, and the server did not make the
     await bothReady(g);
     await untilAfterLimit(g, GIVE_UP - 60_000);
     await sql`update fixture_external_play set last_error = 'token_unavailable' where fixture_id = ${g.fixtureId}`;
-    if (pass === close) expect(await close([g])).toMatchObject({ extraGameSettled: 0 });
+    if (pass === close) expect(await close([g]), "the server has time left").toMatchObject({ scanned: 0, extraGameSettled: 0 });
     await untilAfterLimit(g, GIVE_UP + 1_000);
     expect(await pass([g])).toMatchObject({ extraGameSettled: 1, heldForOrganiser: 1, failures: [] });
     expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "needs_organiser", needs_reason: "not_started", game_no: 2 });
@@ -334,6 +347,32 @@ describe.runIf(HAS_DB)("both players were ready, and the server did not make the
     await sql`update fixture_external_play set create_sent_at = clock_timestamp() - interval '40 seconds' where fixture_id = ${g.fixtureId}`;
     expect(await close([g])).toMatchObject({ extraGameSettled: 1 });
     expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "needs_organiser", needs_reason: "create_outcome_unknown" });
+  });
+
+  it("the second player's check ends while a pass is on its way: both are ready, and the server has its own time to make the game", async () => {
+    const g = await waiting();
+    await press(g, "home");
+    await untilAfterLimit(g, 1_000);
+    await sql`update fixture_external_play set away_pressed_at = ready_by - interval '1 second' where fixture_id = ${g.fixtureId}`;
+    const pass = startPass(passDeps([g]));
+    const due = await dueExtraGames(pass);
+    expect(due, "premise: one player was ready, so the board is due").toHaveLength(1);
+    await sql`update fixture_external_play set away_ready_at = clock_timestamp() where fixture_id = ${g.fixtureId}`;
+    await settleExtraGames(pass, due, () => false);
+    expect(pass.report).toMatchObject({ extraGameSettled: 0, heldForOrganiser: 0, failures: [] });
+    expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "pending", needs_reason: null, game_no: 2 });
+  });
+
+  it("the match is decided just before the board would be given up: it is not given to the organiser", async () => {
+    const g = await waiting();
+    await bothReady(g);
+    await untilAfterLimit(g, GIVE_UP + 1_000);
+    const last = (await eventsOf(g.fixtureId)).at(-1)!;
+    await scoreEvent(await mintOrgOwnerAuth(g.orgId), g.fixtureId, { expected_seq: last.seq, type: "boardgame.tiebreak", payload: { rung: "blitz", winner: g.away.entrantId } });
+    const before = await bridgeOf(g.fixtureId);
+    expect(before.status, "premise: the board still waits").toBe("pending");
+    expect(await giveUpOnExtraGame(g.fixtureId, 2, new Date())).toBe(false);
+    expect(await bridgeOf(g.fixtureId)).toEqual(before);
   });
 
   it("a create on its way at the end of the time is left to finish", async () => {
