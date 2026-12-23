@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "./helpers";
+import { PHONE_PAD_BELOW } from "./helpers/phone-pad";
 import { DOUBLE_SUBMIT_WINDOW_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 
@@ -97,13 +98,35 @@ async function inkOverflow(page: Page, selector: string): Promise<{ scrollW: num
 const TAPS = 4;
 test.setTimeout(Math.max(120_000, 60_000 + TAPS * (HOLD_MS + DOUBLE_SUBMIT_WINDOW_MS + 2_000)));
 
+/** Badminton has no strip on a phone (it has the phone pad), so there the strip is table tennis's: the same slots, the same scorebug. */
+const sportAt = (width: number) =>
+  width < PHONE_PAD_BELOW
+    ? { sportKey: "tabletennis", variantKey: "bo5", third: "serve" }
+    : { sportKey: "badminton", variantKey: "bwf", third: "court" };
+
+/** One rally that home wins, after which HOME serves, so the short name is in the slot. In badminton whoever wins serves (BWF Law
+ *  10.1). In table tennis the side that starts serves twice (ITTF 2.13.3), and the pad asks who started. */
+async function homeServesNext(page: Page): Promise<void> {
+  const ask = pad(page).locator('[data-tile-id="serveAnchor"]');
+  await expect(half(page, "home")).toBeVisible();
+  if ((await ask.count()) === 0) return tapRally(page, "home");
+  await ask.click();
+  const sheet = pad(page).locator('[data-role="v3-sheet"]');
+  await sheet.locator('[data-choice-option-id="home"]').click();
+  await expect(sheet).toContainText("Who won it?");
+  await sheet.locator('[data-choice-option-id="home"]').click();
+  await expect(sheet).toHaveCount(0);
+  await page.waitForTimeout(DOUBLE_SUBMIT_WINDOW_MS + 60);
+}
+
 async function openPad(page: Page, width: number, slug: string, homeName: string, awayName: string) {
+  const { sportKey, variantKey } = sportAt(width);
   const fx = await seedRosteredFixture(page.request, {
     // `slug` distinguishes fixtures that share a width — two tests both at 320
     // previously collided on one label.
     label: `V3 Strip Geom ${slug} ${width} ${TAG}`,
-    sportKey: "badminton",
-    variantKey: "bwf",
+    sportKey,
+    variantKey,
     entrantKind: "individual",
     home: [{ fullName: homeName }],
     away: [{ fullName: awayName }],
@@ -121,8 +144,8 @@ for (const width of [320, 768, 1280] as const) {
   }) => {
     await openPad(page, width, "reflow", SHORT, LONG);
 
-    // Home wins, so BWF Law 10.1 makes home the next server: the SHORT name.
-    await tapRally(page, "home");
+    // Home is the next server: the SHORT name.
+    await homeServesNext(page);
     await expect(strip(page, "server")).toContainText(SHORT, { timeout: 20_000 });
     await expect(
       strip(page, "server"),
@@ -161,7 +184,7 @@ for (const width of [320, 768, 1280] as const) {
     ).toBeLessThanOrEqual(1);
 
     await expectNoHorizontalScroll(page);
-    await expect(strip(page, "court")).toBeVisible();
+    await expect(strip(page, sportAt(width).third)).toBeVisible();
   });
 }
 
@@ -177,7 +200,7 @@ test("R8/#676 — a long UNBREAKABLE surname at 320px: does the band overflow or
   await openPad(page, 320, "clip", SHORT, LONG_UNBREAKABLE);
   await expectNoHorizontalScroll(page);
 
-  await tapRally(page, "home"); // SHORT shown, the unbreakable name RESERVED
+  await homeServesNext(page); // SHORT shown, the unbreakable name RESERVED
   await expect(strip(page, "server")).toContainText(SHORT, { timeout: 20_000 });
   const reservedCell = await boxOf(reserveWrapper(page, "server"));
   const bandShort = await boxOf(band(page));
@@ -226,7 +249,7 @@ test("R8/#676 — MEASUREMENT: do M10/M11 (the min-w-0 mutants) have a visible c
   //   M11 — `min-w-0` off the SIZERS (grid items whose min-content sets the
   //         track's automatic minimum)
   await openPad(page, 320, "mutant", SHORT, EXTREME_UNBREAKABLE);
-  await tapRally(page, "home"); // SHORT shown, the unbreakable name RESERVED
+  await homeServesNext(page); // SHORT shown, the unbreakable name RESERVED
   await expect(strip(page, "server")).toContainText(SHORT, { timeout: 20_000 });
 
   const measure = async (tag: string) => {
