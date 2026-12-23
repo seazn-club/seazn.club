@@ -114,7 +114,7 @@ function Counts({ counts, ui, locale, orgSlug }: Shared & { counts: DirectoryCou
   return (
     <ul
       data-testid="directory-counts"
-      className="max-md:order-last max-md:divide-y max-md:divide-slate-100 max-md:rounded-2xl max-md:border max-md:border-purple-100 max-md:bg-white max-md:shadow-sm md:grid md:grid-cols-2 md:gap-3 lg:grid-cols-4"
+      className="max-md:divide-y max-md:divide-slate-100 max-md:rounded-2xl max-md:border max-md:border-purple-100 max-md:bg-white max-md:shadow-sm md:grid md:grid-cols-2 md:gap-3 lg:grid-cols-4"
     >
       {DIRECTORY_SECTIONS.map((section) => (
         <li
