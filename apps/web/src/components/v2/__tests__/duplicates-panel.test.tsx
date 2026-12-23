@@ -132,6 +132,18 @@ describe("DuplicatesPanel — the merge confirmation", () => {
     expect(html.match(/data-role="absorb"/g) ?? []).toHaveLength(4);
   });
 
+  it("shows a date of birth only the merged-in record has on the kept side, not struck through", () => {
+    const undated = person({ ...SURVIVOR, dob: null });
+    const html = renderToStaticMarkup(<MergeConfirmDialog {...dialogProps(undated, ABSORBED)} />);
+    expect(html.match(/2 Jan 1990/g) ?? []).toHaveLength(2);
+    expect(html).not.toContain("line-through");
+    // A value the merge does drop is still struck through.
+    const dropped = renderToStaticMarkup(
+      <MergeConfirmDialog {...dialogProps(undated, person({ ...ABSORBED, full_name: "Ada King" }))} />,
+    );
+    expect(dropped).toContain("line-through");
+  });
+
   it("sends the explicit confirmation, and the dob override only when the dates differ", async () => {
     posted.calls.length = 0;
     const same = renderIsland(MergeConfirmDialog, dialogProps(SURVIVOR, ABSORBED));

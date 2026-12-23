@@ -729,8 +729,10 @@ export function MergeConfirmDialog({
           </p>
 
           {fields.map(({ label, of }) => {
-            const kept = of(survivor);
             const gone = of(absorbed);
+            // `mergePersons` gives a record without a date of birth the other
+            // one's, so the kept side shows it and nothing is struck through.
+            const kept = of(survivor) || (label === "persons.dupes.field.dob" ? gone : "");
             const differs = kept !== gone;
             const shown = (value: string) =>
               value || <span className="text-slate-300">{msg("persons.dupes.value.none")}</span>;
