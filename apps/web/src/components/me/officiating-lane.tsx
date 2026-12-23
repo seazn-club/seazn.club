@@ -3,7 +3,7 @@
 // needs an answer, what was accepted, what was declined, the days the person can't do, and what is finished. What goes where is
 // officiating-model.ts's. Mounted only for a linked official; an invite still waiting sits above the tabs (`pending-invites.tsx`),
 // where somebody with no official record yet sees it too.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Zoned } from "@/components/client-time";
@@ -12,8 +12,8 @@ import { publicMatchPage } from "@/components/me/matches-model";
 import { FinishedDuties } from "@/components/me/officiating-finished";
 import {
   canTakeBack,
-  dayAt,
   isScoringTime,
+  isToday,
   matchesOf,
   officiatingSections,
   rolesThat,
@@ -35,7 +35,7 @@ import { apiV1 } from "@/lib/client-v1";
 import type { MessageKey } from "@/lib/messages";
 import { routes } from "@/lib/routes";
 import { scoreStatusLabel } from "@/lib/score-status-label";
-import type { MyBlackout, MyOfficiatingAssignment } from "@/server/usecases/me-officiating";
+import type { MyBlackout, MyOfficiatingAssignment, OfficiatingResponse } from "@/server/usecases/me-officiating";
 
 /** How often the tab re-reads the clock: the next match, "Score this match" and the last moment to take a declined match back all
  *  follow it. Kick-offs are whole minutes, so a minute is as fresh as the rules can be. Read once here, for every card. */
@@ -47,6 +47,13 @@ const HELD_STATUS = "needs_decision";
 type Answer = "accepted" | "declined";
 /** Sends one answer for each match and says which did not go through; the ones that did stay. */
 type SendAnswer = (matches: readonly OfficiatingMatch[], answer: Answer, reason?: string) => Promise<{ match: OfficiatingMatch; error: string }[]>;
+
+/** The section a match stands in, by where its answers stand. */
+const SECTION = {
+  pending: "me-official-waiting",
+  accepted: "me-official-accepted",
+  declined: "me-official-declined",
+} as const satisfies Record<OfficiatingResponse, string>;
 
 /** What the server sent, changed here at once by an answer, and replaced whenever the page sends it again. */
 function useSent<T>(sent: T) {
@@ -73,45 +80,56 @@ export function OfficiatingLane({
   const now = useNow(NOW_TICK_MS);
   const [rows, changeRows] = useSent(assignments);
   const [days, changeDays] = useSent(blackouts);
-  // An answered card moves to another section, so what happened is said as well.
-  const [said, setSaid] = useState("");
+  // The matches being answered: until that is done nothing else can answer them, or an "Accept all" would undo a later Decline.
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
+  // An answered card moves to another section, so what happened is said as well. The pressed button goes with it: focus left on
+  // nothing goes to the heading of the section it was in, or to the tab when that section is gone too.
+  const [done, setDone] = useState<{ said: string; from: string } | null>(null);
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (done === null || document.activeElement !== document.body) return;
+    (document.getElementById(done.from) ?? root.current)?.focus({ preventScroll: true });
+  }, [done]);
 
   const send: SendAnswer = async (matches, answer, reason = "") => {
     const failed: { match: OfficiatingMatch; error: string }[] = [];
     const answered: string[] = [];
+    const ids = matches.map((m) => m.fixture_id);
+    setSending((all) => new Set([...all, ...ids]));
     for (const m of matches) {
       try {
-        await apiV1(`/api/v1/me/fixtures/${m.fixture_id}/officiating-response`, {
+        // Another device can answer in the same moment: what comes back is what is stored.
+        const { response } = await apiV1<{ response: OfficiatingResponse }>(`/api/v1/me/fixtures/${m.fixture_id}/officiating-response`, {
           method: "PATCH",
           json: { response: answer, decline_reason: answer === "declined" ? reason.trim() || null : null },
         });
-        changeRows((all) => withAnswer(all, m.fixture_id, answer));
-        answered.push(match(m));
+        changeRows((all) => withAnswer(all, m.fixture_id, response));
+        if (response === answer) answered.push(match(m));
       } catch (err) {
         failed.push({ match: m, error: err instanceof Error ? err.message : msg("me.off.failed") });
       }
     }
-    if (answered.length > 0) {
-      setSaid(msg(answer === "accepted" ? "me.off.youAccepted" : "me.off.youDeclined", { matches: list(answered) }));
-    }
+    setSending((all) => new Set([...all].filter((id) => !ids.includes(id))));
+    const said = msg(answer === "accepted" ? "me.off.youAccepted" : "me.off.youDeclined", { matches: list(answered) });
+    setDone({ said: answered.length > 0 ? said : "", from: SECTION[standingOf(matches[0]!)] });
     router.refresh();
     return failed;
   };
 
   const { next, waiting, waitingCount, accepted, declined } = officiatingSections(matchesOf(rows), now);
-  const shared = { now, blocked: new Set(days.map((d) => d.date)), send };
+  const shared = { now, blocked: new Set(days.map((d) => d.date)), sending, send };
   return (
-    <section aria-label={msg("me.off.title")}>
+    <section ref={root} tabIndex={-1} aria-label={msg("me.off.title")} className="outline-none">
       <p role="status" className="sr-only">
-        {said}
+        {done?.said}
       </p>
       {rows.length === 0 && completed.length === 0 && (
         <p className="card mb-8 p-4 text-sm text-slate-500">{msg("me.off.empty")}</p>
       )}
       {next && <NextCard key={next.fixture_id} m={next} {...shared} />}
-      <Days testId="me-official-waiting" title={msg("me.off.waiting", { count: waitingCount })} groups={waiting} {...shared} />
-      <Days testId="me-official-accepted" title={msg("me.off.accepted")} groups={accepted} {...shared} />
-      <Days testId="me-official-declined" title={msg("me.off.declined")} groups={declined} {...shared} />
+      <Days id={SECTION.pending} title={msg("me.off.waiting", { count: waitingCount })} groups={waiting} {...shared} />
+      <Days id={SECTION.accepted} title={msg("me.off.accepted")} groups={accepted} {...shared} />
+      <Days id={SECTION.declined} title={msg("me.off.declined")} groups={declined} {...shared} />
       <BlockedDays days={days} change={changeDays} />
       {completed.length > 0 && <FinishedDuties matches={matchesOf(completed)} average={myAverage} />}
       {/* What is still to come, as a file (`buildMyRotaDoc`): with nothing to come there is no timetable. */}
@@ -130,13 +148,14 @@ export function OfficiatingLane({
 interface Shared {
   now: number;
   blocked: ReadonlySet<string>;
+  sending: ReadonlySet<string>;
   send: SendAnswer;
 }
 
 /** One match that has an accepted role, on the same night card as the Matches tab's next match. */
-function NextCard({ m, now, blocked, send }: Shared & { m: OfficiatingMatch }) {
+function NextCard({ m, now, blocked, sending, send }: Shared & { m: OfficiatingMatch }) {
   const { msg, day } = useOfficiatingWords();
-  const today = m.day === dayAt(now, m.venue_tz);
+  const today = isToday(m, now);
   const live = m.fixture_status === "in_play";
   const link = matchLink(m, now);
   const publicPage = publicMatchPage(m, m.fixture_id);
@@ -187,7 +206,7 @@ function NextCard({ m, now, blocked, send }: Shared & { m: OfficiatingMatch }) {
               {msg("me.matchPage")}
             </Link>
           )}
-          <AnswerControls m={m} now={now} send={send} onDark />
+          <AnswerControls m={m} now={now} sending={sending} send={send} onDark />
         </div>
       </div>
     </section>
@@ -195,11 +214,13 @@ function NextCard({ m, now, blocked, send }: Shared & { m: OfficiatingMatch }) {
 }
 
 /** A section of matches, a list for each day. One with nothing in it is not on the page. */
-function Days({ testId, title, groups, ...shared }: Shared & { testId: string; title: string; groups: readonly DayGroup[] }) {
+function Days({ id, title, groups, ...shared }: Shared & { id: string; title: string; groups: readonly DayGroup[] }) {
   if (groups.length === 0) return null;
   return (
-    <section data-testid={testId} className="mb-8">
-      <h2 className={`mb-1 ${OFF_HEADING}`}>{title}</h2>
+    <section data-testid={id} className="mb-8">
+      <h2 id={id} tabIndex={-1} className={`mb-1 ${OFF_HEADING}`}>
+        {title}
+      </h2>
       {groups.map((group) => (
         <Day key={group.day ?? "no-date"} group={group} {...shared} />
       ))}
@@ -207,20 +228,19 @@ function Days({ testId, title, groups, ...shared }: Shared & { testId: string; t
   );
 }
 
-function Day({ group, now, blocked, send }: Shared & { group: DayGroup }) {
+function Day({ group, now, blocked, sending, send }: Shared & { group: DayGroup }) {
   const { msg, day, match, list } = useOfficiatingWords();
-  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
   const { matches } = group;
+  // One that was accepted since, on its own card, is no longer here to name.
+  const notAccepted = matches.filter((m) => failed.includes(m.fixture_id));
   // All of a day at once: only where each match waits, and never on a day the person said they can't do.
   const together =
     group.day !== null && !blocked.has(group.day) && matches.length > 1 && matches.every((m) => standingOf(m) === "pending");
 
   async function acceptAll() {
-    setBusy(true);
     setFailed([]);
-    setFailed((await send(matches, "accepted")).map((f) => match(f.match)));
-    setBusy(false);
+    setFailed((await send(matches, "accepted")).map((f) => f.match.fixture_id));
   }
 
   return (
@@ -232,28 +252,28 @@ function Day({ group, now, blocked, send }: Shared & { group: DayGroup }) {
             type="button"
             data-testid="me-official-accept-all"
             className="btn btn-ghost min-h-11"
-            disabled={busy}
+            disabled={matches.some((m) => sending.has(m.fixture_id))}
             onClick={() => void acceptAll()}
           >
             {matches.length === 2 ? msg("me.off.acceptBoth") : msg("me.off.acceptAll", { count: matches.length })}
           </button>
         )}
       </div>
-      {failed.length > 0 && (
+      {notAccepted.length > 0 && (
         <p role="alert" className="mb-2 text-sm text-red-600 [overflow-wrap:anywhere]">
-          {msg("me.off.notAccepted", { matches: list(failed) })}
+          {msg("me.off.notAccepted", { matches: list(notAccepted.map(match)) })}
         </p>
       )}
       <ul className="card overflow-hidden">
         {matches.map((m) => (
-          <MatchCard key={m.fixture_id} m={m} now={now} blocked={blocked} send={send} />
+          <MatchCard key={m.fixture_id} m={m} now={now} blocked={blocked} sending={sending} send={send} />
         ))}
       </ul>
     </div>
   );
 }
 
-function MatchCard({ m, now, blocked, send }: Shared & { m: OfficiatingMatch }) {
+function MatchCard({ m, now, blocked, sending, send }: Shared & { m: OfficiatingMatch }) {
   const { msg } = useOfficiatingWords();
   const link = matchLink(m, now);
   return (
@@ -278,7 +298,7 @@ function MatchCard({ m, now, blocked, send }: Shared & { m: OfficiatingMatch }) 
           </Link>
         )}
       </div>
-      <AnswerControls m={m} now={now} send={send} />
+      <AnswerControls m={m} now={now} sending={sending} send={send} />
     </li>
   );
 }
@@ -303,13 +323,14 @@ function HeldBadge({ m, className = "" }: { m: OfficiatingMatch; className?: str
   );
 }
 
-/** A match on a day the person blocked, while it is still theirs or still asked of them. */
+/** A match on one of the days the person can't do, while it is still theirs or still asked of them. Not "you blocked": an organiser
+ *  can mark a day for their own official too, and every club's days are one list here. */
 function BlockedNote({ m, blocked }: { m: OfficiatingMatch; blocked: ReadonlySet<string> }) {
   const { msg, day } = useOfficiatingWords();
   const standing = standingOf(m);
   if (m.day === null || !blocked.has(m.day) || standing === "declined") return null;
   return (
-    <p data-testid="me-official-blocked" className="mt-2 rounded-lg bg-amber-100 px-3 py-2 text-[13px] text-amber-900">
+    <p data-testid="me-official-blocked" className="mt-2 rounded-lg bg-amber-100 px-3 py-2 text-[13px] text-amber-900 first-letter:uppercase">
       {msg(standing === "pending" ? "me.off.blocked.pending" : "me.off.blocked.accepted", { day: day(m.day) })}
     </p>
   );
@@ -331,22 +352,21 @@ function matchLink(m: OfficiatingMatch, now: number): { href: string; label: Mes
 }
 
 /** Accept and Decline while a role waits, Accept alone while a declined one can still be taken back, otherwise nothing. */
-function AnswerControls({ m, now, send, onDark = false }: Omit<Shared, "blocked"> & { m: OfficiatingMatch; onDark?: boolean }) {
+function AnswerControls({ m, now, sending, send, onDark = false }: Omit<Shared, "blocked"> & { m: OfficiatingMatch; onDark?: boolean }) {
   const { msg } = useOfficiatingWords();
-  const [declining, setDeclining] = useState(false);
+  // null until Decline is pressed, and false once it was cancelled: focus goes back to Decline then, and not on arrival.
+  const [declining, setDeclining] = useState<boolean | null>(null);
   const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busy = sending.has(m.fixture_id);
   const waiting = standingOf(m) === "pending";
   if (!waiting && !canTakeBack(m, now)) return null;
 
   async function respond(answer: Answer) {
-    setBusy(true);
     setError(null);
     const [failed] = await send([m], answer, reason);
     if (failed) setError(failed.error);
-    else setDeclining(false);
-    setBusy(false);
+    else setDeclining(null);
   }
 
   const quiet = onDark ? "btn border border-cream/30 text-cream hover:border-cream/60" : "btn btn-ghost";
@@ -370,6 +390,7 @@ function AnswerControls({ m, now, send, onDark = false }: Omit<Shared, "blocked"
             // the repo's 44px touch floor (S13/#422 W11). `min-h-11` survives it. `basis-52`, not `flex-1`: from a zero basis the
             // two buttons beside it left 28px to type in at 320; now it takes its own line there.
             className="input min-h-11 min-w-0 grow basis-52 py-1.5 text-sm"
+            autoFocus
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder={msg("me.off.reasonPlaceholder")}
@@ -394,6 +415,7 @@ function AnswerControls({ m, now, send, onDark = false }: Omit<Shared, "blocked"
             type="button"
             data-testid="me-official-decline"
             className={`${quiet} min-h-11 flex-1 md:flex-none`}
+            autoFocus={declining === false}
             disabled={busy}
             onClick={() => setDeclining(true)}
           >

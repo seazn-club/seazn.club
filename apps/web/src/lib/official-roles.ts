@@ -99,12 +99,17 @@ export function officialRoleLabel(roleKey: string, dict: Dict): string {
   return key !== undefined ? t(dict, key) : roleKey;
 }
 
-/** Several roles as one phrase, each named once: "Umpire and scorer", "Árbitro y anotador". Our own words after the first are
- *  common nouns, so they lose their capital; a role an organiser typed keeps the one it has. */
+/** Several roles as one phrase, each name said once: "Umpire and scorer", "Árbitro y anotador". A referee and an umpire are one
+ *  name in some languages. Our own words after the first are common nouns, so they lose their capital; a role an organiser typed
+ *  keeps the one it has. */
 export function officialRolesText(roleKeys: readonly string[], dict: Dict, locale: Locale): string {
-  const labels = [...new Set(roleKeys)].map((role, i) => {
+  const ours = new Map<string, boolean>();
+  for (const role of roleKeys) {
     const label = officialRoleLabel(role, dict);
-    return i > 0 && ROLE_LABEL_KEY.has(role) ? label.charAt(0).toLocaleLowerCase(locale) + label.slice(1) : label;
-  });
-  return fmtList(locale, labels);
+    if (!ours.has(label)) ours.set(label, ROLE_LABEL_KEY.has(role));
+  }
+  const names = [...ours].map(([label, isOurs], i) =>
+    i > 0 && isOurs ? label.charAt(0).toLocaleLowerCase(locale) + label.slice(1) : label,
+  );
+  return fmtList(locale, names);
 }

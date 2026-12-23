@@ -133,12 +133,12 @@ describe("OfficiatingLane: the tab in order", () => {
     expect(waiting).toContain("Needs your answer (4) Monday 28 December Accept both");
     // One role answered already, on a day she blocked: both are said, and that day's two matches have no "Accept both".
     expect(waiting).toContain("Tuesday 29 December Rams vs Bulls Umpire and scorer Summer, U11, Riverside Cup Umpire accepted Scorer: no answer yet");
-    expect(waiting).toContain("You blocked Tuesday 29 December. Decline, or remove the blocked day. Match page Decline Accept");
+    expect(waiting).toContain("Tuesday 29 December is marked as a day you can't do. Decline, or remove that day. Match page Decline Accept");
     expect(waiting.match(/Accept both|Accept all/g)).toHaveLength(1);
 
     const accepted = section(html, "me-official-accepted");
     expect(accepted).toContain("Foxes vs Crows");
-    expect(accepted).toContain("You blocked Wednesday 30 December. Ask the organiser to release you, or remove the blocked day.");
+    expect(accepted).toContain("Wednesday 30 December is marked as a day you can't do. Ask the organiser to release you, or remove that day.");
     expect(accepted, "the next match is not repeated").not.toContain("Lions");
     expect(section(html, "me-official-declined")).toMatch(/Kites vs Swans .* Accept$/);
 
@@ -180,18 +180,67 @@ function mount(sent: Sent) {
     sections: () =>
       Object.fromEntries(
         parts("Days")
-          .map((el) => propsOf(el) as { testId: string; groups: { matches: { fixture_id: string }[] }[] })
+          .map((el) => propsOf(el) as { id: string; groups: { matches: { fixture_id: string }[] }[] })
           .filter((p) => p.groups.length > 0)
-          .map((p) => [p.testId, p.groups.flatMap((g) => g.matches.map((m) => m.fixture_id))]),
+          .map((p) => [p.id, p.groups.flatMap((g) => g.matches.map((m) => m.fixture_id))]),
       ),
+    /** The first day on the page: driven, with what the lane hands it now, and as markup. */
     day: () => renderIsland(parts("Day")[0]!.type as (p: unknown) => ReactNode, propsOf(parts("Day")[0]!)),
+    dayProps: () => propsOf(parts("Day")[0]!),
+    dayHtml: () => renderToStaticMarkup(parts("Day")[0]!),
   };
 }
 
 describe("OfficiatingLane: answering", () => {
+  /** The page's own focus, for the one thing the lane asks of it: a place to go when the pressed button is gone. */
+  const focused: string[] = [];
+  beforeEach(() => {
+    focused.length = 0;
+    const body = {};
+    vi.stubGlobal("document", { body, activeElement: body, getElementById: (id: string) => ({ focus: () => focused.push(id) }) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("while a day is being accepted its matches cannot be answered, and a name goes once that match is accepted", async () => {
+    let down = true;
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    apiV1.mockImplementation(async () => {
+      await slow;
+      if (down) throw new Error("no connection");
+      return { response: "accepted" };
+    });
+    const at = (hour: string) => `2026-12-28T${hour}:00:00Z`;
+    const { day, dayProps, dayHtml } = mount({
+      assignments: [
+        duty("a", at("09"), "pending", { home_name: "Lions", away_name: "Tigers" }),
+        duty("b", at("10"), "pending", { home_name: "Bears", away_name: "Wolves" }),
+      ],
+    });
+    const answers = () => {
+      const buttons = dayHtml().match(/<button[^>]*>/g)!;
+      return [buttons.length, buttons.filter((b) => b.includes("disabled")).length];
+    };
+    expect(answers(), "accept both, and two answers for each match").toEqual([5, 0]);
+
+    const card = day();
+    (propsOf(card.tree().find((el) => propsOf(el)["data-testid"] === "me-official-accept-all")!).onClick as () => void)();
+    expect(answers()).toEqual([5, 5]);
+    release();
+    await vi.waitFor(() => expect(card.text()).toContain("Not accepted: Lions vs Tigers and Bears vs Wolves."));
+    expect(answers()).toEqual([5, 0]);
+
+    down = false;
+    const props = dayProps() as { group: { matches: unknown[] }; send: (m: unknown[], answer: string) => Promise<unknown> };
+    await props.send([props.group.matches[0]], "accepted");
+    card.rerender(dayProps());
+    expect(card.text()).toContain("Not accepted: Bears vs Wolves.");
+  });
+
   it("accept all sends one answer for each match, keeps the ones that worked and names the one that did not", async () => {
     apiV1.mockImplementation(async (url: string) => {
       if (url.includes("/b/")) throw new Error("no connection");
+      return { response: "accepted" };
     });
     const at = (hour: string) => `2026-12-28T${hour}:00:00Z`;
     const { lane, sections, day } = mount({
@@ -219,6 +268,7 @@ describe("OfficiatingLane: answering", () => {
     expect(sections()).toEqual({ "me-official-waiting": ["b"], "me-official-accepted": ["c"] });
     const next = lane.tree().find((el) => typeof el.type === "function" && el.type.name === "NextCard")!;
     expect((propsOf(next).m as { fixture_id: string }).fixture_id).toBe("a");
+    expect(focused, "the pressed button is gone; its section's heading is not").toEqual(["me-official-waiting"]);
   });
 });
 
@@ -285,6 +335,20 @@ describe("OfficiatingLane: finished matches", () => {
       expect(html, status).toMatch(new RegExp(`class="badge [^"]*\\bnormal-case\\b[^"]*">${fr[`score.status.${status}`]}<`));
     }
     expect(statuses).toHaveLength(5);
+  });
+
+  it("a score says how the match ended, unless it was simply played", () => {
+    const text = (fixture_status: string) => section(page({ completed: [done({ fixture_status, score: "1 — 0" })] }), "me-official-finished");
+    expect(text("abandoned")).toContain("Away FC 1 — 0 abandoned");
+    expect(text("forfeited")).toContain("Away FC 1 — 0 forfeited");
+    for (const played of ["decided", "finalized"]) expect(text(played)).toContain("Away FC 1 — 0 Referee");
+  });
+
+  it("two roles with one name in the reader's language: said once, and the report buttons are numbered", () => {
+    const rows = [done({ role_key: "referee" }), done({ role_key: "umpire" })];
+    const text = section(page({ completed: rows }, "fr"), "me-official-finished");
+    expect(text).toContain("Arbitre Summer, U11");
+    expect(text).toContain(`Arbitre 1: ${fr["report.cta.file"]} Arbitre 2: ${fr["report.cta.file"]}`);
   });
 
   it("five first, the rest behind a button", () => {

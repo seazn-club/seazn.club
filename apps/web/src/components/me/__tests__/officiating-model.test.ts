@@ -59,13 +59,19 @@ describe("officiating tab: the next match", () => {
   const late = duty("late", "2026-12-27T10:01:00Z", "accepted");
   const lateToo = duty("late-too", "2026-12-27T11:00:00Z", "accepted");
   const never = duty("never-closed", "2026-12-27T10:00:00Z", "accepted");
-  const held = duty("held", "2026-12-26T11:00:00Z", "accepted", { fixture_status: "needs_decision" });
+  const held = duty("held", "2026-12-27T09:00:00Z", "accepted", { fixture_status: "needs_decision" });
+  // Yesterday's: one the organiser has not settled, and one in play that nobody has scored for a day.
+  const heldOld = duty("held-old", "2026-12-26T23:30:00Z", "accepted", { fixture_status: "needs_decision" });
+  const stale = duty("stale", "2026-12-26T11:00:00Z", "accepted", { fixture_status: "in_play", live_stale: true });
   const live = duty("live", "2026-12-27T11:30:00Z", "accepted", { fixture_status: "in_play" });
   const asked = duty("asked", "2026-12-27T12:30:00Z", "pending");
   const undated = duty("undated", null, "accepted");
 
-  it("in play, then held, then running late, then the nearest accepted start ahead; it is not repeated under Accepted", () => {
+  it("in play, then held today, then running late, then the nearest accepted start ahead; it is not repeated under Accepted", () => {
     const cases: [MyOfficiatingAssignment[], string | null][] = [
+      [[stale, heldOld, live, soon], "live"],
+      [[stale, heldOld, soon], "soon"],
+      [[stale, heldOld], null],
       [[later, asked, soon, held, live, late], "live"],
       [[later, asked, soon, held, late], "held"],
       [[later, asked, soon, lateToo, late, undated], "late"],
@@ -80,6 +86,13 @@ describe("officiating tab: the next match", () => {
         rows.filter((r) => r.response === "accepted" && r.fixture_id !== next).map((r) => r.fixture_id).sort(),
       );
     }
+  });
+
+  it("a match held before midnight does not lead after it, though it started less than two hours ago", () => {
+    const [before, after] = ["2026-12-26T23:50:00Z", "2026-12-27T00:30:00Z"].map(
+      (now) => officiatingSections(matchesOf([heldOld]), Date.parse(now)).next?.fixture_id ?? null,
+    );
+    expect([before, after]).toEqual(["held-old", null]);
   });
 });
 

@@ -35,6 +35,10 @@ describe("officialRolesText", () => {
       LOCALES.map((l) => [l, { en: "Umpire and scorer", es: "Árbitro y anotador", fr: "Arbitre et marqueur", nl: "Scheidsrechter en scorer" }[l]]),
     );
     expect(officialRolesText(["line_umpire", "line_umpire"], UI.en, "en")).toBe("Line umpire");
+    const refereeAndUmpire = (locale: Locale) => officialRolesText(["referee", "umpire"], UI[locale], locale);
+    expect(LOCALES.map((l) => [l, refereeAndUmpire(l)]), "one name for both, said once").toEqual(
+      LOCALES.map((l) => [l, { en: "Referee and umpire", es: "Árbitro", fr: "Arbitre", nl: "Scheidsrechter" }[l]]),
+    );
     expect(officialRolesText(["umpire", "VAR"], UI.en, "en")).toBe("Umpire and VAR");
   });
 });

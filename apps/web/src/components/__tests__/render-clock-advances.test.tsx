@@ -155,7 +155,7 @@ describe("a clock read during render advances on its own (react-hooks/purity)", 
     // The LANE owns the clock (one interval for every card) and hands `now` down, so the section it returns is drawn again after
     // the clock moves, the way React would.
     const accept = () => {
-      const declined = lane.tree().filter((e) => propsOf(e).testId === "me-official-declined");
+      const declined = lane.tree().filter((e) => propsOf(e).id === "me-official-declined");
       expect(declined).toHaveLength(1);
       const html = renderToStaticMarkup(declined[0]!);
       expect(html, "the declined match is on the page").toContain('data-testid="me-official-card"');

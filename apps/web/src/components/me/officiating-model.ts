@@ -23,7 +23,7 @@ export interface DayGroup {
 }
 
 /** The day it is at a venue. */
-export const dayAt = (instant: string | number, tz: string | null): string => zonedDateInput(instant, tz ?? "UTC");
+const dayAt = (instant: string | number, tz: string | null): string => zonedDateInput(instant, tz ?? "UTC");
 
 /** The rows, one for each role, as matches: in the order given, each match with its roles. */
 export function matchesOf(rows: readonly MyOfficiatingAssignment[]): OfficiatingMatch[] {
@@ -61,12 +61,18 @@ const LATE_MS = 2 * 60 * 60_000;
 const isStillToCome = (m: OfficiatingMatch, now: number) => (startOf(m) ?? -Infinity) > now - LATE_MS;
 const isLate = (m: OfficiatingMatch, now: number) => isStillToCome(m, now) && startOf(m)! <= now;
 
-/** The match to put first: an accepted one being played, then one held for a decision, then the earliest still to come, which is
- *  one running late before any whose start is ahead. */
+/** Its day, at its venue. */
+export const isToday = (m: OfficiatingMatch, now: number): boolean => m.day === dayAt(now, m.venue_tz);
+
+/** The match to put first: an accepted one being played, then one of today's held for a decision, then the earliest still to come,
+ *  which is one running late before any whose start is ahead. A match in play that nobody has scored for a day (`live_stale`) and
+ *  one held since an earlier day are no longer what comes next: they stay under Accepted. */
 function nextOf(accepted: readonly OfficiatingMatch[], now: number): OfficiatingMatch | null {
-  const open = accepted.find((m) => m.fixture_status === "in_play") ?? accepted.find((m) => m.fixture_status === "needs_decision");
+  const open =
+    accepted.find((m) => m.fixture_status === "in_play" && !m.live_stale) ??
+    accepted.find((m) => m.fixture_status === "needs_decision" && isToday(m, now));
   if (open) return open;
-  const toCome = accepted.filter((m) => isStillToCome(m, now));
+  const toCome = accepted.filter((m) => m.fixture_status === "scheduled" && isStillToCome(m, now));
   return toCome.reduce<OfficiatingMatch | null>((first, m) => (first && startOf(first)! <= startOf(m)! ? first : m), null);
 }
 
@@ -93,18 +99,18 @@ export function officiatingSections(matches: readonly OfficiatingMatch[], now: n
 
 /** Scoring is offered on the match's own day at its venue, while it runs late (past midnight too), and while it is being played. */
 export const isScoringTime = (m: OfficiatingMatch, now: number): boolean =>
-  m.fixture_status === "in_play" || (m.fixture_status === "scheduled" && (m.day === dayAt(now, m.venue_tz) || isLate(m, now)));
+  m.fixture_status === "in_play" || (m.fixture_status === "scheduled" && (isToday(m, now) || isLate(m, now)));
 
 /** A declined role can be accepted again until the start, and only once no other role waits: an answer goes to the waiting ones. */
 export const canTakeBack = (m: OfficiatingMatch, now: number): boolean =>
   !has(m, "pending") && has(m, "declined") && (startOf(m) ?? Infinity) > now;
 
-/** The rows after an answer, by the server's own rule (`setMyOfficiatingResponse`): it goes to the roles still waiting, and with
+/** The rows after an answer the server gave, by its own rule (`setMyOfficiatingResponse`): it goes to the roles still waiting, and with
  *  none waiting an accept takes the declined ones back. */
 export function withAnswer(
   rows: readonly MyOfficiatingAssignment[],
   fixtureId: string,
-  answer: "accepted" | "declined",
+  answer: OfficiatingResponse,
 ): MyOfficiatingAssignment[] {
   const from = rows.some((r) => r.fixture_id === fixtureId && r.response === "pending") ? "pending" : "declined";
   return rows.map((r) => (r.fixture_id === fixtureId && r.response === from ? { ...r, response: answer } : r));
