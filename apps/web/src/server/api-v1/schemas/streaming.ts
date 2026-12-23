@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { isoInstant } from "../../../lib/iso-instant.ts";
 import { nullableAsAnyOf } from "../../../lib/published-json-schema.ts";
+import { utf16Max } from "../../../lib/utf16-max.ts";
 import { streamUrlSchema } from "../../../lib/stream-url.ts";
 // Streaming R1 (Task 9) — the capture QR's ONE schema (design §7.6), re-exported
 // in the relay block below, never re-typed. Relative + explicit `.ts`, same
@@ -624,10 +625,9 @@ export const RelayHeartbeat = z
     // in the two beat stores only — never the runner's exit columns (A5: those are persisted from the OBSERVED exit), and
     // nothing here reacts to it (R2003 owns what a stopped beat does). exitDetail is compositor-redacted human text,
     // never parsed, and scrubbed again before it is stored (usecases/stream-sessions/heartbeat.ts `heartbeat`). Its bound counts UTF-16
-    // units; the contract publishes maxLength 100 (code points), the bound under which any text fits (review M1). zod's own
-    // max counts code points since 4.6, so the refine keeps the units; its `when` leaves one issue per overlong text.
+    // units; the contract publishes maxLength 100 (code points), the bound under which any text fits (review M1).
     exitReason: z.enum(["ended", "deadline", "signalled", "session_gone", "refused", "fatal", "restart"]).nullish(),
-    exitDetail: z.string().max(200).refine((s) => s.length <= 200, { message: "Too long: at most 200 UTF-16 units", when: (p) => p.issues.length === 0 }).nullish(),
+    exitDetail: utf16Max(z.string(), 200).nullish(),
     // R4 S8 (sponsors on stream spec 2026-10-27 §3.6.2): the page's proof-of-play items since the last 2xx (the compositor
     // buffers at most 64, dropping the oldest), and how many it has dropped. Additive and nullish like every R2 field: a
     // compositor built before S8 sends neither. `airings` is RECORDED (server/sponsors/airings.ts) and stripped before

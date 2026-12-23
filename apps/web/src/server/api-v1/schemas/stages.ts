@@ -27,6 +27,7 @@ import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COUR
 // strip-types as the engine imports above do.
 import { TOP_LEVEL_STAGE_DECIDERS } from "../../../lib/top-level-stage-deciders.ts";
 import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "../../../lib/round-minutes.ts";
+import { unionArm } from "../../../lib/union-arm.ts";
 import { Uuid, StageKind, RequiredCourtTags, VenueId, CourtId, Visibility, Slug, TiebreakerKeyS } from "./common.ts";
 import { checkDateOrder, PublicQuotaDegraded } from "./competitions.ts";
 
@@ -377,7 +378,7 @@ export const CreateStage = StageBody
   });
 
 /** POST /divisions/{id}/stages — the stage graph, one or many (doc 08 §3). */
-export const CreateStages = z.union([CreateStage, z.array(CreateStage).min(1).max(20)]);
+export const CreateStages = z.union([unionArm(CreateStage), unionArm(z.array(CreateStage).min(1).max(20))]);
 
 /** PUT /divisions/{id}/stages: the same graph, but for an americano's rounds past the cap (T15 fix round 2, B-5). A stage stored past it before
  *  the cap existed may be sent back as it stands, and only the stored stage can say so: `replaceStages` asks, and refuses any other with the
@@ -387,7 +388,7 @@ const ReplaceStage = StageBody.refine((v) => !(v?.kind === "americano" && typeof
   path: ["config", "rounds"],
   when: () => true,
 });
-export const ReplaceStages = z.union([ReplaceStage, z.array(ReplaceStage).min(1).max(20)]);
+export const ReplaceStages = z.union([unionArm(ReplaceStage), unionArm(z.array(ReplaceStage).min(1).max(20))]);
 
 /** POST /stages/{id}/fixtures — ad-hoc single fixture (PROMPT-66).
  *

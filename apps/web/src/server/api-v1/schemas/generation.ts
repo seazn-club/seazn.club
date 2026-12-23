@@ -8,6 +8,7 @@ import { SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "../../../lib/swiss-refusa
 import { OPEN_ROUND_REFUSALS, OPEN_ROUND_SKIP_REASONS } from "../../../lib/open-round.ts";
 import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "../../../lib/round-minutes.ts";
 import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
+import { unionArm } from "../../../lib/union-arm.ts";
 import { Uuid } from "./common.ts";
 import { Fixture } from "./scoring.ts";
 import { Stage } from "./stages.ts";
@@ -179,19 +180,11 @@ export const PatchAmericanoStage = z
   .meta({ minProperties: 1 });
 export type PatchAmericanoStage = z.infer<typeof PatchAmericanoStage>;
 
-/** An arm of `PatchStage`. A union answers with one arm's issues when every other arm is ruled out, and since zod 4.6 an unknown key no
- *  longer rules an arm out: `{ requestedByes }` was answered by the americano arm's "unrecognized key", and the Swiss arm's named refusal
- *  (http.ts `swissRequestedByesOf`) was lost. Here an unknown key rules the arm out, as the arms' `.strict()` means it to. */
-const patchArm = <T extends z.ZodType>(arm: T): T =>
-  arm.check((payload) => {
-    for (const issue of payload.issues) if (issue.code === "unrecognized_keys") issue.continue = false;
-  });
-
 /** The one body of `PATCH /stages/{id}`: a Swiss stage's `{ rounds?, chess? }`, a knockout stage's `{ thirdPlace }`, a double elimination's
  *  `{ bracketReset }` or an americano's `{ byeCredit?, matchLength?, roundMinutes? }` (last: every key of it is optional, so it must not
  *  take a body an earlier arm owns). The usecase of whichever arm matches refuses a stage of another kind by name (STAGE_NOT_SWISS /
  *  STAGE_NOT_KNOCKOUT / STAGE_NOT_DOUBLE_ELIM / STAGE_NOT_AMERICANO). */
-export const PatchStage = z.union([patchArm(PatchSwissStage), patchArm(PatchKnockoutStage), patchArm(PatchDoubleElimStage), patchArm(PatchAmericanoStage)]);
+export const PatchStage = z.union([unionArm(PatchSwissStage), unionArm(PatchKnockoutStage), unionArm(PatchDoubleElimStage), unionArm(PatchAmericanoStage)]);
 export type PatchStage = z.infer<typeof PatchStage>;
 
 /** The answer of `PATCH /stages/{id}` `{ byeCredit?, matchLength?, roundMinutes? }`: the session settings as stored now (a key never set

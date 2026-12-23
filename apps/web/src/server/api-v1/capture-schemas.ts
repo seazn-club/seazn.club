@@ -355,11 +355,11 @@ const keyed = <K extends string, T extends z.ZodType>(keys: readonly K[], make: 
  *  with any other key — a never key included, even masked — is refused by this shape, and the server DROPS it (owner
  *  ruling RL, 2026-10-12: a bad line is dropped, never the body refused). The secret-shaped rules run on top (S1–S6).
  *
- *  Review fix 2 (PR #943): zod's strict check SKIPS a key named `__proto__` (so the key cannot swap its result's
- *  prototype), and it skips it silently — such a line would pass, its value (any shape: a nested object escapes the
- *  string-only secret scan) still in the parsed input. JSON.parse writes `"__proto__"` as an OWN key, which ajv refuses
- *  like any key off the list; the preprocess refuses it here too, so the twin agrees with the file. It adds an issue
- *  and changes nothing, so toJSONSchema (input and output) is the object's own and the parity test is unchanged. */
+ *  Review fix 2 (PR #943): the preprocess refuses a key named `__proto__`. JSON.parse writes it as an OWN key, which ajv
+ *  refuses like any key off the list, and its value (any shape: a nested object escapes the string-only secret scan)
+ *  would still be in the parsed input. zod's strict check skipped that key silently until 4.6, which reports it as
+ *  unknown; the preprocess stays, so the refusal does not hang on that. It adds an issue and changes nothing, so
+ *  toJSONSchema (input and output) is the object's own and the parity test is unchanged. */
 const recordLineObject = z.strictObject({
   at: BeatAt,
   kind: RecordWord,

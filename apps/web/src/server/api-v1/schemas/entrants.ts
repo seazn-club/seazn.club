@@ -4,6 +4,7 @@
 import { z } from "zod";
 // The entrant name limit, shared with the console's Name field (entrants-panel.tsx).
 import { ENTRANT_NAME_MAX } from "../../../lib/entrant-roster-name.ts";
+import { unionArm } from "../../../lib/union-arm.ts";
 import { Uuid, EntrantKind, EntrantStatus } from "./common.ts";
 import { EligibilityOverride } from "./divisions.ts";
 
@@ -91,7 +92,7 @@ export const CreateEntrant = z
 export type CreateEntrant = z.infer<typeof CreateEntrant>;
 
 /** POST /divisions/{id}/entrants — one entrant or a bulk array (doc 08 §3). */
-export const CreateEntrants = z.union([CreateEntrant, z.array(CreateEntrant).min(1).max(500)]);
+export const CreateEntrants = z.union([unionArm(CreateEntrant), unionArm(z.array(CreateEntrant).min(1).max(500))]);
 
 /** POST /clubs/{id}/teams — create a team under a club. */
 export const CreateTeam = z.object({

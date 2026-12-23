@@ -82,7 +82,7 @@ function maxOf(v: number | null | undefined, field: string): number {
 
 /**
  * R7: the ONE owner of the length fit, for every label and destinationName on the wire (the descriptor and the beat
- * answer). Within `max` → unchanged. Over → exactly `max` UTF-16 units (what zod's `.max` measures), ending in a single
+ * answer). Within `max` → unchanged. Over → exactly `max` UTF-16 units (never more than the `max` characters the twin allows), ending in a single
  * "…", without splitting a surrogate pair (a pair that would straddle the cut is dropped whole).
  */
 export function fitText(s: string, max: number): string {

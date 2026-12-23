@@ -2,6 +2,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
+import { unionArm } from "../../../lib/union-arm.ts";
 
 // ---------------------------------------------------------------------------
 // Hall TV court screens (spec docs/superpowers/specs/2026-12-06-hall-tv-court-screens-and-slideshow-design.md §5.3, §5.4; plan Task 9)
@@ -76,7 +77,7 @@ export const SetTvDivisions = z.object({ division_ids: z.array(z.uuid()).min(1).
 export type SetTvDivisions = z.infer<typeof SetTvDivisions>;
 
 /** The PATCH body: one change at a time, the switch or the ticks. Both keys at once, or neither, match no branch (400). */
-export const PatchTvLink = z.union([SetTvScoringQr, SetTvDivisions]);
+export const PatchTvLink = z.union([unionArm(SetTvScoringQr), unionArm(SetTvDivisions)]);
 export type PatchTvLink = z.infer<typeof PatchTvLink>;
 
 /** The PATCH answer, by what was changed: the link after the switch, or the slideshow with its ticks as stored. */
