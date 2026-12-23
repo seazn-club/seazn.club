@@ -2858,8 +2858,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     (control: string): boolean => {
       const press = presses.read();
       // A press of something else in between may have given this button something new to do: a tile's question to cancel, a goal to take back.
-      if (lastClaimed.current !== null && anotherBetween(lastClaimed.current.press, press)) lastClaimed.current = null;
+      const last = lastClaimed.current;
+      if (last !== null && anotherBetween(last.press, press)) lastClaimed.current = null;
       if (admitAction(lastClaimed, control, null, press)) return true;
+      // A refused press is not something else: a third quick press is still judged by the first one's time.
+      if (last !== null) lastClaimed.current = { ...last, press: { ...last.press, clicks: press.clicks } };
       setLastRejection(afterDoublePress);
       return false;
     },

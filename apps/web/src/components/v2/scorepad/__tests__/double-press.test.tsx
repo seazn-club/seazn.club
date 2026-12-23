@@ -781,6 +781,51 @@ describe("something else pressed in between", () => {
   });
 });
 
+// A button that bounces. The second press was refused, so it is not something else pressed between the first and the third.
+describe("three presses 80 ms apart", () => {
+  const twiceMore = async (press: () => void) => {
+    for (let i = 0; i < 2; i++) {
+      await pass(80);
+      page.press(now(), press);
+    }
+    await pass(0);
+  };
+
+  it("Take back takes back one entry", async () => {
+    const pad = await mountPad(football);
+    for (const [tile, wait] of [["goal-home", HOLD_MS + 1_000], ["goal-away", HOLD_MS + 1_000], ["goal-home", 400]] as const) {
+      page.press(now(), pad.tile(tile));
+      await pass(wait);
+    }
+    const before = pad.made();
+    expect(before.map((e) => e.type), "rig: three goals, the last still on hold").toEqual(["football.goal", "football.goal", "football.goal"]);
+    page.press(now(), pad.takeBack());
+    await twiceMore(() => pad.takeBack()());
+    expect([pad.made(), pad.refused()]).toEqual([before.slice(0, 2), true]);
+  });
+
+  it("Start starts the clock", async () => {
+    const pad = await mountPad(football);
+    page.press(now(), () => pad.clock().onToggle());
+    await twiceMore(() => pad.clock().onToggle());
+    expect([pad.made().map((e) => e.payload.running), pad.refused()]).toEqual([[true], true]);
+  });
+
+  // Cancel's own button goes with the question. Take back closes a question too, and is still there for the two that follow either.
+  it.each(["Cancel", "Take back"])("%s closes the question, and leaves the entry before it", async (first) => {
+    const pad = await mountPad({ sport: "hockey" });
+    page.press(now(), pad.tile("advance"));
+    await pass(HOLD_MS + 1_000);
+    const before = pad.made();
+    page.press(now(), pad.tile("goal-home"));
+    await pass(400);
+    expect([before.length, pad.asks()], "rig: one entry, then a question").toEqual([1, true]);
+    page.press(now(), first === "Cancel" ? pad.cancel() : pad.takeBack());
+    await twiceMore(() => pad.takeBack()());
+    expect([pad.made(), pad.asks(), pad.refused()]).toEqual([before, false, true]);
+  });
+});
+
 // The guard's half only: these press again a button the sheet has already taken away. In a browser the second tap lands on whatever is drawn there
 // next, which is not what they show.
 describe("the last button of a guided entry, handled twice", () => {
