@@ -288,18 +288,18 @@ describe("the room's first paint", () => {
     expect(html).not.toContain("½");
   });
 
-  it("M-1: a drawn knockout game the organiser settled names who goes through — the player, or the opponent by first name — and says the game was drawn; a plain draw stays Draw", () => {
+  it("M-1: a drawn knockout game the organiser settled names who wins the match — the player, or the opponent by first name — and says the game was drawn; a plain draw stays Draw", () => {
     const over = (through?: "me" | "opponent") =>
       paint(snap({ game: { ...GAME, over: true }, result: { outcome: "draw", method: "adjudication", score: "½–½", ...(through ? { through } : {}) } }));
     const me = over("me");
     const them = over("opponent");
     const plain = over();
     expect([screenOf(me), screenOf(them), screenOf(plain)]).toEqual(["over", "over", "over"]);
-    expect(me).toContain(">You go through<");
-    expect(them).toContain(">Ada goes through<");
+    expect(me).toContain(">You win the match<");
+    expect(them).toContain(">Ada wins the match<");
     let said = 0;
     for (const html of [me, them]) {
-      expect(html).toContain("The game was drawn, and the organiser chose who goes through.");
+      expect(html).toContain("The game was drawn, and the organiser chose who wins the match.");
       expect(html, "the score stays the game's").toContain("Adjudication · ½–½");
       expect(html).not.toContain(">Draw<");
       said += 1;
@@ -307,8 +307,8 @@ describe("the room's first paint", () => {
     expect(said).toBe(2);
     // The pair: no settle on file, the card is the draw it always was.
     expect(plain).toContain(">Draw<");
-    expect(plain).not.toContain("goes through");
-    expect(plain).not.toContain("go through");
+    expect(plain).not.toContain("wins the match");
+    expect(plain).not.toContain("win the match");
   });
 
   it("M-1: every locale words both settled headlines and the drawn-game line, each its own text", () => {
