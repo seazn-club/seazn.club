@@ -7,9 +7,10 @@ import { expectNoHorizontalScroll } from "./helpers";
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const WIDTHS = [320, 768, 1280] as const;
+/** How many clips a sport has; online chess, with its own list, states its own number below. */
 const CLIPS = 7;
 /** The pages whose layout is checked: every live sport in English, and one translation, whose longer words wrap differently. */
-const PAGES = [
+const PAGES: { lang: string; sport: string; clips?: number }[] = [
   { lang: "en", sport: "badminton" },
   { lang: "fr", sport: "badminton" },
   { lang: "en", sport: "cricket" },
@@ -18,7 +19,8 @@ const PAGES = [
   { lang: "en", sport: "tennis" },
   { lang: "en", sport: "table-tennis" },
   { lang: "en", sport: "volleyball" },
-] as const;
+  { lang: "en", sport: "online-chess", clips: 8 },
+];
 
 /** Opens the page and answers the cookie banner, which only a hydrated page draws. */
 async function visit(page: Page, lang: string, sport: string) {
@@ -33,7 +35,7 @@ const stageOf = (page: Page) => page.getByTestId("pilot-stage");
 const currentTime = (page: Page) => stageOf(page).locator("video").evaluate((v: HTMLVideoElement) => v.currentTime);
 
 test.describe("pilot pages", () => {
-  for (const { lang, sport } of PAGES) {
+  for (const { lang, sport, clips = CLIPS } of PAGES) {
     test(`/${lang}/pilot/${sport}: fits 320, 768 and 1280, with every clip and the sign-up link`, async ({ page }) => {
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 844 });
@@ -42,8 +44,8 @@ test.describe("pilot pages", () => {
         await expectNoHorizontalScroll(page);
 
         const tabs = page.getByTestId("pilot-clip-tab");
-        await expect(tabs, `${width}px`).toHaveCount(CLIPS);
-        for (let i = 0; i < CLIPS; i++) await expect(tabs.nth(i), `${width}px clip ${i + 1}`).toBeVisible();
+        await expect(tabs, `${width}px`).toHaveCount(clips);
+        for (let i = 0; i < clips; i++) await expect(tabs.nth(i), `${width}px clip ${i + 1}`).toBeVisible();
 
         const signup = page.getByTestId("pilot-signup-hero");
         await expect(signup, `${width}px`).toBeVisible();

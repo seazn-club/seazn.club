@@ -105,6 +105,19 @@ describe("/pilot/<sport>", () => {
     expect(await shareImages("en", "volleyball")).toEqual(shareImageOf("en", "volleyball"));
   });
 
+  it("renders the online chess pilot: its own eight clips, and Seazn credits in place of streaming", async () => {
+    const html = await renderPage("en", "online-chess");
+    expect(h1Of(html)).toBe("Your next online chess tournament, on us.");
+    expect(html).toContain("The whole tournament in 8 clips");
+    expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(8);
+    expect(html).toContain("/media/pilot/onlinechess/the-game.mp4");
+    expect(html).toContain("Pro free for 6 months");
+    expect(html).toContain("Seazn credits for online chess tournaments, free until 31 December 2027");
+    expect(html).toContain("Up to 64 players per tournament.");
+    expect(html).not.toMatch(/stream|scorer|remote scoring|\bevents?\b|pilot\.(onlinechess|shared)\./i);
+    expect(await shareImages("en", "online-chess")).toEqual(shareImageOf("en", "online-chess"));
+  });
+
   it("every language has its own headline", async () => {
     const heads = await Promise.all(["en", "fr", "es", "nl"].map(async (l) => h1Of(await renderPage(l, "badminton"))));
     expect(new Set(heads).size).toBe(4);
@@ -125,6 +138,7 @@ describe("/pilot", () => {
     const cards = [...html.matchAll(/<a href="([^"]+)"[^>]*data-testid="pilot-sport-/g)].map((m) => m[1]);
     expect(cards).toEqual(livePilotSlugs().map((slug) => `/fr/pilot/${slug}`));
     expect(cards.length).toBeGreaterThanOrEqual(4);
+    expect(html).toContain("<b>Échecs en ligne</b>");
     expect(html).not.toMatch(/pilot\.index\.|nav\.sport\./);
   });
 });

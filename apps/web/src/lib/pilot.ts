@@ -1,7 +1,9 @@
 // The pilot landing pages' facts (/<lang>/pilot and /<lang>/pilot/<sport>): which sports have a page, the clip at the top of each page, and the clips its
 // player steps through. Isomorphic and free of I/O. The words live in the dictionaries; a clip's `id` and the `faq` ids say which ones.
+import type { Dict } from "@/lib/i18n-constants";
+import { lookup } from "@/lib/i18n-runtime";
 
-export type PilotSportKey = "badminton" | "cricket" | "football" | "icehockey" | "tennis" | "tabletennis" | "volleyball";
+export type PilotSportKey = "badminton" | "cricket" | "football" | "icehockey" | "tennis" | "tabletennis" | "volleyball" | "onlinechess";
 /** How the picture is framed: a phone screen, or a browser window. */
 export type PilotFrame = "phone" | "web";
 
@@ -28,13 +30,34 @@ export interface PilotSport {
   hero: PilotMedia;
   clips: PilotClipDef[];
   faq: string[];
+  /** What the offer adds to Pro, as the copy names it (`fact.<perk>.*`, `deal.get.<perk>.*`): live streaming unless set here. */
+  perk?: "credits";
 }
 
 export const PILOT_OFFER: { proMonths: 6; streamingUntil: "2027-12-31" } = { proMonths: 6, streamingUntil: "2027-12-31" };
 
-/** The offer's last streaming day, written out. English is en-GB: "31 December 2027". UTC, so the day is the same on any server. */
+/** Online chess has nothing to stream: its page offers the Seazn credits its rounds are paid with, for tournaments of up to `maxPlayers`. */
+export const PILOT_CHESS_OFFER: { creditsUntil: "2027-12-31"; maxPlayers: 64 } = { creditsUntil: "2027-12-31", maxPlayers: 64 };
+
+/** A day of the offer, written out. English is en-GB: "31 December 2027". UTC, so the day is the same on any server. */
+function offerDay(lang: string, day: string): string {
+  return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(day));
+}
+
+/** The offer's last streaming day. */
 export function pilotStreamingUntil(lang: string): string {
-  return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(PILOT_OFFER.streamingUntil));
+  return offerDay(lang, PILOT_OFFER.streamingUntil);
+}
+
+/** The last day online chess's Seazn credits are free. */
+export function pilotCreditsUntil(lang: string): string {
+  return offerDay(lang, PILOT_CHESS_OFFER.creditsUntil);
+}
+
+/** The key of a line of a sport's page: the sport's own where the dictionary has one, else the line every sport shares. */
+export function pilotKey(d: Dict, sport: PilotSportKey, line: string, shared = `pilot.shared.${line}`): string {
+  const own = `pilot.${sport}.${line}`;
+  return lookup(d, own) === undefined ? shared : own;
 }
 
 /** Every link out of a pilot page is tagged alike; the campaign ends in the sport's key (`pilot-badminton`). */
@@ -68,6 +91,9 @@ const TENNIS_SCORING: PilotMedia = { kind: "clip", file: "tennis-scoring", width
 const TABLETENNIS_SCORING: PilotMedia = { kind: "clip", file: "tabletennis-scoring", width: 720, height: 1438, frame: "phone" };
 const VOLLEYBALL_SCORING: PilotMedia = { kind: "clip", file: "volleyball-scoring", width: 720, height: 1438, frame: "phone" };
 
+// Online chess is played in a browser, so its hero is the game as a phone's browser shows it.
+const CHESS_GAME: PilotMedia = { kind: "clip", file: "the-game", width: 780, height: 1688, frame: "phone" };
+
 /** The seven clips, in the order the event runs. Every sport's are recorded alike, in its own folder; only the scoring clip differs. */
 function eventClips(scoring: PilotMedia): PilotClipDef[] {
   return [
@@ -80,6 +106,18 @@ function eventClips(scoring: PilotMedia): PilotClipDef[] {
     { id: "stream", media: { kind: "clip", file: "stream-score", width: 1560, height: 878, frame: "web" } },
   ];
 }
+
+/** Online chess's eight, in the order the tournament runs: no courts, no scorer and no stream, but rounds, emails and a game of its own. */
+const ONLINE_CHESS_CLIPS: PilotClipDef[] = [
+  { id: "create", media: { kind: "clip", file: "create", width: 1560, height: 1080, frame: "web" } },
+  { id: "entrants", media: { kind: "clip", file: "entrants", width: 1560, height: 1080, frame: "web" } },
+  { id: "pair-round", media: { kind: "clip", file: "pair-round", width: 1560, height: 1080, frame: "web" } },
+  { id: "open-round", media: { kind: "clip", file: "open-round", width: 1560, height: 1080, frame: "web" } },
+  { id: "player-joins", media: { kind: "clip", file: "player-joins", width: 780, height: 1688, frame: "phone" } },
+  { id: "the-game", media: CHESS_GAME },
+  { id: "result-standings", media: { kind: "clip", file: "result-standings", width: 1560, height: 1080, frame: "web" } },
+  { id: "finish", media: { kind: "clip", file: "finish", width: 780, height: 1688, frame: "phone" } },
+];
 
 export const PILOT_SPORTS: Record<PilotSportKey, PilotSport> = {
   badminton: {
@@ -137,6 +175,15 @@ export const PILOT_SPORTS: Record<PilotSportKey, PilotSport> = {
     hero: VOLLEYBALL_SCORING,
     clips: eventClips(VOLLEYBALL_SCORING),
     faq: PILOT_FAQ,
+  },
+  onlinechess: {
+    key: "onlinechess",
+    slug: "online-chess",
+    live: true,
+    hero: CHESS_GAME,
+    clips: ONLINE_CHESS_CLIPS,
+    faq: ["free", "lichess", "browser", "formats", "camera", "entries", "after"],
+    perk: "credits",
   },
 };
 

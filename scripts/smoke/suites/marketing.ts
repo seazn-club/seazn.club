@@ -93,7 +93,7 @@ export async function marketingSuite(): Promise<void> {
   check("marketing: /product/match-day has its headline", matchDayHtml.replace(/<[^>]+>/g, "").includes("one screen."));
   check("marketing: /product/match-day demo opens with one court playing and two to call", matchDayHtml.includes('data-court-state="playing"') && matchDayHtml.split('data-act="call"').length - 1 === 2);
   // The pilot pages the owner links in emails to organisers (spec 2026-12-21-pilot-badminton-landing-design.md): each answers, with the offer in its markup.
-  for (const sport of ["badminton", "cricket", "football", "ice-hockey", "tennis", "table-tennis", "volleyball"]) {
+  for (const sport of ["badminton", "cricket", "football", "ice-hockey", "tennis", "table-tennis", "volleyball", "online-chess"]) {
     const pilot = await fetch(`${BASE}/en/pilot/${sport}`);
     const pilotHtml = await pilot.text();
     check(`marketing: /en/pilot/${sport} 200 with the deal`, pilot.status === 200 && pilotHtml.includes('data-testid="pilot-deal"'));
