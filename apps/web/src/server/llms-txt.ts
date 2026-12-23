@@ -29,7 +29,7 @@ const SUMMARY =
  * Each line is true of the product today and names no price or plan figure: those change, and /pricing is linked instead.
  */
 const KEY_FACTS = [
-  "What it is: web software for running sports tournaments and leagues, for clubs, schools and independent organisers. The site moved from seazn.club to seaznsports.com in December 2026; both names mean the same product.",
+  "What it is: web software for running sports tournaments and leagues, for clubs, schools and independent organisers.",
   "Sports with their own scoring: cricket, badminton, football, tennis, table tennis, volleyball, field hockey, ice hockey, chess and carrom. Each follows the standard rules of its sport, for example net run rate and super overs in cricket, service courts in badminton, penalty times in ice hockey.",
   "Formats: league (round robin), groups then knockout, knockout with a plate and a third-place match, double elimination, Swiss, Americano, Page playoff, challenge ladder and box league.",
   "Scoring: from any phone's browser. The organiser hands a match to a volunteer with a QR code or a link, and the volunteer needs no account. The Seazn Sports Mobile App (Android) also scores, and keeps scoring without a signal.",
