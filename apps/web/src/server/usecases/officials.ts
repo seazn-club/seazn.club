@@ -281,6 +281,12 @@ export async function patchOfficial(
       update officials set ${tx(values as never, ...(cols as never[]))}
       where id = ${id} returning ${tx(COLS)}`;
     if (!row) throw new HttpError(404, "official not found");
+    // Each match keeps a copy of the name. Only the console reads it, uncached: no public page to refresh.
+    if (patch.display_name !== undefined) {
+      const matches = await tx<{ fixture_id: string }[]>`
+        select distinct fixture_id from fixture_officials where official_id = ${id}`;
+      await refreshOfficialsCache(tx, matches.map((m) => m.fixture_id));
+    }
     return row;
   });
 }

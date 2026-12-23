@@ -69,7 +69,7 @@ A match in an archived division or an archived competition holds no player and n
 
 ## Closed courts and warnings
 
-A court shows **Closed** when its own opening hours say it is shut: **Closed for the rest of today**, or a range such as **Closed 19:36–20:06**. You set opening hours and closed dates on each court. You can still call a match onto a closed court. The sheet asks first, for example **Court 4 is closed for the rest of today. Call anyway?** and the button reads **Call anyway**.
+A court shows **Closed** when its own opening hours say it is shut: **Closed for the rest of today**, or a range such as **Closed 19:36–20:06**. You set the hours and the closed days on [the venue's page in the Directory](/help/directory/venue-hours). You can still call a match onto a closed court. The sheet asks first, for example **Court 4 is closed for the rest of today. Call anyway?** and the button reads **Call anyway**.
 
 A warning never stops a call. The sheet warns you when:
 

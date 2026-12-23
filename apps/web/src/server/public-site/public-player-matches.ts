@@ -232,9 +232,16 @@ function sidesExchanged(value: unknown): unknown {
   return out;
 }
 
-/** The away side's line for one seed row; a module that cannot render it costs
- *  that line its score, and nothing else. */
-function ownSideScoreLine(r: MatchRow): string | null {
+/** What `ownSideScoreLine` reads of a match. */
+export type OwnSideScoreRow = Pick<
+  MatchRow,
+  "id" | "outcome" | "summary" | "away_state" | "home_entrant_id" | "my_entrant_id" | "sport_key" | "module_version"
+>;
+
+/** The person's own-side score for one match; a module that cannot render the
+ *  away side costs that line its score, and nothing else. The organiser's page
+ *  for a player (`usecases/person-page.ts`) reads it too. */
+export function ownSideScoreLine(r: OwnSideScoreRow): string | null {
   if (r.my_entrant_id === r.home_entrant_id) {
     return typeof r.summary?.headline === "string" ? r.summary.headline : null;
   }

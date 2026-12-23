@@ -1,6 +1,6 @@
 // The Directory's court write and its refusal wording, in one place so the court picker (schedule settings, the
 // Auto-schedule window, the division builder) and the Directory's own Venues tab cannot disagree about either.
-// Client-safe and small on purpose: the picker must not pull venues-panel.tsx's module graph into the board bundle.
+// Client-safe and small on purpose: the picker must not pull the Directory's module graph into the board bundle.
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import type { useMsg } from "@/components/i18n/dict-provider";
 

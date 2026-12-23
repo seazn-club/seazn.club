@@ -32,8 +32,9 @@ const h = vi.hoisted(() => ({
   deleteOutcome: null as null | Error,
   /** What the profile PATCH does: resolve, or throw this error. */
   patchOutcome: null as null | Error,
-  /** What the confirm dialog answers. */
+  /** What the confirm dialog answers, and what it was asked. */
   confirmAnswer: true,
+  asked: vi.fn(),
   router: { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() },
 }));
 
@@ -50,10 +51,10 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   };
 });
 
-vi.mock("next/navigation", () => ({ useRouter: () => h.router, usePathname: () => "/o/riverside/clubs/club-1" }));
+vi.mock("next/navigation", () => ({ useRouter: () => h.router, usePathname: () => "/o/riverside/directory/clubs/club-1" }));
 
 vi.mock("@/components/ui/confirm-provider", () => ({
-  useConfirm: () => () => Promise.resolve(h.confirmAnswer),
+  useConfirm: () => (options: unknown) => (h.asked(options), Promise.resolve(h.confirmAnswer)),
 }));
 
 const CLUB = {
@@ -73,7 +74,6 @@ const CLUB = {
 function render() {
   return renderIsland(OverviewTab, {
     club: CLUB,
-    canEdit: true,
     storageBase: "https://storage.example",
     viewerPlan: "pro" as const,
   });
@@ -179,14 +179,16 @@ describe("club hub danger zone — Delete", () => {
     expect(alertsSaying(island, "Slug already taken.")).toEqual({ inZone: 0, elsewhere: 1 });
   });
 
-  it("a DELETE that succeeds REPLACES the history entry with the directory, so Back cannot restore the deleted club", async () => {
+  it("a DELETE that succeeds goes ONCE, to the clubs list, in place of the deleted club's page: Back cannot restore it", async () => {
     const island = render();
 
     await deleteButton(island)();
 
     expect(deletes()).toHaveLength(1);
-    expect(h.router.replace.mock.calls).toEqual([["/o/riverside/directory?tab=clubs"]]);
+    expect(h.router.replace.mock.calls).toEqual([["/o/riverside/directory/clubs"]]);
     expect(h.router.push).not.toHaveBeenCalled();
+    // Reading the deleted club's page again answers "not found", which is a second place to land.
+    expect(h.router.refresh).not.toHaveBeenCalled();
   });
 
   it("cancelling the confirm sends nothing and goes nowhere", async () => {
@@ -195,6 +197,7 @@ describe("club hub danger zone — Delete", () => {
 
     await deleteButton(island)();
 
+    expect(h.asked, "with 44px buttons on a phone").toHaveBeenLastCalledWith(expect.objectContaining({ size: "touch" }));
     expect(deletes()).toHaveLength(0);
     expect(navigations()).toBe(0);
   });
@@ -212,6 +215,6 @@ describe("club hub danger zone — Delete", () => {
     await deleteButton(island)();
 
     expect(deletes()).toHaveLength(2);
-    expect(h.router.replace.mock.calls).toEqual([["/o/riverside/directory?tab=clubs"]]);
+    expect(h.router.replace.mock.calls).toEqual([["/o/riverside/directory/clubs"]]);
   });
 });

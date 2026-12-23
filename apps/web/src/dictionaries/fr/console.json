@@ -1,6 +1,8 @@
 {
   "nav.dashboard": "Tableau de bord",
   "nav.directory": "Annuaire",
+  "nav.directory.home": "Accueil de l'annuaire",
+  "nav.directory.toCheck": "{count} à vérifier",
   "nav.streaming": "Diffusion",
   "nav.sponsors": "Sponsors",
   "nav.playerHome": "Accueil joueur",

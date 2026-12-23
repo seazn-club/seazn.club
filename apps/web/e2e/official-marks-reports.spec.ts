@@ -9,7 +9,9 @@ import {
   invalidateOrgEntitlements,
   expectNoHorizontalScroll,
   withDb,
+  directoryPath,
 } from "./helpers";
+import { openOfficial } from "./directory-kit";
 
 // SPEC-3 marks & reports (PROMPT-81). On the shared Pro org: an organiser rates
 // an accepted official once the fixture is decided (five scoreboard-digit tiles
@@ -155,9 +157,8 @@ test.describe.serial("official marks & match reports", () => {
     ).toHaveAttribute("aria-pressed", "true");
 
     // The org official profile (Directory → Officials → Marks) shows the badge.
-    await page.goto("/directory?tab=officials");
-    const row = page.locator("li").filter({ hasText: officialName }).first();
-    await row.getByRole("button", { name: "Marks" }).click();
+    await page.goto(`${await directoryPath(page, "officials")}?q=${encodeURIComponent(officialName)}`);
+    await openOfficial(page, officialName, "marks");
     await expect(page.getByTestId("mark-badge")).toBeVisible();
     await expect(page.getByTestId("mark-badge")).toContainText("4.0");
   });

@@ -42,20 +42,26 @@ export interface TeamListRow {
   squad_count: number;
 }
 
-export async function listTeams(auth: AuthCtx): Promise<TeamListRow[]> {
-  // team_display_v is a plain (non-security_invoker) view, so it does NOT
-  // inherit the caller's RLS on `teams` — filter by org_id explicitly or it
-  // leaks every org's teams. The entrants/team_members subqueries read their
-  // tables directly, which ARE RLS-scoped under withTenant.
-  return withTenant(auth.orgId, (tx) => tx<TeamListRow[]>`
-    select v.team_id as id, v.name, v.short_name, v.club_id,
+/** The columns of a `TeamListRow`, from `team_display_v v`. */
+export function teamListColumns(tx: Tx) {
+  return tx`
+           v.team_id as id, v.name, v.short_name, v.club_id,
            v.club_name, v.club_short_name, v.logo_path,
            (select e.id from entrants e
              where e.team_id = v.team_id
              order by e.created_at desc, e.id desc
              limit 1) as latest_entrant_id,
            (select count(*)::int from team_members tm
-             where tm.team_id = v.team_id) as squad_count
+             where tm.team_id = v.team_id) as squad_count`;
+}
+
+export async function listTeams(auth: AuthCtx): Promise<TeamListRow[]> {
+  // team_display_v is a plain (non-security_invoker) view, so it does NOT
+  // inherit the caller's RLS on `teams` — filter by org_id explicitly or it
+  // leaks every org's teams. The entrants/team_members subqueries read their
+  // tables directly, which ARE RLS-scoped under withTenant.
+  return withTenant(auth.orgId, (tx) => tx<TeamListRow[]>`
+    select ${teamListColumns(tx)}
     from team_display_v v
     where v.org_id = ${auth.orgId}
     order by v.name, v.team_id`);
@@ -196,6 +202,15 @@ export async function loadTeamSquad(tx: Tx, teamId: string): Promise<MemberInput
     from team_members where team_id = ${teamId}`;
 }
 
+async function squadOf(tx: Tx, teamId: string): Promise<SquadMember[]> {
+  return tx<SquadMember[]>`
+    select tm.person_id, p.full_name, tm.squad_number, tm.default_position_key,
+           tm.is_captain, tm.roles
+    from team_members tm join persons p on p.id = tm.person_id
+    where tm.team_id = ${teamId}
+    order by tm.squad_number nulls last, p.full_name`;
+}
+
 export async function getTeamSquad(
   auth: AuthCtx,
   teamId: string,
@@ -204,13 +219,31 @@ export async function getTeamSquad(
     const [team] = await tx<TeamRow[]>`
       select id, name, short_name, club_id from teams where id = ${teamId}`;
     if (!team) throw new HttpError(404, "team not found");
-    const members = await tx<SquadMember[]>`
-      select tm.person_id, p.full_name, tm.squad_number, tm.default_position_key,
-             tm.is_captain, tm.roles
-      from team_members tm join persons p on p.id = tm.person_id
-      where tm.team_id = ${teamId}
-      order by tm.squad_number nulls last, p.full_name`;
-    return { ...team, members };
+    return { ...team, members: await squadOf(tx, teamId) };
+  });
+}
+
+/** A team as its own page shows it. */
+export interface TeamForPage {
+  id: string;
+  name: string;
+  short_name: string | null;
+  /** Its own badge. Without one it wears its club's. */
+  logo_path: string | null;
+  club: { id: string; name: string; logo_path: string | null } | null;
+  members: SquadMember[];
+}
+
+export async function getTeamForPage(auth: AuthCtx, teamId: string): Promise<TeamForPage> {
+  return withTenant(auth.orgId, async (tx) => {
+    const [team] = await tx<Omit<TeamForPage, "members">[]>`
+      select t.id, t.name, t.short_name, t.logo_path,
+             case when c.id is not null
+                  then jsonb_build_object('id', c.id, 'name', c.name, 'logo_path', c.logo_path) end as club
+      from teams t left join clubs c on c.id = t.club_id
+      where t.id = ${teamId}`;
+    if (!team) throw new HttpError(404, "team not found");
+    return { ...team, members: await squadOf(tx, teamId) };
   });
 }
 

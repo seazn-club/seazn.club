@@ -239,6 +239,7 @@ const RULES: RouteRule[] = [
   { method: "POST", path: "/officials/:id/availability", scope: "manage" },
   { method: "DELETE", path: "/officials/:id/availability", scope: "manage" },
   { method: "POST", path: "/officials/import", scope: "manage" },
+  { method: "POST", path: "/orgs/:id/officials/roles", scope: "manage" },
   { method: "GET", path: "/persons", scope: "read" },
   { method: "POST", path: "/persons", scope: "manage" },
   { method: "GET", path: "/persons/:id", scope: "read" },
@@ -268,6 +269,9 @@ const RULES: RouteRule[] = [
   { method: "POST", path: "/orgs/:id/courts/:courtId/archive", scope: "manage" },
   { method: "DELETE", path: "/orgs/:id/courts/:courtId/archive", scope: "manage" },
   { method: "PUT", path: "/orgs/:id/courts/:courtId/calendar", scope: "manage" },
+  { method: "PUT", path: "/orgs/:id/venues/:venueId/hours", scope: "manage" },
+  { method: "PUT", path: "/orgs/:id/venues/:venueId/dates", scope: "manage" },
+  { method: "DELETE", path: "/orgs/:id/venues/:venueId/dates", scope: "manage" },
 
   // pools / stages
   { method: "POST", path: "/pools/:id/clear-entrants", scope: "manage", pin: "pool" },
@@ -550,6 +554,7 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   // Official onboarding (PROMPT-57): the invite mints a login capability and
   // the officiating /me surface is session-personal — same rules as players.
   "POST /officials/:id/invite",
+  "POST /orgs/:id/officials/invites",
   "PATCH /me/fixtures/:id/officiating-response",
   "POST /me/availability/officiating",
   "DELETE /me/availability/officiating",
@@ -611,6 +616,13 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   "GET /persons/duplicates",
   "GET /persons/merges",
   "POST /persons/merges/:id/reverse",
+  // "Not the same person" is an answer to that queue, and Restore takes it back: a person's decision too.
+  "POST /orgs/:id/persons/distinct-pairs",
+  "DELETE /orgs/:id/persons/distinct-pairs",
+  // The squad editor's search as you type. A key has GET /persons.
+  "GET /orgs/:id/persons/search",
+  // The numbers in the console's Directory menu. A key has the lists themselves.
+  "GET /orgs/:id/directory/summary",
 ];
 
 // /api/v1/public/** and openapi.json take no auth at all — out of key scope.

@@ -38,25 +38,14 @@ export async function listClubs(auth: AuthCtx): Promise<ClubRow[]> {
     select ${tx(COLS)} from clubs order by name, id`);
 }
 
+/** A club as the Directory lists it. */
 export interface ClubWithMeta extends ClubRow {
   /** Teams that belong to this club (org-scoped via RLS on `teams`). */
   team_count: number;
-  /** Full name of the club's primary contact, if one is set. */
-  primary_contact: string | null;
-}
-
-/** listClubs plus the two columns the thin Clubs & Teams directory row needs
- *  (Task 7): a live team count and the primary contact's name. Columns are
- *  qualified explicitly — postgres.js `tx(array)` escapes each element as one
- *  identifier, so a `c.id` string would be quoted whole and break the query. */
-export async function listClubsWithMeta(auth: AuthCtx): Promise<ClubWithMeta[]> {
-  return withTenant(auth.orgId, (tx) => tx<ClubWithMeta[]>`
-    select c.id, c.name, c.short_name, c.logo_path, c.colors, c.external_ref,
-           c.slug, c.home_ground, c.website, c.notes, c.created_at,
-           (select count(*)::int from teams t where t.club_id = c.id) as team_count,
-           (select cc.full_name from club_contacts cc
-             where cc.club_id = c.id and cc.is_primary limit 1) as primary_contact
-    from clubs c order by c.name, c.id`);
+  /** Everyone in the squads of those teams, each once: as many as `listClubMembers` lists. */
+  member_count: number;
+  /** Full name of the first contact on the club's page: the primary one, if one is set. */
+  contact: string | null;
 }
 
 export interface CreateClubInput {
@@ -140,6 +129,44 @@ export async function getClub(
       select ${tx(CONTACT_COLS)} from club_contacts where club_id = ${id}
       order by is_primary desc, role_key, full_name`;
     return { ...club, teams, contacts };
+  });
+}
+
+/** A player in one or more of a club's teams. */
+export interface ClubMember {
+  person_id: string;
+  full_name: string;
+  /** Those of this club's teams they are in, in name order. */
+  teams: { id: string; name: string }[];
+}
+
+/** Everyone in the squads of a club's teams, each once however many of the teams they are in. Nothing else makes a person a member. */
+export async function listClubMembers(auth: AuthCtx, clubId: string): Promise<ClubMember[]> {
+  return withTenant(auth.orgId, async (tx) => {
+    await assertClub(tx, clubId);
+    return tx<ClubMember[]>`
+      select p.id as person_id, p.full_name,
+             jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) order by lower(t.name), t.id) as teams
+      from teams t
+      join team_members tm on tm.team_id = t.id
+      join persons p on p.id = tm.person_id
+      where t.club_id = ${clubId} and p.merged_into is null
+      group by p.id
+      order by lower(p.full_name), p.id`;
+  });
+}
+
+/** How many `listClubMembers` lists, without reading them. */
+export async function countClubMembers(auth: AuthCtx, clubId: string): Promise<number> {
+  return withTenant(auth.orgId, async (tx) => {
+    await assertClub(tx, clubId);
+    const [row] = await tx<{ count: number }[]>`
+      select count(distinct p.id)::int as count
+      from teams t
+      join team_members tm on tm.team_id = t.id
+      join persons p on p.id = tm.person_id
+      where t.club_id = ${clubId} and p.merged_into is null`;
+    return row!.count;
   });
 }
 

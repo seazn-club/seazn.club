@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { failOnNativeDialog } from "../helpers";
+import { failOnNativeDialog, directoryPath } from "../helpers";
 import {
   dismissConsent,
   freshOrg,
@@ -212,7 +212,7 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   expect(await liveLimit(page, orgId, "import.bulk"), "the import.bulk override did not take").toBe(ROWS);
 
   // --- one club, by hand, through the tab's own form ----------------------
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   const newClub = page.getByRole("button", { name: "New club" });
   // The counts and the button's presence are all satisfied by the SSR markup,
   // so none of them gate a click. Wait on a signal the server cannot emit.
@@ -225,32 +225,22 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   // confirmation the form gives.
   await expect(page).toHaveURL(/\/clubs\/[0-9a-f-]{36}/, { timeout: 15_000 });
 
-  // Every club row in the register is `<Link href="/clubs/{id}">` with the club
-  // name as its text (clubs-teams-list.tsx). Anchored on the HREF, not on a
-  // role name: the file carries no testids and the accessible name also folds
-  // in the crest's initials and an optional short name. Teams inside a club are
-  // rendered as a COUNT, and standalone teams as a <button>, so this selects
-  // clubs and only clubs. Filtered by the stamp so a future shared-fixture
-  // change cannot quietly widen it.
-  const clubRows = page.locator('a[href^="/clubs/"]').filter({ hasText: s });
+  // The section opens on its list of clubs, and every row there is a link to `…/directory/clubs/{id}` with the club's name as its text
+  // (clubs-teams-list.tsx). Anchored on the HREF: the accessible name also folds in an optional short name, and in a list of teams the
+  // same address stands in the Club column. Filtered by the stamp so a future shared-fixture change cannot quietly widen it.
+  const clubRows = page.locator('a[href*="/directory/clubs/"]').filter({ hasText: s });
 
-  // The second register. `PersonsPanel` renders through `ResponsiveTable`,
-  // which emits every row TWICE — a `hidden sm:block` <table> and an
-  // `sm:hidden` card <ul>, both carrying `aria-label="Players"`. A CSS or
-  // testid locator would therefore double-count; `getByRole` does not, because
-  // the role engine skips what is hidden from the accessibility tree, and this
-  // project runs Desktop Chrome. Scoped to that table so the duplicate-suggestion
-  // panel above it (its own <li> list, not rows) cannot join in.
+  // The second register. Scoped to its table so nothing that stands above the
+  // list can join in.
   const playerRows = page
     .getByRole("table", { name: "Players" })
     .getByRole("row")
     .filter({ hasText: s });
 
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await expect(clubRows).toHaveCount(HAND_CLUBS);
 
-  // The link's own copy is `directory.clubs.import` = "Bulk import
-  // participants", not "Import" — matched on the href, which is locale-stable.
+  // Matched on the href, which is the same in every language.
   await page.locator('a[href="/import"]').click();
   await expect(page).toHaveURL(/\/import$/);
 
@@ -290,7 +280,7 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   await page.getByRole("button", { name: "Commit import" }).click();
   await expect(committed).toBeVisible({ timeout: 20_000 });
 
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await expect(clubRows).toHaveCount(HAND_CLUBS + FIRST_CSV_CLUBS);
 
   // --- CSV #2: crosses clubs.max. Refused at COMMIT. ----------------------
@@ -320,9 +310,9 @@ test("the importer refuses at two different caps, and writes nothing when it doe
   // both registers the plan would have touched. A change that pre-created this
   // file's people before reaching the cap gate leaks persons and leaves the
   // club count untouched, so the clubs line alone cannot see it.
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await expect(clubRows).toHaveCount(HAND_CLUBS + FIRST_CSV_CLUBS);
-  await page.goto("/directory?tab=players");
+  await page.goto(await directoryPath(page, "players"));
   await expect(
     playerRows,
     "the refused import left people behind — clubs were rolled back, persons were not",
@@ -349,11 +339,11 @@ test("the importer refuses at two different caps, and writes nothing when it doe
 
   // Only NOW do the two Beta clubs exist. The same file, the same plan, the
   // same wizard — the cap was the only thing that ever stood between them.
-  await page.goto("/directory?tab=clubs");
+  await page.goto(await directoryPath(page, "clubs"));
   await expect(clubRows).toHaveCount(HAND_CLUBS + FIRST_CSV_CLUBS + SECOND_CSV_CLUBS);
   // The players count at a DIFFERENT value from the one it held at the
   // refusal: a locator that had quietly stopped matching would satisfy one
   // constant, never both.
-  await page.goto("/directory?tab=players");
+  await page.goto(await directoryPath(page, "players"));
   await expect(playerRows).toHaveCount(FIRST_CSV_CLUBS + SECOND_CSV_CLUBS);
 });

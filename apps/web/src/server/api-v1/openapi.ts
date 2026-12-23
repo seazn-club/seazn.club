@@ -178,13 +178,17 @@ export const ROUTES: RouteSpec[] = [
   { path: "/persons", method: "get", summary: "List persons", tag: "persons", response: pageOf(S.Person), query: PAGE_QUERY },
   { path: "/persons", method: "post", summary: "Create a person", tag: "persons", request: S.CreatePerson, response: S.Person, status: 201 },
   { path: "/persons/{id}", method: "get", summary: "Get a person", tag: "persons", response: S.Person },
-  { path: "/persons/{id}", method: "patch", summary: "Update a person", tag: "persons", request: S.PatchPerson, response: S.Person },
+  { path: "/persons/{id}", method: "patch", summary: "Update a person. `consent` changes only the choices it names", tag: "persons", request: S.PatchPerson, response: S.Person },
   // Duplicate review + merge (#404). Session-only — see NEVER_KEY_ROUTES — so
-  // none of the three appear in the published (key-scoped) spec.
+  // none of them appear in the published (key-scoped) spec.
   { path: "/persons/duplicates", method: "get", summary: "Ranked duplicate-person candidates for the org, with the evidence that suggested each pair (session only)", tag: "persons", response: S.DuplicateCandidates, query: { limit: { schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } } } },
   { path: "/persons/{id}/merge", method: "post", summary: "Absorb a duplicate person into this one — reversible, requires confirmed:true; returns the merge id, the survivor and any published boards the merge revealed conflicts on (session only)", tag: "persons", request: S.MergePersons, response: S.MergeResult, errors: [403, 409, 422] },
   { path: "/persons/merges", method: "get", summary: "The org's person-merge log, newest first — each row carries the names, the timestamp and `reversed_at`, which is what decides whether Undo is still offered (session only)", tag: "persons", response: S.MergeLog, query: { limit: { schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } } } },
   { path: "/persons/merges/{id}/reverse", method: "post", summary: "Undo a merge from its snapshot — requires confirmed:true; 409 once already reversed (session only)", tag: "persons", request: S.ReverseMerge, response: z.object({ reversed: z.boolean() }), errors: [403, 404, 409, 422] },
+  { path: "/orgs/{id}/persons/distinct-pairs", method: "post", summary: "Say that two people are not the same person: the duplicates queue stops suggesting the pair. Either order, and saying it twice changes nothing (session only)", tag: "persons", request: S.DistinctPersons, status: 204, errors: [403, 404, 422] },
+  { path: "/orgs/{id}/persons/distinct-pairs", method: "delete", summary: "Take that answer back, so the pair is suggested again (idempotent, session only)", tag: "persons", request: S.DistinctPersons, status: 204, errors: [403, 404] },
+  { path: "/orgs/{id}/persons/search", method: "get", summary: "Find people by part of a name or player ID, for a picker: at most 20, the closest names first. Capitals and accents are ignored and the text is read literally; no text finds nobody (session only)", tag: "persons", response: S.PersonHits, errors: [404], query: { q: { schema: { type: "string", maxLength: 200 } } } },
+  { path: "/orgs/{id}/directory/summary", method: "get", summary: "What the Directory holds: players, clubs, teams, officials and venues, and for an editor the possible duplicates, the courts without hours and the invites still open; `attention` is null for a viewer (session only)", tag: "persons", response: S.DirectorySummary, errors: [404] },
   { path: "/persons/{id}/photo", method: "post", summary: "Upload a player photo (multipart `file`); public display gated by public_photo consent", tag: "persons", response: S.Person, errors: [400, 404, 415, 502] },
   { path: "/entrants/{id}/badge", method: "post", summary: "Upload an entrant crest/badge (multipart `file`) — stored in assets, badge_url set to the path; external URLs via PATCH /entrants/{id}", tag: "entrants", response: S.Entrant, errors: [400, 404, 415, 502] },
   { path: "/entrants/{id}/badge", method: "delete", summary: "Clear the entrant badge (display falls back to team logo, then monogram)", tag: "entrants", response: S.Entrant, errors: [404] },
@@ -380,6 +384,9 @@ export const ROUTES: RouteSpec[] = [
   { path: "/orgs/{id}/courts/{courtId}/archive", method: "post", summary: "Archive a court — the end state for a permanently-lost facility with fixture history, which a hard delete can never reach. Idempotent. 409 COURT_IN_USE while any UNPLAYED fixture (scheduled/in_play) still references it; a court referenced only by completed/finalized/abandoned/forfeited/cancelled fixtures archives freely. Frees the court's name for reuse (partial unique index)", tag: "venues", response: S.Court, errors: [404, 409] },
   { path: "/orgs/{id}/courts/{courtId}/archive", method: "delete", summary: "Restore an archived court. Idempotent. 409 COURT_NAME_TAKEN if another active court in the venue has taken the freed name since", tag: "venues", response: S.Court, errors: [404, 409] },
   { path: "/orgs/{id}/courts/{courtId}/calendar", method: "put", summary: "Replace a court's weekly hours + exceptions in one write — full replace, no per-row PATCH surface. An exception date always wins over that weekday's hours (closed = no windows). 422 COURT_HOURS_OVERLAP when two ranges on the same weekday overlap. Response carries two ADVISORY, non-blocking numbers: `newlyStrandedFixtureCount` — unplayed fixtures THIS write stranded, which is what a client should attribute to the edit — and `strandedFixtureCount`, every unplayed fixture on the court currently outside a usable window, including ones a division session window or blackout stranded independently of this write (the real conflict code is P10's)", tag: "venues", request: S.PutCourtCalendar, response: S.CourtCalendar, errors: [404, 422] },
+  { path: "/orgs/{id}/venues/{venueId}/hours", method: "put", summary: "Replace the weekly hours of several of a venue's courts at once, all of them or none. Their exceptions are not touched. An empty `hours` clears the week, which opens those courts all day. 404 COURT_NOT_FOUND when a court is archived or not this venue's; 422 COURT_HOURS_OVERLAP when two ranges on the same weekday overlap. The two counts are advisory and cover the courts written: `strandedFixtureCount`, every unplayed fixture outside a usable window, and `newlyStrandedFixtureCount`, the ones among them this write put there", tag: "venues", request: S.PutVenueHours, response: S.VenueCalendarSaved, errors: [404, 422] },
+  { path: "/orgs/{id}/venues/{venueId}/dates", method: "put", summary: "Close several of a venue's courts on every date from `from` to `to` (at most 366 days, both ends counted), or open them at special times, all of them or none. Their weekly hours are not touched. A date holds one exception per court, so this replaces what is there. 409 SPECIAL_OPENING_EXISTS, with the `dates`, when it would change a special opening and `replace` is not set. 404 COURT_NOT_FOUND when a court is archived or not this venue's. The two counts are advisory and cover the courts written: `strandedFixtureCount`, every unplayed fixture outside a usable window, and `newlyStrandedFixtureCount`, the ones among them this write put there", tag: "venues", request: S.PutVenueDates, response: S.VenueCalendarSaved, errors: [404, 409, 422] },
+  { path: "/orgs/{id}/venues/{venueId}/dates", method: "delete", summary: "Remove every exception, closures and special openings alike, from `from` to `to` for several of a venue's courts, all of them or none. Their weekly hours apply again. The body names the courts and the dates. 404 COURT_NOT_FOUND when a court is archived or not this venue's. The two counts are advisory and cover the courts written: `strandedFixtureCount`, every unplayed fixture outside a usable window, and `newlyStrandedFixtureCount`, the ones among them this write put there", tag: "venues", request: S.ClearVenueDates, response: S.VenueCalendarSaved, errors: [404, 422] },
   // Streaming R1 — destinations (design §6.1), beside the other /orgs/{id}/… rows. Tagged
   // "fixtures" with the relay sessions they feed: there is no "organizations" tag (lane C A11).
   // Never key-reachable (key-scopes.ts).
@@ -524,6 +531,8 @@ export const ROUTES: RouteSpec[] = [
   { path: "/officials/{id}/availability", method: "delete", summary: "Clear a blackout date (idempotent)", tag: "officials", query: { date: { schema: { type: "string", format: "date" }, description: "The date to clear (YYYY-MM-DD)" } } },
   { path: "/officials/import", method: "post", summary: "Bulk CSV/XLSX import (multipart `file`: Name, Roles, MaxPerDay). Subject to the same per-FILE row cap as POST /imports (`import.bulk`): over it, 402 quoting the cap that refused the file", tag: "officials", status: 201, errors: [402, 422] },
   { path: "/officials/{id}/invite", method: "post", summary: "Invite the official to claim their profile through the shared person-claim rail (session editors only; claim_url embeds the one-time secret)", tag: "officials", request: S.CreateClaimInvite, response: S.CreatedPersonClaim, status: 201, errors: [409] },
+  { path: "/orgs/{id}/officials/roles", method: "post", summary: "Give 1 to 100 officials the same roles: `add` keeps the ones they have, `replace` takes those away. A role must be one the console suggests or one an official of the organisation already has. All of them or none: an unknown role or official changes nobody", tag: "officials", request: S.SetOfficialsRoles, response: S.OfficialsRolesSet, errors: [403, 404, 422] },
+  { path: "/orgs/{id}/officials/invites", method: "post", summary: "Invite 1 to 50 officials at their saved email. Officials without an email, with a login, or with an invite still open are skipped, with the reason; an email that did not go out is in `failed` and does not stop the others (session editors only)", tag: "officials", request: S.InviteOfficials, response: S.OfficialsInvited, errors: [403, 404] },
   { path: "/divisions/{id}/officials/auto", method: "post", summary: "Propose assignments — pure engine pass with locked rows as obstacles; writes nothing (Pro `officials.auto`)", tag: "officials", request: S.AutoAssignOfficials, response: S.OfficialsProposal, errors: [402] },
   { path: "/divisions/{id}/officials/ai-plan", method: "post", summary: "AI Officials Architect: assign officials to a dry-run/current schedule, engine-refereed; propose-only, empty instruction = solver draft (credit-metered on any tier, 1 credit/run — 402 `ai.credits` when the wallet is empty)", tag: "officials", request: S.AiOfficialsPlanRequest, response: S.AiOfficialsPlanResponse, errors: [402, 403, 422, 429] },
   { path: "/divisions/{id}/officials/apply", method: "post", summary: "Persist a proposal transactionally; emits `officials_assigned` (Pro `officials.auto`)", tag: "officials", request: S.ApplyOfficials, errors: [402, 422] },
@@ -933,7 +942,16 @@ const DIVISION_PATCH_ERRORS = {
   }),
 };
 
+const VENUE_DATES_PUT_409 = scopedErrorEnvelope({
+  dates: {
+    type: "array",
+    items: { type: "string", format: "date" },
+    description: "On SPECIAL_OPENING_EXISTS (409): the dates whose special opening the write would change",
+  },
+});
+
 const ERROR_SCHEMA_OVERRIDES: Record<string, Partial<Record<number, unknown>>> = {
+  "PUT /orgs/{id}/venues/{venueId}/dates": { 409: VENUE_DATES_PUT_409 },
   "PATCH /divisions/{id}": DIVISION_PATCH_ERRORS,
   "POST /stages/{id}/schedule/auto": { 422: CAPACITY_ERROR_ENVELOPE },
   "POST /fixtures/{id}/events": { 426: ENGINE_OUTDATED_ENVELOPE },
@@ -1069,6 +1087,8 @@ export const REQUEST_EXAMPLE_PATCHES: Readonly<Record<string, Readonly<Record<st
   "POST /capture/codes/{code}/beats": { code: "3f1a2b04m8cd", stopped: null },
   // `date` and `dateFrom`/`dateTo` are exclusive.
   "POST /competitions/{id}/exports/scorer-sheets": { dateFrom: undefined, dateTo: undefined },
+  // A range opens before it closes.
+  "PUT /orgs/{id}/venues/{venueId}/hours": { hours: [{ weekday: 1, open_min: 540, close_min: 1320 }] },
 };
 
 /** The request body example the spec publishes for a route: the schema-driven `exampleOf`, then the route's patch.

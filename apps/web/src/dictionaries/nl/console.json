@@ -1,6 +1,8 @@
 {
   "nav.dashboard": "Dashboard",
   "nav.directory": "Directory",
+  "nav.directory.home": "Directory-overzicht",
+  "nav.directory.toCheck": "{count} te bekijken",
   "nav.streaming": "Streaming",
   "nav.sponsors": "Sponsors",
   "nav.playerHome": "Spelershome",

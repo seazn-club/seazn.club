@@ -48,6 +48,7 @@ import { w7AmericanoBSuite } from "./suites/w7AmericanoB.ts";
 import { finalPlacesSuite } from "./suites/finalPlaces.ts";
 import { tvSlideshowSuite } from "./suites/tvSlideshow.ts";
 import { orgNameNoteSuite } from "./suites/orgNameNote.ts";
+import { directorySuite } from "./suites/directory.ts";
 import { w4KnockoutBSuite } from "./suites/w4KnockoutB.ts";
 import { w3SwissBSuite } from "./suites/w3SwissB.ts";
 import { w4aTimeModelSuite } from "./suites/w4aTimeModel.ts";
@@ -1173,6 +1174,9 @@ export async function main() {
   // The org-name banner (spec 2026-12-21): a fresh sign-in's invented "My organization" is asked for on the organisation home, and
   // "Keep this name" stops it for good. Own fresh owner; keyless; the org PATCH and two page fetches.
   await suite("orgNameNote", () => orgNameNoteSuite());
+  // The Directory (spec 2026-12-21), free and Pro: the landing page, a player found on the list and on a page of their own, one save of two
+  // courts' hours read back, and an old `?tab=` address. Own two fresh owners; keyless; v1 routes and page fetches.
+  await suite("directory", () => directorySuite());
 }
 
 async function smokePlanMatrix(): Promise<void> {

@@ -170,6 +170,7 @@ const EXEMPT: readonly Exemption[] = [
   { file: "src/server/public-site/public-player-matches.ts", fn: "opponentSeatNamer", sites: 2, reason: "a player's UPCOMING matches: `status = 'scheduled'` only" },
   { file: "src/server/public-site/public-player-matches.ts", fn: "readPlayerUpcoming", sites: 2, reason: "the upcoming read's own bye exclusion: `status = 'scheduled'` only" },
   { file: "src/server/usecases/exports.ts", fn: "buildOfficialsRotaDoc", sites: 2, reason: "the officials rota: `status in ('scheduled','in_play')` only" },
+  { file: "src/server/usecases/officials-console.ts", fn: "officialPage", sites: 2, reason: "an official's page lists what they still have to do: `stillToDo` (scheduled/in_play/needs_decision) only" },
   { file: "src/server/usecases/exports.ts", fn: "buildMyRotaDoc", sites: 2, reason: "my rota: getMyOfficiating's outstanding duties (scheduled/in_play/needs_decision) only" },
   { file: "src/lib/scorer-sheets.ts", fn: "isBye", sites: 2, reason: "printable scorer sheets: PRINTABLE_STATUSES (scheduled, in_play) only" },
   { file: "src/server/usecases/scorer-sheets.ts", fn: "printableFixturesSql", sites: 2, reason: "the printable days and courts (one shared predicate): PRINTABLE_STATUSES (scheduled, in_play) only" },

@@ -22,7 +22,6 @@ const read = (rel: string): string =>
 const SHEETS = [
   { name: "components/modal.tsx", src: () => read("../modal.tsx") },
   { name: "components/ui/confirm-provider.tsx", src: () => read("../ui/confirm-provider.tsx") },
-  { name: "components/v2/duplicates-panel.tsx", src: () => read("../v2/duplicates-panel.tsx") },
 ];
 
 describe("dialog surfaces use dynamic viewport units", () => {
@@ -43,9 +42,10 @@ describe("dialog surfaces use dynamic viewport units", () => {
   });
 
   it("the raw .modal class caps its own height and scrolls", () => {
-    // The hand-rolled dialogs in duplicates-panel use this class directly and
-    // get no help from components/modal.tsx. It had no cap and no scroll, so
-    // content past the fold was unreachable rather than merely scrolled.
+    // forfeit-dialog, needs-decision, joint-winners-block and
+    // points-adjustment-dialog (all in v2/) use this class directly and get no
+    // help from components/modal.tsx. It had no cap and no scroll, so content
+    // past the fold was unreachable rather than merely scrolled.
     const css = read("../../app/globals.css");
     const rule = css.slice(css.indexOf("\n  .modal {"), css.indexOf(".sheet-handle"));
     expect(rule).toMatch(/max-h-\[\d+dvh\]/);

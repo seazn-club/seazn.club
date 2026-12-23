@@ -11,14 +11,18 @@ test.describe("navigation shell", () => {
     await expect(page.getByRole("link", { name: "+ New Competition" })).toBeVisible();
   });
 
-  test("unified Directory renders People + Clubs tabs (Jul3/01)", async ({ page }) => {
+  test("the Directory opens on its landing page, and leads from there into its sections", async ({ page }) => {
     await page.goto("/directory");
     await expect(page.getByRole("heading", { name: "Directory", exact: true })).toBeVisible();
-    // Nav collapses People + Clubs into a single Directory item.
-    await expect(page.getByRole("link", { name: "Directory" })).toBeVisible();
-    // Clubs & Teams tab exposes the New club affordance (clubs-teams-list).
-    await page.getByRole("link", { name: "Clubs & Teams", exact: true }).click();
+    // One item in the bar for all of it: a menu (directory-landing.spec.ts goes through it).
+    await expect(page.getByRole("button", { name: "Directory", exact: true })).toBeVisible();
+    await page.getByTestId("directory-counts").getByRole("link", { name: /^Clubs & Teams/ }).click();
     await expect(page.getByRole("button", { name: "New club" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Clubs & Teams", exact: true })).toHaveAttribute("aria-current", "page");
+    // The strip outlives a click on it (its layout is not rendered again), so it has to move its own mark.
+    const officials = page.getByRole("link", { name: "Officials", exact: true });
+    await officials.click();
+    await expect(officials).toHaveAttribute("aria-current", "page");
   });
 
   test("import participants (Jul3/01) renders with a file input", async ({ page }) => {

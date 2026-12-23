@@ -6,6 +6,23 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-23",
+    title: "Hours and closures for a whole venue, and roles for many officials, in one request",
+    lines: [
+      "New: PUT /orgs/{id}/venues/{venueId}/hours gives several courts of a venue the same week: `{ court_ids, hours: [{ weekday, open_min, close_min }] }`. Up to 200 courts; minutes count from midnight, and weekday 0 is Sunday. It replaces those courts' weekly hours and leaves their dates alone. `hours` is required, and an empty list means open all day, every day.",
+      "New: PUT /orgs/{id}/venues/{venueId}/dates closes those courts on every day from `from` to `to`, or opens them at other times: `{ court_ids, from, to, rule }`, where `rule` is `{ closed: true }` or `{ closed: false, open_min, close_min }`. Both days count, at most 366 of them. A court has one rule for a date, so a second write replaces the first. If it would change a special opening, it is 409 SPECIAL_OPENING_EXISTS { dates } and nothing is written; send `replace: true` to go ahead.",
+      "New: DELETE on the same address, with `{ court_ids, from, to }`, takes the closures and special openings of those days away, so the weekly hours count again.",
+      "All three answer `{ courts, strandedFixtureCount, newlyStrandedFixtureCount }`: the courts written, the unplayed matches on them outside the hours, and how many of those this request put there. No match is moved. If one of the courts is not an active court of the venue, it is 404 COURT_NOT_FOUND and no court is written. PUT /orgs/{id}/courts/{courtId}/calendar is unchanged.",
+      "New: POST /orgs/{id}/officials/roles sets the roles of up to 100 officials: `{ official_ids, role_keys, mode }`. `add` keeps the roles they have and `replace` does not. The answer is `{ updated }`.",
+      "An API key needs the manage scope for these four.",
+      "New, for a signed-in user and not for an API key: GET /orgs/{id}/directory/summary (how many players, clubs, teams, officials and venues there are, and what waits for an editor), GET /orgs/{id}/persons/search (up to 20 people whose name or `external_ref` matches `q`), POST /orgs/{id}/officials/invites (up to 50 `official_ids`, answered with `sent`, `skipped` and `failed`), and POST and DELETE /orgs/{id}/persons/distinct-pairs (`person_a` and `person_b` are not the same person, or take that back). GET /persons/duplicates leaves such a pair out.",
+      "Changed: POST /persons/merges/{id}/reverse works on a merge of any organisation you can edit, whichever one is open in your browser.",
+      "Changed: PATCH /officials/{id} with a new `display_name` also changes the name on the matches they are already assigned to.",
+      "Changed: PATCH /persons/{id} with a `consent` that names one of `public_name` and `public_photo` leaves the other as it is stored. It used to be cleared.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-22",
     title: "Online or over the board is fixed when a chess division is created",
     lines: [

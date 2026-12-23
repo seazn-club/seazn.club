@@ -45,6 +45,10 @@ export function focusIsOut(dialog: Element | null, active: Element | null, open:
   return dialog !== null && !dialog.contains(active) && open[open.length - 1] === dialog;
 }
 
+/** What gets the focus when a dialog closes: the element named, while it is on the page, otherwise what opened it. */
+const focusAfter = (named: string | undefined, opener: Element | null) =>
+  ((named && document.getElementById(named)) || opener) as HTMLElement | null;
+
 /** The classes `placement="side"` ADDS to the overlay and to the dialog - every one is `md:`, so below 768 a side modal is the
  *  bottom sheet it always was. From md the dialog is a full-height right-hand panel (the sponsor page, sponsor deals T15): the
  *  overlay packs it against the right edge, and the dialog loses its rounding on the three sides that touch the screen. */
@@ -62,6 +66,7 @@ export function Modal({
   placement = "center",
   closeSize = "md",
   closeLabel = "Close",
+  returnFocusId,
 }: {
   title: string;
   children?: React.ReactNode;
@@ -81,6 +86,9 @@ export function Modal({
   /** The close button's accessible name. Defaults to the English "Close" every caller has always had; a caller that has a
    *  dictionary passes its own localised word (B6 T21 review: the registration filter sheet). */
   closeLabel?: string;
+  /** The id of the element that gets the focus when the dialog closes. Defaults to whatever opened it; a caller names another one when
+   *  what happened in the dialog takes the opener off the page (the Invite button of a row that now says Invited). */
+  returnFocusId?: string;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   // The dialog's accessible name is its visible title (aria-labelledby -> the h3), so a screen reader announces what is drawn and
@@ -92,6 +100,7 @@ export function Modal({
   // yanking focus out of whatever field the organiser is actively typing
   // into (RS004 review finding 4).
   const onCloseRef = useRef(onClose);
+  const returnFocusRef = useRef(returnFocusId);
   // Refreshed in an effect, not during render: writing a ref during render is
   // an eslint error here ("Cannot access refs during render") because the
   // React Compiler may run a render twice or discard it. An effect with no
@@ -99,6 +108,7 @@ export function Modal({
   // holds the latest onClose by the time any handler can fire.
   useEffect(() => {
     onCloseRef.current = onClose;
+    returnFocusRef.current = returnFocusId;
   });
   // Captured during RENDER (useState's lazy initialiser runs before commit),
   // not inside an effect: ConfirmModal's typeToConfirm input carries
@@ -144,8 +154,8 @@ export function Modal({
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      // Restore focus to the trigger on close.
-      (restoreTarget as HTMLElement | null)?.focus?.();
+      // Restore focus to the trigger on close, or to what the caller named.
+      focusAfter(returnFocusRef.current, restoreTarget)?.focus?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

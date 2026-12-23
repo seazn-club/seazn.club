@@ -1,27 +1,20 @@
 "use client";
-// Club hub → Overview (W1 §5.2): profile edit, kit colours (flat colour record
-// home_primary/home_secondary/away_primary/away_secondary), contacts CRUD, and a
-// danger zone. patchClub + the contacts routes finally get a UI. The kit stripe
+// Club page → Overview for an editor (W1 §5.2): profile edit, kit colours (flat colour record
+// home_primary/home_secondary/away_primary/away_secondary), the crest, and a
+// danger zone. A viewer reads `ClubFacts` instead. The kit stripe
 // in the page header reads the same colours this tab edits.
 import { useDirectoryHref } from "@/components/use-org-paths";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiV1, ApiV1Error } from "@/lib/client-v1";
+import { apiV1 } from "@/lib/client-v1";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { useMsg } from "@/components/i18n/dict-provider";
-import type { MessageKey } from "@/lib/messages";
 import { kitChipStyle } from "./kit-style";
+import { PICTURE_TYPES, uploadPicture } from "./upload-picture";
+import { useClubWrite } from "./use-club-write";
 
-interface Contact {
-  id: string;
-  role_key: string;
-  full_name: string;
-  email: string | null;
-  phone: string | null;
-  is_primary: boolean;
-}
 interface ClubFull {
   id: string;
   name: string;
@@ -33,10 +26,8 @@ interface ClubFull {
   home_ground: string | null;
   website: string | null;
   notes: string | null;
-  contacts: Contact[];
 }
 
-const ROLES = ["secretary", "chairman", "treasurer", "welfare", "manager", "other"] as const;
 const KIT_GROUPS = [
   {
     key: "home",
@@ -54,28 +45,12 @@ const KIT_GROUPS = [
   },
 ] as const;
 
-/** Role labels come from a fixed key set; an unknown role_key (an older import)
- *  degrades to "Other" rather than rendering a raw key. */
-function roleLabelKey(role: string): MessageKey {
-  return ((ROLES as readonly string[]).includes(role)
-    ? `clubs.contact.role.${role}`
-    : "clubs.contact.role.other") as MessageKey;
-}
-
-/** Where an action's failure is shown: its error sentence and its paywall. */
-interface FailureSink {
-  error: (message: string | null) => void;
-  paywall: (featureKey: string | null) => void;
-}
-
 export function OverviewTab({
   club,
-  canEdit,
   storageBase,
   viewerPlan,
 }: {
   club: ClubFull;
-  canEdit: boolean;
   storageBase: string;
   viewerPlan: ViewerPlan;
 }) {
@@ -83,22 +58,20 @@ export function OverviewTab({
   const msg = useMsg();
   const router = useRouter();
   const confirmDialog = useConfirm();
-  const [error, setError] = useState<string | null>(null);
-  const [paywall, setPaywall] = useState<string | null>(null);
+  const profile = useClubWrite();
   // The delete's own failure, shown in the danger zone beside its button: the
   // tab's top banner is off-screen at every width from down there (320: over
   // 1100px above the fold), so a refusal read as nothing happening.
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deletePaywall, setDeletePaywall] = useState<string | null>(null);
+  const deletion = useClubWrite();
+  const busy = profile.busy || deletion.busy;
   // The danger zone is the page's last card, so an organiser who scrolled to
   // it has the page at its bottom edge, and an outcome appended under the
   // button lands below the fold. Bring it into view — `nearest`, so nothing
   // moves when it is already on screen.
   const deleteOutcomeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (deleteError || deletePaywall) deleteOutcomeRef.current?.scrollIntoView({ block: "nearest" });
-  }, [deleteError, deletePaywall]);
-  const [busy, setBusy] = useState(false);
+    if (deletion.error || deletion.paywall) deleteOutcomeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [deletion.error, deletion.paywall]);
   const [form, setForm] = useState({
     name: club.name,
     short_name: club.short_name ?? "",
@@ -108,35 +81,14 @@ export function OverviewTab({
     notes: club.notes ?? "",
   });
   const [colors, setColors] = useState<Record<string, string>>(club.colors ?? {});
-  const [contact, setContact] = useState({ role_key: "secretary", full_name: "", email: "", phone: "" });
 
-  /** Resolves `true` only when `fn` succeeded. A failure is shown through
-   *  `show` — the tab's top banner unless the caller names its own place — and
-   *  reported as `false`, so a caller that moves on afterwards (the club delete
-   *  navigates away) can stay put and leave it on screen. */
-  async function run(
-    fn: () => Promise<unknown>,
-    show: FailureSink = { error: setError, paywall: setPaywall },
-  ): Promise<boolean> {
-    setBusy(true);
-    show.error(null);
-    show.paywall(null);
-    try {
-      await fn();
-      router.refresh();
-      return true;
-    } catch (err) {
-      if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED")
-        show.paywall(String(err.extra.feature_key ?? ""));
-      else show.error(err instanceof Error ? err.message : msg("clubs.overview.saveFailed"));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+  /** A change to the club that stays on this page. */
+  async function change(work: () => Promise<unknown>) {
+    if (await profile.run(work)) router.refresh();
   }
 
   const savePatch = () =>
-    run(() =>
+    change(() =>
       apiV1(`/api/v1/clubs/${club.id}`, {
         method: "PATCH",
         json: {
@@ -153,10 +105,10 @@ export function OverviewTab({
 
   return (
     <div className="space-y-5">
-      {paywall && <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />}
-      {error && (
+      {profile.paywall && <UpgradeGate feature={profile.paywall} viewerPlan={viewerPlan} />}
+      {profile.error && (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
-          {error}
+          {profile.error}
         </p>
       )}
 
@@ -165,8 +117,7 @@ export function OverviewTab({
         <label className="label flex flex-col gap-1">
           {msg("clubs.form.name")}
           <input
-            className="input"
-            disabled={!canEdit}
+            className="input min-h-11"
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
@@ -174,8 +125,7 @@ export function OverviewTab({
         <label className="label flex flex-col gap-1">
           {msg("clubs.form.short")}
           <input
-            className="input"
-            disabled={!canEdit}
+            className="input min-h-11"
             value={form.short_name}
             onChange={(e) => setForm({ ...form, short_name: e.target.value })}
           />
@@ -183,8 +133,7 @@ export function OverviewTab({
         <label className="label flex flex-col gap-1">
           {msg("clubs.overview.slug")}
           <input
-            className="input"
-            disabled={!canEdit}
+            className="input min-h-11"
             value={form.slug}
             onChange={(e) => setForm({ ...form, slug: e.target.value })}
           />
@@ -192,8 +141,7 @@ export function OverviewTab({
         <label className="label flex flex-col gap-1">
           {msg("clubs.overview.homeGround")}
           <input
-            className="input"
-            disabled={!canEdit}
+            className="input min-h-11"
             value={form.home_ground}
             onChange={(e) => setForm({ ...form, home_ground: e.target.value })}
           />
@@ -201,9 +149,8 @@ export function OverviewTab({
         <label className="label flex flex-col gap-1">
           {msg("clubs.overview.website")}
           <input
-            className="input"
+            className="input min-h-11"
             type="url"
-            disabled={!canEdit}
             value={form.website}
             onChange={(e) => setForm({ ...form, website: e.target.value })}
           />
@@ -211,9 +158,8 @@ export function OverviewTab({
         <label className="label flex flex-col gap-1 sm:col-span-2">
           {msg("clubs.overview.notes")}
           <textarea
-            className="input"
+            className="input min-h-11"
             rows={3}
-            disabled={!canEdit}
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
           />
@@ -233,11 +179,10 @@ export function OverviewTab({
                       {msg(`clubs.overview.${slot.role}`)}
                       <input
                         type="color"
-                        disabled={!canEdit}
                         value={colors[slot.colorKey] ?? "#0f172a"}
                         aria-label={msg(`clubs.overview.color.${slot.colorKey}`)}
                         onChange={(e) => setColors({ ...colors, [slot.colorKey]: e.target.value })}
-                        className="h-9 w-14 cursor-pointer rounded border border-slate-200"
+                        className="h-11 w-14 cursor-pointer rounded border border-slate-200"
                       />
                     </label>
                   ))}
@@ -253,18 +198,16 @@ export function OverviewTab({
           </div>
         </div>
 
-        {canEdit && (
-          <div className="flex justify-end sm:col-span-2">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy}
-              onClick={() => void savePatch()}
-            >
-              {msg("clubs.overview.save")}
-            </button>
-          </div>
-        )}
+        <div className="flex justify-end sm:col-span-2">
+          <button
+            type="button"
+            className="btn btn-primary min-h-11"
+            disabled={busy}
+            onClick={() => void savePatch()}
+          >
+            {msg("clubs.overview.save")}
+          </button>
+        </div>
       </section>
 
       {/* Club crest — the identity every team without its own badge inherits. */}
@@ -272,184 +215,53 @@ export function OverviewTab({
         clubId={club.id}
         logoPath={club.logo_path}
         storageBase={storageBase}
-        canEdit={canEdit}
-        onError={setError}
-        onPaywall={setPaywall}
-        onChanged={() => router.refresh()}
+        busy={busy}
+        change={change}
       />
 
-      {/* Contacts */}
-      <section className="card space-y-3 p-4" aria-label={msg("clubs.overview.contactsTitle")}>
-        <h2 className="text-sm font-semibold text-slate-900">{msg("clubs.overview.contactsTitle")}</h2>
-        {club.contacts.length === 0 && (
-          <p className="text-sm text-slate-500">{msg("clubs.overview.noContacts")}</p>
-        )}
-        {club.contacts.length > 0 && (
-          <ul className="space-y-2 text-sm">
-            {club.contacts.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-                  {msg(roleLabelKey(c.role_key))}
-                </span>
-                <span className="font-medium text-slate-800">{c.full_name}</span>
-                {c.is_primary && (
-                  <span className="rounded-full bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-700">
-                    {msg("clubs.contact.primary")}
-                  </span>
-                )}
-                {c.email && <span className="text-slate-500">{c.email}</span>}
-                {c.phone && <span className="text-slate-500">{c.phone}</span>}
-                {canEdit && (
-                  <span className="ml-auto flex items-center gap-3">
-                    {!c.is_primary && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        className="rounded px-1 py-2 text-xs font-medium text-purple-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
-                        onClick={() =>
-                          void run(() =>
-                            apiV1(`/api/v1/clubs/${club.id}/contacts/${c.id}`, {
-                              method: "PATCH",
-                              json: { is_primary: true },
-                            }),
-                          )
-                        }
-                      >
-                        {msg("clubs.contact.makePrimary")}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="rounded px-1 py-2 text-xs font-medium text-red-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
-                      onClick={() =>
-                        void run(() =>
-                          apiV1(`/api/v1/clubs/${club.id}/contacts/${c.id}`, { method: "DELETE" }),
-                        )
-                      }
-                    >
-                      {msg("clubs.contact.remove")}
-                    </button>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {canEdit && (
-          <form
-            className="flex flex-wrap items-end gap-2 border-t border-slate-200 pt-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!contact.full_name.trim()) return;
-              void run(async () => {
-                await apiV1(`/api/v1/clubs/${club.id}/contacts`, {
-                  method: "POST",
-                  json: {
-                    role_key: contact.role_key,
-                    full_name: contact.full_name.trim(),
-                    email: contact.email.trim() || null,
-                    phone: contact.phone.trim() || null,
-                    is_primary: club.contacts.length === 0,
-                  },
-                });
-                setContact({ role_key: "secretary", full_name: "", email: "", phone: "" });
-              });
-            }}
-          >
-            <label className="label flex flex-col gap-1 text-xs">
-              {msg("clubs.contact.role")}
-              <select
-                className="input"
-                value={contact.role_key}
-                onChange={(e) => setContact({ ...contact, role_key: e.target.value })}
-              >
-                {ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {msg(`clubs.contact.role.${r}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="label flex flex-col gap-1 text-xs">
-              {msg("clubs.contact.name")}
-              <input
-                className="input"
-                value={contact.full_name}
-                required
-                onChange={(e) => setContact({ ...contact, full_name: e.target.value })}
-              />
-            </label>
-            <label className="label flex flex-col gap-1 text-xs">
-              {msg("clubs.contact.email")}
-              <input
-                className="input"
-                type="email"
-                value={contact.email}
-                onChange={(e) => setContact({ ...contact, email: e.target.value })}
-              />
-            </label>
-            <label className="label flex flex-col gap-1 text-xs">
-              {msg("clubs.contact.phone")}
-              <input
-                className="input"
-                value={contact.phone}
-                onChange={(e) => setContact({ ...contact, phone: e.target.value })}
-              />
-            </label>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {msg("clubs.contact.add")}
-            </button>
-          </form>
-        )}
-      </section>
-
       {/* Danger zone */}
-      {canEdit && (
-        <section className="card border-red-200 p-4">
-          <h2 className="text-sm font-semibold text-red-700">{msg("clubs.overview.danger")}</h2>
-          <p className="mb-3 text-xs text-slate-500">{msg("clubs.overview.deleteHint")}</p>
-          <button
-            type="button"
-            className="btn btn-ghost w-full text-red-600 sm:w-auto"
-            disabled={busy}
-            onClick={async () => {
-              const ok = await confirmDialog({
-                title: msg("confirm.deleteClub.title"),
-                body: msg("confirm.deleteClub.body", { name: club.name }),
-                confirmLabel: msg("confirm.deleteClub.label"),
-                tone: "danger",
-              });
-              if (!ok) return;
-              const deleted = await run(() => apiV1(`/api/v1/clubs/${club.id}`, { method: "DELETE" }), {
-                error: setDeleteError,
-                paywall: setDeletePaywall,
-              });
-              // A refused delete stays here with its reason on screen; the
-              // club still exists. `replace`, not `push`: Back must not
-              // restore the deleted club's page from the router cache.
-              if (deleted) router.replace(directoryClubsHref);
-            }}
-          >
-            {msg("clubs.delete")}
-          </button>
-          {/* The delete's own outcome, under the button that caused it. The
-              scroll margin lands the card's own bottom edge on screen too, so
-              the outcome never sits clipped against the edge of the screen. */}
-          <div ref={deleteOutcomeRef} className="scroll-mb-6">
-            {deletePaywall && (
-              <div className="mt-3">
-                <UpgradeGate feature={deletePaywall} viewerPlan={viewerPlan} />
-              </div>
-            )}
-            {deleteError && (
-              <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
-                {deleteError}
-              </p>
-            )}
-          </div>
-        </section>
-      )}
+      <section className="card border-red-200 p-4">
+        <h2 className="text-sm font-semibold text-red-700">{msg("clubs.overview.danger")}</h2>
+        <p className="mb-3 text-xs text-slate-500">{msg("clubs.overview.deleteHint")}</p>
+        <button
+          type="button"
+          className="btn btn-ghost min-h-11 w-full text-red-600 sm:w-auto"
+          disabled={busy}
+          onClick={async () => {
+            const ok = await confirmDialog({
+              title: msg("confirm.deleteClub.title"),
+              body: msg("confirm.deleteClub.body", { name: club.name }),
+              confirmLabel: msg("confirm.deleteClub.label"),
+              tone: "danger",
+              size: "touch",
+            });
+            if (!ok) return;
+            const deleted = await deletion.run(() => apiV1(`/api/v1/clubs/${club.id}`, { method: "DELETE" }));
+            // A refused delete stays here with its reason on screen; the
+            // club still exists. `replace`, not `push`: Back must not
+            // restore the deleted club's page from the router cache. And no
+            // refresh first: this page would read a club that is gone.
+            if (deleted) router.replace(directoryClubsHref);
+          }}
+        >
+          {msg("clubs.delete")}
+        </button>
+        {/* The delete's own outcome, under the button that caused it. The
+            scroll margin lands the card's own bottom edge on screen too, so
+            the outcome never sits clipped against the edge of the screen. */}
+        <div ref={deleteOutcomeRef} className="scroll-mb-6">
+          {deletion.paywall && (
+            <div className="mt-3">
+              <UpgradeGate feature={deletion.paywall} viewerPlan={viewerPlan} />
+            </div>
+          )}
+          {deletion.error && (
+            <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
+              {deletion.error}
+            </p>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
@@ -463,64 +275,31 @@ function CrestCard({
   clubId,
   logoPath,
   storageBase,
-  canEdit,
-  onError,
-  onPaywall,
-  onChanged,
+  busy,
+  change,
 }: {
   clubId: string;
   logoPath: string | null;
   storageBase: string;
-  canEdit: boolean;
-  onError: (msg: string | null) => void;
-  onPaywall: (feature: string | null) => void;
-  onChanged: () => void;
+  busy: boolean;
+  /** Sends a change; the tab shows a refusal. */
+  change: (work: () => Promise<unknown>) => Promise<void>;
 }) {
   const msg = useMsg();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   async function upload(file: File | undefined) {
     if (!file) return;
-    setBusy(true);
-    onError(null);
-    try {
-      const form = new FormData();
-      form.append("files", file);
-      form.append("mapping", JSON.stringify({ [file.name]: clubId }));
-      form.append("assign_remaining", "false");
-      const res = await fetch("/api/v1/clubs/logos", { method: "POST", body: form });
-      const payload = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: { message?: string; feature_key?: string };
-      };
-      if (!res.ok || payload.ok === false) {
-        if (res.status === 402) {
-          onPaywall(String(payload.error?.feature_key ?? ""));
-          return;
-        }
-        throw new Error(payload.error?.message ?? `Upload failed (${res.status})`);
-      }
-      onChanged();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Upload failed");
-    } finally {
-      setBusy(false);
-    }
+    const form = new FormData();
+    form.append("files", file);
+    form.append("mapping", JSON.stringify({ [file.name]: clubId }));
+    form.append("assign_remaining", "false");
+    setUploading(true);
+    await change(() => uploadPicture("/api/v1/clubs/logos", form, msg));
+    setUploading(false);
   }
-
-  async function remove() {
-    setBusy(true);
-    onError(null);
-    try {
-      await apiV1(`/api/v1/clubs/${clubId}`, { method: "PATCH", json: { logo_path: null } });
-      onChanged();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Failed");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const remove = () => change(() => apiV1(`/api/v1/clubs/${clubId}`, { method: "PATCH", json: { logo_path: null } }));
 
   return (
     <section className="card space-y-3 p-4" aria-label={msg("clubs.crest.title")}>
@@ -529,7 +308,7 @@ function CrestCard({
         {/* The tile itself is the primary upload target — click to pick a file. */}
         <button
           type="button"
-          disabled={!canEdit || busy}
+          disabled={busy}
           onClick={() => inputRef.current?.click()}
           aria-label={logoPath ? msg("clubs.crest.replace") : msg("clubs.crest.upload")}
           className="group relative rounded-lg focus-visible:ring-2 focus-visible:ring-purple-400 disabled:cursor-default"
@@ -550,42 +329,40 @@ function CrestCard({
         </button>
         <div className="min-w-0 flex-1 space-y-2">
           <p className="text-sm text-slate-500">{msg("clubs.crest.hint")}</p>
-          {canEdit && (
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className="btn btn-primary min-h-[44px] text-sm"
+              disabled={busy}
+              onClick={() => inputRef.current?.click()}
+            >
+              {uploading
+                ? msg("clubs.team.uploading")
+                : logoPath
+                  ? msg("clubs.crest.replace")
+                  : msg("clubs.crest.upload")}
+            </button>
+            <input
+              ref={inputRef}
+              type="file"
+              accept={PICTURE_TYPES}
+              className="hidden"
+              onChange={(e) => {
+                void upload(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            {logoPath && (
               <button
                 type="button"
-                className="btn btn-primary min-h-[44px] text-sm"
+                className="btn min-h-[44px] text-sm"
                 disabled={busy}
-                onClick={() => inputRef.current?.click()}
+                onClick={() => void remove()}
               >
-                {busy
-                  ? msg("clubs.team.uploading")
-                  : logoPath
-                    ? msg("clubs.crest.replace")
-                    : msg("clubs.crest.upload")}
+                {msg("clubs.crest.remove")}
               </button>
-              <input
-                ref={inputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                className="hidden"
-                onChange={(e) => {
-                  void upload(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
-              {logoPath && (
-                <button
-                  type="button"
-                  className="btn min-h-[44px] text-sm"
-                  disabled={busy}
-                  onClick={() => void remove()}
-                >
-                  {msg("clubs.crest.remove")}
-                </button>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </section>

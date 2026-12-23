@@ -24,6 +24,7 @@ import {
   setStageStatusSql,
   expectInViewUnderHeader,
   openBoardAdvanced,
+  directoryPath,
 } from "../helpers";
 import { HIT_TARGET_FLOOR_PX, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openConsolePanel } from "../helpers/console-panels";
@@ -858,15 +859,15 @@ test("decider consoles: no horizontal scroll, score pad renders (not just a 2xx)
 // unscrolled while the strip still overflowed — its own control below caught
 // that). 2026-10-27 (owner): Streaming left the Directory for a top-nav page of
 // its own, so the strip is FOUR tabs again and Venues is its last — the one
-// furthest past the edge. `/directory?tab=streaming` is now an unknown tab and
-// would open Players, so the test names the tab it drives.
+// furthest past the edge. The landing page has no strip, so the test names the
+// tab it drives.
 test("Directory: the active tab is scrolled into view at this width", async ({ page }) => {
-  await page.goto("/directory?tab=venues", { waitUntil: "load" });
+  await page.goto(await directoryPath(page, "venues"), { waitUntil: "load" });
 
   const active = page.locator('nav [aria-current="page"]');
   await expect(active).toHaveText(/venues/i);
   expect(
-    await active.evaluate((el) => el === el.closest("nav")!.querySelector("a:last-of-type")),
+    await active.evaluate((el) => el === el.closest(".scroll-x")!.querySelector("a:last-of-type")),
     "the driven tab is the strip's LAST one",
   ).toBe(true);
 
@@ -875,7 +876,7 @@ test("Directory: the active tab is scrolled into view at this width", async ({ p
   // rejects it. Without this the test would pass on any width where the tabs
   // happen to fit, and silently stop guarding anything.
   const visibleWhenUnscrolled = await active.evaluate((el) => {
-    const nav = el.closest("nav")!;
+    const nav = el.closest(".scroll-x")!;
     const restore = nav.scrollLeft;
     nav.scrollLeft = 0;
     const tab = el.getBoundingClientRect();
@@ -885,7 +886,7 @@ test("Directory: the active tab is scrolled into view at this width", async ({ p
     return inView;
   });
   const overflows = await active.evaluate((el) => {
-    const nav = el.closest("nav")!;
+    const nav = el.closest(".scroll-x")!;
     return nav.scrollWidth > nav.clientWidth;
   });
   if (overflows) {
@@ -899,15 +900,12 @@ test("Directory: the active tab is scrolled into view at this width", async ({ p
     .poll(
       async () =>
         active.evaluate((el) => {
-          const nav = el.closest("nav");
+          const nav = el.closest(".scroll-x");
           if (!nav) return false;
           const tab = el.getBoundingClientRect();
           const strip = nav.getBoundingClientRect();
           // Fully inside the scroller's visible box, 1px tolerance for
-          // sub-pixel layout. Deliberately NOT requiring the tab to clear the
-          // 24px `.scroll-x-fade` gradient: the LAST tab scrolled to the end
-          // sits flush against that edge by construction, so demanding fade
-          // clearance asserts something no correct implementation can satisfy.
+          // sub-pixel layout.
           return tab.left >= strip.left - 1 && tab.right <= strip.right + 1;
         }),
       { message: "the active Directory tab never scrolled inside the visible strip" },

@@ -2,26 +2,35 @@
 
 // #404 §7 — the duplicate review queue and the merge it puts a human in front of.
 //
-// Six states live here: an empty queue, the ranked list, the confirmation, the
-// post-merge result, the session merge log, and the reversal confirmation. They
-// are one file because they share one vocabulary — "keep" and "merge in" mean
-// the same thing in all six, and a merge confirmed in one has to appear in the
-// next two.
+// Seven states live here: an empty queue, the ranked list, the pairs told apart,
+// the confirmation, the post-merge result, the merge log, and the reversal
+// confirmation. They are one file because they share one vocabulary — "keep" and
+// "merge in" mean the same thing in all of them, and a merge confirmed in one has
+// to appear in the next two. Picking the other record by hand is `merge-picker.tsx`.
+//
+// The page (`directory/players/duplicates`) reads every list; an answer given here
+// asks it to read them again.
 //
 // The signature of the confirmation is the consent truth row: `Shown ∧ Hidden =
 // Hidden`. A merge may never widen what a person agreed to, so consent resolves
 // to the STRICTER of the two (spec §4, #403), and the dialog shows that
 // resolution rather than the survivor's own flags — which is the one thing here
 // that can be wrong without anybody noticing.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 // Type-only: a value import of the scheduling barrel reaches gRPC (see conflict-detail-format.ts).
 import type { ConflictDetail } from "@seazn/engine/scheduling";
 import { roundOrderDetailText } from "@/components/v2/board/conflict-detail-format";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
-import { useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { Modal } from "@/components/modal";
+import Link from "@/components/ui/console-link";
+import { MergePicker, type MergePick } from "@/components/v2/merge-picker";
+import { mergeHref, type ListBehind } from "@/lib/merge-address";
 import type { MessageKey } from "@/lib/messages";
 import { americanoErrorText } from "@/lib/americano-error";
+import { birthDate, genderWord, recordLine } from "@/lib/person-words";
+import { routes } from "@/lib/routes";
 
 // ---------------------------------------------------------------------------
 // Wire shapes. These mirror `person-duplicates.ts` / `person-merge.ts` rather
@@ -34,9 +43,10 @@ export interface DupPerson {
   dob: string | null;
   gender: string | null;
   consent: Record<string, unknown> | null;
-  external_ref: string | null;
   photo_path: string | null;
   user_id: string | null;
+  /** The official they are the record behind: their own page is that one's, not a player's. */
+  official_id?: string | null;
 }
 
 export type DupEvidenceKind = "name" | "dob" | "shared_entrant";
@@ -64,21 +74,24 @@ export interface RevealedBoard {
   status?: string;
 }
 
+/** One row of the DURABLE log. The undo window is unbounded by decision, so the
+ *  history is read from the server and never held in React state: a refresh took
+ *  every Undo control with it, and the decision was hollow. */
 export interface MergeEntry {
   merge_id: string;
   survivor_name: string;
   absorbed_name: string;
   reversed?: boolean;
+  /** The day of the merge, written for the reader. Absent on the one just made. */
+  when?: string;
 }
 
-/** One row of `GET /persons/merges` — the DURABLE log. The undo window is
- *  unbounded by decision, so the history cannot live in React state: a refresh
- *  took every Undo control with it, and the decision was hollow. */
-interface MergeLogRow {
-  merge_id: string;
-  survivor_name: string;
-  absorbed_name: string;
-  reversed_at: string | null;
+/** A pair the organiser said is two people. */
+export interface ToldApart {
+  a: DupPerson;
+  b: DupPerson;
+  /** The day they said so, written for the reader. */
+  when: string;
 }
 
 interface MergeApiResult {
@@ -169,68 +182,104 @@ export function mergeErrorText(
 }
 
 // ---------------------------------------------------------------------------
-// State 1 + 2 — the queue itself, and the shell that owns states 3-6.
+// State 1 + 2 — the queue itself, and the shell that owns the other states.
 // ---------------------------------------------------------------------------
 
 export function DuplicatesPanel({
-  candidates,
+  orgId,
+  orgSlug,
   canEdit,
+  candidates,
+  total,
+  dismissed,
+  merges,
+  picking,
+  behind,
 }: {
-  candidates: DupCandidate[];
+  orgId: string;
+  orgSlug: string;
   canEdit: boolean;
+  candidates: DupCandidate[];
+  /** Every pair waiting for an answer; `candidates` is the most likely of them. */
+  total: number;
+  dismissed: ToldApart[];
+  merges: MergeEntry[];
+  /** One person is picked and the other half is being looked for: the search stands in for the queue. */
+  picking: MergePick | null;
+  /** The list this page was opened from; its addresses carry it. */
+  behind: ListBehind;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
   const [review, setReview] = useState<DupCandidate | null>(null);
   const [outcome, setOutcome] = useState<{
     entry: MergeEntry;
+    kept: DupPerson;
     boards: RevealedBoard[];
   } | null>(null);
-  const [history, setHistory] = useState<MergeEntry[]>([]);
   const [reversing, setReversing] = useState<MergeEntry | null>(null);
+  const [answering, setAnswering] = useState(false);
+  /** The pair just told apart, so the one press can be taken back where it was made. */
+  const [answered, setAnswered] = useState<{ a: DupPerson; b: DupPerson } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const queue = useRef<HTMLElement>(null);
+  /** A merge or an undo is made. The button that opened its window goes with the row, so the queue takes the focus after the last window. */
+  const toQueue = useRef(false);
 
-  // The log is loaded on mount rather than passed down from the page: it is a
-  // record of writes THIS panel makes, so it has to stay current after a merge
-  // and after an undo without a server round-trip of the whole page.
-  //
-  // Merged by id rather than replacing state — a merge confirmed while the load
-  // is still in flight is already in `history`, and the log would otherwise
-  // either duplicate it or drop it depending on which landed first. Failure is
-  // silent on purpose: an unreachable log must not take the review queue, which
-  // is server-rendered and already on screen, down with it.
+  // The address holds the comparison `picking.other` opens. Closing it must not wait for the next address to arrive.
+  const [closed, setClosed] = useState<string | null>(null);
+  if (closed !== null && !picking?.other) setClosed(null);
+  const other = picking?.other && picking.other.id !== closed ? picking.other : null;
+
+  // After every render: from the picker the queue comes back only with the next address.
   useEffect(() => {
-    if (!canEdit) return;
-    let live = true;
-    void apiV1<{ items: MergeLogRow[] }>("/api/v1/persons/merges")
-      .then((res) => {
-        if (!live) return;
-        const loaded: MergeEntry[] = (res.items ?? []).map((row) => ({
-          merge_id: row.merge_id,
-          survivor_name: row.survivor_name,
-          absorbed_name: row.absorbed_name,
-          reversed: row.reversed_at !== null,
-        }));
-        setHistory((prev) => [
-          ...prev,
-          ...loaded.filter((row) => !prev.some((e) => e.merge_id === row.merge_id)),
-        ]);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [canEdit]);
+    if (!toQueue.current || !queue.current || review || other || outcome || reversing) return;
+    toQueue.current = false;
+    queue.current.focus({ preventScroll: true });
+  });
+
+  const busy = answering || refreshing;
+  /** The page about this person. */
+  const href = (person: DupPerson) =>
+    person.official_id ? routes.directoryOfficial(orgSlug, person.official_id) : routes.directoryPlayer(orgSlug, person.id);
+
+  /** Tell a pair apart, or take that back. The pair moves between the two lists when the page answers. */
+  async function answer(pair: { a: DupPerson; b: DupPerson }, how: "POST" | "DELETE") {
+    setError(null);
+    setAnswering(true);
+    try {
+      await apiV1(`/api/v1/orgs/${orgId}/persons/distinct-pairs`, {
+        method: how,
+        json: { person_a: pair.a.id, person_b: pair.b.id },
+      });
+      setAnswered(how === "POST" ? pair : null);
+      // The button that was pressed goes away with its row.
+      queue.current?.focus({ preventScroll: true });
+      startRefresh(() => router.refresh());
+    } catch (err) {
+      setError(errorText(err, msg("persons.dupes.error")));
+    } finally {
+      setAnswering(false);
+    }
+  }
 
   function onMerged(result: MergeApiResult, survivor: DupPerson, absorbed: DupPerson) {
-    const entry: MergeEntry = {
-      merge_id: result.merge_id,
-      survivor_name: survivor.full_name,
-      absorbed_name: absorbed.full_name,
-    };
     setReview(null);
-    setHistory((prev) => [entry, ...prev]);
-    setOutcome({ entry, boards: result.revealed ?? [] });
+    setAnswered(null);
+    setOutcome({
+      entry: { merge_id: result.merge_id, survivor_name: survivor.full_name, absorbed_name: absorbed.full_name },
+      // Whatever the other one officiates is now under the record that was kept.
+      kept: { ...survivor, official_id: survivor.official_id ?? absorbed.official_id },
+      boards: result.revealed ?? [],
+    });
+    toQueue.current = true;
+    if (picking) {
+      setClosed(picking.other?.id ?? null);
+      // The merge is made, so its address goes too: Back must not open it again.
+      router.replace(mergeHref(orgSlug, {}, behind), { scroll: false });
+    }
     router.refresh();
     // A revealed board arrives as a bare id. Name and status are fetched after
     // the fact so a slow or failed lookup can never delay — or suppress — the
@@ -249,146 +298,196 @@ export function DuplicatesPanel({
     ).then((boards) => setOutcome((prev) => (prev ? { ...prev, boards } : prev)));
   }
 
-  function onReversed(mergeId: string) {
-    setHistory((prev) =>
-      prev.map((e) => (e.merge_id === mergeId ? { ...e, reversed: true } : e)),
-    );
+  function onReversed() {
+    toQueue.current = true;
     setReversing(null);
     setOutcome(null);
     router.refresh();
   }
 
   return (
-    <section aria-labelledby="dupes-title" className="space-y-3">
-      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
-        <div className="min-w-0">
-          <p className="app-eyebrow mb-1">{msg("persons.dupes.eyebrow")}</p>
-          <h2 id="dupes-title" className="app-display text-lg font-semibold text-slate-800">
-            {msg("persons.dupes.title")}
-          </h2>
-        </div>
-        {candidates.length > 0 && (
-          <p
-            data-dupes-count={String(candidates.length)}
-            className="inline-flex items-baseline gap-1.5 rounded-full bg-purple-50 px-3 py-1 text-xs font-medium text-purple-700 ring-1 ring-inset ring-purple-100"
-          >
-            <span className="text-sm tabular-nums font-semibold">{candidates.length}</span>
-            {msg("persons.dupes.count")}
-          </p>
-        )}
-      </header>
-      <p className="max-w-2xl text-sm text-slate-500">{msg("persons.dupes.desc")}</p>
-
-      {error && (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="status">
-          {error}
-        </p>
-      )}
-
-      {candidates.length === 0 ? (
-        <div
-          data-dupes-empty="true"
-          className="card relative overflow-hidden px-5 py-6 sm:px-6 sm:py-7"
-        >
-          {/* The one flourish on the good state: the console's lime floodlight
-              hairline, so "nothing to do" reads as a finished check. */}
-          <span
-            aria-hidden
-            className="absolute inset-x-0 top-0 h-1"
-            style={{ background: "linear-gradient(90deg, var(--mk-lime), transparent 80%)" }}
-          />
-          <div className="flex items-start gap-4">
-            <span
-              aria-hidden
-              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-base text-emerald-600 ring-1 ring-inset ring-emerald-100"
-            >
-              ✓
-            </span>
-            <div className="min-w-0">
-              <p className="app-display text-sm font-semibold text-slate-800">
-                {msg("persons.dupes.empty.title")}
-              </p>
-              <p className="mt-1 max-w-md text-sm text-slate-500">
-                {msg("persons.dupes.empty.body")}
-              </p>
-              <p className="mt-2 text-xs text-slate-400">{msg("persons.dupes.empty.live")}</p>
-            </div>
-          </div>
-        </div>
+    <div className="space-y-8">
+      {picking ? (
+        <MergePicker orgSlug={orgSlug} pick={picking} behind={behind} />
       ) : (
-        <ol className="space-y-3">
-          {candidates.map((candidate) => (
-            <li
-              key={`${candidate.a.id}:${candidate.b.id}`}
-              data-candidate={`${candidate.a.id}:${candidate.b.id}`}
-              className="card p-4 sm:p-5"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-                {/* The pair, bracketed: two records reading as one proposal. */}
-                <ul className="min-w-0 flex-1 space-y-1 border-l-2 border-purple-100 pl-3">
-                  {[candidate.a, candidate.b].map((person) => (
-                    <li key={person.id} className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-slate-800">
-                        {person.full_name}
-                      </span>
-                      <span className="block truncate text-xs tabular-nums text-slate-400">
-                        {[person.dob, person.gender, person.external_ref]
-                          .filter(Boolean)
-                          .join(" · ") || msg("persons.dupes.value.none")}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                {canEdit && (
-                  <button
-                    type="button"
-                    data-review={`${candidate.a.id}:${candidate.b.id}`}
-                    onClick={() => setReview(candidate)}
-                    className="btn btn-ghost shrink-0 px-3 py-1.5 text-xs"
-                  >
-                    {msg("persons.dupes.review")}
-                  </button>
-                )}
-              </div>
-
-              <div className="mt-3 border-t border-purple-50 pt-3">
-                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700">
-                  {msg("persons.dupes.strength")}
+        <section ref={queue} tabIndex={-1} aria-label={msg("persons.dupes.title")} className="space-y-3 outline-none">
+          {total > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p
+                data-dupes-count={String(total)}
+                className="inline-flex items-baseline gap-1.5 rounded-full bg-purple-50 px-3 py-1 text-xs font-medium text-purple-700 ring-1 ring-inset ring-purple-100"
+              >
+                <span className="text-sm tabular-nums font-semibold">{total.toLocaleString(locale)}</span>
+                {msg("persons.dupes.count")}
+              </p>
+              {total > candidates.length && (
+                <p className="text-sm text-slate-500">
+                  {msg("persons.dupes.mostLikely", { shown: candidates.length, total: total.toLocaleString(locale) })}
                 </p>
-                {/* Three signals, always all three: which ones did NOT fire is
-                    as much of the answer as which ones did. */}
-                <ul className="flex flex-wrap gap-1.5">
-                  {EVIDENCE_KINDS.map((kind) => {
-                    const hit = candidate.evidence.find((e) => e.kind === kind);
-                    return (
-                      <li
-                        key={kind}
-                        data-evidence-kind={kind}
-                        data-evidence-on={hit ? "true" : "false"}
-                        className={`inline-flex max-w-full items-baseline gap-1.5 rounded-full border px-2.5 py-1 text-xs ${
-                          hit
-                            ? "border-purple-200 bg-purple-50 text-purple-800"
-                            : "border-dashed border-slate-200 bg-white text-slate-300"
-                        }`}
-                      >
-                        <span className="font-medium">{msg(EVIDENCE_LABEL[kind])}</span>
-                        {hit && (
-                          <span className="truncate tabular-nums text-purple-500">
-                            {hit.detail}
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+              )}
+            </div>
+          )}
+
+          {error && (
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="status">
+              {error}
+            </p>
+          )}
+          {answered && (
+            // The pair can be a long way down from here, so its line follows the window.
+            <div
+              role="status"
+              data-testid="not-same-done"
+              className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-emerald-50 px-3 py-1 text-sm text-emerald-800 shadow-sm ring-1 ring-emerald-200"
+            >
+              <span className="min-w-0 py-2 [overflow-wrap:anywhere]">
+                {msg("persons.dupes.notSame.done", { a: answered.a.full_name, b: answered.b.full_name })}
+              </span>
+              <button
+                type="button"
+                data-restore={`${answered.a.id}:${answered.b.id}`}
+                disabled={busy}
+                onClick={() => answer(answered, "DELETE")}
+                className="min-h-11 min-w-11 font-medium underline underline-offset-2 disabled:opacity-50"
+              >
+                {msg("persons.dupes.restore")}
+              </button>
+            </div>
+          )}
+
+          {candidates.length === 0 ? (
+            <div
+              data-dupes-empty="true"
+              className="card relative overflow-hidden px-5 py-6 sm:px-6 sm:py-7"
+            >
+              {/* The one flourish on the good state: the console's lime floodlight
+                  hairline, so "nothing to do" reads as a finished check. */}
+              <span
+                aria-hidden
+                className="absolute inset-x-0 top-0 h-1"
+                style={{ background: "linear-gradient(90deg, var(--mk-lime), transparent 80%)" }}
+              />
+              <div className="flex items-start gap-4">
+                <span
+                  aria-hidden
+                  className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-base text-emerald-600 ring-1 ring-inset ring-emerald-100"
+                >
+                  ✓
+                </span>
+                <div className="min-w-0">
+                  <p className="app-display text-sm font-semibold text-slate-800">
+                    {msg("persons.dupes.empty.title")}
+                  </p>
+                  <p className="mt-1 max-w-md text-sm text-slate-500">
+                    {msg("persons.dupes.empty.body")}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-500">{msg("persons.dupes.empty.live")}</p>
+                </div>
               </div>
-            </li>
-          ))}
-        </ol>
+            </div>
+          ) : (
+            <ol className="space-y-3">
+              {candidates.map((candidate) => (
+                <li
+                  key={`${candidate.a.id}:${candidate.b.id}`}
+                  data-candidate={`${candidate.a.id}:${candidate.b.id}`}
+                  className="card p-4 sm:p-5"
+                >
+                  <PairRecords pair={candidate} href={href} />
+
+                  <div className="mt-3 border-t border-purple-50 pt-3">
+                    <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700">
+                      {msg("persons.dupes.strength")}
+                    </p>
+                    {/* Three signals, always all three: which ones did NOT fire is
+                        as much of the answer as which ones did. */}
+                    <ul className="flex flex-wrap gap-1.5">
+                      {EVIDENCE_KINDS.map((kind) => {
+                        const hit = candidate.evidence.find((e) => e.kind === kind);
+                        return (
+                          <li
+                            key={kind}
+                            data-evidence-kind={kind}
+                            data-evidence-on={hit ? "true" : "false"}
+                            className={`inline-flex max-w-full items-baseline gap-1.5 rounded-full border px-2.5 py-1 text-xs ${
+                              hit
+                                ? "border-purple-200 bg-purple-50 text-purple-800"
+                                : "border-dashed border-slate-200 bg-white text-slate-500"
+                            }`}
+                          >
+                            <span className="font-medium">{msg(EVIDENCE_LABEL[kind])}</span>
+                            {hit && (
+                              <span className="truncate tabular-nums text-purple-500">
+                                {kind === "dob" ? birthDate(hit.detail, locale) : hit.detail}
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+
+                  {canEdit && (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        data-review={`${candidate.a.id}:${candidate.b.id}`}
+                        disabled={busy}
+                        onClick={() => setReview(candidate)}
+                        className="btn btn-primary min-h-11"
+                      >
+                        {msg("persons.dupes.review")}
+                      </button>
+                      <button
+                        type="button"
+                        data-not-same={`${candidate.a.id}:${candidate.b.id}`}
+                        disabled={busy}
+                        onClick={() => answer(candidate, "POST")}
+                        className="btn btn-ghost min-h-11"
+                      >
+                        {msg("persons.dupes.notSame")}
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
       )}
 
-      {history.length > 0 && (
-        <MergeHistoryList entries={history} onUndo={(entry) => setReversing(entry)} />
+      {!picking && dismissed.length > 0 && (
+        <section aria-labelledby="told-apart-title" data-testid="told-apart">
+          <h2 id="told-apart-title" className="app-display text-lg font-semibold text-slate-800">
+            {msg("persons.dupes.notSame")}
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">{msg("persons.dupes.notSame.body")}</p>
+          <ul className="card mt-3 divide-y divide-purple-50 px-4 py-1 sm:px-5">
+            {dismissed.map((pair) => (
+              <li key={`${pair.a.id}:${pair.b.id}`} data-told-apart={`${pair.a.id}:${pair.b.id}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+                <PairRecords pair={pair} href={href} />
+                <div className="flex items-center gap-3">
+                  <span className="text-xs tabular-nums text-slate-500">{pair.when}</span>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      data-restore={`${pair.a.id}:${pair.b.id}`}
+                      disabled={busy}
+                      onClick={() => answer(pair, "DELETE")}
+                      className="btn btn-ghost min-h-11"
+                    >
+                      {msg("persons.dupes.restore")}
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {!picking && merges.length > 0 && (
+        <MergeHistoryList entries={merges} onUndo={canEdit ? (entry) => setReversing(entry) : undefined} />
       )}
 
       {review && (
@@ -399,19 +498,37 @@ export function DuplicatesPanel({
           onMerged={onMerged}
         />
       )}
+      {picking && other && (
+        <MergeConfirmDialog
+          key={other.id}
+          a={picking.kept}
+          b={other}
+          toldApart={picking.toldApart}
+          onCancel={() => {
+            setClosed(other.id);
+            router.replace(mergeHref(orgSlug, { keep: picking.kept.id, q: picking.q }, behind), { scroll: false });
+          }}
+          onMerged={onMerged}
+        />
+      )}
 
-      {outcome && (
-        <div className="modal-overlay">
-          <div className="modal max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-            <span aria-hidden className="sheet-handle" />
-            <MergeOutcomeCard
-              survivorName={outcome.entry.survivor_name}
-              boards={outcome.boards}
-              onUndo={() => setReversing(outcome.entry)}
-              onClose={() => setOutcome(null)}
-            />
-          </div>
-        </div>
+      {/* One window at a time: Escape would close both. */}
+      {outcome && !reversing && (
+        <Modal
+          size="lg"
+          title={msg("persons.dupes.result.title", { name: outcome.kept.full_name })}
+          closeLabel={msg("persons.page.close")}
+          closeSize="lg"
+          onClose={() => setOutcome(null)}
+        >
+          <MergeOutcomeCard
+            kept={outcome.kept}
+            href={href(outcome.kept)}
+            boards={outcome.boards}
+            onUndo={() => setReversing(outcome.entry)}
+            onClose={() => setOutcome(null)}
+          />
+        </Modal>
       )}
 
       {reversing && (
@@ -419,34 +536,57 @@ export function DuplicatesPanel({
           entry={reversing}
           onCancel={() => setReversing(null)}
           onReversed={onReversed}
-          onError={(message) => {
-            setReversing(null);
-            setError(message);
-          }}
         />
       )}
-    </section>
+    </div>
+  );
+}
+
+/** The pair, bracketed: two records reading as one question. Each name leads to that person's page. */
+function PairRecords({ pair, href }: { pair: { a: DupPerson; b: DupPerson }; href: (person: DupPerson) => string }) {
+  const msg = useMsg();
+  const locale = useLocaleOrDefault();
+  return (
+    <ul className="min-w-0 max-w-full border-l-2 border-purple-100 pl-3">
+      {[pair.a, pair.b].map((person) => (
+        <li key={person.id} className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3">
+          <Link
+            href={href(person)}
+            className="inline-flex min-h-11 min-w-11 items-center rounded-md text-sm font-medium text-slate-800 [overflow-wrap:anywhere] hover:text-purple-700 hover:underline"
+          >
+            {person.full_name}
+          </Link>
+          <span className="text-xs tabular-nums text-slate-500 [overflow-wrap:anywhere]">
+            {recordLine(person, locale, msg) || msg("persons.dupes.value.none")}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 // ---------------------------------------------------------------------------
-// State 3 — the confirmation. Also the hand-pick path: `persons-panel.tsx`
-// opens this same dialog, so a merge started from the roster gets the same
-// record diff, the same consent resolution and the same affirmation.
+// State 3 — the confirmation. Also the hand-pick path: a pair found with
+// `merge-picker.tsx` opens this same dialog, so it gets the same record diff,
+// the same consent resolution and the same affirmation.
 // ---------------------------------------------------------------------------
 
 export function MergeConfirmDialog({
   a,
   b,
+  toldApart,
   onCancel,
   onMerged,
 }: {
   a: DupPerson;
   b: DupPerson;
+  /** The day somebody said these are two people. The queue never holds such a pair; one found by hand can be. */
+  toldApart?: string | null;
   onCancel: () => void;
   onMerged: (result: MergeApiResult, survivor: DupPerson, absorbed: DupPerson) => void;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   const [keepFirst, setKeepFirst] = useState(true);
   const [affirmed, setAffirmed] = useState(false);
   const [affirmedDob, setAffirmedDob] = useState(false);
@@ -474,9 +614,8 @@ export function MergeConfirmDialog({
 
   const fields: { label: MessageKey; of: (p: DupPerson) => string }[] = [
     { label: "persons.dupes.field.name", of: (p) => p.full_name },
-    { label: "persons.dupes.field.dob", of: (p) => p.dob ?? "" },
-    { label: "persons.dupes.field.gender", of: (p) => p.gender ?? "" },
-    { label: "persons.dupes.field.ref", of: (p) => p.external_ref ?? "" },
+    { label: "persons.dupes.field.dob", of: (p) => birthDate(p.dob, locale) },
+    { label: "persons.dupes.field.gender", of: (p) => genderWord(p.gender, msg) },
     {
       label: "persons.dupes.field.account",
       of: (p) => (p.user_id ? msg("persons.dupes.value.linked") : ""),
@@ -521,205 +660,208 @@ export function MergeConfirmDialog({
   }
 
   return (
-    <div className="modal-overlay">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={msg("persons.dupes.dialog.title")}
-        className="modal max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
-      >
-        <span aria-hidden className="sheet-handle" />
-        <h2 className="app-display text-lg font-semibold text-slate-800">
-          {msg("persons.dupes.dialog.title")}
-        </h2>
+    // A merge on its way out cannot be called back, so the dialog stays until it answers.
+    <Modal
+      size="lg"
+      title={msg("persons.dupes.dialog.title")}
+      closeLabel={msg("persons.page.close")}
+      closeSize="lg"
+      onClose={() => {
+        if (!busy) onCancel();
+      }}
+    >
+      {toldApart && (
+        <p data-told-apart-before="1" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+          {msg("persons.dupes.toldApart", { when: toldApart })}
+        </p>
+      )}
 
-        {dobDiffer && (
-          <p
-            data-dob-differ="true"
-            className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800"
-          >
-            {msg("persons.dupes.dob.differ")}{" "}
-            <span className="font-semibold tabular-nums">
-              {a.dob} · {b.dob}
-            </span>
-          </p>
-        )}
+      {dobDiffer && (
+        <p
+          data-dob-differ="true"
+          className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800"
+        >
+          {msg("persons.dupes.dob.differ")}{" "}
+          <span className="font-semibold tabular-nums">
+            {birthDate(a.dob, locale)} · {birthDate(b.dob, locale)}
+          </span>
+        </p>
+      )}
 
-        {carriesAccount && (
-          <p
-            data-account-note="1"
-            className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700"
-          >
-            {msg("persons.dupes.account.note")}
-            <button
-              type="button"
-              data-swap-account="1"
-              onClick={() => setKeepFirst((v) => !v)}
-              className="font-semibold underline underline-offset-2 hover:text-slate-900"
-            >
-              {msg("persons.dupes.dialog.swap")}
-            </button>
-          </p>
-        )}
-
-        {/* The record diff. Genuinely wide, so it opts into its own scroll
-            container above `sm`; below `sm` each field stacks instead. */}
-        <div className="mt-4 flex justify-end">
+      {carriesAccount && (
+        <p
+          data-account-note="1"
+          className="mt-3 flex flex-wrap items-center gap-x-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700"
+        >
+          {msg("persons.dupes.account.note")}
           <button
             type="button"
-            data-swap="1"
+            data-swap-account="1"
             onClick={() => setKeepFirst((v) => !v)}
-            className="rounded px-1 text-xs font-medium text-purple-700 underline underline-offset-2 hover:text-purple-900"
+            className="min-h-11 min-w-11 font-semibold underline underline-offset-2 hover:text-slate-900"
           >
             {msg("persons.dupes.dialog.swap")}
           </button>
-        </div>
-        <div className="scroll-x mt-1">
-          <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-[6.5rem_minmax(0,1fr)_1.75rem_minmax(0,1fr)]">
-            <p className="hidden sm:block" />
-            <p className="hidden text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700 sm:block">
-              {msg("persons.dupes.dialog.keepCol")}
-            </p>
-            <p className="hidden sm:block" />
-            <p className="hidden text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 sm:block">
-              {msg("persons.dupes.dialog.absorbCol")}
-            </p>
+        </p>
+      )}
 
-            {fields.map(({ label, of }) => {
-              const kept = of(survivor);
-              const gone = of(absorbed);
-              const differs = kept !== gone;
-              const shown = (value: string) =>
-                value || <span className="text-slate-300">{msg("persons.dupes.value.none")}</span>;
-              return (
-                <div key={label} className="contents">
-                  <p className="mt-2 text-[11px] uppercase tracking-[0.14em] text-purple-700 sm:mt-3 sm:self-center">
-                    {msg(label)}
-                  </p>
-                  {/* The column headers are the only thing naming the two
-                      sides, and they are off screen once the grid stacks — so
-                      below `sm` every value carries its own side. */}
-                  <p className="flex items-baseline gap-2 text-sm tabular-nums text-slate-800 sm:mt-3 sm:self-center">
-                    <span
-                      data-role="keep"
-                      className="w-16 shrink-0 text-[10px] uppercase tracking-[0.12em] text-purple-400 sm:hidden"
-                    >
-                      {msg("persons.dupes.dialog.keepShort")}
-                    </span>
-                    {shown(kept)}
-                  </p>
-                  <p
-                    aria-hidden
-                    className={`hidden text-center text-xs sm:mt-3 sm:block sm:self-center ${
-                      differs ? "text-amber-500" : "text-slate-300"
-                    }`}
-                  >
-                    {differs ? "≠" : "·"}
-                  </p>
-                  <p
-                    className={`flex items-baseline gap-2 text-sm tabular-nums text-slate-400 sm:mt-3 sm:self-center ${
-                      differs ? "sm:line-through" : ""
-                    }`}
-                  >
-                    <span
-                      data-role="absorb"
-                      className="w-16 shrink-0 text-[10px] uppercase tracking-[0.12em] text-slate-300 sm:hidden"
-                    >
-                      {msg("persons.dupes.dialog.absorbShort")}
-                    </span>
-                    <span className={differs ? "line-through sm:no-underline" : ""}>
-                      {shown(gone)}
-                    </span>
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* The signature: consent as a truth row. Not the survivor's flags —
-            the resolution, spelled out, one row per flag. */}
-        <section className="mt-5 rounded-xl border border-purple-100 bg-purple-50/40 px-3 py-3 sm:px-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700">
-              {msg("persons.dupes.consent.title")}
-            </h3>
-            <p className="text-xs text-purple-500">{msg("persons.dupes.consent.rule")}</p>
-          </div>
-          <ul className="mt-2 space-y-2">
-            {consentOrder(Object.keys(resolved)).map((key) => (
-              <li
-                key={key}
-                data-consent-key={key}
-                data-resolved={resolved[key] ? "on" : "off"}
-                className="flex flex-wrap items-center gap-x-2 gap-y-1"
-              >
-                {/* Full width below `sm` so the equation below it never wraps
-                    mid-way and strands the resolved pill on its own line. */}
-                <span className="w-full text-[11px] uppercase tracking-[0.14em] text-slate-500 sm:w-16 sm:shrink-0">
-                  {key in CONSENT_LABEL ? msg(CONSENT_LABEL[key]!) : key}
-                </span>
-                {pill((survivor.consent ?? {})[key] === true)}
-                <span aria-hidden className="text-sm text-purple-300">
-                  ∧
-                </span>
-                {pill((absorbed.consent ?? {})[key] === true)}
-                <span aria-hidden className="text-sm text-purple-300">
-                  =
-                </span>
-                {pill(resolved[key] === true, true)}
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <p className="mt-4 text-xs text-slate-500">{msg("persons.dupes.undoable")}</p>
-
-        <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            data-affirm="1"
-            checked={affirmed}
-            onChange={(e) => setAffirmed(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 rounded border-purple-200 accent-purple-600"
-          />
-          {msg("persons.dupes.affirm")}
-        </label>
-        {dobDiffer && (
-          <label className="mt-2 flex items-start gap-2 text-sm text-amber-800">
-            <input
-              type="checkbox"
-              data-affirm-dob="1"
-              checked={affirmedDob}
-              onChange={(e) => setAffirmedDob(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-amber-300 accent-amber-600"
-            />
-            {msg("persons.dupes.affirmDob")}
-          </label>
-        )}
-
-        {error && (
-          <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="status">
-            {error}
+      {/* The record diff. Genuinely wide, so it opts into its own scroll
+          container above `sm`; below `sm` each field stacks instead. */}
+      <div className="mt-4 flex justify-end">
+        <button
+          type="button"
+          data-swap="1"
+          onClick={() => setKeepFirst((v) => !v)}
+          className="min-h-11 min-w-11 rounded px-1 text-xs font-medium text-purple-700 underline underline-offset-2 hover:text-purple-900"
+        >
+          {msg("persons.dupes.dialog.swap")}
+        </button>
+      </div>
+      <div className="scroll-x mt-1">
+        <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-[6.5rem_minmax(0,1fr)_1.75rem_minmax(0,1fr)]">
+          <p className="hidden sm:block" />
+          <p className="hidden text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700 sm:block">
+            {msg("persons.dupes.dialog.keepCol")}
           </p>
-        )}
+          <p className="hidden sm:block" />
+          <p className="hidden text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 sm:block">
+            {msg("persons.dupes.dialog.absorbCol")}
+          </p>
 
-        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onCancel} className="btn btn-ghost">
-            {msg("persons.dupes.cancel")}
-          </button>
-          <button
-            type="button"
-            data-merge-confirm="1"
-            disabled={!ready}
-            onClick={submit}
-            className="btn btn-primary"
-          >
-            {busy ? msg("persons.dupes.merging") : msg("persons.dupes.confirm")}
-          </button>
+          {fields.map(({ label, of }) => {
+            const kept = of(survivor);
+            const gone = of(absorbed);
+            const differs = kept !== gone;
+            const shown = (value: string) =>
+              value || <span className="text-slate-300">{msg("persons.dupes.value.none")}</span>;
+            return (
+              <div key={label} className="contents">
+                <p className="mt-2 text-[11px] uppercase tracking-[0.14em] text-purple-700 sm:mt-3 sm:self-center">
+                  {msg(label)}
+                </p>
+                {/* The column headers are the only thing naming the two
+                    sides, and they are off screen once the grid stacks — so
+                    below `sm` every value carries its own side. */}
+                <p className="flex items-baseline gap-2 text-sm tabular-nums text-slate-800 sm:mt-3 sm:self-center">
+                  <span
+                    data-role="keep"
+                    className="w-16 shrink-0 text-[10px] uppercase tracking-[0.12em] text-purple-400 sm:hidden"
+                  >
+                    {msg("persons.dupes.dialog.keepShort")}
+                  </span>
+                  {shown(kept)}
+                </p>
+                <p
+                  aria-hidden
+                  className={`hidden text-center text-xs sm:mt-3 sm:block sm:self-center ${
+                    differs ? "text-amber-500" : "text-slate-300"
+                  }`}
+                >
+                  {differs ? "≠" : "·"}
+                </p>
+                <p
+                  className={`flex items-baseline gap-2 text-sm tabular-nums text-slate-400 sm:mt-3 sm:self-center ${
+                    differs ? "sm:line-through" : ""
+                  }`}
+                >
+                  <span
+                    data-role="absorb"
+                    className="w-16 shrink-0 text-[10px] uppercase tracking-[0.12em] text-slate-300 sm:hidden"
+                  >
+                    {msg("persons.dupes.dialog.absorbShort")}
+                  </span>
+                  <span className={differs ? "line-through sm:no-underline" : ""}>
+                    {shown(gone)}
+                  </span>
+                </p>
+              </div>
+            );
+          })}
         </div>
       </div>
-    </div>
+
+      {/* The signature: consent as a truth row. Not the survivor's flags —
+          the resolution, spelled out, one row per flag. */}
+      <section className="mt-5 rounded-xl border border-purple-100 bg-purple-50/40 px-3 py-3 sm:px-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700">
+            {msg("persons.dupes.consent.title")}
+          </h3>
+          <p className="text-xs text-purple-500">{msg("persons.dupes.consent.rule")}</p>
+        </div>
+        <ul className="mt-2 space-y-2">
+          {consentOrder(Object.keys(resolved)).map((key) => (
+            <li
+              key={key}
+              data-consent-key={key}
+              data-resolved={resolved[key] ? "on" : "off"}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1"
+            >
+              {/* Full width below `sm` so the equation below it never wraps
+                  mid-way and strands the resolved pill on its own line. */}
+              <span className="w-full text-[11px] uppercase tracking-[0.14em] text-slate-500 sm:w-16 sm:shrink-0">
+                {key in CONSENT_LABEL ? msg(CONSENT_LABEL[key]!) : key}
+              </span>
+              {pill((survivor.consent ?? {})[key] === true)}
+              <span aria-hidden className="text-sm text-purple-300">
+                ∧
+              </span>
+              {pill((absorbed.consent ?? {})[key] === true)}
+              <span aria-hidden className="text-sm text-purple-300">
+                =
+              </span>
+              {pill(resolved[key] === true, true)}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <p className="mt-4 text-xs text-slate-500">{msg("persons.dupes.undoable")}</p>
+
+      <label className="mt-3 flex min-h-11 items-start gap-2 text-sm text-slate-700">
+        <input
+          type="checkbox"
+          data-affirm="1"
+          checked={affirmed}
+          onChange={(e) => setAffirmed(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-purple-200 accent-purple-600"
+        />
+        {msg("persons.dupes.affirm")}
+      </label>
+      {dobDiffer && (
+        <label className="mt-2 flex min-h-11 items-start gap-2 text-sm text-amber-800">
+          <input
+            type="checkbox"
+            data-affirm-dob="1"
+            checked={affirmedDob}
+            onChange={(e) => setAffirmedDob(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-amber-300 accent-amber-600"
+          />
+          {msg("persons.dupes.affirmDob")}
+        </label>
+      )}
+
+      {error && (
+        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="status">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onCancel} disabled={busy} className="btn btn-ghost min-h-11">
+          {msg("persons.dupes.cancel")}
+        </button>
+        <button
+          type="button"
+          data-merge-confirm="1"
+          disabled={!ready}
+          onClick={submit}
+          className="btn btn-primary min-h-11"
+        >
+          {busy ? msg("persons.dupes.merging") : msg("persons.dupes.confirm")}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -727,13 +869,17 @@ export function MergeConfirmDialog({
 // State 4 — what the merge revealed.
 // ---------------------------------------------------------------------------
 
+/** What the result window holds: its title has already named who was kept. */
 export function MergeOutcomeCard({
-  survivorName,
+  kept,
+  href,
   boards,
   onUndo,
   onClose,
 }: {
-  survivorName: string;
+  kept: DupPerson;
+  /** The page of whoever was kept. */
+  href: string;
   boards: RevealedBoard[];
   onUndo: () => void;
   onClose: () => void;
@@ -741,22 +887,10 @@ export function MergeOutcomeCard({
   const msg = useMsg();
   return (
     <div>
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-sm text-emerald-600 ring-1 ring-inset ring-emerald-100"
-        >
-          ✓
-        </span>
-        <div className="min-w-0">
-          <h2 className="app-display text-lg font-semibold text-slate-800">
-            {msg("persons.dupes.result.title", { name: survivorName })}
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            {msg("persons.dupes.result.body", { name: survivorName })}
-          </p>
-        </div>
-      </div>
+      <p>{msg("persons.dupes.result.body", { name: kept.full_name })}</p>
+      <Link href={href} className="inline-flex min-h-11 items-center font-medium text-purple-700 underline underline-offset-2 [overflow-wrap:anywhere] hover:text-purple-900">
+        {msg("persons.dupes.result.open", { name: kept.full_name })}
+      </Link>
 
       {boards.length > 0 && (
         <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-3 sm:px-4">
@@ -828,10 +962,10 @@ export function MergeOutcomeCard({
       )}
 
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <button type="button" data-outcome-undo="1" onClick={onUndo} className="btn btn-danger">
+        <button type="button" data-outcome-undo="1" onClick={onUndo} className="btn btn-danger min-h-11">
           {msg("persons.dupes.undo")}
         </button>
-        <button type="button" onClick={onClose} className="btn btn-primary">
+        <button type="button" onClick={onClose} className="btn btn-primary min-h-11">
           {msg("persons.dupes.result.done")}
         </button>
       </div>
@@ -840,7 +974,7 @@ export function MergeOutcomeCard({
 }
 
 // ---------------------------------------------------------------------------
-// State 5 — the session merge log. A reversed merge stays in it: the log is
+// State 5 — the merge log. A reversed merge stays in it: the log is
 // the audit trail, and an entry that vanished on undo would read as "that
 // never happened".
 // ---------------------------------------------------------------------------
@@ -850,41 +984,47 @@ export function MergeHistoryList({
   onUndo,
 }: {
   entries: MergeEntry[];
-  onUndo: (entry: MergeEntry) => void;
+  /** Absent for a viewer, who reads the log and undoes nothing. */
+  onUndo?: (entry: MergeEntry) => void;
 }) {
   const msg = useMsg();
   return (
-    <section className="card px-4 py-3 sm:px-5">
-      <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-700">
+    <section aria-labelledby="merges-title">
+      <h2 id="merges-title" className="app-display text-lg font-semibold text-slate-800">
         {msg("persons.dupes.history.title")}
-      </h3>
-      <p className="mt-1 text-xs text-slate-400">{msg("persons.dupes.history.body")}</p>
-      <ul className="mt-2 divide-y divide-purple-50">
+      </h2>
+      <p className="mt-1 max-w-2xl text-sm text-slate-500">{msg("persons.dupes.history.body")}</p>
+      <ul className="card mt-3 divide-y divide-purple-50 px-4 py-1 sm:px-5">
         {entries.map((entry) => (
           <li
             key={entry.merge_id}
             data-merge-entry={entry.merge_id}
-            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2"
+            className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2"
           >
-            <span className="min-w-0 text-sm text-slate-700">
+            <span className="min-w-0 text-sm text-slate-700 [overflow-wrap:anywhere]">
               <span className="font-medium text-slate-800">{entry.survivor_name}</span>{" "}
-              <span className="text-xs text-slate-400">{msg("persons.dupes.history.pair")}</span>{" "}
-              <span className="text-slate-500">{entry.absorbed_name}</span>
+              <span className="text-xs text-slate-500">{msg("persons.dupes.history.pair")}</span>{" "}
+              <span>{entry.absorbed_name}</span>
             </span>
-            {entry.reversed ? (
-              <span className="badge bg-slate-100 normal-case text-slate-500">
-                {msg("persons.dupes.history.reversed")}
-              </span>
-            ) : (
-              <button
-                type="button"
-                data-undo={entry.merge_id}
-                onClick={() => onUndo(entry)}
-                className="btn btn-ghost px-2.5 py-1 text-xs"
-              >
-                {msg("persons.dupes.undo")}
-              </button>
-            )}
+            <span className="flex items-center gap-3">
+              <span className="text-xs tabular-nums text-slate-500">{entry.when}</span>
+              {entry.reversed ? (
+                <span className="badge bg-slate-100 normal-case text-slate-500">
+                  {msg("persons.dupes.history.reversed")}
+                </span>
+              ) : (
+                onUndo && (
+                  <button
+                    type="button"
+                    data-undo={entry.merge_id}
+                    onClick={() => onUndo(entry)}
+                    className="btn btn-ghost min-h-11"
+                  >
+                    {msg("persons.dupes.undo")}
+                  </button>
+                )
+              )}
+            </span>
           </li>
         ))}
       </ul>
@@ -900,64 +1040,66 @@ export function ReverseConfirmDialog({
   entry,
   onCancel,
   onReversed,
-  onError,
 }: {
   entry: MergeEntry;
   onCancel: () => void;
-  onReversed: (mergeId: string) => void;
-  onError: (message: string) => void;
+  onReversed: () => void;
 }) {
   const msg = useMsg();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function submit() {
     setBusy(true);
+    setError(null);
     try {
       await apiV1(`/api/v1/persons/merges/${entry.merge_id}/reverse`, {
         method: "POST",
         json: { confirmed: true },
       });
-      onReversed(entry.merge_id);
+      onReversed();
     } catch (err) {
-      onError(mergeErrorText(err, "unmerge", msg));
+      setError(mergeErrorText(err, "unmerge", msg));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="modal-overlay">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={msg("persons.dupes.reverse.title")}
-        className="modal"
-      >
-        <span aria-hidden className="sheet-handle" />
-        <h2 className="app-display text-lg font-semibold text-slate-800">
-          {msg("persons.dupes.reverse.title")}
-        </h2>
-        <p className="mt-2 text-sm leading-relaxed text-slate-500">
-          {msg("persons.dupes.reverse.body", {
-            absorbed: entry.absorbed_name,
-            survivor: entry.survivor_name,
-          })}
+    // Like the merge, an undo on its way out cannot be called back.
+    <Modal
+      title={msg("persons.dupes.reverse.title")}
+      closeLabel={msg("persons.page.close")}
+      closeSize="lg"
+      onClose={() => {
+        if (!busy) onCancel();
+      }}
+    >
+      <p className="leading-relaxed [overflow-wrap:anywhere]">
+        {msg("persons.dupes.reverse.body", {
+          absorbed: entry.absorbed_name,
+          survivor: entry.survivor_name,
+        })}
+      </p>
+      {error && (
+        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="status">
+          {error}
         </p>
-        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onCancel} className="btn btn-ghost">
-            {msg("persons.dupes.cancel")}
-          </button>
-          <button
-            type="button"
-            data-reverse-confirm="1"
-            disabled={busy}
-            onClick={submit}
-            className="btn btn-danger"
-          >
-            {busy ? msg("persons.dupes.reverse.working") : msg("persons.dupes.reverse.confirm")}
-          </button>
-        </div>
+      )}
+      <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onCancel} disabled={busy} className="btn btn-ghost min-h-11">
+          {msg("persons.dupes.cancel")}
+        </button>
+        <button
+          type="button"
+          data-reverse-confirm="1"
+          disabled={busy}
+          onClick={submit}
+          className="btn btn-danger min-h-11"
+        >
+          {busy ? msg("persons.dupes.reverse.working") : msg("persons.dupes.reverse.confirm")}
+        </button>
       </div>
-    </div>
+    </Modal>
   );
 }

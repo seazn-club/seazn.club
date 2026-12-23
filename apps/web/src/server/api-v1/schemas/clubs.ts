@@ -4,6 +4,7 @@
 import { z } from "zod";
 // A PATCH twin whose omitted fields stay omitted (zod 4's `.partial()` fills a `.default()`); pure zod, relative + `.ts`.
 import { patchOf } from "../../../lib/zod-patch.ts";
+import { OFFICIALS_INVITE_MAX, OFFICIALS_ROLES_MAX } from "../../../lib/official-roles.ts";
 import { Uuid } from "./common.ts";
 import { EligibilityOverride } from "./divisions.ts";
 
@@ -179,3 +180,24 @@ export const CreateOfficial = z.object({
 // `patchOf`, not `.partial()`: a partial still fills `role_keys`' default, so every edit that did not send roles
 // rewrote them to ["referee"] (fix/patch-schema-partial-defaults).
 export const PatchOfficial = patchOf(CreateOfficial);
+
+/** `add` gives the roles beside the ones each official has, `replace` instead of them. */
+export const SetOfficialsRoles = z.object({
+  official_ids: z.array(Uuid).min(1).max(OFFICIALS_ROLES_MAX),
+  role_keys: z.array(z.string().min(1)).min(1),
+  mode: z.enum(["add", "replace"]),
+});
+export type SetOfficialsRoles = z.infer<typeof SetOfficialsRoles>;
+
+export const OfficialsRolesSet = z.object({ updated: z.number().int() });
+
+export const InviteOfficials = z.object({ official_ids: z.array(Uuid).min(1).max(OFFICIALS_INVITE_MAX) });
+export type InviteOfficials = z.infer<typeof InviteOfficials>;
+
+/** Every official asked for is in exactly one of the three. */
+export const OfficialsInvited = z.object({
+  sent: z.array(z.string()),
+  skipped: z.array(z.object({ id: z.string(), reason: z.enum(["no_email", "linked", "pending"]) })),
+  failed: z.array(z.string()),
+});
+export type OfficialsInvited = z.infer<typeof OfficialsInvited>;

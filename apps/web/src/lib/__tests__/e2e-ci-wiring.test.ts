@@ -399,7 +399,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // The directory — the organiser's own records, driven through the screens
   // that own them: club import caps, the import paywall preview, officials'
   // roles against the upgrade gate, player identity and its duplicate queue,
-  // and a venue carrying three courts.
+  // a venue carrying three courts, and a six-court hall shut for the day from
+  // its own page, as the schedule board then shows it.
+  "directory-close-hall.spec.ts",
   "directory-clubs-import-limits.spec.ts",
   "directory-import-paywall-preview.spec.ts",
   "directory-officials-roles.spec.ts",

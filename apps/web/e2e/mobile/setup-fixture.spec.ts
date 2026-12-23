@@ -100,6 +100,17 @@ async function seedSponsorsSweep(request: APIRequestContext): Promise<NonNullabl
   return seeded;
 }
 
+/** A venue's page on each of its tabs, for a venue made here: two courts, a week, and a closure to come. */
+async function venuePaths(request: APIRequestContext): Promise<string[]> {
+  const { venueId, courts } = await seedVenueWithCourts(request, ["Court 1", "The Riverside Community Trust show court"], { orgId: setupOrgId });
+  const court_ids = courts.map((c) => c.id);
+  const url = `/api/v1/orgs/${setupOrgId}/venues/${venueId}`;
+  const hours = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, open_min: 18 * 60, close_min: 22 * 60 }));
+  expect((await apiJson(request, `${url}/hours`, "PUT", { court_ids, hours })).status).toBe(200);
+  expect((await apiJson(request, `${url}/dates`, "PUT", { court_ids, from: "2030-12-24", to: "2030-12-26", rule: { closed: true } })).status).toBe(200);
+  return ["", "/hours", "/closures"].map((tab) => `/o/${orgSlug}/directory/venues/${venueId}${tab}`);
+}
+
 // The sponsor is removed and the package retired, so a re-run against the same database does not pile sponsors into the shared org.
 // The deal stays OFFLINE on purpose (an offline deal's page carries the invoice's chrome, which this file gives width coverage to), and
 // an offline deal is numbered when it is made, so the API refuses this sponsor's delete as history (409 `sponsor_has_deal_history`,
@@ -426,13 +437,13 @@ test("console routes: no horizontal scroll", async ({ page, request }) => {
       path: `/o/${orgSlug}/c/${compSlug}/upgrade`,
       allowancePx: test.info().project.name === "mobile-320" ? 6 : undefined,
     },
+    // The landing page, and the list it used to be.
     { path: "/directory" },
-    // D5/P8 venues & courts — Directory tab, not org settings (A2). Without
-    // this entry the seven width projects never render the venue list or
-    // the per-court calendar editor at all; gallery.capture.ts's own
-    // "venues" capture (320/768/1280) shows the calendar editor OPEN, which
-    // this route-level pass cannot — see that harness for the layout check.
-    { path: "/directory?tab=venues" },
+    { path: `/o/${orgSlug}/directory/players` },
+    // The Directory's venues, and one venue's page on each of its tabs. directory-venue-page.spec.ts opens the time picker, which this
+    // route-level pass cannot.
+    { path: `/o/${orgSlug}/directory/venues` },
+    ...(await venuePaths(request)).map((path) => ({ path })),
     // The Streaming page (owner, 2026-10-27: its own top-nav page, formerly the Directory's fifth tab) — and with it the gantry's
     // FIFTH nav item, which is the width budget this sweep exists to hold at every phone and tablet project.
     { path: "/streaming" },
@@ -798,7 +809,8 @@ test("axe: no serious/critical violations on key surfaces (v3/11 gap 11)", async
     // B4 re-review n3: the Streaming page (spec 2026-09-30 §4; its own top-nav page since 2026-10-27) had its axe ruling resting
     // on a read of the rule, not a run — and the Directory's scrolling tab strip (class 23's scrollable-region-focusable) with it.
     "/streaming",
-    "/directory?tab=venues",
+    `/o/${orgSlug}/directory/venues`,
+    ...(await venuePaths(request)),
   ];
   for (const path of routes) {
     const response = await page.goto(path, { waitUntil: "load" });

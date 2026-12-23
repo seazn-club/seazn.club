@@ -27,23 +27,16 @@
 // behaviour, so it lives here once — same reasoning tag-chip-input.tsx's
 // header gives for TagChipInput living once instead of twice.
 //
-// `Venue`/`Court` types imported TYPE-ONLY from venues-panel.tsx (P8) rather
-// than redeclared: same wire shape (`listVenues`, server/usecases/venues.ts),
-// reusing the existing repo primitive. The archived-filter helpers there
-// (`filterVenuesByArchived`/`filterCourtsByArchived`) are deliberately NOT
-// imported as values, though — that would statically pull venues-panel.tsx's
-// whole module graph (1000+ lines, ConfirmProvider, TagChipInput, ...) into
-// the schedule board and division-wizard bundles, which never otherwise load
-// it. The filter itself is three lines; reimplemented inline below instead.
+// The archived filter is three lines; it is written out below rather than shared.
 import { useEffect, useId, useRef, useState } from "react";
 import { CourtAddForm, type AddCourtCopy } from "@/components/v2/shared/court-add-form";
 import type { CreatedCourt } from "@/components/v2/shared/court-actions";
 import { useDirectoryHref } from "@/components/use-org-paths";
 import Link from "next/link";
-import type { Venue as FullVenue, Court as FullCourt } from "@/components/v2/venues-panel";
+import type { Venue as FullVenue, Court as FullCourt } from "@/lib/venue-list";
 
 /** P9: the board side needs court IDENTITY and display only — never the
- *  calendar. `hours`/`exceptions` are the Directory calendar editor's
+ *  calendar. `hours`/`exceptions` are the Directory venue page's
  *  business (and P10's lattice input); shipping them to every board render
  *  put the five-division RSC payload 33KB over its budget
  *  (board-v3.spec.ts:287). Narrowing the TYPE rather than blanking the arrays

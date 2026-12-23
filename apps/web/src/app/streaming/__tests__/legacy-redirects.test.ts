@@ -45,19 +45,26 @@ describe("legacy /streaming", () => {
 });
 
 describe("legacy /directory", () => {
-  it("goes to the org's path with its tab", async () => {
-    expect(await to(LegacyDirectory({ searchParams: Promise.resolve({ tab: "venues" }) }))).toBe("/o/riverside/directory?tab=venues");
-  });
-  it("goes to the bare org path when there is no query", async () => {
-    expect(await to(LegacyDirectory({ searchParams: Promise.resolve({}) }))).toBe("/o/riverside/directory");
+  it("goes straight to the section its tab names, with the rest of the query, and to the landing page for anything else", async () => {
+    const table: [Record<string, string>, string][] = [
+      [{ tab: "venues" }, "/venues"],
+      [{ tab: "players", q: "ann", page: "2" }, "/players?q=ann&page=2"],
+      [{ tab: "streaming" }, ""],
+      [{ q: "ann" }, "?q=ann"],
+      [{}, ""],
+    ];
+    for (const [query, want] of table) {
+      expect(await to(LegacyDirectory({ searchParams: Promise.resolve(query) })), JSON.stringify(query)).toBe(`/o/riverside/directory${want}`);
+    }
+    expect(table).toHaveLength(5);
   });
 });
 
-describe("/clubs, /players, /people: one hop straight to the org's Directory tab", () => {
+describe("/clubs, /players, /people: one hop straight to the org's Directory section", () => {
   it.each([
-    ["clubs", Clubs, "/o/riverside/directory?tab=clubs"],
-    ["players", Players, "/o/riverside/directory?tab=players"],
-    ["people", People, "/o/riverside/directory?tab=players"],
+    ["clubs", Clubs, "/o/riverside/directory/clubs"],
+    ["players", Players, "/o/riverside/directory/players"],
+    ["people", People, "/o/riverside/directory/players"],
   ])("%s", async (_n, Page, want) => {
     expect(await to((Page as () => Promise<unknown>)())).toBe(want);
   });

@@ -1,11 +1,13 @@
 import { test, expect } from "@playwright/test";
-import { failOnNativeDialog, setBoolEntitlementOverrideSql } from "../helpers";
+import { failOnNativeDialog, setBoolEntitlementOverrideSql, directoryPath } from "../helpers";
 import {
   dismissConsent,
   freshOrg,
   invalidateOrgEntitlements,
+  officialRow,
+  openAddOfficial,
+  openOfficial,
   stamp,
-  waitForHydration,
 } from "../directory-kit";
 import { ALL_OFFICIAL_ROLES } from "../../src/lib/official-roles";
 import { readFileSync } from "node:fs";
@@ -126,12 +128,9 @@ test("roles_multi is free on community, swaps under a deny, and sticks once allo
   // `featureReason(feature)`, which is copy and would move under a rewrite.
   const gate = page.locator('[data-feature="officials.roles_multi"]');
 
-  // Scoped to the ADD form, because a second `role="group"` named "Roles"
-  // mounts inside the roster row the moment its editor is opened in block C. A
-  // page-wide getByRole is unambiguous now and a strict-mode violation later.
-  const addForm = page
-    .locator("form")
-    .filter({ has: page.getByRole("button", { name: "Add official" }) });
+  // Scoped to the ADD form: the dialog of block C has a `role="group"` named
+  // "Roles" of its own.
+  const addForm = page.getByTestId("official-add-form");
   const addChips = addForm.getByRole("group", { name: "Roles" });
   const addChip = (r: string) => addChips.getByRole("button", { name: label(r), exact: true });
   const pressedIn = (scope: ReturnType<typeof addForm.getByRole>) =>
@@ -159,11 +158,8 @@ test("roles_multi is free on community, swaps under a deny, and sticks once allo
   //
   // It is not decoration in the meantime: it is block B's control. Without it,
   // "the gate appeared" is also true of an org that can never stack anything.
-  await page.goto("/directory?tab=officials");
-  // Gate on hydration before the first click. The two counts below are
-  // satisfied by the SSR markup, so they prove the page rendered and nothing
-  // about whether a click will be heard.
-  await waitForHydration(addChips);
+  await page.goto(await directoryPath(page, "officials"));
+  await openAddOfficial(page);
   await expect(pressedIn(addChips)).toHaveCount(1);
   await expect(gate).toHaveCount(0);
 
@@ -184,7 +180,7 @@ test("roles_multi is free on community, swaps under a deny, and sticks once allo
   // exactly the drift directory-kit's re-export warns about.
   await invalidateOrgEntitlements(page.request, orgId);
   await page.reload();
-  await waitForHydration(addChips);
+  const adding = await openAddOfficial(page);
 
   const name = `Wren Adeyemi ${s}`;
   await page.getByLabel("Name", { exact: true }).fill(name);
@@ -202,45 +198,34 @@ test("roles_multi is free on community, swaps under a deny, and sticks once allo
   await expect(pressedIn(addChips)).toHaveCount(1);
   await expect(gate).toBeVisible();
 
-  await page.getByRole("button", { name: "Add official" }).click();
-  const row = page.locator("li").filter({ hasText: name });
+  await adding.getByRole("button", { name: "Add official" }).click();
+  await expect(adding).toHaveCount(0);
+  const row = officialRow(page, name);
   await expect(row).toHaveCount(1);
 
   // The swap reached the SERVER, not just the picker's local state. The roster
   // renders `role_keys` straight off the row it read back, so one chip here is
-  // the denied org's single role as stored. The editor is closed at this point,
-  // so these spans are the only elements carrying a role name — while it is
-  // open the picker's buttons repeat every one of them.
-  await expect(
-    row.locator("span").filter({ hasText: new RegExp(`^${label(roleB)}$`) }),
-  ).toBeVisible();
-  await expect(
-    row.locator("span").filter({ hasText: new RegExp(`^${label(roleA)}$`) }),
-  ).toHaveCount(0);
+  // the denied org's single role as stored.
+  await expect(row.getByText(label(roleB), { exact: true })).toBeVisible();
+  await expect(row.getByText(label(roleA), { exact: true })).toHaveCount(0);
 
   // --- C. allowed again: both stick, are SAVED, and survive a reload -------
   await setBoolEntitlementOverrideSql(orgId, "officials.roles_multi", true);
   await invalidateOrgEntitlements(page.request, orgId);
   await page.reload();
-  // The row, not the add form: hydration is per-boundary, and it is the ROW's
-  // "Edit roles" button that is clicked next.
-  await waitForHydration(row);
+  const editor = await openOfficial(page, name, "roles");
 
-  // The row's picker is not mounted until its editor is opened: the row renders
-  // read-only chip SPANS, and `OfficialRolesEditor` appears only under
-  // `openRow.mode === "roles"`. Nor does toggling a chip persist anything — the
-  // PATCH is on "Save roles".
-  await row.getByRole("button", { name: "Edit roles" }).click();
-  const rowChips = row.getByRole("group", { name: "Roles" });
+  // Toggling a chip persists nothing — the PATCH is on "Save roles".
+  const rowChips = editor.getByRole("group", { name: "Roles" });
   await expect(pressedIn(rowChips)).toHaveCount(1);
 
   await rowChips.getByRole("button", { name: label(roleA), exact: true }).click();
   await expect(pressedIn(rowChips)).toHaveCount(2);
   await expect(gate).toHaveCount(0);
 
-  await row.getByRole("button", { name: "Save roles" }).click();
-  // The editor closes only once the PATCH RESOLVES — `setOpenRow(null)` runs
-  // inside `run`'s try, so a rejected request leaves it open. Waiting on the
+  await editor.getByRole("button", { name: "Save roles" }).click();
+  // The dialog closes only once the PATCH RESOLVES — `setDialog(null)` runs after
+  // it inside `write`'s try, so a rejected request leaves it open. Waiting on the
   // close is therefore what makes a failed save a red HERE rather than a silent
   // no-op that the reload below would report as a persistence failure.
   //
@@ -251,24 +236,21 @@ test("roles_multi is free on community, swaps under a deny, and sticks once allo
   // (officials-shared.tsx:157,179) exists nowhere in server code. The only
   // server-side reader of the key is the AI planner
   // (usecases/officials-ai.ts:1196). Routed to the owner as a finding.
-  await expect(row.getByRole("button", { name: "Save roles" })).toHaveCount(0);
+  await expect(editor).toHaveCount(0);
 
   await page.reload();
-  await waitForHydration(row);
-  await row.getByRole("button", { name: "Edit roles" }).click();
-  const persisted = await row
+  await openOfficial(page, name, "roles");
+  const persisted = await editor
     .getByRole("group", { name: "Roles" })
     .getByRole("button", { pressed: true })
     .allTextContents();
   expect(persisted.map((t) => t.trim()).sort()).toEqual([label(roleA), label(roleB)].sort());
-  // Close it again: the row's "Invite" button renders only while no editor is
-  // open on that row (`openRow?.id !== o.id`).
-  await row.getByRole("button", { name: "Cancel" }).click();
+  await editor.getByRole("button", { name: "Cancel" }).click();
 
   // --- D. the official is invited, and the link is real --------------------
-  await row.getByRole("button", { name: "Invite" }).click();
-  await row.getByLabel("Email", { exact: true }).fill(`delivered+official-${s}@resend.dev`);
-  await row.getByRole("button", { name: "Send invite" }).click();
+  const invite = await openOfficial(page, name, "invite");
+  await invite.getByLabel("Email", { exact: true }).fill(`delivered+official-${s}@resend.dev`);
+  await invite.getByRole("button", { name: "Send invite" }).click();
   // The link is the not-sent fallback: with a mailer configured the form
   // renders `officials.inviteSent` and no link at all, so this spec says that
   // out loud instead of dying on an empty locator below. It is CI's path too —
@@ -279,8 +261,8 @@ test("roles_multi is free on community, swaps under a deny, and sticks once allo
   const notSent = UI_EN["officials.inviteEmailFailed"];
   expect(notSent, "officials.inviteEmailFailed missing from en/ui.json").toBeTruthy();
   await expect(
-    row.getByText(notSent!, { exact: true }),
+    invite.getByText(notSent!, { exact: true }),
     "the mailer accepted this invite, so no link is shown — this spec needs the send-failure fallback",
   ).toBeVisible();
-  await expect(row.getByText(/\/claim\/pc_/)).toBeVisible();
+  await expect(invite.getByText(/\/claim\/pc_/)).toBeVisible();
 });

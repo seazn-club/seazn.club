@@ -25,6 +25,7 @@ import {
   autoAssignOfficials,
   applyOfficialAssignments,
   patchFixtureOfficials,
+  patchOfficial,
 } from "../officials";
 import { acceptedOfficialCovers, fixtureScope } from "../scorers";
 import { orgMarksSummary, putMark } from "../official-marks";
@@ -369,6 +370,27 @@ describe.skipIf(!HAS_DB)("officials assignment (Jul3/02)", () => {
     const [row] = await sql<{ locked: boolean }[]>`
       select locked from fixture_officials where fixture_id = ${fixtures[0]!.id}`;
     expect(row).toMatchObject({ locked: true });
+  });
+
+  it("a renamed official has the new name on every match they are on, and nobody else's changes", async () => {
+    const { auth } = await seedOrg();
+    const { fixtures } = await seedScheduledDivision(auth);
+    const [ana, ben] = [
+      await createOfficial(auth, { display_name: "Ana Ruiz", role_keys: ["referee", "judge"] }),
+      await createOfficial(auth, { display_name: "Ben Cole", role_keys: ["referee"] }),
+    ];
+    const on = (official: { id: string }, role_key: string) => ({ official_id: official.id, role_key, locked: false });
+    await patchFixtureOfficials(auth, fixtures[0]!.id, { set: [on(ana, "judge"), on(ben, "referee")] });
+    await patchFixtureOfficials(auth, fixtures[1]!.id, { set: [on(ana, "referee")] });
+    await patchFixtureOfficials(auth, fixtures[2]!.id, { set: [on(ben, "referee")] });
+    const names = async () => {
+      const rows = await sql<{ id: string; officials: { name: string; role: string }[] }[]>`
+        select id, officials from fixtures where id in ${sql(fixtures.slice(0, 3).map((f) => f.id))}`;
+      return fixtures.slice(0, 3).map((f) => rows.find((r) => r.id === f.id)!.officials.map((o) => `${o.role} ${o.name}`));
+    };
+    expect(await names()).toEqual([["judge Ana Ruiz", "referee Ben Cole"], ["referee Ana Ruiz"], ["referee Ben Cole"]]);
+    await patchOfficial(auth, ana.id, { display_name: "Ana Bello" });
+    expect(await names()).toEqual([["judge Ana Bello", "referee Ben Cole"], ["referee Ana Bello"], ["referee Ben Cole"]]);
   });
 
   it("hide-names strips officials from the public read (25 Jun)", async () => {

@@ -21,7 +21,7 @@ A match appears under **Rate officials** only when it is decided and its officia
 
 ## Read an official's average
 
-Open **Directory**, then **Officials**, and select **Marks** on a row. You see the average as a badge, such as **4.0** and **AVG · 3**, the count, such as **3 marks**, and the latest marks, newest first, each with its match. The list shows the last five. The average and the list count only your organisation's marks.
+Open **Directory**, then **Officials**, open the ⋯ menu on a row and select **Marks**. The official's own page, which opens from their name, shows the same under **Marks**. You see the average as a badge, such as **4.0** and **AVG · 3**, the count, such as **3 marks**, and the latest marks, newest first, each with its match. The list shows the last five. The average and the list count only your organisation's marks.
 
 ## What the official sees
 
@@ -32,4 +32,4 @@ The official sees only their own average, across every organisation that has mar
 A mark rates how the official did, not the result. If you void a result, the match goes back to being played and drops out of **Rate officials**. The mark stays and still counts in the average. To remove a mark, use **Clear** before you void the result.
 
 > **Example**
-> Marta Quinn referees three matches. You give her a 4, then a 5, then a 3. After the second mark her home page reads **Collecting marks…**. After the third it shows **4.0** and **AVG · 3**. In the Directory her row shows **4.0**, **AVG · 3** and **3 marks**, with the 3 at the top of the list. You then clear the 4. Her row reads **AVG · 2** and **2 marks**, still **4.0**, and her own home page reads **Collecting marks…** again.
+> Marta Quinn referees three matches. You give her a 4, then a 5, then a 3. After the second mark her home page reads **Collecting marks…**. After the third it shows **4.0** and **AVG · 3**. In the Directory her **Marks** show **4.0**, **AVG · 3** and **3 marks**, with the 3 at the top of the list. You then clear the 4. They now read **AVG · 2** and **2 marks**, still **4.0**, and her own home page reads **Collecting marks…** again.

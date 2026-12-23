@@ -1,10 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
-import { loginUi, activeOrg, apiJson, failOnNativeDialog } from "./helpers";
+import { loginUi, activeOrg, apiJson, failOnNativeDialog, directoryPath } from "./helpers";
+import { waitForHydration } from "./directory-kit";
 
 /**
  * #404 — the organiser's whole duplicate journey, against a real schema:
- * open the queue, confirm a suggested pair, see the survivor on the roster and
- * the duplicate gone, undo from the merge log, see both records back.
+ * open the duplicates page, confirm a suggested pair, see the survivor on the
+ * Players list and the duplicate gone, undo from the merge log, see both
+ * records back.
  *
  * Everything before this ran against stubbed props or a seeded usecase. This is
  * the only check that the page a signed-in organiser actually loads is wired to
@@ -22,12 +24,12 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const STAMP = Date.now().toString(36);
 // One human, two records. The names must fold identically — a shared normalised
-// name is the queue's entry ticket — so the external reference is the only thing
-// that tells the two rows apart on screen, and it is what every roster assertion
-// below keys on.
+// name is the queue's entry ticket — and two different dates of birth would take
+// the pair out of it. So one record has a date of birth and the other a gender:
+// what each says on screen is what every roster assertion below keys on.
 const NAME = `Ines Okonkwo ${STAMP}`;
-const KEEP_REF = `keep-${STAMP}`;
-const DUPE_REF = `dupe-${STAMP}`;
+const KEEP = "6 May 1994";
+const DUPE = "Female";
 
 const roster = (page: Page) => page.getByRole("table", { name: "Players" });
 const queue = (page: Page) => page.getByRole("region", { name: "Possible duplicates" });
@@ -46,20 +48,28 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   // `public_photo` agrees and `public_name` does not: a consent pair that
   // disagrees is the only shape that can tell "the stricter setting wins" from
   // "the survivor's setting wins" or "every flag is turned off".
-  const mk = async (ref: string, consent: Record<string, boolean>) => {
+  const mk = async (known: { dob: string } | { gender: string }, consent: Record<string, boolean>) => {
     const res = await apiJson<{ id: string }>(page.request, "/api/v1/persons", "POST", {
       full_name: NAME,
-      external_ref: ref,
+      ...known,
       consent,
     });
-    expect(res.status, `create person ${ref}`).toBe(201);
+    expect(res.status, `create person ${JSON.stringify(known)}`).toBe(201);
     return res.data!.id;
   };
-  const keepId = await mk(KEEP_REF, { public_name: true, public_photo: true });
-  const dupeId = await mk(DUPE_REF, { public_name: false, public_photo: true });
+  const keepId = await mk({ dob: "1994-05-06" }, { public_name: true, public_photo: true });
+  const dupeId = await mk({ gender: "f" }, { public_name: false, public_photo: true });
+
+  // Both records are on the roster before anything is merged. Without this the
+  // "duplicate is gone" assertion below is satisfied by a roster that never
+  // held it.
+  const players = await directoryPath(page, "players");
+  await page.goto(players, { waitUntil: "load" });
+  await expect(roster(page).getByText(KEEP)).toBeVisible();
+  await expect(roster(page).getByText(DUPE)).toBeVisible();
 
   // --- 1. The queue offers the pair, and says why.
-  await page.goto("/directory?tab=players", { waitUntil: "load" });
+  await page.getByTestId("players-duplicates").click();
   // The exact orientation is the contract, not an accident: the usecase orders
   // the pair `(a.created_at, a.id) < (b.…)`, so the older row is always the
   // proposed survivor, and the organiser's cursor never moves between seeing a
@@ -77,12 +87,6 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
     "false",
   );
 
-  // Both records are on the roster before anything is merged. Without this the
-  // "duplicate is gone" assertion below is satisfied by a roster that never
-  // held it.
-  await expect(roster(page).getByText(KEEP_REF)).toBeVisible();
-  await expect(roster(page).getByText(DUPE_REF)).toBeVisible();
-
   // --- 1b. The same queue at a phone width. Only the `e2e/mobile/` specs are run by the
   // mobile projects, so a surface that must hold at 375px checks itself here.
   await page.setViewportSize({ width: 375, height: 800 });
@@ -91,7 +95,7 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
     await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     ),
-    "no horizontal page scroll at 375px on /directory?tab=players",
+    "no horizontal page scroll at 375px on the duplicates page",
   ).toBe(false);
   await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -99,8 +103,8 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   await card.getByRole("button", { name: "Review" }).click();
   const confirm = page.getByRole("dialog", { name: "Merge two records" });
   await expect(confirm).toBeVisible();
-  await expect(confirm.getByText(KEEP_REF)).toBeVisible();
-  await expect(confirm.getByText(DUPE_REF)).toBeVisible();
+  await expect(confirm.getByText(KEEP)).toBeVisible();
+  await expect(confirm.getByText(DUPE)).toBeVisible();
   await expect(confirm.getByText("Nothing is deleted. You can undo this merge at any time."))
     .toBeVisible();
   // One record hid the name → the merged record hides it. Both allowed the
@@ -123,28 +127,35 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   await mergeButton.click();
 
   // --- 3. The outcome names the survivor, and the roster agrees.
-  const outcome = page.getByText(`Merged into ${NAME}`);
+  const outcome = page.getByRole("dialog", { name: `Merged into ${NAME}`, exact: true });
   await expect(outcome).toBeVisible();
-  await page.locator(".modal").getByRole("button", { name: "Close", exact: true }).click();
-
-  await expect(roster(page).getByText(DUPE_REF)).toHaveCount(0);
-  await expect(roster(page).getByText(KEEP_REF)).toBeVisible();
+  // The window's own button; the ✕ above it has the same name.
+  await outcome.getByRole("button", { name: "Close", exact: true }).last().click();
+  await expect(outcome).toHaveCount(0);
+  await expect(queue(page)).toBeFocused();
   await expect(card).toHaveCount(0);
   await expect(queue(page).locator("[data-dupes-empty]")).toBeVisible();
 
-  // --- 4. Undo from the merge log — which survived the page refresh the merge
-  // triggered, so this is the durable log and not a toast.
+  await page.goto(players, { waitUntil: "load" });
+  await expect(roster(page).getByText(KEEP)).toBeVisible();
+  await expect(roster(page).getByText(DUPE)).toHaveCount(0);
+
+  // --- 4. Undo from the merge log, on a page opened again: this is the durable
+  // log and not a toast.
+  await page.getByTestId("players-duplicates").click();
   const entry = page.locator("[data-merge-entry]").filter({ hasText: NAME });
   await expect(entry).toHaveCount(1);
+  await waitForHydration(entry.getByRole("button", { name: "Undo" }));
   await entry.getByRole("button", { name: "Undo" }).click();
   const undo = page.getByRole("dialog", { name: "Undo this merge?" });
   await expect(undo).toBeVisible();
   await undo.locator('[data-reverse-confirm="1"]').click();
 
-  // --- 5. Both records are back, and the log still remembers what happened.
-  await expect(roster(page).getByText(DUPE_REF)).toBeVisible();
-  await expect(roster(page).getByText(KEEP_REF)).toBeVisible();
+  // --- 5. The log still remembers what happened, and both records are back.
   await expect(entry.getByText("Undone")).toBeVisible();
   // Reversed, not erased: the pair is a live duplicate again.
-  await expect(queue(page).locator(`[data-candidate="${keepId}:${dupeId}"]`)).toBeVisible();
+  await expect(card).toBeVisible();
+  await page.goto(players, { waitUntil: "load" });
+  await expect(roster(page).getByText(DUPE)).toBeVisible();
+  await expect(roster(page).getByText(KEEP)).toBeVisible();
 });

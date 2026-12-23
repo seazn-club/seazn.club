@@ -1,5 +1,5 @@
 // The Directory's four empty states are text on a white card, so their colour has to clear WCAG AA (4.5:1). `text-slate-400` on white is
-// ~2.6:1: the venues one was that, and axe (mobile.spec.ts "key surfaces", which scans /directory?tab=venues) reddened at every width. The
+// ~2.6:1: the venues one was that, and axe (mobile.spec.ts "key surfaces", which scans the venues list) reddened at every width. The
 // Players and Clubs empty states carried the same class; Officials already used `text-slate-500`. Rendered through the REAL panels with
 // nothing in them, so a panel that stops rendering its empty state fails here instead of passing on an absent string.
 //
@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import en from "@/dictionaries/en/ui.json";
+import { LIST_PER_PAGE } from "@/lib/paged-list";
 import { ClubsTeamsList } from "@/components/v2/clubs-teams-list";
 import { OfficialsDirectoryPanel } from "@/components/v2/officials-directory-panel";
 import { PersonsPanel } from "@/components/v2/persons-panel";
@@ -18,7 +19,7 @@ import { VenuesPanel } from "@/components/v2/venues-panel";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
   usePathname: () => "/directory",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams("archived=1"),
 }));
 vi.mock("@/components/ui/confirm-provider", () => ({
   useConfirm: () => vi.fn(async () => false),
@@ -35,12 +36,16 @@ function tokensOfElementSaying(markup: string, text: string): string[] | null {
 }
 
 const dict = en as Record<string, string>;
-const NOBODY = { orgSlug: "riverside", query: { q: "", club: "", added: false, page: 1, per: 25 }, total: 0, pages: 1, clubs: [] };
+const NOBODY = { orgSlug: "riverside", query: { q: "", club: "", added: false, page: 1, per: LIST_PER_PAGE[0] }, total: 0, pages: 1, clubs: [] };
+const NO_CLUBS = { orgSlug: "riverside", query: { q: "", show: "clubs", page: 1, per: LIST_PER_PAGE[0] }, total: 0, pages: 1, totals: { clubs: 0, teams: 0, unattached: 0 } } as const;
+const NO_OFFICIALS = {
+  orgSlug: "riverside", orgId: "o", query: { q: "", role: "", invited: "", free: "", page: 1, per: LIST_PER_PAGE[0] }, total: 0, pages: 1, notInvited: 0, nothingYet: true,
+} as const;
 const EMPTY_STATES: [string, string, () => string][] = [
-  ["Players", dict["persons.empty"]!, () => html(<PersonsPanel persons={[]} storageBase="" canEdit list={NOBODY} />)],
-  ["Clubs and teams", dict["clubs.list.invite"]!, () => html(<ClubsTeamsList clubs={[]} teams={[]} storageBase="" canEdit viewerPlan="community" />)],
-  ["Officials", dict["officials.empty"]!, () => html(<OfficialsDirectoryPanel officials={[]} canEdit rolesMultiAllowed viewerPlan="community" />)],
-  ["Venues", dict["venues.empty"]!, () => html(<VenuesPanel venues={[]} orgId="00000000-0000-4000-8000-000000000000" canEdit />)],
+  ["Players", dict["persons.empty"]!, () => html(<PersonsPanel inPairs={Promise.resolve([])} persons={[]} storageBase="" canEdit list={NOBODY} />)],
+  ["Clubs and teams", dict["clubs.list.invite"]!, () => html(<ClubsTeamsList clubs={[]} teams={[]} joinable={[]} storageBase="" canEdit viewerPlan="community" list={NO_CLUBS} />)],
+  ["Officials", dict["officials.list.none"]!, () => html(<OfficialsDirectoryPanel officials={[]} canEdit rolesMultiAllowed rolesInUse={[]} viewerPlan="community" today="2026-12-23" list={NO_OFFICIALS} />)],
+  ["Venues", dict["venues.empty"]!, () => html(<VenuesPanel venues={[]} orgId="00000000-0000-4000-8000-000000000000" orgSlug="riverside" canEdit />)],
 ];
 
 describe("the Directory's empty states clear AA contrast on their white card", () => {
@@ -64,20 +69,19 @@ describe("the Directory's empty states clear AA contrast on their white card", (
 // Delete/Archive links, the courts list and a badge are all in the markup — anti-vacuity counts each before the token check.
 describe("a populated venues list clears AA contrast", () => {
   it("no element carries a sub-AA text token, and the controls that carried them are present", () => {
-    const venue = {
-      id: "v1", name: "Riverside Sports Hall", address: null, sort: 0, archived_at: null, created_at: "2026-01-01T00:00:00Z",
-      courts: [
-        { id: "c1", venue_id: "v1", name: "Court 1", sort: 0, tags: [], archived_at: null, created_at: "2026-01-01T00:00:00Z",
-          hours: [{ weekday: 1, open_min: 540, close_min: 1260 }], exceptions: [] },
-        { id: "c2", venue_id: "v1", name: "Court 2", sort: 1, tags: [], archived_at: "2026-02-01T00:00:00Z", created_at: "2026-01-01T00:00:00Z",
-          hours: [], exceptions: [] },
-      ],
+    const row = {
+      id: "v1", name: "Riverside Sports Hall", address: "1 Harbour Road", archived: false, courts: [{ name: "Court 1", archived: false }],
+      openToday: [{ open_min: 540, close_min: 1260 }], hours: [{ weekday: 1, open_min: 540, close_min: 1260 }], ownHours: 0,
+      noHours: ["Court 2"], closuresThisWeek: 1,
     };
-    const markup = html(<VenuesPanel venues={[venue]} orgId="00000000-0000-4000-8000-000000000000" canEdit />);
+    const markup = html(
+      <VenuesPanel venues={[row, { ...row, id: "v2", archived: true }]} orgId="00000000-0000-4000-8000-000000000000" orgSlug="riverside" canEdit />,
+    );
     const classLists = [...markup.matchAll(/\sclass="([^"]*)"/g)].map((m) => m[1]!.split(/\s+/).filter(Boolean));
     expect(classLists.length, "anti-vacuity: the panel rendered elements").toBeGreaterThan(10);
-    const deletes = classLists.filter((c) => c.includes("underline") && c.some((t) => t.startsWith("text-red-")));
-    expect(deletes.length, "anti-vacuity: at least one Delete link rendered").toBeGreaterThan(0);
+    const deletes = classLists.filter((c) => c.includes("text-red-700"));
+    expect(deletes.length, "anti-vacuity: both rows' Delete, and the closure mark").toBeGreaterThan(2);
+    expect(classLists.some((c) => c.includes("bg-slate-200")), "anti-vacuity: the archived badge").toBe(true);
     let checked = 0;
     for (const tokens of classLists) {
       expect(tokens, "text-red-500 on white is ~3.8:1").not.toContain("text-red-500");

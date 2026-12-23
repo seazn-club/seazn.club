@@ -1,13 +1,13 @@
-// Owner 2026-12-08: ONE person form. The Players page and the add-entrant form's New player panel both draw `PersonForm`,
-// so the fields, labels, defaults and consent behaviour cannot drift apart.
+// Owner 2026-12-08: ONE person form. The Players list and the add-entrant form both open it in the New player pop-up, and a player's own
+// page opens it on what is stored, so the fields, labels, defaults and consent behaviour cannot drift apart.
 import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { Modal } from "@/components/modal";
 import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
 import { PersonForm } from "@/components/v2/person-form";
-import { PersonsPanel } from "@/components/v2/persons-panel";
 import { PERSON_NAME_MAX } from "@/lib/person-name";
+import { CreatePerson, PatchPerson } from "@/server/api-v1/schemas";
 import en from "@/dictionaries/en/ui.json";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
@@ -16,7 +16,7 @@ const EN = en as unknown as Record<string, string>;
 
 function form(extra: Record<string, unknown> = {}) {
   const onSubmit = vi.fn();
-  const props = { busy: false, onSubmit, submitLabel: "Go", busyLabel: "Going", testIdPrefix: "new-player", layout: "dialog", ...extra };
+  const props = { busy: false, onSubmit, submitLabel: "Go", busyLabel: "Going", testIdPrefix: "new-player", ...extra };
   const island = renderIsland(PersonForm, props as never);
   const inputs = () => island.tree().filter((el) => el.type === "input" || el.type === "select");
   const name = () => island.tree().find((el) => propsOf(el)["data-testid"] === "new-player-name")!;
@@ -63,6 +63,24 @@ describe("PersonForm: the one add-a-person form", () => {
     );
   });
 
+  it("opened on a player it holds what is stored, and hands back every field it shows", () => {
+    const initial = { full_name: "Zoe Ng", dob: "2001-02-03", gender: "f", consent: { public_name: true, public_photo: false } };
+    const f = form({ initial });
+    expect(f.values()).toEqual(["Zoe Ng", "2001-02-03", "f", true, false]);
+    f.submit();
+    expect(f.onSubmit).toHaveBeenLastCalledWith(initial, null);
+  });
+
+  it("the gender choices read as words, the ones a player's page shows; what is stored is unchanged", () => {
+    const options = form().island.tree().filter((el) => el.type === "option");
+    expect(options.map((el) => [propsOf(el).value, textOf([el])])).toEqual([
+      ["", "—"],
+      ["m", "Male"],
+      ["f", "Female"],
+      ["x", "Other"],
+    ]);
+  });
+
   it("a name alone submits the defaults: no dob, no gender, nothing public", () => {
     const f = form();
     f.change(f.name(), { value: "Zoe Ng" });
@@ -88,16 +106,24 @@ describe("PersonForm: the one add-a-person form", () => {
     );
   });
 
-  it("keeps what was typed after a submit, unless the caller asks it to clear (the Players page does)", () => {
-    const kept = form();
-    kept.change(kept.name(), { value: "Zoe Ng" });
-    kept.submit();
-    expect(kept.values()[0]).toBe("Zoe Ng");
-    const cleared = form({ resetOnSubmit: true });
-    cleared.change(cleared.name(), { value: "Zoe Ng" });
-    cleared.change(cleared.boxes()[1]!, { checked: true });
-    cleared.submit();
-    expect(cleared.values()).toEqual(["", "", "", false, false]);
+  it("keeps what was typed after a submit, so a refusal finds it there", () => {
+    const f = form();
+    f.change(f.name(), { value: "Zoe Ng" });
+    f.change(f.dob(), { value: "2001-02-03" });
+    f.change(f.gender(), { value: "f" });
+    f.change(f.boxes()[1]!, { checked: true });
+    f.submit();
+    expect(f.values()).toEqual(["Zoe Ng", "2001-02-03", "f", false, true]);
+  });
+
+  it("cannot be typed past what adding or editing a player takes", () => {
+    let checked = 0;
+    for (const schema of [CreatePerson, PatchPerson]) {
+      expect(schema.safeParse({ full_name: "x".repeat(PERSON_NAME_MAX) }).success).toBe(true);
+      expect(schema.safeParse({ full_name: "x".repeat(PERSON_NAME_MAX + 1) }).success).toBe(false);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 
   it("busy: the submit is off and says so", () => {
@@ -115,17 +141,6 @@ describe("PersonForm: the one add-a-person form", () => {
     expect(propsOf(cancel).type).toBe("button");
     (propsOf(cancel).onClick as () => void)();
     expect(onCancel).toHaveBeenCalledTimes(1);
-  });
-
-  it("the Players page draws this form, and clears it after adding", () => {
-    const island = renderIsland(PersonsPanel, {
-      persons: [], storageBase: "", canEdit: true,
-      list: { orgSlug: "riverside", query: { q: "", club: "", added: false, page: 1, per: 25 }, total: 0, pages: 1, clubs: [] },
-    } as never);
-    const forms = island.tree().filter((el) => el.type === PersonForm);
-    expect(forms).toHaveLength(1);
-    const props = propsOf(forms[0]!);
-    expect([props.submitLabel, props.busyLabel, props.resetOnSubmit]).toEqual([EN["persons.form.add"], EN["persons.form.adding"], true]);
   });
 });
 
@@ -153,7 +168,6 @@ describe("NewPlayerDialog: the panel round the form", () => {
       EN["entrants.add.newPlayer.creating"],
       EN["entrants.add.newPlayer.cancel"],
     ]);
-    expect(person.resetOnSubmit, "a refused name stays in the box").toBeFalsy();
   });
 
   it("hands the name it opens with to the form, and nothing when it is given none", () => {

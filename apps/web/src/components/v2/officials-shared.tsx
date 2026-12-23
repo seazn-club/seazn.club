@@ -1,10 +1,11 @@
 "use client";
 
-// Shared officials bits (v11.1 follow-up): the avatar/initials helpers and
-// the invite-claim inline editor used by BOTH the directory's officials tab
-// (full roster management) and the schedule's officials tab (assignment —
-// read-only roster strip). Kept here so the two surfaces don't drift.
-import { useState } from "react";
+// Shared officials bits (v11.1 follow-up): the avatar/initials helpers, the
+// chips and the invite-claim inline editor used by the directory's officials
+// tab and an official's own page (full roster management) and the schedule's
+// officials tab (assignment — read-only roster strip). Kept here so the
+// surfaces don't drift.
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -27,8 +28,9 @@ export function avatarColor(name: string): string {
   return AVATAR_COLORS[h % AVATAR_COLORS.length]!;
 }
 
-export function OfficialAvatar({ name, size = "md" }: { name: string; size?: "sm" | "md" }) {
-  const dims = size === "sm" ? "h-6 w-6 text-[10px]" : "h-9 w-9 text-xs";
+const AVATAR_SIZES = { sm: "h-6 w-6 text-[10px]", md: "h-9 w-9 text-xs", lg: "h-14 w-14 text-xl sm:h-20 sm:w-20 sm:text-2xl" };
+export function OfficialAvatar({ name, size = "md" }: { name: string; size?: keyof typeof AVATAR_SIZES }) {
+  const dims = AVATAR_SIZES[size];
   return (
     <span
       className={`grid shrink-0 place-items-center rounded-full font-semibold text-white ${dims}`}
@@ -40,11 +42,41 @@ export function OfficialAvatar({ name, size = "md" }: { name: string; size?: "sm
   );
 }
 
+const CHIP_TONES = {
+  purple: "border-purple-200 bg-purple-50 text-purple-700",
+  amber: "border-amber-200 bg-amber-50 text-amber-800",
+  emerald: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  plain: "border-slate-200 bg-white text-slate-600",
+};
+export const Chip = ({ tone, className = "", children }: { tone: keyof typeof CHIP_TONES; className?: string; children: ReactNode }) => (
+  <span className={`inline-block rounded-xl border px-2 py-0.5 text-xs ${CHIP_TONES[tone]} ${className}`}>{children}</span>
+);
+
+/** A role key the way the console spells it. */
+export const roleWord = (role: string): string => role.replace(/_/g, " ");
+
+/** An official's roles, and that they are a team's own referee. */
+export function OfficialRoles({ roles, teamRef }: { roles: string[]; teamRef: boolean }) {
+  const msg = useMsg();
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {roles.map((role) => (
+        <Chip key={role} tone="purple" className="capitalize">
+          {roleWord(role)}
+        </Chip>
+      ))}
+      {teamRef && <Chip tone="plain">{msg("officials.teamRef")}</Chip>}
+    </span>
+  );
+}
+
+/** How far an invite is. While it is `sending` its dialog must stay: it cannot be called back, and its link is shown once. */
+export type InviteState = "asking" | "sending" | "sent";
+
 /**
  * Invite-to-claim form for one official (v11, reshaped v11.1 UX pass): the
- * trigger button now lives with the CALLER (roster row right rail) and this
- * form renders full-width below the row — the old self-contained toggle
- * expanded inside the row's flex and overlapped the name/role chips. Posts
+ * trigger button lives with the CALLER, which gives this form a dialog of its
+ * own: the one-time link stays on screen when the list behind it changes. Posts
  * through the shared claim rail; only on email-send failure shows the
  * one-time claim link with a copy button.
  */
@@ -52,10 +84,13 @@ export function OfficialInviteForm({
   officialId,
   initialEmail,
   onClose,
+  onState,
 }: {
   officialId: string;
   initialEmail: string | null;
   onClose: () => void;
+  /** Told each change, for the dialog round the form. */
+  onState?: (state: InviteState) => void;
 }) {
   const msg = useMsg();
   const router = useRouter();
@@ -67,6 +102,7 @@ export function OfficialInviteForm({
 
   async function send() {
     setBusy(true);
+    onState?.("sending");
     setError(null);
     try {
       const res = await apiV1<{ claim_url: string; email_sent: boolean }>(
@@ -74,8 +110,10 @@ export function OfficialInviteForm({
         { method: "POST", json: { email: email.trim() } },
       );
       setResult(res);
+      onState?.("sent");
       router.refresh();
     } catch (err) {
+      onState?.("asking");
       setError(err instanceof Error ? err.message : msg("officials.failed"));
     } finally {
       setBusy(false);
@@ -99,7 +137,7 @@ export function OfficialInviteForm({
             <input
               id={`off-invite-${officialId}`}
               type="email"
-              className="input w-full"
+              className="input h-11 w-full"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -107,17 +145,17 @@ export function OfficialInviteForm({
             />
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <button type="submit" className="btn btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary min-h-11" disabled={busy}>
               {msg("officials.inviteSend")}
             </button>
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
+            <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={onClose}>
               {msg("officials.cancel")}
             </button>
           </div>
         </form>
       ) : (
         <div className="space-y-1.5 text-xs">
-          <p className={result.email_sent ? "text-lime-700" : "text-amber-700"}>
+          <p role={result.email_sent ? "status" : "alert"} className={result.email_sent ? "text-lime-700" : "text-amber-700"}>
             {result.email_sent ? msg("officials.inviteSent") : msg("officials.inviteEmailFailed")}
           </p>
           {!result.email_sent && (
@@ -130,7 +168,7 @@ export function OfficialInviteForm({
                 </code>
                 <button
                   type="button"
-                  className="btn btn-ghost py-1 text-xs"
+                  className="btn btn-ghost min-h-11 text-xs"
                   onClick={() => {
                     void navigator.clipboard.writeText(result.claim_url);
                     setCopied(true);
@@ -141,12 +179,16 @@ export function OfficialInviteForm({
               </div>
             </>
           )}
-          <button type="button" className="btn btn-ghost py-1 text-xs" onClick={onClose}>
+          <button type="button" className="btn btn-ghost min-h-11 text-xs" onClick={onClose}>
             {msg("officials.done")}
           </button>
         </div>
       )}
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      {error && (
+        <p role="alert" className="text-xs text-red-600">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -171,6 +213,30 @@ export function nextOfficialRoles(
   if (multiAllowed) return { roles: [...current, role], blocked: false };
   if (current.length === 0) return { roles: [role], blocked: false };
   return { roles: [role], blocked: true }; // swap, never stack
+}
+
+/** The roles as chips to press, the chosen ones filled. Which press is allowed is the caller's to say. */
+export function RoleChips({ roles, value, onToggle }: { roles: string[]; value: string[]; onToggle: (role: string) => void }) {
+  const msg = useMsg();
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label={msg("officials.roles")}>
+      {roles.map((role) => (
+        <button
+          key={role}
+          type="button"
+          aria-pressed={value.includes(role)}
+          onClick={() => onToggle(role)}
+          className={`rounded-full border px-2.5 py-1 text-xs capitalize transition max-md:min-h-11 max-md:min-w-11 max-md:px-3.5 ${
+            value.includes(role)
+              ? "border-purple-600 bg-purple-600 text-white"
+              : "border-slate-200 bg-white text-slate-600 hover:border-purple-300"
+          }`}
+        >
+          {roleWord(role)}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -215,29 +281,10 @@ export function RoleChipPicker({
   return (
     <div className="space-y-1.5">
       <span className="label">{msg("officials.roles")}</span>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label={msg("officials.roles")}>
-        {chips.map((role) => {
-          const active = value.includes(role);
-          return (
-            <button
-              key={role}
-              type="button"
-              aria-pressed={active}
-              onClick={() => toggle(role)}
-              className={`rounded-full border px-2.5 py-1 text-xs capitalize transition ${
-                active
-                  ? "border-purple-600 bg-purple-600 text-white"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-purple-300"
-              }`}
-            >
-              {role.replace(/_/g, " ")}
-            </button>
-          );
-        })}
-      </div>
+      <RoleChips roles={chips} value={value} onToggle={toggle} />
       <div className="flex items-center gap-2">
         <input
-          className="input w-full sm:w-56"
+          className="input h-11 w-full sm:w-56"
           value={custom}
           onChange={(e) => setCustom(e.target.value)}
           placeholder={msg("officials.roleCustomPlaceholder")}
@@ -251,7 +298,7 @@ export function RoleChipPicker({
         />
         <button
           type="button"
-          className="btn btn-ghost shrink-0 whitespace-nowrap"
+          className="btn btn-ghost min-h-11 shrink-0 whitespace-nowrap"
           disabled={!custom.trim()}
           onClick={addCustom}
         >

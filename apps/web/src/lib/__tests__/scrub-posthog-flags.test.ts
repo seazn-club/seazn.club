@@ -12,8 +12,8 @@ import { KEY, boot, choose, documentStub, local, nextFlags, sent, installRealPos
 const STORE = `ph_${KEY}_posthog`;
 const ORIGIN = "https://seaznsports.com";
 const TOKEN = "dl_Q2hvb3NlIGEgcmVhbGx5IGxvbmcgcmFuZG9tIHRva2Vu_Ab-9";
-const PLAYERS = `${ORIGIN}/o/lakeside/directory?tab=players&q=Jose+Brien`;
-const PLAYERS_CLEAN = `${ORIGIN}/o/lakeside/directory?tab=players&q=[search]`;
+const PLAYERS = `${ORIGIN}/o/lakeside/directory/players?q=Jose+Brien`;
+const PLAYERS_CLEAN = `${ORIGIN}/o/lakeside/directory/players?q=[search]`;
 const SCORE = `${ORIGIN}/score/${TOKEN}`;
 const SCORE_CLEAN = `${ORIGIN}/score/[token]`;
 const LEAK = new RegExp(`jose|brien|${TOKEN}`, "i");
@@ -29,7 +29,7 @@ installRealPosthog();
 
 describe("PostHog's /flags request", () => {
   it.each([
-    ["the Players search", PLAYERS, "", { $initial_current_url: PLAYERS_CLEAN, $initial_pathname: "/o/lakeside/directory", $initial_referrer: "$direct" }],
+    ["the Players search", PLAYERS, "", { $initial_current_url: PLAYERS_CLEAN, $initial_pathname: "/o/lakeside/directory/players", $initial_referrer: "$direct" }],
     ["a scoring link", SCORE, "", { $initial_current_url: SCORE_CLEAN, $initial_pathname: "/score/[token]", $initial_referrer: "$direct" }],
     ["a public page reached from a scoring link", `${ORIGIN}/live`, SCORE, { $initial_current_url: `${ORIGIN}/live`, $initial_referrer: SCORE_CLEAN }],
     ["a staff page (its events are dropped) reached from a scoring link", `${ORIGIN}/admin/orgs`, SCORE, { $initial_pathname: "/admin/orgs", $initial_referrer: SCORE_CLEAN }],

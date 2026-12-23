@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { failOnNativeDialog, loginUi } from "../helpers";
+import { failOnNativeDialog, loginUi, directoryPath } from "../helpers";
 import { dismissConsent, freshOrg, stamp, waitForHydration } from "../directory-kit";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,9 @@ const UI_EN: Record<string, string> = JSON.parse(
 );
 
 /**
- * The organiser's identity journey on /directory?tab=players, driven by hand.
+ * The organiser's identity journey through the Directory, driven by hand: players
+ * added from the Players list, a pair met on the duplicates page, and a claim run
+ * from the player's own page.
  *
  * Test A asserts the duplicate queue in BOTH directions — that a real duplicate
  * is proposed, and that a same-name pair with DIFFERING dobs is suppressed. The
@@ -71,8 +73,8 @@ const roster = (page: Page) => page.getByRole("table", { name: "Players" });
 const queue = (page: Page) => page.getByRole("region", { name: "Possible duplicates" });
 
 /**
- * Enter one player through the form the organiser uses, and return the id the
- * roster row carries.
+ * Enter one player through the pop-up the organiser uses, and return the id the
+ * roster row links to.
  *
  * The count-before / poll-to-`before + 1` dance is not ceremony. This spec
  * enters the SAME name three times on purpose, and the roster is a real table:
@@ -91,13 +93,16 @@ async function addPerson(
 ): Promise<string> {
   const rows = roster(page).getByRole("row", { name: new RegExp(escapeRe(opts.name)) });
   const idsOnScreen = () =>
-    rows.locator("[data-merge-pick]").evaluateAll((els) => els.map((el) => el.getAttribute("data-merge-pick")!));
+    rows.getByRole("link").evaluateAll((els) => els.map((el) => new URL((el as HTMLAnchorElement).href).pathname.split("/players/")[1]!));
   const known = await idsOnScreen();
   const before = known.length;
 
-  await page.getByLabel("Full name").fill(opts.name);
-  if (opts.dob) await page.getByLabel("DOB (eligibility only)").fill(opts.dob);
   await page.getByRole("button", { name: "Add player" }).click();
+  const panel = page.getByTestId("new-player-dialog");
+  await panel.getByLabel("Full name").fill(opts.name);
+  if (opts.dob) await panel.getByLabel("DOB (eligibility only)").fill(opts.dob);
+  await panel.getByTestId("new-player-add").click();
+  await expect(panel).toHaveCount(0);
 
   await expect
     .poll(() => rows.count(), {
@@ -122,11 +127,12 @@ test("the duplicate queue proposes a real pair and suppresses a false one", asyn
   // Blank storageState inherits no consent dismissal, and the banner is a fixed
   // overlay that intercepts clicks on anything in the last card (directory-kit).
   await dismissConsent(page);
-  await page.goto("/directory?tab=players");
+  const players = await directoryPath(page, "players");
+  await page.goto(players);
   // A nav resolves before React attaches handlers, so the first click after one
-  // can be swallowed with no way to recover it. Anchored on the ADD FORM, not
+  // can be swallowed with no way to recover it. Anchored on the ADD BUTTON, not
   // the roster: a fresh org has no players, so the roster table is not in the
-  // DOM at all yet — and the add form is what `addPerson` drives next.
+  // DOM at all yet — and the button is what `addPerson` drives next.
   await waitForHydration(page.getByRole("button", { name: "Add player" }));
 
   // One human, entered twice: same folded name, same dob. The queue's entry
@@ -140,7 +146,7 @@ test("the duplicate queue proposes a real pair and suppresses a false one", asyn
   // evidence in the data that these are two people.
   const otherId = await addPerson(page, { name: twinName, dob: "1986-11-19" });
 
-  await page.reload();
+  await page.goto(`${players}/duplicates`);
 
   const pair = queue(page).locator(`[data-candidate="${keepId}:${dupeId}"]`);
   await expect(pair).toBeVisible({ timeout: 15_000 });
@@ -187,7 +193,7 @@ test("the duplicate queue proposes a real pair and suppresses a false one", asyn
  * from passing on a claim page that simply never offers the button.
  *
  * Two endings the brief asked for are NOT here, because the console cannot
- * reach them: minting a second invite while one is still OPEN (the row's verb
+ * reach them: minting a second invite while one is still OPEN (the page's verb
  * is "Withdraw invite" from the moment router.refresh() lands, so
  * reviveClaimInvite's revoke-on-mint needs a stale second console), and the
  * unlink KILLING a live link (unlink can only follow a claim, and
@@ -202,23 +208,18 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   const s = stamp();
   await freshOrg(page, "claims");
   await dismissConsent(page);
-  await page.goto("/directory?tab=players");
+  const players = await directoryPath(page, "players");
+  await page.goto(players);
   await waitForHydration(page.getByRole("button", { name: "Add player" }));
 
   const personName = `Rae Sandoval ${s}`;
-  await addPerson(page, { name: personName });
+  const personId = await addPerson(page, { name: personName });
+  // A claim is run from the player's own page.
+  await page.goto(`${players}/${personId}`);
 
-  // ResponsiveTable renders every row TWICE — a `hidden sm:block` <table> and
-  // an `sm:hidden` card <ul>, both always in the DOM. That does NOT make an
-  // unscoped role locator ambiguous: Playwright's queryRole skips elements
-  // hidden for ARIA unless `includeHidden`, and the card list is display:none
-  // at this project's desktop viewport. The TEXT engine has no such filter, so
-  // it is chip assertions that resolve twice — the brief's own
-  // page.getByText("Invite pending") is the shape that breaks. Reading
-  // everything through the desktop table's single row (the fresh org holds
-  // exactly this one person) makes both kinds unambiguous for the same reason.
-  const row = () => roster(page).getByRole("row", { name: new RegExp(escapeRe(personName)) });
-  const control = (name: string) => row().getByRole("button", { name });
+  /** What their page says of the account: "No login", "Invited" or "Linked". */
+  const account = () => page.locator("dt", { hasText: /^Account$/ }).locator("xpath=following-sibling::dd[1]");
+  const control = (name: string) => page.getByTestId("player-actions").getByRole("button", { name });
   const claimButton = (p: Page) => p.getByRole("button", { name: /This is me — claim/ });
 
   const ownerEmail = `delivered+claimant-a-${s}@resend.dev`;
@@ -227,6 +228,7 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   /** Send an invite through the organiser's own dialog; return the one-time
    *  link it prints. */
   async function invite(email: string): Promise<string> {
+    await waitForHydration(control("Invite to claim…"));
     await control("Invite to claim…").click();
     const dialog = page.getByRole("dialog", {
       name: `Invite ${personName} to claim their profile`,
@@ -258,10 +260,10 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
     if (!link) throw new Error("no claim link rendered");
     await done.click();
 
-    // The row's verb flips from "Invite to claim…" to "Withdraw invite" only
+    // The page's verb flips from "Invite to claim…" to "Withdraw invite" only
     // once router.refresh() lands, which is AFTER the dialog closes. Settling
-    // on the badge here is what keeps a later step off a stale button.
-    await expect(row()).toContainText("Invite pending");
+    // on the account line here is what keeps a later step off a stale button.
+    await expect(account()).toHaveText("Invited");
     return link;
   }
 
@@ -306,19 +308,14 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
 
   // ...and the attempt did not consume the invite: it is still open.
   await page.reload();
-  // The control about to be clicked, not the page: it exists by now (the row
+  // The control about to be clicked, not the page: it exists by now (the player
   // is invited) and is the thing whose handler must be attached.
   await waitForHydration(control("Withdraw invite"));
-  await expect(row()).toContainText("Invite pending");
+  await expect(account()).toHaveText("Invited");
 
   // --- 2. the organiser withdraws it -------------------------------------
   await control("Withdraw invite").click();
-  // A negative and its positive twin, and the twin is the load-bearing half:
-  // `not.toContainText` returns `{ matches: isNot }` for a locator resolving
-  // to ZERO elements, so on its own it passes against a row that vanished or
-  // a locator that drifted. The verb returning to "Invite to claim…" pins the
-  // row's real post-state instead of the absence of a string.
-  await expect(row()).not.toContainText("Invite pending");
+  await expect(account()).toHaveText("No login");
   await expect(control("Invite to claim…")).toBeVisible();
   await owner.goto(link1);
   await expect(owner.getByRole("heading", { name: "Invite withdrawn" })).toBeVisible();
@@ -338,7 +335,7 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   await owner.waitForURL(/\/me(\?|$)/, { timeout: 15_000 });
   await page.reload();
   await waitForHydration(control("Unlink"));
-  await expect(row()).toContainText("Claimed");
+  await expect(account()).toHaveText("Linked");
 
   // --- 4. accepting spends it --------------------------------------------
   await owner.goto(link2);
@@ -351,12 +348,9 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   const unlinkDialog = page.getByRole("dialog", { name: "Unlink this player account?" });
   // tone: danger. The confirm is a click, never Enter.
   await unlinkDialog.getByRole("button", { name: "Unlink" }).click();
-  // Same pair as after the withdraw, and it matters more here: this is the
-  // ONLY assertion of what the unlink did to the console, so the empty-row
-  // vacuity above would let "unlink worked" be reported by a row that is not
-  // there. The invite verb coming back is also the real claim being made —
-  // the profile is invitable again.
-  await expect(row()).not.toContainText("Claimed");
+  // The invite verb coming back is the real claim being made: the profile is
+  // invitable again.
+  await expect(account()).toHaveText("No login");
   await expect(control("Invite to claim…")).toBeVisible();
   await owner.goto(link2);
   await expect(owner.getByRole("heading", { name: "Already claimed" })).toBeVisible();

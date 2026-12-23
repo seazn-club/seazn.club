@@ -127,9 +127,9 @@ describe.skipIf(!HAS_DB)("latestEmailStatus and purgeOldEmails (V470 email_outbo
         { ref, to: "ann@x.test", status: "replaced", createdAt: minutesAgo(10), statusAt: minutesAgo(9) },
       ]);
       // One row: three spellings of one recipient are one recipient. Its status is the newest NON-replaced row's (the sent one,
-      // although a replaced row is newer on the clock), and `at` is that row's `status_at`, the recipient is as that row stored it.
+      // although a replaced row is newer on the clock), `at` is that row's `status_at` and `queuedAt` its `created_at`, the recipient is as that row stored it.
       expect(await latest(orgA, ref)).toEqual([
-        { refId: ref, recipient: "ANN@x.test", recipientUserId: null, kind: "chess_invite", status: "sent", at: minutesAgo(29) },
+        { refId: ref, recipient: "ANN@x.test", recipientUserId: null, kind: "chess_invite", status: "sent", at: minutesAgo(29), queuedAt: minutesAgo(30) },
       ]);
     });
 
@@ -191,7 +191,7 @@ describe.skipIf(!HAS_DB)("latestEmailStatus and purgeOldEmails (V470 email_outbo
         await history([{ ref, to: "solo@x.test", status, createdAt: minutesAgo(20), statusAt: minutesAgo(19) }]);
         const rows = await latest(orgA, ref);
         if (status === "replaced") expect(rows, "replaced is never an answer").toEqual([]);
-        else expect(rows, status).toEqual([{ refId: ref, recipient: "solo@x.test", recipientUserId: null, kind: "chess_invite", status, at: minutesAgo(19) }]);
+        else expect(rows, status).toEqual([{ refId: ref, recipient: "solo@x.test", recipientUserId: null, kind: "chess_invite", status, at: minutesAgo(19), queuedAt: minutesAgo(20) }]);
         checked += 1;
       }
       expect(checked, "anti-vacuity: every status in the registry was judged").toBe(OUTBOX_STATUSES.length);

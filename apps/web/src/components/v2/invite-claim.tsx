@@ -9,26 +9,33 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { Modal } from "@/components/modal";
 import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 
-interface Props {
+/**
+ * The pop-up that invites one player, the same from their row in the Players list and from their own page. It starts empty: whoever opens it
+ * draws it for as long as it is open, and past the moment the screen behind it says that they are invited, because the link is shown here once.
+ */
+export function ClaimInviteDialog({
+  personId,
+  personName,
+  onClose,
+  invitedFocusId,
+}: {
   personId: string;
   personName: string;
-  claimed: boolean;
-  claimPending: boolean;
-}
-
-export function InviteClaim({ personId, personName, claimed, claimPending }: Props) {
+  onClose: () => void;
+  /** Where the focus goes at close once they are invited, for a screen whose own Invite button is gone by then. */
+  invitedFocusId?: string;
+}) {
   const msg = useMsg();
   const router = useRouter();
-  const [modal, setModal] = useState(false);
   const [email, setEmail] = useState("");
   const [link, setLink] = useState<string | null>(null);
   const [emailSent, setEmailSent] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [confirmUnlink, setConfirmUnlink] = useState(false);
 
   async function invite() {
     setBusy(true);
@@ -42,11 +49,124 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
       setEmailSent(out.email_sent);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed");
+      setError(err instanceof Error ? err.message : msg("officials.failed"));
     } finally {
       setBusy(false);
     }
   }
+
+  // An invite on its way cannot be called back, and its link is shown once: the dialog stays until it answers.
+  const close = () => {
+    if (!busy) onClose();
+  };
+
+  return (
+    <Modal title={msg("claim.invite.title", { name: personName })} closeLabel={msg("persons.page.close")} closeSize="lg" onClose={close} returnFocusId={link ? invitedFocusId : undefined}>
+      <div className="space-y-3">
+        {link ? (
+          <>
+            {emailSent ? (
+              <p
+                role="status"
+                className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700"
+                data-testid="claim-emailed"
+              >
+                {msg("claim.invite.sent", { email })}
+              </p>
+            ) : (
+              // Send failure is the ONLY time the link shows — the
+              // organiser needs a way out, and only the invited address
+              // can accept it anyway (strict match).
+              <>
+                <p role="alert" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">
+                  {msg("claim.invite.sendFailed")}
+                </p>
+                <div className="flex items-center gap-2">
+                  {/* `ph-no-capture`: the link IS the one-time claim secret, and PostHog replay compresses its DOM
+                      frames before the `before_send` scrub can see them; its recorder blocks only this class (the
+                      same rule as every sensitive QR, seazn-qr-image.tsx). */}
+                  <code
+                    className="ph-no-capture min-w-0 flex-1 truncate rounded bg-slate-100 px-2 py-1.5 text-xs text-slate-700"
+                    data-testid="claim-link"
+                  >
+                    {link}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn btn-ghost min-h-11 px-3 text-xs"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(link);
+                      setCopied(true);
+                    }}
+                  >
+                    {copied ? msg("officials.copied") : msg("officials.copy")}
+                  </button>
+                </div>
+              </>
+            )}
+            <p className="text-xs text-slate-600">{msg(emailSent ? "claim.invite.sentNote" : "claim.invite.linkNote")}</p>
+            <button type="button" onClick={close} className="btn btn-primary min-h-11 w-full text-xs">
+              {msg("officials.done")}
+            </button>
+          </>
+        ) : (
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void invite();
+            }}
+          >
+            <p className="text-xs text-slate-500">{msg("claim.invite.explain")}</p>
+            <label className="block">
+              <span className="label">{msg("claim.invite.email")}</span>
+              <input
+                type="email"
+                required
+                autoFocus
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="input min-h-11"
+                placeholder="player@example.com"
+              />
+            </label>
+            {error && (
+              <p role="alert" className="text-xs text-red-600">
+                {error}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={busy || !email.trim()}
+              className="btn btn-primary min-h-11 w-full text-xs"
+            >
+              {busy ? msg("claim.invite.sending") : msg("claim.invite.send")}
+            </button>
+          </form>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/** The verbs on a player's own page: invite, withdraw the invite, unlink. The page itself says how the account stands. */
+export function InviteClaim({
+  personId,
+  personName,
+  claimed,
+  claimPending,
+}: {
+  personId: string;
+  personName: string;
+  claimed: boolean;
+  claimPending: boolean;
+}) {
+  const msg = useMsg();
+  const router = useRouter();
+  const [modal, setModal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -55,22 +175,14 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
       await fn();
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed");
+      setError(err instanceof Error ? err.message : msg("officials.failed"));
     } finally {
       setBusy(false);
     }
   }
 
-  const close = () => {
-    setModal(false);
-    setLink(null);
-    setEmail("");
-    setCopied(false);
-    setError(null);
-  };
+  const button = "btn btn-ghost min-h-11";
 
-  // State chips live in the table's Account column — this component renders
-  // only the verbs.
   if (claimed) {
     return (
       <span className="inline-flex items-center gap-2">
@@ -79,7 +191,7 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
           disabled={busy}
           onClick={() => setConfirmUnlink(true)}
           title={msg("claim.unlink.tip")}
-          className="btn btn-ghost px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+          className={`${button} text-red-600 hover:bg-red-50`}
         >
           {msg("claim.unlink")}
         </button>
@@ -113,130 +225,29 @@ export function InviteClaim({ personId, personName, claimed, claimPending }: Pro
             run(() => apiV1(`/api/v1/persons/${personId}/claim-invites`, { method: "DELETE" }))
           }
           title={msg("claim.revoke.tip")}
-          className="btn btn-ghost px-2 py-1 text-xs"
+          className={button}
         >
           {msg("claim.revoke")}
         </button>
       ) : (
-        !modal && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setModal(true)}
-            title={msg("claim.invite.tip")}
-            className="btn btn-ghost px-2 py-1 text-xs text-purple-700"
-          >
-            {msg("claim.invite")}…
-          </button>
-        )
+        // Still drawn while its dialog is open: the focus returns to it.
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            // Whatever the page still says is about the last invite.
+            setError(null);
+            setModal(true);
+          }}
+          title={msg("claim.invite.tip")}
+          className={`${button} text-purple-700`}
+        >
+          {msg("claim.invite")}…
+        </button>
       )}
       {error && !modal && <span className="text-xs text-red-600">{error}</span>}
 
-      {modal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={msg("claim.invite.title", { name: personName })}
-          onClick={close}
-        >
-          <div
-            className="w-full max-w-sm space-y-3 rounded-xl bg-white p-5 text-left shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-800">
-                {msg("claim.invite.title", { name: personName })}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={close}
-                className="-m-1 p-1 text-slate-400 hover:text-slate-700"
-              >
-                ✕
-              </button>
-            </div>
-
-            {link ? (
-              <>
-                {emailSent ? (
-                  <p
-                    className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700"
-                    data-testid="claim-emailed"
-                  >
-                    {msg("claim.invite.sent", { email })}
-                  </p>
-                ) : (
-                  // Send failure is the ONLY time the link shows — the
-                  // organiser needs a way out, and only the invited address
-                  // can accept it anyway (strict match).
-                  <>
-                    <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">
-                      {msg("claim.invite.sendFailed")}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      {/* `ph-no-capture`: the link IS the one-time claim secret, and PostHog replay compresses its DOM
-                          frames before the `before_send` scrub can see them; its recorder blocks only this class (the
-                          same rule as every sensitive QR, seazn-qr-image.tsx). */}
-                      <code
-                        className="ph-no-capture min-w-0 flex-1 truncate rounded bg-slate-100 px-2 py-1.5 text-xs text-slate-700"
-                        data-testid="claim-link"
-                      >
-                        {link}
-                      </code>
-                      <button
-                        type="button"
-                        className="btn btn-ghost px-2 py-1 text-xs"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(link);
-                          setCopied(true);
-                        }}
-                      >
-                        {copied ? "Copied" : "Copy"}
-                      </button>
-                    </div>
-                  </>
-                )}
-                <p className="text-[11px] text-slate-400">{msg("claim.invite.linkNote")}</p>
-                <button type="button" onClick={close} className="btn btn-primary w-full text-xs">
-                  Done
-                </button>
-              </>
-            ) : (
-              <form
-                className="space-y-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void invite();
-                }}
-              >
-                <p className="text-xs text-slate-500">{msg("claim.invite.explain")}</p>
-                <label className="block">
-                  <span className="label">{msg("claim.invite.email")}</span>
-                  <input
-                    type="email"
-                    required
-                    autoFocus
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="input"
-                    placeholder="player@example.com"
-                  />
-                </label>
-                {error && <p className="text-xs text-red-600">{error}</p>}
-                <button
-                  type="submit"
-                  disabled={busy || !email.trim()}
-                  className="btn btn-primary w-full text-xs"
-                >
-                  {busy ? msg("claim.invite.sending") : msg("claim.invite.send")}
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
+      {modal && <ClaimInviteDialog personId={personId} personName={personName} onClose={() => setModal(false)} />}
     </span>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectiveBadge } from "../teams-tab";
+import { effectiveBadge } from "../effective-badge";
 
 // The hub row must mirror team_display_v's fallback: a team wears its own
 // badge when set, else the club crest, else nothing — and the UI labels the

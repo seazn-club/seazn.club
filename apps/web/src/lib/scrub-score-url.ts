@@ -118,8 +118,9 @@
 // `http.request.body.data` goes with the request body (`scrubSpanData`).
 //
 // What an organiser SEARCHES for is not a credential, but it is usually a person's name, and it rides the address of the
-// Players list (`/o/<org>/directory?tab=players&q=…`) and the registrants list. On an organiser page (`/o/…`) and on the
-// registrants call, every `q=` value becomes `[search]`, plain or URL-encoded at any depth. A public page's `q=` stays.
+// Players list (`/o/<org>/directory/players?q=…`) and the registrants list. On an organiser page (`/o/…`), on the registrants
+// call and on the call that finds a person for a picker (`/api/v1/orgs/<org>/persons/search`), every `q=` value becomes
+// `[search]`, plain or URL-encoded at any depth. A public page's `q=` stays.
 //
 // PostHog's `/flags` request does not pass through `before_send`: the SDK builds it from what it keeps in the browser, and that
 // holds the visitor's first address and first referrer. So the STORED values are scrubbed too (`scrubStoredAddresses`).
@@ -328,26 +329,26 @@ const TOKEN_PARAM = /(^|&)(token=)[^&]+/g;
 const ENCODED_TOKEN_PARAM = /(^|%(?:25)*26)(token%(?:25)*3[Dd])[^%]+/g;
 /**
  * An organiser page or call whose query can hold SEARCH TEXT, and that query: every organiser page (`/o/…`: the Directory's
- * Players list, the registrants list) and the registrants call with its CSV export. Group 1 is everything through the `?`. The
+ * Players list, the registrants list), the registrants call with its CSV export and the person search. Group 1 is everything through the `?`. The
  * path after the root is bounded (a route has at most three slugs, of about 80 characters each: slugs.ts): unbounded, a long run of `/o/` with no `?` costs
  * its length squared. The query ends at a `\` that escapes a quote, so JSON around the address stays whole; any other `\` was typed.
  */
 const SEARCH_ROUTE_QUERY = new RegExp(
-  `(${ROUTE_ROOT}(?:\\/o\\/|\\/api\\/v1\\/competitions\\/[^/?#\\s"'<>]+\\/registrations)[^?#\\s"'<>]{0,512}\\?)((?:[^#\\s"'<>\\\\]|\\\\(?!\\\\{0,8}["']))*)`,
+  `(${ROUTE_ROOT}(?:\\/o\\/|\\/api\\/v1\\/(?:competitions\\/[^/?#\\s"'<>]+\\/registrations|orgs\\/[^/?#\\s"'<>]+\\/persons\\/search))[^?#\\s"'<>]{0,512}\\?)((?:[^#\\s"'<>\\\\]|\\\\(?!\\\\{0,8}["']))*)`,
   "g",
 );
 /** The same inside another URL. Group 2 is the encoding depth (`25` once per extra level) of its `?`, so of its `&` and `=` too. */
 const ENCODED_SEARCH_ROUTE_QUERY = new RegExp(
-  `(${ENCODED_ROUTE_ROOT}%(?:25)*2[Ff](?:o%(?:25)*2[Ff]|api%(?:25)*2[Ff]v1%(?:25)*2[Ff]competitions%(?:25)*2[Ff][^%&/?#\\s"'<>]+%(?:25)*2[Ff]registrations)(?:[^%&?#\\s"'<>]|%(?:25)*2[Ff]){0,512}%((?:25)*)3[Ff])([^&#\\s"'<>\\\\]*)`,
+  `(${ENCODED_ROUTE_ROOT}%(?:25)*2[Ff](?:o%(?:25)*2[Ff]|api%(?:25)*2[Ff]v1%(?:25)*2[Ff](?:competitions%(?:25)*2[Ff][^%&/?#\\s"'<>]+%(?:25)*2[Ff]registrations|orgs%(?:25)*2[Ff][^%&/?#\\s"'<>]+%(?:25)*2[Ff]persons%(?:25)*2[Ff]search))(?:[^%&?#\\s"'<>]|%(?:25)*2[Ff]){0,512}%((?:25)*)3[Ff])([^&#\\s"'<>\\\\]*)`,
   "g",
 );
-/** `q=` as a parameter of a bare query string, with a value. */
-const SEARCH_PARAM = /(^|&)(q=)[^&]+/g;
-/** Every `q` value of a query encoded `depth` levels deep. An `&` INSIDE a value is encoded once more, so it does not split. */
+/** `q=`, or the `list_q=` of the list behind the merge page (lib/merge-address.ts), as a parameter of a bare query string, with a value. */
+const SEARCH_PARAM = /(^|&)((?:list_)?q=)[^&]+/g;
+/** Every search value of a query encoded `depth` levels deep. An `&` INSIDE a value is encoded once more, so it does not split. */
 function scrubEncodedSearch(query: string, depth: string): string {
   return query
     .split(`%${depth}26`)
-    .map((param) => param.replace(new RegExp(`^(q%${depth}3[Dd]).+$`), "$1[search]"))
+    .map((param) => param.replace(new RegExp(`^((?:list_)?q%${depth}3[Dd]).+$`), "$1[search]"))
     .join(`%${depth}26`);
 }
 /** Cheap pre-check: nothing any of the patterns could match. */
@@ -377,8 +378,8 @@ const MAYBE_TOKEN = new RegExp(
     prefixAlternation("%(?:25)*2[Ff]"),
     ONE_TIME_ROUTE,
     ENCODED_ONE_TIME_ROUTE,
-    "[?&]q=",
-    "%(?:25)*(?:3[Ff]|26)q%",
+    "[?&](?:list_)?q=",
+    "%(?:25)*(?:3[Ff]|26)(?:list_)?q%",
   ].join("|"),
 );
 

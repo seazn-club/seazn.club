@@ -97,7 +97,8 @@ describe("round-order wording on the merge report", () => {
   const chips = (conflicts: ReturnType<typeof conflict>[]): string[] => {
     const html = render(
       <MergeOutcomeCard
-        survivorName="Ada"
+        kept={{ id: "p1", full_name: "Ada", dob: null, gender: null, consent: {}, photo_path: null, user_id: null }}
+        href="#kept"
         boards={[{ division_id: "d1", name: "Spring League", status: "active", conflicts }]}
         onUndo={() => {}}
         onClose={() => {}}

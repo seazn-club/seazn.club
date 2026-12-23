@@ -40,9 +40,8 @@ function sourceFiles(dir: string): string[] {
  *
  *  The first version returned only the literals, so a call passing a
  *  VARIABLE produced no match at all and was invisible — a false green in
- *  the very gate written to prevent one. Three live callers do exactly that
- *  (v2/entrants-panel.tsx, v2/club-hub/team-squad-editor.tsx, and
- *  v2/board/use-board-actions.ts, whose `act(path, …)` wrapper hides all of
+ *  the very gate written to prevent one. Live callers do exactly that
+ *  (v2/entrants-panel.tsx, and v2/board/use-board-actions.ts, whose `act(path, …)` wrapper hides all of
  *  its own call sites behind one indirection). Dynamic calls are now
  *  COUNTED and allow-listed rather than skipped, so a NEW one fails until
  *  someone checks it by hand. */
@@ -82,8 +81,6 @@ function apiV1Targets(src: string): string[] {
 const HAND_CHECKED_DYNAMIC: Record<string, number> = {
   // `const url = cursor ? `/api/v1/persons?limit=100&cursor=…` : "/api/v1/persons"`
   "src/components/v2/entrants-panel.tsx": 1,
-  // same person-pagination shape
-  "src/components/v2/club-hub/team-squad-editor.tsx": 1,
   // `act(path, done, …)` — a wrapper whose own callers pass the literal
   "src/components/v2/board/use-board-actions.ts": 1,
   // `<T,>(url: string, options?) => apiV1<T>(url, …)` — same wrapper shape

@@ -2,7 +2,7 @@
 title: Scheduling constraints
 description: The rules Auto-schedule plays by and AI plans are checked against — hours, courts, rest, a daily cap, blackouts — and the tools that check a day.
 order: 4
-related: scheduling/board, scheduling/locks, scheduling/ai-scheduling, scheduling/undo
+related: scheduling/board, scheduling/locks, directory/venue-hours, scheduling/ai-scheduling, scheduling/undo
 ---
 
 Constraints are the rules the scheduler plays by. You set them once per division. Auto-schedule obeys them. An AI plan is checked against them, and any break is flagged for you to review before you apply. Matches you place by hand are checked against them too. Every plan has them.
@@ -38,7 +38,7 @@ If two venues each have a court with the same name, the venue under the name tel
 
 A venue with no courts yet is in the list too, and says **No courts yet**. If you can edit the organisation, **+ Add court** sits after the courts of every opened venue. Press it, type a name and press **Add court**. The court is made in the Directory, appears in the venue and is picked at once, after the courts you had picked. Courts you picked and have not saved yet stay picked. Your sport may call it a pitch, a table, a board or a rink.
 
-A refused add says why, in the words the Directory uses, and the box stays open. A venue cannot have two active courts with the same name: **Another active court in this venue already has that name.** If your organisation can use only one court at a time and one is already picked, the new court is added but not picked, and the page says so. Press **Cancel** to close the box. Tags, opening hours and the order of courts within a venue are still set in the Directory, under **Venues**.
+A refused add says why, in the words the Directory uses, and the box stays open. A venue cannot have two active courts with the same name: **Another active court in this venue already has that name.** If your organisation can use only one court at a time and one is already picked, the new court is added but not picked, and the page says so. Press **Cancel** to close the box. Tags, opening hours, closed days and the order of courts within a venue are set on the venue's page in the Directory. See [venue hours and closed courts](/help/directory/venue-hours).
 
 ## Rest between matches
 

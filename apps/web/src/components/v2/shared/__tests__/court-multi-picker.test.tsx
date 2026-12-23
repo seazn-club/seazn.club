@@ -3,15 +3,14 @@
 // court-multi-picker.tsx), so every test below passes plain literal strings
 // as props — no DictProvider needed, unlike most v2 component suites.
 //
-// apps/web is vitest `environment: "node"` with no jsdom (see
-// venues-panel.tsx's own test-strategy comment), so interaction (a click
+// apps/web is vitest `environment: "node"` with no jsdom, so interaction (a click
 // actually firing onChange) is NOT testable here — the pure helpers
 // (toggleCourtSelection/reorderSelection/courtGroups/flattenCourts) carry
 // that logic and are tested directly; renderToStaticMarkup only proves what
 // HTML a given `value`/`venues` prop produces.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Court, Venue } from "@/components/v2/venues-panel";
+import type { Court, Venue } from "@/lib/venue-list";
 import {
   CourtMultiPicker,
   type CourtMultiPickerProps,
@@ -25,6 +24,12 @@ import {
   toggleCourtSelection,
   withAddedCourts,
 } from "../court-multi-picker";
+
+// The picker is only on an organisation's own pages, and its link to the Directory takes the organisation from the address.
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  usePathname: () => "/o/riverside/c/open/d/singles/schedule",
+}));
 
 function makeCourt(overrides: Partial<Court> = {}): Court {
   return {
@@ -355,9 +360,9 @@ describe("resolveCourtNames (P9 pass 4d — item 2)", () => {
 });
 
 describe("CourtMultiPicker — render", () => {
-  it("renders the Directory pointer, not an empty control, when the org has no courts", () => {
+  it("points to the Directory's venues, instead of an empty control, when the org has no courts", () => {
     const html = renderToStaticMarkup(<CourtMultiPicker {...baseProps} venues={[]} value={[]} onChange={() => {}} />);
-    expect(html).toContain('href="/directory?tab=venues"');
+    expect(html).toContain('href="/o/riverside/directory/venues"');
     expect(html).toContain("No courts yet");
     expect(html).not.toContain('data-testid="court-option"');
   });

@@ -7,8 +7,8 @@ related: players/find-duplicates, players/merge-players, players/undo-a-merge, e
 
 The same person often ends up in the directory twice. A merge folds the two records into one, and you can undo it.
 
-- [Find possible duplicate players](/help/players/find-duplicates) covers the **Possible duplicates** panel and what it suggests.
-- [Merge two players](/help/players/merge-players) covers the dialog, what moves, the public-settings rule and merging a pair by hand with **Merge…**.
+- [Find possible duplicate players](/help/players/find-duplicates) covers the **Possible duplicates** page, what it suggests, and **Not the same person** for two people who share a name.
+- [Merge two players](/help/players/merge-players) covers the dialog, what moves, the public-settings rule and merging a pair by hand from a player's page.
 - [Undo a merge](/help/players/undo-a-merge) covers **Recent merges** and what an undo puts back.
 
 ![The bottom of the Merge two records dialog: the stricter public-visibility setting wins, the same-person tickbox, and the Merge records and Cancel buttons](/help/entrants/merge-confirm.webp "The confirm step. Nothing is deleted, and the stricter public setting wins")

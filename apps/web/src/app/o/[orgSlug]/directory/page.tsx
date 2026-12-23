@@ -1,280 +1,73 @@
 export const dynamic = "force-dynamic";
-// Org directory (People + Clubs merged into one nav item). People = the
-// person register (DOB/consent, doc 07); Clubs = parent clubs that group teams
-// across divisions (Jul3/01). Both are org-wide entities, so they live behind
-// one "Directory" menu with a tab each.
-import Link from "@/components/ui/console-link";
+// The Directory's own page: a search over all of it, how much it holds, and what needs somebody. An old `?tab=` address opens the section
+// it names, with the rest of its query, so an old bookmark of a search is still that search.
+import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { BackLink } from "@/components/back-link";
-import { requireOrgPage, type PageAuth } from "@/server/page-auth";
-import { routes, searchOf } from "@/lib/routes";
-import { viewerPlanFrom } from "@/lib/viewer-plan";
-import { playersQueryOf } from "@/lib/players-list";
-import { listPersonsForConsole } from "@/server/usecases/persons";
-import { listClubs, listClubsWithMeta } from "@/server/usecases/clubs";
-import { listTeams } from "@/server/usecases/teams";
-import { listOfficialsForConsole } from "@/server/usecases/officials";
-import { hasFeature, orgPlanKey } from "@/lib/entitlements";
-import { PersonsPanel } from "@/components/v2/persons-panel";
-import { DuplicatesPanel, type DupPerson } from "@/components/v2/duplicates-panel";
-import { listDuplicateCandidates } from "@/server/usecases/person-duplicates";
-import { ClubsTeamsList } from "@/components/v2/clubs-teams-list";
-import { OfficialsDirectoryPanel } from "@/components/v2/officials-directory-panel";
-import { Tip } from "@/components/ui/tip";
+import Link from "@/components/ui/console-link";
+import { DirectoryLanding, DirectoryWaiting } from "@/components/v2/directory-landing";
+import { getDictionary, t } from "@/lib/i18n";
+import type { Dict, Locale } from "@/lib/i18n-constants";
+import { listSearchOf } from "@/lib/paged-list";
 import { resolveLocale } from "@/lib/resolve-locale";
-import { getDictionary, t, type Dict } from "@/lib/i18n";
-import { DictProvider } from "@/components/i18n/dict-provider";
-import { ScrollActiveTabIntoView } from "@/components/ui/scroll-active-tab-into-view";
-import { listVenues } from "@/server/usecases/venues";
-import { VenuesPanel } from "@/components/v2/venues-panel";
-
-const TABS = ["players", "clubs", "officials", "venues"] as const;
-type Tab = (typeof TABS)[number];
-type DirectorySearch = Record<string, string | string[] | undefined>;
+import { DIRECTORY_SECTIONS, directoryHrefOf, searchOf } from "@/lib/routes";
+import type { AuthCtx } from "@/server/api-v1/auth";
+import { log } from "@/server/logger";
+import { requireOrgPage } from "@/server/page-auth";
+import { directoryAttention, directoryCounts, searchDirectory } from "@/server/usecases/directory-summary";
 
 export default async function DirectoryPage({
   params,
   searchParams,
 }: {
   params: Promise<{ orgSlug: string }>;
-  searchParams: Promise<DirectorySearch>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { orgSlug } = await params;
   const sp = await searchParams;
-  const rawTab = sp.tab;
-  // The ADDRESS decides the org (owner, 2026-11-18), never the seazn_org cookie: members only, a non-member 404s, and a renamed
-  // org's old URL goes to the new one with its query. Every tab reads this one `page`, so none can read another org.
-  const page = await requireOrgPage(orgSlug, { tail: "/directory", search: searchOf(sp) });
-  // Streaming is no longer a tab (owner, 2026-10-27): it is the top-nav Streaming page, and `/directory?tab=streaming` is simply an
-  // unknown tab — it falls back to the first one. Nothing forwards.
-  const tab: Tab = TABS.find((key) => key === rawTab) ?? "players";
+  const { auth, canEdit, org } = await requireOrgPage(orgSlug, { tail: "/directory", search: searchOf(sp) });
+  if (DIRECTORY_SECTIONS.some((section) => section === sp.tab)) redirect(directoryHrefOf(org.slug, sp));
+
+  const query = listSearchOf(sp);
+  const searching = query.q !== "";
   const locale = await resolveLocale();
-  const ui = await getDictionary(locale, "ui");
-
-  return (
-    <DictProvider dict={ui} locale={locale}>
-      <main className="mx-auto max-w-4xl px-4 py-8">
-        <BackLink href="/dashboard" label={t(ui, "common.dashboard")} />
-        <div className="mb-6">
-          <p className="app-eyebrow mb-1">{t(ui, "directory.eyebrow")}</p>
-          <p data-testid="directory-org" className="mb-1 text-sm font-medium text-slate-700">{page.org.name}</p>
-          <h1 className="page-title">{t(ui, "directory.title")}</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {t(ui, "directory.desc")}
-          </p>
-        </div>
-
-        <ScrollActiveTabIntoView>
-          <nav className="scroll-x scroll-x-fade mb-6 flex gap-1 whitespace-nowrap border-b border-slate-200" aria-label={t(ui, "directory.sections")}>
-            {TABS.map((tabKey) => (
-              <Link
-                key={tabKey}
-                href={routes.orgDirectory(orgSlug, tabKey)}
-                aria-current={tab === tabKey ? "page" : undefined}
-                // m5 (B4 review): each tab is a 44-px tap target (the mockup's `min-h-11`).
-                className={`flex min-h-11 items-center border-b-2 px-4 py-2 text-sm font-medium transition ${
-                  tab === tabKey
-                    ? "border-purple-600 text-purple-700"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                {t(ui, `directory.tab.${tabKey}`)}
-              </Link>
-            ))}
-          </nav>
-        </ScrollActiveTabIntoView>
-
-        {tab === "players" && <PlayersTab ui={ui} page={page} orgSlug={orgSlug} search={sp} />}
-        {tab === "clubs" && <ClubsTab ui={ui} page={page} />}
-        {tab === "officials" && <OfficialsTab ui={ui} page={page} />}
-        {tab === "venues" && <VenuesTab ui={ui} page={page} />}
-      </main>
-    </DictProvider>
-  );
-}
-
-// #404 §7 — the duplicate queue is computed live on every read, so it is
-// fetched beside the roster rather than materialised. Both reads are org-scoped
-// and independent, so they go in parallel.
-const toDupPerson = (p: {
-  id: string;
-  full_name: string;
-  dob: string | null;
-  gender: string | null;
-  consent: unknown;
-  external_ref: string | null;
-  photo_path: string | null;
-  user_id: string | null;
-}): DupPerson => ({
-  id: p.id,
-  full_name: p.full_name,
-  dob: p.dob,
-  gender: p.gender,
-  consent: (p.consent ?? {}) as Record<string, unknown>,
-  external_ref: p.external_ref,
-  photo_path: p.photo_path,
-  user_id: p.user_id,
-});
-
-async function PlayersTab({ ui, page, orgSlug, search }: { ui: Dict; page: PageAuth; orgSlug: string; search: DirectorySearch }) {
-  const { auth, canEdit } = page;
-  const asked = playersQueryOf(search);
-  const clubsRead = listClubs(auth);
-  const findPlayers = async () => {
-    // An address can name a club this org does not have (deleted since, or mistyped). That filters nothing, and the filter then says so.
-    // Only an address with a club waits for the clubs.
-    const club = asked.club !== "" && (await clubsRead).some((c) => c.id === asked.club) ? asked.club : "";
-    const found = await listPersonsForConsole(auth, {
-      q: asked.q,
-      clubId: club || null,
-      addedRecently: asked.added,
-      page: asked.page,
-      per: asked.per,
-    });
-    return { club, found };
-  };
-  const [clubs, { club, found }, { items: duplicates }] = await Promise.all([clubsRead, findPlayers(), listDuplicateCandidates(auth, {})]);
-  const storageBase = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/storage/v1/object/public/assets`;
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-slate-500">
-        {t(ui, "directory.players.desc")} <strong>{t(ui, "directory.players.merge")}</strong>
-        <Tip id="persons.merge" className="ml-0.5 align-middle" />
-      </p>
-
-      <DuplicatesPanel
-        canEdit={canEdit}
-        candidates={duplicates.map((c) => ({
-          a: toDupPerson(c.a),
-          b: toDupPerson(c.b),
-          score: c.score,
-          evidence: c.evidence,
-        }))}
-      />
-
-      <hr className="border-purple-100" />
-      <PersonsPanel
-        persons={found.items.map((p) => ({
-          id: p.id,
-          full_name: p.full_name,
-          dob: p.dob,
-          gender: p.gender,
-          consent: p.consent as { public_name?: boolean; public_photo?: boolean },
-          external_ref: p.external_ref,
-          photo_path: p.photo_path,
-          user_id: p.user_id,
-          claim_pending: p.claim_pending,
-        }))}
-        storageBase={storageBase}
-        canEdit={canEdit}
-        list={{
-          orgSlug,
-          query: { ...asked, club, page: found.page },
-          total: found.total,
-          pages: found.pages,
-          clubs: clubs.map((c) => ({ id: c.id, name: c.name })),
-        }}
-      />
-    </div>
-  );
-}
-
-async function ClubsTab({ ui, page }: { ui: Dict; page: PageAuth }) {
-  const { auth, canEdit } = page;
-  const viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
-  const [clubs, teams] = await Promise.all([listClubsWithMeta(auth), listTeams(auth)]);
-  const storageBase = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/storage/v1/object/public/assets`;
-  return (
-    <div className="space-y-4">
-      <p className="max-w-xl text-sm text-slate-500">{t(ui, "directory.clubs.desc")}</p>
-      <ClubsTeamsList
-        clubs={clubs.map((c) => ({
-          id: c.id,
-          name: c.name,
-          short_name: c.short_name,
-          logo_path: c.logo_path,
-          slug: c.slug,
-          team_count: c.team_count,
-          primary_contact: c.primary_contact,
-        }))}
-        teams={teams.map((t) => ({
-          id: t.id,
-          name: t.name,
-          club_id: t.club_id,
-          logo_path: t.logo_path,
-        }))}
-        storageBase={storageBase}
-        canEdit={canEdit}
-        // The Directory is a cross-org surface (v18 W3-B rule C) — there is
-        // no single organization this page's paywalls can be resolved
-        // against, so "unknown" is the honest answer here.
-        viewerPlan={viewerPlan}
-      />
-    </div>
-  );
-}
-
-async function OfficialsTab({ ui, page }: { ui: Dict; page: PageAuth }) {
-  const { auth, canEdit } = page;
-  const viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
-  const [officials, rolesMultiAllowed] = await Promise.all([
-    listOfficialsForConsole(auth),
-    hasFeature(auth.orgId, "officials.roles_multi"),
+  const [ui, found, counts] = await Promise.all([
+    getDictionary(locale, "ui"),
+    searching ? searchDirectory(auth, query.q) : null,
+    searching ? null : directoryCounts(auth),
   ]);
+
   return (
-    <div className="space-y-4">
-      <p className="max-w-xl text-sm text-slate-500">{t(ui, "directory.officials.desc")}</p>
-      <OfficialsDirectoryPanel
-        officials={officials.map((o) => ({
-          id: o.id,
-          display_name: o.display_name,
-          role_keys: o.role_keys,
-          entrant_id: o.entrant_id,
-          email: o.email,
-          max_per_day: o.max_per_day,
-          claimed: o.claimed,
-          invite_pending: o.invite_pending,
-        }))}
-        canEdit={canEdit}
-        rolesMultiAllowed={rolesMultiAllowed}
-        viewerPlan={viewerPlan}
-      />
-    </div>
+    <main className="mx-auto max-w-6xl px-4 py-8">
+      <BackLink href="/dashboard" label={t(ui, "common.dashboard")} />
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="app-eyebrow mb-1">{t(ui, "directory.eyebrow")}</p>
+          <p data-testid="directory-org" className="mb-1 text-sm font-medium text-slate-700">{org.name}</p>
+          <h1 className="page-title">{t(ui, "directory.title")}</h1>
+        </div>
+        {canEdit && (
+          <Link href="/import" className="btn btn-ghost min-h-11">
+            {t(ui, "directory.import")}
+          </Link>
+        )}
+      </div>
+      <DirectoryLanding ui={ui} locale={locale} orgSlug={org.slug} query={query} found={found} counts={counts}>
+        {!searching && (
+          <Suspense fallback={null}>
+            <WhatWaits auth={auth} canEdit={canEdit} ui={ui} locale={locale} orgSlug={org.slug} />
+          </Suspense>
+        )}
+      </DirectoryLanding>
+    </main>
   );
 }
 
-// D5/P8: fetched here with includeArchived: true so the panel's "Show
-// archived" toggle is a client-side filter, not a refetch — `listVenues`
-// threads the same flag into BOTH the venues and the nested courts query
-// (A5; see venues-panel.tsx's file header).
-async function VenuesTab({ ui, page }: { ui: Dict; page: PageAuth }) {
-  const { auth, canEdit } = page;
-  const venues = await listVenues(auth, { includeArchived: true });
-  return (
-    <div className="space-y-4">
-      <p className="max-w-xl text-sm text-slate-500">{t(ui, "directory.venues.desc")}</p>
-      <VenuesPanel
-        venues={venues.map((v) => ({
-          id: v.id,
-          name: v.name,
-          address: v.address,
-          sort: v.sort,
-          archived_at: v.archived_at,
-          created_at: v.created_at,
-          courts: v.courts.map((c) => ({
-            id: c.id,
-            venue_id: c.venue_id,
-            name: c.name,
-            sort: c.sort,
-            tags: c.tags,
-            archived_at: c.archived_at,
-            created_at: c.created_at,
-            hours: c.hours,
-            exceptions: c.exceptions,
-          })),
-        }))}
-        orgId={auth.orgId}
-        canEdit={canEdit}
-      />
-    </div>
-  );
+/** Read apart from the counts, because it goes through everybody: the way to the four sections neither waits for it nor fails with it. */
+async function WhatWaits({ auth, ...shown }: { auth: AuthCtx; canEdit: boolean; ui: Dict; locale: Locale; orgSlug: string }) {
+  const waiting = await directoryAttention(auth).catch((err: unknown) => {
+    log.error({ err, orgId: auth.orgId }, "reading what needs attention in the Directory failed; the page is shown without it");
+    return null;
+  });
+  return waiting && <DirectoryWaiting waiting={waiting} {...shown} />;
 }

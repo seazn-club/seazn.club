@@ -15,8 +15,8 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
-import { createPerson } from "../persons";
-import { listDuplicateCandidates, type Candidate } from "../person-duplicates";
+import { createPerson, listPersonsForConsole } from "../persons";
+import { countDuplicateCandidates, inWaitingPairs, listDuplicateCandidates, waitingDuplicates, type Candidate } from "../person-duplicates";
 import { makeUser, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -152,6 +152,21 @@ describe.skipIf(!HAS_DB)("#404 duplicate candidates", () => {
     expect(flat).not.toContain(official);
   });
 
+  it("suggests, counts and marks two officials of one name like any other pair, though the Players list has neither", async () => {
+    const { auth } = await seedOrg("pro");
+    const listed = [await insertPerson(auth.orgId, "Nina Whistle"), await insertPerson(auth.orgId, "Nina Whistle")];
+    const officials = [await insertPerson(auth.orgId, "Omar Said", { lane: "official" }), await insertPerson(auth.orgId, "Omar Said", { lane: "official" })];
+    const read = async () => ({
+      suggested: pairsOf((await listDuplicateCandidates(auth, {})).items),
+      count: await countDuplicateCandidates(auth),
+      waiting: (await waitingDuplicates(auth)).pairs,
+      marked: (await inWaitingPairs(auth, [...listed, ...officials])).sort(),
+      onTheList: (await listPersonsForConsole(auth, { q: "", clubId: null, addedRecently: false, page: 1, per: 25 })).items.map((p) => p.id).sort(),
+    });
+    for (const id of officials) await sql`insert into officials (org_id, display_name, person_id) values (${auth.orgId}, 'Omar Said', ${id})`;
+    expect(await read()).toEqual({ suggested: [listed, officials], count: 2, waiting: 2, marked: [...listed, ...officials].sort(), onTheList: [...listed].sort() });
+  });
+
   it("excludes a tombstoned person on either side of the pair", async () => {
     const { auth } = await seedOrg("pro");
     // Three same-named rows, created oldest-first. The middle one is the
@@ -208,5 +223,44 @@ describe.skipIf(!HAS_DB)("#404 duplicate candidates", () => {
     const flat = items.flatMap((c) => [c.a.id, c.b.id]);
     expect(flat).not.toContain(blankA);
     expect(flat).not.toContain(blankB);
+  });
+
+  it("what the Players list says: how many pairs wait, and whether all of them share a date of birth", async () => {
+    const { auth } = await seedOrg();
+    const { auth: theirs } = await seedOrg();
+    // Three records of one name are three pairs.
+    for (let i = 0; i < 3; i++) await insertPerson(auth.orgId, "Aisha Okafor", { dob: "2001-02-04" });
+    await insertPerson(auth.orgId, "Zoe Ng");
+    for (const name of ["Aisha Okafor", "Aisha Okafor", "Zoe Ng"]) await insertPerson(theirs.orgId, name);
+    const said = async (org: AuthCtx) => {
+      const waiting = await waitingDuplicates(org);
+      expect(waiting.pairs, "the count the duplicates page shows").toBe(await countDuplicateCandidates(org));
+      return waiting;
+    };
+    expect(await said(auth)).toEqual({ pairs: 3, sameDob: true });
+    expect(await said(theirs), "the other organisation has its own, with no dates").toEqual({ pairs: 1, sameDob: false });
+
+    await insertPerson(auth.orgId, "Alex Morgan", { dob: "1988-01-01" });
+    await insertPerson(auth.orgId, "Alex Morgan");
+    expect(await said(auth), "one pair without the date is enough not to say it").toEqual({ pairs: 4, sameDob: false });
+    const { auth: none } = await seedOrg();
+    expect(await said(none)).toEqual({ pairs: 0, sameDob: false });
+  });
+
+  it("of the rows on one page, those in a pair, with the other half on the page or not, and nobody else", async () => {
+    const { auth } = await seedOrg();
+    const { auth: theirs } = await seedOrg();
+    const aisha: string[] = [];
+    for (let i = 0; i < 3; i++) aisha.push(await insertPerson(auth.orgId, "Aisha Okafor"));
+    const zoe = await insertPerson(auth.orgId, "Zoe Ng");
+    const foreign = [await insertPerson(theirs.orgId, "Aisha Okafor"), await insertPerson(theirs.orgId, "Aisha Okafor")];
+    const among = async (...ids: string[]) => (await inWaitingPairs(auth, ids)).sort();
+    // The oldest, the one between and the newest: `a` of its pairs, both, and `b`.
+    for (const one of aisha) expect(await among(one, zoe)).toEqual([one]);
+    expect(await among(...aisha, zoe)).toEqual([...aisha].sort());
+    expect(await among(zoe)).toEqual([]);
+    expect(await among(), "an empty page").toEqual([]);
+    expect(await among(...foreign), "rows of another organisation").toEqual([]);
+    expect((await inWaitingPairs(theirs, foreign)).sort(), "which has a pair of its own").toEqual([...foreign].sort());
   });
 });

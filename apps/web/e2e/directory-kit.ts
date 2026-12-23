@@ -22,17 +22,9 @@ import {
 // `testDir: "./e2e"` is picked up by the Playwright `parallel` project's
 // default testMatch — measured, both of them. See that test's header.
 //
-// The venue/court locators below are lifted verbatim from
-// venues.spec.ts:26-98 (which keeps its own private copies). The ONE
-// exception is `uniqueName`, which now delegates to `stamp()` — see its
-// docblock for why the duplicated expression had to go.
-
 /** A per-call token, used to make a name or an email unique.
  *
- *  (The sentence that used to be here — "these specs share an org with every
- *  other spec in the leg" — came in with the venues.spec.ts lift and is FALSE
- *  for this kit: `freshOrg` below exists precisely so they do not. It survived
- *  because it was true of the file the helper came from.)
+ *  (These specs do not share an org with every other spec in the leg: `freshOrg` below exists precisely so they do not.)
  *
  *  What actually needs the entropy: `TAG` is per-PROCESS (helpers.ts), so it
  *  separates one Playwright WORKER from another but gives every call inside a
@@ -48,9 +40,8 @@ import {
  *  somebody's unrelated PR. Eight is 2.8e12; the same 20k trials now collide
  *  zero times, as does a flat 2M-draw sample. The four characters this costs
  *  in a name buy the collision guarantee the paragraph above actually claims;
- *  nothing asserts on a name's length, and `findContainer` matches exact
- *  `inputValue()`, so length is irrelevant to it. Do not trim this back to
- *  make a name prettier.
+ *  nothing asserts on a name's length. Do not trim this back to make a name
+ *  prettier.
  *
  *  "Eight" is the ceiling, not a guarantee: `Math.random().toString(36)`
  *  returns a SHORT expansion for an exact binary fraction (0.5 -> "0.i", so
@@ -67,79 +58,107 @@ export function stamp(): string {
  *  the expression: while the two computed it independently, no test of
  *  `uniqueName` could witness a change to `stamp` — replacing `stamp`'s body
  *  with `return TAG` left the whole suite green, because the only caller that
- *  the unit tests reach was not a caller at all. This is the one line of the
- *  block below that is NOT verbatim from venues.spec.ts. */
+ *  the unit tests reach was not a caller at all. */
 export function uniqueName(label: string): string {
   return `${label} ${stamp()}`;
 }
 
+/** A venue in the Directory's list. */
+export const venueRow = (page: Page, name: string): Locator =>
+  page.getByTestId("venue-row").filter({ has: page.getByRole("link", { name, exact: true }) });
+
+/** A court on the Courts tab of its venue's page. */
+export const courtRow = (page: Page, name: string): Locator =>
+  page.getByTestId("court-row").filter({ has: page.getByRole("heading", { name, exact: true }) });
+
+/** Opens a row's ⋯ menu and chooses from it. `testId` is the menu's own, `court-menu` or `venue-menu`. */
+export async function chooseAction(row: Page | Locator, testId: string, item: string): Promise<void> {
+  await row.getByTestId(`${testId}-toggle`).click();
+  await row.getByTestId(`${testId}-item-${item}`).click();
+}
+
 /**
- * The first `containerSelector` element (within `root`) that owns a
- * `label`-labelled control whose LIVE value equals `value`, or null.
- *
- * Deliberately built via plain Locator chaining (`.locator(css).nth(i)`)
- * rather than "find the input, then jump to its ancestor via
- * `xpath=ancestor::…`": measured live against this exact page — a Locator
- * reached through an xpath ancestor step resolves fine for an `aria-label`
- * lookup or a role's own text (`getByRole("button", {name:…})`), but a
- * SUBSEQUENT `getByLabel` for a WRAPPING `<label><span>…</span><select>`
- * association (no `aria-label`, no `for`/`id` — e.g. the calendar editor's
- * "Open"/"Close" selects) silently resolves to zero matches even though the
- * element is plainly present in `innerHTML()` — proven with a throwaway
- * `.count()`/`.isVisible()` probe before this fix landed. Scanning
- * CONTAINERS directly and reading each candidate's OWN value avoids the
- * xpath hop entirely, so every later `getByLabel`/`getByRole` on the
- * returned Locator composes normally. Reads `.inputValue()` (never a
- * `[value="…"]` CSS attribute selector) because React never reflects a
- * controlled input's live value onto the DOM attribute, only the property.
+ * A press just inside the top or the bottom edge of every one of `links` finds that link. A box says where a link is laid out, not that
+ * nothing lies over it: a line drawn later takes the press and leaves the box 44px.
  */
-export async function findContainer(
-  root: Page | Locator,
-  containerSelector: string,
-  label: string,
-  value: string,
-): Promise<Locator | null> {
-  const containers = root.locator(containerSelector);
-  const n = await containers.count();
-  for (let i = 0; i < n; i++) {
-    const candidate = containers.nth(i);
-    const input = candidate.getByLabel(label);
-    if ((await input.count()) > 0 && (await input.inputValue()) === value) return candidate;
-  }
-  return null;
+export async function expectPressedToTheEdges(links: Locator, where: string): Promise<void> {
+  const asked = await links.evaluateAll((els) =>
+    els.map((el) => {
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+      const { left, width, top, bottom } = el.getBoundingClientRect();
+      const found = [top + 1, bottom - 1].map((y) => el.contains(document.elementFromPoint(left + width / 2, y)));
+      return { link: el.textContent, top: found[0], bottom: found[1] };
+    }),
+  );
+  expect(asked.length, `${where}: links to press`).toBeGreaterThan(0);
+  expect(asked.filter((link) => !link.top || !link.bottom), where).toEqual([]);
 }
 
-export async function findVenueCard(page: Page, venueName: string): Promise<Locator | null> {
-  return findContainer(page, "section.card", "Venue name", venueName);
+/** An official in the Directory's list. */
+export const officialRow = (page: Page, name: string): Locator =>
+  page.getByTestId("official-row").filter({ has: page.getByText(name, { exact: true }) });
+
+/** Opens one of an official's dialogs from their row's menu, and answers with it. */
+export async function openOfficial(page: Page, name: string, what: "invite" | "roles" | "marks"): Promise<Locator> {
+  const row = officialRow(page, name);
+  await waitForHydration(row);
+  await chooseAction(row, "official-menu", what);
+  return page.getByRole("dialog").filter({ has: page.getByTestId(`official-${what}`) });
 }
 
-export async function findCourtRow(
-  page: Page,
-  venueName: string,
-  courtName: string,
-): Promise<Locator | null> {
-  const venueCard = await findVenueCard(page, venueName);
-  if (!venueCard) return null;
-  return findContainer(venueCard, "li", "Court name", courtName);
+/** Opens the dialog that adds an official, and answers with it. */
+export async function openAddOfficial(page: Page): Promise<Locator> {
+  const button = page.getByTestId("official-add");
+  // Before the click: the button is in the server's markup, and until then nothing hears it.
+  await waitForHydration(button);
+  await button.click();
+  return page.getByRole("dialog").filter({ has: page.getByTestId("official-add-form") });
 }
 
-/** Waits (auto-retrying, so a real red is possible) for the venue card to
- *  exist, then returns it. */
-export async function waitForVenueCard(page: Page, venueName: string): Promise<Locator> {
-  await expect
-    .poll(async () => ((await findVenueCard(page, venueName)) ? 1 : 0), { timeout: 15_000 })
-    .toBe(1);
-  const card = await findVenueCard(page, venueName);
-  if (!card) throw new Error(`venue card vanished for "${venueName}"`);
-  return card;
+/** Adds an official, with the default role unless `roles` picks others first, and follows the link to them: the list may be longer than a
+ *  page. Answers with their row. */
+export async function addOfficial(page: Page, name: string, roles?: (dialog: Locator) => Promise<void>): Promise<Locator> {
+  const dialog = await openAddOfficial(page);
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await roles?.(dialog);
+  await dialog.getByRole("button", { name: "Add official", exact: true }).click();
+  await page.getByTestId("official-added").getByRole("link").click({ timeout: 20_000 });
+  const row = officialRow(page, name);
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  return row;
 }
 
-export async function waitForCourtRow(page: Page, venueName: string, courtName: string): Promise<Locator> {
-  await expect
-    .poll(async () => ((await findCourtRow(page, venueName, courtName)) ? 1 : 0), { timeout: 15_000 })
-    .toBe(1);
-  const row = await findCourtRow(page, venueName, courtName);
-  if (!row) throw new Error(`court row vanished for "${courtName}" in venue "${venueName}"`);
+/** Adds a venue from the Directory's list, which opens the venue's own page. Answers with the venue's id. */
+export async function addVenue(page: Page, name: string): Promise<string> {
+  const form = page.getByTestId("venue-add-form");
+  const button = page.getByTestId("venue-add");
+  // The first venue's form is open already.
+  await waitForHydration(form.or(button));
+  if (await button.isVisible()) await button.click();
+  await form.getByRole("textbox", { name: "Venue name" }).fill(name);
+  await form.getByRole("button", { name: "Add venue", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible({ timeout: 20_000 });
+  return new URL(page.url()).pathname.split("/venues/")[1]!;
+}
+
+/** A venue's active courts with their hours and dates, as the server holds them. */
+export async function readCourts(page: Page, orgId: string, venueId: string) {
+  type Range = { weekday: number; open_min: number; close_min: number };
+  type StoredCourt = { id: string; name: string; hours: Range[]; exceptions: { date: string; closed: boolean }[] };
+  const { data } = await apiJson<{ id: string; courts: StoredCourt[] }[]>(page.request, `/api/v1/orgs/${orgId}/venues`);
+  const venue = data?.find((v) => v.id === venueId);
+  if (!venue) throw new Error(`readCourts: venue ${venueId} is not in the organisation's list`);
+  return venue.courts;
+}
+
+/** Adds a court on its venue's Courts tab. Answers with its row. */
+export async function addCourt(page: Page, name: string): Promise<Locator> {
+  const form = page.getByTestId("court-add-form");
+  await waitForHydration(form);
+  await form.getByRole("textbox", { name: "Court name" }).fill(name);
+  await form.getByRole("button", { name: "Add court", exact: true }).click();
+  const row = courtRow(page, name);
+  await expect(row).toBeVisible({ timeout: 15_000 });
   return row;
 }
 
@@ -193,7 +212,7 @@ export async function freshOrg(page: Page, label: string): Promise<{ orgId: stri
  * EVERY spec on a blank `storageState` owes this. `cookie-consent.tsx` renders
  * `fixed bottom-4 left-4 right-20 z-40 … sm:left-6 sm:max-w-sm` — an overlay
  * that intercepts pointer events over any control in the LAST card on a page.
- * Measured on /directory?tab=officials, where it covers "Add official":
+ * Measured on the Directory's officials, where it covers "Add official":
  *
  *     <div class="fixed bottom-4 left-4 right-20 z-40 …"> intercepts pointer events
  *       - retrying click action

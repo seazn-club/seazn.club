@@ -39,7 +39,7 @@ Two rules limit changes:
 
 Under **Can't make these dates**, the official selects a date, adds an optional note and selects **Add date**. Each date shows as a chip with a **✕**. Select the **✕** to take it off again. The box says **Organisers see these dates when assigning matches.**
 
-A date applies to every organisation the official works for. On the organiser's Officials tab it shows as **— unavailable** in the picker and a **⚠** on a match that day.
+A date the official adds applies to every organisation they work for. An organiser can also block a day for them. It shows in the same list and applies to that organisation only. On the organiser's Officials tab it shows as **— unavailable** in the picker and a **⚠** on a match that day.
 
 ## Score a match
 

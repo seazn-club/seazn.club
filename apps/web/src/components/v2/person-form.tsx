@@ -1,9 +1,9 @@
 "use client";
 
-// The one add-a-person form (owner, 2026-12-08): the Players page and the add-entrant form's New player panel both draw
-// it, so their fields, labels, defaults and consent behaviour are the same by construction. It only collects: what a
-// submit does with the payload and the photo is the caller's.
-import { useRef, useState } from "react";
+// The one form for a person's details (owner, 2026-12-08): the New player pop-up opens it to add one, and a player's own page opens it on
+// what is stored, so their fields, labels, defaults and consent behaviour are the same by construction. It only collects: what a
+// submit does with the payload and the photo is the caller's. What was typed stays after a submit, so a refusal finds it there.
+import { useState } from "react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { PERSON_NAME_MAX } from "@/lib/person-name";
 
@@ -33,10 +33,9 @@ export function PersonForm({
   onSubmit,
   submitLabel,
   busyLabel,
-  layout,
-  resetOnSubmit = false,
   autoFocusName = false,
   initialName = "",
+  initial,
   testIdPrefix,
   onCancel,
   cancelLabel,
@@ -45,31 +44,27 @@ export function PersonForm({
   onSubmit: (payload: PersonDraft, photo: File | null) => void;
   submitLabel: string;
   busyLabel: string;
-  /** `card`: the Players page's two-column card. `dialog`: one column inside a panel. */
-  layout: "card" | "dialog";
-  /** Clear every field as the submit leaves. Off where a refusal must find the typed values still there. */
-  resetOnSubmit?: boolean;
   autoFocusName?: boolean;
   /** The Full name box opens with this (the pair picker's search text); read once, as the form opens. */
   initialName?: string;
+  /** Edit this player: every field opens on what is stored. Read once, as the form opens. */
+  initial?: PersonDraft;
   testIdPrefix?: string;
   onCancel?: () => void;
   cancelLabel?: string;
 }) {
   const msg = useMsg();
-  const [name, setName] = useState(initialName);
-  const [dob, setDob] = useState("");
-  const [gender, setGender] = useState("");
-  const [publicName, setPublicName] = useState(false);
-  const [publicPhoto, setPublicPhoto] = useState(false);
+  const [name, setName] = useState(initial?.full_name ?? initialName);
+  const [dob, setDob] = useState(initial?.dob ?? "");
+  const [gender, setGender] = useState(initial?.gender ?? "");
+  const [publicName, setPublicName] = useState(initial?.consent.public_name ?? false);
+  const [publicPhoto, setPublicPhoto] = useState(initial?.consent.public_photo ?? false);
   const [photo, setPhoto] = useState<File | null>(null);
-  const photoInput = useRef<HTMLInputElement>(null);
-  const card = layout === "card";
   const testId = (part: string) => (testIdPrefix ? `${testIdPrefix}-${part}` : undefined);
 
   return (
     <form
-      className={card ? "card grid w-full grid-cols-1 gap-3 p-4 sm:grid-cols-2" : "grid w-full grid-cols-1 gap-3"}
+      className="grid w-full grid-cols-1 gap-3"
       onSubmit={(e) => {
         e.preventDefault();
         // React bubbles a portal's events to its React ancestors, and the panel sits inside the entry form.
@@ -83,14 +78,6 @@ export function PersonForm({
           },
           photo,
         );
-        if (!resetOnSubmit) return;
-        setName("");
-        setDob("");
-        setGender("");
-        setPublicName(false);
-        setPublicPhoto(false);
-        setPhoto(null);
-        if (photoInput.current) photoInput.current.value = "";
       }}
     >
       <label className="block min-w-0">
@@ -102,45 +89,44 @@ export function PersonForm({
           maxLength={PERSON_NAME_MAX}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="input"
+          className="input min-h-11"
           placeholder={msg("persons.form.namePlaceholder")}
         />
       </label>
       <label className="block min-w-0">
         <span className="label">{msg("persons.form.dob")}</span>
-        <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="input" />
+        <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="input min-h-11" />
       </label>
       <label className="block min-w-0">
         <span className="label">{msg("persons.form.gender")}</span>
-        <select value={gender} onChange={(e) => setGender(e.target.value)} className="select">
+        <select value={gender} onChange={(e) => setGender(e.target.value)} className="select min-h-11">
           <option value="">—</option>
-          <option value="m">m</option>
-          <option value="f">f</option>
-          <option value="x">x</option>
+          <option value="m">{msg("register.who.gender.m")}</option>
+          <option value="f">{msg("register.who.gender.f")}</option>
+          <option value="x">{msg("register.who.gender.x")}</option>
         </select>
       </label>
       <label className="block min-w-0">
         <span className="label">{msg("persons.form.photo")}</span>
         <input
-          ref={photoInput}
           type="file"
           accept="image/png,image/jpeg,image/webp"
           aria-label={msg("persons.form.photoAria")}
-          className="block w-full text-sm text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white hover:file:bg-slate-700"
+          className="block min-h-11 w-full py-1 text-sm text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white hover:file:bg-slate-700"
           onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
         />
       </label>
-      <label className="flex items-center gap-2 text-sm text-slate-600">
+      <label className="flex min-h-11 items-center gap-2 text-sm text-slate-600">
         <input type="checkbox" checked={publicName} onChange={(e) => setPublicName(e.target.checked)} className={CHECKBOX} />
         {msg("persons.form.consentName")}
       </label>
-      <label className="flex items-center gap-2 text-sm text-slate-600">
+      <label className="flex min-h-11 items-center gap-2 text-sm text-slate-600">
         <input type="checkbox" checked={publicPhoto} onChange={(e) => setPublicPhoto(e.target.checked)} className={CHECKBOX} />
         {msg("persons.form.consentPhoto")}
       </label>
-      <div className={card ? "flex flex-wrap gap-2 sm:col-span-2" : "flex flex-wrap justify-end gap-2"}>
+      <div className="flex flex-wrap justify-end gap-2">
         {onCancel && (
-          <button type="button" data-testid={testId("cancel")} onClick={onCancel} disabled={busy} className="btn btn-ghost">
+          <button type="button" data-testid={testId("cancel")} onClick={onCancel} disabled={busy} className="btn btn-ghost min-h-11">
             {cancelLabel}
           </button>
         )}
@@ -148,7 +134,7 @@ export function PersonForm({
           type="submit"
           data-testid={testId("add")}
           disabled={busy || !name.trim()}
-          className={card ? "btn btn-primary w-full sm:w-auto" : "btn btn-primary"}
+          className="btn btn-primary min-h-11"
         >
           {busy ? busyLabel : submitLabel}
         </button>

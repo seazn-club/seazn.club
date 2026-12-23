@@ -15,8 +15,8 @@
 //      straight away by a click on Save roster keeps BOTH (the field saves on
 //      blur, which fires on that click's mousedown), and a pair with a name of
 //      its own keeps it through a later roster swap;
-//   3. the ✎ in the player directory: a player's rename moves every pair name
-//      that was built from it, and leaves a pair's own name alone.
+//   3. the player's own page in the directory: a player's rename moves every
+//      pair name that was built from it, and leaves a pair's own name alone.
 //
 // WHY A WALKTHROUGH, given e2e/entrant-rename.spec.ts. That file proves each
 // edge on its own — an emptied field, Escape, the IME rule, the public cache
@@ -32,17 +32,17 @@
 // REACHES over the API. Every rename, and every screen the
 // renames are read back from, is done in the browser.
 import { test, expect } from "@playwright/test";
-import { TAG, apiJson, divisionPath, expandAllFolds, failOnNativeDialog, scoreFixture } from "../helpers";
+import { TAG, apiJson, divisionPath, expandAllFolds, failOnNativeDialog, scoreFixture, directoryPath } from "../helpers";
 import { closeOpenContexts } from "../spectator-public-helpers";
-import { waitForHydration } from "../directory-kit";
 import { division, leagueFixtures, mintSpectatorOrg, publicCompetition } from "../spectator-w2-kit";
 import {
   GENERIC,
   PUBLIC_DIVISION_TTL_MS,
   derivedFrom,
-  personPencil,
+  openPlayerDetails,
   publicDivision,
   rowToggle,
+  savePlayerDetails,
   saveRoster,
   seedPair,
   seedPerson,
@@ -73,7 +73,7 @@ const LOADS = [
   "public: Doubles, after the second swap",
   "public: Doubles standings, after the result",
   "console: Doubles standings, after the result",
-  "console: directory",
+  "console: the player's page",
   "public: Mixed, warm",
   "public: Mixed, after the player's rename",
   "console: Mixed entrants",
@@ -114,9 +114,7 @@ test("an organiser renames a pair three ways, and every screen that names it fol
   };
 
   // ---- Reach: a public league whose pair "Sankar & Ritwik" is in fixtures ----
-  // A dedicated org, because the directory's Players tab shows one page of 25
-  // in name order (directory-kit's `freshOrg`), and the shared PRO org has far
-  // more people than that: the players seeded here could be on any page.
+  // A dedicated org: every pair, player and page named here is this journey's own.
   const org = await mintSpectatorOrg(page.request, { name: `Rename Walk ${TAG}`, plan: "pro" });
   const comp = await publicCompetition(page.request, { name: `Rename Walk ${TAG}`, orgId: org.id });
   const doubles = await division(page.request, comp.id, {
@@ -239,23 +237,19 @@ test("an organiser renames a pair three ways, and every screen that names it fol
   // ---- 3. A player renamed from the directory ----
   // Sankar is in two pairs now: "Smash Bros" in Doubles (a name of its own) and
   // "Sankar & Asha" in Mixed (built from his name). Only the second follows.
-  // The directory is loaded and the ✎ opened BEFORE the public page is warmed
+  // His page is loaded and his details opened BEFORE the public page is warmed
   // (review 2, R2-5), so the cache-lifetime bound below spans the warm load,
   // the rename and the next load, never a console page load.
   const renamed = { ...sankar, name: `Sankar Krishnan ${TAG}` };
-  await visit("/directory?tab=players");
-  await waitForHydration(personPencil(page, sankar.name));
-  await personPencil(page, sankar.name).click();
-  const field = page.getByTestId("person-name-field");
-  await expect(field).toHaveValue(sankar.name);
+  await visit(`${await directoryPath(page, "players")}/${sankar.id}`);
+  const field = await openPlayerDetails(page, sankar.name);
 
   const mixedWarmedAt = Date.now();
   const mixedWarm = await spectate(publicMixed);
   await expect(shown(mixedWarm.locator("#panel-schedule"), mixedPair)).toBeVisible();
 
   await field.fill(renamed.name);
-  await field.press("Enter");
-  await expect(personPencil(page, renamed.name)).toBeVisible();
+  await savePlayerDetails(page, renamed.name);
 
   const mixedFollowed = derivedFrom(renamed, asha);
   const mixedAfter = await spectate(publicMixed);

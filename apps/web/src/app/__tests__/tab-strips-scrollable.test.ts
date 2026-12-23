@@ -12,19 +12,25 @@ import { join } from "node:path";
 // measure with, and the failure mode is a missing class rather than a
 // computed width.
 const ROOT = join(process.cwd(), "src/app");
-const PAGES_WITH_TAB_STRIPS = ["o/[orgSlug]/directory/page.tsx"];
+const FILES_WITH_TAB_STRIPS = [
+  "../components/v2/directory-sections.tsx",
+  "o/[orgSlug]/directory/clubs/[clubId]/page.tsx",
+  "../components/v2/venue-page/venue-frame.tsx",
+];
 
 describe("console tab strips survive a narrow viewport", () => {
-  for (const rel of PAGES_WITH_TAB_STRIPS) {
+  for (const rel of FILES_WITH_TAB_STRIPS) {
     it(`${rel} scrolls its tabs rather than clipping them`, () => {
       const src = readFileSync(join(ROOT, rel), "utf8");
-      const nav = src.match(/<nav className="([^"]*)"/)?.[1];
-      expect(nav, "no <nav> found — did the tab strip move?").toBeDefined();
+      // The scroller inside the <nav>: it fades an edge only while more lies behind it, and it is the tab stop with a name that a scrolling
+      // region owes (scroll-hint-x.test.tsx).
+      const strip = src.match(/<ScrollHintX[^>]*className="([^"]*)"/)?.[1];
+      expect(strip, "no scrolling tab strip found — did it move?").toBeDefined();
       // scroll-x is the repo's overflow-x-auto helper; without it the strip
       // inherits the page's overflow-x: clip and loses its last tab.
-      expect(nav).toContain("scroll-x");
+      expect(strip).toContain("scroll-x");
       // Tabs must not wrap into a second row instead of scrolling.
-      expect(nav).toContain("whitespace-nowrap");
+      expect(strip).toContain("whitespace-nowrap");
     });
   }
 

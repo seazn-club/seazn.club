@@ -141,14 +141,14 @@ async function expectReadsBefore(first: Locator, second: Locator, label: string)
   expect(sameRow ? a!.x < b!.x : a!.y < b!.y, `${label}: ${JSON.stringify({ first: a, second: b })}`).toBe(true);
 }
 
-/** The top gantry fits: every link in its <nav> shares one row (no wrap) and ends inside the viewport (nothing clipped or pushed), the
+/** The top gantry fits: every link in its <nav>, the Directory's button too, shares one row (no wrap) and ends inside the viewport, the
  *  account trigger (the bar's last control - the one a squeezed row used to push out) ends inside it too and is its own hit target, and
  *  each link's centre hit-tests to the link itself. Every shown link paints its label exactly from `md`; the trigger paints the display
  *  name exactly from `lg`. Nothing the account menu took out of the bar (Settings, Sign out, Player home) is in it. */
 async function expectGantryFits(page: Page, where: string, opts: { locale: string }): Promise<void> {
   const words = dictOf("console", opts.locale);
   const seen = await page.evaluate((signOutWord) => {
-    const links = Array.from(document.querySelectorAll("header.app-gantry nav a")).filter((a) => {
+    const links = Array.from(document.querySelectorAll("header.app-gantry nav :is(a, button)")).filter((a) => {
       const r = a.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });
@@ -331,10 +331,11 @@ test("Streaming nav item: present between Directory and Sponsors, and the gantry
   await expect(link).toHaveAttribute("aria-label", dictOf("console")["nav.streaming"] ?? "");
   // Order: Directory, Streaming, then Sponsors closing the links (Settings went into the account menu, 2026-11-11).
   const order = await page.evaluate(() =>
-    Array.from(document.querySelectorAll("header.app-gantry nav a")).map((a) => a.getAttribute("href") ?? ""),
+    // The Directory is a button that opens a menu, so it goes by its test id.
+    Array.from(document.querySelectorAll("header.app-gantry nav :is(a, button)")).map((a) => a.getAttribute("href") ?? a.getAttribute("data-testid") ?? ""),
   );
   const at = (needle: string) => order.findIndex((h) => h.startsWith(needle));
-  const dir = `/o/${orgSlug}/directory`;
+  const dir = "nav-directory";
   const streaming = `/o/${orgSlug}/streaming`;
   expect(at(dir), "Directory is in the nav").toBeGreaterThan(-1);
   expect(at(dir)).toBeLessThan(at(streaming));
@@ -385,7 +386,7 @@ test("Streaming nav item, dual-role: an organiser who is ALSO a claimed player g
     await open(page, "/streaming");
     // The locale witness: the page really is in this locale (a cookie that silently failed would measure English four times).
     await expect(page.getByTestId("nav-streaming"), `${locale}: the nav speaks ${locale}`).toHaveAttribute("aria-label", dictOf("console", locale)["nav.streaming"] ?? "");
-    const links = await page.locator("header.app-gantry nav a").count();
+    const links = await page.locator("header.app-gantry nav :is(a, button)").count();
     expect(links, `${locale}: Dashboard, Directory, Streaming and Sponsors - the same bar as a non-player's`).toBe(4);
     // Player home, and Sign out, named in this locale - one tap into the account menu.
     await page.getByTestId("account-menu-trigger").click();

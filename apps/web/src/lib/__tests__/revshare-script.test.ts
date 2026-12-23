@@ -137,12 +137,12 @@ describe("the credential predicate covers every credential the app puts in a URL
   it("every dynamic segment name in app/ is classified, so a new secret-shaped one reds here", () => {
     const SECRET = ["[code]", "[ref]", "[token]"]; // `secretRoutes()` reads these (and `[secret]`) and VERDICTS judges each
     const PLAIN = [
-      "[...slug]", "[[...rest]]", "[checkpointId]", "[compSlug]", "[competitionSlug]", "[connectionId]", "[contactId]",
+      "[...slug]", "[[...rest]]", "[checkpointId]", "[clubId]", "[compSlug]", "[competitionSlug]", "[connectionId]", "[contactId]",
       "[courtId]", "[dealId]", "[divSlug]", "[divisionSlug]", "[entrantId]", "[family]", "[fixtureId]",
       "[fixtureOfficialId]", "[id]", "[inputId]", "[key]", "[keyId]", "[kind]", "[lang]", "[linkId]", "[momentId]",
-      "[no]", "[orgSlug]", "[packageId]", "[participantId]", "[pendingId]", "[personId]", "[postSlug]", "[promoId]",
+      "[no]", "[officialId]", "[orgSlug]", "[packageId]", "[participantId]", "[pendingId]", "[personId]", "[postSlug]", "[promoId]",
       "[replayId]", "[rival]", "[role]", "[seq]", "[sid]", "[slug]", "[sponsorId]", "[sport]", "[stageId]", "[tab]", "[targetId]",
-      "[tool]", "[userId]", "[venueId]", "[widget]",
+      "[teamId]", "[tool]", "[userId]", "[venueId]", "[widget]",
     ];
     const found = dynamicSegments();
     expect(found.length).toBeGreaterThanOrEqual(30);

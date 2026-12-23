@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
-const authState = vi.hoisted(() => ({ userId: "" }));
+const authState = vi.hoisted(() => ({ userId: "", activeOrg: null as string | null }));
 
 vi.mock("@/lib/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth")>();
@@ -32,10 +32,14 @@ vi.mock("@/lib/auth", async (importOriginal) => {
   };
 });
 
-// `resolveActiveOrg` repairs the cookie on the fallback path; outside a Next
-// request scope `cookies()` throws, so the jar is a no-op.
+// `resolveActiveOrg` reads the organisation the browser is on from this jar, and
+// repairs it on the fallback path; outside a Next request scope `cookies()` throws.
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }),
+  cookies: async () => ({
+    get: (name: string) => (name === "seazn_org" && authState.activeOrg ? { value: authState.activeOrg } : undefined),
+    set: () => {},
+    delete: () => {},
+  }),
   headers: async () => new Headers(),
 }));
 
@@ -262,6 +266,39 @@ describe.skipIf(!HAS_DB)("POST /persons/merges/:id/reverse", () => {
     expect(second.status).toBe(409);
     expect(second.body.error?.code).toBe("MERGE_ALREADY_REVERSED");
   });
+
+  const undo = async (mergeId: string) =>
+    read(await reverseRoute(sessionReq("POST", `/persons/merges/${mergeId}/reverse`, { confirmed: true }), ctx(mergeId)));
+  const undone = async (mergeId: string) =>
+    (await sql<{ reversed_at: Date | null }[]>`select reversed_at from person_merges where id = ${mergeId}`)[0]!.reversed_at !== null;
+
+  it("undoes a merge of its own organisation while the browser is on another one of the organiser's", async () => {
+    const { auth, mergeId } = await mergedPair();
+    const other = await seedOrg("pro");
+    await sql`insert into org_members (org_id, user_id, role) values (${other.auth.orgId}, ${auth.userId}, 'admin')`;
+    authState.activeOrg = other.auth.orgId;
+    try {
+      // The browser really is on the other one: what still goes by it does not know this merge.
+      const log = await read(await mergesRoute(sessionReq("GET", "/persons/merges")));
+      expect([log.status, log.body.data!.items]).toEqual([200, []]);
+      expect((await undo(mergeId)).status).toBe(200);
+    } finally {
+      authState.activeOrg = null;
+    }
+    expect(await undone(mergeId)).toBe(true);
+  });
+
+  it("answers somebody outside the organisation as if there were no such merge", async () => {
+    const { mergeId } = await mergedPair();
+    await organiser(); // of an organisation of their own
+    const answers = [];
+    for (const id of [mergeId, randomUUID(), "not-an-id"]) {
+      const { status, body } = await undo(id);
+      answers.push([status, body.error?.code, body.error?.message]);
+    }
+    expect(answers).toEqual(Array(3).fill([404, "MERGE_NOT_FOUND", "merge not found"]));
+    expect(await undone(mergeId)).toBe(false);
+  });
 });
 
 describe.skipIf(!HAS_DB)("GET /persons/duplicates", () => {
@@ -318,7 +355,11 @@ describe.skipIf(!HAS_DB)("API keys are refused on every merge surface", () => {
     const survivor = await person(auth.orgId, { full_name: name });
     const duplicate = await person(auth.orgId, { full_name: name });
     const { secret } = await createApiKey(auth, { name: `k-${rnd()}`, scopes: ["read"] });
-    const mergeId = randomUUID();
+    // A merge of the key's own organisation, so the refusal is not about whose it is.
+    const kept = await person(auth.orgId);
+    const gone = await person(auth.orgId);
+    const made = await read(await mergeRoute(sessionReq("POST", `/persons/${kept}/merge`, { duplicate_id: gone, confirmed: true }), ctx(kept)));
+    const mergeId = made.body.data!.merge_id as string;
 
     const calls: [string, Promise<Response>][] = [
       [

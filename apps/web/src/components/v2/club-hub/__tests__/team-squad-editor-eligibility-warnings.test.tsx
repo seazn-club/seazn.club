@@ -9,12 +9,14 @@
 // it was in what it does with a fetch RESPONSE, which a static render can't
 // exercise at all (repo standing trap: "the inert seam" / "pure-builder
 // tests cannot see wiring").
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { TeamSquadEditor, type SquadMember } from "../team-squad-editor";
 import { t } from "@/lib/i18n-runtime";
 import uiEn from "@/dictionaries/en/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
 
+const CATEGORY = "divset.entrants.eligibilityGate.issue.categoryMismatch";
 const testMsg = (key: string, vars?: Record<string, string | number>) => t(uiEn, key, vars);
 
 const api = vi.hoisted(() => ({
@@ -34,6 +36,18 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   };
 });
 
+/** The language the page is read in. */
+const page = vi.hoisted(() => ({ dict: null as Record<string, string> | null }));
+vi.mock("@/components/i18n/dict-provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/i18n/dict-provider")>()),
+  useMsg: () => (key: string, vars?: Record<string, string | number>) => t(page.dict ?? uiEn, key, vars),
+}));
+beforeEach(() => {
+  page.dict = null;
+});
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
 function member(id: string, name: string): SquadMember {
   return {
     person_id: id,
@@ -48,19 +62,14 @@ function member(id: string, name: string): SquadMember {
 function editorProps() {
   return {
     teamId: "team-1",
+    orgId: "org-1",
     initial: [member("p1", "Alice")],
-    persons: [{ id: "p1", full_name: "Alice" }],
-    canEdit: true,
-    onSaved: () => {},
-    onError: () => {},
-    onPaywall: () => {},
+    viewerPlan: "pro" as const,
   };
 }
 
 function findSaveButton(tree: ReturnType<ReturnType<typeof renderIsland>["tree"]>) {
-  const el = tree.find(
-    (e) => e.type === "button" && propsOf(e).className === "btn btn-primary px-3 py-1",
-  );
+  const el = tree.find((e) => e.type === "button" && textOf(e) === testMsg("clubs.squad.save"));
   if (!el) throw new Error("save button not found");
   return el;
 }
@@ -76,7 +85,7 @@ describe("TeamSquadEditor — eligibility_warnings from PUT /teams/{id}/squad re
           issues: [
             {
               code: "CATEGORY_MISMATCH",
-              message: "This division is not open to your gender category.",
+              message: "The server's own English.",
               playerIndex: 1,
               playerName: "Alice",
             },
@@ -86,7 +95,7 @@ describe("TeamSquadEditor — eligibility_warnings from PUT /teams/{id}/squad re
     };
 
     const island = renderIsland(TeamSquadEditor, editorProps());
-    expect(textOf(island.tree())).not.toContain("This division is not open to your gender category.");
+    expect(textOf(island.tree())).not.toContain(testMsg(CATEGORY));
 
     await (propsOf(findSaveButton(island.tree())).onClick as () => Promise<void>)();
 
@@ -94,7 +103,19 @@ describe("TeamSquadEditor — eligibility_warnings from PUT /teams/{id}/squad re
     expect(api.calls[0]!.options?.method).toBe("PUT");
     const text = textOf(island.tree());
     expect(text).toContain(testMsg("clubs.squad.eligibilityWarning.label"));
-    expect(text).toContain("Alice: This division is not open to your gender category.");
+    expect(text).toContain(`Alice: ${testMsg(CATEGORY)}`);
+  });
+
+  it("the warning and the count of a player without a name are in the language of the page", async () => {
+    const issues = [{ code: "CATEGORY_MISMATCH", message: "Not open to them.", playerIndex: 2, playerName: null }];
+    for (const [dict, words] of [[uiEn, `Player 2: ${t(uiEn, CATEGORY)}`], [uiFr, `Joueur 2: ${t(uiFr, CATEGORY)}`]] as const) {
+      page.dict = dict as Record<string, string>;
+      api.putResponse = { members: [member("p1", "Alice")], eligibility_warnings: [{ division_id: "div-1", issues }] };
+      const island = renderIsland(TeamSquadEditor, editorProps());
+      const save = island.tree().find((e) => e.type === "button" && textOf(e) === t(dict, "clubs.squad.save"))!;
+      await (propsOf(save).onClick as () => Promise<void>)();
+      expect(textOf(island.tree())).toContain(words);
+    }
   });
 
   it("a save whose response carries NO warnings renders no eligibility banner at all", async () => {

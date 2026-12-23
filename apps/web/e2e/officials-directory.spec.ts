@@ -12,7 +12,9 @@ import {
   divisionPath,
   seedVenueWithCourts,
   withDb,
+  directoryPath,
 } from "./helpers";
+import { addOfficial, chooseAction, officialRow, openOfficial, waitForHydration } from "./directory-kit";
 
 /** Notice copy read from the dictionary the page renders from, never retyped here (the `readFileSync` shape of
  *  walkthrough/scheduling-officials-handoff.spec.ts: Playwright's loader supplies no JSON import attribute). */
@@ -20,9 +22,12 @@ const UI_EN: Record<string, string> = JSON.parse(
   readFileSync(fileURLToPath(new URL("../src/dictionaries/en/ui.json", import.meta.url)), "utf8"),
 );
 
-// v11.1 follow-up: officials roster management (add / invite / bulk-invite)
-// moved from a division's Officials tab to the org-wide Directory → Officials
-// tab, so the same pool is shared across every division's schedule. This
+// v11.1 follow-up: officials roster management (add / invite) moved from a
+// division's Officials tab to the org-wide Directory → Officials list, so the
+// same pool is shared across every division's schedule. This project's org is
+// shared by every spec, so its list has several pages and each test opens it on
+// its own official. The filters, the pages and what is done to several officials
+// at once are in directory-officials-list.spec.ts. This
 // proves the new home lists + adds + invites (claim-link fallback, since this
 // env's RESEND_API_KEY is blank), and that the schedule tab's slimmed strip
 // still reflects the pool and still lets you assign.
@@ -30,34 +35,22 @@ const UI_EN: Record<string, string> = JSON.parse(
 test("directory Officials tab: add and list an official", async ({ page }) => {
   const name = `Priya Ref ${TAG}`;
 
-  await page.goto("/directory?tab=officials");
-  await page.getByLabel("Name", { exact: true }).fill(name);
-  await page.getByRole("button", { name: "Add official" }).click();
-
-  await expect(page.getByText(name)).toBeVisible({ timeout: 20_000 });
+  await page.goto(await directoryPath(page, "officials"));
+  await addOfficial(page, name);
 });
 
 test("directory Officials tab: role chips replace free text — multi-select on Pro", async ({ page }) => {
   const name = `Multi Ref ${TAG}`;
 
-  await page.goto("/directory?tab=officials");
-  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.goto(await directoryPath(page, "officials"));
   // referee is pre-selected; add judge too (this project's storage state is
   // the Pro account — multi-role is allowed).
-  const roleGroup = page.getByRole("group", { name: "Roles" });
-  await expect(roleGroup.getByRole("button", { name: "referee", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await roleGroup.getByRole("button", { name: "judge", exact: true }).click();
-  await expect(roleGroup.getByRole("button", { name: "judge", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await page.getByRole("button", { name: "Add official" }).click();
-
-  const row = page.locator("li").filter({ hasText: name });
-  await expect(row).toBeVisible({ timeout: 20_000 });
+  const row = await addOfficial(page, name, async (dialog) => {
+    const roleGroup = dialog.getByRole("group", { name: "Roles" });
+    await expect(roleGroup.getByRole("button", { name: "referee", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await roleGroup.getByRole("button", { name: "judge", exact: true }).click();
+    await expect(roleGroup.getByRole("button", { name: "judge", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
   await expect(row.getByText("referee", { exact: true })).toBeVisible();
   await expect(row.getByText("judge", { exact: true })).toBeVisible();
 });
@@ -65,23 +58,19 @@ test("directory Officials tab: role chips replace free text — multi-select on 
 test("directory Officials tab: invite falls back to a copyable claim link", async ({ page, request }) => {
   const name = `Kofi Ref ${TAG}`;
 
-  await page.goto("/directory?tab=officials");
-  await page.getByLabel("Name", { exact: true }).fill(name);
-  await page.getByRole("button", { name: "Add official" }).click();
-  await expect(page.getByText(name)).toBeVisible({ timeout: 20_000 });
-
-  const row = page.locator("li").filter({ hasText: name });
-  await row.getByRole("button", { name: "Invite" }).click();
-  await row.getByLabel("Email", { exact: true }).fill(`delivered+ref_${TAG}@resend.dev`);
-  await row.getByRole("button", { name: "Send invite" }).click();
+  await page.goto(await directoryPath(page, "officials"));
+  await addOfficial(page, name);
+  const dialog = await openOfficial(page, name, "invite");
+  await dialog.getByLabel("Email", { exact: true }).fill(`delivered+ref_${TAG}@resend.dev`);
+  await dialog.getByRole("button", { name: "Send invite" }).click();
 
   // This server has no Resend key, so the invite email's first attempt cannot go
   // out: the notice says it may arrive late, and the one-time claim link is the
   // sure path to the official.
   const notSent = UI_EN["officials.inviteEmailFailed"];
   expect(notSent, "officials.inviteEmailFailed missing from en/ui.json").toBeTruthy();
-  await expect(row.getByText(notSent!, { exact: true })).toBeVisible({ timeout: 20_000 });
-  await expect(row.getByText(/\/claim\/pc_/)).toBeVisible();
+  await expect(dialog.getByText(notSent!, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.getByText(/\/claim\/pc_/)).toBeVisible();
 
   // The invite's email is ONE `official_invite` row, ref the official, written
   // with the claim. Its first attempt was made in the request, so it is no
@@ -112,22 +101,18 @@ test("directory Officials tab: edit roles on an existing official", async ({ pag
     role_keys: ["referee"],
   });
 
-  await page.goto("/directory?tab=officials");
-  const row = page.locator("li").filter({ hasText: name });
+  await page.goto(`${await directoryPath(page, "officials")}?q=${encodeURIComponent(name)}`);
+  const row = officialRow(page, name);
   await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.getByRole("button", { name: "Edit roles" }).click();
+  const dialog = await openOfficial(page, name, "roles");
 
-  // the row's inline editor gets its own chip group (Pro account — stacking
-  // allowed); referee stays pressed, scorer joins it.
-  const editGroup = row.getByRole("group", { name: "Roles" });
-  await editGroup.getByRole("button", { name: "scorer", exact: true }).click();
-  await row.getByRole("button", { name: "Save roles" }).click();
-
-  // the editor closes on a successful PATCH; only then are the row's chip
-  // spans unambiguous (while it is open, the picker buttons repeat the names).
-  await expect(row.getByRole("button", { name: "Save roles" })).toHaveCount(0, { timeout: 20_000 });
-  await expect(row.locator("span").filter({ hasText: /^scorer$/ })).toBeVisible();
-  await expect(row.locator("span").filter({ hasText: /^referee$/ })).toBeVisible();
+  // the editor has a chip group of its own (Pro account — stacking allowed);
+  // referee stays pressed, scorer joins it. It closes on a successful PATCH.
+  await dialog.getByRole("group", { name: "Roles" }).getByRole("button", { name: "scorer", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save roles" }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 20_000 });
+  await expect(row.getByText("scorer", { exact: true })).toBeVisible();
+  await expect(row.getByText("referee", { exact: true })).toBeVisible();
 });
 
 test("directory Officials tab: delete removes the official after an explicit confirm", async ({
@@ -140,17 +125,18 @@ test("directory Officials tab: delete removes the official after an explicit con
     role_keys: ["referee"],
   });
 
-  await page.goto("/directory?tab=officials");
-  const row = page.locator("li").filter({ hasText: name });
+  await page.goto(`${await directoryPath(page, "officials")}?q=${encodeURIComponent(name)}`);
+  const row = officialRow(page, name);
   await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.getByRole("button", { name: "Delete", exact: true }).click();
+  await waitForHydration(row);
+  await chooseAction(row, "official-menu", "delete");
 
   // tone:"danger" confirm — the row is only removed after the explicit click.
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Delete official" }).click();
 
-  await expect(page.locator("li").filter({ hasText: name })).toHaveCount(0, { timeout: 20_000 });
+  await expect(row).toHaveCount(0, { timeout: 20_000 });
 });
 
 test("schedule Officials tab: compact roster strip reflects the pool and links to the directory; assign still works", async ({
