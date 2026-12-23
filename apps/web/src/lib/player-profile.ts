@@ -1,0 +1,44 @@
+// The name and the address of a player's public profile (spec docs/superpowers/specs/2026-12-22-player-home-and-public-profile-
+// design.md, Part 2). Pure and client-safe: the share panel shows the address a name will give while it is typed, and the
+// server (server/usecases/player-profile.ts) makes the address with the same function.
+import { isReservedSlug } from "@/lib/public-site";
+import { RESERVED_ENTITY_SLUGS, slugify } from "@/server/usecases/slugs";
+
+/** Words that would read as ours, or as a page of ours, beside the ones no club's address may take (`isReservedSlug`). */
+const RESERVED_PROFILE_WORDS: ReadonlySet<string> = new Set([
+  "seazn", "seazn-sports", "seaznsports", "official", "staff", "team", "security", "contact", "me", "p", "player", "players",
+  "profile", "profiles", "club", "clubs", "edit", "null", "undefined", "anonymous",
+]);
+
+/** Letters that are not a plain letter with a mark on it, so taking the marks off (`slugify`) would drop them. */
+const LETTERS: Readonly<Record<string, string>> = {
+  ß: "ss", æ: "ae", œ: "oe", ø: "o", đ: "d", ð: "d", þ: "th", ł: "l", ı: "i", ħ: "h", ŧ: "t", ŋ: "n",
+};
+
+/** `slugify`'s answer for a name with nothing it can use. */
+const NOTHING_LEFT = slugify("");
+
+/** Room for the ending a taken address gets, inside the column's 80. */
+const ADDRESS_MAX = 60;
+
+function plain(text: string): string {
+  return slugify(text.toLowerCase().replace(/[ßæœøđðþłıħŧŋ]/g, (letter) => LETTERS[letter]!));
+}
+
+/** The address a name asks for, and whether it may be had without a random ending. A name with no letter or digit an address can
+ *  hold ("李娜") asks for `player`, and it, like a reserved word, always gets the ending. */
+export function profileAddress(name: string): { base: string; needsEnding: boolean } {
+  const slug = plain(name);
+  if (slug === NOTHING_LEFT) return { base: "player", needsEnding: true };
+  const base = slug.slice(0, ADDRESS_MAX).replace(/-+$/, "");
+  return { base, needsEnding: isReservedSlug(base) || RESERVED_ENTITY_SLUGS.has(base) || RESERVED_PROFILE_WORDS.has(base) };
+}
+
+/** The account's own name as a first suggestion, or null where it gives away the start of the account's email address: many names
+ *  were made from it (`displayNameFromEmail` turns jane.doe@ into "Jane Doe"), so then the player types one. */
+export function suggestedProfileName(account: { display_name: string; email: string }): string | null {
+  const name = account.display_name.trim();
+  const letters = (text: string) => plain(text).replace(/-/g, "");
+  if (name === "" || plain(name) === NOTHING_LEFT) return name === "" ? null : name;
+  return letters(account.email).startsWith(letters(name)) ? null : name;
+}
