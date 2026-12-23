@@ -3,7 +3,7 @@
 // lane gates on the link, response transitions are guarded and survive
 // re-apply, and blackout dates are unique per (official, date). Real Postgres
 // required; skipped without DATABASE_URL.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -444,6 +444,29 @@ describe.skipIf(!HAS_DB)("official onboarding (PROMPT-57)", () => {
       expect(await m.rows()).toEqual({ umpire: "accepted", scorer: "accepted", ...waiting });
     });
 
+    it("two devices answer at once: the second is told what is stored, not what it asked for", async () => {
+      const m = await twoRoles();
+      let second: ReturnType<typeof m.answer> | undefined;
+      await sql.begin(async (first) => {
+        await first`
+          update fixture_officials set response = 'accepted', responded_at = now()
+          where fixture_id = ${m.fixtureId} and role_key = 'umpire'`;
+        second = m.answer("declined", "too late");
+        // Hold the first answer open until the second, which has read "pending", waits for it.
+        await vi.waitFor(
+          async () => {
+            const [held] = await sql<{ n: number }[]>`
+              select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock' and query like '%update fixture_officials fo%'`;
+            expect(held!.n).toBeGreaterThan(0);
+          },
+          { timeout: 20_000, interval: 50 },
+        );
+      });
+      expect(await second).toMatchObject({ response: "accepted", decline_reason: null });
+      expect(await m.rows()).toEqual({ umpire: "accepted", ...waiting });
+    });
+
     it("once the match has started, a waiting role can still be answered and a declined one stays declined", async () => {
       const m = await twoRoles();
       await m.answer("declined");
@@ -455,6 +478,27 @@ describe.skipIf(!HAS_DB)("official onboarding (PROMPT-57)", () => {
       await expect(m.answer("accepted")).rejects.toMatchObject({ status: 422, code: "RESPONSE_LOCKED" });
       expect(await m.rows()).toEqual({ umpire: "declined", scorer: "accepted", ...waiting });
     });
+  });
+
+  it("a match in play that nobody has scored for a day is marked, by the rule the player's own matches use", async () => {
+    const { auth } = await seedOrg();
+    const ref = await makeUser("stale-ref");
+    const { fixtures } = await seedFutureDivision(auth);
+    const official = await createOfficial(auth, { display_name: "Ref T", role_keys: ["referee"] });
+    const invited = await inviteOfficial(auth, official.id, ref.email, "https://officials.test");
+    await claimPerson(invited.secret, ref.id, ref.email);
+    const hours = [25, 23];
+    for (const [i, ago] of hours.entries()) {
+      const id = fixtures[i]!.id;
+      await patchFixtureOfficials(auth, id, { set: [{ official_id: official.id, role_key: "referee", locked: false }] });
+      await sql`
+        insert into match_states (fixture_id, org_id, last_seq, state, summary, updated_at)
+        values (${id}, ${auth.orgId}, 1, '{}'::jsonb, '{}'::jsonb, now() - ${ago} * interval '1 hour')
+        on conflict (fixture_id) do update set updated_at = excluded.updated_at`;
+      await sql`update fixtures set status = 'in_play' where id = ${id}`;
+    }
+    const { assignments } = await getMyOfficiating(ref.id);
+    expect(hours.map((_, i) => assignments.find((a) => a.fixture_id === fixtures[i]!.id)!.live_stale)).toEqual([true, false]);
   });
 
   it("a finished duty carries its score, home side first; one nobody won carries none", async () => {

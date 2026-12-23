@@ -7,6 +7,7 @@ import "server-only";
 import type postgres from "postgres";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { liveStaleSql } from "@/server/engine-db/live-stale-sql";
 import { refreshOfficialsCache } from "./officials";
 import { acceptResolvedClaim, resolveClaimById } from "./person-claims";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
@@ -72,6 +73,8 @@ export interface MyOfficiatingAssignment {
   /** Match-report state for this assignment (SPEC-3), for the lane's report CTA
    *  chip. Null when nothing filed / not reportable. */
   report_status: "draft" | "submitted" | null;
+  /** In play, and nobody has scored it for a day (`liveStaleSql`, as on the player's own matches). Absent on a finished duty. */
+  live_stale?: boolean;
   /** A finished duty's score as it is stored, home side first ("2 — 1"). Absent or null where there is none to read: not played,
    *  won by nobody (its stored 0 — 0 would read as a played match), or a line of dashes alone. */
   score?: string | null;
@@ -118,7 +121,7 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
            f.venue_id, ven.name as venue_name, f.court_id,
            f.status as fixture_status,
            fo.role_key, fo.response, fo.decline_reason, fo.responded_at,
-           mr.status as report_status
+           mr.status as report_status, ${liveStaleSql(sql, "f", "ms")} as live_stale
     from persons p
     join officials o on o.person_id = p.id
     join fixture_officials fo on fo.official_id = o.id
@@ -131,6 +134,7 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
     left join organizations vorg on vorg.id = d.org_id
     left join entrants h on h.id = f.home_entrant_id
     left join entrants a on a.id = f.away_entrant_id
+    left join match_states ms on ms.fixture_id = f.id
     where p.user_id = ${userId} and p.merged_into is null
       -- Outstanding duties only. The status gate already drops finished
       -- matches (decided/finalized/abandoned/forfeited/cancelled), so NO date
@@ -312,6 +316,8 @@ export interface ResponseInput {
  * person's declined roles back, until the match's start time; declining is a no-op when every role is declined already, and
  * refused when one was accepted: the organiser re-picks (decline is a flag, never an auto-reassign). A repeated accept
  * changes nothing.
+ *
+ * It returns what is stored. Two devices can answer in the same moment; only the first is written, and the second is told that one.
  */
 export async function setMyOfficiatingResponse(
   userId: string,
@@ -358,13 +364,24 @@ export async function setMyOfficiatingResponse(
   }
 
   const reason = next === "declined" ? (input.decline_reason?.trim() || null) : null;
-  await sql`
+  const written = await sql`
     update fixture_officials fo
     set response = ${next}, responded_at = now(), decline_reason = ${reason}
     from officials o, persons p
     where fo.fixture_id = ${fixtureId}
       and o.id = fo.official_id and p.id = o.person_id and p.user_id = ${userId} and p.merged_into is null
       and fo.response = ${answers}`;
+  if (written.count === 0) {
+    const [stored] = await sql<{ response: OfficiatingResponse; decline_reason: string | null }[]>`
+      select fo.response, fo.decline_reason
+      from fixture_officials fo
+      join officials o on o.id = fo.official_id
+      join persons p on p.id = o.person_id
+      where fo.fixture_id = ${fixtureId} and p.user_id = ${userId} and p.merged_into is null
+      order by fo.responded_at desc nulls last
+      limit 1`;
+    if (stored) return { fixture_id: fixtureId, ...stored };
+  }
   await refreshOfficialsCache(superuser, [fixtureId]);
   return { fixture_id: fixtureId, response: next, decline_reason: reason };
 }
