@@ -3197,7 +3197,7 @@
   "pilot.onlinechess.faq.formats.q": "Quels formats peut-on jouer en ligne ?",
   "pilot.onlinechess.faq.formats.a": "Le système suisse et l'élimination directe. En système suisse, chaque ronde est appariée selon les résultats obtenus, et personne n'est éliminé après une défaite. Les cadences vont de 3+0 à 15+10.",
   "pilot.onlinechess.faq.camera.q": "Peut-on voir les joueurs pendant une ronde ?",
-  "pilot.onlinechess.faq.camera.a": "Oui, si vous le souhaitez. Rendez la caméra facultative ou obligatoire avant l'ouverture de la ronde 1, et vous voyez les joueurs en direct depuis Jour de match. Les adversaires ne voient pas la caméra l'un de l'autre.",
+  "pilot.onlinechess.faq.camera.a": "Oui, si vous le souhaitez. Rendez la caméra facultative ou obligatoire avant l'ouverture de la ronde 1, et vous voyez les joueurs en direct depuis Jour de match. Les adversaires ne voient pas la caméra l'un de l'autre. Les rondes avec caméra sont aussi couvertes par vos crédits offerts.",
   "pilot.onlinechess.faq.entries.a": "Oui. Envoyez la page d'inscription à vos joueurs : chacun lie un compte Lichess gratuit et s'inscrit. Vous pouvez aussi ajouter ou importer les joueurs qui en ont déjà lié un.",
   "pilot.onlinechess.faq.after.a": "Votre tournoi et ses résultats restent en ligne. Après {months} mois, vous choisissez : garder Pro ou passer à l'offre gratuite. Les crédits Seazn pour les tournois d'échecs en ligne restent offerts jusqu'au {creditsUntil}, pour autant de joueurs que votre offre le permet, dans la limite de {players}.",
   "pilot.onlinechess.closing.title": "Amenez un tournoi. On vous offre Pro.",

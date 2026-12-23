@@ -3197,7 +3197,7 @@
   "pilot.onlinechess.faq.formats.q": "¿Qué formatos podemos jugar en línea?",
   "pilot.onlinechess.faq.formats.a": "Suizo y eliminatoria. En un suizo, cada ronda se empareja según los resultados hasta ese momento, y nadie queda fuera por una derrota. Los ritmos de juego van de 3+0 a 15+10.",
   "pilot.onlinechess.faq.camera.q": "¿Podemos ver a los jugadores durante una ronda?",
-  "pilot.onlinechess.faq.camera.a": "Sí, si quieres. Pon la cámara como opcional u obligatoria antes de abrir la ronda 1 y podrás ver a los jugadores en directo desde Día de partidos. Los rivales no ven la cámara del otro.",
+  "pilot.onlinechess.faq.camera.a": "Sí, si quieres. Pon la cámara como opcional u obligatoria antes de abrir la ronda 1 y podrás ver a los jugadores en directo desde Día de partidos. Los rivales no ven la cámara del otro. Las rondas con cámara también están cubiertas por tus créditos gratis.",
   "pilot.onlinechess.faq.entries.a": "Sí. Envía a tus jugadores la página de inscripción: cada uno vincula una cuenta gratuita de Lichess y se inscribe. A quienes ya tengan una vinculada también puedes añadirlos o importarlos tú.",
   "pilot.onlinechess.faq.after.a": "Tu torneo y sus resultados siguen en línea. Después de {months} meses eliges: seguir en Pro o pasar al plan gratuito. Los créditos Seazn para torneos de ajedrez en línea siguen siendo gratis hasta el {creditsUntil}, para tantos jugadores como permita tu plan, con un máximo de {players}.",
   "pilot.onlinechess.closing.title": "Trae un torneo. Pro lo ponemos nosotros.",

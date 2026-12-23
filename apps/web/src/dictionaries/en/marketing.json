@@ -3197,7 +3197,7 @@
   "pilot.onlinechess.faq.formats.q": "Which formats can we play online?",
   "pilot.onlinechess.faq.formats.a": "Swiss and knockout. A Swiss pairs each round from the results so far, so nobody goes home after one loss. Time controls run from 3+0 to 15+10.",
   "pilot.onlinechess.faq.camera.q": "Can we see the players during a round?",
-  "pilot.onlinechess.faq.camera.a": "Yes, if you choose to. Set the camera to optional or required before round 1 opens, and you can watch the players live from Match Day. Opponents do not see each other's camera.",
+  "pilot.onlinechess.faq.camera.a": "Yes, if you choose to. Set the camera to optional or required before round 1 opens, and you can watch the players live from Match Day. Opponents do not see each other's camera. Rounds with the camera on are covered by your free credits too.",
   "pilot.onlinechess.faq.entries.a": "Yes. Send your players the sign-up page: each one links a free Lichess account and enters. Players who have already linked one can also be added or imported by you.",
   "pilot.onlinechess.faq.after.a": "Your tournament and its results stay online. After {months} months you choose: stay on Pro or drop to the free plan. Seazn credits for online chess tournaments stay free until {creditsUntil}, for as many players as your plan allows, up to {players}.",
   "pilot.onlinechess.closing.title": "Bring one tournament. Pro is on us.",

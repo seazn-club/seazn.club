@@ -3197,7 +3197,7 @@
   "pilot.onlinechess.faq.formats.q": "Welke formats kunnen we online spelen?",
   "pilot.onlinechess.faq.formats.a": "Zwitsers en knock-out. Bij Zwitsers wordt elke ronde gepaard op de uitslagen tot dan toe, dus niemand ligt er na één verliespartij uit. De speeltempo's lopen van 3+0 tot 15+10.",
   "pilot.onlinechess.faq.camera.q": "Kunnen we de spelers zien tijdens een ronde?",
-  "pilot.onlinechess.faq.camera.a": "Ja, als je dat wilt. Zet de camera op optioneel of verplicht voordat ronde 1 opent, en je kijkt live mee met de spelers vanaf Wedstrijddag. Tegenstanders zien elkaars camera niet.",
+  "pilot.onlinechess.faq.camera.a": "Ja, als je dat wilt. Zet de camera op optioneel of verplicht voordat ronde 1 opent, en je kijkt live mee met de spelers vanaf Wedstrijddag. Tegenstanders zien elkaars camera niet. Rondes met camera vallen ook onder je gratis credits.",
   "pilot.onlinechess.faq.entries.a": "Ja. Stuur je spelers de inschrijfpagina: ieder koppelt een gratis Lichess-account en schrijft zich in. Spelers die er al een hebben gekoppeld, kun je ook zelf toevoegen of importeren.",
   "pilot.onlinechess.faq.after.a": "Je toernooi en de uitslagen blijven online. Na {months} maanden kies je: op Pro blijven of naar het gratis abonnement. Seazn-credits voor online schaaktoernooien blijven gratis tot en met {creditsUntil}, voor zoveel spelers als je abonnement toelaat, met een maximum van {players}.",
   "pilot.onlinechess.closing.title": "Kom met één toernooi. Pro krijg je van ons.",
