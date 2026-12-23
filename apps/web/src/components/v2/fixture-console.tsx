@@ -1648,8 +1648,8 @@ export function FixtureConsole({
   // over nothing at 768 and 1280 too — an official on a held fixture saw exactly that — so it is hidden at every width.
   const consoleScoringEmpty = consoleScoringEmptyOnPhone;
   // Match Day's Start match (`startOnOpen`): the same press as the button's, made once, the first render the button is on screen
-  // and pressable (the condition it renders and enables under, below). The parameter leaves the address either way, so a reload or
-  // Back never presses Start again.
+  // and pressable (the condition it renders and enables under, below). The parameter in the address is what it acts on, and it goes
+  // for good first, so a reload, a refresh, Back or Forward never presses Start again.
   const startPressable = scoring && !!home && !!away && !started && !start.asking && !busy && !padSyncing && !divisionRun.busy && !divisionRun.redrawing;
   const startedOnOpen = useRef(false);
   useEffect(() => {
@@ -1660,20 +1660,15 @@ export function FixtureConsole({
     const at = window.setTimeout(() => {
       startedOnOpen.current = true;
       const url = new URL(window.location.href);
-      const inAddress = url.searchParams.has("start");
-      if (inAddress) {
-        url.searchParams.delete("start");
-        // `null`, not `window.history.state`: Next skips its own address sync when it is handed its own state, and the next
-        // `router.refresh()` then writes the old address, `?start=match` included, back.
-        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
-      }
+      // The router can draw this page again from its memory: the property is still there then, and the address no longer asks.
+      if (!url.searchParams.has("start")) return;
+      url.searchParams.delete("start");
+      // Not with the entry's own state: Next takes a call that carries it for one of its own, keeps the old address, and writes that
+      // back at its next refresh.
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
       if (!startPressable) return;
-      if (onPhone) {
-        // Start is in the pad here, and so is all it asks. Opened once the parameter has left, so the page under the pad is the plain
-        // match page. Not when the router draws this page again from its memory, which still has the property but not the address.
-        if (!inAddress) return;
-        pad.openPad();
-      }
+      // Start is in the pad on a phone, and so is all it asks. The page under the pad is the plain match page.
+      if (onPhone) pad.openPad();
       pressStart();
     }, 0);
     return () => window.clearTimeout(at);

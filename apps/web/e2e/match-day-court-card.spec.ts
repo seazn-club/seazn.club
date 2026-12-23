@@ -5,106 +5,20 @@
 // summary as the app stored it, and copy comes from the shipped dictionaries, never typed here.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
-import {
-  TAG,
-  addEntrantsViaApi,
-  apiJson,
-  competitionPath,
-  createStageAndGenerate,
-  expectNoHorizontalScroll,
-  invalidateOrgEntitlements,
-  seedVenueWithCourts,
-  setOrgPlanBySql,
-  withDb,
-} from "./helpers";
-import { dismissConsent, freshOrg } from "./directory-kit";
-import { middayZoneFor, withinToday } from "./midday-zone";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { apiJson, expectNoHorizontalScroll, withDb } from "./helpers";
+import { focusCourt, seedCalled, test } from "./match-day-court-kit";
 
 const read = (rel: string) => JSON.parse(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")) as Record<string, string>;
 const EN = read("../src/dictionaries/en/ui.json");
 const PUB = read("../src/dictionaries/en/public.json");
 
-/** Each test on an organisation of its own (Pro) in the zone where the real clock reads midday, as match-day.spec.ts does: the
- *  board's "today" is the organisation's. */
-const test = base.extend({
-  page: [
-    async ({ page }, provide) => {
-      const { orgId } = await freshOrg(page, "mdcard");
-      await dismissConsent(page);
-      await page.request.post("/api/tour", { data: {} });
-      await setOrgPlanBySql({ orgId }, "pro");
-      await invalidateOrgEntitlements(page.request, orgId);
-      await withDb((sql) => sql`update organizations set timezone = ${middayZoneFor(Date.now())} where id = ${orgId}`);
-      await provide(page);
-    },
-    { scope: "test", timeout: 120_000 },
-  ],
-});
 test.use({ storageState: { cookies: [], origins: [] } });
-
-interface CalledSeed {
-  competitionId: string;
-  divisionId: string;
-  fixtureId: string;
-  court: string;
-  home: string;
-  away: string;
-}
-
-/** One badminton singles match called to a court (through the call route, as the board's Call does). `started` says whether the
- *  division was started first; one sport on purpose: the card's rule per sport is swept in court-card-score.test.ts. */
-async function seedCalled(request: APIRequestContext, label: string, started: boolean): Promise<CalledSeed> {
-  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
-    ends_on: "2030-12-31",
-    name: `Court card ${label} ${TAG}`,
-    visibility: "public",
-  });
-  if (comp.status >= 300 || !comp.data) throw new Error(`competition → ${comp.status} ${JSON.stringify(comp.error)}`);
-  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data.id}/divisions`, "POST", {
-    name: "Open badminton",
-    sport_key: "badminton",
-    variant_key: "bwf",
-  });
-  if (div.status >= 300 || !div.data) throw new Error(`division → ${div.status} ${JSON.stringify(div.error)}`);
-  const divisionId = div.data.id;
-  const nonce = Math.random().toString(36).slice(2, 7);
-  const ents = await addEntrantsViaApi(request, divisionId, [`Ana ${label} ${nonce}`, `Ben ${label} ${nonce}`]);
-  if (ents.status >= 300 || ents.ids.length !== 2) throw new Error(`entrants → ${ents.status}`);
-  const { fixtureIds } = await createStageAndGenerate(request, divisionId);
-  if (started) {
-    const s = await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST");
-    expect(s.status, `division start: ${JSON.stringify(s.error)}`).toBeLessThan(300);
-  }
-  const { courts } = await seedVenueWithCourts(request, [`CC ${label} ${nonce} ${TAG}`]);
-  const court = courts[0]!;
-  const settings = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", {
-    config: { matchMinutes: 30, courts: [court.id] },
-  });
-  expect(settings.status, `schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
-  const fixtureId = fixtureIds[0]!;
-  const now = Date.now();
-  await withDb((sql) => sql`update fixtures set scheduled_at = ${withinToday(now, middayZoneFor(now))(5)} where id = ${fixtureId}`);
-  const call = await apiJson(request, `/api/v1/fixtures/${fixtureId}/call`, "POST", { court_id: court.id });
-  expect(call.status, `call: ${JSON.stringify(call.error)}`).toBeLessThan(300);
-  const status = await apiJson<{ status: string }>(request, `/api/v1/divisions/${divisionId}`);
-  expect(status.data!.status, "premise: the division is in the state the test names").toBe(started ? "active" : "setup");
-  return { competitionId: comp.data.id, divisionId, fixtureId, court: court.name, home: ents.ids[0]!, away: ents.ids[1]! };
-}
 
 async function ledgerTypes(request: APIRequestContext, fixtureId: string): Promise<string[]> {
   const res = await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${fixtureId}/events?since_seq=0`);
   expect(res.status, `ledger read failed: ${JSON.stringify(res.error)}`).toBe(200);
   return (res.data ?? []).map((e) => e.type);
-}
-
-/** The Match Day board with `court` focused (a phone opens it from the list; wider screens may have it focused already). */
-async function focusCourt(page: Page, competitionId: string, court: string) {
-  await page.goto(await competitionPath(page.request, competitionId, "/match-day"), { waitUntil: "load" });
-  await page.getByTestId("md-court-row").filter({ hasText: court }).click();
-  const focus = page.getByTestId("md-focus");
-  await expect(focus).toBeVisible();
-  return focus;
 }
 
 async function expectTapTarget(page: Page, testId: string): Promise<void> {
@@ -114,6 +28,37 @@ async function expectTapTarget(page: Page, testId: string): Promise<void> {
 }
 
 test.describe("Match Day court card", () => {
+  test("a Start from Match Day that is undone stays undone: the refresh after it does not bring the press back for a reload", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const seed = await seedCalled(page.request, "Undo", true);
+    const focus = await focusCourt(page, seed.competitionId, seed.court);
+    // Every time the router asks for the match page: to open it, then to refresh it after the Start.
+    let drawn = 0;
+    page.on("response", (res) => void (/\/f\/\d+$/.test(new URL(res.url()).pathname) && res.url().includes("_rsc=") && drawn++));
+    await focus.getByTestId("md-start-match").click();
+    await expect.poll(() => ledgerTypes(page.request, seed.fixtureId), { timeout: 30_000 }).toEqual(["core.start"]);
+    await expect.poll(() => drawn, { timeout: 30_000, message: "the page was refreshed after the Start" }).toBeGreaterThanOrEqual(2);
+    // The router writes its own address once it has drawn the answer: a reload before that would see nothing of the fault.
+    // Not `finished()`: it can stay open for an answer the router stops reading.
+    await page.waitForTimeout(4_000);
+    await expect(page.getByTestId("score-pad")).toBeVisible({ timeout: 30_000 });
+
+    const [started] = (await apiJson<{ id: string }[]>(page.request, `/api/v1/fixtures/${seed.fixtureId}/events?since_seq=0`)).data!;
+    const undone = await apiJson(page.request, `/api/v1/fixtures/${seed.fixtureId}/events`, "POST", {
+      expected_seq: 1,
+      type: "core.void",
+      payload: { event_id: started!.id },
+    });
+    expect(undone.status, `void: ${JSON.stringify(undone.error)}`).toBeLessThan(300);
+    await page.reload({ waitUntil: "load" });
+    await expect(page.getByRole("button", { name: EN["score.startMatch"]!, exact: true }), "Start waits for a person").toBeEnabled({ timeout: 30_000 });
+    // Long enough for a press on arrival to have gone out.
+    await page.waitForTimeout(2_000);
+    expect(await ledgerTypes(page.request, seed.fixtureId)).toEqual(["core.start", "core.void"]);
+    expect(new URL(page.url()).searchParams.get("start")).toBeNull();
+  });
+
   test("a called court: Start match starts it on the pad (division started, no popup), then the card reads In play with the game's points", async ({
     page,
   }) => {

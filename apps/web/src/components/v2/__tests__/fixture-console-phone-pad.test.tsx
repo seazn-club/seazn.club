@@ -23,7 +23,7 @@ import en from "@/dictionaries/en/ui.json";
 import { PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 
 /** `real`: the width and the address are read from `window`, by the product's own two hooks. */
-const view = vi.hoisted(() => ({ real: false, mode: "phone" as "phone" | "wide" | "unknown", open: false, openPad: vi.fn(), closePad: vi.fn() }));
+const view = vi.hoisted(() => ({ real: false, mode: "phone" as "phone" | "wide" | "unknown", open: false, openPad: vi.fn(), closePad: vi.fn(), refresh: () => {} }));
 vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", async (importOriginal) => {
   const { usePhonePad } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-phone-pad")>();
   return { usePhonePad: () => (view.real ? usePhonePad : () => view.mode)() };
@@ -32,7 +32,7 @@ vi.mock("@/components/v2/scorepad/v3/phone/use-pad-open", async (importOriginal)
   const { usePadOpen } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-pad-open")>();
   return { usePadOpen: () => (view.real ? usePadOpen : () => ({ open: view.open, openPad: view.openPad, closePad: view.closePad }))() };
 });
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => view.refresh(), push: vi.fn() }) }));
 
 const server = vi.hoisted(() => ({
   ledger: [] as { id: string; seq: number; type: string; payload: unknown; recorded_at: string; recorded_by: string | null; device_link_id: null; voids_event_id: string | null }[],
@@ -623,9 +623,19 @@ describe("Match Day's Start match", () => {
   function openWindow(width: number, href = `${PAGE}?start=match`) {
     const entries = [{ href: BEFORE, state: null as unknown }, { href, state: { __NA: true } as unknown }];
     let at = 1;
+    // Next's router keeps the address itself. It follows a call to the history, unless the call carries `__NA`, which it takes for one of
+    // its own; Back and Forward tell it the entry's address; and a refresh writes the one it has (its app-router.js).
+    let routed = href;
+    const own = (state: unknown) => (state as { __NA?: boolean } | null)?.__NA === true;
+    const follow = (state: unknown, url: string) => {
+      if (!own(state)) routed = url;
+      return { href: url, state: { ...(state as object), __NA: true } };
+    };
+    view.refresh = () => void (entries[at] = { ...entries[at]!, href: routed });
     const heard = new Map<string, Set<() => void>>();
     const travel = (by: number) => {
       at += by;
+      routed = entries[at]!.href;
       heard.get("popstate")?.forEach((listener) => listener());
     };
     vi.stubGlobal("window", {
@@ -640,15 +650,15 @@ describe("Match Day's Start match", () => {
         get state() {
           return entries[at]!.state;
         },
-        pushState: (state: unknown, _: string, url: string) => void (entries.splice(++at, Infinity, { href: url, state })),
-        replaceState: (state: unknown, _: string, url?: string) => void (entries[at] = { href: new URL(url ?? entries[at]!.href, PAGE).href, state }),
+        pushState: (state: unknown, _: string, url: string) => void entries.splice(++at, Infinity, follow(state, url)),
+        replaceState: (state: unknown, _: string, url?: string) => void (entries[at] = follow(state, new URL(url ?? entries[at]!.href, PAGE).href)),
         back: () => travel(-1),
       },
       matchMedia: () => ({ matches: width < 768, addEventListener: () => {}, removeEventListener: () => {} }),
       addEventListener: (type: string, listener: () => void) => void heard.set(type, (heard.get(type) ?? new Set()).add(listener)),
       removeEventListener: (type: string, listener: () => void) => void heard.get(type)?.delete(listener),
     });
-    return { urls: () => entries.map((entry) => entry.href), here: () => entries[at]!.href, back: () => travel(-1) };
+    return { urls: () => entries.map((entry) => entry.href), here: () => entries[at]!.href, back: () => travel(-1), forward: () => travel(1) };
   }
   async function arrive(module: typeof cricket | typeof badminton | typeof tabletennis, how: Parameters<typeof renderIsland>[3], over: Partial<ConsoleProps> = {}) {
     const page = open({ startOnOpen: true, ...over }, module, how);
@@ -661,6 +671,7 @@ describe("Match Day's Start match", () => {
     leave.forEach((go) => go());
     leave = [];
     vi.unstubAllGlobals();
+    view.refresh = () => {};
   });
 
   it.each(ARRIVALS)("cricket on a phone, by %s: the pad opens on the toss, and nothing is sent before it is answered", async (_, how) => {
@@ -750,6 +761,49 @@ describe("Match Day's Start match", () => {
       expect(page.section() === undefined || page.phone()!.open === false).toBe(true);
       expect(win.urls()).toEqual([BEFORE, PAGE]);
     }
+  });
+
+  // The parameter is acted on once an arrival, at every width. What a page is asked for is what the server reads in its address.
+  const WIDTHS = [["a phone", 390], ["a desktop", 1280]] as const;
+  const asks = (href: string) => ({ startOnOpen: new URL(href).searchParams.get("start") === "match" });
+
+  it.each(WIDTHS)("on %s: a Start that was undone is not pressed again by a reload, whatever refreshed the page in between", async (_, width) => {
+    const win = openWindow(width);
+    await arrive(badminton, LINK, asks(win.here()));
+    expect(server.asked, "a normal arrival presses once").toEqual(["core.start"]);
+    view.refresh();
+    expect(new URL(win.here()).searchParams.has("start"), "gone for good").toBe(false);
+    server.ledger = [];
+    leave.splice(0).forEach((go) => go());
+    await arrive(badminton, { hydrate: true }, asks(win.here()));
+    expect(server.asked).toEqual(["core.start"]);
+  });
+
+  it.each(WIDTHS)("on %s: a match under way on arrival, then its Start undone: neither a refresh nor a reload presses", async (_, width) => {
+    accept("core.start");
+    const win = openWindow(width);
+    await arrive(badminton, LINK, asks(win.here()));
+    view.refresh();
+    expect(win.here()).toBe(PAGE);
+    server.ledger = [];
+    leave.splice(0).forEach((go) => go());
+    await arrive(badminton, { hydrate: true }, asks(win.here()));
+    expect(server.asked).toEqual([]);
+  });
+
+  it.each(WIDTHS)("on %s: Forward after a refused Start draws the page from the router's memory and sends no new one", async (_, width) => {
+    server.refuse = "core.start";
+    const win = openWindow(width);
+    const page = await arrive(badminton, LINK);
+    expect(server.asked).toEqual(["core.start"]);
+    if (page.start()) page.start()!.exit!.onExit();
+    win.back();
+    expect(win.here()).toBe(BEFORE);
+    leave.splice(0).forEach((go) => go());
+    win.forward();
+    expect(win.here()).toBe(PAGE);
+    await arrive(badminton, LINK);
+    expect(server.asked).toEqual(["core.start"]);
   });
 
   it("from 768 up, and for a sport with no phone board at any width, it is the plain Start on the page", async () => {
