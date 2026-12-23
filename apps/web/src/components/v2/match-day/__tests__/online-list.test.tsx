@@ -455,6 +455,11 @@ describe("the words as data (online-copy.ts)", () => {
     expect(word(done("½-½"))).toEqual({ text: "½-½", sub: null, tone: "done" });
     expect(word(done(null))).toEqual({ text: "Finished", sub: null, tone: "quiet" });
     expect(word(withState({ kind: "result", score: null, noResult: true }))).toEqual({ text: "No result", sub: null, tone: "quiet" });
+    // A drawn knockout match that was decided: the draw's score says nothing of who won.
+    for (const wonBy of ["white", "black"] as const) {
+      const decided = withState({ kind: "result", score: "½–½", noResult: false, wonBy });
+      expect(word(decided)).toEqual({ text: "½–½", sub: `${decided[wonBy].name} wins`, tone: "done" });
+    }
     expect(word(withState({ kind: "cancelled" }, { flagCount: 1 }))).toEqual({ text: "Cancelled", sub: "1 report", tone: "hold" });
   });
 

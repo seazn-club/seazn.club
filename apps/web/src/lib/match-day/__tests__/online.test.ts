@@ -424,6 +424,7 @@ const WORDS: Record<ArbiterBoardState["kind"], { state: ArbiterBoardState; flagC
   result: [
     { state: { kind: "result", score: "1-0", noResult: false }, flagCount: 0, word: { kind: "result", score: "1-0" } },
     { state: { kind: "result", score: "½-½", noResult: false }, flagCount: 0, word: { kind: "result", score: "½-½" } },
+    { state: { kind: "result", score: "½-½", noResult: false, wonBy: "white" }, flagCount: 0, word: { kind: "result", score: "½-½", winner: rowBoard().white.name } },
     // settled without a score: still a result, with no score to print
     { state: { kind: "result", score: null, noResult: false }, flagCount: 0, word: { kind: "result", score: null } },
     // I-3: an abandon decides nobody - "No result", never a score
@@ -450,7 +451,7 @@ describe("boardRowWord - one word for every state a listed board can be in", () 
       }
     }
     // 1 + 1 + 2 + 2 + 3 + 5 + 2, typed: a case dropped from the table drops this
-    expect(checked).toBe(16);
+    expect(checked).toBe(17);
     expect(Object.keys(WORDS).sort()).toEqual(["cancelled", "checking_in", "live", "on_hold", "result", "starting", "tie_break"]);
   });
 
@@ -469,7 +470,7 @@ describe("boardRowWord - one word for every state a listed board can be in", () 
         checked += 1;
       }
     }
-    expect(checked).toBe(16);
+    expect(checked).toBe(17);
   });
 
   it("EVERY hold reason reads 'On hold', the link holds (lichess_unlinked, lichess_reconnect) included: a board's state carries no reason", () => {

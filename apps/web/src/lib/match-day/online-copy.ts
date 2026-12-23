@@ -144,10 +144,10 @@ export function boardWord(dict: Dict, locale: Locale, word: BoardRowWord): { tex
       return { text: t(dict, "matchDay.extra.word"), sub: flags(word.flags), tone: "wait" };
     case "on_hold":
       return { text: t(dict, "matchDay.online.word.onHold"), sub: flags(word.flags), tone: "hold" };
-    case "result":
-      return word.score === null
-        ? { text: t(dict, "matchDay.online.word.finished"), sub: null, tone: "quiet" }
-        : { text: word.score, sub: null, tone: "done" };
+    case "result": {
+      const sub = word.winner === undefined ? null : t(dict, "externalPlay.settle.wins", { name: word.winner });
+      return word.score === null ? { text: t(dict, "matchDay.online.word.finished"), sub, tone: "quiet" } : { text: word.score, sub, tone: "done" };
+    }
     case "no_result":
       return { text: t(dict, "matchDay.online.word.noResult"), sub: null, tone: "quiet" };
     case "cancelled":
