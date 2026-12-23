@@ -89,8 +89,7 @@ describe.skipIf(!HAS_DB)("directorySummary", () => {
       players: 5, clubs: 2, teams: 3, officials: 4, venues: 1,
       attention: { duplicates: 1, courtsWithoutHours: 2, invitesPending: 0 },
     });
-    const { attention: _attention, ...counts } = seen;
-    expect(counts).toEqual(await listTotals(auth));
+    expect(seen).toMatchObject(await listTotals(auth));
   });
 
   it("an invite waits while the Officials list says Invited: not once it is accepted, taken back or has run out", async () => {

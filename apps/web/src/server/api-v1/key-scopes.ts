@@ -621,6 +621,8 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   "DELETE /orgs/:id/persons/distinct-pairs",
   // The squad editor's search as you type. A key has GET /persons.
   "GET /orgs/:id/persons/search",
+  // The numbers in the console's Directory menu. A key has the lists themselves.
+  "GET /orgs/:id/directory/summary",
 ];
 
 // /api/v1/public/** and openapi.json take no auth at all — out of key scope.

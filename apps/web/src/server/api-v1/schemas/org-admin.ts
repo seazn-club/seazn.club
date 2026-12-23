@@ -248,3 +248,24 @@ export const VenueCalendarSaved = z.object({
   newlyStrandedFixtureCount: z.number().int(),
 });
 export type VenueCalendarSaved = z.infer<typeof VenueCalendarSaved>;
+
+const Count = z.number().int().min(0);
+
+/** What the Directory's sections hold, and what in them waits for someone. */
+export const DirectorySummary = z.object({
+  players: Count,
+  clubs: Count,
+  teams: Count,
+  officials: Count,
+  /** Archived venues and courts are not counted here or below. */
+  venues: Count,
+  attention: z.object({
+    /** Pairs of records that may be one person. */
+    duplicates: Count,
+    /** Courts with no weekly hours, which count as open all day. */
+    courtsWithoutHours: Count,
+    /** Officials whose invite is neither accepted, revoked nor expired. */
+    invitesPending: Count,
+  }),
+});
+export type DirectorySummary = z.infer<typeof DirectorySummary>;

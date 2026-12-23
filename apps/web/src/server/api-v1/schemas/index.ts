@@ -27,7 +27,7 @@
 //   officiating.ts           officiating portal and official assignment, schedule undo and versioning (checkpoints, locks, clear)
 //   ai-planning.ts           scheduling constraints v2 and AI: ScheduleShift, plan/repair, officials plan, joint multi-division (#350), parse preview (W5), OverrideStandings
 //   seeding-discipline.ts    seed proposals (D4a), ladder challenge, discipline and suspensions, official marks, match reports
-//   org-admin.ts             org news posts, duplicate review and merge (#404), venues and courts (D5)
+//   org-admin.ts             org news posts, duplicate review and merge (#404), venues and courts (D5), the Directory's summary
 //   public.ts                public fixture summary (GET /public/fixtures/{id}), PublicOrgLive, and a fixture's Seazn video (PublicFixtureVideo), the competition realtime door's answer (CompetitionRealtimeToken)
 //   quick-match.ts           quick match: the guest's one create (CreateQuickMatch)
 //   online-package.ts        Online Chess package: the size ladder, the quote (read by the receipt) and the payment (pay, upgrade, add cameras, move down)
@@ -208,7 +208,7 @@ export {
 } from "./seeding-discipline.ts";
 export {
   PostKind, PostStatus, CreatePost, PatchPost, OrgPost, MergeResult, DuplicateEvidence, DuplicateCandidates, MergeLog,
-  CourtHoursRangeS, CourtExceptionS, Court, CourtWithCalendar, Venue, VenueWithCourts, CreateVenue, PatchVenue,
+  DirectorySummary, CourtHoursRangeS, CourtExceptionS, Court, CourtWithCalendar, Venue, VenueWithCourts, CreateVenue, PatchVenue,
   CreateCourt, PatchCourt, PutCourtCalendar, CourtCalendar,
   PutVenueHours, PutVenueDates, ClearVenueDates, VenueCalendarSaved,
 } from "./org-admin.ts";
