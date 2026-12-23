@@ -81,8 +81,10 @@ const onPhonePad = (page: Page, sportKey: string): boolean => isPhoneWidth(page)
 const promptScope = (page: Page, sportKey: string): string => (onPhonePad(page, sportKey) ? '[data-role="phone-sheet"]' : '[data-role="v3-ending"]');
 /** Nothing can be scored under the prompt: every tap would be refused by the write path. */
 async function expectNothingToScore(page: Page, sportKey: string): Promise<void> {
-  if (onPhonePad(page, sportKey)) for (const side of ["home", "away"] as const) await expect(phoneHalf(page, side)).toBeDisabled();
-  else await expect(page.locator('[data-role="pad-v3"] [data-role="v3-tiles"]')).toHaveCount(0);
+  if (onPhonePad(page, sportKey)) {
+    for (const side of ["home", "away"] as const) await expect(phoneHalf(page, side)).toBeDisabled();
+    for (const key of ["sanction-home", "sanction-away", "setScore"]) await expect(phoneKey(page, key)).toBeDisabled();
+  } else await expect(page.locator('[data-role="pad-v3"] [data-role="v3-tiles"]')).toHaveCount(0);
 }
 
 for (const sport of ENDING_SPORTS) {

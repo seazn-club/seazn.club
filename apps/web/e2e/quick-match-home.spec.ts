@@ -398,8 +398,7 @@ test("Edit result (review I1): a French home at 320 with a settled row: its ⋯ 
     last = Date.now();
   }
   const pad = phonePad(page);
-  const winner = (await homeHalf.locator('[data-role="phone-half-names"]').textContent())!;
-  await expect(pad.locator('[data-role="phone-result"]'), "the pad says who won, in French").toHaveText(fr(FR_UI, "schedule.outcome.won", { name: winner }), {
+  await expect(pad.locator('[data-role="phone-result"]'), "the pad says who won, in French").toHaveText(fr(FR_UI, "schedule.outcome.won", { name: LONG }), {
     timeout: HOLD_MS + 20_000,
   });
   await expect(pad.locator('[data-role="v3-queue-status"]'), "and that it is saved").toContainText(fr(FR_UI, "scorepad.queue.synced"), { timeout: HOLD_MS + 20_000 });

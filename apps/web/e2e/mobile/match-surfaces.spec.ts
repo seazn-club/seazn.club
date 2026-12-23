@@ -715,7 +715,15 @@ test("rules-changed banner (W2c T15, X-SR-7): an open remote pad after a correct
     const o = await overflowingIn(page, '[data-testid="pad-rules-changed"]', "*", "the rules-changed banner is missing");
     expect(o.clipped, "nothing clipped inside the banner").toEqual([]);
     await expectNoHorizontalScroll(page);
-    if (onPhone) await expect(home, "the pad folds the new format, and takes points again").toBeInViewport({ ratio: 1 });
+    if (onPhone) {
+      // The refused tap is gone, and the pad takes the next one under the new format.
+      await expect(home).toBeInViewport({ ratio: 1 });
+      await expect(home.locator('[data-role="phone-points"]')).toHaveText("0");
+      await home.click();
+      const rallies = async () => (await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`)).data!.filter(({ type }) => type === "badminton.rally").length;
+      await expect.poll(rallies, { message: "the pad folds the new format, and takes points again", timeout: 45_000 }).toBe(1);
+      await expect(home.locator('[data-role="phone-points"]')).toHaveText("1");
+    }
     // Only for a per-screen visual verdict: a crop from the scorebug to the top of the board into W2A_SHOTS_DIR (the switch
     // bracket-finish.spec.ts uses). Unset in CI, where it does nothing.
     const dir = process.env.W2A_SHOTS_DIR;

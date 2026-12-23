@@ -515,17 +515,12 @@ test.describe("on a phone", () => {
     /** What a tap there gives once no sheet is open. */
     const under = ([x, y]: readonly [number, number]) => page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest("[data-half]")?.getAttribute("data-half") ?? null, [x, y]);
     const cards = async () => (await ledger(request, match.fixtureId)).filter(({ type }) => type === "badminton.sanction").length;
-    let proven = 0;
     const doubleTap = async (spot: readonly [number, number], what: string) => {
       await page.touchscreen.tap(...spot);
       await page.touchscreen.tap(...spot);
       await expect(phoneSheet(page), what).toHaveCount(0);
       await phoneGuardGone(page);
       expect(await under(spot), `premise: a half lies where ${what} was tapped`).not.toBeNull();
-      // Long enough for a point nobody meant to have been sent.
-      await page.waitForTimeout(1_500);
-      expect(await winners(), what).toEqual(five);
-      proven++;
     };
 
     // Beside the sheet, which closes it.
@@ -533,22 +528,19 @@ test.describe("on a phone", () => {
     await phoneGuardGone(page);
     const sheet = (await phoneSheet(page).boundingBox())!;
     const bar = (await phonePad(page).locator('[data-role="phone-sheet-outside"]').boundingBox())!;
-    const beside = sheet.y - bar.y > 60 ? ([upper[0], (bar.y + 40 + sheet.y) / 2] as const) : null;
-    if (beside !== null) await doubleTap(beside, "beside the sheet");
-    else await dismissPhoneSheet(page);
-    expect(await cards(), "closing a sheet records nothing").toBe(0);
+    expect(sheet.y - bar.y, "premise: there is room to tap beside the sheet").toBeGreaterThan(60);
+    await doubleTap([upper[0], (bar.y + 40 + sheet.y) / 2], "beside the sheet");
 
     // The answer that closes it: one warning, and no point.
     await phoneKey(page, SANCTION.home).tap();
     await phoneGuardGone(page);
     await doubleTap(await middle(phoneOption(page, "warning")), "the answer");
-    expect(await cards(), "one warning").toBe(1);
-    console.log(`[phone-pad ${projectTag()}] ${proven} double taps on a closing sheet, no point`);
-    expect(proven).toBeGreaterThan(0);
 
-    // The halves are only shut for that moment.
+    // The halves are only shut for that moment. The pad sends in order, so once this point is in, all that came before it is too: a
+    // point nobody meant, or a second warning.
     await page.touchscreen.tap(...lower);
-    await expect.poll(winners, { timeout: LANDS_MS }).toEqual([...five, "away"]);
+    await expect.poll(winners, { message: "neither double tap gave a point", timeout: LANDS_MS }).toEqual([...five, "away"]);
+    expect(await cards(), "one warning").toBe(1);
   });
 
   test("a pair with names of 43 characters: whole where one is picked, and nothing runs off the screen anywhere", async ({ browser, request }) => {
