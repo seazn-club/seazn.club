@@ -1009,7 +1009,7 @@ describe("queueStatusShort, the phone bar's words for the same state", () => {
   /** How each language says "saved", in every word its long texts and its short one use for it. */
   const LANGUAGES: readonly [name: string, dict: Dict, saved: RegExp][] = [["en", en, /saved/i], ["es", es, /guarda/i], ["fr", fr, /enregistr/i], ["nl", nl, /opgeslagen/i]];
 
-  it.each(LANGUAGES)("%s: says saved when everything is, and never in any other state; what waits is counted, offline too", (_name, dict, saved) => {
+  it.each(LANGUAGES)("%s: says saved when everything is, and never in any other state; what waits is counted, offline too; no two states read the same", (_name, dict, saved) => {
     const m: MsgFn = (key, vars) => tRuntime(dict, key, vars);
     expect(queueStatusShort(CALM, m)).toMatch(saved);
     for (const [name, state] of UNSENT) {
@@ -1020,6 +1020,8 @@ describe("queueStatusShort, the phone bar's words for the same state", () => {
     const counted = UNSENT.filter(([name]) => name.includes("twelve")).map(([, state]) => queueStatusShort(state, m));
     expect(counted).toEqual([expect.stringContaining("12"), expect.stringContaining("12")]);
     expect(counted[1], "and that there is no connection").toContain(queueStatusShort(UNSENT[2][1], m));
+    const words = [CALM, ...UNSENT.map(([, state]) => state)].map((state) => queueStatusShort(state, m));
+    expect(words.filter((word, i) => words.indexOf(word) !== i)).toEqual([]);
   });
 });
 

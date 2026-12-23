@@ -5253,7 +5253,7 @@
   "pad.phone.sync.resyncing": "Bijwerken",
   "pad.phone.sync.slow": "Probeert opnieuw",
   "pad.phone.sync.synced": "Opgeslagen",
-  "pad.phone.sync.throttled": "Bijwerken",
+  "pad.phone.sync.throttled": "Inhalen",
   "pad.phone.toss.bat": "Batten",
   "pad.phone.toss.bowl": "Bowlen",
   "pad.ribbon.fallback": "{event} vastgelegd",
