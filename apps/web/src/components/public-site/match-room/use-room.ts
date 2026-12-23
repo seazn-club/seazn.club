@@ -13,10 +13,10 @@
 //     the time to press is over.
 // The token in `?t=` rides every call; with none, the session cookie does.
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { claimSeat, fetchRoom, requestCamera, sendAct, sendClockZero, sendReady, type ApiResult, type CameraAnswer, type RoomActBody, type RoomClaimAnswer } from "./room-api";
-import { betweenGames, cameraRetryDue, initialRoomState, parseRoomBroadcast, plyOf, pressDue, roomReducer } from "./room-state";
+import { claimSeat, fetchRoom, requestCamera, sendAct, sendClockZero, sendReady, type ApiResult, type CameraAnswer, type Fetcher, type RoomActBody, type RoomClaimAnswer } from "./room-api";
+import { betweenGames, cameraRetryDue, initialRoomState, parseRoomBroadcast, plyOf, pressDue, readyTimeOver, roomReducer } from "./room-state";
 import { recallPress, rememberPress } from "./press-memory";
-import { LINE_POLL_MIN_MS, LINE_POLL_MS, PRESS_CHECK_MS, type RoomSnapshot } from "./room-snapshot";
+import { LINE_POLL_MIN_MS, LINE_POLL_MS, type RoomSnapshot } from "./room-snapshot";
 import { lineOf } from "./line-view";
 import { useSeatWait } from "./seat-wait";
 
@@ -51,6 +51,13 @@ export const READY_REPEAT_MS = 15_000;
 /** A press that brought no answer (the network, a 5xx) goes out again by itself after this long: the player has pressed, and the
  *  time limit does not wait for their connection. So does the seat call that brings the camera's token (room-shell). */
 export const READY_RETRY_MS = 5_000;
+/** Between two games a seat call with no answer is given up after this long and made again at once: the page cannot tell a slow check from
+ *  a request that never arrived, and a press that never arrived loses the match. Giving up loses nothing: the server stores a press's
+ *  arrival before it checks, and finishes the check without the page. Six a minute, against the seat door's twenty. */
+export const SEAT_CALL_MAX_MS = 10_000;
+/** A tap takes the place of a press that has been out for longer than this. Until then the press may well be on its way, and the tap adds
+ *  nothing. */
+export const PRESS_REPLACE_MS = 3_000;
 /** Past the limit the page says "time is up" at once and then this often, until the match moves: the server can still be checking
  *  a press that came in time, for up to a minute. */
 export const TIME_UP_REPEAT_MS = 10_000;
@@ -114,6 +121,13 @@ export function reReadDelayMs(streak: number): number {
 export function pollIntervalMs(a: { gameLive: boolean; subscribed: boolean; settled?: boolean }): number {
   if (a.settled) return SETTLED_POLL_MS;
   return a.gameLive && !a.subscribed ? LIVE_POLL_MS : IDLE_POLL_MS;
+}
+
+/** A seat call that is out. `dropped`: the room gave it up, for a newer tap or because its game is past. */
+type SeatCall = { gameNo: number; press: boolean; since: number; dropped: boolean; giveUp: AbortController };
+function drop(call: SeatCall): void {
+  call.dropped = true;
+  call.giveUp.abort();
 }
 
 export function useRoom(initial: RoomSnapshot, token: string | null, grantRefused = false) {
@@ -242,49 +256,81 @@ export function useRoom(initial: RoomSnapshot, token: string | null, grantRefuse
   const { start: startSeatWait, blocked: seatWaitBlocked } = seatWait;
   const serverMs = useCallback(() => Date.now() + stateRef.current.skewMs, []);
   /** The seat calls that are out, and the numbers of the last one sent and the newest one answered. */
-  const seatCalls = useRef({ open: 0, sent: 0, answered: 0 });
-  const pressOut = useRef(false);
-  const askSeat = useCallback(async (press: number | null): Promise<RoomClaimAnswer | null> => {
+  const seatCalls = useRef({ open: new Set<SeatCall>(), sent: 0, answered: 0 });
+  const pageGone = useRef(false);
+  useEffect(() => {
+    pageGone.current = false;
+    return () => {
+      pageGone.current = true;
+    };
+  }, []);
+  /** One seat call, as the press for game `asked` or (null) as a plain one, made again for as long as it only hangs. */
+  const askSeat = useCallback(async (asked: number | null): Promise<RoomClaimAnswer | null> => {
     const seats = seatCalls.current;
-    const no = (seats.sent += 1);
-    seats.open += 1;
-    const isPress = press !== null;
-    if (isPress) pressOut.current = true;
-    dispatch({ type: "seat_sent", press: isPress });
-    // The participant whose token this browser holds, if any (D21-fix-3, F1): the room keeps it across a
-    // `camera_starting` or `queued` answer (roomReducer), so the server need not hand it over again.
-    const held = stateRef.current.seat?.participant?.participantId ?? null;
-    const r =
-      press === null
-        ? await claimSeat(fixtureId, token, held)
-        : await sendReady(fixtureId, token, { game_no: press, kind: "ready", heldParticipantId: held ?? undefined });
-    seats.open -= 1;
-    if (isPress) pressOut.current = false;
-    const which = { press: isPress, more: seats.open > 0 };
-    if (!r.ok) {
+    for (let press = asked; ; press = pressDue(stateRef.current)) {
+      const { snap, seat } = stateRef.current;
+      const no = (seats.sent += 1);
+      const call: SeatCall = { gameNo: snap.gameNo, press: press !== null, since: performance.now(), dropped: false, giveUp: new AbortController() };
+      seats.open.add(call);
+      dispatch({ type: "seat_sent", press: call.press });
+      const cut: Fetcher = (url, init) => fetch(url, { ...init, signal: call.giveUp.signal });
+      // A plain timer: the check-in of the main game is left to the browser, as ever.
+      const timer = betweenGames(snap) ? setTimeout(() => call.giveUp.abort(), SEAT_CALL_MAX_MS) : undefined;
+      // The participant whose token this browser holds, if any (D21-fix-3, F1): the room keeps it across a
+      // `camera_starting` or `queued` answer (roomReducer), so the server need not hand it over again.
+      const held = seat?.participant?.participantId ?? null;
+      const r =
+        press === null
+          ? await claimSeat(fixtureId, token, held, cut)
+          : await sendReady(fixtureId, token, { game_no: press, kind: "ready", heldParticipantId: held ?? undefined }, cut);
+      clearTimeout(timer);
+      seats.open.delete(call);
+      if (pageGone.current) return null;
+      const more = seats.open.size > 0;
+      if (r.ok) {
+        const late = call.dropped || no < seats.answered;
+        if (!late) seats.answered = no;
+        dispatch({ type: "seat_answered", answer: r.data, receivedAt: Date.now(), press: call.press, more, late });
+        return r.data;
+      }
+      if (call.dropped) {
+        dispatch({ type: "seat_dropped", more });
+        return null;
+      }
       if (r.status === 429 && lineOf(stateRef.current.seat) === null) startSeatWait(r.retryAfter);
-      dispatch({ type: "seat_failed", status: r.status, code: r.code, ...which });
-      return null;
+      dispatch({ type: "seat_failed", status: r.status, code: r.code, press: call.press, more });
+      // Given up by the timer: again at once, unless another call is out (that one carries on), or nothing is left to ask for. While the
+      // game is being made the repeat every 15 seconds does it.
+      const now = stateRef.current;
+      const again = call.giveUp.signal.aborted && !more && now.polling && now.snap.extra?.state === "waiting";
+      if (!again || readyTimeOver(now.snap, serverMs()) || (call.press && pressDue(now) === null)) return null;
     }
-    const late = no < seats.answered;
-    if (!late) seats.answered = no;
-    dispatch({ type: "seat_answered", answer: r.data, receivedAt: Date.now(), ...which, late });
-    return r.data;
-  }, [fixtureId, token, startSeatWait]);
+  }, [fixtureId, token, startSeatWait, serverMs]);
+  // A call for the game before is not this game's: it is given up, and the next game's tap does not wait for it.
+  const currentGame = state.snap.gameNo;
+  useEffect(() => {
+    for (const call of seatCalls.current.open) if (call.gameNo !== currentGame) drop(call);
+  }, [currentGame]);
   const claim = useCallback(async (): Promise<RoomClaimAnswer | null> => {
-    if (stateRef.current.pending !== null || seatCalls.current.open > 0) return null;
-    if (seatWaitBlocked()) return null;
+    if (stateRef.current.pending !== null || seatCalls.current.open.size > 0) return null;
+    if (seatWaitBlocked() || readyTimeOver(stateRef.current.snap, serverMs())) return null;
     // While a press is due, every seat call the room makes IS the press (room-state `pressDue`): the server takes the seat the
     // same way and then stamps the player ready, so the camera's retries carry it and nobody has to press twice.
-    return askSeat(pressDue(stateRef.current, serverMs()));
+    return askSeat(pressDue(stateRef.current));
   }, [askSeat, seatWaitBlocked, serverMs]);
 
   // ── "I'm ready" for the next extra game ──────────────────────────────────
   const ready = useCallback(() => {
-    const { extra, gameNo, you } = stateRef.current.snap;
-    // This very press is out already: a second tap adds nothing.
-    if (extra?.state !== "waiting" || extra.youReady || pressOut.current) return;
+    const { snap } = stateRef.current;
+    const { extra, gameNo, you } = snap;
     const at = serverMs();
+    if (extra?.state !== "waiting" || extra.youReady || readyTimeOver(snap, at)) return;
+    // This very press is out already: a second tap adds nothing, unless the first has been out for so long that it may never arrive.
+    const out = [...seatCalls.current.open].find((call) => call.press && !call.dropped);
+    if (out !== undefined) {
+      if (performance.now() - out.since <= PRESS_REPLACE_MS) return;
+      drop(out);
+    }
     // A tap past the limit (the card's last frame before it) is still sent, since the server's clock decides; but it is not the
     // press that came in time, which the page goes on repeating.
     if (at < Date.parse(extra.readyBy)) {
@@ -298,12 +344,11 @@ export function useRoom(initial: RoomSnapshot, token: string | null, grantRefuse
   useEffect(() => {
     if (recalled.current) return;
     recalled.current = true;
-    const { extra, gameNo, you } = stateRef.current.snap;
-    if (extra?.state !== "waiting" || extra.youReady) return;
-    const readyBy = Date.parse(extra.readyBy);
+    const { snap } = stateRef.current;
+    const { extra, gameNo, you } = snap;
+    if (extra?.state !== "waiting" || extra.youReady || readyTimeOver(snap, serverMs())) return;
     const was = recallPress(fixtureId);
-    if (was === null || was.gameNo !== gameNo || was.you !== you.colour || was.at >= readyBy) return;
-    if (serverMs() >= readyBy + PRESS_CHECK_MS) return;
+    if (was === null || was.gameNo !== gameNo || was.you !== you.colour || was.at >= Date.parse(extra.readyBy)) return;
     dispatch({ type: "ready_pressed" });
     void askSeat(gameNo);
   }, [askSeat, fixtureId, serverMs]);
@@ -312,16 +357,14 @@ export function useRoom(initial: RoomSnapshot, token: string | null, grantRefuse
   // loop asks.
   const seatWaitS = seatWait.remainingS;
   const waitingOut = seatWaitS !== null;
-  const lost = state.press?.state;
+  const lost = pressDue(state) === null ? null : state.press?.state;
   const resendIn = lost === "limited" && lineOf(state.seat) === null ? 0 : lost === "limited" || lost === "failed" ? READY_RETRY_MS : null;
   useEffect(() => {
     if (resendIn === null || !state.polling || state.pending !== null) return;
-    const id = setTimeout(() => {
-      if (pressDue(stateRef.current, serverMs()) !== null) void claim();
-    }, resendIn);
+    const id = setTimeout(() => void claim(), resendIn);
     return () => clearTimeout(id);
     // `waitingOut`: the wait's end runs this again. While it lasts, `claim` itself sends nothing.
-  }, [resendIn, waitingOut, state.polling, state.pending, claim, serverMs]);
+  }, [resendIn, waitingOut, state.polling, state.pending, claim]);
   const between = betweenGames(state.snap) ? state.snap.extra : null;
   const creating = between?.state === "creating";
   useEffect(() => {

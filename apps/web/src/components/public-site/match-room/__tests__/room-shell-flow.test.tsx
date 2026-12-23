@@ -27,7 +27,7 @@ import { initialRoomState } from "../room-state";
 import { RECOVER_BACKOFF_MS, RECOVER_MAX_ATTEMPTS, STAMP_RETRY_MS } from "../camera-session";
 import { CAMERA_EVIDENCE_MAX_POLLS, CAMERA_REPORT_HEARTBEAT_MS, PRESS_CHECK_MS, SEAT_RETRIES, cameraEvidenceDelayMs, type RoomSnapshot } from "../room-snapshot";
 import type { OwnCamera } from "../camera-loader";
-import { IDLE_POLL_MS, LIVE_POLL_MS, READY_REPEAT_MS, READY_RETRY_MS, SETTLED_POLL_MS, TIME_UP_REPEAT_MS } from "../use-room";
+import { IDLE_POLL_MS, LIVE_POLL_MS, PRESS_REPLACE_MS, READY_REPEAT_MS, READY_RETRY_MS, SEAT_CALL_MAX_MS, SETTLED_POLL_MS, TIME_UP_REPEAT_MS } from "../use-room";
 
 const T0 = Date.parse("2026-10-12T10:00:00.000Z");
 let tick = 0;
@@ -83,6 +83,11 @@ let seatAnswers: (() => unknown)[] = [];
 let getAnswer: () => RoomSnapshot | Response = () => snap();
 /** Knockout extra games: what `room/ready` answers, a press or "time is up". */
 let readyAnswer: (body: { game_no: number; kind: string }) => unknown = () => new Response("{}", { status: 500 });
+/** The presses that are out: neither answered nor given up by the page. `most`: the most there ever were at one time. */
+let livePresses: { settled: boolean; signal: AbortSignal | null | undefined }[] = [];
+let mostLivePresses = 0;
+/** A request that never gets an answer. */
+const hangs = () => new Promise<never>(() => {});
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -91,35 +96,47 @@ beforeEach(() => {
   getAnswer = () => snap();
   join.fn.mockReset();
   join.where = [];
+  livePresses = [];
+  mostLivePresses = 0;
   vi.stubGlobal(
     "MediaStream",
     class {
       constructor(public tracks: MediaStreamTrack[]) {}
     },
   );
+  const serve = async (url: string, init: RequestInit) => {
+    calls.push({ method: String(init.method), url, at: Date.now(), body: init.body === undefined ? null : String(init.body) });
+    // D16: the camera's report for the opponent's pill (room camera-report) - taken, as the server would.
+    if (init.method === "POST" && url.includes("/external-play/room/camera-report?")) return ok({ outcome: "written" });
+    if (init.method === "POST" && url.startsWith("/api/v1/fixtures/f1/external-play/room?")) {
+      // A thunk may answer with a whole Response (a refusal by status, R3-1). A seat call nobody scripted is never
+      // answered (it is still counted): a runaway re-claim stops at its first extra call instead of spinning.
+      const thunk = seatAnswers.shift();
+      if (thunk === undefined) return new Promise<Response>(() => {});
+      const answer = await thunk();
+      return answer instanceof Response ? answer : ok(answer);
+    }
+    if (init.method === "POST" && url.startsWith("/api/v1/fixtures/f1/external-play/room/ready?")) {
+      const answer = await readyAnswer(JSON.parse(String(init.body)));
+      return answer instanceof Response ? answer : ok(answer);
+    }
+    if (init.method === "GET") {
+      const a = getAnswer();
+      return a instanceof Response ? a : ok(a);
+    }
+    return new Response("{}", { status: 500 });
+  };
+  // As a browser does it: a request the page gives up is refused with an AbortError, whatever the server does.
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init: RequestInit) => {
-      calls.push({ method: String(init.method), url, at: Date.now(), body: init.body === undefined ? null : String(init.body) });
-      // D16: the camera's report for the opponent's pill (room camera-report) - taken, as the server would.
-      if (init.method === "POST" && url.includes("/external-play/room/camera-report?")) return ok({ outcome: "written" });
-      if (init.method === "POST" && url.startsWith("/api/v1/fixtures/f1/external-play/room?")) {
-        // A thunk may answer with a whole Response (a refusal by status, R3-1). A seat call nobody scripted is never
-        // answered (it is still counted): a runaway re-claim stops at its first extra call instead of spinning.
-        const thunk = seatAnswers.shift();
-        if (thunk === undefined) return new Promise<Response>(() => {});
-        const answer = await thunk();
-        return answer instanceof Response ? answer : ok(answer);
+    vi.fn((url: string, init: RequestInit) => {
+      const press = { settled: false, signal: init.signal };
+      if (url.includes("/room/ready?") && String(init.body).includes(`"kind":"ready"`)) {
+        livePresses.push(press);
+        mostLivePresses = Math.max(mostLivePresses, livePresses.filter((l) => !l.settled && l.signal?.aborted !== true).length);
       }
-      if (init.method === "POST" && url.startsWith("/api/v1/fixtures/f1/external-play/room/ready?")) {
-        const answer = await readyAnswer(JSON.parse(String(init.body)));
-        return answer instanceof Response ? answer : ok(answer);
-      }
-      if (init.method === "GET") {
-        const a = getAnswer();
-        return a instanceof Response ? a : ok(a);
-      }
-      return new Response("{}", { status: 500 });
+      const given = new Promise<never>((_, refuse) => init.signal?.addEventListener("abort", () => refuse(new DOMException("aborted", "AbortError"))));
+      return Promise.race([serve(url, init), given]).finally(() => void (press.settled = true));
     }),
   );
 });
@@ -1713,6 +1730,176 @@ describe("a drawn knockout game goes on with an extra game in the same room", ()
     island.unmount();
   });
 
+  it("a press that hangs without arriving: a tap after more than 3 seconds takes its place, an earlier one adds nothing", async () => {
+    const off = { cameraPolicy: "off" as const };
+    vi.setSystemTime(READY_BY - 120_000);
+    getAnswer = () => between({}, off);
+    readyAnswer = hangs;
+    const island = renderIsland(RoomShell, { initial: between({}, off), token: "tok", selfPath: "/x" });
+    await settle(0);
+    screenProps(island).onReady();
+    await settle(PRESS_REPLACE_MS);
+    screenProps(island).onReady();
+    await settle(1_000);
+    expect(pressedAt(), "3 seconds or less: it may well be on its way").toEqual([-120_000]);
+    readyAnswer = () => after(500, () => ({ snapshot: (getAnswer = () => between({ youReady: true }, off))(), seat: { seated: true, participant: null }, create: null }));
+    screenProps(island).onReady();
+    await settle(0);
+    expect(pressedAt(), "it leaves at the tap").toEqual([-120_000, -116_000]);
+    expect([screenProps(island).busy, (await cardNow(island)).html.includes("room-extra-refusal")], "the one given up is not a failed press").toEqual([true, false]);
+    await settle(500);
+    expect([screenProps(island).busy, (await cardNow(island)).html.includes("externalPlay.extra.waiting")]).toEqual([false, true]);
+    await settle(60_000);
+    expect([presses().length, seatPosts(), mostLivePresses]).toEqual([2, 0, 1]);
+    expect(PRESS_REPLACE_MS).toBe(3_000);
+    island.unmount();
+  });
+
+  it("a press that hangs with nobody tapping again: given up after 10 seconds and repeated at once, one at a time, until the server can take it no more", async () => {
+    const off = { cameraPolicy: "off" as const };
+    vi.setSystemTime(READY_BY - 25_000);
+    getAnswer = () => between({}, off);
+    readyAnswer = (b) => (b.kind === "time_up" ? { snapshot: getAnswer(), seat: null, create: null } : hangs());
+    const island = renderIsland(RoomShell, { initial: between({}, off), token: "tok", selfPath: "/x" });
+    await settle(0);
+    screenProps(island).onReady();
+    await settle(SEAT_CALL_MAX_MS - 1);
+    expect(presses().length).toBe(1);
+    await settle(1);
+    expect(pressedAt()).toEqual([-25_000, -15_000]);
+    expect((await cardNow(island)).html, "and the player is told nothing: the page is on it").not.toContain("room-extra-refusal");
+    await settle(3 * 60_000);
+    const all = [-25, -15, -5, 5, 15, 25, 35, 45, 55].map((s) => s * 1_000);
+    expect([pressedAt(), seatPosts(), mostLivePresses]).toEqual([all, 0, 1]);
+    // The server's last minute is over: another tap has nothing to reach.
+    screenProps(island).onReady();
+    await settle(30_000);
+    expect(presses().length).toBe(all.length);
+    expect(SEAT_CALL_MAX_MS).toBe(10_000);
+    island.unmount();
+  });
+
+  it("a press that hangs stops with the page", async () => {
+    const off = { cameraPolicy: "off" as const };
+    getAnswer = () => between({}, off);
+    readyAnswer = hangs;
+    const island = renderIsland(RoomShell, { initial: between({}, off), token: "tok", selfPath: "/x" });
+    await settle(0);
+    screenProps(island).onReady();
+    await settle(1_000);
+    island.unmount();
+    await settle(60_000);
+    expect(presses().length).toBe(1);
+  });
+
+  it("a press that hangs while the match moves on to its next game is that game's no more: it is not repeated, and the next game's own tap leaves at once", async () => {
+    const off = { cameraPolicy: "off" as const };
+    getAnswer = () => between({}, off);
+    readyAnswer = hangs;
+    const island = renderIsland(RoomShell, { initial: between({}, off), token: "tok", selfPath: "/x" });
+    await settle(0);
+    screenProps(island).onReady();
+    await settle(1_000);
+    const next = () => between({ gameNo: 3 }, { ...off, gameNo: 3 });
+    getAnswer = next;
+    await settle(LIVE_POLL_MS);
+    expect([screenProps(island).busy, presses().length], "premise: game 3 waits, and nothing is out").toEqual([false, 1]);
+    readyAnswer = () => ({ snapshot: (getAnswer = () => between({ gameNo: 3, youReady: true }, { ...off, gameNo: 3 }))(), seat: { seated: true, participant: null }, create: null });
+    screenProps(island).onReady();
+    await settle(60_000);
+    expect([presses().map((b) => b.game_no), seatPosts(), mostLivePresses]).toEqual([[2, 3], 0, 1]);
+    island.unmount();
+  });
+
+  it("the press arrived and only its answer hangs: once a read says the player is ready, nothing is asked again", async () => {
+    const off = { cameraPolicy: "off" as const };
+    getAnswer = () => between({}, off);
+    readyAnswer = hangs;
+    const island = renderIsland(RoomShell, { initial: between({}, off), token: "tok", selfPath: "/x" });
+    await settle(0);
+    screenProps(island).onReady();
+    getAnswer = () => between({ youReady: true }, off);
+    await settle(60_000);
+    expect([presses().length, seatPosts(), screenProps(island).busy]).toEqual([1, 0, false]);
+    island.unmount();
+  });
+
+  it("the camera's seat call hangs: given up after 10 seconds and repeated at once, as the press if the player tapped meanwhile and that one was lost", async () => {
+    vi.setSystemTime(READY_BY - 60_000);
+    getAnswer = () => between();
+    seatAnswers = [hangs, hangs];
+    join.fn.mockImplementation(async () => liveCamera());
+    const answers: (() => unknown)[] = [() => new Response("{}", { status: 503 }), () => ({ snapshot: (getAnswer = () => between({ youReady: true }))(), seat: seated, create: null })];
+    readyAnswer = () => answers.shift()!();
+    const island = renderIsland(RoomShell, { initial: between(), token: "tok", selfPath: "/x" });
+    await settle(SEAT_CALL_MAX_MS);
+    expect([seatPosts(), presses().length]).toEqual([2, 0]);
+    await settle(5_000);
+    screenProps(island).onReady();
+    await settle(SEAT_CALL_MAX_MS - 5_000);
+    expect(pressedAt()).toEqual([-45_000, -40_000]);
+    expect([seatPosts(), screenProps(island).camera.status, mostLivePresses]).toEqual([2, "live", 1]);
+    island.unmount();
+  });
+
+  it("the camera's seat call and the press both hang: the seat call given up first does not send a second press beside the one that is out", async () => {
+    vi.setSystemTime(READY_BY - 60_000);
+    getAnswer = () => between();
+    seatAnswers = [hangs];
+    readyAnswer = hangs;
+    const island = renderIsland(RoomShell, { initial: between(), token: "tok", selfPath: "/x" });
+    await settle(5_000);
+    screenProps(island).onReady();
+    await settle(SEAT_CALL_MAX_MS - 1);
+    expect([pressedAt(), seatPosts(), mostLivePresses], "the seat call's own ten seconds are over, the press's are not").toEqual([[-55_000], 1, 1]);
+    await settle(1);
+    expect([pressedAt(), seatPosts(), mostLivePresses]).toEqual([[-55_000, -45_000], 1, 1]);
+    island.unmount();
+  });
+
+  it("the camera's seat call hangs while the press is taken and the game comes: it is not repeated into the game", async () => {
+    vi.setSystemTime(READY_BY - 60_000);
+    getAnswer = () => between();
+    seatAnswers = [hangs];
+    join.fn.mockImplementation(async () => liveCamera());
+    readyAnswer = () => ({ snapshot: (getAnswer = () => between({ youReady: true, opponentReady: true, state: "creating" }))(), seat: seated, create: null });
+    const island = renderIsland(RoomShell, { initial: between(), token: "tok", selfPath: "/x" });
+    await settle(2_000);
+    screenProps(island).onReady();
+    await settle(1_000);
+    getAnswer = playing2;
+    await settle(4_000);
+    expect(screenProps(island).screen.kind, "premise: game 2 is on, inside the seat call's ten seconds").toBe("live");
+    await settle(60_000);
+    expect([seatPosts(), presses().length]).toEqual([1, 1]);
+    island.unmount();
+  });
+
+  it("the player's link stops working while a press hangs: the press is not repeated", async () => {
+    const off = { cameraPolicy: "off" as const };
+    getAnswer = () => between({}, off);
+    readyAnswer = hangs;
+    const island = renderIsland(RoomShell, { initial: between({}, off), token: "tok", selfPath: "/x" });
+    await settle(0);
+    screenProps(island).onReady();
+    getAnswer = () => new Response("{}", { status: 404 });
+    await settle(60_000);
+    expect([presses().length, seatPosts()]).toEqual([1, 0]);
+    island.unmount();
+  });
+
+  it("outside the extra games a seat call is left to the browser: a check-in that takes long is not given up", async () => {
+    seatAnswers = [() => after(25_000, () => ({ snapshot: snap(), seat: { seated: false, reason: "camera_required", participant: PARTICIPANT }, create: null }))];
+    join.fn.mockImplementation(async () => liveCamera());
+    const island = renderIsland(RoomShell, { initial: snap(), token: "tok", selfPath: "/x" });
+    void roomOf(island).claim();
+    await settle(24_000);
+    expect([seatPosts(), screenProps(island).busy]).toEqual([1, true]);
+    await settle(1_000);
+    expect(join.fn).toHaveBeenCalledTimes(1);
+    island.unmount();
+  });
+
   it("pressed in time, the browser blocked the camera, reloaded past the limit: the page presses again by itself, and the player is ready", async () => {
     vi.setSystemTime(READY_BY - 30_000);
     getAnswer = () => between();
@@ -1782,7 +1969,7 @@ describe("a drawn knockout game goes on with an extra game in the same room", ()
       vi.setSystemTime(READY_BY + ms);
       const island = renderIsland(RoomShell, { initial: between({}, off), token: "tok", selfPath: "/x" });
       await settle(0);
-      expect(presses().length, `${ms} ms past the limit`).toBe(sent);
+      expect([presses().length, (await cardNow(island)).button], `${ms} ms past the limit`).toEqual([sent, sent === 1]);
       island.unmount();
     }
     // Nor is what somebody else pressed in this tab, what was pressed for the game before, or what was pressed too late.

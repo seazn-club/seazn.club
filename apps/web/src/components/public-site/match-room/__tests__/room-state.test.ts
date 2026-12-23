@@ -15,6 +15,7 @@ import {
   parseRoomBroadcast,
   plyOfFen,
   pressDue,
+  readyTimeOver,
   roomReducer,
   type RoomBroadcastWire,
   type RoomEvent,
@@ -1256,8 +1257,17 @@ describe("a match that goes on with an extra game", () => {
     const slow = snap({ serverNow: iso(T0 + 60_000), gameNo: 2, game: null, canAct: false, extra: { ...waiting, youReady: true, opponentReady: true, state: "creating" }, you: black });
     expect(read(onGame2, slow)).toBe(onGame2);
     // Decided, or handed to the organiser, is news whatever game it carries.
-    const decided = read(onGame2, { ...slow, extra: { ...waiting, state: "decided", decidedBy: "organiser" }, result: { outcome: "won", method: null, score: "1–0" } });
+    const decided = read(onGame2, { ...slow, extra: { ...slow.extra!, state: "decided", decidedBy: "organiser" }, result: { outcome: "won", method: null, score: "1–0" } });
     expect([decided.snap.extra?.state, decided.snap.game?.gameId]).toEqual(["decided", "g2"]);
+  });
+
+  it("ready is never taken back within one game: a read from before the press, stamped after it, is stale - for either player", () => {
+    const held = initialRoomState(between({ extra: { ...waiting, youReady: true } }), T0);
+    expect(read(held, between({ serverNow: iso(T0 + 60_000) }))).toBe(held);
+    const other = initialRoomState(between({ extra: { ...waiting, opponentReady: true } }), T0);
+    expect(read(other, between({ serverNow: iso(T0 + 60_000) }))).toBe(other);
+    // The next game starts with nobody ready.
+    expect(read(held, between({ gameNo: 3, extra: { ...waiting, gameNo: 3 } })).snap.extra?.youReady).toBe(false);
   });
 
   it("the drawn game's leftovers end with it: its move notice and its guessed clock", () => {
@@ -1279,28 +1289,28 @@ describe("a match that goes on with an extra game", () => {
     const seat = (snapshot: RoomSnapshot, a: unknown): RoomEvent => ({ type: "seat_answered", answer: { snapshot, seat: a, create: null } as never, receivedAt: T0 });
     const HELD = { participantId: "p1", authToken: "tok-1" };
 
-    /** On the server's clock, inside the five minutes. */
-    const IN_TIME = T0 + 60_000;
-
     it("nothing is due before the player presses; then the current game's press is, until the server has it", () => {
-      expect(pressDue(start, IN_TIME)).toBeNull();
-      expect(pressDue(pressed, IN_TIME)).toBe(2);
-      expect(pressDue(read(pressed, between({ extra: { ...waiting, youReady: true } })), IN_TIME)).toBeNull();
+      expect(pressDue(start)).toBeNull();
+      expect(pressDue(pressed)).toBe(2);
+      expect(pressDue(read(pressed, between({ extra: { ...waiting, youReady: true } })))).toBeNull();
     });
 
-    it("a press stays due while the server can still take it: its own 60 seconds for a check, past the limit", () => {
+    it("the time to press is over when the server can take none any more: its own 60 seconds for a check, past the limit", () => {
       const limit = Date.parse(waiting.readyBy);
-      expect([limit, limit + PRESS_CHECK_MS - 1, limit + PRESS_CHECK_MS].map((at) => pressDue(pressed, at))).toEqual([2, 2, null]);
+      expect([limit, limit + PRESS_CHECK_MS - 1, limit + PRESS_CHECK_MS].map((at) => readyTimeOver(start.snap, at))).toEqual([false, false, true]);
       expect(PRESS_CHECK_MS, "the server's own number").toBe(SEAT_CLAIM_MAX_MS);
+      // The five minutes are for pressing: a game being made, and any other match, has no such end.
+      const creating = between({ extra: { ...waiting, youReady: true, opponentReady: true, state: "creating" } });
+      expect([creating, onGame2.snap, snap()].map((other) => readyTimeOver(other, limit + PRESS_CHECK_MS))).toEqual([false, false, false]);
     });
 
     it("both ready and no game yet: the press is due again from either page, also one that has just loaded", () => {
-      expect(pressDue(initialRoomState(between({ extra: { ...waiting, youReady: true, opponentReady: true, state: "creating" } }), T0), IN_TIME)).toBe(2);
+      expect(pressDue(initialRoomState(between({ extra: { ...waiting, youReady: true, opponentReady: true, state: "creating" } }), T0))).toBe(2);
     });
 
     it("a press is for ONE game: after another draw the player has to press again", () => {
       const s = read(pressed, between({ gameNo: 3, extra: { ...waiting, gameNo: 3 } }));
-      expect([s.press, pressDue(s, IN_TIME)]).toEqual([null, null]);
+      expect([s.press, pressDue(s)]).toEqual([null, null]);
     });
 
     it("the press goes out beside an open seat call: each answer is its own, and the room is busy until the last one", () => {

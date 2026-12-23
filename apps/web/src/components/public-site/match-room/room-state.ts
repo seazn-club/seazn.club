@@ -141,6 +141,8 @@ export type RoomEvent =
   | { type: "seat_sent"; press?: boolean }
   | { type: "seat_answered"; answer: RoomClaimAnswer; receivedAt: number; press?: boolean; more?: boolean; late?: boolean }
   | { type: "seat_failed"; status: number; code?: string | null; press?: boolean; more?: boolean }
+  // The room gave the call up for a newer one, or its game is past: nothing failed.
+  | { type: "seat_dropped"; more: boolean }
   /** D21-fix-3: the camera route's answer for an optional seat that was seated with no token (the budget was spent). */
   | { type: "camera_answered"; answer: CameraAnswer }
   /** `at` is the sender's wall clock (Date.now()) when the act was sent: the reducer stays pure, so the instant arrives
@@ -195,15 +197,25 @@ export function betweenGames(snap: RoomSnapshot): boolean {
   return snap.result === null && (snap.extra?.state === "waiting" || snap.extra?.state === "creating");
 }
 
-/** The game this page owes the server a press for at `serverMs`, or null. Before the game is asked for, only when the player tapped in
- *  time, until the server has it or can take it no more (PRESS_CHECK_MS past the limit); once both are ready, from either page, because
- *  a repeated press is what asks for a game that did not come. While it is due, every seat call the room makes goes out as the press. */
-export function pressDue(s: RoomState, serverMs: number): number | null {
+/** The game this page owes the server a press for, or null. Before the game is asked for, only when the player tapped in time, until the
+ *  server has it; once both are ready, from either page, because a repeated press is what asks for a game that did not come. While it is
+ *  due, every seat call the room makes goes out as the press. */
+export function pressDue(s: RoomState): number | null {
   const { extra, gameNo } = s.snap;
   if (extra === null || !betweenGames(s.snap)) return null;
   if (extra.state === "creating") return gameNo;
-  if (extra.youReady || s.press?.gameNo !== gameNo) return null;
-  return serverMs < Date.parse(extra.readyBy) + PRESS_CHECK_MS ? gameNo : null;
+  return !extra.youReady && s.press?.gameNo === gameNo ? gameNo : null;
+}
+
+/** The players' time is over and so is the server's own for a check (PRESS_CHECK_MS): no press can count at `serverMs`, and a seat has
+ *  nothing to be taken for. From here the room only asks how the match was settled. */
+export function readyTimeOver(snap: RoomSnapshot, serverMs: number): boolean {
+  return snap.result === null && snap.extra?.state === "waiting" && serverMs >= Date.parse(snap.extra.readyBy) + PRESS_CHECK_MS;
+}
+
+/** Does `next` take back a "ready" of the same game? Only the write that moves on to the next number clears one (extra-games.ts). */
+function takesReadyBack(held: RoomSnapshot["extra"], next: RoomSnapshot["extra"]): boolean {
+  return held !== null && next !== null && ((held.youReady && !next.youReady) || (held.opponentReady && !next.opponentReady));
 }
 
 /** Merge a fresher snapshot, keeping the held game when the snapshot's is
@@ -227,6 +239,7 @@ function mergeSnapshot(s: RoomState, snap: RoomSnapshot, receivedAt: number): Ro
   // A game number never loses its game: the write that clears a game moves on to the next number (extra-games.ts). An answer that still
   // waits for the game on this board was read before it was made, however late it was stamped.
   if (held !== null && snap.game === null && betweenGames(snap)) return s;
+  if (takesReadyBack(s.snap.extra, snap.extra)) return s; // the same, for a read from before a press
   let game = snap.game;
   // Monotonic within ONE game: a game on file never disappears, and a
   // snapshot behind the held ply keeps the held board. A different gameId is
@@ -350,6 +363,8 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
         pending: s.pending?.kind === "seat" && e.more !== true ? null : s.pending,
         press: e.press === true && s.press !== null ? { ...s.press, state: e.status === 429 ? "limited" : "failed" } : s.press,
       };
+    case "seat_dropped":
+      return s.pending?.kind === "seat" && !e.more ? { ...s, pending: null } : s;
     case "act_sent":
       if (s.pending !== null) return s;
       return {
