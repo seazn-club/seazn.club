@@ -302,7 +302,8 @@ export async function handleRegistrationDispute(
 
 /**
  * PROMPT-55: on a LOST entry-fee dispute, pull the club's net back off its
- * connected balance so the platform's loss is Stripe's dispute fee only.
+ * connected balance so the platform's loss is Stripe's dispute fee and the
+ * card fee (owner ruling A, 2026-12-22), and the organiser ends at 0.
  *
  * Thin registration-flavoured wrapper over the shared dispute-recovery core
  * (dispute-recovery.ts, payments-hardening Task 5): all the charge→transfer→

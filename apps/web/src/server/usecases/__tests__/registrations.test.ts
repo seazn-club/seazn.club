@@ -16,6 +16,18 @@ const stripeMock = vi.hoisted(() => {
   const chargeRetrieve = vi.fn();
   const reversalCreate = vi.fn();
   const reversalList = vi.fn();
+  // The webhook now takes the organiser's card fee after a paid registration checkout (registrations/card-fee.ts reads the
+  // intent's charge). These suites are not about that fee, so every intent reports a charge on which Stripe took none: the
+  // card-fee step books "no_fee" and makes no other Stripe call. registration-card-fee.test.ts covers the fee itself.
+  const intentRetrieve = vi.fn(async (id: string) => ({
+    id,
+    latest_charge: {
+      id: `ch_${id}`,
+      status: "succeeded",
+      balance_transaction: { currency: "gbp", fee: 0, fee_details: [] },
+      transfer: { id: `tr_${id}`, currency: "gbp", amount: 0, amount_reversed: 0 },
+    },
+  }));
   return {
     checkoutCreate,
     checkoutRetrieve,
@@ -29,6 +41,7 @@ const stripeMock = vi.hoisted(() => {
       },
       refunds: { create: refundCreate },
       charges: { retrieve: chargeRetrieve },
+      paymentIntents: { retrieve: intentRetrieve },
       transfers: {
         createReversal: reversalCreate,
         listReversals: reversalList,
@@ -1931,6 +1944,13 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
     const args = stripeMock.checkoutCreate.mock.calls[0][0];
     expect(args.line_items[0].price_data.unit_amount).toBe(500);
     expect(args.payment_intent_data.application_fee_amount).toBe(cutAt(500, await feeBpsOf("pro")));
+    // Synchronous capture: Stripe's fee and the transfer exist when the webhook lands, which is when card-fee.ts reads them (with
+    // Stripe's asynchronous default they are null for some seconds; measured in test mode 2026-12-23).
+    expect(args.payment_intent_data.capture_method).toBe("automatic");
+    // Still a plain destination charge: on_behalf_of would have Stripe take its fee from the organiser itself, and card-fee.ts
+    // would then take it a second time.
+    expect(args.payment_intent_data.transfer_data.destination, "premise: a destination charge").toMatch(/^acct_/);
+    expect(args.payment_intent_data).not.toHaveProperty("on_behalf_of");
   });
 
   // V312: the fee rate locks at the FIRST paid entry, so a plan change or a

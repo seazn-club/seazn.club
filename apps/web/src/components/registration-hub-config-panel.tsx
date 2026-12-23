@@ -56,7 +56,7 @@ import {
   type SaveBarState,
 } from "@/components/registration-hub-config-page-chrome";
 import { Disclosure, sectionName, sectionTitle, type Msg } from "@/components/registration-hub-config-section";
-import { MAX_FEE_BPS, applicationFeeMinor, feeNumber } from "@/lib/fee-rate";
+import { applicationFeeMinor, feeNumber } from "@/lib/fee-rate";
 import { formatMoneyExact } from "@/lib/format-money-exact";
 import { routes } from "@/lib/routes";
 import type { Currency } from "@/lib/currency";
@@ -1400,16 +1400,17 @@ export function MoneySection({
                 On "pay the organiser" the money never touches the platform and we take nothing, so the line lives IN this option,
                 never beside the whole section (a section-wide line told an organiser collecting cash at the door that we took 8% of
                 it). P2 #232/#153: said here up front, whichever option is picked and before any fee is typed; with a fee it works
-                the sum. The checkout is a destination charge (registrations/checkout.ts: `transfer_data.destination` with
-                `application_fee_amount`, no `on_behalf_of`), on which Stripe takes its card fee from the PLATFORM account, so the
-                organiser receives the entry less the application fee alone - `applicationFeeMinor`, the checkout's own sum. */}
+                the sum: the organiser receives the entry less the application fee (`applicationFeeMinor`, the checkout's own sum),
+                less Stripe's card fee, which is not known until the payment settles and is taken from the payout after each payment,
+                exactly as Stripe charges it (owner ruling 2026-12-22, registrations/card-fee.ts). */}
             {feeBps !== null && (
               <span className="mt-1 block text-slate-600" data-testid="reg-card-fee">
-                {msg("reg.hub.config.feeCut", { keep: feeNumber(MAX_FEE_BPS - feeBps, locale), pct: feeNumber(feeBps, locale) })}
+                {msg("reg.hub.config.feeCut", { pct: feeNumber(feeBps, locale) })}
                 {state.fee_cents > 0 && (
                   <>
                     {" "}
-                    {msg("reg.hub.config.feeExample", {
+                    {/* One fee covers a whole team, so on a team division it is the team that pays it. */}
+                    {msg(state.entrant_kind === "team" ? "reg.hub.config.feeExampleTeam" : "reg.hub.config.feeExample", {
                       fee: formatMoneyExact(state.fee_cents, currency, locale),
                       net: formatMoneyExact(state.fee_cents - applicationFeeMinor(state.fee_cents, feeBps), currency, locale),
                     })}

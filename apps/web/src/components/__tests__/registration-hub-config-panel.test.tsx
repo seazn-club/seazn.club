@@ -937,7 +937,7 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
     net.getResponse = { ...RESPONSE, payment_method: "stripe" };
     const onCard = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
     await flush();
-    expect(expandedText(onCard.tree())).toContain(t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" }));
+    expect(expandedText(onCard.tree())).toContain(t(uiEn, "reg.hub.config.feeCut", { pct: "8.25" }));
 
     // P2 #232: the cut is said up front, IN the card option, whichever option is picked - and never under pay the organiser.
     net.getResponse = { ...RESPONSE, payment_method: "offline" };
@@ -948,7 +948,7 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
     expect(
       textOf(cashOption!),
       "we take nothing when the organiser collects the money themselves",
-    ).not.toContain(t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" }));
+    ).not.toContain(t(uiEn, "reg.hub.config.feeCut", { pct: "8.25" }));
   });
 
   // A rate the page could not read arrives as null (feeBps), and the line that quotes it is left out; the rest of the money section
@@ -958,16 +958,16 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
     const unread = renderIsland(RegistrationHubConfigPanel, { ...BASE_PROPS, feeBps: null }, expandPanel);
     await flush();
     const text = expandedText(unread.tree());
-    expect(text, "no platform-cut sentence").not.toContain("every paid entry");
-    expect(text, "no placeholder leaks").not.toMatch(/\{(keep|pct)\}|NaN|null/);
+    expect(text, "no platform-cut sentence").not.toContain("every entry paid by card");
+    expect(text, "no placeholder leaks").not.toMatch(/\{pct\}|NaN|null/);
     expect(findField(unread.tree(), "fee_cents"), "the entry-fee field is still there").toBeTruthy();
     const read = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
     await flush();
-    expect(expandedText(read.tree()), "positive pair: with a rate the sentence is there").toContain("every paid entry");
+    expect(expandedText(read.tree()), "positive pair: with a rate the sentence is there").toContain("every entry paid by card");
   });
 
-  // 825 bps = 8.25%, so the platform keeps 100 - 8.25 = 91.75. French, Spanish and Dutch write the decimal with a comma; the two
-  // numbers are worked by hand, never read from feeNumber, and the sentence is that locale's own template.
+  // 825 bps = 8.25%. French, Spanish and Dutch write the decimal with a comma; the number is worked by hand, never read from
+  // feeNumber, and the sentence is that locale's own template.
   it("prints the platform cut in the viewer's own decimal mark (comma in French, Spanish and Dutch)", async () => {
     let checked = 0;
     for (const locale of ["fr", "es", "nl"] as const) {
@@ -978,10 +978,10 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
         const island = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
         await flush();
         const text = expandedText(island.tree());
-        expect(text, `${locale}: the sentence in its own language, with commas`).toContain(
-          t(dict, "reg.hub.config.feeCut", { keep: "91,75", pct: "8,25" }),
+        expect(text, `${locale}: the sentence in its own language, with a comma`).toContain(
+          t(dict, "reg.hub.config.feeCut", { pct: "8,25" }),
         );
-        expect(text, `${locale}: no English point left in either number`).not.toMatch(/8\.25|91\.75/);
+        expect(text, `${locale}: no English point left in the number`).not.toMatch(/8\.25/);
         checked += 1;
       } finally {
         lang.locale = "en";
@@ -994,18 +994,19 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
   // charge"; "show the sum: player pays £20, you receive £x"). The card option itself says the cut, whichever option is picked and
   // before any fee is typed, and with a fee it works the sum. The numbers are worked by hand here, never read from the code: 8.25%
   // of $15.00 is $1.2375, which rounds to $1.24 (the charge's own whole-cent application fee), so the organiser receives $13.76.
-  // Who pays the card charge is the checkout's: a destination charge, whose Stripe fee the platform account pays. The cut stays OUT
+  // Stripe's card charge is the organiser's, taken after each payment exactly as Stripe charges it (registrations/card-fee.ts), so
+  // the sentence names it and the sum leaves it out: it is not known until the payment settles. The cut stays OUT
   // of the pay-the-organiser option: nothing is taken from cash at the door.
   it("#232 the card option says the cut up front and works the sum; the pay-the-organiser option says neither", async () => {
     const card = (tree: ReturnType<typeof expandPanel>) =>
       tree.find((e) => e.type === "label" && holds(e, (x) => propsOf(x)["data-field"] === "payment_method_stripe"));
     const cash = (tree: ReturnType<typeof expandPanel>) =>
       tree.find((e) => e.type === "label" && holds(e, (x) => propsOf(x)["data-field"] === "payment_method_offline"));
-    const cut = t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" });
+    const cut = t(uiEn, "reg.hub.config.feeCut", { pct: "8.25" });
     const sum = t(uiEn, "reg.hub.config.feeExample", { fee: "$15.00", net: "$13.76" });
     let checked = 0;
     for (const payment_method of ["offline", "stripe"] as const) {
-      net.getResponse = { ...RESPONSE, payment_method, fee_cents: 1500 };
+      net.getResponse = { ...RESPONSE, payment_method, fee_cents: 1500, entrant_kind: "individual" };
       const island = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
       await flush();
       const tree = island.tree();
@@ -1016,8 +1017,14 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
       expect(textOf(cash(tree)!)).not.toContain(sum);
       checked++;
     }
+    // On a team division one fee covers the whole team, so the example has the team paying it.
+    net.getResponse = { ...RESPONSE, payment_method: "stripe", fee_cents: 1500, entrant_kind: "team" };
+    const team = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
+    await flush();
+    expect(textOf(card(team.tree())!)).toContain(t(uiEn, "reg.hub.config.feeExampleTeam", { fee: "$15.00", net: "$13.76" }));
+    expect(textOf(card(team.tree())!)).not.toContain("the player pays");
     // Before any fee is typed: the cut is already said; there is no sum to work.
-    net.getResponse = { ...RESPONSE, payment_method: "offline", fee_cents: 0 };
+    net.getResponse = { ...RESPONSE, payment_method: "offline", fee_cents: 0, entrant_kind: "individual" };
     const free = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
     await flush();
     expect(textOf(card(free.tree())!), "no fee yet: the cut is said up front").toContain(cut);

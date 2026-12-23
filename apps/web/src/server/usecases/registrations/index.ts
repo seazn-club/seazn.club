@@ -36,6 +36,7 @@ import "server-only";
 //   pay-page             the player payment page's document: what /r/pay/<token> shows, decided by an ordered state table
 //   pay-page-checkout    the payment page's Pay: reuse-or-expire on the entry's own session, mint for the entry, return to the page
 //   checkout-completion  payment completion: the checkout webhooks, confirmPaidRegistration, reconcile-on-return
+//   card-fee             the organiser's card fee: after a paid checkout (webhook only), reverse Stripe's exact fee off the charge's transfer, booked once per charge
 //   refunds              refund money and policy: stripeRefund, receipts, the failure alert, the resolved policy
 //   disputes             chargeback handling (the organiser's mails and the staff alert), where a cart's chargeback stands (open / lost / won; entryPaymentLost gates the refund paths, per entry payment), and the dispute evidence pack
 //   withdraw             withdrawal core shared by the public and organiser paths, and the solo placement release
@@ -125,6 +126,8 @@ export {
   reconcileRegistrationGroupBySession,
   reconcileRegistrationByPaySession,
 } from "./checkout-completion";
+export { settleRegistrationCardFee, CardFeeNotReadyError } from "./card-fee";
+export type { CardFeeOutcome } from "./card-fee";
 export {
   syncRegistrationRefund,
   stripeRefund,

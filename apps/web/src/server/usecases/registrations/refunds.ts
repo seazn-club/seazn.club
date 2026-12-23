@@ -53,7 +53,14 @@ export async function syncRegistrationRefund(charge: Stripe.Charge): Promise<voi
  *  connected account, the platform returns its application fee. Exported for
  *  `registration-approval.ts` (RS002 W5 whole-branch review) —
  *  `rejectRegistration` reuses this verbatim to refund a paid-awaiting-
- *  approval entry it declines, same as withdrawCore/refundRegistration. */
+ *  approval entry it declines, same as withdrawCore/refundRegistration.
+ *
+ *  The organiser's card fee (owner ruling A, 2026-12-22): after a payment the organiser has paid Stripe's card fee by a partial
+ *  reversal of the transfer (`./card-fee.ts`). Stripe keeps its fee on a refund, and `reverse_transfer` takes back
+ *  refund x transfer / charge but never more than is left on the transfer (measured in test mode: a full refund of 2500 after a
+ *  99 card-fee reversal reversed 2401). So a partial refund leaves the fee with the organiser, and a full refund (or the last part
+ *  of one) leaves the organiser whole and the PLATFORM bears the fee. Accepted as it is: this function makes the one refund call and
+ *  nothing tries to recover the card fee (no second reversal, no account debit). registration-card-fee.test.ts states it. */
 export async function stripeRefund(
   paymentIntentId: string,
   amountCents: number | undefined,

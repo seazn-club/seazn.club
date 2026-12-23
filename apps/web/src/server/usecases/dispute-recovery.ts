@@ -11,6 +11,13 @@ import "server-only";
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 
+/**
+ * The metadata key registrations/card-fee.ts marks its reversal with, holding the charge's id. That step finds its own reversal by it
+ * (so a retry never makes a second one), and the recovery below leaves that money out. It lives here, not there, because card-fee.ts
+ * sits on top of the checkout and importing it from here would close an import cycle.
+ */
+export const CARD_FEE_MARK = "seazn_card_fee_charge";
+
 export interface DisputeRecoveryOpts {
   /** Fire-and-forget audit sink. The caller builds the closure that maps the
    *  short recovery `type` (`dispute_recovered`, `dispute_recovery_skipped`,
@@ -26,7 +33,8 @@ export interface DisputeRecoveryOpts {
 
 /**
  * PROMPT-55: on a LOST card dispute, pull the connected account's net back off
- * its balance so the platform's loss is Stripe's dispute fee only.
+ * its balance so the platform's loss is Stripe's dispute fee only (and, on an
+ * entry, Stripe's card fee: see the last paragraph).
  *
  * Mechanics verified against the live API in test mode (2026-07-14, GBP):
  * destination charges transfer the FULL charge amount to the connected
@@ -48,6 +56,15 @@ export interface DisputeRecoveryOpts {
  *
  * Never throws: recovery failure is audited and must not block the webhook
  * ACK or the caller's write-off. Stripe calls stay OUTSIDE any sql tx.
+ *
+ * An entry paid by card has also had Stripe's card fee taken back off its
+ * transfer (registrations/card-fee.ts), and owner ruling A (2026-12-22) puts
+ * that fee on the PLATFORM when the dispute is lost: the organiser ends at 0,
+ * never below it. So the card fee comes off the net first. Worked example
+ * (charge 2500, app fee 75, card fee 99): the account holds 2500 − 75 − 99 =
+ * 2326, 2326 is reversed, and it is flat. A refund gives none of the card fee
+ * back, so after a part refund the whole fee sits on what was not refunded.
+ * A sponsor order has no card fee taken, and its sum is the one above.
  */
 export async function recoverDisputedTransfer(
   dispute: Stripe.Dispute,
@@ -79,9 +96,13 @@ export async function recoverDisputedTransfer(
       return { recoveredCents: prior.amount, already: true };
     }
     // Connected account's net share of the disputed amount (partial disputes
-    // exist), capped by whatever is still unreversed on the transfer.
+    // exist), less the card fee already taken from it, capped by whatever is
+    // still unreversed on the transfer.
     const net = transfer.amount - (charge.application_fee_amount ?? 0);
-    const share = Math.round((dispute.amount * net) / charge.amount);
+    const cardFee = existing.data.filter((r) => r.metadata?.[CARD_FEE_MARK] === charge.id).reduce((sum, r) => sum + r.amount, 0);
+    const unrefunded = charge.amount - (charge.amount_refunded ?? 0);
+    const cardFeeShare = unrefunded > 0 ? (dispute.amount * cardFee) / unrefunded : cardFee;
+    const share = Math.round((dispute.amount * net) / charge.amount - cardFeeShare);
     const amount = Math.min(share, transfer.amount - transfer.amount_reversed);
     if (amount <= 0) {
       await note("dispute_recovery_skipped", { reason: "nothing_to_reverse" });

@@ -121,7 +121,7 @@ export const TIPS = {
   },
   "registration.platform-fee": {
     title: "The platform fee",
-    body: "Charging entry fees is free on every plan, Community included. What your plan sets is the fee we keep on card payments — the current rates are on the pricing page. Stripe's processing fee comes out of our fee, not your share.",
+    body: "Charging entry fees is free on every plan, Community included. What your plan sets is the fee we keep on card payments — the current rates are on the pricing page. You pay Stripe's card fee exactly as Stripe charges it, taken from your payout after each payment.",
     helpSlug: "registration/card-payments",
   },
   "registration.ref-number": {

@@ -354,6 +354,10 @@ async function mintRegistrationCheckout(
     payment_intent_data: {
       application_fee_amount: applicationFeeMinor(subtotal, feeBps),
       transfer_data: { destination },
+      // Synchronous capture, so Stripe's fee and the transfer exist when the paid checkout's webhook lands: that is when
+      // ./card-fee.ts reads the fee to take it back from the organiser. Stripe's default on this API version (automatic_async)
+      // leaves the charge's balance transaction and transfer null for some seconds after payment (measured 2026-12-23).
+      capture_method: "automatic",
       metadata: { registration_group_id: groupId, registration_ids: idsJoined, org_id: ctx.org_id },
     },
     success_url: `${returnBase}&checkout=success&session_id={CHECKOUT_SESSION_ID}`,

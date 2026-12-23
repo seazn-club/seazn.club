@@ -8,6 +8,7 @@ import { log } from "@/server/logger";
 import { runEvent, screenEvent } from "@/server/usecases/billing-events";
 // The REAL error class (not the mocked barrel): the route matches it by name, so the test pins the name the producer actually sets.
 import { BillingGroupNotLinkedError } from "@/server/usecases/billing-events/lifecycle-mail";
+import { CardFeeNotReadyError } from "@/server/usecases/registrations/card-fee";
 
 vi.mock("@/server/usecases/billing-events", () => ({
   runEvent: vi.fn(async () => true),
@@ -91,6 +92,18 @@ describe("stripe webhook route — a processing failure (review round 2 m-d)", (
     const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
     const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
     const err = new BillingGroupNotLinkedError("in_wait_1", "00000000-0000-4000-8000-000000000001", "sub_wait_1");
+    vi.mocked(runEvent).mockRejectedValueOnce(err);
+    const res = await deliver();
+    expect(res.status).toBe(500);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatchObject({ err });
+  });
+
+  it("an entry whose card fee Stripe has not written yet is an expected wait too: a WARNING, still a 500 so Stripe retries", async () => {
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+    const err = new CardFeeNotReadyError("pi_wait_1", "balance transaction");
     vi.mocked(runEvent).mockRejectedValueOnce(err);
     const res = await deliver();
     expect(res.status).toBe(500);
