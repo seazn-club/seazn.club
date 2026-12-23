@@ -202,6 +202,20 @@ describe("scoring-vocab covers every player stat the engine declares", () => {
     }
   });
 
+  it("gives no two figures of one sport the same words, in any language", () => {
+    // They stand side by side on a player's card. Tennis had two "Points won": the ones credited to the named player
+    // (`points`), and the side's as well where nobody was named (`points_won`).
+    let checked = 0;
+    for (const [sport, rows] of rowsBySport()) {
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        const labels = rows.map((r) => dict[PLAYER_STAT_KEY[`${sport}.${r.row}`]]);
+        expect(labels.filter((label, i) => labels.indexOf(label) !== i), `${locale} ${sport}`).toEqual([]);
+        checked += labels.length;
+      }
+    }
+    expect(checked, "figures read, in four languages").toBe(declaredStatRows().length * 4);
+  });
+
   it("falls back to the engine's English for a metric it has no key for", () => {
     // An unkeyed metric must degrade to the engine's own label, never blank —
     // a new sport ships stats before its copy does.
