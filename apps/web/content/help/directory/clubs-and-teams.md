@@ -11,7 +11,7 @@ The **Directory** keeps the people and places you use again and again: **Players
 
 Press **Directory** at the top of any page of your organisation. The menu leads to **Directory home** and to each section.
 
-**Directory home** has one search over all of it: type part of a name and it lists the players, clubs, teams, officials and venues that match. A court's name finds its venue. Below the search are the sections with their counts. Owners and admins also see **Needs attention** when something waits for them: possible duplicates, courts with no hours set, and officials who have not accepted their invite.
+**Directory home** has one search over all of it: type part of a name and it lists the players, clubs, teams, officials and venues that match. A court's name finds its venue. Below the search are the sections with their counts. **Needs attention** is there too when something waits: possible duplicates, courts with no hours set, or officials who have not accepted their invite.
 
 Players, clubs, teams and officials are listed 15 to a page, and you can choose 50 or 100. Press a name to open that player's, club's, team's, official's or venue's own page.
 
@@ -30,7 +30,7 @@ A club's page has five tabs.
 - **Overview** holds the **Club name**, **Short name**, **URL slug**, **Home ground**, **Website** and **Notes**. Under **Kit colours**, **Home** and **Away** each have a **Primary** and a **Secondary** colour. Press **Save changes** to keep them. **Upload crest** adds the **Club crest**. Every team without its own badge wears it. The **Danger zone** deletes the club and keeps its teams. Their badges fall back to no club badge.
 - **Teams** lists the club's teams with the divisions each is entered in. Type a **Team name**, and a **Short** name if you want one, and press **Add team**. Press a team's name to open its page.
 - **Members** lists everyone in the squads of the club's teams, once each, with their teams. Add someone to a squad and they appear here.
-- **Entries** lists each team of the club with the divisions it is entered in.
+- **Entries** lists the club's teams that are entered in a division, with the divisions of each.
 - **Contacts** takes a **Role** (**Secretary**, **Chair**, **Treasurer**, **Welfare officer**, **Manager** or **Other**), a **Full name**, an **Email** and a **Phone**. The first contact you add is marked **Primary**. **Make primary** beside another contact moves the **Primary** badge to it.
 
 ![The Teams tab of the club Lakeside FC on a phone. The five tabs run along the top. Below are the Team name and Short boxes with Add team, then the club's teams Lakeside First Four and Lakeside Juniors, both wearing the club crest.](/help/directory/club-teams-tab.webp "A club's Teams tab. A team's name opens its own page.")

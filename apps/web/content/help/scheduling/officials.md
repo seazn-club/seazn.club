@@ -39,12 +39,13 @@ To change several officials at once, tick their rows and select **Set roles**. *
 
 Select a name in the list. The page has everything about that official:
 
+- The buttons at the top change their roles, name and daily limit, or delete them. **Rename** is there until they have been invited. After that, change the name with **Edit details** under **Personal details**.
 - **Matches to come** lists their matches in every competition, soonest first. Each one opens its division's schedule. A match they have not replied to says so.
 - **Unavailable days** holds the days they cannot come. Pick a date and select **Block day**. Select **Remove** to take a day off again.
-- **Daily limit** sets the **Most matches in a day**. **Propose** keeps to it within each division. You can still give them more by hand. Leave it empty for no limit.
+- **Daily limit**, one of the buttons at the top, sets the **Most matches in a day**. **Propose** keeps to it within each division. You can still give them more by hand. Leave it empty for no limit.
 - **Login** shows whether they have a login of their own.
 - **Marks** shows [the marks you gave them](/help/scheduling/official-marks).
-- **Personal details** holds the record behind them, once they have been invited: name, date of birth and what may be public. **Merge with another record** puts two records of the same official together. It works as it does for [two players](/help/players/merge-players).
+- **Personal details** holds the record behind them, once they have been invited: name, date of birth and what may be public. **Merge with another record** makes the personal details and the login of two records one, with the same steps as for [two players](/help/players/merge-players). Both entries stay in the Officials list, each with its own roles, daily limit, unavailable days and matches.
 
 An official with a login can block days too, and those count in every organisation they work for. A day you block counts in your organisation only. A blocked day is a warning and never stops you: if they already have a match that day, their page says so at the top.
 
@@ -71,7 +72,7 @@ When the claim goes through, the official lands on their own home page. See [wha
 
 ### Invite several at once
 
-Select **Not invited**, tick the officials, or tick **Select everyone on this page**, then select **Invite** with the number beside it. Up to 50 can go at a time. The **Invites** window then says who was invited and who was skipped, and why: no email saved, already invited, or already has a login.
+Select **Not invited**, tick the officials, or tick **Select everyone on this page**, then select **Invite** with the number beside it. Up to 50 can go at a time. The **Invites** window then says how many were invited. It names everyone who was not, and why: the email did not go out, no email saved, already invited, or already has a login.
 
 > **Example**
 > You add Marta Quinn as a referee and an umpire. You select **Invite** and enter her email. Her row shows **Invited** and today's date. She has not seen it, so you open her page and select **Invite again**: the first link is withdrawn, and the newest link lasts 14 days. She opens the claim page while signed out and sees **CLAIM YOUR OFFICIATING PROFILE** with the sign-in choices. She signs in with the invited address and selects **This is me — claim Marta Quinn**. She lands on her home page, and her row shows **Linked**.

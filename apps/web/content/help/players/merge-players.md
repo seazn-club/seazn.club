@@ -38,10 +38,10 @@ Under **Public visibility**, the dialog shows **Name** and **Photo** for both re
 You can merge two records that are not suggested, for example two with different dates of birth.
 
 1. In **Directory**, **Players**, press the name of the record you want to keep.
-2. On that player's page, choose **Merge with another player**. The search is already filled in with the first word of the name. Change it and press **Search** if you need to: a name or a player ID finds the other record.
+2. On that player's page, choose **Merge with another player**. The search is already filled in with the first word of the name. Change it and press **Search** if you need to.
 3. Press the other record. The same dialog opens, and **Swap** turns the two round.
 
-For an official, open their page from the **Officials** list and choose **Merge with another record** under **Personal details**.
+For an official, open their page from the **Officials** list and choose **Merge with another record** under **Personal details**. An official has **Personal details** once they have been invited. The merge makes their details and their login one. Both entries stay in the **Officials** list, each with its own roles, days and matches.
 
 If the two records give different dates of birth, the dialog says **These records give different dates of birth, so this pair is never suggested. Merge it only if you know they are the same person.** It adds a second tickbox, **I know the dates of birth differ and want to merge anyway.** Both tickboxes must be ticked. Use it for a mistyped year. If you once called the pair **Not the same person**, the dialog says that too, with the date.
 

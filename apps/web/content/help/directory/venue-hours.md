@@ -22,7 +22,7 @@ The ⋯ menu on a court has **Rename**, **Edit tags**, **Hours**, **Close days**
 
 Open the venue's **Hours** tab.
 
-1. Under **Shared week**, press **Add times** on a day. Press an hour and a quarter for when the courts open, then for when they close.
+1. Under **Shared week**, press **Add times** on a day. Press an hour and a quarter for when the courts open. Then press **Closes** and do the same for when they close.
 2. Add a second time to a day with a break, for example 09:00–12:00 and 14:00–22:00.
 3. Open the ⋯ menu on that day and choose **Copy to weekdays** or **Copy to all days** to repeat it.
 4. Press **Save hours**.

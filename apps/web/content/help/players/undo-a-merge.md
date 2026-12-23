@@ -22,7 +22,7 @@ The entry then reads **Undone** and has no **Undo** button. The two records are 
 
 ## What an undo puts back
 
-- Both records, each with its own name, date of birth, player ID and photo.
+- Both records, each with its own name, date of birth and photo.
 - The merged-in record's account link, if it had one.
 - The kept record's public settings as they were before. Under the stricter-setting rule, the merge may have hidden something the kept record showed.
 - Squad entries, lineup places, availability answers and bans, each on the record that held it.

@@ -35,7 +35,7 @@ A shared date of birth and a shared team raise the strength. A pair where one re
 - **Two different dates of birth.** Two dates are the clearest sign of two people who share a name. You can still [merge them by hand](/help/players/merge-players#merge-by-hand).
 - **Two different accounts.** If two different logins claimed the two records, they are two people.
 - **A pair you called two people.** It stays away until you choose **Restore**.
-- **A player and an official.** The two are never the same record. Two records of one official are compared with each other in the same way.
+- **A player and an official.** The two are never the same record. Two officials are compared with each other once both have been invited.
 - **A record that was merged away.** It is no longer on your roster.
 
 The page lists up to 50 pairs, the most likely first. The rest follow as you answer these.

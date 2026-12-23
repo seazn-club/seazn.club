@@ -7,18 +7,18 @@ related: players/claim-your-profile, players/rsvp-and-check-in, scheduling/offic
 
 A claimed player sees their own matches, answers **In**, **Maybe** or **Out**, and manages what is public about them. Every claimed player is one less person asking you when they play. Inviting is free on every plan.
 
-![The window Invite Dana Whitfield to claim their profile: a line explaining the invite, an email field and the Send invite button.](/help/players/invite-window.webp "The window opens from Invite to claim… on a player's page.")
+![The window Invite Dana Whitfield to claim their profile: a line explaining the invite, an email field and the Send invite button.](/help/players/invite-window.webp "The window opens from Invite on a player's row, and from Invite to claim… on their page.")
 
 ## Send an invite
 
 1. Open **Directory**, then **Players**.
-2. Find the player and press the name. Their page opens. The list is in name order, 15 players to a page, and you can choose 50 or 100. **Search by name or player ID…** looks through every page. You can also keep to one club, or to players **Added in the last 30 days**.
-3. On the player's page, choose **Invite to claim…**.
+2. Find the player. The list is in name order, 15 players to a page, and you can choose 50 or 100. **Search by name…** looks through every page. You can also keep to one club, or to players **Added in the last 30 days**.
+3. Select **Invite** on the player's row. It is in the **Account** column, or beside the name on a phone. You can also press the name to open the player's page and choose **Invite to claim…** there. Both open the same window.
 4. Type the player's address under **Their email**. Choose **Send invite**.
 
-The player gets an email with a link. Only an account signed in with that address can accept it. The player's page now shows **Invite pending** under **Account**, and the list shows **Invited** in its **Account** column.
+The player gets an email with a link. Only an account signed in with that address can accept it. Their row now shows **Invited** in place of the button, and their page shows **Invite pending** under **Account**.
 
-When the email is sent, the window says **Invite emailed to** and the address. If it fails, the window says **The email didn't go out straight away. It may arrive late, or not at all — copy the link below and share it with them yourself.** It then shows a link with **Copy**. That link works for 14 days and is shown only once. The window has no QR code. Choose **Done** when you have copied it.
+When the email is sent, the window says **Invite emailed to** and the address. The link in it works for 14 days. If the email fails, the window says **The email didn't go out straight away. It may arrive late, or not at all — copy the link below and share it with them yourself.** It then shows a link with **Copy**. That link works for 14 days and is shown only once. The window has no QR code. Choose **Done** when you have copied it.
 
 Two links can open the claim page, on purpose:
 
@@ -40,7 +40,7 @@ A claimed profile has no **Invite to claim…**. **Unlink** it first.
 
 ## Who can do this
 
-Owners and admins see these buttons. A viewer sees the list and the players' pages without them.
+Owners and admins see these buttons. A viewer sees the list and the players' pages without them. Where you see **Invite**, a viewer sees **No login**.
 
 > **Example**
-> **Dana Whitfield** has **No login** in the **Account** column. You open her page, choose **Invite to claim…** and send an invite to her address. The list now says **Invited**. She claims it, and the list says **Linked**. Later she changes her login. You open her page, choose **Unlink** and confirm, and the page offers **Invite to claim…** again.
+> **Dana Whitfield** has no login, so her row in the list has an **Invite** button. You select it and send an invite to her address. Her row now says **Invited**. She claims it, and the row says **Linked**. Later she changes her login. You open her page, choose **Unlink** and confirm. The page offers **Invite to claim…** again, and her row has its **Invite** button back.
