@@ -99,9 +99,11 @@ export default async function MatchDayPage({
       : NO_FROZEN_NAMES;
   // Start competition (owner-approved 2026-12-22): a slim banner above the day while any division has not started, for the
   // organiser who may start them (`unstartedDivisionsOffered`), off the divisions read above. Match Day only (owner, 2026-12-22).
+  // None on a billing-frozen competition, as `divisionStarts` above.
   const unstarted = unstartedDivisionsOffered({
     canEdit: page.canEdit,
     competitionStatus: competition.status,
+    frozen: competition.frozen === true,
     divisionStatuses: divisions.map((d) => d.status),
   });
   return (

@@ -17,6 +17,7 @@ import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { undoRefusalText } from "@/lib/undo-refusals";
 import { stageReadyRefusalText } from "@/lib/stage-ready-refusal";
 import { tooFewOfferFrom } from "@/components/v2/third-place-use-shared";
+import { featureReason } from "@/lib/feature-copy";
 
 export interface StartReason {
   status: number;
@@ -50,4 +51,19 @@ export function startCompetitionReasonText(reason: StartReason, msg: Msg, msgPlu
   if (reason.code === SCHEDULE_LOCKED_CODE) return msg("stage.error.scheduleFrozen");
   if (reason.code === "STAGE_NOT_READY") return msg("startAll.reason.notReady");
   return msg("startAll.reason.other");
+}
+
+/** Why a draft competition was not published once its divisions started (`result.publish.reason`), shown under the "could not
+ *  be published" line. The division sentences above do not fit (they send the reader to a division). A 402 - the
+ *  public-dashboard or active-competition limit, the realistic refusal - reads the human sentence the 402 carries
+ *  (`extra.reason`, the copy <UpgradeGate> shows, feature-copy.ts), never its raw "Plan upgrade required: <key>" message; any
+ *  other refusal is the server's own plain sentence. A server fault adds nothing: the line already says to publish from settings. */
+export function publishRefusalText(reason: StartReason | undefined): string | null {
+  if (!reason || reason.status >= 500) return null;
+  if (reason.code === "PAYMENT_REQUIRED") {
+    const extra = reason.extra ?? {};
+    if (typeof extra.reason === "string" && extra.reason !== "") return extra.reason;
+    return featureReason(typeof extra.feature_key === "string" ? extra.feature_key : "");
+  }
+  return reason.message === "" ? null : reason.message;
 }

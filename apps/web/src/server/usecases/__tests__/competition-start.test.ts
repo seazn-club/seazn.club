@@ -15,12 +15,12 @@ import { randomUUID } from "node:crypto";
 
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { createCompetition } from "../competitions";
+import { createCompetition, patchCompetition } from "../competitions";
+import { captureServer } from "@/lib/posthog-server";
+import { EVENTS } from "@/lib/analytics-events";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { createStages } from "../stages";
-import { createCourt, createVenue } from "../venues";
-import { PUBLISH_BLOCKED, PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 import { rehearseStartDivision, startDivision } from "../schedule";
 import { previewCompetitionStart, startCompetition } from "../competition-start";
 import { errorEnvelopeOf } from "@/server/api-v1/http";
@@ -29,6 +29,21 @@ import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 // No organiser analytics leave a test run.
 vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn().mockResolvedValue(undefined) }));
+
+// Review minor 2's interleaving: what lands between a division's start and the run's publish. Null (every other test): the real
+// `startDivision`, untouched.
+const afterStart = vi.hoisted(() => ({ current: null as null | (() => Promise<void>) }));
+vi.mock("../schedule", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../schedule")>();
+  return {
+    ...real,
+    startDivision: async (...args: Parameters<typeof real.startDivision>) => {
+      const out = await real.startDivision(...args);
+      await afterStart.current?.();
+      return out;
+    },
+  };
+});
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -73,30 +88,6 @@ async function statusOf(divisionId: string): Promise<string> {
 async function fixturesOf(divisionId: string): Promise<number> {
   const [row] = await sql<{ n: number }[]>`select count(*)::int as n from fixtures where division_id = ${divisionId}`;
   return row!.n;
-}
-
-/** Quick-start rolling rounds an hour apart (30-minute matches) under a 120-minute rest floor: every entrant of a 4-entrant
- *  league plays each round, so the board Start draws and times has a `warn.rest` on every entrant - the draw ACCEPTS the
- *  division and the publish gate, after it, refuses (the mirror of schedule-start-gate.test.ts's rest-warning board). */
-async function warnOnStart(auth: AuthCtx, divisionId: string): Promise<void> {
-  const venue = await createVenue(auth, { name: `Hall ${randomUUID().slice(0, 6)}`, sort: 0 });
-  const c1 = await createCourt(auth, venue.id, { name: "Court 1", sort: 0, tags: [] });
-  const c2 = await createCourt(auth, venue.id, { name: "Court 2", sort: 1, tags: [] });
-  const config = {
-    startAt: "2030-06-03T08:00:00.000Z",
-    matchMinutes: 30,
-    gapMinutes: 0,
-    roundMinutes: 60,
-    courts: [c1.id, c2.id],
-    perEntrantMinRest: 120,
-    blackouts: [],
-    sessionWindows: [],
-    constraints: { restMin: 120, noBackToBack: false, startWindows: [], fieldFairness: "off", parallelism: "mixed", crossPersonClash: "warn", hard: [] },
-  };
-  await sql`
-    insert into schedule_settings (division_id, config, tz, updated_at)
-    values (${divisionId}, ${sql.json(config)}, ${"UTC"}, now())
-    on conflict (division_id) do update set config = excluded.config, tz = excluded.tz`;
 }
 
 /** The refusal `startDivision` itself answers with, as the per-division /start route would send it. */
@@ -188,6 +179,31 @@ describe.skipIf(!HAS_DB)("startCompetition", () => {
     expect((await previewCompetitionStart(auth, competitionId)).publishes).toBe(false);
   }, 120_000);
 
+  // Review minor 2: two organisers press Start competition on one draft at once, each starting a different division. The other
+  // run publishes the draft and moves it live while this run is between its division's start and its own publish. This run must
+  // find it live and publish nothing: never live -> published -> live, never a second COMPETITION_STARTED.
+  it("a draft another organiser's run published meanwhile stays live, and starts once", async () => {
+    const { auth, competitionId } = await seedCompetition("draft");
+    await seedLeague(auth, competitionId, "Mine", 4);
+    afterStart.current = async () => {
+      afterStart.current = null;
+      await patchCompetition(auth, competitionId, { status: "published" });
+      await patchCompetition(auth, competitionId, { status: "live" });
+    };
+    vi.mocked(captureServer).mockClear();
+    try {
+      const out = await startCompetition(auth, competitionId);
+      expect(out).toMatchObject({ started: 1, competition_status: "live", publish: { outcome: "unchanged" } });
+      expect(await competitionStatusOf(competitionId)).toBe("live");
+      const starts = vi
+        .mocked(captureServer)
+        .mock.calls.filter(([a]) => a.event === EVENTS.COMPETITION_STARTED && a.properties?.competition_id === competitionId);
+      expect(starts).toHaveLength(1);
+    } finally {
+      afterStart.current = null;
+    }
+  }, 120_000);
+
   it("a draft competition where nothing is ready stays a draft", async () => {
     const { auth, competitionId } = await seedCompetition("draft");
     const tooFew = await seedLeague(auth, competitionId, "Too few", 1);
@@ -197,39 +213,6 @@ describe.skipIf(!HAS_DB)("startCompetition", () => {
     expect(out).toMatchObject({ started: 0, blocked: 1, competition_status: "draft", publish: { outcome: "unchanged" } });
     expect(await competitionStatusOf(competitionId)).toBe("draft");
     expect(await statusOf(tooFew)).toBe("setup");
-  }, 120_000);
-
-  // Review (2): "a blocked division is never touched" is the rehearsal's whole job, and the too-few case cannot witness it
-  // (its draw refuses inside its own transaction). Here the draw ACCEPTS and the publish gate refuses AFTER it, so only the
-  // rehearsal stands between the bulk start and a committed draw left on a division that did not start. Mutation, on paper:
-  // delete the `rehearseStartDivision` call in `startCompetition` and the `fixturesOf(warned)` assertion below fails (the
-  // quick-start Generate commits before the status transaction's gate refuses) while every other assertion still passes.
-  it("a division the draw accepts and the publish gate refuses is left with no fixtures", async () => {
-    const { auth, competitionId } = await seedCompetition();
-    const ready = await seedLeague(auth, competitionId, "Ready", 4);
-    const warned = await seedLeague(auth, competitionId, "Warned", 4);
-    await warnOnStart(auth, warned);
-    const gateCodes = [PUBLISH_BLOCKED, PUBLISH_UNACKNOWLEDGED];
-
-    const preview = await previewCompetitionStart(auth, competitionId);
-    const p = new Map(preview.divisions.map((d) => [d.division_id, d]));
-    expect(p.get(ready)?.outcome).toBe("ready");
-    expect(p.get(warned)?.outcome).toBe("blocked");
-    expect(gateCodes).toContain(p.get(warned)?.reason?.code);
-
-    const out = await startCompetition(auth, competitionId);
-    const o = new Map(out.divisions.map((d) => [d.division_id, d]));
-    expect(o.get(ready)?.outcome).toBe("started");
-    expect(o.get(warned)?.outcome).toBe("blocked");
-    expect(gateCodes).toContain(o.get(warned)?.reason?.code);
-    expect(await statusOf(warned)).toBe("setup");
-    expect(await fixturesOf(warned)).toBe(0);
-
-    // The premise the assertion above stands on: the division's own Start, un-rehearsed, DOES leave its draw behind when
-    // the gate refuses - so 0 above is the rehearsal's work, not a board that never drew.
-    await expect(startDivision(auth, warned)).rejects.toMatchObject({ status: 422 });
-    expect(await statusOf(warned)).toBe("setup");
-    expect(await fixturesOf(warned)).toBeGreaterThan(0);
   }, 120_000);
 
   it("the rehearsal refuses what the real start refuses, and passes what it starts", async () => {

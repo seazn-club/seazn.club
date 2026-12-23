@@ -24,7 +24,7 @@ const db = vi.hoisted(() => ({
   divisions: [] as { id: string; name: string; slug: string; status: string }[],
   /** The status a re-read after a refused start sees (another organiser's start may have landed). */
   statusAfter: new Map<string, string>(),
-  /** The competition's status when the run reads it first. */
+  /** The competition's status: what the run reads first, and what it reads again before publishing (the scripted PATCH moves it). */
   competitionStatus: "published",
 }));
 
@@ -33,7 +33,7 @@ vi.mock("@/lib/db", () => ({
     const tx = (strings: TemplateStringsArray, ...values: unknown[]) => {
       const q = strings.join("?");
       if (q.includes("from competitions where id")) {
-        return Promise.resolve(q.includes("select status") ? [{ status: "live" }] : [{ id: "c1", status: db.competitionStatus }]);
+        return Promise.resolve(q.includes("select status") ? [{ status: db.competitionStatus }] : [{ id: "c1", status: db.competitionStatus }]);
       }
       if (q.includes("from divisions") && q.includes("competition_id")) return Promise.resolve(db.divisions);
       if (q.includes("select status from divisions where id")) {
@@ -69,7 +69,10 @@ beforeEach(() => {
   db.statusAfter.clear();
   db.competitionStatus = "published";
   competitions.patchCompetition.mockReset();
-  competitions.patchCompetition.mockResolvedValue({});
+  competitions.patchCompetition.mockImplementation(async (_a, _id, patch) => {
+    if (patch.status) db.competitionStatus = patch.status;
+    return {};
+  });
   schedule.rehearseStartDivision.mockReset();
   schedule.startDivision.mockReset();
   sentry.captureException.mockReset();

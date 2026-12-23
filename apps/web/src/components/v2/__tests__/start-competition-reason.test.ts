@@ -7,7 +7,9 @@ import { DIVISION_NO_STAGES, TOO_FEW_ENTRANTS_REASON, stageReadyRefusalText } fr
 import { msgFor } from "@/lib/messages-i18n";
 import { LOCALES } from "@/lib/i18n-constants";
 import type { MessageKey } from "@/lib/messages";
-import { startCompetitionReasonText, type StartReason } from "@/components/v2/start-competition-reason";
+import { publishRefusalText, startCompetitionReasonText, type StartReason } from "@/components/v2/start-competition-reason";
+import { publicDashboardsReason } from "@/lib/feature-copy";
+import { PUBLIC_DASHBOARD_FEATURE } from "@/lib/public-dashboard-upgrade";
 
 const noPlural = () => {
   throw new Error("premise: none of these refusals reads a plural");
@@ -33,5 +35,21 @@ describe("Start competition: a blocked division's reason", () => {
       expect(startCompetitionReasonText(unknown, m, noPlural, locale), `${locale}: unknown reason`).toBe(m("startAll.reason.notReady"));
     }
     expect(checked).toBe(LOCALES.length * refusals.length);
+  });
+
+  // Review minor 1: a refused publish (realistically the public-dashboard limit's 402) says why under the "could not be
+  // published" line. The sentence is the one the 402 carries - `publicDashboardsReason`, the copy <UpgradeGate> shows - never
+  // the raw "Plan upgrade required: <key>" message; a server fault adds nothing to the line.
+  it("a refused publish reads the 402's own sentence, not its raw message", () => {
+    const sentence = publicDashboardsReason(2);
+    const refusal: StartReason = {
+      status: 402,
+      code: "PAYMENT_REQUIRED",
+      message: `Plan upgrade required: ${PUBLIC_DASHBOARD_FEATURE}`,
+      extra: { feature: PUBLIC_DASHBOARD_FEATURE, feature_key: PUBLIC_DASHBOARD_FEATURE, limit: 2, reason: sentence },
+    };
+    expect(sentence, "premise: the sentence is not the raw message").not.toBe(refusal.message);
+    expect(publishRefusalText(refusal)).toBe(sentence);
+    expect(publishRefusalText({ status: 500, code: "INTERNAL", message: "boom" })).toBeNull();
   });
 });

@@ -130,10 +130,21 @@ function mayPublish(auth: AuthCtx): boolean {
   return auth.via !== "api_key" || scopeSatisfies(auth.keyScopes ?? [], "manage");
 }
 
+/** The competition's status now. */
+async function competitionStatusNow(auth: AuthCtx, competitionId: string): Promise<string | null> {
+  const [c] = await withTenant(auth.orgId, (tx) => tx<{ status: string }[]>`select status from competitions where id = ${competitionId}`);
+  return c?.status ?? null;
+}
+
 /** Decision 5: a draft competition with a division just started is published, then live - both through `patchCompetition`,
- *  the competition PATCH's own usecase, so every check a publish makes is made here too. Called only once one has started. */
-async function publishDraft(auth: AuthCtx, competitionId: string, statusBefore: string): Promise<CompetitionStartResult["publish"]> {
-  if (statusBefore !== "draft") return { outcome: "unchanged" };
+ *  the competition PATCH's own usecase, so every check a publish makes is made here too. Called only once one has started.
+ *
+ *  The status is read again HERE, not taken from the start of the run: the run's starts take a while, and a second organiser's
+ *  Start competition (another division) may have published the draft and moved it live meanwhile. Trusting the stale "draft"
+ *  would PATCH live -> published -> live again, and fire COMPETITION_STARTED a second time (`patchCompetition` counts the move
+ *  back to live as a change). Not a draft any more: nothing to publish. */
+async function publishDraft(auth: AuthCtx, competitionId: string): Promise<CompetitionStartResult["publish"]> {
+  if ((await competitionStatusNow(auth, competitionId)) !== "draft") return { outcome: "unchanged" };
   if (!mayPublish(auth)) {
     return { outcome: "refused", reason: reasonOf(new HttpError(403, "publishing the competition needs an API key with the manage scope")) };
   }
@@ -234,16 +245,15 @@ export async function startCompetition(auth: AuthCtx, competitionId: string): Pr
   }
   const started = count(divisions, "started");
   // Nothing started, nothing published: a draft stays a draft (decision 5).
-  const publish = started > 0 ? await publishDraft(auth, competitionId, competition.status) : ({ outcome: "unchanged" } as const);
-  const [after] = await withTenant(auth.orgId, (tx) =>
-    tx<{ status: string }[]>`select status from competitions where id = ${competitionId}`,
-  );
+  // A competition that was not a draft when the run began is not read again (it cannot have become one by starting).
+  const publish =
+    started > 0 && competition.status === "draft" ? await publishDraft(auth, competitionId) : ({ outcome: "unchanged" } as const);
   return {
     started,
     blocked: count(divisions, "blocked"),
     already_started: count(divisions, "already_started"),
     failed: count(divisions, "failed"),
-    competition_status: after?.status ?? "",
+    competition_status: (await competitionStatusNow(auth, competitionId)) ?? "",
     publish,
     divisions,
   };

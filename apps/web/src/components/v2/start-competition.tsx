@@ -15,7 +15,7 @@ import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { apiV1 } from "@/lib/client-v1";
 import { routes } from "@/lib/routes";
-import { startCompetitionReasonText } from "@/components/v2/start-competition-reason";
+import { publishRefusalText, startCompetitionReasonText } from "@/components/v2/start-competition-reason";
 import {
   closeAsked,
   startAnswered,
@@ -113,6 +113,8 @@ export function StartCompetitionBanner({
             ? msg("startAll.result.stillDraft")
             : null;
     if (text === null) return null;
+    // A refused publish says why, under the line (the publish's own refusal; nothing more for a server fault).
+    const why = outcome === "refused" ? publishRefusalText(result.publish.reason) : null;
     return (
       <p
         data-testid="start-competition-publish"
@@ -120,6 +122,11 @@ export function StartCompetitionBanner({
         className={outcome === "refused" ? "rounded-md bg-amber-50 px-2.5 py-1.5 text-amber-900" : "text-slate-700"}
       >
         {text}
+        {why !== null && (
+          <span data-testid="start-competition-publish-reason" className="mt-1 block text-xs [overflow-wrap:anywhere]">
+            {why}
+          </span>
+        )}
       </p>
     );
   }
