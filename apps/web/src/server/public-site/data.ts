@@ -1452,7 +1452,10 @@ export async function getPublicFixture(
     // v11 (per-sport overlay groups 1-2 G2, 2026-12-02): every `Side` of `matchCentre.header.sides` gained `masked` (R37, REQUIRED).
     // The public overlay door reads it, so a `-v10` entry — which has none — would read as "unmasked" for a revalidate window and
     // re-initial a masked "Arun K." to "A. K." on every card.
-    ["pub-fixture-v11", fixtureId],
+    //
+    // v12 (online knockout extra games, 2026-12-23): `externalPlay` gained `gameNo` and `tiebreak`, and `watch` its `gameNo` (all REQUIRED).
+    // A `-v11` entry has none: its match would read as one whose board is of no game, so the first poll could not be compared with it.
+    ["pub-fixture-v12", fixtureId],
     { tags: [divisionTag(division.id)], revalidate: REVALIDATE_FAST },
   );
   if (!detail) return null;

@@ -23,6 +23,9 @@ const HOME = "11111111-1111-4111-8111-111111111111";
 const AWAY = "22222222-2222-4222-8222-222222222222";
 
 const row = (o: Partial<PublicFixtureRow>): PublicFixtureRow => ({
+  fixture_id: "33333333-3333-4333-8333-333333333333",
+  game_no: 1,
+  extra: null,
   status: "live",
   challenge_id: "gm-abc",
   white_side: "home",
@@ -66,7 +69,10 @@ describe("publicPlayOf — every fixture status × every bridge state", () => {
           const p = publicPlayOf(row({ ...bridge, fixture_status: fixtureStatus, outcome }));
           if (OPEN.has(fixtureStatus)) {
             expect([p.decided, p.hold], at).toEqual([false, bridgeHold]);
-            expect(p.watch?.over, at).toBe(bridge.status === "finished");
+            // A game that waits for the organiser to say who wins has been PLAYED: its clocks do not run on under the hold.
+            expect(p.watch, at).toMatchObject(
+              bridge.status === "finished" || bridgeHold === "tiebreak" ? { over: true, clockRunning: false } : { over: false, clockRunning: true },
+            );
             seen.open += 1;
           } else if (fixtureStatus === AWAITING_DECISION) {
             expect([p.decided, p.hold], at).toEqual([false, levelHold]);
@@ -220,3 +226,57 @@ describe("watchLinkOf — what the Fixtures list offers for an online board", ()
   });
 });
 
+
+// Extra games of an online knockout (plan 2026-12-22 Task 11): a drawn game leaves the row waiting for the next one, with no game on it, and
+// the match goes on. The list offers it as it offers any match being played. The row's columns are `resetForNextGame`'s (extra-games.ts).
+describe("watchLinkOf - a match on its extra games", () => {
+  const link = (o: Partial<WatchLinkRow>): WatchLinkRow => ({ ...row({}), round_opened: true, game_no: 2, ...o });
+  const GAME: Partial<WatchLinkRow> = { challenge_id: "gm-two" };
+  const NONE: Partial<WatchLinkRow> = { challenge_id: null, move_count: 0 };
+  const LIVE = { kind: "live" } as const;
+  const FINAL = { kind: "final", score: "", noResult: false } as const;
+
+  it("waiting for the players, made, moving or finished: live until the match is decided or the organiser has it - and the same row on the MAIN game is not", () => {
+    const cells: [string, Partial<WatchLinkRow>, ReturnType<typeof watchLinkOf>, ReturnType<typeof watchLinkOf>][] = [
+      ["waiting for both players to be ready", { ...NONE, status: "pending" }, LIVE, null],
+      ["made, no move yet", { ...GAME, status: "ready", move_count: 0 }, LIVE, null],
+      ["being played", { ...GAME, status: "live", move_count: 3 }, LIVE, LIVE],
+      ["every game drawn: the organiser decides", { ...GAME, status: "needs_organiser", needs_reason: "tiebreak_owed" }, FINAL, FINAL],
+      // No game was ever made for it, but the match has a final position: the game before it.
+      ["nobody was ready: the organiser decides", { ...NONE, status: "needs_organiser", needs_reason: "tiebreak_owed" }, FINAL, null],
+      ["held for a result to be confirmed", { ...NONE, status: "needs_organiser", needs_reason: "create_outcome_unknown" }, null, null],
+      // A seat's link while NO game is on: nothing goes on, so the organiser has it.
+      ["a token revoked while the board waits", { ...NONE, status: "needs_organiser", needs_reason: "token_revoked" }, null, null],
+    ];
+    let checked = 0;
+    for (const [label, o, extra, main] of cells) {
+      expect(watchLinkOf(link(o)), label).toEqual(extra);
+      expect(watchLinkOf(link({ ...o, game_no: 1 })), `${label}, on the main game`).toEqual(main);
+      checked += 1;
+    }
+    expect(checked).toBe(7);
+  });
+
+  it("decided by a walkover, with no game on the row: its final position, the drawn score kept", () => {
+    const decided = link({
+      ...NONE,
+      status: "finished",
+      fixture_status: "forfeited",
+      outcome: { kind: "award", winner: HOME },
+      summary: { perSide: [{ entrantId: HOME, line: "½" }, { entrantId: AWAY, line: "½" }] },
+    });
+    expect(watchLinkOf(decided)).toEqual({ kind: "final", score: "½–½", noResult: false });
+  });
+});
+
+// The finished header reads White first, and "White" is White of the board ON SCREEN. A row that waits for a game has the NEXT game's colours
+// already, so it is the other side that had White on the board shown.
+describe("publicResultOf - White first on a row that waits for its next game", () => {
+  it("the organiser enters a win over the drawn game: the score is read by the drawn board's colours", () => {
+    const won = { outcome: { kind: "win", winner: HOME }, fixture_status: "decided", summary: { perSide: [{ entrantId: HOME, line: "1" }, { entrantId: AWAY, line: "0" }] } };
+    // Home had White in game 1, so the waiting row says away.
+    expect(publicResultOf(row({ ...won, game_no: 2, challenge_id: null, white_side: "away" }))?.score).toBe("1–0");
+    // Game 2 is on the row: its own White.
+    expect(publicResultOf(row({ ...won, game_no: 2, challenge_id: "gm-two", white_side: "away" }))?.score).toBe("0–1");
+  });
+});

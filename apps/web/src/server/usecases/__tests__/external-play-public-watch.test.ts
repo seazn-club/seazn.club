@@ -2,8 +2,32 @@
 // cases the database suite (public-fixture-external-play.test.ts) does not
 // reach: no game yet, a ledger chess.js cannot replay in full, and when the
 // clocks run. Expected positions are the rules' (FEN), not a replay of ours.
-import { describe, expect, it } from "vitest";
-import { watchFromLedger } from "../external-play-read";
+//
+// Below it, the extra games of an online knockout (plan 2026-12-22 Task 11): the whole public answer of a match in every state of its
+// tie-break, from boards the REAL writers moved there (the result door, the ready clock, the scoring door). Real Postgres.
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/cache", () => ({
+  unstable_cache: (fn: (...args: unknown[]) => unknown) => fn,
+  revalidateTag: vi.fn(),
+}));
+
+import { sql, statementCount } from "@/lib/db";
+import type { PublicExternalPlay } from "@/server/external-play/public-view";
+import { getPublicFixture } from "@/server/public-site/data";
+import { mintOrgOwnerAuth } from "../external-play/auth";
+import { settleReadyTime } from "../external-play/room-ready";
+import { holdForOrganiser, writeResultFrom } from "../external-play/result";
+import { loadDivisionWatch, publicFixtureBoard, watchFromLedger } from "../external-play-read";
+import { getFixtureState } from "../fixtures";
+import { scoreEvent } from "../scoring";
+import { seedOnlineChessRound } from "./_external-play-seed";
+import { drawCurrentGame, endedSnapshot, LINE, putGameOnFile, seedKnockoutGame, winCurrentGame, type SeededGame } from "./_extra-games-seed";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+afterAll(async () => {
+  if (HAS_DB) await sql.end({ timeout: 2 }).catch(() => undefined);
+});
 
 const row = (o: Partial<Parameters<typeof watchFromLedger>[0]> = {}): Parameters<typeof watchFromLedger>[0] => ({
   status: "live",
@@ -47,5 +71,273 @@ describe("watchFromLedger", () => {
       checked += 1;
     }
     expect(checked).toBe(cells.length);
+  });
+});
+
+// ── the tie-break ────────────────────────────────────────────────────────
+// The seed's board: 10+5, home has White in game 1 and so Black in game 2 (the colours swap), White again in game 3. The clocks of the extra
+// games are the spec's: 5+3 then 3+2, or one of 3+2.
+
+/** The players' five minutes are over, with these sides ready; the match is settled as the sweep settles it. */
+async function timeIsUp(g: SeededGame, gameNo: number, ready: ("home" | "away")[]): Promise<void> {
+  await sql`
+    update fixture_external_play
+       set ready_by = clock_timestamp() - interval '1 second',
+           home_ready_at = ${ready.includes("home") ? sql`clock_timestamp() - interval '1 minute'` : null},
+           away_ready_at = ${ready.includes("away") ? sql`clock_timestamp() - interval '1 minute'` : null}
+     where fixture_id = ${g.fixtureId}`;
+  const settled = await settleReadyTime(g.fixtureId, gameNo, { publish: async () => {}, room: { defer: () => {} } });
+  expect(settled, "premise: the time limit settled the match").toBe(ready.length === 1 ? "walkover" : "organiser");
+}
+/** The organiser says who wins the level match, on the scoring pad. */
+async function organiserSettles(g: SeededGame, winner: "home" | "away"): Promise<void> {
+  const auth = await mintOrgOwnerAuth(g.orgId);
+  const { last_seq } = await getFixtureState(auth, g.fixtureId);
+  await scoreEvent(auth, g.fixtureId, { expected_seq: last_seq, type: "core.settle", payload: { winner: g[winner].entrantId, method: "organiser" } });
+}
+/** A drawn knockout game: the match waits for game 2. */
+async function waiting(extraGames: "two" | "one" = "two"): Promise<SeededGame> {
+  const g = await seedKnockoutGame({ extraGames });
+  await drawCurrentGame(g);
+  return g;
+}
+async function onGame2(moves = 4, extraGames: "two" | "one" = "two"): Promise<SeededGame> {
+  const g = await waiting(extraGames);
+  await putGameOnFile(g, moves);
+  return g;
+}
+
+const GAME_1 = { no: 1, clock: "10+5", score: "½–½", method: null, winner: null };
+const NO_SCORE = { score: null, method: null, winner: null };
+type Want = { play: Partial<Record<keyof PublicExternalPlay, unknown>>; board: Record<string, unknown> | null; link: unknown };
+const LIVE = { kind: "live" };
+const FINAL = (score: string) => ({ kind: "final", score, noResult: false });
+
+/** Every state a match on its extra games can be in, and how it got there. */
+const STATES: [string, () => Promise<SeededGame>, Want][] = [
+  [
+    "waiting for game 2: the drawn board stays on screen",
+    () => waiting(),
+    {
+      play: { status: "pending", gameNo: 2, decided: false, hold: null, result: null, tiebreak: { state: "waiting", winner: null, by: null, undecided: null, games: [GAME_1] } },
+      board: { gameNo: 1, ply: 4, over: true, clockRunning: false, whiteSide: "home", lastMove: LINE[3], whiteMs: 550_000, blackMs: 540_000 },
+      link: LIVE,
+    },
+  ],
+  [
+    "game 2 is made, nobody has moved: its own board, at its own clock",
+    () => onGame2(0),
+    {
+      play: { status: "ready", gameNo: 2, hold: null, tiebreak: { state: "playing", winner: null, by: null, undecided: null, games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] } },
+      board: { gameNo: 2, ply: 0, over: false, whiteSide: "away", whiteMs: 300_000, blackMs: 300_000 },
+      link: LIVE,
+    },
+  ],
+  [
+    "game 2 is played",
+    () => onGame2(3),
+    {
+      play: { status: "live", gameNo: 2, tiebreak: { state: "playing", winner: null, by: null, undecided: null, games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] } },
+      board: { gameNo: 2, ply: 3, over: false, clockRunning: true, whiteSide: "away" },
+      link: LIVE,
+    },
+  ],
+  [
+    "game 2 was drawn too: waiting for game 3, game 2's board on screen",
+    async () => {
+      const g = await onGame2(6);
+      await drawCurrentGame(g);
+      return g;
+    },
+    {
+      play: { gameNo: 3, tiebreak: { state: "waiting", winner: null, by: null, undecided: null, games: [GAME_1, { ...GAME_1, no: 2, clock: "5+3" }] } },
+      board: { gameNo: 2, ply: 6, over: true, whiteSide: "away" },
+      link: LIVE,
+    },
+  ],
+  [
+    "game 2 is won by White, who is away in it: the match's score stays drawn",
+    async () => {
+      const g = await onGame2();
+      await winCurrentGame(g, "white");
+      return g;
+    },
+    {
+      play: {
+        gameNo: 2, decided: true, hold: null,
+        result: { kind: "win", winner: "away", score: "½–½" },
+        tiebreak: { state: "decided", winner: "away", by: "game", undecided: null, games: [GAME_1, { no: 2, clock: "5+3", score: "1–0", method: "checkmate", winner: "away" }] },
+      },
+      board: { gameNo: 2, ply: 4, over: true, whiteSide: "away" },
+      link: FINAL("½–½"),
+    },
+  ],
+  [
+    "every game was drawn: the organiser decides",
+    async () => {
+      const g = await onGame2(4, "one");
+      await drawCurrentGame(g);
+      return g;
+    },
+    {
+      play: {
+        status: "needs_organiser", gameNo: 2, decided: false, hold: "tiebreak", result: null,
+        tiebreak: { state: "organiser", winner: null, by: null, undecided: "all_drawn", games: [GAME_1, { ...GAME_1, no: 2, clock: "3+2" }] },
+      },
+      board: { gameNo: 2, ply: 4, over: true, clockRunning: false, whiteSide: "away" },
+      link: FINAL(""),
+    },
+  ],
+  [
+    "the organiser decided it: home wins",
+    async () => {
+      const g = await onGame2(4, "one");
+      await drawCurrentGame(g);
+      await organiserSettles(g, "home");
+      return g;
+    },
+    {
+      play: {
+        decided: true, hold: null, result: { kind: "win", winner: "home", score: "½–½" },
+        tiebreak: { state: "decided", winner: "home", by: "organiser", undecided: null, games: [GAME_1, { ...GAME_1, no: 2, clock: "3+2" }] },
+      },
+      board: { gameNo: 2, over: true, clockRunning: false },
+      link: FINAL("½–½"),
+    },
+  ],
+  [
+    "nobody was ready in time: the organiser decides, over the drawn board",
+    async () => {
+      const g = await waiting();
+      await timeIsUp(g, 2, []);
+      return g;
+    },
+    {
+      play: { status: "needs_organiser", gameNo: 2, hold: "tiebreak", tiebreak: { state: "organiser", winner: null, by: null, undecided: "none_ready", games: [GAME_1] } },
+      board: { gameNo: 1, ply: 4, over: true, whiteSide: "home" },
+      link: FINAL(""),
+    },
+  ],
+  [
+    "only home was ready in time: home wins the match, over the drawn board",
+    async () => {
+      const g = await waiting();
+      await timeIsUp(g, 2, ["home"]);
+      return g;
+    },
+    {
+      play: {
+        gameNo: 2, decided: true, hold: null, result: { kind: "win", winner: "home", score: "½–½" },
+        tiebreak: { state: "decided", winner: "home", by: "ready", undecided: null, games: [GAME_1] },
+      },
+      board: { gameNo: 1, ply: 4, over: true, whiteSide: "home" },
+      link: FINAL("½–½"),
+    },
+  ],
+  [
+    "Lichess ended game 2 for cheating: the public reads that a result is to be confirmed, and nothing of why",
+    async () => {
+      const g = await onGame2();
+      const [row] = await sql<{ id: string }[]>`select challenge_id as id from fixture_external_play where fixture_id = ${g.fixtureId}`;
+      await writeResultFrom(endedSnapshot(row!.id, { status: "cheat", winner: "white" }), g.fixtureId);
+      return g;
+    },
+    {
+      play: { status: "needs_organiser", hold: "confirm", tiebreak: { state: "organiser", winner: null, by: null, undecided: null, games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] } },
+      board: { gameNo: 2, ply: 4 },
+      link: null,
+    },
+  ],
+  [
+    "a player's Lichess link went while the board waits: no game goes on, so the organiser has it",
+    async () => {
+      const g = await waiting();
+      await holdForOrganiser({ fixtureId: g.fixtureId, reason: "token_revoked", detail: "the away player's Lichess link is gone", seat: "white" });
+      return g;
+    },
+    {
+      play: { status: "needs_organiser", hold: "confirm", tiebreak: { state: "organiser", winner: null, by: null, undecided: null, games: [GAME_1] } },
+      board: { gameNo: 1, over: true },
+      link: null,
+    },
+  ],
+];
+
+/** Everything about the match that its public answer may not hold: each game's id at Lichess, both players' Lichess names, the organiser's own line. */
+async function secretsOf(g: SeededGame): Promise<string[]> {
+  const [row] = await sql<{ id: string | null; error: string | null }[]>`
+    select challenge_id as id, last_error as error from fixture_external_play where fixture_id = ${g.fixtureId}`;
+  const kept = await sql<{ id: string }[]>`select game_id as id from fixture_external_games where fixture_id = ${g.fixtureId}`;
+  return [g.gameId, row!.id, row!.error, ...kept.map((k) => k.id), g.home.lichessId, g.away.lichessId].filter((x): x is string => x !== null && x !== "");
+}
+/** Why a board is held is the organiser's, and a camera or a cheating reason above all. */
+const PRIVATE_WORDS = /lichess|cheat|fair|camera|video|token|revoked|last_error|needs_reason/i;
+
+async function slugsOf(g: SeededGame) {
+  const [at] = await sql<{ org: string; comp: string; div: string }[]>`
+    select o.slug as org, c.slug as comp, d.slug as div from divisions d
+      join competitions c on c.id = d.competition_id join organizations o on o.id = d.org_id where d.id = ${g.divisionId}`;
+  return [at!.org, at!.comp, at!.div] as const;
+}
+const pageOf = async (g: SeededGame) => getPublicFixture(...(await slugsOf(g)), g.fixtureId);
+
+describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => {
+  it.each(STATES)("%s", { timeout: 60_000 }, async (_label, reach, want) => {
+    const g = await reach();
+    const doc = await publicFixtureBoard(g.fixtureId);
+    expect(doc.externalPlay).toMatchObject(want.play);
+    if (want.board === null) expect(doc.externalPlay!.watch).toBeNull();
+    else expect(doc.externalPlay!.watch).toMatchObject(want.board);
+    expect((await loadDivisionWatch(g.divisionId)).links[g.fixtureId] ?? null, "the Fixtures list").toEqual(want.link);
+
+    // What leaves the server, as it leaves it: the poll's answer, and the whole data of the page.
+    const page = await pageOf(g);
+    expect(page!.externalPlay, "the page and its poll say the same").toEqual(doc.externalPlay);
+    const secrets = await secretsOf(g);
+    expect(secrets.length, "anti-vacuity: the main game's id and both names, at least").toBeGreaterThanOrEqual(3);
+    for (const [door, answer] of [["the poll", doc], ["the page", page]] as const) {
+      const wire = JSON.stringify(answer);
+      for (const secret of secrets) expect(wire, `${door}: ${secret}`).not.toContain(secret);
+    }
+    expect(JSON.stringify(doc)).not.toMatch(PRIVATE_WORDS);
+  });
+
+  it("a match on its MAIN game has no tie-break to speak of", { timeout: 60_000 }, async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    const { externalPlay } = await publicFixtureBoard(g.fixtureId);
+    expect(externalPlay).toMatchObject({ status: "live", gameNo: 1, tiebreak: null, watch: { gameNo: 1, ply: 4 } });
+  });
+
+  it("a match won in its extra game whose copy never got to the history (the server stopped): the game is read off the row", { timeout: 60_000 }, async () => {
+    const g = await onGame2();
+    await winCurrentGame(g, "black");
+    const gone = await sql`delete from fixture_external_games where fixture_id = ${g.fixtureId} and game_no = 2 returning game_id`;
+    expect(gone.length, "premise: the copy was there").toBe(1);
+    const { externalPlay } = await publicFixtureBoard(g.fixtureId);
+    expect(externalPlay!.tiebreak).toMatchObject({ by: "game", winner: "home", games: [GAME_1, { no: 2, clock: "5+3", score: "0–1", winner: "home" }] });
+  });
+
+  it("the Fixtures list costs ONE statement however many of its boards are on an extra game, and a page's poll the four it always did", { timeout: 120_000 }, async () => {
+    const cost = async (read: () => Promise<unknown>) => {
+      const before = statementCount();
+      await read();
+      return statementCount() - before;
+    };
+    const costs: Record<number, number> = {};
+    for (const boards of [1, 4]) {
+      const r = await seedOnlineChessRound({ fixtures: boards });
+      await sql`insert into stage_round_opens (stage_id, org_id, round_no, opened_at, opened_by) values (${r.stageId}, ${r.orgId}, 1, now(), ${r.ownerUserId})`;
+      // Labelled SQL: a waiting row as `resetForNextGame` (extra-games.ts) leaves it, one per board.
+      for (const b of r.boards) {
+        await sql`insert into fixture_external_play (fixture_id, org_id, status, scheduled_at_basis, white_side, game_no, ready_by)
+                  values (${b.fixtureId}, ${r.orgId}, 'pending', now(), 'away', 2, now() + interval '5 minutes')`;
+      }
+      let links: Record<string, unknown> = {};
+      costs[boards] = await cost(async () => ({ links } = await loadDivisionWatch(r.divisionId)));
+      expect(Object.values(links), `${boards} boards, every one waiting`).toEqual(r.boards.map(() => LIVE));
+    }
+    expect(costs).toEqual({ 1: 1, 4: 1 });
+    const g = await onGame2();
+    expect(await cost(() => publicFixtureBoard(g.fixtureId)), "measured on the main game before the extra games were read").toBe(4);
   });
 });
