@@ -3,10 +3,10 @@
 // after the Start, as the engine does, so the order of the writes is read from what it accepted.
 // Sport: cricket, the first with a phone board and the one that asks before the start. Table tennis stands for every sport without a
 // board.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { cricket } from "@seazn/engine/sports/cricket";
-import { tabletennis } from "@seazn/engine/sports/setbased";
+import { badminton, tabletennis } from "@seazn/engine/sports/setbased";
 import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, type SideInfo } from "@/components/v2/fixture-console";
 import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
@@ -22,11 +22,16 @@ import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hoo
 import en from "@/dictionaries/en/ui.json";
 import { PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 
-const view = vi.hoisted(() => ({ mode: "phone" as "phone" | "wide" | "unknown", open: false, openPad: vi.fn(), closePad: vi.fn() }));
-vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad: () => view.mode }));
-vi.mock("@/components/v2/scorepad/v3/phone/use-pad-open", () => ({
-  usePadOpen: () => ({ open: view.open, openPad: view.openPad, closePad: view.closePad }),
-}));
+/** `real`: the width and the address are read from `window`, by the product's own two hooks. */
+const view = vi.hoisted(() => ({ real: false, mode: "phone" as "phone" | "wide" | "unknown", open: false, openPad: vi.fn(), closePad: vi.fn() }));
+vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", async (importOriginal) => {
+  const { usePhonePad } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-phone-pad")>();
+  return { usePhonePad: () => (view.real ? usePhonePad : () => view.mode)() };
+});
+vi.mock("@/components/v2/scorepad/v3/phone/use-pad-open", async (importOriginal) => {
+  const { usePadOpen } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-pad-open")>();
+  return { usePadOpen: () => (view.real ? usePadOpen : () => ({ open: view.open, openPad: view.openPad, closePad: view.closePad }))() };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 
 const server = vi.hoisted(() => ({
@@ -86,7 +91,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 
 type ConsoleProps = Parameters<typeof FixtureConsole>[0];
 const side = (id: string, name: string): SideInfo => ({ id, name, members: [], lineup: [] });
-function props(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof tabletennis = cricket): ConsoleProps {
+function props(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof badminton | typeof tabletennis = cricket): ConsoleProps {
   const config = module.configSchema.parse(Object.values(module.variants)[0]);
   return {
     fixture: { id: "f1", status: stateNow().status, scheduled_at: null, venue_name: "Oval", court_name: "Court 2", round_no: 3, division_name: "Open" },
@@ -115,9 +120,9 @@ function props(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof
 const settle = async () => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
 };
-function open(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof tabletennis = cricket) {
+function open(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof badminton | typeof tabletennis = cricket, arrives: Parameters<typeof renderIsland>[3] = {}) {
   const base = props(over, module);
-  const island = renderIsland(FixtureConsole, base);
+  const island = renderIsland(FixtureConsole, base, walk, arrives);
   const find = (type: unknown): ReactElement | undefined => island.tree().find((el) => el.type === type);
   const section = () => island.tree().find((el) => propsOf(el)["data-role"] === "console-scoring");
   return {
@@ -143,6 +148,7 @@ function open(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof 
 const accepted = () => server.ledger.map((e) => e.type);
 
 beforeEach(() => {
+  view.real = false;
   view.mode = "phone";
   view.open = false;
   view.openPad.mockReset();
@@ -519,5 +525,167 @@ describe("where nothing changes", () => {
     const around = (type: unknown) => inSection.find((el) => typeof el.type === "string" && walk(propsOf(el).children as ReactNode).some((child) => child.type === type));
     expect(propsOf(around(PhonePadDoor)!).className).toBe("md:hidden");
     expect(propsOf(around(ScorePad)!).className).toBe("max-md:hidden");
+  });
+});
+
+// Match Day's court card opens this page with `?start=match`, and the page presses its own Start once (`startOnOpen`). The width, the
+// address and the history below are read by the product's own hooks.
+describe("Match Day's Start match", () => {
+  const PAGE = "https://club.test/o/acme/c/cup/d/open/f/7";
+  const BEFORE = "https://club.test/o/acme/c/cup/match-day";
+  /** The page the server sent (a new tab, a sign-in on the way), and the page Match Day's link draws: only that one knows the width at once. */
+  const LINK = { clientMount: true, hydrate: true };
+  const ARRIVALS = [["a page load", { hydrate: true }], ["Match Day's link", LINK]] as const;
+  let leave: (() => void)[] = [];
+
+  /** A window of this width on `href`, reached from Match Day. */
+  function openWindow(width: number, href = `${PAGE}?start=match`) {
+    const entries = [{ href: BEFORE, state: null as unknown }, { href, state: { __NA: true } as unknown }];
+    let at = 1;
+    const heard = new Map<string, Set<() => void>>();
+    const travel = (by: number) => {
+      at += by;
+      heard.get("popstate")?.forEach((listener) => listener());
+    };
+    vi.stubGlobal("window", {
+      innerWidth: width,
+      innerHeight: 844,
+      setTimeout,
+      clearTimeout,
+      get location() {
+        return new URL(entries[at]!.href);
+      },
+      history: {
+        get state() {
+          return entries[at]!.state;
+        },
+        pushState: (state: unknown, _: string, url: string) => void (entries.splice(++at, Infinity, { href: url, state })),
+        replaceState: (state: unknown, _: string, url?: string) => void (entries[at] = { href: new URL(url ?? entries[at]!.href, PAGE).href, state }),
+        back: () => travel(-1),
+      },
+      matchMedia: () => ({ matches: width < 768, addEventListener: () => {}, removeEventListener: () => {} }),
+      addEventListener: (type: string, listener: () => void) => void heard.set(type, (heard.get(type) ?? new Set()).add(listener)),
+      removeEventListener: (type: string, listener: () => void) => void heard.get(type)?.delete(listener),
+    });
+    return { urls: () => entries.map((entry) => entry.href), here: () => entries[at]!.href, back: () => travel(-1) };
+  }
+  async function arrive(module: typeof cricket | typeof badminton | typeof tabletennis, how: Parameters<typeof renderIsland>[3], over: Partial<ConsoleProps> = {}) {
+    const page = open({ startOnOpen: true, ...over }, module, how);
+    leave.push(() => page.island.unmount());
+    await settle();
+    return page;
+  }
+  beforeEach(() => void (view.real = true));
+  afterEach(() => {
+    leave.forEach((go) => go());
+    leave = [];
+    vi.unstubAllGlobals();
+  });
+
+  it.each(ARRIVALS)("cricket on a phone, by %s: the pad opens on the toss, and nothing is sent before it is answered", async (_, how) => {
+    const win = openWindow(390);
+    const page = await arrive(cricket, how);
+    expect(server.asked, "a Start before the toss would lose it").toEqual([]);
+    expect(page.start()?.start, "the pad is open and asks").toMatchObject({ asking: true });
+    page.answer("home");
+    page.answer("bat");
+    await settle();
+    expect(server.asked).toEqual(["cricket.toss", "core.start"]);
+    expect(page.phone()).toMatchObject({ open: true });
+    expect(win.urls(), "the match page is under the pad").toEqual([BEFORE, PAGE, `${PAGE}?pad=open`]);
+    page.phone()!.exit!.onExit();
+    expect(win.here()).toBe(PAGE);
+    expect(page.door()).toMatchObject({ label: en["runsheet.action.score"] });
+  });
+
+  it.each(ARRIVALS)("badminton on a phone, by %s: started once, on the open pad; neither Close nor a reload starts it again", async (_, how) => {
+    const win = openWindow(390);
+    const page = await arrive(badminton, how);
+    expect(server.asked).toEqual(["core.start"]);
+    expect(page.phone()).toMatchObject({ open: true });
+    expect(win.urls()).toEqual([BEFORE, PAGE, `${PAGE}?pad=open`]);
+    page.phone()!.exit!.onExit();
+    await settle();
+    expect(win.here()).toBe(PAGE);
+    expect(page.door()).toMatchObject({ label: en["runsheet.action.score"] });
+    expect(server.asked).toEqual(["core.start"]);
+  });
+
+  it("nothing is pressed until the width is known, and then it is pressed once", async () => {
+    openWindow(390);
+    view.real = false;
+    view.mode = "unknown";
+    const page = await arrive(cricket, {});
+    expect(server.asked).toEqual([]);
+    view.mode = "wide";
+    page.again();
+    await settle();
+    page.again();
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+  });
+
+  it("the toss left unanswered: Back is the match page, and the page drawn again from the router's memory asks for nothing", async () => {
+    const win = openWindow(390);
+    const page = await arrive(cricket, LINK);
+    win.back();
+    expect(win.here()).toBe(PAGE);
+    expect(page.door()).toMatchObject({ label: en["score.startMatch"] });
+    page.island.unmount();
+    leave = [];
+    // The same property as before: the router keeps what the server drew for `?start=match`.
+    const again = await arrive(cricket, LINK);
+    expect([again.start(), again.door()?.label]).toEqual([undefined, en["score.startMatch"]]);
+    expect(server.asked).toEqual([]);
+  });
+
+  it("in a division nobody has started: its confirmation is over the open pad; Back leaves the page as it was, with nothing sent", async () => {
+    server.divisionOpen = false;
+    const divisionStart = { divisionId: "d1", entrantsLine: "closes" as const, competitionPromotes: false, unlistedDraft: false, settingsHref: "/settings", board: [], entrantNames: {} };
+    const win = openWindow(390);
+    const page = await arrive(badminton, LINK, { divisionStart });
+    const confirmation = () => propsOf(page.island.tree().find((el) => el.type === StartConfirmDialog)!) as { open: boolean; onConfirm: () => void };
+    expect(confirmation().open).toBe(true);
+    expect((propsOf(page.island.tree().find((el) => el.type === OverPad)!) as { up: boolean }).up).toBe(true);
+    win.back();
+    expect(confirmation().open).toBe(false);
+    expect(page.door()).toMatchObject({ label: en["score.startMatch"] });
+    expect(server.asked).toEqual([]);
+
+    page.door()!.onOpen();
+    page.start()!.start.press();
+    confirmation().onConfirm();
+    await settle();
+    expect(server.asked).toEqual(["division.start", "core.start"]);
+    expect(page.phone()).toMatchObject({ open: true });
+  });
+
+  it("a match under way, or a viewer who may not score: nothing is pressed and no pad opens", async () => {
+    accept("core.start");
+    for (const over of [{}, { canEdit: false, canOrganise: false }]) {
+      const win = openWindow(390);
+      const page = await arrive(cricket, LINK, over);
+      expect(server.asked).toEqual([]);
+      expect(page.section() === undefined || page.phone()!.open === false).toBe(true);
+      expect(win.urls()).toEqual([BEFORE, PAGE]);
+    }
+  });
+
+  it("from 768 up, and for a sport with no phone board at any width, it is the plain Start on the page", async () => {
+    const cases = [[cricket, 768], [badminton, 1280], [tabletennis, 390], [tabletennis, 1280]] as const;
+    for (const [module, width] of cases) {
+      for (const [how, arrives] of ARRIVALS) {
+        const name = `${module.key} ${width} ${how}`;
+        server.ledger = [];
+        server.asked = [];
+        const win = openWindow(width);
+        const page = await arrive(module, arrives);
+        expect(server.asked, name).toEqual(["core.start"]);
+        expect(page.phone()?.open ?? false, name).toBe(false);
+        expect(win.urls(), name).toEqual([BEFORE, PAGE]);
+        page.island.unmount();
+        leave = [];
+      }
+    }
   });
 });

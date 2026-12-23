@@ -1645,24 +1645,34 @@ export function FixtureConsole({
   const startPressable = scoring && !!home && !!away && !started && !start.asking && !busy && !padSyncing && !divisionRun.busy && !divisionRun.redrawing;
   const startedOnOpen = useRef(false);
   useEffect(() => {
-    if (!startOnOpen || startedOnOpen.current) return;
+    // A sport with a phone board waits until the width is known (`sizing`), so this press asks what that screen's own Start asks.
+    if (!startOnOpen || startedOnOpen.current || sizing) return;
     // After the first paint, as a press would come: the press opens dialogs and sets state, which an effect must not do in its
     // own body. Marked done INSIDE the callback, so a development double-mount (which clears the first timer) still presses once.
     const at = window.setTimeout(() => {
       startedOnOpen.current = true;
       const url = new URL(window.location.href);
-      if (url.searchParams.has("start")) {
+      const inAddress = url.searchParams.has("start");
+      if (inAddress) {
         url.searchParams.delete("start");
         // `null`, not `window.history.state`: Next skips its own address sync when it is handed its own state, and the next
         // `router.refresh()` then writes the old address, `?start=match` included, back.
         window.history.replaceState(null, "", url.pathname + url.search + url.hash);
       }
-      if (startPressable) pressStart();
+      if (!startPressable) return;
+      if (onPhone) {
+        // Start is in the pad here, and so is all it asks. Opened once the parameter has left, so the page under the pad is the plain
+        // match page. Not when the router draws this page again from its memory, which still has the property but not the address.
+        if (!inAddress) return;
+        pad.openPad();
+      }
+      pressStart();
     }, 0);
     return () => window.clearTimeout(at);
-    // Once, on the first render: a match that cannot start (started already, no scorer rights, sides undecided) is left as it is.
+    // Once, on the first render that knows the width: a match that cannot start (started already, no scorer rights, sides undecided)
+    // is left as it is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [sizing]);
   // What the phone pad says of the match besides its score: before the Start on the board, then in its Match menu.
   const place = [fixture.venue_name, fixture.court_name].filter(Boolean).join(" · ");
   const matchFacts = (label: string, ink: string) => (
