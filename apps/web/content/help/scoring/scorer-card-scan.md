@@ -10,7 +10,7 @@ A [scorer sheet](/help/scoring/scorer-sheets) card is a QR for one match. This p
 ## Scan and score
 
 1. Scan the card's QR with the phone's camera. The match opens in the browser.
-2. The phone shows **Check the match before you start**, with the court, the time, the match and both names. If these are the players in front of you, press **Start match**. Cricket fills the screen with the same details, then asks about the toss, the openers and the first bowler.
+2. The phone shows **Check the match before you start**, with the court, the time, the match and both names. If these are the players in front of you, press **Start match**. Cricket and badminton fill the screen with the same details, and cricket then asks about the toss, the openers and the first bowler.
 3. Score the match on the pad. A match that has already started opens straight on the pad.
 
 One phone can score a whole court. Scan each card as its match comes up. Each scan opens only that match.
