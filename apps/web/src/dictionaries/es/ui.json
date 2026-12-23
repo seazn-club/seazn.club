@@ -1048,7 +1048,7 @@
   "me.share.locked": "Los jugadores menores de 16 años no pueden tener un perfil público. Un organizador gestiona lo que es público sobre ti.",
   "me.share.staff": "Estás viendo esta cuenta como personal. Solo el jugador puede cambiar lo que es público.",
   "me.share.error.name": "Introduce un nombre con al menos una letra o un número.",
-  "me.share.error.dob": "Esa no es la fecha de nacimiento de un jugador. Revisa el año.",
+  "me.share.error.dob": "Esa fecha no puede ser correcta. Revisa el año.",
   "me.share.error.noRecord": "Ya no estás en ningún equipo ni cuadro de un club, así que no hay perfil que compartir.",
   "me.share.error.failed": "No se ha guardado. Inténtalo de nuevo.",
   "me.share.error.dobAtClub": "Un club tiene una fecha de nacimiento tuya que no puede ser correcta. Pide al club que la corrija.",

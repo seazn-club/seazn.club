@@ -1048,7 +1048,7 @@
   "me.share.locked": "Spelers onder de 16 kunnen geen openbaar profiel hebben. Een organisator beheert wat er openbaar over je is.",
   "me.share.staff": "Je bekijkt dit account als medewerker. Alleen de speler kan wijzigen wat openbaar is.",
   "me.share.error.name": "Vul een naam in met minstens één letter of cijfer.",
-  "me.share.error.dob": "Dat is geen geboortedatum van een speler. Controleer het jaar.",
+  "me.share.error.dob": "Die datum kan niet kloppen. Controleer het jaar.",
   "me.share.error.noRecord": "Je zit niet meer in een team of schema van een club, dus er is geen profiel om te delen.",
   "me.share.error.failed": "Dat is niet opgeslagen. Probeer het opnieuw.",
   "me.share.error.dobAtClub": "Een club heeft een geboortedatum van je die niet kan kloppen. Vraag de club om die te corrigeren.",

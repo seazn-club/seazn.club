@@ -1048,7 +1048,7 @@
   "me.share.locked": "Players under 16 cannot have a public profile. An organiser manages what is public about you.",
   "me.share.staff": "You are viewing this account as staff. Only the player can change what is public.",
   "me.share.error.name": "Enter a name with at least one letter or number.",
-  "me.share.error.dob": "That is not a player's date of birth. Check the year.",
+  "me.share.error.dob": "That date can't be right. Check the year.",
   "me.share.error.noRecord": "You are not on a club's team or in a draw any more, so there is no profile to share.",
   "me.share.error.failed": "That was not saved. Try again.",
   "me.share.error.dobAtClub": "A club has a date of birth for you that cannot be right. Ask the club to correct it.",

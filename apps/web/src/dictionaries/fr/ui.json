@@ -1048,7 +1048,7 @@
   "me.share.locked": "Les joueurs de moins de 16 ans ne peuvent pas avoir de profil public. Un organisateur gère ce qui est public à votre sujet.",
   "me.share.staff": "Vous consultez ce compte en tant que membre du personnel. Seul le joueur peut modifier ce qui est public.",
   "me.share.error.name": "Indiquez un nom avec au moins une lettre ou un chiffre.",
-  "me.share.error.dob": "Ce n'est pas la date de naissance d'un joueur. Vérifiez l'année.",
+  "me.share.error.dob": "Cette date ne peut pas être correcte. Vérifiez l'année.",
   "me.share.error.noRecord": "Vous ne figurez plus dans une équipe ni dans un tableau d'un club : il n'y a pas de profil à partager.",
   "me.share.error.failed": "Cela n'a pas été enregistré. Réessayez.",
   "me.share.error.dobAtClub": "Un club a pour vous une date de naissance qui ne peut pas être exacte. Demandez au club de la corriger.",

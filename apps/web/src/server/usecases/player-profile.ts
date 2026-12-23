@@ -74,7 +74,7 @@ function assertNotBlocked({ blocked }: Standing): void {
 /** Keep the date of birth a player gives on their own player records that have none. One an organiser entered is never changed. A date
  *  under 16 is kept like any other: the lock it sets, and the organiser's hold on that club's switches, come from the record. */
 async function giveDateOfBirth(userId: string, records: readonly MyPerson[], dob: string): Promise<void> {
-  if (!isPlausibleDob(dob)) throw new HttpError(422, "That is not a player's date of birth.", PROFILE_ERRORS.DOB_INVALID);
+  if (!isPlausibleDob(dob)) throw new HttpError(422, "That date can't be right. Check the year.", PROFILE_ERRORS.DOB_INVALID);
   const filled = await sql<{ id: string; org_id: string }[]>`
     update persons set dob = ${dob}
     where id in ${sql(records.filter(isPlayerRecord).map((p) => p.id))}
