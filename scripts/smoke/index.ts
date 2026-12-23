@@ -33,6 +33,7 @@ import { w7AmericanoBSuite } from "./suites/w7AmericanoB.ts";
 import { finalPlacesSuite } from "./suites/finalPlaces.ts";
 import { tvSlideshowSuite } from "./suites/tvSlideshow.ts";
 import { orgNameNoteSuite } from "./suites/orgNameNote.ts";
+import { directorySuite } from "./suites/directory.ts";
 import { staleLiveSuite } from "./suites/staleLive.ts";
 import { hubTeamSearchSuite } from "./suites/hubTeamSearch.ts";
 import { w4KnockoutBSuite } from "./suites/w4KnockoutB.ts";
@@ -153,6 +154,9 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   // The org-name banner: a fresh sign-in's invented name is asked for on the organisation home, and Keep stops it; its own owner and
   // sign-in, nothing from SubsetCtx.
   orgNameNote: () => orgNameNoteSuite(),
+  // The Directory on the free plan and on Pro: landing page, a player on the list and on a page, one save of two courts' hours, an old
+  // address; its own two owners and sign-ins, nothing from SubsetCtx.
+  directory: () => directorySuite(),
 };
 
 /** The subset's setup: the same calls main() makes for this state, in main()'s order — the admin sign-in, the plan
