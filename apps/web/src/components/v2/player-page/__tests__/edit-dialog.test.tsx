@@ -154,7 +154,6 @@ describe("EditPlayerDialog", () => {
   });
 });
 
-// No screen shows it, so nobody could see it go.
 describe.skipIf(!process.env.DATABASE_URL)("the two consents of a player", () => {
   it("a switch moved here leaves the other as it is stored now, not as it was when the dialog opened", async () => {
     const { auth } = await seedOrg();
@@ -173,6 +172,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the two consents of a player", () =>
   });
 });
 
+// No screen shows it, so nobody could see it go.
 describe.skipIf(!process.env.DATABASE_URL)("the number an import or the API stored for a player", () => {
   it("is still there after their details are saved, from the form to the database", async () => {
     const { auth } = await seedOrg();
