@@ -491,7 +491,7 @@ describe("Start tournament confirms first", () => {
     const html = renderDialog(confirmProps(island.tree()));
 
     expect(html).toContain(esc(enDict["launch.confirm.title"] as string));
-    expect(html).toContain(esc(enDict["launch.confirm.lead"] as string));
+    expect(html).toContain('data-testid="start-confirm-consequences"');
     expect(html).toContain('data-testid="start-confirm-confirm"');
     expect(html).toContain('data-testid="start-confirm-cancel"');
     expect(html).not.toContain("disabled");

@@ -5210,7 +5210,6 @@ export type DictionaryKey =
   | "launch.confirm.formatGenerates"
   | "launch.confirm.formatOpen"
   | "launch.confirm.fromMatch"
-  | "launch.confirm.lead"
   | "launch.confirm.rules"
   | "launch.confirm.title"
   | "launch.failedStart"

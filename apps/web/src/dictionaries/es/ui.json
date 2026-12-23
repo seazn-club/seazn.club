@@ -4018,7 +4018,6 @@
   "launch.startTitle": "Inicio rápido: abre la puntuación ahora",
   "launch.confirm.title": "¿Iniciar esta división?",
   "launch.confirm.fromMatch": "Esta división aún no ha comenzado. Iníciala y este partido empezará justo después.",
-  "launch.confirm.lead": "El calendario se publica para los jugadores ahora.",
   "launch.confirm.entrants": "La lista de inscritos se cierra. Las retiradas siguen funcionando; ya no se podrá añadir a nadie nuevo.",
   "launch.confirm.entrantsSwiss": "Aún pueden entrar participantes tardíos en la fase suiza. Las retiradas siguen funcionando.",
   "launch.confirm.entrantsKnockout": "Los jugadores tardíos aún pueden entrar en la ronda 1 mientras quede un hueco libre.",

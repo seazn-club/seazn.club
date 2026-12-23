@@ -4072,7 +4072,6 @@
   "launch.startTitle": "Démarrage rapide : ouvrir le pointage maintenant",
   "launch.confirm.title": "Démarrer cette division ?",
   "launch.confirm.fromMatch": "Cette division n'a pas encore commencé. Démarrez-la, et ce match démarrera juste après.",
-  "launch.confirm.lead": "Le calendrier devient visible par les joueurs dès maintenant.",
   "launch.confirm.entrants": "La liste des inscrits se ferme. Les retraits restent possibles ; plus aucun nouvel inscrit ne peut être ajouté.",
   "launch.confirm.entrantsSwiss": "Des participants tardifs peuvent encore rejoindre la phase suisse. Les retraits restent possibles.",
   "launch.confirm.entrantsKnockout": "Des joueurs en retard peuvent encore rejoindre le 1er tour tant qu'il reste une place libre.",

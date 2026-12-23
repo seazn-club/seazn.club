@@ -404,7 +404,6 @@ test("publishing, then Start: the confirmation states its four consequences, and
   // Start confirms first — the button opens a dialog and POSTs nothing.
   const confirm = page.getByTestId("start-confirm");
   await expect(confirm).toBeVisible({ timeout: STEP_MS });
-  await expect(confirm).toContainText(L["launch.confirm.lead"]);
   // The CONTROL SET of the consequences, in order, with no extras: membership,
   // order and count in one assertion. A dialog that rendered an empty body, or
   // three of the four, or the same line twice, fails here — which presence

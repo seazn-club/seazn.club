@@ -167,7 +167,6 @@ test.describe.serial("pro lifecycle", () => {
     // body would still let this journey through.
     const confirm = page.getByTestId("start-confirm");
     await expect(confirm).toBeVisible({ timeout: 20_000 });
-    await expect(confirm).toContainText("The timetable goes live to players now.");
     // W5 T4 (X-CU-9): a root league keeps the list open after Start, so the entrants line is the table's.
     await expect(confirm.getByTestId("start-confirm-entrants-table")).toBeVisible();
     await expect(confirm.getByTestId("start-confirm-entrants")).toHaveCount(0);

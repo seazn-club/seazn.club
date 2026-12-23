@@ -4072,7 +4072,6 @@
   "launch.startTitle": "Quick-start: open scoring now",
   "launch.confirm.title": "Start this division?",
   "launch.confirm.fromMatch": "This division has not started yet. Start it, and this match starts right after.",
-  "launch.confirm.lead": "The timetable goes live to players now.",
   "launch.confirm.entrants": "Entrant list closes. Withdrawals still work; no one new can be added.",
   "launch.confirm.entrantsSwiss": "Late entrants can still join the Swiss. Withdrawals still work.",
   "launch.confirm.entrantsKnockout": "Late players can still join round 1 while it has a free slot.",
