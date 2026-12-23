@@ -41,7 +41,7 @@ const CASES: { name: string; seed: () => Promise<{ orgId: string; fixtureId: str
   { name: "online, no extra game", seed: knockout("lichess", "none"), drawn: ", level matches wait for the organiser" },
   { name: "online, a stage from before the setting", seed: knockout("lichess"), drawn: ", level matches wait for the organiser", preset: true },
   { name: "over the board", seed: knockout("off"), drawn: ", rapid tie-break, blitz tie-break, Armageddon", preset: true },
-  { name: "an online Swiss", seed: () => seedOnlineChessFixture({ onlinePlay: "lichess", divisionStarted: true, linked: true, scheduledAt: null, clock: { base: 600, increment: 5 } }), drawn: "", preset: true },
+  { name: "an online Swiss", seed: () => seedOnlineChessFixture({ onlinePlay: "lichess", divisionStarted: true, linked: true, scheduledAt: new Date("2026-10-01T12:10:00.000Z"), clock: { base: 600, increment: 5 } }), drawn: "", preset: true },
 ];
 
 describe.skipIf(!HAS_DB)("the rules lines of a chess match say how a drawn one is settled", () => {
