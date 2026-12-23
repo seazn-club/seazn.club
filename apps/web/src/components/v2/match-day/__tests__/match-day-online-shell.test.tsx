@@ -302,8 +302,9 @@ describe("from md the panel stays in view and scrolls by itself", () => {
     let checked = 0;
     for (const [kind, html] of Object.entries(panels)) {
       const tag = tagWith(html, "md-focus");
-      expect(tag, `${kind}: it stays put while the list scrolls`).toMatch(/[\s"]md:sticky[\s"]/);
-      expect(tag, `${kind}: and scrolls by itself when it is taller than the window`).toMatch(/[\s"]md:overflow-y-auto[\s"]/);
+      expect(tag, `${kind}: it stays put while the list scrolls`).toMatch(/[\s"]md:\[@media\(min-height:30rem\)\]:sticky[\s"]/);
+      expect(tag, `${kind}: and scrolls by itself when it is taller than the window`).toMatch(/[\s"]md:\[@media\(min-height:30rem\)\]:overflow-y-auto[\s"]/);
+      expect(tag, `${kind}: neither on a phone held sideways, wide enough for md and about 340px high`).not.toMatch(/[\s"]md:(sticky|overflow-y-auto)[\s"]/);
       expect(attr(tag, "tabindex"), `${kind}: a tab stop`).toBe("0");
       expect(attr(tag, "aria-label") ?? "", `${kind}: with a name`).not.toBe("");
       checked++;

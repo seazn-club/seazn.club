@@ -19,7 +19,8 @@
  *   6. A view-only member: the same flagged, held board reads with the flags stripped to their kind and time (chips, no details), no reason
  *      card, no decisions, nothing to press - and the organiser's page, the pair, has all of them.
  *  12. A LONG list (sixteen boards) on a computer: scrolled down, a press on a low board shows its panel in the window under the app's bar,
- *      and the list has not moved; a panel taller than the window scrolls by itself, and the next board's starts at its top.
+ *      and the list has not moved; a panel taller than the window scrolls by itself, and the next board's starts at its top. A phone held
+ *      sideways is wide enough for the two columns and far too short for that: there the panel scrolls with the page.
  *
  * Task 9 (both players' cameras in the board panel) adds the describe at the foot of this file, run against the REAL producer - the loader's
  * `sides`, the shell's joins and the join route - never a fixture prop:
@@ -309,10 +310,12 @@ test.describe("Match Day online - the board panel", () => {
     test.setTimeout(budget(1, 6) + (names.length - NAMES.length) * 2_500);
     const { round: r, matchDay } = await seedDay(page, `mdls${TAG}`.slice(0, 14), { stage: "swiss", names });
 
-    // The last two boards of the list, each with a game on file (before the page loads, so no poll moves a row) and so a chess board in its panel.
-    const [low, last] = r.boards.slice(-2) as [RoundBoard, RoundBoard];
+    // The last board of the list and one in the middle, each with a game on file (before the page loads, so no poll moves a row) and so a
+    // chess board in its panel.
+    const low = r.boards.at(-1)!;
+    const mid = r.boards[r.boards.length / 2]!;
     await roundGameSql(low, { moves: LINE });
-    await roundGameSql(last, { moves: LINE });
+    await roundGameSql(mid, { moves: LINE });
 
     /** What is on the screen now, in window coordinates. The bar is the app's real one, not the height the panel's CSS believes it has. */
     const look = (board: RoundBoard) =>
@@ -321,6 +324,7 @@ test.describe("Match Day online - the board panel", () => {
         const h = p.querySelector("h2")!.getBoundingClientRect();
         return {
           scrollY: window.scrollY,
+          below: document.documentElement.scrollHeight - window.innerHeight - window.scrollY,
           windowH: window.innerHeight,
           bar: document.querySelector(".app-gantry")!.getBoundingClientRect().bottom,
           row: document.querySelector(`[data-testid="md-board-row"][data-fixture-id="${id}"]`)!.getBoundingClientRect().top,
@@ -341,7 +345,7 @@ test.describe("Match Day online - the board panel", () => {
     await page.goto(matchDay);
     const rows = page.getByTestId("md-board-row");
     await expect(rows).toHaveCount(names.length / 2, { timeout: 30_000 });
-    await expect(rows.last(), "premise: the boards with a game are the foot of the list").toHaveAttribute("data-fixture-id", last.fixtureId);
+    await expect(rows.last(), "premise: the low board is the foot of the list").toHaveAttribute("data-fixture-id", low.fixtureId);
 
     const rest = await look(low);
     await scrollToRow(low);
@@ -353,23 +357,33 @@ test.describe("Match Day online - the board panel", () => {
     expect(opened.bottom, "and inside the window").toBeLessThanOrEqual(opened.windowH);
     expect([opened.scrollY, opened.row], "neither the page nor the pressed row moved").toEqual([before.scrollY, before.row]);
 
-    // A window shorter than the panel: the wheel over the panel scrolls the panel, and the list stays.
+    // A window shorter than the panel: the wheel over the panel scrolls the panel, and the list stays. From a row in the middle, so the page
+    // has room to scroll and staying put says something.
+    const WHEEL = 60;
     await page.setViewportSize({ width: 1280, height: 520 });
-    await scrollToRow(last);
-    const short = await look(last);
+    await scrollToRow(mid);
+    const short = await look(mid);
     expect(short.taller, "premise: the panel is taller than the window").toBe(true);
+    expect(short.below, "premise: the page could have scrolled as far as the wheel turns").toBeGreaterThan(WHEEL);
     const box = (await panel(page).boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(0, 60);
-    await expect.poll(async () => (await look(last)).panelScroll, { message: "the panel scrolled by itself" }).toBeGreaterThan(0);
-    expect((await look(last)).scrollY, "and the page did not").toBe(short.scrollY);
+    await page.mouse.wheel(0, WHEEL);
+    await expect.poll(async () => (await look(mid)).panelScroll, { message: "the panel scrolled by itself" }).toBeGreaterThan(0);
+    expect((await look(mid)).scrollY, "and the page did not").toBe(short.scrollY);
 
-    await press(last);
-    const next = await look(last);
+    await press(mid);
+    const next = await look(mid);
     expect(next.taller, "premise: this panel is taller than the window too").toBe(true);
     expect(next.panelScroll, "the next board's panel starts at its top").toBe(0);
     expect(next.top, "its heading below the bar").toBeGreaterThanOrEqual(next.bar);
     expect([next.scrollY, next.row], "the list still where it was").toEqual([short.scrollY, short.row]);
+
+    // A phone held sideways: two columns, and a window too short to hold a panel. It scrolls with the page, as it always did.
+    await page.setViewportSize({ width: 844, height: 340 });
+    await expect(panel(page), "still beside the list").toBeVisible();
+    await expect(rows.first()).toBeVisible();
+    await expect(panel(page)).toHaveCSS("position", "static");
+    expect((await look(mid)).taller, "the whole panel is on the page, none of it scrolled away inside a box").toBe(false);
   });
 
   test("a cancelled board with an open flag: its flag card and 'Mark as reviewed' (no settle on a cancelled board); the press closes the flag and the board leaves the list", async ({ page }) => {

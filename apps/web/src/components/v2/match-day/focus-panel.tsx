@@ -1,6 +1,8 @@
 // The focus column's panel (owner 2026-12-22: with 64 boards, a press far down the list opened a panel at the top of the page, out of sight).
 // One section for a court, a match on no court, a round and a board. From `md` it stays in view under the app's sticky bar while the list
 // scrolls; when it is taller than the window it scrolls by itself. Below `md` it is the full-screen panel it was: every class here is `md:`.
+// So it is in a window under 30rem (480px) high, whatever its width: a phone held sideways is wider than `md` and about 340px high, and a
+// panel held in the 260px left under the bar would show a slice of itself. There it scrolls with the page.
 //
 // What the classes answer for, each of them a way this breaks:
 //  - `--app-header-h` is the bar's rendered height (globals.css). The box ends 20px above the window's foot, which is where the page's own
@@ -14,12 +16,13 @@
 import type { ReactNode } from "react";
 
 const IN_VIEW = [
-  "md:sticky md:top-[calc(var(--app-header-h)+0.25rem)] md:has-[[aria-modal=true]]:z-50",
-  "md:-m-3 md:max-h-[calc(100dvh-var(--app-header-h)-1.5rem)] md:overflow-y-auto md:scroll-py-3 md:p-3",
+  "md:[@media(min-height:30rem)]:sticky md:top-[calc(var(--app-header-h)+0.25rem)] md:has-[[aria-modal=true]]:z-50",
+  "md:[@media(min-height:30rem)]:max-h-[calc(100dvh-var(--app-header-h)-1.5rem)] md:[@media(min-height:30rem)]:overflow-y-auto",
+  "md:-m-3 md:scroll-py-3 md:p-3",
 ].join(" ");
 
 /** A short card in the panel's place ("no longer on this list"): it stays in view as the panel does, its top where the panel's content starts. */
-export const FOCUS_CARD_IN_VIEW = "md:sticky md:top-[calc(var(--app-header-h)+1rem)]";
+export const FOCUS_CARD_IN_VIEW = "md:[@media(min-height:30rem)]:sticky md:top-[calc(var(--app-header-h)+1rem)]";
 
 /** `testAttrs`: the `data-*` that say what the panel shows. A caller that keeps one panel mounted for more than one thing (the court's) gives it
  *  a `key` per thing: a new box starts at its top, not where the last one was scrolled to. */

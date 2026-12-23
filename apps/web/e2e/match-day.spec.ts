@@ -428,6 +428,42 @@ test.describe("Match Day — desktop", () => {
     await expectNoHorizontalScroll(page);
   });
 
+  // From md the details panel is a sticky box that scrolls by itself, and a sheet opened from it is drawn inside that box: the app's bar must
+  // still go under the sheet, and the box, a tab stop, must not take the keyboard out of it.
+  test("a sheet opened from the details panel covers the app's bar, and after a press on its plain text Tab and Shift+Tab stay in it; at 1280", async ({
+    page,
+    request,
+  }) => {
+    const seed = await seedMatchDay(request, "Sheet");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(await competitionPath(request, seed.competitionId, "/match-day"), { waitUntil: "load" });
+    const focus = page.getByTestId("md-focus");
+    await expect(focus).toHaveAttribute("data-court-id", seed.court1Id);
+
+    /** What a press on the middle of the app's bar would hit. */
+    const onTheBar = () =>
+      page.evaluate(() => {
+        const bar = document.querySelector(".app-gantry")!.getBoundingClientRect();
+        const hit = document.elementFromPoint(bar.left + bar.width / 2, bar.top + bar.height / 2);
+        if (hit === null) return "nothing";
+        return hit.closest(".app-gantry") !== null ? "the bar" : hit.classList.contains("modal-overlay") ? "the sheet's overlay" : hit.tagName;
+      });
+    expect(await onTheBar(), "premise: no sheet, and the bar is on top").toBe("the bar");
+    await focus.getByTestId("md-cs-link").click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    expect(await onTheBar(), "the sheet covers the whole window, the bar too").toBe("the sheet's overlay");
+
+    const focused = sheet.locator(":focus");
+    await expect(focused, "the sheet took the keyboard when it opened").toHaveCount(1);
+    for (const key of ["Tab", "Shift+Tab"]) {
+      await sheet.getByRole("heading").click();
+      await expect(focused, "premise: a press on plain text takes focus out of the sheet").toHaveCount(0);
+      await page.keyboard.press(key);
+      await expect(focused, `${key} brings it back`).toHaveCount(1);
+    }
+  });
+
   // Seazn-hosted video, Task 17. A court whose match is on air to Seazn plays it in the preview, through the ORGANISER's video route.
   // The session is a seeded row (helpers/seazn-video-seed.ts says why and where the producer is proved); everything after it is real: the
   // board's `live_seazn`, the focused court, the island, `GET /fixtures/{id}/video` and its (fake-driver) signer, and the player. Only
