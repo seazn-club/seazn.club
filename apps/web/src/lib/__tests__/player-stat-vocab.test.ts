@@ -6,7 +6,7 @@
 // Why these keys are per-sport (`stat.<sportKey>.<metricKey>`) and not flat:
 // five metric keys are declared by more than one sport with DIFFERENT English
 // wording — `sanctions` is "Sanctions" in volleyball and "Cards" in badminton,
-// `points` is "Points won" in tennis, `so_*` are "GWS *" on ice and "SO *" on
+// `points` is "Points scored" in tennis, `so_*` are "GWS *" on ice and "SO *" on
 // grass. A flat `stat.sanctions` would force one sport's word on another, in
 // four languages, invisibly. `collidingMetricKeys()` below derives that set
 // from the engine and pins that the dictionary keeps them distinct — so the

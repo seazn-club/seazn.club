@@ -112,8 +112,13 @@ export function ConsentCard({
       <p className="mt-1 text-sm text-slate-500">{msg("me.consent.line")}</p>
       <div className="mt-3 space-y-3">
         {clubsOf(persons).map((club) => (
-          <section key={club[0]!.org_id} data-testid="me-club-settings" className="card divide-y divide-purple-100 px-4">
-            <h3 className="py-3 text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">{club[0]!.org_name}</h3>
+          <section
+            key={club[0]!.org_id}
+            // Named by its club, or the same switches in two clubs sound the same.
+            aria-labelledby={`me-settings-${club[0]!.org_id}`}
+            data-testid="me-club-settings"
+            className="card divide-y divide-purple-100 px-4">
+            <h3 id={`me-settings-${club[0]!.org_id}`} className="py-3 text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">{club[0]!.org_name}</h3>
             {club.map((p) => (
               <div key={p.id} className="py-3">
                 <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{p.full_name}</p>

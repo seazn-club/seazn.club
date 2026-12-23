@@ -85,7 +85,7 @@ export function MeTabs({
         </ScrollActiveTabIntoView>
       </nav>
       {tabs.map((tab) => (
-        <div key={tab.key} id={`me-panel-${tab.key}`} hidden={tab.key !== active}>
+        <div key={tab.key} id={`me-panel-${tab.key}`} data-testid={`me-panel-${tab.key}`} hidden={tab.key !== active}>
           {tab.panel}
         </div>
       ))}

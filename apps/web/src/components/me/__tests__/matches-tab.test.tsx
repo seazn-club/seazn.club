@@ -137,6 +137,18 @@ describe("Matches: being played", () => {
     expect(alone.rows("me-later")).toHaveLength(2);
     expect(words(alone.rows("me-later")[1]!)).toContain(en["me.started"]);
   });
+
+  it("one with a date asks for no answer either, large or in the list, and keeps its check-in", () => {
+    const at = (opponent: string, over: Partial<MyFixture>) =>
+      match(opponent, "2031-04-01T10:00:00Z", { status: "in_play", checked_in_at: "2031-04-01T09:00:00Z", ...over });
+    const r = render({ upcoming: [at("Now", {}), match("Later", "2031-05-01T10:00:00Z"), at("Old", idle)] });
+    const [later, old] = r.rows("me-later");
+    expect(answers(later!), "premise: a match to come does ask").toHaveLength(3);
+    for (const started of [r.section("me-next")!, old!]) {
+      expect(answers(started)).toEqual([]);
+      expect(words(started)).toContain(en["me.checkedin"]);
+    }
+  });
 });
 
 describe("Matches: waiting for a date", () => {
@@ -210,6 +222,8 @@ describe("Matches: a result line", () => {
     expect(line(calledOff)).toBe(`Pat vs Cy ${TAIL} ${en["forfeit.tag.abandoned"]}`);
     // From the away seat too: there is no score for the names to follow.
     expect(line({ ...calledOff, ...away })).toMatch(/^Pat vs Cy /);
+    // So does a walkover with no ball bowled: cricket stores the dashes then too, though somebody won.
+    expect(line({ summary: summary("— — —"), outcome: walkover })).toBe(`Pat vs Cy ${TAIL} ${en["forfeit.tag.walkover"]}`);
     // A number stays, and so does a played result written in letters.
     expect(line({ summary: summary("2 — 0"), outcome: walkover })).toBe(`Pat vs Cy ${TAIL} 2 — 0 ${en["forfeit.tag.walkover"]}`);
     expect(line({ summary: summary("W — L"), outcome: { kind: "win", winner: "e1" } })).toBe(`Pat vs Cy ${TAIL} W — L`);

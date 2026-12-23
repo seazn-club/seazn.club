@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 import { redirect } from "next/navigation";
 import { getActiveOrgId, getCurrentSession, getUserOrgs } from "@/lib/auth";
 import { routes, searchOf } from "@/lib/routes";
+import { isEditorRole } from "@/lib/types";
 import { lichessFlashKey } from "@/lib/lichess-link";
 import {
   getMySuspensions,
@@ -227,7 +228,7 @@ export default async function MePage({
 
         {/* Growth seam (PROMPT-53): every claimed player is a future
             organiser. Quiet, last, once, and only when they run nothing yet. */}
-        {orgs.length === 0 && (
+        {!orgs.some((o) => isEditorRole(o.role)) && (
           <RunYourOwnCta label={t(ui, "me.runYourOwn.title")} cta={t(ui, "me.runYourOwn.cta")} />
         )}
       </main>

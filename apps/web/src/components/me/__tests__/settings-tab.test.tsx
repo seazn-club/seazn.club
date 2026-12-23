@@ -91,6 +91,11 @@ describe("SettingsTab: what is where", () => {
     expect(cards.map((c) => ["Sam Player", "Sam (referee)", "S. Player"].filter((name) => words(c).includes(name)))).toEqual([
       ["Sam Player", "Sam (referee)"], ["S. Player"],
     ]);
+    // Each card is named by its own club's heading, so the same switch in two clubs does not sound the same.
+    expect([...html.matchAll(/<section[^>]*aria-labelledby="([^"]*)"/g)].map((m) => m[1])).toEqual(
+      [...html.matchAll(/<h3[^>]*\bid="([^"]*)"[^>]*>Riverside/g)].map((m) => m[1]),
+    );
+    expect(html).toContain('aria-labelledby="me-settings-org-b"');
     // Two choices for a player, one for the referee, who has no photo.
     expect(cards.map((c) => [c.split('type="checkbox"').length - 1, c.split('data-testid="me-photo"').length - 1])).toEqual([[3, 1], [2, 1]]);
   });

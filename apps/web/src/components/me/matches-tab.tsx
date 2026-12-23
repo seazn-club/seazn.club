@@ -77,7 +77,7 @@ export function MatchesTab({
               {t(ui, "me.matchPage")}
             </Link>
           )}
-          {next.scheduled_at !== null && (
+          {asksForAnswer(next) ? (
             <div className="mt-3">
               {/* Keyed: when another match becomes the next one, it starts from its own answer. */}
               <RsvpControl
@@ -88,6 +88,8 @@ export function MatchesTab({
                 onDark
               />
             </div>
+          ) : (
+            <CheckedIn f={next} ui={ui} />
           )}
         </section>
       ) : (
@@ -123,7 +125,7 @@ export function MatchesTab({
                     {t(ui, "me.matchPage")}
                   </Link>
                 )}
-                {f.scheduled_at !== null && (
+                {asksForAnswer(f) ? (
                   <div className="mt-2">
                     <RsvpControl
                       fixtureId={f.id}
@@ -131,6 +133,8 @@ export function MatchesTab({
                       checkedInAt={f.checked_in_at}
                     />
                   </div>
+                ) : (
+                  <CheckedIn f={f} ui={ui} />
                 )}
               </li>
             ))}
@@ -252,6 +256,21 @@ function publicHref(f: MyFixture): string | null {
   return routes.publicFixture(f.org_slug, f.competition_slug, f.division_slug, f.id);
 }
 
+/** "Can you play?" is about a day, and it is over once the match has started. */
+function asksForAnswer(f: MyFixture): boolean {
+  return f.scheduled_at !== null && f.status !== "in_play";
+}
+
+/** The check-in of a match that asks for no answer: the control shows it beside the answers everywhere else. */
+function CheckedIn({ f, ui }: { f: MyFixture; ui: Dict }) {
+  if (f.checked_in_at === null) return null;
+  return (
+    <p className="mt-2">
+      <span className="badge bg-lime-100 text-lime-800">{t(ui, "me.checkedin")}</span>
+    </p>
+  );
+}
+
 /** The stored headline, home first. */
 function storedHeadline(r: MyResult): string | null {
   const s = r.summary as { headline?: string } | null;
@@ -286,8 +305,8 @@ function tagWords(r: MyResult, ui: Dict) {
 /** Loop R2 N-5 — the score cell: the headline, then its house tag; a line with no stored headline prints the dash alone, since
  *  a tag beside nothing ("— w/o") gives a reason with no score for it to explain.
  *
- *  A headline need not hold a number. With no winner it is only dashes ("— — —", a match called off before any score), so the tag
- *  stands alone. With one it is how the line says who won ("W — L"), so it stays; and where it already reads "W/O" (the generic
+ *  A headline need not hold a number. In letters it is how the line says who won ("W — L"), so it stays. Of dashes alone ("— — —",
+ *  no ball bowled, won by walkover or not) it says nothing, so the tag stands alone. Where it already reads "W/O" (the generic
  *  sport's walkover) the tag would say that twice, so its full words are the hover text instead. */
 function scoreLine(r: MyResult, ui: Dict): ReactNode {
   const score = headline(r);
@@ -297,16 +316,12 @@ function scoreLine(r: MyResult, ui: Dict): ReactNode {
   if (score.includes("W/O")) return <span title={tag.full}>{score}</span>;
   return (
     <>
-      {(/\d/.test(score) || namesWinner(r.outcome)) && score}
+      {/[\p{L}\p{N}]/u.test(score) && score}
       <span role="img" aria-label={tag.full} title={tag.full} className="ml-1.5 normal-case text-slate-500">
         {tag.word}
       </span>
     </>
   );
-}
-
-function namesWinner(outcome: unknown): boolean {
-  return typeof (outcome as { winner?: unknown } | null)?.winner === "string";
 }
 
 /** The line's two names in the order its score reads: hers first, unless her away score could not be turned. */

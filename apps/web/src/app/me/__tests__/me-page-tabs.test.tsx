@@ -287,6 +287,13 @@ describe("/me: somebody with no match yet", () => {
     expect(count(p.html, 'data-testid="run-your-own"')).toBe(0);
   });
 
+  it("somebody who only views a club runs nothing there, so they are offered to run their own", async () => {
+    h.orgs = [{ id: "o1", slug: "riverside", name: "Riverside", role: "viewer" }];
+    const p = await render();
+    expect(hrefs(steps(p))).toEqual(["/en/play"]);
+    expect(count(p.html, 'data-testid="run-your-own"')).toBe(1);
+  });
+
   it("on a team with nothing scheduled, and with quick matches alone: the same steps", async () => {
     h.fixtures.teams = [southXI];
     expect(hrefs(steps(await render()))).toEqual(["/en/play"]);

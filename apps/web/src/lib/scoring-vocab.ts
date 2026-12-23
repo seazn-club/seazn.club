@@ -235,8 +235,8 @@ const AWARD_KEY: Record<string, MessageKey> = {
  *
  * PER-SPORT BY NECESSITY, not by taste. Five metric keys are declared by more
  * than one sport with DIFFERENT English: `sanctions` is "Sanctions" in
- * volleyball and "Cards" in badminton and table tennis; `points` is "Points won"
- * in tennis; `so_attempts` / `so_goals` / `so_saves` are the IIHF's "GWS *" on
+ * volleyball and "Cards" in badminton and table tennis; `points` is "Points
+ * scored" in tennis; `so_attempts` / `so_goals` / `so_saves` are the IIHF's "GWS *" on
  * ice and the FIH's "SO *" on grass. A flat `stat.sanctions` would force one
  * sport's wording onto another in four languages, and nothing on screen would
  * show it — the engine's English `label` always renders something plausible.
