@@ -18,14 +18,14 @@ import { codeOf, orgScope, type Pass } from "./pass";
 // stage's completion.
 //
 // NOTHING IS REMEMBERED, SO NOTHING IS LOST. A table is owed for as long as a board has its no-show in the ledger and no
-// `fixture_external_play.table_settled_at` (V596), and the forfeit's own commit is what makes it so. The boards are listed first, the table is
+// `fixture_external_play.table_settled_at` (V598), and the forfeit's own commit is what makes it so. The boards are listed first, the table is
 // folded from everything committed by then, and only the listed boards are marked: a pass that stops anywhere in between - its time, a throw, a
 // killed process - leaves them to the next pass of either closer, whether or not that one has a board to close, and `cron_gate()`'s
 // `external-play-close` asks for the same boards, so that pass is called. Two passes at once can only fold twice.
 //
 // NOR IS ANYTHING OWED FOR EVER. A table that cannot be stored is tried for SETTLE_GIVE_UP_MS after the last no-show, then given up with one
 // logged error: the stage's next result or its completion stores it. A no-show taken back is not owed: the void folded the table itself. And one
-// written before V596, which folded its own, has no mark either: it is folded once more (a completed stage is not) and marked, or its round is too
+// written before V598, which folded its own, has no mark either: it is folded once more (a completed stage is not) and marked, or its round is too
 // old to be looked at.
 //
 // WHILE A TABLE IS OWED the stored one is behind the results, for as long as the pass takes (or until the next one). Nothing is decided on it:

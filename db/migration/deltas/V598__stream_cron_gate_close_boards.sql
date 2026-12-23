@@ -1,5 +1,5 @@
 -- =============================================================================
--- V596 - cron_gate(): a fifth key, `external-play-close`. Redefines V571's function (`create or replace`); two statements and one key are new.
+-- V598 - cron_gate(): a fifth key, `external-play-close`. Redefines V571's function (`create or replace`); two statements and one key are new.
 --        And `fixture_external_play.table_settled_at`, which the second of them reads.
 -- =============================================================================
 -- THE NUMBER is claimed at merge, not reserved: every member of this family replaces the whole function, so the one applied LAST is the gate.

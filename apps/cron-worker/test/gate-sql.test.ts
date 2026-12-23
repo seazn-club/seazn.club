@@ -49,7 +49,7 @@ const tablesOf = (body: string): string[] => [...new Set([...body.matchAll(/\$\{
 const MIGRATION = readFileSync(LATEST.file, "utf8");
 const CODE = codeOf(MIGRATION);
 const BODY = bodyOf(CODE);
-/** What stands before the function: the column V596's owed-table arm reads, or nothing. */
+/** What stands before the function: the column V598's owed-table arm reads, or nothing. */
 const PREAMBLE = CODE.slice(0, CODE.indexOf("create or replace function"));
 /** The grants: everything from the first revoke on. */
 const GRANTS = CODE.slice(CODE.indexOf("revoke all on function"));
