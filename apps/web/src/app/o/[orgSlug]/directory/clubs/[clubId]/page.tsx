@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import Link from "@/components/ui/console-link";
 import { ScrollActiveTabIntoView } from "@/components/ui/scroll-active-tab-into-view";
+import { ScrollHintX } from "@/components/ui/scroll-hint-x";
 import { ClubFacts } from "@/components/v2/club-hub/club-facts";
 import { ContactsTab } from "@/components/v2/club-hub/contacts-tab";
 import { EntriesTab } from "@/components/v2/club-hub/entries-tab";
@@ -59,20 +60,24 @@ export default async function DirectoryClubPage({
       <div className="mb-6 h-[3px] rounded-full" style={kitStripeStyle(colors)} aria-hidden />
 
       <ScrollActiveTabIntoView>
-        <nav className="scroll-x scroll-x-fade mb-6 flex gap-1 whitespace-nowrap border-b border-slate-200" aria-label={t(ui, "clubs.hub.sections")}>
-          {CLUB_TABS.map((id) => (
-            <Link
-              key={id}
-              href={routes.directoryClub(org.slug, club.id, clubTabParam(id))}
-              aria-current={id === tab ? "page" : undefined}
-              className={`flex min-h-11 items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-medium transition max-sm:px-3 ${
-                id === tab ? "border-purple-600 text-purple-700" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {t(ui, `clubs.hub.tab.${id}`)}
-              {!!counts[id] && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs tabular-nums text-slate-600">{counts[id]}</span>}
-            </Link>
-          ))}
+        <nav className="mb-6 border-b border-slate-200" aria-label={t(ui, "clubs.hub.sections")}>
+          <ScrollHintX label={t(ui, "clubs.hub.sections")} className="scroll-x whitespace-nowrap">
+            <div className="flex w-max gap-1">
+              {CLUB_TABS.map((id) => (
+                <Link
+                  key={id}
+                  href={routes.directoryClub(org.slug, club.id, clubTabParam(id))}
+                  aria-current={id === tab ? "page" : undefined}
+                  className={`flex min-h-11 items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-medium transition max-sm:px-3 ${
+                    id === tab ? "border-purple-600 text-purple-700" : "border-transparent text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {t(ui, `clubs.hub.tab.${id}`)}
+                  {!!counts[id] && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs tabular-nums text-slate-600">{counts[id]}</span>}
+                </Link>
+              ))}
+            </div>
+          </ScrollHintX>
         </nav>
       </ScrollActiveTabIntoView>
 
