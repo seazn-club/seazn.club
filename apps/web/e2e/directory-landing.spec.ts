@@ -191,14 +191,14 @@ test("the menu in the bar: the keyboard opens it, goes round it and leaves it, a
   await expect(page).toHaveURL(new RegExp(`${home}/officials$`));
 });
 
-test("on a phone the menu lists the four sections in rows a thumb can hit, and what needs a look comes before the counts", async ({ page }) => {
+test("on a phone the menu lists the four sections in rows a thumb can hit, and what needs a look comes after them", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const { home } = await openOrg(page, "landing-phone");
   await page.goto(home);
   await waitForHydration(opener(page));
   await expectNoHorizontalScroll(page);
   const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
-  expect(await top("directory-attention")).toBeLessThan(await top("directory-counts"));
+  expect(await top("directory-counts")).toBeLessThan(await top("directory-attention"));
   await expectPressedToTheEdges(counts(page).getByRole("link"), "the four sections");
   // The link is under the words: beside them there is no room for both in every language.
   const under = await attention(page).getByRole("listitem").evaluateAll((lines) =>
