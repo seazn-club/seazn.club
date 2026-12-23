@@ -33,7 +33,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TAG, addEntrantsViaApi, apiJson, createStageAndGenerate, expectNoHorizontalScroll } from "../helpers";
+import { TAG, addEntrantsViaApi, apiJson, createStageAndGenerate, directoryPath, expectNoHorizontalScroll } from "../helpers";
 import { setRigPlan, signInAs } from "../overlay-kit";
 import { storeCameraOnly } from "../helpers/stream-mode";
 import { CLUB_STYLE_WIDTHS, clubStyleCaseMs } from "../helpers/seazn-hosted-clock";
@@ -840,7 +840,7 @@ test("8+9: three rows (one HELD, one Twitch seeded through the API, one legacy w
   await expect(rowOf(page, tw.id).getByTestId("stream-dest-locked")).toHaveCount(0);
   // m5, moved with the tab (owner, 2026-10-27): the Directory's tab strip keeps meeting the same floor at 320 (it scrolls; each is
   // brought in) — now FOUR tabs, and none of them Streaming, which is a top-nav page of its own.
-  await page.goto("/directory");
+  await page.goto(await directoryPath(page, "players"));
   const strip = page.getByRole("navigation", { name: en("directory.sections") });
   await expect(strip).toBeVisible({ timeout: NAV_MS });
   const tabCount = await strip.locator("a[href]").count();

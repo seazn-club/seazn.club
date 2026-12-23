@@ -202,7 +202,7 @@ for (const width of [1280, 320] as const) {
 
     // No Directory button on the page; the nav keeps Directory (the positive pair).
     await expect(page.getByRole("main").getByRole("link", { name: CONSOLE["nav.directory"] })).toHaveCount(0);
-    await expect(page.getByRole("navigation").getByRole("link", { name: CONSOLE["nav.directory"] })).toBeVisible();
+    await expect(page.getByRole("navigation").getByRole("button", { name: CONSOLE["nav.directory"] })).toBeVisible();
 
     // The finished one is hidden until asked for.
     await expect(card(page, done)).toHaveCount(0);

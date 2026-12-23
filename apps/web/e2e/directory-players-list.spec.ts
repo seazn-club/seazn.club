@@ -145,9 +145,10 @@ test("a link clicked after typing wins over the search", async ({ page }) => {
 test("two searches typed and cleared on a slow server leave the organiser on Players, and one Back does not leave it either", async ({ page }) => {
   await openPlayers(page, "players-clear");
   await page.goto("/dashboard");
-  const directory = page.getByRole("link", { name: "Directory", exact: true });
+  const directory = page.getByTestId("nav-directory");
   await waitForHydration(directory);
   await directory.click();
+  await page.getByTestId("directory-menu-players").click();
   await expect(range(page)).toHaveText(span(1));
 
   const slow = /\/directory\/players\?(.*&)?q=.*_rsc=/;

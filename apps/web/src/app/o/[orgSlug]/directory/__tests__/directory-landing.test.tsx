@@ -24,7 +24,7 @@ const AUTH = { orgId: "org-1" };
 const NOTHING_WAITS = { duplicates: 0, courtsWithoutHours: 0, invitesPending: 0 };
 const COUNTS = { players: 1240, clubs: 38, teams: 1, officials: 46, venues: 2, attention: NOTHING_WAITS };
 
-async function open(query: Record<string, string | string[]> = {}): Promise<string> {
+async function open(query: Record<string, string | string[] | undefined> = {}): Promise<string> {
   const page = await DirectoryPage({ params: Promise.resolve({ orgSlug: "riverside" }), searchParams: Promise.resolve(query) });
   // React puts comments between two runs of text.
   return (await new Response((await prerender(page)).prelude).text()).replaceAll("<!-- -->", "").replaceAll("&amp;", "&").replaceAll("&quot;", '"');
