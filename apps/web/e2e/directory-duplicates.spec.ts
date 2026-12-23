@@ -146,9 +146,13 @@ test("two players whose names differ are merged from one's own page, and every c
   expect(searched).toBe(`?keep=${ids[0]}&q=cholmondeley&list_q=wil`);
 
   // Opened, and left both ways: nothing is merged and the search is still there.
+  // Next 16.4 drops the next press of a link when Back comes before the page it left has finished arriving (within about 100 ms, on any
+  // list), so the answer is waited for: this test is about the search, not about that.
+  const answered = page.waitForResponse((r) => new URL(r.url()).searchParams.get("with") === ids[1]);
   await found.click();
   await expect(comparison(page)).toBeVisible();
   expect(new URL(page.url()).searchParams.get("with")).toBe(ids[1]);
+  await (await answered).finished();
   await page.goBack();
   await expect(comparison(page)).toHaveCount(0);
   await found.click();
