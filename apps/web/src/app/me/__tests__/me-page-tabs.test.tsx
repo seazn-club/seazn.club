@@ -25,7 +25,10 @@ const h = vi.hoisted(() => ({
   isOfficial: false,
   claims: [] as { id: string; org_name: string; official_name: string }[],
   quickMatches: [] as unknown[],
+  profile: {} as Record<string, unknown>,
+  impersonated: false,
 }));
+const NO_PROFILE = { blocked: "no_player_record", needs_dob: false, on: false, slug: null, name: null, suggested_name: null };
 
 vi.mock("next/navigation", () => ({
   // As Next's own: it throws, so nothing after it runs.
@@ -40,7 +43,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth", () => ({
   getCurrentSession: async () =>
     h.signedIn
-      ? { user: { id: "u1", email: "pat@example.com", display_name: "Pat Player", timezone: "UTC" }, impersonated: false }
+      ? { user: { id: "u1", email: "pat@example.com", display_name: "Pat Player", timezone: "UTC" }, impersonated: h.impersonated }
       : null,
   getActiveOrgId: async () => null,
   getUserOrgs: async () => h.orgs,
@@ -58,6 +61,7 @@ vi.mock("@/server/usecases/me-officiating", () => ({
   listPendingOfficiatingClaims: async () => h.claims,
 }));
 vi.mock("@/server/usecases/official-marks", () => ({ myMarksAverage: async () => null }));
+vi.mock("@/server/usecases/player-profile", () => ({ getMyPlayerProfile: async () => h.profile }));
 vi.mock("@/server/usecases/quick-match-home", () => ({ listMyQuickMatches: async () => h.quickMatches }));
 vi.mock("@/server/usecases/me-lichess", () => ({
   myLichessLink: async () => ({ linkedUsername: null, needsReconsent: false }),
@@ -132,6 +136,34 @@ beforeEach(() => {
   h.isOfficial = false;
   h.claims = [];
   h.quickMatches = [];
+  h.profile = NO_PROFILE;
+  h.impersonated = false;
+});
+
+describe("/me: sharing the profile", () => {
+  it("a player gets the button beside their name, and the link's state in the settings", async () => {
+    h.persons = [playerRecord("p1", "org-a")];
+    h.profile = { ...NO_PROFILE, blocked: null, on: true, slug: "pat", name: "Pat" };
+    const p = await render();
+    expect(words(p.above)).toContain(en["me.share.button"]);
+    expect(words(p.panels.settings!.html)).toContain(en["me.share.on"]);
+    // The person's own page: their switches are theirs to change.
+    expect(p.panels.settings!.html).not.toContain(en["me.share.staff"]);
+  });
+
+  it("someone with nothing to share gets neither", async () => {
+    const p = await render();
+    expect(words(p.html)).not.toContain(en["me.share.button"]);
+    expect(words(p.html)).not.toContain(en["me.share.off"]);
+  });
+
+  it("a staff view cannot change the switches in the settings", async () => {
+    h.persons = [playerRecord("p1", "org-a")];
+    h.impersonated = true;
+    const { settings } = (await render()).panels;
+    expect(settings!.html).toContain(en["me.share.staff"]);
+    expect([...settings!.html.matchAll(/<input type="checkbox"[^>]*>/g)].map((m) => m[0].includes("disabled"))).toEqual([true, true]);
+  });
 });
 
 describe("/me: the tab the address opens", () => {

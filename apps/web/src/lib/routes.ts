@@ -204,6 +204,8 @@ export const routes = {
   tv: (code: string) => `/tv/${code}`,
   /** Player home (PROMPT-53) — cross-org, deliberately NOT under /o. */
   me: () => "/me",
+  /** A player's public profile. The address is `player_share_profiles.slug`: letters, digits and hyphens. */
+  playerProfile: (slug: string) => `/p/${slug}`,
   /** Token surfaces (PROMPT-53): the token IS the address, no org in the URL. */
   claim: (token: string) => `/claim/${token}`,
   checkin: (token: string) => `/checkin/${token}`,

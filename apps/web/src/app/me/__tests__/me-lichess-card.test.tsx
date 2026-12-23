@@ -50,6 +50,9 @@ vi.mock("@/server/usecases/me-officiating", () => ({
   listPendingOfficiatingClaims: async () => [],
 }));
 vi.mock("@/server/usecases/official-marks", () => ({ myMarksAverage: async () => null }));
+vi.mock("@/server/usecases/player-profile", () => ({
+  getMyPlayerProfile: async () => ({ blocked: "no_player_record", needs_dob: false, on: false, slug: null, name: null, suggested_name: null }),
+}));
 // /me lists the saved quick matches (quick match plan 3 T6); none here.
 vi.mock("@/server/usecases/quick-match-home", () => ({ listMyQuickMatches: async () => [] }));
 vi.mock("@/components/me/rsvp-control", () => ({ RsvpControl: () => <div /> }));

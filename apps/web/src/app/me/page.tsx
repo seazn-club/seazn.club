@@ -26,10 +26,12 @@ import { nextSteps } from "@/components/me/next-steps";
 import { defaultMeTab, meCounts, meTabsFor, onlyOfficiates, type MeTab } from "@/components/me/me-tabs-model";
 import { OfficiatingLane } from "@/components/me/officiating-lane";
 import { PendingInvites } from "@/components/me/pending-invites";
+import { ProfileShareProvider, ShareProfileButton } from "@/components/me/profile-share";
 import { SettingsTab } from "@/components/me/settings-tab";
 import { StatsTab } from "@/components/me/stats-tab";
 import { SuspensionsLane } from "@/components/me/suspensions-lane";
 import { TeamsTab } from "@/components/me/teams-tab";
+import { getMyPlayerProfile } from "@/server/usecases/player-profile";
 import { listMyQuickMatches } from "@/server/usecases/quick-match-home";
 import { lichessConfigured } from "@/lib/oauth";
 import { myLichessLink } from "@/server/usecases/me-lichess";
@@ -70,6 +72,7 @@ export default async function MePage({
     myAverage,
     lichessCard,
     quickMatches,
+    playerProfile,
   ] = await Promise.all([
       listMyFixtures(user.id),
       getMyOfficiating(user.id),
@@ -95,6 +98,8 @@ export default async function MePage({
       myLichessLink(user.id),
       // Quick match plan 3 T6: the quick matches this person saved (spec §7.7), in the platform's system org, never theirs (C9).
       listMyQuickMatches(user.id, { links: !session.impersonated }),
+      // Whether they may share a public profile, and whether its link is on.
+      getMyPlayerProfile(user.id),
     ]);
   const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0] ?? null;
   const { claimed, lichess } = await searchParams;
@@ -127,7 +132,7 @@ export default async function MePage({
     teams: { label: t(ui, "me.tab.teams"), panel: <TeamsTab ui={ui} locale={locale} teams={teams} /> },
     settings: {
       label: t(ui, "me.tab.settings"),
-      panel: <SettingsTab persons={persons} lichess={lichessState} />,
+      panel: <SettingsTab persons={persons} readOnly={session.impersonated} lichess={lichessState} />,
     },
     officiating: {
       label: t(ui, "me.off.title"),
@@ -206,25 +211,28 @@ export default async function MePage({
         )}
         {/* The page's own name, for a screen reader and the heading outline: what is painted large is the player's. */}
         <h1 className="sr-only">{t(ui, "me.eyebrow")}</h1>
-        <MeHeader
-          name={user.display_name}
-          photo={persons.find((p) => p.photo !== null)?.photo ?? null}
-          counts={meCounts(persons, career)}
-          onlyOfficiates={onlyOfficiates(officiating.is_official, persons)}
-          ui={ui}
-          locale={locale}
-        />
+        <ProfileShareProvider profile={playerProfile} persons={persons} readOnly={session.impersonated}>
+          <MeHeader
+            name={user.display_name}
+            photo={persons.find((p) => p.photo !== null)?.photo ?? null}
+            counts={meCounts(persons, career)}
+            onlyOfficiates={onlyOfficiates(officiating.is_official, persons)}
+            ui={ui}
+            locale={locale}
+            action={<ShareProfileButton />}
+          />
 
-        {/* What needs attention, whichever tab is open: an active ban (SPEC-1), and an invite to officiate (v11.1) - the
-            only place on the page an invite shows. */}
-        <SuspensionsLane suspensions={mySuspensions} />
-        {pendingOfficiatingClaims.length > 0 && <PendingInvites claims={pendingOfficiatingClaims} />}
+          {/* What needs attention, whichever tab is open: an active ban (SPEC-1), and an invite to officiate (v11.1) - the
+              only place on the page an invite shows. */}
+          <SuspensionsLane suspensions={mySuspensions} />
+          {pendingOfficiatingClaims.length > 0 && <PendingInvites claims={pendingOfficiatingClaims} />}
 
-        <MeTabs
-          label={t(ui, "me.eyebrow")}
-          tabs={meTabsFor(officiating.is_official).map((key) => ({ key, ...panels[key] }))}
-          fallback={defaultMeTab(officiating.is_official, persons)}
-        />
+          <MeTabs
+            label={t(ui, "me.eyebrow")}
+            tabs={meTabsFor(officiating.is_official).map((key) => ({ key, ...panels[key] }))}
+            fallback={defaultMeTab(officiating.is_official, persons)}
+          />
+        </ProfileShareProvider>
 
         {/* Growth seam (PROMPT-53): every claimed player is a future
             organiser. Quiet, last, once, and only when they run nothing yet. */}

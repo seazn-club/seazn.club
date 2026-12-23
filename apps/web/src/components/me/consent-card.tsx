@@ -4,11 +4,12 @@
 // can hold more than one record in the same one (a player's and an official's), so a card has a block for each. Guardian-locked
 // profiles render read-only with plain-language copy — the lock is server-enforced. v13 (PROMPT-65 §2): the block also carries the
 // player's own photo control — upload/remove next to the public_photo consent it feeds.
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { initials } from "@/components/ui/entity-logo";
 import { type MessageKey } from "@/lib/messages";
+import { ConsentsContext, useConsents } from "./consents";
 
 export interface ConsentPerson {
   id: string;
@@ -32,17 +33,19 @@ const FLAGS: { key: "public_name" | "public_photo"; labelKey: MessageKey }[] = [
 
 export function ConsentCard({
   persons,
+  readOnly = false,
   onPhotoChange,
 }: {
   persons: ConsentPerson[];
+  /** A staff view of the account, which may not change the choices. */
+  readOnly?: boolean;
   /** Told once a photo is saved or removed, for whatever else on the page shows it (/me's header). */
   onPhotoChange?: () => void;
 }) {
   const msg = useMsg();
-  const [state, setState] = useState(() =>
-    Object.fromEntries(persons.map((p) => [p.id, p.consent])),
-  );
-  // By record, so a refusal is read beside what it is about.
+  const own = useConsents();
+  const consents = useContext(ConsentsContext) ?? own;
+  // The photo's, by record, so a refusal is read beside what it is about.
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const setError = (person: ConsentPerson, message: string | null) => setErrors((s) => ({ ...s, [person.id]: message }));
   const [busyPhoto, setBusyPhoto] = useState<string | null>(null);
@@ -91,26 +94,11 @@ export function ConsentCard({
     }
   }
 
-  async function toggle(person: ConsentPerson, key: "public_name" | "public_photo") {
-    const prev = state[person.id];
-    const next = { ...prev, [key]: !prev[key] };
-    setState((s) => ({ ...s, [person.id]: next }));
-    setError(person, null);
-    try {
-      await apiV1(`/api/v1/me/persons/${person.id}/consent`, {
-        method: "PATCH",
-        json: { [key]: next[key] },
-      });
-    } catch (err) {
-      setState((s) => ({ ...s, [person.id]: prev }));
-      setError(person, err instanceof Error ? err.message : "Failed");
-    }
-  }
-
   return (
     <section>
       <h2 className="text-sm font-semibold text-slate-800">{msg("me.consent.title")}</h2>
       <p className="mt-1 text-sm text-slate-500">{msg("me.consent.line")}</p>
+      {readOnly && <p className="mt-1 text-sm text-slate-500">{msg("me.share.staff")}</p>}
       <div className="mt-3 space-y-3">
         {clubsOf(persons).map((club) => (
           <section
@@ -189,9 +177,9 @@ export function ConsentCard({
                     >
                       <input
                         type="checkbox"
-                        disabled={p.consent_locked}
-                        checked={!!state[p.id]?.[f.key]}
-                        onChange={() => toggle(p, f.key)}
+                        disabled={p.consent_locked || readOnly}
+                        checked={!!consents.of(p)[f.key]}
+                        onChange={() => consents.set([p.id], f.key, !consents.of(p)[f.key])}
                         className="h-5 w-5 shrink-0 rounded border-purple-200 accent-purple-600"
                       />
                       {msg(f.labelKey)}
@@ -201,7 +189,9 @@ export function ConsentCard({
                 {p.consent_locked && (
                   <p className="mt-1 text-xs text-slate-500">{msg("me.consent.locked")}</p>
                 )}
-                {errors[p.id] && <p className="mt-1 text-xs text-red-600">{errors[p.id]}</p>}
+                {[errors[p.id], consents.errors[p.id]].map(
+                  (error, i) => error && <p key={i} className="mt-1 text-xs text-red-600">{error}</p>,
+                )}
               </div>
             ))}
           </section>
