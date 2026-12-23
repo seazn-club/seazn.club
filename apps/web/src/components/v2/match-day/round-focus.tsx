@@ -78,6 +78,7 @@ import {
   type BoardExtendState,
   type PairNextState,
 } from "./round-presses";
+import { isStale } from "./invite-progress-state";
 import { useInviteProgress } from "./use-invite-progress";
 
 type Msg = ReturnType<typeof useMsg>;
@@ -262,7 +263,7 @@ export function OpenRoundBlockView({
         </button>
       )}
 
-      {notice !== null && (
+      {notice !== null && notice.length > 0 && (
         <div role="status" data-testid="arbiter-column-open-notice" className={`min-w-0 space-y-0.5 text-sm ${SOFT}`}>
           {notice.map((line, i) => (
             <p key={i} className="m-0">
@@ -822,6 +823,9 @@ function extendCopyOf(msg: Msg, plural: Plural, hm: (iso: string) => string | nu
   return { t: (key, vars) => msg(key as MessageKey, vars), plural, hm };
 }
 
+/** The panel's heading, where focus goes when nothing nearer is left (see `progressUp`). */
+const ROUND_TITLE_ID = "md-round-title";
+
 export function RoundFocus(p: RoundFocusProps) {
   const { ctx, round, next, reader } = p;
   // The check-in clock's digits and the "+5 min" press arriving and leaving AT a window's edge need a finer clock than the shell's minute: the
@@ -846,12 +850,14 @@ export function RoundFocus(p: RoundFocusProps) {
   const openRound = useOpenRoundWith(view, refresh);
   const invites = useInviteProgress({ stageId: round.stage_id, roundNo: round.round_no, reads: reader.editor && phase === "checkin", openRound, refresh });
   const invited = invites.ui.progress;
+  const stale = isStale(invites.ui);
   // The confirmation (or the receipt) that was up makes way first: one dialog at a time, and a press that emailed nobody has nothing to draw.
   const progressUp = invites.ui.open && invited !== null && invited.total > 0 && !openRound.state.confirming && openRound.state.pay === null;
-  // The pop-up stood up over a confirmation that has gone, so closing it has no opener to give focus back to: the panel's line takes it.
+  // The pop-up stood up over a confirmation that has gone, or outlived the line's own button, so closing it can leave focus nowhere: the panel's
+  // line takes it, or the panel's heading once the line has gone with its last email.
   const wasUp = useRef(false);
   useEffect(() => {
-    if (wasUp.current && !progressUp && document.activeElement === document.body) document.getElementById(SHOW_PROGRESS_ID)?.focus();
+    if (wasUp.current && !progressUp && document.activeElement === document.body) (document.getElementById(SHOW_PROGRESS_ID) ?? document.getElementById(ROUND_TITLE_ID))?.focus();
     wasUp.current = progressUp;
   }, [progressUp]);
   const [roundExt, dispatchRound] = useReducer(roundExtendUi, undefined, initialRoundExtend);
@@ -997,7 +1003,7 @@ export function RoundFocus(p: RoundFocusProps) {
           linkHeld={holdsPress}
           press={own}
           pressInHero={!holdsPress}
-          invites={invited !== null && <InviteProgressLine progress={invited} onShow={invites.show} />}
+          invites={invited !== null && <InviteProgressLine progress={invited} stale={stale} onShow={invites.show} />}
           bare
         />
         <WaitingList
@@ -1037,6 +1043,7 @@ export function RoundFocus(p: RoundFocusProps) {
     <OnlineFocusFrame
       testAttrs={{ "data-online": "round", "data-key": round.key, "data-state": phase }}
       title={onlineRoundTitle(ctx.dict, round)}
+      titleId={ROUND_TITLE_ID}
       backLabel={p.backLabel}
       onBack={p.onBack}
       hiddenOnPhone={p.hiddenOnPhone ?? false}
@@ -1063,7 +1070,7 @@ export function RoundFocus(p: RoundFocusProps) {
           onClose={openRound.closePay}
         />
       )}
-      {progressUp && <InviteProgressDialog progress={invited} round={round.round_no} onClose={invites.close} />}
+      {progressUp && <InviteProgressDialog progress={invited} stale={stale} round={round.round_no} onClose={invites.close} />}
     </OnlineFocusFrame>
   );
 }

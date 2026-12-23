@@ -2,7 +2,7 @@
 
 // The Open / Resend press of ONE round, lifted out of the Open round control (since deleted; Match Day's round panel, round-focus.tsx,
 // is its only home). It owns the reducer (open-round-state.ts,
-// rules R1-R9: one request at a time, the open only from its confirmation) and the runner that puts each request on the network
+// rules R1-R10: one request at a time, the open only from its confirmation) and the runner that puts each request on the network
 // with an `apiV1` POST and the caller's own refresh after the answer. The round's "+5 min" is not here: it is the panel's own
 // `RoundExtend` (checkin-extend-ui.ts), one control for the round on screen.
 //
@@ -19,8 +19,10 @@
 // Only the round the presses TARGET follows the view - `stageId` and `roundNo`, read at call time, never a stale render's.
 import { useMemo, useReducer, useState } from "react";
 import { apiV1 } from "@/lib/client-v1";
+import type { InviteProgress } from "@/lib/invite-progress";
 import type { OpenRoundView } from "@/lib/open-round";
 import type { PayBody } from "@/lib/online-receipt";
+import { isPressOf } from "../match-day/invite-progress-state";
 import { initialOpenRoundUi, openRoundRunner, openRoundUi, type OpenRoundUiState } from "./open-round-state";
 
 export type OpenRoundHandle = {
@@ -55,6 +57,24 @@ const NO_PRESSES: Presses = {
   seen: () => {},
 };
 
+/** How long the read that settles a lost open is waited for: the organiser is looking at a busy button meanwhile. */
+export const LANDED_READ_MS = 5_000;
+
+/** R10's one read. The connection has just failed once, so this may fail or hang too: no answer in time is "not on file". */
+async function landed(stageId: string, roundNo: number, sentAt: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), LANDED_READ_MS)));
+  const read = apiV1<InviteProgress>(`/api/v1/stages/${encodeURIComponent(stageId)}/open-round?roundNo=${roundNo}`).then(
+    (p) => isPressOf(p, { sentAt, at: Date.now(), before: null }),
+    () => false,
+  );
+  try {
+    return await Promise.race([read, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The handle for one round (a null view gives a no-op handle: initial state, every call does nothing), with the caller's own refresh after
  *  an answer. Match Day's round panel is the only caller (Task 7): the shell's page is a client island that re-reads the day itself, so it
  *  hands its quiet day read - Next's `router.refresh()` would not move it, and a router-bound form had no caller (B8, deleted). `refresh`
@@ -63,7 +83,7 @@ const NO_PRESSES: Presses = {
 export function useOpenRoundWith(view: OpenRoundView | null, refresh: () => void): OpenRoundHandle {
   const [state, dispatch] = useReducer(openRoundUi, undefined, initialOpenRoundUi);
   const runner = useMemo(
-    () => openRoundRunner({ dispatch, post: (path, body) => apiV1(path, { method: "POST", json: body }), refresh }),
+    () => openRoundRunner({ dispatch, post: (path, body) => apiV1(path, { method: "POST", json: body }), refresh, landed }),
     [refresh],
   );
   // Primitives, so the presses keep their identity while the same round is redrawn with fresh data.

@@ -32,8 +32,8 @@ export function progressReader(deps: { get: () => Promise<InviteProgress>; dispa
       const progress = await deps.get();
       if (live) deps.dispatch({ type: "read", askedAt, at: deps.now(), progress });
     } catch (err) {
-      // Refused for good. Anything else (offline, a deploy) is left to the next poll.
-      if (live && err instanceof ApiV1Error && [401, 403, 404].includes(err.status)) deps.dispatch({ type: "refused" });
+      // Refused for good. Anything else (offline, a deploy) is left to the next poll, for as long as the state's rule P6 asks for one.
+      if (live) deps.dispatch(err instanceof ApiV1Error && [401, 403, 404].includes(err.status) ? { type: "refused" } : { type: "failed", at: deps.now() });
     } finally {
       inflight = false;
     }
@@ -51,8 +51,10 @@ export function progressReader(deps: { get: () => Promise<InviteProgress>; dispa
   };
 }
 
-/** Whether the open put at least one email on file, by its answer: one that went, one still to go, or one that failed at once. */
+/** Whether the open put at least one email on file: one that went, one still to go, or one that failed at once by its answer, or by the read that
+ *  settled an answer that was lost. */
 export function openEmailed(n: OpenRoundNotice | null): boolean {
+  if (n?.kind === "landed") return true;
   if (n === null || n.kind !== "answered" || !n.result.opened) return false;
   return n.result.invited + n.result.retrying > 0 || n.result.skipped.some((s) => s.reason === "send_failed");
 }

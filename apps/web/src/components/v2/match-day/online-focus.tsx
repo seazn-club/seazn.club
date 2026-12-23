@@ -10,6 +10,7 @@ import { FocusPanel } from "./focus-panel";
 export function OnlineFocusFrame({
   testAttrs,
   title,
+  titleId,
   backLabel,
   onBack,
   hiddenOnPhone,
@@ -18,6 +19,8 @@ export function OnlineFocusFrame({
 }: {
   testAttrs: Record<string, string>;
   title: string;
+  /** Names the heading, which can then be given focus: where focus goes when the control that had it has left the panel. */
+  titleId?: string;
   backLabel: string;
   onBack: () => void;
   hiddenOnPhone: boolean;
@@ -28,7 +31,7 @@ export function OnlineFocusFrame({
     <FocusPanel testAttrs={testAttrs} label={title} hiddenOnPhone={hiddenOnPhone}>
       <BackButton label={backLabel} onBack={onBack} />
       <header className="min-w-0">
-        <h2 className="min-w-0 text-xl font-semibold text-purple-950 [overflow-wrap:anywhere]">{title}</h2>
+        <h2 {...(titleId === undefined ? {} : { id: titleId, tabIndex: -1 })} className="min-w-0 text-xl font-semibold text-purple-950 [overflow-wrap:anywhere]">{title}</h2>
         <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-slate-600 [overflow-wrap:anywhere]">{subtitle}</p>
       </header>
       {children}

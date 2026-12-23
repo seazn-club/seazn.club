@@ -2,7 +2,7 @@
  * Match Day online: the pop-up an Open round turns into, and the round panel's "Sending invites" line, TAPPED against the real server.
  *
  * The e2e servers have no mail provider, so every email the open queues ends `dead` inside the open. That is the first half of the test, through
- * the product alone: the pop-up names each player nobody could reach. An email still on its way, and one the provider took, are then written the way
+ * the product alone: the pop-up says who nobody could reach. An email still on its way, and one the provider took, are then written the way
  * the outbox keeps them (`seedSeatInvite`), and the pop-up and the line read them from there. The counts at waiting, part sent and finished through
  * the real sender are vitest's (external-play-invite-progress.test.ts).
  *
@@ -51,11 +51,10 @@ test("Open round becomes its progress: who got no email is named; while emails g
   await expect(page.getByTestId("md-round-confirm")).toHaveCount(0);
   await expect(popup).toContainText(fill("matchDay.progress.sent.other", { sent: 0, count: 4 }));
   const problems = page.getByTestId("md-invite-problem");
-  await expect(problems, "one per player nobody could reach").toHaveCount(4);
-  const named = (await problems.allTextContents()).join("\n");
-  for (const [i, b] of r.boards.entries()) {
-    for (const player of [b.home.name, b.away.name]) expect(named).toContain(fill("matchDay.progress.problem.notDelivered", { board: i + 1, player }));
-  }
+  // Nobody could be reached, on both boards: more than three problems of one kind are one note, with their boards.
+  await expect(problems, "one note for the four").toHaveCount(1);
+  await expect(problems).toContainText(fill("matchDay.progress.problem.many.notDelivered", { count: 4, boards: "1, 2" }));
+  await expect(problems).toContainText(uiEn["matchDay.progress.problem.many.notDeliveredTodo"]!);
   await expect(page.getByTestId("md-invite-progress-close")).toHaveText(uiEn["matchDay.progress.done"]!);
   expect(await fitsEveryWidth(page, ["md-invite-progress-close"])).toBe(WIDTHS.length);
   await page.setViewportSize({ width: 1280, height: 900 });

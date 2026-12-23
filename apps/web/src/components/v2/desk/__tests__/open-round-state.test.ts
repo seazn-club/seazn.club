@@ -130,8 +130,12 @@ describe("open-round reducer — reset (the round on screen changed)", () => {
 
 type Model = { confirming: boolean; busy: OpenRoundUiState["busy"]; pay: boolean };
 const IDS = ["f1", "f2"] as const;
-const openDone = (ok: boolean): OpenRoundUiAction =>
-  ok ? { type: "openDone", outcome: { ok: true, result: OPENED } } : { type: "openDone", outcome: { ok: false, code: "E" } };
+/** The server's own refusal, an answer lost with nothing on file, and one lost with the press on file. */
+const REFUSED = { ok: false, code: "E" } as const;
+const LOST = { ok: false, code: "UNKNOWN", lost: { landed: false } } as const;
+const LANDED = { ok: false, code: "UNKNOWN", lost: { landed: true } } as const;
+type Failure = typeof REFUSED | typeof LOST | typeof LANDED;
+const openDone = (failure: Failure | null): OpenRoundUiAction => ({ type: "openDone", outcome: failure ?? { ok: true, result: OPENED } });
 const resendDone = (fixtureId: string, ok: boolean): OpenRoundUiAction =>
   ok
     ? { type: "resendDone", fixtureId, outcome: { ok: true, emailed: 2, retrying: 0 } }
@@ -139,14 +143,14 @@ const resendDone = (fixtureId: string, ok: boolean): OpenRoundUiAction =>
 const actionArb: fc.Arbitrary<OpenRoundUiAction> = fc.oneof(
   fc.constant<OpenRoundUiAction>({ type: "unpaid", quote: quoteOf({ size: 16 }), next: null, invitable: 2 }),
   fc.constant<OpenRoundUiAction>({ type: "pay" }),
-  fc.constant<OpenRoundUiAction>({ type: "payFailed" }),
+  fc.constantFrom<Failure>(REFUSED, LOST).map((outcome): OpenRoundUiAction => ({ type: "payFailed", outcome })),
   fc.constant<OpenRoundUiAction>({ type: "closePay" }),
   fc.constant<OpenRoundUiAction>({ type: "seen" }),
   fc.constant<OpenRoundUiAction>({ type: "ask" }),
   fc.constant<OpenRoundUiAction>({ type: "cancel" }),
   fc.constant<OpenRoundUiAction>({ type: "open" }),
   fc.constantFrom(...IDS).map((fixtureId): OpenRoundUiAction => ({ type: "resend", fixtureId })),
-  fc.boolean().map(openDone),
+  fc.constantFrom<Failure | null>(null, null, REFUSED, LOST, LANDED).map(openDone),
   fc.tuple(fc.constantFrom(...IDS), fc.boolean()).map(([fixtureId, ok]) => resendDone(fixtureId, ok)),
 );
 
@@ -190,16 +194,29 @@ describe("open-round reducer - the press seen on file before it answers (R9)", (
     expect(openRoundUi(s0, { type: "seen" }), "nothing in flight").toBe(s0);
   });
 
-  it("an answer lost on the way is not a failed open: no notice, and the press is free again, by Open and by Pay and open", () => {
-    expect(openRoundUi(seen, { type: "openDone", outcome: { ok: false, code: "UNKNOWN" } })).toEqual(s0);
-    const paid = [{ type: "unpaid", quote: quoteOf({ size: 16 }), next: null, invitable: 2 }, { type: "pay" }, { type: "seen" }, { type: "payFailed" }] as const satisfies readonly OpenRoundUiAction[];
-    expect(paid.reduce(openRoundUi, sending)).toEqual(s0);
+  /** The press seen on file, by Open and by Pay and open, with this for its answer. */
+  const answers = (outcome: Failure): OpenRoundUiState[] => [
+    openRoundUi(seen, { type: "openDone", outcome }),
+    ([{ type: "unpaid", quote: quoteOf({ size: 16 }), next: null, invitable: 2 }, { type: "pay" }, { type: "seen" }, { type: "payFailed", outcome }] as const satisfies readonly OpenRoundUiAction[]).reduce(openRoundUi, sending),
+  ];
+
+  it("an answer lost on the way is not a failed open: the round is open, and the press is free again, by Open and by Pay and open", () => {
+    for (const s of answers(LOST)) expect(s).toEqual({ ...s0, notice: { kind: "landed" } });
+  });
+
+  it("a refusal is this press's own answer, whoever's press was seen: it is told, by Open and by Pay and open", () => {
+    for (const s of answers(REFUSED)) expect(s).toEqual({ ...s0, notice: { kind: "failed", code: "E" } });
+  });
+
+  it("R10: with nothing seen, a lost answer is a failed open unless the read that settled it found the press", () => {
+    expect(openRoundUi(sending, { type: "openDone", outcome: LOST }).notice).toEqual({ kind: "failed", code: "UNKNOWN" });
+    expect(openRoundUi(sending, { type: "openDone", outcome: LANDED }).notice).toEqual({ kind: "landed" });
   });
 });
 
 describe("open-round reducer — random sequences hold R1–R5", () => {
   it("over random sequences the reducer agrees with the rules' model at every step (anti-vacuity: each rule's case reached)", () => {
-    const reached = { opens: 0, refusedSecond: 0, resends: 0, strayDone: 0, cancelBusy: 0, unpaid: 0, pays: 0, payRefused: 0, receiptClosed: 0, seen: 0, lostAnswers: 0 };
+    const reached = { opens: 0, refusedSecond: 0, resends: 0, strayDone: 0, cancelBusy: 0, unpaid: 0, pays: 0, payRefused: 0, receiptClosed: 0, seen: 0, lostAnswers: 0, refusedAfterSeen: 0 };
     fc.assert(
       fc.property(
         // A random tail after a random prefix: the receipt's path (ask, open, unpaid, pay) is five coordinated presses, which a purely random
@@ -224,12 +241,14 @@ describe("open-round reducer — random sequences hold R1–R5", () => {
           if (a.type === "payFailed" && before.busy?.kind === "open" && before.pay !== null) reached.payRefused += 1;
           if (a.type === "closePay" && before.busy === null && before.pay !== null) reached.receiptClosed += 1;
           if (a.type === "seen" && before.busy?.kind === "open" && before.busy.seen !== true) reached.seen += 1;
-          // R5: an open's answer is the round's notice, and only it sets one. R9: a failure after the press was seen is no answer.
-          if (a.type === "openDone" && before.busy?.kind === "open" && before.busy.seen === true && !a.outcome.ok) {
-            expect(s.notice).toBeNull();
-            reached.lostAnswers += 1;
-          } else if (a.type === "openDone" && before.busy?.kind === "open") {
-            expect(s.notice).toEqual(a.outcome.ok ? { kind: "answered", result: a.outcome.result } : { kind: "failed", code: a.outcome.code });
+          // R5: an open's answer is the round's notice, and only it sets one. R9, R10: a lost answer is no failure once a read has shown the press.
+          const seenBefore = before.busy?.kind === "open" && before.busy.seen === true;
+          if ((a.type === "openDone" || (a.type === "payFailed" && seenBefore)) && before.busy?.kind === "open") {
+            const o = a.outcome;
+            const landed = !o.ok && (o === LANDED || (o === LOST && seenBefore));
+            expect(s.notice).toEqual(o.ok ? { kind: "answered", result: o.result } : landed ? { kind: "landed" } : { kind: "failed", code: o.code });
+            if (landed) reached.lostAnswers += 1;
+            if (o === REFUSED && seenBefore) reached.refusedAfterSeen += 1;
           } else if (a.type === "unpaid" && before.busy?.kind === "open") {
             expect(s.notice, "R6: an unpaid answer sets no notice").toBeNull();
           } else if (a.type !== "open") {
@@ -247,13 +266,16 @@ describe("open-round reducer — random sequences hold R1–R5", () => {
 // ---------------------------------------------------------------------------
 // The runner: what reaches the network.
 
+/** For a rig whose requests all get the server's own answer: nothing is left to settle. */
+const unasked = () => Promise.reject(new Error("landed was asked for an answer that came"));
+
 describe("openRoundRunner — at most one request on the network", () => {
   it("a double tap sends ONE open; its answer is dispatched and the page refreshes", async () => {
     const dispatch = vi.fn();
     let answer!: (v: unknown) => void;
     const post = vi.fn(() => new Promise((r) => (answer = r)));
     const refresh = vi.fn();
-    const runner = openRoundRunner({ dispatch, post, refresh });
+    const runner = openRoundRunner({ dispatch, post, refresh, landed: unasked });
     const first = runner.open("s1", 2);
     expect(await runner.open("s1", 2), "the second tap").toBe(false);
     expect(await runner.resend("f1"), "a resend while the open is in flight").toBe(false);
@@ -272,7 +294,7 @@ describe("openRoundRunner — at most one request on the network", () => {
     const dispatch = vi.fn();
     const post = vi.fn().mockRejectedValueOnce(new ApiV1Error("Round changed", 409, "ROUND_CHANGED")).mockResolvedValueOnce({ emailed: 2, retrying: 1 });
     const refresh = vi.fn();
-    const runner = openRoundRunner({ dispatch, post, refresh });
+    const runner = openRoundRunner({ dispatch, post, refresh, landed: unasked });
     await runner.open("s1", 1);
     expect(dispatch).toHaveBeenLastCalledWith({ type: "openDone", outcome: { ok: false, code: "ROUND_CHANGED" } });
     expect(refresh).not.toHaveBeenCalled();
@@ -282,13 +304,50 @@ describe("openRoundRunner — at most one request on the network", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("a thrown non-API error is UNKNOWN, and frees the runner", async () => {
-    const dispatch = vi.fn();
-    const post = vi.fn().mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce(OPENED);
-    const runner = openRoundRunner({ dispatch, post, refresh: vi.fn() });
-    await runner.open("s1", 1);
-    expect(dispatch).toHaveBeenLastCalledWith({ type: "openDone", outcome: { ok: false, code: "UNKNOWN" } });
-    expect(await runner.open("s1", 1)).toBe(true);
+  it("R10: a lost answer is settled by ONE read before anything is told, and frees the runner; a landed press refreshes the page", async () => {
+    // The connection, and a gateway answering in the server's place. A 500 is the server's own answer, and asks nothing.
+    const rows: [unknown, "lost" | "answered"][] = [
+      [new TypeError("fetch failed"), "lost"],
+      ...[502, 503, 504].map((status): [unknown, "lost"] => [new ApiV1Error("gateway", status, "UNKNOWN"), "lost"]),
+      [new ApiV1Error("broken", 500, "UNKNOWN"), "answered"],
+      [new ApiV1Error("mail is down", 503, "MAIL_DOWN"), "answered"],
+    ];
+    for (const [err, kind] of rows) {
+      for (const onFile of [true, false]) {
+        const dispatch = vi.fn();
+        const refresh = vi.fn();
+        const landed = vi.fn().mockResolvedValue(onFile);
+        const post = vi.fn().mockRejectedValueOnce(err).mockResolvedValueOnce(OPENED);
+        const runner = openRoundRunner({ dispatch, post, refresh, landed });
+        const sentAt = Date.now();
+        await runner.open("s1", 3);
+        const lost = kind === "lost";
+        expect(landed).toHaveBeenCalledTimes(lost ? 1 : 0);
+        if (lost) {
+          expect(landed.mock.calls[0]!.slice(0, 2)).toEqual(["s1", 3]);
+          expect(landed.mock.calls[0]![2]).toBeGreaterThanOrEqual(sentAt);
+        }
+        const code = err instanceof ApiV1Error ? err.code : "UNKNOWN";
+        expect(dispatch).toHaveBeenLastCalledWith({ type: "openDone", outcome: { ok: false, code, ...(lost ? { lost: { landed: onFile } } : {}) } });
+        expect(refresh).toHaveBeenCalledTimes(lost && onFile ? 1 : 0);
+        expect(await runner.open("s1", 3), "free again").toBe(true);
+      }
+    }
+    expect(rows.length).toBe(6);
+  });
+
+  it("R10: a lost Pay and open that landed is the open's answer, so the receipt closes; one that did not is rethrown to the receipt", async () => {
+    const lost = new TypeError("fetch failed");
+    const body = { size: 64 as const, expectedOwed: 4, cameras: false };
+    const pay = async (onFile: boolean) => {
+      const dispatch = vi.fn();
+      const refresh = vi.fn();
+      const runner = openRoundRunner({ dispatch, post: vi.fn().mockRejectedValueOnce(lost), refresh, landed: () => Promise.resolve(onFile) });
+      const threw = await runner.payOpen("s1", 1, body).then(() => null, (e: unknown) => e);
+      return [threw, dispatch.mock.calls.at(-1)![0], refresh.mock.calls.length];
+    };
+    expect(await pay(true)).toEqual([null, { type: "openDone", outcome: LANDED }, 1]);
+    expect(await pay(false)).toEqual([lost, { type: "payFailed", outcome: LOST }, 0]);
   });
 });
 
@@ -337,12 +396,12 @@ describe("open-round reducer - the unpaid answer and the receipt it stands up (R
   });
 
   it("R7: a refusal of the pay (changed, short, any other) frees the press and leaves the receipt standing, with no notice", () => {
-    const st = openRoundUi(paying(), { type: "payFailed" });
+    const st = openRoundUi(paying(), { type: "payFailed", outcome: REFUSED });
     expect(st).toEqual({ confirming: false, busy: null, notice: null, rowNotice: null, pay: ASK });
     expect(openRoundUi(st, { type: "pay" }).busy, "the organiser can press again").toEqual({ kind: "open" });
-    expect(openRoundUi(s0, { type: "payFailed" }), "nothing in flight").toBe(s0);
+    expect(openRoundUi(s0, { type: "payFailed", outcome: REFUSED }), "nothing in flight").toBe(s0);
     const resending = run({ type: "resend", fixtureId: "f1" });
-    expect(openRoundUi(resending, { type: "payFailed" })).toBe(resending);
+    expect(openRoundUi(resending, { type: "payFailed", outcome: REFUSED })).toBe(resending);
   });
 
   it("R5+R7: the pay's answer is the round's notice and closes the receipt, whether the round opened or gave its own reason", () => {
@@ -367,7 +426,7 @@ describe("open-round reducer - the unpaid answer and the receipt it stands up (R
     for (const st of [unpaidOpen(), paying()]) expect(openRoundUi(st, { type: "reset" })).toEqual(s0);
     const afterReset = openRoundUi(paying(), { type: "reset" });
     expect(openRoundUi(afterReset, { type: "openDone", outcome: { ok: true, result: OPENED } })).toBe(afterReset);
-    expect(openRoundUi(afterReset, { type: "payFailed" })).toBe(afterReset);
+    expect(openRoundUi(afterReset, { type: "payFailed", outcome: REFUSED })).toBe(afterReset);
   });
 });
 
@@ -378,7 +437,7 @@ describe("openRoundRunner - the unpaid answer and the pay-and-open", () => {
     const dispatch = vi.fn();
     const refresh = vi.fn();
     const post = vi.fn().mockRejectedValueOnce(unpaidError());
-    const runner = openRoundRunner({ dispatch, post, refresh });
+    const runner = openRoundRunner({ dispatch, post, refresh, landed: unasked });
     expect(await runner.open("s1", 1)).toBe(true);
     expect(dispatch.mock.calls.map((c) => c[0].type)).toEqual(["open", "unpaid"]);
     expect(dispatch).toHaveBeenLastCalledWith({ type: "unpaid", quote: ASK.quote, next: null, invitable: 3 });
@@ -389,7 +448,7 @@ describe("openRoundRunner - the unpaid answer and the pay-and-open", () => {
     for (const [extra, want] of [[{ invitable: 0 }, 0], [{ invitable: 4 }, 4], [{}, null]] as const) {
       const dispatch = vi.fn();
       const post = vi.fn().mockRejectedValueOnce(new ApiV1Error("Pay first", 402, ONLINE_PACKAGE_CODES.unpaid, { quote: ASK.quote, next: null, ...extra }));
-      await openRoundRunner({ dispatch, post, refresh: vi.fn() }).open("s1", 1);
+      await openRoundRunner({ dispatch, post, refresh: vi.fn(), landed: unasked }).open("s1", 1);
       expect(dispatch.mock.calls.at(-1)![0], JSON.stringify(extra)).toEqual({ type: "unpaid", quote: ASK.quote, next: null, invitable: want });
     }
   });
@@ -397,7 +456,7 @@ describe("openRoundRunner - the unpaid answer and the pay-and-open", () => {
   it("a 402 that carries no quote (a body that does not parse) is an ordinary failure by its code, never a half-drawn receipt", async () => {
     const dispatch = vi.fn();
     const post = vi.fn().mockRejectedValueOnce(new ApiV1Error("Pay first", 402, ONLINE_PACKAGE_CODES.unpaid, { quote: { size: 64 } }));
-    await openRoundRunner({ dispatch, post, refresh: vi.fn() }).open("s1", 1);
+    await openRoundRunner({ dispatch, post, refresh: vi.fn(), landed: unasked }).open("s1", 1);
     expect(dispatch).toHaveBeenLastCalledWith({ type: "openDone", outcome: { ok: false, code: ONLINE_PACKAGE_CODES.unpaid } });
   });
 
@@ -406,7 +465,7 @@ describe("openRoundRunner - the unpaid answer and the pay-and-open", () => {
     const refresh = vi.fn();
     let answer!: (v: unknown) => void;
     const post = vi.fn(() => new Promise((r) => (answer = r)));
-    const runner = openRoundRunner({ dispatch, post, refresh });
+    const runner = openRoundRunner({ dispatch, post, refresh, landed: unasked });
     const body = { size: 64 as const, expectedOwed: 4, cameras: false };
     const first = runner.payOpen("s1", 1, body);
     await expect(runner.payOpen("s1", 1, body), "a second press while one is out").rejects.toThrow();
@@ -423,7 +482,7 @@ describe("openRoundRunner - the unpaid answer and the pay-and-open", () => {
     const refresh = vi.fn();
     const changed = new ApiV1Error("Changed", 409, ONLINE_PACKAGE_CODES.quoteChanged, { quote: ASK.quote } as unknown as Record<string, unknown>);
     const post = vi.fn().mockRejectedValueOnce(changed).mockResolvedValueOnce(OPENED);
-    const runner = openRoundRunner({ dispatch, post, refresh });
+    const runner = openRoundRunner({ dispatch, post, refresh, landed: unasked });
     await expect(runner.payOpen("s1", 1, { size: 64, expectedOwed: 4, cameras: false })).rejects.toBe(changed);
     expect(dispatch.mock.calls.map((c) => c[0].type)).toEqual(["pay", "payFailed"]);
     expect(refresh).not.toHaveBeenCalled();

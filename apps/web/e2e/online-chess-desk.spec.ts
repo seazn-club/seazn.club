@@ -420,10 +420,11 @@ test.describe("online chess — the organiser's desk", () => {
     const sentOpen = openRoundSent(page, r.stageId);
     await page.getByTestId("md-round-confirm-confirm").click();
     const answer = await openAnswerOf(await sentOpen);
-    // The open turns into its progress: the pop-up counts the players the route reached, and names each one it did not.
+    // The open turns into its progress: the pop-up counts the players the route reached, and says which it did not.
     await expect(inviteProgress(page), "the open became its progress").toHaveAttribute("data-sent", String(answer.invited), { timeout: 30_000 });
     await expect(inviteProgress(page)).toHaveAttribute("data-total", "4");
-    await expect(page.getByTestId("md-invite-problem"), "one line per player with no email").toHaveCount(4 - answer.invited);
+    const unreached = 4 - answer.invited;
+    await expect(page.getByTestId("md-invite-problem"), "a note per player with no email, or one for more than three").toHaveCount(unreached > 3 ? 1 : unreached);
     await closeInviteProgress(page);
     await expect(col).toHaveAttribute("data-state", "checkin", { timeout: 30_000 });
     expect(posts, "one press, one request").toHaveLength(1);

@@ -194,6 +194,8 @@ export function openFailureWords(code: string, msg: Msg): string | null {
  *  they are all out the line counts what was sent. */
 export function openNoticeText(n: OpenRoundNotice, round: OpenRoundView, msg: Msg, plural: Plural, live: Pick<InviteProgress, "sent" | "left"> | null = null): string[] {
   if (n.kind === "failed") return [openFailureWords(n.code, msg) ?? msg("runsheet.round.err.failed")];
+  // The answer was lost and the round is open: the progress of its invites says the rest, so a count is given here only once they are all out.
+  if (n.kind === "landed") return live !== null && live.left === 0 ? [plural(OPEN_ROUND_INVITED_KEY, live.sent)] : [];
   const r = n.result;
   if (r.opened === false && r.reason !== "already_open") return [msg(OPEN_ROUND_REFUSAL_KEYS[r.reason] as MessageKey)];
   // An invite still sending is not "0 invited": when the open reached nobody yet but queued some, the count of the invited is left

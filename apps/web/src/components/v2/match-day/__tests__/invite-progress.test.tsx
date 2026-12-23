@@ -11,7 +11,7 @@ import { DictProvider } from "@/components/i18n/dict-provider";
 import { quoteOf } from "@/lib/__tests__/_receipt-quote";
 import { emptyExtendTally } from "@/lib/checkin-extend";
 import type { Dict } from "@/lib/i18n-constants";
-import type { InviteProgress, InviteProgressGroup } from "@/lib/invite-progress";
+import { INVITE_PROBLEM_KINDS, type InviteProgress, type InviteProgressGroup, type InviteProgressProblem } from "@/lib/invite-progress";
 import type { MatchDayOnlineRound } from "@/lib/match-day/types";
 import { messages } from "@/lib/messages";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
@@ -21,16 +21,22 @@ import { InviteProgressDialog, InviteProgressLine } from "../invite-progress";
 import { CheckinHero, OpenRoundBlockView, RoundFocus, type RoundFocusProps } from "../round-focus";
 import { OpenPayReceipt } from "../../online-chess/open-pay-receipt";
 import { openNoticeText } from "../../desk/open-round-control";
+import { LANDED_READ_MS } from "../../desk/use-open-round";
 import enUi from "@/dictionaries/en/ui.json";
 import { checkinRound, iso, NOW, round } from "./_online-fixtures";
 
 type Call = { url: string; json?: unknown; resolve: (v: unknown) => void; reject: (e: unknown) => void };
-const net = vi.hoisted(() => ({ calls: [] as Call[] }));
+/** `read`: answers every read of the progress by itself, at once (it may throw); null leaves each to the test. */
+const net = vi.hoisted(() => ({ calls: [] as Call[], read: null as null | (() => unknown) }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
   return {
     ...actual,
-    apiV1: (url: string, options?: { json?: unknown }) => new Promise((resolve, reject) => net.calls.push({ url, json: options?.json, resolve, reject })),
+    apiV1: (url: string, options?: { json?: unknown }) =>
+      new Promise((resolve, reject) => {
+        net.calls.push({ url, json: options?.json, resolve, reject });
+        if (net.read !== null && url.includes("/open-round?roundNo=")) resolve(net.read());
+      }),
   };
 });
 const { ApiV1Error } = await import("@/lib/client-v1");
@@ -49,17 +55,21 @@ const progress = (o: Partial<InviteProgress> = {}): InviteProgress => ({
   problems: [], ...o,
 });
 
-/** A browser as far as the polling and the pop-up's focus need one; the timers are vitest's own fake ones. */
+/** A browser as far as the polling and the pop-up's focus need one; the timers are vitest's own fake ones. `drawn` is the markup on the page: an
+ *  element is found by its id only when it is there. */
 let focused: string[] = [];
+let drawn: () => string = () => "";
 beforeEach(() => {
   net.calls.length = 0;
+  net.read = null;
   focused = [];
+  drawn = () => "";
   vi.useFakeTimers({ now: NOW });
   const body = {};
   vi.stubGlobal("window", { setInterval: (fn: () => void, ms: number) => setInterval(fn, ms), clearInterval: (id: never) => clearInterval(id) });
   vi.stubGlobal("document", {
     visibilityState: "visible", addEventListener: () => undefined, removeEventListener: () => undefined, body, activeElement: body,
-    getElementById: (id: string) => ({ focus: () => focused.push(id) }),
+    getElementById: (id: string) => (drawn().includes(` id="${id}"`) ? { focus: () => focused.push(id) } : null),
   });
 });
 afterEach(() => {
@@ -67,10 +77,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const html = (node: ReactNode) => renderToStaticMarkup(<DictProvider dict={enUi as unknown as Dict} locale="en">{node}</DictProvider>);
+
 describe("InviteProgressDialog", () => {
   /** What the pop-up says, read off its own tree at the faked clock. */
-  const drawn = (p: InviteProgress) => {
-    const ui = renderIsland(InviteProgressDialog, { progress: p, round: 1, onClose: () => undefined });
+  const drawn = (p: InviteProgress, stale = false) => {
+    const ui = renderIsland(InviteProgressDialog, { progress: p, stale, round: 1, onClose: () => undefined });
     vi.advanceTimersByTime(1);
     const modal = ui.tree()[0]!;
     const by = (id: string) => ui.tree().filter((e) => propsOf(e)["data-testid"] === id);
@@ -111,12 +123,13 @@ describe("InviteProgressDialog", () => {
   });
 
   it("each problem names its board and what to do", () => {
-    const at = { fixtureId: "f7", boardNo: 7 };
+    const at = { fixtureId: "f7", boardNo: 7, closesAt: iso(NOW + 600_000) };
     const d = drawn(progress({
       delayed: true,
       problems: [
         { kind: "bounced", ...at, player: "Asha Rao" },
         { kind: "not_delivered", ...at, player: "Noor Aziz" },
+        { kind: "not_invited", ...at, player: "Kim Lee" },
         { kind: "lichess_unlinked", ...at, player: null },
         { kind: "lichess_reconnect", ...at, player: null },
       ],
@@ -125,16 +138,54 @@ describe("InviteProgressDialog", () => {
       [P("delayed"), undefined],
       [P("problem.bounced", { board: 7, player: "Asha Rao" }), P("problem.bouncedTodo")],
       [P("problem.notDelivered", { board: 7, player: "Noor Aziz" }), P("problem.notDeliveredTodo")],
+      [P("problem.notInvited", { board: 7, player: "Kim Lee" }), P("problem.notInvitedTodo")],
       [P("problem.lichess", { board: 7 }), P("problem.lichessLinkTodo")],
       [P("problem.lichess", { board: 7 }), P("problem.lichessReconnectTodo")],
     ]);
   });
 
+  it("more than three problems of a kind are one note with their boards; what to do is said only while a check-in it could help is open", () => {
+    const lost = (boardNo: number, closesAt: number, kind: InviteProgressProblem["kind"] = "not_delivered"): InviteProgressProblem => ({ kind, fixtureId: `f${boardNo}`, boardNo, player: `P${boardNo}`, closesAt: iso(closesAt) });
+    const notes = (problems: InviteProgressProblem[]) => drawn(progress({ sent: 128, left: 0, problems })).problems.map((e) => [propsOf(e).title, propsOf(e).children]);
+    const open = NOW + 60_000;
+    const closed = NOW - 1;
+    const one = (n: number) => P("problem.notDelivered", { board: n, player: `P${n}` });
+    expect(notes([1, 2, 3].map((n) => lost(n, open)))).toEqual([1, 2, 3].map((n) => [one(n), P("problem.notDeliveredTodo")]));
+    // Both players of board 9, and a kind of its own beside them.
+    const many = [lost(12, open), lost(1, closed), lost(9, closed), lost(9, closed), lost(4, closed), lost(3, closed), lost(5, closed), lost(2, open, "bounced")];
+    expect(notes(many)).toEqual([
+      [P("problem.many.notDelivered", { count: 7, boards: "1, 3\u20135, 9, 12" }), P("problem.many.notDeliveredTodo")],
+      [P("problem.bounced", { board: 2, player: "P2" }), P("problem.bouncedTodo")],
+    ]);
+    expect(notes([1, 2, 3, 4].map((n) => lost(n, closed)))).toEqual([[P("problem.many.notDelivered", { count: 4, boards: "1\u20134" }), undefined]]);
+    expect(notes([lost(1, closed), lost(2, open)])).toEqual([[one(1), undefined], [one(2), P("problem.notDeliveredTodo")]]);
+    const kinds = INVITE_PROBLEM_KINDS.map((k) => notes([1, 2, 3, 4].map((n) => lost(n, open, k)))[0]!);
+    expect(new Set(kinds.map((k) => k.join("|"))).size, "each kind has its own words").toBe(5);
+  });
+
+  it("the bar is the emails finished with, sent or failed; the words keep the number sent", () => {
+    // 128 sent, then one bounced: the words go down by one, the bar does not.
+    const p = progress({ sent: 127, failed: 1, left: 0 });
+    const out = html(<InviteProgressDialog progress={p} stale={false} round={1} onClose={() => undefined} />);
+    expect(out).toContain(`>${pl("matchDay.progress.sent", 128, { sent: 127 })}<`);
+    expect(out).toContain('aria-valuenow="128"');
+    expect(html(<InviteProgressLine progress={progress({ sent: 56, failed: 1, left: 71 })} stale={false} onShow={() => undefined} />)).toContain('aria-valuenow="57"');
+  });
+
+  it("numbers the server has not confirmed for a while are called that, and nothing on them moves", () => {
+    const d = drawn(progress(), true);
+    expect([d.title, d.time, d.footer]).toEqual([P("title.open", { round: 1 }), [], P("close")]);
+    expect(d.problems.map((e) => propsOf(e).title)).toEqual([P("stale")]);
+    expect(d.groups[1]).toContain(P("group.problem", { sent: 17, total: 40 }));
+    expect(html(<InviteProgressDialog progress={progress()} stale={false} round={1} onClose={() => undefined} />), "live, one group is moving").toContain("animate-spin");
+    expect(html(<InviteProgressDialog progress={progress()} stale round={1} onClose={() => undefined} />).split("animate-spin")).toHaveLength(1);
+  });
+
   it("a screen reader hears the total at each quarter and at the end, not at every email", () => {
-    const ui = renderIsland(InviteProgressDialog, { progress: progress({ sent: 33, left: 95 }), round: 1, onClose: () => undefined });
+    const ui = renderIsland(InviteProgressDialog, { progress: progress({ sent: 33, left: 95 }), stale: false, round: 1, onClose: () => undefined });
     const said = () => textOf(ui.tree().find((e) => propsOf(e).role === "status")!);
     const heard = [33, 40, 63, 64, 90, 128].map((sent) => {
-      ui.rerender({ progress: progress({ sent, left: 128 - sent }), round: 1, onClose: () => undefined });
+      ui.rerender({ progress: progress({ sent, left: 128 - sent }), stale: false, round: 1, onClose: () => undefined });
       return said();
     });
     const of = (sent: number) => pl("matchDay.progress.sent", 128, { sent });
@@ -143,12 +194,11 @@ describe("InviteProgressDialog", () => {
 });
 
 describe("the round panel's line and the open's answer, beside the pop-up", () => {
-  const html = (node: ReactNode) => renderToStaticMarkup(<DictProvider dict={enUi as unknown as Dict} locale="en">{node}</DictProvider>);
-
   it("the line stands while an email is left, and says when sending has stopped", () => {
-    expect(html(<InviteProgressLine progress={progress()} onShow={() => undefined} />)).toContain(`>${P("line", { sent: 57, total: 128 })}<`);
-    expect(html(<InviteProgressLine progress={progress({ dailyLimit: true })} onShow={() => undefined} />)).toContain(`>${P("lineStopped", { sent: 57, total: 128 })}<`);
-    expect(html(<InviteProgressLine progress={progress({ sent: 128, left: 0 })} onShow={() => undefined} />)).toBe("");
+    expect(html(<InviteProgressLine progress={progress()} stale={false} onShow={() => undefined} />)).toContain(`>${P("line", { sent: 57, total: 128 })}<`);
+    expect(html(<InviteProgressLine progress={progress({ dailyLimit: true })} stale={false} onShow={() => undefined} />)).toContain(`>${P("lineStopped", { sent: 57, total: 128 })}<`);
+    expect(html(<InviteProgressLine progress={progress()} stale onShow={() => undefined} />)).toContain(`>${P("lineStale", { sent: 57, total: 128 })}<`);
+    expect(html(<InviteProgressLine progress={progress({ sent: 128, left: 0 })} stale={false} onShow={() => undefined} />)).toBe("");
   });
 
   it("the open's answer leaves the counting to the line, then counts what was sent; a board skipped is named throughout", () => {
@@ -158,6 +208,8 @@ describe("the round panel's line and the open's answer, beside the pop-up", () =
     expect(say(progress())).toHaveLength(1);
     expect(skipped).toContain(en["externalPlay.openRound.skipped.lichessUnlinked"]);
     expect(say(progress({ sent: 128, left: 0 }))).toEqual([pl("externalPlay.openRound.invited", 128), skipped]);
+    const landed = (live: { sent: number; left: number } | null) => openNoticeText({ kind: "landed" }, VIEW, t as never, pl as never, live);
+    expect([landed(null), landed(progress()), landed(progress({ sent: 128, left: 0 }))], "an open whose answer was lost: its progress counts for it").toEqual([[], [], [pl("externalPlay.openRound.invited", 128)]]);
     expect(say(null), "with no progress read, the answer speaks for itself").toEqual([pl("externalPlay.openRound.invited", 17), pl("runsheet.round.sending", 111), skipped]);
   });
 });
@@ -184,8 +236,10 @@ describe("RoundFocus: Open round becomes its progress", () => {
       ui,
       block: () => propsOf(find(OpenRoundBlockView)!) as unknown as { on: { ask(): void; open(): void }; state: { confirming: boolean; busy: unknown } },
       receipt: () => find(OpenPayReceipt),
-      popup: () => { const e = find(InviteProgressDialog); return e === undefined ? null : (propsOf(e) as unknown as { progress: InviteProgress; onClose(): void }); },
-      line: () => { const e = (propsOf(find(CheckinHero)!).invites || null) as { props: { progress: InviteProgress; onShow(): void } } | null; return e === null ? null : e.props; },
+      popup: () => { const e = find(InviteProgressDialog); return e === undefined ? null : (propsOf(e) as unknown as { progress: InviteProgress; stale: boolean; onClose(): void }); },
+      line: () => { const e = (propsOf(find(CheckinHero)!).invites || null) as { props: { progress: InviteProgress; stale: boolean; onShow(): void } } | null; return e === null ? null : e.props; },
+      /** The whole panel as the page has it. */
+      markup: () => html(ui.tree()[0] as ReactNode),
     };
   };
   const READ = "/api/v1/stages/stage-1/open-round?roundNo=3";
@@ -196,6 +250,7 @@ describe("RoundFocus: Open round becomes its progress", () => {
 
   it("stands up while the open is still sending, survives Close and Show progress, and stops reading once every email is out and it is closed", async () => {
     const m = mount(paired);
+    drawn = m.markup;
     m.block().on.ask();
     m.block().on.open();
     expect(m.block().state.confirming, "the confirmation holds until the press is on file").toBe(true);
@@ -211,6 +266,7 @@ describe("RoundFocus: Open round becomes its progress", () => {
     m.popup()!.onClose();
     expect(m.popup()).toBeNull();
     expect(focused, "focus goes to the line's button").toEqual(["md-invite-progress-show"]);
+    focused = [];
     expect(m.line()?.progress.left).toBe(125);
     m.line()!.onShow();
     expect(m.popup()).not.toBeNull();
@@ -219,6 +275,7 @@ describe("RoundFocus: Open round becomes its progress", () => {
     await answerRead(progress({ sent: 128, left: 0 }));
     expect(m.popup()?.progress.left, "it stays up to say so").toBe(0);
     m.popup()!.onClose();
+    expect(focused, "the line has gone with its last email: the panel's heading takes focus").toEqual(["md-round-title"]);
     const n = reads().length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(reads(), "nothing is left to ask").toHaveLength(n);
@@ -231,7 +288,7 @@ describe("RoundFocus: Open round becomes its progress", () => {
     m.block().on.open();
     net.calls[0]!.resolve({ opened: true, invited: 0, retrying: 0, skipped: [{ fixtureId: "f1", reason: "send_failed" }], payment: null });
     await vi.advanceTimersByTimeAsync(0);
-    await answerRead(progress({ ageMs: 300, total: 2, sent: 0, failed: 2, left: 0, problems: [{ kind: "not_delivered", fixtureId: "f1", boardNo: 1, player: "White 1" }] }));
+    await answerRead(progress({ ageMs: 300, total: 2, sent: 0, failed: 2, left: 0, problems: [{ kind: "not_delivered", fixtureId: "f1", boardNo: 1, player: "White 1", closesAt: iso(NOW + 600_000) }] }));
     expect(m.popup()?.progress.problems).toHaveLength(1);
   });
 
@@ -258,5 +315,98 @@ describe("RoundFocus: Open round becomes its progress", () => {
     mount(opened, false);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(net.calls.filter((c) => c.url === READ).length, "the organiser's line keeps reading, the viewer's panel adds none").toBe(1);
+  });
+
+  /** The one check-in closes this long after the press. Short, because the panel draws itself again at every half second of it. */
+  const CLOSES = 120_000;
+  /** As long again: room for reads that should have stopped to show themselves. */
+  const PAST_THE_END = 2 * CLOSES;
+  /** The server, answering every read by itself: the press was made at `NOW`. */
+  const serve = (p: () => Partial<InviteProgress>) => {
+    net.read = () => progress({ ageMs: Date.now() - NOW, groups: [group({ closesAt: iso(NOW + CLOSES) })], ...p() });
+  };
+
+  it("finished and left open, it reads at the line's pace until the check-ins have closed, then never again", async () => {
+    serve(() => (Date.now() === NOW ? {} : { sent: 128, left: 0 }));
+    const m = mount(opened);
+    await vi.advanceTimersByTimeAsync(0);
+    m.line()!.onShow();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(m.popup()?.progress.left).toBe(0);
+    expect(reads(), "one as the round came up, one with the pop-up up").toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(PAST_THE_END);
+    // Every 10 s from 3 s: 13, 23, ... The first at or past 120 s is the twelfth.
+    expect(reads()).toHaveLength(2 + 12);
+    expect(m.popup(), "it stays until it is closed").not.toBeNull();
+  });
+
+  it("reads that keep failing slow down, say so, and stop at the last deadline", async () => {
+    serve(() => ({}));
+    const m = mount(opened);
+    await vi.advanceTimersByTimeAsync(0);
+    net.read = () => { throw new TypeError("Failed to fetch"); };
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect([reads().length, m.line()?.stale]).toEqual([3, false]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect([reads().length, m.line()?.stale]).toEqual([4, true]);
+    await vi.advanceTimersByTimeAsync(PAST_THE_END);
+    // Then every 30 s: at 60, 90 and 120, the deadline.
+    expect([reads().length, m.line()?.stale]).toEqual([4 + 3, true]);
+  });
+
+  it("a press that leaves the file while its pop-up is up takes the pop-up with it, and nothing more is read", async () => {
+    serve(() => (Date.now() === NOW ? {} : { pressedAt: null, ageMs: 0, total: 0, sent: 0, left: 0, groups: [] }));
+    const m = mount(opened);
+    await vi.advanceTimersByTimeAsync(0);
+    m.line()!.onShow();
+    expect(m.popup()).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([m.popup(), reads().length]).toEqual([null, 2]);
+  });
+
+  const failed = en["runsheet.round.err.failed"]!;
+  const lostOpen = async (m: ReturnType<typeof mount>) => {
+    m.block().on.ask();
+    m.block().on.open();
+    net.calls[0]!.reject(new TypeError("Failed to fetch"));
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  it("a lost connection is settled by one read before the round is said not to have opened", async () => {
+    const m = mount(paired);
+    await lostOpen(m);
+    expect([reads().length, m.block().state.busy], "asked at once, and nobody is told anything yet").toEqual([1, { kind: "open" }]);
+    expect(m.markup()).not.toContain(failed);
+    await answerRead(progress({ ageMs: 0 }));
+    expect([m.block().state.confirming, m.block().state.busy]).toEqual([false, null]);
+    await answerRead(progress({ ageMs: 0 }));
+    expect(m.popup()?.progress.sent, "the round is open: its progress stands up").toBe(57);
+    expect(m.markup()).not.toContain(failed);
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("no press on file, or no answer to that read either, and the round could not be opened", async () => {
+    for (const answer of [() => reads()[0]!.resolve(progress({ ageMs: 60_000 })), () => reads()[0]!.reject(new TypeError("Failed to fetch")), () => undefined]) {
+      net.calls.length = 0;
+      const m = mount(paired);
+      await lostOpen(m);
+      answer();
+      await vi.advanceTimersByTimeAsync(LANDED_READ_MS);
+      expect(m.block().state.busy).toBeNull();
+      expect(m.markup()).toContain(failed);
+      expect(m.popup()).toBeNull();
+    }
+  });
+
+  it("this press's own refusal is told even when another organiser's press has closed its confirmation", async () => {
+    const m = mount(paired);
+    m.block().on.ask();
+    m.block().on.open();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await answerRead(progress({ ageMs: 700 }));
+    expect(m.popup()).not.toBeNull();
+    net.calls[0]!.reject(new ApiV1Error("changed", 409, "ROUND_CHANGED"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.markup()).toContain(en["runsheet.round.err.roundChanged"]!);
   });
 });

@@ -22,29 +22,33 @@ export const SHOW_PROGRESS_ID = "md-invite-progress-show";
 /** Emails are still going out. False at the day's limit, where some are left and none will go. */
 const isSending = (p: InviteProgress): boolean => p.left > 0 && !p.dailyLimit;
 
-function Bar({ sent, total, labelledBy }: { sent: number; total: number; labelledBy: string }) {
+/** Emails that are finished with, sent or failed: what the bar shows. The words keep the true number of sent ones, which goes down when an email
+ *  bounces after it was sent; the work done does not. */
+const finished = (p: InviteProgress): number => p.total - p.left;
+
+function Bar({ progress: p, labelledBy }: { progress: InviteProgress; labelledBy: string }) {
   return (
-    <div role="progressbar" aria-labelledby={labelledBy} aria-valuemin={0} aria-valuenow={sent} aria-valuemax={total} className="h-2 w-full overflow-hidden rounded-full bg-[#e7e3f3]">
-      <div className="h-full rounded-full bg-[#7c3aed]" style={{ width: `${Math.round((sent * 100) / total)}%` }} />
+    <div role="progressbar" aria-labelledby={labelledBy} aria-valuemin={0} aria-valuenow={finished(p)} aria-valuemax={p.total} className="h-2 w-full overflow-hidden rounded-full bg-[#e7e3f3]">
+      <div className="h-full rounded-full bg-[#7c3aed]" style={{ width: `${Math.round((finished(p) * 100) / p.total)}%` }} />
     </div>
   );
 }
 
-/** The round panel's line while emails are left. */
-export function InviteProgressLine({ progress: p, onShow }: { progress: InviteProgress; onShow(): void }) {
+/** The round panel's line while emails are left. `stale`: the server has not answered for a while, so nothing is said to be going on now. */
+export function InviteProgressLine({ progress: p, stale, onShow }: { progress: InviteProgress; stale: boolean; onShow(): void }) {
   const msg = useMsg();
   if (p.left === 0) return null;
   return (
     <div data-testid="md-invite-line" className="flex min-w-0 flex-col gap-2 rounded-xl border border-[#e7e3f3] bg-[#faf9ff] p-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <p id="md-invite-line-text" className={`m-0 min-w-0 text-sm font-semibold tabular-nums ${INK}`}>
-          {msg(isSending(p) ? "matchDay.progress.line" : "matchDay.progress.lineStopped", { sent: p.sent, total: p.total })}
+          {msg(stale ? "matchDay.progress.lineStale" : isSending(p) ? "matchDay.progress.line" : "matchDay.progress.lineStopped", { sent: p.sent, total: p.total })}
         </p>
         <button type="button" id={SHOW_PROGRESS_ID} data-testid="md-invite-line-show" onClick={onShow} className={BUTTON_QUIET}>
           {msg("matchDay.progress.show")}
         </button>
       </div>
-      <Bar sent={p.sent} total={p.total} labelledBy="md-invite-line-text" />
+      <Bar progress={p} labelledBy="md-invite-line-text" />
     </div>
   );
 }
@@ -101,17 +105,56 @@ function groupText(g: InviteProgressGroup, msg: Msg): string {
   return msg(g.state === "sending" ? "matchDay.progress.group.sending" : "matchDay.progress.group.problem", { sent: g.sent, total: g.total });
 }
 
-const PROBLEM_COPY: Readonly<Record<InviteProgressProblem["kind"], readonly [what: MessageKey, todo: MessageKey]>> = {
-  bounced: ["matchDay.progress.problem.bounced", "matchDay.progress.problem.bouncedTodo"],
-  not_delivered: ["matchDay.progress.problem.notDelivered", "matchDay.progress.problem.notDeliveredTodo"],
-  lichess_unlinked: ["matchDay.progress.problem.lichess", "matchDay.progress.problem.lichessLinkTodo"],
-  lichess_reconnect: ["matchDay.progress.problem.lichess", "matchDay.progress.problem.lichessReconnectTodo"],
+type ProblemKind = InviteProgressProblem["kind"];
+
+/** One player's or one board's note, and the note that stands for many. */
+const PROBLEM_COPY: Readonly<Record<ProblemKind, readonly [what: MessageKey, todo: MessageKey, manyWhat: MessageKey, manyTodo: MessageKey]>> = {
+  bounced: ["matchDay.progress.problem.bounced", "matchDay.progress.problem.bouncedTodo", "matchDay.progress.problem.many.bounced", "matchDay.progress.problem.many.bouncedTodo"],
+  not_delivered: ["matchDay.progress.problem.notDelivered", "matchDay.progress.problem.notDeliveredTodo", "matchDay.progress.problem.many.notDelivered", "matchDay.progress.problem.many.notDeliveredTodo"],
+  not_invited: ["matchDay.progress.problem.notInvited", "matchDay.progress.problem.notInvitedTodo", "matchDay.progress.problem.many.notInvited", "matchDay.progress.problem.many.notInvitedTodo"],
+  lichess_unlinked: ["matchDay.progress.problem.lichess", "matchDay.progress.problem.lichessLinkTodo", "matchDay.progress.problem.many.lichess", "matchDay.progress.problem.many.lichessLinkTodo"],
+  lichess_reconnect: ["matchDay.progress.problem.lichess", "matchDay.progress.problem.lichessReconnectTodo", "matchDay.progress.problem.many.lichess", "matchDay.progress.problem.many.lichessReconnectTodo"],
 };
+
+/** More problems of one kind than this are one note. */
+const NAMED_AT_MOST = 3;
+
+/** "1, 4-9, 12" (with an en dash): each board once, in order, a run of three or more as its ends. */
+function boardList(numbers: readonly number[]): string {
+  const runs: [from: number, to: number][] = [];
+  for (const n of [...new Set(numbers)].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last !== undefined && n === last[1] + 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs.map(([from, to]) => (from === to ? `${from}` : to === from + 1 ? `${from}, ${to}` : `${from}\u2013${to}`)).join(", ");
+}
+
+/** The problems as notes: each by itself, or one for the kind once it covers more than `NAMED_AT_MOST`. What to do is said while a check-in it
+ *  could still help is open (before this screen's clock is read, it is). */
+function problemNotes(problems: readonly InviteProgressProblem[], nowMs: number | null, msg: Msg): { key: string; kind: ProblemKind; title: string; todo: string | undefined }[] {
+  const helps = (list: readonly InviteProgressProblem[]) => nowMs === null || list.some((x) => nowMs < Date.parse(x.closesAt));
+  const byKind = new Map<ProblemKind, InviteProgressProblem[]>();
+  for (const x of problems) byKind.set(x.kind, [...(byKind.get(x.kind) ?? []), x]);
+  return [...byKind].flatMap(([kind, list]) => {
+    const [what, todo, manyWhat, manyTodo] = PROBLEM_COPY[kind];
+    if (list.length > NAMED_AT_MOST) {
+      const title = msg(manyWhat, { count: list.length, boards: boardList(list.map((x) => x.boardNo)) });
+      return [{ key: kind, kind, title, todo: helps(list) ? msg(manyTodo) : undefined }];
+    }
+    return list.map((x, i) => ({
+      key: `${kind}:${x.fixtureId}:${i}`,
+      kind,
+      title: msg(what, { board: x.boardNo, player: x.player ?? "" }),
+      todo: helps([x]) ? msg(todo) : undefined,
+    }));
+  });
+}
 
 const AMBER_NOTE = "border-[#f5d27a] bg-[#fef3c7] text-[#713f12]";
 const RED_NOTE = "border-[#f1c4c0] bg-[#fef2f2] text-[#7f1d1d]";
 
-function Note({ kind, tone, title, children }: { kind: string; tone: string; title: string; children?: string }) {
+function Note({ kind, tone, title, children }: { kind: string; tone: string; title: string; children?: string | undefined }) {
   return (
     <div data-testid="md-invite-problem" data-kind={kind} className={`min-w-0 rounded-lg border px-3 py-2 text-[13px] leading-[1.45] ${tone}`}>
       <p className="m-0 font-semibold [overflow-wrap:anywhere]">{title}</p>
@@ -122,22 +165,23 @@ function Note({ kind, tone, title, children }: { kind: string; tone: string; tit
 
 /** What a screen reader is told of the running total: a line at each quarter and at the end, never at every email. */
 function useSpokenTotal(p: InviteProgress, text: string): string {
-  const step = p.left === 0 ? "end" : Math.floor((p.sent * 4) / p.total);
+  const step = p.left === 0 ? "end" : Math.floor((finished(p) * 4) / p.total);
   const [spoken, setSpoken] = useState({ step, text });
   if (spoken.step !== step) setSpoken({ step, text });
   return spoken.step === step ? spoken.text : text;
 }
 
-/** The pop-up. Its caller draws it only over a press with emails (`total` above 0). */
-export function InviteProgressDialog({ progress: p, round, onClose }: { progress: InviteProgress; round: number; onClose(): void }) {
+/** The pop-up. Its caller draws it only over a press with emails (`total` above 0). `stale`: the server has not answered for a while, so the counts
+ *  are the last ones read and say so, and nothing on it moves as if it were live. */
+export function InviteProgressDialog({ progress: p, stale, round, onClose }: { progress: InviteProgress; stale: boolean; round: number; onClose(): void }) {
   const msg = useMsg();
   const plural = useMsgPlural();
   // The groups' openings and closings are the edges: a line changes at the instant, not at the next read.
   const nowMs = useExtendClock(true, p.groups.flatMap((g) => [Date.parse(g.opensAt), Date.parse(g.closesAt)]), true);
   const total = totalText(p, plural);
   const spoken = useSpokenTotal(p, total);
-  const timeLeft = timeLeftText(p, msg, plural);
-  const sending = isSending(p);
+  const timeLeft = stale ? null : timeLeftText(p, msg, plural);
+  const sending = isSending(p) && !stale;
   const title = !sending ? "matchDay.progress.title.open" : p.opening ? "matchDay.progress.title.opening" : "matchDay.progress.title.inviting";
 
   return (
@@ -168,7 +212,7 @@ export function InviteProgressDialog({ progress: p, round, onClose }: { progress
               </p>
             )}
           </div>
-          <Bar sent={p.sent} total={p.total} labelledBy="md-invite-progress-total" />
+          <Bar progress={p} labelledBy="md-invite-progress-total" />
           <p role="status" className="sr-only">
             {spoken}
           </p>
@@ -177,6 +221,7 @@ export function InviteProgressDialog({ progress: p, round, onClose }: { progress
         <ul className="m-0 min-w-0 list-none divide-y divide-[#e7e3f3] border-y border-[#e7e3f3] p-0">
           {p.groups.map((g) => {
             const checkin = checkinText(g, nowMs, msg);
+            const moving = g.state === "sending" && stale ? "waiting" : g.state;
             return (
               <li
                 key={g.fromBoard}
@@ -187,9 +232,9 @@ export function InviteProgressDialog({ progress: p, round, onClose }: { progress
                 <span className={`min-w-0 font-semibold ${INK}`}>
                   {g.fromBoard === g.toBoard ? msg("arbiter.boardNo", { n: g.fromBoard }) : msg("matchDay.progress.boards", { from: g.fromBoard, to: g.toBoard })}
                 </span>
-                <span className={`flex min-w-0 items-center gap-1.5 font-medium tabular-nums ${GROUP_TONE[g.state]}`}>
-                  <GroupIcon state={g.state} />
-                  {groupText(g, msg)}
+                <span className={`flex min-w-0 items-center gap-1.5 font-medium tabular-nums ${GROUP_TONE[moving]}`}>
+                  <GroupIcon state={moving} />
+                  {moving === g.state ? groupText(g, msg) : msg("matchDay.progress.group.problem", { sent: g.sent, total: g.total })}
                 </span>
                 {checkin !== null && <span className={`col-span-2 min-w-0 text-[13px] tabular-nums sm:col-span-1 sm:text-sm ${SOFT}`}>{checkin}</span>}
               </li>
@@ -197,20 +242,18 @@ export function InviteProgressDialog({ progress: p, round, onClose }: { progress
           })}
         </ul>
 
+        {stale && <Note kind="stale" tone={AMBER_NOTE} title={msg("matchDay.progress.stale")} />}
         {p.dailyLimit && (
           <Note kind="daily_limit" tone={RED_NOTE} title={plural("matchDay.progress.limit.title", p.left)}>
             {msg("matchDay.progress.limit.todo")}
           </Note>
         )}
         {p.delayed && <Note kind="delayed" tone={AMBER_NOTE} title={msg("matchDay.progress.delayed")} />}
-        {p.problems.map((x, i) => {
-          const [what, todo] = PROBLEM_COPY[x.kind];
-          return (
-            <Note key={`${x.fixtureId}:${i}`} kind={x.kind} tone={AMBER_NOTE} title={msg(what, { board: x.boardNo, player: x.player ?? "" })}>
-              {msg(todo)}
-            </Note>
-          );
-        })}
+        {problemNotes(p.problems, nowMs, msg).map((n) => (
+          <Note key={n.key} kind={n.kind} tone={AMBER_NOTE} title={n.title}>
+            {n.todo}
+          </Note>
+        ))}
       </div>
     </Modal>
   );
