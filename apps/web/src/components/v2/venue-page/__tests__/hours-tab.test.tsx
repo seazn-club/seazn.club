@@ -25,7 +25,7 @@ const COURTS = [court(1, HALL), court(2, HALL), court(3, SCHOOL), court(4, []), 
 const props = (courts = COURTS, canEdit = true) => ({ venueId: "v-1", courts, orgId: "org-1", canEdit });
 
 const drive = (courts = COURTS, opened?: string) => {
-  const tab = renderIsland(HoursTab, { ...props(courts), opened });
+  const tab = renderIsland<Parameters<typeof HoursTab>[0]>(HoursTab, { ...props(courts), opened });
   const editors = () => tab.tree().filter((e) => e.type === WeekEditor).map((e) => propsOf(e) as unknown as Parameters<typeof WeekEditor>[0]);
   const press = (label: string) => (propsOf(tab.tree().find((e) => propsOf(e)["aria-label"] === label)!).onClick as () => unknown)();
   return { tab, editors, press };

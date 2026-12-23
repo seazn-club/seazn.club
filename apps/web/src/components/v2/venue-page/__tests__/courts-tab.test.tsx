@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const m = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), confirm: vi.fn(async (_asked: { size?: string }) => true) }));
+const m = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), confirm: vi.fn<(asked: { size?: string }) => Promise<boolean>>(async () => true) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: m.push, refresh: m.refresh }) }));
 vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => m.confirm }));
 vi.mock("@/lib/client-v1", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/client-v1")>()), apiV1: vi.fn() }));

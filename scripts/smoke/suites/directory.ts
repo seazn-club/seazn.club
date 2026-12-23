@@ -14,7 +14,7 @@ export async function directorySuite(): Promise<void> {
     const { org_id: orgId } = await signIn(owner, `delivered+directory${plan}_${tag}@resend.dev`);
     if (plan === "pro") await setPlan(orgId, "pro", owner);
     const [org] = (await call(owner, "/api/orgs")) as { slug: string }[];
-    const directory = `/o/${org!.slug}/directory`;
+    const directory = `/o/${org.slug}/directory`;
 
     // Anchored on `="`: only real markup carries the attribute.
     const landing = await html(owner, directory);
