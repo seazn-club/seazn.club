@@ -970,6 +970,28 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "ui",
+    key: "reg.hub.config.feeCut",
+    why: "the division's card option, said before any fee is typed: our cut is {pct}% of an entry paid by card (the plan's own rate, registration.fee_bps, locked by the first paid entry), and Stripe's card fee is the organiser's on top of it. It said the organiser keeps the rest of every paid entry, which stopped being true when registrations/card-fee.ts began taking Stripe's fee back after each payment (owner ruling 2026-12-22). Nothing is taken from an entry paid to the organiser directly.",
+    text: {
+      en: "We keep {pct}% of every entry paid by card, and you also pay Stripe's card fee. Our rate locks in for this competition the moment your first entrant pays.",
+      es: "Nos quedamos con el {pct}% de cada inscripción pagada con tarjeta, y tú pagas además la comisión de tarjeta de Stripe. Nuestra tasa se fija para esta competición en cuanto paga tu primer inscrito.",
+      fr: "Nous gardons {pct}% de chaque inscription payée par carte, et vous payez aussi les frais de carte de Stripe. Notre taux se fixe pour cette compétition dès que votre premier inscrit paie.",
+      nl: "Wij houden {pct}% van elke inschrijving die met kaart wordt betaald, en jij betaalt ook de kaartkosten van Stripe. Ons tarief wordt vastgezet voor deze competitie zodra je eerste deelnemer betaalt.",
+    },
+  },
+  {
+    file: "ui",
+    key: "reg.hub.config.feeExampleTeam",
+    why: "feeExample on a team division, where one fee covers the whole team, so it is the team that pays {fee}, not each player. Same sum and same source of truth as feeExample.",
+    text: {
+      en: "Example: for a {fee} entry each team pays {fee} and you receive {net}, less Stripe's card fee, which is taken from your payout after each payment, exactly as Stripe charges it.",
+      es: "Ejemplo: por una inscripción de {fee}, cada equipo paga {fee} y tú recibes {net}, menos la comisión de tarjeta de Stripe, que se descuenta de tu pago tras cada cobro, exactamente como la cobra Stripe.",
+      fr: "Exemple : pour une inscription à {fee}, chaque équipe paie {fee} et vous recevez {net}, moins les frais de carte de Stripe, déduits de votre versement après chaque paiement, exactement tels que Stripe les facture.",
+      nl: "Voorbeeld: bij een inschrijving van {fee} betaalt elk team {fee} en ontvang je {net}, minus de kaartkosten van Stripe, die na elke betaling op je uitbetaling worden ingehouden, precies zoals Stripe ze rekent.",
+    },
+  },
+  {
+    file: "ui",
     key: "orgNew.bill.addToExistingHint",
     why: "the extra-organisation rate, sitting directly above the create-organisation picker's 'add to an existing bill' control — so it is read as the rate that choice will charge. Said 'half price', which en.halfClaim did not match and nl.halfClaim did not match either ('voor de helft van de prijs' needed the determiner to be optional); both were widened. Source of truth: config/stripe-plans.json graduated tiers, via riderClaimShape. It said 'on the same card and invoice', which stopped being true: a yearly attach is charged at the click on an invoice of its own (raiseParams: always_invoice), so only 'the same card' holds for every cadence.",
     text: {

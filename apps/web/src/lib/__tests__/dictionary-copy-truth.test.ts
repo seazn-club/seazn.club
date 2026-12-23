@@ -1106,7 +1106,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // 500 -> 516: P2 (2026-12-22, who bears Stripe's card fee: the platform, on a destination charge) pinned the rest of that claim family,
     // `product.registration.ticket.body`, `tips.registration.platform-fee.body`, `pay.stepGoLiveDetail` and `reg.hub.config.feeExample`
     // (4 keys x 4 locales); `pricing.matrix.fees.note` and `pricing.faq.platformFee.a` changed their TEXT and kept their pins.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(516);
+    // 516 -> 524: the organiser pays Stripe's card fee (owner ruling 2026-12-22): `reg.hub.config.feeCut` joined the family and
+    // `reg.hub.config.feeExampleTeam` is new, feeExample said for a team division (2 keys x 4 locales).
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(524);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
