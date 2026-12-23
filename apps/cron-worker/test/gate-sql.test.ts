@@ -60,8 +60,8 @@ describe("cron_gate migration: the shape of the text (the database half is apps/
     expect(BODY.length, "the body").toBeGreaterThan(1000);
     expect(GRANTS.length, "the grants").toBeGreaterThan(300);
     expect(PREAMBLE + BODY + GRANTS, "the three parts are the whole of the code").toBe(CODE);
-    expect(PREAMBLE, "before the function: one column, and no other statement").toMatch(
-      /^\s*(alter table \$\{flyway:defaultSchema\}\.fixture_external_play add column if not exists table_settled_at timestamptz;\s*comment on column \S+ is\s*'[^']*(''[^']*)*';\s*)?$/,
+    expect(PREAMBLE, "before the function: a lock limit and one column, and no other statement").toMatch(
+      /^\s*(set local lock_timeout = '5s';\s*alter table \$\{flyway:defaultSchema\}\.fixture_external_play add column if not exists table_settled_at timestamptz;\s*comment on column \S+ is\s*'[^']*(''[^']*)*';\s*)?$/,
     );
     expect(FAMILY[0]!.name, "the family starts at the merged V570").toMatch(/^V570__stream_cron_gate\.sql$/);
     // The tables are not typed here: V570's own are read from V570's text, and a later definition may add (the pre-mint arm reads the

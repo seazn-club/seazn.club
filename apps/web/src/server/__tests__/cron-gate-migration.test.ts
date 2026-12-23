@@ -363,7 +363,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     const close = code(GATE_MIGRATIONS[i]!.file);
     let rest = close;
     for (const own of [
-      /^alter table \S+ add column if not exists table_settled_at timestamptz; /, /^comment on column .*?'; /,
+      /^set local lock_timeout = '5s'; /, /^alter table \S+ add column if not exists table_settled_at timestamptz; /, /^comment on column .*?'; /,
       / close_boards boolean;/, / close_tables boolean;/, / close_boards := exists \(.*?\);/, / close_tables := exists \(.*?\);/,
       / 'external-play-close', close_boards or close_tables,/,
     ]) {

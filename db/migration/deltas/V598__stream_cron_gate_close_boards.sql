@@ -27,6 +27,8 @@
 
 -- A pass that closes many boards stores each stage's table once, after its last board (sweep/stage-settle.ts). A board whose no-show is in the ledger
 -- while this is null still owes that: written by that file alone, so a pass that died before it is finished by the next one.
+-- A nullable column is a catalogue-only change, but its lock must not queue behind a long transaction (as V594).
+set local lock_timeout = '5s';
 alter table ${flyway:defaultSchema}.fixture_external_play add column if not exists table_settled_at timestamptz;
 comment on column ${flyway:defaultSchema}.fixture_external_play.table_settled_at is
   'When the stage''s table was stored with this board''s no-show in it (sweep/stage-settle.ts). Null on a board with no no-show, and on one whose table is still owed.';
