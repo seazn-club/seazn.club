@@ -60,6 +60,12 @@ overrides:
   "baseline-browser-mapping@<2.11.0": "^2.11.26"
   "fflate@>=0.4.5 <0.4.9": "^0.4.9"
   "@ai-sdk/provider-utils@>=4.0.0-beta.10 <4.0.33": "^4.0.54"
+  "vite@>=8.0.0 <8.1.7": "~8.1.7"
+  # These two cross a major or 0.x line, because no patched release exists in the old one (alerts, 2026-12-22).
+  # parse5: read by hast-util-raw and hast-util-from-html. unzipper: exceljs loads it for its streaming reader only, which
+  # nothing here uses (workbooks are read with xlsx.load, which is jszip).
+  "parse5@>=7.0.0 <8.1.1": "^8.1.1"
+  "unzipper@<0.12.5": "^0.12.5"
 
 # postgres.js 3.4.9, patched (2026-11-18): `Connection.execute` calls sql.begin's
 # reservation hook (`onexecute`) for every statement it writes. Unpatched, a BEGIN
