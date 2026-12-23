@@ -14,7 +14,7 @@
  * carry a policy. Adding a name here is a claim that no `app_user` connection
  * can ever reach the table — it needs a reason, on the line.
  *
- * Three entries (`subscriptions`, `impersonation_sessions`, `reversed_payments`) carry no `org_id`
+ * Four entries (`subscriptions`, `impersonation_sessions`, `reversed_payments`, `registration_card_fee_reversals`) carry no `org_id`
  * column today, so the guard never selects them and their exemption is inert.
  * Kept pre-emptively: the reason each is exempt does not depend on the column,
  * and if one ever grows an `org_id` the exemption should already be the decided
@@ -52,6 +52,10 @@ export const SUPERUSER_ONLY: ReadonlySet<string> = new Set([
   // policies, no app_user grant; the billing webhook reads and writes it on the privileged client only.
   // server/usecases/__tests__/event-pass-credits.test.ts asserts all of it.
   "reversed_payments",
+  // The organiser's card-fee reversal per registration charge (V596; carries no org_id today, so this is pre-emptive like
+  // reversed_payments). Money state: RLS FORCEd, ZERO policies, no app_user grant; the billing webhook reads and writes it on the
+  // privileged client only (registrations/card-fee.ts).
+  "registration_card_fee_reversals",
   // Append-only relay history (capture); superuser client only, zero policies.
   "fixture_stream_events",
   // Capture QR v2 (V430, ruling R1 / spec §17.1): V410's pattern — RLS FORCEd, ZERO policies, no
