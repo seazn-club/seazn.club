@@ -2,7 +2,7 @@
 // long list the page opens with. Sport: not applicable.
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk, type Props } from "@/components/__tests__/_hook-harness";
 
 const api = vi.hoisted(() => vi.fn());
 const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn() }));
@@ -24,14 +24,14 @@ const LIST = "/o/riverside/directory/officials?q=ana";
 /** A part of the page, and whichever dialog it has open (`inside`: drawn from the props it is given). */
 function drive<P extends object>(Part: (props: P) => ReactNode, props: P, inside?: string) {
   const island = renderIsland(Part as never, props as never);
-  let dialog: { island: ReturnType<typeof renderIsland>; key: unknown } | null = null;
+  let dialog: ReturnType<typeof renderIsland<Props>> | null = null;
   const all = (): ReactElement[] => {
     const own = island.tree();
     const el = inside === undefined ? undefined : own.find((e) => typeof e.type === "function" && e.type.name === inside);
     if (!el) dialog = null;
-    else if (dialog) dialog.island.rerender(propsOf(el) as never);
-    else dialog = { island: renderIsland(el.type as never, propsOf(el) as never), key: el.key };
-    const more = dialog?.island.tree() ?? [];
+    else if (dialog) dialog.rerender(propsOf(el));
+    else dialog = renderIsland(el.type as (props: Props) => ReactNode, propsOf(el));
+    const more = dialog?.tree() ?? [];
     return [...own, ...more, ...more.filter((e) => e.type === Modal).flatMap((e) => walk(propsOf(e).footer as ReactNode))];
   };
   const button = (name: string) => all().find((e) => e.type === "button" && (textOf(e).trim() === name || propsOf(e)["aria-label"] === name));
