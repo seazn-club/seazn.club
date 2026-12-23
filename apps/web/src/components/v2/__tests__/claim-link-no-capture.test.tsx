@@ -33,7 +33,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }))
 
 import { mintClaimSecret } from "@/server/usecases/person-claims";
 import { routes } from "@/lib/routes";
-import { InviteClaim } from "../invite-claim";
+import { ClaimInviteDialog } from "../invite-claim";
 import { OfficialInviteForm } from "../officials-shared";
 
 const CLASS = "ph-no-capture";
@@ -60,11 +60,9 @@ beforeEach(() => {
   net.reply = { claim_url: claimUrl, email_sent: false };
 });
 
-describe("InviteClaim: the claim link shown after a failed send", () => {
+describe("ClaimInviteDialog: the claim link shown after a failed send", () => {
   async function inviteFlow() {
-    const island = renderIsland(InviteClaim, { personId: "p1", personName: "Ana", claimed: false, claimPending: false });
-    const open = island.tree().find((e) => e.type === "button" && propsOf(e).title !== undefined)!;
-    (propsOf(open).onClick as () => void)();
+    const island = renderIsland(ClaimInviteDialog, { personId: "p1", personName: "Ana", onClose: () => {} });
     const input = island.tree().find((e) => e.type === "input")!;
     (propsOf(input).onChange as (e: { target: { value: string } }) => void)({ target: { value: "ana@example.com" } });
     const form = island.tree().find((e) => e.type === "form")!;

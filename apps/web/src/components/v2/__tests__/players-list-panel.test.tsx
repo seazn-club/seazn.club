@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expandWithHooks, propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
+import { ClaimInviteDialog } from "@/components/v2/invite-claim";
 import { ListHeader, type ListHeaderAction } from "@/components/v2/list-header";
 import { ListPager } from "@/components/v2/list-pager";
 import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
@@ -79,30 +80,37 @@ describe("a row", () => {
       [...row.matchAll(/<t[hd][ >][\s\S]*?<\/t[hd]>/g)].map(([cell]) => cell.replaceAll("<!-- -->", "").replace(/<[^>]+>/g, "|").replace(/\|+/g, "|").replace(/^\||\|$/g, "")));
   const shown = (first: object, canEdit = true) => cellsOf(render({ rows: 1, total: 1, pages: 1, canEdit, first }));
 
-  it("is the player, their clubs, their teams and their account, the same for an editor and a viewer", () => {
+  it("is the player, their clubs and teams in one column, and their account, the same for an editor and a viewer", () => {
     const first = { full_name: "Aarav Shah", dob: "1990-04-02", gender: "m", clubs: ["Eastfield", "Northgate"], teams: ["U15 Boys", "Vets"], user_id: "u-1" };
     const [head, row] = shown(first);
-    expect(head).toEqual(["Player", "Club", "Teams", "Account"]);
-    // On a phone the club's cell carries the teams too, on one line, and theirs is not drawn.
-    expect(row).toEqual(["AS|Aarav Shah|2 Apr 1990 · Male", "Eastfield, Northgate| · U15 Boys, Vets", "U15 Boys, Vets", "Linked"]);
+    expect(head).toEqual(["Player", "Club &amp; teams", "Account"]);
+    // Two lines under the column's heading; on a phone one line, with the dot between them.
+    expect(row).toEqual(["AS|Aarav Shah|2 Apr 1990 · Male", "Eastfield, Northgate| · |U15 Boys, Vets", "Linked"]);
     expect(shown(first, false)).toEqual([head, row]);
     const html = render({ rows: 1, total: 1, pages: 1, first });
-    expect(html.match(/<tr[\s\S]*<\/tr>/)![0], "nothing to press in a row but the name").not.toContain("<button");
+    expect(html.match(/<tr[\s\S]*<\/tr>/)![0], "nothing to press but the name in the row of a linked player").not.toContain("<button");
   });
 
-  it("always says where the account stands, in words that are not broken over two lines", () => {
-    const accounts = [{ user_id: "u-1" }, { claim_pending: true }, {}].map((first) => shown(first)[1]!.at(-1));
-    expect(accounts).toEqual(["Linked", "Invited", "No login"]);
-    const chips = [...render({ rows: 1, total: 1, pages: 1 }).matchAll(/class="(badge [^"]*)"/g)].map(([, cls]) => cls!.split(" "));
+  it("says where the account stands, in words that are not broken over two lines; an editor can invite whoever has none", () => {
+    const accounts = (canEdit: boolean) => [{ user_id: "u-1" }, { claim_pending: true }, {}].map((first) => shown(first, canEdit)[1]!.at(-1));
+    expect(accounts(false)).toEqual(["Linked", "Invited", "No login"]);
+    expect(accounts(true)).toEqual(["Linked", "Invited", "Invite"]);
+    const chips = [...render({ rows: 1, total: 1, pages: 1, canEdit: false }).matchAll(/class="(badge [^"]*)"/g)].map(([, cls]) => cls!.split(" "));
     expect(chips).toHaveLength(1);
     expect(chips[0], "beside any name, and in the words' own capitals").toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap", "normal-case"]));
   });
 
-  it("names two teams and counts the rest, and says when there is no club or team", () => {
-    const teams = (...names: string[]) => shown({ teams: names })[1]!.slice(1, 3);
-    expect([teams(), teams("A"), teams("A", "B"), teams("A", "B", "C"), teams("A", "B", "C", "D")]).toEqual([
-      ["—", "—"], ["—|A", "A"], ["—|A, B", "A, B"], ["—|A, B and 1 more", "A, B and 1 more"], ["—|A, B and 2 more", "A, B and 2 more"],
+  it("names two teams and counts the rest, and is one dash when there is no club or team", () => {
+    const cell = (clubs: string[], ...teams: string[]) => shown({ clubs, teams })[1]![1];
+    expect([cell([]), cell([], "A"), cell([], "A", "B"), cell([], "A", "B", "C"), cell(["Northgate"], "A", "B", "C", "D"), cell(["Northgate"])]).toEqual([
+      "—", "A", "A, B", "A, B and 1 more", "Northgate| · |A, B and 2 more", "Northgate",
     ]);
+  });
+
+  it("the Invite button says who it invites, and is 44px to press", () => {
+    const button = render({ rows: 1, total: 1, pages: 1, first: { full_name: "Aarav Shah" } }).match(/<tr[\s\S]*<\/tr>/)![0].match(/<button[^>]*>/)![0];
+    expect(button).toContain('aria-label="Invite Aarav Shah"');
+    expect(button.match(/class="([^"]*)"/)![1]!.split(" "), "and the name gives way to it").toEqual(expect.arrayContaining(["min-h-11", "shrink-0", "whitespace-nowrap"]));
   });
 
   it("without a photo has the initials of the first two names", () => {
@@ -245,10 +253,17 @@ function drive(rows: number[], first: Partial<PlayersQuery> = {}, inPairs = Prom
   const scrolled = vi.fn();
   (propsOf(find((p) => typeof p.className === "string" && p.className.includes("scroll-mt-"))!).ref as { current: unknown }).current = { scrollIntoView: scrolled };
   const popup = () => island.tree().find((el) => el.type === NewPlayerDialog);
+  const invite = () => {
+    const el = island.tree().find((e) => e.type === ClaimInviteDialog);
+    return el && propsOf(el);
+  };
   const opener = () => (propsOf(island.tree().find((el) => el.type === ListHeader)!).actions as ListHeaderAction[]).find((action) => action.testId === "add-player-open");
   return {
     scrolled,
     answer: (ids: number[], q: Partial<PlayersQuery> = {}, pages?: number, marks?: Promise<string[]>) => island.rerender(propsFor(ids, q, pages, marks)),
+    answerWith: (persons: ReturnType<typeof person>[]) => island.rerender({ ...propsFor(rows, first), persons }),
+    invite,
+    pressInvite: (id: string) => (propsOf(find((p) => (p.person as { id: string } | undefined)?.id === id)!).onInvite as () => void)(),
     /** Who each row is, and the read its mark comes from. */
     rows: () => island.tree().filter((el) => "person" in propsOf(el)).map((el) => [(propsOf(el).person as { id: string }).id, propsOf(el).inPairs]),
     turnTo: (href: string) => (propsOf(find((p) => typeof p.onPaged === "function")!).onPaged as (href: string) => void)(href),
@@ -326,6 +341,19 @@ describe("adding a player", () => {
     arrive({ id: "p-new", full_name: "Zed Okafor" });
     await first;
     expect(panel.popup()).toBeUndefined();
+  });
+});
+
+describe("inviting a player from their row", () => {
+  it("opens the pop-up of their own page, which stays while the row behind it turns to invited", () => {
+    const panel = drive([1, 2]);
+    expect(panel.invite(), "closed until it is asked for").toBeUndefined();
+    panel.pressInvite("p-2");
+    expect(panel.invite()).toMatchObject({ personId: "p-2", personName: "Player 2" });
+    panel.answerWith([person(1), person(2, { claim_pending: true })]);
+    expect(panel.invite(), "its answer is still being read").toMatchObject({ personId: "p-2" });
+    (panel.invite()!.onClose as () => void)();
+    expect(panel.invite()).toBeUndefined();
   });
 });
 

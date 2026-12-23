@@ -258,6 +258,36 @@ test("a photo that does not upload is said once the player is in, with the way t
   await expect(row(page, "Zoe Newcomer")).toHaveCount(1);
 });
 
+test("a player without a login is invited from their row, which then says so by itself; a viewer has no button for it", async ({ page }) => {
+  const orgId = await openPlayers(page, "players-invite");
+  const invite = (name: string) => row(page, name).getByRole("button", { name: `Invite ${name}`, exact: true });
+  const dialog = page.getByRole("dialog", { name: uiEn["claim.invite.title"]!.replace("{name}", nameAt(2)), exact: true });
+  await waitForHydration(invite(nameAt(2)));
+  await invite(nameAt(2)).click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(invite(nameAt(2)), "nobody was invited, and the keyboard is where it was").toBeFocused();
+
+  await invite(nameAt(2)).click();
+  await dialog.getByLabel(uiEn["claim.invite.email"]!).fill("delivered+players-list@resend.dev");
+  await dialog.getByRole("button", { name: uiEn["claim.invite.send"], exact: true }).click();
+  const state = row(page, nameAt(2)).getByText(uiEn["persons.account.invited"]!, { exact: true });
+  await expect(state, "behind the window, without a reload").toBeVisible();
+  await expect(invite(nameAt(2))).toHaveCount(0);
+  const done = dialog.getByRole("button", { name: uiEn["officials.done"], exact: true });
+  await expect(done, "the window stays for its answer to be read").toBeVisible();
+  await done.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(state).toBeVisible();
+  await expect(table(page).getByRole("button"), "everybody else on the page").toHaveCount(PER - 1);
+
+  await withDb((sql) => sql`update org_members set role = 'viewer' where org_id = ${orgId}`);
+  await page.reload();
+  await expect(row(page, nameAt(1)).getByText(uiEn["persons.account.none"]!, { exact: true })).toBeVisible();
+  await expect(table(page).getByRole("button")).toHaveCount(0);
+});
+
 test("the list, no match and nobody yet, at the three widths", async ({ page }) => {
   let checked = 0;
 
@@ -283,7 +313,8 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
   }
 
   await seedPlayers(orgId);
-  // The first player of page 2 is in two teams of one club, has a long name, a date of birth and an invite that is not answered yet.
+  // The first player of page 2 is in two teams of one club, has a long name, a date of birth and an invite that is not answered yet. The
+  // second has a long name and no login.
   await withDb(async (sql) => {
     const [club] = await sql<{ id: string }[]>`
       insert into clubs (org_id, name, slug) values (${orgId}, 'Northgate Badminton Club', 'northgate-badminton-club') returning id`;
@@ -292,6 +323,9 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
         insert into team_members (team_id, person_id, org_id)
         select t.id, p.id, ${orgId} from t, persons p where p.org_id = ${orgId} and p.full_name = ${nameAt(PER + 1)}`;
     }
+    await sql`
+      update persons set full_name = ${`${nameAt(PER + 2)} Bartholomew Montgomery-Fitzwilliam the Younger`}
+       where org_id = ${orgId} and full_name = ${nameAt(PER + 2)}`;
     const [invited] = await sql<{ id: string }[]>`
       update persons set full_name = ${`${nameAt(PER + 1)} Wilhelmina Featherstonehaugh-Cholmondeley`}, dob = '2001-02-04'
        where org_id = ${orgId} and full_name = ${nameAt(PER + 1)} returning id`;
@@ -314,20 +348,29 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
       const size = (await link.boundingBox())!;
       expect(Math.min(size.width, size.height), (await link.getAttribute("aria-label"))!).toBeGreaterThanOrEqual(44);
     }
-    // One row for a player at every width: under the headings, and on a phone with the club and the teams on a line of their own.
+    // One row for a player at every width: under the headings, the teams below the club, and on a phone both on one line of their own.
     const first = row(page, nameAt(PER + 1));
     await expect(first).toHaveCount(1);
     await expect(first).toContainText("4 Feb 2001");
     const [club, teams] = ["Northgate Badminton Club", "Northgate 1, Northgate 2"];
     const cells = first.getByRole("cell");
-    await expect(cells).toHaveCount(width < 768 ? 3 : 4);
-    await expect(cells.nth(1)).toHaveText(width < 768 ? `${club} · ${teams}` : club, { useInnerText: true });
-    if (width >= 768) await expect(cells.nth(2)).toHaveText(teams, { useInnerText: true });
+    await expect(cells).toHaveCount(3);
+    await expect(cells.nth(1)).toHaveText(width < 768 ? `${club} · ${teams}` : `${club} ${teams}`, { useInnerText: true });
+    const [inClub, inTeams] = [(await cells.nth(1).boundingBox())!, (await cells.nth(1).getByText(teams, { exact: true }).boundingBox())!];
+    if (width >= 768) expect(inTeams.y, `the teams are the second line at ${width}`).toBeGreaterThan(inClub.y + 20);
     // One 16px line: a second one would make the chip 36px.
     const chip = first.getByText(uiEn["persons.account.invited"]!, { exact: true });
     expect((await chip.boundingBox())!.height, `the invite chip is one line at ${width}`).toBeLessThan(28);
+    // Beside a long name the button is whole, and the name stops before it.
+    const other = row(page, nameAt(PER + 2));
+    const button = (await other.getByRole("button", { name: /^Invite Player / }).boundingBox())!;
+    const name = (await other.getByRole("link").boundingBox())!;
+    expect(button.height, `Invite at ${width}`).toBeGreaterThanOrEqual(44);
+    expect(button.width).toBeGreaterThanOrEqual(44);
+    expect(name.x + name.width, `the name gives way at ${width}`).toBeLessThanOrEqual(button.x);
+    expect(button.x + button.width).toBeLessThanOrEqual(width);
     await shot(page, "list", width);
-    await expectPressedToTheEdges(table(page).locator("a:visible"), `players at ${width}`);
+    await expectPressedToTheEdges(table(page).locator("a:visible, button:visible"), `players at ${width}`);
 
     await page.goto(`${players}?q=${encodeURIComponent("okafr")}&added=30`);
     const none = page.getByTestId("players-no-match");

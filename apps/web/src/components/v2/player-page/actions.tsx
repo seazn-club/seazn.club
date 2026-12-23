@@ -27,7 +27,7 @@ export function PlayerActions({
         <button type="button" onClick={() => setEditing(true)} className="btn btn-primary min-h-11">
           {msg("persons.page.edit")}
         </button>
-        <InviteClaim size="page" personId={person.id} personName={person.full_name} claimed={person.user_id !== null} claimPending={claimPending} />
+        <InviteClaim personId={person.id} personName={person.full_name} claimed={person.user_id !== null} claimPending={claimPending} />
         <Link href={routes.directoryDuplicates(orgSlug, { keep: person.id })} className="btn btn-ghost min-h-11">
           {msg("persons.page.merge")}
         </Link>

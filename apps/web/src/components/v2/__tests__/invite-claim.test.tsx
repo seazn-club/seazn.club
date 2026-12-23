@@ -1,9 +1,9 @@
-// "Invite to claim" on the Players list's row and on a player's page: closing, opening again, and its words in the reader's language.
+// Inviting a player: the pop-up that their row in the Players list and their own page both open, and the verbs on that page.
 // The link the dialog can show is pinned by claim-link-no-capture.test.tsx. Sport: not applicable, a person belongs to no sport.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { Modal } from "@/components/modal";
-import { InviteClaim } from "@/components/v2/invite-claim";
+import { ClaimInviteDialog, InviteClaim } from "@/components/v2/invite-claim";
 import es from "@/dictionaries/es/ui.json";
 import { t, type TKey } from "@/lib/i18n-runtime";
 
@@ -17,22 +17,10 @@ vi.mock("@/components/i18n/dict-provider", async (original) => {
 vi.mock("@/lib/client-v1", async (original) => ({ ...(await original<typeof import("@/lib/client-v1")>()), apiV1: m.api }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: m.refresh }) }));
 
-const PERSON = { personId: "p-1", personName: "Aisha Okafor", claimed: false, claimPending: false };
-
-function mount() {
-  const island = renderIsland(InviteClaim, PERSON);
-  const button = (label: string) => island.tree().find((el) => el.type === "button" && textOf([el]).startsWith(label));
-  const press = (label: string) => (propsOf(button(label)!).onClick as () => unknown)();
-  const dialog = () => island.tree().find((el) => el.type === Modal);
-  const close = () => (propsOf(dialog()!).onClose as () => void)();
-  const send = () => {
-    const input = island.tree().find((el) => el.type === "input")!;
-    (propsOf(input).onChange as (e: object) => void)({ target: { value: "aisha@example.com" } });
-    (propsOf(island.tree().find((el) => el.type === "form")!).onSubmit as (e: object) => void)({ preventDefault: () => {} });
-  };
-  return { island, button, press, dialog, close, send };
-}
 const settle = () => new Promise((done) => setTimeout(done, 0));
+type Island = Pick<ReturnType<typeof renderIsland>, "tree">;
+const button = (island: Island, label: string) => island.tree().find((el) => el.type === "button" && textOf([el]).startsWith(label));
+const press = (island: Island, label: string) => (propsOf(button(island, label)!).onClick as () => unknown)();
 
 beforeEach(() => {
   m.api.mockReset().mockResolvedValue({ claim_url: "https://example.com/claim/one-time", email_sent: false });
@@ -42,54 +30,89 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe("InviteClaim", () => {
+describe("the invite pop-up", () => {
+  function open() {
+    const onClose = vi.fn();
+    const island = renderIsland(ClaimInviteDialog, { personId: "p-1", personName: "Aisha Okafor", onClose });
+    const close = () => (propsOf(island.tree().find((el) => el.type === Modal)!).onClose as () => void)();
+    const send = () => {
+      const input = island.tree().find((el) => el.type === "input")!;
+      (propsOf(input).onChange as (e: object) => void)({ target: { value: "aisha@example.com" } });
+      (propsOf(island.tree().find((el) => el.type === "form")!).onSubmit as (e: object) => void)({ preventDefault: () => {} });
+    };
+    return { island, onClose, close, send };
+  }
+
   it("does not close while the invite is on its way: its answer, and the link that is shown once, need the dialog", async () => {
-    const f = mount();
+    const f = open();
     let answer!: (v: object) => void;
     m.api.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-    f.press("Invite to claim");
     f.send();
     f.close();
-    expect(f.dialog(), "still open").toBeDefined();
+    expect(f.onClose, "still open").not.toHaveBeenCalled();
     answer({ claim_url: "https://example.com/claim/one-time", email_sent: false });
     await settle();
     expect(f.island.text()).toContain("https://example.com/claim/one-time");
+    expect(m.refresh, "the page behind it is read again").toHaveBeenCalledTimes(1);
     f.close();
-    expect(f.dialog()).toBeUndefined();
+    expect(f.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("after the invite is withdrawn it opens on an empty form, with nothing left from before", async () => {
-    const f = mount();
-    f.press("Invite to claim");
-    f.send();
+  it("talks about the link it shows only when it shows one; an email that went out has its own words", async () => {
+    const failed = open();
+    failed.send();
     await settle();
-    f.press("Done");
-    f.island.rerender({ ...PERSON, claimPending: true });
-    m.api.mockRejectedValueOnce(new Error("Invite already withdrawn"));
-    f.press("Withdraw invite");
+    expect(failed.island.text()).toContain("only shown here once");
+    m.api.mockResolvedValueOnce({ claim_url: "https://example.com/claim/one-time", email_sent: true });
+    const sent = open();
+    sent.send();
     await settle();
-    expect(f.island.text(), "the row says why").toContain("Invite already withdrawn");
-
-    f.island.rerender(PERSON);
-    f.press("Invite to claim");
-    expect(propsOf(f.island.tree().find((el) => el.type === "input")!).value).toBe("");
-    expect(f.island.text()).not.toContain("one-time");
-    expect(f.island.text(), "that was about the last invite").not.toContain("Invite already withdrawn");
+    expect(sent.island.text()).toContain("Invite emailed to aisha@example.com.");
+    expect(sent.island.text()).toContain("The link in the email works for 14 days. Only that address can accept it.");
+    expect(sent.island.text()).not.toContain("only shown here once");
   });
 
   it("every word in it is the reader's: a refusal without a reason, copying the link, and being done", async () => {
     m.spanish = true;
-    const f = mount();
-    f.press("Invitar a reclamar");
+    const f = open();
     m.api.mockRejectedValueOnce("no reason given");
     f.send();
     await settle();
     expect(textOf(f.island.tree().filter((el) => String(propsOf(el).className).includes("text-red-600")))).toBe("Error");
     f.send();
     await settle();
-    f.press("Copiar");
-    expect(f.button("Copiado")).toBeDefined();
-    f.press("Listo");
-    expect(f.dialog()).toBeUndefined();
+    press(f.island, "Copiar");
+    expect(button(f.island, "Copiado")).toBeDefined();
+    press(f.island, "Listo");
+    expect(f.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("InviteClaim, on a player's page", () => {
+  const PERSON = { personId: "p-1", personName: "Aisha Okafor", claimed: false, claimPending: false };
+
+  it("opens the pop-up, which stays while the page behind it turns to invited; closed, it is gone", () => {
+    const island = renderIsland(InviteClaim, PERSON);
+    const popup = () => island.tree().find((el) => el.type === ClaimInviteDialog);
+    expect(popup()).toBeUndefined();
+    press(island, "Invite to claim");
+    expect(propsOf(popup()!)).toMatchObject({ personId: "p-1", personName: "Aisha Okafor" });
+    island.rerender({ ...PERSON, claimPending: true });
+    expect(popup(), "its answer is still being read").toBeDefined();
+    (propsOf(popup()!).onClose as () => void)();
+    expect(popup()).toBeUndefined();
+    expect(button(island, "Withdraw invite")).toBeDefined();
+  });
+
+  it("an invite that could not be withdrawn says why, until the next one is started", async () => {
+    const island = renderIsland(InviteClaim, { ...PERSON, claimPending: true });
+    m.api.mockRejectedValueOnce(new Error("Invite already withdrawn"));
+    press(island, "Withdraw invite");
+    await settle();
+    expect(island.text()).toContain("Invite already withdrawn");
+    island.rerender(PERSON);
+    press(island, "Invite to claim");
+    (propsOf(island.tree().find((el) => el.type === ClaimInviteDialog)!).onClose as () => void)();
+    expect(island.text(), "that was about the last invite").not.toContain("Invite already withdrawn");
   });
 });

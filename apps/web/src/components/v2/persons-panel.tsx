@@ -1,7 +1,7 @@
 "use client";
 
-// The Players list: find a player, open their page, add one. Everything else about a player (details, consent, account, merging) is on
-// their own page.
+// The Players list: find a player, open their page, add one, invite one who has no login. Everything else about a player (details, consent,
+// account, merging) is on their own page.
 //
 // `persons` is ONE page of the list, picked by the address (lib/players-list.ts).
 import { useRef, useState } from "react";
@@ -10,6 +10,7 @@ import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { Avatar } from "@/components/avatar";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
+import { ClaimInviteDialog } from "@/components/v2/invite-claim";
 import { ListHeader } from "@/components/v2/list-header";
 import { ListPager, usePageTurn } from "@/components/v2/list-pager";
 import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
@@ -49,7 +50,20 @@ export interface PlayersListPosition {
 const ROW = "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:px-3 max-md:py-2.5";
 const CELL = "max-md:block max-md:min-w-0 max-md:p-0";
 
-function PlayerRow({ person: p, inPairs, href, storageBase }: { person: Person; inPairs: Promise<string[]>; href: string; storageBase: string }) {
+function PlayerRow({
+  person: p,
+  inPairs,
+  href,
+  storageBase,
+  onInvite,
+}: {
+  person: Person;
+  inPairs: Promise<string[]>;
+  href: string;
+  storageBase: string;
+  /** Absent for a viewer. */
+  onInvite?: () => void;
+}) {
   const msg = useMsg();
   const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
@@ -88,18 +102,25 @@ function PlayerRow({ person: p, inPairs, href, storageBase }: { person: Person; 
           clubs || teams ? `${CELL} max-md:col-span-2 max-md:row-start-2 max-md:pl-[2.625rem] max-md:pt-1 max-md:text-xs max-md:text-slate-500` : "max-md:hidden"
         }`}
       >
-        {clubs || <span className="max-md:hidden">—</span>}
-        {teams && (
-          <span className="md:hidden">
-            {clubs && " · "}
-            {teams}
-          </span>
-        )}
+        {clubs}
+        {clubs && teams && <span className="md:hidden"> · </span>}
+        {teams && <span className="md:block md:text-xs md:text-slate-500">{teams}</span>}
+        {!clubs && !teams && "—"}
       </td>
-      <td className="[overflow-wrap:anywhere] max-md:hidden">{teams || "—"}</td>
       <td className={`${CELL} max-md:col-start-2 max-md:row-start-1`}>
-        {/* `shrink-0`: beside a long name on a phone the name gives way, not the chip. */}
-        <span className={`badge shrink-0 whitespace-nowrap normal-case ${look}`}>{msg(`persons.account.${account}`)}</span>
+        {/* `shrink-0`: beside a long name on a phone the name gives way, not this. */}
+        {account === "none" && onInvite ? (
+          <button
+            type="button"
+            onClick={onInvite}
+            aria-label={msg("officials.list.invite.title", { name: p.full_name })}
+            className="btn btn-ghost min-h-11 shrink-0 whitespace-nowrap"
+          >
+            {msg("officials.invite")}
+          </button>
+        ) : (
+          <span className={`badge shrink-0 whitespace-nowrap normal-case ${look}`}>{msg(`persons.account.${account}`)}</span>
+        )}
       </td>
     </tr>
   );
@@ -130,6 +151,8 @@ export function PersonsPanel({
   const [refusal, setRefusal] = useState<NewPlayerNote | null>(null);
   /** Who was just added. The list is in name order, one page of it, so they are often not in front of the organiser. */
   const [added, setAdded] = useState<{ id: string; name: string; photoFailed: boolean } | null>(null);
+  /** Who is being invited. Kept here and not in their row, whose button goes once the invite is out: its answer is still being read. */
+  const [inviting, setInviting] = useState<Person | null>(null);
 
   const lastInPairs = useLastAnswer(inPairs);
   const { orgSlug, query, total, pages, clubs } = list;
@@ -190,6 +213,7 @@ export function PersonsPanel({
           }}
         />
       )}
+      {inviting && <ClaimInviteDialog personId={inviting.id} personName={inviting.full_name} onClose={() => setInviting(null)} />}
       {added && (
         <p
           role="status"
@@ -218,15 +242,21 @@ export function PersonsPanel({
           <table aria-label={msg("persons.tableLabel")} className="table max-md:block md:table-fixed">
             <thead className="max-md:hidden">
               <tr>
-                <th className="w-[38%]">{msg("persons.col.player")}</th>
-                <th>{msg("persons.col.club")}</th>
-                <th>{msg("clubs.list.col.teams")}</th>
-                <th className="w-32">{msg("persons.col.account")}</th>
+                <th className="w-[45%]">{msg("persons.col.player")}</th>
+                <th>{msg("persons.col.clubTeams")}</th>
+                <th className="w-36">{msg("persons.col.account")}</th>
               </tr>
             </thead>
             <tbody className="max-md:block">
               {persons.map((p) => (
-                <PlayerRow key={p.id} person={p} inPairs={lastInPairs} href={playerHref(orgSlug, p.id, query)} storageBase={storageBase} />
+                <PlayerRow
+                  key={p.id}
+                  person={p}
+                  inPairs={lastInPairs}
+                  href={playerHref(orgSlug, p.id, query)}
+                  storageBase={storageBase}
+                  onInvite={canEdit ? () => setInviting(p) : undefined}
+                />
               ))}
             </tbody>
           </table>
