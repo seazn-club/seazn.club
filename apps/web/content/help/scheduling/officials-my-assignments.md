@@ -13,7 +13,7 @@ Once an official [claims their profile](/help/scheduling/officials), they find t
 
 Each match is there once, with every role the official has on it, for example "Umpire and scorer". From the top:
 
-- The next match, on a dark card: the one in play, or else the next one they have accepted.
+- The next match, on a dark card: the one in play, or else the next one they have accepted. A match that runs late stays there for two hours after its start time.
 - The matches that wait for an answer, day by day, under a heading with their number, such as **Needs your answer (3)**.
 - **Accepted**, day by day, then **Declined**.
 - **Days you can't do**.
@@ -49,7 +49,7 @@ A match on a blocked day carries a warning. If it still waits, the official decl
 
 ## Score a match
 
-On the day of an accepted match, and for as long as it is in play, its link reads **Score this match**. On other days it reads **Match page**. Both open the page they score from, with the same sign-in. No device link is needed.
+On the day of an accepted match, and for as long as it is in play, its link reads **Score this match**. Otherwise it reads **Match page**. Both open the page they score from, with the same sign-in. No device link is needed.
 
 ## More than one organisation
 

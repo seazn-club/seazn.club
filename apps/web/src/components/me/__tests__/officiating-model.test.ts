@@ -55,18 +55,22 @@ describe("officiating tab: one entry for each match", () => {
 describe("officiating tab: the next match", () => {
   const soon = duty("soon", "2026-12-27T15:00:00Z", "accepted");
   const later = duty("later", "2026-12-28T15:00:00Z", "accepted");
-  const started = duty("started", "2026-12-27T11:00:00Z", "accepted");
+  // The clock is 12:00: one minute less than two hours late, and two hours late.
+  const late = duty("late", "2026-12-27T10:01:00Z", "accepted");
+  const lateToo = duty("late-too", "2026-12-27T11:00:00Z", "accepted");
+  const never = duty("never-closed", "2026-12-27T10:00:00Z", "accepted");
   const held = duty("held", "2026-12-26T11:00:00Z", "accepted", { fixture_status: "needs_decision" });
   const live = duty("live", "2026-12-27T11:30:00Z", "accepted", { fixture_status: "in_play" });
   const asked = duty("asked", "2026-12-27T12:30:00Z", "pending");
   const undated = duty("undated", null, "accepted");
 
-  it("in play, then held, then the nearest accepted start still ahead; it is not repeated under Accepted", () => {
+  it("in play, then held, then running late, then the nearest accepted start ahead; it is not repeated under Accepted", () => {
     const cases: [MyOfficiatingAssignment[], string | null][] = [
-      [[later, asked, soon, held, live, started], "live"],
-      [[later, asked, soon, held, started], "held"],
-      [[later, asked, soon, started, undated], "soon"],
-      [[started, undated, asked], null],
+      [[later, asked, soon, held, live, late], "live"],
+      [[later, asked, soon, held, late], "held"],
+      [[later, asked, soon, lateToo, late, undated], "late"],
+      [[later, asked, soon, never, undated], "soon"],
+      [[never, undated, asked], null],
     ];
     for (const [rows, next] of cases) {
       const s = sections(rows);
@@ -95,6 +99,13 @@ describe("officiating tab: what can be done with a match", () => {
     expect(cases.map(([row]) => [row.fixture_id, isScoringTime(match(row), NOW)])).toEqual(
       cases.map(([row, can]) => [row.fixture_id, can]),
     );
+  });
+
+  it("a match that runs late past midnight can still be scored, for two hours after its start", () => {
+    const start = Date.parse("2026-12-26T23:30:00Z");
+    const m = match(duty("late", "2026-12-26T23:30:00Z", "accepted"));
+    const minutesAfter = [45, 119, 120].map((min) => isScoringTime(m, start + min * 60_000));
+    expect(minutesAfter).toEqual([true, true, false]);
   });
 
   it("a declined match can be accepted until it starts", () => {
