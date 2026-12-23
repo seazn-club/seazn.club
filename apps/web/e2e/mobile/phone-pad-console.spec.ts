@@ -261,6 +261,39 @@ test("in a division nobody has started, Start asks for the division over the pad
   await expect(key(page, "run1")).toBeEnabled();
 });
 
+// Match Day's court card opens this page with `?start=match`, and the page presses its own Start once.
+test("Match Day's Start match opens the pad on the toss; after Back and a reload Start is for the scorer to press", async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const fixtureId = await openFixture(page, request, "match day");
+  const match = page.url();
+  const asked = async () => {
+    await page.goto(`${match}?start=match`, { waitUntil: "load" });
+    await expect(frame(page).locator('[data-role="phone-start-answer"]'), "the pad is open and asks, with nothing pressed on it").toHaveCount(2, { timeout: 30_000 });
+    await expect(page).toHaveURL(`${match}?pad=open`);
+    expect((await ledger(request, fixtureId)).length, "nothing is sent before the toss is answered").toBe(0);
+  };
+
+  await asked();
+  await page.goBack();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(page).toHaveURL(match);
+  await page.reload({ waitUntil: "load" });
+  await door(page).click();
+  await expect(frame(page).locator('[data-role="phone-start-match"]')).toBeEnabled();
+  await expect(frame(page).locator('[data-role="phone-start-answer"]'), "it was not pressed again").toHaveCount(0);
+
+  await asked();
+  await answerStart(page);
+  expect((await ledger(request, fixtureId)).map((e) => e.type)).toEqual(["cricket.toss", "core.start"]);
+  await expect(key(page, "run1")).toBeEnabled();
+  // The Start made the page read itself again, and the parameter does not come back with it.
+  await expect(page).toHaveURL(`${match}?pad=open`);
+  await frame(page).locator('[data-role="phone-exit"]').click();
+  await expect(frame(page)).toHaveCount(0);
+  await expect(page).toHaveURL(match);
+  await expect(door(page)).toHaveText("Score");
+});
+
 test("a ball tapped with no network, and a reload once it is back: the ledger holds it once", async ({ page, request, context }) => {
   test.setTimeout(120_000 + 3 * LANDS_MS);
   const fixtureId = await openFixture(page, request, "offline");
