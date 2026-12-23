@@ -126,7 +126,7 @@ export {
   reconcileRegistrationGroupBySession,
   reconcileRegistrationByPaySession,
 } from "./checkout-completion";
-export { settleRegistrationCardFee } from "./card-fee";
+export { settleRegistrationCardFee, CardFeeNotReadyError } from "./card-fee";
 export type { CardFeeOutcome } from "./card-fee";
 export {
   syncRegistrationRefund,

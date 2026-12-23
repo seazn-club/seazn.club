@@ -74,6 +74,10 @@ export async function POST(req: Request) {
     // usecase internals.
     if (err instanceof Error && err.name === "BillingGroupNotLinkedError") {
       log.warn({ err }, "stripe-webhook: invoice waits for its subscription link; Stripe will retry");
+    } else if (err instanceof Error && err.name === "CardFeeNotReadyError") {
+      // Likewise a paid entry whose card fee Stripe has not written yet (registrations/card-fee.ts): the entry is confirmed, and the
+      // retry takes the fee once the charge's balance transaction and transfer exist.
+      log.warn({ err }, "stripe-webhook: paid entry waits for Stripe to write its card fee; Stripe will retry");
     } else {
       log.error({ err }, "stripe-webhook: processing failed");
     }

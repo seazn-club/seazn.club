@@ -39,7 +39,7 @@ vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
 
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
-import { processStripeEvent } from "../billing-events";
+import { processStripeEvent, runEvent } from "../billing-events";
 import { settleRegistrationCardFee, stripeRefund } from "../registrations";
 import { recoverDisputedTransfer } from "../dispute-recovery";
 import { fakeSession, seedRegistration, stripeRig } from "./_registration-fixtures";
@@ -189,6 +189,66 @@ describe.skipIf(!HAS_DB)("the organiser's card fee after a paid checkout", () =>
       checked++;
     }
     expect(checked).toBe(2);
+  });
+});
+
+// Stripe not having caught up with a payment is an expected wait, not a fault. The checkout asks for synchronous capture
+// (registrations/checkout.ts), so this is the exception: a session opened before that shipped, or Stripe lagging. Asserted by NAME,
+// because the webhook route matches the name (it never imports the usecase internals).
+describe.skipIf(!HAS_DB)("a payment Stripe has not finished writing", () => {
+  it("each missing part (charge, balance transaction, transfer) is the named not-ready error: nothing booked, reversed or logged as an error", async () => {
+    const whole = (pi: string, charge: string) => intentFor({ pi, charge, feeLines: [{ amount: 99, description: "Stripe processing fees" }], transferAmount: 2500 });
+    const cases: { missing: string; strip: (i: Stripe.PaymentIntent) => void }[] = [
+      { missing: "charge", strip: (i) => void (i.latest_charge = null) },
+      { missing: "balance transaction", strip: (i) => void ((i.latest_charge as Stripe.Charge).balance_transaction = null) },
+      { missing: "transfer", strip: (i) => void ((i.latest_charge as { transfer: unknown }).transfer = null) },
+    ];
+    const logged = vi.spyOn(log, "error");
+    let checked = 0;
+    for (const { missing, strip } of cases) {
+      const pi = "pi_cf_" + randomUUID().slice(0, 8);
+      const intent = whole(pi, "ch_cf_" + randomUUID().slice(0, 8));
+      strip(intent);
+      stripeMock.intentRetrieve.mockResolvedValue(intent);
+      const session = { ...fakeSession(randomUUID(), 2500), payment_intent: pi } as Stripe.Checkout.Session;
+      await expect(settleRegistrationCardFee(session), missing).rejects.toMatchObject({
+        name: "CardFeeNotReadyError",
+        message: expect.stringContaining(missing),
+      });
+      expect(await ledgerRow(pi), `${missing}: nothing booked`).toBeNull();
+      checked++;
+    }
+    expect(checked).toBe(3);
+    expect(stripeMock.reversalCreate).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("the event stays unprocessed with its lease given back, so Stripe's next delivery runs at once and takes the fee", async () => {
+    const { competition, division } = await stripeRig({ feeCents: 2500 });
+    const seeded = await seedRegistration(competition.id, division.id, { fee_cents: 2500, currency: "gbp", payment_method: "stripe" });
+    const pi = "pi_cf_" + randomUUID().slice(0, 8);
+    const charge = "ch_cf_" + randomUUID().slice(0, 8);
+    const ready = () => intentFor({ pi, charge, feeLines: [{ amount: 99, description: "Stripe processing fees" }], transferAmount: 2500 });
+    const early = ready();
+    (early.latest_charge as Stripe.Charge).balance_transaction = null;
+    stripeMock.intentRetrieve.mockResolvedValueOnce(early).mockResolvedValue(ready());
+    const session = { ...fakeSession(seeded.registration.id, 2500), payment_intent: pi } as Stripe.Checkout.Session;
+    const event = { id: "evt_" + randomUUID().slice(0, 12), type: "checkout.session.completed", data: { object: session } } as unknown as Stripe.Event;
+    const ledger = async () =>
+      (await sql<{ processed_at: Date | null; processing_started_at: Date | null }[]>`
+        select processed_at, processing_started_at from billing_events where id = ${event.id}`)[0];
+    const entry = async () => (await sql<{ status: string }[]>`select status from registrations where id = ${seeded.registration.id}`)[0]?.status;
+
+    await expect(runEvent(event)).rejects.toMatchObject({ name: "CardFeeNotReadyError" });
+    expect(await entry(), "the wait never holds the confirmation back").toBe("confirmed");
+    expect(await ledger(), "unprocessed, and free to run again").toEqual({ processed_at: null, processing_started_at: null });
+
+    expect(await runEvent(event), "the redelivery runs inside the ten-minute lease window").toBe(true);
+    expect(await ledgerRow(pi)).toMatchObject({ status: "succeeded", amount: 99 });
+    expect((await ledger())?.processed_at).not.toBeNull();
+    expect(await entry()).toBe("confirmed");
+    expect(await runEvent(event), "and a third delivery is a no-op").toBe(false);
+    expect(stripeMock.reversalCreate).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -28,8 +28,9 @@ import { checkoutRegistrationIds } from "./checkout";
  * Called from the webhook only (billing-events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`), after
  * `handleRegistrationCheckoutCompleted` has confirmed every entry, so it can never hold a confirmation back. A transient failure
  * THROWS, which leaves the event unprocessed: Stripe re-delivers it and the stuck-event sweep (`sweepStuckEvents`) replays it up to
- * its cap, then alerts staff. Replays are safe: the confirmation steps are idempotent, and this step returns at once for a charge
- * whose row is settled. The reconcile-on-return paths do not call it: they confirm early, and the webhook always follows.
+ * its cap, then alerts staff. Stripe not having written the fee yet is one of these, with its own name (`CardFeeNotReadyError`).
+ * Replays are safe: the confirmation steps are idempotent, and this step returns at once for a charge whose row is settled. The
+ * reconcile-on-return paths do not call it: they confirm early, and the webhook always follows.
  */
 export async function settleRegistrationCardFee(session: Stripe.Checkout.Session): Promise<CardFeeOutcome | null> {
   if (session.metadata?.kind !== "registration_group") return null;
@@ -38,6 +39,25 @@ export async function settleRegistrationCardFee(session: Stripe.Checkout.Session
   const intent = typeof session.payment_intent === "string" ? session.payment_intent : (session.payment_intent?.id ?? null);
   if (!intent) return null;
   return reverseCardFee(intent);
+}
+
+/**
+ * A paid entry whose charge Stripe has not finished writing: the charge itself, its balance transaction (which holds the fee) or its
+ * transfer is still missing. An expected wait, not a fault. The checkout asks for synchronous capture, so all three normally exist
+ * when the webhook lands; a session opened before that shipped captures asynchronously and lacks them for some seconds.
+ *
+ * Handled as `BillingGroupNotLinkedError` is: the webhook route logs it as a WARNING (matched by name) and still answers 500, and
+ * `runEvent` gives the event its lease back, so Stripe's next delivery runs instead of being answered 200 unrun; the stuck-event
+ * sweep is the backstop. Thrown before this step writes to its ledger or to Stripe, and after the entry was confirmed.
+ */
+export class CardFeeNotReadyError extends Error {
+  constructor(
+    readonly stripeId: string,
+    readonly missing: "charge" | "balance transaction" | "transfer",
+  ) {
+    super(`registration card fee: ${stripeId} has no settled ${missing} yet — retried once Stripe has written it`);
+    this.name = "CardFeeNotReadyError";
+  }
 }
 
 /** Where a charge's card fee stands once this step has run. */
@@ -90,14 +110,12 @@ async function reverseCardFee(paymentIntentId: string): Promise<CardFeeOutcome> 
   });
   const charge = pi.latest_charge;
   // A paid session's intent has a settled charge, its balance transaction and (a destination charge) its transfer. Any of them
-  // missing is Stripe not having caught up yet (the transfer can lag the charge by seconds): a throw, so the event is retried.
-  if (!charge || typeof charge === "string" || charge.status !== "succeeded") {
-    throw new Error(`card fee: payment ${paymentIntentId} has no settled charge yet`);
-  }
+  // missing is Stripe not having caught up yet: the named wait, so the event is retried.
+  if (!charge || typeof charge === "string" || charge.status !== "succeeded") throw new CardFeeNotReadyError(paymentIntentId, "charge");
   const bt = charge.balance_transaction;
-  if (!bt || typeof bt === "string") throw new Error(`card fee: charge ${charge.id} has no balance transaction yet`);
+  if (!bt || typeof bt === "string") throw new CardFeeNotReadyError(charge.id, "balance transaction");
   const transfer = charge.transfer;
-  if (!transfer || typeof transfer === "string") throw new Error(`card fee: charge ${charge.id} has no transfer yet`);
+  if (!transfer || typeof transfer === "string") throw new CardFeeNotReadyError(charge.id, "transfer");
 
   const read = stripeFeeOf(bt);
   const fee = "fee" in read ? read.fee : bt.fee;
