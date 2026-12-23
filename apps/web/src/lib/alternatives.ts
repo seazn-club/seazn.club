@@ -27,6 +27,11 @@ export interface Alternative {
   cardImage: ProductImageKey;
   /** The table's rows: `row.<id>.label`, `.us` and `.them`. */
   rows: string[];
+  /**
+   * The line that says how big an event can be. `line` is its key under the tool, in words; when the plans' limits can be read, the page says
+   * `<withLimits>.pass` or `<withLimits>.noPass` in its place, with the numbers (lib/marketing/division-limits.ts).
+   */
+  size: { line: string; withLimits: string };
   /** The sports shown on a phone, each with its pictures and its points (shared `screen.<id>.point.1` onwards). */
   screens: { id: string; points: number; shots: AlternativeShot[] }[];
   /** The situations a typed score does not cover: shared `hard.<id>.title` and `.body`. */
@@ -51,6 +56,7 @@ export const ALTERNATIVES: Record<AlternativeTool, Alternative> = {
     name: "Challonge",
     cardImage: "badmintonPadM",
     rows: ["for", "rules", "live", "formats", "standings", "schedule", "signup", "players", "streaming", "api", "checkin"],
+    size: { line: "row.players.us", withLimits: "shared.size" },
     screens: SCREENS,
     hard: ["rain", "superover", "shootout", "hockey"],
     stronger: ["predictions", "racing", "gaming", "api", "bracket"],
@@ -61,6 +67,7 @@ export const ALTERNATIVES: Record<AlternativeTool, Alternative> = {
     name: "Tournify",
     cardImage: "footballPadM",
     rows: ["formats", "sports", "live", "squads", "dispute", "size", "officials", "signup", "schedule", "tv"],
+    size: { line: "row.size.us", withLimits: "shared.size" },
     screens: SCREENS,
     hard: ["rain", "superover", "shootout", "hockey"],
     stronger: ["languages", "app", "rooms", "stats"],
@@ -71,6 +78,8 @@ export const ALTERNATIVES: Record<AlternativeTool, Alternative> = {
     name: "Tournament Software",
     cardImage: "tennisPadM",
     rows: ["platform", "start", "live", "formats", "signup", "schedule", "results"],
+    // No size row on this page: size is one of the points where the other product is stronger.
+    size: { line: "stronger.size.body", withLimits: "tournament-software.stronger.size.body" },
     screens: SCREENS,
     hard: ["doubles", "tiebreak", "deuce", "rain"],
     stronger: ["seeding", "monrad", "federations", "size"],
@@ -85,6 +94,11 @@ export function alternativeBySlug(slug: string): Alternative | undefined {
 
 export function alternativePath(tool: AlternativeTool): string {
   return `${ALTERNATIVE_PATH}/${tool}`;
+}
+
+/** The page's share image, drawn by app/og/alternative/[lang]/[rival]/card.png/route.tsx. Under /og for the reason the pictures are under /media. */
+export function alternativeShareImagePath(lang: string, tool: AlternativeTool): string {
+  return `/og/alternative/${lang}/${tool}/card.png`;
 }
 
 /** The sign-up link, tagged like the pilot pages' (lib/pilot.ts): the campaign names the page a sign-up came from. */

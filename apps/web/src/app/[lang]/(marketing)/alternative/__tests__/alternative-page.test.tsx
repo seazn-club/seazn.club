@@ -15,6 +15,12 @@ vi.mock("@/components/marketing/marketing-shell", () => ({
   MarketingShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
+// The plan table and the on-sale switch, as each case sets them. Unset, the table cannot be read, as with no database.
+const loadPricingMatrix = vi.hoisted(() => vi.fn(async (): Promise<object> => ({})));
+vi.mock("@/lib/pricing-matrix-server", () => ({ loadPricingMatrix }));
+const onSale = vi.hoisted(() => vi.fn(() => true));
+vi.mock("@/lib/on-sale", async (importOriginal) => ({ ...(await importOriginal<object>()), onSale }));
+
 const { default: Page, generateMetadata } = await import("../[rival]/page");
 const { AlternativeSignupLink } = await import("@/components/marketing/alternative/alternative-signup-link");
 const renderPage = (lang: string, tool: string) => render(Page, { lang, rival: tool });
@@ -61,6 +67,39 @@ describe("/alternative/<tool>", () => {
     expect(text).not.toMatch(LEAK);
   });
 
+  // Made-up limits: the page must quote the plan table, so no real plan's number may appear here.
+  const LIMITS = { "entrants.per_division.max": { community: { int_value: 7 }, pro: { int_value: 33 }, event_pass: { int_value: 99 } } };
+
+  it("each page says how big a division can be with the plan table's numbers, and names the Event Pass only while it is on sale", async () => {
+    for (const tool of ["challonge", "tournify", "tournament-software"]) {
+      loadPricingMatrix.mockResolvedValueOnce(LIMITS);
+      const text = textOf(await renderPage("en", tool));
+      expect(text, tool).toContain("up to 7 teams or players on the free plan, 33 on Pro and 99 with an Event Pass.");
+    }
+    loadPricingMatrix.mockResolvedValueOnce(LIMITS);
+    onSale.mockReturnValueOnce(false);
+    const text = textOf(await renderPage("en", "challonge"));
+    expect(text).toContain("up to 7 teams or players on the free plan and 33 on Pro.");
+    expect(text).not.toContain("Event Pass");
+  });
+
+  it("without the plan table the size row keeps its sentence, with no number and no hole", async () => {
+    const text = textOf(await renderPage("en", "tournify"));
+    expect(text).toContain("Counted per division, and one competition holds many divisions. For a larger division, ask us.");
+    expect(text).not.toMatch(/on the free plan, |\{[a-z]+\}/i);
+  });
+
+  it("the questions are in the page's structured data, in the page's language", async () => {
+    const html = await renderPage("fr", "tournify");
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]!) as Record<string, unknown>);
+    const faq = blocks.find((b) => b["@type"] === "FAQPage") as { mainEntity: { name: string; acceptedAnswer: { text: string } }[] };
+    const d = await getDictionary("fr", "marketing");
+    expect(faq.mainEntity[0]).toMatchObject({
+      name: t(d, "alternative.tournify.faq.free.q"),
+      acceptedAnswer: { text: t(d, "alternative.tournify.faq.free.a") },
+    });
+  });
+
   it("every language has its own headline and search copy, within what a search result shows", async () => {
     const heads = new Set<string>();
     for (const [tool, name] of [["challonge", "Challonge"], ["tournify", "Tournify"], ["tournament-software", "Tournament Software"]] as const) {
@@ -77,6 +116,10 @@ describe("/alternative/<tool>", () => {
         expect(meta.description!.length, `${lang}: ${meta.description}`).toBeLessThanOrEqual(160);
         expect(String(meta.keywords), lang).toContain(name);
         expect(meta.alternates?.canonical).toBe(`/${lang}/alternative/${tool}`);
+        // The page's own share picture, on both kinds of card.
+        for (const images of [meta.openGraph?.images, meta.twitter?.images]) {
+          expect(images, `${tool} ${lang}`).toEqual([expect.objectContaining({ url: `/og/alternative/${lang}/${tool}/card.png` })]);
+        }
       }
     }
     expect(heads.size).toBe(12);

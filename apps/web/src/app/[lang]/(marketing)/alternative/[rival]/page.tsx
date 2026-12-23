@@ -7,12 +7,13 @@ import { AlternativeSignupLink } from "@/components/marketing/alternative/altern
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { PilotBand } from "@/components/marketing/pilot/pilot-parts";
 import { Accent, ProductPage, Questions } from "@/components/marketing/product/parts";
-import { ALTERNATIVES, alternativeBySlug, alternativePath } from "@/lib/alternatives";
+import { ALTERNATIVES, alternativeBySlug, alternativePath, alternativeShareImagePath } from "@/lib/alternatives";
 import { EVENTS } from "@/lib/analytics-events";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
+import { loadDivisionLimits } from "@/lib/marketing/division-limits";
 import { SPORT_PAGES, sportKeyOf } from "@/lib/marketing/sport-pages";
-import { marketingMeta } from "@/lib/seo-meta";
+import { marketingMeta, withShareImage } from "@/lib/seo-meta";
 import { BRAND_NAME } from "@/lib/site-config";
 
 type Params = Promise<{ lang: string; rival: string }>;
@@ -28,20 +29,32 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   if (!hasLocale(lang) || !alt) return {};
   const d = await getDictionary(lang, "marketing");
   const meta = (key: string) => t(d, `alternative.${alt.tool}.meta.${key}`);
-  return marketingMeta({ lang, path: alternativePath(alt.tool), title: meta("title"), description: meta("description"), keywords: meta("keywords") });
+  const title = meta("title");
+  // The title is also the picture's alt: it names the other tool and our brand, as the picture does.
+  return withShareImage(
+    marketingMeta({ lang, path: alternativePath(alt.tool), title, description: meta("description"), keywords: meta("keywords") }),
+    alternativeShareImagePath(lang, alt.tool),
+    title,
+  );
 }
 
 /**
  * "An alternative to <tool>": an honest side by side for an organiser who knows the other product. Both sides are stated plainly, the points
  * the other product wins have a section of their own, and there is no price for either. What may be said about the other product is ruled in
- * lib/alternatives.ts.
+ * lib/alternatives.ts. How big a division can be on each plan is read from the plan table on each request, as on the /for pages.
  */
 export default async function AlternativePage({ params }: { params: Params }) {
   const { lang, rival: slug } = await params;
   const alt = alternativeBySlug(slug);
   if (!hasLocale(lang) || !alt) notFound();
   const d = await getDictionary(lang, "marketing");
-  const s = (key: string) => t(d, `alternative.${alt.tool}.${key}`);
+  const limits = await loadDivisionLimits();
+  const s = (key: string) => {
+    if (limits === null || key !== alt.size.line) return t(d, `alternative.${alt.tool}.${key}`);
+    const { free, pro, pass } = limits;
+    const sentence = `alternative.${alt.size.withLimits}`;
+    return pass === null ? t(d, `${sentence}.noPass`, { free, pro }) : t(d, `${sentence}.pass`, { free, pro, pass });
+  };
   // What is only about us, and so the same on every one of these pages.
   const shared = (key: string) => t(d, `alternative.shared.${key}`);
   const cta = t(d, "pilot.shared.cta");
