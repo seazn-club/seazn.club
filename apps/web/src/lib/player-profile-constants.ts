@@ -14,6 +14,10 @@ export function isProfileName(name: string): boolean {
 export const PROFILE_ERRORS = {
   /** The code of the same lock on the club switches (`setMyConsent`). */
   UNDER_16: "CONSENT_LOCKED",
+  /** None of the player's records has a date of birth, and none was sent: an unknown age is never taken for an adult's. */
+  DOB_NEEDED: "PROFILE_DOB_NEEDED",
+  /** The date of birth sent is no player's (`isPlausibleDob`). */
+  DOB_INVALID: "PROFILE_DOB_INVALID",
   /** No player record on a roster, so nothing to share: the account has no Share button either. */
   NO_PLAYER_RECORD: "PROFILE_NO_PLAYER_RECORD",
   /** A staff member's view of the account (`getCurrentSession().impersonated`). */

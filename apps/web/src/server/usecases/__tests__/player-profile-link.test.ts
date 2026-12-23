@@ -14,10 +14,10 @@ describe.skipIf(!HAS_DB)("a player's own public link", () => {
   afterAll(endSql);
 
   /** Puts a new login on a roster at a club. */
-  async function player(over: { name?: string; email?: string; dob?: string; lane?: string } = {}): Promise<string> {
+  async function player(over: { name?: string; email?: string; dob?: string | null; lane?: string } = {}): Promise<string> {
     const org = await makeOrg("Roster club");
     const userId = await makeUser(over.name ?? "Somebody", over.email);
-    const mine = await makePerson(org, "Listed Name", { userId, dob: over.dob, lane: over.lane });
+    const mine = await makePerson(org, "Listed Name", { userId, dob: over.dob === undefined ? "1990-05-06" : over.dob, lane: over.lane });
     const other = await makePerson(org, "Opponent");
     await makeLeague(org, "generic", `Cup ${tag()}`, [{ name: "Listed Name", persons: [mine] }, { name: "Opponent", persons: [other] }]);
     return userId;
@@ -31,7 +31,9 @@ describe.skipIf(!HAS_DB)("a player's own public link", () => {
     });
 
     it("is off, with no address and the account's name offered, until they turn it on", async () => {
-      expect(await getMyPlayerProfile(userId)).toEqual({ blocked: null, on: false, slug: null, name: null, suggested_name: `Zoë ${first}` });
+      expect(await getMyPlayerProfile(userId)).toEqual({
+        blocked: null, needs_dob: false, on: false, slug: null, name: null, suggested_name: `Zoë ${first}`,
+      });
     });
 
     it("cannot be renamed before it exists", async () => {
@@ -40,7 +42,7 @@ describe.skipIf(!HAS_DB)("a player's own public link", () => {
 
     it("gets its address from the name chosen", async () => {
       expect(await turnOnMyPlayerProfile(userId, `Zoë ${first}`)).toEqual({
-        blocked: null, on: true, slug: `zoe-${first}`, name: `Zoë ${first}`, suggested_name: null,
+        blocked: null, needs_dob: false, on: true, slug: `zoe-${first}`, name: `Zoë ${first}`, suggested_name: null,
       });
     });
 
@@ -99,6 +101,76 @@ describe.skipIf(!HAS_DB)("a player's own public link", () => {
     await turnOffMyPlayerProfile(later);
     const [row] = await sql<{ is_on: boolean }[]>`select is_on from player_share_profiles where user_id = ${later}`;
     expect(row!.is_on).toBe(false);
+  });
+
+  describe("the date of birth", () => {
+    const yearsAgo = (years: number) => new Date(Date.now() - years * 365.25 * 86_400_000).toISOString().slice(0, 10);
+    /** What each record holds, by the name the club lists it under. */
+    const kept = async (userId: string) =>
+      Object.fromEntries((await sql<{ full_name: string; dob: string | null }[]>`select full_name, dob::text as dob from persons where user_id = ${userId}`)
+        .map((p) => [p.full_name, p.dob]));
+
+    it("is asked for while none of the player's records has one, and nothing is turned on without it", async () => {
+      const userId = await player({ dob: null });
+      expect(await getMyPlayerProfile(userId)).toMatchObject({ blocked: null, needs_dob: true, on: false });
+      await expect(turnOnMyPlayerProfile(userId, "No Date")).rejects.toMatchObject({ status: 422, code: "PROFILE_DOB_NEEDED" });
+      expect(await sql`select 1 from player_share_profiles where user_id = ${userId}`).toHaveLength(0);
+    });
+
+    it("fills the player's own records that have none, leaves every other alone, and is not in the answer", async () => {
+      const userId = await player({ dob: null });
+      const org = await makeOrg("Second club");
+      await makePerson(org, "Also Empty", { userId });
+      await makePerson(org, "Coach Record", { userId, lane: "coach" });
+      const stranger = await makeUser("Stranger");
+      await makePerson(org, "Somebody Else", { userId: stranger });
+
+      const profile = await turnOnMyPlayerProfile(userId, "Dated Player", "1991-07-08");
+      expect(profile).toMatchObject({ blocked: null, needs_dob: false, on: true });
+      expect(JSON.stringify(profile)).not.toContain("1991");
+      expect(await kept(userId)).toEqual({ "Listed Name": "1991-07-08", "Also Empty": "1991-07-08", "Coach Record": null });
+      expect(await kept(stranger)).toEqual({ "Somebody Else": null });
+    });
+
+    it("never changes the one an organiser entered", async () => {
+      const userId = await player({ dob: "1988-01-02" });
+      await makePerson(await makeOrg("Second club"), "Also Empty", { userId });
+      expect(await getMyPlayerProfile(userId), "one record with a date is enough").toMatchObject({ needs_dob: false });
+      await turnOnMyPlayerProfile(userId, "Dated Player", "1991-07-08");
+      expect(await kept(userId)).toEqual({ "Listed Name": "1988-01-02", "Also Empty": "1991-07-08" });
+    });
+
+    it("under 16 is kept, and locks the profile as any other under-16 record does", async () => {
+      const userId = await player({ dob: null });
+      const child = yearsAgo(12);
+      await expect(turnOnMyPlayerProfile(userId, "Young Player", child)).rejects.toMatchObject({ status: 403, code: "CONSENT_LOCKED" });
+      expect(await kept(userId)).toEqual({ "Listed Name": child });
+      expect(await getMyPlayerProfile(userId)).toMatchObject({ blocked: "under_16", needs_dob: false, on: false, slug: null });
+    });
+
+    it("under 16 is refused where every record already says otherwise", async () => {
+      const userId = await player({ dob: "1988-01-02" });
+      await expect(turnOnMyPlayerProfile(userId, "Two Ages", yearsAgo(12))).rejects.toMatchObject({ status: 403, code: "CONSENT_LOCKED" });
+      expect(await getMyPlayerProfile(userId)).toMatchObject({ on: false, slug: null });
+    });
+
+    it("is refused, and not kept, when it is no player's", async () => {
+      const userId = await player({ dob: null });
+      const dates = [yearsAgo(-1), yearsAgo(0), "1850-01-01"];
+      for (const dob of dates) {
+        await expect(turnOnMyPlayerProfile(userId, "Slip", dob), dob).rejects.toMatchObject({ status: 422, code: "PROFILE_DOB_INVALID" });
+      }
+      expect(dates).toHaveLength(3);
+      expect(await kept(userId)).toEqual({ "Listed Name": null });
+    });
+
+    it("closes an open link when it is taken off the record later", async () => {
+      const userId = await player();
+      await turnOnMyPlayerProfile(userId, "Later Unknown");
+      await sql`update persons set dob = null where user_id = ${userId}`;
+      expect(await getMyPlayerProfile(userId)).toMatchObject({ needs_dob: true, on: false });
+      await expect(renameMyPlayerProfile(userId, "Other")).rejects.toMatchObject({ status: 422, code: "PROFILE_DOB_NEEDED" });
+    });
   });
 
   it("needs a player record on a roster", async () => {

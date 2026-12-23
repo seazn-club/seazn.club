@@ -198,3 +198,16 @@ Replaces "Events you run" in the top bar.
 - On phones the console keeps "Player home" in the account menu, because its bar has no room; from tablet width up the
   switch replaces that item.
 - The "no matches yet" screen still offers "Events you run", to owners and admins only.
+
+## Date of birth first (2026-12-23, owner)
+
+A player must have given a date of birth before the link can be turned on. An unknown age is never treated as an adult's.
+This replaces the last sentence of Part 2 rule 7 for the public profile.
+
+- The profile's settings say when a date is needed: none of the player's own claimed player records has one.
+- The player can give it while turning the link on. It fills only their own player records that have none, and never
+  changes one an organiser entered. A date that gives no player's age (under 4 or over 110) is refused and not kept.
+- If any of their records, or the date they give, makes them under 16, the existing under-16 lock applies: the link stays
+  off and the organiser manages their public settings.
+- The page asks the same question on every load, so a date removed later, or corrected to under 16, closes it.
+- The date never appears on a public page, in an address or in a log.

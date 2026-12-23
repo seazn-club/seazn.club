@@ -1,6 +1,6 @@
 // The address and the suggested name of a public profile (spec 2026-12-22, Part 2 rules 3 and 4, and settled item 1).
 import { describe, expect, it } from "vitest";
-import { profileAddress, suggestedProfileName } from "../player-profile";
+import { isPlausibleDob, profileAddress, suggestedProfileName } from "../player-profile";
 import { isProfileName } from "../player-profile-constants";
 
 describe("profileAddress", () => {
@@ -42,6 +42,18 @@ describe("suggestedProfileName", () => {
     ];
     for (const account of accounts) expect(suggestedProfileName(account), account.display_name).toBeNull();
     expect(accounts.length).toBe(4);
+  });
+});
+
+describe("isPlausibleDob", () => {
+  it("takes a player's age, and no slip of the year", () => {
+    const now = new Date("2026-12-23T12:00:00Z");
+    const dates: [string, boolean][] = [
+      ["1990-05-06", true], ["2014-01-01", true], ["2022-12-23", true], ["1916-12-23", true],
+      ["2022-12-24", false], ["2026-05-06", false], ["2027-01-01", false], ["1850-01-01", false], ["not a date", false],
+    ];
+    for (const [dob, plausible] of dates) expect(isPlausibleDob(dob, now), dob).toBe(plausible);
+    expect(dates.length).toBe(9);
   });
 });
 

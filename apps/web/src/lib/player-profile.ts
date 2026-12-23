@@ -2,6 +2,7 @@
 // design.md, Part 2). Pure and client-safe: the share panel shows the address a name will give while it is typed, and the
 // server (server/usecases/player-profile.ts) makes the address with the same function.
 import { isReservedSlug } from "@/lib/public-site";
+import { ageAt } from "@/lib/registration-rules";
 import { RESERVED_ENTITY_SLUGS, slugify } from "@/server/usecases/slugs";
 
 /** Words that would read as ours, or as a page of ours, beside the ones no club's address may take (`isReservedSlug`). */
@@ -32,6 +33,15 @@ export function profileAddress(name: string): { base: string; needsEnding: boole
   if (slug === NOTHING_LEFT) return { base: "player", needsEnding: true };
   const base = slug.slice(0, ADDRESS_MAX).replace(/-+$/, "");
   return { base, needsEnding: isReservedSlug(base) || RESERVED_ENTITY_SLUGS.has(base) || RESERVED_PROFILE_WORDS.has(base) };
+}
+
+/** The ages a date of birth may give. A slip of the year picker ("born this year") must be refused, not taken for a child's: the
+ *  under-16 lock it would set can only be lifted by an organiser. */
+const PLAUSIBLE_AGE = { from: 4, to: 110 };
+
+export function isPlausibleDob(dob: string, now: Date = new Date()): boolean {
+  const age = ageAt(dob, now);
+  return age >= PLAUSIBLE_AGE.from && age <= PLAUSIBLE_AGE.to;
 }
 
 /** The account's own name as a first suggestion, or null where it gives away the start of the account's email address: many names
