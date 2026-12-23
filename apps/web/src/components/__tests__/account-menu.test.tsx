@@ -589,7 +589,7 @@ describe("bfcache restore (back/forward after a switch or sign-out)", () => {
     const src = readFileSync(new URL("../account-menu.tsx", import.meta.url), "utf8");
     const block = src.slice(src.indexOf('addEventListener("pageshow"') - 700, src.indexOf('removeEventListener("pageshow"') + 80);
     expect(block).toContain("resetOnBfcacheRestore(e");
-    for (const reset of ["busyRef.current = false", "setBusy(false)", "setBusyOrgId(null)", "setOpen(false)"]) expect(block, reset).toContain(reset);
+    for (const reset of ["busyRef.current = false", "setBusy(false)", "setBusyOrgId(null)", "close()"]) expect(block, reset).toContain(reset);
     expect(block).toContain('removeEventListener("pageshow"');
   });
 });

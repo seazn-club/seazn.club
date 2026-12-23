@@ -2,6 +2,7 @@ import Link from "@/components/ui/console-link";
 import { Handshake, LayoutDashboard, Radio, Users } from "lucide-react";
 import { HelpMenu } from "@/components/help-menu";
 import { AccountMenu, type AccountMenuLabels } from "@/components/account-menu";
+import { DirectoryMenu } from "@/components/directory-menu";
 import { getActiveOrgId, getCurrentUser, getUserOrgs } from "@/lib/auth";
 import { pickActiveOrg } from "@/lib/active-org";
 import { hasClaimedProfile } from "@/server/usecases/me";
@@ -233,16 +234,33 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
                 <LayoutDashboard className="h-4 w-4" strokeWidth={1.75} />
                 <span className={navLabelClass}>{t(dict, "nav.dashboard")}</span>
               </Link>
-              {/* Players, not the bare Directory address: that one only redirects there, and the page is empty until the redirect is
-                  followed. */}
-              <Link
-                href={activeOrg ? routes.orgDirectory(activeOrg.slug, "players") : "/directory"}
-                aria-label={t(dict, "nav.directory")}
-                className={navLinkClass}
-              >
-                <Users className="h-4 w-4" strokeWidth={1.75} />
-                <span className={navLabelClass}>{t(dict, "nav.directory")}</span>
-              </Link>
+              {activeOrg && ui ? (
+                // A menu, not a link: the landing page and the four sections. In the look of a link, so the bar's budget is unchanged.
+                <DirectoryMenu
+                  key={activeOrg.id}
+                  org={{ id: activeOrg.id, slug: activeOrg.slug }}
+                  canEdit={(EDITOR_ROLES as readonly string[]).includes(activeOrg.role)}
+                  locale={locale}
+                  labels={{
+                    name: t(dict, "nav.directory"),
+                    home: t(dict, "nav.directory.home"),
+                    toCheck: t(dict, "nav.directory.toCheck"),
+                    sections: {
+                      players: t(ui, "directory.tab.players"),
+                      clubs: t(ui, "directory.tab.clubs"),
+                      officials: t(ui, "directory.tab.officials"),
+                      venues: t(ui, "directory.tab.venues"),
+                    },
+                  }}
+                  className={navLinkClass}
+                  labelClassName={navLabelClass}
+                />
+              ) : (
+                <Link href="/directory" aria-label={t(dict, "nav.directory")} className={navLinkClass}>
+                  <Users className="h-4 w-4" strokeWidth={1.75} />
+                  <span className={navLabelClass}>{t(dict, "nav.directory")}</span>
+                </Link>
+              )}
               {streamingOffered && (
                 <Link
                   href={streamingHref(activeOrg?.slug)}

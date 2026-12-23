@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   hasClaimedProfile: vi.fn(async () => false),
   locale: { value: "en" as string },
   seen: [] as unknown[],
+  directory: [] as unknown[],
 }));
 
 vi.mock("@/lib/entitlements", () => ({ hasFeature: m.hasFeature, orgPlanKey: async () => "free" }));
@@ -43,6 +44,8 @@ vi.mock("@/components/account-menu", async (importOriginal) => {
     },
   };
 });
+
+vi.mock("@/components/directory-menu", () => ({ DirectoryMenu: (props: unknown) => (m.directory.push(props), <span />) }));
 
 import { Nav } from "../nav";
 import { AccountMenuPanel, type AccountMenuProps } from "../account-menu";
@@ -78,10 +81,30 @@ const lastProps = (): AccountMenuProps => {
 beforeEach(() => {
   m.locale.value = "en";
   m.seen.length = 0;
+  m.directory.length = 0;
   m.getCurrentUser.mockReset().mockResolvedValue({ id: "u-1", display_name: "Ashok Kumar", email: "ashok@example.com" });
   m.getUserOrgs.mockReset().mockResolvedValue([RIVERSIDE, KETTERING]);
   m.getActiveOrgId.mockReset().mockResolvedValue(RIVERSIDE.id);
   m.hasClaimedProfile.mockReset().mockResolvedValue(false);
+});
+
+describe("Nav -> DirectoryMenu: what the bar hands the menu", () => {
+  it("the organisation the chrome shows, whether the reader can edit in it, and each language's own words", async () => {
+    const handed = async (orgSlug: string) => {
+      await render(orgSlug);
+      return m.directory.at(-1);
+    };
+    for (const locale of LOCALES) {
+      m.locale.value = locale;
+      const words = { name: CONSOLE[locale]!["nav.directory"], home: CONSOLE[locale]!["nav.directory.home"], toCheck: CONSOLE[locale]!["nav.directory.toCheck"] };
+      const [players, clubs, officials, venues] = ["players", "clubs", "officials", "venues"].map((section) => UI[locale]![`directory.tab.${section}`]);
+      const labels = { ...words, sections: { players, clubs, officials, venues } };
+      expect(await handed("riverside"), locale).toMatchObject({ org: { id: "o-1", slug: "riverside" }, canEdit: true, locale, labels });
+      expect(await handed("kettering"), locale).toMatchObject({ org: { id: "o-2", slug: "kettering" }, canEdit: false, locale, labels });
+    }
+    expect(m.directory).toHaveLength(2 * LOCALES.length);
+    expect(CONSOLE.en!["nav.directory.toCheck"]).toContain("{count}");
+  });
 });
 
 describe("Nav -> AccountMenu: what the bar hands the menu", () => {

@@ -60,12 +60,13 @@ const render = async (): Promise<string> => new Response((await prerender(await 
 const tokens = (cls: string | undefined): string[] => (cls ?? "").split(/\s+/).filter(Boolean);
 
 interface NavLink { href: string; testid: string; aria: string; title: string | null; cls: string; label: string | null; inner: string }
-/** Every link inside the gantry's <nav>, in document order. `label` is the class of the link's OWN label span, or null when it has none
- *  (parsed per link, so a link without a span can never borrow the next link's). `title` is null when the attribute is absent. */
+/** Every control inside the gantry's <nav>, in document order: the links, and the Directory's button, which opens a menu and so has its
+ *  test id for an `href` here. `label` is the class of the control's OWN label span, or null when it has none (parsed per control, so one
+ *  without a span can never borrow the next one's). `title` is null when the attribute is absent. */
 function navLinks(html: string): NavLink[] {
   const nav = html.match(/<nav class="[^"]*">([\s\S]*?)<\/nav>/)?.[1] ?? "";
-  return [...nav.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map((x) => ({
-    href: x[1]!.match(/\bhref="([^"]*)"/)?.[1] ?? "",
+  return [...nav.matchAll(/<(?:a|button)\b([^>]*)>([\s\S]*?)<\/(?:a|button)>/g)].map((x) => ({
+    href: x[1]!.match(/\bhref="([^"]*)"/)?.[1] ?? x[1]!.match(/\bdata-testid="([^"]*)"/)?.[1] ?? "",
     testid: x[1]!.match(/\bdata-testid="([^"]*)"/)?.[1] ?? "",
     aria: x[1]!.match(/\baria-label="([^"]*)"/)?.[1] ?? "",
     title: x[1]!.match(/\btitle="([^"]*)"/)?.[1] ?? null,
@@ -116,18 +117,18 @@ describe("Nav > Sponsors item", () => {
     expect(a!.href).toBe("/o/riverside/sponsors");
     expect(a!.aria).toBe("Sponsors");
     const order = navLinks(html).map((l) => l.href);
-    expect(order).toEqual(["/o/riverside", "/o/riverside/directory/players", "/o/riverside/streaming", "/o/riverside/sponsors"]);
+    expect(order).toEqual(["/o/riverside", "nav-directory", "/o/riverside/streaming", "/o/riverside/sponsors"]);
   });
 
   it("without Streaming the order is Dashboard, Directory, Sponsors", async () => {
     const order = navLinks(await renderShape({ streaming: false, player: false })).map((l) => l.href);
-    expect(order).toEqual(["/o/riverside", "/o/riverside/directory/players", "/o/riverside/sponsors"]);
+    expect(order).toEqual(["/o/riverside", "nav-directory", "/o/riverside/sponsors"]);
   });
 
   it("dual-role: a claimed player's links are the SAME links - Player home is in the account menu, not the bar", async () => {
     const player = navLinks(await renderShape({ streaming: true, player: true })).map((l) => l.href);
     const plain = navLinks(await renderShape({ streaming: true, player: false })).map((l) => l.href);
-    expect(player).toEqual(["/o/riverside", "/o/riverside/directory/players", "/o/riverside/streaming", "/o/riverside/sponsors"]);
+    expect(player).toEqual(["/o/riverside", "nav-directory", "/o/riverside/streaming", "/o/riverside/sponsors"]);
     expect(player).toEqual(plain);
   });
 
