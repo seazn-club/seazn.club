@@ -550,6 +550,10 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   "PATCH /me/persons/:id/consent",
   "POST /me/persons/:id/photo",
   "DELETE /me/persons/:id/photo",
+  "GET /me/player-profile",
+  "PUT /me/player-profile",
+  "PATCH /me/player-profile",
+  "DELETE /me/player-profile",
   "POST /fixtures/:id/checkin-link",
   // Official onboarding (PROMPT-57): the invite mints a login capability and
   // the officiating /me surface is session-personal — same rules as players.
