@@ -1,9 +1,9 @@
 "use client";
 
-// The other half of a pair, found by hand: one player is kept, and the organiser searches everybody they could be merged with. A pick is a
+// The other half of a pair, found by hand: one person is kept, and the organiser searches everybody they could be merged with. A pick is a
 // link, so the comparison it opens has an address (`duplicates-panel.tsx` draws it).
 //
-// The search is the server's, on the page's own address: every player is reachable, and only as many come back as are listed.
+// The search is the server's, on the page's own address: everybody is reachable, and only as many come back as are listed.
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
@@ -26,18 +26,18 @@ export interface MergePick {
   toldApart: string | null;
 }
 
-export function MergePicker({ orgSlug, pick }: { orgSlug: string; pick: MergePick }) {
+export function MergePicker({ orgSlug, pick, keptHref }: { orgSlug: string; pick: MergePick; keptHref: string }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
   const router = useRouter();
   const [searching, startSearch] = useTransition();
   const { kept, q, found, total } = pick;
   return (
-    <section aria-label={msg("persons.page.merge")} className="space-y-5">
+    <section aria-label={msg(kept.official_id ? "persons.page.mergeOfficial" : "persons.page.merge")} className="space-y-5">
       <div className="card border-l-4 border-l-purple-600 p-4 sm:p-5">
         <p className="text-xs text-slate-500">{msg("persons.dupes.dialog.keepCol")}</p>
         <Link
-          href={routes.directoryPlayer(orgSlug, kept.id)}
+          href={keptHref}
           data-testid="merge-kept"
           className="inline-flex min-h-11 min-w-11 items-center text-base font-semibold text-slate-900 [overflow-wrap:anywhere] hover:text-purple-700 hover:underline"
         >
@@ -58,7 +58,7 @@ export function MergePicker({ orgSlug, pick }: { orgSlug: string; pick: MergePic
           onSubmit={(e) => {
             e.preventDefault();
             const typed = String(new FormData(e.currentTarget).get("q") ?? "").trim();
-            // A search is not a step to come back to: Back leads to where the player was picked.
+            // A search is not a step to come back to: Back leads to where the person was picked.
             startSearch(() => router.replace(routes.directoryDuplicates(orgSlug, { keep: kept.id, q: typed }), { scroll: false }));
           }}
         >

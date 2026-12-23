@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
-// Two records of one player, and the one place they are merged. The queue suggests pairs; `?keep=<id>` holds one player instead and
-// searches for the other half (`q`), and `&with=<id>` opens the two side by side. It sits outside the `(lists)` group, as every page
-// about particular people does.
+// Two records of one person, and the one place they are merged: a player's, an official's, a coach's. The queue suggests pairs; `?keep=<id>`
+// holds one person instead and searches for the other half (`q`), and `&with=<id>` opens the two side by side. It sits outside the `(lists)`
+// group, as every page about particular people does.
 import { BackLink } from "@/components/back-link";
 import { HelpNote } from "@/components/ui/help-note";
 import { DuplicatesPanel, type DupPerson } from "@/components/v2/duplicates-panel";
@@ -10,7 +10,7 @@ import { fmtPublicDate } from "@/lib/format";
 import { getDictionary, t } from "@/lib/i18n";
 import { playersHref, playersQueryOf } from "@/lib/players-list";
 import { resolveLocale } from "@/lib/resolve-locale";
-import { searchOf } from "@/lib/routes";
+import { routes, searchOf } from "@/lib/routes";
 import { resolveVenueTz } from "@/lib/tz";
 import { absentIsNotFound } from "@/server/absent-is-not-found";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -18,7 +18,7 @@ import { requireOrgPage } from "@/server/page-auth";
 import { listDistinctPairs, toldApartAt } from "@/server/usecases/person-distinct";
 import { countDuplicateCandidates, listDuplicateCandidates } from "@/server/usecases/person-duplicates";
 import { listMerges } from "@/server/usecases/person-merge";
-import { getPersonForConsole, listPersonsForConsole, type PersonRow } from "@/server/usecases/persons";
+import { getPersonForConsole, listPersonsForConsole, officialsBehind, type PersonRow } from "@/server/usecases/persons";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -28,8 +28,10 @@ const MERGES_SHOWN = 200;
 
 const first = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value[0] : value);
 
+type Officials = Awaited<ReturnType<typeof officialsBehind>>;
+
 /** Only what the panel shows goes to the browser. */
-const shown = (p: PersonRow): DupPerson => ({
+const shownAmong = (officials: Officials) => (p: PersonRow): DupPerson => ({
   id: p.id,
   full_name: p.full_name,
   dob: p.dob,
@@ -38,14 +40,20 @@ const shown = (p: PersonRow): DupPerson => ({
   external_ref: p.external_ref,
   photo_path: p.photo_path,
   user_id: p.user_id,
+  official_id: officials.get(p.id)?.id ?? null,
 });
 
-/** One player held, and everybody they could be merged with. */
-async function pickFor(auth: AuthCtx, sp: SearchParams, keep: string, day: (iso: string) => string): Promise<MergePick> {
+/** One person held, and everybody they could be merged with. `official`: the one they are the record behind, whose page led here. */
+async function pickFor(
+  auth: AuthCtx,
+  sp: SearchParams,
+  keep: string,
+  day: (iso: string) => string,
+): Promise<{ pick: MergePick; official: { id: string; display_name: string } | null }> {
   const kept = await getPersonForConsole(auth, keep).catch(absentIsNotFound);
   const picked = first(sp.with);
   const found = picked ? await getPersonForConsole(auth, picked).catch(absentIsNotFound) : null;
-  // A merged record's address leads to whoever was kept, so both halves can be the same player: then there is nobody to compare.
+  // A merged record's address leads to whoever was kept, so both halves can be the same person: then there is nobody to compare.
   const other = found && found.id !== kept.id ? found : null;
   // No search in the address yet: the first word of the name, because a duplicate is usually the same first name with the rest spelled
   // another way.
@@ -61,13 +69,18 @@ async function pickFor(auth: AuthCtx, sp: SearchParams, keep: string, day: (iso:
     }),
     other ? toldApartAt(auth, kept.id, other.id) : null,
   ]);
+  const officials = await officialsBehind(auth, [kept, ...matches.items, ...(other ? [other] : [])].map((p) => p.id));
+  const shown = shownAmong(officials);
   return {
-    kept: shown(kept),
-    q,
-    found: matches.items.map(shown),
-    total: matches.total,
-    other: other && shown(other),
-    toldApart: apart && day(apart),
+    pick: {
+      kept: shown(kept),
+      q,
+      found: matches.items.map(shown),
+      total: matches.total,
+      other: other && shown(other),
+      toldApart: apart && day(apart),
+    },
+    official: officials.get(kept.id) ?? null,
   };
 }
 
@@ -86,7 +99,7 @@ export default async function DirectoryDuplicatesPage({
   const day = (iso: string) => fmtPublicDate(locale, tz, iso, { day: "numeric", month: "short", year: "numeric" });
   const keep = first(sp.keep);
   const picking = canEdit && keep ? await pickFor(auth, sp, keep, day) : null;
-  // The queue and the two lists under it wait while a player is being looked for.
+  // The queue and the two lists under it wait while somebody is being looked for.
   const [suggested, total, apart, merges] = picking
     ? [[], 0, [], []]
     : await Promise.all([
@@ -95,11 +108,17 @@ export default async function DirectoryDuplicatesPage({
         listDistinctPairs(auth),
         listMerges(auth, { limit: MERGES_SHOWN }).then((r) => r.items),
       ]);
+  const shown = shownAmong(await officialsBehind(auth, [...suggested, ...apart].flatMap((pair) => [pair.a.id, pair.b.id])));
   const ui = await getDictionary(locale, "ui");
+  const official = picking?.official ?? null;
+  const back = official
+    ? { href: routes.directoryOfficial(orgSlug, official.id), label: official.display_name }
+    : { href: playersHref(orgSlug, {}), label: t(ui, "directory.tab.players") };
+  const title = !picking ? "persons.dupes.title" : official ? "persons.page.mergeOfficial" : "persons.page.merge";
   return (
     <main className="mx-auto max-w-4xl px-4 py-6">
-      <BackLink href={playersHref(orgSlug, {})} label={t(ui, "directory.tab.players")} className="min-h-11" />
-      <h1 className="page-title mt-2">{t(ui, picking ? "persons.page.merge" : "persons.dupes.title")}</h1>
+      <BackLink {...back} className="min-h-11 max-w-full [overflow-wrap:anywhere]" />
+      <h1 className="page-title mt-2">{t(ui, title)}</h1>
       <p className="mt-1 max-w-2xl text-sm text-slate-500">{t(ui, picking ? "persons.page.mergePick" : "persons.dupes.desc")}</p>
       <HelpNote id="persons.merge" className="mb-4 mt-1" />
       <DuplicatesPanel
@@ -116,7 +135,7 @@ export default async function DirectoryDuplicatesPage({
           reversed: m.reversed_at !== null,
           when: day(m.created_at),
         }))}
-        picking={picking}
+        picking={picking?.pick ?? null}
       />
     </main>
   );

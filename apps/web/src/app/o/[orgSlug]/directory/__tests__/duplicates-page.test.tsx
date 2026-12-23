@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { HttpError } from "@/lib/errors";
 
 const m = vi.hoisted(() => ({
-  canEdit: true, gate: vi.fn(), person: vi.fn(), search: vi.fn(), pairs: vi.fn(), count: vi.fn(), apart: vi.fn(), apartAt: vi.fn(), merges: vi.fn(),
+  canEdit: true, gate: vi.fn(), person: vi.fn(), search: vi.fn(), pairs: vi.fn(), count: vi.fn(), apart: vi.fn(), apartAt: vi.fn(), merges: vi.fn(), pages: vi.fn(),
 }));
 vi.mock("@/server/page-auth", () => ({
   requireOrgPage: async (_slug: string, opts: unknown) => {
@@ -15,7 +15,7 @@ vi.mock("@/server/page-auth", () => ({
   },
 }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
-vi.mock("@/server/usecases/persons", () => ({ getPersonForConsole: m.person, listPersonsForConsole: m.search }));
+vi.mock("@/server/usecases/persons", () => ({ getPersonForConsole: m.person, listPersonsForConsole: m.search, officialsBehind: m.pages }));
 vi.mock("@/server/usecases/person-duplicates", () => ({ listDuplicateCandidates: m.pairs, countDuplicateCandidates: m.count }));
 vi.mock("@/server/usecases/person-distinct", () => ({ listDistinctPairs: m.apart, toldApartAt: m.apartAt }));
 vi.mock("@/server/usecases/person-merge", () => ({ listMerges: m.merges }));
@@ -32,7 +32,8 @@ const person = (id: string, full_name: string, over: object = {}) => ({
 });
 const AISHA = person("p1", "Aisha Okafor");
 const TWIN = person("p2", "Aisha Okafor", { external_ref: "REF-2" });
-const PEOPLE = new Map([AISHA, TWIN, person("p3", "A. Okafor")].map((p) => [p.id, p]));
+const REFEREE = person("p8", "Ana Ruiz", { lane: "official" });
+const PEOPLE = new Map([AISHA, TWIN, person("p3", "A. Okafor"), REFEREE].map((p) => [p.id, p]));
 
 const open = async (sp: Record<string, string> = {}) =>
   renderToStaticMarkup(await DuplicatesPage({ params: Promise.resolve({ orgSlug: "riverside" }), searchParams: Promise.resolve(sp) }));
@@ -41,7 +42,8 @@ const heading = (html: string) => html.match(/<h1[^>]*>([^<]*)/)?.[1];
 
 beforeEach(() => {
   m.canEdit = true;
-  for (const fn of [m.gate, m.person, m.search, m.pairs, m.count, m.apart, m.apartAt, m.merges]) fn.mockReset();
+  for (const fn of [m.gate, m.person, m.search, m.pairs, m.count, m.apart, m.apartAt, m.merges, m.pages]) fn.mockReset();
+  m.pages.mockResolvedValue(new Map());
   m.person.mockImplementation(async (_auth: unknown, id: string) => {
     // `gone` was merged into p1, and the read follows a merge.
     const found = PEOPLE.get(id === "gone" ? "p1" : id);
@@ -81,6 +83,22 @@ describe("Directory, the duplicates page", () => {
     await open({ keep: "p1", q: "" });
     expect(m.search.mock.lastCall![1], "a search emptied by hand lists everybody").toMatchObject({ q: "" });
     expect(m.gate).toHaveBeenLastCalledWith({ tail: "/directory/players/duplicates", search: "?keep=p1&q=" });
+  });
+
+  it("an official with a page of their own is held as one: the title, the way back and their name lead to that page", async () => {
+    m.search.mockResolvedValue({ items: [person("p9", "Ana R.", { lane: "official" })], total: 1, page: 1, pages: 1 });
+    m.pages.mockResolvedValue(new Map([["p8", { id: "o-8", display_name: "Ana (referee)" }]]));
+    const html = await open({ keep: "p8" });
+    const theirs = '/o/riverside/directory/officials/o-8';
+    expect(heading(html)).toBe("Merge with another official");
+    expect(html).toMatch(new RegExp(`<a[^>]*href="${theirs}"[^>]*>(?:(?!</a>).)*Ana \\(referee\\)</a>`));
+    expect(html.match(/<a[^>]*data-testid="merge-kept"[^>]*>/)![0]).toContain(`href="${theirs}"`);
+    expect(html).not.toContain('href="/o/riverside/directory/players"');
+    expect(m.pages).toHaveBeenCalledWith({ orgId: "org-1" }, ["p8", "p9"]);
+    // One whose official was deleted has no such page.
+    m.pages.mockResolvedValue(new Map());
+    const left = await open({ keep: "p8" });
+    expect([heading(left), left.includes('href="/o/riverside/directory/players"'), left.includes('href="/o/riverside/directory/players/p8"')]).toEqual(["Merge with another player", true, true]);
   });
 
   it("&with opens the comparison; a merged record's address compares with nobody twice", async () => {

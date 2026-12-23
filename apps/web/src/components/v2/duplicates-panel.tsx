@@ -45,6 +45,8 @@ export interface DupPerson {
   external_ref: string | null;
   photo_path: string | null;
   user_id: string | null;
+  /** The official they are the record behind: their own page is that one's, not a player's. */
+  official_id?: string | null;
 }
 
 export type DupEvidenceKind = "name" | "dob" | "shared_entrant";
@@ -201,7 +203,7 @@ export function DuplicatesPanel({
   total: number;
   dismissed: ToldApart[];
   merges: MergeEntry[];
-  /** One player is picked and the other half is being looked for: the search stands in for the queue. */
+  /** One person is picked and the other half is being looked for: the search stands in for the queue. */
   picking: MergePick | null;
 }) {
   const msg = useMsg();
@@ -236,7 +238,9 @@ export function DuplicatesPanel({
   });
 
   const busy = answering || refreshing;
-  const href = (person: DupPerson) => routes.directoryPlayer(orgSlug, person.id);
+  /** The page about this person. */
+  const href = (person: DupPerson) =>
+    person.official_id ? routes.directoryOfficial(orgSlug, person.official_id) : routes.directoryPlayer(orgSlug, person.id);
 
   /** Tell a pair apart, or take that back. The pair moves between the two lists when the page answers. */
   async function answer(pair: { a: DupPerson; b: DupPerson }, how: "POST" | "DELETE") {
@@ -263,7 +267,8 @@ export function DuplicatesPanel({
     setAnswered(null);
     setOutcome({
       entry: { merge_id: result.merge_id, survivor_name: survivor.full_name, absorbed_name: absorbed.full_name },
-      kept: survivor,
+      // Whatever the other one officiates is now under the record that was kept.
+      kept: { ...survivor, official_id: survivor.official_id ?? absorbed.official_id },
       boards: result.revealed ?? [],
     });
     toQueue.current = true;
@@ -300,7 +305,7 @@ export function DuplicatesPanel({
   return (
     <div className="space-y-8">
       {picking ? (
-        <MergePicker orgSlug={orgSlug} pick={picking} />
+        <MergePicker orgSlug={orgSlug} pick={picking} keptHref={href(picking.kept)} />
       ) : (
         <section ref={queue} tabIndex={-1} aria-label={msg("persons.dupes.title")} className="space-y-3 outline-none">
           {total > 0 && (
@@ -534,7 +539,7 @@ export function DuplicatesPanel({
   );
 }
 
-/** The pair, bracketed: two records reading as one question. Each name leads to that player's page. */
+/** The pair, bracketed: two records reading as one question. Each name leads to that person's page. */
 function PairRecords({ pair, href }: { pair: { a: DupPerson; b: DupPerson }; href: (person: DupPerson) => string }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
@@ -871,7 +876,7 @@ export function MergeOutcomeCard({
   onClose,
 }: {
   kept: DupPerson;
-  /** The page of the player who was kept. */
+  /** The page of whoever was kept. */
   href: string;
   boards: RevealedBoard[];
   onUndo: () => void;

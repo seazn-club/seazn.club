@@ -152,7 +152,7 @@ describe.skipIf(!HAS_DB)("#404 duplicate candidates", () => {
     expect(flat).not.toContain(official);
   });
 
-  it("counts, marks and suggests only the people the Players list shows, so not two who have pages among the officials", async () => {
+  it("suggests, counts and marks two officials of one name like any other pair, though the Players list has neither", async () => {
     const { auth } = await seedOrg("pro");
     const listed = [await insertPerson(auth.orgId, "Nina Whistle"), await insertPerson(auth.orgId, "Nina Whistle")];
     const officials = [await insertPerson(auth.orgId, "Omar Said", { lane: "official" }), await insertPerson(auth.orgId, "Omar Said", { lane: "official" })];
@@ -163,9 +163,8 @@ describe.skipIf(!HAS_DB)("#404 duplicate candidates", () => {
       marked: (await inWaitingPairs(auth, [...listed, ...officials])).sort(),
       onTheList: (await listPersonsForConsole(auth, { q: "", clubId: null, addedRecently: false, page: 1, per: 25 })).items.map((p) => p.id).sort(),
     });
-    expect((await read()).count, "premise: left behind by deleted officials, both pairs wait").toBe(2);
     for (const id of officials) await sql`insert into officials (org_id, display_name, person_id) values (${auth.orgId}, 'Omar Said', ${id})`;
-    expect(await read()).toEqual({ suggested: [listed], count: 1, waiting: 1, marked: [...listed].sort(), onTheList: [...listed].sort() });
+    expect(await read()).toEqual({ suggested: [listed, officials], count: 2, waiting: 2, marked: [...listed, ...officials].sort(), onTheList: [...listed].sort() });
   });
 
   it("excludes a tombstoned person on either side of the pair", async () => {

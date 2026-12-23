@@ -110,21 +110,34 @@ export interface ConsolePersonsPage {
 }
 
 /**
- * A row of `persons` that is the record behind an official: it has a page of its own under Officials, with its login, its consent and its
- * details. The Players list and the duplicates it suggests both leave these out through this one rule, so they agree about who is a player.
+ * `o` is an official whose record is this row of `persons`: they have a page of their own under Officials, with their login, their consent
+ * and their details. The Players list leaves these people out, and the merge of two of them starts and ends there (`officialsBehind`).
  *
- * Everybody else stays: a coach or member of staff, whose consent no other screen changes; a player who also officiates, under their record
- * as a player; and the record an official left behind when they were deleted, which has no other screen either.
+ * Everybody else is on the Players list: a coach or member of staff, whose consent no other screen changes; a player who also officiates,
+ * under their record as a player; and the record an official left behind when they were deleted, which has no other screen either.
  */
-export const hasOfficialsPage = (tx: postgres.TransactionSql) => tx`
-  (persons.lane = 'official' and exists (select 1 from officials o where o.person_id = persons.id and o.org_id = persons.org_id))`;
+const isBehind = (tx: postgres.TransactionSql) => tx`persons.lane = 'official' and o.person_id = persons.id and o.org_id = persons.org_id`;
+
+/** The official each of these people is the record behind, by person id. Nobody else is in the answer. One who is among the officials twice
+ *  is there with the entry made first. */
+export async function officialsBehind(auth: AuthCtx, personIds: string[]): Promise<Map<string, { id: string; display_name: string }>> {
+  if (personIds.length === 0) return new Map();
+  return withTenant(auth.orgId, async (tx) => {
+    const rows = await tx<{ person: string; id: string; display_name: string }[]>`
+      select distinct on (persons.id) persons.id as person, o.id, o.display_name
+        from persons join officials o on ${isBehind(tx)}
+       where persons.org_id = ${auth.orgId} and persons.id = any(${personIds})
+       order by persons.id, o.created_at, o.id`;
+    return new Map(rows.map(({ person, ...official }) => [person, official]));
+  });
+}
 
 /**
  * The Directory's Players tab. Not `listPersons`: that is the public API's cursor read (oldest first, no search, no total) and feeds
  * the player pickers, so it stays as it is.
  *
- * Everyone unmerged is on it but the officials (`hasOfficialsPage`). Asked who a record can be merged with, it offers its whole lane: an
- * official is merged with another official from their page.
+ * Everyone unmerged is on it but the officials (`isBehind`). Asked who a record can be merged with, it offers its whole lane: an official
+ * is merged with another official from their page.
  */
 export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersonsQuery): Promise<ConsolePersonsPage> {
   const text = query.q.trim();
@@ -139,7 +152,7 @@ export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersons
           : tx``
       }
       ${query.addedRecently ? tx`and created_at >= now() - interval '30 days'` : tx``}
-      ${query.mergesWith ? tx`and id <> ${query.mergesWith.id} and lane = ${query.mergesWith.lane}` : tx`and not ${hasOfficialsPage(tx)}`}`;
+      ${query.mergesWith ? tx`and id <> ${query.mergesWith.id} and lane = ${query.mergesWith.lane}` : tx`and not exists (select 1 from officials o where ${isBehind(tx)})`}`;
     // Counted on its own, not `count(*) over ()`: a window count comes back on the rows, so a page past the end would have no total
     // to clamp by.
     const [counted] = await tx<{ total: number }[]>`select count(*)::int as total from persons where ${matching}`;

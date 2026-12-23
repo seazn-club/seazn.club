@@ -129,7 +129,7 @@ test("two players whose names differ are merged from one's own page, and every c
   // It starts from the first name, which nobody else has.
   const search = page.getByRole("searchbox", { name: uiEn["persons.search"] });
   await expect(search).toHaveValue("Wilhelmina");
-  await expect(page.getByText('No other player matches "Wilhelmina".', { exact: true })).toBeVisible();
+  await expect(page.getByText('Nobody else matches "Wilhelmina".', { exact: true })).toBeVisible();
 
   await waitForHydration(search);
   await search.fill("cholmondeley");

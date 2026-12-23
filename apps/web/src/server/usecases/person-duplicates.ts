@@ -15,7 +15,7 @@ import "server-only";
 import type postgres from "postgres";
 import { withTenant } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { hasOfficialsPage, type PersonRow } from "./persons";
+import type { PersonRow } from "./persons";
 
 /** Why a pair was suggested. `detail` is org DATA — a name, a date, an entrant
  *  name — never a sentence, so the panel can phrase it in the viewer's locale. */
@@ -53,7 +53,7 @@ interface CandidateRow {
 type Tx = postgres.TransactionSql;
 
 /**
- * Everyone of one organisation whom the Players list shows, with the key their name is compared by.
+ * Everyone of one organisation who can still be merged, with the key their name is compared by.
  *
  * It must fold exactly as `personKeyResolver` does (schedule-ai/ - trim().toLowerCase().replace(/\s+/g," ")), or the queue and the
  * scheduling identity guard disagree on what "same name" means. `[[:space:]]` rather than `\s` so no backslash has to survive a JS
@@ -65,7 +65,7 @@ const livePeople = (tx: Tx, orgId: string) => tx`
            user_id, created_at, lane,
            lower(btrim(regexp_replace(full_name, '[[:space:]]+', ' ', 'g'))) as name_key
       from persons
-     where merged_into is null and org_id = ${orgId} and not ${hasOfficialsPage(tx)}
+     where merged_into is null and org_id = ${orgId}
   )`;
 
 /**

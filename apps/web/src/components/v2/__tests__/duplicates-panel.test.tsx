@@ -335,6 +335,18 @@ describe("DuplicatesPanel — answering a pair", () => {
     expect(island.tree().some((el) => el.type === ReverseConfirmDialog || el.type === MergeOutcomeCard)).toBe(false);
   });
 
+  it("an official's name leads to their own page, and so does the record that is kept of two of them", () => {
+    const official = { ...ABSORBED, official_id: "o-2" };
+    const pair = { ...PAIR, b: official };
+    const html = renderToStaticMarkup(<DuplicatesPanel {...props(true, { candidates: [pair], total: 1 })} />);
+    for (const href of ["/o/riverside/directory/players/p1", "/o/riverside/directory/officials/o-2"]) expect(html).toContain(`href="${href}"`);
+    const island = renderIsland(DuplicatesPanel, props(true, { candidates: [pair], total: 1 }));
+    press(island, "data-review");
+    // The one without a page is kept, and takes over the other's.
+    (propsOf(comparison(island)!).onMerged as (r: unknown, kept: DupPerson, gone: DupPerson) => void)({ merge_id: "m-1", survivor: { id: "p1" }, revealed: [] }, SURVIVOR, official);
+    expect(propsOf(island.tree().find((el) => el.type === MergeOutcomeCard)!).href).toBe("/o/riverside/directory/officials/o-2");
+  });
+
   it("the queue has the focus once a merge or an undo is over, whichever window was the last", () => {
     const merged = () => {
       const island = renderIsland(DuplicatesPanel, props(true, { candidates: [PAIR], total: 1 }));
@@ -388,7 +400,7 @@ describe("DuplicatesPanel — one player picked, the other still to find", () =>
 
   it("says when nobody else matches, and when more do than are listed", () => {
     const text = (over: object) => renderToStaticMarkup(<DuplicatesPanel {...props(true, { picking: picking(over) })} />);
-    expect(text({ found: [], total: 0 })).toContain("No other player matches &quot;a. l&quot;.");
+    expect(text({ found: [], total: 0 })).toContain("Nobody else matches &quot;a. l&quot;.");
     expect(text({ total: 30 })).toContain("1 of 30 matches are listed.");
     expect(text({})).not.toContain("matches are listed");
   });

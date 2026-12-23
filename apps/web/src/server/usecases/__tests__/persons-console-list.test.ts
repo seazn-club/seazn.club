@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
 import { createClub } from "../clubs";
 import { createTeam, setTeamSquad } from "../teams";
-import { listPersons, listPersonsForConsole, type ConsolePersonsQuery } from "../persons";
+import { listPersons, listPersonsForConsole, officialsBehind, type ConsolePersonsQuery } from "../persons";
 import { seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -129,6 +129,20 @@ describe.skipIf(!HAS_DB)("listPersonsForConsole: one page of the Directory's Pla
     for (const id of ids.slice(0, 2)) await sql`insert into officials (org_id, display_name, person_id) values (${auth.orgId}, 'Ana', ${id})`;
     const res = await listPersonsForConsole(auth, { ...ALL, mergesWith: { id: ids[0]!, lane: "official" } });
     expect([res.total, names(res)]).toEqual([2, ["Ana R", "Ana Ruiz"]]);
+  });
+
+  it("the page of each official is found by their record, and nobody else has one", async () => {
+    const [{ auth }, { auth: other }] = [await seedOrg(), await seedOrg()];
+    const [ana, left] = [await addPerson(auth.orgId, "Ana", { lane: "official" }), await addPerson(auth.orgId, "Left", { lane: "official" })];
+    const player = await addPerson(auth.orgId, "Player");
+    const theirs = await addPerson(other.orgId, "Ana", { lane: "official" });
+    const add = async (org: string, person: string, name: string) =>
+      (await sql<{ id: string }[]>`insert into officials (org_id, display_name, person_id) values (${org}, ${name}, ${person}) returning id`)[0]!.id;
+    const page = await add(auth.orgId, ana, "Ana the referee");
+    // On the list twice under one record: the entry made first. A player who officiates stays a player.
+    for (const [org, person] of [[auth.orgId, ana], [auth.orgId, player], [other.orgId, theirs]] as const) await add(org, person, "Another");
+    expect([...(await officialsBehind(auth, [ana, left, player, theirs]))]).toEqual([[ana, { id: page, display_name: "Ana the referee" }]]);
+    expect((await officialsBehind(auth, [])).size).toBe(0);
   });
 
   it("filters by club through the club's teams, and by the last 30 days, together with a search", async () => {

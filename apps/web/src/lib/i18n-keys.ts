@@ -7943,6 +7943,7 @@ export type DictionaryKey =
   | "persons.page.entries"
   | "persons.page.lost"
   | "persons.page.merge"
+  | "persons.page.mergeOfficial"
   | "persons.page.mergePick"
   | "persons.page.next"
   | "persons.page.noEntries"
