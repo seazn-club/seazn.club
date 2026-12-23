@@ -17,12 +17,13 @@ export function playedLine(profile: PublicPlayerProfile, ui: Dict, locale: Local
 /** A sport's one number, and what it counts. */
 export function headlineWords(headline: SportHeadline, ui: Dict, locale: Locale): { value: string; caption: string } {
   const count = (n: number) => n.toLocaleString(locale);
+  /** Without the parts the sport has no figure for. */
   const score = (...parts: (number | null)[]) => parts.filter((n) => n !== null).map(count).join("–");
   switch (headline.kind) {
     case "results": {
       const { won, drawn, lost } = headline;
       const caption = lost === null ? "playerProfile.headline.wins" : drawn === null ? "playerProfile.headline.results" : "playerProfile.headline.resultsDrawn";
-      return { value: lost === null ? count(won) : score(won, drawn, lost), caption: t(ui, caption) };
+      return { value: score(won, drawn, lost), caption: t(ui, caption) };
     }
     case "games":
       return { value: score(headline.won, headline.lost), caption: t(ui, "playerProfile.headline.games") };

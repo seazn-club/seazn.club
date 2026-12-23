@@ -380,7 +380,7 @@ describe("the clubs", () => {
 it("a staff view: everything to read, nothing to change", () => {
   answer({ data: ON });
   let locked = 0;
-  for (const profile of [ON, { ...NEVER_ON, needs_dob: true } as const]) {
+  for (const profile of [ON, NEVER_ON, { ...NEVER_ON, needs_dob: true } as const]) {
     const panel = mountPanel({ profile, readOnly: true });
     expect(panel.words()).toContain(en["me.share.staff"]);
     for (const id of ["me-share-switch", "me-share-name", "me-share-dob", "me-share-turn-on", "me-share-club-org-a"]) {
@@ -391,7 +391,7 @@ it("a staff view: everything to read, nothing to change", () => {
     }
     panel.submit();
   }
-  expect(locked).toBe(8);
+  expect(locked).toBe(12);
   expect(sent).toEqual([]);
   const card = renderToStaticMarkup(<ConsentCard persons={[person({ id: "p1" })]} readOnly />);
   expect([...card.matchAll(/<input type="checkbox"[^>]*>/g)].map((m) => m[0].includes("disabled"))).toEqual([true, true]);
