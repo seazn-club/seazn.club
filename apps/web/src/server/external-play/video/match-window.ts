@@ -62,6 +62,32 @@ export function cameraMatchWindow(t: MatchTimes): MatchWindow {
   return { kind: "window", from: t.startedAt, to: new Date(to) };
 }
 
+/** A finished game of a match, from the history (`fixture_external_games`). */
+export type FinishedGame = { gameId: string; startedAt: Date | null; endedAt: Date };
+
+/** One game of a match to judge a camera over. */
+export type GameWindow = { startedAt: Date; window: Exclude<MatchWindow, { kind: "no_match" }> };
+
+/** The windows of a match's games, in the order they were played: a drawn knockout goes on with extra games, and between two games the players
+ *  only wait, so a camera that is off then is nobody's loss. `row` is the board's current game and its room (`gameId` null: none on file),
+ *  `finished` its games in the history. A game that is won, or that ends the extra games, stays on the row AND is in the history: it is taken
+ *  from there, once. A game with nothing to judge (`no_match`: no first move, or an override before it) is left out, so a board with one game
+ *  gives what `cameraMatchWindow` says of it. */
+export function gameWindowsOf(row: MatchTimes & { gameId: string | null }, finished: readonly FinishedGame[]): GameWindow[] {
+  const { meetingEndedAt, overrideAt } = row;
+  const games: MatchTimes[] = finished.map((g) => ({
+    startedAt: g.startedAt, finishedAt: g.endedAt, gameOverAt: null, lastMoveAt: null, moveCount: null, whiteMs: null, blackMs: null,
+    meetingEndedAt, overrideAt,
+  }));
+  if (!finished.some((g) => g.gameId === row.gameId)) games.push(row);
+  return games
+    .flatMap((t): GameWindow[] => {
+      const window = cameraMatchWindow(t);
+      return t.startedAt === null || window.kind === "no_match" ? [] : [{ startedAt: t.startedAt, window }];
+    })
+    .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+}
+
 /** OUR safeguard's stamps for one player, as covered spans: a stamp still
  *  open runs to the window's end — the re-join never landed, and that is
  *  ours too; one opened after the window covers nothing. `stamped` is their
