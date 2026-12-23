@@ -338,7 +338,8 @@ test.describe("Match Day online - the board panel", () => {
     const press = async (board: RoundBoard) => {
       await rowOf(page, board).click();
       await expect(panel(page)).toHaveAttribute("data-fixture-id", board.fixtureId);
-      await expect(page.getByTestId("md-board-position"), "the game on file is drawn").toBeVisible({ timeout: 30_000 });
+      // The board itself, not its frame: it is a client-only import, so the two clocks stand there without it for a moment.
+      await expect(page.getByTestId("md-board-position").locator("cg-board"), "the game on file is drawn").toBeVisible({ timeout: 30_000 });
     };
 
     await page.setViewportSize({ width: 1280, height: 800 });
