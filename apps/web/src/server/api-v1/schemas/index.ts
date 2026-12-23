@@ -130,7 +130,7 @@ export {
   FixtureCallPreview, MatchDayFixture, MatchDayCourt, MatchDayOnlineRound, MatchDayView, MatchDayBoard, BoardPosition, MatchDayCandidate, ArbiterJoinInput,
   ArbiterJoinOut, ArbiterRevokeInput, ArbiterLeaveOut, ExternalPlayResyncOut, VideoOverrideInput, VideoOverrideOut, ExternalPlayLobbyOut,
   ResolveExternalPlay, ResolveExternalPlayOut, CloseExternalPlayFlags, CloseExternalPlayFlagsOut, RoomAct,
-  RoomCameraFault, RoomCameraReport, RoomSeatClaim, RoomCameraAnswer, RoomActOut, FixtureStream,
+  RoomCameraFault, RoomCameraReport, RoomSeatClaim, RoomReady, RoomCameraAnswer, RoomActOut, FixtureStream,
   JointWinnersResult, JointWinnersUndoResult, NoShowRequest, NoShowResult,
 } from "./fixtures.ts";
 export {

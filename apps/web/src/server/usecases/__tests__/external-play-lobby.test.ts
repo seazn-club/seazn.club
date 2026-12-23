@@ -19,6 +19,7 @@ import { stampFixtureCheckIn } from "../me";
 import { ExternalPlayLobbyOut } from "@/server/api-v1/schemas";
 import { makeUser } from "./_seed";
 import { seedOnlineChessFixture, type SeedOnlineChessFixtureResult } from "./_external-play-seed";
+import { drawCurrentGame, seedKnockoutGame } from "./_extra-games-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 // The open is anchored to the real clock: two minutes ago, so the window
@@ -156,6 +157,12 @@ describe.skipIf(!HAS_DB)("readExternalPlayLobby — the state the door states", 
     const held = await seed();
     await gameOnFile(held, { status: "needs_organiser", needsReason: "fair_play" });
     expect((await readExternalPlayLobby(held.home.userId, held.fixtureId, deps())).state).toBe("held");
+  });
+
+  it("a drawn knockout game, the next one waiting for both players ⇒ playing: the match is on, long after its check-in closed", async () => {
+    const g = await seedKnockoutGame({ extraGames: "one" });
+    await drawCurrentGame(g);
+    expect((await readExternalPlayLobby(g.home.userId, g.fixtureId, deps())).state).toBe("playing");
   });
 
   it("NEVER writes: inside an open window it stamps no check-in, resets nothing, publishes nothing, creates nothing", async () => {

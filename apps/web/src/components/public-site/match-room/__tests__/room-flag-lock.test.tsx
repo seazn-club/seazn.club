@@ -48,6 +48,8 @@ const LIVE: RoomGame = {
 
 function snap(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: new Date(T0).toISOString(),
     phase: "open",

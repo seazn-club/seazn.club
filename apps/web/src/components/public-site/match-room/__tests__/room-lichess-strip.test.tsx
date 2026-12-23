@@ -34,6 +34,8 @@ const SELF = `${ROOM}?t=${encodeURIComponent(TOKEN)}`;
 
 function snap(): RoomSnapshot {
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: new Date(T0).toISOString(),
     phase: "open",

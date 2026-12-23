@@ -80,6 +80,17 @@ export type BridgeRow = {
   away_ready_at: Date | null;
 };
 
+/** The board waits for an extra game of its match: the last game was drawn, and both players must press ready (extra-games.ts). */
+export function waitsForExtraGame(b: BridgeRow): boolean {
+  return b.game_no > 1 && b.status === "pending" && b.challenge_id === null;
+}
+
+/** The Lichess account the row records for one side of the board. Null on a row that has no colours yet. */
+export function accountOnRow(b: BridgeRow, side: Side): string | null {
+  if (b.white_side === null) return null;
+  return b.white_side === side ? b.white_lichess_id : b.black_lichess_id;
+}
+
 export type OnlinePlayFixture = {
   fixtureId: string;
   orgId: string;

@@ -125,6 +125,11 @@ export function resultIdempotencyKey(fixtureId: string, snapshot: GameSnapshot):
   return `extplay:${fixtureId}:sha256:${digest}`;
 }
 
+/** Did a game's own result write this event? (`resultIdempotencyKey`, in either of its forms.) */
+export function isResultKey(fixtureId: string, key: string | null): boolean {
+  return key?.startsWith(`extplay:${fixtureId}:`) === true;
+}
+
 /** What the organiser reads in `last_error`. Built from the snapshot's
  *  status/winner/id only — never a token, never a body. */
 function describeSnapshot(s: GameSnapshot): string {
@@ -256,8 +261,8 @@ async function hold(
      *  predicate (`needs_reason is null`), so it holds under the row lock whatever the caller read earlier. */
     ifNotHeld?: boolean;
     /** The Lichess game the hold is about. A row that has gone on to the match's next game is not held for the last one:
-     *  `{ held: false }`. */
-    gameId?: string;
+     *  `{ held: false }`. Null: the hold is about a board that waits with no game on it. */
+    gameId?: string | null;
   } = {},
 ): Promise<Held> {
   const { seat = null, ifNotHeld = false, gameId } = opts;
@@ -357,6 +362,13 @@ export async function holdForOrganiser(a: {
   }
   const h = await hold(a.fixtureId, a.reason, a.detail ?? null, false, { seat: a.seat, ifNotHeld: a.ifNotHeld, gameId: a.gameId });
   return h.held ? heldAnswer(h.reason) : NONE;
+}
+
+/** A board that waits for an extra game cannot get it, so the organiser is asked (room-ready.ts): neither player was ready (`tiebreak_owed`),
+ *  or the draw that brought the game was taken back (`mismatch`). False when the board does not wait any more: its game is made, or the match
+ *  is decided. */
+export async function holdWaitingBoard(a: { fixtureId: string; reason: "tiebreak_owed" | "mismatch"; detail: string }): Promise<boolean> {
+  return (await hold(a.fixtureId, a.reason, a.detail, false, { gameId: null })).held;
 }
 
 /** Review M3: the sweep's no-show whose forfeit the engine refused the same

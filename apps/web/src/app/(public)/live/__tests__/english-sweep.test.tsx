@@ -1148,6 +1148,8 @@ async function renderMatchRooms(): Promise<Segment[]> {
   stub.getPublicOrg.mockResolvedValue({ org: org(), competitions: [] });
   const at = "2026-10-12T10:00:00.000Z";
   const base: RoomSnapshot = {
+    gameNo: 1,
+    extra: null,
     fixtureId: "9zqfixture",
     serverNow: at,
     phase: "open",

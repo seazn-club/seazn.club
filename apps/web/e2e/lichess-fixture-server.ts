@@ -367,6 +367,8 @@ export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_P
       finalColor: "white",
       perf: { icon: "\ue002", name: sp.charAt(0).toUpperCase() + sp.slice(1) },
       direction,
+      // Read, not measured (lila JsonView.scala, 2026-12-22): written only for a challenge that has rules.
+      ...(g.rules.length > 0 ? { rules: g.rules } : {}),
     };
   }
 

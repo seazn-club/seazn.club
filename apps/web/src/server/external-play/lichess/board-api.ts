@@ -48,6 +48,9 @@ export type OutgoingChallenge = {
   timeControl: { type: string; limit: number | null; increment: number | null } | null;
   /** The challenger's colour choice — `white` for every challenge we send. */
   color: string | null;
+  /** The rules it was made with (`noRematch`), when Lichess lists any. lila's JsonView writes the key only for a challenge that has rules; the
+   *  published API does not name it (read 2026-12-22, not measured), so ABSENT says nothing about whose challenge it is. */
+  rules?: string[];
 };
 /** The static facts of a game, from its public export (T9 N1). MEASURED
  *  (spike-battery2.log, 2026-10-09): `rated`, `variant` (a string),
@@ -95,6 +98,7 @@ function challengeMatchFields(c: Record<string, unknown>): Omit<OutgoingChalleng
       ? { type: tc.type, limit: numOrNull(tc.limit), increment: numOrNull(tc.increment) }
       : null,
     color: strOrNull(c.color),
+    ...(Array.isArray(c.rules) ? { rules: c.rules.filter(nonEmpty) } : {}),
   };
 }
 
@@ -368,6 +372,9 @@ export function createBoardApi(deps: BoardApiDeps = {}) {
     async createChallengeToUser(a: {
       whiteToken: string; blackUsername: string;
       limitSeconds: number; incrementSeconds: number;
+      /** Lichess offers no Rematch when the game is over. A rematch swaps the colours, exactly as our next extra game does, and Lichess's
+       *  account of a game says nothing that tells the two apart. */
+      noRematch?: boolean;
     }): Promise<{ ok: true; challengeId: string } | { ok: false; code: BoardErrorCode; raw: string }> {
       // Colour is READ from the pairing (global constraint): White's token
       // challenges Black's username, so `color=white` is a statement of who is
@@ -379,6 +386,7 @@ export function createBoardApi(deps: BoardApiDeps = {}) {
         color: "white",
         variant: "standard",
       });
+      if (a.noRematch) body.set("rules", "noRematch");
       const out = await call(`/api/challenge/${encodeURIComponent(a.blackUsername)}`, {
         method: "POST", token: a.whiteToken, body,
       });

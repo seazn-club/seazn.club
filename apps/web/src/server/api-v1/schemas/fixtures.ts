@@ -510,6 +510,18 @@ export const RoomSeatClaim = z
   .strict();
 export type RoomSeatClaim = z.infer<typeof RoomSeatClaim>;
 
+/** POST /fixtures/{id}/external-play/room/ready - a drawn knockout match goes on with extra game `game_no` (the main game is 1).
+ *  `ready`: the player presses "I'm ready"; the seat is taken as by a seat claim, `heldParticipantId` as there. `time_up`: the
+ *  player's countdown is over; the server's own clock decides whether it is. Strict. */
+export const RoomReady = z
+  .object({
+    game_no: z.number().int().min(2).max(99),
+    kind: z.enum(["ready", "time_up"]),
+    heldParticipantId: z.string().min(1).max(200).nullable().optional(),
+  })
+  .strict();
+export type RoomReady = z.infer<typeof RoomReady>;
+
 /** POST /fixtures/{id}/external-play/room/camera (D21-fix-3) - an OPTIONAL camera's token, asked for again by a player
  *  seated without one because the platform's call budget was spent (the seat answer said `cameraRetry`). No body. The
  *  answer: the caller's own participant token if there is one yet, and whether asking again can still bring one -

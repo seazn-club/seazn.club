@@ -92,7 +92,7 @@ const SITES: readonly { file: string; fn: Consumer; times: number; readers: read
   // late scan cannot move a counted check-in out of it (test 28, the build review's I-1).
   { file: "server/usecases/me.ts", fn: "windowFor", times: 1, readers: ["qr-checkin"] },
   // The ready row's `expires_at`: the deadline, or the cap when the game was created past the deadline (twice in one expression).
-  { file: "server/usecases/external-play/create-game.ts", fn: "windowFor", times: 2, readers: ["expires-at"] },
+  { file: "server/usecases/external-play/create-game.ts", fn: "windowFor", times: 1, readers: ["expires-at"] },
   // The one definition (sweep/pass.ts); its consumers below are the sweep's readers (mint-retry now asks `boardPhase`).
   { file: "server/usecases/external-play/sweep/pass.ts", fn: "windowFor", times: 1, readers: ["sweep-window"] },
   // The no-show asks the window three times (the cheap precheck on the candidate, the judgement itself, and the re-read of the

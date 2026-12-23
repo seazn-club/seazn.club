@@ -32,6 +32,8 @@ function game(moves: string[], over: Partial<RoomGame> = {}): RoomGame {
 }
 function snap(g: RoomGame | null, at = T0): RoomSnapshot {
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: new Date(at).toISOString(),
     phase: "open",

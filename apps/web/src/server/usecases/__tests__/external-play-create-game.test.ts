@@ -508,6 +508,30 @@ async function waitUntilQueued(fixtureId: string): Promise<void> {
 }
 
 describe.skipIf(!process.env.DATABASE_URL)("creation", () => {
+  it("the main game of a knockout is made with no rematch when its clock is also an extra game's, and only then (counted)", async () => {
+    // Extra games: "two" are 5+3 then 3+2, "one" is 3+2 (the spec's table).
+    const cases = [
+      { extraGames: "two", clock: { base: 300, increment: 3 }, noRematch: true },
+      { extraGames: "one", clock: { base: 180, increment: 2 }, noRematch: true },
+      { extraGames: "one", clock: { base: 300, increment: 3 }, noRematch: false },
+      { extraGames: "none", clock: { base: 180, increment: 2 }, noRematch: false },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      __resetCreationQueue();
+      board.createChallengeToUser.mockReset().mockResolvedValue({ ok: true, challengeId: freshGameId() });
+      const s = await seed({ clock: c.clock });
+      await sql`update stages set kind = 'knockout', config = config || ${sql.json({ extraGames: c.extraGames })} where id = ${s.stageId}`;
+      expect(await createGameIfReady(s.fixtureId, { now: NOW }), JSON.stringify(c)).toMatchObject({ created: true });
+      expect(board.createChallengeToUser.mock.calls[0]?.[0], JSON.stringify(c)).toEqual({
+        whiteToken: `lio_seed_${s.home.lichessId}`, blackUsername: s.away.lichessId,
+        limitSeconds: c.clock.base, incrementSeconds: c.clock.increment, ...(c.noRematch ? { noRematch: true } : {}),
+      });
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
   it("White's token challenges Black's username, and Black's token accepts", async () => {
     const s = await seed();
     expect(await createGameIfReady(s.fixtureId, { now: NOW })).toEqual({ created: true, gameId: GM });
@@ -2599,6 +2623,22 @@ describe.skipIf(!process.env.DATABASE_URL)("Minor b — a stray game is cancelle
     expect(await createGameIfReady(s.fixtureId, { now: NOW })).toEqual({ created: false, reason: "not_ready" });
     expect(board.cancelChallenge, "never close a recorded game").not.toHaveBeenCalled();
     expect((await bridge(s.fixtureId))?.challenge_id).toBe(stray);
+  });
+
+  it("nor is one that is already among a match's finished games", async () => {
+    const s = await seed();
+    const played = freshGameId();
+    board.createChallengeToUser.mockImplementation(async () => {
+      // The takeover claimant recorded this very game, it was drawn, and the match went on to its next one.
+      await sql`
+        insert into fixture_external_games (fixture_id, org_id, game_no, game_id, clock_limit_s, clock_increment_s, white_side, white_lichess_id, black_lichess_id, ended_by, ended_at)
+        values (${s.fixtureId}, ${s.orgId}, 1, ${played}, 300, 3, 'home', ${s.home.lichessId}, ${s.away.lichessId}, 'draw', now())`;
+      await sql`update fixture_external_play set mint_claimed_at = null where fixture_id = ${s.fixtureId}`;
+      return { ok: true, challengeId: played };
+    });
+    expect(await createGameIfReady(s.fixtureId, { now: NOW })).toEqual({ created: false, reason: "not_ready" });
+    expect(board.createChallengeToUser).toHaveBeenCalledTimes(1);
+    expect(board.cancelChallenge).not.toHaveBeenCalled();
   });
 });
 

@@ -267,7 +267,31 @@ export type RoomSnapshot = {
    *  limit until `retryAt`. null otherwise (and always null when
    *  `boardClosed`). */
   creation: null | { state: "creating" } | { state: "busy"; retryAt: string | null };
+  /** Which game of the match the board is on: 1 the main game, above it an extra one. */
+  gameNo: number;
   game: RoomGame | null;
+  /** A drawn knockout match that goes on: its extra games (spec 2026-12-22). null while the match is on its main game, and
+   *  for every match that has none. */
+  extra: null | {
+    /** The current game, as `gameNo` above. */
+    gameNo: number;
+    /** How many extra games the match can have: 1 or 2. */
+    of: number;
+    clock: { limitSeconds: number; incrementSeconds: number };
+    yourColour: Colour;
+    /** Both players must have pressed "I'm ready" by then, on the server's clock. */
+    readyBy: string;
+    youReady: boolean;
+    opponentReady: boolean;
+    /** `waiting` for a press; `creating`: both are ready, and the server is making the game; `playing`: it is on file;
+     *  `organiser`: the match waits for them; `decided`: the match is over. */
+    state: "waiting" | "creating" | "playing" | "organiser" | "decided";
+    /** Set when `decided`: its last game, a player who was not ready in time, or the organiser. */
+    decidedBy: "game" | "ready" | "organiser" | null;
+    /** The finished games in the order they were played, from the viewer's side. `clock` is "5+3". `stopped`: the organiser
+     *  ended it before it had a result. */
+    games: { no: number; clock: string; outcome: "won" | "lost" | "draw" | "stopped" }[];
+  };
   /** Held for the organiser (needs_organiser) with no result written. */
   held: boolean;
   result: RoomResult | null;
@@ -339,8 +363,24 @@ const ENGINE_METHODS: ReadonlySet<string> = new Set(BoardgameMethod.options);
  *  draw ½, in half-points) — the division's tournament points never change
  *  how a chess result is written. */
 const GAME_SCORE_CFG = boardgame.configSchema.parse({});
+/** A knockout's: a drawn game opens the tie-break that decides the match. */
+const TIEBREAK_CFG = boardgame.configSchema.parse({ tiebreak: true });
 
 type Seats = { myEntrantId: string; opponentEntrantId: string; myColour: Colour };
+
+/** The room's two players, White first, and what happened after the Start. */
+function foldGame(a: Seats, cfg: typeof GAME_SCORE_CFG, happened: readonly { type: string; payload: unknown }[]) {
+  const white = a.myColour === "white" ? a.myEntrantId : a.opponentEntrantId;
+  const black = a.myColour === "white" ? a.opponentEntrantId : a.myEntrantId;
+  return foldMatchWithStoppage(
+    boardgame,
+    cfg,
+    { home: { entrantId: white, slots: [] }, away: { entrantId: black, slots: [] } },
+    [{ type: "core.start", payload: {} }, ...happened].map((e, seq) => ({
+      ...e, id: `room-${seq}`, fixtureId: "room", seq, recordedAt: "1970-01-01T00:00:00.000Z", recordedBy: null,
+    })),
+  );
+}
 
 /** The card's facts from a short ledger, as the ENGINE folds it (review I7): its outcome kind from the viewer's side
  *  and its points for each side, White first. Only the kinds the card can word are worded — a win or (W2b) a forfeit's
@@ -353,18 +393,9 @@ function foldedResult(
 ): RoomResult | null {
   const white = a.myColour === "white" ? a.myEntrantId : a.opponentEntrantId;
   const black = a.myColour === "white" ? a.opponentEntrantId : a.myEntrantId;
-  const at = "1970-01-01T00:00:00.000Z";
   // W2b PF-1: the fold's outcome and headline through the kernel's own readers (outcomeOf/summaryOf), never the
   // module's bare outcome/summary of its state — the one rule every fold reader keeps (outcome-readers.test.ts).
-  const folded = foldMatchWithStoppage(
-    boardgame,
-    GAME_SCORE_CFG,
-    { home: { entrantId: white, slots: [] }, away: { entrantId: black, slots: [] } },
-    [
-      { id: "start", fixtureId: "room", seq: 0, type: "core.start", payload: {}, recordedAt: at, recordedBy: null },
-      { id: "decisive", fixtureId: "room", seq: 1, type: decisive.type, payload: decisive.payload, recordedAt: at, recordedBy: null },
-    ],
-  );
+  const folded = foldGame(a, GAME_SCORE_CFG, [decisive]);
   const o = outcomeOf(boardgame, folded);
   if (o === null) return null;
   const summary = summaryOf(boardgame, folded);
@@ -414,10 +445,20 @@ export function forfeitResultFor(a: Seats & { by: string; reason: string }): Roo
   return foldedResult(a, { type: "core.forfeit", payload: { by: a.by, reason: a.reason } }, (m) => m);
 }
 
+/** The card's facts from the tie-break of a drawn knockout game: the entrant it names won the match. The engine says who that is - an
+ *  armageddon game is stored as its colours and its result, and a draw there wins for Black. */
+function tiebreakResultFor(payload: { winner?: string; black?: string }, a: Seats): RoomResult | null {
+  const named = payload.winner ?? payload.black;
+  if (named === undefined || !holdsASeat(named, a)) return null;
+  const o = outcomeOf(boardgame, foldGame(a, TIEBREAK_CFG, [{ type: "boardgame.result", payload: { winner: null } }, { type: "boardgame.tiebreak", payload }]));
+  return o?.kind === "win" ? resultFor({ ...a, winnerEntrantId: o.winner, method: null }) : null;
+}
+
 /** A ledger event that decides a board, as its readers select it (room.ts, arbiter.ts): the latest unvoided
- *  `boardgame.result` or `core.forfeit`. */
+ *  `boardgame.result`, `boardgame.tiebreak` or `core.forfeit`. */
 export type DecisiveEvent =
   | { type: "boardgame.result"; payload: { winner?: string | null; method?: string } }
+  | { type: "boardgame.tiebreak"; payload: { winner?: string; black?: string } }
   | { type: "core.forfeit"; payload: { by?: string; reason?: string } };
 
 /** The card's facts from whichever event decided the board. A stored forfeit always names `by` and `reason`
@@ -427,6 +468,7 @@ export function decisiveResultFor(e: DecisiveEvent, seats: Seats): RoomResult | 
     if (e.payload.by === undefined || e.payload.reason === undefined) return null;
     return forfeitResultFor({ ...seats, by: e.payload.by, reason: e.payload.reason });
   }
+  if (e.type === "boardgame.tiebreak") return tiebreakResultFor(e.payload, seats);
   return resultFor({ ...seats, winnerEntrantId: e.payload.winner ?? null, method: e.payload.method ?? null });
 }
 

@@ -56,6 +56,8 @@ function game(ply: number, over = false, gameId = "g1"): RoomGame {
 
 function snap(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: iso(T0),
     phase: "open",

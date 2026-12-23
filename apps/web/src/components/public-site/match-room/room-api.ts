@@ -1,4 +1,4 @@
-// The match room's five calls to OUR server (design §3.4: the browser never
+// The match room's calls to OUR server (design §3.4: the browser never
 // talks to Lichess). Client-safe: no server module is imported — the wire
 // types below mirror `RoomAct` / `RoomActOut` (api-v1/schemas/fixtures.ts), the
 // room usecase's `SeatWire` and T9's `CreateOutcome`, and room-api.test.ts
@@ -26,6 +26,10 @@ export type ParticipantWire = { participantId: string; authToken: string };
 export type CameraFaultBody = { state: "start" | "end"; participantId: string };
 /** D16 (§5.6.3): the room/camera-report body. */
 export type CameraReportBody = { state: "live" | "off"; heartbeat: boolean };
+
+/** The route's `RoomReady`: "I'm ready" for the match's next extra game, or the time to press is over. `heldParticipantId`
+ *  as a seat claim's (`claimSeat`). */
+export type RoomReadyBody = { game_no: number; kind: "ready" | "time_up"; heldParticipantId?: string | null | undefined };
 
 export type SeatAnswer =
   /** `cameraRetry` (D21-fix-3, owner decision): present, and true, ONLY when a player was seated with no token
@@ -71,7 +75,7 @@ export type ApiResult<T> =
 
 export type Fetcher = typeof fetch;
 
-export function roomApiPath(fixtureId: string, tail: "" | "/act" | "/clock-zero" | "/camera-fault" | "/camera-report" | "/camera", token: string | null): string {
+export function roomApiPath(fixtureId: string, tail: "" | "/act" | "/clock-zero" | "/camera-fault" | "/camera-report" | "/camera" | "/ready", token: string | null): string {
   const q = token ? `?t=${encodeURIComponent(token)}` : "";
   return `/api/v1/fixtures/${encodeURIComponent(fixtureId)}/external-play/room${tail}${q}`;
 }
@@ -120,6 +124,15 @@ export function sendAct(fixtureId: string, token: string | null, action: RoomAct
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(action),
+  });
+}
+
+/** The player's "I'm ready" for extra game `game_no`, or the end of the time to press it. Both answer as a seat claim does. */
+export function sendReady(fixtureId: string, token: string | null, body: RoomReadyBody, f: Fetcher = fetch) {
+  return call<RoomClaimAnswer>(f, roomApiPath(fixtureId, "/ready", token), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 

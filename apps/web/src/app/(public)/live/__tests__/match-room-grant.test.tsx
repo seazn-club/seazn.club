@@ -24,6 +24,8 @@ const PARAMS = { orgSlug: "org", competitionSlug: "comp", divisionSlug: "div", f
 
 /** A check-in snapshot: the window open, no game. */
 const SNAP: RoomSnapshot = {
+  gameNo: 1,
+  extra: null,
   fixtureId: "f1",
   serverNow: "2026-10-14T10:00:00.000Z",
   phase: "open",

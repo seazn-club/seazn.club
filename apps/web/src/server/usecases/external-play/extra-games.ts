@@ -11,7 +11,7 @@ import "server-only";
 // called inside this one). A server that stops between the two leaves a drawn board on its finished game, and the next read of that game
 // calls `advanceAfterDraw` again (result.ts `afterDraw`, which a replayed result runs too, or `afterOrganisersDraw`).
 import { sql, type Tx } from "@/lib/db";
-import { EXTRA_GAME_READY_MS, extraGameClock, extraGameClocks, extraGamesOf } from "@/lib/extra-games";
+import { EXTRA_GAME_CREATE_GIVE_UP_MS, EXTRA_GAME_READY_MS, extraGameClock, extraGameClocks, extraGamesOf } from "@/lib/extra-games";
 import type { LichessClock } from "@/server/external-play/types";
 import { log } from "@/server/logger";
 import { currentClock, onlinePlayClock, type Side } from "./guard";
@@ -34,6 +34,24 @@ export type EndedGame = {
  *  - `not_set`: nothing was done, because this match has no extra games, or is already settled. The caller does what it did before them;
  *  - `gone`: nothing was done, because the row is not on this game any more. Somebody else moved the match on: leave the board alone. */
 export type Advance = { to: "extra_game"; gameNo: number; readyBy: Date } | { to: "organiser" } | { to: "not_set" } | { to: "gone" };
+
+/** The key of the walkover a player takes who was not ready for game `gameNo` in time (room-ready.ts): one per game of a match, whoever asks. */
+const READY_KEY_PREFIX = "extplay:ready:";
+export const readyForfeitKey = (fixtureId: string, gameNo: number): string => `${READY_KEY_PREFIX}${fixtureId}:${gameNo}`;
+export const isReadyForfeitKey = (key: string | null): boolean => key?.startsWith(READY_KEY_PREFIX) === true;
+
+/** Until when the server makes extra game `gameNo`, on the database's clock: both players are ready for it, the board still waits, and the time
+ *  to make it is not used up. Null when there is no game to make. It stands in for the check-ins and their window, which are the MATCH's and
+ *  were over before this game was thought of. */
+export async function extraGameDueUntil(fixtureId: string, gameNo: number): Promise<Date | null> {
+  const [row] = await sql<{ until: Date }[]>`
+    select until from (
+      select ready_by + ${EXTRA_GAME_CREATE_GIVE_UP_MS}::int * interval '1 millisecond' as until from fixture_external_play
+       where fixture_id = ${fixtureId} and game_no = ${gameNo} and game_no > 1 and status = 'pending' and challenge_id is null
+         and home_ready_at is not null and away_ready_at is not null) due
+     where clock_timestamp() < until`;
+  return row?.until ?? null;
+}
 
 /** Is `gameId` one of this match's finished games? */
 export async function gameIsKept(fixtureId: string, gameId: string, db: Tx | typeof sql = sql): Promise<boolean> {

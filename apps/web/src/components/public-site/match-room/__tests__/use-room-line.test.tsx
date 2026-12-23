@@ -18,6 +18,8 @@ import { useSeatWait } from "../seat-wait";
 const T0 = Date.parse("2026-10-15T10:00:00.000Z");
 function snap(): RoomSnapshot {
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: new Date(T0).toISOString(),
     phase: "open",
