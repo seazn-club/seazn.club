@@ -6,7 +6,10 @@ import { ImageResponse } from "next/og";
 import { initials } from "@/components/ui/entity-logo";
 import { LEADING_SPORTS, playedLine } from "@/components/player-profile/profile-words";
 import { LOGO_DATA_URI } from "@/lib/app-fallback-assets";
+import { clientIp, limiterSubject } from "@/lib/client-ip";
+import { HttpError } from "@/lib/errors";
 import { DEFAULT_LOCALE, getDictionary, hasLocale, plural, t } from "@/lib/i18n";
+import { PROFILE_PICTURE_LIMIT, rateLimit } from "@/lib/rate-limit";
 import { OG_SIZE } from "@/server/og/card";
 import { POSTER_FONT_BODY, POSTER_FONT_HEADING, posterImageInit } from "@/server/og/match-poster";
 import { readPublicPlayerProfile } from "@/server/usecases/player-profile";
@@ -28,6 +31,13 @@ function nameSize(name: string): number {
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }): Promise<Response> {
+  try {
+    // Before the address is looked at, so a refusal says nothing about it.
+    await rateLimit(`profile-picture:${limiterSubject(clientIp(req.headers))}`, PROFILE_PICTURE_LIMIT);
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 429) return new Response(null, { status: 429, headers: { ...err.headers, ...NOT_KEPT } });
+    throw err;
+  }
   const asked = new URL(req.url).searchParams.get("lang") ?? "";
   const locale = hasLocale(asked) ? asked : DEFAULT_LOCALE;
   const profile = await readPublicPlayerProfile((await params).slug, locale);
