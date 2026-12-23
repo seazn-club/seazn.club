@@ -326,7 +326,8 @@ export async function patchPerson(auth: AuthCtx, id: string, patch: PatchPerson)
     // under the name they have BEFORE this write; they follow it below.
     const pending = patch.full_name === undefined ? [] : await entrantNamesFollowing(tx, id);
     const cols = Object.keys(patch);
-    const values = { ...patch, ...(patch.consent ? { consent: tx.json(patch.consent as never) } : {}) };
+    // Merged in the database, like the player's own switch (`setMyConsent`): a consent the patch does not name keeps what is stored.
+    const values = { ...patch, ...(patch.consent ? { consent: tx`coalesce(consent, '{}'::jsonb) || ${tx.json(patch.consent as never)}` } : {}) };
     const [row] = await tx<PersonRow[]>`
       update persons set ${tx(values as never, ...(cols as never[]))}
       where id = ${id} and merged_into is null returning ${tx(COLS)}`;

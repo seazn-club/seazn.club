@@ -18,6 +18,7 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
       "New, for a signed-in user and not for an API key: GET /orgs/{id}/directory/summary (how many players, clubs, teams, officials and venues there are, and what waits for an editor), GET /orgs/{id}/persons/search (up to 20 people whose name or `external_ref` matches `q`), POST /orgs/{id}/officials/invites (up to 50 `official_ids`, answered with `sent`, `skipped` and `failed`), and POST and DELETE /orgs/{id}/persons/distinct-pairs (`person_a` and `person_b` are not the same person, or take that back). GET /persons/duplicates leaves such a pair out.",
       "Changed: POST /persons/merges/{id}/reverse works on a merge of any organisation you can edit, whichever one is open in your browser.",
       "Changed: PATCH /officials/{id} with a new `display_name` also changes the name on the matches they are already assigned to.",
+      "Changed: PATCH /persons/{id} with a `consent` that names one of `public_name` and `public_photo` leaves the other as it is stored. It used to be cleared.",
       "These land in v1 in place: no client outside the web app uses the API yet.",
     ],
   },

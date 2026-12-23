@@ -54,13 +54,13 @@ describe("EditPlayerDialog", () => {
     expect([m.refresh.mock.calls.length, f.onClose.mock.calls.length]).toEqual([1, 1]);
   });
 
-  it("sends a name without the spaces round it, and both consent switches when one moved", async () => {
+  it("sends a name without the spaces round it, and only the consent switch that moved", async () => {
     const f = open();
     await f.save({ full_name: "  Aisha Bello ", consent: { public_name: true, public_photo: true } });
-    expect(m.api.mock.calls[0]![1]).toEqual({
-      method: "PATCH",
-      json: { full_name: "Aisha Bello", consent: { public_name: true, public_photo: true } },
-    });
+    expect(m.api.mock.lastCall![1]).toEqual({ method: "PATCH", json: { full_name: "Aisha Bello", consent: { public_photo: true } } });
+    // Saved, and the dialog kept: what it compares with has both switches still.
+    await f.save({ full_name: "Aisha Bello", consent: { public_name: false, public_photo: true } });
+    expect(m.api.mock.lastCall![1]).toEqual({ method: "PATCH", json: { consent: { public_name: false } } });
   });
 
   it("nothing changed writes nothing and closes; a photo alone goes to the photo route", async () => {
@@ -155,6 +155,24 @@ describe("EditPlayerDialog", () => {
 });
 
 // No screen shows it, so nobody could see it go.
+describe.skipIf(!process.env.DATABASE_URL)("the two consents of a player", () => {
+  it("a switch moved here leaves the other as it is stored now, not as it was when the dialog opened", async () => {
+    const { auth } = await seedOrg();
+    const { id } = await createPerson(auth, CreatePerson.parse({ ...STORED, consent: { public_name: true, public_photo: true } }));
+    m.api.mockImplementation((_url: string, init: { json: object }) => patchPerson(auth, id, PatchPerson.parse(init.json)));
+    const consentNow = async () => (await sql`select consent from persons where id = ${id}`)[0]!.consent;
+    const dialog = open({ person: { ...PERSON, id, consent: { public_name: true, public_photo: true } } });
+    // Meanwhile the player takes the photo back on their own page.
+    await sql`update persons set consent = consent || '{"public_photo": false}' where id = ${id}`;
+    await dialog.save({ consent: { public_name: false, public_photo: true } });
+    expect(await consentNow()).toEqual({ public_name: false, public_photo: false });
+    await patchPerson(auth, id, PatchPerson.parse({ consent: { public_photo: true } }));
+    expect(await consentNow()).toEqual({ public_name: false, public_photo: true });
+    await patchPerson(auth, id, PatchPerson.parse({ consent: {} }));
+    expect(await consentNow(), "nothing named, nothing changed").toEqual({ public_name: false, public_photo: true });
+  });
+});
+
 describe.skipIf(!process.env.DATABASE_URL)("the number an import or the API stored for a player", () => {
   it("is still there after their details are saved, from the form to the database", async () => {
     const { auth } = await seedOrg();

@@ -9,15 +9,19 @@ import { useMsg } from "@/components/i18n/dict-provider";
 import { Modal } from "@/components/modal";
 import { PersonForm, uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 
-/** The fields that differ from what is stored: a PATCH that repeated the rest would undo a change made elsewhere meanwhile. */
-function changesOf(stored: PersonDraft, draft: PersonDraft): Partial<PersonDraft> {
+type Changes = Partial<Omit<PersonDraft, "consent">> & { consent?: Partial<PersonDraft["consent"]> };
+
+/** The fields that differ from what is stored, each consent by itself: a PATCH that repeated the rest would undo a change made elsewhere
+ *  meanwhile. */
+function changesOf(stored: PersonDraft, draft: PersonDraft): Changes {
   const next: PersonDraft = { ...draft, full_name: draft.full_name.trim() };
-  const changed: Partial<PersonDraft> = {};
+  const changed: Changes = {};
   if (next.full_name !== stored.full_name) changed.full_name = next.full_name;
   if (next.dob !== stored.dob) changed.dob = next.dob;
   if (next.gender !== stored.gender) changed.gender = next.gender;
-  const was = stored.consent;
-  if (next.consent.public_name !== was.public_name || next.consent.public_photo !== was.public_photo) changed.consent = next.consent;
+  for (const consent of ["public_name", "public_photo"] as const) {
+    if (next.consent[consent] !== stored.consent[consent]) changed.consent = { ...changed.consent, [consent]: next.consent[consent] };
+  }
   return changed;
 }
 
@@ -55,7 +59,7 @@ export function EditPlayerDialog({
       if (patch) {
         await apiV1(`/api/v1/persons/${person.id}`, { method: "PATCH", json: changes });
         saved = true;
-        stored.current = { ...stored.current, ...changes };
+        stored.current = { ...stored.current, ...changes, consent: { ...stored.current.consent, ...changes.consent } };
       }
       // The name there and the photo do not wait for each other: whichever is refused is said, and the other is saved.
       const refused: string[] = [];
