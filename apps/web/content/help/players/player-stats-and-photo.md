@@ -29,7 +29,7 @@ On the **Settings** tab of your player home, **What's public about you** has a c
 - **Show my name publicly**
 - **Show my photo publicly**, which appears once you are on a team
 
-![The What's public about you card on a player home, for one club: the player's initials with an Add photo button, Show my name publicly ticked, and Show my photo publicly not ticked.](/help/players/privacy-card.webp "What's public about you, on the Settings tab.")
+![The card for one club under What's public about you: the club's name, the player's name and initials with an Add photo button, Show my name publicly ticked, and Show my photo publicly not ticked.](/help/players/privacy-card.webp "What's public about you, on the Settings tab.")
 
 A change can take a few minutes to reach a club's public pages. If a club added you from a spreadsheet, **Show my name publicly** starts off, until the club or you turn it on. The club can change both settings too, so look here if something is not as you left it.
 

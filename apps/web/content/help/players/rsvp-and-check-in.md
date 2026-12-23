@@ -7,7 +7,7 @@ related: players/claim-your-profile, players/player-stats-and-photo, players/sha
 
 Once a player has [claimed a profile](/help/players/claim-your-profile), their player home lists their matches. The player answers whether they can play. The organiser sees the answer next to each name on the lineup. At the venue, a player scans a QR code to show they have arrived. This page covers both sides.
 
-![A player home at phone width: the Next match card with the two teams, the date and time, a Match page link, and the In, Maybe and Out buttons with a note box.](/help/players/player-home.webp "Next match on a player home. A note box opens once an answer is picked.")
+![A player home at phone width: the Next match card with the date and time, the two teams, a Match page link, and the In, Maybe and Out buttons with a note box.](/help/players/player-home.webp "Next match on a player home. A note box opens once an answer is picked.")
 
 ## Your player home
 
