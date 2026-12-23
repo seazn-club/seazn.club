@@ -182,7 +182,7 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
     })).toEqual({ accepted: true, row: { status: "accepted", needs_reason: null } });
   });
 
-  it("fixture_external_play has exactly the design §3 + D12 columns (V451, V453, V454, V465, V601, V602)", async () => {
+  it("fixture_external_play has exactly the design §3 + D12 columns (V451, V453, V454, V465, V601, V605)", async () => {
     // D12 adds round_open_id ONLY: the invite stamps are the pre-existing
     // per-seat white_emailed_at / black_emailed_at — no second invite column.
     // V453 drops url_white / url_black: under D3 there is no per-colour
@@ -196,7 +196,7 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
     // is submitting (I4). V465 adds the arbiter's check-in extension (spec §3.2.2): the milliseconds
     // added to the board's deadline and the number of presses that made them. V601 adds when the board's no-show got into the
     // stage's stored table (sweep/stage-settle.ts).
-    // V602 adds the extra games of a knockout: which game the row holds, the time limit to press ready, and for each side
+    // V605 adds the extra games of a knockout: which game the row holds, the time limit to press ready, and for each side
     // when its press arrived and when it counted.
     expect(await columns("fixture_external_play")).toEqual([
       "away_pressed_at", "away_ready_at", "black_draw_offer_ply", "black_emailed_at", "black_lichess_id", "black_ms",
@@ -771,20 +771,20 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
   });
 
   // ---------------------------------------------------------------------------
-  // V602: the extra games of an online knockout. The bridge row holds the CURRENT game; a finished one is a row of
+  // V605: the extra games of an online knockout. The bridge row holds the CURRENT game; a finished one is a row of
   // fixture_external_games.
   const EXTRA_GAME = ["game_no", "ready_by", "home_pressed_at", "away_pressed_at", "home_ready_at", "away_ready_at"] as const;
   const NO_PRESS = { home_pressed_at: null, away_pressed_at: null, home_ready_at: null, away_ready_at: null };
   const EXTRA_GAME_CHECK = "fixture_external_play_extra_game";
   const GAME_NO_CHECK = "fixture_external_play_game_no_check";
 
-  it("V602: a new row is on game 1, with no time limit and nobody's press", async () => {
+  it("V605: a new row is on game 1, with no time limit and nobody's press", async () => {
     expect(await tryBridge({}, EXTRA_GAME)).toEqual({
       accepted: true, row: { game_no: 1, ready_by: null, ...NO_PRESS },
     });
   });
 
-  it("V602: a game above 1 carries its time limit, and game 1 carries neither a limit nor a press", async () => {
+  it("V605: a game above 1 carries its time limit, and game 1 carries neither a limit nor a press", async () => {
     const waiting = { status: "pending", challenge_id: null, game_no: 2, ready_by: AT };
     expect(await tryBridge(waiting, EXTRA_GAME), "nobody pressed yet").toEqual({
       accepted: true, row: { game_no: 2, ready_by: AT, ...NO_PRESS },
@@ -815,7 +815,7 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
     ended_by: "draw", winner_side: null, started_at: AT, ended_at: AT, ...over,
   });
 
-  it("V602: a game is on file once: a second history row for the same game id is refused, one for the next game is not", async () => {
+  it("V605: a game is on file once: a second history row for the same game id is refused, one for the next game is not", async () => {
     const rollback = new Error("rollback");
     let games: { game_no: number; winner_side: string | null }[] = [];
     let refusal: { code?: string; constraint_name?: string } | null = null;
@@ -841,7 +841,7 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
     expect(refusal).toMatchObject({ code: "23505", constraint_name: "fixture_external_games_game_id_key" });
   });
 
-  it("V602: a club reads and writes its own history; another club sees none of it", async () => {
+  it("V605: a club reads and writes its own history; another club sees none of it", async () => {
     const [rls] = await sql<{ enabled: boolean; forced: boolean }[]>`
       select relrowsecurity as enabled, relforcerowsecurity as forced from pg_class where oid = 'fixture_external_games'::regclass`;
     expect(rls).toEqual({ enabled: true, forced: true });

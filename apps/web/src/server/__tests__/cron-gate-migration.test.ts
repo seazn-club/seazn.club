@@ -5,7 +5,7 @@
  *
  * The function was defined by V570 and tightened by V571 (a placeholder fixture, TBD vs TBD, no longer holds the external-play gate
  * open, and the pre-mint arm is the pre-mint pass's own candidate rule); V601 added the fifth key, the no-show close's. Every case judges the LATEST definition (`MIGRATION_FILE`, found
- * by name and ordered by version); V603 keeps the close away from a board that waits for an extra game and opens the same key for that game's
+ * by name and ordered by version); V606 keeps the close away from a board that waits for an extra game and opens the same key for that game's
  * own time limit. V570's text is kept as a witness (`V570_FILE`) that the placeholder defect was real and is not live.
  *
  * Two layers, one file:
@@ -396,7 +396,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(numbers.sort((a, b) => a - b)).toEqual([EXTRA_GAME_CREATE_GIVE_UP_MS, NO_SHOW_CLOSE_WITHIN_MS].sort((a, b) => a - b));
   });
 
-  it("V603 changes ONLY that: without its variable, its statement, its half of the key and the main-game conjunct the function is the one before it, byte for byte (comments aside)", () => {
+  it("V606 changes ONLY that: without its variable, its statement, its half of the key and the main-game conjunct the function is the one before it, byte for byte (comments aside)", () => {
     const code = (file: string): string =>
       readFileSync(file, "utf8").replace(/^\s*--.*$/gm, "").replace(/comment on function[\s\S]*?;\s*$/m, "").replace(/\s+/g, " ").trim();
     const i = GATE_MIGRATIONS.findIndex((m) => m.file.endsWith("__stream_cron_gate_extra_games.sql"));
@@ -408,7 +408,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
       [/ extra_games boolean;/, ""], [/ extra_games := exists \(.*?\);/, ""], [/ or extra_games,/, ","],
       [/ep\.challenge_id is null and ep\.game_no = 1\)/, "ep.challenge_id is null)"],
     ] as const) {
-      expect([...rest.matchAll(new RegExp(own.source, "g"))].length, `${own} is in V603, once`).toBe(1);
+      expect([...rest.matchAll(new RegExp(own.source, "g"))].length, `${own} is in V606, once`).toBe(1);
       rest = rest.replace(own, was);
     }
     expect(rest).toBe(before.slice(before.indexOf("create or replace function")));
@@ -1013,7 +1013,7 @@ const CLOSE: Case[] = [
   closeCase("owed for longer: the sweep's alone", { ...CLOSED, ledgerAgo: NO_SHOW_CLOSE_WITHIN_MS + 1 }, []),
 ];
 
-// ─── V603: the time limit of an extra game ──────────────────────────────────────────────────────────────────────────────────
+// ─── V606: the time limit of an extra game ──────────────────────────────────────────────────────────────────────────────────
 //
 // The board of CLOSE's first case (its check-in ended a minute ago, so the main-game arm would want it), on extra game 2.
 const WAITING = { status: "pending" };
@@ -1092,7 +1092,7 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
     expect(r.checked).toBe(CLOSE.length);
   });
 
-  it("V603, an extra game: a waiting board opens the close from its own time limit, and never because its check-in is over", async () => {
+  it("V606, an extra game: a waiting board opens the close from its own time limit, and never because its check-in is over", async () => {
     const r = await runCases(EXTRA);
     expect(r.checked).toBe(EXTRA.length);
     expect(EXTRA.filter((c) => c.open.includes(CL)).length, "cases that open the close").toBe(5);

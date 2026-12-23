@@ -93,7 +93,7 @@ export const NO_SHOW_CLOSE_AFTER_MS = 15_000;
  *  owner, a forfeit refused every time) would otherwise wake the app twice a minute for ever. Past `LINE_DEADLINE_GRACE_MS`, so a board
  *  the check-in line held to its cap is still closed quickly, and past the three sweeps a refused forfeit takes to reach the organiser.
  *
- *  THE WORK GATE COPIES THESE NUMBERS. `cron_gate()` (db/migration/deltas/V603__stream_cron_gate_extra_games.sql, or a later one of the
+ *  THE WORK GATE COPIES THESE NUMBERS. `cron_gate()` (db/migration/deltas/V606__stream_cron_gate_extra_games.sql, or a later one of the
  *  family) spells this bound, NO_SHOW_CLOSE_AFTER_MS, CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS, DEADLINE_AFTER_MS and ROUND_WINDOW_SCAN_LOOKBACK_MS in SQL, so
  *  retuning any of them needs a new definition of the function; server/__tests__/cron-gate-migration.test.ts fails until there is one. */
 export const NO_SHOW_CLOSE_WITHIN_MS = 30 * 60_000;

@@ -72,9 +72,9 @@ export type BridgeRow = {
   pending_move_ply: number | null;
   pending_move_uci: string | null;
   pending_move_at: Date | null;
-  /** V602: which game of the match this row holds. 1 is the main game; above it, an extra game of a drawn knockout. */
+  /** V605: which game of the match this row holds. 1 is the main game; above it, an extra game of a drawn knockout. */
   game_no: number;
-  /** V602: by when both players must press ready for an extra game. Null on game 1, set on every later one (a CHECK). */
+  /** V605: by when both players must press ready for an extra game. Null on game 1, set on every later one (a CHECK). */
   ready_by: Date | null;
   home_ready_at: Date | null;
   away_ready_at: Date | null;
@@ -304,7 +304,7 @@ export async function loadOnlinePlayFixture(fixtureId: string): Promise<OnlinePl
  *  the window on the round's open, not on `scheduled_at`). A
  *  `needs_organiser` row is not stale either — the organiser's void/resolve
  *  (T16) handles a late reschedule, never a silent reset. Nor is a row that
- *  waits for an EXTRA game (V602): it is `pending` with no challenge too, but
+ *  waits for an EXTRA game (V605): it is `pending` with no challenge too, but
  *  its match has been played to a draw and its time limit is `ready_by`. */
 export function isStale(f: OnlinePlayFixture): boolean {
   const b = f.bridge;

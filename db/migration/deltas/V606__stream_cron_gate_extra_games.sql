@@ -1,11 +1,11 @@
 -- =============================================================================
--- V603 - cron_gate(): the key `external-play-close` and the extra games of an online knockout. Redefines V601's function
+-- V606 - cron_gate(): the key `external-play-close` and the extra games of an online knockout. Redefines V601's function
 --        (`create or replace`): one conjunct of `close_boards` and one new statement, `extra_games`.
 -- =============================================================================
 -- THE NUMBER is claimed at merge, not reserved: every member of this family replaces the whole function, so the one applied LAST is the gate.
--- After V602, whose columns it reads.
+-- After V605, whose columns it reads.
 --
--- WHY. A drawn online knockout game is followed by an extra game, and the board waits for it with a `pending` row and no game (V602): the shape
+-- WHY. A drawn online knockout game is followed by an extra game, and the board waits for it with a `pending` row and no game (V605): the shape
 -- of a board nobody came to. V601's close arm took it for one, for half an hour after the match's check-in ended, and woke the app about every
 -- 30 s for a board the close pass must leave alone. Now `close_boards` asks for the MAIN game (`game_no = 1`), as the pass's own query does.
 --
