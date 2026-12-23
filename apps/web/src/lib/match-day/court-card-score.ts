@@ -194,7 +194,9 @@ export const CARD_RULES: Readonly<Record<string, Rule>> = {
   generic: otherRule,
 };
 
-function summaryOf(raw: unknown): Summary | null {
+/** The stored summary (`match_states.summary`: the engine's own `summaryOf`, written by the append path), checked for the shape the
+ *  rules read; null when the engine has published none. It reads no module and no fold, so it does not carry the engine's name. */
+function storedSummary(raw: unknown): Summary | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { headline, perSide, detail } = raw as { headline?: unknown; perSide?: unknown; detail?: unknown };
   if (typeof headline !== "string" || headline === "" || !Array.isArray(perSide)) return null;
@@ -207,7 +209,7 @@ function summaryOf(raw: unknown): Summary | null {
 
 /** The card's live score for a match in play, or null when the engine has published no score yet (the card says so itself). */
 export function courtCardScore(input: CardInput, words: CardWords): CardScore | null {
-  const s = summaryOf(input.summary);
+  const s = storedSummary(input.summary);
   if (s === null) return null;
   const rule = Object.hasOwn(CARD_RULES, input.sportKey) ? CARD_RULES[input.sportKey]! : otherRule;
   return rule(s, input, words);

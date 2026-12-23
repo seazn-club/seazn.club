@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   frozenRows: [] as { id: string; name: string; slug: string }[],
   frozenReadFails: false,
   frozenReads: 0,
+  divisions: [] as { id: string; name: string; status: string }[],
 }));
 
 vi.mock("@/server/page-auth", () => ({
@@ -51,7 +52,9 @@ vi.mock("@/server/usecases/match-day", () => ({
     frozen: false,
   }),
 }));
-vi.mock("@/server/usecases/divisions", () => ({ listDivisions: async () => [] }));
+vi.mock("@/server/usecases/divisions", () => ({ listDivisions: async () => h.divisions }));
+// An unstarted division's Start offer is four database reads (its own suite holds it); none is offered here.
+vi.mock("@/server/division-start-offer", () => ({ divisionStartOffer: async () => undefined }));
 vi.mock("@/lib/entitlements", () => ({ orgPlanKey: async () => "community" }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 // Online Chess credits: the currency the pay-and-open receipt's credits chooser charges in (a database + cookie read, so doubled; the call is counted).
@@ -91,6 +94,8 @@ import type { Dict } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/ui.json";
 import { needsYouItems } from "@/components/v2/desk/needs-you";
 import { MatchDayShell } from "@/components/v2/match-day/match-day-shell";
+import { StartCompetitionBanner } from "@/components/v2/start-competition";
+import { walk } from "@/components/__tests__/_hook-harness";
 import { OnlineList } from "@/components/v2/match-day/online-list";
 import { NOW, checkinRound, earlier } from "@/components/v2/match-day/__tests__/_online-fixtures";
 import { FROZEN_NAMES_SHOWN, NO_FROZEN_NAMES, frozenNamesFor, type FrozenNames } from "@/lib/match-day/frozen-names";
@@ -101,6 +106,17 @@ const render = async () =>
   renderToStaticMarkup(
     await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) }),
   );
+
+/** Every element the page itself returns: its own tree, not what the components in it draw. */
+const pageElements = async (search: Record<string, string | string[] | undefined> = {}) =>
+  walk(await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve(search) }));
+
+/** The one shell element in the page (the Start competition banner may sit beside it); its props are what crosses to the client. */
+const shellElement = async <P,>(search: Record<string, string | string[] | undefined> = {}): Promise<{ props: P }> => {
+  const shells = (await pageElements(search)).filter((el) => el.type === MatchDayShell);
+  expect(shells.length, "the page mounts exactly one shell").toBe(1);
+  return { props: shells[0]!.props as P };
+};
 
 describe("F1 — the Match Day page hands the shell the competition's billing freeze", () => {
   beforeEach(() => {
@@ -126,13 +142,7 @@ describe("F1 — the Match Day page hands the shell the competition's billing fr
 // stream panel's refusal words for a court's refused automatic start. Both are seams the shell's own suites cannot see: a literal or a
 // missing prop compiles and renders, and only the court's link action (or its refusal line) quietly goes.
 describe("court stream - the page hands the shell its organisation and the refusal words", () => {
-  const shellProps = async () => {
-    const tree = (await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) })) as {
-      props: { children: { type: unknown; props: { orgId?: string; dict: Dict } } };
-    };
-    expect(tree.props.children.type).toBe(MatchDayShell);
-    return tree.props.children.props;
-  };
+  const shellProps = async () => (await shellElement<{ orgId?: string; dict: Dict }>()).props;
 
   it("orgId is the page's authorised organisation, and the dictionary carries the stream panel's refusal lines", async () => {
     h.frozen = false;
@@ -148,13 +158,7 @@ describe("court stream - the page hands the shell its organisation and the refus
 // Online Chess credits (plan Task 12): the pay-and-open receipt on Match Day offers the credits chooser in the organisation's currency, so the page reads it
 // and hands it to the shell - for the organiser who can open a round, and for no one else (a viewer's page never draws the receipt and pays nothing).
 describe("Online Chess credits - the page hands the shell the organisation's currency, for an organiser only", () => {
-  const shellProps = async () => {
-    const tree = (await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) })) as {
-      props: { children: { type: unknown; props: { currency?: string; orgId?: string } } };
-    };
-    expect(tree.props.children.type).toBe(MatchDayShell);
-    return tree.props.children.props;
-  };
+  const shellProps = async () => (await shellElement<{ currency?: string; orgId?: string }>()).props;
 
   it("an organiser's page carries the currency read for THIS organisation", async () => {
     h.frozen = false;
@@ -179,13 +183,7 @@ describe("Online Chess credits - the page hands the shell the organisation's cur
 // Discount switch Task 3b: the page hands the shell the Seazn credit pack sale - the seam where a page that never passes it would compile,
 // render and draw the list price inside the one receipt that is opened because the balance is short.
 describe("Task 3b - the page hands the shell the Seazn credit pack sale, for an organiser only", () => {
-  const shellProps = async () => {
-    const tree = (await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) })) as {
-      props: { children: { type: unknown; props: { discountPercent?: number | null; currency?: string } } };
-    };
-    expect(tree.props.children.type).toBe(MatchDayShell);
-    return tree.props.children.props;
-  };
+  const shellProps = async () => (await shellElement<{ discountPercent?: number | null; currency?: string }>()).props;
   const reset = (canEdit: boolean) => {
     h.frozen = false;
     h.canEdit = canEdit;
@@ -228,13 +226,7 @@ describe("Task 3b - the page hands the shell the Seazn credit pack sale, for an 
 // PR 4 D3 (m9): the court sheet's radios say what a stream to each costs. The cost is read on the server and crosses to the island as a prop - the
 // seam where a page that never passes it would compile, render and leave every radio silent.
 describe("PR 4 D3 - the page hands the shell the stream cost table, for an organiser only", () => {
-  const shellProps = async () => {
-    const tree = (await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) })) as {
-      props: { children: { type: unknown; props: { streamCosts?: unknown; orgId?: string } } };
-    };
-    expect(tree.props.children.type).toBe(MatchDayShell);
-    return tree.props.children.props;
-  };
+  const shellProps = async () => (await shellElement<{ streamCosts?: unknown; orgId?: string }>()).props;
 
   it("an organiser's page carries the table read for THIS organisation and THIS competition, once", async () => {
     h.frozen = false;
@@ -280,13 +272,7 @@ describe("PB3 item 7 - the page names the frozen competitions on the banner", ()
     { id: "c-x", name: "Xmas Cup", slug: "xmas-cup" },
     { id: "c-y", name: "Yule Cup", slug: "yule-cup" },
   ];
-  const shellProps = async () => {
-    const tree = (await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) })) as {
-      props: { children: { type: unknown; props: { frozenNames: FrozenNames } } };
-    };
-    expect(tree.props.children.type).toBe(MatchDayShell);
-    return tree.props.children.props;
-  };
+  const shellProps = async () => (await shellElement<{ frozenNames: FrozenNames }>()).props;
 
   beforeEach(() => {
     h.frozen = true;
@@ -350,15 +336,7 @@ describe("G5 — a viewer's Match Day payload has no Needs-you rows", () => {
     } as unknown as CompetitionDesk;
     return needsYouItems(en as Dict, desk, [{ id: "d-u14", name: "Girls U14", slug: "girls-u14", sport_key: "badminton" }], "riverside", "summer-league", "en");
   };
-  /** The element the page returns, and the shell element inside it (its props are what crosses to the client). */
-  const shellOf = async () => {
-    const tree = (await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) })) as {
-      props: { children: { type: unknown; props: { initial: MatchDayView } } };
-    };
-    const shell = tree.props.children;
-    expect(shell.type).toBe(MatchDayShell);
-    return shell;
-  };
+  const shellOf = () => shellElement<{ initial: MatchDayView }>();
   /** Text only a Needs-you row carries (its division name), read off the rows themselves rather than typed here. */
   const marker = (r: MatchDayView["needs_you"]) => r[0]!.title;
 
@@ -450,13 +428,7 @@ describe("G5 — a viewer's Match Day payload has no Needs-you rows", () => {
 // this is the seam between them, where a dropped param would compile, render and quietly leave a deep link opening nothing.
 describe("Match Day online - the page hands the shell the address's board and round", () => {
   type Online = { focusBoardId?: string | null; focusRoundKey?: string | null; focusCourtId?: string | null };
-  const shellProps = async (search: Record<string, string | string[] | undefined> = {}) => {
-    const tree = (await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve(search) })) as {
-      props: { children: { type: unknown; props: Online } };
-    };
-    expect(tree.props.children.type).toBe(MatchDayShell);
-    return tree.props.children.props;
-  };
+  const shellProps = async (search: Record<string, string | string[] | undefined> = {}) => (await shellElement<Online>(search)).props;
   beforeEach(() => {
     h.frozen = false;
     h.canEdit = true;
@@ -503,5 +475,43 @@ describe("Match Day online - the page hands the shell the address's board and ro
     );
     expect(html).toContain('data-testid="md-round-row"');
     expect(html).not.toMatch(/matchDay\.[a-z]/);
+  });
+});
+
+// Start competition (owner-approved 2026-12-22): the banner beside the shell. How many it counts, and for whom, is
+// lib/__tests__/start-competition.test.ts; this is the seam where the page hands it the facts it read.
+describe("Start competition - the page offers the banner beside the shell", () => {
+  const banners = async () => (await pageElements()).filter((el) => el.type === StartCompetitionBanner);
+  beforeEach(() => {
+    h.frozen = false;
+    h.canEdit = true;
+    h.divisions = [
+      { id: "d-1", name: "Girls U14", status: "setup" },
+      { id: "d-2", name: "Boys U14", status: "scheduled" },
+      { id: "d-3", name: "Open", status: "active" },
+    ];
+  });
+  afterEach(() => {
+    h.divisions = [];
+  });
+
+  it("EMPTY CASE FIRST: a competition with no division offers no banner", async () => {
+    h.divisions = [];
+    expect(await banners()).toHaveLength(0);
+  });
+
+  it("an organiser is offered it, counting the divisions that have not started, and the shell is still there", async () => {
+    const found = await banners();
+    expect(found).toHaveLength(1);
+    expect(found[0]!.props).toMatchObject({ competitionId: "comp-1", orgSlug: "riverside", compSlug: "summer-league", unstarted: 2 });
+    await shellElement();
+  });
+
+  it("none on a billing-frozen competition (every start there is refused), and none for a view-only reader", async () => {
+    h.frozen = true;
+    expect(await banners(), "frozen").toHaveLength(0);
+    h.frozen = false;
+    h.canEdit = false;
+    expect(await banners(), "view-only").toHaveLength(0);
   });
 });
