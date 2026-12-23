@@ -56,8 +56,8 @@ function numbersOf(preset: Record<string, unknown>, m: AnySportModule): number[]
 describe("stage format line - an online chess knockout names its extra games", () => {
   const chess = mod("boardgame");
   const online = { ...divisionCfg(chess, "classical"), onlinePlay: "lichess", clock: { base: 600, increment: 5 } };
-  const lineOf = (extra_games: unknown, o: { kind?: string; division?: Record<string, unknown> } = {}) =>
-    stageFormatLines("boardgame", chess, o.division ?? online, [{ ...stage("s1", 1, o.kind ?? "knockout"), extra_games }]);
+  const lineOf = (extra_games: unknown, o: { kind?: string; division?: Record<string, unknown>; rules?: unknown } = {}) =>
+    stageFormatLines("boardgame", chess, o.division ?? online, [{ ...stage("s1", 1, o.kind ?? "knockout", o.rules), extra_games }]);
   const NONE = "Level matches wait for the organiser";
 
   it("each setting, and a stage from before the setting", () => {
@@ -85,6 +85,8 @@ describe("stage format line - an online chess knockout names its extra games", (
         said += 1;
       } else {
         expect(lines, kind).toEqual([]);
+        // Nor on the line of its own rules, when it has some.
+        expect(lineOf("one", { kind, rules: { variant: "blitz" } }).map(words), `${kind}: its own clock family`).toEqual(["Blitz time control, 10 min + 5 s"]);
         silent += 1;
       }
     }

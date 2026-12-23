@@ -280,3 +280,22 @@ describe("publicResultOf - White first on a row that waits for its next game", (
     expect(publicResultOf(row({ ...won, game_no: 2, challenge_id: "gm-two", white_side: "away" }))?.score).toBe("0–1");
   });
 });
+
+// "Neither player was ready in time" is said of two people: only when the row shows that neither pressed.
+describe("publicPlayOf - why a board that waited for its next game is with the organiser", () => {
+  it("nobody was ready, or no more is said than that a result is to be decided", () => {
+    const heldWith = (homeReady: boolean, awayReady: boolean) =>
+      publicPlayOf(
+        row({
+          status: "needs_organiser", needs_reason: "tiebreak_owed", game_no: 2, challenge_id: null, white_side: "away",
+          extra: { setting: "two", homeReady, awayReady, games: [], decidedBy: null },
+        }),
+      ).tiebreak;
+    let checked = 0;
+    for (const [home, away, undecided] of [[false, false, "none_ready"], [true, false, null], [false, true, null], [true, true, null]] as const) {
+      expect(heldWith(home, away), `home ${home}, away ${away}`).toMatchObject({ state: "organiser", undecided });
+      checked += 1;
+    }
+    expect(checked).toBe(4);
+  });
+});
