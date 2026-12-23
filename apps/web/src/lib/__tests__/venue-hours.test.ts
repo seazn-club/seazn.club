@@ -99,6 +99,7 @@ describe("hourGroups", () => {
       court("newer", "2026-01-05T00:00:00Z", HALL),
       court("older", "2026-01-03T00:00:00Z", HALL),
       { ...court("gone", "2026-01-01T00:00:00Z", HALL), archived_at: "2026-02-01T00:00:00Z" },
+      { ...court("gone, unset", "2026-01-01T00:00:00Z", []), archived_at: "2026-02-01T00:00:00Z" },
     ]);
     expect(groups).toEqual([
       { hours: HALL, courtIds: ["newer", "older"] },
