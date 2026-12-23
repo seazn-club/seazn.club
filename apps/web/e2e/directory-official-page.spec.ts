@@ -1,5 +1,6 @@
 // An official's own page in the Directory. An organiser finds an official in the list, opens them, reads what they still have to do in two
-// competitions, gives them a daily limit, blocks a day that has matches and is warned, invites them, and unlinks the login they then have.
+// competitions, gives them a daily limit, blocks a day that has matches and is warned, invites them, unlinks the login they then have, corrects
+// their name, looks for a second record of theirs, and deletes them.
 // Then who may see it: a member without edit rights reads it with nothing to press, and another organisation's official is not found.
 //
 // Expected values come from what each test seeded. Sport: the generic score sport, a match is a duty whatever is played.
@@ -21,8 +22,10 @@ const LONG = "Wilhelmina Featherstonehaugh-Cholmondeley J";
 const dayAt = (n: number) => addYmdDays(zonedDateInput(new Date(), TZ), n);
 const inWords = (day: string) => {
   const year = day.slice(0, 4) === dayAt(0).slice(0, 4) ? {} : { year: "numeric" as const };
-  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", ...year }).format(new Date(`${day}T00:00:00Z`)).replace(",", "");
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", ...year }).format(new Date(`${day}T00:00:00Z`));
 };
+/** The same, for a comma the browser puts after the weekday and this process does not, or the other way round. */
+const sayingDay = (day: string, words = "{day}") => new RegExp(words.replace("{day}", inWords(day).replace(/^(\w+),? /, "$1,? ")));
 const plural = (key: string, count: number) => uiEn[`${key}.${count === 1 ? "one" : "other"}`]!.replace("{count}", String(count));
 
 const section = (page: Page, key: string) => page.getByRole("region", { name: uiEn[key], exact: true });
@@ -31,6 +34,14 @@ const button = (scope: Page | Locator, key: string) => scope.getByRole("button",
 const facts = (page: Page) => page.getByTestId("official-facts");
 const clash = (page: Page) => page.getByTestId("official-clash");
 const matches = (page: Page) => page.getByTestId("official-match").getByRole("link");
+/** Answers a confirmation, whose two buttons are for a finger. */
+async function agree(page: Page, key: string) {
+  const asked = page.getByRole("alertdialog");
+  await expect(button(asked, key)).toBeVisible();
+  const heights = await asked.getByRole("button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().height));
+  expect([heights.length, Math.min(...heights) >= 44], `${key}: ${heights}`).toEqual([2, true]);
+  await button(asked, key).click();
+}
 
 /** An organisation in Tokyo with these officials, all referees. */
 async function openOrg(page: Page, label: string, names: string[]): Promise<{ orgId: string; ids: string[]; list: string }> {
@@ -99,12 +110,12 @@ test("an organiser opens an official from a search, limits their day, blocks one
   await days.getByLabel(uiEn["officials.page.days.date"]!).fill(soon);
   await button(days, "officials.page.days.block").click();
   await expect(clash(page)).toContainText(plural("officials.page.clash", 3));
-  await expect(clash(page)).toContainText(inWords(soon));
+  await expect(clash(page)).toContainText(sayingDay(soon));
   await expect(page.getByTestId("official-day")).toContainText(plural("officials.page.matches", 3));
   await expect(section(page, "officials.page.matches.title")).toContainText(uiEn["officials.page.unavailableThatDay"]!);
   await page.reload();
   await expect(clash(page)).toBeVisible();
-  const remove = page.getByRole("button", { name: uiEn["officials.page.days.removeDay"]!.replace("{day}", inWords(soon)), exact: true });
+  const remove = page.getByRole("button", { name: sayingDay(soon, uiEn["officials.page.days.removeDay"]!) });
   await waitForHydration(remove);
   await remove.click();
   await expect(clash(page)).toHaveCount(0);
@@ -115,8 +126,9 @@ test("an organiser opens an official from a search, limits their day, blocks one
   await expect(page.getByTestId("official-row")).toHaveCount(1);
 });
 
-test("an official is invited, the page says what became of the invite, and a login can be unlinked", async ({ page }) => {
+test("on a phone an official is invited and unlinked, renamed, looked for among the other records, and deleted", async ({ page }) => {
   const { orgId, ids, list } = await openOrg(page, "official-login", [ANA]);
+  await page.setViewportSize({ width: 320, height: 900 });
   const login = section(page, "officials.list.col.login");
   await page.goto(`${list}/${ids[0]}`);
   await expect(login).toContainText(uiEn["officials.list.filter.notInvited"]!);
@@ -147,27 +159,40 @@ test("an official is invited, the page says what became of the invite, and a log
   await expect(login).toContainText(uiEn["officials.linked"]!);
   await waitForHydration(button(login, "claim.unlink"));
   await button(login, "claim.unlink").click();
-  await button(page.getByRole("alertdialog"), "claim.unlink").click();
+  await agree(page, "claim.unlink");
   await expect(login).toContainText(uiEn["officials.list.filter.notInvited"]!);
   expect(await withDb((sql) => sql`select 1 from persons where org_id = ${orgId} and user_id is not null`)).toHaveLength(0);
 
-  // The record behind them is theirs to correct here: it is not on the Players list.
+  // The record behind them is corrected here: it is not on the Players list. A new name is the official's as well.
   const details = section(page, "officials.page.details.title");
   await button(details, "persons.page.edit").click();
+  await dialog.getByLabel(uiEn["persons.form.fullName"]!).fill("Ana Bello");
   await dialog.getByLabel(uiEn["persons.form.consentName"]!).check();
   await button(dialog, "persons.page.save").click();
   await expect(dialog).toHaveCount(0);
   await expect(details).toContainText(uiEn["persons.dupes.consent.on"]!);
-  await page.goto(await directoryPath(page, "players"));
+  await expect(heading(page, "Ana Bello")).toBeVisible();
+
+  // Their other record is looked for as an official's, and the way back is this page.
+  await details.getByRole("link", { name: uiEn["officials.page.details.merge"], exact: true }).click();
+  await expect(heading(page, uiEn["persons.page.mergeOfficial"]!)).toBeVisible();
+  await expect(page.getByTestId("merge-kept")).toHaveAttribute("href", `${list}/${ids[0]}`);
+  await expectNoHorizontalScroll(page);
+  await page.locator("main").getByRole("link", { name: "Ana Bello", exact: true }).first().click();
+  await expect(facts(page)).toBeVisible();
+  const players = await directoryPath(page, "players");
+  await page.goto(players);
   await expect(page.getByTestId("list-count")).toHaveText("0 players");
 
-  // Deleted, the page is gone and the list is where they end up.
+  // Deleted, the list is where they end up, and Back does not bring the page back.
   await page.goto(`${list}/${ids[0]}`);
   await waitForHydration(button(page, "officials.delete"));
   await button(page, "officials.delete").click();
-  await button(page.getByRole("alertdialog"), "officials.deleteLabel").click();
+  await agree(page, "officials.deleteLabel");
   await expect(page.getByTestId("officials-none")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(list);
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).pathname).toBe(players);
 });
 
 test("a member without edit rights reads the page and has nothing to press but links; another organisation's official is not found", async ({ page }) => {
