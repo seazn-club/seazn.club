@@ -61,6 +61,7 @@ describe("the club a team belongs to", () => {
     m.confirm.mockResolvedValueOnce(false);
     await team.press("Change club");
     expect(m.api).not.toHaveBeenCalled();
+    expect(m.confirm.mock.calls[0]![0].size, "44px buttons on a phone").toBe("touch");
     expect(m.confirm.mock.calls[0]![0].body).toBe("Detach Riverside Men from this club? The team keeps its players — it just leaves the club.");
     await team.press("Change club");
     expect(m.api.mock.calls).toEqual([["/api/v1/teams/t-1", { method: "PATCH", json: { club_id: null } }]]);

@@ -32,8 +32,9 @@ const h = vi.hoisted(() => ({
   deleteOutcome: null as null | Error,
   /** What the profile PATCH does: resolve, or throw this error. */
   patchOutcome: null as null | Error,
-  /** What the confirm dialog answers. */
+  /** What the confirm dialog answers, and what it was asked. */
   confirmAnswer: true,
+  asked: vi.fn(),
   router: { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() },
 }));
 
@@ -53,7 +54,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 vi.mock("next/navigation", () => ({ useRouter: () => h.router, usePathname: () => "/o/riverside/directory/clubs/club-1" }));
 
 vi.mock("@/components/ui/confirm-provider", () => ({
-  useConfirm: () => () => Promise.resolve(h.confirmAnswer),
+  useConfirm: () => (options: unknown) => (h.asked(options), Promise.resolve(h.confirmAnswer)),
 }));
 
 const CLUB = {
@@ -196,6 +197,7 @@ describe("club hub danger zone — Delete", () => {
 
     await deleteButton(island)();
 
+    expect(h.asked, "with 44px buttons on a phone").toHaveBeenLastCalledWith(expect.objectContaining({ size: "touch" }));
     expect(deletes()).toHaveLength(0);
     expect(navigations()).toBe(0);
   });

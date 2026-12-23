@@ -59,6 +59,7 @@ export function TeamSettings({
         body: msg("clubs.team.detachConfirm", { name: team.name }),
         confirmLabel: msg("clubs.team.detach"),
         tone: "danger",
+        size: "touch",
       });
       if (!ok) return;
     }

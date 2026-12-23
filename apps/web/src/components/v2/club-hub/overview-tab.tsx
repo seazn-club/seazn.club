@@ -233,6 +233,7 @@ export function OverviewTab({
               body: msg("confirm.deleteClub.body", { name: club.name }),
               confirmLabel: msg("confirm.deleteClub.label"),
               tone: "danger",
+              size: "touch",
             });
             if (!ok) return;
             const deleted = await deletion.run(() => apiV1(`/api/v1/clubs/${club.id}`, { method: "DELETE" }));
