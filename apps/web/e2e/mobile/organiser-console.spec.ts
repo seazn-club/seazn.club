@@ -966,6 +966,9 @@ test("dual-role header (#516): organiser + claimed player profile holds no horiz
     // "My organization" for a member of none — a raw API call doesn't run
     // it, so visit a page before asking activeOrg for a slug.
     await dual.goto("/dashboard", { waitUntil: "load" });
+    // A new organiser's welcome tour covers the page and takes every tap.
+    await dual.request.post("/api/onboarding/complete", { data: {} });
+    await dual.request.post("/api/tour", { data: {} });
     await claimProfileBySql(email);
     const org = await activeOrg(dual);
     await seedUndatedMatches(dual.request, email);
