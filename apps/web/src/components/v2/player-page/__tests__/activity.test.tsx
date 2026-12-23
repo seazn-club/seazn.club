@@ -40,7 +40,7 @@ function render(page: Partial<PersonPage>, opts: { tz?: string; locale?: Locale 
 }
 
 describe("PlayerActivity", () => {
-  it("lists teams with their club, and entries with who they entered as and whether they left", () => {
+  it("lists teams with their club, each opening the team's page, and entries with who they entered as and whether they left", () => {
     const entry = (n: number, over: object) => ({
       competition: { slug: "open-26", name: "City Open" }, division: { slug: `d-${n}`, name: `Division ${n}` },
       entrant: { id: `e-${n}`, name: "Aisha Okafor" }, status: "confirmed" as const, ...over,
@@ -58,6 +58,10 @@ describe("PlayerActivity", () => {
       ],
     });
     expect(r.text("persons.page.teams")).toBe("Teams Riverside 1 Riverside No. 9 Captain Office Five");
+    expect([...r.section("persons.page.teams").matchAll(/<a [^>]*href="([^"]*)"/g)].map(([, href]) => href)).toEqual([
+      "/o/riverside/directory/teams/t-1",
+      "/o/riverside/directory/teams/t-2",
+    ]);
     expect(r.text("persons.page.entries")).toBe(
       "Competitions entered Division 1 City Open Division 2 Withdrawn City Open Entered as Aisha & Holly".replace("&", "&amp;") +
         " Division 3 Disqualified City Open Division 4 City Open",

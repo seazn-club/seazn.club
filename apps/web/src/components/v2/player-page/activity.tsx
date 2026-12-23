@@ -1,5 +1,5 @@
 // What a player has done, on their own page: the next match, the latest ones, their teams and the competitions they entered. There are no
-// totals here. Every match and competition opens the organiser's own page for it.
+// totals here. Every match, team and competition opens the organiser's own page for it.
 import type { ReactNode } from "react";
 import Link from "@/components/ui/console-link";
 import { fmtPublicDate, fmtPublicTime } from "@/lib/format";
@@ -75,17 +75,19 @@ export function PlayerActivity({
 
       <div className="min-w-0 space-y-8">
         <Section id="teams" title={t(ui, "persons.page.teams")} empty={page.teams.length === 0 && t(ui, "persons.page.noTeams")}>
-          <ul className="card divide-y divide-purple-100">
+          <ul className="card divide-y divide-purple-100 overflow-hidden">
             {page.teams.map((team) => (
-              <li key={team.id} className="px-4 py-3 text-xs text-slate-500">
-                <span className="block text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">{team.name}</span>{" "}
-                {team.club && <span className="block [overflow-wrap:anywhere]">{team.club.name}</span>}{" "}
-                {(team.squad_number !== null || team.is_captain) && (
-                  <span className="mt-1 flex items-center gap-2">
-                    {team.squad_number !== null && <span>{t(ui, "persons.page.squadNo", { n: team.squad_number })}</span>}{" "}
-                    {team.is_captain && <span className="badge bg-purple-100 text-purple-700">{t(ui, "persons.page.captain")}</span>}
-                  </span>
-                )}
+              <li key={team.id}>
+                <Link href={routes.directoryTeam(orgSlug, team.id)} className={`${ROW_LINK} block text-xs text-slate-500`}>
+                  <span className="block text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">{team.name}</span>{" "}
+                  {team.club && <span className="block [overflow-wrap:anywhere]">{team.club.name}</span>}{" "}
+                  {(team.squad_number !== null || team.is_captain) && (
+                    <span className="mt-1 flex items-center gap-2">
+                      {team.squad_number !== null && <span>{t(ui, "persons.page.squadNo", { n: team.squad_number })}</span>}{" "}
+                      {team.is_captain && <span className="badge bg-purple-100 text-purple-700">{t(ui, "persons.page.captain")}</span>}
+                    </span>
+                  )}
+                </Link>
               </li>
             ))}
           </ul>

@@ -98,8 +98,9 @@ test("an organiser opens a player from a search, reads what they have done, corr
   await expect(heading(page, nameAt(30))).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(`${players}/${ids[29]}`);
 
-  await expect(section(page, "persons.page.teams")).toContainText("Riverside Mixed 1");
-  await expect(section(page, "persons.page.teams")).toContainText("Riverside Shuttlers");
+  const team = section(page, "persons.page.teams").getByRole("link", { name: /Riverside Mixed 1/ });
+  await expect(team).toContainText("Riverside Shuttlers");
+  await expect(team).toHaveAttribute("href", /\/directory\/teams\/[0-9a-f-]{36}$/);
   const entries = section(page, "persons.page.entries");
   await expect(entries.getByRole("link", { name: /Singles/ })).toContainText("City Badminton Open");
   await expect(entries).toContainText(`${nameAt(30)} & ${nameAt(31)}`);
