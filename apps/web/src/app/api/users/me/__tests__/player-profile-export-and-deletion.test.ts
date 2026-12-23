@@ -57,6 +57,15 @@ describe.skipIf(!HAS_DB)("the public profile, in the account's own hands", () =>
     expect((await (await EXPORT()).json()).public_player_profile).toMatchObject({ address: `/p/${slug}`, name: "Shared Name", is_on: true });
   });
 
+  it("comes with the player's records and the date of birth each holds, and nobody else's", async () => {
+    const userId = await account(slug);
+    const [{ id: orgId }] = await sql<{ id: string }[]>`insert into organizations (name, slug) values ('Export Club', ${`ex-${slug}`}) returning id`;
+    await sql`
+      insert into persons (org_id, full_name, user_id, dob)
+      values (${orgId}, 'Listed Name', ${userId}, '1991-07-08'), (${orgId}, 'Somebody Else', null, '1980-01-01')`;
+    expect((await (await EXPORT()).json()).player_records).toEqual([{ club: "Export Club", name: "Listed Name", date_of_birth: "1991-07-08" }]);
+  });
+
   it("is null in the export of an account that never had one", async () => {
     await account();
     expect((await (await EXPORT()).json()).public_player_profile).toBeNull();
