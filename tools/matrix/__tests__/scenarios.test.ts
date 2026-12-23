@@ -43,7 +43,7 @@ import { FakeDeniedDriver, FakeKnockoutDriver, FakeLeagueDriver, FakeSwissDriver
 import { FakeMultiStageDriver, type FakeMultiStageOptions } from "./fake-formats-driver.ts";
 import { ModelFakeDriver } from "./model-fake-driver.ts";
 import { finishRefusal, finishRowsOf, judgeFinish, swissRefusedCall, type FinishRow } from "./swiss-finish-twin.ts";
-import { schemasText, wireCodeFor } from "./product-text.ts";
+import { errorEnvelopeText, schemasText, wireCodeFor } from "./product-text.ts";
 import { deps } from "./run-deps.ts";
 import { denied } from "../lib/scenarios/denied.ts";
 import { expectedGate } from "../lib/format-gates-copy.ts";
@@ -1361,13 +1361,13 @@ function lineupIssueKinds(): string[] {
   });
 }
 
-/** http.ts's `if (err instanceof ZodError) { ... }` branch of v1Inner's catch, header to its closer at the same indent.
+/** http.ts's `if (err instanceof ZodError) { ... }` branch of errorEnvelopeOf (`errorEnvelopeText`), header to its closer at the same indent.
  *  THROWS on a missing header or closer, so a pin cannot pass on text it never found. */
 function zodErrorBranch(src: string): string {
-  const header = "\n    if (err instanceof ZodError) {\n";
+  const header = "\n  if (err instanceof ZodError) {\n";
   const at = src.indexOf(header);
   if (at < 0) throw new Error("http.ts: no `if (err instanceof ZodError) {` branch");
-  const end = src.indexOf("\n    }\n", at + header.length);
+  const end = src.indexOf("\n  }\n", at + header.length);
   if (end < 0) throw new Error("http.ts: the ZodError branch has no closer");
   return src.slice(at, end);
 }
@@ -1383,12 +1383,12 @@ function zodBranchFlaws(branch: string, namedRows: Readonly<Record<string, numbe
   const flaws: string[] = [];
   if (returns.length === 0) flaws.push("the branch answers nothing");
   for (const r of returns) {
-    if (/^ *return errorResponse\(requestId, 400, "VALIDATION", /.test(r[0])) continue;
+    if (/^ *return envelope\(400, "VALIDATION", /.test(r[0])) continue;
     // W3 T18 (RB3-7(c), X-SW-18) and W4 T7 (RB4-D9, X-SD-10): the other answers, a NAMED refusal whose status is its refusal-table
     // row's (ZOD_BRANCH_NAMED: SWISS_REFUSALS, KNOCKOUT_REFUSALS) - sound only when the code is a declared one, the branch binds
     // the variable to THAT row of THAT table (`const row = <TABLE>.<CODE>;`), and the row's status is 400, so every path still
     // answers 400.
-    const named = /^ *return errorResponse\(requestId, (\w+)\.status, "([A-Z_]+)", /.exec(r[0]);
+    const named = /^ *return envelope\((\w+)\.status, "([A-Z_]+)", /.exec(r[0]);
     const table = named === null ? undefined : (ZOD_BRANCH_NAMED as Readonly<Record<string, { table: string } | undefined>>)[named[2]!]?.table;
     if (named !== null && table !== undefined && namedRows[named[2]!] === 400 && new RegExp(`\\bconst ${named[1]!} = ${table}\\.${named[2]!};`).test(code)) continue;
     flaws.push(`not a 400 VALIDATION: ${r[0].trim().slice(0, 70)}`);
@@ -1396,7 +1396,7 @@ function zodBranchFlaws(branch: string, namedRows: Readonly<Record<string, numbe
   if ((code.match(/\breturn\b/g) ?? []).length !== returns.length) flaws.push("a return that does not start its own line");
   if (/\bthrow\b/.test(code)) flaws.push("the branch throws");
   const last = returns.at(-1);
-  if (last !== undefined && last[1]!.length !== 6) flaws.push("no unconditional answer: the last return is nested in a condition");
+  if (last !== undefined && last[1]!.length !== 4) flaws.push("no unconditional answer: the last return is nested in a condition");
   return flaws;
 }
 
@@ -1708,7 +1708,7 @@ describe("team rosters and per-fixture lineups (W1-driving Task 4, fold-in benea
     expect(/\nexport async function gateLineupSuspensions\([\s\S]*?\n\}\n/.exec(read("apps/web/src/server/usecases/discipline.ts"))?.[0]).toMatch(/throw new HttpError\(\s*422,[^;]*"SUSPENDED_PLAYER"/);
     // A malformed person id never reaches the usecase: a Uuid in the schema, a ZodError answered 400 VALIDATION.
     expect(schemasText()).toMatch(/export const LineupSlotInput = z\.object\(\{\s*person_id: Uuid,/);
-    expect(zodBranchFlaws(zodErrorBranch(read("apps/web/src/server/api-v1/http.ts")), zodBranchNamedRows())).toEqual([]);
+    expect(zodBranchFlaws(zodErrorBranch(errorEnvelopeText()), zodBranchNamedRows())).toEqual([]);
     // A second PUT replaces the first: delete, then insert.
     const del = put.indexOf("delete from lineups where fixture_id = ${fixtureId} and entrant_id = ${entrantId}");
     expect(del).toBeGreaterThan(-1);
@@ -1734,12 +1734,12 @@ describe("team rosters and per-fixture lineups (W1-driving Task 4, fold-in benea
   });
 
   it("the ZodError-branch pin tolerates comments and the named refusal, and rejects every way the 400 VALIDATION answer can break", () => {
-    const named = '      if (moved !== null) {\n        return errorResponse(requestId, 400, "VALIDATION", moved.message, { field: moved.field });\n      }\n';
-    const generic = '      return errorResponse(requestId, 400, "VALIDATION", "Invalid input", {\n        issues: err.issues,\n      });';
-    const branch = (...body: string[]) => `\n    if (err instanceof ZodError) {\n${body.join("")}\n    }\n`;
+    const named = '    if (moved !== null) {\n      return envelope(400, "VALIDATION", moved.message, { field: moved.field });\n    }\n';
+    const generic = '    return envelope(400, "VALIDATION", "Invalid input", {\n      issues: err.issues,\n    });';
+    const branch = (...body: string[]) => `\n  if (err instanceof ZodError) {\n${body.join("")}\n  }\n`;
     // The sound shapes: the bare return the pin was first written against, and the shape http.ts has now (comment, const, nested return).
     expect(zodBranchFlaws(zodErrorBranch(branch(generic)))).toEqual([]);
-    expect(zodBranchFlaws(zodErrorBranch(branch("      // a comment that says return errorResponse(requestId, 500, \"X\");\n      const moved = f(err.issues);\n", named, generic)))).toEqual([]);
+    expect(zodBranchFlaws(zodErrorBranch(branch("    // a comment that says return envelope(500, \"X\");\n    const moved = f(err.issues);\n", named, generic)))).toEqual([]);
     // Each way it breaks.
     expect(zodBranchFlaws(zodErrorBranch(branch(generic.replace("400", "500"))))).toEqual([expect.stringMatching(/^not a 400 VALIDATION/)]);
     expect(zodBranchFlaws(zodErrorBranch(branch(generic.replace('"VALIDATION"', '"ERROR"'))))).toEqual([expect.stringMatching(/^not a 400 VALIDATION/)]);
@@ -1747,7 +1747,7 @@ describe("team rosters and per-fixture lineups (W1-driving Task 4, fold-in benea
     expect(zodBranchFlaws(zodErrorBranch(branch(named.replace("400", "200"), generic)))).toEqual([expect.stringMatching(/^not a 400 VALIDATION/)]);
     expect(zodBranchFlaws(zodErrorBranch(branch(named)))).toEqual(["no unconditional answer: the last return is nested in a condition"]);
     // W3 T18: the table-statused named refusal is sound only as declared (code, bound row, and a 400 row).
-    const deferred = '      const row = SWISS_REFUSALS.SWISS_REQUESTED_BYES_DEFERRED;\n      if (deferred !== null) {\n        return errorResponse(requestId, row.status, "SWISS_REQUESTED_BYES_DEFERRED", row.message, { field: 1 });\n      }\n';
+    const deferred = '    const row = SWISS_REFUSALS.SWISS_REQUESTED_BYES_DEFERRED;\n    if (deferred !== null) {\n      return envelope(row.status, "SWISS_REQUESTED_BYES_DEFERRED", row.message, { field: 1 });\n    }\n';
     const rows = { SWISS_REQUESTED_BYES_DEFERRED: 400 };
     expect(zodBranchFlaws(zodErrorBranch(branch(deferred, generic)), rows), "the shape http.ts has now").toEqual([]);
     expect(zodBranchFlaws(zodErrorBranch(branch(named, deferred, generic)), rows)).toEqual([]);
@@ -1758,21 +1758,21 @@ describe("team rosters and per-fixture lineups (W1-driving Task 4, fold-in benea
     expect(zodBranchFlaws(zodErrorBranch(branch(deferred.replace("row.status", "row.other"), generic)), rows)).toEqual([expect.stringMatching(/^not a 400 VALIDATION/)]); // not the row's status
     // The VARIABLE half of the binding: `row` is the variable bound to the declared row, `other` is bound to nothing - its
     // status is whatever it is. Without it the check reads `const \w+ = SWISS_REFUSALS.<CODE>` and any variable passes.
-    expect(zodBranchFlaws(zodErrorBranch(branch(deferred.replace("row.status", "other.status"), generic)), rows)).toEqual([expect.stringMatching(/^not a 400 VALIDATION: return errorResponse\(requestId, other\.status/)]); // a variable that is not the bound one
+    expect(zodBranchFlaws(zodErrorBranch(branch(deferred.replace("row.status", "other.status"), generic)), rows)).toEqual([expect.stringMatching(/^not a 400 VALIDATION: return envelope\(other\.status/)]); // a variable that is not the bound one
     // W4 T7: the same shape for the second declared refusal, bound to ITS table - the Swiss table does not vouch for it.
-    const country = '      const row = KNOCKOUT_REFUSALS.COUNTRY_SEPARATION_NOT_OFFERED;\n      if (c !== null) {\n        return errorResponse(requestId, row.status, "COUNTRY_SEPARATION_NOT_OFFERED", row.en, { field: 1 });\n      }\n';
+    const country = '    const row = KNOCKOUT_REFUSALS.COUNTRY_SEPARATION_NOT_OFFERED;\n    if (c !== null) {\n      return envelope(row.status, "COUNTRY_SEPARATION_NOT_OFFERED", row.en, { field: 1 });\n    }\n';
     const both = { SWISS_REQUESTED_BYES_DEFERRED: 400, COUNTRY_SEPARATION_NOT_OFFERED: 400 };
     expect(zodBranchFlaws(zodErrorBranch(branch(deferred, country, generic)), both), "the shape http.ts has now").toEqual([]);
-    expect(zodBranchFlaws(zodErrorBranch(branch(deferred, country, generic)), rows), "its row undeclared").toEqual([expect.stringMatching(/^not a 400 VALIDATION: return errorResponse\(requestId, row\.status/)]);
+    expect(zodBranchFlaws(zodErrorBranch(branch(deferred, country, generic)), rows), "its row undeclared").toEqual([expect.stringMatching(/^not a 400 VALIDATION: return envelope\(row\.status/)]);
     expect(zodBranchFlaws(zodErrorBranch(branch(country, generic)), { COUNTRY_SEPARATION_NOT_OFFERED: 422 })).toEqual([expect.stringMatching(/^not a 400 VALIDATION/)]); // the row moved off 400
     expect(zodBranchFlaws(zodErrorBranch(branch(country.replace("KNOCKOUT_REFUSALS", "SWISS_REFUSALS"), generic)), both)).toEqual([expect.stringMatching(/^not a 400 VALIDATION/)]); // bound to the other table
     expect(zodBranchNamedRows(), "the tables' ruled statuses, read (two codes: anti-vacuity)").toEqual(both);
-    expect(zodBranchFlaws(zodErrorBranch(branch("      if (x) return errorResponse(requestId, 500, \"X\");\n", generic)))).toEqual(["a return that does not start its own line"]);
-    expect(zodBranchFlaws(zodErrorBranch(branch("      throw err;\n")))).toEqual(["the branch answers nothing", "the branch throws"]);
-    expect(zodBranchFlaws(zodErrorBranch(branch("      log(err);\n")))).toEqual(["the branch answers nothing"]);
+    expect(zodBranchFlaws(zodErrorBranch(branch("    if (x) return envelope(500, \"X\");\n", generic)))).toEqual(["a return that does not start its own line"]);
+    expect(zodBranchFlaws(zodErrorBranch(branch("    throw err;\n")))).toEqual(["the branch answers nothing", "the branch throws"]);
+    expect(zodBranchFlaws(zodErrorBranch(branch("    log(err);\n")))).toEqual(["the branch answers nothing"]);
     // A branch the pin cannot bound is a named failure, never a pass.
-    expect(() => zodErrorBranch("\n    if (err instanceof Error) {\n")).toThrow(/no `if \(err instanceof ZodError\) \{` branch/);
-    expect(() => zodErrorBranch("\n    if (err instanceof ZodError) {\n      return 1;\n")).toThrow(/no closer/);
+    expect(() => zodErrorBranch("\n  if (err instanceof Error) {\n")).toThrow(/no `if \(err instanceof ZodError\) \{` branch/);
+    expect(() => zodErrorBranch("\n  if (err instanceof ZodError) {\n    return 1;\n")).toThrow(/no closer/);
   });
 });
 

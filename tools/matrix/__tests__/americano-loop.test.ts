@@ -554,7 +554,7 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     const pairs = sliceFunction(stagesText(), "pairEntrantsFor");
     expect(pairs).toContain("await tx`insert into entrant_members ${tx(memberRows)}`;");
     expect(pairs).not.toMatch(/on conflict/i);
-    // The v1 catch-all (product-text catchAllText reads v1Inner's message expression and isDriverError, and EXECUTES them): an
+    // The v1 catch-all (product-text catchAllText reads errorEnvelopeOf's message expression and isDriverError, and EXECUTES them): an
     // error no earlier arm claims answers 500 INTERNAL, and a driver's or socket's error answers without its own text.
     expect(wireCodeFor(500)).toBe("INTERNAL");
     const catchAll = catchAllText();
@@ -590,7 +590,14 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect(ok.bodyFor(new Error("x"))).toBe("x");
     // Each of these is a product change that would let a reader of the matrix believe the scrub still stands.
     expect(() => catchAllText(http.replace("async function v1Inner<T>(", "async function v1Other<T>("))).toThrow("product-text: http.ts v1Inner not found");
-    expect(() => catchAllText(http.replace('return errorResponse(requestId, 500, "INTERNAL", message);', 'return errorResponse(requestId, 500, "INTERNAL", "Server error");'))).toThrow(/v1Inner's catch-all is not in the shape/);
+    expect(() => catchAllText(http.replace('return envelope(500, "INTERNAL", message);', 'return envelope(500, "INTERNAL", "Server error");'))).toThrow(/errorEnvelopeOf's catch-all is not in the shape/);
+    // The seam between the mapping and the wire (errorEnvelopeText): the envelope sent in part, built otherwise, or answered around.
+    expect(() => catchAllText(http.replace("e.message, e.extra, e.headers);", '"Server error", e.extra, e.headers);'))).toThrow(/v1Inner's catch no longer sends errorEnvelopeOf's envelope whole/);
+    expect(() => catchAllText(http.replace("return { status, code, message, extra, headers };", "return { status, code, message, headers };"))).toThrow(/envelope\(\) no longer returns its arguments as given/);
+    expect(() => catchAllText(`${http}\nconst other = errorResponse("r", 418, "TEAPOT", "m");\n`)).toThrow(/names errorResponse\( 3 times, want 2/);
+    expect(() => catchAllText(http.replace("export function errorEnvelopeOf(err: unknown)", "export function errorEnvelopeOf(err: Error)"))).toThrow(/errorEnvelopeOf\(err: unknown\): ErrorEnvelope not found/);
+    // The page an unclaimed error owes: the fall-through capture, two spaces in (the arms' own captures are deeper).
+    expect(() => catchAllText(http.replace("\n  Sentry.captureException(err);\n", "\n"))).toThrow(/reportServerFault no longer sends Sentry/);
     expect(() => catchAllText(http.replace("function isDriverError(err: Error): boolean {\n  return ", "function isDriverError(err: Error): boolean {\n  const x = 1;\n  return "))).toThrow(/isDriverError\(err: Error\): boolean is not a one-line/);
     // A message expression this cannot execute (a TypeScript cast beyond the code cast) is refused, never skipped.
     expect(() => catchAllText(http.replace('err instanceof Error && !isDriverError(err) ? err.message : "Server error"', '(err as Error).message'))).toThrow(/not plain JavaScript/);

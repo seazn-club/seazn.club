@@ -9,7 +9,7 @@ import { SEEDING_FAILED_AFTER_COMMIT } from "../lib/driver/types.ts";
 import { INVARIANTS, STEP_INVARIANTS, evaluateInvariant, evaluateInvariants, evaluateStepInvariants, type InvariantSpec } from "../lib/invariants.ts";
 import type { CaseFact, CompleteObs, ObservedFixture, ObservedOutcome, ObservedRun, ObservedStage, WithdrawalObs } from "../lib/observed.ts";
 import { BRACKET_KINDS, BRACKET_OF, STRUCTURAL_FINAL_KINDS, terminalFinalKeys } from "../lib/scenarios/terminal-finals.ts";
-import { fixtureResultStatusesFrom, fixtureStatusesFrom, fixtureStatusesText, structuralBracketFrom, structuralBracketText } from "./product-text.ts";
+import { errorEnvelopeText, fixtureResultStatusesFrom, fixtureStatusesFrom, fixtureStatusesText, structuralBracketFrom, structuralBracketText } from "./product-text.ts";
 import { GENERIC_ERROR_CODES, TERMINAL_STATUSES, isNamedRefusal, isTerminal, sameResult, toObservedOutcome } from "../lib/observed.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -839,22 +839,22 @@ describe("I4 nothing-ends-stuck", () => {
     for (const c of codes) expect(isNamedRefusal(422, c), c).toBe(false);
     expect(isNamedRefusal(422, "STAGE_NOT_READY")).toBe(true);
   });
-  // Parked Task 5 (b): http.ts also hands errorResponse literal codes of its own
+  // Parked Task 5 (b): http.ts also hands `envelope` literal codes of its own
   // (ZodError → VALIDATION, PaymentRequiredError, AuthError, the unhandled 500).
   // A new literal there would reach the harness as a "named" refusal unseen.
-  /** The literal codes in `errorResponse(requestId, <status>, "<CODE>"` calls, and
+  /** The literal codes in `envelope(<status>, "<CODE>"` calls (errorEnvelopeText's body, the only answers http.ts gives), and
    *  how many calls pass a literal at all — so one the regex cannot read is not dropped. */
   const directCodes = (src: string) => ({
-    codes: [...src.matchAll(/errorResponse\(\s*requestId,\s*\d{3},\s*"([A-Z_]+)"/g)].map((m) => m[1]!),
-    literalCalls: (src.match(/errorResponse\(\s*requestId,\s*[^,()]+,\s*"/g) ?? []).length,
+    codes: [...src.matchAll(/\benvelope\(\s*\d{3},\s*"([A-Z_]+)"/g)].map((m) => m[1]!),
+    literalCalls: (src.match(/\benvelope\(\s*[^,()]+,\s*"/g) ?? []).length,
   });
-  /** http.ts's ZodError branch answers two refused keys by NAME, each `errorResponse(requestId, row.status, "<CODE>", …)` with
+  /** http.ts's ZodError branch answers two refused keys by NAME, each `envelope(row.status, "<CODE>", …)` with
    *  the status read off a refusal-table row - which `directCodes`' three-digit status cannot read:
    *  W3 T18 (RB3-7(c), X-SW-18) SWISS_REQUESTED_BYES_DEFERRED (SWISS_REFUSALS) and W4 T7 (RB4-D9, X-SD-10)
    *  COUNTRY_SEPARATION_NOT_OFFERED (KNOCKOUT_REFUSALS). Each is a NAMED refusal (the point of the row is that it is not the
    *  generic "Invalid input"), so it is deliberately NOT a generic code: declared here, read from http.ts, and held to be
    *  named. Both are refused at the BODY door, 400 like every body validation. */
-  const tableStatusCodes = (src: string) => [...src.matchAll(/errorResponse\(\s*requestId,\s*\w+\.status,\s*"([A-Z_]+)"/g)].map((m) => m[1]!);
+  const tableStatusCodes = (src: string) => [...src.matchAll(/\benvelope\(\s*\w+\.status,\s*"([A-Z_]+)"/g)].map((m) => m[1]!);
   const NAMED_DIRECT_CODES = ["SWISS_REQUESTED_BYES_DEFERRED", "COUNTRY_SEPARATION_NOT_OFFERED"];
   /** The file (under apps/web/src/lib) of the refusal table a NAMED direct code's row lives in, read off http.ts itself: the
    *  `const row = <TABLE>.<CODE>;` that feeds the call, and the `import { <TABLE> } from "@/lib/<file>"` of that table. */
@@ -864,22 +864,23 @@ describe("I4 nothing-ends-stuck", () => {
   };
   it("GENERIC_ERROR_CODES also covers every code http.ts emits DIRECTLY — the pin is statusCode() ∪ those literals", () => {
     const src = readFileSync(resolve(REPO, "apps/web/src/server/api-v1/http.ts"), "utf8");
-    const direct = directCodes(src);
+    const answers = errorEnvelopeText(src);
+    const direct = directCodes(answers);
     // Every literal-code call is read one way or the other: a numeric status (generic), or a SWISS_REFUSALS row's (named, below).
-    const named = tableStatusCodes(src);
+    const named = tableStatusCodes(answers);
     expect(direct.codes.length + named.length).toBe(direct.literalCalls);
     expect(direct.codes.length).toBeGreaterThanOrEqual(4);
     const body = /\nfunction statusCode\(status: number\): string \{\n([\s\S]*?)\n\}\n/.exec(src)![1]!;
     const fromStatus = [...body.matchAll(/"([A-Z_]+)"/g)].map((m) => m[1]!);
     expect([...GENERIC_ERROR_CODES].sort()).toEqual([...new Set([...fromStatus, ...direct.codes])].sort());
     // The reader finds a literal it has never seen, and one that is not generic.
-    expect(directCodes('return errorResponse(requestId, 402, "PAYWALL", m);')).toEqual({ codes: ["PAYWALL"], literalCalls: 1 });
-    expect(directCodes("return errorResponse(requestId, 402, code, m);").literalCalls).toBe(0);
-    expect(directCodes('return errorResponse(requestId, st, "PAYWALL", m);')).toEqual({ codes: [], literalCalls: 1 });
+    expect(directCodes('return envelope(402, "PAYWALL", m);')).toEqual({ codes: ["PAYWALL"], literalCalls: 1 });
+    expect(directCodes("return envelope(402, code, m);").literalCalls).toBe(0);
+    expect(directCodes('return envelope(st, "PAYWALL", m);')).toEqual({ codes: [], literalCalls: 1 });
   });
   it("the codes http.ts answers with a refusal row's status are exactly the declared NAMED ones: named (never generic), at the status the table row rules", () => {
     const src = readFileSync(resolve(REPO, "apps/web/src/server/api-v1/http.ts"), "utf8");
-    const named = tableStatusCodes(src);
+    const named = tableStatusCodes(errorEnvelopeText(src));
     expect(named, "anti-vacuity: the reader found the row-status call").not.toEqual([]);
     expect([...named].sort()).toEqual([...NAMED_DIRECT_CODES].sort());
     let checked = 0;
@@ -896,10 +897,10 @@ describe("I4 nothing-ends-stuck", () => {
     }
     expect(checked).toBe(NAMED_DIRECT_CODES.length);
     // The reader finds a row-status call and ignores a numeric status, a bare variable status and a non-literal code.
-    expect(tableStatusCodes('return errorResponse(requestId, row.status, "SWISS_X", row.message);')).toEqual(["SWISS_X"]);
-    expect(tableStatusCodes('return errorResponse(requestId, 400, "VALIDATION", m);')).toEqual([]);
-    expect(tableStatusCodes('return errorResponse(requestId, st, "PAYWALL", m);')).toEqual([]);
-    expect(tableStatusCodes("return errorResponse(requestId, row.status, code, m);")).toEqual([]);
+    expect(tableStatusCodes('return envelope(row.status, "SWISS_X", row.message);')).toEqual(["SWISS_X"]);
+    expect(tableStatusCodes('return envelope(400, "VALIDATION", m);')).toEqual([]);
+    expect(tableStatusCodes('return envelope(st, "PAYWALL", m);')).toEqual([]);
+    expect(tableStatusCodes("return envelope(row.status, code, m);")).toEqual([]);
   });
   it("abstain: a case deliberately cut short", () => {
     expect(evaluateInvariant(I4, run([stage({})], { facts: facts("cut_short") })).verdict).toBe("abstain");
