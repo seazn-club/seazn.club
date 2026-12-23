@@ -25625,6 +25625,9 @@
                               "status": {
                                 "type": "string"
                               },
+                              "live_stale": {
+                                "type": "boolean"
+                              },
                               "availability": {
                                 "anyOf": [
                                   {
@@ -25694,6 +25697,7 @@
                               "venue_name",
                               "venue_tz",
                               "status",
+                              "live_stale",
                               "availability",
                               "checked_in_at"
                             ],
@@ -25955,6 +25959,7 @@
                         "venue_name": "example",
                         "venue_tz": "example",
                         "status": "example",
+                        "live_stale": true,
                         "availability": {
                           "status": "in",
                           "note": "example"

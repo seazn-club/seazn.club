@@ -114,6 +114,10 @@ const southXI = {
 const invite = { id: "claim-1", org_name: "Riverside Cup", official_name: "Priya Ref" };
 const sport = (sport_key: string, matches: number) => ({
   sport_key, sport_label: sport_key, divisions: 1, variants: 1, matches, metrics: [],
+  by_division: [{
+    org_name: "My organization", org_slug: "mine", competition_name: "Cup", competition_slug: "cup",
+    division_name: "Open", division_slug: "open", matches,
+  }],
 });
 
 beforeEach(() => {

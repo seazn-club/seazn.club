@@ -12,13 +12,14 @@ export function Fold({
   children,
 }: {
   label: ReactNode;
-  /** The id of the heading this row belongs to, for a label that is the same on every card. */
+  /** The id of the heading this row belongs to, for a label that is the same on every card: the button's name is then both. */
   about?: string;
   testId: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const labelId = useId();
   return (
     <>
       <button
@@ -26,11 +27,13 @@ export function Fold({
         data-testid={testId}
         aria-expanded={open}
         aria-controls={bodyId}
-        aria-describedby={about}
+        aria-labelledby={about && `${labelId} ${about}`}
         onClick={() => setOpen(!open)}
         className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left hover:bg-purple-50 focus-visible:-outline-offset-2!"
       >
-        <span className="min-w-0 flex-1">{label}</span>
+        <span id={labelId} className="min-w-0 flex-1">
+          {label}
+        </span>
         <ChevronDown
           aria-hidden
           className={`h-4 w-4 shrink-0 text-slate-400 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}

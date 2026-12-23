@@ -186,6 +186,8 @@ export const MyFixture = z.object({
    *  consumer that parses against this schema drops it. Found closing #9. */
   venue_tz: z.string().nullable(),
   status: z.string(),
+  /** In play, and nobody has scored it for 24 hours: the list has these last. */
+  live_stale: z.boolean(),
   availability: z
     .object({ status: z.enum(["in", "out", "maybe"]), note: z.string().nullable() })
     .nullable(),

@@ -293,7 +293,10 @@ test("career rollup: /me sums across competitions, the public card stays scoped 
   // metric tile would be a second, differently-counted number under the same
   // word (the engine counts a fixture with any play, the meta counts a
   // completed one), so badminton's is dropped from the tiles.
-  await expect(page.getByTestId("career-sport-badminton").locator("dt")).not.toHaveText([/^Matches$/i]);
+  // The whole card, its one division's row included: `career-sport-badminton` marks only the top part.
+  const badminton = page.getByTestId("me-career").locator("li").filter({ has: page.getByTestId("career-sport-badminton") });
+  await expect(badminton.getByTestId("me-sport-divisions"), "premise: the division is on the card").toBeVisible();
+  await expect(badminton.locator("dt").filter({ hasText: /^\s*Matches\s*$/i })).toHaveCount(0);
 
   // ---- the public card: ONE competition only -----------------------------
   const orgs = await apiJson<{ id: string; slug: string }[]>(page.request, "/api/orgs");

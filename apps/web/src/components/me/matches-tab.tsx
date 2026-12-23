@@ -1,4 +1,4 @@
-// /me's Matches tab (spec 2026-12-22 player home, Part 1): the next dated match, the other dated ones, the ones waiting for a
+// /me's Matches tab (spec 2026-12-22 player home, Part 1): the next match, the others that have a date, the ones waiting for a
 // date, recent results, and the quick matches this account saved. What goes where is matches-model.ts's.
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -53,7 +53,7 @@ export function MatchesTab({
           <h2 className="app-eyebrow mb-3 !text-lime-400">{t(ui, "me.next.title")}</h2>
           {/* The second, local time is teal for a light page; on this card it takes the card's own ink. */}
           <p className="min-h-6 text-base font-medium text-cream [--tz-you:color-mix(in_srgb,var(--color-cream)_75%,transparent)] sm:min-h-7 sm:text-lg">
-            <MatchTime f={next} />
+            <MatchTime f={next} ui={ui} />
           </p>
           <p className="app-display mt-1 text-2xl font-bold leading-tight text-cream [overflow-wrap:anywhere] sm:text-3xl">
             {next.entrant_name ?? t(ui, "me.tbd")} <span className="text-cream/50">{t(ui, "schedule.vs")}</span>{" "}
@@ -72,16 +72,18 @@ export function MatchesTab({
               {t(ui, "me.matchPage")}
             </Link>
           )}
-          <div className="mt-3">
-            {/* Keyed: when another match becomes the next one, it starts from its own answer. */}
-            <RsvpControl
-              key={`${next.id}:${next.person_id}`}
-              fixtureId={next.id}
-              initial={next.availability}
-              checkedInAt={next.checked_in_at}
-              onDark
-            />
-          </div>
+          {next.scheduled_at !== null && (
+            <div className="mt-3">
+              {/* Keyed: when another match becomes the next one, it starts from its own answer. */}
+              <RsvpControl
+                key={`${next.id}:${next.person_id}`}
+                fixtureId={next.id}
+                initial={next.availability}
+                checkedInAt={next.checked_in_at}
+                onDark
+              />
+            </div>
+          )}
         </section>
       ) : (
         undated.length > 0 && (
@@ -98,7 +100,7 @@ export function MatchesTab({
             {later.map((f) => (
               <li key={`${f.id}:${f.person_id}`} className="card p-4">
                 <p className="min-h-4 text-xs font-medium text-slate-600">
-                  <MatchTime f={f} />
+                  <MatchTime f={f} ui={ui} />
                 </p>
                 <p className="mt-0.5 text-sm font-medium text-slate-800 [overflow-wrap:anywhere]">
                   {f.entrant_name ?? t(ui, "me.tbd")} <span className="text-slate-400">{t(ui, "schedule.vs")}</span>{" "}
@@ -116,13 +118,15 @@ export function MatchesTab({
                     {t(ui, "me.matchPage")}
                   </Link>
                 )}
-                <div className="mt-2">
-                  <RsvpControl
-                    fixtureId={f.id}
-                    initial={f.availability}
-                    checkedInAt={f.checked_in_at}
-                  />
-                </div>
+                {f.scheduled_at !== null && (
+                  <div className="mt-2">
+                    <RsvpControl
+                      fixtureId={f.id}
+                      initial={f.availability}
+                      checkedInAt={f.checked_in_at}
+                    />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -196,8 +200,10 @@ function contextOf(f: MyFixture): string {
 }
 
 /** When the match is, in its venue's time, with the viewer's own under it where that differs. Written after hydration, so the
- *  line that holds it keeps its height (`min-h-*`) and nothing moves when it arrives. */
-function MatchTime({ f }: { f: MyFixture & { scheduled_at: string } }) {
+ *  line that holds it keeps its height (`min-h-*`) and nothing moves when it arrives. One with no date is here because it is
+ *  being played, and says that much. */
+function MatchTime({ f, ui }: { f: MyFixture; ui: Dict }) {
+  if (f.scheduled_at === null) return t(ui, "me.started");
   return <Zoned value={f.scheduled_at} tz={f.venue_tz ?? "UTC"} mode="datetime" showZone you="subtitle" />;
 }
 

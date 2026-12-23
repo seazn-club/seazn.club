@@ -1,15 +1,16 @@
 // /me's Stats tab (spec 2026-12-22 player home, Part 1): one card for each sport, the career totals over every division,
 // competition and club the player was ever scored in, private ones included. A sport's divisions fold inside its card, so the
 // totals and what they are made of are never side by side; where there is one division its numbers ARE the card's, so the card
-// names it and nothing opens. What goes where is stats-model.ts's.
+// names it and nothing opens. Every division the card counts is named, with or without a figure. What goes where is
+// stats-model.ts's.
 import Link from "next/link";
 import { Fold } from "@/components/me/fold";
-import { figuresLeft, statsBySport } from "@/components/me/stats-model";
+import { divisionKey, figuresLeft, figuresOf, statsBySport, type SportDivision } from "@/components/me/stats-model";
 import { plural, t } from "@/lib/i18n";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { routes } from "@/lib/routes";
 import type { CareerSportStats, LabelledPlayerStat } from "@/server/player-stats";
-import type { MyStatBlock } from "@/server/usecases/me";
+import type { MyCareerSport, MyStatBlock } from "@/server/usecases/me";
 
 export function StatsTab({
   ui,
@@ -19,7 +20,7 @@ export function StatsTab({
 }: {
   ui: Dict;
   locale: Locale;
-  career: readonly CareerSportStats[];
+  career: readonly MyCareerSport[];
   stats: readonly MyStatBlock[];
 }) {
   return (
@@ -30,23 +31,22 @@ export function StatsTab({
         </p>
       ) : (
         <ul className="space-y-3">
-          {statsBySport(career, stats, locale).map(({ sport, divisions }) => (
+          {statsBySport(career, stats, locale).map(({ sport, divisions, single }) => (
             <li key={sport.sport_key} className="card overflow-hidden">
               <SportTotals sport={sport} ui={ui} locale={locale} />
-              {divisions.length > 0 &&
-                (sport.divisions === 1 ? (
-                  <Divisions rows={divisions.map((d) => ({ division: d, figures: figuresLeft(sport, d) }))} ui={ui} />
-                ) : (
-                  <div className="border-t border-purple-100">
-                    <Fold
-                      testId={`me-sport-fold-${sport.sport_key}`}
-                      about={headingId(sport)}
-                      label={<span className="text-sm font-medium text-purple-700">{t(ui, "me.stats.byDivision")}</span>}
-                    >
-                      <Divisions rows={divisions.map((d) => ({ division: d, figures: d.metrics }))} ui={ui} />
-                    </Fold>
-                  </div>
-                ))}
+              {single ? (
+                <Divisions divisions={divisions} sport={sport} ui={ui} />
+              ) : (
+                <div className="border-t border-purple-100">
+                  <Fold
+                    testId={`me-sport-fold-${sport.sport_key}`}
+                    about={headingId(sport)}
+                    label={<span className="text-sm font-medium text-purple-700">{t(ui, "me.stats.byDivision")}</span>}
+                  >
+                    <Divisions divisions={divisions} ui={ui} />
+                  </Fold>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -113,41 +113,63 @@ function SmallFigures({ figures, className }: { figures: readonly LabelledPlayer
   );
 }
 
-/** Each division with its competition, its club and its figures. The link to the player's public card shows on the rule every
- *  public link to it uses (`public_card`). */
-function Divisions({
-  rows,
-  ui,
-}: {
-  rows: readonly { division: MyStatBlock; figures: readonly LabelledPlayerStat[] }[];
-  ui: Dict;
-}) {
+/** Each division with its competition, its club, how many of the sport's matches it had, and its figures. `sport` where it is the
+ *  only one: its card has said the count and the totals, which are this division's own, so only what is left is said here. */
+function Divisions({ divisions, sport, ui }: { divisions: readonly SportDivision[]; sport?: CareerSportStats; ui: Dict }) {
   return (
     <ul data-testid="me-sport-divisions">
-      {rows.map(({ division: d, figures }) => (
-        // A division's slug is its competition's, and a competition's its club's.
-        <li
-          key={`${d.person_id}:${d.org_slug}:${d.competition_slug}:${d.division_slug}`}
-          className="border-t border-purple-100 px-4 py-3 [overflow-wrap:anywhere] md:flex md:items-center md:justify-between md:gap-4"
-        >
-          <div className="min-w-0">
+      {divisions.map((d) => {
+        const records = d.records.map((record) => ({ record, figures: sport ? figuresLeft(sport, record) : figuresOf(record) }));
+        return (
+          <li key={divisionKey(d)} className="border-t border-purple-100 px-4 py-3 [overflow-wrap:anywhere]">
             <p className="text-sm font-medium text-slate-800">{d.division_name}</p>
             <p className="mt-0.5 text-xs text-slate-500">
               {d.competition_name} · {d.org_name}
             </p>
-            <SmallFigures figures={figures} className="mt-1.5" />
-          </div>
-          {d.public_card && (
-            <Link
-              href={routes.publicPlayer(d.org_slug, d.competition_slug, d.person_id)}
-              // The target is 44px tall, its words 20: on both layouts the rest sits in the row's own padding.
-              className="-mb-2 inline-flex min-h-11 shrink-0 items-center text-sm font-medium text-purple-700 hover:underline md:-my-2"
-            >
-              {t(ui, "me.stats.publicProfile")}
-            </Link>
-          )}
-        </li>
-      ))}
+            {!sport && d.matches > 0 && (
+              <SmallFigures figures={[{ key: "matches", label: t(ui, "me.tab.matches"), value: d.matches }]} className="mt-1.5" />
+            )}
+            {!sport && records.every((r) => r.figures.length === 0) && (
+              <p className="mt-1.5 text-xs text-slate-500">{t(ui, "me.career.noStats")}</p>
+            )}
+            {records.map(({ record, figures }) => (
+              <RecordFigures key={record.person_id} record={record} named={records.length > 1} figures={figures} ui={ui} />
+            ))}
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+/** One record's figures in a division, and the link to its public card, which shows on the rule every public link to it uses
+ *  (`public_card`). An account can hold two records in one division: each is then named. */
+function RecordFigures({
+  record,
+  named,
+  figures,
+  ui,
+}: {
+  record: MyStatBlock;
+  named: boolean;
+  figures: readonly LabelledPlayerStat[];
+  ui: Dict;
+}) {
+  return (
+    <div className="md:flex md:items-center md:justify-between md:gap-4">
+      <div className="min-w-0">
+        {named && <p className="mt-1.5 text-xs font-medium text-slate-600">{record.person_name}</p>}
+        <SmallFigures figures={figures} className="mt-1.5" />
+      </div>
+      {record.public_card && (
+        <Link
+          href={routes.publicPlayer(record.org_slug, record.competition_slug, record.person_id)}
+          // The target is 44px tall, its words 20: the rest sits in the row's own padding.
+          className="-mb-2 inline-flex min-h-11 shrink-0 items-center text-sm font-medium text-purple-700 hover:underline"
+        >
+          {t(ui, "me.stats.publicProfile")}
+        </Link>
+      )}
+    </div>
   );
 }

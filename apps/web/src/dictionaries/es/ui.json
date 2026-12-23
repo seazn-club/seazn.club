@@ -974,6 +974,7 @@
   "me.emptyRostered": "Ya estás en un equipo — tus partidos aparecerán aquí en cuanto tu organizador los programe.",
   "me.next.title": "Próximo partido",
   "me.next.undated": "Tu próximo partido aparecerá aquí cuando tenga fecha.",
+  "me.started": "Empezado",
   "me.upcoming.title": "Próximamente",
   "me.undated.title": "A la espera de fecha ({count})",
   "me.undated.more": "Mostrar {count} más",

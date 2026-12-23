@@ -14,7 +14,9 @@ export function TeamsTab({ ui, locale, teams }: { ui: Dict; locale: Locale; team
     <>
       {teamsByClub(teams).map((club) => (
         <section key={club.org_id} data-testid="me-club-teams" className="mb-8">
-          <h2 className="mb-2 text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">{club.org_name}</h2>
+          <h2 id={headingId(club)} className="mb-2 text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">
+            {club.org_name}
+          </h2>
           <div className="card overflow-hidden">
             {club.teams.length > 0 && (
               <ul>
@@ -27,7 +29,7 @@ export function TeamsTab({ ui, locale, teams }: { ui: Dict; locale: Locale; team
             )}
             {club.alone.length > 0 && (
               <div className={club.teams.length > 0 ? "border-t border-purple-100" : ""}>
-                <Alone entries={club.alone} ui={ui} locale={locale} />
+                <Alone entries={club.alone} about={headingId(club)} ui={ui} locale={locale} />
               </div>
             )}
           </div>
@@ -37,7 +39,9 @@ export function TeamsTab({ ui, locale, teams }: { ui: Dict; locale: Locale; team
   );
 }
 
-function Alone({ entries, ui, locale }: { entries: readonly MyTeam[]; ui: Dict; locale: Locale }) {
+const headingId = (club: { org_id: string }) => `me-club-${club.org_id}`;
+
+function Alone({ entries, about, ui, locale }: { entries: readonly MyTeam[]; about: string; ui: Dict; locale: Locale }) {
   const [only, ...more] = entries;
   if (only && more.length === 0) {
     return (
@@ -49,6 +53,7 @@ function Alone({ entries, ui, locale }: { entries: readonly MyTeam[]; ui: Dict; 
   return (
     <Fold
       testId="me-teams-self"
+      about={about}
       label={<Lines title={t(ui, "me.teams.self")} detail={plural(ui, "career.divisions", entries.length, locale)} />}
     >
       <ul className="border-t border-purple-100 bg-slate-50">

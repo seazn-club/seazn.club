@@ -32,9 +32,17 @@ interface Club {
   alone: string | null;
   /** Its button's `aria-expanded`, or null where nothing folds. */
   fold: string | null;
+  /** That button's accessible name. */
+  named: string | null;
   /** What that button opens, and whether it is hidden. */
   behind: string[];
   hidden: boolean;
+}
+/** A fold button's accessible name: its own words, then the heading its `aria-labelledby` points at. */
+function nameOf(html: string, button: string): string {
+  const [label, heading] = /aria-labelledby="([^" ]+) ([^" ]+)"/.exec(button)?.slice(1) ?? [];
+  expect(button).toContain(`<span id="${label}"`);
+  return `${words(button)} ${words(new RegExp(`<h2 id="${heading}"[^>]*>([^<]*)</h2>`).exec(html)?.[1] ?? "(no such heading)")}`;
 }
 function render(teams: MyTeam[], locale: keyof typeof DICTS = "en") {
   const html = renderToStaticMarkup(<TeamsTab ui={DICTS[locale]} locale={locale} teams={teams} />);
@@ -48,6 +56,7 @@ function render(teams: MyTeam[], locale: keyof typeof DICTS = "en") {
       teams: items(selfAt < 0 ? s : s.slice(0, s.lastIndexOf("<", selfAt))),
       alone: selfAt < 0 ? null : words(button ? button[3]! : self),
       fold: button?.[1] ?? null,
+      named: button ? nameOf(html, button[0]) : null,
       behind: items(body),
       hidden: /^<div id="[^"]+" hidden=""/.test(body),
     };
@@ -79,15 +88,22 @@ describe("Teams: by club", () => {
     expect(clubs).toEqual([
       {
         name: "Riverside", teams: ["South XI Premier · Cup"], alone: "Playing as yourself 3 divisions", fold: "false", hidden: true,
+        named: "Playing as yourself 3 divisions Riverside",
         behind: ["Open Cup", "Rapid Winter Cup", "Blitz P. Player · Cup"],
       },
     ]);
   });
 
+  it("in two clubs, each club's row says which club it is", () => {
+    const hillside = { org_id: "org-b", org_name: "Hillside" };
+    const { clubs } = render([alone("Open"), alone("Rapid"), alone("Open", hillside), alone("Rapid", hillside)]);
+    expect(clubs.map((c) => c.named)).toEqual(["Playing as yourself 2 divisions Riverside", "Playing as yourself 2 divisions Hillside"]);
+  });
+
   it("entered alone once: that one is named, with nothing to open", () => {
     const { clubs } = render([alone("Open")]);
     expect(clubs).toEqual([
-      { name: "Riverside", teams: [], alone: "Playing as yourself Open · Cup", fold: null, hidden: false, behind: [] },
+      { name: "Riverside", teams: [], alone: "Playing as yourself Open · Cup", fold: null, named: null, hidden: false, behind: [] },
     ]);
   });
 

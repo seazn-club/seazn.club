@@ -21,6 +21,8 @@ describe("Fold", () => {
     ]);
     const button = island.tree().find((el) => el.type === "button")!;
     expect(propsOf(button).type, "never submits a form").toBe("button");
-    expect(propsOf(button)["aria-describedby"], "eleven of them on one page: each says whose it is").toBe("sport-heading");
+    // Eleven of them on one page: the button is named by its own words and then by the heading it belongs to.
+    const label = island.tree().find((el) => textOf(el) === "By division" && propsOf(el).id !== undefined)!;
+    expect(propsOf(button)["aria-labelledby"]).toBe(`${propsOf(label).id} sport-heading`);
   });
 });

@@ -32,7 +32,7 @@ const match = (opponent: string, scheduled_at: string | null, over: Partial<MyFi
   competition_name: "Cup", competition_slug: "cup", competition_visibility: "public",
   division_name: "Open", division_slug: "open", sport_key: "badminton", round_no: 1,
   entrant_name: "Pat", opponent_name: opponent, scheduled_at, venue_tz: "UTC", venue_id: null, venue_name: null,
-  court_id: null, court_name: null, status: "scheduled", availability: null, checked_in_at: null, ...over,
+  court_id: null, court_name: null, status: "scheduled", live_stale: false, availability: null, checked_in_at: null, ...over,
 });
 const result = (opponent: string, over: Partial<MyResult> = {}): MyResult => ({
   id: `r-${opponent}`, fixture_no: 9, competition_name: "Cup", competition_slug: "cup", competition_visibility: "public",
@@ -108,6 +108,33 @@ describe("Matches: what is dated", () => {
     expect(words(r.section("me-next")!)).toContain("Pat vs Second");
     expect(r.html.split("First").length - 1, "once, as a result").toBe(1);
     expect(words(r.section("me-results")!)).toContain("Pat vs First");
+  });
+});
+
+describe("Matches: being played", () => {
+  const playing = (opponent: string, over: Partial<MyFixture> = {}) => match(opponent, null, { status: "in_play", ...over });
+  const idle = { live_stale: true };
+
+  it("with no date it is the next match, says it has started and asks for no answer; it never waits for a date", () => {
+    const r = render({ upcoming: [playing("Ann"), match("Dated", "2031-05-01T10:00:00Z"), match("Bob", null)] });
+    const next = r.section("me-next")!;
+    expect(words(next)).toContain("Pat vs Ann");
+    expect(words(next)).toContain(en["me.started"]);
+    expect(answers(next)).toEqual([]);
+    expect(words(r.section("me-undated")!)).toContain("Waiting for a date (1)");
+    expect(words(r.section("me-undated")!)).not.toContain("Ann");
+  });
+
+  it("one nobody has scored for a day is last under Coming up and never the next, dated or not, even with nothing else to come", () => {
+    const old = [match("Old", "2031-04-01T10:00:00Z", { status: "in_play", ...idle }), playing("Older", idle)];
+    // In the order the read gives them: the idle ones last.
+    const r = render({ upcoming: [match("First", "2031-05-01T10:00:00Z"), match("Second", "2031-05-02T10:00:00Z"), ...old] });
+    expect(words(r.section("me-next")!)).toContain("Pat vs First");
+    expect(r.rows("me-later").map((li) => /Pat vs (\w+)/.exec(words(li))?.[1])).toEqual(["Second", "Old", "Older"]);
+    const alone = render({ upcoming: old });
+    expect(alone.section("me-next")).toBeNull();
+    expect(alone.rows("me-later")).toHaveLength(2);
+    expect(words(alone.rows("me-later")[1]!)).toContain(en["me.started"]);
   });
 });
 

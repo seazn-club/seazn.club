@@ -38,7 +38,9 @@ import { omit } from "@/lib/omit";
 import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { activeAbandonReasonSql } from "@/server/engine-db/recorded-abandon";
 import { countsAsMatchSql } from "@/server/engine-db/system-bye-sql";
-import { notArchivedSql, notIdleSql } from "./match-day-call";
+import { liveStaleSql } from "@/server/engine-db/live-stale-sql";
+import { entrantShapeOf, type EntrantShapeSource } from "./entrant-shape";
+import { notArchivedSql } from "./match-day-call";
 import { boardOpenFor } from "@/server/external-play/round-open";
 import { windowFor } from "@/server/external-play/window";
 
@@ -73,6 +75,8 @@ export interface MyFixture {
   court_id: string | null;
   court_name: string | null;
   status: string;
+  /** In play, and nobody has scored it for a day (`liveStaleSql`, the rule the public pages read as `live_stale`). */
+  live_stale: boolean;
   availability: { status: AvailabilityStatus; note: string | null } | null;
   checked_in_at: string | null;
 }
@@ -136,11 +140,14 @@ export async function listMyFixtures(userId: string): Promise<{
   results: MyResult[];
   teams: MyTeam[];
 }> {
-  // To come: no date yet, being played whatever its date (it does not leave the page half way through) until nobody has scored it
-  // for a day (`notIdleSql`: one nobody ended would lead the page for good), or due from the start of today where it is played.
-  // Nothing of a division or competition the organiser set aside.
+  // To come: no date yet, being played whatever its date (it does not leave the page half way through), or due from the start of
+  // today where it is played. Nothing of a division or competition the organiser set aside. In the order they are due, one being
+  // played with no date as due now. One nobody has scored for a day comes after all the others: a match nobody ended would lead
+  // the page for good, and one that goes on another day must still be there to find.
+  const idle = liveStaleSql(sql);
+  const due = sql`coalesce(f.scheduled_at, case when f.status = 'in_play' then now() end)`;
   const upcomingRaw = await sql<(Omit<MyFixture, "court_name"> & { org_id: string })[]>`
-    select distinct on (f.scheduled_at, f.id, p.id)
+    select distinct on (${idle}, ${due}, f.id, p.id)
            f.id, f.fixture_no, p.id as person_id, p.full_name as person_name,
            f.org_id, o.name as org_name, o.slug as org_slug,
            c.name as competition_name, c.slug as competition_slug,
@@ -150,6 +157,7 @@ export async function listMyFixtures(userId: string): Promise<{
            opp.display_name as opponent_name,
            f.scheduled_at, coalesce(vorg.timezone, 'UTC') as venue_tz,
            f.venue_id, ven.name as venue_name, f.court_id, f.status,
+           ${idle} as live_stale,
            case when fa.status is null then null
                 else jsonb_build_object('status', fa.status, 'note', fa.note) end
              as availability,
@@ -158,6 +166,7 @@ export async function listMyFixtures(userId: string): Promise<{
     join entrant_members em on em.person_id = p.id
     join entrants e on e.id = em.entrant_id and e.status in ${sql(ROSTERED)}
     join fixtures f on (f.home_entrant_id = e.id or f.away_entrant_id = e.id)
+    left join match_states m on m.fixture_id = f.id
     left join venues ven on ven.id = f.venue_id
     join divisions d on d.id = f.division_id
     join competitions c on c.id = d.competition_id
@@ -168,10 +177,10 @@ export async function listMyFixtures(userId: string): Promise<{
     left join fixture_availability fa on fa.fixture_id = f.id and fa.person_id = p.id
     where p.user_id = ${userId} and p.merged_into is null
       and f.status in ('scheduled', 'in_play')
-      and (f.scheduled_at is null or (f.status = 'in_play' and ${notIdleSql(sql, sql`f.id`)})
+      and (f.scheduled_at is null or f.status = 'in_play'
            or f.scheduled_at >= date_trunc('day', now(), coalesce(vorg.timezone, 'UTC')))
       and ${notArchivedSql(sql, sql`f.division_id`)}
-    order by f.scheduled_at nulls last, f.id, p.id
+    order by ${idle}, ${due} nulls last, f.id, p.id
     limit 100`;
   // #14: venue-qualified label, resolved per-org (this read spans every org
   // the caller has a claimed player in) — same fallback convention as
@@ -221,11 +230,14 @@ export async function listMyFixtures(userId: string): Promise<{
     order by least(f.scheduled_at, f.finished_at) desc nulls last, f.id
     limit 10`;
 
-  const teams = await sql<MyTeam[]>`
+  // What they were entered as, so not the pairs an americano or mexicano draw makes of its players (`session_pair`): those are
+  // the draw's, a new one each round. Their matches are above.
+  const entries = await sql<(MyTeam & EntrantShapeSource & { members: number })[]>`
     select distinct on (o.name, o.id, c.name, d.name, e.id)
            e.id as entrant_id, e.display_name as entrant_name, e.kind, p.full_name as person_name,
            d.name as division_name, c.name as competition_name,
-           o.id as org_id, o.name as org_name, d.sport_key
+           o.id as org_id, o.name as org_name, d.sport_key, d.module_version, d.config,
+           (select count(*)::int from entrant_members mates where mates.entrant_id = e.id) as members
     from persons p
     join entrant_members em on em.person_id = p.id
     join entrants e on e.id = em.entrant_id and e.status in ${sql(ROSTERED)}
@@ -233,10 +245,20 @@ export async function listMyFixtures(userId: string): Promise<{
     join competitions c on c.id = d.competition_id
     join organizations o on o.id = d.org_id
     where p.user_id = ${userId} and p.merged_into is null
+      and not e.session_pair
       and ${notArchivedSql(sql, sql`d.id`)}
     order by o.name, o.id, c.name, d.name, e.id, p.id`;
+  const teams = entries.map((entry) => ({ ...omit(entry, "module_version", "config", "members"), kind: enteredAs(entry) }));
 
   return { upcoming, results, teams };
+}
+
+/** What somebody entered as. The directory import stores every entry as a team, whatever its division takes (imports.ts,
+ *  `entrant.create`); where a division takes players and no teams, one of those with one person in it is that player alone. */
+function enteredAs(entry: Pick<MyTeam, "kind"> & EntrantShapeSource & { members: number }): MyTeam["kind"] {
+  if (entry.kind !== "team" || entry.members !== 1) return entry.kind;
+  const takes = entrantShapeOf(entry);
+  return takes.defaultKind === "individual" && !takes.kinds.includes("team") ? "individual" : "team";
 }
 
 interface MyFixturePerson {
@@ -498,6 +520,22 @@ export async function listMyPlayerStats(userId: string): Promise<MyStatBlock[]> 
   return blocks;
 }
 
+/** A division behind a sport's career figures. `matches` is its share of the sport's own count. */
+export interface MyCareerDivision {
+  org_name: string;
+  org_slug: string;
+  competition_name: string;
+  competition_slug: string;
+  division_name: string;
+  division_slug: string;
+  matches: number;
+}
+
+/** One sport of the player's career, with every division its figures and its `divisions` count come from. */
+export interface MyCareerSport extends CareerSportStats {
+  by_division: MyCareerDivision[];
+}
+
 /** S9/#418 — the /me Career section: every claimed person's snapshot rows,
  *  grouped and summed by sport ACROSS EVERY ORG/COMPETITION (private
  *  included) — deliberately unlike the org-scoped persons-stats route's
@@ -512,7 +550,7 @@ export async function listMyPlayerStats(userId: string): Promise<MyStatBlock[]> 
  *  Same no-recompute, locale-safe discipline as listMyPlayerStats: reads
  *  player_stat_snapshots exactly as they stand, never calls
  *  recomputePlayerStats. */
-export async function listMyCareerStats(userId: string): Promise<CareerSportStats[]> {
+export async function listMyCareerStats(userId: string): Promise<MyCareerSport[]> {
   const rows = await sql<(CareerSnapshotRow & { org_id: string })[]>`
     select ps.division_id, d.org_id, ps.sport_key, d.variant_key, ps.stats
     from player_stat_snapshots ps
@@ -534,7 +572,25 @@ export async function listMyCareerStats(userId: string): Promise<CareerSportStat
   if (rows.length === 0 && played.size === 0) return [];
   const locale = await resolveLocale().catch(() => DEFAULT_LOCALE);
   const m = (k: Parameters<typeof msgFor>[1]) => msgFor(locale, k);
-  return groupCareerStatsBySport(rows, played, m);
+  const career = groupCareerStatsBySport(rows, played, m);
+
+  // The divisions each sport was made of, by the same two sources: a snapshot row, or a match counted with no figure to its name.
+  const sportOf = new Map(rows.map((r) => [r.division_id, r.sport_key]));
+  for (const [id, d] of played) if (d.matches > 0 && !sportOf.has(id)) sportOf.set(id, d.sport_key);
+  const named = await sql<(Omit<MyCareerDivision, "matches"> & { id: string })[]>`
+    select d.id, o.name as org_name, o.slug as org_slug, c.name as competition_name, c.slug as competition_slug,
+           d.name as division_name, d.slug as division_slug
+    from divisions d
+    join competitions c on c.id = d.competition_id
+    join organizations o on o.id = d.org_id
+    where d.id in ${sql([...sportOf.keys()])}
+    order by o.name, c.name, d.name, d.id`;
+  return career.map((sport) => ({
+    ...sport,
+    by_division: named
+      .filter((d) => sportOf.get(d.id) === sport.sport_key)
+      .map((d) => ({ ...omit(d, "id"), matches: played.get(d.id)?.matches ?? 0 })),
+  }));
 }
 
 /** True when the user's ONLY relationship to the platform is a claimed

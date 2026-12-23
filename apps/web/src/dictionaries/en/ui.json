@@ -974,6 +974,7 @@
   "me.emptyRostered": "You're on a team — matches will appear here once your organiser schedules them.",
   "me.next.title": "Next match",
   "me.next.undated": "Your next match shows here once it has a date.",
+  "me.started": "Started",
   "me.upcoming.title": "Coming up",
   "me.undated.title": "Waiting for a date ({count})",
   "me.undated.more": "Show {count} more",

@@ -16,8 +16,11 @@ import { getFixtureState } from "../fixtures";
 import { finalizeFixture, scoreEvent } from "../scoring";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { archiveDivision } from "../divisions";
+import { commitImport, createImport } from "../imports";
 import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { truthRig } from "./_americano-truth-rig";
 import {
+  listMyCareerStats,
   listMyFixtures,
   setMyAvailability,
   checkInToFixture,
@@ -398,27 +401,30 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
     expect((await listMyFixtures(player)).upcoming.map((f) => f.id)).toEqual([playing, today]);
   });
 
-  it("a match nobody has scored for a day no longer leads the page; one still going two hours past midnight does", async () => {
+  it("a match being played with no date is due now; one nobody has scored for a day comes last, dated or not, and never goes", async () => {
     const { owner } = await seedOrg("forgotten");
-    const { persons } = await rig(owner);
+    const { persons } = await rig(owner, { names: ["Ada", "Ben", "Cal", "Dee", "Eli", "Fay", "Gil"] });
     const player = await claim(persons[0].id);
-    const [forgotten, playing, next] = (await listMyFixtures(player)).upcoming.map((f) => f.id);
+    const mine = (await listMyFixtures(player)).upcoming.map((f) => f.id);
+    expect(mine, "premise: a league of seven, six matches each").toHaveLength(6);
+    const [idle, idleUndated, playing, playingUndated, next, waiting] = mine as [string, string, string, string, string, string];
     const HOUR = 3_600_000;
-    // The club keeps UTC, whose day began before both: each was due earlier than today, so only being in play can keep it.
+    // The club keeps UTC, whose day began before both dated ones: each was due earlier than today, so only being in play keeps it.
     const midnight = Math.floor(Date.now() / (24 * HOUR)) * 24 * HOUR;
     for (const [id, due, scored] of [
-      [forgotten!, midnight - 72 * HOUR, "3 days"],
-      [playing!, midnight - HOUR, "2 hours"],
+      [idle, midnight - 72 * HOUR, "3 days"],
+      [idleUndated, null, "2 days"],
+      [playing, midnight - HOUR, "2 hours"],
+      [playingUndated, null, "2 hours"],
     ] as const) {
       await post(owner, id, "core.start", {});
-      await sql`update fixtures set scheduled_at = ${new Date(due).toISOString()} where id = ${id}`;
+      await sql`update fixtures set scheduled_at = ${due === null ? null : new Date(due).toISOString()} where id = ${id}`;
       await sql`update match_states set updated_at = now() - ${scored}::interval where fixture_id = ${id}`;
     }
-    await sql`update fixtures set scheduled_at = ${new Date(midnight + 30 * 24 * HOUR).toISOString()} where id = ${next!}`;
-    const idle = await sql<{ id: string }[]>`
-      select fixture_id as id from match_states where fixture_id in (${forgotten!}, ${playing!}) and updated_at < now() - interval '1 day'`;
-    expect(idle.map((r) => r.id), "premise: one of the two is idle, and both are in play").toEqual([forgotten]);
-    expect((await listMyFixtures(player)).upcoming.map((f) => f.id)).toEqual([playing, next]);
+    await sql`update fixtures set scheduled_at = ${new Date(midnight + 30 * 24 * HOUR).toISOString()} where id = ${next}`;
+    const { upcoming } = await listMyFixtures(player);
+    expect(upcoming.map((f) => f.id)).toEqual([playing, playingUndated, next, waiting, idle, idleUndated]);
+    expect(upcoming.filter((f) => f.live_stale).map((f) => f.id)).toEqual([idle, idleUndated]);
   });
 
   it("teams: each entry once, with the club it is in, whether the player is in it alone, and the name the club has for them", async () => {
@@ -455,6 +461,69 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
     // Two clubs sharing a name are not shuffled together: the page groups them in this order.
     expect(teams.filter((t, i) => t.org_id !== teams[i - 1]?.org_id), "one run of entries for each club").toHaveLength(2);
     for (const t of teams) expect(() => MyTeam.strict().parse(t), t.entrant_name).not.toThrow();
+  });
+
+  // Generic, the americano rig's own sport: the draw is the same usecase for every sport it is offered in.
+  it("the pairs an americano draw makes are no teams of hers; the matches they play are still hers", async () => {
+    const night = await truthRig({ players: 8, rounds: 3 });
+    const player = await claim(night.persons[0]!);
+    const { upcoming, teams } = await listMyFixtures(player);
+    const [{ pairs }] = await sql<{ pairs: number }[]>`
+      select count(distinct em.entrant_id)::int as pairs
+      from entrant_members em join entrants e on e.id = em.entrant_id
+      where em.person_id = ${night.persons[0]!} and e.kind = 'pair'`;
+    expect(pairs, "premise: the draw put her in pairs").toBeGreaterThan(0);
+    expect(teams.map((t) => [t.entrant_id, t.kind])).toEqual([[night.ids[0], "individual"]]);
+    expect(upcoming, "a match a round, played as those pairs").toHaveLength(3);
+  });
+
+  it("a player the directory import entered in a singles sport plays alone there; in a team sport the entry is the team it says", async () => {
+    const { owner } = await seedOrg("imported");
+    const { competition } = await rig(owner);
+    // Two sports that differ in the one thing asked, what may enter: badminton takes players and pairs, football teams.
+    const division = (sport: string, variant: string, slug: string) =>
+      createDivision(owner, competition.id, { name: slug, slug, sport_key: sport, variant_key: variant, config: {} } as never);
+    await division("badminton", declaredVariant("badminton", "bwf"), "singles");
+    await division("football", declaredVariant("football", "11-a-side"), "reds");
+    const csv = ["Team,Player,Division", "Hana Solo,Hana Solo,singles", "Borough Reds,Bo Two,reds"].join("\r\n");
+    const { importId } = await createImport(owner, { filename: "import.csv", contentType: "text/csv", buffer: Buffer.from(csv, "utf8") });
+    await commitImport(owner, importId, null);
+    const seen: Record<string, unknown> = {};
+    for (const name of ["Hana Solo", "Bo Two"]) {
+      const [person] = await sql<{ id: string }[]>`select id from persons where org_id = ${owner.orgId} and full_name = ${name}`;
+      const { teams } = await listMyFixtures(await claim(person!.id));
+      const stored = await sql<{ kind: string }[]>`select kind from entrants where id in ${sql(teams.map((t) => t.entrant_id))}`;
+      expect(stored.map((e) => e.kind), "premise: the import stores both as teams").toEqual(["team"]);
+      seen[name] = teams.map((t) => [t.entrant_name, t.kind]);
+    }
+    expect(seen).toEqual({ "Hana Solo": [["Hana Solo", "individual"]], "Bo Two": [["Borough Reds", "team"]] });
+  });
+
+  // Generic: which divisions a sport is made of, and how many matches each had, is counted off the fixtures for every sport.
+  it("career: a sport names every division it counts, each with its own finished matches, and those add up to the sport's", async () => {
+    const { owner } = await seedOrg("career-divisions");
+    const cup = await rig(owner);
+    const plate = await rig(owner, { names: ["Eve", "Fay"] });
+    const ada = await claim(cup.persons[0].id);
+    // She is in the plate's division too, on somebody's side.
+    await sql`update entrant_members set person_id = ${cup.persons[0].id} where entrant_id = ${plate.entrants[0].id}`;
+    const matches = (await listMyFixtures(ada)).upcoming;
+    const inCup = matches.filter((f) => f.competition_slug === cup.competition.slug).map((f) => f.id);
+    expect([inCup.length, matches.length], "premise").toEqual([3, 4]);
+    await decide(owner, inCup[0]!, 2, 1);
+    await decide(owner, inCup[1]!, 0, 1);
+    await post(owner, inCup[2]!, "core.start", {});
+    await decide(owner, matches.find((f) => !inCup.includes(f.id))!.id, 1, 0);
+
+    const [sport, ...others] = await listMyCareerStats(ada);
+    expect([others.length, sport!.sport_key, sport!.matches, sport!.divisions]).toEqual([0, "generic", 3, 2]);
+    const { slug: org_slug, name: org_name } = (await sql<{ slug: string; name: string }[]>`select slug, name from organizations where id = ${owner.orgId}`)[0]!;
+    const row = (r: typeof cup, n: number) => ({
+      org_name, org_slug, competition_name: r.competition.name, competition_slug: r.competition.slug,
+      division_name: r.division.name, division_slug: r.division.slug, matches: n,
+    });
+    const byName = (a: { competition_name: string }, b: { competition_name: string }) => a.competition_name.localeCompare(b.competition_name);
+    expect([...sport!.by_division].sort(byName)).toEqual([row(cup, 2), row(plate, 1)].sort(byName));
   });
 
   it("someone who withdrew keeps the results she played, and is shown nothing the withdrawal took away unplayed", async () => {
