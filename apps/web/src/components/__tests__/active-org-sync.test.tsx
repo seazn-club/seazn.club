@@ -61,13 +61,25 @@ describe("ActiveOrgSync", () => {
     expect(told()).toHaveLength(2);
   });
 
-  it("a page opened in a tab behind this one tells it when it is first looked at", () => {
+  it.each([true, false])("a page opened in a tab behind this one tells it once, when it is first looked at (another one active: %s)", (stale) => {
     page.visibilityState = "hidden";
-    renderIsland(ActiveOrgSync, { orgId: "org-1", stale: false });
+    renderIsland(ActiveOrgSync, { orgId: "org-1", stale });
     expect(told()).toEqual([]);
     comeBack();
     expect(told()).toEqual([post("org-1")]);
   });
+
+  it.each([["in a tab behind", leave], ["in a window beside", blur]])(
+    "a page %s that reads itself again and finds another organisation active leaves it, and tells it once on the return",
+    (_where, away) => {
+      const island = renderIsland(ActiveOrgSync, { orgId: "org-1", stale: false });
+      away();
+      island.rerender({ orgId: "org-1", stale: true });
+      expect(told()).toEqual([]);
+      comeBack();
+      expect(told()).toEqual([post("org-1")]);
+    },
+  );
 
   it("a failed one is silent, and the next return tries again", async () => {
     const unhandled = vi.fn();
