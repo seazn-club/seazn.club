@@ -353,6 +353,7 @@ import type { ShownSides } from "@/lib/players-changed";
 import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
 import { PAD_FLUSH_CAP_MS, drainForNavigation, registerPadFlush } from "./pad-flush";
 import { createLeaveSends } from "./leave-send";
+import { createPressClock } from "./press-clock";
 
 // Review finding 2: submit() minted a fresh idempotency key/expected_seq on
 // EVERY call with no guard at all, so a courtside double-tap (or two bound
@@ -395,7 +396,7 @@ export const DOUBLE_SUBMIT_WINDOW_MS = 250;
  */
 export const HUMAN_FASTEST_REPEAT_MS = 350;
 
-/** The last action the double-submit guard accepted (`admitAction`). */
+/** The last action the double-submit guard accepted (`admitAction`), and when its press was made (press-clock.ts). */
 type AcceptedAction = { type: string; payload: unknown; at: number };
 
 /**
@@ -405,13 +406,16 @@ type AcceptedAction = { type: string; payload: unknown; at: number };
  * accepted one within `DOUBLE_SUBMIT_WINDOW_MS`, and otherwise records it as the last accepted. Synchronous: a caller
  * runs it before its first `await`, so two calls in the SAME tick (two handlers bound to one press) meet the window too.
  * Returns whether the action may go on; the caller shows a refusal (R7-42/R7-30: never silently).
+ *
+ * `at` is when the press was MADE (press-clock.ts), not when the page got to it. The window runs both ways from the last accepted one: a
+ * time far before it is a clock that moved, and must not refuse every repeat until the clock catches up.
  */
-function admitAction(lastAccepted: { current: AcceptedAction | null }, type: string, payload: unknown, now: number): boolean {
+function admitAction(lastAccepted: { current: AcceptedAction | null }, type: string, payload: unknown, at: number): boolean {
   const last = lastAccepted.current;
-  if (last !== null && last.type === type && deepEqual(last.payload, payload) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+  if (last !== null && last.type === type && deepEqual(last.payload, payload) && Math.abs(at - last.at) < DOUBLE_SUBMIT_WINDOW_MS) {
     return false; // identical action accepted too recently — likely one physical tap read twice
   }
-  lastAccepted.current = { type, payload, at: now };
+  lastAccepted.current = { type, payload, at };
   return true;
 }
 
@@ -1476,6 +1480,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // DIFFERENT actions, and is short enough that two genuinely separate
   // identical actions (two dot balls in a row) both still land.
   const lastAccepted = useRef<AcceptedAction | null>(null);
+  const presses = useMemo(() => createPressClock(), []);
+  useEffect(() => presses.watch(), [presses]);
 
   // S12/#421 — the last successfully computed fold, the "last good state" a
   // violating optimistic guess degrades to below rather than ever throwing
@@ -2617,7 +2623,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // leaves without landing: `runDrain` for a refusal or a
       // dead-lettered undo (review I-2), `dropHeldSubmission` for a take-back
       // (review I-B).
-      if (!admitAction(lastAccepted, type, payload, Date.now())) {
+      if (!admitAction(lastAccepted, type, payload, presses.read())) {
         // R7-42/R7-30 — still refused, but no longer SILENTLY: "the pad
         // silently records less than the scorer did" was the exact defect
         // this guard shipped as. Client-only code, no ENGINE_ERROR_KEY/
@@ -2693,7 +2699,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       await runDrain();
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, runDrain, rulesVersion, sides],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, runDrain, rulesVersion, sides, presses],
   );
 
   // R2 (spec §2.3) — see UsePadPipelineResult.submitHeld's own doc. Mirrors
@@ -2713,7 +2719,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
-      if (!admitAction(lastAccepted, type, payload, Date.now())) {
+      if (!admitAction(lastAccepted, type, payload, presses.read())) {
         // R7-42/R7-30 — the SAME visible-refusal fix as submit() above.
         // `submitHeld` is the copy every real v3 tap actually calls
         // (createSkinDispatch's `heldSubmit`, pad-host.tsx), so a fix that
@@ -2764,7 +2770,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       return { heldId: pending.idempotencyKey, heldUntil };
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides, presses],
   );
 
   // R55/R56 — see UsePadPipelineResult.submitCorrection's own doc. `submitHeld`'s replacement and `submit`'s bound void,
@@ -2780,7 +2786,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
-      if (!admitAction(lastAccepted, type, payload, Date.now())) {
+      if (!admitAction(lastAccepted, type, payload, presses.read())) {
         // `submitHeld`'s refusal, as visibly: a double tap on Correct makes one Correct.
         setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
         return null;
@@ -2830,7 +2836,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       return { heldId: replacement.idempotencyKey, heldUntil };
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides, presses],
   );
 
   // R2 (spec §2.3) — see UsePadPipelineResult.dropHeldSubmission's own doc.
