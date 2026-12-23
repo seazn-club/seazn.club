@@ -63,13 +63,10 @@ export function useGantryMenu() {
       // The scrim closes on its own CLICK: closing on its pointerdown would unmount it mid-tap and hand the click to whatever
       // link sits under it.
       if (rootRef.current?.contains(t) || panelRef.current?.contains(t) || scrimRef.current?.contains(t)) return;
-      setOpen(false);
+      close();
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
+      if (e.key === "Escape") close(true);
     };
     const onResize = () => measure();
     document.addEventListener("pointerdown", onDown);
@@ -83,7 +80,7 @@ export function useGantryMenu() {
       window.removeEventListener("resize", onResize);
       window.cancelAnimationFrame(raf);
     };
-  }, [open]);
+  }, [open, close]);
 
   // A navigation (a link item, a soft sign-out) ends the menu's moment: close it when the path changes.
   // (State adjusted during render, React's documented pattern, rather than a set-state-in-effect.)
