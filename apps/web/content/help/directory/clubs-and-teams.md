@@ -15,6 +15,8 @@ Press **Directory** at the top of any page of your organisation. The menu leads 
 
 Players, clubs, teams and officials are listed 15 to a page, and you can choose 50 or 100. Press a name to open that player's, club's, team's, official's or venue's own page.
 
+![Directory home on a phone: one search box, the sections with their counts, and Needs attention with what waits.](/help/directory/directory-home.webp "Directory home. One search looks through every section.")
+
 ## Pick the lightest step
 
 - **Entrant only.** Add an entrant straight into a division and keep nothing in the Directory. See [add entrants](/help/getting-started/add-entrants).

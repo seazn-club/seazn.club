@@ -9,6 +9,8 @@ A venue is a place you play, and its courts are what a schedule fills. Tell Seaz
 
 Open **Directory**, then **Venues**. Each venue shows its courts and whether it is open today. Type in **Filter venues and courts** to find one, and press its name to open its page.
 
+![The page of the venue Lakeside Sports Hall on a phone: its address, how many courts it has and when they are open today, a bar for each of the four courts across the day with Court 4 closed, and the weekly hours below.](/help/directory/venue-page.webp "A venue's page. The bars show when each court is open today.")
+
 ## Add a venue and its courts
 
 1. In **Venues**, press **Add venue**. Type a **Venue name**, and an address if you want one, and press **Add venue** again. The venue's page opens.
@@ -46,6 +48,8 @@ Open the **Closures** tab, or press **Close courts** at the top of the venue's p
 4. Press the button. It says what it will do, for example **Close 6 courts**.
 
 **Upcoming** lists every closure to come. **Remove** takes one away, and the usual hours count again. **Show past** adds the old ones.
+
+![The Close courts form on a phone: This weekend is chosen under When, all four courts are ticked, Closed all day is chosen under How, and the button says how many courts it closes.](/help/directory/venue-closures.webp "The Close courts form. The button says what it will do.")
 
 ## Open at special times
 
