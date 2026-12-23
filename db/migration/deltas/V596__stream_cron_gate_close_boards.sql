@@ -1,5 +1,6 @@
 -- =============================================================================
--- V596 - cron_gate(): a fifth key, `external-play-close`. Redefines V571's function (`create or replace`); one statement and one key are new.
+-- V596 - cron_gate(): a fifth key, `external-play-close`. Redefines V571's function (`create or replace`); two statements and one key are new.
+--        And `fixture_external_play.table_settled_at`, which the second of them reads.
 -- =============================================================================
 -- THE NUMBER is claimed at merge, not reserved: every member of this family replaces the whole function, so the one applied LAST is the gate.
 -- V595 (online knockout tie-break games, another branch) and this one must reach a database in number order; whichever merges second takes
@@ -24,6 +25,12 @@
 -- real boards, a millisecond either side of the deadline) and to the app statement each arm mirrors.
 -- =============================================================================
 
+-- A pass that closes many boards stores each stage's table once, after its last board (sweep/stage-settle.ts). A board whose no-show is in the ledger
+-- while this is null still owes that: written by that file alone, so a pass that died before it is finished by the next one.
+alter table ${flyway:defaultSchema}.fixture_external_play add column if not exists table_settled_at timestamptz;
+comment on column ${flyway:defaultSchema}.fixture_external_play.table_settled_at is
+  'When the stage''s table was stored with this board''s no-show in it (sweep/stage-settle.ts). Null on a board with no no-show, and on one whose table is still owed.';
+
 create or replace function ${flyway:defaultSchema}.cron_gate() returns jsonb
   language plpgsql stable security definer
   set search_path = '' as $$
@@ -31,6 +38,7 @@ declare
   online_boards boolean;
   premint_boards boolean;
   close_boards boolean;
+  close_tables boolean;
 begin
   if not exists (select 1 from pg_catalog.pg_roles where rolname = current_user and (rolsuper or rolbypassrls)) then
     raise exception 'cron_gate: its owner % neither is a superuser nor bypasses row level security, so every table would read as empty and the gate would close for ever', current_user
@@ -121,6 +129,26 @@ begin
                                          between interval '15000 milliseconds' and interval '1800000 milliseconds'
                                    limit 1));
 
+  -- the other half of `external-play-close`: a table the close pass still OWES (sweep/stage-settle.ts settleStages, the same boards). It stores each
+  -- stage's table once, after its last board, so a pass that died in between has no board left to be called for: this calls it.
+  -- For the same half an hour from the no-show, for the same reason, and with the same look at `opened_at`; then it is the sweep's. A no-show from before
+  -- this column existed stored its own table and has no mark: it is asked for no longer than that either, and one pass marks it.
+  -- One taken back (a void) is not owed: the void stored the table.
+  close_tables := exists (select 1
+                            from ${flyway:defaultSchema}.stage_round_opens o
+                            join ${flyway:defaultSchema}.stages s on s.id = o.stage_id
+                           where o.opened_at >= now() - interval '18540000 milliseconds'
+                             and s.kind in ('league', 'group', 'swiss')
+                             and (select true
+                                    from ${flyway:defaultSchema}.fixtures f
+                                    join ${flyway:defaultSchema}.fixture_external_play ep on ep.fixture_id = f.id
+                                    join ${flyway:defaultSchema}.score_events se on se.fixture_id = f.id and se.idempotency_key = 'extplay-noshow:' || f.id::text
+                                   where f.stage_id = o.stage_id and f.round_no = o.round_no
+                                     and ep.table_settled_at is null
+                                     and not exists (select 1 from ${flyway:defaultSchema}.score_events v where v.fixture_id = se.fixture_id and v.voids_event_id = se.id)
+                                     and se.recorded_at >= now() - interval '1800000 milliseconds'
+                                   limit 1));
+
   return jsonb_build_object(
 
     -- stream-tick: the route's four passes. TRUE when ANY has work.
@@ -175,9 +203,9 @@ begin
       or exists (select 1 from ${flyway:defaultSchema}.video_rooms_to_end)
       or online_boards,
 
-    -- external-play-close: the no-show close alone (sweep/close-pass.ts), every pass of the Worker. Its boards are a part of what holds
+    -- external-play-close: the no-show close alone (sweep/close-pass.ts), every pass of the Worker: a board to close, or a table owed. Its boards are a part of what holds
     -- external-play open above (a paired playable board of an online division), so the 5-minute sweep stays behind it as the safety net.
-    'external-play-close', close_boards,
+    'external-play-close', close_boards or close_tables,
 
     -- external-play-premint: the pre-mint pass's OWN candidate rule (premint.ts premintBoardWhere, conjunct for conjunct, and
     -- premintCandidates' side rule), NOT the external-play online-boards arm above: the online-board division half, a started-or-paired

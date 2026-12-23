@@ -10,6 +10,7 @@ import { SWEEP_RTK_CALLS_PER_PASS, each, emptyReport, startPass, type SweepDeps,
 import { underPassLock } from "./pass-lock";
 import { closeUnplayable, noShowCandidates, ruleNoShows, unplayableCandidates } from "./no-show";
 import { SWEEP_NO_SHOW_BUDGET_MS } from "./pass-limits";
+import { settleStages } from "./stage-settle";
 import { mintRetry, retryCandidates } from "./mint-retry";
 import { endParkedRoom, parkedRoomCandidates, teardown, teardownCandidates } from "./teardown";
 import { reconcileCandidates, sweepReconcile } from "./reconcile";
@@ -55,6 +56,7 @@ async function runPass(deps: SweepDeps): Promise<SweepReport> {
   const create = deps.createGameIfReady ?? ((id, d) => createGameIfReady(id, { now: d.now }));
   await each(pass, "mint_retry", await retryCandidates(pass), (c) => mintRetry(pass, c, create));
   await ruleNoShows(pass, await noShowCandidates(pass), SWEEP_NO_SHOW_BUDGET_MS);
+  await settleStages(pass);
   // R3: is a check-in window open anywhere in scope? Read ONCE, here: the three jobs below that are housekeeping defer on it. The
   // games the earlier jobs create or finish are never held back (they build their own adapters and take no part in the cap either:
   // see SWEEP_RTK_CALLS_PER_PASS). A failing read is the pass's failure, loudly: guessing "no window" would spend the vendor

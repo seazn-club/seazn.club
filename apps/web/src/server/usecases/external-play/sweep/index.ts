@@ -18,6 +18,7 @@
 //                       still be ours (the recovery's window) - the last network job; its give-up bound
 //   run.ts             the pass: the one-pass-at-a-time lock, runPass, sweepExternalPlay
 //   close-pass.ts       the no-show close: job 1 alone, about every 30 s (its own cron route, lock and budget), closeNoShows
+//   stage-settle.ts     after job 1, in both passes: the table of each stage whose boards it closed, stored and announced once
 export {
   SWEEP_JOBS,
   SWEEP_PASS_BUDGET_MS,

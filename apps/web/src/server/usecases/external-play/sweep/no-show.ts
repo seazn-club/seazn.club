@@ -7,7 +7,7 @@ import { claimMayBeRunning, SEAT_CLAIM_MAX_MS } from "@/server/external-play/sea
 import { NO_SHOW_CLOSE_AFTER_MS, type BoardAnchor } from "@/server/external-play/window";
 import { boardPhase } from "@/server/external-play/seat-line";
 import { getFixtureState, listEvents } from "../../fixtures";
-import { scoreEvent } from "../../scoring";
+import { TABLE_KINDS, scoreEvent } from "../../scoring";
 import { mintOrgOwnerAuth } from "../auth";
 import { ensureBridgeRow, loadOnlinePlayFixture, loadSides, whiteSideOf, type OnlinePlayFixture } from "../guard";
 import { closeBridgeIfUnplayable } from "../bridge-close";
@@ -52,9 +52,15 @@ export async function closeUnplayable(pass: Pass, c: { fixtureId: string }): Pro
 // is held for the organiser (I3), never ruled a no-show: a game may exist.
 
 /** The sweep's no-show forfeit's idempotency key, per fixture. */
-const NO_SHOW_KEY_PREFIX = "extplay-noshow:";
+export const NO_SHOW_KEY_PREFIX = "extplay-noshow:";
 
-type NoShowCandidate = BridgeFacts & { fixtureId: string; openedAt: Date; anchor: BoardAnchor };
+type NoShowCandidate = BridgeFacts & {
+  fixtureId: string;
+  openedAt: Date;
+  anchor: BoardAnchor;
+  /** Its stage is open and has a table that nothing reads per result, so the pass stores it once (stage-settle.ts). An `auto_posts` division's news reads it. */
+  tableWaits: boolean;
+};
 
 /** The boards job 1 may rule on; with `fixtureId`, that board alone, if it still is one. */
 export async function noShowCandidates(pass: Pass, fixtureId?: string): Promise<NoShowCandidate[]> {
@@ -64,8 +70,11 @@ export async function noShowCandidates(pass: Pass, fixtureId?: string): Promise<
     select f.id as "fixtureId", o.opened_at as "openedAt", o.staggered, ${boardRankSql(sql)} as rank, ${boardExtraSql(sql)} as "extraMs",
            ep.status as "bridgeStatus", ep.challenge_id as "challengeId",
            date_trunc('milliseconds', ep.create_sent_at) as "createSentAt",
-           date_trunc('milliseconds', ep.mint_claimed_at) as "mintClaimedAt"
+           date_trunc('milliseconds', ep.mint_claimed_at) as "mintClaimedAt",
+           (s.kind in ${sql([...TABLE_KINDS])} and s.status <> 'complete' and not d.auto_posts) as "tableWaits"
       from fixtures f
+      join stages s on s.id = f.stage_id
+      join divisions d on d.id = f.division_id
       join stage_round_opens o on o.stage_id = f.stage_id and o.round_no = f.round_no
       left join fixture_external_play ep on ep.fixture_id = f.id
      where f.status in ${sql(PLAYABLE_STATUSES as string[])}
@@ -170,13 +179,20 @@ async function noShow(pass: Pass, listed: NoShowCandidate, { countRefusals = tru
     if (held.wrote === "needs_organiser") pass.report.heldForOrganiser++;
     return;
   }
+  // The bridge row is where a table still owed is read from, so the board has one before its forfeit is written.
+  if (c.tableWaits && c.bridgeStatus === null) await ensureBridgeRow(f);
   try {
-    await scoreEvent(auth, f.fixtureId, {
-      expected_seq: state.last_seq,
-      type: "core.forfeit",
-      payload: { by, reason: "walkover" },
-      idempotency_key: `${NO_SHOW_KEY_PREFIX}${f.fixtureId}`,
-    });
+    await scoreEvent(
+      auth,
+      f.fixtureId,
+      {
+        expected_seq: state.last_seq,
+        type: "core.forfeit",
+        payload: { by, reason: "walkover" },
+        idempotency_key: `${NO_SHOW_KEY_PREFIX}${f.fixtureId}`,
+      },
+      { tableWaits: c.tableWaits },
+    );
   } catch (err) {
     // T12's hold needs a row to hold; a board the open never attached has none.
     await ensureBridgeRow(f);

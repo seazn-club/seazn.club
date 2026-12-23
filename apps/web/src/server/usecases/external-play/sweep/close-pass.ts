@@ -2,6 +2,7 @@ import "server-only";
 import { NO_SHOW_CLOSE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS } from "@/server/external-play/window";
 import { NO_SHOW_CLOSE_BUDGET_MS } from "./pass-limits";
 import { lateBy, noShowCandidates, ruleNoShows } from "./no-show";
+import { settleStages } from "./stage-settle";
 import { startPass, type SweepDeps, type SweepReport } from "./pass";
 import { underPassLock } from "./pass-lock";
 
@@ -19,6 +20,7 @@ import { underPassLock } from "./pass-lock";
 //     refused board reaches the organiser after three sweeps as before, not after a minute and a half.
 //   - the lock is its own. The sweep therefore never reports `skipped` (a failure to its monitor) because of this pass, and may run at the same
 //     moment: `noShow` looks at each board again before it rules, and the ledger takes one forfeit per board (its idempotency key).
+// After its last board it stores each stage's table once (stage-settle.ts), and the gate calls it for a table still owed too, with no board to close.
 // No Lichess and no RealtimeKit request is made here: a closed board's room and its strays stay the sweep's.
 
 /** The one-pass-at-a-time lock's name. Not the sweep's. */
@@ -54,6 +56,7 @@ async function closePass(deps: NoShowCloseDeps): Promise<NoShowCloseReport> {
   const pass = startPass(deps);
   const due = (await noShowCandidates(pass)).filter((c) => lateBy(pass, c) >= NO_SHOW_CLOSE_AFTER_MS && lateBy(pass, c) <= NO_SHOW_CLOSE_WITHIN_MS);
   await ruleNoShows(pass, due, NO_SHOW_CLOSE_BUDGET_MS, { countRefusals: false });
+  await settleStages(pass);
   const { scanned, noShows, heldForOrganiser, deferred, failures } = pass.report;
   return { skipped: 0, scanned, noShows, heldForOrganiser, deferred, failed: failures.length, failures };
 }

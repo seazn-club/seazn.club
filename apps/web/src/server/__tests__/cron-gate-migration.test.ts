@@ -31,6 +31,7 @@ import {
   CHECKIN_BATCH_GAP_MS, CHECKIN_BATCH_SIZE, CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MS, DEADLINE_AFTER_MS, LINE_DEADLINE_GRACE_MS, NO_SHOW_CLOSE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS,
   ROUND_WINDOW_SCAN_LOOKBACK_MS, boardAnchor, windowFor,
 } from "@/server/external-play/window";
+import { REAL_TABLE_KINDS } from "@/server/usecases/stages/types";
 import {
   ACTIVE_STATES, GATE_MIGRATIONS, MIGRATION_FILE, ONLINE_DIVISION_CONJUNCTS, OUTPUT_INPUT_ROLE, PLAYABLE_FIXTURE_STATUSES, PREMINT_BOARD_CONJUNCTS,
   RECORDING_LITERAL, RECORDING_SPREADS_TERMINAL, RECORDING_STATES, SWEEP_JOBS, TERMINAL_STATES, V570_FILE, YOUTUBE_OPEN_STATES, app,
@@ -247,7 +248,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(armOf("premint_boards")).toMatch(/d\.status <> 'completed'/);
     expect(armOf("online_boards"), "the external-play arm asks no division status").not.toMatch(/d\.status/);
     expect(FLAT).toMatch(/'external-play-premint', premint_boards,/);
-    expect(FLAT).toMatch(/or online_boards, 'external-play-close', close_boards, 'external-play-premint'/);
+    expect(FLAT).toMatch(/or online_boards, 'external-play-close', close_boards or close_tables, 'external-play-premint'/);
   });
 
   // V571, the external-play arm. The per-select finding that licenses dropping a placeholder from it (and nothing else):
@@ -344,14 +345,28 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(NO_SHOW_CLOSE_WITHIN_MS).toBeGreaterThan(LINE_DEADLINE_GRACE_MS);
   });
 
-  it("V596 changes ONLY the close: without its variable, its statement and its key the function is V571's, byte for byte (comments aside)", () => {
+  it("the owed-table arm: the stages stage-settle.ts stores, the no-show's own ledger key, not settled yet, for the close's own half an hour", () => {
+    const arm = armOf("close_tables");
+    expect(arm).toContain(`s.kind in (${[...REAL_TABLE_KINDS].map((k) => `'${k}'`).join(", ")})`);
+    expect(arm).toContain("se.idempotency_key = 'extplay-noshow:' || f.id::text");
+    expect(arm).toContain("ep.table_settled_at is null");
+    expect(arm, "taken back: the void stored the table").toContain("v where v.fixture_id = se.fixture_id and v.voids_event_id = se.id)");
+    expect(arm).toContain(`se.recorded_at >= now() - interval '${NO_SHOW_CLOSE_WITHIN_MS} milliseconds'`);
+    expect(arm).toContain(`o.opened_at >= now() - interval '${ROUND_WINDOW_SCAN_LOOKBACK_MS + NO_SHOW_CLOSE_WITHIN_MS} milliseconds'`);
+  });
+
+  it("V596 changes ONLY the close: without its column, its two variables, their statements and its key the function is V571's, byte for byte (comments aside)", () => {
     const code = (file: string): string =>
       readFileSync(file, "utf8").replace(/^\s*--.*$/gm, "").replace(/comment on function[\s\S]*?;\s*$/m, "").replace(/\s+/g, " ").trim();
     const i = GATE_MIGRATIONS.findIndex((m) => m.file.endsWith("__stream_cron_gate_close_boards.sql"));
     expect(i, "the close's migration is a later member of the family").toBeGreaterThan(1);
     const close = code(GATE_MIGRATIONS[i]!.file);
     let rest = close;
-    for (const own of [/ close_boards boolean;/, / close_boards := exists \(.*?\);/, / 'external-play-close', close_boards,/]) {
+    for (const own of [
+      /^alter table \S+ add column if not exists table_settled_at timestamptz; /, /^comment on column .*?'; /,
+      / close_boards boolean;/, / close_tables boolean;/, / close_boards := exists \(.*?\);/, / close_tables := exists \(.*?\);/,
+      / 'external-play-close', close_boards or close_tables,/,
+    ]) {
       expect(rest, `${own} is in V596`).toMatch(own);
       rest = rest.replace(own, "");
     }
@@ -864,6 +879,12 @@ interface CloseOpts extends DivisionOpts, FixtureOpts {
   bridge?: { status: string; challenge?: boolean };
   /** An event of the board's ledger, by its idempotency key's prefix. */
   ledger?: "extplay-noshow:" | "pad:";
+  /** How long ago that event was written. Default: just now. */
+  ledgerAgo?: number;
+  /** ...and a later event took it back. */
+  voided?: boolean;
+  /** The board's `table_settled_at` is set. */
+  settled?: boolean;
   /** false: the round was never opened. */
   opened?: boolean;
 }
@@ -898,12 +919,19 @@ async function seedCloseBoard(tx: Tx, o: CloseOpts = {}): Promise<{ openedAt: Da
   }
   if (o.ledger !== undefined) {
     await tx`
-      insert into score_events (fixture_id, org_id, seq, type, payload, idempotency_key)
-      values (${f!.id}, ${d.orgId}, 1, 'core.forfeit', '{}'::jsonb, ${o.ledger} || ${f!.id}::text)`;
+      insert into score_events (fixture_id, org_id, seq, type, payload, idempotency_key, recorded_at)
+      values (${f!.id}, ${d.orgId}, 1, 'core.forfeit', '{}'::jsonb, ${o.ledger} || ${f!.id}::text, now() - ${o.ledgerAgo ?? 0} * interval '1 millisecond')`;
   }
+  if (o.voided) {
+    await tx`
+      insert into score_events (fixture_id, org_id, seq, type, payload, voids_event_id)
+      select fixture_id, org_id, 2, 'core.void', '{}'::jsonb, id from score_events where fixture_id = ${f!.id} and seq = 1`;
+  }
+  if (o.settled) await tx`update fixture_external_play set table_settled_at = now() where fixture_id = ${f!.id}`;
   return { openedAt, now };
 }
 const closeCase = (name: string, o: CloseOpts, open: GateKey[]): Case => ({ name, seed: (tx) => seedCloseBoard(tx, o).then(() => undefined), open });
+const CLOSED: CloseOpts = { fixture: NOT_PLAYABLE, bridge: { status: "finished" }, ledger: "extplay-noshow:" };
 const CLOSE: Case[] = [
   closeCase("check-in ended a minute ago, nobody closed it: the close (and the sweep behind it)", {}, [EP, CL]),
   closeCase("the same board with its round never opened: not the close", { opened: false }, [EP, PM]),
@@ -923,6 +951,14 @@ const CLOSE: Case[] = [
   closeCase("still not closed a second before the bound", { overBy: NO_SHOW_CLOSE_WITHIN_MS - 1_000 }, [EP, CL]),
   closeCase("a millisecond past the bound: the sweep's alone", { overBy: NO_SHOW_CLOSE_WITHIN_MS + 1 }, [EP]),
   closeCase("a day later", { overBy: 24 * H }, [EP]),
+  // Closed, and the stage's table not stored since: nothing is left to close, and the pass is still called. (Its bridge row, over: not the sweep's.)
+  closeCase("closed, its table still owed", CLOSED, [CL]),
+  closeCase("closed, its table stored", { ...CLOSED, settled: true }, []),
+  closeCase("closed in a stage with no table", { ...CLOSED, stageKind: "knockout" }, []),
+  closeCase("decided by another write, which stored the table itself", { ...CLOSED, ledger: "pad:" }, []),
+  closeCase("closed, and taken back by the organiser: the void stored the table", { ...CLOSED, voided: true }, []),
+  closeCase("owed to the last millisecond of the half hour", { ...CLOSED, ledgerAgo: NO_SHOW_CLOSE_WITHIN_MS }, [CL]),
+  closeCase("owed for longer: the sweep's alone", { ...CLOSED, ledgerAgo: NO_SHOW_CLOSE_WITHIN_MS + 1 }, []),
 ];
 
 /** A read-only look at the schema, in its own rolled-back transaction (no case state). */
@@ -976,9 +1012,9 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
     expect(PAIRING.filter((c) => c.open.includes(PM) && !c.open.includes(EP)).length, "the pre-mint open and external-play closed (a placeholder it wants)").toBeGreaterThanOrEqual(4);
   });
 
-  it("V596, the close: only a paired board of an opened round, past its own check-in and with no game, no hold and no no-show yet", async () => {
+  it("V596, the close: only a paired board of an opened round, past its own check-in and with no game, no hold and no no-show yet - or a table still owed", async () => {
     const r = await runCases(CLOSE);
-    expect(CLOSE.filter((c) => c.open.includes(CL)).length, "cases that open the close").toBeGreaterThanOrEqual(4);
+    expect(CLOSE.filter((c) => c.open.includes(CL)).length, "cases that open the close").toBeGreaterThanOrEqual(6);
     expect(CLOSE.filter((c) => !c.open.includes(CL)).length, "cases that do not").toBeGreaterThanOrEqual(10);
     expect(r.checked).toBe(CLOSE.length);
   });

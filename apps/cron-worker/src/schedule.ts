@@ -186,7 +186,8 @@ export const JOBS: readonly Job[] = [
   },
   // The no-show close (owner 2026-12-22: a board closes about 30 s after its check-in ends, not at the next 5-minute sweep): the sweep's own
   // `no_show` job and nothing else (sweep/close-pass.ts), due on EVERY firing and so, being gated, in both passes. Its key is true only
-  // while a board of an opened round is past its own check-in deadline and not closed yet, so a quiet evening costs the app nothing.
+  // while a board of an opened round is past its own check-in deadline and not closed yet, or a closed one is not in its stage's stored table
+  // yet, so a quiet evening costs the app nothing.
   // Ahead of the sweep, which may take its whole 45 s. A pass stops starting boards at NO_SHOW_CLOSE_BUDGET_MS (25 s), so it is done
   // before the second pass, which goes on with the rest. Never retried: that second pass IS the retry. `failed` counts boards whose close
   // threw. `skipped` (a pass of its own is still working) and `deferred` (its time ran out) are the ordinary shape of a big round, NOT
