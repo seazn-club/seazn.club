@@ -350,7 +350,7 @@ export const MatchDayBoard = z
   })
   .meta({
     description:
-      "An ArbiterBoard as the round view paints it (`state`, `clock`, `sides` - presence, camera, `joinable` - `seats`, `checkin`, `flags` - whole for an owner or an admin, kind and time only for a view-only member or a key - `flagCount`, ...) with `position`, `stage_id`, `round_no` and `hold_reason` (why the board is held: whole for an owner or an admin, null for a view-only member or a key).",
+      "An ArbiterBoard as the round view paints it (`state`, `clock`, `sides` - presence, camera, `joinable` - `seats`, `checkin`, `flags` - whole for an owner or an admin, kind and time only for a view-only member or a key - `flagCount`, `extra` - the games of a drawn knockout played on with extra games, null for any other board - ...) with `position`, `stage_id`, `round_no` and `hold_reason` (why the board is held: whole for an owner or an admin, null for a view-only member or a key).",
   });
 
 export const MatchDayCandidate = z.object({
