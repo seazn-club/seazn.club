@@ -452,6 +452,7 @@ test.describe("Match Day — desktop", () => {
         return hit.closest(".app-gantry") !== null ? "the bar" : hit.classList.contains("modal-overlay") ? "the sheet's overlay" : hit.tagName;
       });
     expect(await onTheBar(), "premise: no sheet, and the bar is on top").toBe("the bar");
+    await openCourtTools(page);
     await focus.getByTestId("md-cs-link").click();
     const sheet = page.getByRole("dialog");
     await expect(sheet).toBeVisible();
