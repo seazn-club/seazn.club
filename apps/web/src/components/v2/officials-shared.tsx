@@ -70,6 +70,9 @@ export function OfficialRoles({ roles, teamRef }: { roles: string[]; teamRef: bo
   );
 }
 
+/** How far an invite is. While it is `sending` its dialog must stay: it cannot be called back, and its link is shown once. */
+export type InviteState = "asking" | "sending" | "sent";
+
 /**
  * Invite-to-claim form for one official (v11, reshaped v11.1 UX pass): the
  * trigger button lives with the CALLER, which gives this form a dialog of its
@@ -81,10 +84,13 @@ export function OfficialInviteForm({
   officialId,
   initialEmail,
   onClose,
+  onState,
 }: {
   officialId: string;
   initialEmail: string | null;
   onClose: () => void;
+  /** Told each change, for the dialog round the form. */
+  onState?: (state: InviteState) => void;
 }) {
   const msg = useMsg();
   const router = useRouter();
@@ -96,6 +102,7 @@ export function OfficialInviteForm({
 
   async function send() {
     setBusy(true);
+    onState?.("sending");
     setError(null);
     try {
       const res = await apiV1<{ claim_url: string; email_sent: boolean }>(
@@ -103,8 +110,10 @@ export function OfficialInviteForm({
         { method: "POST", json: { email: email.trim() } },
       );
       setResult(res);
+      onState?.("sent");
       router.refresh();
     } catch (err) {
+      onState?.("asking");
       setError(err instanceof Error ? err.message : msg("officials.failed"));
     } finally {
       setBusy(false);
@@ -139,14 +148,14 @@ export function OfficialInviteForm({
             <button type="submit" className="btn btn-primary min-h-11" disabled={busy}>
               {msg("officials.inviteSend")}
             </button>
-            <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
+            <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={onClose}>
               {msg("officials.cancel")}
             </button>
           </div>
         </form>
       ) : (
         <div className="space-y-1.5 text-xs">
-          <p className={result.email_sent ? "text-lime-700" : "text-amber-700"}>
+          <p role={result.email_sent ? "status" : "alert"} className={result.email_sent ? "text-lime-700" : "text-amber-700"}>
             {result.email_sent ? msg("officials.inviteSent") : msg("officials.inviteEmailFailed")}
           </p>
           {!result.email_sent && (
@@ -175,7 +184,11 @@ export function OfficialInviteForm({
           </button>
         </div>
       )}
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      {error && (
+        <p role="alert" className="text-xs text-red-600">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -264,6 +264,9 @@ test("several officials are invited at once, and the answer names who was not an
   await expect(single.getByLabel(uiEn["officials.inviteEmail"]!, { exact: true })).toHaveValue(/@resend\.dev$/);
   await single.getByRole("button", { name: uiEn["officials.inviteSend"], exact: true }).click();
   await expect(single.getByText(/\/claim\/pc_/)).toBeVisible({ timeout: 20_000 });
+  await single.getByRole("button", { name: uiEn["officials.done"], exact: true }).click();
+  await expect(single).toHaveCount(0);
+  await expect(officialRow(page, nameAt(1)).getByRole("link", { name: nameAt(1), exact: true }), "the keyboard is on the name").toBeFocused();
 });
 
 test("a member without edit rights reads the list and changes nothing", async ({ page }) => {

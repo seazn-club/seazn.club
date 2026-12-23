@@ -16,7 +16,18 @@ import { ConfirmDialog } from "@/components/v2/confirm-dialog";
  * The pop-up that invites one player, the same from their row in the Players list and from their own page. It starts empty: whoever opens it
  * draws it for as long as it is open, and past the moment the screen behind it says that they are invited, because the link is shown here once.
  */
-export function ClaimInviteDialog({ personId, personName, onClose }: { personId: string; personName: string; onClose: () => void }) {
+export function ClaimInviteDialog({
+  personId,
+  personName,
+  onClose,
+  invitedFocusId,
+}: {
+  personId: string;
+  personName: string;
+  onClose: () => void;
+  /** Where the focus goes at close once they are invited, for a screen whose own Invite button is gone by then. */
+  invitedFocusId?: string;
+}) {
   const msg = useMsg();
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -50,12 +61,13 @@ export function ClaimInviteDialog({ personId, personName, onClose }: { personId:
   };
 
   return (
-    <Modal title={msg("claim.invite.title", { name: personName })} closeLabel={msg("persons.page.close")} closeSize="lg" onClose={close}>
+    <Modal title={msg("claim.invite.title", { name: personName })} closeLabel={msg("persons.page.close")} closeSize="lg" onClose={close} returnFocusId={link ? invitedFocusId : undefined}>
       <div className="space-y-3">
         {link ? (
           <>
             {emailSent ? (
               <p
+                role="status"
                 className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700"
                 data-testid="claim-emailed"
               >
@@ -66,7 +78,7 @@ export function ClaimInviteDialog({ personId, personName, onClose }: { personId:
               // organiser needs a way out, and only the invited address
               // can accept it anyway (strict match).
               <>
-                <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">
+                <p role="alert" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">
                   {msg("claim.invite.sendFailed")}
                 </p>
                 <div className="flex items-center gap-2">
@@ -92,7 +104,7 @@ export function ClaimInviteDialog({ personId, personName, onClose }: { personId:
                 </div>
               </>
             )}
-            <p className="text-[11px] text-slate-400">{msg(emailSent ? "claim.invite.sentNote" : "claim.invite.linkNote")}</p>
+            <p className="text-xs text-slate-600">{msg(emailSent ? "claim.invite.sentNote" : "claim.invite.linkNote")}</p>
             <button type="button" onClick={close} className="btn btn-primary min-h-11 w-full text-xs">
               {msg("officials.done")}
             </button>
@@ -118,7 +130,11 @@ export function ClaimInviteDialog({ personId, personName, onClose }: { personId:
                 placeholder="player@example.com"
               />
             </label>
-            {error && <p className="text-xs text-red-600">{error}</p>}
+            {error && (
+              <p role="alert" className="text-xs text-red-600">
+                {error}
+              </p>
+            )}
             <button
               type="submit"
               disabled={busy || !email.trim()}

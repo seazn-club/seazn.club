@@ -9,7 +9,7 @@ import { Modal } from "@/components/modal";
 import { MarksSummaryBlock } from "@/components/officials/marks-summary-block";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { UpgradeGate } from "@/components/upgrade-gate";
-import { OfficialInviteForm, RoleChipPicker } from "@/components/v2/officials-shared";
+import { OfficialInviteForm, RoleChipPicker, type InviteState } from "@/components/v2/officials-shared";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { ALL_OFFICIAL_ROLES } from "@/lib/official-roles";
 import type { ViewerPlan } from "@/lib/viewer-plan";
@@ -84,12 +84,31 @@ interface Asked {
   onClose: () => void;
 }
 
-export function OfficialInviteDialog({ official, email, onClose }: Asked & { email: string | null }) {
+export function OfficialInviteDialog({
+  official,
+  email,
+  onClose,
+  invitedFocusId,
+}: Asked & {
+  email: string | null;
+  /** Where the focus goes at close once they are invited, for a screen whose own Invite button is gone by then. */
+  invitedFocusId?: string;
+}) {
   const msg = useMsg();
+  const [invite, setInvite] = useState<InviteState>("asking");
+  const close = () => {
+    if (invite !== "sending") onClose();
+  };
   return (
-    <Modal title={msg("officials.list.invite.title", { name: official.display_name })} closeLabel={msg("sheets.close")} closeSize="lg" onClose={onClose}>
+    <Modal
+      title={msg("officials.list.invite.title", { name: official.display_name })}
+      closeLabel={msg("sheets.close")}
+      closeSize="lg"
+      onClose={close}
+      returnFocusId={invite === "sent" ? invitedFocusId : undefined}
+    >
       <div data-testid="official-invite">
-        <OfficialInviteForm officialId={official.id} initialEmail={email} onClose={onClose} />
+        <OfficialInviteForm officialId={official.id} initialEmail={email} onClose={close} onState={setInvite} />
       </div>
     </Modal>
   );
@@ -134,7 +153,7 @@ export function OfficialRolesDialog({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
+          <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={onClose}>
             {msg("officials.cancel")}
           </button>
           <button type="button" className="btn btn-primary min-h-11" disabled={busy || roles.length === 0} onClick={() => onSave(roles)}>

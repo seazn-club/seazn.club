@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { Modal } from "@/components/modal";
 import { ClaimInviteDialog, InviteClaim } from "@/components/v2/invite-claim";
+import { OfficialInviteForm } from "@/components/v2/officials-shared";
 import es from "@/dictionaries/es/ui.json";
 import { t, type TKey } from "@/lib/i18n-runtime";
 
@@ -31,9 +32,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the invite pop-up", () => {
-  function open() {
+  function open(invitedFocusId?: string) {
     const onClose = vi.fn();
-    const island = renderIsland(ClaimInviteDialog, { personId: "p-1", personName: "Aisha Okafor", onClose });
+    const island = renderIsland(ClaimInviteDialog, { personId: "p-1", personName: "Aisha Okafor", onClose, invitedFocusId });
     const close = () => (propsOf(island.tree().find((el) => el.type === Modal)!).onClose as () => void)();
     const send = () => {
       const input = island.tree().find((el) => el.type === "input")!;
@@ -56,6 +57,24 @@ describe("the invite pop-up", () => {
     expect(m.refresh, "the page behind it is read again").toHaveBeenCalledTimes(1);
     f.close();
     expect(f.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what came of it out loud, and closing it after that leads where it was told to", async () => {
+    const f = open("player-p-1");
+    const said = (role: string) => textOf(f.island.tree().filter((el) => propsOf(el).role === role));
+    const focusTo = () => propsOf(f.island.tree().find((el) => el.type === Modal)!).returnFocusId;
+    m.api.mockRejectedValueOnce(new Error("Not an address"));
+    f.send();
+    await settle();
+    expect([said("alert"), focusTo()], "nobody was invited: back to the button").toEqual(["Not an address", undefined]);
+    f.send();
+    await settle();
+    expect([said("alert"), focusTo()]).toEqual([expect.stringContaining("The email didn't go out"), "player-p-1"]);
+    m.api.mockResolvedValueOnce({ claim_url: "https://example.com/claim/one-time", email_sent: true });
+    const sent = open();
+    sent.send();
+    await settle();
+    expect(textOf(sent.island.tree().filter((el) => propsOf(el).role === "status"))).toBe("Invite emailed to aisha@example.com.");
   });
 
   it("talks about the link it shows only when it shows one; an email that went out has its own words", async () => {
@@ -85,6 +104,31 @@ describe("the invite pop-up", () => {
     expect(button(f.island, "Copiado")).toBeDefined();
     press(f.island, "Listo");
     expect(f.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an official's invite form", () => {
+  it("says what came of it out loud, and tells the dialog round it when it is on its way and when it is out", async () => {
+    const onState = vi.fn();
+    const form = renderIsland(OfficialInviteForm, { officialId: "o-1", initialEmail: "ana@example.com", onClose: vi.fn(), onState });
+    const said = (role: string) => textOf(form.tree().filter((el) => propsOf(el).role === role));
+    const send = async () => {
+      (propsOf(form.tree().find((el) => el.type === "form")!).onSubmit as (e: object) => void)({ preventDefault: () => {} });
+      expect(propsOf(button(form, "Cancel")!).disabled).toBe(true);
+      await settle();
+    };
+    m.api.mockRejectedValueOnce(new Error("Not an address"));
+    await send();
+    expect([said("alert"), said("status")]).toEqual(["Not an address", ""]);
+    m.api.mockResolvedValueOnce({ claim_url: "https://example.com/claim/one-time", email_sent: true });
+    await send();
+    expect([said("alert"), said("status")]).toEqual(["", "Invite sent"]);
+    expect(onState.mock.calls.flat()).toEqual(["sending", "asking", "sending", "sent"]);
+
+    const failed = renderIsland(OfficialInviteForm, { officialId: "o-1", initialEmail: "ana@example.com", onClose: vi.fn() });
+    (propsOf(failed.tree().find((el) => el.type === "form")!).onSubmit as (e: object) => void)({ preventDefault: () => {} });
+    await settle();
+    expect(textOf(failed.tree().filter((el) => propsOf(el).role === "alert"))).toContain("The email didn't go out");
   });
 });
 

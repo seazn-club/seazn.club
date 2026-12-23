@@ -35,6 +35,10 @@ export function OfficialActions({
     clear();
     setDialog(next);
   };
+  /** A save on its way cannot be called back, and its refusal is said in the dialog: the dialog stays until it answers. */
+  const close = () => {
+    if (!busy) show(null);
+  };
   return (
     <div data-testid="official-actions" className="mt-5 border-t border-purple-100 pt-4">
       <div className="flex flex-wrap gap-2">
@@ -71,7 +75,7 @@ export function OfficialActions({
           onSave={async (roles) => {
             if (await saveRoles(official.id, roles)) setDialog(null);
           }}
-          onClose={() => show(null)}
+          onClose={close}
         />
       )}
       {dialog === "rename" && (
@@ -80,7 +84,7 @@ export function OfficialActions({
           busy={busy}
           refusal={refusal}
           onSave={(display_name) => patch({ display_name })}
-          onClose={() => show(null)}
+          onClose={close}
         />
       )}
       {dialog === "limit" && (
@@ -89,7 +93,7 @@ export function OfficialActions({
           busy={busy}
           refusal={refusal}
           onSave={(max_per_day) => patch({ max_per_day })}
-          onClose={() => show(null)}
+          onClose={close}
         />
       )}
     </div>
@@ -126,7 +130,7 @@ function RenameDialog({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
+          <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={onClose}>
             {msg("officials.cancel")}
           </button>
           <button type="submit" form={id} className="btn btn-primary min-h-11" disabled={busy || !name}>
@@ -176,7 +180,7 @@ function LimitDialog({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
+          <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={onClose}>
             {msg("officials.cancel")}
           </button>
           <button type="submit" form={id} className="btn btn-primary min-h-11" disabled={busy}>

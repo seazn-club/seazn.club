@@ -194,6 +194,52 @@ describe("what one official's row does", () => {
     expect([list.dialog(), list.part(RoleChipPicker)!.value]).toEqual(["Roles for Ana Ruiz", ["referee", "chair_umpire"]]);
   });
 
+  it("neither the roles nor a new official can be closed while they are on their way", async () => {
+    const list = drive();
+    const close = () => (list.part(Modal)!.onClose as () => void)();
+    list.choose("Ben Cole", "Edit roles");
+    let answer!: () => void;
+    api.mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve({}))));
+    const saving = list.press("Save roles");
+    close();
+    expect(list.dialog()).toBe("Roles for Ben Cole");
+    answer();
+    await saving;
+    expect(list.dialog()).toBeUndefined();
+
+    list.add();
+    const form = () => list.all().find(({ props }) => props["data-testid"] === "official-add-form")!.props;
+    (list.all().find(({ props }) => props.id === "off-add-name")!.props.onChange as (e: unknown) => void)({ target: { value: "Eva Lund" } });
+    let refuse!: (e: Error) => void;
+    api.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    (form().onSubmit as (e: unknown) => void)({ preventDefault: () => {} });
+    close();
+    expect(list.dialog()).toBe("Add an official");
+    refuse(new Error("name is taken"));
+    await vi.waitFor(() => expect(list.all().find(({ props }) => props.role === "alert")?.text).toBe("name is taken"));
+    close();
+    expect(list.dialog()).toBeUndefined();
+  });
+
+  it("an invite cannot be closed while it is on its way; once it is out, closing leads to the official's name", () => {
+    const list = drive();
+    const close = () => (list.part(Modal)!.onClose as () => void)();
+    const now = (state: string) => (list.part(OfficialInviteForm)!.onState as (s: string) => void)(state);
+    list.press("Invite");
+    now("sending");
+    close();
+    (list.part(OfficialInviteForm)!.onClose as () => void)();
+    expect(list.dialog()).toBe("Invite Ana Ruiz");
+    now("asking");
+    expect(list.part(Modal)!.returnFocusId, "refused: the Invite button is still there for it").toBeUndefined();
+    now("sending");
+    now("sent");
+    const id = list.part(Modal)!.returnFocusId;
+    expect(list.all().find(({ props }) => props.id === id)).toMatchObject({ text: "Ana Ruiz", props: { href: `${BASE}/o-1` } });
+    close();
+    expect(list.dialog()).toBeUndefined();
+  });
+
   it("an invite's dialog stays when the refresh takes the official out of the list", () => {
     const list = drive({ officials: [ANA], query: { invited: "no" } });
     list.press("Invite");

@@ -63,6 +63,9 @@ const CELL = "max-md:block max-md:min-w-0 max-md:p-0 md:max-lg:px-2 [overflow-wr
 const LINE = `${CELL} max-md:col-start-2 max-md:-col-end-1 max-md:pt-1`;
 const HEAD = "max-md:hidden md:max-lg:px-2";
 
+/** The link that a row's name is. */
+const nameId = (officialId: string) => `official-${officialId}`;
+
 export function OfficialsDirectoryPanel({
   officials,
   canEdit,
@@ -109,6 +112,10 @@ export function OfficialsDirectoryPanel({
   const show = (next: Dialog | null) => {
     clear();
     setDialog(next);
+  };
+  /** A save on its way cannot be called back, and its refusal is said in the dialog: the dialog stays until it answers. */
+  const close = () => {
+    if (!busy) show(null);
   };
   const add = (display_name: string, role_keys: string[]) =>
     write(async () => {
@@ -233,11 +240,18 @@ export function OfficialsDirectoryPanel({
           rolesMultiAllowed={rolesMultiAllowed}
           viewerPlan={viewerPlan}
           onAdd={add}
-          onClose={() => show(null)}
+          onClose={close}
         />
       )}
       {/* Here and not in the row: an official just invited can leave the list while their link is still being copied. */}
-      {dialog?.ask === "invite" && <OfficialInviteDialog official={dialog.official} email={dialog.official.email} onClose={() => show(null)} />}
+      {dialog?.ask === "invite" && (
+        <OfficialInviteDialog
+          official={dialog.official}
+          email={dialog.official.email}
+          onClose={() => show(null)}
+          invitedFocusId={nameId(dialog.official.id)}
+        />
+      )}
       {dialog?.ask === "marks" && <OfficialMarksDialog official={dialog.official} viewerPlan={viewerPlan} onClose={() => show(null)} />}
       {dialog?.ask === "roles" && (
         <OfficialRolesDialog
@@ -250,7 +264,7 @@ export function OfficialsDirectoryPanel({
           onSave={async (roles) => {
             if (await saveRoles(dialog.official.id, roles)) setDialog(null);
           }}
-          onClose={() => show(null)}
+          onClose={close}
         />
       )}
     </div>
@@ -336,6 +350,7 @@ function OfficialRow({
             {/* 44px to press. From `md` it is a 20px line of layout: the margin takes the padding back, and `relative` puts it over the email
                 below, more of it below than above because the first row is cut off at the top. */}
             <Link
+              id={nameId(o.id)}
               href={page}
               className="flex min-h-11 w-fit min-w-11 max-w-full rounded-md font-medium text-slate-800 hover:text-purple-700 hover:underline max-md:col-start-2 max-md:row-start-1 max-md:items-center md:relative md:-mb-3.5 md:-mt-2.5 md:pb-3.5 md:pt-2.5"
             >
@@ -446,7 +461,7 @@ function AddOfficial({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
+          <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={onClose}>
             {msg("officials.cancel")}
           </button>
           <button type="submit" form={formId} className="btn btn-primary min-h-11" disabled={busy || !name.trim()}>
