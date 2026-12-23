@@ -651,12 +651,13 @@ export interface UsePadPipelineResult {
    */
   claimPress: (control: string) => boolean;
   /** S12/#421 — every known event (durable ledger + still-queued local
-   *  ones), oldest first: the raw list `state` above was folded FROM, for a
-   *  persistent activity feed (timeline.tsx). Same combination `foldedState`
-   *  folds, exposed directly rather than re-derived by a caller. */
+   *  ones), oldest first, for a persistent activity feed (timeline.tsx).
+   *  Also the ones this pad's own fold refuses while the server has not
+   *  answered, so `state` above is not always the fold of this list. */
   events: readonly EventEnvelope[];
-  /** The entries `state` is the fold of: `events`, except while this pad's own fold refuses one of them (`lastRejection`, source
-   *  "fold"). `state` is then the last good fold, and this the list it was made from. */
+  /** The entries this pad's own fold was made from: `events`, except while it refuses one of them (`lastRejection`, source "fold").
+   *  `state` is then the last good fold, and this the list of that one. The one exception is while the pad shows the server's own
+   *  state in place of its fold: this is then the pad's ledger, and `state` can hold an entry that is not in it yet. */
   foldedEvents: readonly EventEnvelope[];
   /** S12/#421 — ids of events THIS hook instance is itself responsible for:
    *  submitted via `submit()` this mount, or resumed from this device's own
@@ -2940,11 +2941,12 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [store, refreshDepth, releaseRows, reaimBehind, runDrain, commitPendingEnvelopes],
   );
 
-  // S12/#421 — the raw list `foldedState` above was folded from, exposed for
-  // a persistent activity feed. Same combination as `foldedState`'s own
-  // `events` local above, kept as a SEPARATE memo (not reused verbatim) so a
-  // `serverOverride` never hides ledger events a caller's timeline still
-  // needs to display, even while the FOLD is showing the server's override.
+  // S12/#421 — every known entry, exposed for a persistent activity feed: the
+  // list the fold above TRIES. Not always the one `foldedState` is of
+  // (`foldedEvents`): an entry the fold refuses is in here all the same. A
+  // SEPARATE memo from the fold's `events` local, so a `serverOverride` never
+  // hides ledger events a caller's timeline still needs to display, even
+  // while the FOLD is showing the server's override.
   const events = useMemo(() => [...ledgerEvents, ...pendingEnvelopes.values()], [ledgerEvents, pendingEnvelopes]);
 
   return {

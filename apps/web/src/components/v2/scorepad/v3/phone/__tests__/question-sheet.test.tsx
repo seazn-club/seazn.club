@@ -611,11 +611,17 @@ describe("the Players sheet", () => {
     pad.pad().onUndo!();
     await settle();
     pad.question()!.tap("data-candidate-id", A(9));
-    expect(top(pad)).toContain("|Partnership|11 (6)|");
+    const before = top(pad);
+    expect(before).toContain("|Partnership|11 (6)|");
+    expect(before).toBe(onTheBoard(pad));
+    const onStrike = () => (pad.pad().spec!.board as PhoneInningsBoard).people.find(({ mark }) => mark === "on")!.id;
+    const striker = onStrike();
     const { picks } = propsOf(pad.find(PlayersSheet)!) as unknown as Parameters<typeof PlayersSheet>[0];
     const swap = pad.pad().spec!.extraActions[0]!.select;
+    expect(swap.personId, "the pick is the other batter").not.toBe(striker);
     (propsOf(picks as ReactElement).onSelect as PhonePadProps["onSelect"])(swap.slotId, swap.personId);
-    expect(top(pad), "a pick changes no figure").toBe(onTheBoard(pad));
+    expect(onStrike(), "the pick arrived").toBe(swap.personId);
+    expect(top(pad), "a pick changes no figure").toBe(before);
   });
 
   it("in a super over it has that over's figures, and no stand between a wicket and the next ball", async () => {
