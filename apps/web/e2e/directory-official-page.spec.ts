@@ -1,6 +1,6 @@
 // An official's own page in the Directory. An organiser finds an official in the list, opens them, reads what they still have to do in two
-// competitions, gives them a daily limit, blocks a day that has matches and is warned, invites them, unlinks the login they then have, corrects
-// their name, looks for a second record of theirs, and deletes them.
+// competitions, gives them a daily limit, blocks a day that has matches and is warned, corrects their name before and after inviting them,
+// unlinks the login they then have, looks for a second record of theirs, and deletes them.
 // Then who may see it: a member without edit rights reads it with nothing to press, and another organisation's official is not found.
 //
 // Expected values come from what each test seeded. Sport: the generic score sport, a match is a duty whatever is played.
@@ -132,9 +132,16 @@ test("on a phone an official is invited and unlinked, renamed, looked for among 
   const login = section(page, "officials.list.col.login");
   await page.goto(`${list}/${ids[0]}`);
   await expect(login).toContainText(uiEn["officials.list.filter.notInvited"]!);
-  await waitForHydration(button(login, "officials.invite"));
-  await button(login, "officials.invite").click();
   const dialog = page.getByRole("dialog");
+  // Not invited yet, so there is no record behind them: a typo in their name is put right among the page's own actions.
+  await waitForHydration(button(page, "officials.page.rename"));
+  await button(page, "officials.page.rename").click();
+  await dialog.getByLabel(uiEn["officials.name"]!, { exact: true }).fill("Ana Ruiz Soler");
+  await button(dialog, "officials.page.rename.save").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(heading(page, "Ana Ruiz Soler")).toBeVisible();
+
+  await button(login, "officials.invite").click();
   await dialog.getByLabel(uiEn["officials.inviteEmail"]!, { exact: true }).fill(`delivered+${stamp()}@resend.dev`);
   await button(dialog, "officials.inviteSend").click();
   await button(dialog, "officials.done").click();
@@ -245,7 +252,7 @@ test("the page and its dialogs hold at three widths, by touch and by keyboard", 
     await touchable(page.locator("main"), `the page at ${width}`, width);
     // The warning is what is seen first.
     expect((await clash(page).boundingBox())!.y).toBeLessThan((await section(page, "officials.page.matches.title").boundingBox())!.y);
-    for (const key of ["officials.editRoles", "officials.page.limit", "officials.invite"]) {
+    for (const key of ["officials.editRoles", "officials.page.rename", "officials.page.limit", "officials.invite"]) {
       const opener = button(page, key);
       await opener.focus();
       await page.keyboard.press("Enter");

@@ -1,4 +1,4 @@
-// What an editor does on an official's page: the daily limit, the days they cannot come, their login, and deleting them. And how much of a
+// What an editor does on an official's page: a new name, the daily limit, the days they cannot come, their login, and deleting them. And how much of a
 // long list the page opens with. Sport: not applicable.
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,9 +56,36 @@ beforeEach(() => {
 });
 
 describe("the official as a whole", () => {
-  const actions = () => drive(OfficialActions, { official: OFFICIAL, rolesMultiAllowed: true, viewerPlan: "pro" as const, listHref: LIST }, "LimitDialog");
-  const type = (page: ReturnType<typeof actions>, value: string) =>
-    (propsOf(page.all().find((e) => propsOf(e).type === "number")!).onChange as (e: unknown) => void)({ target: { value } });
+  const actions = (dialog = "LimitDialog") =>
+    drive(OfficialActions, { official: OFFICIAL, canRename: true, rolesMultiAllowed: true, viewerPlan: "pro" as const, listHref: LIST }, dialog);
+  const field = (page: ReturnType<typeof actions>) => propsOf(page.all().find((e) => e.type === "input")!);
+  const type = (page: ReturnType<typeof actions>, value: string) => (field(page).onChange as (e: unknown) => void)({ target: { value } });
+
+  it("a new name opens at the old one, is not saved empty, and is sent without the spaces around it", async () => {
+    const page = actions("RenameDialog");
+    page.press("Rename");
+    expect(field(page)).toMatchObject({ value: "Ana Ruiz", maxLength: 200 });
+    expect(textOf(page.find(Modal)!) + String(propsOf(page.find(Modal)!).title)).toContain("Rename Ana Ruiz");
+    type(page, "  ");
+    expect(propsOf(page.button("Save name")!).disabled).toBe(true);
+    page.submit("official-rename");
+    expect(api, "nor with the Enter key").not.toHaveBeenCalled();
+    type(page, " Ana Maria Ruiz ");
+    expect(propsOf(page.button("Save name")!).disabled).toBe(false);
+    page.submit("official-rename");
+    await vi.waitFor(() => expect(page.find(Modal), "saved, and closed").toBeUndefined());
+    expect(api.mock.calls).toEqual([["/api/v1/officials/o-1", { method: "PATCH", json: { display_name: "Ana Maria Ruiz" } }]]);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refused name stays in its dialog, in the server's words", async () => {
+    api.mockRejectedValueOnce(new Error("official not found"));
+    const page = actions("RenameDialog");
+    page.press("Rename");
+    page.submit("official-rename");
+    await vi.waitFor(() => expect(page.said("alert")).toBe("official not found"));
+    expect(page.find(Modal)).toBeDefined();
+  });
 
   it("the daily limit opens at what it is, saves a number, and an empty field as no limit", async () => {
     const page = actions();
@@ -99,7 +126,7 @@ describe("the official as a whole", () => {
     expect(api.mock.calls).toEqual([["/api/v1/officials/o-1", { method: "DELETE" }]]);
     expect(confirm.mock.lastCall![0]).toMatchObject({ tone: "danger", size: "touch", cancelLabel: "Cancel" });
     expect([router.replace.mock.calls, router.push.mock.calls, router.refresh.mock.calls], "Back does not lead here again").toEqual([[[LIST]], [], []]);
-    expect(["Edit roles", "Daily limit", "Delete"].map((name) => propsOf(page.button(name)!).disabled)).toEqual([true, true, true]);
+    expect(["Edit roles", "Rename", "Daily limit", "Delete"].map((name) => propsOf(page.button(name)!).disabled)).toEqual([true, true, true, true]);
   });
 });
 

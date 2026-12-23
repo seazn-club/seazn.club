@@ -95,6 +95,8 @@ describe("Directory, an official's page", () => {
     const said = words(html);
     for (const line of ["0 matches to come", "No daily limit", "No matches to come.", "No dates blocked", "Not invited"]) expect(said).toContain(line);
     expect(said).not.toContain("Personal details");
+    // Their name is corrected with the other actions, until an invite makes the record that Edit details changes.
+    expect(buttonsOf(html).slice(0, 4)).toEqual(["Edit roles", "Rename", "Daily limit", "Delete"]);
   });
 
   it("says whether they have a login: linked, invited on a day, or that the invite did not arrive", async () => {

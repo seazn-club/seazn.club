@@ -62,6 +62,7 @@ export default async function DirectoryOfficialPage({
         {canEdit && (
           <OfficialActions
             official={{ id, display_name, role_keys, max_per_day }}
+            canRename={person === null}
             rolesMultiAllowed={rolesMultiAllowed}
             viewerPlan={viewerPlan}
             listHref={listHref}
