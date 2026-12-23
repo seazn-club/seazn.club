@@ -37,7 +37,7 @@ If the window says that a club has a date of birth for you that cannot be right,
 
 ## If you are under 16
 
-You cannot share a profile until you are 16. There is no **Share profile** button, and the **Settings** tab reads **Players under 16 cannot have a public profile. An organiser manages what is public about you.** A link you turned on earlier stops opening if a club has a date of birth that makes you under 16.
+You cannot turn on a link until you are 16. The **Settings** tab reads **Players under 16 cannot have a public profile. An organiser manages what is public about you.** A link you turned on earlier stops opening if a club has a date of birth that makes you under 16.
 
 ## What is on the page
 

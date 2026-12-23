@@ -26,7 +26,7 @@ The merged-in record leaves your players. An old link to it opens the record you
 - **Availability answers.** The more recent answer wins when both records answered the same match.
 - **Bans.** A ban on either record applies to the kept record.
 - **The account link.** If only the merged-in record was claimed, the kept record takes the link. The dialog says so: **Only the record being merged in is linked to an account. The record you keep inherits that link.** If two different logins claimed them, the merge is refused.
-- **The date of birth.** If only the merged-in record had one, the kept record takes it. A date the kept record already had stays.
+- **The date of birth.** If only the merged-in record had one, the kept record takes it. A date the kept record already had stays, unless it cannot be right, such as one in the year 0015, and the other record's can.
 - **Statistics** are counted again from the matches, so goals and cards are counted once, on the kept player. Match results are not changed.
 - **The photo** of the merged-in record is not copied across. The kept record keeps its own photo, or none.
 
