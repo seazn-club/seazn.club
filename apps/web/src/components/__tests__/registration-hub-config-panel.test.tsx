@@ -994,7 +994,8 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
   // charge"; "show the sum: player pays £20, you receive £x"). The card option itself says the cut, whichever option is picked and
   // before any fee is typed, and with a fee it works the sum. The numbers are worked by hand here, never read from the code: 8.25%
   // of $15.00 is $1.2375, which rounds to $1.24 (the charge's own whole-cent application fee), so the organiser receives $13.76.
-  // Who pays the card charge is the checkout's: a destination charge, whose Stripe fee the platform account pays. The cut stays OUT
+  // Stripe's card charge is the organiser's, taken after each payment exactly as Stripe charges it (registrations/card-fee.ts), so
+  // the sentence names it and the sum leaves it out: it is not known until the payment settles. The cut stays OUT
   // of the pay-the-organiser option: nothing is taken from cash at the door.
   it("#232 the card option says the cut up front and works the sum; the pay-the-organiser option says neither", async () => {
     const card = (tree: ReturnType<typeof expandPanel>) =>

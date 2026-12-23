@@ -561,9 +561,9 @@ describe("buildPricingSections — the /pricing pivot", () => {
   });
 
   // W3 fix round 2, item 6 (controller extension): the fees row must say who
-  // bears Stripe's own processing fee. The registration checkout is a
-  // destination charge with no on_behalf_of, so it comes out of our cut, not
-  // the club's share (P2, 2026-12-22; the note first said "on top"). Same
+  // pays Stripe's own processing fee: the club, on top of our cut, taken from
+  // its payout after each payment (owner ruling 2026-12-22,
+  // registrations/card-fee.ts). Same
   // noteKey mechanism `orgsRow` already uses, not a second facility.
   it("carries the Stripe-fee disclosure note on the fees row", () => {
     expect(row("pricing.matrix.fees").noteKey).toBe("pricing.matrix.fees.note");

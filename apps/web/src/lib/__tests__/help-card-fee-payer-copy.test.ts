@@ -1,13 +1,14 @@
-// Truth-in-copy for who bears Stripe's card processing fee on an entry paid by card (P2, owner-confirmed 2026-12-22).
+// Truth-in-copy for who pays Stripe's card processing fee on an entry paid by card.
 //
-// The registration checkout is a Connect DESTINATION charge: `transfer_data.destination` plus `application_fee_amount`, and no
-// `on_behalf_of` (server/usecases/registrations/checkout.ts). Connect accounts are created with `fees_collector: "application"`
-// (server/usecases/stripe-connect.ts). On that charge Stripe debits its fee from the PLATFORM account, so the organiser receives the
-// entry less our platform fee alone. Help, blog and four dictionary keys said the opposite ("Stripe's processing fee is separate",
-// "minus Stripe's processing fee and the platform fee"), written for an `on_behalf_of` charge that never landed.
+// Owner ruling 2026-12-22: the ORGANISER pays it, exactly as Stripe charges it, taken from their payout after each payment; the
+// platform keeps only its plan cut. The registration checkout is still a Connect DESTINATION charge (`transfer_data.destination` plus
+// `application_fee_amount`, no `on_behalf_of`; server/usecases/registrations/checkout.ts), on which Stripe debits its fee from the
+// platform. What makes the organiser pay it is the step after payment: server/usecases/registrations/card-fee.ts reads the fee off
+// the charge's balance transaction and reverses exactly that off the charge's transfer, run by the webhook
+// (server/usecases/billing-events/checkout.ts). Until then help, blog and the dictionaries said the platform paid it.
 //
 // The dictionary half is pinned word for word in _approved-dictionary-copy.ts. This file holds the help and blog half, and the
-// premise both halves rest on: if the charge path moves, this reds and every sentence below needs re-reading.
+// premise both halves rest on: if the charge path or the after-payment step moves, this reds and every sentence below needs re-reading.
 // Sport: not applicable (registration payments are sport-agnostic).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -17,8 +18,8 @@ import { helpArticleBySlug } from "./_help-copy";
 const SRC = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), "utf8");
 const BLOG = (slug: string) => readFileSync(fileURLToPath(new URL(`../../../content/blog/${slug}.md`, import.meta.url)), "utf8");
 
-/** The one sentence each page owes: Stripe's fee comes out of the platform fee, never on top of the organiser's share. */
-const PLATFORM_BEARS_STRIPE_FEE = /Stripe's (card )?processing fee comes out of (that|this) platform fee, not your share\./;
+/** The one sentence each page owes: the organiser pays Stripe's card fee, after each payment, exactly as Stripe charges it. */
+const ORGANISER_PAYS_STRIPE_FEE = /You pay Stripe's card processing fee[^.]*, taken from your payout after each payment, exactly as Stripe charges it\./;
 
 const PAGES: Array<{ page: string; text: () => string }> = [
   { page: "help registration/card-payments (Payouts)", text: () => helpArticleBySlug("registration/card-payments") },
@@ -26,22 +27,23 @@ const PAGES: Array<{ page: string; text: () => string }> = [
   { page: "blog how-to-take-tournament-entry-fees (What it costs you)", text: () => BLOG("how-to-take-tournament-entry-fees") },
 ];
 
-describe("who bears Stripe's card fee on a card entry", () => {
-  it("premise: the registration checkout is a destination charge and the platform collects Stripe's fees", () => {
+describe("who pays Stripe's card fee on a card entry", () => {
+  it("premise: a destination charge, then the webhook reverses Stripe's exact fee off the charge's transfer", () => {
     const checkout = SRC("server/usecases/registrations/checkout.ts");
     expect(checkout, "the charge sends the money on to the organiser's account").toMatch(/transfer_data:\s*\{\s*destination\s*\}/);
     expect(checkout, "our cut is an application fee on that charge").toMatch(/application_fee_amount:\s*applicationFeeMinor\(/);
-    // on_behalf_of makes the CONNECTED account the settlement merchant, and Stripe then takes its fee from the organiser's share.
-    expect(checkout, "no on_behalf_of: an on_behalf_of charge would make every sentence below false").not.toMatch(/on_behalf_of/);
-    expect(SRC("server/usecases/stripe-connect.ts"), "Connect accounts leave Stripe's fees to the platform").toMatch(
-      /fees_collector:\s*"application"/,
+    const cardFee = SRC("server/usecases/registrations/card-fee.ts");
+    expect(cardFee, "the fee is read off the charge's balance transaction").toMatch(/latest_charge\.balance_transaction/);
+    expect(cardFee, "and taken back off the charge's transfer").toMatch(/transfers\.createReversal\(/);
+    expect(SRC("server/usecases/billing-events/checkout.ts"), "the webhook runs it after every paid registration checkout").toMatch(
+      /await settleRegistrationCardFee\(session\)/,
     );
   });
 
-  it("every help and blog page that prices a card entry says Stripe's fee comes out of the platform fee", () => {
+  it("every help and blog page that prices a card entry says the organiser pays Stripe's fee after each payment", () => {
     let checked = 0;
     for (const { page, text } of PAGES) {
-      expect(text(), page).toMatch(PLATFORM_BEARS_STRIPE_FEE);
+      expect(text(), page).toMatch(ORGANISER_PAYS_STRIPE_FEE);
       checked++;
     }
     expect(checked, "anti-vacuity: every page was read").toBe(PAGES.length);

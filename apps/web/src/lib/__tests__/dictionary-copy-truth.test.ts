@@ -1212,13 +1212,14 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     {
       // W3 fix round 2, item 6 (controller extension): the fees row's own
       // note says how our cut and Stripe's own processing fee relate — since
-      // P2 (2026-12-22) that Stripe's fee comes out of our cut, as the
-      // destination charge makes it; it first said the opposite. The same
+      // the owner's ruling of 2026-12-22, that the club pays Stripe's fee on
+      // top of our cut, taken after each payment (registrations/card-fee.ts);
+      // P2 said earlier the same day that it came out of our cut. The same
       // "full sentence quoting a rate, not a row label" shape
       // orgs.max_owned.note already is, so it is pinned the same way.
       match: /^pricing\.matrix\.fees\.note$/,
       pinned: true,
-      why: "states who bears Stripe's own processing fee (it comes out of our cut, not the club's share) — a claim about how the two costs stack, which is exactly the sentence a buyer reading only the row's percentage would miss",
+      why: "states who pays Stripe's own processing fee (the club, on top of our cut, after each payment) — a claim about how the two costs stack, which is exactly the sentence a buyer reading only the row's percentage would miss",
     },
     {
       // Owner 2026-11-17 ("not in pricing page"): the sponsorship fee, stated where the table ticks sponsor monetization.

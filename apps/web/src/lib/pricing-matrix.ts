@@ -220,11 +220,11 @@ function competitionsRow(data: MatrixData, feature: PassedEventFeature): Pricing
 }
 
 /**
- * Says who bears Stripe's own processing cost: the registration checkout is a
- * destination charge (transfer_data + application_fee_amount, no
- * on_behalf_of; registrations/checkout.ts) on accounts whose fees_collector is
- * "application", so Stripe's fee comes out of our percentage, not the club's
- * share (P2, 2026-12-22; this note first said the opposite). Added in W3 fix
+ * Says who pays Stripe's own processing cost: the club, on top of our
+ * percentage, exactly as Stripe charges it, taken from its payout after each
+ * payment (owner ruling 2026-12-22: registrations/card-fee.ts reverses the
+ * charge's exact Stripe fee off the destination charge's transfer; P2 said
+ * earlier the same day that it came out of our percentage). Added in W3 fix
  * round 2, item 6 — the same disclosure the `pricing.faq.platformFee` FAQ
  * entry states in full; this is the row a buyer actually forms the number
  * from, so it carries the qualifier too, not just the FAQ three sections down.

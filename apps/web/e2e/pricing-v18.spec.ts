@@ -312,15 +312,15 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
   });
 
   // W3 fix round 2, item 6: a dedicated Platform fee FAQ entry, naming live
-  // rates and saying who bears Stripe's own processing fee: it comes out of
-  // our cut (destination charge, no on_behalf_of; P2 2026-12-22).
+  // rates and saying who pays Stripe's own processing fee: the club, on top of
+  // our cut, after each payment (owner ruling 2026-12-22, registrations/card-fee.ts).
   test("the FAQ has a dedicated Platform fee entry naming the live rates", async ({ page }) => {
     await page.goto("/pricing");
     await page.getByRole("heading", { name: "Frequently asked questions" }).scrollIntoViewIfNeeded();
     const faq = page.locator("text=What's the platform fee");
     await expect(faq).toBeVisible();
     const answerCard = faq.locator("xpath=ancestor::div[contains(@class,'card')][1]");
-    await expect(answerCard).toContainText("comes out of our cut");
+    await expect(answerCard).toContainText("exactly as Stripe charges it");
   });
 
   // plan-limits D7 (owner, 2026-12-13): a row with a note is a dotted-underline label, and the note is a bubble that opens on hover and on

@@ -1400,9 +1400,9 @@ export function MoneySection({
                 On "pay the organiser" the money never touches the platform and we take nothing, so the line lives IN this option,
                 never beside the whole section (a section-wide line told an organiser collecting cash at the door that we took 8% of
                 it). P2 #232/#153: said here up front, whichever option is picked and before any fee is typed; with a fee it works
-                the sum. The checkout is a destination charge (registrations/checkout.ts: `transfer_data.destination` with
-                `application_fee_amount`, no `on_behalf_of`), on which Stripe takes its card fee from the PLATFORM account, so the
-                organiser receives the entry less the application fee alone - `applicationFeeMinor`, the checkout's own sum. */}
+                the sum: the organiser receives the entry less the application fee (`applicationFeeMinor`, the checkout's own sum),
+                less Stripe's card fee, which is not known until the payment settles and is taken from the payout after each payment,
+                exactly as Stripe charges it (owner ruling 2026-12-22, registrations/card-fee.ts). */}
             {feeBps !== null && (
               <span className="mt-1 block text-slate-600" data-testid="reg-card-fee">
                 {msg("reg.hub.config.feeCut", { keep: feeNumber(MAX_FEE_BPS - feeBps, locale), pct: feeNumber(feeBps, locale) })}

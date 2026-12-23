@@ -634,16 +634,14 @@ describe("/pricing's fee pills are derived, never typed", () => {
 });
 
 // ── W3 fix round 2, item 6: a dedicated Platform fee FAQ entry, naming
-// per-plan rates DERIVED from the live matrix (never typed). It said the fee
-// was ADDITIVE to Stripe's own processing, which the charge path never made
-// true: registrations/checkout.ts is a destination charge (transfer_data +
-// application_fee_amount, no on_behalf_of) and stripe-connect.ts sets
-// fees_collector "application", so Stripe's card fee is debited from the
-// PLATFORM and the club receives the entry less our fee alone (P2, owner-
-// confirmed 2026-12-22). Names no specific Stripe rate (that is Stripe's to
-// change).
+// per-plan rates DERIVED from the live matrix (never typed), and saying who
+// pays Stripe's own card fee: the club, on top of our cut, exactly as Stripe
+// charges it, taken from its payout after each payment (owner ruling
+// 2026-12-22: registrations/card-fee.ts reverses the charge's exact Stripe fee
+// off its transfer after payment). Names no specific Stripe rate (that is
+// Stripe's to change).
 describe("/pricing's FAQ has a dedicated Platform fee entry (W3 fix round 2, item 6)", () => {
-  it("names all three live rates and says Stripe's processing fee comes out of our cut", async () => {
+  it("names all three live rates and says the club pays Stripe's card fee on top, after each payment", async () => {
     const { plain } = await render();
     const question = (enMarketing as Record<string, string>)["pricing.faq.platformFee.q"]!;
     const answerTemplate = (enMarketing as Record<string, string>)["pricing.faq.platformFee.a"]!;
@@ -651,9 +649,9 @@ describe("/pricing's FAQ has a dedicated Platform fee entry (W3 fix round 2, ite
     // The three LIVE rates (5, 2.5 and 3, per the LIVE fixture's bps rows) actually reach the
     // page, in the order the answer names them — not typed here.
     expect(plain).toMatch(/5%.{0,60}2\.5%.{0,60}3%/s);
-    // Stripe's fee is inside our cut, never stacked on the club's share.
-    expect(answerTemplate).toMatch(/Stripe's processing fee on each card payment comes out of our cut/);
-    expect(answerTemplate).toMatch(/receives the entry fee minus the platform fee/);
+    // Stripe's fee is on top of our cut, paid by the club as Stripe charges it, and we keep only our cut.
+    expect(answerTemplate).toMatch(/Stripe's own card fee is on top of it/);
+    expect(answerTemplate).toMatch(/exactly as Stripe charges it, taken from your payout after each payment, and we keep only our cut/);
     // Never pins a Stripe rate — checked on the SOURCE dictionary string, not
     // the rendered page, so a coincidental nearby "%" from an unrelated FAQ
     // answer can't produce a false pass or a false fail. The only digits this

@@ -405,7 +405,11 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   // table, says "Stripe's card processing fee comes out of this platform fee, not your share" for "Stripe's own card processing fee is
   // separate". Read against server/usecases/registrations/checkout.ts (destination charge: transfer_data.destination + application_fee_amount,
   // no on_behalf_of) and server/usecases/stripe-connect.ts (fees_collector "application"). Nothing else on the page moved; no figure is typed.
-  "7dbb525e673b2ffa",
+  // RE-APPROVED 2026-12-22 (owner ruling the same day: the organiser pays Stripe's card fee exactly, after payment): surface 61 now says
+  // "You pay Stripe's card processing fee on top of this platform fee, taken from your payout after each payment, exactly as Stripe charges
+  // it". Read against server/usecases/registrations/card-fee.ts (reverses the charge's balance-transaction fee off its transfer) and its
+  // caller billing-events/checkout.ts. Nothing else on the page moved; no figure is typed.
+  "36abe249fa6fd785",
   "c6e999a2c385aede",
 ];
 
