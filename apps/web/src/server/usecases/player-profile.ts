@@ -27,6 +27,9 @@ export interface MyPlayerProfile {
   needs_dob: boolean;
   /** The page opens now. */
   on: boolean;
+  /** The player's own switch. On without `on` where a date of birth keeps the page closed: it opens again with the date, unless they
+   *  turn it off first. */
+  switched_on: boolean;
   /** The address, `/p/<slug>`; null until the link is first turned on, then the same for good. */
   slug: string | null;
   /** The name on the page; null until the link is first turned on. */
@@ -96,6 +99,7 @@ export async function getMyPlayerProfile(userId: string): Promise<MyPlayerProfil
     blocked,
     needs_dob: needsDob,
     on: blocked === null && !needsDob && row.is_on === true,
+    switched_on: row.is_on === true,
     slug: row.slug,
     name: row.name,
     suggested_name: row.slug === null ? suggestedProfileName(row) : null,
@@ -118,8 +122,9 @@ function isTakenAddress(err: unknown): boolean {
 }
 
 /** Turn the link on under `name`. The first time makes the address; later it is the one it had, whatever the name is now. `dob` is
- *  needed while no player record has one, and fills those that have none. One under 16 closes the link, whatever the records say. */
-export async function turnOnMyPlayerProfile(userId: string, name: string, dob?: string): Promise<MyPlayerProfile> {
+ *  needed while no player record has one, and fills those that have none. One under 16 closes the link, whatever the records say.
+ *  `replaces` is the stored name the player was shown: any other one was chosen since, and is kept. */
+export async function turnOnMyPlayerProfile(userId: string, name: string, dob?: string, replaces: string | null = null): Promise<MyPlayerProfile> {
   const standing = await standingOf(userId);
   assertNotBlocked(standing);
   if (dob !== undefined) {
@@ -144,7 +149,8 @@ export async function turnOnMyPlayerProfile(userId: string, name: string, dob?: 
       await sql`
         insert into player_share_profiles (user_id, slug, name, is_on)
         values (${userId}, ${slug}, ${name}, true)
-        on conflict (user_id) do update set name = excluded.name, is_on = true, updated_at = now()`;
+        on conflict (user_id) do update set is_on = true, updated_at = now(),
+          name = case when player_share_profiles.name = ${replaces} then excluded.name else player_share_profiles.name end`;
       return await getMyPlayerProfile(userId);
     } catch (err) {
       if (!isTakenAddress(err)) throw err;

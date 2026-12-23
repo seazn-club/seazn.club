@@ -27912,6 +27912,9 @@
                         "on": {
                           "type": "boolean"
                         },
+                        "switched_on": {
+                          "type": "boolean"
+                        },
                         "slug": {
                           "anyOf": [
                             {
@@ -27947,6 +27950,7 @@
                         "blocked",
                         "needs_dob",
                         "on",
+                        "switched_on",
                         "slug",
                         "name",
                         "suggested_name"
@@ -27965,6 +27969,7 @@
                     "blocked": "under_16",
                     "needs_dob": true,
                     "on": true,
+                    "switched_on": true,
                     "slug": "example",
                     "name": "example",
                     "suggested_name": "example"
@@ -28117,7 +28122,7 @@
         ]
       },
       "put": {
-        "summary": "Turn the public profile on under this name. The first time makes the address, which then never changes. `dob` fills the caller's own player records that have none, and never changes one that is there; without one on any record → 422 PROFILE_DOB_NEEDED, an implausible one → 422 PROFILE_DOB_INVALID. Under 16 → 403 CONSENT_LOCKED; no player record on a roster, or a staff view of the account → 403 (session only)",
+        "summary": "Turn the public profile on under this name. The first time makes the address, which then never changes. A stored name is replaced only where it is the one `replaces` gives (the `name` last read). `dob` fills the caller's own player records that have none, and never changes one that is there; without one on any record → 422 PROFILE_DOB_NEEDED, an implausible one → 422 PROFILE_DOB_INVALID. Under 16 → 403 CONSENT_LOCKED; no player record on a roster, or a staff view of the account → 403 (session only)",
         "tags": [
           "player-accounts"
         ],
@@ -28139,6 +28144,17 @@
                     "type": "string",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "replaces": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -28148,7 +28164,8 @@
               },
               "example": {
                 "name": "example",
-                "dob": "2026-08-01"
+                "dob": "2026-08-01",
+                "replaces": "example"
               }
             }
           }
@@ -28192,6 +28209,9 @@
                         "on": {
                           "type": "boolean"
                         },
+                        "switched_on": {
+                          "type": "boolean"
+                        },
                         "slug": {
                           "anyOf": [
                             {
@@ -28227,6 +28247,7 @@
                         "blocked",
                         "needs_dob",
                         "on",
+                        "switched_on",
                         "slug",
                         "name",
                         "suggested_name"
@@ -28245,6 +28266,7 @@
                     "blocked": "under_16",
                     "needs_dob": true,
                     "on": true,
+                    "switched_on": true,
                     "slug": "example",
                     "name": "example",
                     "suggested_name": "example"
@@ -28554,6 +28576,9 @@
                         "on": {
                           "type": "boolean"
                         },
+                        "switched_on": {
+                          "type": "boolean"
+                        },
                         "slug": {
                           "anyOf": [
                             {
@@ -28589,6 +28614,7 @@
                         "blocked",
                         "needs_dob",
                         "on",
+                        "switched_on",
                         "slug",
                         "name",
                         "suggested_name"
@@ -28607,6 +28633,7 @@
                     "blocked": "under_16",
                     "needs_dob": true,
                     "on": true,
+                    "switched_on": true,
                     "slug": "example",
                     "name": "example",
                     "suggested_name": "example"
@@ -28892,6 +28919,9 @@
                         "on": {
                           "type": "boolean"
                         },
+                        "switched_on": {
+                          "type": "boolean"
+                        },
                         "slug": {
                           "anyOf": [
                             {
@@ -28927,6 +28957,7 @@
                         "blocked",
                         "needs_dob",
                         "on",
+                        "switched_on",
                         "slug",
                         "name",
                         "suggested_name"
@@ -28945,6 +28976,7 @@
                     "blocked": "under_16",
                     "needs_dob": true,
                     "on": true,
+                    "switched_on": true,
                     "slug": "example",
                     "name": "example",
                     "suggested_name": "example"

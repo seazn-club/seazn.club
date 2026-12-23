@@ -32,7 +32,7 @@ describe.skipIf(!HAS_DB)("a player's own public link", () => {
 
     it("is off, with no address and the account's name offered, until they turn it on", async () => {
       expect(await getMyPlayerProfile(userId)).toEqual({
-        blocked: null, needs_dob: false, on: false, slug: null, name: null, suggested_name: `Zoë ${first}`,
+        blocked: null, needs_dob: false, on: false, switched_on: false, slug: null, name: null, suggested_name: `Zoë ${first}`,
       });
     });
 
@@ -42,14 +42,21 @@ describe.skipIf(!HAS_DB)("a player's own public link", () => {
 
     it("gets its address from the name chosen", async () => {
       expect(await turnOnMyPlayerProfile(userId, `Zoë ${first}`)).toEqual({
-        blocked: null, needs_dob: false, on: true, slug: `zoe-${first}`, name: `Zoë ${first}`, suggested_name: null,
+        blocked: null, needs_dob: false, on: true, switched_on: true, slug: `zoe-${first}`, name: `Zoë ${first}`, suggested_name: null,
       });
     });
 
     it("keeps the address through a rename, off, and on again under another name", async () => {
       expect(await renameMyPlayerProfile(userId, "Zed Newname")).toMatchObject({ on: true, slug: `zoe-${first}`, name: "Zed Newname" });
       expect(await turnOffMyPlayerProfile(userId)).toMatchObject({ on: false, slug: `zoe-${first}`, name: "Zed Newname" });
-      expect(await turnOnMyPlayerProfile(userId, "Third Name")).toMatchObject({ on: true, slug: `zoe-${first}`, name: "Third Name" });
+      expect(await turnOnMyPlayerProfile(userId, "Third Name", undefined, "Zed Newname")).toMatchObject({ on: true, slug: `zoe-${first}`, name: "Third Name" });
+    });
+
+    it("keeps the name chosen since the page that turns it on was loaded, on or off", async () => {
+      // An older tab: it knows no name, or a former one, and offers the account's.
+      expect(await turnOnMyPlayerProfile(userId, "Account Name")).toMatchObject({ on: true, name: "Third Name" });
+      await turnOffMyPlayerProfile(userId);
+      expect(await turnOnMyPlayerProfile(userId, "Account Name", undefined, "Zed Newname")).toMatchObject({ on: true, name: "Third Name" });
     });
   });
 
@@ -191,6 +198,24 @@ describe.skipIf(!HAS_DB)("a player's own public link", () => {
       }
       expect(dates).toHaveLength(3);
       expect(await kept(userId)).toEqual({ "Listed Name": null });
+    });
+
+    it("that closed an open link leaves the player's own switch: turned off then, it stays off when the club corrects the date", async () => {
+      const closed: string[] = [];
+      for (const dob of ["0015-05-04", yearsAgo(12)]) {
+        const [turnsItOff, leavesIt] = [await player(), await player()];
+        for (const userId of [turnsItOff, leavesIt]) {
+          await turnOnMyPlayerProfile(userId, "Closed By A Club");
+          await sql`update persons set dob = ${dob} where user_id = ${userId}`;
+          expect(await getMyPlayerProfile(userId), dob).toMatchObject({ on: false, switched_on: true });
+        }
+        expect(await turnOffMyPlayerProfile(turnsItOff), dob).toMatchObject({ on: false, switched_on: false });
+        await sql`update persons set dob = '1990-05-06' where user_id in ${sql([turnsItOff, leavesIt])}`;
+        expect(await getMyPlayerProfile(turnsItOff), dob).toMatchObject({ blocked: null, needs_dob: false, on: false, switched_on: false });
+        expect(await getMyPlayerProfile(leavesIt), dob).toMatchObject({ on: true, switched_on: true });
+        closed.push(dob);
+      }
+      expect(closed).toHaveLength(2);
     });
 
     it("closes an open link when it is taken off the record later", async () => {

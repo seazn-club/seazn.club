@@ -12,8 +12,12 @@ export const PlayerProfileName = z
   .strict();
 export type PlayerProfileName = z.infer<typeof PlayerProfileName>;
 
-/** Turning the page on. `dob` is needed while `needs_dob` says so; it is kept on the player's own records, and never shown. */
-export const TurnOnPlayerProfile = PlayerProfileName.extend({ dob: z.iso.date().optional() }).strict();
+/** Turning the page on. `dob` is needed while `needs_dob` says so; it is kept on the player's own records, and never shown. `replaces` is
+ *  the `name` last read: a stored name that is another one, chosen somewhere else since, is kept. */
+export const TurnOnPlayerProfile = PlayerProfileName.extend({
+  dob: z.iso.date().optional(),
+  replaces: z.string().max(PROFILE_NAME_MAX).nullable().optional(),
+}).strict();
 export type TurnOnPlayerProfile = z.infer<typeof TurnOnPlayerProfile>;
 
 export const MyPlayerProfile = z.object({
@@ -23,6 +27,8 @@ export const MyPlayerProfile = z.object({
   needs_dob: z.boolean(),
   /** The page opens now. */
   on: z.boolean(),
+  /** The player's own switch: on without `on` where a date of birth keeps the page closed. */
+  switched_on: z.boolean(),
   /** The address, /p/{slug}; null until the link is first turned on, then the same for good. */
   slug: z.string().nullable(),
   name: z.string().nullable(),

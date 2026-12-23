@@ -22,8 +22,8 @@ export async function GET() {
 export async function PUT(req: Request) {
   return v1(async () => {
     const userId = await requireThemselves();
-    const { name, dob } = await parseBody(req, TurnOnPlayerProfile);
-    return turnOnMyPlayerProfile(userId, name, dob);
+    const { name, dob, replaces } = await parseBody(req, TurnOnPlayerProfile);
+    return turnOnMyPlayerProfile(userId, name, dob, replaces);
   });
 }
 

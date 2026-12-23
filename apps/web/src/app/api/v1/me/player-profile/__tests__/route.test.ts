@@ -40,11 +40,11 @@ describe("/api/v1/me/player-profile", () => {
   it("acts for the signed-in account, with the name trimmed", async () => {
     expect((await GET()).status).toBe(200);
     expect((await PUT(send("PUT", { name: "  Sam Lee " }))).status).toBe(200);
-    expect((await PUT(send("PUT", { name: "Sam Lee", dob: "1990-05-06" }))).status).toBe(200);
+    expect((await PUT(send("PUT", { name: "Sam Lee", dob: "1990-05-06", replaces: "Sam" }))).status).toBe(200);
     expect((await PATCH(send("PATCH", { name: "Sam L" }))).status).toBe(200);
     expect((await DELETE()).status).toBe(200);
     expect(usecase.getMyPlayerProfile.mock.calls).toEqual([["me"]]);
-    expect(usecase.turnOnMyPlayerProfile.mock.calls).toEqual([["me", "Sam Lee", undefined], ["me", "Sam Lee", "1990-05-06"]]);
+    expect(usecase.turnOnMyPlayerProfile.mock.calls).toEqual([["me", "Sam Lee", undefined, undefined], ["me", "Sam Lee", "1990-05-06", "Sam"]]);
     expect(usecase.renameMyPlayerProfile.mock.calls).toEqual([["me", "Sam L"]]);
     expect(usecase.turnOffMyPlayerProfile.mock.calls).toEqual([["me"]]);
   });
