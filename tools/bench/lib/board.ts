@@ -491,7 +491,7 @@ const NOT_MODELLED = "not modelled by the bench checker";
  *  same reason the defaults above are. */
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** The product's `IsoDateTime` is `z.iso.datetime({ offset: true })`
+/** The product's `IsoDateTime` is `isoInstant({ offset: true })`
  *  (`apps/web/src/server/api-v1/schemas/`) — the offset is REQUIRED, and
  *  this is that requirement restated as a suffix check for the same reason the
  *  defaults above are restated: this function reads an opaque record and never

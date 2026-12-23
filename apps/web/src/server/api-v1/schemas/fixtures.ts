@@ -2,6 +2,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
+import { isoInstant } from "../../../lib/iso-instant.ts";
 // Stream overlay W1 (Task 3) — the ONE stream-link validator (R16), reused
 // here rather than restated. Relative + explicit `.ts`, same reason as
 // registration-rules.ts above: this file is shared with the standalone
@@ -16,7 +17,7 @@ import { VenueId, CourtId, Uuid } from "./common.ts";
 
 export const PatchFixture = z
   .object({
-    scheduled_at: z.iso.datetime({ offset: true }).nullable(),
+    scheduled_at: isoInstant({ offset: true }).nullable(),
     // P9 pass 3a (venues/courts cutover, FULL — not a compatibility shim):
     // `venue`/`court_label` free text leave the wire entirely. A request
     // names a real venue/court by id; `court_label`/`venue` stay in the DB,
@@ -59,7 +60,7 @@ export type CallFixtureInput = z.infer<typeof CallFixtureInput>;
 export const FixtureCalled = z.object({
   fixture_id: Uuid,
   court_id: CourtId,
-  called_at: z.iso.datetime({ offset: true }),
+  called_at: isoInstant({ offset: true }),
 });
 
 /** DELETE /fixtures/{id}/call's answer: the court and time the match is back on, as they were before the call (null when it had
@@ -67,7 +68,7 @@ export const FixtureCalled = z.object({
 export const FixtureCallUndone = z.object({
   fixture_id: Uuid,
   court_id: CourtId.nullable(),
-  scheduled_at: z.iso.datetime({ offset: true }).nullable(),
+  scheduled_at: isoInstant({ offset: true }).nullable(),
 });
 
 export const MatchDayRound = z.object({
@@ -87,8 +88,8 @@ export const FixtureCallPreview = z.object({
       fixture_id: Uuid,
       label: z.string(),
       round: MatchDayRound,
-      planned_at: z.iso.datetime({ offset: true }),
-      estimated_at: z.iso.datetime({ offset: true }),
+      planned_at: isoInstant({ offset: true }),
+      estimated_at: isoInstant({ offset: true }),
     }),
   ),
   warnings: z.array(
@@ -100,19 +101,19 @@ export const FixtureCallPreview = z.object({
         minutes: z.number().int().nonnegative(),
         min_rest: z.number().int().positive(),
       }),
-      z.object({ kind: z.literal("past_day_end"), court_name: z.string(), until: z.iso.datetime({ offset: true }) }),
+      z.object({ kind: z.literal("past_day_end"), court_name: z.string(), until: isoInstant({ offset: true }) }),
       // Match Day E2 item 3: the court's closed windows (court_hours + court_exceptions) meet the match's expected span. A warning.
       z.object({
         kind: z.literal("crosses_closure"),
         court_name: z.string(),
-        from: z.iso.datetime({ offset: true }),
-        until: z.iso.datetime({ offset: true }),
+        from: isoInstant({ offset: true }),
+        until: isoInstant({ offset: true }),
       }),
       z.object({
         kind: z.literal("court_closed"),
         court_name: z.string(),
-        until: z.iso.datetime({ offset: true }).nullable(),
-        since: z.iso.datetime({ offset: true }).nullable(),
+        until: isoInstant({ offset: true }).nullable(),
+        since: isoInstant({ offset: true }).nullable(),
       }),
     ]),
   ),
@@ -146,8 +147,8 @@ export const MatchDayFixture = z.object({
   // Who serves the next rally of a playing set-sport match, as the engine's serve reader says it over the ledger; null for
   // any other match, a sport with no serve, or when the engine does not know.
   serving: z.enum(["home", "away"]).nullable(),
-  started_at: z.iso.datetime({ offset: true }).nullable(),
-  called_at: z.iso.datetime({ offset: true }).nullable(),
+  started_at: isoInstant({ offset: true }).nullable(),
+  called_at: isoInstant({ offset: true }).nullable(),
   stream: z.enum(["live", "waiting"]).nullable(),
   // The desk's scorer attention for the match (in play, nothing recorded: nobody nominated, or the nominee silent past the grace).
   scorer_attention: z.enum(["no_scorer", "not_recording"]).nullable(),
@@ -168,17 +169,17 @@ export const MatchDayFixture = z.object({
 export const MatchDayCourtStream = z.object({
   link_id: Uuid,
   target_label: z.string(),
-  expires_at: z.iso.datetime({ offset: true }),
+  expires_at: isoInstant({ offset: true }),
   phone: z.enum(["unpaired", "waiting", "live", "offline"]),
   // T35 review m1: when the court phone's current pairing was claimed — with the link, the pairing's identity (a replacement phone
   // is a later claim). Null exactly when `phone` is unpaired.
-  paired_at: z.iso.datetime({ offset: true }).nullable(),
+  paired_at: isoInstant({ offset: true }).nullable(),
   refusal: z.enum(["no_destination", "no_credit", "not_entitled", "destination_in_use", "unavailable", "competition_frozen", "courts_at_once"]).nullable(),
   // Plan limits PR 4, D2 fix 1 (I1): the organisation's courts-at-once limit, read now, so the card can say it. Present exactly when
   // `refusal` is `courts_at_once`; absent otherwise, never null.
   courts_limit: z.number().int().min(0).optional(),
   // O16: when the court's video stops by itself, while that is still to come (the tail after its last match's result); else null.
-  tail_ends_at: z.iso.datetime({ offset: true }).nullable(),
+  tail_ends_at: isoInstant({ offset: true }).nullable(),
 });
 
 /** One match that blocks a waiting match, or holds a court (types.ts `MatchDayBlocker`): in play, or called with the call still
@@ -195,7 +196,7 @@ export const MatchDayBlocker = z.object({
   held: z.enum(["playing", "called"]),
   // `scored`: its latest score event (a kick-off is not one). With none: `called` (a called match's call time) or `started`
   // (a playing match's kick-off). Null when it has none of these.
-  activity: z.object({ kind: z.enum(["scored", "called", "started"]), at: z.iso.datetime({ offset: true }) }).nullable(),
+  activity: z.object({ kind: z.enum(["scored", "called", "started"]), at: isoInstant({ offset: true }) }).nullable(),
   home: z.string().nullable(),
   away: z.string().nullable(),
   // The waiting match's people held here, each with the side of this match they play for (an entrant-only side: both names are
@@ -217,15 +218,15 @@ export const MatchDayCourt = z.object({
   // Every match holding the court while it is `in_use_elsewhere`, oldest activity first; empty in every other state, and for a
   // reader without an editor's role.
   in_use_blockers: z.array(MatchDayBlocker),
-  free_since: z.iso.datetime({ offset: true }).nullable(),
+  free_since: isoInstant({ offset: true }).nullable(),
   queue: z.array(
-    MatchDayFixture.extend({ planned_at: z.iso.datetime({ offset: true }), estimated_at: z.iso.datetime({ offset: true }) }),
+    MatchDayFixture.extend({ planned_at: isoInstant({ offset: true }), estimated_at: isoInstant({ offset: true }) }),
   ),
   // Match Day E2 item 3: the court's closure today, from the scheduler's usable windows; null while open with no break to come.
   closure: z
     .discriminatedUnion("kind", [
-      z.object({ kind: z.literal("now"), until: z.iso.datetime({ offset: true }).nullable() }),
-      z.object({ kind: z.literal("later"), from: z.iso.datetime({ offset: true }), until: z.iso.datetime({ offset: true }) }),
+      z.object({ kind: z.literal("now"), until: isoInstant({ offset: true }).nullable() }),
+      z.object({ kind: z.literal("later"), from: isoInstant({ offset: true }), until: isoInstant({ offset: true }) }),
     ])
     .nullable(),
   // Court stream §5.5: the court's live link and its phone; null when it has none.
@@ -284,7 +285,7 @@ export const MatchDayView = z.object({
   competition_id: Uuid,
   date: z.iso.date(),
   tz: z.string(),
-  now: z.iso.datetime({ offset: true }),
+  now: isoInstant({ offset: true }),
   courts: z.array(MatchDayCourt),
   // B4 (owner ruling Q1): this competition's matches in play with no court, in live divisions, in kick-off order.
   playing_no_court: z.array(MatchDayFixture),
@@ -360,7 +361,7 @@ export const MatchDayCandidate = z.object({
   waiting_minutes: z.number().int().nonnegative(),
   behind_minutes: z.number().int().nonnegative(),
   // The match's planned time, when it has one (a match called elsewhere has none: the call replaced it).
-  planned_at: z.iso.datetime({ offset: true }).nullable(),
+  planned_at: isoInstant({ offset: true }).nullable(),
   blocked: z
     .object({
       kind: z.literal("player_busy"),

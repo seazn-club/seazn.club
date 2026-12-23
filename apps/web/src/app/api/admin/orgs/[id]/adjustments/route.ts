@@ -2,6 +2,7 @@ import { sql } from "@/lib/db";
 import { requireStaff } from "@/lib/admin";
 import { adjustmentsForOrg } from "@/server/usecases/admin-adjustments-log";
 import { handler, HttpError } from "@/lib/http";
+import { isoInstant } from "@/lib/iso-instant";
 import { z } from "zod";
 
 const query = z
@@ -9,7 +10,7 @@ const query = z
     /** Page size; usecase caps at 200. */
     limit: z.coerce.number().int().positive().optional(),
     /** created_at ISO cursor (exclusive) for keyset paging. */
-    before: z.string().datetime().optional(),
+    before: isoInstant().optional(),
   })
   .strict();
 

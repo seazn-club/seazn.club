@@ -2,6 +2,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
+import { isoInstant } from "../../../lib/iso-instant.ts";
 // #398: durable division rules speak the SAME vocabulary a compiled instruction
 // does, so the wire schema reuses the engine's zod rather than restating it —
 // a second declaration is a second thing to drift.
@@ -36,7 +37,7 @@ import { Fixture } from "./scoring.ts";
  *  never retype the string. */
 export const CAPACITY_REPORT_KEY = "capacity_report";
 
-export const IsoDateTime = z.iso.datetime({ offset: true });
+export const IsoDateTime = isoInstant({ offset: true });
 
 /** Doc 12 §3 schedule_settings.config — the calendar pass inputs (05 §2.6). */
 export const ScheduleConfig = z.object({
@@ -159,7 +160,7 @@ function checkInstantOrder(
   const c = v.config;
   if (c === undefined) return;
   // EPOCH comparison, never string order. `IsoDateTime` is
-  // `z.iso.datetime({ offset: true })`, which accepts ANY offset, not just `Z`
+  // `isoInstant({ offset: true })`, which accepts ANY offset, not just `Z`
   // — and lexicographic order is chronological only within a single offset.
   // `2026-03-01T01:00:00-05:00` (06:00 UTC) is genuinely later than
   // `2026-03-01T02:00:00+02:00` (00:00 UTC), yet sorts BEFORE it as a string,

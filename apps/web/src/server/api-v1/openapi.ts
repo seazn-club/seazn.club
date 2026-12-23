@@ -38,6 +38,7 @@ import { TURNSTILE_ERROR_CODE, TURNSTILE_HEADER } from "../../lib/turnstile.ts";
 import { ClientReport } from "../client-reports/kinds.ts";
 // The one reader of the site's origin (no imports, strip-types safe, so the generator stays clean).
 import { siteOrigin } from "../../lib/site-origin.ts";
+import { publishedJsonSchema } from "../../lib/published-json-schema.ts";
 
 // ---------------------------------------------------------------------------
 // Route registry — one row per (path, method). The coverage test asserts this
@@ -604,10 +605,7 @@ export const ROUTES: RouteSpec[] = [
 // ---------------------------------------------------------------------------
 
 function toSchema(schema: ZodType): Record<string, unknown> {
-  const json = z.toJSONSchema(schema, { target: "draft-2020-12", io: "output" }) as Record<
-    string,
-    unknown
-  >;
+  const json = publishedJsonSchema(schema, { target: "draft-2020-12", io: "output" }) as Record<string, unknown>;
   delete json.$schema;
   return json;
 }

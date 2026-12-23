@@ -2,6 +2,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
+import { isoInstant } from "../../../lib/iso-instant.ts";
 // Type-only (erased under strip-types, so openapi-gen.ts still loads this
 // file bare): the TakeRuleSchema tie below compares against it.
 import type { OutcomeKey, TableRulesSource, TakeRule, TieBreakNote } from "@seazn/engine/competition";
@@ -571,7 +572,7 @@ export const AddFixture = z
     home_entrant_id: Uuid,
     away_entrant_id: Uuid,
     round_no: z.number().int().min(1).optional(),
-    scheduled_at: z.string().datetime({ offset: true }).nullish(),
+    scheduled_at: isoInstant({ offset: true }).nullish(),
     venue_id: VenueId.nullish(),
     court_id: CourtId.nullish(),
   })

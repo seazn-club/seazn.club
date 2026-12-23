@@ -2,13 +2,16 @@
 // §6.14). The JSON files are the cross-repo authority; capture-contract.test.ts pins parity both ways.
 //
 // Imports zod, the public hub's root (lib/public-hub-root.mjs, plain ESM that imports nothing) and the title channel's
-// client-safe twins (lib/overlay-title.ts: zod and the import-free moment-id authority) and nothing else:
+// client-safe twins (lib/overlay-title.ts: zod and the import-free moment-id authority), two pure-zod helpers
+// (lib/iso-instant.ts, lib/published-json-schema.ts) and nothing else:
 // api-v1/schemas/ re-exports this file through a relative `.ts` specifier, and the standalone OpenAPI generator
 // (scripts/openapi-gen.ts, bare `node --experimental-strip-types`) loads api-v1/schemas/ — so relative specifiers only, never `@/`.
 // scripts/gen-capture-contracts.ts generates the JSON from these twins; it is kept for the next v-bump.
 import { z } from "zod";
 // LIVE1: the spectator tree's root is spelled in ONE module.
 import { PUBLIC_HUB_ROOT } from "../../lib/public-hub-root.mjs";
+import { isoInstant } from "../../lib/iso-instant.ts";
+import { keepAnyOf, nullableAsAnyOf } from "../../lib/published-json-schema.ts";
 // Sponsor airtime (web plan T2, m7): the proof's moment id IS the title channel's, so the two vendored files agree.
 import { CaptureOverlayMomentId } from "../../lib/overlay-title.ts";
 
@@ -150,11 +153,11 @@ export const CaptureDescriptor = z.discriminatedUnion("state", [CaptureWaiting, 
 export type CaptureDescriptor = z.infer<typeof CaptureDescriptor>;
 
 /** The beat's `at`. R5 (final): any offset accepted; the server normalises to UTC; the phone sends Z. RFC 3339
- *  `date-time` (the published file's `format`) REQUIRES seconds, a fraction of any length optional; zod's iso.datetime
- *  without a precision also admits a minute-only `HH:MM`, and `precision` cannot say "seconds, any fraction". So a
- *  refine closes exactly that gap. A refine is not exported to JSON Schema, so the contract bytes do not move. */
+ *  `date-time` (the published file's `format`) REQUIRES seconds, a fraction of any length optional; isoInstant also
+ *  admits a minute-only `HH:MM`, and that is the pattern the published file carries. So a refine closes exactly that
+ *  gap. A refine is not exported to JSON Schema, so the contract bytes do not move. */
 const HAS_SECONDS = /T\d{2}:\d{2}:\d{2}/;
-const BeatAt = z.iso.datetime({ offset: true }).refine((s) => HAS_SECONDS.test(s), { message: "RFC 3339 date-time requires seconds" });
+const BeatAt = isoInstant({ offset: true }).refine((s) => HAS_SECONDS.test(s), { message: "RFC 3339 date-time requires seconds" });
 
 export const CaptureBeat = z.strictObject({
   code: Code,
@@ -174,7 +177,7 @@ export const CaptureBeat = z.strictObject({
   bitrateKbps: z.number().int().min(0).max(100_000).nullable(),
   delivery: z.enum(["ok", "stalled", "unknown"]),
   deliveredLagS: z.number().min(0).max(99_999).nullable(),
-  audioOk: z.boolean().nullable(),
+  audioOk: nullableAsAnyOf(z.boolean()),
   battery: z.strictObject({
     percent: z.number().int().min(0).max(100), charging: z.boolean(),
     drainPctPerHour: z.number().min(0).max(1000).nullable(),
@@ -298,7 +301,7 @@ export const CAPTURE_RECORD_MAX_BYTES = 1_048_576;
 const RecordWord = z.string().regex(/^([A-Za-z0-9_.:-]{1,64}|[*]{3})$/);
 /** A public https URL with no userinfo, query or fragment, or the mask. */
 const RecordPublicUrl = z.string().regex(new RegExp("^([Hh][Tt][Tt][Pp][Ss]://[^/?#@ \\t\\n\\v\\f\\r:]+(:[0-9]+)?(/[^?# \\t\\n\\v\\f\\r]*)?|[*]{3})$"));
-const Scalar = [z.number(), z.boolean(), z.null()] as const;
+const Scalar = [keepAnyOf(z.number()), z.boolean(), z.null()] as const;
 const plain = () => z.union([RecordWord, ...Scalar]).optional();
 const publicUrl = () => z.union([RecordPublicUrl, ...Scalar]).optional();
 const text = () => z.union([z.string(), ...Scalar]).optional();
@@ -516,7 +519,7 @@ export const CaptureMatchdayRefusalCode = z.enum([
 ]);
 export type CaptureMatchdayRefusalCode = z.infer<typeof CaptureMatchdayRefusalCode>;
 /** An instant the server writes with `toISOString()`: UTC, milliseconds, `Z`. */
-const MdInstant = z.iso.datetime();
+const MdInstant = isoInstant();
 /** Seazn-hosted video (Task 17, owner ruling option A): a playing match that is on air to Seazn carries the PUBLIC match page's address,
  *  which the phone opens in the system browser ("Watch live"). The pattern is the agreed contract: an https origin (a host, optionally a
  *  port), `/live/{org}/{competition}/{division}/fixtures/{uuid}`, and NOTHING after it — no query, no fragment. The page's player signs
@@ -534,16 +537,16 @@ export const CaptureMatchdayRow = z.strictObject({
   round_label: z.string().min(1).nullable(),
   /** The match as the desk tags it: "SF·1", "F" for a round of one match, `R{n}` where no round is coded. */
   round_tag: z.string().min(1).nullable(),
-  home: z.string().nullable(),
-  away: z.string().nullable(),
+  home: nullableAsAnyOf(z.string()),
+  away: nullableAsAnyOf(z.string()),
   /** What the desk prints for a seat with no entrant ("Winner of Group A"); null when it has an entrant or no label. */
-  home_slot: z.string().nullable(),
-  away_slot: z.string().nullable(),
+  home_slot: nullableAsAnyOf(z.string()),
+  away_slot: nullableAsAnyOf(z.string()),
   status: z.enum(["upcoming", "in_play", "finished"]),
   scheduled_at: MdInstant.nullable(),
   /** The short score as the Match Day desk shows it in a row (`compactScore`, lib/match-day/view.ts): "1–1 · 14–9" while a set
    *  sport plays, "2–0" once finished, the sport's own headline otherwise. Never the engine's full headline. */
-  summary: z.string().nullable(),
+  summary: nullableAsAnyOf(z.string()),
   /** Seazn-hosted video (Task 17): while this match is on air to Seazn and its public page is readable, the page's address for "Watch live";
    *  else null — a YouTube live, a stream not yet on air or already over, a private competition and an origin that is not https all read null.
    *  Required (the phone reads it on every row, so an old server's missing field is a refusal, not a silent "no link"). */
@@ -617,7 +620,7 @@ export type CaptureMatchdayOpen = z.infer<typeof CaptureMatchdayOpen>;
 const CaptureMatchdayApprovalRow = z.strictObject({
   label: z.string().min(1),
   home: z.string(),
-  away: z.string().nullable(),
+  away: nullableAsAnyOf(z.string()),
 });
 /** The review (GET): what the server computed, read-only, and the `hash` (and, for a Swiss round, the `round`) the approve
  *  hands back. `ties`: a draw with a tie only the web desk can resolve, which the phone cannot approve. */
@@ -664,7 +667,7 @@ export const CaptureMatchdayCallRefusal = z.union([
     message: z.string(),
     reason: CaptureMatchdayCallReason,
     person_name: z.string().optional(),
-    court_name: z.string().nullable().optional(),
+    court_name: nullableAsAnyOf(z.string()).optional(),
   }),
   z.strictObject({
     code: CaptureMatchdayCallRefusalCode.exclude(["MD_CALL_REFUSED"]),
@@ -677,7 +680,7 @@ export type CaptureMatchdayCallRefusal = z.infer<typeof CaptureMatchdayCallRefus
 export const CaptureMatchdayCandidate = z.strictObject({
   match: CaptureMatchdayRow,
   source: z.enum(["this_court", "other_court", "no_court"]),
-  from_court_name: z.string().nullable(),
+  from_court_name: nullableAsAnyOf(z.string()),
   /** True for an other_court candidate whose match is called onto that court and not started; false otherwise. */
   called: z.boolean(),
   /** True when the match is the first match queued on `from_court_name`'s court, that court's very next; false for a later match of its queue, for a this_court or no_court candidate and for a called match. A court's very next match counts even when a side of it is still to be decided (the first ready match behind it is false). */
@@ -685,7 +688,7 @@ export const CaptureMatchdayCandidate = z.strictObject({
   planned_at: MdInstant.nullable(),
   waiting_minutes: z.number().int().min(0),
   behind_minutes: z.number().int().min(0),
-  blocked: z.strictObject({ kind: z.literal("player_busy"), person_name: z.string(), court_name: z.string().nullable() }).nullable(),
+  blocked: z.strictObject({ kind: z.literal("player_busy"), person_name: z.string(), court_name: nullableAsAnyOf(z.string()) }).nullable(),
 });
 export const CaptureMatchdayCandidates = z.strictObject({
   court_id: z.uuid(),

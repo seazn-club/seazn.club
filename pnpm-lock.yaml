@@ -33,7 +33,7 @@ importers:
         version: 1.14.5
       '@seazn/engine':
         specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.4.3)'
+        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       pino:
         specifier: ^10.3.1
         version: 10.3.1
@@ -44,12 +44,12 @@ importers:
         specifier: ^22.3.0
         version: 22.3.0(@types/node@26.1.2)
       zod:
-        specifier: ^4.4.3
-        version: 4.4.3
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@anthropic-ai/sdk':
         specifier: ^0.110.0
-        version: 0.110.0(zod@4.4.3)
+        version: 0.110.0(zod@4.6.7)
       '@eslint/js':
         specifier: ^9
         version: 9.39.4
@@ -106,7 +106,7 @@ importers:
     dependencies:
       '@anthropic-ai/sdk':
         specifier: ^0.110.0
-        version: 0.110.0(zod@4.4.3)
+        version: 0.110.0(zod@4.6.7)
       '@cloudflare/realtimekit':
         specifier: 2.0.2
         version: 2.0.2
@@ -115,10 +115,10 @@ importers:
         version: 0.8.12
       '@scalar/api-reference-react':
         specifier: ^0.9.54
-        version: 0.9.54(qrcode@1.5.4)(react@19.2.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.4.3)
+        version: 0.9.54(qrcode@1.5.4)(react@19.2.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.6.7)
       '@seazn/engine':
         specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.4.3)'
+        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       '@seazn/scheduler':
         specifier: workspace:*
         version: link:../../packages/scheduler
@@ -231,8 +231,8 @@ importers:
         specifier: ^11.0.5
         version: 11.0.5
       zod:
-        specifier: ^4.4.3
-        version: 4.4.3
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@axe-core/playwright':
         specifier: ^4.12.1
@@ -305,7 +305,7 @@ importers:
         version: 9.39.4
       '@seazn/engine':
         specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.4.3)'
+        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       '@types/node':
         specifier: ^26
         version: 26.1.2
@@ -338,7 +338,7 @@ importers:
         version: 1.14.5
       '@seazn/engine':
         specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.4.3)'
+        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       pino:
         specifier: ^10.3.1
         version: 10.3.1
@@ -378,7 +378,7 @@ importers:
         version: 1.14.5
       '@seazn/engine':
         specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.4.3)'
+        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       pino:
         specifier: ^10.3.1
         version: 10.3.1
@@ -389,14 +389,14 @@ importers:
         specifier: 3.4.9
         version: 3.4.9(patch_hash=066ba0acbdcb657463c5b4dfcad22bde90da24a2c2881505dbe9b6b76f6b6982)
       zod:
-        specifier: ^4.4.3
-        version: 4.4.3
+        specifier: ^4.6.7
+        version: 4.6.7
 
   tools/matrix:
     dependencies:
       '@seazn/engine':
         specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.4.3)'
+        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       '@seazn/reference':
         specifier: workspace:*
         version: link:../../packages/reference
@@ -413,8 +413,8 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
       zod:
-        specifier: ^4.4.3
-        version: 4.4.3
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 
@@ -5998,28 +5998,28 @@ packages:
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
-  zod@4.4.3:
-    resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
 snapshots:
 
-  '@ai-sdk/gateway@3.0.13(zod@4.4.3)':
+  '@ai-sdk/gateway@3.0.13(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 3.0.2
-      '@ai-sdk/provider-utils': 4.0.54(zod@4.4.3)
+      '@ai-sdk/provider-utils': 4.0.54(zod@4.6.7)
       '@vercel/oidc': 3.1.0
-      zod: 4.4.3
+      zod: 4.6.7
 
-  '@ai-sdk/provider-utils@4.0.54(zod@4.4.3)':
+  '@ai-sdk/provider-utils@4.0.54(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 3.0.17
       '@standard-schema/spec': 1.1.0
       eventsource-parser: 3.1.0
       undici: 6.29.1
-      zod: 4.4.3
+      zod: 4.6.7
 
   '@ai-sdk/provider@3.0.17':
     dependencies:
@@ -6029,10 +6029,10 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@ai-sdk/vue@3.0.33(vue@3.5.42(typescript@6.0.3))(zod@4.4.3)':
+  '@ai-sdk/vue@3.0.33(vue@3.5.42(typescript@6.0.3))(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/provider-utils': 4.0.54(zod@4.4.3)
-      ai: 6.0.33(zod@4.4.3)
+      '@ai-sdk/provider-utils': 4.0.54(zod@4.6.7)
+      ai: 6.0.33(zod@4.6.7)
       swrv: 1.2.0(vue@3.5.42(typescript@6.0.3))
       vue: 3.5.42(typescript@6.0.3)
     transitivePeerDependencies:
@@ -6040,12 +6040,12 @@ snapshots:
 
   '@alloc/quick-lru@5.2.0': {}
 
-  '@anthropic-ai/sdk@0.110.0(zod@4.4.3)':
+  '@anthropic-ai/sdk@0.110.0(zod@4.6.7)':
     dependencies:
       json-schema-to-ts: 3.1.1
       standardwebhooks: 1.0.0
     optionalDependencies:
-      zod: 4.4.3
+      zod: 4.6.7
 
   '@axe-core/playwright@4.12.1(playwright-core@1.61.1)':
     dependencies:
@@ -7052,9 +7052,9 @@ snapshots:
 
   '@rtsao/scc@1.1.0': {}
 
-  '@scalar/agent-chat@0.12.18(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.4.3)':
+  '@scalar/agent-chat@0.12.18(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.6.7)':
     dependencies:
-      '@ai-sdk/vue': 3.0.33(vue@3.5.42(typescript@6.0.3))(zod@4.4.3)
+      '@ai-sdk/vue': 3.0.33(vue@3.5.42(typescript@6.0.3))(zod@4.6.7)
       '@scalar/api-client': 3.13.3(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)
       '@scalar/components': 0.27.6(tailwindcss@4.3.1)(typescript@6.0.3)
       '@scalar/helpers': 0.9.0
@@ -7068,7 +7068,7 @@ snapshots:
       '@scalar/validation': 0.6.0
       '@scalar/workspace-store': 0.55.3(typescript@6.0.3)
       '@vueuse/core': 13.9.0(vue@3.5.42(typescript@6.0.3))
-      ai: 6.0.33(zod@4.4.3)
+      ai: 6.0.33(zod@4.6.7)
       js-base64: 3.8.1
       neverpanic: 0.0.8
       truncate-json: 3.0.1
@@ -7121,7 +7121,7 @@ snapshots:
       set-cookie-parser: 3.1.0
       vue: 3.5.42(typescript@6.0.3)
       yaml: 2.9.0
-      zod: 4.4.3
+      zod: 4.6.7
     transitivePeerDependencies:
       - '@vue/composition-api'
       - async-validator
@@ -7138,9 +7138,9 @@ snapshots:
       - typescript
       - universal-cookie
 
-  '@scalar/api-reference-react@0.9.54(qrcode@1.5.4)(react@19.2.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.4.3)':
+  '@scalar/api-reference-react@0.9.54(qrcode@1.5.4)(react@19.2.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.6.7)':
     dependencies:
-      '@scalar/api-reference': 1.62.5(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.4.3)
+      '@scalar/api-reference': 1.62.5(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.6.7)
       '@scalar/types': 0.16.2
       react: 19.2.4
     transitivePeerDependencies:
@@ -7160,10 +7160,10 @@ snapshots:
       - universal-cookie
       - zod
 
-  '@scalar/api-reference@1.62.5(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.4.3)':
+  '@scalar/api-reference@1.62.5(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.6.7)':
     dependencies:
       '@headlessui/vue': 1.7.23(vue@3.5.42(typescript@6.0.3))
-      '@scalar/agent-chat': 0.12.18(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.4.3)
+      '@scalar/agent-chat': 0.12.18(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.6.7)
       '@scalar/api-client': 3.13.3(qrcode@1.5.4)(tailwindcss@4.3.1)(typescript@6.0.3)
       '@scalar/blocks': 0.1.4(tailwindcss@4.3.1)(typescript@6.0.3)
       '@scalar/code-highlight': 0.4.1
@@ -7341,7 +7341,7 @@ snapshots:
       '@scalar/helpers': 0.9.0
       nanoid: 5.1.16
       type-fest: 5.8.0
-      zod: 4.4.3
+      zod: 4.6.7
 
   '@scalar/use-codemirror@0.14.12(typescript@6.0.3)':
     dependencies:
@@ -7401,9 +7401,9 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.4.3)':
+  '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)':
     dependencies:
-      zod: 4.4.3
+      zod: 4.6.7
     optionalDependencies:
       fast-check: 3.23.2
       vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.1.2)(@vitest/coverage-v8@4.1.12)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.3)(yaml@2.9.0))
@@ -8524,13 +8524,13 @@ snapshots:
     dependencies:
       humanize-ms: 1.2.1
 
-  ai@6.0.33(zod@4.4.3):
+  ai@6.0.33(zod@4.6.7):
     dependencies:
-      '@ai-sdk/gateway': 3.0.13(zod@4.4.3)
+      '@ai-sdk/gateway': 3.0.13(zod@4.6.7)
       '@ai-sdk/provider': 3.0.2
-      '@ai-sdk/provider-utils': 4.0.54(zod@4.4.3)
+      '@ai-sdk/provider-utils': 4.0.54(zod@4.6.7)
       '@opentelemetry/api': 1.9.0
-      zod: 4.4.3
+      zod: 4.6.7
 
   ajv-formats@3.0.1(ajv@8.20.0):
     optionalDependencies:
@@ -9286,8 +9286,8 @@ snapshots:
       '@babel/parser': 7.29.17
       eslint: 9.39.4(jiti@2.7.0)
       hermes-parser: 0.25.1
-      zod: 4.4.3
-      zod-validation-error: 4.0.2(zod@4.4.3)
+      zod: 4.6.7
+      zod-validation-error: 4.0.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -12381,10 +12381,10 @@ snapshots:
       compress-commons: 4.1.2
       readable-stream: 3.6.2
 
-  zod-validation-error@4.0.2(zod@4.4.3):
+  zod-validation-error@4.0.2(zod@4.6.7):
     dependencies:
-      zod: 4.4.3
+      zod: 4.6.7
 
-  zod@4.4.3: {}
+  zod@4.6.7: {}
 
   zwitch@2.0.4: {}

@@ -2,6 +2,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
+import { isoInstant } from "../../../lib/iso-instant.ts";
 import { EntrantKind, Uuid } from "./common.ts";
 import { CameraPolicyS } from "./divisions.ts";
 import { LATE_ENTRY_MODES } from "../../../lib/open-entry-stages.ts";
@@ -54,21 +55,21 @@ export const PutRegistrationSettings = z
     /** Omitted = the division's own default kind (FU1: its effective entrant model), never a fixed 'individual' the division
      *  may not take. A kind outside the division's Entrant kinds is 422 ENTRANT_KIND_NOT_ALLOWED. */
     entrant_kind: EntrantKind.optional(),
-    opens_at: z.iso.datetime({ offset: true }).nullish(),
-    closes_at: z.iso.datetime({ offset: true }).nullish(),
+    opens_at: isoInstant({ offset: true }).nullish(),
+    closes_at: isoInstant({ offset: true }).nullish(),
     capacity: z.number().int().min(1).max(10000).nullish(),
     fee_cents: z.number().int().min(0).max(100_000_00).default(0),
     // No `currency` (RS001b): it is org-level now (`organizations.currency`,
     // allowlisted by DB CHECK), because one cart can span divisions and a
     // Stripe checkout session has exactly one currency. The org settings page
     // owns the select; this panel shows a read-only chip.
-    refund_lock_at: z.iso.datetime({ offset: true }).nullish(),
+    refund_lock_at: isoInstant({ offset: true }).nullish(),
     /** V389/RS012. `null` (the default) means "use the division's own
      *  `closes_at`" (ruling 2) — the pool-deadline sweep's own fallback,
      *  usecases/registrations/. Nullable, not optional-with-a-sentinel, for the
      *  same reason `refund_lock_at` above is: clearing it back to the
      *  default is a real, meaningful edit, not "field omitted". */
-    place_by_at: z.iso.datetime({ offset: true }).nullish(),
+    place_by_at: isoInstant({ offset: true }).nullish(),
     form_fields: z.array(RegistrationFormField).max(12).default([]),
     payment_method: RegistrationPaymentMethod.default("offline"),
     /** Per-division override of the org's offline payment instructions. */

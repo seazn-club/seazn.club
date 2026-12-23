@@ -17,6 +17,7 @@
 // `AiConstraintDelta` is a partial of the engine's `SchedulingConstraints`.
 import { z } from "zod";
 import { SchedulingConstraints } from "@seazn/engine/scheduling";
+import { isoInstant } from "@/lib/iso-instant";
 import { patchOf } from "@/lib/zod-patch";
 
 export const SYSTEM_PROMPT = `You are the schedule architect inside league-management software. You assign a start time
@@ -229,7 +230,7 @@ assignment — the server resolves each fixture_id to its own division.`;
 
 export const AiAssignment = z.object({
   fixture_id: z.string().uuid(),
-  scheduled_at: z.string().datetime({ offset: true }),
+  scheduled_at: isoInstant({ offset: true }),
   court_label: z.string().min(1),
   schedule_locked: z.boolean().optional(),
 });

@@ -3,6 +3,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
+import { isoInstant } from "../../../lib/iso-instant.ts";
 // Loop R M-14: the award's closed reason vocabulary, the engine's own list (loads bare under strip-types).
 import { AWARD_REASONS } from "@seazn/engine/core";
 // Task 9 (spectator surface W1) — the match-centre document schema, reused
@@ -117,7 +118,7 @@ export type PublicOrgLiveT = z.infer<typeof PublicOrgLive>;
  *  LL-HLS query `?protocol=llhls` while the programme low-latency switch is on (nothing else), and the route answers it `private, no-store`. */
 const SignedPlayback = z.object({
   src: z.url(),
-  expiresAt: z.string().datetime(),
+  expiresAt: isoInstant(),
   /** The video's own identity: opaque (a hash of its Cloudflare uid, never the uid), the same on every read for as long as it is the same
    *  live input or recording, whichever machine signed the answer, and different for another one. The address cannot say this: the
    *  video is named inside the token, and two reads of one video can carry two tokens. A page holds a playing address only while this

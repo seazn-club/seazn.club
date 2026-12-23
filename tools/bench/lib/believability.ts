@@ -279,7 +279,7 @@ function timetableSimilarity(
     if (f.start === undefined || f.extKey === undefined) continue;
     const row = byExtKey.get(f.extKey);
     if (row === undefined) continue;
-    // `startsAt` is `z.iso.datetime({ offset: true })`, so the offset is
+    // `startsAt` is `isoInstant({ offset: true })`, so the offset is
     // always present and `Date.parse` is unambiguous — no host-zone reading.
     // Re-checked anyway: this row came off a JSON file.
     const historical = Date.parse(row.startsAt);

@@ -2,6 +2,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
+import { isoInstant } from "../../../lib/iso-instant.ts";
 import { HardConstraint } from "@seazn/engine/scheduling";
 import { Uuid, CourtId, VenueId, DivisionStatus } from "./common.ts";
 import { ScheduleAssignment, ScheduleConflict, ScheduleMetrics, ScheduleSolverInfo, IsoDateTime } from "./scheduling.ts";
@@ -179,7 +180,7 @@ export type HealthMetric = z.infer<typeof HealthMetric>;
  *  scored 0 (design doc, verbatim; see schedule-health.ts's TABLE_KINDS). */
 export const ScheduleHealthReport = z.object({
   stageId: Uuid,
-  computedAt: z.iso.datetime({ offset: true }),
+  computedAt: isoInstant({ offset: true }),
   metrics: z.array(HealthMetric).min(4).max(5),
 });
 export type ScheduleHealthReport = z.infer<typeof ScheduleHealthReport>;
@@ -195,7 +196,7 @@ export const StageHealthEntry = z.discriminatedUnion("status", [
   z.object({
     stageId: Uuid,
     status: z.literal("ready"),
-    computedAt: z.iso.datetime({ offset: true }),
+    computedAt: isoInstant({ offset: true }),
     metrics: z.array(HealthMetric).min(4).max(5),
   }),
   z.object({ stageId: Uuid, status: z.literal("empty") }),
@@ -209,7 +210,7 @@ export const DivisionHealthEntry = z.object({
 
 export const CompetitionScheduleHealthReport = z.object({
   competitionId: Uuid,
-  computedAt: z.iso.datetime({ offset: true }),
+  computedAt: isoInstant({ offset: true }),
   divisions: z.array(DivisionHealthEntry),
   // gapDispersion + primeSlotFairness ONLY (design doc: "computed over the
   // union where meaningful") — always exactly 2 entries.
