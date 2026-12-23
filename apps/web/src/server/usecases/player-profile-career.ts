@@ -9,6 +9,7 @@ import "server-only";
 // Privileged `sql`, for a visitor nobody knows: what comes back holds names and figures only, never an id, an address or a birthday.
 import { sql } from "@/lib/db";
 import { isPlayerRecord } from "@/components/me/me-tabs-model";
+import { consentLocked } from "@/lib/guardian";
 import { forfeitLedgerOfReason, forfeitLoserStatuses } from "@/lib/forfeit-tag";
 import type { Locale } from "@/lib/i18n-constants";
 import { msgFor } from "@/lib/messages-i18n";
@@ -18,9 +19,9 @@ import { groupCareerStatsBySport, type CareerSnapshotRow, type CareerSportStats 
 import { sportHeadline, type SportHeadline } from "@/server/player-headline";
 import { maskPublicEntrantNames, playerCardNameMask } from "@/server/public-site/data";
 import { readSettledMatches, type SettledMatch } from "@/server/public-site/public-player-matches";
-import type { EntrantShapeSource } from "./entrant-shape";
+import { enteredKindOf, type EntrantShapeSource } from "./entrant-shape";
 import { notArchivedSql } from "./match-day-call";
-import { checkSnapshotsOnRead, enteredAs, type MyPerson } from "./me";
+import { checkSnapshotsOnRead, type MyPerson } from "./me";
 import { matchesByDivision, placedDivisions, playedFixtures, type MatchesOwner, type PlayedFixture } from "./player-stats";
 
 export interface ProfileSport {
@@ -142,10 +143,12 @@ async function unitsPlayed(counted: readonly PlayedFixture[], career: readonly C
 }
 
 /** The first photo a club on the profile may show: "Show my photo publicly" is on there, and the club's own card of the player shows
- *  it too (it hides the photo with the name wherever one of the club's divisions shortens names). */
+ *  it too (it hides the photo with the name wherever one of the club's divisions shortens names). A deleted club shows nothing. */
 async function publicPhoto(shown: readonly MyPerson[]): Promise<string | null> {
   for (const p of shown) {
-    if (p.photo !== null && p.consent.public_photo === true && (await playerCardNameMask(p.id, p.org_id)) === null) return p.photo;
+    if (p.photo === null || p.consent.public_photo !== true) continue;
+    const [club] = await sql`select 1 from organizations where id = ${p.org_id} and deleted_at is null`;
+    if (club && (await playerCardNameMask(p.id, p.org_id)) === null) return p.photo;
   }
   return null;
 }
@@ -170,8 +173,9 @@ async function resultsOf(
   }));
 }
 
-/** Who stood on each side, by entrant. An opponent is hidden by the one decision the club's own pages use (`maskPublicEntrantNames`):
- *  only somebody who turned their public name off, never a team. */
+/** Who stood on each side, by entrant. An opponent is hidden by the one decision the club's own pages use (`maskPublicEntrantNames`:
+ *  only somebody who turned their public name off, never a team), and, on this page alone, where one of them is under 16 (owner,
+ *  2026-12-23): an organiser holds a child's name switch, so the child has not had the chance to say no. A partner goes by the same. */
 async function namesIn(
   matches: readonly SettledMatch[],
   divisions: ReadonlyMap<string, ShownDivision>,
@@ -179,23 +183,20 @@ async function namesIn(
 ): Promise<{ sides: Map<string, ProfileSide>; opponents: Map<string, string | null> }> {
   const mine = new Set(matches.map((m) => m.entrant_id));
   const ids = [...new Set(matches.flatMap((m) => [m.entrant_id, m.opponent_id]))].filter((id) => id !== null);
-  const stored = await sql<{ id: string; kind: "team" | "individual" | "pair"; display_name: string; division_id: string; members: number }[]>`
-    select e.id, e.kind, e.display_name, e.division_id,
+  type Stored = { id: string; kind: "team" | "individual" | "pair"; display_name: string; division_id: string; team_id: string | null; members: number };
+  const stored = await sql<Stored[]>`
+    select e.id, e.kind, e.display_name, e.division_id, e.team_id,
            (select count(*)::int from entrant_members mates where mates.entrant_id = e.id) as members
     from entrants e where e.id in ${sql(ids)}`;
-  const entrants = stored.map((e) => ({ id: e.id, display_name: e.display_name, kind: enteredAs({ ...e, ...divisions.get(e.division_id)! }) }));
+  const entrants = stored.map((e) => ({ id: e.id, display_name: e.display_name, kind: enteredKindOf({ ...e, ...divisions.get(e.division_id)! }) }));
+  const people = await peopleIn(entrants.filter((e) => e.kind !== "team").map((e) => e.id));
 
   const others = await maskPublicEntrantNames(entrants.filter((e) => !mine.has(e.id)), { youth: false, player_name_display: "full" });
-  const opponents = new Map(others.map((e) => [e.id, e.opted_out ? null : e.display_name]));
+  const withChild = new Set(people.filter((p) => p.under_16).map((p) => p.entrant_id));
+  const opponents = new Map(others.map((e) => [e.id, e.opted_out || withChild.has(e.id) ? null : e.display_name]));
 
-  const me = shown.map((p) => p.id);
-  const pairs = entrants.filter((e) => mine.has(e.id) && e.kind === "pair").map((e) => e.id);
-  const partners = pairs.length === 0 ? [] : await sql<{ entrant_id: string; full_name: string; opted_out: boolean }[]>`
-    select em.entrant_id, p.full_name, coalesce(p.consent ->> 'public_name' = 'false', false) as opted_out
-    from entrant_members em
-    join persons p on p.id = em.person_id and p.merged_into is null
-    where em.entrant_id in ${sql(pairs)} and em.person_id not in ${sql(me)}`;
-  const partnerOf = new Map(partners.map((p) => [p.entrant_id, p.opted_out ? null : p.full_name]));
+  const me = new Set(shown.map((p) => p.id));
+  const partnerOf = new Map(people.filter((p) => !me.has(p.person_id)).map((p) => [p.entrant_id, p.opted_out || p.under_16 ? null : p.full_name]));
 
   // What the club calls the player is never shown: a player entered on their own as a "team" is alone, not a team of that name.
   const listed = new Set(shown.map((p) => p.full_name.trim().toLowerCase()));
@@ -207,4 +208,26 @@ async function namesIn(
     }),
   );
   return { sides, opponents };
+}
+
+interface Seat {
+  entrant_id: string;
+  person_id: string;
+  full_name: string;
+  opted_out: boolean;
+  /** By any date of birth on record for them: theirs here, or one another club has on the same login. */
+  under_16: boolean;
+}
+
+/** The people in these entries. Their dates of birth go no further than this. */
+async function peopleIn(entrantIds: readonly string[]): Promise<Seat[]> {
+  if (entrantIds.length === 0) return [];
+  const rows = await sql<(Omit<Seat, "under_16"> & { births: string[] })[]>`
+    select em.entrant_id, p.id as person_id, p.full_name, coalesce(p.consent ->> 'public_name' = 'false', false) as opted_out,
+           array(select known.dob::text from persons known
+                 where known.dob is not null and known.merged_into is null and (known.id = p.id or known.user_id = p.user_id)) as births
+    from entrant_members em
+    join persons p on p.id = em.person_id and p.merged_into is null
+    where em.entrant_id in ${sql(entrantIds as string[])}`;
+  return rows.map(({ births, ...seat }) => ({ ...seat, under_16: births.some((dob) => consentLocked(dob)) }));
 }

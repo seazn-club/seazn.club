@@ -255,7 +255,7 @@ export async function listMyFixtures(userId: string): Promise<{
 
 /** What somebody entered as. The directory import stores every entry as a team, whatever its division takes (imports.ts,
  *  `entrant.create`); where a division takes players and no teams, one of those with one person in it is that player alone. */
-export function enteredAs(entry: Pick<MyTeam, "kind"> & EntrantShapeSource & { members: number }): MyTeam["kind"] {
+function enteredAs(entry: Pick<MyTeam, "kind"> & EntrantShapeSource & { members: number }): MyTeam["kind"] {
   if (entry.kind !== "team" || entry.members !== 1) return entry.kind;
   const takes = entrantShapeOf(entry);
   return takes.defaultKind === "individual" && !takes.kinds.includes("team") ? "individual" : "team";

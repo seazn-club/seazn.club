@@ -29,6 +29,18 @@ export function entrantShapeOf(division: EntrantShapeSource): EffectiveEntrantMo
   return effectiveEntrantModel(model, division.config);
 }
 
+/** Who an entry stands for, where what is stored is not it. The directory import stores every entry as a team of the directory
+ *  (`team_id`; imports.ts, `entrant.create`), so a doubles pair read from a spreadsheet is a "team" of two. An entry of no more than
+ *  two people is those people where its division takes no teams, and, when it came from the directory, where the division takes
+ *  entries of that size beside teams. Any other team is a team. Decided by what is stored, never by what the entry is called. */
+export function enteredKindOf(entry: EntrantShapeSource & { kind: EntrantKind; team_id: string | null; members: number }): EntrantKind {
+  if (entry.kind !== "team" || entry.members > 2) return entry.kind;
+  const { kinds } = entrantShapeOf(entry);
+  if (!kinds.includes("team")) return entry.members < 2 && kinds.includes("individual") ? "individual" : "pair";
+  const ofThatSize = ([null, "individual", "pair"] as const)[entry.members] ?? null;
+  return entry.team_id !== null && ofThatSize !== null && kinds.includes(ofThatSize) ? ofThatSize : "team";
+}
+
 /** Read the division and resolve its model. Load ONCE per write call, not per row. 404 when there is no such division. */
 export async function loadEntrantShape(tx: postgres.TransactionSql, divisionId: string): Promise<EffectiveEntrantModel> {
   const [d] = await tx<EntrantShapeSource[]>`

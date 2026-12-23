@@ -160,6 +160,8 @@ These override the text above where they differ.
    matches the start of the account's email; the player types one.
 2. **Opponents and partners.** Hidden only when the person explicitly turned their public name off, the rule the
    club's own public pages follow (`name-display.ts`). They then show as "Opponent" or "Partner".
+   **Narrowed 2026-12-23:** on the public profile, a person known to be under 16 is withheld in the same way, whatever their
+   switch says: an organiser holds that switch for them. A pair the directory import stored as a team is a pair here.
 3. **Results match the totals.** The public page lists only matches that count towards the career total, newest first,
    falling back to last-updated time when undated. Walkovers that do not count are left out. `/me` keeps listing them.
 4. **Result rows** read "vs X". Doubles adds the partner, team sports add the team. A club's listed name for the
@@ -209,5 +211,8 @@ This replaces the last sentence of Part 2 rule 7 for the public profile.
   changes one an organiser entered. A date that gives no player's age (under 4 or over 110) is refused and not kept.
 - If any of their records, or the date they give, makes them under 16, the existing under-16 lock applies: the link stays
   off and the organiser manages their public settings.
+- One rule says what a date may be, whoever entered it: a stored year that cannot be right ("0015") counts as no date. The
+  player's own date then fills their other records; one at a club that is wrong is that club's to correct.
+- An under-16 date closes an open link, also where every record already says otherwise.
 - The page asks the same question on every load, so a date removed later, or corrected to under 16, closes it.
 - The date never appears on a public page, in an address or in a log.

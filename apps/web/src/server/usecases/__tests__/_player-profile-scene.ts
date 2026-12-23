@@ -7,6 +7,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
+import { commitImport, createImport } from "../imports";
 import { createPerson } from "../persons";
 import { recomputePlayerStats } from "../player-stats";
 import { startDivision } from "../schedule";
@@ -74,25 +75,48 @@ export interface PlayedLeague {
   fixture: (a: number, b: number) => string;
 }
 
-/** A published league between these sides, started and not yet scored. */
-export async function makeLeague(auth: AuthCtx, sport: keyof typeof SPORTS, competition: string, sides: Side[]): Promise<PlayedLeague> {
+async function publishedDivision(auth: AuthCtx, sport: keyof typeof SPORTS, competition: string, config: object) {
   const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: competition, visibility: "public", branding: {} });
   await sql`update competitions set status = 'published' where id = ${comp.id}`;
-  const division = await createDivision(auth, comp.id, {
-    name: "Open", slug: `open-${tag()}`, sport_key: sport, variant_key: SPORTS[sport].variant,
-    // Any kind of side, so one scene can hold a team, a pair and a player.
-    config: { entrants: { kinds: ["individual", "pair", "team"], defaultKind: "individual" } } as never,
+  return createDivision(auth, comp.id, {
+    name: "Open", slug: `open-${tag()}`, sport_key: sport, variant_key: SPORTS[sport].variant, config: config as never,
   });
+}
+
+/** A published league between these sides, started and not yet scored. */
+export async function makeLeague(auth: AuthCtx, sport: keyof typeof SPORTS, competition: string, sides: Side[]): Promise<PlayedLeague> {
+  // Any kind of side, so one scene can hold a team, a pair and a player.
+  const division = await publishedDivision(auth, sport, competition, { entrants: { kinds: ["individual", "pair", "team"], defaultKind: "individual" } });
   const entrants = await createEntrants(auth, division.id, sides.map((side, i) => ({
     kind: side.kind ?? "individual", display_name: side.name, seed: i + 1,
     members: side.persons.map((person_id) => ({ person_id, squad_number: null, is_captain: false, roles: [], default_position_key: null })),
   })));
+  return startLeague(auth, division, entrants.map((e) => e.id));
+}
+
+/** The same, its sides read from a spreadsheet by the directory import, in a division that takes what the sport declares. A name in two
+ *  sides is one person. Everybody's name is public, as if the club had said so. */
+export async function importLeague(auth: AuthCtx, sport: keyof typeof SPORTS, competition: string, sides: { name: string; players: string[] }[]) {
+  const division = await publishedDivision(auth, sport, competition, {});
+  const rows = sides.flatMap((side) => side.players.map((player) => `${side.name},${player},${division.slug}`));
+  const { importId, plan } = await createImport(auth, {
+    filename: "draw.csv", contentType: "text/csv", buffer: Buffer.from(["Team,Player,Division", ...rows].join("\r\n"), "utf8"),
+  });
+  if (plan.issues.length > 0) throw new Error(`the import found fault: ${JSON.stringify(plan.issues)}`);
+  await commitImport(auth, importId, tag());
+  const entrants = await sql<{ id: string; display_name: string }[]>`select id, display_name from entrants where division_id = ${division.id}`;
+  const people = await sql<{ id: string; full_name: string }[]>`
+    update persons set consent = '{"public_name": true}' where org_id = ${auth.orgId} and full_name in ${sql(sides.flatMap((s) => s.players))} returning id, full_name`;
+  const league = await startLeague(auth, division, sides.map((s) => entrants.find((e) => e.display_name === s.name)!.id));
+  return { league, people: new Map(people.map((p) => [p.full_name, p.id])) };
+}
+
+async function startLeague(auth: AuthCtx, division: { id: string; competition_id: string }, ids: string[]): Promise<PlayedLeague> {
   const [stage] = await createStages(auth, division.id, { seq: 1, kind: "league", name: "League", config: {} });
   const { fixtures } = await generateStageFixtures(auth, stage!.id);
   await startDivision(auth, division.id);
-  const ids = entrants.map((e) => e.id);
   return {
-    auth, competitionId: comp.id, divisionId: division.id, entrants: ids,
+    auth, competitionId: division.competition_id, divisionId: division.id, entrants: ids,
     fixture: (a, b) => {
       const pair = [ids[a], ids[b]];
       const found = fixtures.find((f) => pair.includes(f.home_entrant_id ?? "") && pair.includes(f.away_entrant_id ?? ""));
