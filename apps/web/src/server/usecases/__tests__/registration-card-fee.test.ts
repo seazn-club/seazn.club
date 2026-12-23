@@ -253,7 +253,8 @@ describe.skipIf(!HAS_DB)("a payment Stripe has not finished writing", () => {
 });
 
 // Owner ruling A (2026-12-22): Stripe keeps its fee on a refund, and a refund's reverse_transfer stops at what is left on the
-// transfer, so on a full refund (or the last part of one) the platform bears the card fee. No other money path recovers it.
+// transfer, so on a full refund (or the last part of one) the platform bears the card fee. No other money path recovers it. On a
+// lost dispute the platform bears it too: the recovery leaves out what the card fee step already took.
 describe("refunds and lost disputes after the card fee was taken (owner ruling A)", () => {
   it("a refund is one Stripe refund that reverses the transfer and our fee, with nothing added to recover the card fee", async () => {
     stripeMock.refundCreate.mockResolvedValue({ id: "re_1" });
@@ -269,23 +270,50 @@ describe("refunds and lost disputes after the card fee was taken (owner ruling A
     expect(stripeMock.chargeCreate).not.toHaveBeenCalled();
   });
 
-  it("a lost dispute takes back only what is left on the transfer once the card fee was taken", async () => {
-    // A 2500 GBP charge with our 75 cut, a transfer of 2500 from which the 99 card fee was already reversed: 2401 is left. The
-    // organiser's share of a full dispute is 2425 (2500 less our cut); only 2401 can come back, and the platform bears the 24.
-    stripeMock.chargeRetrieve.mockResolvedValue({
-      id: "ch_d",
-      amount: 2500,
-      application_fee_amount: 75,
-      transfer: { id: "tr_d", amount: 2500, amount_reversed: 99 },
-    });
-    const notes: string[] = [];
-    const out = await recoverDisputedTransfer({ id: "dp_1", charge: "ch_d", amount: 2500 } as unknown as Stripe.Dispute, {
-      auditNote: async (type) => {
-        notes.push(type);
-      },
-    });
-    expect(out).toEqual({ recoveredCents: 2401, already: false });
-    expect(stripeMock.reversalCreate.mock.calls[0]![1]).toMatchObject({ amount: 2401 });
-    expect(notes).toEqual(["dispute_recovered"]);
+  // The organiser's side of one charge, in Stripe's own movements: the transfer in, our cut out (part of it given back with a refund),
+  // and everything reversed off the transfer: the card fee, a refund, the dispute recovery. Ruling A: a lost dispute leaves them where
+  // they were without the payment, at 0, and the platform bears the card fee. The recovered figures are worked by hand.
+  it("a lost dispute leaves the organiser at exactly 0: what comes back is what they still held after our cut and the card fee", async () => {
+    const cases = [
+      // 2500 - 75 - 99 = 2326 held.
+      { name: "card fee above our cut", cut: 75, fee: 99, refunded: 0, cutBack: 0, disputed: 2500, recovered: 2326, left: 0 },
+      // 2500 - 75 - 58 = 2367 held (a UK card).
+      { name: "card fee below our cut", cut: 75, fee: 58, refunded: 0, cutBack: 0, disputed: 2500, recovered: 2367, left: 0 },
+      // Half the charge disputed: half of the 2326 held comes back, the other half is still theirs.
+      { name: "half the charge disputed", cut: 75, fee: 99, refunded: 0, cutBack: 0, disputed: 1250, recovered: 1163, left: 1163 },
+      // 1000 refunded first (30 of our cut went back with it, none of the card fee): 2500 - 75 - 99 - 1000 + 30 = 1356 held.
+      { name: "part refunded, then the rest disputed", cut: 75, fee: 99, refunded: 1000, cutBack: 30, disputed: 1500, recovered: 1356, left: 0 },
+      // No card fee was taken (a sponsor order, or an entry paid before this shipped): 2500 - 75 = 2425, as it always was.
+      { name: "no card fee taken", cut: 75, fee: 0, refunded: 0, cutBack: 0, disputed: 2500, recovered: 2425, left: 0 },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      stripeMock.reversalCreate.mockClear();
+      stripeMock.chargeRetrieve.mockResolvedValue({
+        id: "ch_d",
+        amount: 2500,
+        amount_refunded: c.refunded,
+        application_fee_amount: c.cut,
+        transfer: { id: "tr_d", amount: 2500, amount_reversed: c.fee + c.refunded },
+      });
+      stripeMock.reversalList.mockResolvedValue({
+        data: [
+          ...(c.refunded ? [{ id: "trr_refund", amount: c.refunded, metadata: {} }] : []),
+          ...(c.fee ? [{ id: "trr_fee", amount: c.fee, metadata: { seazn_card_fee_charge: "ch_d" } }] : []),
+        ],
+      });
+      const notes: string[] = [];
+      const out = await recoverDisputedTransfer({ id: "dp_1", charge: "ch_d", amount: c.disputed } as unknown as Stripe.Dispute, {
+        auditNote: async (type) => {
+          notes.push(type);
+        },
+      });
+      expect(out, c.name).toEqual({ recoveredCents: c.recovered, already: false });
+      const moved = (stripeMock.reversalCreate.mock.calls[0]![1] as { amount: number }).amount;
+      expect(2500 - c.cut + c.cutBack - c.fee - c.refunded - moved, `${c.name}: what the organiser is left with`).toBe(c.left);
+      expect(notes, c.name).toEqual(["dispute_recovered"]);
+      checked++;
+    }
+    expect(checked).toBe(5);
   });
 });

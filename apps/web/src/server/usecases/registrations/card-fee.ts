@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import { getStripe } from "@/lib/stripe";
 import { log } from "@/server/logger";
+import { CARD_FEE_MARK } from "../dispute-recovery";
 import { checkoutRegistrationIds } from "./checkout";
 
 /**
@@ -21,9 +22,11 @@ import { checkoutRegistrationIds } from "./checkout";
  * conversion. A charge in another currency adds a "currency conversion" fee line, and it is part of the fee taken. That the two
  * currencies match is held as a guard (a named refusal), never assumed.
  *
- * Refunds and disputes (owner ruling A, 2026-12-22): Stripe keeps its fee on a refund, and a refund's `reverse_transfer` is capped at
- * what is left on the transfer. So a full refund, or the last part of one, leaves the organiser whole and the platform bears the
- * fee; no other money path recovers it (`./refunds.ts` stripeRefund, `../dispute-recovery.ts`).
+ * Refunds and disputes (owner ruling A, 2026-12-22): the platform bears the card fee once the money has gone back to the player. Stripe
+ * keeps its fee on a refund, and a refund's `reverse_transfer` is capped at what is left on the transfer, so a full refund, or the last
+ * part of one, leaves the organiser at 0 (`./refunds.ts` stripeRefund). A lost dispute leaves them at 0 too: the recovery takes back only
+ * what they still held after our cut and this fee, which it finds by its mark (`../dispute-recovery.ts`). A part refund leaves the fee
+ * with the organiser. No other money path recovers it.
  *
  * Called from the webhook only (billing-events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`), after
  * `handleRegistrationCheckoutCompleted` has confirmed every entry, so it can never hold a confirmation back. A transient failure
@@ -67,10 +70,6 @@ export type CardFeeOutcome =
 
 /** A row this step never writes again. A `failed` or `pending` one is retried. */
 const SETTLED = new Set(["succeeded", "refused", "skipped"]);
-
-/** The metadata key that marks our reversal on Stripe, so a retry finds one whose booking was lost (the durable guard: idempotency
- *  keys expire after 24 hours, and the stuck-event sweep can replay later than that). */
-const MARK = "seazn_card_fee_charge";
 
 interface LedgerRow {
   charge_id: string;
@@ -133,8 +132,9 @@ async function reverseCardFee(paymentIntentId: string): Promise<CardFeeOutcome> 
 
   if (fee === 0) return book({ ...base, status: "skipped", amount: 0, reversalId: null, error: "no_fee" });
 
-  // A reversal already at Stripe for this charge (a run whose booking was lost) is adopted, never made twice.
-  const prior = (await stripe.transfers.listReversals(transfer.id, { limit: 100 })).data.find((r) => r.metadata?.[MARK] === charge.id);
+  // A reversal already at Stripe for this charge (a run whose booking was lost) is adopted by its mark, never made twice. This is the
+  // durable guard: idempotency keys expire after 24 hours, and the stuck-event sweep can replay later than that.
+  const prior = (await stripe.transfers.listReversals(transfer.id, { limit: 100 })).data.find((r) => r.metadata?.[CARD_FEE_MARK] === charge.id);
   if (prior) return book({ ...base, status: "succeeded", amount: prior.amount, reversalId: prior.id, error: null });
 
   // A refund that came first has already reversed the transfer in proportion; only what is left can be taken (owner ruling A).
@@ -147,7 +147,7 @@ async function reverseCardFee(paymentIntentId: string): Promise<CardFeeOutcome> 
   try {
     reversal = await stripe.transfers.createReversal(
       transfer.id,
-      { amount, metadata: { [MARK]: charge.id, kind: "registration_card_fee", payment_intent_id: paymentIntentId } },
+      { amount, metadata: { [CARD_FEE_MARK]: charge.id, kind: "registration_card_fee", payment_intent_id: paymentIntentId } },
       // One key per charge and attempt: a retry of the same attempt replays Stripe's first answer, and a later attempt (after a
       // refusal Stripe would otherwise replay for 24 hours) gets a fresh one. The adoption read above stops a second reversal.
       { idempotencyKey: `registration-card-fee:${charge.id}:${attempts}` },

@@ -18,6 +18,7 @@
 //     npx vitest run --reporter=default src/server/usecases/__tests__/registration-card-fee.live.test.ts
 //
 // Sport: not applicable (registration payments are sport-agnostic).
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 
@@ -25,9 +26,10 @@ import { sql } from "@/lib/db";
 import { getStripe } from "@/lib/stripe";
 import { applicationFeeMinor } from "@/lib/fee-rate";
 import { generateRefCode } from "@/lib/ref-code";
-import { mintGroupCheckout } from "@/server/usecases/registrations";
+import { mintGroupCheckout, settleRegistrationCardFee } from "@/server/usecases/registrations";
 import { processStripeEvent } from "@/server/usecases/billing-events";
-import { asOwner, cartAsWritten, rig, seedOrg, seedRegistration, SETTINGS_BASE } from "./_registration-fixtures";
+import { recoverDisputedTransfer } from "@/server/usecases/dispute-recovery";
+import { asOwner, cartAsWritten, fakeSession, rig, seedOrg, seedRegistration, SETTINGS_BASE } from "./_registration-fixtures";
 
 const LIVE = process.env.BILLING_LIVE === "1" && !!process.env.STRIPE_SECRET_KEY;
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -178,4 +180,45 @@ describe.skipIf(!RUN)("live: the organiser pays Stripe's exact card fee after ea
     },
     180_000,
   );
+
+  // Owner ruling A: a lost dispute leaves the organiser at 0, card fee and all. Only Stripe can say what its objects hold after a real
+  // chargeback, so the test card that is disputed at once is paid, the dispute is conceded, and the organiser's side is read back.
+  it("a lost dispute leaves the organiser at exactly 0 after our cut and the card fee", async () => {
+    const stripe = getStripe();
+    const cut = 75;
+    const intent = await stripe.paymentIntents.create({
+      amount: 2500,
+      currency: "gbp",
+      payment_method_types: ["card"],
+      payment_method: "pm_card_createDispute",
+      confirm: true,
+      application_fee_amount: cut,
+      transfer_data: { destination: ROWS[0].account },
+      capture_method: "automatic",
+      metadata: { live_probe: "registration-card-fee-dispute" },
+    });
+    expect(intent.status).toBe("succeeded");
+    const settled = await settleRegistrationCardFee({ ...fakeSession(randomUUID(), 2500), payment_intent: intent.id } as Stripe.Checkout.Session);
+    expect(settled).toMatchObject({ status: "succeeded" });
+
+    let dispute: Stripe.Dispute | undefined;
+    for (let i = 0; i < 40 && !dispute; i++) {
+      dispute = (await stripe.disputes.list({ payment_intent: intent.id, limit: 1 })).data[0];
+      if (!dispute) await new Promise((r) => setTimeout(r, 1500));
+    }
+    expect(dispute, "Stripe disputed the payment").toBeDefined();
+    const lost = await stripe.disputes.close(dispute!.id);
+    expect(lost.status).toBe("lost");
+
+    const notes: string[] = [];
+    const out = await recoverDisputedTransfer(lost, { auditNote: async (type) => void notes.push(type) });
+    expect(notes).toEqual(["dispute_recovered"]);
+    const charge = await stripe.charges.retrieve(intent.latest_charge as string, { expand: ["transfer", "application_fee"] });
+    const transfer = charge.transfer as Stripe.Transfer;
+    const ourCut = charge.application_fee as Stripe.ApplicationFee;
+    expect(ourCut.amount - ourCut.amount_refunded, "our cut stays earned").toBe(cut);
+    expect(transfer.amount_reversed, "the card fee and the recovery, nothing else").toBe(settled!.fee + out.recoveredCents);
+    expect(transfer.amount - transfer.amount_reversed - cut, "what the organiser is left with").toBe(0);
+    table.push(`lost dispute | charged 2500 gbp | card fee ${settled!.fee} | recovered ${out.recoveredCents} | refunded on the charge ${charge.amount_refunded} | organiser 0`);
+  }, 180_000);
 });

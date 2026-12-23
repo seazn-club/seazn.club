@@ -19,7 +19,7 @@ With no **Refund lock** set, withdrawals refund in full until the competition's 
 
 After the lock, open the entry on the **Registrants** tab and press **Refund**. A box opens with everything that is left to refund already filled in. Keep that amount to refund all of it, or type a smaller one to refund only part, then press **Refund** in the box. The entry keeps its place. **Withdraw** frees the place and applies the same lock rule.
 
-After a part refund the entry's payment shows **Partially refunded**, and **Refund** stays on the entry until the whole fee has gone back.
+After a part refund the entry's payment shows **Partially refunded**, and **Refund** stays on the entry until the whole fee has gone back. A part refund does not give you back [Stripe's card fee](/help/registration/card-payments#payouts) for that payment.
 
 A solo sign-up with no team by its **Place-by date** is also withdrawn, and a fee paid by card is refunded. If the player paid you directly, you give the money back yourself. See [allow solo sign-ups](/help/registration/open-registration#allow-solo-sign-ups).
 
@@ -33,6 +33,6 @@ A cardholder can dispute a payment with their bank. When Stripe tells Seazn Spor
 The **Registrants** tab has no place to upload evidence or reply to a dispute, and the alert email does not say who replies to Stripe.
 
 - **You win the dispute.** The flag clears and the money stays with you.
-- **You lose the dispute.** Stripe repays the cardholder, and the entry records the amount as refunded. The net amount you received for that payment is taken back from your Stripe balance. If your balance cannot cover it, the email says Stripe takes it from your upcoming payouts. Seazn Sports covers Stripe's dispute fee. You get an email that says what moved. If the amount could not be taken back automatically, the email says the Seazn Sports team will follow up.
+- **You lose the dispute.** Stripe repays the cardholder, and the entry records the amount as refunded. What you received for that payment, after the platform fee and Stripe's card fee, is taken back from your Stripe balance. If your balance cannot cover it, the email says Stripe takes it from your upcoming payouts. Seazn Sports covers Stripe's dispute fee. You get an email that says what moved. If the amount could not be taken back automatically, the email says the Seazn Sports team will follow up.
 
 When you connect Stripe, you agree that your organisation bears the cost of chargebacks on its entry fees: lost disputes are recovered from your Stripe balance.
