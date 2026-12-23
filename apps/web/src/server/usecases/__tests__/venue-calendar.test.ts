@@ -451,6 +451,13 @@ describe.skipIf(!HAS_DB)("whole-venue hours and dates", () => {
       expect(checked).toBe(10);
       expect(await calendarOf(auth, venueId, courtIds[0]!)).toEqual({ hours: [], exceptions: [] });
 
+      // A date by the calendar the body is read with, but there is no year 0 to store it in.
+      const yearZero = { ...range, from: "0000-12-31", to: "0001-01-01" };
+      for (const call of [[putDatesRoute, "PUT", "dates", { ...yearZero, rule }], [clearDatesRoute, "DELETE", "dates", yearZero]] as Parameters<typeof send>[]) {
+        expect(await send(...call), call[1]).toMatchObject({ status: 422, body: { ok: false, error: { code: "DATE_OUT_OF_RANGE" } } });
+      }
+      expect(await calendarOf(auth, venueId, courtIds[0]!)).toEqual({ hours: [], exceptions: [] });
+
       // The longest range allowed, 366 days with both ends counted.
       expect((await send(putDatesRoute, "PUT", "dates", { ...range, to: "2027-01-01", rule })).status).toBe(200);
       const { exceptions } = await calendarOf(auth, venueId, courtIds[0]!);

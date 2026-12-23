@@ -17,6 +17,12 @@ import {
 } from "./venues";
 
 export const SPECIAL_OPENING_EXISTS_CODE = "SPECIAL_OPENING_EXISTS";
+export const DATE_OUT_OF_RANGE_CODE = "DATE_OUT_OF_RANGE";
+
+/** The schema reads year 0000 as a date (ISO has one); the database's calendar starts at year 1. */
+function assertStorableDates(from: string): void {
+  if (from < "0001") throw new HttpError(422, "Dates start at 0001-01-01", DATE_OUT_OF_RANGE_CODE);
+}
 
 /** Replaces the weekly hours of the courts named. Their dates are not touched. No hours at all means open all day. */
 export async function putVenueHours(
@@ -47,6 +53,7 @@ export async function putVenueDates(
   input: PutVenueDates,
 ): Promise<VenueCalendarSaved> {
   const { from, to, rule } = input;
+  assertStorableDates(from);
   const open = rule.closed ? null : rule.open_min;
   const close = rule.closed ? null : rule.close_min;
   return writeCourts(auth, venueId, input.court_ids, "venue_dates_written", async (tx, courtIds) => {
@@ -76,6 +83,7 @@ export async function clearVenueDates(
   venueId: string,
   input: ClearVenueDates,
 ): Promise<VenueCalendarSaved> {
+  assertStorableDates(input.from);
   return writeCourts(auth, venueId, input.court_ids, "venue_dates_cleared", async (tx, courtIds) => {
     await tx`
       delete from court_exceptions
