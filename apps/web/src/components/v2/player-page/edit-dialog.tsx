@@ -2,7 +2,7 @@
 
 // "Edit details" on a player's page: the shared person form opened on what is stored. It saves through the routes the Players list uses, so
 // a new name still reaches the entrants named after the player and the public pages that show them (`patchPerson`).
-import { startTransition, useState } from "react";
+import { startTransition, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -22,16 +22,30 @@ function changesOf(stored: StoredPerson, draft: PersonDraft): Partial<PersonDraf
   return changed;
 }
 
-export function EditPlayerDialog({ person, onClose }: { person: StoredPerson & { id: string }; onClose: () => void }) {
+export function EditPlayerDialog({
+  person,
+  alsoNamed,
+  onClose,
+}: {
+  person: StoredPerson & { id: string };
+  /** Somewhere else that keeps their name: a new one is sent there after the record has it. `failed` is what the dialog says when only that
+   *  was refused; it stays open, and saving again sends the name there again. */
+  alsoNamed?: { rename: (name: string) => Promise<unknown>; failed: string };
+  onClose: () => void;
+}) {
   const msg = useMsg();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What is stored now: what the dialog opened on, and what it has saved since. */
+  const stored = useRef<StoredPerson>(person);
+  /** The record has a new name that `alsoNamed` does not have yet. */
+  const nameOwed = useRef(false);
 
   async function save(draft: PersonDraft, photo: File | null) {
-    const changes = changesOf(person, draft);
+    const changes = changesOf(stored.current, draft);
     const patch = Object.keys(changes).length > 0;
-    if (!patch && !photo) return onClose();
+    if (!patch && !photo && !nameOwed.current) return onClose();
     setBusy(true);
     setError(null);
     let saved = false;
@@ -39,6 +53,14 @@ export function EditPlayerDialog({ person, onClose }: { person: StoredPerson & {
       if (patch) {
         await apiV1(`/api/v1/persons/${person.id}`, { method: "PATCH", json: changes });
         saved = true;
+        stored.current = { ...stored.current, ...changes };
+        if (alsoNamed && changes.full_name !== undefined) nameOwed.current = true;
+      }
+      if (alsoNamed && nameOwed.current) {
+        await alsoNamed.rename(stored.current.full_name).catch(() => {
+          throw new Error(alsoNamed.failed);
+        });
+        nameOwed.current = false;
       }
       if (photo) await uploadPersonPhoto(person.id, photo);
       // One transition: the dialog stays, saving, until the page behind it has the new details.
@@ -49,7 +71,7 @@ export function EditPlayerDialog({ person, onClose }: { person: StoredPerson & {
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : msg("persons.page.saveFailed"));
       setBusy(false);
-      // The photo was refused after the details went in: the page behind must not show the old ones.
+      // Something after the details was refused: the page behind must not show the old ones.
       if (saved) router.refresh();
     }
   }

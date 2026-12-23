@@ -24,9 +24,9 @@ const STORED = {
 const PERSON = { id: "p-1", ...STORED };
 const PHOTO = { name: "aisha.png" } as unknown as File;
 
-function open() {
+function open(over: object = {}) {
   const onClose = vi.fn();
-  const island = renderIsland(EditPlayerDialog, { person: PERSON, onClose } as never);
+  const island = renderIsland(EditPlayerDialog, { person: PERSON, onClose, ...over } as never);
   const form = () => propsOf(island.tree().find((el) => el.type === PersonForm)!);
   const save = (draft: object, photo: File | null = null) => (form().onSubmit as (d: object, p: File | null) => Promise<void>)({ ...STORED, ...draft }, photo);
   const error = () => island.tree().filter((el) => propsOf(el).role === "alert").map((el) => textOf([el]));
@@ -87,6 +87,27 @@ describe("EditPlayerDialog", () => {
     expect(photo.error()).toEqual(["Image is too large"]);
     expect(photo.onClose).not.toHaveBeenCalled();
     expect(m.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a name kept somewhere else too is changed there after the record; refused there, the dialog stays and says so, and saving again finishes it", async () => {
+    const rename = vi.fn<(name: string) => Promise<unknown>>(async () => ({}));
+    const f = open({ alsoNamed: { rename, failed: "The list still has the old name." } });
+    await f.save({ dob: "2001-03-05" });
+    expect(rename, "the name did not change").not.toHaveBeenCalled();
+    expect(f.onClose).toHaveBeenCalledTimes(1);
+
+    rename.mockRejectedValueOnce(new Error("official not found"));
+    await f.save({ full_name: " Aisha Bello ", dob: "2001-03-05" });
+    expect(m.api.mock.lastCall![1]).toEqual({ method: "PATCH", json: { full_name: "Aisha Bello" } });
+    expect(rename.mock.calls).toEqual([["Aisha Bello"]]);
+    expect(f.error()).toEqual(["The list still has the old name."]);
+    expect(f.onClose, "not reported as saved").toHaveBeenCalledTimes(1);
+
+    m.api.mockClear();
+    await f.save({ full_name: "Aisha Bello", dob: "2001-03-05" });
+    expect(m.api, "the record has it already").not.toHaveBeenCalled();
+    expect(rename.mock.calls).toEqual([["Aisha Bello"], ["Aisha Bello"]]);
+    expect(f.onClose).toHaveBeenCalledTimes(2);
   });
 
   it("no way of closing works while a save is on its way: a refusal still has a dialog to say it in", async () => {
