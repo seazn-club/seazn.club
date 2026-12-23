@@ -103,7 +103,6 @@ const BASE_PROPS: JoinFormProps = {
     { player_id: "p2", full_name: "Jordan Player" },
   ],
   allowNewPlayer: true,
-  requiresDob: false,
   requiresGender: false,
   totalPlayers: 3,
   initialPlayerId: null,
@@ -190,14 +189,30 @@ describe("StepWho reuse (showSelfToggle=false) — the join page never asks 'I'm
     expect(checkboxes).toHaveLength(2);
   });
 
-  it("dob/gender fields render only when the division actually requires them", () => {
-    const bare = mount({ requiresDob: false, requiresGender: false });
-    expect(bare.fieldByLabel("reg-who-dob")).toBeUndefined();
+  it("the date of birth is always asked, with why; gender only when the division requires it", () => {
+    const bare = mount({ requiresGender: false });
+    expect(bare.fieldByLabel("reg-who-dob")).toBeTruthy();
+    expect(bare.pageText()).toContain(EN_UI["register.who.dob.hint"]);
     expect(bare.fieldByLabel("reg-who-gender")).toBeUndefined();
 
-    const needsBoth = mount({ requiresDob: true, requiresGender: true });
+    const needsBoth = mount({ requiresGender: true });
     expect(needsBoth.fieldByLabel("reg-who-dob")).toBeTruthy();
     expect(needsBoth.fieldByLabel("reg-who-gender")).toBeTruthy();
+  });
+
+  it("a joiner who leaves it blank is told, and nothing is posted; filled in, the join goes with it", async () => {
+    const m = mount({ initialPlayerId: "p1" });
+    fillMinimalValidForm(m);
+    setDob(m, "");
+    await submit(m);
+    expect(m.pageText()).toContain(EN_UI["register.errors.dob"]);
+    expect(apiV1Mock.calls).toHaveLength(0);
+
+    apiV1Mock.queue.push({ ok: true, data: { registration_id: "reg-1", player_id: "p1", consent_status: "granted", entry_state: "confirmed" } });
+    setDob(m, "1990-04-02");
+    await submit(m);
+    expect(apiV1Mock.calls).toHaveLength(1);
+    expect(apiV1Mock.calls[0]!.json).toMatchObject({ player: { dob: "1990-04-02" } });
   });
 });
 
@@ -234,7 +249,7 @@ describe("minor joiner — guardian path", () => {
   }
 
   it("shows the guardian block once a minor dob is entered, and blocks submit without it", async () => {
-    const m = mount({ requiresDob: true, initialPlayerId: "p1" });
+    const m = mount({ initialPlayerId: "p1" });
     expect(m.pageText()).not.toContain("Under-18 entry");
     fillWho(m, "2015-01-01");
     expect(m.pageText()).toContain("Under-18 entry");
@@ -247,7 +262,7 @@ describe("minor joiner — guardian path", () => {
 
   it("sends guardian_name/guardian_consent in the POST body once supplied — never the join_code anywhere but its own field", async () => {
     apiV1Mock.queue.push({ ok: true, data: { registration_id: "reg-1", player_id: "p1", consent_status: "guardian", entry_state: "confirmed" } });
-    const m = mount({ requiresDob: true, initialPlayerId: "p1" });
+    const m = mount({ initialPlayerId: "p1" });
     fillWho(m, "2015-01-01");
 
     const guardianNameInput = m.island.tree().find((e) => propsOf(e).id === "reg-guardian-name")!;
@@ -313,6 +328,11 @@ describe("consent wiring — RS007 defect #4", () => {
 // Submit outcomes — designed states, never a raw server string
 // ---------------------------------------------------------------------------
 
+function setDob(m: ReturnType<typeof mount>, value: string) {
+  const input = m.island.tree().find((e) => propsOf(e).id === "reg-who-dob")!;
+  (propsOf(input).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
+}
+
 function fillMinimalValidForm(m: ReturnType<typeof mount>) {
   const nameInput = m.island.tree().find((e) => propsOf(e).id === "reg-who-name")!;
   (propsOf(nameInput).onChange as (e: { target: { value: string } }) => void)({ target: { value: "Alex Joiner" } });
@@ -320,6 +340,7 @@ function fillMinimalValidForm(m: ReturnType<typeof mount>) {
   (propsOf(emailInput).onChange as (e: { target: { value: string } }) => void)({
     target: { value: "alex@example.com" },
   });
+  setDob(m, "1990-01-01");
   const privacyBox = m.island.tree().find((e) => propsOf(e).id === "reg-consent-privacy")!;
   (propsOf(privacyBox).onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
 }
@@ -392,16 +413,17 @@ describe("a failed Join focuses the Contact error summary (B2 T10)", () => {
     await submit(m);
     expect(summaries(m), "one summary").toHaveLength(1);
     expect(propsOf(summaries(m)[0]!).ref, "the element the join form's ref attaches to").toBe(ref);
-    expect(textOf(summaries(m)[0]!)).toBe("2 things to fix before you continue: Your name, Email");
+    expect(textOf(summaries(m)[0]!)).toBe("3 things to fix before you continue: Your name, Email, Date of birth");
     expect(focus, "the failed Join asked for focus on it").toHaveBeenCalledTimes(1);
 
     setField(m, "reg-who-name", "Alex Joiner");
     await submit(m);
-    expect(textOf(summaries(m)[0]!)).toBe("1 thing to fix before you continue: Email");
+    expect(textOf(summaries(m)[0]!)).toBe("2 things to fix before you continue: Email, Date of birth");
     expect(focus, "a SECOND failed Join focuses it again").toHaveBeenCalledTimes(2);
 
     // Contact is now fine; the Join still fails (privacy consent): no summary exists, so nothing is focused.
     setField(m, "reg-who-email", "alex@example.com");
+    setField(m, "reg-who-dob", "1990-01-01");
     await submit(m);
     expect(summaries(m), "Contact is fine: no summary").toHaveLength(0);
     expect(focus, "a Join refused for another reason asks for no summary focus").toHaveBeenCalledTimes(2);

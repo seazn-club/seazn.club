@@ -53,9 +53,10 @@ export const BTN_QUIET_LINK =
 
 /** The form control. `aria-invalid` is the single hook for the danger state (B2 T9): every field in this tree that sets the attribute gets
  *  the red border and a red focus ring from here, so what is drawn and what a screen reader is told cannot disagree. The compound
- *  `aria-invalid:focus:` forms keep the red on focus, where the plain `focus:border-accent` would otherwise win. */
+ *  `aria-invalid:focus:` forms keep the red on focus, where the plain `focus:border-accent` would otherwise win. `min-h-11` is the 44px
+ *  tap target: the padding and one line of text come to 42. */
 export const FIELD =
-  "w-full rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-sm text-ink outline-none transition placeholder:text-ink-muted/70 focus:border-accent focus:ring-2 focus:ring-accent-soft aria-invalid:border-red-600 aria-invalid:focus:border-red-600 aria-invalid:focus:ring-red-100";
+  "min-h-11 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-sm text-ink outline-none transition placeholder:text-ink-muted/70 focus:border-accent focus:ring-2 focus:ring-accent-soft aria-invalid:border-red-600 aria-invalid:focus:border-red-600 aria-invalid:focus:ring-red-100";
 
 /** Added to FIELD on an `<input readOnly>` (B2 T9: the contact's own row on Details): the canvas fill and a plain cursor say "not for
  *  typing" while the field keeps its box, its focus ring and its text colour. Spelled with `read-only:` on purpose and NOT folded into

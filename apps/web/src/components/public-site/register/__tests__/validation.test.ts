@@ -597,9 +597,29 @@ describe("validateDetails — step 3's Next gate", () => {
       ...EMPTY_CART,
       entries: [entry({ id: "e1", division_id: "d-w", entrant_kind: "team", free_agent: true, players: [{ ...EMPTY_ROSTER_PLAYER, full_name: name }] })],
     });
-    const contact: ContactState = { ...EMPTY_CONTACT, name: "Sue Secretary", gender: "f" };
+    const contact: ContactState = { ...EMPTY_CONTACT, name: "Sue Secretary", gender: "f", dob: "1980-02-03" };
     expect(validateDetails(cartOf("Sam Player"), [womens], contact, SEASON_START_YEAR).valid, "someone else: their own gender is owed").toBe(false);
     expect(validateDetails(cartOf(" sue  SECRETARY"), [womens], contact, SEASON_START_YEAR).valid, "the contact's own row: the fallback holds").toBe(true);
+  });
+
+  // Registration follow-up (2026-12-23): a solo sign-up for oneself needs a date of birth whatever the division asks.
+  it("the contact's OWN solo blocks without a date of birth anywhere; the row's date or the contact's opens it; somebody else's solo asks nothing", () => {
+    const noAgeRule: DivisionLike = { ...BASE_DIVISION, division_id: "d-open", entrant_kind: "team", allow_free_agents: true };
+    const contact: ContactState = { ...EMPTY_CONTACT, name: "Jo Solo" };
+    const verdict = (full_name: string, rowDob: string | null, contactDob: string | null) =>
+      validateDetails(
+        {
+          ...EMPTY_CART,
+          entries: [entry({ id: "e1", division_id: "d-open", entrant_kind: "team", free_agent: true, players: [{ ...EMPTY_ROSTER_PLAYER, full_name, dob: rowDob }] })],
+        },
+        [noAgeRule],
+        { ...contact, dob: contactDob },
+        SEASON_START_YEAR,
+      );
+    expect(verdict("Jo Solo", null, null)).toEqual({ valid: false, error: "incomplete" });
+    expect(verdict("Jo Solo", "1990-01-01", null).valid).toBe(true);
+    expect(verdict("Jo Solo", null, "1990-01-01").valid).toBe(true);
+    expect(verdict("Sam Player", null, null).valid).toBe(true);
   });
 
   it("uses the CONTACT's dob/gender as a fallback for the self row — does not false-positive block on a blank self row (design: 'collected once')", () => {

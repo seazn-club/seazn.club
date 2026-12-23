@@ -6,7 +6,7 @@
 // not to replace that check.
 import { isMinor } from "@/lib/registration-rules";
 import { registeringSelfAnywhere, rosterNoticeKey } from "./cart";
-import { effectiveSelfDob, effectiveSelfPlayers, resolveSelfPlayerIndex, sameName } from "./roster";
+import { effectiveSelfDob, effectiveSelfPlayers, resolveSelfPlayerIndex, sameName, soloOwnDob } from "./roster";
 import { rosterEligibilityForDivision, selfEligibilityForDivision } from "./eligibility-presentation";
 import type { CartEntry, CartState, ConsentState, ContactState, DivisionLike } from "./types";
 
@@ -419,6 +419,7 @@ export function validateDetails(
       // P5 H-1: the solo player's OWN eligibility (with the contact's dob/gender as fallbacks, the server's self-row rule); a roster's
       // composition is the team's - those issues carry no player index.
       if (!entryDetailsComplete(entry, division)) return { valid: false, error: "incomplete" };
+      if (soloOwnDob(entry, contact)?.missing) return { valid: false, error: "incomplete" };
       const solo = rosterEligibilityForDivision(division, effectiveSelfPlayers(entry, contact), seasonStartYear);
       if (solo.issues.some((issue) => issue.playerIndex != null)) return { valid: false, error: "incomplete" };
       continue;

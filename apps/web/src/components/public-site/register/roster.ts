@@ -170,6 +170,22 @@ export function soloRowIsContact(rowName: string, contactName: string): boolean 
 }
 
 /**
+ * A solo sign-up is somebody speaking for themselves, so their date of birth is asked and required whether or not the division has an age
+ * rule. This says what the one row still owes: `null` when nothing is asked here (not a solo, a solo entered for somebody else, or the
+ * Contact step already collected the date), else whether the date is still missing. Mirrors the refusal in registration-submit/
+ * submit-group.ts. A solo with no row at all (a cart saved before the form collected it) has nowhere to type one: the server answers it.
+ */
+export function soloOwnDob(
+  entry: Pick<CartEntry, "players"> & { free_agent?: boolean },
+  contact: Pick<ContactState, "dob"> & { name?: string },
+): { missing: boolean } | null {
+  const row = entry.players[0];
+  if (!entry.free_agent || !row || contact.dob) return null;
+  if (contact.name !== undefined && !soloRowIsContact(row.full_name, contact.name)) return null;
+  return { missing: !row.dob };
+}
+
+/**
  * Mirrors `registration-submit.ts`'s own self-row fallback (~line 405-411)
  * for PRESENTATION: "The self row's dob/gender fall back to the contact's
  * cart-level values ... when the row itself didn't repeat them" (design §4

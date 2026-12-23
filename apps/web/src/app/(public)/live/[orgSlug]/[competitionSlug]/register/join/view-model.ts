@@ -97,11 +97,14 @@ export function joinerCart(contact: Pick<ContactState, "name">): CartState {
 
 /** The join-equivalent of whoFieldRequirements (validation.ts) — a joiner
  *  is unconditionally "playing" (there is no non-playing-club-rep case on a
- *  join link), so this is a straight pass-through of the division's own
- *  requirement, never gated behind an imPlaying toggle the join form
- *  doesn't render (see join-form.tsx's showSelfToggle={false}). */
-export function joinWhoRequirements(requiresDob: boolean, requiresGender: boolean): WhoFieldRequirements {
-  return { dobRequired: requiresDob, genderRequired: requiresGender };
+ *  join link), so nothing here is gated behind an imPlaying toggle the join
+ *  form doesn't render (see join-form.tsx's showSelfToggle={false}).
+ *  Date of birth: ALWAYS, whatever the division's age rule — whoever joins
+ *  speaks for themselves, exactly like whoFieldRequirements' "I'm one of the
+ *  players" (joinTeamEntry refuses a join without one). Gender stays the
+ *  division's own requirement. */
+export function joinWhoRequirements(requiresGender: boolean): WhoFieldRequirements {
+  return { dobRequired: true, genderRequired: requiresGender };
 }
 
 export interface JoinRequestBody {

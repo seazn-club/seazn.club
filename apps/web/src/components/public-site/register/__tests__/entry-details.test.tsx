@@ -227,6 +227,41 @@ describe("EntryDetails — a solo sign-up's card collects the player", () => {
     expect(table.length, "both division shapes checked").toBe(2);
   });
 
+  // Registration follow-up (2026-12-23): the solo speaking for themselves gives a date of birth, whatever the division asks, and is told
+  // why. What the registrant SEES is read off RosterTable called with the props EntryDetails handed it.
+  it("the contact's own solo shows the date of birth with its reason, and says it is missing, once; a solo for somebody else does not ask", () => {
+    const view = (rowName: string, dob: string | null, contactDob: string | null, requires_dob = false) => {
+      const tree = walk(
+        EntryDetails({
+          entry: makeEntry({ free_agent: true, players: [{ ...EMPTY_ROSTER_PLAYER, full_name: rowName, dob }] }),
+          division: { ...DIVISION, requires_dob, age_max: requires_dob ? 99 : null },
+          contact: { ...EMPTY_CONTACT, name: "Jo Solo", dob: contactDob },
+          isSelfEntry: false,
+          selfPlayerIndex: null,
+          seasonStartYear: 2026,
+          orgName: "Test Org",
+          dispatch: () => {},
+          importText: "",
+          onImportTextChange: () => {},
+        }),
+      );
+      const cells = walk(RosterTable(propsOf(tree.find((el) => el.type === RosterTable)!) as unknown as Parameters<typeof RosterTable>[0]));
+      const texts = cells.map((el) => propsOf(el).children).filter((c): c is string => typeof c === "string");
+      const input = cells.find((el) => propsOf(el)["data-testid"] === "reg-roster-dob");
+      const why = cells.find((el) => propsOf(el).children === "register.who.dob.hint");
+      return {
+        asked: input !== undefined,
+        why: why !== undefined && propsOf(input!)["aria-describedby"] === propsOf(why).id,
+        missing: texts.filter((c) => c === "register.errors.dob" || c === "register.details.issue.missingDob").length,
+      };
+    };
+    expect(view("Jo Solo", null, null)).toEqual({ asked: true, why: true, missing: 1 });
+    expect(view("Jo Solo", "1990-01-01", null), "the box stays once it is filled").toEqual({ asked: true, why: true, missing: 0 });
+    expect(view("Jo Solo", null, "1990-01-01"), "already given on the Contact step").toEqual({ asked: false, why: false, missing: 0 });
+    expect(view("Sam Player", null, null), "somebody else").toEqual({ asked: false, why: false, missing: 0 });
+    expect(view("Jo Solo", null, null, true).missing, "an age rule's own message is the only one").toBe(1);
+  });
+
   // Polish wave sign-off V3: the note read "Nothing else needed for a solo sign-up" directly above the player row the card now asks
   // for (P5 H-1), and said "assign YOU" for a player who may be someone else (final fix m4). It now says only what happens next.
   it("the solo note never says nothing else is needed, and names the player, not the registrant (4 locales)", async () => {
