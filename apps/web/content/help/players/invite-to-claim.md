@@ -43,13 +43,13 @@ A claimed profile has no **Invite to claim…**. **Unlink** it first.
 A claimed player can turn on a [public profile](/help/players/share-your-profile): one page with their results from every club where their name is public. The page belongs to the player.
 
 - **You cannot** turn it on or off, change the name on it or see its address. The **Directory** does not show whether a player has one.
-- **You can** decide whether your club is on it. **Name**, in the **Public** column of the player's row, is the same setting as the player's own **Show my name publicly**. A tick means on. While it is off, no match played at your club is on their profile. You and the player can both change it, so ask before you turn it on. **Photo** works the same way.
+- **You can** decide whether your club is on it. **Public name** on the player's page is the same setting as the player's own **Show my name publicly**. To change it, choose **Edit details** there and tick or clear **consents to public name**. While it reads **Hidden**, no match played at your club is on their profile. You and the player can both change it, so ask before you turn it on. **Public photo** works the same way.
 - **Under 16, only you can change it.** The player's own switches are locked, and they cannot have a public profile.
-- **You see the date of birth.** If a player gives one to turn on their profile, it is saved on their row at your club, if you had none. Anyone in your organisation who can open the **Directory** sees it there. A date you entered is never changed by the player.
+- **You see the date of birth.** If a player gives one to turn on their profile, it is saved on their record at your club, if you had none. Anyone in your organisation who can open the **Directory** sees it there. A date you entered is never changed by the player.
 
-The **Directory** has no box to change a date of birth. To correct a wrong one, add the player again with the right date, then [merge the old record into the new one](/help/players/merge-players#merge-by-hand). The new record keeps its date and takes over the player's account. Check **Name** and **Photo** on it afterwards, because the stricter setting wins.
+To correct a wrong date of birth, open the player's page and choose **Edit details**.
 
-A player you add yourself, or bring in from a spreadsheet, starts with **Name** off, unless you tick **consents to public name** on the form. A player who registers for a competition starts with it on.
+A player you add yourself, or bring in from a spreadsheet, starts with **Public name** off, unless you tick **consents to public name** on the form. A player who registers for a competition starts with it on.
 
 ## Who can do this
 
