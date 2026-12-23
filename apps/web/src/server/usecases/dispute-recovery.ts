@@ -48,6 +48,13 @@ export interface DisputeRecoveryOpts {
  *
  * Never throws: recovery failure is audited and must not block the webhook
  * ACK or the caller's write-off. Stripe calls stay OUTSIDE any sql tx.
+ *
+ * After the organiser's card fee (owner ruling A, 2026-12-22): a registration
+ * charge's transfer has already been partly reversed by Stripe's card fee
+ * (registrations/card-fee.ts), so the cap below can stop short of the share.
+ * Worked: charge 2500, app fee 75, card fee 99 reversed: the share is 2425,
+ * 2401 is left, 2401 comes back, and the platform bears the 24. Accepted as it
+ * is (no other money path recovers it); registration-card-fee.test.ts states it.
  */
 export async function recoverDisputedTransfer(
   dispute: Stripe.Dispute,
