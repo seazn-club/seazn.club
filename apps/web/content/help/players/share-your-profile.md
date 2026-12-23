@@ -37,7 +37,9 @@ If the window says that a club has a date of birth for you that cannot be right,
 
 ## If you are under 16
 
-You cannot turn on a link until you are 16. The **Settings** tab reads **Players under 16 cannot have a public profile. An organiser manages what is public about you.** A link you turned on earlier stops opening if a club has a date of birth that makes you under 16.
+You cannot turn on a link until you are 16. The **Settings** tab reads **Players under 16 cannot have a public profile. An organiser manages what is public about you.**
+
+A link you turned on earlier closes if a club has a date of birth that makes you under 16. The **Settings** tab then reads **On, but closed for now because of a date of birth.** It opens again when the date allows it. To stop that, choose **Share profile** there and switch **Public link** off.
 
 ## What is on the page
 
