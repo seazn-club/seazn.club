@@ -23,6 +23,7 @@ export const HELP_ARTICLE_SLUGS = [
   "players/rsvp-and-check-in",
   "players/player-stats-and-photo",
   "directory/clubs-and-teams",
+  "directory/venue-hours",
   "players/match-reports",
   "players/find-duplicates",
   "players/merge-players",
