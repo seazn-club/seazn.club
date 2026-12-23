@@ -112,6 +112,8 @@ export function roleKeyOf(slug: RolePageSlug): RoleDictKey {
 
 export const FOR_INDEX_PATH = "/for";
 export const COMPARE_SPREADSHEETS_PATH = "/compare/spreadsheets";
+/** The "alternative to <tool>" pages; the tools are in lib/alternatives.ts. There is no page at the bare path. */
+export const ALTERNATIVE_PATH = "/alternative";
 
 export const COMPARE_ROAD_IMAGES: readonly [ProductImageKey, ProductImageKey, ProductImageKey] = [
   "formatWizardM",
