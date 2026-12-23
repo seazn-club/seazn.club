@@ -10,7 +10,7 @@ import nl from "@/dictionaries/nl/ui.json";
 import { fmtPublicDate, fmtPublicTime } from "@/lib/format";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatchDayBlocker, MatchDayBlockerActivity } from "@/lib/match-day/types";
-import { blockerSummary, blockerWhen, type BlockerClock } from "@/lib/match-day/blockers";
+import { blockerPeople, blockerSummary, blockerWhen, type BlockerClock } from "@/lib/match-day/blockers";
 
 const dict = en as Dict;
 const DICTS = { en, es, fr, nl } as Record<string, Dict>;
@@ -187,5 +187,40 @@ describe("blockerSummary: the one line a blocked match or court says", () => {
       }
     }
     expect(checked).toBeGreaterThan(200);
+  });
+});
+
+describe("blockerPeople: who a blocking match holds", () => {
+  const from = (entrant_name: string, count: number) =>
+    Array.from({ length: count }, (_, i) => ({ person_name: `${entrant_name} person ${i + 1}`, entrant_name }));
+
+  it("nobody: nothing to say", () => {
+    expect(blockerPeople(dict, [], clock)).toEqual([]);
+  });
+
+  it("four people of one team: one segment", () => {
+    expect(blockerPeople(dict, from("Westside", 4), clock)).toEqual(["4 players from Westside"]);
+  });
+
+  it("two squads: 'players' is said once, and one person is not 'players'", () => {
+    expect(blockerPeople(dict, [...from("Westside", 16), ...from("Harbour", 15)], clock)).toEqual(["16 players from Westside", "15 from Harbour"]);
+    expect(blockerPeople(dict, [...from("Westside", 1), ...from("Harbour", 3)], clock)).toEqual(["1 player from Westside", "3 from Harbour"]);
+  });
+
+  it("a side with no roster is the side itself, never '1 from' it", () => {
+    const solo = { person_name: "Solo Stars", entrant_name: "Solo Stars" };
+    expect(blockerPeople(dict, [...from("Westside", 4), solo], clock)).toEqual(["4 players from Westside", "Solo Stars"]);
+  });
+
+  it("every locale fills both counts", () => {
+    let checked = 0;
+    for (const [locale, d] of Object.entries(DICTS)) {
+      const said = blockerPeople(d, [...from("Westside", 3), ...from("Harbour", 2)], { ...clock, locale });
+      expect(said, locale).toHaveLength(2);
+      expect(said[0], locale).toMatch(/^3 .+ Westside$/);
+      expect(said[1], locale).toMatch(/^2 .+ Harbour$/);
+      checked += 1;
+    }
+    expect(checked).toBe(4);
   });
 });

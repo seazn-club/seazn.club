@@ -1,6 +1,7 @@
 // Match Day's blocker sentences (spec 2026-12-01-match-day-blockers-design.md): the one summary line a blocked match or an
-// in-use court says, and each row's activity line. Pure and client-safe. The list itself comes from the server (editors
-// only), and `now` is the view's server `now`, so "today" is the day in the organisation's zone, never the reader's device's.
+// in-use court says, each row's activity line, and who a row says is held. Pure and client-safe. The list itself comes from
+// the server (editors only), and `now` is the view's server `now`, so "today" is the day in the organisation's zone, never
+// the reader's device's.
 import { fmtPublicDate, fmtPublicTime } from "@/lib/format";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { plural, t } from "@/lib/i18n-runtime";
@@ -66,4 +67,29 @@ export function blockerSummary(
   if (isToday(oldest, clock)) return count;
   const key = blockers.length === 1 ? "matchDay.blockers.since" : "matchDay.blockers.oldest";
   return `${count} · ${t(dict, key, { date: dayAndMonth(oldest, clock) })}`;
+}
+
+/** Up to this many held people are named on a row; a team match holds two squads, which would be a paragraph of names. */
+const MAX_NAMED_PEOPLE = 3;
+
+/** Who a blocking match holds, one segment each: every person by name (with their side, unless they are their own side), or,
+ *  past `MAX_NAMED_PEOPLE`, a count per side in the order the sides first appear: "16 players from Westside", "15 from
+ *  Harbour". A side with no roster comes as itself (both names its own), so it is named and never counted as "1 from" it. */
+export function blockerPeople(dict: Dict, people: MatchDayBlocker["people"], clock: BlockerClock): string[] {
+  if (people.length <= MAX_NAMED_PEOPLE) {
+    return people.map((p) =>
+      p.person_name === p.entrant_name
+        ? p.person_name
+        : t(dict, "matchDay.blockers.playingFor", { person: p.person_name, entrant: p.entrant_name }),
+    );
+  }
+  const sides = new Map<string, MatchDayBlocker["people"]>();
+  for (const p of people) sides.set(p.entrant_name, [...(sides.get(p.entrant_name) ?? []), p]);
+  let counted = false;
+  return [...sides].map(([entrant, held]) => {
+    if (held.length === 1 && held[0]!.person_name === entrant) return entrant;
+    const key = counted ? "matchDay.blockers.countFrom" : "matchDay.blockers.playersFrom";
+    counted = true;
+    return plural(dict, key, held.length, clock.locale as Locale, { entrant });
+  });
 }

@@ -3036,6 +3036,27 @@ describe("blockers: one summary line that Show expands", () => {
     expect(words(rows[0]!).join("")).toContain("Pitch 1 · Anya Das · Rhea Gill, playing for B");
   });
 
+  it("three people are still named; from four up a row counts them per team, in the order the teams come, and names nobody", () => {
+    const side = (entrant_name: string, ...names: string[]) => names.map((person_name) => ({ person_name, entrant_name }));
+    const said = (people: MatchDayBlocker["people"]) => words(openedRows([blockerOf({ people })])[0]!).join("");
+    const three = [...side("Harbour", "Anya Das", "Bram Vos"), ...side("Avenue", "Cleo Roy")];
+    const named = three.map((p) => t(dict, "matchDay.blockers.playingFor", { person: p.person_name, entrant: p.entrant_name }));
+    expect(said(three)).toContain(`Pitch 1 · ${named.join(" · ")}`);
+
+    const five = [...side("Harbour", "Anya Das"), ...side("Avenue", "Bram Vos"), ...side("Harbour", "Cleo Roy", "Dev Nair"), ...side("Avenue", "Eli Kok")];
+    const squads = said(five);
+    const first = plural(dict, "matchDay.blockers.playersFrom", 3, "en", { entrant: "Harbour" });
+    const later = plural(dict, "matchDay.blockers.countFrom", 2, "en", { entrant: "Avenue" });
+    expect(squads).toContain(`Pitch 1 · ${first} · ${later}`);
+    expect(squads).not.toMatch(/matchDay\.|\{|\}/);
+    let checked = 0;
+    for (const p of five) {
+      expect(squads).not.toContain(p.person_name);
+      checked += 1;
+    }
+    expect(checked).toBe(5);
+  });
+
   it("a blocking match with no court says so", () => {
     const rows = openedRows([blockerOf({ court_name: null })]);
     expect(words(rows[0]!).join("")).toContain(`teasrsd #1 · ${t(dict, "matchDay.blockers.noCourt")} · `);

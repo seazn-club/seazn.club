@@ -9,7 +9,7 @@
 import { useId, useState } from "react";
 import Link from "@/components/ui/console-link";
 import { t } from "@/lib/i18n-runtime";
-import { blockerSummary, blockerWhen, type BlockerClock, type BlockerScope } from "@/lib/match-day/blockers";
+import { blockerPeople, blockerSummary, blockerWhen, type BlockerClock, type BlockerScope } from "@/lib/match-day/blockers";
 import type { MatchDayBlocker } from "@/lib/match-day/types";
 import { matchLabel } from "@/lib/match-day/view";
 import type { MatchDayCtx } from "./court-focus";
@@ -64,22 +64,15 @@ export function BlockerList({
 }
 
 /** One blocking match. On a candidate's list: its court and the waiting match's people held there (a side's name too when the
- *  person plays for a differently named one). On a court's list, where the court is the one on screen and nobody is waiting:
- *  its two sides. Under either, when it last moved (nothing when it has no date). */
+ *  person plays for a differently named one; a count per side when they are many). On a court's list, where the court is the
+ *  one on screen and nobody is waiting: its two sides. Under either, when it last moved (nothing when it has no date). */
 function BlockerRow({ ctx, blocker: b, clock, scope }: { ctx: MatchDayCtx; blocker: MatchDayBlocker; clock: BlockerClock; scope: BlockerScope }) {
   const { dict } = ctx;
   const ref = t(dict, "matchDay.blockers.ref", { competition: b.competition_name, division: b.division_name, no: b.fixture_no });
   const detail =
     scope === "court"
       ? [matchLabel(dict, b)]
-      : [
-          b.court_name ?? t(dict, "matchDay.blockers.noCourt"),
-          ...b.people.map((p) =>
-            p.person_name === p.entrant_name
-              ? p.person_name
-              : t(dict, "matchDay.blockers.playingFor", { person: p.person_name, entrant: p.entrant_name }),
-          ),
-        ];
+      : [b.court_name ?? t(dict, "matchDay.blockers.noCourt"), ...blockerPeople(dict, b.people, clock)];
   const when = blockerWhen(dict, b.activity, clock);
   return (
     <li data-testid="md-blocker" data-fixture-id={b.fixture_id} className="flex min-w-0 items-center gap-2 py-1 pl-3 pr-1">

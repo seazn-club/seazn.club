@@ -54,7 +54,7 @@ There is one exception for courts. A match in play that has had no activity for 
 
 On a greyed match, owners and admins see how many matches are holding it, for example **In 2 unfinished matches · oldest 14 Jul**. The line ends with a date, **since 14 Jul** for one match and **oldest 14 Jul** for several. It reads **active today** instead when every one of them has had activity today.
 
-1. Select **Show**. The matches are listed with the one that has been quiet longest first. Each row names the competition, the division and the match number, the court or **No court**, and the player. When the player is in that match for a side with a different name, the row says both, for example **Birch Lane, playing for Westside**.
+1. Select **Show**. The matches are listed with the one that has been quiet longest first. Each row names the competition, the division and the match number, the court or **No court**, and the player. When the player is in that match for a side with a different name, the row says both, for example **Birch Lane, playing for Westside**. When the match holds more than three people, as a team match can, the row gives a count per team instead of the names, for example **16 players from Westside · 15 from Harbour**.
 2. Read the last line of a row, such as **Last scored 18:05**, **Called 18:05** or **Started 14 Jul**. It gives the time if that was today and the date if not.
 3. Select **Open** on a row to go to that match.
 
