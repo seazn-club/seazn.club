@@ -215,7 +215,9 @@ describe("a held card", () => {
     ];
     let checked = 0;
     for (const [over, says] of cases) {
-      const c = card(render({ held: [held({ fixtureId: "f1", tiebreakOwed: true, ...over })] }), "f1");
+      const h = render({ held: [held({ fixtureId: "f1", tiebreakOwed: true, ...over })] });
+      expect(settles(h), `${says}: one card, among the knockouts`).toHaveLength(2);
+      const c = card(h, "f1");
       expect(settles(c), says).toEqual(["home_wins", "away_wins"]);
       expect(c, `${says}: the names stand there at once`).not.toContain("external-play-settle-toggle");
       expect(text(c)).toContain(says);

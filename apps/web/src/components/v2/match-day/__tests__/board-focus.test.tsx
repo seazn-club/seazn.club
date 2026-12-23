@@ -525,6 +525,8 @@ describe("BoardPanelView: a drawn knockout on its extra games", () => {
       ["all drawn", heldOn({ canResync: true, clock: CLOCK, extra: extraGames({ owed: "all_drawn" }) }), "tiebreak_owed", "All the games were drawn. Pick who wins."],
       ["nobody ready", heldOn({ extra: extraGames({ owed: "none_ready", homeReady: false }) }), "tiebreak_owed", "Nobody was ready in time. Pick who wins."],
       ["a Lichess link lost while it waited", heldOn({}), "token_revoked", "A player revoked Seazn's access to their Lichess account, so the extra game can't start. Pick who wins the match."],
+      // With its game on file the card says what it says of any game: it may be running.
+      ["a Lichess link lost during a game", heldOn({ canResync: true, clock: CLOCK }), "token_revoked", "The game may still be running on Lichess."],
     ];
     let checked = 0;
     for (const [label, b, reason, says] of cases) {
@@ -536,7 +538,7 @@ describe("BoardPanelView: a drawn knockout on its extra games", () => {
       for (const button of h.match(/<button[^>]*data-settle[^>]*>/g)!) expect(button, `${label}: 44px high`).toContain("min-h-11");
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(4);
   });
 
   it("a reader who cannot press sees the games and who is ready, and no way to stop them", () => {
