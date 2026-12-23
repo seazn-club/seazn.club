@@ -328,6 +328,30 @@ describe("taps close together", () => {
   });
 });
 
+describe("the sheets of two keys with one name", () => {
+  const LONG_PAIRS = [side(HOME, `${LONG} / Mei Wong`, [LONG, "Mei Wong"]), side(AWAY, "Lin Chen / Rosa Fernandez", ["Lin Chen", "Rosa Fernandez"])] as const;
+
+  it("a sanction sheet says whose it is, cut to its line on the screen and in full to a screen reader", async () => {
+    const pad = mountPhone(LONG_PAIRS);
+    await settle();
+    const opened = (key: string) => {
+      pad.key(key);
+      const sheet = pad.find(PhoneSheet)!;
+      const html = renderToStaticMarkup(sheet);
+      (propsOf(sheet).onDismiss as () => void)();
+      return { label: html.match(/role="dialog"[^>]*aria-label="([^"]*)"/)![1], heading: html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/)![1]! };
+    };
+    const sanction = en("pad.badminton.action.sanction");
+    for (const [key, { name }] of [["sanction-home", LONG_PAIRS[0]], ["sanction-away", LONG_PAIRS[1]]] as const) {
+      const { label, heading } = opened(key);
+      expect(label).toBe(`${sanction} ${name}`);
+      expect(heading.replace(/<[^>]+>/g, "")).toBe(`${sanction} ${name}`);
+      expect(heading, "only the name is cut").toMatch(/<span class="shrink-0">[^<]*<\/span> <span class="min-w-0 truncate">/);
+    }
+    expect(opened("setScore").label, "one key, nobody's").toBe(en("pad.badminton.action.setScore"));
+  });
+});
+
 describe("a match on the phone", () => {
   it("Undo is beside the last tap, and takes rallies back one by one; Set score comes back with the last of them", async () => {
     const pad = mountPhone();

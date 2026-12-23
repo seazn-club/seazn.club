@@ -25,6 +25,8 @@ import type { PhoneAction, PhoneBoardSpec, PhoneKeyLook, PhoneQuestion, PhoneRow
 /** A sheet the host has already built, with the name it is announced by. */
 export interface PhoneSheetContent {
   title: string;
+  /** Whose it is, where two keys of the same name open one each. */
+  of?: string;
   body: ReactNode;
 }
 
@@ -36,7 +38,8 @@ export interface PhonePadProps {
   tiles: readonly TileSpec[];
   phase: PadPhase;
   t: TFn;
-  sync: { label: string; attention: boolean };
+  /** `short` is drawn and `label`, the whole of it, is read out. */
+  sync: { label: string; short: string; attention: boolean };
   /** The last thing recorded, in the activity's own words. */
   last: string | null;
   /** On the last-tap line, or at the top of the sheet while one covers that line. */
@@ -108,17 +111,18 @@ function tileSublabel(tile: TileSpec, t: TFn): string | undefined {
   return tile.sublabelText ?? (tile.sublabel === undefined ? undefined : t(tile.sublabel));
 }
 
-/** What to call the open guided or swap sheet: the tile that opens it, or the action it was opened for in More. */
-function openedBy(props: Pick<PhonePadProps, "openSheet" | "openSwapId" | "tiles" | "moreActions" | "t">): string {
+/** What to call the open guided or swap sheet: the tile that opens it, with its second line (whose tile it is), because the sheet
+ *  covers the key that was tapped. Or the action it was opened for in More. */
+function openedBy(props: Pick<PhonePadProps, "openSheet" | "openSwapId" | "tiles" | "moreActions" | "t">): Pick<PhoneSheetContent, "title" | "of"> {
   const { openSheet, openSwapId, tiles, moreActions, t } = props;
   const tile = tiles.find(({ action }) =>
     openSwapId !== null
       ? "swap" in action && action.swap === openSwapId
       : "sheet" in action && openSheet?.kind === "guided" && action.sheet === openSheet.key,
   );
-  if (tile !== undefined) return tileLabel(tile, t);
+  if (tile !== undefined) return { title: tileLabel(tile, t), of: tileSublabel(tile, t) };
   const action = openSheet?.kind === "more" ? moreActions.find(({ type }) => type === openSheet.eventType) : undefined;
-  return action === undefined ? t("pad.host.moreTitle") : padLabel(action.labelKey.key, t as MsgFn, action.labelKey.label);
+  return { title: action === undefined ? t("pad.host.moreTitle") : padLabel(action.labelKey.key, t as MsgFn, action.labelKey.label) };
 }
 
 /** What a board needs from the frame. `covered`: a sheet is open, so nothing on the board may act. */
@@ -146,11 +150,13 @@ function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, act,
   }
 }
 
-function SyncState({ label, attention }: PhonePadProps["sync"]): ReactNode {
+function SyncState({ label, short, attention }: PhonePadProps["sync"]): ReactNode {
   return (
-    <span data-role="v3-queue-status" className="flex min-w-0 items-center gap-1.5 text-[13px] leading-tight text-phone-line">
-      <span aria-hidden className={`h-[7px] w-[7px] shrink-0 rounded-full ${attention ? "animate-live-pulse bg-phone-caution" : "bg-phone-led"}`} />
-      <span className="line-clamp-3 min-w-0">{label}</span>
+    <span data-role="v3-queue-status" className="relative flex min-w-0 items-center gap-1.5 text-[13px] leading-tight text-phone-line">
+      {/* It fades and has no ring: a number stands close beside it. */}
+      <span aria-hidden className={`h-[7px] w-[7px] shrink-0 rounded-full ${attention ? "animate-pulse bg-phone-caution motion-reduce:animate-none" : "bg-phone-led"}`} />
+      <span aria-hidden className="min-w-0">{short}</span>
+      <span className="sr-only">{label}</span>
     </span>
   );
 }
@@ -316,10 +322,10 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       return { title, body: <>{borrowed(body)}{way}</>, onDismiss: null };
     }
     if (props.choice !== null) return { title: props.choice.title, body: borrowed(props.choice.body), onDismiss: null };
-    if (props.swap !== null) return { title: openedBy(props), body: borrowed(props.swap), onDismiss: props.onCloseSwap };
+    if (props.swap !== null) return { ...openedBy(props), body: borrowed(props.swap), onDismiss: props.onCloseSwap };
     if (props.openSheet !== null) {
       return props.guided !== null
-        ? { title: openedBy({ ...props, openSwapId: null }), body: borrowed(props.guided(() => setSteps((count) => count + 1))), onDismiss: props.onCloseSheet }
+        ? { ...openedBy({ ...props, openSwapId: null }), body: borrowed(props.guided(() => setSteps((count) => count + 1))), onDismiss: props.onCloseSheet }
         : { title: t("pad.host.moreTitle"), body: more(), onDismiss: props.onCloseSheet };
     }
     const questionSheet = ({ question, slots, pool }: NonNullable<typeof asked>, onSelect: PhonePadProps["onSelect"], onClose: (() => void) | null) => {
@@ -358,9 +364,10 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return null;
   })();
   const covered = sheet !== null;
-  const refusal = props.refusal !== null && (
-    <div className="flex min-w-0 flex-1 items-center gap-2 text-[13px] leading-4">
-      <p data-role="v3-rejection" role="alert" className="min-w-0 flex-1 break-words">
+  /** `across`: the words have the whole line, and Dismiss is under them beside Undo. */
+  const refusal = (across: boolean) => props.refusal !== null && (
+    <div className={`text-[13px] leading-4 ${across ? "contents" : "flex min-w-0 flex-1 items-center gap-2"}`}>
+      <p data-role="v3-rejection" role="alert" className={`min-w-0 break-words ${across ? "basis-full" : "flex-1"}`}>
         {props.refusal.text}
       </p>
       <button type="button" data-testid="pad-rejection-dismiss" onClick={props.refusal.onDismiss} className="min-h-11 shrink-0 rounded-xl border-[1.5px] border-phone-caution px-3 font-phone text-base font-semibold active:bg-phone-press">
@@ -368,7 +375,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       </button>
     </div>
   );
-  const lineRefusal = covered ? false : refusal;
+  const lineRefusal = covered ? false : refusal(undoOnLine);
   const canAddDetail = held !== null && props.detail !== null;
   /** On a short screen the line gives its place up, but never while it holds a refusal or something to tap. */
   const showLast = !fitted || fit.last || lineRefusal !== false || canAddDetail || undoOnLine;
@@ -448,7 +455,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         <div
           ref={last}
           data-role="phone-last"
-          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "mt-1.5 [@media(max-height:500px)]:mt-1" : ""}` : "sr-only"}
+          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "mt-1.5 [@media(max-height:500px)]:mt-1" : ""}` : "sr-only"}
         >
           {lineRefusal || (
             <>
@@ -462,7 +469,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
               )}
             </>
           )}
-          {undoOnLine && undoKey(halves ? "h-12 min-w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : "h-11 shrink-0 px-3")}
+          {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : "h-11 shrink-0 px-3")}
         </div>
         {rows.length > 0 && (
           <div data-role="phone-keys" style={fitted ? keyVariables(fit) : undefined} className="flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1">
@@ -477,14 +484,15 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       {sheet !== null && (
         <PhoneSheet
           title={sheet.title}
+          of={sheet.of}
           day={sheet.day === true}
           onDismiss={sheet.onDismiss}
-          notice={refusal ? <div className="phone-night shrink-0 rounded-t-[20px] bg-phone-raised text-phone-ink"><div className="rounded-t-[20px] bg-phone-warn px-3.5 py-2">{refusal}</div></div> : null}
+          notice={props.refusal !== null ? <div className="phone-night shrink-0 rounded-t-[20px] bg-phone-raised text-phone-ink"><div className="rounded-t-[20px] bg-phone-warn px-3.5 py-2">{refusal(false)}</div></div> : null}
         >
           {sheet.body}
         </PhoneSheet>
       )}
-      <TapGuard key={`${steps} ${sheet?.title ?? ""}`} />
+      <TapGuard key={`${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""}`} />
     </PhoneShell>
   );
 }

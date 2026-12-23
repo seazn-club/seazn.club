@@ -204,6 +204,17 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     expect(keysOf(mountHost().html())["undo"]!.disabled).toBe(true);
   });
 
+  it("the bar draws the sync state in a few words and reads all of it out", async () => {
+    const { pad, html } = mountHost({ skin: fakeSkin({ dock: () => ({ title: "Who scored?", chips: [CHIP] }) }) });
+    await settle();
+    const status = () => html().match(/data-role="v3-queue-status"[\s\S]*?<\/span><\/span>/)![0];
+    const drawn = (whole: string, short: string) => [`<span aria-hidden="true" class="min-w-0">${short}</span>`, `<span class="sr-only">${whole}</span>`];
+    for (const part of drawn("All saved", "All saved")) expect(status()).toContain(part);
+    pad().onAction(PLUS_ONE.action);
+    await settle();
+    for (const part of drawn("1 waiting to send", "1 waiting")) expect(status()).toContain(part);
+  });
+
   it("a board that puts Undo beside the last-tap line gets it there, once", () => {
     const { html } = mountHost({ skin: fakeSkin({ phoneBoard: () => ({ ...BOARD, undo: "line", rows: BOARD.rows.slice(0, 1) }) }) });
     expect(html().match(/data-key="undo"/g)).toHaveLength(1);
@@ -238,6 +249,24 @@ describe("the last-tap line", () => {
     expect(line).toContain(en("scorepad.rejection.dismiss"));
     pad().refusal!.onDismiss();
     expect(section(html(), "phone-last")).not.toContain('role="alert"');
+  });
+
+  it("a refusal has the whole width where Undo is on the line too, with Dismiss and Undo under it; elsewhere it shares the line", async () => {
+    const refused = async (skin?: SkinDefV3) => {
+      const { pad, html } = mountHost(skin ? { skin } : {}, true);
+      await settle();
+      pad().onAction(PLUS_ONE.action);
+      await settle();
+      const line = section(html(), "phone-last");
+      return { line, words: line.match(/<p data-role="v3-rejection"[^>]*class="([^"]*)"/)![1]!.split(" "), order: [...line.matchAll(/data-testid="(pad-rejection-dismiss)"|data-key="(undo)"/g)].map((m) => m[1] ?? m[2]) };
+    };
+    const across = await refused(fakeSkin({ phoneBoard: () => ({ ...BOARD, undo: "line", rows: BOARD.rows.slice(0, 1) }) }));
+    expect(across.words).toContain("basis-full");
+    expect(across.line).toMatch(/^data-role="phone-last" class="[^"]*\bflex-wrap\b/);
+    expect(across.order).toEqual(["pad-rejection-dismiss", "undo"]);
+    const beside = await refused();
+    expect(beside.words).not.toContain("basis-full");
+    expect(beside.order).toEqual(["pad-rejection-dismiss"]);
   });
 
   it("a held tap shows Add detail and no dock; Add detail opens the dock in a sheet", async () => {

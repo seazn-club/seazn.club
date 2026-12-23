@@ -58,7 +58,7 @@ function Half({ half, periodsLabel, covered, onTap }: { half: PhoneHalf; periods
           </span>
         )}
       </span>
-      <span className="flex min-h-8 w-full flex-1 items-center justify-center [container-type:size]">
+      <span className="flex min-h-8 w-full flex-1 items-center justify-center [container-type:size] [@media(max-height:500px)]:min-h-6">
         <span data-role="phone-points" className="text-[length:min(180px,90cqh)] font-bold leading-none text-phone-led" style={FIGURES}>
           {half.big}
         </span>

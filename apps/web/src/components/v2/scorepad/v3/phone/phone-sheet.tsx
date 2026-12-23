@@ -13,12 +13,15 @@ import { NoticeOverPad, OVER_PAD, sheetTabTarget } from "./cover-page";
 
 export function PhoneSheet({
   title,
+  of,
   onDismiss,
   notice = null,
   day = false,
   children,
 }: {
   title: string;
+  /** Whose it is. After the title and cut to its line; a screen reader has the whole of it. */
+  of?: string;
   onDismiss: (() => void) | null;
   /** Above everything else in the sheet, and never scrolled away: what the sheet would otherwise hide. */
   notice?: ReactNode;
@@ -42,7 +45,7 @@ export function PhoneSheet({
   useEffect(() => {
     const sheet = sheetRef.current;
     if (sheet !== null && !sheet.contains(document.activeElement)) sheet.focus({ preventScroll: true });
-  }, [title, hasNotice]);
+  }, [title, of, hasNotice]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -77,14 +80,22 @@ export function PhoneSheet({
         data-role="phone-sheet"
         role="dialog"
         aria-modal={noticeOverPad ? undefined : true}
-        aria-label={title}
+        aria-label={of === undefined ? title : `${title} ${of}`}
         tabIndex={-1}
         // `starting:` slides it in and leaves no transform behind. One that stayed would become the frame of anything `fixed` inside.
         className="relative flex max-h-[min(88dvh,100%)] flex-col rounded-t-[20px] bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none transition-transform duration-200 ease-out starting:translate-y-full motion-reduce:transition-none"
       >
         {notice}
         {onDismiss !== null && (
-          <h2 className={`shrink-0 break-words pt-4 text-slate-900 ${day ? "px-4 text-base font-semibold leading-snug" : "px-3.5 font-phone text-2xl font-bold leading-[1.1]"}`}>{title}</h2>
+          <h2 className={`shrink-0 break-words pt-4 text-slate-900 ${of === undefined ? "" : "flex min-w-0 gap-x-[0.25em]"} ${day ? "px-4 text-base font-semibold leading-snug" : "px-3.5 font-phone text-2xl font-bold leading-[1.1]"}`}>
+            {of === undefined ? (
+              title
+            ) : (
+              <>
+                <span className="shrink-0">{title}</span> <span className="min-w-0 truncate">{of}</span>
+              </>
+            )}
+          </h2>
         )}
         <div className="min-h-0 overflow-y-auto overscroll-contain pt-1">{children}</div>
       </div>

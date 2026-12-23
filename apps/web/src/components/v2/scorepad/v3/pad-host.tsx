@@ -788,18 +788,30 @@ export function refusalSurfaceOf(auth: PadAuthMode, quickMatch: boolean | undefi
  * G4 (2026-12) adds `slow` directly under offline: a 5xx, or a write that got no answer in time, is the server failing and not the network,
  * and "Offline" told the scorer to fix a connection that was fine.
  */
-export function queueStatusText(
+function queueState(
   pipeline: Pick<UsePadPipelineResult, "offline" | "resyncing" | "queueDepth" | "throttled" | "slow">,
-  m: MsgFn,
-): string {
-  if (pipeline.offline) return m("scorepad.queue.offline");
+): "offline" | "slow" | "resyncing" | "throttled" | "pending" | "synced" {
+  if (pipeline.offline) return "offline";
   // G4 #266/#269: the server is failing, the network is not. Right under Offline (no connection, nothing learned) and above the rest:
   // a pad that cannot save always has a backlog, so a rung below the count would never be read.
-  if (pipeline.slow) return m("scorepad.queue.slow");
-  if (pipeline.resyncing) return m("scorepad.queue.resyncing");
-  if (pipeline.throttled) return m("scorepad.queue.throttled");
-  if (pipeline.queueDepth > 0) return m("scorepad.queue.pending", { count: pipeline.queueDepth });
-  return m("scorepad.queue.synced");
+  if (pipeline.slow) return "slow";
+  if (pipeline.resyncing) return "resyncing";
+  if (pipeline.throttled) return "throttled";
+  return pipeline.queueDepth > 0 ? "pending" : "synced";
+}
+
+export function queueStatusText(pipeline: Parameters<typeof queueState>[0], m: MsgFn): string {
+  const state = queueState(pipeline);
+  return state === "pending" ? m("scorepad.queue.pending", { count: pipeline.queueDepth }) : m(`scorepad.queue.${state}`);
+}
+
+/** The same state in the few words the phone pad's bar has room for beside its buttons and the games. What has not reached the
+ *  server is counted, offline too, and only `synced` may say "saved". */
+export function queueStatusShort(pipeline: Parameters<typeof queueState>[0], m: MsgFn): string {
+  const state = queueState(pipeline);
+  if (state === "pending") return m("pad.phone.sync.pending", { count: pipeline.queueDepth });
+  if (state === "offline" && pipeline.queueDepth > 0) return m("pad.phone.sync.offlinePending", { count: pipeline.queueDepth });
+  return m(`pad.phone.sync.${state}`);
 }
 
 /** Whether the status pill above needs the scorer's attention (amber, with a
@@ -3465,7 +3477,7 @@ export function PadHostV3(props: PadHostV3Props) {
           tiles={visibleTiles}
           phase={phase}
           t={t}
-          sync={{ label: queueLabel, attention: queueAttention }}
+          sync={{ label: queueLabel, short: queueStatusShort(pipeline, msg), attention: queueAttention }}
           last={ribbon?.text ?? null}
           refusal={refusal ? { text: refusal, onDismiss: dismissRefusal } : null}
           onUndo={undoId === null || voidingId !== null ? null : () => void handleUndo(undoId)}

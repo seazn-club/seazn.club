@@ -71,7 +71,7 @@ export function PhoneShell({
           )}
           {tally !== undefined && (
             // Between the way out and the sync state, with the room that is free shared between its two sides.
-            <span data-role="phone-tally" className="relative mx-auto shrink-0 px-2 font-phone text-[38px] font-bold leading-none text-phone-led" style={{ fontVariantNumeric: "tabular-nums" }}>
+            <span data-role="phone-tally" className="relative mx-auto shrink-0 px-1 font-phone text-[38px] font-bold leading-none text-phone-led" style={{ fontVariantNumeric: "tabular-nums" }}>
               <span className="sr-only">{tally.label} </span>
               {tally.value}
             </span>
