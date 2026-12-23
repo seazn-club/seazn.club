@@ -37,7 +37,7 @@ export function ConsentCard({
   onPhotoChange,
 }: {
   persons: ConsentPerson[];
-  /** A staff view of the account, which may not change the choices. */
+  /** A staff view of the account, which may change neither the choices nor the photo. */
   readOnly?: boolean;
   /** Told once a photo is saved or removed, for whatever else on the page shows it (/me's header). */
   onPhotoChange?: () => void;
@@ -126,7 +126,7 @@ export function ConsentCard({
                         {initials(p.full_name)}
                       </span>
                     )}
-                    {!p.consent_locked && (
+                    {!p.consent_locked && !readOnly && (
                       <span className="flex flex-wrap items-center gap-2">
                         <input
                           ref={(el) => {

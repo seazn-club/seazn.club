@@ -50,6 +50,16 @@ describe("SettingsTab photo", () => {
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   });
 
+  it("is not a staff view's to change: it sees the photo, and no way to replace or remove it", () => {
+    const controls = (readOnly: boolean) => {
+      const card = renderIsland(ConsentCard, { persons: [PERSON], readOnly });
+      const buttons = card.tree().filter((e) => e.type === "button" || propsOf(e).type === "file");
+      return { photo: card.tree().some((e) => propsOf(e).src === PERSON.photo), controls: buttons.map((e) => textOf(e) || propsOf(e).type) };
+    };
+    expect(controls(false)).toEqual({ photo: true, controls: ["file", "Change photo", "Remove"] });
+    expect(controls(true)).toEqual({ photo: true, controls: [] });
+  });
+
   it("a saved upload reads the page again; a refused one does not", async () => {
     const pick = (card: ReturnType<typeof mountCard>) => {
       const input = card.tree().find((e) => propsOf(e).type === "file") as ReactElement;
