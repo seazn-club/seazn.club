@@ -159,11 +159,13 @@ export function OfficialsDirectoryPanel({
         {total === 0 ? (
           <NobodyListed orgSlug={orgSlug} query={query} nothingYet={nothingYet} />
         ) : (
+          // The Official column gets what the others leave: at 768 enough for "Featherstonehaugh-" on one line. The others are as wide as their
+          // longest usual word, and where there is more room, as their usual line.
           <table aria-label={msg("officials.heading")} className="table max-md:block md:table-fixed">
             <thead className={`bg-transparent ${canEdit ? "max-md:block" : "max-md:hidden"}`}>
               <tr className="max-md:block max-md:px-3">
                 {canEdit && (
-                  <th className="w-10 max-md:block max-md:w-auto max-md:p-0 md:max-lg:px-2 lg:w-14">
+                  <th className="w-9 max-md:block max-md:w-auto max-md:p-0 md:max-lg:px-2 lg:w-11">
                     <label className="flex min-h-11 w-fit cursor-pointer items-center text-sm font-normal normal-case tracking-normal text-slate-700">
                       <span className="grid w-11 shrink-0 place-items-center max-md:place-items-start md:w-5">
                         <input
@@ -182,13 +184,13 @@ export function OfficialsDirectoryPanel({
                   </th>
                 )}
                 <th className={HEAD}>{msg("officials.list.col.official")}</th>
-                <th className={HEAD}>{msg("officials.roles")}</th>
+                <th className={`${HEAD} w-[6.625rem] lg:w-[16.5%]`}>{msg("officials.roles")}</th>
                 <th className={`${HEAD} w-[4.25rem] lg:w-20`}>{msg("officials.list.col.limit")}</th>
-                <th className={`${HEAD} w-[7.75rem] lg:w-44`}>{msg("officials.list.col.availability")}</th>
-                <th className={`${HEAD} w-[7.75rem] lg:w-52`}>{msg("officials.list.col.next")}</th>
-                <th className={`${HEAD} w-28 lg:w-36`}>{msg("officials.list.col.login")}</th>
+                <th className={`${HEAD} w-[7.25rem] lg:w-44`}>{msg("officials.list.col.availability")}</th>
+                <th className={`${HEAD} w-[6.25rem] lg:w-36 xl:w-44`}>{msg("officials.list.col.next")}</th>
+                <th className={`${HEAD} w-[6.75rem] lg:w-36`}>{msg("officials.list.col.login")}</th>
                 {canEdit && (
-                  <th className={`${HEAD} w-12 lg:w-16`}>
+                  <th className={`${HEAD} w-11 lg:w-14`}>
                     <span className="sr-only">{msg("officials.list.col.actions")}</span>
                   </th>
                 )}
@@ -321,10 +323,11 @@ function OfficialRow({
       {/* On a phone the email has a line of its own, the width of the row: beside the buttons it would break into several. */}
       <td className="[overflow-wrap:anywhere] max-md:contents md:max-lg:px-2">
         <div className="flex items-center gap-2 max-md:contents">
-          <span className="shrink-0 max-lg:hidden">
+          <span className="shrink-0 max-xl:hidden">
             <OfficialAvatar name={o.display_name} size="sm" />
           </span>
-          <div className="min-w-0 max-md:contents">
+          {/* The table cuts a long email short, so the whole of it is the title: here, because the name's link lies over the email. */}
+          <div title={(editor && o.email) || undefined} className="min-w-0 max-md:contents">
             {/* 44px to press. From `md` it is a 20px line of layout: the margin takes the padding back, and `relative` puts it over the email
                 below, more of it below than above because the first row is cut off at the top. */}
             <Link
@@ -335,7 +338,7 @@ function OfficialRow({
             </Link>
             {/* Contact information, linked or not, for whoever manages the officials. */}
             {editor && o.email && (
-              <p className="min-w-0 text-xs text-slate-500 max-md:col-start-2 max-md:-col-end-1 max-md:row-start-2">{o.email}</p>
+              <p className="min-w-0 text-xs text-slate-500 max-md:col-start-2 max-md:-col-end-1 max-md:row-start-2 md:truncate">{o.email}</p>
             )}
           </div>
         </div>

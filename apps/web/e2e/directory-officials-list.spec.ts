@@ -18,6 +18,8 @@ const PER = LIST_PER_PAGE[0];
 /** Two full pages and ten more. */
 const MANY = 2 * PER + 10;
 const DAY = "2030-05-10";
+/** Wider than its column in the table. */
+const LONG_EMAIL = "wilhelmina.featherstonehaugh@resend.dev";
 const nameAt = (n: number) => `Official ${String(n).padStart(3, "0")}`;
 const run = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => nameAt(from + i));
 
@@ -240,7 +242,7 @@ test("the list holds at three widths, with 44px to press on a phone, and the bar
   const { orgId, list } = await openOrg(page, "officials-widths", PER + 1);
   await seedOfficiatedLeague(page.request, orgId, nameAt(PER));
   await withDb((sql) => sql`
-    update officials set display_name = ${`${nameAt(PER)} Wilhelmina Featherstonehaugh-Cholmondeley`}, max_per_day = 2, email = 'wilhelmina.featherstonehaugh@resend.dev',
+    update officials set display_name = ${`${nameAt(PER)} Wilhelmina Featherstonehaugh-Cholmondeley`}, max_per_day = 2, email = ${LONG_EMAIL},
       role_keys = '["referee","chair_umpire","technical_officer"]' where org_id = ${orgId} and display_name = ${nameAt(PER)}`);
   let targets = 0;
   // 700: still the phone's list, and wider than the first breakpoint.
@@ -255,6 +257,21 @@ test("the list holds at three widths, with 44px to press on a phone, and the bar
     if (width >= 768) {
       const [above, first] = [await place("officials-bulk"), await place("official-row")];
       expect(above.y + above.height, `${width}: above the table`).toBeLessThanOrEqual(first.y);
+      // The longest name breaks between its parts and never inside one; the email is one line, and whole where a mouse asks for it.
+      const longest = page.getByTestId("official-row").last();
+      const email = longest.getByText(LONG_EMAIL, { exact: true });
+      const parts = await longest.getByRole("link", { name: "Featherstonehaugh" }).evaluate((link) => {
+        const text = document.createTreeWalker(link, NodeFilter.SHOW_TEXT).nextNode() as Text;
+        return [...text.data.matchAll(/[^\s-]+/g)].map(({ 0: word, index }) => {
+          const at = document.createRange();
+          at.setStart(text, index);
+          at.setEnd(text, index + word.length);
+          return `${word}: ${new Set([...at.getClientRects()].map((r) => r.top)).size}`;
+        });
+      });
+      expect(parts, `${width}: lines each part of the name is on`).toEqual(["Official: 1", `${nameAt(PER).slice(-3)}: 1`, "Wilhelmina: 1", "Featherstonehaugh: 1", "Cholmondeley: 1"]);
+      expect((await email.boundingBox())!.height, `${width}: the email is one line`).toBeLessThan(20);
+      await expect(longest.getByTitle(LONG_EMAIL, { exact: true })).toBeVisible();
       continue;
     }
     // A phone: in reach from the top of the list, and below its last row at the end.

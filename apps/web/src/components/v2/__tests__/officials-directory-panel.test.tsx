@@ -125,6 +125,13 @@ describe("the rows", () => {
     ]);
   });
 
+  it("an email the column cuts short is whole behind the name and itself, and nobody else has a box of that kind", () => {
+    const long = "wilhelmina.featherstonehaugh@resend.dev";
+    const html = render({ officials: [official("o-1", "Ana Ruiz", { email: long }), official("o-4", "Dev Shah")] });
+    expect([...html.matchAll(/<div title="([^"]*)"/g)].map((m) => m[1])).toEqual([long]);
+    expect(html).toMatch(new RegExp(`<p class="[^"]*md:truncate[^"]*">${long}</p>`));
+  });
+
   it("a name and what is next lead to the official's own page, which knows the way back to this list", () => {
     const page = (id: string) => `${BASE}/${id}?q=a&role=judge&page=2`;
     expect(linksOf(render({ query: { q: "a", role: "judge", page: 2 } })).filter(([, href]) => href!.startsWith(`${BASE}/`))).toEqual([
