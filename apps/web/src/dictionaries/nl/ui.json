@@ -7481,6 +7481,7 @@
   "scorepad.queue.resyncing": "Bijwerken…",
   "scorepad.queue.throttled": "Bijwerken — te veel taps tegelijk",
   "scorepad.rejection.fallback": "Die actie kon niet worden vastgelegd.",
+  "scorepad.rejection.doublePress": "Twee keer getikt. Eén keer geteld.",
   "scorepad.rejection.dismiss": "Sluiten",
   "scorepad.refusal.invalid": "Niet vastgelegd — die actie is hier niet geldig.",
   "scorepad.refusal.setScoreUnreachable": "Niet vastgelegd — die eindstand is niet mogelijk. Er wordt gespeeld tot {target}, met {winBy} verschil, tot maximaal {cap}.",

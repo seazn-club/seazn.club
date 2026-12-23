@@ -482,8 +482,8 @@ export function nextAdvanceOf(view: PadHostView): string | null {
 
 /**
  * Stamp for a period whistle. Names the phase being CLOSED, so two "FT"
- * advances in a row (regulation → OT, then OT → shoot-out) cannot share a
- * payload and trip the chassis double-submit guard. Prefer the host's live
+ * advances in a row (regulation → OT, then OT → shoot-out) never share a
+ * payload on the ledger. Prefer the host's live
  * `clockAt` when it is seated on that same phase; otherwise `{period, 0}` —
  * a stop-clock whistle with no running pad clock is still "the end of this
  * period at its origin", not an unstamped event.
@@ -879,13 +879,12 @@ export function buildTiles(spec: PeriodSkinSpec, view: PadHostView, t: TFn): Til
   // scorer open a picker to find out.
   //
   // `at` is ALWAYS on the payload (current play phase + live elapsed, or 0 when
-  // the pad clock has not been told the time). Without it, two consecutive
-  // advances that both target "FT" — P3→OT then OT→SHOOTOUT on a stop-clock
-  // pad whose clock reseated unknown — are byte-identical `{to:"FT"}` and the
-  // pipeline's DOUBLE_SUBMIT_WINDOW_MS guard eats the second tap
-  // (`use-pad-pipeline.ts`). Found 2026-09-13 on the ice-hockey walkthrough.
-  // `stampFor` leaves a skin-supplied `at` untouched, so this is the stamp the
-  // ledger sees.
+  // the pad clock has not been told the time), so two consecutive advances that
+  // both target "FT" — P3→OT then OT→SHOOTOUT — each say which period they
+  // closed. `stampFor` leaves a skin-supplied `at` untouched, so this is the
+  // stamp the ledger sees. Neither field tells two whistles apart for the
+  // double-submit guard: the pad fills in both, and a double tap here used to
+  // skip a period (`pressed-fields.ts`).
   const next = nextAdvanceOf(view);
   if (next !== null && offerable(e.advance)) {
     const at = whistleAt(view);

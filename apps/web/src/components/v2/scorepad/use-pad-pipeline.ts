@@ -353,6 +353,8 @@ import type { ShownSides } from "@/lib/players-changed";
 import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
 import { PAD_FLUSH_CAP_MS, drainForNavigation, registerPadFlush } from "./pad-flush";
 import { createLeaveSends } from "./leave-send";
+import { anotherBetween, createPressClock, pressesApart, type Press } from "./press-clock";
+import { pressedFields } from "./pressed-fields";
 
 // Review finding 2: submit() minted a fresh idempotency key/expected_seq on
 // EVERY call with no guard at all, so a courtside double-tap (or two bound
@@ -395,23 +397,29 @@ export const DOUBLE_SUBMIT_WINDOW_MS = 250;
  */
 export const HUMAN_FASTEST_REPEAT_MS = 350;
 
-/** The last action the double-submit guard accepted (`admitAction`). */
-type AcceptedAction = { type: string; payload: unknown; at: number };
+/** The last action the double-submit guard accepted (`admitAction`): what was pressed, and the press itself (press-clock.ts). */
+type AcceptedAction = { type: string; pressed: unknown; press: Press };
 
 /**
  * Review finding 2's double-submit guard, the ONE copy (R55 review M8: `submit`, `submitHeld` and `submitCorrection` each
  * carried it inline, so a fix to one could miss the others — R7-42 already shipped once against the copy no real tap
- * reached). Refuses an action identical in (type, payload) — structurally, via pipeline.ts's `deepEqual` — to the last
+ * reached). Refuses an action identical in (type, pressed) — structurally, via pipeline.ts's `deepEqual` — to the last
  * accepted one within `DOUBLE_SUBMIT_WINDOW_MS`, and otherwise records it as the last accepted. Synchronous: a caller
  * runs it before its first `await`, so two calls in the SAME tick (two handlers bound to one press) meet the window too.
  * Returns whether the action may go on; the caller shows a refusal (R7-42/R7-30: never silently).
+ *
+ * `pressed` is what the scorer pressed. A tap's is its payload less what the pad filled in by itself (pressed-fields.ts): the second tap of a
+ * double press names the next ball or the next server. A Correct's is its whole payload, since there the scorer chose every field.
+ *
+ * Two presses are as far apart as they were MADE (`pressesApart`, press-clock.ts), not as the page got to them. The window runs both ways from
+ * the last accepted one: a time far before it is a clock that moved, and must not refuse every repeat until the clock catches up.
  */
-function admitAction(lastAccepted: { current: AcceptedAction | null }, type: string, payload: unknown, now: number): boolean {
+function admitAction(lastAccepted: { current: AcceptedAction | null }, type: string, pressed: unknown, press: Press): boolean {
   const last = lastAccepted.current;
-  if (last !== null && last.type === type && deepEqual(last.payload, payload) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+  if (last !== null && last.type === type && deepEqual(last.pressed, pressed) && pressesApart(last.press, press) < DOUBLE_SUBMIT_WINDOW_MS) {
     return false; // identical action accepted too recently — likely one physical tap read twice
   }
-  lastAccepted.current = { type, payload, at: now };
+  lastAccepted.current = { type, pressed, press };
   return true;
 }
 
@@ -636,6 +644,12 @@ export interface UsePadPipelineResult {
    *  job in that case is `submit("core.void", {event_id: id})`, exactly as
    *  today (this function makes no attempt at that fallback itself). */
   dropHeldSubmission: (id: string) => Promise<boolean>;
+  /**
+   * Whether the press being handled may work `control`, a button that does something else the second time (Take back, the clock's Start). The
+   * second half of a double press may not, and is refused where the scorer sees it, as a double tap on a score is. Two presses with a press of
+   * something else between them are no double press. Call it once a press, first thing in the handler, before any `await`.
+   */
+  claimPress: (control: string) => boolean;
   /** S12/#421 — every known event (durable ledger + still-queued local
    *  ones), oldest first: the raw list `state` above was folded FROM, for a
    *  persistent activity feed (timeline.tsx). Same combination `foldedState`
@@ -874,6 +888,12 @@ function isSticky(rejection: RejectionInfo): boolean {
  *  a fold's refusal is raised again by the render if the fold still throws, and the duplicate-press notice lost nothing. */
 function afterNextTap(prev: RejectionInfo | null): RejectionInfo | null {
   return prev !== null && !isSticky(prev) ? null : prev;
+}
+
+/** What a double press leaves there: its own notice, but never over a refusal that is evidence. The notice goes with the next tap, and the
+ *  report of the lost entry would go with it. */
+function afterDoublePress(prev: RejectionInfo | null): RejectionInfo {
+  return prev !== null && isSticky(prev) ? prev : { code: "DOUBLE_SUBMIT", message: "" };
 }
 
 /**
@@ -1462,7 +1482,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // guarantee, not that ordering).
   const enqueuesInFlight = useRef<Map<string, Promise<void>>>(new Map());
 
-  // Review finding 2's double-submit guard, keyed on (type, payload) via
+  // Review finding 2's double-submit guard, keyed on (type, what was pressed) via
   // pipeline.ts's own deepEqual (structural, not reference — a fresh object
   // literal per render must still compare equal). ONE mechanism: an identical
   // action within DOUBLE_SUBMIT_WINDOW_MS of the last accepted one is
@@ -1476,6 +1496,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // DIFFERENT actions, and is short enough that two genuinely separate
   // identical actions (two dot balls in a row) both still land.
   const lastAccepted = useRef<AcceptedAction | null>(null);
+  const presses = useMemo(() => createPressClock(), []);
+  useEffect(() => presses.watch(), [presses]);
 
   // S12/#421 — the last successfully computed fold, the "last good state" a
   // violating optimistic guess degrades to below rather than ever throwing
@@ -2617,15 +2639,12 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // leaves without landing: `runDrain` for a refusal or a
       // dead-lettered undo (review I-2), `dropHeldSubmission` for a take-back
       // (review I-B).
-      if (!admitAction(lastAccepted, type, payload, Date.now())) {
+      if (!admitAction(lastAccepted, type, pressedFields(type, payload), presses.read())) {
         // R7-42/R7-30 — still refused, but no longer SILENTLY: "the pad
         // silently records less than the scorer did" was the exact defect
-        // this guard shipped as. Client-only code, no ENGINE_ERROR_KEY/
-        // REFUSAL_KEY entry (same posture as VOID_TARGET_UNKNOWN below) —
-        // `refusalText` (refusal-copy.ts) falls through to the localized
-        // generic fallback rather than showing raw English, and the scorer
-        // sees SOMETHING rather than a tap that silently did nothing.
-        setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
+        // this guard shipped as. Client-only code with a line of its own:
+        // `isDoublePress` (refusal-copy.ts).
+        setLastRejection(afterDoublePress);
         return; // identical action accepted too recently — likely one physical tap read twice
       }
       // W3 task 1 — the TIP plus what is already in flight, never the
@@ -2693,7 +2712,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       await runDrain();
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, runDrain, rulesVersion, sides],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, runDrain, rulesVersion, sides, presses],
   );
 
   // R2 (spec §2.3) — see UsePadPipelineResult.submitHeld's own doc. Mirrors
@@ -2713,7 +2732,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
-      if (!admitAction(lastAccepted, type, payload, Date.now())) {
+      if (!admitAction(lastAccepted, type, pressedFields(type, payload), presses.read())) {
         // R7-42/R7-30 — the SAME visible-refusal fix as submit() above.
         // `submitHeld` is the copy every real v3 tap actually calls
         // (createSkinDispatch's `heldSubmit`, pad-host.tsx), so a fix that
@@ -2723,7 +2742,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // is refused HERE too, and just as visibly (R7-46): `lastAccepted`
         // is written by `admitAction` before the first `await`, so the repeat
         // is inside the window by construction.
-        setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
+        setLastRejection(afterDoublePress);
         return null; // identical action accepted too recently — same guard submit() uses
       }
       // W3 task 1 — the SECOND `expected_seq` copy of this cursor, and the
@@ -2764,7 +2783,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       return { heldId: pending.idempotencyKey, heldUntil };
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides, presses],
   );
 
   // R55/R56 — see UsePadPipelineResult.submitCorrection's own doc. `submitHeld`'s replacement and `submit`'s bound void,
@@ -2780,9 +2799,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
-      if (!admitAction(lastAccepted, type, payload, Date.now())) {
+      if (!admitAction(lastAccepted, type, payload, presses.read())) {
         // `submitHeld`'s refusal, as visibly: a double tap on Correct makes one Correct.
-        setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
+        setLastRejection(afterDoublePress);
         return null;
       }
       const nextExpectedSeq = ledgerTipSeq(ledgerEventsRef.current) + pendingEnvelopesRef.current.size;
@@ -2830,7 +2849,24 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       return { heldId: replacement.idempotencyKey, heldUntil };
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides, presses],
+  );
+
+  // See UsePadPipelineResult.claimPress. Its own last press, not `lastAccepted`: a Take back right after a tap is not that tap's double.
+  const lastClaimed = useRef<AcceptedAction | null>(null);
+  const claimPress = useCallback(
+    (control: string): boolean => {
+      const press = presses.read();
+      // A press of something else in between may have given this button something new to do: a tile's question to cancel, a goal to take back.
+      const last = lastClaimed.current;
+      if (last !== null && anotherBetween(last.press, press)) lastClaimed.current = null;
+      if (admitAction(lastClaimed, control, null, press)) return true;
+      // A refused press is not something else: a third quick press is still judged by the first one's time.
+      if (last !== null) lastClaimed.current = { ...last, press: { ...last.press, clicks: press.clicks } };
+      setLastRejection(afterDoublePress);
+      return false;
+    },
+    [presses],
   );
 
   // R2 (spec §2.3) — see UsePadPipelineResult.dropHeldSubmission's own doc.
@@ -2926,5 +2962,6 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     submitHeld,
     submitCorrection,
     dropHeldSubmission,
+    claimPress,
   };
 }

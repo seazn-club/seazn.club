@@ -16,6 +16,7 @@
 // Set DEMO_PACE=<ms> and run with `--headed` to watch it happen in a real
 // browser; DEMO_HOLD=<ms> keeps the window open at the end.
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
+import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import {
   apiJson,
   fixturePath,
@@ -65,10 +66,11 @@ async function sendHeldNow(page: Page): Promise<void> {
 
 // Headed demo pacing: DEMO_PACE=<ms> makes each tap watchable in a real
 // browser window; DEMO_HOLD=<ms> keeps the window open at the end.
-const PACE = Number(process.env.DEMO_PACE ?? 0);
+// Every tap waits out a person's own pace: the pad counts two taps on one control made closer together than that as one double tap.
+const PACE = Math.max(HUMAN_FASTEST_REPEAT_MS, Number(process.env.DEMO_PACE ?? 0));
 const HOLD = Number(process.env.DEMO_HOLD ?? 0);
 async function beat(page: Page): Promise<void> {
-  if (PACE > 0) await page.waitForTimeout(PACE);
+  await page.waitForTimeout(PACE);
 }
 
 let shotNo = 0;

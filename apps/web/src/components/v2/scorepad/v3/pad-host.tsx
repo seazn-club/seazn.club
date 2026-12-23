@@ -58,7 +58,7 @@ import { useReloadMatch, useReportPlayersChanged } from "@/components/v2/players
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { deepEqual } from "../pipeline";
-import { refusalText } from "../refusal-copy";
+import { isDoublePress, refusalText } from "../refusal-copy";
 import { terminalRefusalOf, type PadAuthMode, type PadTransport } from "../transport";
 import type { OwnIdentity, PendingEvent } from "../types";
 import { usePadPipeline } from "../use-pad-pipeline";
@@ -2810,10 +2810,13 @@ export function PadHostV3(props: PadHostV3Props) {
 
   // W2d T18 fix round 1 (m2) — the question's own Cancel and the ribbon's Take back are one action: drop the open
   // question (nothing was queued for it) and clear any "that tap was not recorded" line it caused.
+  // The same claim as `handleUndo`'s: once the first half of a double tap has closed the question, Take back is the entry before it.
+  const { claimPress } = pipeline;
   const cancelQuestion = useCallback((): void => {
+    if (!claimPress("take-back")) return;
     setChoosing(null);
     setDispatchRefusal(null);
-  }, []);
+  }, [claimPress]);
 
   // W2d T18 — the scorer answered the open question. The payload already carries the TAP's own `at` (`send` stamped
   // it), so this goes straight to `dispatch`, not back through `send`: a second stamp would move the goal to the
@@ -2889,13 +2892,15 @@ export function PadHostV3(props: PadHostV3Props) {
   const toggleClockNow = useCallback(() => {
     const current = clockRef.current;
     if (!current) return;
+    // The second half of a double tap would undo the first: a clock that starts and stops at 0:00.
+    if (!claimPress("clock")) return;
     const now = Date.now();
     const next = toggleClock(current, now);
     clockRef.current = next;
     setClock(next);
     setNowMs(now);
     void publishClock(next, now);
-  }, [publishClock]);
+  }, [publishClock, claimPress]);
 
   // R6 fix pass 2, gap 7. `adjustClock` touches `base` only — host state — so
   // nothing already stamped moves and nothing is dispatched. `setNowMs` so a
@@ -3007,6 +3012,8 @@ export function PadHostV3(props: PadHostV3Props) {
   // No memo, matching the legacy reader's own reasoning: a cheap read, and
   // `pipeline.summary` already changes identity on every fold advance.
   const headline = summaryHeadline(pipeline.summary);
+  // What was not recorded, in red. The notice about a double press lost nothing, so it shows only when nothing was lost.
+  const lost = (isDoublePress(pipeline.lastRejection) ? null : rejectionMsg) ?? dispatchRefusal;
 
   const events = pipeline.events;
 
@@ -3196,6 +3203,8 @@ export function PadHostV3(props: PadHostV3Props) {
     // prompt's "Void the sanction". A void resolves whatever "record the ending or void the sanction first" a refused tap left
     // on screen, so it clears the banner like the prompt's own two answers do (N1).
     setDispatchRefusal(null);
+    // Once the first half of a double tap has taken the last entry back, the same button takes back the one before it: the second half did.
+    if (!claimPress("take-back")) return;
     const decision = decideUndo(eventId, held?.id ?? null);
     setVoidingId(eventId);
     try {
@@ -3356,11 +3365,14 @@ export function PadHostV3(props: PadHostV3Props) {
        *  kinds of failure apart. Server first when both are set, because it
        *  carries a real reason code while the client one is always the generic
        *  fallback. */}
-      {(rejectionMsg ?? dispatchRefusal) && (
+      {(lost ?? rejectionMsg) && (
         // P0 (2026-12): a refused tap stays reported until the scorer dismisses it - a later tap does not erase it (`usePadPipeline`'s
         // `lastRejection`), which is how a ball lost among rapid taps went unnoticed. The dismiss sits BESIDE the live region, not inside
         // it: the alert reads the sentence, and the button is its own control (own row's column, so it never wraps under the text at 320).
-        <div className="flex min-w-0 items-center gap-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        // A double press lost nothing, so its line has the look of a notice (`RulesChangedBanner`'s), not of an error.
+        <div
+          className={`flex min-w-0 items-center gap-3 rounded-md border px-3 py-2 text-sm ${lost === null ? "border-amber-300 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-700"}`}
+        >
           <p
             data-role="v3-rejection"
             // R6 fix pass 3, gap 1: this banner appears AFTER a tap, and it is
@@ -3372,7 +3384,7 @@ export function PadHostV3(props: PadHostV3Props) {
             role="alert"
             className="min-w-0 flex-1 break-words"
           >
-            {rejectionMsg ?? dispatchRefusal}
+            {lost ?? rejectionMsg}
           </p>
           <button
             type="button"
@@ -3382,7 +3394,7 @@ export function PadHostV3(props: PadHostV3Props) {
               setDispatchRefusal(null);
             }}
             style={{ minHeight: 44 }}
-            className="shrink-0 rounded-md border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+            className={`shrink-0 rounded-md border bg-white px-3 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${lost === null ? "border-amber-300 text-amber-900 hover:bg-amber-100 focus-visible:outline-amber-700" : "border-red-200 text-red-700 hover:bg-red-100 focus-visible:outline-red-700"}`}
           >
             {msg("scorepad.rejection.dismiss")}
           </button>

@@ -183,6 +183,15 @@ describe("NEXT_MATCH_STARTED names the match to void first, in the scorer's lang
   });
 });
 
+describe("a double press is not a lost entry", () => {
+  const say = (d: Record<string, string>) => refusalText({ code: "DOUBLE_SUBMIT", message: "" }, ((key: string) => d[key]) as MsgFn);
+  it.each(Object.entries({ en, es, fr, nl } as Record<string, Record<string, string>>))("%s: it has a line of its own", (locale, d) => {
+    expect(say(d)).toBeTruthy();
+    expect(say(d)).not.toBe(d[REFUSAL_FALLBACK]);
+    if (locale !== "en") expect(say(d)).not.toBe(say(dict));
+  });
+});
+
 describe("every refusal key has real copy in the shipped dictionary", () => {
   it("resolves to a non-empty English string, and never to the key itself", () => {
     const keys: MessageKey[] = [...Object.values(REFUSAL_KEY), REFUSAL_FALLBACK];

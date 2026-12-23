@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
+import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import {
   activeOrg,
   apiJson,
@@ -2374,6 +2375,7 @@ test("S2-4 T8: a mid-over change from More, then the next over greys both bowler
   ).toBeVisible({ timeout: 10_000 });
 
   for (let n = 4; n <= 6; n++) {
+    await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS); // three dots in a row: any closer and two of them are one double tap
     await pad(page).locator('[data-tile-id="run0"]').click();
     await expect.poll(async () => (await balls()).length, { timeout: 20_000 }).toBe(n);
   }

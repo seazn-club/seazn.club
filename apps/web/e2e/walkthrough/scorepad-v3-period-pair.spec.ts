@@ -44,6 +44,7 @@
 // browser; DEMO_HOLD=<ms> keeps the window open at the end.
 import { test, expect, type Locator, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
+import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 
 test.describe.configure({ mode: "parallel" });
 
@@ -118,7 +119,8 @@ async function fixtureState(request: APIRequestContext, fixtureId: string): Prom
   return res.data!;
 }
 
-const PACE = Number(process.env.DEMO_PACE ?? 0);
+// Every tap waits out a person's own pace: the pad counts two taps on one control made closer together than that as one double tap.
+const PACE = Math.max(HUMAN_FASTEST_REPEAT_MS, Number(process.env.DEMO_PACE ?? 0));
 const HOLD = Number(process.env.DEMO_HOLD ?? 0);
 
 let shotNo = 0;
@@ -137,7 +139,7 @@ async function shot(page: Page, sportSlug: string, caption: string): Promise<voi
 }
 
 async function pace(page: Page): Promise<void> {
-  if (PACE > 0) await page.waitForTimeout(PACE);
+  await page.waitForTimeout(PACE);
 }
 
 /** ONE goal, tapped — the v3 tile commits on the tap itself (no sheet, no
@@ -617,16 +619,15 @@ test("R6 — ice hockey: a suspension with its own minutes/servedBy, the clock r
   await shot(page, "icehockey", "suspension-swept-levelled");
 
   // Pause before the whistle ladder — stop-clock sports whistle with the
-  // clock stopped. (OT→SHOOTOUT used to die on DOUBLE_SUBMIT when two
-  // unstamped `{to:"FT"}` advances landed inside the window; `whistleAt` on
-  // the advance tile closes that. Pause stays for realism, not as the fix.)
+  // clock stopped. (Two whistles inside DOUBLE_SUBMIT_WINDOW_MS are one double
+  // tap, whatever they name; `pace` keeps each of these its own.)
   await toggleClock(page, page.request, fx.fixtureId, "icehockey.clock", false);
 
   // ---- LEVEL THROUGH THE WHOLE LADDER — the shoot-out is the only thing
   // left that can decide it. No more goals from here. ------------------------
   await tapAdvanceUntil(page, page.request, fx.fixtureId, "SHOOTOUT");
-  // whistleAt: every FT advance on the ladder must name a DISTINCT period so
-  // consecutive {to:"FT"} taps cannot trip DOUBLE_SUBMIT (P3→OT vs OT→SO).
+  // whistleAt: every FT advance on the ladder must name the DISTINCT period it
+  // closed (P3→OT vs OT→SO).
   {
     const ft = (await ledger(page.request, fx.fixtureId)).filter(
       (e) => e.type === "icehockey.period.advance" && e.payload.to === "FT",

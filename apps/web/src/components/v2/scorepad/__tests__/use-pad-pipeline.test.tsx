@@ -3012,12 +3012,16 @@ describe("usePadPipeline — initialEvents re-adopted after a later render, not 
     );
     expect((pad.current.state as CricketState).phase).toBe("live"); // adopted into the FOLD BASE, not merely displayed
 
+    // Three dots at a person's pace: made any closer, two of them are one double tap, whatever ball each one names.
+    const nextBall = () => new Promise((resolve) => setTimeout(resolve, HUMAN_FASTEST_REPEAT_MS));
     const first = nextBallPayload(pad.current.state);
     await pad.current.submit("cricket.ball", first);
 
+    await nextBall();
     const second = nextBallPayload(pad.current.state);
     await pad.current.submit("cricket.ball", second);
 
+    await nextBall();
     const third = nextBallPayload(pad.current.state);
     await pad.current.submit("cricket.ball", third);
 

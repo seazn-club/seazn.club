@@ -11918,6 +11918,7 @@ export type DictionaryKey =
   | "scorepad.refusal.undoNothing"
   | "scorepad.refusal.undoWicketNotLatest"
   | "scorepad.rejection.dismiss"
+  | "scorepad.rejection.doublePress"
   | "scorepad.rejection.fallback"
   | "scorepad.skin.cricket.context.over"
   | "scorepad.skin.cricket.context.runRate"
