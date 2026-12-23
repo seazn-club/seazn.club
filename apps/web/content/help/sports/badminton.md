@@ -8,7 +8,26 @@ related: scoring/basics, scoring/fidelity, scoring/attribution, scoring/correcti
 
 You score badminton by tapping the half of the side that won the rally. One tap is one entry. The pad keeps the game, the server and the service court up to date for you.
 
-![The badminton pad at 9 to 5 in the first game of a BWF 3×15 match, as it looks on a phone. The score board reads Best of 3, Game 1, with Home 9 and Away 5, and the strip below it reads Games 0–0, Serving Home, Left service court. Under the board are a Sanction tile for each side, then the notice Rally recorded with Take back, then the Recording chip set to Every detail.](/help/sports/badminton-pad.webp "The badminton pad at 9 to 5 in game 1 of a BWF 3×15 match")
+![The badminton pad at 9 to 5 in the first game of a BWF 3×15 match. The score board reads Best of 3, Game 1, with Home 9 and Away 5, and the strip below it reads Games 0–0, Serving Home, Left service court. Under the board are a Sanction tile for each side, then the notice Rally recorded with Take back, then the Recording chip set to Every detail.](/help/sports/badminton-pad.webp "The badminton pad at 9 to 5 in game 1 of a BWF 3×15 match")
+
+## On a phone
+
+On a phone, badminton has a pad of its own that fills the screen. A [scoring link](/help/scoring/device-links) opens on it. On the match page, press **Start match**, or **Score** once the match is under way, to open it, and **Close** to go back to the page. When the match is over the button is **View score**.
+
+The screen has two halves, one for each side. Tap the half of the side that won the rally.
+
+- Each half shows the side's points in this game and, under them, its points in the games before.
+- The half that serves next says **Serving, right** or **Serving, left**, which is the service court.
+- The top of the screen shows the games won by each side. The line under it says which game it is, for example "Game 2 of 3", with **Setting**, **Golden point** and the interval beside it.
+- **Undo** takes back your latest entry. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.
+- In doubles the pad does not stop to ask who won the rally. Press **Add detail**, beside **Undo**, to say it. The button is there for a few seconds after the tap, or until your next one.
+- **Sanction** has a key for each side. The strongest sanction a side has been given stays on its half.
+- **Set score** has a key too. It is greyed while the game has a rally in it.
+- **Match**, at the top, has the **Activity** feed with **Void**, the recording level and the match details.
+
+When the last rally is won, the pad says who won the match. **Undo** still takes that rally back, until the result moves the competition on.
+
+On a tablet, a computer or a phone turned on its side you get the pad described in the rest of this page. The rules and the entries are the same on both.
 
 ## Choose the format
 
