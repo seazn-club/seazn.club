@@ -30,6 +30,7 @@ import {
   TAG,
   type RosteredFixture,
 } from "../helpers";
+import { closePhonePad, openPhonePad, phoneDoor, phonePad } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 
@@ -88,7 +89,14 @@ async function shot(page: Page, caption: string): Promise<void> {
   for (const width of [1280, 768, 320]) {
     await page.setViewportSize({ width, height: 1100 });
     await expectNoHorizontalScroll(page);
+    // At 320 the page has the way to the phone pad instead of the pad, so that one is opened for its picture.
+    if ((await phoneDoor(page).count()) > 0) {
+      await openPhonePad(page);
+      await expect(phonePad(page).locator('[data-role="phone-board"]')).toBeVisible();
+      await expectNoHorizontalScroll(page);
+    }
     await page.screenshot({ path: `e2e-artifacts/badminton-match/${n}-${caption}-${width}.png`, fullPage: true });
+    await closePhonePad(page);
   }
   await page.setViewportSize({ width: 1280, height: 1100 });
 }

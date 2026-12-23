@@ -82,7 +82,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { expectNoHorizontalScroll, loginUi, overflowingIn, TAG, withDb } from "../helpers";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { waitForHydration } from "../directory-kit";
-import { CRICKET_BALL_TILES, openPhoneMore, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { CRICKET_BALL_TILES, openPhoneMore, phoneHalf, phoneKey, phoneKeys, phoneLineUndo, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { QUICK_MATCH_EXPIRY_DAYS } from "../../src/lib/quick-match-constants";
@@ -502,13 +502,18 @@ async function expectInvite(p: Page, state: "playing" | "finished"): Promise<voi
 
 type Side = "home" | "away";
 const otherSide = (s: Side): Side => (s === "home" ? "away" : "home");
-const pad = (p: Page) => p.locator('[data-role="pad-v3"]');
-/** A half, tappable or not (`data-side` is the skin's own, never its index). */
-const half = (p: Page, s: Side) => pad(p).locator(`[data-role="v3-scorebug-half"][data-side="${s}"]`);
-/** Scoped to `button`: a half that cannot be tapped renders a `<div>` in the same place, and a wildcard would click it. */
-const tapTarget = (p: Page, s: Side) => pad(p).locator(`button[data-role="v3-scorebug-half"][data-side="${s}"]`);
-/** A half's points: the figure under its name (the badminton walkthrough's `halfScore`). */
-const points = (p: Page, s: Side) => half(p, s).locator(".app-display.font-bold");
+/** Every page here is a phone, and badminton has the phone pad: its board, once the match has started. */
+const board = (p: Page) => phonePad(p).locator('[data-role="phone-board"]');
+const points = (p: Page, s: Side) => phoneHalf(p, s).locator('[data-role="phone-points"]');
+/** The match is decided: the board says who won, and that result can still be taken back from here. */
+async function expectDecided(p: Page, winner: string, why: string): Promise<void> {
+  await expect(phonePad(p).locator('[data-role="phone-result"]'), why).toHaveText(ui("schedule.outcome.won", { name: winner }), { timeout: DECIDE_MS });
+  for (const side of ["home", "away"] as const) await expect(phoneHalf(p, side), "a decided match takes no more points").toBeDisabled();
+  await expect(phoneLineUndo(p), "the last point can be taken back").toBeEnabled();
+  await expect(p.getByText(ui("device.resultRecorded")), "never the organiser's line").toHaveCount(0);
+}
+/** The pad covers the page: the way back to the quick match is on its bar. */
+const backToMatch = (p: Page) => phonePad(p).locator('[data-role="phone-exit"]').click();
 
 /** Taps rallies at a scorer's real cadence. A same-side repeat waits out `HUMAN_FASTEST_REPEAT_MS` (the human floor
  *  R7-46 pinned, which clears the double-submit window by construction), never a clearance derived from that window. */
@@ -519,7 +524,7 @@ class Rallies {
   async tap(side: Side): Promise<void> {
     const wait = HUMAN_FASTEST_REPEAT_MS - (Date.now() - this.last[side]);
     if (wait > 0) await this.p.waitForTimeout(wait);
-    await tapTarget(this.p, side).click();
+    await phoneHalf(this.p, side).click();
     this.last[side] = Date.now();
     this.tapped += 1;
   }
@@ -601,22 +606,18 @@ async function playHeroMatch(
   await p.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: STEP_MS });
 
   // ---- Confirm: WHICH match, home first, before anything can be scored ----
-  const confirm = p.getByTestId("scan-confirm");
-  await expect(confirm).toBeVisible({ timeout: STEP_MS });
+  await expect(phoneStart(p)).toBeVisible({ timeout: STEP_MS });
   // The card reads "home vs away": the pad's home half is the hero's home side (the fixture's own seat).
-  await expect(confirm).toContainText(`${home} ${ui("schedule.vs")} ${away}`, { useInnerText: true, ignoreCase: true });
-  await expect(pad(p), "no pad before Start").toHaveCount(0);
+  await expect(phonePad(p).getByRole("heading", { level: 1 })).toHaveText(`${home} ${ui("schedule.vs")} ${away}`, { useInnerText: true, ignoreCase: true });
+  await expect(board(p), "no board before Start").toHaveCount(0);
   await expectNoHorizontalScroll(p);
-  await p.getByTestId("score-start-match").click();
-  await expect(pad(p), "Start opens the pad").toBeVisible({ timeout: STEP_MS });
-  await expect(tapTarget(p, "home"), "a live match renders tappable halves").toBeVisible({ timeout: STEP_MS });
-  await expect(tapTarget(p, "away")).toBeVisible();
+  await phoneStart(p).click();
+  for (const side of ["home", "away"] as const) await expect(phoneHalf(p, side), "Start opens the board, its halves tappable").toBeEnabled({ timeout: STEP_MS });
   // What the halves call the sides (sign-off 2026-11-12): a quick match's sides have no members, and a member-less side is
   // called by its NAME where the pad says the side word, never Home/Away. The half's accessible name opens on it.
-  // Followed by the hint, or ", Serving" on the serving side (whoNames).
-  const opensWith = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:,|\\s)`);
-  await expect(tapTarget(p, "home"), "the home half names the home side").toHaveAttribute("aria-label", opensWith(home));
-  await expect(tapTarget(p, "away"), "the away half names the away side").toHaveAttribute("aria-label", opensWith(away));
+  const opensWith = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s`);
+  await expect(phoneHalf(p, "home"), "the home half names the home side").toHaveAccessibleName(opensWith(home));
+  await expect(phoneHalf(p, "away"), "the away half names the away side").toHaveAccessibleName(opensWith(away));
 
   // ---- Every rally, tapped ----
   const rallies = new Rallies(p);
@@ -649,7 +650,7 @@ async function playHeroMatch(
           message: "the rallies tapped before the deciding one never all reached the ledger",
         })
         .toBe(rallies.tapped);
-      await expect(pad(p).locator('[data-role="v3-rejection"]'), "no tap was refused").toHaveCount(0);
+      await expect(phonePad(p).locator('[data-role="v3-rejection"]'), "no tap was refused").toHaveCount(0);
     }
     await rallies.tap(gameWinner);
     if (!last) {
@@ -661,17 +662,12 @@ async function playHeroMatch(
   expect(rallies.tapped, "every planned rally was tapped").toBe(tapsOf(games));
 
   // ---- Back to the quick match ----
-  if (leave === "after-result") {
-    await expect(p.getByText(ui("device.quickMatch.resultSaved")), "the device page says the match is decided").toBeVisible({
-      timeout: DECIDE_MS,
-    });
-    await expect(pad(p), "a decided match unmounts the pad").toHaveCount(0);
-  }
+  if (leave === "after-result") await expectDecided(p, winner, "the pad says who won");
   if (opts.beforeBack) {
     expect(leave, "beforeBack reads a decided pad").toBe("after-result");
     await opts.beforeBack();
   }
-  await p.getByTestId("quick-match-back-link").click();
+  await backToMatch(p);
   await p.waitForURL((url) => url.pathname === made.path, { timeout: STEP_MS });
 
   // ---- What a person reads: the result, winner first ----
@@ -713,24 +709,20 @@ async function correctResult(p: Page, made: Made, played: Played, rules: SetRule
   await edit.click();
   await p.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: STEP_MS });
 
-  // ---- The decided screen: the quick match's line, the undo it names on screen ----
-  await expect(p.getByText(ui("device.quickMatch.resultSaved")), "the pad says how to correct it").toBeVisible({ timeout: STEP_MS });
-  await expect(p.getByText(ui("device.resultRecorded")), "never the organiser's line").toHaveCount(0);
-  await expect(pad(p), "a decided match has no pad").toHaveCount(0);
+  // ---- The decided screen: who won, and the Undo that corrects it ----
+  await expectDecided(p, played.winner, "the pad opens on the result");
   await expectNoHorizontalScroll(p);
-  const undo = p.getByTestId("device-void-mine");
-  await expect(undo).toHaveAccessibleName(ui("device.undoMine"));
-  await undo.click();
+  await phoneLineUndo(p).click();
 
   // ---- Reopened: the void in the ledger, the pad back, the last game one short for the old winner ----
   await expect
     .poll(async () => (await voidsRecorded(played.fixtureId)).length, { timeout: STEP_MS, message: "the void never reached the ledger" })
     .toBe(1);
   expect(await voidsRecorded(played.fixtureId), "it voided a rally, through the guest's own link").toEqual([{ voided: RALLY, byLink: true }]);
-  await expect(tapTarget(p, now), "the pad is back, tappable").toBeVisible({ timeout: STEP_MS });
+  await expect(phoneHalf(p, now), "the halves take points again").toBeEnabled({ timeout: STEP_MS });
   await expect(points(p, was), "the deciding rally is gone").toHaveText(String(fix.held));
   await expect(points(p, now)).toHaveText(String(fix.from));
-  await expect(p.getByText(ui("device.quickMatch.resultSaved")), "undecided: no decided line").toHaveCount(0);
+  await expect(phonePad(p).locator('[data-role="phone-result"]'), "undecided: no result line").toHaveCount(0);
 
   // ---- The correction: the other side takes every rally until it has the match ----
   const rallies = new Rallies(p);
@@ -746,7 +738,7 @@ async function correctResult(p: Page, made: Made, played: Played, rules: SetRule
           message: "the correction's rallies before the deciding one never all reached the ledger",
         })
         .toBe(ledgerBefore + rallies.tapped);
-      await expect(pad(p).locator('[data-role="v3-rejection"]'), "no tap was refused").toHaveCount(0);
+      await expect(phonePad(p).locator('[data-role="v3-rejection"]'), "no tap was refused").toHaveCount(0);
     }
     await rallies.tap(now);
   };
@@ -759,9 +751,8 @@ async function correctResult(p: Page, made: Made, played: Played, rules: SetRule
   expect(rallies.tapped, "every rally of the correction was tapped").toBe(fix.taps);
 
   // ---- Decided again, then Back ----
-  await expect(p.getByText(ui("device.quickMatch.resultSaved")), "decided for the other side").toBeVisible({ timeout: DECIDE_MS });
-  await expect(pad(p)).toHaveCount(0);
-  await p.getByTestId("quick-match-back-link").click();
+  await expectDecided(p, played.loser, "decided for the other side");
+  await backToMatch(p);
   await p.waitForURL((url) => url.pathname === made.path, { timeout: STEP_MS });
   await expectSettledOnHome(p, played.fixtureId);
   const row = matchRow(p, played.fixtureId);
@@ -1478,16 +1469,16 @@ async function tapFrom(p: Page, fixtureId: string, seq: readonly Rally[], from: 
   for (let i = from; i < seq.length; i += 1) {
     const last = i === seq.length - 1;
     if (last) {
-      const board = boardAfter(seq, i);
-      await expect(points(p, "home"), "one rally short of the match").toHaveText(String(board.home));
-      await expect(points(p, "away")).toHaveText(String(board.away));
+      const due = boardAfter(seq, i);
+      await expect(points(p, "home"), "one rally short of the match").toHaveText(String(due.home));
+      await expect(points(p, "away")).toHaveText(String(due.away));
       await expect
         .poll(() => ralliesRecorded(fixtureId), {
           timeout: HOLD_MS + STEP_MS + rallies.tapped * SEND_MS,
           message: "the rallies before the deciding one never all reached the ledger",
         })
         .toBe(i);
-      await expect(pad(p).locator('[data-role="v3-rejection"]'), "no tap was refused").toHaveCount(0);
+      await expect(phonePad(p).locator('[data-role="v3-rejection"]'), "no tap was refused").toHaveCount(0);
     }
     await rallies.tap(seq[i]!.side);
     if (seq[i]!.closesGame && !last) {
@@ -1662,9 +1653,8 @@ test("(E) Not played: a guest's league of three skips its half-played match and 
     expect(partBoard.home, "a part score that reads differently home first and away first").not.toBe(partBoard.away);
     await p.getByTestId("qm-hero").getByTestId("qm-score").click();
     await p.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: STEP_MS });
-    await expect(p.getByTestId("scan-confirm")).toBeVisible({ timeout: STEP_MS });
-    await p.getByTestId("score-start-match").click();
-    await expect(tapTarget(p, "home"), "Start opens the pad").toBeVisible({ timeout: STEP_MS });
+    await phoneStart(p).click({ timeout: STEP_MS });
+    await expect(phoneHalf(p, "home"), "Start opens the pad").toBeEnabled({ timeout: STEP_MS });
     const partTaps = new Rallies(p);
     for (const r of seq.slice(0, part)) await partTaps.tap(r.side);
     await expect(points(p, "home")).toHaveText(String(partBoard.home));
@@ -1675,7 +1665,7 @@ test("(E) Not played: a guest's league of three skips its half-played match and 
         message: "the part played never reached the ledger",
       })
       .toBe(part);
-    await p.getByTestId("quick-match-back-link").click();
+    await backToMatch(p);
     await p.waitForURL((url) => url.pathname === made.path, { timeout: STEP_MS });
     const row2 = matchRow(p, m2.id);
     await expect(row2, "match 2 is live on the home").toHaveAttribute("data-state", "live", { timeout: STEP_MS });
@@ -1743,14 +1733,14 @@ test("(E) Not played: a guest's league of three skips its half-played match and 
     // ---- 8. Score: the pad resumes at the score it had; the rest of the match tapped ----
     await p.getByTestId("qm-hero").getByTestId("qm-score").click();
     await p.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: STEP_MS });
-    await expect(tapTarget(p, "home"), "a live match opens on its pad").toBeVisible({ timeout: STEP_MS });
-    await expect(p.getByTestId("scan-confirm"), "no Start: it is already in play").toHaveCount(0);
+    await expect(phoneHalf(p, "home"), "a live match opens on its pad").toBeEnabled({ timeout: STEP_MS });
+    await expect(phoneStart(p), "no Start: it is already in play").toHaveCount(0);
     await expect(points(p, "home"), "the pad resumes at the score it had").toHaveText(String(partBoard.home));
     await expect(points(p, "away")).toHaveText(String(partBoard.away));
     const rest = await tapFrom(p, m2.id, seq, part);
     expect(part + rest, "every rally of the plan was tapped, over the two visits").toBe(tapsOf(plans[1]!));
-    await expect(p.getByText(ui("device.quickMatch.resultSaved")), "decided").toBeVisible({ timeout: DECIDE_MS });
-    await p.getByTestId("quick-match-back-link").click();
+    await expectDecided(p, champion, "decided");
+    await backToMatch(p);
     await p.waitForURL((url) => url.pathname === made.path, { timeout: STEP_MS });
     await expectSettledOnHome(p, m2.id);
     const second: Played = {
