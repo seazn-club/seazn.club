@@ -51,18 +51,19 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-const isOpen = (): boolean => new URLSearchParams(window.location.search).get(PARAM) === OPEN;
+/** Read from the address now, for what runs after a wait: the `open` it was made with may be old by then. */
+export const padIsOpen = (): boolean => new URLSearchParams(window.location.search).get(PARAM) === OPEN;
 const closedOnServer = (): boolean => false;
 
 function openPad(): void {
-  if (isOpen()) return;
+  if (padIsOpen()) return;
   pushedHere = true;
   window.history.pushState({ [PUSHED]: true }, "", padAddress(window.location.href, true));
   tellReaders();
 }
 
 function closePad(): void {
-  if (!isOpen() || goingBack) return;
+  if (!padIsOpen() || goingBack) return;
   if (pushedHere || entryIsPushed()) {
     goingBack = true;
     window.history.back();
@@ -73,12 +74,12 @@ function closePad(): void {
 }
 
 export function usePadOpen(): { open: boolean; openPad: () => void; closePad: () => void } {
-  const open = useSyncExternalStore(subscribe, isOpen, closedOnServer);
+  const open = useSyncExternalStore(subscribe, padIsOpen, closedOnServer);
   // Every Start is followed by a refresh, and a refresh draws the page again: the entry is told again here, for a reload to find.
   // Not when the page goes: what `pagehide` writes to the entry is lost in Chromium, and iOS sends no `beforeunload`. Added to what
   // the entry holds, because without the router's own part the router could not come back to it.
   useEffect(() => {
-    if (!pushedHere || !isOpen()) return;
+    if (!pushedHere || !padIsOpen()) return;
     // A tap on a page that is still waking up can come before the router follows the history. It is told here, or its next refresh would
     // write back the address it has, and the pad would close by itself.
     if (window.history.state?.__NA !== true) window.history.replaceState({ [PUSHED]: true }, "", window.location.href);

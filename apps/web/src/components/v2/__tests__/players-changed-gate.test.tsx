@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Fragment, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NoticeOverPad, OVER_PAD } from "@/components/v2/scorepad/v3/phone/cover-page";
+import { refreshIsDone, refreshIsOwed } from "@/components/v2/scorepad/v3/phone/held-refresh";
 import { PhoneShell } from "@/components/v2/scorepad/v3/phone/phone-shell";
 import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
@@ -52,9 +53,25 @@ function mount(props = at()) {
   };
 }
 
-beforeEach(() => refresh.mockClear());
+/** The address of the page, which says whether the organiser's phone pad is open on it. */
+const addressIs = (search: string) => vi.stubGlobal("window", { location: { href: `https://test.local/f/5${search}`, search } });
+beforeEach(() => {
+  refresh.mockClear();
+  refreshIsDone("m1");
+  addressIs("");
+});
+afterEach(() => vi.unstubAllGlobals());
 
 describe("the players of an open screen changed", () => {
+  it("the names are loaded at once under the open phone pad too, and the page is then owed one more refresh for when it is back", () => {
+    for (const [search, owed] of [["", false], ["?pad=open", true]] as const) {
+      refresh.mockClear();
+      addressIs(search);
+      mount().report(false);
+      expect([refresh.mock.calls.length, refreshIsOwed("m1")], search).toEqual([1, owed]);
+    }
+  });
+
   it("says nothing on a page that opened and stayed as it was", () => {
     const g = mount();
     g.rerender(at());
@@ -187,7 +204,7 @@ describe("a match that is gone (I-3)", () => {
   const asked: [string, string | undefined][] = [];
   const address = (status: number | "offline") => {
     asked.length = 0;
-    vi.stubGlobal("window", { location: { href: "https://test.local/f/5" } });
+    addressIs("");
     vi.stubGlobal("fetch", (url: string, init?: { method?: string }) => {
       asked.push([url, init?.method]);
       return status === "offline" ? Promise.reject(new TypeError("offline")) : Promise.resolve(new Response(null, { status }));

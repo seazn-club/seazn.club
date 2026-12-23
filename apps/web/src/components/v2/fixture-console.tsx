@@ -94,7 +94,8 @@ import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { rulesFact, useRulesLine } from "@/components/v2/scorepad/v3/phone/rules-fact";
-import { usePadOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
+import { oweRefresh, refreshIsDone, refreshIsOwed } from "@/components/v2/scorepad/v3/phone/held-refresh";
+import { padIsOpen, usePadOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
 import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
 import { cricketHasNoInnings } from "@/components/v2/scorepad/v3/skins/cricket";
 import { genericHasNoResult } from "@/components/v2/scorepad/v3/skins/generic";
@@ -889,6 +890,35 @@ export function FixtureConsole({
     [fixture.id, homeId, awayId, reportPlayersChanged],
   );
 
+  // The phone pad (spec 2026-12-21, section 6): a sport with a phone board is scored full screen on a phone, while the address says
+  // the pad is open. Everything it adds hangs on `onPhone`, or on `sizing` until the width is known.
+  const phoneMode = usePhonePad();
+  const phoneSport = useMemo(() => scorePadV2 !== null && hasPhoneBoard(sport.key), [scorePadV2, sport.key]);
+  const framesSport = phoneSport && phoneMode === "phone";
+  const pad = usePadOpen();
+
+  /** Load the page again. Under the pad's address it waits (`held-refresh.ts`), and on a phone it also waits for a read of the match that
+   *  was answered: Next turns a refresh it cannot fetch into a page load, and on bad wifi that loses the page. */
+  const refreshPage = useCallback(
+    (read = true) => {
+      const wait = phoneSport && (padIsOpen() || (framesSport && !read));
+      (wait ? oweRefresh : refreshIsDone)(fixture.id);
+      if (!wait || !framesSport) router.refresh();
+    },
+    [fixture.id, phoneSport, framesSport, router],
+  );
+
+  /** Read the match again, bounded, and give the page the refresh it is owed once that is answered. A lost read is left for the next one. */
+  const reread = useCallback(
+    () =>
+      resync({ timeoutMs: OPPORTUNISTIC_RESYNC_MS })
+        .then(() => {
+          if (refreshIsOwed(fixture.id) && !padIsOpen()) refreshPage();
+        })
+        .catch(() => undefined),
+    [fixture.id, refreshPage, resync],
+  );
+
   /** Fired whenever `<ScorePad/>`'s own pipeline reports its reconciled
    *  ledger changed (a new submit, an ack, or a foreign-write merge) — the
    *  RAW event list it hands over is deliberately unused here. That
@@ -914,10 +944,8 @@ export function FixtureConsole({
    *  `OPPORTUNISTIC_RESYNC_MS`. */
   const handlePadEvents = useCallback(() => {
     setPadSyncing(true);
-    void resync({ timeoutMs: OPPORTUNISTIC_RESYNC_MS })
-      .catch(() => undefined)
-      .finally(() => setPadSyncing(false));
-  }, [resync]);
+    void reread().finally(() => setPadSyncing(false));
+  }, [reread]);
 
   /** G4 #267: what follows a write that LANDED. The read-back (`resync`) and the page refresh are about the screen, not
    *  the write, so nothing here can make the write "fail": a read that throws is tried once more, and when that fails
@@ -947,9 +975,9 @@ export function FixtureConsole({
         }
         setSavedNotRefreshed(true);
       }
-      router.refresh();
+      refreshPage(fresh);
     },
-    [resync, router],
+    [resync, refreshPage],
   );
 
   /** THE write. Returns the server's answer instead of painting it: `send` below paints a refusal in the console's
@@ -1044,13 +1072,6 @@ export function FixtureConsole({
     [post],
   );
 
-  // The phone pad (spec 2026-12-21, section 6): a sport with a phone board is scored full screen on a phone, while the address says
-  // the pad is open. Everything it adds hangs on `onPhone`, or on `sizing` until the width is known.
-  const phoneMode = usePhonePad();
-  const phoneSport = useMemo(() => scorePadV2 !== null && hasPhoneBoard(sport.key), [scorePadV2, sport.key]);
-  const framesSport = phoneSport && phoneMode === "phone";
-  const pad = usePadOpen();
-
   // S2-7 (TN-TS-1): the toss, then the Start, at consecutive seqs (`runTossThenStart`); one refresh at the end, like
   // "Void back to here" below. The first refusal stops it and paints its own line.
   const tossThenStart = useCallback(
@@ -1065,14 +1086,16 @@ export function FixtureConsole({
         });
       } finally {
         // In the phone frame this read is all that can take the scorer on to the pad, so it may not hang, and a lost one is said.
+        let read = true;
         await resync(framesSport ? { timeoutMs: OPPORTUNISTIC_RESYNC_MS } : undefined).catch(() => {
+          read = false;
           setBehind(true);
           if (framesSport && saved) setSavedNotRefreshed(true);
         });
-        router.refresh();
+        refreshPage(read);
       }
     },
-    [live.last_seq, post, resync, router, framesSport],
+    [live.last_seq, post, resync, refreshPage, framesSport],
   );
   /** For a Start pressed on the phone frame while this screen is `behind`. */
   const readAgain: CatchUp = {
@@ -1158,8 +1181,12 @@ export function FixtureConsole({
         const r = await runVoidBack(ids, live.last_seq, (id, expectedSeq) =>
           post("core.void", { event_id: id }, { expectedSeq }),
         );
-        await resync().catch(() => undefined);
-        router.refresh();
+        refreshPage(
+          await resync().then(
+            () => true,
+            () => false,
+          ),
+        );
         if (r.refusal) {
           setError(msg("score.voidBackStopped", { done: r.done, total: r.total, reason: r.refusal.message ?? msg("score.failed") }));
         }
@@ -1167,7 +1194,7 @@ export function FixtureConsole({
         setVoidingId(null);
       }
     },
-    [live.last_seq, post, resync, router, msg],
+    [live.last_seq, post, resync, refreshPage, msg],
   );
 
   // W2a (spec §7): the settle dialog shows a refusal in its own block, so the console's error line stays clear.
@@ -1603,6 +1630,15 @@ export function FixtureConsole({
     else doorRef.current?.focus({ preventScroll: true });
     lineupNext.current = false;
   }, [inFrame, openLineupFromPad]);
+  // The refresh that waited: the page is back (Close, Back, or a link to it), or the pad went by itself while its address stayed (the
+  // result was made final, or it crashed), and then the address goes first.
+  const { open: padOpen, closePad } = pad;
+  const frameGone = framesSport && !framed;
+  useEffect(() => {
+    if (!refreshIsOwed(fixture.id)) return;
+    if (!padOpen) void reread();
+    else if (frameGone) closePad();
+  }, [fixture.id, padOpen, frameGone, closePad, reread]);
   const closeForLineup = () => {
     lineupNext.current = true;
     pad.closePad();

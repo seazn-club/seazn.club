@@ -302,7 +302,7 @@ onOwnOrg.describe("from Match Day's own card", () => {
   onOwnOrg.use({ storageState: { cookies: [], origins: [] } });
   onOwnOrg.skip(({ viewport }) => viewport?.width !== 390, "one phone width is enough");
 
-  onOwnOrg("Start match starts the match once and opens its pad; Close, Back and a reload start nothing", async ({ page }) => {
+  onOwnOrg("Start match starts the match once and opens its pad; Close, Back, Forward and a reload start nothing", async ({ page }) => {
     onOwnOrg.setTimeout(180_000);
     const seed = await seedCalled(page.request, "Phone", true);
     const focus = await focusCourt(page, seed.competitionId, seed.court);
@@ -328,15 +328,43 @@ onOwnOrg.describe("from Match Day's own card", () => {
     await expect(page.getByTestId("md-court-row").first()).toBeVisible({ timeout: 30_000 });
     await page.goForward();
     await expect(page).toHaveURL(match);
-    // Forward brings back the address but not always the page: after a refresh under the open pad (every Start asks for one) the router
-    // can stay on Match Day, where nothing could press. So Forward proves nothing here (the console's unit test covers it): the page is
-    // loaded, which draws the match, and a press on arrival gets the time to go out.
+    await expect(door(page), "Forward draws the match, and not the address alone").toHaveText("Score", { timeout: 30_000 });
+    // Loaded too, and a press on arrival gets the time to go out.
     await page.reload({ waitUntil: "load" });
     await expect(door(page)).toHaveText("Score", { timeout: 30_000 });
     await page.waitForTimeout(2_000);
     expect(writes, "one Start was sent, by the card's press").toEqual(["core.start"]);
     expect(await types()).toEqual(["core.start"]);
   });
+});
+
+// A Start refreshes the page. Made under the open pad's address, that refresh left the browser's Back nothing to show: the address was
+// the match's, and the screen the page before it, until a reload (found 2026-12-23).
+test("Start in the pad, Close, a link, Back: the match is on the screen as it now is, with no reload", async ({ page, request }) => {
+  test.setTimeout(150_000 + LANDS_MS);
+  const fixtureId = await openFixture(page, request, "return");
+  const match = page.url();
+  const division = page.locator(`a[href^="${new URL(match).pathname.replace(/\/f\/\d+$/, "")}"]`).filter({ visible: true }).first();
+  await door(page).click();
+  await startMatch(page);
+  await key(page, "run1").click();
+  await expect.poll(() => balls(request, fixtureId), { timeout: LANDS_MS }).toEqual([1]);
+  await frame(page).locator('[data-role="phone-exit"]').click();
+  await expect(frame(page)).toHaveCount(0);
+  await page.evaluate(() => void Object.assign(window, { sameDocument: true }));
+
+  // The first time the link comes at once, before the page has had its refresh; the second time after it.
+  for (const when of ["straight after Close", "with the page refreshed"]) {
+    await division.click();
+    await expect(page, when).not.toHaveURL(match, { timeout: 30_000 });
+    await expect(door(page), when).toHaveCount(0);
+    await page.goBack();
+    await expect(page, when).toHaveURL(match);
+    await expect(door(page), when).toHaveText("Score", { timeout: 15_000 });
+    await expect(page.locator('[data-role="phone-pad-score"]'), when).toContainText("1/0", { timeout: 15_000 });
+    expect(await page.evaluate(() => "sameDocument" in window), `${when}: not by a reload`).toBe(true);
+    await page.waitForLoadState("networkidle");
+  }
 });
 
 test("a ball tapped with no network, and a reload once it is back: the ledger holds it once", async ({ page, request, context }) => {

@@ -9,6 +9,8 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, u
 import { useRouter } from "next/navigation";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { NoticeOverPad, OVER_PAD } from "@/components/v2/scorepad/v3/phone/cover-page";
+import { oweRefresh } from "@/components/v2/scorepad/v3/phone/held-refresh";
+import { padIsOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
 import { sidesMoved, type RefusedEntry, type ShownSides } from "@/lib/players-changed";
 
 type Report = (
@@ -111,6 +113,11 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
     setNotice(null);
     setDropped([]);
   };
+  // New names cannot wait for the phone pad to be closed. Under its address the page is owed one more, for when it is back (`held-refresh.ts`).
+  const refresh = useCallback(() => {
+    if (padIsOpen()) oweRefresh(fixtureId);
+    router.refresh();
+  }, [fixtureId, router]);
   // One reload at a time: every tap of a queue is refused on its own, and the reload under way brings the names for all of them.
   const [loading, startLoading] = useTransition();
   const asked = useRef(false);
@@ -135,18 +142,17 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
       (gone && !replaced ? setHeld : setNotice)((w) => stronger(w, word));
       if (replaced || asked.current) return;
       asked.current = true;
-      const load = () => startLoading(() => router.refresh());
+      const load = () => startLoading(refresh);
       if (!gone) return load();
       void addressIsEmpty()
         .catch(() => false)
         .then((nothingThere) => (nothingThere ? setEmpty(true) : load()));
     },
-    [router, key, home, away],
+    [refresh, key, home, away],
   );
-  const reload = useCallback(() => router.refresh(), [router]);
   return (
     <ReportContext.Provider value={report}>
-      <ReloadContext.Provider value={reload}>
+      <ReloadContext.Provider value={refresh}>
         {notice !== null && (
           <div
             {...{ [OVER_PAD]: "" }}

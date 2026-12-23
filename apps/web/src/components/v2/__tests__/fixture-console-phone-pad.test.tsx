@@ -7,13 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { badminton, tabletennis } from "@seazn/engine/sports/setbased";
-import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, type SideInfo } from "@/components/v2/fixture-console";
+import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, READBACK_RETRY_MS, type SideInfo } from "@/components/v2/fixture-console";
 import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
 import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { PhonePadDoor, type PhonePadDoorProps } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
+import { refreshIsDone, refreshIsOwed } from "@/components/v2/scorepad/v3/phone/held-refresh";
 import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
 import { StartConfirmDialog } from "@/components/v2/start-confirm-dialog";
@@ -29,10 +30,15 @@ vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", async (importOriginal
   return { usePhonePad: () => (view.real ? usePhonePad : () => view.mode)() };
 });
 vi.mock("@/components/v2/scorepad/v3/phone/use-pad-open", async (importOriginal) => {
-  const { usePadOpen } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-pad-open")>();
-  return { usePadOpen: () => (view.real ? usePadOpen : () => ({ open: view.open, openPad: view.openPad, closePad: view.closePad }))() };
+  const { usePadOpen, padIsOpen } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-pad-open")>();
+  return {
+    usePadOpen: () => (view.real ? usePadOpen : () => ({ open: view.open, openPad: view.openPad, closePad: view.closePad }))(),
+    padIsOpen: () => (view.real ? padIsOpen() : view.open),
+  };
 });
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => view.refresh(), push: vi.fn() }) }));
+const ROUTER = vi.hoisted(() => ({ refresh: () => {}, push: () => {} }));
+ROUTER.refresh = () => view.refresh();
+vi.mock("next/navigation", () => ({ useRouter: () => ROUTER }));
 
 const server = vi.hoisted(() => ({
   ledger: [] as { id: string; seq: number; type: string; payload: unknown; recorded_at: string; recorded_by: string | null; device_link_id: null; voids_event_id: string | null }[],
@@ -40,6 +46,8 @@ const server = vi.hoisted(() => ({
   loseReads: false,
   /** Reads never answer; they end only when their time limit aborts them. */
   hangReads: false,
+  /** How many reads of the match were answered. */
+  read: 0,
   /** Refuse the next write of this type. */
   refuse: null as string | null,
   /** The refusal's code. */
@@ -47,18 +55,20 @@ const server = vi.hoisted(() => ({
   /** False: nobody has started the division, so the server takes no entry for its matches. */
   divisionOpen: true,
   outcome: null as unknown,
+  /** Somebody made the result final. */
+  finalized: false,
 }));
-const has = (type: string) => server.ledger.some((e) => e.type === type);
+const has = (type: string) => server.ledger.some((e) => e.type === type && !server.ledger.some(({ voids_event_id }) => voids_event_id === e.id));
 const HEADLINE = "12/1 (2.3) — 0/0 (0)";
 const stateNow = () => ({
-  status: server.outcome !== null ? "decided" : has("core.start") ? "in_play" : "scheduled",
+  status: server.finalized ? "finalized" : server.outcome !== null ? "decided" : has("core.start") ? "in_play" : "scheduled",
   last_seq: server.ledger.length,
   summary: { headline: has("cricket.ball") ? HEADLINE : "— — —" },
   state: server.ledger.length === 0 ? null : { phase: has("core.start") ? "live" : "pre", tossTaken: has("cricket.toss"), innings: has("cricket.ball") ? [{}] : [] },
   outcome: server.outcome,
 });
 const accept = (type: string, payload: unknown = {}) =>
-  void server.ledger.push({ id: `ev-${server.ledger.length + 1}`, seq: server.ledger.length + 1, type, payload, recorded_at: "2026-12-22T10:00:00.000Z", recorded_by: "u1", device_link_id: null, voids_event_id: null });
+  void server.ledger.push({ id: `ev-${server.ledger.length + 1}`, seq: server.ledger.length + 1, type, payload, recorded_at: "2026-12-22T10:00:00.000Z", recorded_by: "u1", device_link_id: null, voids_event_id: (payload as { event_id?: string }).event_id ?? null });
 
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
@@ -68,7 +78,9 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
       if (options?.method !== "POST") {
         if (server.loseReads) throw new TypeError("Failed to fetch");
         if (server.hangReads) await new Promise((_, no) => options?.signal?.addEventListener("abort", () => no(new Error("timed out"))));
-        return url.includes("/events") ? [...server.ledger] : stateNow();
+        if (url.includes("/events")) return [...server.ledger];
+        server.read += 1;
+        return stateNow();
       }
       const { type, payload, expected_seq } = url.includes("/divisions/") ? { type: "division.start", payload: {}, expected_seq: 0 } : options.json!;
       server.asked.push(type);
@@ -162,6 +174,9 @@ beforeEach(() => {
   server.divisionOpen = true;
   vi.useRealTimers();
   server.outcome = null;
+  server.finalized = false;
+  server.read = 0;
+  refreshIsDone("f1");
 });
 
 describe("closed, on a phone", () => {
@@ -609,63 +624,68 @@ describe("where nothing changes", () => {
   });
 });
 
-// Match Day's court card opens this page with `?start=match`, and the page presses its own Start once (`startOnOpen`). The width, the
-// address and the history below are read by the product's own hooks.
-describe("Match Day's Start match", () => {
-  const PAGE = "https://club.test/o/acme/c/cup/d/open/f/7";
-  const BEFORE = "https://club.test/o/acme/c/cup/match-day";
-  /** The page the server sent (a new tab, a sign-in on the way), and the page Match Day's link draws: only that one knows the width at once. */
-  const LINK = { clientMount: true, hydrate: true };
-  const ARRIVALS = [["a page load", { hydrate: true }], ["Match Day's link", LINK]] as const;
-  let leave: (() => void)[] = [];
+const PAGE = "https://club.test/o/acme/c/cup/d/open/f/7";
+const BEFORE = "https://club.test/o/acme/c/cup/match-day";
+/** The page the server sent (a new tab, a sign-in on the way), and the page Match Day's link draws: only that one knows the width at once. */
+const LINK = { clientMount: true, hydrate: true };
+const ARRIVALS = [["a page load", { hydrate: true }], ["Match Day's link", LINK]] as const;
+let leave: (() => void)[] = [];
 
-  /** A window of this width on `href`, reached from Match Day. */
-  function openWindow(width: number, href = `${PAGE}?start=match`) {
-    const entries = [{ href: BEFORE, state: null as unknown }, { href, state: { __NA: true } as unknown }];
-    let at = 1;
-    // Next's router keeps the address itself. It follows a call to the history, unless the call carries `__NA`, which it takes for one of
-    // its own; Back and Forward tell it the entry's address; and a refresh writes the one it has (its app-router.js).
-    let routed = href;
-    const own = (state: unknown) => (state as { __NA?: boolean } | null)?.__NA === true;
-    const follow = (state: unknown, url: string) => {
-      if (!own(state)) routed = url;
-      return { href: url, state: { ...(state as object), __NA: true } };
-    };
-    view.refresh = () => void (entries[at] = { ...entries[at]!, href: routed });
-    const heard = new Map<string, Set<() => void>>();
-    const travel = (by: number) => {
-      at += by;
-      routed = entries[at]!.href;
-      heard.get("popstate")?.forEach((listener) => listener());
-    };
-    vi.stubGlobal("window", {
-      innerWidth: width,
-      innerHeight: 844,
-      setTimeout,
-      clearTimeout,
-      get location() {
-        return new URL(entries[at]!.href);
+/** A window of this width on `href`, reached from Match Day. */
+function openWindow(width: number, href = `${PAGE}?start=match`) {
+  const entries = [{ href: BEFORE, state: null as unknown }, { href, state: { __NA: true } as unknown }];
+  let at = 1;
+  // Next's router keeps the address itself. It follows a call to the history, unless the call carries `__NA`, which it takes for one of
+  // its own; Back and Forward tell it the entry's address; and a refresh writes the one it has (its app-router.js).
+  let routed = href;
+  const own = (state: unknown) => (state as { __NA?: boolean } | null)?.__NA === true;
+  const follow = (state: unknown, url: string) => {
+    if (!own(state)) routed = url;
+    return { href: url, state: { ...(state as object), __NA: true } };
+  };
+  /** Every refresh of the page: the address it was made at, and how many reads of the match were in by then. */
+  const refreshed: { at: string; read: number }[] = [];
+  view.refresh = () => {
+    refreshed.push({ at: entries[at]!.href, read: server.read });
+    entries[at] = { ...entries[at]!, href: routed };
+  };
+  const heard = new Map<string, Set<() => void>>();
+  const travel = (by: number) => {
+    at += by;
+    routed = entries[at]!.href;
+    heard.get("popstate")?.forEach((listener) => listener());
+  };
+  vi.stubGlobal("window", {
+    innerWidth: width,
+    innerHeight: 844,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: () => 0,
+    get location() {
+      return new URL(entries[at]!.href);
+    },
+    history: {
+      get state() {
+        return entries[at]!.state;
       },
-      history: {
-        get state() {
-          return entries[at]!.state;
-        },
-        pushState: (state: unknown, _: string, url: string) => void entries.splice(++at, Infinity, follow(state, url)),
-        replaceState: (state: unknown, _: string, url?: string) => void (entries[at] = follow(state, new URL(url ?? entries[at]!.href, PAGE).href)),
-        back: () => travel(-1),
-      },
-      matchMedia: () => ({ matches: width < 768, addEventListener: () => {}, removeEventListener: () => {} }),
-      addEventListener: (type: string, listener: () => void) => void heard.set(type, (heard.get(type) ?? new Set()).add(listener)),
-      removeEventListener: (type: string, listener: () => void) => void heard.get(type)?.delete(listener),
-    });
-    return { urls: () => entries.map((entry) => entry.href), here: () => entries[at]!.href, back: () => travel(-1), forward: () => travel(1) };
-  }
-  async function arrive(module: typeof cricket | typeof badminton | typeof tabletennis, how: Parameters<typeof renderIsland>[3], over: Partial<ConsoleProps> = {}) {
-    const page = open({ startOnOpen: true, ...over }, module, how);
-    leave.push(() => page.island.unmount());
-    await settle();
-    return page;
-  }
+      pushState: (state: unknown, _: string, url: string) => void entries.splice(++at, Infinity, follow(state, url)),
+      replaceState: (state: unknown, _: string, url?: string) => void (entries[at] = follow(state, new URL(url ?? entries[at]!.href, PAGE).href)),
+      back: () => travel(-1),
+    },
+    matchMedia: () => ({ matches: width < 768, addEventListener: () => {}, removeEventListener: () => {} }),
+    addEventListener: (type: string, listener: () => void) => void heard.set(type, (heard.get(type) ?? new Set()).add(listener)),
+    removeEventListener: (type: string, listener: () => void) => void heard.get(type)?.delete(listener),
+  });
+  return { refreshed, urls: () => entries.map((entry) => entry.href), here: () => entries[at]!.href, back: () => travel(-1), forward: () => travel(1) };
+}
+async function arrive(module: typeof cricket | typeof badminton | typeof tabletennis, how: Parameters<typeof renderIsland>[3], over: Partial<ConsoleProps> = {}) {
+  const page = open({ startOnOpen: true, ...over }, module, how);
+  leave.push(() => page.island.unmount());
+  await settle();
+  return page;
+}
+/** For a describe whose tests read the width and the address from such a window. */
+function inAWindow() {
   beforeEach(() => void (view.real = true));
   afterEach(() => {
     leave.forEach((go) => go());
@@ -673,6 +693,12 @@ describe("Match Day's Start match", () => {
     vi.unstubAllGlobals();
     view.refresh = () => {};
   });
+}
+
+// Match Day's court card opens this page with `?start=match`, and the page presses its own Start once (`startOnOpen`). The width, the
+// address and the history below are read by the product's own hooks.
+describe("Match Day's Start match", () => {
+  inAWindow();
 
   it.each(ARRIVALS)("cricket on a phone, by %s: the pad opens on the toss, and nothing is sent before it is answered", async (_, how) => {
     const win = openWindow(390);
@@ -822,5 +848,191 @@ describe("Match Day's Start match", () => {
         leave = [];
       }
     }
+  });
+});
+
+// Next draws a page for each address and keeps it. A refresh under the pad's address leaves the match page's own copy empty: a Back to it
+// then shows the page before it (seen on a build, 2026-12-23). So under the open pad the refresh waits, and the page has it once it is back.
+describe("the page's refresh, held back while the phone pad is open", () => {
+  inAWindow();
+  /** The match page, reached by a link; on a phone its button opens the pad, which starts the match. */
+  async function started({ width = 390, module = badminton as typeof cricket | typeof badminton } = {}) {
+    const win = openWindow(width, PAGE);
+    const page = await arrive(module, LINK, { startOnOpen: false });
+    if (width < 768) {
+      page.door()!.onOpen();
+      page.start()!.start.press();
+    } else (propsOf(page.startButton()!).onClick as () => void)();
+    if (module === cricket) {
+      page.answer("home");
+      page.answer("bat");
+    }
+    await settle();
+    expect(accepted(), "premise: the match is started").toEqual(module === cricket ? ["cricket.toss", "core.start"] : ["core.start"]);
+    return { win, page };
+  }
+  type Started = Awaited<ReturnType<typeof started>>;
+  const rows = (page: Started["page"]) => (propsOf(page.island.tree().find((el) => el.type === ActivityPanel)!).events as unknown[]).length;
+  /** What the pad tells the page after a tap has landed. */
+  const tapLands = async (page: Started["page"]) => {
+    accept("a.tap");
+    (propsOf(page.pad()!).onEvents as () => void)();
+    await settle();
+  };
+
+  // While the pad can still open the line-up nothing has been scored.
+  const WAYS: [string, typeof cricket | typeof badminton, (to: Started) => void, "unscored"?][] = [
+    ["Close", badminton, ({ page }) => page.phone()!.exit!.onExit()],
+    ["Close, after a cricket toss", cricket, ({ page }) => page.phone()!.exit!.onExit()],
+    ["the browser's Back", badminton, ({ win }) => win.back()],
+    ["the pad's way to the line-up", cricket, ({ page }) => (propsOf(page.pad()!).onOpenLineup as () => void)(), "unscored"],
+  ];
+  it.each(WAYS)("closed by %s: nothing is refreshed under the pad, then the page once, at its own address, after a read", async (_, module, close, unscored) => {
+    const at = await started({ module });
+    if (!unscored) await tapLands(at.page);
+    expect(at.win.refreshed, "under the open pad").toEqual([]);
+    const read = server.read;
+    close(at);
+    expect(at.win.here()).toBe(PAGE);
+    expect(at.win.refreshed, "not before the match was read").toEqual([]);
+    // The page itself has the new state at once, from its own reads: nobody waits for the refresh.
+    expect(at.page.door()).toMatchObject({ label: en["runsheet.action.score"] });
+    expect(rows(at.page)).toBe(server.ledger.length);
+    await settle();
+    expect(at.win.refreshed).toEqual([{ at: PAGE, read: read + 1 }]);
+    await tapLands(at.page);
+    expect(at.win.refreshed, "once").toHaveLength(1);
+  });
+
+  it("several writes of the page under one open pad are one refresh", async () => {
+    const { win, page } = await started();
+    (propsOf(page.island.tree().find((el) => el.type === ActivityPanel)!).onVoid as (id: string) => void)("ev-1");
+    await settle();
+    page.start()!.start.press();
+    await settle();
+    expect(server.asked, "premise: three writes of the page's own").toEqual(["core.start", "core.void", "core.start"]);
+    expect(win.refreshed).toEqual([]);
+    page.phone()!.exit!.onExit();
+    await settle();
+    expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
+  });
+
+  it("the match ends on the pad: it stays open with the result, and the refresh waits for Close", async () => {
+    const { win, page } = await started();
+    server.outcome = { kind: "win", winner: "H" };
+    await tapLands(page);
+    expect(page.phone()).toMatchObject({ open: true });
+    expect(win.refreshed).toEqual([]);
+    page.phone()!.exit!.onExit();
+    await settle();
+    expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
+    expect(page.island.tree().some((el) => propsOf(el)["data-testid"] === "console-decided-line")).toBe(true);
+  });
+
+  it("the result is made final elsewhere, which takes the pad away: its address goes too, and the page is refreshed at its own", async () => {
+    const { win, page } = await started();
+    server.outcome = { kind: "win", winner: "H" };
+    server.finalized = true;
+    await tapLands(page);
+    expect(page.pad(), "no pad any more").toBeUndefined();
+    expect(win.here()).toBe(PAGE);
+    expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
+  });
+
+  it("Close with no network: the page stays as it is, and the next read that lands brings the refresh", async () => {
+    const { win, page } = await started();
+    server.loseReads = true;
+    page.phone()!.exit!.onExit();
+    await settle();
+    await tapLands(page);
+    expect(win.refreshed, "a refresh now would be a page load, and could lose the page").toEqual([]);
+    expect(refreshIsOwed("f1")).toBe(true);
+    server.loseReads = false;
+    await tapLands(page);
+    expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
+  });
+
+  it("entries voided from the page's own list, and the read after them is lost: the refresh waits for a read", async () => {
+    const { win, page } = await started();
+    await tapLands(page);
+    page.phone()!.exit!.onExit();
+    await settle();
+    expect(win.refreshed, "premise: the Start's own is done").toHaveLength(1);
+    server.loseReads = true;
+    (propsOf(page.island.tree().find((el) => el.type === ActivityPanel)!).onVoidBack as (ids: string[]) => void)([server.ledger.at(-1)!.id]);
+    await settle();
+    expect(server.asked.at(-1), "premise: it was voided").toBe("core.void");
+    expect(win.refreshed).toHaveLength(1);
+    server.loseReads = false;
+    await tapLands(page);
+    expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE, PAGE]);
+  });
+
+  it("closed before the read after the Start is in, and that read is lost: still not without a read", async () => {
+    const win = openWindow(390, PAGE);
+    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    page.door()!.onOpen();
+    server.loseReads = true;
+    page.start()!.start.press();
+    page.start()!.exit!.onExit();
+    await new Promise((r) => setTimeout(r, READBACK_RETRY_MS + 200));
+    expect(accepted(), "premise: the Start landed").toEqual(["core.start"]);
+    expect(win.here()).toBe(PAGE);
+    expect(win.refreshed).toEqual([]);
+    server.loseReads = false;
+    await tapLands(page);
+    expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
+  });
+
+  it("the page left by a link before it was refreshed, then drawn again by Back: it is refreshed then", async () => {
+    const { win, page } = await started();
+    server.loseReads = true;
+    page.phone()!.exit!.onExit();
+    await settle();
+    page.island.unmount();
+    leave = [];
+    server.loseReads = false;
+    await arrive(badminton, LINK, { startOnOpen: false });
+    expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
+  });
+
+  it("the pad opened again before the page was refreshed: it waits for the next Close", async () => {
+    const { win, page } = await started();
+    page.phone()!.exit!.onExit();
+    page.door()!.onOpen();
+    await settle();
+    expect(page.phone()).toMatchObject({ open: true });
+    expect(win.refreshed).toEqual([]);
+    page.phone()!.exit!.onExit();
+    await settle();
+    expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
+  });
+
+  it("with nothing held back, opening and closing the pad reads and refreshes nothing", async () => {
+    accept("core.start");
+    const win = openWindow(390, PAGE);
+    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    page.door()!.onOpen();
+    const read = server.read;
+    page.phone()!.exit!.onExit();
+    await settle();
+    expect([server.read - read, win.refreshed]).toEqual([0, []]);
+  });
+
+  it("from 768 up the refresh follows the Start at once, as it always has, also when the read after it is lost", async () => {
+    const usual = await started({ width: 1280 });
+    expect(usual.win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
+    leave.splice(0).forEach((go) => go());
+
+    server.ledger = [];
+    const win = openWindow(1280, `${PAGE}?pad=open`);
+    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    server.loseReads = true;
+    (propsOf(page.startButton()!).onClick as () => void)();
+    await new Promise((r) => setTimeout(r, READBACK_RETRY_MS + 200));
+    expect(win.refreshed.map(({ at }) => at), "whatever the address says").toEqual([`${PAGE}?pad=open`]);
+    server.loseReads = false;
+    await tapLands(page);
+    expect(win.refreshed, "and a tap asks for no refresh").toHaveLength(1);
   });
 });
