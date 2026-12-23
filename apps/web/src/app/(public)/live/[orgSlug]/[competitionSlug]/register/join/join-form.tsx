@@ -56,7 +56,6 @@ export interface JoinFormProps {
   orgName: string;
   unclaimedSlots: JoinSlot[];
   allowNewPlayer: boolean;
-  requiresDob: boolean;
   requiresGender: boolean;
   totalPlayers: number;
   initialPlayerId: string | null;
@@ -78,7 +77,6 @@ export function JoinForm({
   orgName,
   unclaimedSlots,
   allowNewPlayer,
-  requiresDob,
   requiresGender,
   totalPlayers,
   initialPlayerId,
@@ -117,7 +115,7 @@ export function JoinForm({
   // nameable; the success panel then says "You've joined" and never "You're in" (joinSuccessCopy).
   const [entryState, setEntryState] = useState<EntryStanding | null>(null);
 
-  const requirements = joinWhoRequirements(requiresDob, requiresGender);
+  const requirements = joinWhoRequirements(requiresGender);
   const contactValidation = validateContact(contact, requirements);
   const cart = joinerCart(contact);
   const consentValidation = validateConsent(cart, contact, consent, new Date());
@@ -212,10 +210,11 @@ export function JoinForm({
   return (
     <div className="space-y-4">
       <fieldset className="rounded-xl border border-zinc-200/80 bg-surface p-4 shadow-sm sm:p-6">
-        <legend className="font-display text-xl font-semibold uppercase tracking-wide text-ink">
+        {/* Floated, a legend sits inside the box; left alone, the browser draws it across the top border. */}
+        <legend className="float-left w-full font-display text-xl font-semibold uppercase tracking-wide text-ink">
           {t("register.join.slot.heading")}
         </legend>
-        <div className="mt-4 space-y-2">
+        <div className="clear-both space-y-2 pt-4">
           {slots.map((slot) => (
             <label
               key={slot.player_id}
@@ -325,7 +324,7 @@ export function JoinForm({
           // Busy, not unavailable (B1 D1, applied here by B2 T8): BTN_PRIMARY keeps a disabled + aria-busy button at full strength,
           // so "Joining…" reads as the status of a working button instead of a 40%-dimmed dead one.
           aria-busy={submitting}
-          className={BTN_PRIMARY}
+          className={`${BTN_PRIMARY} min-h-11`}
         >
           {submitting ? t("register.join.submit.busy") : t("register.join.submit.cta")}
         </button>

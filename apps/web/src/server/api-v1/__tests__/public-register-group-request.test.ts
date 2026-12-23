@@ -383,7 +383,7 @@ describe("PublicJoinRequest", () => {
   it("accepts a minimal join body", () => {
     const r = PublicJoinRequest.safeParse({
       join_code: "SZ-JOIN-0001",
-      player: { full_name: "New Joiner" },
+      player: { full_name: "New Joiner", dob: "1990-01-01" },
       privacy_consent: true,
     });
     expect(r.success).toBe(true);
@@ -402,10 +402,21 @@ describe("PublicJoinRequest", () => {
 
   it("rejects a body with no join_code", () => {
     const r = PublicJoinRequest.safeParse({
-      player: { full_name: "New Joiner" },
+      player: { full_name: "New Joiner", dob: "1990-01-01" },
       privacy_consent: true,
     });
     expect(r.success).toBe(false);
+  });
+
+  // Whoever joins speaks for themselves, so their date of birth is asked for in every division (registration follow-up B).
+  it("rejects a joiner with no date of birth, and says so", () => {
+    for (const player of [{ full_name: "New Joiner" }, { full_name: "New Joiner", dob: null }]) {
+      const r = PublicJoinRequest.safeParse({ join_code: "SZ-JOIN-0001", player, privacy_consent: true });
+      expect(r.success).toBe(false);
+      expect(r.error?.issues).toEqual([
+        expect.objectContaining({ path: ["player", "dob"], message: "A date of birth is required to join" }),
+      ]);
+    }
   });
 
   it("rejects a body with no player", () => {
@@ -422,7 +433,7 @@ describe("PublicJoinRequest", () => {
   it("accepts and preserves privacy_consent/media_consent, including an explicit false", () => {
     const r = PublicJoinRequest.safeParse({
       join_code: "SZ-JOIN-0001",
-      player: { full_name: "New Joiner" },
+      player: { full_name: "New Joiner", dob: "1990-01-01" },
       privacy_consent: true,
       media_consent: false,
     });
@@ -443,7 +454,7 @@ describe("PublicJoinRequest", () => {
   it("rejects a body that omits privacy_consent — no longer optional at the wire", () => {
     const r = PublicJoinRequest.safeParse({
       join_code: "SZ-JOIN-0001",
-      player: { full_name: "New Joiner" },
+      player: { full_name: "New Joiner", dob: "1990-01-01" },
     });
     expect(r.success).toBe(false);
   });
@@ -451,7 +462,7 @@ describe("PublicJoinRequest", () => {
   it("still accepts a body that omits media_consent — optional at the wire, same convention as guardian_consent", () => {
     const r = PublicJoinRequest.safeParse({
       join_code: "SZ-JOIN-0001",
-      player: { full_name: "New Joiner" },
+      player: { full_name: "New Joiner", dob: "1990-01-01" },
       privacy_consent: true,
     });
     expect(r.success).toBe(true);

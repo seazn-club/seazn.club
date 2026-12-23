@@ -75244,7 +75244,7 @@
     },
     "/api/v1/public/orgs/{orgSlug}/competitions/{slug}/register": {
       "post": {
-        "summary": "Public group registration submit: a club rep's whole cart (one or more entries) in one transaction — capacity, eligibility, waitlist and payment-method coherence enforced; an entry of a kind its division's entrant kinds do not include is 422 ENTRANT_KIND_NOT_ALLOWED; checkout_url is a Stripe URL when the cart has a payable subtotal, otherwise null",
+        "summary": "Public group registration submit: a club rep's whole cart (one or more entries) in one transaction — capacity, eligibility, waitlist and payment-method coherence enforced; an entry of a kind its division's entrant kinds do not include is 422 ENTRANT_KIND_NOT_ALLOWED; somebody signing themselves up (registering_self, or a free_agent entry that is the contact) must give a date of birth, else 400 or 422; a date of birth that gives an age under 4 or over 110 is 422 DOB_INVALID, on any player; checkout_url is a Stripe URL when the cart has a payable subtotal, otherwise null",
         "tags": [
           "public"
         ],
@@ -76284,7 +76284,7 @@
         "security": []
       },
       "post": {
-        "summary": "Join an existing team or pair entry via its join_code link — claims an existing captain-entered slot (player_id given) or inserts a genuinely new player (refused for a pair); squad-cap and eligibility enforced. A new player on an entry a started americano or mexicano seats as one player is 422 AMERICANO_ROSTER_LOCKED; a claim is never refused for it",
+        "summary": "Join an existing team or pair entry via its join_code link — claims an existing captain-entered slot (player_id given) or inserts a genuinely new player (refused for a pair); squad-cap and eligibility enforced. player.dob is required (an age under 4 or over 110 is 422 DOB_INVALID), and a joiner under 18 needs guardian_name and guardian_consent. A new player on an entry a started americano or mexicano seats as one player is 422 AMERICANO_ROSTER_LOCKED; a claim is never refused for it",
         "tags": [
           "public"
         ],
@@ -76337,16 +76337,9 @@
                         "maxLength": 120
                       },
                       "dob": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "date",
-                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                       },
                       "gender": {
                         "anyOf": [
@@ -76393,7 +76386,8 @@
                       }
                     },
                     "required": [
-                      "full_name"
+                      "full_name",
+                      "dob"
                     ],
                     "additionalProperties": false
                   },

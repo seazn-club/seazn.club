@@ -68,6 +68,21 @@ export function isMinor(dobIso: string, now: Date): boolean {
   return ageAt(dobIso, now) < 18;
 }
 
+/** The ages a date of birth may give. A slip of the year must be refused, not believed: "15" typed in a date box is the year 0015, an
+ *  adult with no guardian asked, and today's date is a child whose settings only an organiser can unlock. */
+const PLAUSIBLE_AGE = { from: 4, to: 110 };
+
+/** Whether a date can be a player's date of birth: a day that exists, at an age from 4 to 110. THE rule for every date a player gives
+ *  (sign-up, join, claim, public profile), in the form and on the server. An organiser may save a date that fails it, but a merge
+ *  (`mergedDob`) and a public profile take such a stored date for none. */
+export function isPlausibleDob(dob: string, now: Date = new Date()): boolean {
+  const day = new Date(`${dob}T00:00:00Z`);
+  // `Date` rolls a day that does not exist into the next month, so it must read back as it was written.
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== dob) return false;
+  const age = ageAt(dob, now);
+  return age >= PLAUSIBLE_AGE.from && age <= PLAUSIBLE_AGE.to;
+}
+
 /** The person-shaped input every eligibility check reads. */
 export interface EligibilityPerson {
   dob?: string | null;

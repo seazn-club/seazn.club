@@ -474,7 +474,8 @@ export const PublicRegisterGroupContact = z.object({
 
 /** One player row on an entry (`SubmitGroupPlayerInput` mirror, registration-
  *  submit.ts:60-67). Reused unchanged by the join request below — a joiner
- *  IS a player row, just for an entry that already exists. */
+ *  IS a player row, just for an entry that already exists. The age a `dob`
+ *  may give is the usecases' answer (player-dob.ts, 422 DOB_INVALID). */
 export const PublicRegisterGroupPlayer = z.object({
   full_name: z.string().min(1).max(120),
   dob: z.iso.date().nullish(),
@@ -639,10 +640,15 @@ export const PublicRegisterGroupResponse = z.object({
  *  `player_id` (optional) is a per-slot claim link naming ONE existing
  *  captain-entered row to CLAIM in place — omitted, it falls back to
  *  inserting a genuinely new player (refused for a `pair`, whose roster is
- *  fixed at two). */
+ *  fixed at two).
+ *  Unlike a row a captain types, `player.dob` is REQUIRED here: whoever
+ *  joins speaks for themselves (the guardian rule and keeping one record
+ *  per person both rest on it). joinTeamEntry refuses it too. */
 export const PublicJoinRequest = z.object({
   join_code: z.string().min(1).max(80),
-  player: PublicRegisterGroupPlayer,
+  player: PublicRegisterGroupPlayer.extend({
+    dob: z.iso.date({ error: "A date of birth is required to join" }),
+  }),
   player_id: Uuid.nullish(),
   guardian_name: z.string().max(120).nullish(),
   guardian_consent: z.boolean().optional(),

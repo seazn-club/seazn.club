@@ -88,8 +88,8 @@ export {
   resolvePlayerPerson,
   findPlayerPersonByEmail,
   playerPersonConsentsByEmail,
-  backfillPersonEmail,
-  reconcileClaimedPerson,
+  findOrCreatePlayerPerson,
+  recordForClaimedSlot,
   inviteUnclaimedMembers,
 } from "./people";
 export { clearExpiresIfNoLongerNeeded, materialise, joinExistingEntrant } from "./materialise";

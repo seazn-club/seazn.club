@@ -100,7 +100,7 @@ async function addPerson(
   await page.getByRole("button", { name: "Add player" }).click();
   const panel = page.getByTestId("new-player-dialog");
   await panel.getByLabel("Full name").fill(opts.name);
-  if (opts.dob) await panel.getByLabel("DOB (eligibility only)").fill(opts.dob);
+  if (opts.dob) await panel.getByLabel("Date of birth", { exact: true }).fill(opts.dob);
   await panel.getByTestId("new-player-add").click();
   await expect(panel).toHaveCount(0);
 
@@ -332,6 +332,8 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   await owner.goto(link2);
   await waitForHydration(claimButton(owner));
   await claimButton(owner).click();
+  // The organiser added this player with no date of birth, so the claim (already made) asks for one. The player skips it.
+  await owner.getByRole("button", { name: "Not now", exact: true }).click();
   await owner.waitForURL(/\/me(\?|$)/, { timeout: 15_000 });
   await page.reload();
   await waitForHydration(control("Unlink"));

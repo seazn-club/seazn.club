@@ -679,8 +679,8 @@ describe.skipIf(!HAS_DB)("joinTeamEntry — closing two unguarded windows (genui
       // `privacy_consent` is required by joinTeamEntry's consent gate; without
       // it both racers reject on consent instead of on the roster cap, and the
       // cap race this test exists to observe never runs.
-      joinTeamEntry({}, { join_code: joinCode, player: { full_name: "Racer A" }, privacy_consent: true }),
-      joinTeamEntry({}, { join_code: joinCode, player: { full_name: "Racer B" }, privacy_consent: true }),
+      joinTeamEntry({}, { join_code: joinCode, player: { full_name: "Racer A", dob: "1990-01-01" }, privacy_consent: true }),
+      joinTeamEntry({}, { join_code: joinCode, player: { full_name: "Racer B", dob: "1990-01-01" }, privacy_consent: true }),
     ]);
     await waitForBlockedLocks(2);
     release();

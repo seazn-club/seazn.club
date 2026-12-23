@@ -15,7 +15,8 @@ You get an email from the organisation with a link. Open it.
 
 1. The page reads **Claim your profile** and names the club and your profile.
 2. Tap **Claim and sign in**. You are signed in as the invited address, and the profile is yours. If the address has no account, one is made. There is no password and no second email.
-3. You land on your player home with **Profile claimed — this is your player home now.**
+3. If your player profile has no date of birth, the page asks for it once. Add it and choose **Save**, or choose **Not now** and give it when you next sign up to play. The profile is yours either way. If the date makes you under 16, the page asks you to check it first, because only an organiser can correct it once it is saved. A date the organiser entered is kept, and you are not asked.
+4. You land on your player home with **Profile claimed — this is your player home now.**
 
 Nothing happens until you tap, so a mail scanner that opens the link cannot use it up. The notice under the button says that continuing means you accept the [Terms of Service](/legal/terms) and the [Privacy Policy](/legal/privacy).
 
@@ -49,4 +50,4 @@ A referee gets a different page, **Claim your officiating profile**. A pending o
 
 Your player home shows your matches and lets you answer **In**, **Maybe** or **Out**. See [RSVP and check in](/help/players/rsvp-and-check-in). Your stats, your photo and what is public are in [your stats, photo and privacy](/help/players/player-stats-and-photo). You can also [share your player profile](/help/players/share-your-profile): one public page with your results from every club where your name is public. It stays off until you turn it on.
 
-If you are under 16 and the organiser has your date of birth on file, an organiser manages your public name and photo settings until you turn 16, you cannot upload a photo, and you cannot share a public profile. Everything else on your player home works the same.
+If the date of birth on your profile says you are under 16, an organiser manages your public name and photo settings until you turn 16, you cannot upload a photo, and you cannot share a public profile. Everything else on your player home works the same.

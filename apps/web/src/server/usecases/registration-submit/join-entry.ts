@@ -9,8 +9,7 @@ import { dispatchNow } from "@/server/email-outbox";
 import {
   deriveLinkUserId,
   isMinor,
-  reconcileClaimedPerson,
-  backfillPersonEmail,
+  recordForClaimedSlot,
   joinExistingEntrant,
   inviteUnclaimedMembers,
   queueRegistrationJoinedMail,
@@ -19,6 +18,7 @@ import {
   divisionEligibilityIssues,
   seasonStartYearFrom,
 } from "../registration-eligibility";
+import { assertPlausibleDob } from "../player-dob";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import { assertUserHasLichessForOnlinePlay } from "../external-accounts";
 import { onlineChessOffered } from "../external-play/online-chess-flag";
@@ -62,7 +62,7 @@ import type { JoinTeamEntryCtx, JoinTeamEntryInput, JoinTeamEntryResult } from "
  * adult+no-guardian-fields rule that protects submit's self row protects a
  * join too (a guardian filling the form for a minor must not accidentally
  * link the CHILD's row to the guardian's own account). Eligibility, the
- * minor/guardian gate, AND the privacy-consent gate below all apply
+ * date of birth, the minor/guardian gate, AND the privacy-consent gate below all apply
  * identically on both paths — a CLAIMED row was typed in by the CAPTAIN,
  * who never consented on this player's behalf, so the claim moment is
  * exactly as much this player's OWN first consent as a fresh insert's is
@@ -119,6 +119,8 @@ export async function joinTeamEntry(
 
   const divCtx = await loadEntryDivisionCtx(reg.division_id);
 
+  // Before the age rules, which would call a year typed as "15" too old: the date itself is what is wrong.
+  assertPlausibleDob(input.player.dob, now);
   const issues = divisionEligibilityIssues(
     {
       category: divCtx.category,
@@ -137,7 +139,13 @@ export async function joinTeamEntry(
     await assertUserHasLichessForOnlinePlay(ctx.sessionUserId ?? null);
   }
 
-  const minor = !!input.player.dob && isMinor(input.player.dob, now);
+  // Whoever joins speaks for themselves, so their date of birth is always asked, whatever the division's age rule: it decides the
+  // guardian gate below and tells two people behind one address apart. PublicJoinRequest requires it on the wire; this is the same rule
+  // for every caller. After the link, roster and eligibility answers above, which keep their own words.
+  const dob = input.player.dob;
+  if (!dob) throw new HttpError(422, "A date of birth is required to join");
+
+  const minor = isMinor(dob, now);
   if (minor && !(input.guardian_consent && input.guardian_name?.trim())) {
     throw new HttpError(422, "A guardian's name and consent are required for players under 18");
   }
@@ -161,7 +169,7 @@ export async function joinTeamEntry(
       registering_self: true,
       guardian_name: input.guardian_name,
       guardian_consent: input.guardian_consent,
-      dob: input.player.dob,
+      dob,
     },
     now,
   );
@@ -211,6 +219,12 @@ export async function joinTeamEntry(
       throw new HttpError(422, "This entry is no longer accepting players");
     }
 
+    // One login speaks for one player of an entry: a teammate filled in on somebody's phone is not that somebody. Read under the lock.
+    const [spoken] = await tx`
+      select 1 from registration_players
+      where registration_id = ${reg.id} and user_id = ${linkUserId} and id is distinct from ${input.player_id ?? null}::uuid limit 1`;
+    const rowUserId = spoken ? null : linkUserId;
+
     if (input.player_id) {
       // Atomic compare-and-swap: the WHERE clause IS the verification
       // (belongs to this entry, still a pending captain-entered row) — a
@@ -221,23 +235,26 @@ export async function joinTeamEntry(
       // over whatever (if anything) the captain guessed at submit, same as
       // dob/gender/guardian_name here already do.
       //
-      // dob/gender use coalesce (RS007 review fix L2), not a bare overwrite:
-      // the join form renders those inputs only when requires_dob/
-      // requires_gender, so if an organiser removes the division's age band
-      // or gender rule between the captain's submit and this claim,
-      // input.player.dob/.gender arrive undefined even though the captain
-      // already typed a real value in. A claim may fill a blank or correct
-      // a value, never ERASE one — findOrCreatePlayerPerson's own dob rule
-      // (and any later youth handling) depends on it surviving.
+      // gender uses coalesce (RS007 review fix L2), not a bare overwrite:
+      // the join form renders that input only when requires_gender, so if an
+      // organiser removes the division's gender rule between the captain's
+      // submit and this claim, input.player.gender arrives undefined even
+      // though the captain already typed a real value in. A claim may fill a
+      // blank or correct a value, never ERASE one. The date of birth is
+      // always given (above), so it fills or corrects what the captain typed;
+      // `typed` is what the captain had put, read first.
+      const [typed] = await tx<{ full_name: string; dob: string | null; gender: string | null }[]>`
+        select full_name, to_char(dob, 'YYYY-MM-DD') as dob, gender from registration_players
+        where id = ${input.player_id} and registration_id = ${reg.id}`;
       const [claimed] = await tx<{ id: string; person_id: string | null }[]>`
         update registration_players
-        set dob = coalesce(${input.player.dob ?? null}, dob),
+        set dob = ${dob},
             gender = coalesce(${input.player.gender ?? null}, gender),
             email = ${claimedEmail},
             consent_status = ${consentStatus},
             consent_at = now(),
             guardian_name = ${minor ? (input.guardian_name ?? null) : null},
-            user_id = ${linkUserId},
+            user_id = ${rowUserId},
             privacy_consent_at = ${input.privacy_consent ? tx`now()` : null},
             privacy_consent_version = ${input.privacy_consent ? LEGAL_VERSION : null},
             media_consent_at = ${input.media_consent ? tx`now()` : null},
@@ -271,23 +288,31 @@ export async function joinTeamEntry(
       // persisted above) and `user_id` now sit on the row, so
       // materialise()'s own findOrCreatePlayerPerson/resolvePlayerPerson
       // call — whenever it eventually fires — dedupes correctly on its own.
-      if (claimed.person_id) {
-        const resolved = await reconcileClaimedPerson(
+      if (claimed.person_id && locked.entrant_id) {
+        const entrantId = locked.entrant_id;
+        const from = claimed.person_id;
+        const { personId, shared } = await recordForClaimedSlot(
           tx,
-          reg.org_id,
-          input.player.full_name,
-          input.player.dob ?? null,
-          input.player.gender ?? null,
-          linkUserId,
-          claimedEmail,
+          { orgId: reg.org_id, entrantId, rowId: claimed.id, personId: from, typed: typed! },
+          { full_name: input.player.full_name, dob, gender: input.player.gender ?? null, email: claimedEmail, userId: rowUserId },
         );
-        if (resolved && resolved !== claimed.person_id) {
+        if (personId !== from && shared) {
+          // Two rows had been taken for one person, and this one now proves to be somebody else: the other row keeps the place the record
+          // holds, this player gets one, exactly as a new player on the entry does below.
+          const { changeAmericanoPlayer } = await import("../americano-roster");
+          const { stageIds } = await changeAmericanoPlayer(tx, linkUserId, reg.division_id, entrantId, () => false, async () => {
+            await tx`
+              insert into entrant_members (entrant_id, person_id) values (${entrantId}, ${personId})
+              on conflict (entrant_id, person_id) do nothing`;
+            await tx`update registration_players set person_id = ${personId}, updated_at = now() where id = ${claimed.id}`;
+          });
+          americanoStages = stageIds;
+        } else if (personId !== from) {
           // Repoint the ONE entrant_members row this claim owns from the
           // dummy person to the resolved one. Guarded: entrant_members'
-          // primary key is (entrant_id, person_id) — if `resolved` is
-          // somehow ALREADY a member of this same entrant (a second row on
-          // this roster independently resolving to the same human — not
-          // expected in practice, but not impossible), the UPDATE below
+          // primary key is (entrant_id, person_id) — if the resolved person is
+          // ALREADY a member of this same entrant (this player typed twice:
+          // another row with their name and date), the UPDATE below
           // would violate it. A raw try/catch cannot recover from that on
           // its own: Postgres marks the WHOLE transaction aborted the
           // instant one statement errors, so every later statement
@@ -303,24 +328,18 @@ export async function joinTeamEntry(
               // T15 fix round 2: the same human under the directory's record. A drawn americano or mexicano seats them in pairs of its own, so
               // their seats and their place in the field follow; when that record already plays in this division the slot keeps its own.
               const { repointAmericanoPlayer } = await import("../americano-roster");
-              if (!(await repointAmericanoPlayer(sp, reg.division_id, claimed.person_id!, resolved))) return;
+              if (!(await repointAmericanoPlayer(sp, reg.division_id, from, personId))) return;
               await sp`
-                update entrant_members set person_id = ${resolved}
-                where entrant_id = ${locked.entrant_id} and person_id = ${claimed.person_id}`;
+                update entrant_members set person_id = ${personId}
+                where entrant_id = ${entrantId} and person_id = ${from}`;
               await sp`
-                update registration_players set person_id = ${resolved}, updated_at = now()
+                update registration_players set person_id = ${personId}, updated_at = now()
                 where id = ${claimed.id}`;
             });
           } catch (err) {
             const pg = err as { code?: string };
             if (pg.code !== "23505") throw err;
           }
-        } else if (!resolved && claimedEmail) {
-          // No existing person to repoint to — this claimer's email is new
-          // to the directory. The dummy IS the right person going forward;
-          // give it the email it was minted without, so the NEXT
-          // registration for this same human can match on it.
-          await backfillPersonEmail(tx, claimed.person_id, claimedEmail);
         }
       }
       joinedMailId = await queueRegistrationJoinedMail(tx, { registrationId: reg.id, playerId: claimed.id, playerName: input.player.full_name, to: claimedEmail, userId: linkUserId });
@@ -340,9 +359,9 @@ export async function joinTeamEntry(
          privacy_consent_at, privacy_consent_version,
          media_consent_at, media_consent_version)
       values (
-        ${reg.id}, ${input.player.full_name}, ${input.player.dob ?? null}, ${input.player.gender ?? null},
+        ${reg.id}, ${input.player.full_name}, ${dob}, ${input.player.gender ?? null},
         ${claimedEmail},
-        'self_joined', ${consentStatus}, now(), ${minor ? (input.guardian_name ?? null) : null}, ${linkUserId},
+        'self_joined', ${consentStatus}, now(), ${minor ? (input.guardian_name ?? null) : null}, ${rowUserId},
         ${input.privacy_consent ? tx`now()` : null}, ${input.privacy_consent ? LEGAL_VERSION : null},
         ${input.media_consent ? tx`now()` : null}, ${input.media_consent ? LEGAL_VERSION : null}
       )
@@ -360,10 +379,10 @@ export async function joinTeamEntry(
         joinExistingEntrant(tx, reg.org_id, entrantId, {
           id: player!.id,
           full_name: input.player.full_name,
-          dob: input.player.dob ?? null,
+          dob,
           gender: input.player.gender ?? null,
           email: claimedEmail,
-          user_id: linkUserId,
+          user_id: rowUserId,
         }),
       );
       americanoStages = stageIds;

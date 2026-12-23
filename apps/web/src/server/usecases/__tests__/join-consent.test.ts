@@ -118,7 +118,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry — per-player consent (RS007 defect #4)
         {
           join_code: joinCode,
           player_id: players[0]!.id,
-          player: { full_name: "Kid One" },
+          player: { full_name: "Kid One", dob: "1990-01-01" },
           privacy_consent: true,
           media_consent: true,
         },
@@ -145,7 +145,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry — per-player consent (RS007 defect #4)
         {
           join_code: joinCode,
           player_id: players[0]!.id,
-          player: { full_name: "Kid One" },
+          player: { full_name: "Kid One", dob: "1990-01-01" },
           privacy_consent: true,
           media_consent: false, // an explicit refusal
         },
@@ -164,7 +164,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry — per-player consent (RS007 defect #4)
           {
             join_code: joinCode,
             player_id: players[0]!.id,
-            player: { full_name: "Kid One" },
+            player: { full_name: "Kid One", dob: "1990-01-01" },
             privacy_consent: false,
           },
         ),
@@ -180,7 +180,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry — per-player consent (RS007 defect #4)
       const { joinCode } = await teamWithRoster([]); // zero named players — room under the sport's squad cap
       const res = await joinTeamEntry(
         {},
-        { join_code: joinCode, player: { full_name: "New Joiner" }, privacy_consent: true, media_consent: true },
+        { join_code: joinCode, player: { full_name: "New Joiner", dob: "1990-01-01" }, privacy_consent: true, media_consent: true },
       );
       const row = await playerConsentRow(res.player_id);
       expect(row.privacy_consent_at).not.toBeNull();
@@ -193,7 +193,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry — per-player consent (RS007 defect #4)
       const { joinCode } = await teamWithRoster([]);
       const res = await joinTeamEntry(
         {},
-        { join_code: joinCode, player: { full_name: "New Joiner" }, privacy_consent: true, media_consent: false },
+        { join_code: joinCode, player: { full_name: "New Joiner", dob: "1990-01-01" }, privacy_consent: true, media_consent: false },
       );
       const row = await playerConsentRow(res.player_id);
       expect(row.media_consent_at).toBeNull();
@@ -205,7 +205,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry — per-player consent (RS007 defect #4)
       await expect(
         joinTeamEntry(
           {},
-          { join_code: joinCode, player: { full_name: "No Consent" }, privacy_consent: false },
+          { join_code: joinCode, player: { full_name: "No Consent", dob: "1990-01-01" }, privacy_consent: false },
         ),
       ).rejects.toMatchObject({ status: 422 });
       const [{ n }] = await sql<{ n: number }[]>`
@@ -225,7 +225,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry — per-player consent (RS007 defect #4)
         {
           join_code: joinCode,
           player_id: a.id,
-          player: { full_name: "Kid A" },
+          player: { full_name: "Kid A", dob: "1990-01-01" },
           privacy_consent: true,
           media_consent: true,
         },
@@ -235,7 +235,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry — per-player consent (RS007 defect #4)
         {
           join_code: joinCode,
           player_id: b.id,
-          player: { full_name: "Kid B" },
+          player: { full_name: "Kid B", dob: "1990-01-01" },
           privacy_consent: true,
           media_consent: false,
         },

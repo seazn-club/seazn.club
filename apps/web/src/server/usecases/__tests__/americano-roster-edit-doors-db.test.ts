@@ -125,7 +125,7 @@ const DOORS: readonly Door[] = [
       const { registrationId, entrantId } = await soloTeam(r, "Ann Old");
       const code = `J${randomUUID().slice(0, 7).toUpperCase()}`;
       await sql`update registrations set join_code = ${code} where id = ${registrationId}`;
-      return { entrantId, edit: () => joinTeamEntry({}, { join_code: code, player: { full_name: "Bea New" }, privacy_consent: true, media_consent: false } as never) };
+      return { entrantId, edit: () => joinTeamEntry({}, { join_code: code, player: { full_name: "Bea New", dob: "1990-01-01" }, privacy_consent: true, media_consent: false } as never) };
     },
   },
   {
@@ -248,7 +248,7 @@ describe("T15 fix round 2: an entry's player changed on a drawn session", () => 
     expect(old, "premise: two records").not.toBe(known!.id);
     await generateStageFixtures(r.auth, r.stageId);
     const [slot] = await sql<{ id: string }[]>`select id from registration_players where registration_id = ${registrationId}`;
-    const claim = () => joinTeamEntry({}, { join_code: code, player_id: slot!.id, player: { full_name: "Ann Old", email }, privacy_consent: true, media_consent: false } as never);
+    const claim = () => joinTeamEntry({}, { join_code: code, player_id: slot!.id, player: { full_name: "Ann Old", dob: "1990-01-01", email }, privacy_consent: true, media_consent: false } as never);
     const slotPerson = async () => (await sql<{ person_id: string }[]>`select person_id from registration_players where id = ${slot!.id}`)[0]!.person_id;
     return { r, entrantId, old: old!, known: known!.id, claim, slotPerson };
   }

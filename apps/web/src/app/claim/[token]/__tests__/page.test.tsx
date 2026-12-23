@@ -179,6 +179,17 @@ describe.skipIf(!HAS_DB)("/claim/[token], signed IN: unchanged for both kinds", 
     expect(ofType(tree, AuthForm)).toHaveLength(0);
   });
 
+  it("the one-tap accept has the reader's language for the date-of-birth question that can follow it", async () => {
+    const { email, invite } = await rig();
+    world.user = { id: randomUUID(), email: email.toLowerCase(), display_name: "Me", locale: "fr" };
+
+    const providers = ofType(await render(invite.secret), DictProvider);
+
+    expect(providers).toHaveLength(1);
+    expect(providers[0]!.props).toMatchObject({ locale: "fr" });
+    expect((providers[0]!.props as { dict: Record<string, string> }).dict["claim.dob.title"]).toBe(fr["claim.dob.title"]);
+  });
+
   it.each(["secret", "emailSecret"] as const)("another account on the %s link gets the wrong-account card", async (kind) => {
     const { invite } = await rig();
     world.user = { id: randomUUID(), email: "someone-else@test.local", display_name: "Else" };

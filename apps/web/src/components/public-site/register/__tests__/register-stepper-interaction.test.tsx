@@ -920,7 +920,7 @@ describe("finding #5 — restoring a pristine saved snapshot never shows stale e
     expect(text).not.toContain("Enter your date of birth");
     expect(text).not.toContain("Select an option");
     expect(text).toContain("We'll send your confirmation and reference here.");
-    expect(text).toContain("Needed because you're playing yourself, or a division you might enter has an age limit.");
+    expect(text).toContain("We use your date of birth to check age rules and keep all your matches on one profile.");
     expect(text).toContain("Needed because a division you might enter is gender-restricted.");
   });
 });
@@ -3220,9 +3220,13 @@ describe("P5 H-1 — the solo sign-up's Details step carries the player", () => 
     return m;
   }
 
-  it("the solo's one row is on the Details step, started from the contact, and Next reaches consent", () => {
+  it("the solo's one row is on the Details step, started from the contact, and Next reaches consent once their date of birth is given", () => {
     const m = soloOnDetails();
     expect(rosterNames(m.island), "one row, the contact's name").toEqual(["Jordan Lee"]);
+    m.clickByText("Next");
+    expect(m.pageText(), "no date of birth yet: still on Details").not.toContain("Privacy");
+    const dob = m.island.tree().find((e) => propsOf(e)["data-testid"] === "reg-roster-dob");
+    (propsOf(dob!).onChange as (e: { target: { value: string } }) => void)({ target: { value: "1990-05-01" } });
     m.clickByText("Next"); // -> CONSENT
     expect(m.pageText(), "reached the consent step").toContain("Privacy");
   });

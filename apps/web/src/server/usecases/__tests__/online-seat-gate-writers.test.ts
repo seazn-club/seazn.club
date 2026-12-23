@@ -600,6 +600,15 @@ async function legacyGuardianOnNoDob(w: World, guardian: Account): Promise<strin
   return regId;
 }
 
+/** A joiner's row as the join wrote it before it required a date of birth (2026-12-23): granted, no date, and tied to no account. Those
+ *  rows are still there. So: the real join's row, then the two columns the old join left empty. */
+async function asDatelessJoin(regId: string, fullName: string): Promise<void> {
+  const rows = await sql`
+    update registration_players set dob = null, user_id = null
+    where registration_id = ${regId} and full_name = ${fullName} and dob = ${ADULT} and user_id is not null returning id`;
+  expect(rows, "premise: today's join keeps the date and ties the account").toHaveLength(1);
+}
+
 describe.skipIf(!HAS_DB)("approve: a submitter who holds a link but gave no date of birth is seated by it", () => {
   for (const kind of ["individual", "team"] as const) {
     it(`${kind}: the organiser's Approve seats them`, async () => {
@@ -705,8 +714,9 @@ describe.skipIf(!HAS_DB)("approve: a submitter who holds a link but gave no date
       select id, full_name from registration_players where registration_id = ${regId} and consent_status = 'pending'`;
     await joinTeamEntry(
       { sessionUserId: mate.userId },
-      { join_code: res.entries[0]!.join_code!, player_id: slot!.id, player: { full_name: slot!.full_name }, privacy_consent: true },
+      { join_code: res.entries[0]!.join_code!, player_id: slot!.id, player: { full_name: slot!.full_name, dob: ADULT }, privacy_consent: true },
     );
+    await asDatelessJoin(regId, slot!.full_name);
     const rows = await sql<{ user_id: string | null; consent_status: string }[]>`select user_id, consent_status from registration_players where id = ${slot!.id}`;
     expect(rows[0], "premise: the claimed row is granted and, with no date of birth, untied - the captain's own row's shape").toEqual({ user_id: null, consent_status: "granted" });
     await withdrawLink(mate);
@@ -727,8 +737,9 @@ describe.skipIf(!HAS_DB)("approve: a submitter who holds a link but gave no date
     const regId = res.entries[0]!.registration_id;
     await joinTeamEntry(
       { sessionUserId: joiner.userId },
-      { join_code: res.entries[0]!.join_code!, player: { full_name: "Joiner " + joiner.lichessId }, privacy_consent: true },
+      { join_code: res.entries[0]!.join_code!, player: { full_name: "Joiner " + joiner.lichessId, dob: ADULT }, privacy_consent: true },
     );
+    await asDatelessJoin(regId, "Joiner " + joiner.lichessId);
     const rows = await sql<{ source: string; user_id: string | null }[]>`
       select source, user_id from registration_players where registration_id = ${regId}`;
     expect(rows, "premise: the joiner's is the one row, and it is not tied to an account (no date of birth)").toEqual([{ source: "self_joined", user_id: null }]);
@@ -859,8 +870,9 @@ describe.skipIf(!HAS_DB)("approve: the seat ties the submitter's own person to t
       select id, full_name from registration_players where registration_id = ${regId} and consent_status = 'pending'`;
     await joinTeamEntry(
       { sessionUserId: mate.userId },
-      { join_code: res.entries[0]!.join_code!, player_id: slot!.id, player: { full_name: slot!.full_name }, privacy_consent: true },
+      { join_code: res.entries[0]!.join_code!, player_id: slot!.id, player: { full_name: slot!.full_name, dob: ADULT }, privacy_consent: true },
     );
+    await asDatelessJoin(regId, slot!.full_name);
     loseTheFlag();
 
     await approveRegistration(w.auth, regId);
@@ -918,6 +930,18 @@ describe.skipIf(!HAS_DB)("approve: the seat ties the submitter's own person to t
     expect(people.map((p) => p.id), "seated as the person the account already held").toEqual([submitter.personId]);
     const holders = await sql`select 1 from persons where org_id = ${w.auth.orgId} and user_id = ${submitter.userId} and lane = 'player' and merged_into is null`;
     expect(holders, "and no second person holds the account").toHaveLength(1);
+    count("approve-tie");
+  });
+
+  it("an adult whose account holds a child's record is still seated on it: a seat with no account could never be played", async () => {
+    const w = await world("individual", true, { approval: "manual" });
+    const parent = await account(w, "plays", true);
+    await sql`update persons set dob = '2015-03-01' where id = ${parent.personId}`;
+    const regId = (await submit(w, "individual", parent, 0, { dob: ADULT })).entries[0]!.registration_id;
+
+    await approveRegistration(w.auth, regId);
+
+    expect((await seatedPeople(regId)).map((p) => [p.id, p.user_id])).toEqual([[parent.personId, parent.userId]]);
     count("approve-tie");
   });
 
@@ -1073,7 +1097,7 @@ describe.skipIf(!HAS_DB)("the writers file ran what it owes", () => {
     // assign: 12 scenarios above; submit: 5 per kind x 2 kinds + 2 (a captain with no date of birth, per kind) + 3;
     // approve-submitter: 2 (individual, team) + 3 (link withdrawn, identity-only, sequence) + 3 (pair: typed-in mate, claimed with a date of
     // birth, claimed without) + 1 (joiner) + 3 (minor, guardian on no-dob, guardian tick on adult) + 1 (a person matched through another entry's row) + 1 (not online).
-    // approve-tie: 8 (the captain, a claimed teammate, a minor, a guardian on no date of birth, a division not online, an account that already holds a person, a row naming its own account, the second entry).
-    expect(ran.scenarios).toBe(12 + (5 * 2 + 2 + 3) + (2 + 3 + 3 + 1 + 3 + 1 + 1) + 8);
+    // approve-tie: 9 (the captain, a claimed teammate, a minor, a guardian on no date of birth, a division not online, an account that already holds a person, an account that holds a child's, a row naming its own account, the second entry).
+    expect(ran.scenarios).toBe(12 + (5 * 2 + 2 + 3) + (2 + 3 + 3 + 1 + 3 + 1 + 1) + 9);
   });
 });

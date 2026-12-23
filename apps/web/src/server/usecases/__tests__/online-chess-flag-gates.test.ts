@@ -726,14 +726,14 @@ describe.skipIf(!HAS_DB)("gate: the Lichess link demanded at sign-up", () => {
     flagIs(FLAG_STATES[0]!);
 
     // privacy_consent false: the check that comes AFTER the link demand, so the answer tells the gates apart.
-    const err = await joinTeamEntry({ sessionUserId: joiner.userId }, { join_code: joinCode, player: { full_name: "Joiner" }, privacy_consent: false }).then(
+    const err = await joinTeamEntry({ sessionUserId: joiner.userId }, { join_code: joinCode, player: { full_name: "Joiner", dob: "1990-01-01" }, privacy_consent: false }).then(
       () => null,
       (e: unknown) => e,
     );
     expect(err).toMatchObject({ status: 422, code: "LICHESS_RECONSENT_REQUIRED" });
 
     await reconnectLichess(joiner);
-    const next = await joinTeamEntry({ sessionUserId: joiner.userId }, { join_code: joinCode, player: { full_name: "Joiner" }, privacy_consent: false }).then(
+    const next = await joinTeamEntry({ sessionUserId: joiner.userId }, { join_code: joinCode, player: { full_name: "Joiner", dob: "1990-01-01" }, privacy_consent: false }).then(
       () => null,
       (e: unknown) => e,
     );
@@ -766,7 +766,7 @@ describe.skipIf(!HAS_DB)("gate: the Lichess link demanded at sign-up", () => {
       // privacy_consent false: the check that comes AFTER the link demand, so the two answers tell the gates apart.
       const err = await joinTeamEntry(
         { sessionUserId: joiner },
-        { join_code: joinCode!, player: { full_name: "Joiner" }, privacy_consent: false },
+        { join_code: joinCode!, player: { full_name: "Joiner", dob: "1990-01-01" }, privacy_consent: false },
       ).then(
         () => null,
         (e: unknown) => e,
@@ -840,7 +840,7 @@ describe.skipIf(!HAS_DB)("gate: the Lichess link demanded at sign-up", () => {
       const stated = await statedOnline(g);
       expect(stated, `${mod.key}: the entries step`).toBe(mod.key === "boardgame");
       // privacy_consent false: the check right AFTER the link demand, so the two answers tell the gates apart.
-      const err = await joinTeamEntry({ sessionUserId: null }, { join_code: joinCode, player: { full_name: "Joiner" }, privacy_consent: false }).then(
+      const err = await joinTeamEntry({ sessionUserId: null }, { join_code: joinCode, player: { full_name: "Joiner", dob: "1990-01-01" }, privacy_consent: false }).then(
         () => null,
         (e: unknown) => e,
       );

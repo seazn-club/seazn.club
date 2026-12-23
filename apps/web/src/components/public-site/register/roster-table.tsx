@@ -8,7 +8,7 @@
 // APPENDS rather than replaces — same behaviour the recovered TeamRoster
 // had. Per-row dob/gender inputs render only when `requiresDob`/
 // `requiresGender` say the division needs them (same conditional
-// discipline as step-who.tsx).
+// discipline as step-who.tsx), or when the row already has a date.
 //
 // The paste textarea's draft text is a CONTROLLED prop, not a local
 // `useState`, deliberately — every other component in this tree below
@@ -22,7 +22,7 @@
 // acceptable, the same way the honeypot `website` field is top-level state
 // that's never included in `saveRegisterState`'s snapshot.
 import { useT } from "@/components/i18n/dict-provider";
-import type { EligibilityIssue } from "@/lib/registration-rules";
+import { isPlausibleDob, type EligibilityIssue } from "@/lib/registration-rules";
 import { MAX_ROSTER_PLAYERS } from "./cart";
 import { rosterIssueMessageKey } from "./eligibility-presentation";
 import { parseRoster } from "./roster";
@@ -43,6 +43,7 @@ export function RosterTable({
   requiresGender,
   issuesByRow,
   contactRow = null,
+  ownDob = null,
   importText,
   onImportTextChange,
   onAddPlayer,
@@ -58,6 +59,9 @@ export function RosterTable({
   /** The 0-based row that is the contact's own (roster.ts `contactRowIndex`), shown read-only with "That's you" (B2 T9); null when
    *  none is. Decided by the caller, which knows the contact: this table renders what it is told. */
   contactRow?: number | null;
+  /** Set for a solo sign-up made for oneself whose date of birth is asked here (roster.ts `soloOwnDob`): the row then shows the date
+   *  whatever the division asks, says why, and says so while it is missing. */
+  ownDob?: { missing: boolean } | null;
   /** The paste textarea's draft — controlled from above, see this file's
    *  header for why. */
   importText: string;
@@ -82,9 +86,17 @@ export function RosterTable({
         <ul className="space-y-3">
           {entry.players.map((p, i) => {
             const label = rowLabel(entry.entrant_kind, i, t);
-            const issues = issuesByRow.get(i + 1) ?? [];
+            // The date itself is wrong, so what the age rule makes of it says nothing.
+            const dobInvalid = p.dob !== null && !isPlausibleDob(p.dob);
+            const issues = (issuesByRow.get(i + 1) ?? []).filter(
+              (issue) => !dobInvalid || (issue.code !== "AGE_TOO_OLD" && issue.code !== "AGE_TOO_YOUNG"),
+            );
             const isContactRow = i === contactRow;
             const youNoteId = `reg-roster-you-${entry.id}-${i}`;
+            const dobNoteId = `reg-roster-dob-why-${entry.id}-${i}`;
+            const dobErrorId = `reg-roster-dob-error-${entry.id}-${i}`;
+            // An age-ruled division already says a missing date in the issues box below; one row never says it twice.
+            const dobMissing = ownDob?.missing === true && !issues.some((issue) => issue.code === "MISSING_DOB");
             return (
               <li key={i} className="min-w-0 rounded-lg border border-zinc-200 bg-canvas p-3">
                 <div className="flex items-center justify-between gap-2">
@@ -134,13 +146,16 @@ export function RosterTable({
                       onChange={(e) => onUpdatePlayer(i, { squad_number: e.target.value.replace(/\D/g, "").slice(0, 3) })}
                     />
                   )}
-                  {requiresDob && (
+                  {/* A pasted list can bring a date the division never asks for: a row that has one shows it, so it can be corrected. */}
+                  {(requiresDob || ownDob || p.dob !== null) && (
                     <input
                       type="date"
                       className={`${FIELD} min-w-0`}
                       data-testid="reg-roster-dob"
                       data-player-row={i}
                       aria-label={`${label} — ${t("register.who.dob.label")}`}
+                      aria-invalid={dobInvalid ? true : undefined}
+                      aria-describedby={[ownDob && dobNoteId, dobInvalid && dobErrorId].filter(Boolean).join(" ") || undefined}
                       value={p.dob ?? ""}
                       onChange={(e) => onUpdatePlayer(i, { dob: e.target.value || null })}
                     />
@@ -168,6 +183,24 @@ export function RosterTable({
                   <p id={youNoteId} className="mt-1.5 text-xs text-ink-muted">
                     {t("register.details.you")}
                   </p>
+                )}
+
+                {ownDob && (
+                  <p id={dobNoteId} className="mt-1.5 text-xs text-ink-muted">
+                    {t("register.who.dob.hint")}
+                  </p>
+                )}
+
+                {dobMissing && (
+                  <div data-testid="reg-roster-own-dob-missing" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    <p>{t("register.errors.dob")}</p>
+                  </div>
+                )}
+
+                {dobInvalid && (
+                  <div data-testid="reg-roster-dob-invalid" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    <p id={dobErrorId}>{t("register.errors.dobInvalid")}</p>
+                  </div>
                 )}
 
                 {issues.length > 0 && (

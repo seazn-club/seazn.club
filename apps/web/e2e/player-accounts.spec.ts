@@ -148,7 +148,14 @@ test.describe("player accounts (PROMPT-53)", () => {
     await loginUi(playerPage, playerEmail, claimUrl.slice(claimUrl.indexOf("/claim/")));
     await playerPage.goto(claimUrl);
     await playerPage.getByRole("button", { name: /This is me/ }).click();
+    // Ada's record has no date of birth, so the claim (already made) asks for it once. She gives it, and goes on.
+    await playerPage.getByLabel("Date of birth").fill("1994-03-08");
+    await playerPage.getByRole("button", { name: "Save", exact: true }).click();
     await playerPage.waitForURL(/\/me\?claimed=1/);
+    expect(
+      await withDb((sql) => sql<{ dob: string }[]>`select dob::text as dob from persons where id = ${ada.id}`),
+      "the date she gave is on her record",
+    ).toEqual([{ dob: "1994-03-08" }]);
     await expect(playerPage.getByText("Profile claimed")).toBeVisible();
     // The claimed fixture list shows the league match against Ben.
     await expect(playerPage.getByText(ben.full_name).first()).toBeVisible();
@@ -395,6 +402,9 @@ test.describe("player accounts (PROMPT-53)", () => {
       expect((await ctx.request.get("/api/v1/me/fixtures")).status()).toBe(401);
 
       await cta.click();
+      // Cleo's record has no date of birth: the claim asks for it once, and skipping it goes straight on.
+      await expect(p.getByLabel("Date of birth")).toBeVisible({ timeout: 20_000 });
+      await p.getByRole("button", { name: "Not now", exact: true }).click();
       await p.waitForURL(/\/me\?claimed=1/, { timeout: 20_000 });
       await expect(p.getByText("Profile claimed")).toBeVisible();
 

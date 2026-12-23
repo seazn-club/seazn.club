@@ -102,7 +102,7 @@ export async function poolSummarySuite(): Promise<void> {
           division_id: div.id,
           entrant_kind: "team",
           free_agent: true,
-          players: [{ full_name: soloName }],
+          players: [{ full_name: soloName, dob: "1990-01-01" }],
           answers: {},
         },
       ],

@@ -1173,7 +1173,7 @@ describe.skipIf(!HAS_DB)("listRegistrations cross-division filters", () => {
     await seedSettings(division.id, { entrant_kind: "team", fee_cents: 0, allow_free_agents: true });
     const freeAgent = await submitRegistrationGroup(
       { orgSlug, compSlug: competition.slug },
-      { contact: baseContact(), privacy_consent: true, entries: [{ division_id: division.id, entrant_kind: "team", free_agent: true, players: [], answers: {} }] },
+      { contact: { ...baseContact(), dob: "1993-02-11" }, privacy_consent: true, entries: [{ division_id: division.id, entrant_kind: "team", free_agent: true, players: [], answers: {} }] },
     );
     const normalTeam = await submitRegistrationGroup(
       { orgSlug, compSlug: competition.slug },

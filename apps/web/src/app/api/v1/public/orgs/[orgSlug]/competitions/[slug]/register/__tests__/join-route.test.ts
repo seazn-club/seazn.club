@@ -80,7 +80,7 @@ const URL_ = (orgSlug: string, slug: string) => `/public/orgs/${orgSlug}/competi
 function joinBody(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     join_code: "SZ-JOIN-0001",
-    player: { full_name: "New Joiner" },
+    player: { full_name: "New Joiner", dob: "1990-01-01" },
     // Required (consent-asymmetry follow-up, 2026-08-28) — every case below
     // that isn't specifically exercising the gate needs a schema-valid body
     // to ever reach joinTeamEntry at all.

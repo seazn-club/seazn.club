@@ -70,7 +70,7 @@ The sign-up page tells players the event has started before they pay. Until you 
 
 ## Allow solo sign-ups
 
-On a team division, tick **Allow solo sign-ups** under **Eligibility**. Players with no team can then choose **Sign up solo**, and you place them on a team later. Two more settings appear:
+On a team division, tick **Allow solo sign-ups** under **Eligibility**. Players with no team can then choose **Sign up solo**, and you place them on a team later. A player who signs themselves up solo gives their date of birth, in every division. Two more settings appear:
 
 - **Solo sign-up fee** under **Money**. Leave it empty to charge the team fee, or set 0 to let solo players in free. On a card division the fee must be 0 or at least 1.00.
 - **Place-by date** under **Eligibility**. A solo sign-up still without a team after this date is withdrawn. A fee paid by card is refunded automatically. If the player paid you directly, you give the money back yourself. Leave the date empty and the division's **Closes** time is used.
@@ -87,7 +87,24 @@ Every registrant ticks a required box agreeing that your organisation and Seazn 
 
 Registration never needs an account. On the first step every player sees a tick box, **I'm one of the players**, signed in or not. Ticking it asks for their date of birth and puts them in as player 1 on the entry. With several entries in the cart, they choose which entries are theirs. On a team entry they are asked **Which player are you?**
 
-If they are also signed in and an adult, the entry is linked to their account's player record. A player under 18 is never linked this way. A parent entering two children should leave the box unticked, so each child keeps a separate record.
+If they are also signed in and an adult, the entry is linked to their account's player record. The one exception is a parent whose account holds their child's record: the parent's own entry gets a separate record. In a division played online the entry stays on the account's record, because the board finds a player by their account. A player under 18 is never linked this way. A parent entering two children should leave the box unticked, so each child keeps a separate record.
+
+## How a player keeps one record
+
+Players who speak for themselves always give their date of birth: a player who ticks **I'm one of the players**, signs up solo or opens a join link. The form says why: to check age rules, and to keep all their matches on one profile. A teammate that a captain types in needs one only when the division has an age limit. A date that gives an age under 4 or over 110 is refused, so a slip in the year is caught on the form.
+
+When an entry is not linked to an account, the player's email address finds the record you already have:
+
+- **The same date of birth.** The entry goes on that record, even under a shorter or different name. When twins share an address and a date, the name decides between their two records.
+- **Two different dates.** They are two people who share an address, such as a parent and a child, and the entry gets a record of its own.
+- **No date on the record.** The entry goes on it, and the record takes the date the entry gives. A record that somebody has claimed takes a date only from its own player, and a child's entry never goes on it.
+- **No date on the entry.** The entry goes on the record when only one record has that address. When several have it, the entry gets a new one.
+
+Two players on one entry are two people, even with one email address and one date of birth, such as twins. Only the same name with the same date counts as one player typed twice.
+
+When a player joins a team and corrects the date their captain typed, the player record that entry made is corrected too. A record you already had keeps its date, and the player gets a record of their own.
+
+If you still end up with two records for one person, [merge them](/help/players/merge-players).
 
 ## Under-18 divisions
 

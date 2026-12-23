@@ -231,7 +231,6 @@ export default async function RegisterJoinPage({ params, searchParams }: Props) 
               orgName={preview.org_name}
               unclaimedSlots={preview.unclaimed_slots}
               allowNewPlayer={preview.allow_new_player}
-              requiresDob={preview.requires_dob}
               requiresGender={preview.requires_gender}
               totalPlayers={preview.total_players}
               initialPlayerId={player_id ?? null}

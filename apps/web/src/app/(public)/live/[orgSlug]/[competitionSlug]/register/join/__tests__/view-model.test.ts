@@ -93,10 +93,9 @@ describe("joinerCart — the adapter that lets StepConsent's REAL guardian/roste
 });
 
 describe("joinWhoRequirements", () => {
-  it("is a straight pass-through of the division's own requirement — never gated behind an imPlaying toggle", () => {
-    expect(joinWhoRequirements(true, false)).toEqual({ dobRequired: true, genderRequired: false });
-    expect(joinWhoRequirements(false, true)).toEqual({ dobRequired: false, genderRequired: true });
-    expect(joinWhoRequirements(false, false)).toEqual({ dobRequired: false, genderRequired: false });
+  it("the date of birth is asked in every division; gender only where the division has a rule on it", () => {
+    expect(joinWhoRequirements(false)).toEqual({ dobRequired: true, genderRequired: false });
+    expect(joinWhoRequirements(true)).toEqual({ dobRequired: true, genderRequired: true });
   });
 });
 

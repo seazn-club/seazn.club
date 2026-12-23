@@ -303,6 +303,7 @@ test("configure, register, join, waitlist, approve, opt-out — every screen agr
     await matePage.getByRole("radio", { name: mateName }).check();
     await matePage.locator("#reg-who-name").fill(mateName);
     await matePage.locator("#reg-who-email").fill(mateEmail);
+    await matePage.locator("#reg-who-dob").fill("1991-09-23");
     await matePage.locator("#reg-consent-privacy").check();
     await shot(matePage, "03-join-filled");
     await matePage.getByRole("button", { name: /confirm my spot/i }).click();

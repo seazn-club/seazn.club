@@ -42,6 +42,7 @@ import { onlineChessOffered } from "../external-play/online-chess-flag";
 import { openRegistrationSeatGate, type RegistrationSeatGate } from "../online-seat-gate";
 import { assertDivisionTakesKind, entrantShapeOf } from "../entrant-shape";
 import { duplicateNameError } from "../entrant-name";
+import { assertPlausibleDob } from "../player-dob";
 import { loadEntryDivisionCtx, loadSubmitSettings, eligibilityError, type SubmitSettingsRow } from "./helpers";
 import type { SubmitGroupEntryInput, SubmitGroupPlayerInput, SubmitGroupContact, SubmitGroupInput, SubmitGroupCtx, SubmitGroupResult, SubmitGroupEntryResult } from "./types";
 
@@ -357,6 +358,9 @@ export async function submitRegistrationGroup(
           : p,
       );
 
+      // Before the age rules, which would call a year typed as "15" too old: the date itself is what is wrong. The contact's own counts
+      // when they said they play (a contact who did not may carry one from a box the form no longer shows).
+      for (const dob of [...players.map((p) => p.dob), entry.registering_self ? input.contact.dob : null]) assertPlausibleDob(dob, now);
       const issues = rosterIssues(
         {
           category: divCtx.category,
@@ -370,6 +374,12 @@ export async function submitRegistrationGroup(
         // H-1: a solo sign-up is ONE person - their own eligibility applies; a roster's composition (a mixed team) is the team's.
       ).filter((issue) => !entry.free_agent || issue.playerIndex != null);
       if (issues.length > 0) throw eligibilityError(issues);
+      // A solo sign-up for oneself needs a date of birth, like a ticked "I'm one of the players" (which PublicRegisterGroupRequest
+      // refuses without one): the guardian gate below and the person record both rest on it. Asked here because WHOSE row it is is
+      // decided here. A solo entered for somebody else, and a captain's teammates, stay optional unless the division has an age rule.
+      if (entry.free_agent && ownRowIndex !== null && !players[ownRowIndex]?.dob) {
+        throw new HttpError(422, "A date of birth is required when you're registering yourself");
+      }
 
       // T20: the Lichess link is demanded only while the club is offered online chess (the PostHog flag
       // `online-chess`): with it off, nobody is asked to link an account for a feature they cannot see.

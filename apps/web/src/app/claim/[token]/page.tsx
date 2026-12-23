@@ -55,9 +55,9 @@ export default async function ClaimPage({
     deadEnd = DEAD_ENDS[code ?? "CLAIM_INVALID"] ?? DEAD_ENDS.CLAIM_INVALID;
   }
 
-  // Only the emailed-link card below is localised (the rest of this page is the
-  // long-standing English copy); its provider is scoped to that card alone, so
-  // the console-link path renders exactly as it did.
+  // Only the two claim cards below carry a provider (the rest of this page is
+  // the long-standing English copy): the emailed-link card is localised, and
+  // both can ask for the date of birth after the claim (ClaimDobStep), which is.
   const locale = await resolveLocale();
   const ui = await getDictionary(locale, "ui");
 
@@ -99,7 +99,9 @@ export default async function ClaimPage({
                   Signed in as <span className="font-medium text-purple-700">{user.display_name}</span>{" "}
                   <span className="text-slate-400">({user.email})</span>
                 </p>
-                <ClaimAccept token={token} personName={claim.person_name} />
+                <DictProvider dict={ui} locale={locale}>
+                  <ClaimAccept token={token} personName={claim.person_name} />
+                </DictProvider>
               </div>
             ) : (
               // Strict match (owner decision 2026-07-13): the invited address

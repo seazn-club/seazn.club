@@ -31,7 +31,7 @@ Only players aged 16 or over can have a public profile, so the window asks for y
 
 - **Organisers of your clubs can see it.** It is saved on your player record at each club that had no date for you. It never changes a date a club entered.
 - It never shows on your profile.
-- If the date makes you under 16, the window asks **Is that right?** first. Once you save it, only an organiser can correct it.
+- If the date makes you under 16, the window asks **Is that right?** first. Once you save it, only an organiser can correct it, with **Edit details** on your player page in their **Directory**.
 
 If the window says that a club has a date of birth for you that cannot be right, ask that club to correct it.
 

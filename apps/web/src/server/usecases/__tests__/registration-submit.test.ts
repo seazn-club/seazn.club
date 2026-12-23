@@ -721,7 +721,7 @@ describe.skipIf(!HAS_DB)("submitRegistrationGroup", () => {
     const forcedCode = "SZ-FORCED-" + randomUUID().slice(0, 8); // unique per run — join_code is globally unique
     await sql`update registrations set join_code = ${forcedCode} where id = ${res.entries[0]!.registration_id}`;
     await expect(
-      joinTeamEntry({}, { join_code: forcedCode, player: { full_name: "Trying To Join" } }),
+      joinTeamEntry({}, { join_code: forcedCode, player: { full_name: "Trying To Join", dob: "1990-01-01" } }),
     ).rejects.toMatchObject({ status: 422 });
   });
 
@@ -1692,7 +1692,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
 
     const res = await joinTeamEntry(
       {},
-      { join_code: entry.join_code!, player: { full_name: "Late Joiner" }, privacy_consent: true },
+      { join_code: entry.join_code!, player: { full_name: "Late Joiner", dob: "1990-01-01" }, privacy_consent: true },
     );
 
     const [row] = await sql<{ person_id: string | null }[]>`
@@ -1724,7 +1724,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
 
       await joinTeamEntry(
         {},
-        { join_code: entry.join_code!, player: { full_name: "Sweep Joiner" }, privacy_consent: true },
+        { join_code: entry.join_code!, player: { full_name: "Sweep Joiner", dob: "1990-01-01" }, privacy_consent: true },
       );
 
       expect(inviteSweepMock.fn).toHaveBeenCalledTimes(1);
@@ -1745,7 +1745,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
         {
           join_code: entry.join_code!,
           player_id: players[0]!.id,
-          player: { full_name: players[0]!.full_name },
+          player: { full_name: players[0]!.full_name, dob: "1990-01-01" },
           privacy_consent: true,
         },
       );
@@ -1784,7 +1784,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
 
       await joinTeamEntry(
         {},
-        { join_code: entry.join_code!, player: { full_name: "Early Joiner" }, privacy_consent: true },
+        { join_code: entry.join_code!, player: { full_name: "Early Joiner", dob: "1990-01-01" }, privacy_consent: true },
       );
 
       expect(inviteSweepMock.fn).not.toHaveBeenCalled();
@@ -1821,16 +1821,16 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
     // Fills the cap (1) — must succeed before the cap can be proven.
     await joinTeamEntry(
       {},
-      { join_code: entry.join_code!, player: { full_name: "First In" }, privacy_consent: true },
+      { join_code: entry.join_code!, player: { full_name: "First In", dob: "1990-01-01" }, privacy_consent: true },
     );
     await expect(
-      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "One Too Many" } }),
+      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "One Too Many", dob: "1990-01-01" } }),
     ).rejects.toMatchObject({ status: 422 });
   });
 
   it("dead/unknown code rejection", async () => {
     await expect(
-      joinTeamEntry({}, { join_code: "SZ-0000-0000", player: { full_name: "Nobody" } }),
+      joinTeamEntry({}, { join_code: "SZ-0000-0000", player: { full_name: "Nobody", dob: "1990-01-01" } }),
     ).rejects.toMatchObject({ status: 404 });
   });
 
@@ -1838,7 +1838,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
     const { entry } = await teamRig();
     await sql`update registrations set status = 'withdrawn' where id = ${entry.registration_id}`;
     await expect(
-      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "Too Late" } }),
+      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "Too Late", dob: "1990-01-01" } }),
     ).rejects.toMatchObject({ status: 422 });
   });
 
@@ -1846,7 +1846,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
     const { entry } = await teamRig();
     await sql`update registrations set status = 'rejected' where id = ${entry.registration_id}`;
     await expect(
-      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "Too Late" } }),
+      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "Too Late", dob: "1990-01-01" } }),
     ).rejects.toMatchObject({ status: 422 });
   });
 
@@ -1854,7 +1854,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
     const { entry } = await teamRig();
     await sql`update registrations set status = 'expired' where id = ${entry.registration_id}`;
     await expect(
-      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "Too Late" } }),
+      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "Too Late", dob: "1990-01-01" } }),
     ).rejects.toMatchObject({ status: 422 });
   });
 
@@ -1875,7 +1875,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
     await expect(
       joinTeamEntry(
         {},
-        { join_code: entry.join_code!, player: { full_name: "No Consent" }, privacy_consent: false },
+        { join_code: entry.join_code!, player: { full_name: "No Consent", dob: "1990-01-01" }, privacy_consent: false },
       ),
     ).rejects.toMatchObject({ status: 422 });
     expect(await countPlayers(entry.registration_id)).toBe(0);
@@ -1889,7 +1889,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
         {
           join_code: entry.join_code!,
           player_id: players[0]!.id,
-          player: { full_name: "Kid One" },
+          player: { full_name: "Kid One", dob: "1990-01-01" },
           privacy_consent: false,
         },
       ),
@@ -1933,17 +1933,15 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
 
   // ---------------------------------------------------------------------------
   // RS007 review fix L2 — a claim may fill a blank or correct a value, NEVER
-  // erase one. The join form renders dob/gender inputs only when
-  // requires_dob/requires_gender (JoinForm's own props) — if an organiser
-  // removes the division's age band or gender rule between the captain's
-  // submit and the joiner's claim, `input.player.dob`/`.gender` arrive
-  // undefined/null even though the captain already typed a real value in.
-  // The CAS used to write `dob = ${input.player.dob ?? null}` unconditionally
-  // — an absent input ERASED a stored value that findOrCreatePlayerPerson's
-  // own dob rule (and any later youth handling) depends on.
+  // erase one. The join form renders the gender input only when
+  // requires_gender (JoinForm's own prop) — if an organiser removes the
+  // division's gender rule between the captain's submit and the joiner's
+  // claim, `input.player.gender` arrives undefined/null even though the
+  // captain already typed a real value in. A joiner's own dob is always
+  // asked for: a claim without one is refused, and the captain's stays.
   // ---------------------------------------------------------------------------
 
-  it("a claim that omits dob/gender does NOT erase a value the captain already typed in (RS007 review fix L2)", async () => {
+  it("a claim that omits gender, or is refused for having no dob, does NOT erase a value the captain already typed in (RS007 review fix L2)", async () => {
     const { entry, players } = await rosterRig("team", ["Kid One"]);
     // Simulate a captain-typed dob/gender already sitting on the row before
     // this claim — same end state whether it came from the original submit
@@ -1951,23 +1949,31 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
     await sql`
       update registration_players set dob = '2010-06-15', gender = 'm' where id = ${players[0]!.id}`;
 
+    const stored = async () =>
+      (await sql<{ dob: string | null; gender: string | null; consent_status: string }[]>`
+        select dob, gender, consent_status from registration_players where id = ${players[0]!.id}`)[0]!;
+
+    await expect(
+      joinTeamEntry(
+        {},
+        { join_code: entry.join_code!, player_id: players[0]!.id, player: { full_name: "Kid One" }, privacy_consent: true },
+      ),
+    ).rejects.toMatchObject({ status: 422, message: expect.stringMatching(/date of birth/i) });
+    expect(await stored()).toEqual({ dob: "2010-06-15", gender: "m", consent_status: "pending" }); // NOT erased, not claimed
+
     const res = await joinTeamEntry(
       {},
       {
         join_code: entry.join_code!,
         player_id: players[0]!.id,
-        // Deliberately NO dob/gender — the requires_dob/requires_gender-gated
-        // inputs a joiner's browser never rendered.
-        player: { full_name: "Kid One" },
+        // Deliberately NO gender — the requires_gender-gated input a
+        // joiner's browser never rendered.
+        player: { full_name: "Kid One", dob: "1990-01-01" },
         privacy_consent: true,
       },
     );
     expect(res.consent_status).toBe("granted"); // the claim itself still succeeds
-
-    const [row] = await sql<{ dob: string | null; gender: string | null }[]>`
-      select dob, gender from registration_players where id = ${players[0]!.id}`;
-    expect(row!.dob).toBe("2010-06-15"); // NOT erased
-    expect(row!.gender).toBe("m"); // NOT erased
+    expect((await stored()).gender).toBe("m"); // NOT erased
   });
 
   it("a claim CAN still fill a blank dob/gender (RS007 review fix L2) — coalesce must not turn into 'never overwrite'", async () => {
@@ -2057,7 +2063,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
       {
         join_code: entry.join_code!,
         player_id: partner.id,
-        player: { full_name: "Pair Partner", email: "partner@example.com" },
+        player: { full_name: "Pair Partner", dob: "1990-01-01", email: "partner@example.com" },
         privacy_consent: true,
       },
     );
@@ -2094,7 +2100,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
       {
         join_code: entry.join_code!,
         player_id: partner.id,
-        player: { full_name: "Pair Partner", email: "brand-new@example.com" },
+        player: { full_name: "Pair Partner", dob: "1990-01-01", email: "brand-new@example.com" },
         privacy_consent: true,
       },
     );
@@ -2131,7 +2137,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
       {
         join_code: entry.join_code!,
         player_id: captain.id,
-        player: { full_name: "Pair Captain", email: sharedEmail },
+        player: { full_name: "Pair Captain", dob: "1990-01-01", email: sharedEmail },
         privacy_consent: true,
       },
     );
@@ -2153,7 +2159,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
       {
         join_code: entry.join_code!,
         player_id: partner.id,
-        player: { full_name: "Pair Partner", email: sharedEmail },
+        player: { full_name: "Pair Partner", dob: "1990-01-01", email: sharedEmail },
         privacy_consent: true,
       },
     );
@@ -2290,7 +2296,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
       {
         join_code: entry.join_code!,
         player_id: partnerRow[0]!.id,
-        player: { full_name: "Pending Partner", email: "pending-partner@example.com" },
+        player: { full_name: "Pending Partner", dob: "1990-01-01", email: "pending-partner@example.com" },
         privacy_consent: true,
       },
     );
@@ -2325,7 +2331,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
       {
         join_code: entry.join_code!,
         player_id: players[0]!.id,
-        player: { full_name: "Kid One" },
+        player: { full_name: "Kid One", dob: "1990-01-01" },
         privacy_consent: true,
       },
     );
@@ -2335,7 +2341,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
         {
           join_code: entry.join_code!,
           player_id: players[0]!.id,
-          player: { full_name: "Kid One" },
+          player: { full_name: "Kid One", dob: "1990-01-01" },
           privacy_consent: true,
         },
       ),
@@ -2352,7 +2358,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
         {
           join_code: b.entry.join_code!,
           player_id: a.players[0]!.id,
-          player: { full_name: "A Kid" },
+          player: { full_name: "A Kid", dob: "1990-01-01" },
           privacy_consent: true,
         },
       ),
@@ -2426,7 +2432,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
   it("a pair refuses the add-a-new-person path — roster is fixed at two, claim only", async () => {
     const { entry } = await rosterRig("pair", ["Captain P", "Partner P"]);
     await expect(
-      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "Third Wheel" } }),
+      joinTeamEntry({}, { join_code: entry.join_code!, player: { full_name: "Third Wheel", dob: "1990-01-01" } }),
     ).rejects.toMatchObject({ status: 422 });
     expect(await countPlayers(entry.registration_id)).toBe(2);
   });
@@ -2440,7 +2446,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
         {
           join_code: entry.join_code!,
           player_id: first.id,
-          player: { full_name: first.full_name },
+          player: { full_name: first.full_name, dob: "1990-01-01" },
           privacy_consent: true,
         },
       );
@@ -2542,7 +2548,7 @@ describe.skipIf(!HAS_DB)("joinTeamEntry", () => {
         {
           join_code: entry.join_code!,
           player_id: players[0]!.id,
-          player: { full_name: players[0]!.full_name },
+          player: { full_name: players[0]!.full_name, dob: "1990-01-01" },
           privacy_consent: true,
         },
       );

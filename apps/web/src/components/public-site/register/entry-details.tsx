@@ -11,7 +11,7 @@ import type { EligibilityIssue } from "@/lib/registration-rules";
 import type { CartAction } from "./cart";
 import { rosterEligibilityForDivision, rosterIssueMessageKey } from "./eligibility-presentation";
 import { FormFields } from "./form-fields";
-import { contactRowIndex, effectiveSelfPlayers } from "./roster";
+import { contactRowIndex, effectiveSelfPlayers, soloOwnDob } from "./roster";
 import { RosterTable } from "./roster-table";
 import { FIELD, FIELD_LABEL as LABEL } from "./styles";
 import type { CartEntry, ContactState, DivisionLike } from "./types";
@@ -81,6 +81,7 @@ export function EntryDetails({
             entry={entry}
             requiresDob={division.requires_dob}
             requiresGender={division.requires_gender}
+            ownDob={soloOwnDob(entry, contact)}
             issuesByRow={issuesByPlayerIndex(soloVerdict.issues)}
             importText={importText}
             onImportTextChange={onImportTextChange}
