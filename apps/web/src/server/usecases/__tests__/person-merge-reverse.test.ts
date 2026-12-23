@@ -292,6 +292,26 @@ describe.skipIf(!HAS_DB)("#404 reverseMerge", () => {
     expect(await dated(survivor)).toBe("2013-05-04");
   });
 
+  it("a date that cannot be right counts as none: the absorbed record's real one is kept, unasked, and each has its own again after", async () => {
+    const { auth } = await seedOrg("pro");
+    const dated = (id: string) => sql<{ dob: string | null }[]>`select dob::text as dob from persons where id = ${id}`.then(([p]) => p!.dob);
+    const merge = (keep: string, duplicate: string) => mergePersons(auth, keep, duplicate, { confirmedBy: auth.userId! });
+    // "15" typed for the year, on the record that is kept and then on the one that goes.
+    const mistyped = await person(auth.orgId, { dob: "0015-05-04" });
+    const real = await person(auth.orgId, { dob: "2013-05-04" });
+    const before = await capture([mistyped, real]);
+
+    const first = await merge(mistyped, real);
+    expect(await dated(mistyped)).toBe("2013-05-04");
+    await reverseMerge(auth, first.merge_id, { confirmedBy: auth.userId! });
+    expect(await capture([mistyped, real])).toEqual(before);
+
+    const second = await merge(real, mistyped);
+    expect(await dated(real)).toBe("2013-05-04");
+    await reverseMerge(auth, second.merge_id, { confirmedBy: auth.userId! });
+    expect(await capture([mistyped, real])).toEqual(before);
+  });
+
   it("refuses to reverse an already-reversed merge", async () => {
     const { auth } = await seedOrg("pro");
     const survivor = await person(auth.orgId);

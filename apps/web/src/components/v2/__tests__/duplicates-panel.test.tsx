@@ -144,6 +144,17 @@ describe("DuplicatesPanel — the merge confirmation", () => {
     expect(dropped).toContain("line-through");
   });
 
+  it("a date of birth that cannot be right is no date: the other is shown as kept, whichever record goes, and nothing is asked about it", () => {
+    const mistyped = person({ ...SURVIVOR, dob: "0015-01-02" });
+    const kept = renderToStaticMarkup(<MergeConfirmDialog {...dialogProps(mistyped, ABSORBED)} />);
+    expect(kept.match(/2 Jan 1990/g) ?? []).toHaveLength(2);
+    expect(kept).not.toContain("line-through");
+    expect(kept).not.toContain("data-dob-differ");
+    const goes = renderToStaticMarkup(<MergeConfirmDialog {...dialogProps(ABSORBED, mistyped)} />);
+    expect(goes).toMatch(/line-through[^>]*>[^<]*(<[^>]*>)*2 Jan 15</);
+    expect(goes).not.toContain("data-dob-differ");
+  });
+
   it("sends the explicit confirmation, and the dob override only when the dates differ", async () => {
     posted.calls.length = 0;
     const same = renderIsland(MergeConfirmDialog, dialogProps(SURVIVOR, ABSORBED));

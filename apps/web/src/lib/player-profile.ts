@@ -47,6 +47,13 @@ export function isPlausibleDob(dob: string, now: Date = new Date()): boolean {
   return age >= PLAUSIBLE_AGE.from && age <= PLAUSIBLE_AGE.to;
 }
 
+/** Which date of birth is left when a duplicate record goes into the one that is kept: the kept record's own, unless it cannot be right
+ *  and the duplicate has one that can, or it has none at all. `differ`: both could be right, and they are not the same. */
+export function mergedDob(own: string | null, duplicates: string | null): { kept: string | null; differ: boolean } {
+  const canBe = (dob: string | null) => dob !== null && isPlausibleDob(dob);
+  return { kept: canBe(own) || (own !== null && !canBe(duplicates)) ? own : duplicates, differ: canBe(own) && canBe(duplicates) && own !== duplicates };
+}
+
 /** Whether a word from an address bar can be a profile's address: what the column accepts (V597). */
 export function isProfileAddress(slug: string): boolean {
   return slug.length <= 80 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug);

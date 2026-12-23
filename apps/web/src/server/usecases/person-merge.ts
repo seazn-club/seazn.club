@@ -15,6 +15,7 @@ import { withLegacyDetail } from "@/server/api-v1/conflict-detail-legacy";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { mergePresenceFields, type PresenceField } from "@/lib/americano-presence-rules";
+import { mergedDob } from "@/lib/player-profile";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { retireOrgPlayerMatches } from "@/server/public-site/player-matches-cache-keys";
@@ -291,12 +292,8 @@ export async function mergePersons(
     }
     // A typo must stay fixable, but the tool must never nudge toward merging
     // two minors: a differing dob is merge-able only by hand-picked action.
-    if (
-      survivor.dob !== null &&
-      absorbed.dob !== null &&
-      String(survivor.dob) !== String(absorbed.dob) &&
-      opts.allowDobMismatch !== true
-    ) {
+    const dob = mergedDob(survivor.dob, absorbed.dob);
+    if (dob.differ && opts.allowDobMismatch !== true) {
       throw new HttpError(422, "these two records carry different dates of birth", "MERGE_DOB_MISMATCH", {
         dob: [survivor.dob, absorbed.dob],
       });
@@ -358,9 +355,9 @@ export async function mergePersons(
     const tombstoneUserId = survivor.user_id === null ? null : absorbed.user_id;
 
     // So is a date of birth only the absorbed record had: the under-16 lock reads it, and a child must not lose the lock with the
-    // duplicate that held it. It goes into the snapshot, so an undo takes back this one and no date entered later.
-    const carriedDob = survivor.dob === null ? absorbed.dob : null;
-    snapshot.carried_dob = carriedDob === null ? [] : [{ id: survivorId, dob: carriedDob }];
+    // duplicate that held it. It goes into the snapshot with the one it takes the place of (a year mistyped as "0015"), so an undo
+    // takes back this one, and no date entered later.
+    snapshot.carried_dob = dob.kept === survivor.dob ? [] : [{ id: survivorId, dob: dob.kept, was: survivor.dob }];
 
     // 3. Repoint, per §4.3. The ad-hoc entrants the absorbed record is on are
     //    read first, while the names their rosters derive still hold. After the
@@ -408,7 +405,7 @@ export async function mergePersons(
     for (const division_id of divisions) await recomputePlayerStats(tx, division_id);
 
     const [updated] = await tx<PersonRow[]>`
-      update persons set consent = ${tx.json(consent as never)}, user_id = ${carriedUserId}, dob = coalesce(dob, ${carriedDob})
+      update persons set consent = ${tx.json(consent as never)}, user_id = ${carriedUserId}, dob = ${dob.kept}
       where id = ${survivorId} returning ${tx(RESULT_COLS)}`;
 
     // 7. The ledger row — audit trail and undo record in one.
@@ -694,9 +691,10 @@ export async function reverseMerge(
          where id = ${row.id as string}`;
     }
 
-    // The date of birth the merge gave the survivor, where it is still that one. A merge recorded before this key existed gave none.
+    // The date of birth the merge gave the survivor, where it is still that one. A merge recorded before this key existed gave none,
+    // and one recorded before `was` took the place of none.
     for (const carried of rowsOf("carried_dob")) {
-      await tx`update persons set dob = null where id = ${carried.id as string} and dob = ${carried.dob as string}`;
+      await tx`update persons set dob = ${(carried.was as string | undefined) ?? null} where id = ${carried.id as string} and dob = ${carried.dob as string}`;
     }
 
     // 2. The dependent rows. For each table the snapshot's rows are deleted from
