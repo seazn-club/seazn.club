@@ -1,0 +1,93 @@
+/* The "alternative to <tool>" pages (/<lang>/alternative/<tool>). Prefixed alt-, used inside the product pages' .mkp main (product.css) and
+   the pilot pages' hero and bands (pilot.css), on the shared --mk-* palette. Mobile first: the comparison is a card per point on a phone and
+   a table from md (768px). */
+
+/* Who a line belongs to: lime is us, violet grey is the other product, everywhere on the page. */
+.alt-who { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.alt-who::before { content: ""; flex: none; width: 11px; height: 11px; border-radius: 3px; }
+.alt-us::before { background: var(--mk-lime); box-shadow: 0 0 0 1.5px var(--mk-night); }
+.alt-them::before { background: #b9b0d8; box-shadow: 0 0 0 1.5px var(--mk-night); }
+
+/* Who each tool fits */
+.alt-fits { display: grid; gap: 14px; margin-top: 24px; }
+.alt-fit { min-width: 0; padding: 20px 18px; border: 1px solid #e6dff3; border-radius: 16px; background: #fff; }
+.alt-fit h3 { font-size: 27px; line-height: 1.05; }
+.alt-fit ul { margin-top: 12px; }
+.alt-fit li { padding: 11px 0; border-top: 1px solid #e6dff3; }
+.alt-fit li:last-child { padding-bottom: 0; }
+
+/* The comparison, as cards */
+.alt-table, .alt-table tbody, .alt-table tr, .alt-table th, .alt-table td { display: block; min-width: 0; text-align: left; }
+.alt-table { width: 100%; margin-top: 24px; }
+.alt-table thead { display: none; }
+.alt-table tbody tr { padding: 16px 18px 18px; border: 1px solid #e6dff3; border-radius: 14px; background: #fff; overflow-wrap: break-word; }
+.alt-table tbody tr + tr { margin-top: 12px; }
+.alt-table tbody th { font-family: var(--mk-font-display, var(--font-geist-sans)); font-weight: 600; font-size: 25px; line-height: 1.05; }
+.alt-table td { margin-top: 12px; font-size: 15.5px; line-height: 1.5; }
+.alt-cell-who { margin-bottom: 3px; font-size: 14px; font-weight: 600; }
+
+/* Our screens */
+.alt-screen { display: grid; gap: 22px; margin-top: 32px; }
+.alt-screen + .alt-screen { padding-top: 32px; border-top: 1px solid #2c1f66; }
+.alt-screen > div { min-width: 0; }
+.alt-shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.alt-shots figure { min-width: 0; }
+.alt-shots img { display: block; width: 100%; height: auto; border: 4px solid #2c1f66; border-radius: 20px; }
+.alt-shots figcaption { margin-top: 9px; font-size: 14px; line-height: 1.4; color: #d9d2f3; }
+.alt-screen h3 { font-size: clamp(30px, 4vw, 44px); line-height: 1; }
+.alt-screen ul { margin-top: 14px; }
+.alt-screen li { padding: 12px 0; border-top: 1px solid #2c1f66; color: #d9d2f3; font-size: 16.5px; }
+
+/* Titled notes: a scoreboard panel under the screens, a plain list on a light band */
+.alt-hard-title { margin-top: 44px; font-size: clamp(30px, 4vw, 44px); line-height: 1; }
+.alt-notes { display: grid; gap: 22px; margin-top: 22px; }
+.alt-notes > div { min-width: 0; }
+.alt-notes dt { font-size: 25px; line-height: 1.05; }
+.alt-notes dd { margin-top: 6px; max-width: 46ch; }
+.alt-notes-plain dd { color: #5d5873; }
+.alt-notes-night { gap: 0; overflow: hidden; border-top: 2px solid var(--mk-lime); border-radius: 12px; background: var(--mk-night-2); }
+.alt-notes-night > div { padding: 16px; }
+.alt-notes-night > div + div { border-top: 1px solid #2c1f66; }
+.alt-notes-night dt { color: var(--mk-lime); }
+.alt-notes-night dd { font-size: 15.5px; color: #d9d2f3; }
+.alt-sports { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-top: 26px; color: #d9d2f3; }
+.alt-sports p { flex: 1 1 100%; }
+.alt-sports a { display: inline-flex; align-items: center; min-height: 44px; color: var(--mk-cream); text-decoration: underline; text-underline-offset: 4px; }
+.alt-sports a:hover { color: var(--mk-lime); }
+
+.alt-small { padding: 22px 0 26px; }
+.alt-small p { max-width: 90ch; font-size: 13.5px; color: #5d5873; }
+
+@media (min-width: 768px) {
+  .alt-fits { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 28px; }
+  .alt-fit { padding: 26px; }
+
+  .alt-table { display: table; table-layout: fixed; border-collapse: separate; border-spacing: 0; margin-top: 28px; }
+  .alt-table thead { display: table-header-group; }
+  .alt-table tbody { display: table-row-group; }
+  .alt-table tr { display: table-row; }
+  .alt-table th, .alt-table td { display: table-cell; vertical-align: top; }
+  .alt-table th:first-child { width: 24%; }
+  /* The header row stays under the site's own bar while the rows pass. */
+  .alt-table thead th { position: sticky; top: 64px; z-index: 1; padding: 13px 18px; background: var(--mk-night); color: var(--mk-cream); font-family: var(--mk-font-display, var(--font-geist-sans)); font-weight: 600; font-size: 22px; line-height: 1.1; }
+  .alt-table thead th:first-child { border-top-left-radius: 14px; }
+  .alt-table thead th:last-child { border-top-right-radius: 14px; }
+  .alt-table tbody tr + tr { margin-top: 0; }
+  .alt-table tbody th, .alt-table tbody td { margin-top: 0; padding: 17px 18px; border-bottom: 1px solid #e6dff3; background: #fff; }
+  .alt-table tbody th { font-size: 23px; }
+  .alt-table tbody th { border-left: 1px solid #e6dff3; }
+  .alt-table tbody td:last-child { border-right: 1px solid #e6dff3; }
+  .alt-table tbody tr:last-child th { border-bottom-left-radius: 14px; }
+  .alt-table tbody tr:last-child td:last-child { border-bottom-right-radius: 14px; }
+  .alt-cell-who { display: none; }
+
+  .alt-screen { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 44px; align-items: center; margin-top: 44px; }
+  .alt-screen + .alt-screen { padding-top: 44px; }
+  .alt-shots { gap: 18px; }
+  .alt-shots img { border-width: 6px; border-radius: 26px; }
+  .alt-notes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 44px; }
+  .alt-notes-night { gap: 0; }
+  .alt-notes-night > div { padding: 20px 22px; }
+  .alt-notes-night > div:nth-child(2) { border-top: 0; }
+  .alt-notes-night > div:nth-child(even) { border-left: 1px solid #2c1f66; }
+}

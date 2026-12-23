@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { BASE, check, renderedAttr } from "../harness.ts";
 import { CHASE } from "../../../apps/web/src/lib/marketing/cricket-chase.ts";
-import { COMPARE_SPREADSHEETS_PATH, FOR_INDEX_PATH, ROLE_PAGES } from "../../../apps/web/src/lib/marketing/part4-pages.ts";
+import { ALTERNATIVE_PATH, COMPARE_SPREADSHEETS_PATH, FOR_INDEX_PATH, ROLE_PAGES } from "../../../apps/web/src/lib/marketing/part4-pages.ts";
 import { SPORT_PAGES } from "../../../apps/web/src/lib/marketing/sport-pages.ts";
 import { TOOL_PAGES } from "../../../apps/web/src/lib/marketing/tool-pages.ts";
 
@@ -269,5 +269,8 @@ export async function marketingSuite(): Promise<void> {
     "marketing: /en/compare/spreadsheets renders CompareDemo",
     compareHtml.includes('data-testid="compare-demo"') && compareHtml.includes('data-testid="compare-tab-draw"'),
   );
+  const altRes = await fetch(`${BASE}/en${ALTERNATIVE_PATH}/challonge`);
+  const altHtml = await altRes.text();
+  check("marketing: /en/alternative/challonge 200 with the comparison table", altRes.status === 200 && altHtml.includes('data-testid="alternative-table"'));
   check("marketing: /en/for/bad-role 404", (await fetch(`${BASE}/en/for/bad-role`)).status === 404);
 }

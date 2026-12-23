@@ -24,6 +24,10 @@ export const EVENTS = {
   PILOT_SIGNUP_CLICKED: "pilot_signup_clicked",
   /** The same page: a visitor followed the affiliate kit link under the hero buttons. Carries { sport }. */
   PILOT_KIT_CLICKED: "pilot_kit_clicked",
+  /** "Alternative to" page (/<lang>/alternative/<tool>): the page was opened. Carries { tool }: the product it compares us with. */
+  ALTERNATIVE_VIEWED: "alternative_viewed",
+  /** The same page: a visitor pressed Sign up free. Carries { tool, placement: "hero" | "closing" }. */
+  ALTERNATIVE_SIGNUP_CLICKED: "alternative_signup_clicked",
   /** The home page: a visitor followed the promotion pill above the headline (staff write it on /admin/settings). Carries { link }: the
    *  address it led to, which tells one promotion from the next. */
   HOME_PROMO_CLICKED: "home_promo_clicked",

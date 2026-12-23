@@ -141,7 +141,7 @@ describe("the credential predicate covers every credential the app puts in a URL
       "[courtId]", "[dealId]", "[divSlug]", "[divisionSlug]", "[entrantId]", "[family]", "[fixtureId]",
       "[fixtureOfficialId]", "[id]", "[inputId]", "[key]", "[keyId]", "[kind]", "[lang]", "[linkId]", "[momentId]",
       "[no]", "[orgSlug]", "[packageId]", "[participantId]", "[pendingId]", "[personId]", "[postSlug]", "[promoId]",
-      "[replayId]", "[role]", "[seq]", "[sid]", "[slug]", "[sponsorId]", "[sport]", "[stageId]", "[tab]", "[targetId]",
+      "[replayId]", "[rival]", "[role]", "[seq]", "[sid]", "[slug]", "[sponsorId]", "[sport]", "[stageId]", "[tab]", "[targetId]",
       "[tool]", "[userId]", "[venueId]", "[widget]",
     ];
     const found = dynamicSegments();

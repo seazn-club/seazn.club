@@ -15,6 +15,7 @@ import { familyDescription, FORMAT_GALLERY_DESCRIPTION, FORMAT_GALLERY_TITLE, HE
 import { SPORT_PAGES, sportKeyOf } from "@/lib/marketing/sport-pages";
 import { COMPARE_SPREADSHEETS_PATH, FOR_INDEX_PATH, ROLE_PAGES, roleKeyOf } from "@/lib/marketing/part4-pages";
 import { TOOL_PAGES, toolKeyOf } from "@/lib/marketing/tool-pages";
+import { ALTERNATIVES, alternativePath } from "@/lib/alternatives";
 import { livePilotSlugs, pilotBySlug } from "@/lib/pilot";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import { allBlogPosts } from "@/server/blog-content";
@@ -112,6 +113,11 @@ function roleEntries(): Entry[] {
       title: mkt("compare.spreadsheets.meta.title"),
       description: mkt("compare.spreadsheets.meta.description"),
     },
+    ...Object.values(ALTERNATIVES).map(({ tool }) => ({
+      path: `/en${alternativePath(tool)}`,
+      title: mkt(`alternative.${tool}.meta.title`),
+      description: mkt(`alternative.${tool}.meta.description`),
+    })),
   ];
 }
 

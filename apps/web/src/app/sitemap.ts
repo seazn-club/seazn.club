@@ -14,6 +14,7 @@ import { blogUrl } from "@/lib/blog";
 import { allBlogPosts } from "@/server/blog-content";
 import { allHelpArticles } from "@/server/help-content";
 import { CONTACT_PATH } from "@/lib/contact";
+import { ALTERNATIVES, alternativePath } from "@/lib/alternatives";
 import { livePilotSlugs } from "@/lib/pilot";
 
 // Request-time, never prerendered. A sitemap.ts is "cached by default unless
@@ -85,6 +86,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     marketing("/tools", { changeFrequency: "monthly", priority: 0.8 }),
     marketing(FOR_INDEX_PATH, { changeFrequency: "monthly", priority: 0.8 }),
     marketing(COMPARE_SPREADSHEETS_PATH, { changeFrequency: "monthly", priority: 0.8 }),
+    ...Object.values(ALTERNATIVES).map((a) => marketing(alternativePath(a.tool), { changeFrequency: "monthly", priority: 0.8 })),
     marketing(CONTACT_PATH, { changeFrequency: "monthly", priority: 0.4 }),
     ...SPORT_PAGES.map((sport) => marketing(`/sports/${sport}`, { changeFrequency: "monthly", priority: 0.8 })),
     ...TOOL_PAGES.map((tool) => marketing(`/tools/${tool}`, { changeFrequency: "monthly", priority: 0.8 })),
