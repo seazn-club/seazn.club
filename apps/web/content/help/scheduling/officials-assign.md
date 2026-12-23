@@ -29,7 +29,7 @@ A decline is a flag for you. Nothing is reassigned for you. Pick someone else yo
 
 ## Warnings
 
-- **Blackout dates.** When an official has marked a date as one they can't make, the picker shows **— unavailable** after their name for matches on that day, and an assigned chip shows **⚠**. It is a warning only. You can still assign them.
+- **Blackout dates.** An official marks the dates they can't make on their own home page, and you can block a day for them on [their page in the Directory](/help/scheduling/officials#an-officials-own-page). For matches on such a day the picker shows **— unavailable** after their name, and an assigned chip shows **⚠**. It is a warning only. You can still assign them.
 - **Booked elsewhere.** When an official has claimed their profile and is also on a match in another organisation on the same day, the picker shows **booked elsewhere** and the time. Same day means the same calendar day in your organisation's time zone. An assignment the official declined does not count. Officials who have not claimed their profile never show it. Only the time is shown. It never says which organisation, competition or match.
 - **On the board.** On the [schedule board](/help/scheduling/board), a match on a court shows **umpire declined** when its official declined, and **umpire unavailable** when the official has a blackout on that day. A match that has no court yet shows neither.
 - **On the match page.** Open a match and its **OFFICIALS** strip shows each official with their role and reply, for example **Marta Quinn**, **Referee**, **Accepted**.
@@ -49,7 +49,7 @@ A decline is a flag for you. Nothing is reassigned for you. Pick someone else yo
 
 Apply replaces every assignment in the division, including the ones you picked by hand. An official keeps their reply only when the same official comes back to the same match in the same role. Everyone else starts at pending.
 
-Propose can place an official on a date they marked off. The **⚠** appears afterwards, so check the chips after you apply.
+Propose keeps to each official's **Daily limit** within the division. It can place an official on a date that is blocked. The **⚠** appears afterwards, so check the chips after you apply.
 
 > **Example**
 > Marta Quinn is on five matches: three with a kick-off time and two with no time yet. She has accepted four of them. The division has four matches with a kick-off time. You select **Propose**, and the button reads **Apply 4 assignments**. After you apply, Marta's two assignments on matches with no time are gone. On Cedar Hill v Amber Ward she comes back as referee, so she keeps her reply: still accepted. On the two matches where Ola Brandt is now the referee, and on the match Marta is new to, the reply is pending.

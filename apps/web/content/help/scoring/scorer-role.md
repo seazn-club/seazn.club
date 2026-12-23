@@ -9,8 +9,8 @@ An **official** is someone from your officials pool, such as a referee or umpire
 
 ## Set one up
 
-1. Open **Directory**, then **Officials**, and add the person to the pool.
-2. Press **Invite**, enter their email and press **Send invite**. If the email does not arrive, share the claim link shown below the form. It is shown once.
+1. Open **Directory**, then **Officials**, and press **Add official**. Type their name, pick their roles and press **Add official** again.
+2. Open the ⋯ menu on their row and press **Invite**. Enter their email and press **Send invite**. If the email does not go out, the window shows a claim link to share. It is shown once.
 3. They open the link and claim the profile. They now have an account.
 4. Assign them to a match on a division's schedule.
 5. They accept the assignment. Until they do, the match is not theirs and they cannot score it.
