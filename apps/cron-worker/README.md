@@ -10,7 +10,7 @@ stg's Fly machine runs with `min_machines_running = 0`, so every call to the app
 (`stream-tick`, `external-play-close`, `external-play`, `external-play-premint`, `email-outbox`) therefore carry a **gate**: before a scheduled
 firing calls the app for one of them, the Worker asks the database whether that job may have work. The question is ONE call,
 `POST {SUPABASE_URL}/rest/v1/rpc/cron_gate`, answered by one read-only function, `seazn_club.cron_gate()`
-(`db/migration/deltas/V570__stream_cron_gate.sql`, last redefined by V598), with one boolean per job:
+(`db/migration/deltas/V570__stream_cron_gate.sql`, last redefined by V601), with one boolean per job:
 
 ```json
 {"stream-tick": false, "external-play": false, "external-play-close": false, "external-play-premint": false, "email-outbox": false}
@@ -66,7 +66,7 @@ looser than the route, its comment in the migration says what it leaves out. It 
 | --- | --- |
 | `stream-tick` | a session is in an active state; a YouTube broadcast is open and not backed off; the output input of a Seazn session is not yet both locked and discovered; a replay row is due |
 | `external-play` | a bridge row is not finished (or a finished one still owes its strays); a room is open or its camera evidence unread; an arbiter watch is not removed; a parked room exists; a playable fixture of an online-play boardgame division **with both entrants set** (a real pairing), whatever the division's status, whether or not it has a start time, and whether its round is open or not yet opened (V571) |
-| `external-play-close` | a board of an opened round is past its OWN check-in (its batch of a staggered round and every extension counted) and not for longer than 30 minutes, and is still the no-show job's: a playable fixture with both entrants set, of a started online-play boardgame division, with no game on file, not on hold for the organiser, and without the no-show already in its ledger (V598); or a table still owed: a closed board of a league, group or Swiss stage whose no-show is not taken back, is not older than 30 minutes, and is not in the stored table yet (`fixture_external_play.table_settled_at` is null). The numbers are `window.ts`'s, copied into the SQL and held to it by the test above |
+| `external-play-close` | a board of an opened round is past its OWN check-in (its batch of a staggered round and every extension counted) and not for longer than 30 minutes, and is still the no-show job's: a playable fixture with both entrants set, of a started online-play boardgame division, with no game on file, not on hold for the organiser, and without the no-show already in its ledger (V601); or a table still owed: a closed board of a league, group or Swiss stage whose no-show is not taken back, is not older than 30 minutes, and is not in the stored table yet (`fixture_external_play.table_settled_at` is null). The numbers are `window.ts`'s, copied into the SQL and held to it by the test above |
 | `external-play-premint` | the pre-mint pass's own candidate rule (V571): a playable fixture of an online-play boardgame division that is not completed and has started (or the fixture is paired), whose camera policy is not `off` (stage, then division, then competition), that is not an unseated Swiss bye shell, whose round has never been opened, whose division has a live package that is paid or frozen, and at least one of whose two sides has no room yet |
 | `email-outbox` | a `queued` row is due or past its expiry; a `sending` row's lease lapsed |
 

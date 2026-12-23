@@ -1,4 +1,4 @@
-// What the app DECLARES, for cron-gate-migration.test.ts: the lists the SQL function `cron_gate()` (V570, tightened by V571, the close added by V598) copies. A test never types a
+// What the app DECLARES, for cron-gate-migration.test.ts: the lists the SQL function `cron_gate()` (V570, tightened by V571, the close added by V601) copies. A test never types a
 // state list of its own (docs/superpowers/TEST-STRATEGY.md: never derive an expected value from the code under test, or from a copy
 // of it), so each list is read where the app declares it.
 //

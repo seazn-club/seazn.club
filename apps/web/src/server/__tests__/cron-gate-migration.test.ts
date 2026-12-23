@@ -4,7 +4,7 @@
  * apps/cron-worker/test (they pin the keys, the shape of the SQL and the Worker's reading of the answer).
  *
  * The function was defined by V570 and tightened by V571 (a placeholder fixture, TBD vs TBD, no longer holds the external-play gate
- * open, and the pre-mint arm is the pre-mint pass's own candidate rule); V598 added the fifth key, the no-show close's. Every case judges the LATEST definition (`MIGRATION_FILE`, found
+ * open, and the pre-mint arm is the pre-mint pass's own candidate rule); V601 added the fifth key, the no-show close's. Every case judges the LATEST definition (`MIGRATION_FILE`, found
  * by name and ordered by version); V570's text is kept as a witness (`V570_FILE`) that the placeholder defect was real and is not live.
  *
  * Two layers, one file:
@@ -45,7 +45,7 @@ const SANDBOX = "cron_gate_sandbox";
  *  its own; this file pins the LIVE answer to the same five, so the two cannot drift apart without one of them failing. */
 const GATE_KEYS = ["stream-tick", "external-play", "external-play-close", "external-play-premint", "email-outbox"] as const;
 type GateKey = (typeof GATE_KEYS)[number];
-/** What V570's own text answers: the fifth key is V598's. */
+/** What V570's own text answers: the fifth key is V601's. */
 const V570_KEYS: readonly GateKey[] = GATE_KEYS.filter((k) => k !== "external-play-close");
 
 const MIGRATION = readFileSync(MIGRATION_FILE, "utf8");
@@ -90,7 +90,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     // started-or-paired, not completed, camera on, playable, not an unseated bye shell, round never opened, a live online package
     expect(PREMINT_BOARD_CONJUNCTS.length, "the pre-mint's own board rule, read out of premint.ts").toBe(7);
     // V570 asked 11 tables; V571's pre-mint arm is the pre-mint pass's own rule, which also reads the competition, its stages, the round
-    // opens and the online package. V598's close arm added score_events, for ONE row of it: the board's own no-show, already in the ledger. A
+    // opens and the online package. V601's close arm added score_events, for ONE row of it: the board's own no-show, already in the ledger. A
     // board's played moves are still not what the gate reads (in_play is).
     expect(TABLES).toEqual([
       "competitions", "division_online_packages", "divisions", "email_outbox", "fixture_external_play", "fixture_stream_inputs",
@@ -324,7 +324,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(b.middle.length, "...and it is there").toBeGreaterThan(200);
   });
 
-  // V598 (owner 2026-12-22: a board closes about 30 s after its check-in ends). The close arm copies window.ts in SQL, so its numbers are held
+  // V601 (owner 2026-12-22: a board closes about 30 s after its check-in ends). The close arm copies window.ts in SQL, so its numbers are held
   // to window.ts here and its arithmetic, over real boards, in the database half below.
   it("the close arm: the online-board rule of a STARTED division, a paired playable board with no game on file, and window.ts's own numbers", () => {
     const arm = armOf("close_boards");
@@ -355,7 +355,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(arm).toContain(`o.opened_at >= now() - interval '${ROUND_WINDOW_SCAN_LOOKBACK_MS + NO_SHOW_CLOSE_WITHIN_MS} milliseconds'`);
   });
 
-  it("V598 changes ONLY the close: without its column, its two variables, their statements and its key the function is V571's, byte for byte (comments aside)", () => {
+  it("V601 changes ONLY the close: without its column, its two variables, their statements and its key the function is V571's, byte for byte (comments aside)", () => {
     const code = (file: string): string =>
       readFileSync(file, "utf8").replace(/^\s*--.*$/gm, "").replace(/comment on function[\s\S]*?;\s*$/m, "").replace(/\s+/g, " ").trim();
     const i = GATE_MIGRATIONS.findIndex((m) => m.file.endsWith("__stream_cron_gate_close_boards.sql"));
@@ -367,7 +367,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
       / close_boards boolean;/, / close_tables boolean;/, / close_boards := exists \(.*?\);/, / close_tables := exists \(.*?\);/,
       / 'external-play-close', close_boards or close_tables,/,
     ]) {
-      expect(rest, `${own} is in V598`).toMatch(own);
+      expect(rest, `${own} is in V601`).toMatch(own);
       rest = rest.replace(own, "");
     }
     expect(rest).toBe(code(GATE_MIGRATIONS[i - 1]!.file));
@@ -863,7 +863,7 @@ const PAIRING: Case[] = [
   { name: "a paired playable fixture of a division with NO onlinePlay key: nothing", seed: (tx) => seedBoard(tx, { config: {} }), open: [] },
 ];
 
-// ─── V598: the no-show close ────────────────────────────────────────────────────────────────────────────────────────────────
+// ─── V601: the no-show close ────────────────────────────────────────────────────────────────────────────────────────────────
 //
 // `external-play-close` is true only while the close pass (usecases/external-play/sweep/close-pass.ts) has a board to look at. What each case
 // changes is ONE thing about a board whose check-in ended a minute ago.
@@ -1012,14 +1012,14 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
     expect(PAIRING.filter((c) => c.open.includes(PM) && !c.open.includes(EP)).length, "the pre-mint open and external-play closed (a placeholder it wants)").toBeGreaterThanOrEqual(4);
   });
 
-  it("V598, the close: only a paired board of an opened round, past its own check-in and with no game, no hold and no no-show yet - or a table still owed", async () => {
+  it("V601, the close: only a paired board of an opened round, past its own check-in and with no game, no hold and no no-show yet - or a table still owed", async () => {
     const r = await runCases(CLOSE);
     expect(CLOSE.filter((c) => c.open.includes(CL)).length, "cases that open the close").toBeGreaterThanOrEqual(6);
     expect(CLOSE.filter((c) => !c.open.includes(CL)).length, "cases that do not").toBeGreaterThanOrEqual(10);
     expect(r.checked).toBe(CLOSE.length);
   });
 
-  it("V598 against window.ts: the key opens NO_SHOW_CLOSE_AFTER_MS after the board's own check-in ends, to the millisecond, over ranks, stagger and extensions", async () => {
+  it("V601 against window.ts: the key opens NO_SHOW_CLOSE_AFTER_MS after the board's own check-in ends, to the millisecond, over ranks, stagger and extensions", async () => {
     const pressesSeen = new Set<string>();
     let checked = 0;
     let open = 0;
@@ -1049,7 +1049,7 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
     expect(open, "boards the key opened for").toBe(checked / 2);
   });
 
-  it("V598: every fixture status, every division status and every sport: the close is a started online division's playable board, no other", async () => {
+  it("V601: every fixture status, every division status and every sport: the close is a started online division's playable board, no other", async () => {
     const fstatuses = await peekSchema((tx) => universe(tx, "fixtures", "status"));
     const dstatuses = await peekSchema((tx) => universe(tx, "divisions", "status"));
     const sports = await peekSchema(async (tx) => (await tx.unsafe(`select key from "${SCHEMA}".sports order by key`)).map((r) => String(r.key)));
