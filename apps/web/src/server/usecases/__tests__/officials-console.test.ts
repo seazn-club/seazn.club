@@ -209,8 +209,8 @@ describe.skipIf(!HAS_DB)("officialsUpNext", () => {
 
     const next = await officialsUpNext(auth, [ana, ben, cat, dan]);
     expect([...next.keys()].sort()).toEqual([ana, ben, cat, dan].sort());
-    expect(next.get(dan)!.next).toEqual({ matches: 1, competition: "Winter League", competitionSlug: "winter-league", divisionSlug: "open" });
-    expect(next.get(ana)!.next).toEqual({ matches: 3, competition: "Winter League", competitionSlug: "winter-league", divisionSlug: "open" });
+    expect(next.get(dan)!.next).toEqual({ matches: 1, competition: "Winter League" });
+    expect(next.get(ana)!.next).toEqual({ matches: 3, competition: "Winter League" });
     expect([next.get(ben)!.next, next.get(cat)!.next]).toEqual([null, null]);
   });
 

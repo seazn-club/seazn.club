@@ -1,10 +1,11 @@
 "use client";
 
-// Shared officials bits (v11.1 follow-up): the avatar/initials helpers and
-// the invite-claim inline editor used by BOTH the directory's officials tab
-// (full roster management) and the schedule's officials tab (assignment —
-// read-only roster strip). Kept here so the two surfaces don't drift.
-import { useState } from "react";
+// Shared officials bits (v11.1 follow-up): the avatar/initials helpers, the
+// chips and the invite-claim inline editor used by the directory's officials
+// tab and an official's own page (full roster management) and the schedule's
+// officials tab (assignment — read-only roster strip). Kept here so the
+// surfaces don't drift.
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -27,8 +28,9 @@ export function avatarColor(name: string): string {
   return AVATAR_COLORS[h % AVATAR_COLORS.length]!;
 }
 
-export function OfficialAvatar({ name, size = "md" }: { name: string; size?: "sm" | "md" }) {
-  const dims = size === "sm" ? "h-6 w-6 text-[10px]" : "h-9 w-9 text-xs";
+const AVATAR_SIZES = { sm: "h-6 w-6 text-[10px]", md: "h-9 w-9 text-xs", lg: "h-14 w-14 text-xl sm:h-20 sm:w-20 sm:text-2xl" };
+export function OfficialAvatar({ name, size = "md" }: { name: string; size?: keyof typeof AVATAR_SIZES }) {
+  const dims = AVATAR_SIZES[size];
   return (
     <span
       className={`grid shrink-0 place-items-center rounded-full font-semibold text-white ${dims}`}
@@ -36,6 +38,34 @@ export function OfficialAvatar({ name, size = "md" }: { name: string; size?: "sm
       aria-hidden
     >
       {initials(name)}
+    </span>
+  );
+}
+
+const CHIP_TONES = {
+  purple: "border-purple-200 bg-purple-50 text-purple-700",
+  amber: "border-amber-200 bg-amber-50 text-amber-800",
+  emerald: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  plain: "border-slate-200 bg-white text-slate-600",
+};
+export const Chip = ({ tone, className = "", children }: { tone: keyof typeof CHIP_TONES; className?: string; children: ReactNode }) => (
+  <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${CHIP_TONES[tone]} ${className}`}>{children}</span>
+);
+
+/** A role key the way the console spells it. */
+export const roleWord = (role: string): string => role.replace(/_/g, " ");
+
+/** An official's roles, and that they are a team's own referee. */
+export function OfficialRoles({ roles, teamRef }: { roles: string[]; teamRef: boolean }) {
+  const msg = useMsg();
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {roles.map((role) => (
+        <Chip key={role} tone="purple" className="capitalize">
+          {roleWord(role)}
+        </Chip>
+      ))}
+      {teamRef && <Chip tone="plain">{msg("officials.teamRef")}</Chip>}
     </span>
   );
 }
@@ -189,7 +219,7 @@ export function RoleChips({ roles, value, onToggle }: { roles: string[]; value: 
               : "border-slate-200 bg-white text-slate-600 hover:border-purple-300"
           }`}
         >
-          {role.replace(/_/g, " ")}
+          {roleWord(role)}
         </button>
       ))}
     </div>

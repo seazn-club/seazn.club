@@ -5,24 +5,20 @@
 //
 // `officials` is ONE page of the list, picked by the address (lib/officials-list.ts).
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
-import { MarksSummaryBlock } from "@/components/officials/marks-summary-block";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { Modal } from "@/components/modal";
 import { ActionMenu } from "@/components/ui/action-menu";
-import { useConfirm } from "@/components/ui/confirm-provider";
 import Link from "@/components/ui/console-link";
-import { UpgradeGate } from "@/components/upgrade-gate";
 import { ListHeader } from "@/components/v2/list-header";
 import { ListPager, usePageTurn } from "@/components/v2/list-pager";
+import { OfficialInviteDialog, OfficialMarksDialog, OfficialRolesDialog, useOfficialWrites } from "@/components/v2/official-dialogs";
 import { OfficialsBulkActions } from "@/components/v2/officials-bulk-actions";
 import { OfficialsFilterBar } from "@/components/v2/officials-filter-bar";
-import { OfficialAvatar, OfficialInviteForm, RoleChipPicker } from "@/components/v2/officials-shared";
-import { apiV1, ApiV1Error } from "@/lib/client-v1";
+import { Chip, OfficialAvatar, OfficialRoles, RoleChipPicker } from "@/components/v2/officials-shared";
+import { apiV1 } from "@/lib/client-v1";
 import { fmtPublicDate } from "@/lib/format";
 import { ALL_OFFICIAL_ROLES, usableOfficialRoles } from "@/lib/official-roles";
-import { officialsHref, type OfficialsQuery } from "@/lib/officials-list";
-import { routes } from "@/lib/routes";
+import { officialHref, officialsHref, type OfficialsQuery } from "@/lib/officials-list";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 
 export interface DirectoryOfficial {
@@ -38,7 +34,7 @@ export interface DirectoryOfficial {
   blockedOn: string | null;
   /** The day their open invite was sent; null when none is open. */
   invitedOn: string | null;
-  next: { matches: number; competition: string; competitionSlug: string; divisionSlug: string } | null;
+  next: { matches: number; competition: string } | null;
 }
 
 /** Where the rows sit in the whole list. */
@@ -86,15 +82,11 @@ export function OfficialsDirectoryPanel({
   const msg = useMsg();
   const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
-  const router = useRouter();
-  const confirm = useConfirm();
-  const [error, setError] = useState<string | null>(null);
-  const [paywall, setPaywall] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   /** The name of the official just added, who is often on another page of the list. */
   const [added, setAdded] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [ticks, setTicks] = useState<readonly string[]>([]);
+  const { busy, refusal, clear, write, saveRoles, remove } = useOfficialWrites(viewerPlan, () => setAdded(null));
 
   // Ticks are for the results on screen: other results, no ticks, and coming back does not bring them back.
   const results = officials.map((o) => o.id).join();
@@ -111,61 +103,15 @@ export function OfficialsDirectoryPanel({
   const tick = (id: string) => setTicks(ticks.includes(id) ? ticks.filter((t) => t !== id) : [...ticks, id]);
 
   const show = (next: Dialog | null) => {
-    setError(null);
-    setPaywall(null);
+    clear();
     setDialog(next);
   };
-
-  /** One write at a time. A plan limit shows the way to a bigger plan, any other refusal the server's own words. */
-  async function write(work: () => Promise<unknown>) {
-    setBusy(true);
-    setError(null);
-    setPaywall(null);
-    setAdded(null);
-    try {
-      await work();
-      router.refresh();
-    } catch (err) {
-      if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") setPaywall(String(err.extra.feature_key ?? ""));
-      else setError(err instanceof Error ? err.message : msg("officials.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const add = (display_name: string, role_keys: string[]) =>
     write(async () => {
       await apiV1("/api/v1/officials", { method: "POST", json: { display_name, role_keys } });
       setDialog(null);
       setAdded(display_name);
     });
-
-  const saveRoles = (id: string, role_keys: string[]) =>
-    write(async () => {
-      await apiV1(`/api/v1/officials/${id}`, { method: "PATCH", json: { role_keys } });
-      setDialog(null);
-    });
-
-  async function remove(o: DirectoryOfficial) {
-    const sure = await confirm({
-      title: msg("officials.deleteTitle", { name: o.display_name }),
-      body: msg("officials.deleteBody"),
-      confirmLabel: msg("officials.deleteLabel"),
-      tone: "danger",
-    });
-    if (sure) await write(() => apiV1(`/api/v1/officials/${o.id}`, { method: "DELETE" }));
-  }
-
-  // Where it is read: in the dialog that asked, or above the list.
-  const refusal = (paywall || error) && (
-    <div role="alert">
-      {paywall ? (
-        <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />
-      ) : (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 [overflow-wrap:anywhere]">{error}</p>
-      )}
-    </div>
-  );
   return (
     <div className="flex flex-col gap-3">
       <ListHeader
@@ -253,7 +199,7 @@ export function OfficialsDirectoryPanel({
                 <OfficialRow
                   key={o.id}
                   official={o}
-                  orgSlug={orgSlug}
+                  page={officialHref(orgSlug, o.id, query)}
                   ticked={ticks.includes(o.id)}
                   busy={busy}
                   editor={canEdit ? { tick: () => tick(o.id), ask: (ask) => show({ ask, official: o }), remove: () => remove(o) } : null}
@@ -284,16 +230,19 @@ export function OfficialsDirectoryPanel({
         />
       )}
       {/* Here and not in the row: an official just invited can leave the list while their link is still being copied. */}
-      {dialog && dialog.ask !== "add" && (
-        <OfficialDialog
-          key={`${dialog.ask}-${dialog.official.id}`}
-          ask={dialog.ask}
+      {dialog?.ask === "invite" && <OfficialInviteDialog official={dialog.official} email={dialog.official.email} onClose={() => show(null)} />}
+      {dialog?.ask === "marks" && <OfficialMarksDialog official={dialog.official} viewerPlan={viewerPlan} onClose={() => show(null)} />}
+      {dialog?.ask === "roles" && (
+        <OfficialRolesDialog
           official={dialog.official}
+          roles={dialog.official.role_keys}
           busy={busy}
           refusal={refusal}
           rolesMultiAllowed={rolesMultiAllowed}
           viewerPlan={viewerPlan}
-          onSaveRoles={(roles) => saveRoles(dialog.official.id, roles)}
+          onSave={async (roles) => {
+            if (await saveRoles(dialog.official.id, roles)) setDialog(null);
+          }}
           onClose={() => show(null)}
         />
       )}
@@ -328,13 +277,14 @@ function NobodyListed({ orgSlug, query, nothingYet }: { orgSlug: string; query: 
 
 function OfficialRow({
   official: o,
-  orgSlug,
+  page,
   ticked,
   busy,
   editor,
 }: {
   official: DirectoryOfficial;
-  orgSlug: string;
+  /** The address of their own page. */
+  page: string;
   ticked: boolean;
   busy: boolean;
   /** Null for a viewer, whose rows neither tick nor do anything. */
@@ -375,7 +325,14 @@ function OfficialRow({
             <OfficialAvatar name={o.display_name} size="sm" />
           </span>
           <div className="min-w-0 max-md:contents">
-            <p className="min-w-0 font-medium text-slate-800 max-md:col-start-2 max-md:row-start-1">{o.display_name}</p>
+            {/* 44px to press. From `md` it is a 20px line of layout: the margin takes the padding back, and `relative` puts it over the email
+                below, more of it below than above because the first row is cut off at the top. */}
+            <Link
+              href={page}
+              className="flex min-h-11 w-fit min-w-11 max-w-full rounded-md font-medium text-slate-800 hover:text-purple-700 hover:underline max-md:col-start-2 max-md:row-start-1 max-md:items-center md:relative md:-mb-3.5 md:-mt-2.5 md:pb-3.5 md:pt-2.5"
+            >
+              <span className="min-w-0">{o.display_name}</span>
+            </Link>
             {/* Contact information, linked or not, for whoever manages the officials. */}
             {editor && o.email && (
               <p className="min-w-0 text-xs text-slate-500 max-md:col-start-2 max-md:-col-end-1 max-md:row-start-2">{o.email}</p>
@@ -384,14 +341,7 @@ function OfficialRow({
         </div>
       </td>
       <td className={`${LINE} max-md:row-start-3`}>
-        <span className="flex flex-wrap items-center gap-1">
-          {o.role_keys.map((role) => (
-            <Chip key={role} className="border-purple-200 bg-purple-50 capitalize text-purple-700">
-              {role.replace(/_/g, " ")}
-            </Chip>
-          ))}
-          {o.entrant_id && <Chip className="border-slate-200 bg-white text-slate-600">{msg("officials.teamRef")}</Chip>}
-        </span>
+        <OfficialRoles roles={o.role_keys} teamRef={o.entrant_id !== null} />
       </td>
       {/* On a phone a row says the one that matters more: the day they cannot come, otherwise how many matches they take. */}
       <td className={`${LINE} max-md:row-start-4 ${limit === null || o.blockedOn ? "max-md:hidden" : ""}`}>
@@ -406,7 +356,7 @@ function OfficialRow({
       </td>
       <td className={`${LINE} max-md:row-start-4 ${o.blockedOn ? "" : "max-md:hidden"}`}>
         {o.blockedOn ? (
-          <Chip className="border-amber-200 bg-amber-50 text-amber-800">{msg("officials.list.blocked", { day: day(o.blockedOn) })}</Chip>
+          <Chip tone="amber">{msg("officials.list.blocked", { day: day(o.blockedOn) })}</Chip>
         ) : (
           <span className="text-slate-500">{msg("officials.list.notBlocked")}</span>
         )}
@@ -414,7 +364,7 @@ function OfficialRow({
       <td className={`${LINE} max-md:row-start-5 ${o.next ? "" : "max-md:hidden"}`}>
         {o.next ? (
           <Link
-            href={routes.divisionSchedule(orgSlug, o.next.competitionSlug, o.next.divisionSlug)}
+            href={page}
             className="text-purple-700 underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
           >
             {plural("officials.list.next", o.next.matches, { count: o.next.matches.toLocaleString(locale), competition: o.next.competition })}
@@ -429,9 +379,9 @@ function OfficialRow({
             {msg("officials.invite")}
           </button>
         ) : o.claimed ? (
-          <Chip className="border-emerald-200 bg-emerald-50 text-emerald-800">{msg("officials.linked")}</Chip>
+          <Chip tone="emerald">{msg("officials.linked")}</Chip>
         ) : o.invitedOn ? (
-          <Chip className="border-amber-200 bg-amber-50 text-amber-800">
+          <Chip tone="amber">
             {msg("officials.list.login.invited", { day: day(o.invitedOn, { day: "numeric", month: "short" }) })}
           </Chip>
         ) : (
@@ -454,63 +404,6 @@ function OfficialRow({
         </td>
       )}
     </tr>
-  );
-}
-
-const Chip = ({ className, children }: { className: string; children: ReactNode }) => (
-  <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${className}`}>{children}</span>
-);
-
-/** One official's invite, roles or marks. */
-function OfficialDialog({
-  ask,
-  official: o,
-  busy,
-  refusal,
-  rolesMultiAllowed,
-  viewerPlan,
-  onSaveRoles,
-  onClose,
-}: {
-  ask: Ask;
-  official: DirectoryOfficial;
-  busy: boolean;
-  refusal: ReactNode;
-  rolesMultiAllowed: boolean;
-  viewerPlan: ViewerPlan;
-  onSaveRoles: (roles: string[]) => Promise<void>;
-  onClose: () => void;
-}) {
-  const msg = useMsg();
-  const [roles, setRoles] = useState<string[]>(o.role_keys);
-  return (
-    <Modal
-      title={msg(`officials.list.${ask}.title`, { name: o.display_name })}
-      closeLabel={msg("sheets.close")}
-      closeSize="lg"
-      onClose={onClose}
-      footer={
-        ask === "roles" && (
-          <>
-            <button type="button" className="btn btn-ghost min-h-11" onClick={onClose}>
-              {msg("officials.cancel")}
-            </button>
-            <button type="button" className="btn btn-primary min-h-11" disabled={busy || roles.length === 0} onClick={() => onSaveRoles(roles)}>
-              {msg("officials.saveRoles")}
-            </button>
-          </>
-        )
-      }
-    >
-      <div className="space-y-3" data-testid={`official-${ask}`}>
-        {ask === "marks" && <MarksSummaryBlock officialId={o.id} viewerPlan={viewerPlan} />}
-        {ask === "invite" && <OfficialInviteForm officialId={o.id} initialEmail={o.email} onClose={onClose} />}
-        {ask === "roles" && (
-          <RoleChipPicker value={roles} onChange={setRoles} suggestions={ALL_OFFICIAL_ROLES} multiAllowed={rolesMultiAllowed} viewerPlan={viewerPlan} />
-        )}
-        {refusal}
-      </div>
-    </Modal>
   );
 }
 

@@ -20,7 +20,7 @@ const open = async (sp: Record<string, string | string[]>) => {
   return m.panel.mock.lastCall![0];
 };
 const NONE = { items: [], total: 0, page: 1, pages: 1 };
-const NEXT = { matches: 5, competition: "Winter League", competitionSlug: "winter-league", divisionSlug: "open" };
+const NEXT = { matches: 5, competition: "Winter League" };
 const ROW = { id: "o-1", display_name: "Ana", role_keys: ["judge"], entrant_id: null, email: "ana@x.test", max_per_day: 2, claimed: false };
 const SHOWN = { ...ROW, blockedOn: "2026-11-07", invitedOn: "2026-10-28", next: NEXT };
 const PER = LIST_PER_PAGE[1];

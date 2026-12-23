@@ -34,12 +34,12 @@ const official = (id: string, name: string, over: Partial<DirectoryOfficial> = {
 });
 const ANA = official("o-1", "Ana Ruiz", {
   role_keys: ["referee", "chair_umpire"], email: "ana@x.test", max_per_day: 2, blockedOn: "2026-11-07",
-  next: { matches: 5, competition: "Winter League", competitionSlug: "winter-league", divisionSlug: "open" },
+  next: { matches: 5, competition: "Winter League" },
 });
 const BEN = official("o-2", "Ben Cole", { claimed: true, email: "ben@x.test" });
 const CAT = official("o-3", "Cat Diaz", {
   invitedOn: "2026-10-28", email: "cat@x.test", max_per_day: 1, entrant_id: "e-1",
-  next: { matches: 1, competition: "City Open", competitionSlug: "city-open", divisionSlug: "women" },
+  next: { matches: 1, competition: "City Open" },
 });
 const DEV = official("o-4", "Dev Shah");
 
@@ -68,7 +68,7 @@ const linksOf = (html: string) =>
 const textIn = (html: string) => html.replace(/<[^>]+>/g, " ").replaceAll("&quot;", '"');
 
 /** The parts of the panel that have state or markup of their own, each drawn with the props the panel gives it. */
-const PARTS = ["OfficialRow", "OfficialDialog", "AddOfficial"];
+const PARTS = ["OfficialRow", "OfficialInviteDialog", "OfficialMarksDialog", "OfficialRolesDialog", "AddOfficial"];
 
 /** The panel with its state, driven without a DOM. */
 function drive(shown?: Shown) {
@@ -125,10 +125,13 @@ describe("the rows", () => {
     ]);
   });
 
-  it("what is next leads to the schedule that holds it", () => {
-    expect(linksOf(render())).toEqual([
-      ["5 matches · Winter League", "/o/riverside/c/winter-league/d/open/schedule"], ["1 match · City Open", "/o/riverside/c/city-open/d/women/schedule"],
+  it("a name and what is next lead to the official's own page, which knows the way back to this list", () => {
+    const page = (id: string) => `${BASE}/${id}?q=a&role=judge&page=2`;
+    expect(linksOf(render({ query: { q: "a", role: "judge", page: 2 } })).filter(([, href]) => href!.startsWith(`${BASE}/`))).toEqual([
+      ["Ana Ruiz", page("o-1")], ["5 matches · Winter League", page("o-1")], ["Ben Cole", page("o-2")],
+      ["Cat Diaz", page("o-3")], ["1 match · City Open", page("o-3")], ["Dev Shah", page("o-4")],
     ]);
+    expect(linksOf(render())[0]).toEqual(["Ana Ruiz", `${BASE}/o-1`]);
   });
 
   it("a viewer reads the same rows without a tick, an action or an email", () => {

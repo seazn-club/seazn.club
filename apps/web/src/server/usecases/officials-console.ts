@@ -1,19 +1,24 @@
 import "server-only";
-// The Directory's Officials list: one page of an organisation's officials, searched and filtered in the database, and what is done to several
-// of them at once. Not `listOfficials` and `listOfficialsForConsole`: those answer everybody at once, for the public API and the schedule.
+// The Directory's officials: one page of an organisation's officials, searched and filtered in the database, what is done to several of them
+// at once, and the page of one. Not `listOfficials` and `listOfficialsForConsole`: those answer everybody at once, for the public API and the schedule.
 import type postgres from "postgres";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n-constants";
+import { inviteWordOf } from "@/lib/invite-status";
 import { likePattern } from "@/lib/like-pattern";
+import { msgFor } from "@/lib/messages-i18n";
 import { OFFICIALS_INVITE_MAX, OFFICIALS_ROLES_MAX, usableOfficialRoles } from "@/lib/official-roles";
+import { resolveSlotLabel, type SlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 import { resolveVenueTz } from "@/lib/tz";
 import { zonedDateInput } from "@/lib/zoned-datetime";
-import type { AuthCtx } from "@/server/api-v1/auth";
-import { dispatchNow, type AttemptOutcome } from "@/server/email-outbox";
+import { assertUuid, type AuthCtx } from "@/server/api-v1/auth";
+import { dispatchNow, latestEmailStatus, type AttemptOutcome } from "@/server/email-outbox";
 import { log } from "@/server/logger";
 import type { ConsoleListPage, ConsoleListQuery } from "./clubs-teams-list";
 import { inviteOfficial, type OfficialConsoleRow } from "./officials";
 import { requireSessionEditor } from "./person-claims";
+import { getPersonForConsole, type PersonRow } from "./persons";
 
 type Tx = postgres.TransactionSql;
 
@@ -21,6 +26,16 @@ type Tx = postgres.TransactionSql;
 const openClaim = (tx: Tx) => tx`
   person_claims pc where pc.person_id = o.person_id and pc.claimed_at is null and pc.revoked_at is null and pc.expires_at > now()`;
 const openInvite = (tx: Tx) => tx`exists (select 1 from ${openClaim(tx)})`;
+
+/** What the console shows of an official. For a query over `officials o left join persons p`. */
+const consoleRow = (tx: Tx) => tx`
+  o.id, o.person_id, o.entrant_id, o.display_name, o.email, o.role_keys, o.home_pool_id, o.max_per_day, o.created_at,
+  (p.user_id is not null) as claimed, ${openInvite(tx)} as invite_pending`;
+
+/** THE rule for a match an official still has to do. It is to come until it is played, even when its time has passed (the rule of the
+ *  official's own list, `me-officiating.ts`); one they declined is not theirs. For a query over `fixture_officials fo` and `fixtures f`. */
+const stillToDo = (tx: Tx) => tx`
+  fo.response in ('accepted', 'pending') and f.status in ('scheduled', 'in_play', 'needs_decision')`;
 
 const timeZoneOf = async (tx: Tx, orgId: string): Promise<string> => {
   const [org] = await tx<{ timezone: string | null }[]>`select timezone from organizations where id = ${orgId}`;
@@ -64,8 +79,7 @@ export async function listOfficialsPage(
     const pages = Math.max(1, Math.ceil(total / query.per));
     const page = Math.min(query.page, pages);
     const items = await tx<OfficialConsoleRow[]>`
-      select o.id, o.person_id, o.entrant_id, o.display_name, o.email, o.role_keys, o.home_pool_id, o.max_per_day, o.created_at,
-             (p.user_id is not null) as claimed, ${openInvite(tx)} as invite_pending
+      select ${consoleRow(tx)}
       from officials o left join persons p on p.id = o.person_id
       where ${matching}
       order by lower(o.display_name), o.id
@@ -80,12 +94,11 @@ export interface OfficialUpNext {
   blockedOn: string | null;
   /** The day their open invite was sent. */
   invitedOn: string | null;
-  /** The competition of their next match, how many matches they still have in it, and the division whose schedule holds the next one. */
-  next: { matches: number; competition: string; competitionSlug: string; divisionSlug: string } | null;
+  /** The competition of their next match, and how many matches they still have in it. */
+  next: { matches: number; competition: string } | null;
 }
 
-/** The above for a page of officials, by official id, in one query. A match is still to come until it is played, even when its time has passed
- *  (the rule of the official's own list, `me-officiating.ts`); one they declined is not theirs. */
+/** The above for a page of officials, by official id, in one query. */
 export async function officialsUpNext(auth: AuthCtx, officialIds: readonly string[]): Promise<Map<string, OfficialUpNext>> {
   if (officialIds.length === 0) return new Map();
   return withTenant(auth.orgId, async (tx) => {
@@ -95,21 +108,118 @@ export async function officialsUpNext(auth: AuthCtx, officialIds: readonly strin
         (select to_char(min(a.date), 'YYYY-MM-DD') from official_availability a
           where a.official_id = o.id and a.date >= ${zonedDateInput(new Date(), tz)}::date) as "blockedOn",
         (select to_char(max(pc.created_at) at time zone ${tz}, 'YYYY-MM-DD') from ${openClaim(tx)}) as "invitedOn",
-        (select jsonb_build_object('matches', count(*) over (partition by m.competition_id), 'competition', m.competition,
-                                   'competitionSlug', m.competition_slug, 'divisionSlug', m.division_slug)
-           from (select distinct f.id, f.scheduled_at, c.id as competition_id, c.name as competition, c.slug as competition_slug, d.slug as division_slug
+        (select jsonb_build_object('matches', count(*) over (partition by m.competition_id), 'competition', m.competition)
+           from (select distinct f.id, f.scheduled_at, c.id as competition_id, c.name as competition
                    from fixture_officials fo
                    join fixtures f on f.id = fo.fixture_id
                    join divisions d on d.id = f.division_id
                    join competitions c on c.id = d.competition_id
-                  where fo.official_id = o.id and fo.response in ('accepted', 'pending')
-                    and f.status in ('scheduled', 'in_play', 'needs_decision')) m
+                  where fo.official_id = o.id and ${stillToDo(tx)}) m
           order by m.scheduled_at nulls last, m.id
           limit 1) as next
       from officials o
       where o.org_id = ${auth.orgId} and o.id in ${tx([...officialIds])}`;
     return new Map(rows.map(({ id, ...upNext }) => [id, upNext]));
   });
+}
+
+/** A match an official still has to do. */
+export interface OfficialAssignment {
+  fixtureId: string;
+  /** Both sides, in the reader's language. */
+  title: string;
+  /** Everything they do in it, in the order of the role keys, and whether they said yes to it. */
+  roles: { key: string; accepted: boolean }[];
+  scheduledAt: string | null;
+  /** The day it is on, by the organisation's calendar: YYYY-MM-DD. */
+  day: string | null;
+  competitionSlug: string;
+  competitionName: string;
+  divisionSlug: string;
+  divisionName: string;
+  /** They blocked that day. */
+  onBlockedDate: boolean;
+}
+
+export interface OfficialPage {
+  official: OfficialConsoleRow;
+  /** The record behind them: whoever has their login or their invite. */
+  person: PersonRow | null;
+  /** Today, by the organisation's calendar. */
+  today: string;
+  /** The days they blocked, soonest first: from today on, and a day gone by while a match on it is still to do. */
+  blackouts: { date: string; note: string | null }[];
+  /** Everything they still have to do, in every competition, soonest first. */
+  assignments: OfficialAssignment[];
+  /** Their open invite: the day it was sent, and whether its email is known not to have arrived, now that nothing tries it again. */
+  invite: { on: string; notDelivered: boolean } | null;
+}
+
+/** One official's own page in the Directory. */
+export async function officialPage(auth: AuthCtx, officialId: string, locale: Locale = DEFAULT_LOCALE): Promise<OfficialPage> {
+  assertUuid(officialId, "official");
+  const word: SlotLabelLookup = (key, vars) => msgFor(locale, key, vars);
+  type Side = { home: string | null; away: string | null; homeSlot: SlotLabel | null; awaySlot: SlotLabel | null };
+  const { invite, sentTo, ...read } = await withTenant(auth.orgId, async (tx) => {
+    const [official] = await tx<OfficialConsoleRow[]>`
+      select ${consoleRow(tx)}
+      from officials o left join persons p on p.id = o.person_id
+      where o.id = ${officialId} and o.org_id = ${auth.orgId}`;
+    if (!official) throw new HttpError(404, "official not found");
+    const tz = await timeZoneOf(tx, auth.orgId);
+    const matches = await tx<(Omit<OfficialAssignment, "title" | "scheduledAt" | "onBlockedDate"> & Side & { at: Date | null })[]>`
+      select f.id as "fixtureId", f.scheduled_at as at, to_char(f.scheduled_at at time zone ${tz}, 'YYYY-MM-DD') as day,
+             c.slug as "competitionSlug", c.name as "competitionName", d.slug as "divisionSlug", d.name as "divisionName",
+             h.display_name as home, a.display_name as away, f.home_slot_label as "homeSlot", f.away_slot_label as "awaySlot", mine.roles
+      from (select fo.fixture_id, jsonb_agg(jsonb_build_object('key', fo.role_key, 'accepted', fo.response = 'accepted') order by fo.role_key) as roles
+              from fixture_officials fo join fixtures f on f.id = fo.fixture_id
+             where fo.official_id = ${officialId} and fo.org_id = ${auth.orgId} and ${stillToDo(tx)}
+             group by fo.fixture_id) mine
+      join fixtures f on f.id = mine.fixture_id
+      join divisions d on d.id = f.division_id
+      join competitions c on c.id = d.competition_id
+      left join entrants h on h.id = f.home_entrant_id
+      left join entrants a on a.id = f.away_entrant_id
+      order by f.scheduled_at nulls last, f.id`;
+    const blocked = await tx<OfficialPage["blackouts"]>`
+      select date::text as date, note from official_availability
+      where official_id = ${officialId} and org_id = ${auth.orgId} order by date`;
+    const [open] = await tx<{ on: string; sentAt: Date }[]>`
+      select to_char(pc.created_at at time zone ${tz}, 'YYYY-MM-DD') as on, pc.created_at as "sentAt"
+      from officials o, ${openClaim(tx)} and o.id = ${officialId}`;
+    // One person can be two officials here, and either can have been invited for both.
+    const entries = open ? await tx<{ id: string }[]>`
+      select id from officials where person_id = ${official.person_id} and org_id = ${auth.orgId}` : [];
+
+    const today = zonedDateInput(new Date(), tz);
+    const blockedDays = new Set(blocked.map((b) => b.date));
+    const assignments = matches.map(({ home, away, homeSlot, awaySlot, at, ...match }): OfficialAssignment => ({
+      ...match,
+      title: `${home ?? resolveSlotLabel(homeSlot, word, "schedule.tbd")} ${word("schedule.vs")} ${away ?? resolveSlotLabel(awaySlot, word, "schedule.tbd")}`,
+      scheduledAt: at?.toISOString() ?? null,
+      onBlockedDate: match.day !== null && blockedDays.has(match.day),
+    }));
+    const blackouts = blocked.filter((b) => b.date >= today || assignments.some((a) => a.day === b.date));
+    return { official, today, blackouts, assignments, invite: open, sentTo: entries.map((e) => e.id) };
+  });
+  // Both have connections of their own, so neither is asked for inside the transaction above.
+  const personId = read.official.person_id;
+  const [person, notDelivered] = await Promise.all([
+    personId === null ? null : getPersonForConsole(auth, personId),
+    invite !== undefined && personId !== null && inviteLost(auth.orgId, personId, sentTo, invite.sentAt),
+  ]);
+  return { ...read, person, invite: invite === undefined ? null : { on: invite.on, notDelivered } };
+}
+
+/** Whether the email of the invite made at `sentAt` ended without arriving. It can have been sent from the person's record or from any
+ *  official's of theirs, and is queued in the transaction that makes the invite, so an older one belongs to an invite that has ended. */
+async function inviteLost(orgId: string, personId: string, officialIds: string[], sentAt: Date): Promise<boolean> {
+  const emails = (await Promise.all([
+    latestEmailStatus(orgId, "official", officialIds, "official_invite"),
+    latestEmailStatus(orgId, "person", [personId], "claim_invite"),
+  ])).flat().filter((email) => email.queuedAt >= sentAt);
+  const word = emails[0] === undefined ? null : inviteWordOf(emails[0].status);
+  return word === "bounced" || word === "not_delivered";
 }
 
 /** Every role at least one official has, in alphabetical order. */
