@@ -25,11 +25,17 @@ export async function GET() {
       select id, name, created_at from competitions
       where created_by = ${user.id} order by created_at desc`;
 
+    // The public profile, on or off: the address and the name are the person's own.
+    const [playerProfile] = await sql<{ address: string; name: string; is_on: boolean; created_at: string; updated_at: string }[]>`
+      select '/p/' || slug as address, name, is_on, created_at, updated_at
+      from player_share_profiles where user_id = ${user.id}`;
+
     const export_data = {
       exported_at: new Date().toISOString(),
       profile,
       organizations: orgs,
       competitions_created: competitions,
+      public_player_profile: playerProfile ?? null,
     };
 
     return new NextResponse(JSON.stringify(export_data, null, 2), {
