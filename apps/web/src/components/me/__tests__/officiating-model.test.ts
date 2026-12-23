@@ -37,8 +37,8 @@ describe("officiating tab: one entry for each match", () => {
   it("each section goes day by day at the venue, no date last, and counts matches, not roles", () => {
     // As the server sends them: by start, no date last.
     const s = sections([
-      duty("early", "2026-12-28T09:00:00Z", "pending", { role_key: "scorer" }),
-      duty("early", "2026-12-28T09:00:00Z", "pending", { role_key: "umpire" }),
+      duty("early", "2026-12-27T20:00:00Z", "pending", { role_key: "scorer" }),
+      duty("early", "2026-12-27T20:00:00Z", "pending", { role_key: "umpire" }),
       // 21:00 UTC on the 28th is the 29th in Delhi, so it stands with the 29th's, after a later start on the 28th.
       duty("delhi", "2026-12-28T21:00:00Z", "pending", { venue_tz: "Asia/Kolkata" }),
       duty("evening", "2026-12-28T22:00:00Z", "pending"),
@@ -46,7 +46,7 @@ describe("officiating tab: one entry for each match", () => {
       duty("no", "2026-12-30T09:00:00Z", "declined"),
       duty("none", null, "pending"),
     ]);
-    expect(days(s.waiting)).toEqual(["2026-12-28: early, evening", "2026-12-29: delhi, late", "null: none"]);
+    expect(days(s.waiting)).toEqual(["2026-12-27: early", "2026-12-28: evening", "2026-12-29: delhi, late", "null: none"]);
     expect(s.waitingCount).toBe(5);
     expect(days(s.declined)).toEqual(["2026-12-30: no"]);
   });

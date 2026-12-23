@@ -89,6 +89,7 @@ describe("OfficiatingLane: the tab in order", () => {
       duty("w2", "2026-12-28T10:00:00Z", "pending", names("Hawks", "Owls")),
       duty("w3", "2026-12-29T10:00:00Z", "accepted", { ...names("Rams", "Bulls"), role_key: "umpire" }),
       duty("w3", "2026-12-29T10:00:00Z", "pending", { ...names("Rams", "Bulls"), role_key: "scorer" }),
+      duty("w4", "2026-12-29T11:00:00Z", "pending", names("Eagles", "Storks")),
       duty("yes", "2026-12-30T10:00:00Z", "accepted", names("Foxes", "Crows")),
       duty("no", "2026-12-31T10:00:00Z", "declined", names("Kites", "Swans")),
     ],
@@ -126,11 +127,11 @@ describe("OfficiatingLane: the tab in order", () => {
     const next = section(html, "me-official-next");
     expect(next).toContain("Next, today");
     expect(next).toContain("Lions vs Tigers Scorer and umpire Summer, U11, Riverside Cup Score this match Match page");
-    expect(html.match(/data-testid="me-official-card"/g), "one card for each match").toHaveLength(6);
+    expect(html.match(/data-testid="me-official-card"/g), "one card for each match").toHaveLength(7);
 
     const waiting = section(html, "me-official-waiting");
-    expect(waiting).toContain("Needs your answer (3) Monday 28 December Accept both");
-    // One role answered already, on a day she blocked: both are said, and the day has no "accept all".
+    expect(waiting).toContain("Needs your answer (4) Monday 28 December Accept both");
+    // One role answered already, on a day she blocked: both are said, and that day's two matches have no "Accept both".
     expect(waiting).toContain("Tuesday 29 December Rams vs Bulls Umpire and scorer Summer, U11, Riverside Cup Umpire accepted Scorer: no answer yet");
     expect(waiting).toContain("You blocked Tuesday 29 December. Decline, or remove the blocked day. Match page Decline Accept");
     expect(waiting.match(/Accept both|Accept all/g)).toHaveLength(1);
