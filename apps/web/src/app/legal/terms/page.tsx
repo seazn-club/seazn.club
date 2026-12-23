@@ -53,6 +53,7 @@ export default function TermsPage() {
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">5. Entry-fee chargebacks</h2>
             <ul className="list-disc space-y-1 pl-5">
+              <li>Your organisation pays Stripe&apos;s card processing fee on each card entry fee, exactly as Stripe charges it. Seazn Sports deducts that fee from the payout of the payment right after it is made, so you receive the entry fee less our plan fee and less Stripe&apos;s card fee. If an entry is refunded in full, or a dispute is lost, Seazn Sports covers Stripe&apos;s card fee on that payment.</li>
               <li>Card entry fees are collected through Stripe Connect and settle to your organisation&apos;s connected Stripe account. Seazn Sports acts as merchant of record and manages responses to payment disputes (chargebacks) on your behalf.</li>
               <li>Your organisation bears the cost of chargebacks on its entry fees. If a dispute is lost, the disputed amount is recovered from your connected Stripe balance; where the balance cannot cover it, Stripe recovers the difference from your future payouts or linked bank account under its Connect terms.</li>
               <li>Seazn Sports covers Stripe&apos;s dispute fees.</li>
