@@ -2,6 +2,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
+import { isoInstant } from "../../../lib/iso-instant.ts";
 import { FIXTURE_STATUSES } from "../../../lib/fixture-status.ts";
 import { Uuid, CourtId, VenueId, ApiKeyScope } from "./common.ts";
 import { EligibilityOverride } from "./divisions.ts";
@@ -242,7 +243,7 @@ export const EventImportRequest = z.object({
           // transaction, which is neither a unique violation nor an
           // EngineError and therefore rethrew as a 500, discarding the report
           // for streams that had already committed.
-          at: z.iso.datetime({ offset: true }).optional(),
+          at: isoInstant({ offset: true }).optional(),
         }),
       ).min(1),
     }),

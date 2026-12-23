@@ -1140,7 +1140,7 @@ describe("HttpDriver — divisionPhase (W1d Task 14, item 15c)", () => {
     // it is the engine half, in seazn-club/seazn.club.engine's test/http-driver.test.ts. This half pins the product's dating.
     const schemas = schemasText();
     const block = schemas.slice(schemas.indexOf("export const PatchFixture"), schemas.indexOf("export type PatchFixture"));
-    expect(block).toContain("scheduled_at: z.iso.datetime({ offset: true }).nullable(),");
+    expect(block).toContain("scheduled_at: isoInstant({ offset: true }).nullable(),");
     // The instant it sends parses as that schema's offset datetime: an ISO string ending in Z.
     expect(new Date().toISOString()).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   });

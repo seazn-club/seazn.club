@@ -29,6 +29,7 @@ import { z } from "zod";
 import { sql } from "@/lib/db";
 import { requireStaff } from "@/lib/admin";
 import { handler, HttpError } from "@/lib/http";
+import { utf16Max } from "@/lib/utf16-max";
 import { STREAM_CREDIT_ADJUST_MAX } from "@/server/usecases/admin-stream-credits";
 import { STAFF_NOTE_MAX, grantCredits, refundCredits, revokeCredits } from "@/server/usecases/stream-credits";
 
@@ -39,9 +40,10 @@ const Delta = z.number().int().min(1).max(STREAM_CREDIT_ADJUST_MAX);
 /** The money audit trail: required, trimmed, and bounded by the writer's own `STAFF_NOTE_MAX`
  *  (imported for the same reason). zod 4 applies `.trim()` BEFORE the length checks — measured
  *  against zod 4.4.3 — so a whitespace-only note fails `.min(1)` here and is a 400, not the
- *  writer's 422. `staffRow` re-checks and stores the trimmed value; this is the status, not the
- *  authority. */
-const Note = z.string().trim().min(1).max(STAFF_NOTE_MAX);
+ *  writer's 422. `utf16Max` because the writer counts `.length`: one emoji-heavy note would
+ *  otherwise pass here and be that 422. `staffRow` re-checks and stores the trimmed value; this is
+ *  the status, not the authority. */
+const Note = utf16Max(z.string().trim().min(1), STAFF_NOTE_MAX);
 /** The donor's bounds exactly (api/admin/orgs/[id]/credits/route.ts:22). REQUIRED on every kind:
  *  the panel mints one per submission and resends it on a retry, so a replay writes nothing. */
 const Key = z.string().min(8).max(200);

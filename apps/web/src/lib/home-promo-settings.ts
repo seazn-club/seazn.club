@@ -6,6 +6,7 @@ import { cacheDel, cacheGet, cacheSet } from "@/lib/cache";
 import { sql } from "@/lib/db";
 import { PROMO_MESSAGE_MAX, PROMO_TAG_MAX, isPromoLink, type HomePromo } from "@/lib/home-promo";
 import { LOCALES } from "@/lib/i18n-constants";
+import { isoInstant } from "@/lib/iso-instant";
 
 const KEY = "home_promo";
 /** A save drops the entry, so it shows at once. A read that raced the save can put the old value back, for this long at most. */
@@ -21,7 +22,7 @@ const perLanguage = (what: string, max: number) =>
 export const homePromoSchema: z.ZodType<HomePromo> = z.strictObject({
   on: z.boolean(),
   link: z.string().trim().refine(isPromoLink, "The link must be a path on this site that starts with /, or an https:// address, with no spaces, username or password"),
-  endsAt: z.iso.datetime("The end must be a date and time").nullable(),
+  endsAt: isoInstant({ error: "The end must be a date and time" }).nullable(),
   tag: perLanguage("tag", PROMO_TAG_MAX),
   message: perLanguage("message", PROMO_MESSAGE_MAX),
 });

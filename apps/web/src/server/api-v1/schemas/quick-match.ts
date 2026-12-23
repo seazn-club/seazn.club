@@ -15,6 +15,7 @@ import {
   QUICK_MATCH_ERRORS,
 } from "../../../lib/quick-match-constants.ts";
 import { entrantNameKey } from "../../../lib/entrant-name-key.ts";
+import { utf16Max } from "../../../lib/utf16-max.ts";
 import { EntrantKind } from "./common.ts";
 
 // ---------------------------------------------------------------------------
@@ -58,13 +59,13 @@ function checkSideNames(v: { sides: string[] }, ctx: z.RefinementCtx): void {
  *  units is REFUSED, never clipped (E1): a guest who typed it sees why, instead of finding a shorter name on the table. */
 export const CreateQuickMatch = z
   .object({
-    name: z.string().trim().min(1).max(QUICK_MATCH_NAME_MAX),
+    name: utf16Max(z.string().trim().min(1), QUICK_MATCH_NAME_MAX),
     sport_key: z.string().min(1),
     variant_key: z.string().min(1),
     kind: EntrantKind,
     format: z.enum(["league", "knockout", "league_knockout"]),
     qualifiers: z.literal(QUICK_MATCH_QUALIFIERS).nullable().default(null),
-    sides: z.array(z.string().trim().min(1).max(QUICK_MATCH_SIDE_NAME_MAX)).min(QUICK_MATCH_MIN_SIDES).max(QUICK_MATCH_MAX_SIDES),
+    sides: z.array(utf16Max(z.string().trim().min(1), QUICK_MATCH_SIDE_NAME_MAX)).min(QUICK_MATCH_MIN_SIDES).max(QUICK_MATCH_MAX_SIDES),
     plays: z.number().int().min(1).max(QUICK_MATCH_MAX_PLAYS).default(1),
     email: z.string().email().max(254).nullable().default(null),
     // Precedent: app/api/funnel/start/route.ts's own `z.enum(LOCALES)`. There is no shared locale schema.

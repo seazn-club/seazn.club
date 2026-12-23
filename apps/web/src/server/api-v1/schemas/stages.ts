@@ -2,6 +2,7 @@
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
+import { isoInstant } from "../../../lib/iso-instant.ts";
 // Type-only (erased under strip-types, so openapi-gen.ts still loads this
 // file bare): the TakeRuleSchema tie below compares against it.
 import type { OutcomeKey, TableRulesSource, TakeRule, TieBreakNote } from "@seazn/engine/competition";
@@ -26,6 +27,7 @@ import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COUR
 // strip-types as the engine imports above do.
 import { TOP_LEVEL_STAGE_DECIDERS } from "../../../lib/top-level-stage-deciders.ts";
 import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "../../../lib/round-minutes.ts";
+import { unionArm } from "../../../lib/union-arm.ts";
 import { Uuid, StageKind, RequiredCourtTags, VenueId, CourtId, Visibility, Slug, TiebreakerKeyS } from "./common.ts";
 import { checkDateOrder, PublicQuotaDegraded } from "./competitions.ts";
 
@@ -376,7 +378,7 @@ export const CreateStage = StageBody
   });
 
 /** POST /divisions/{id}/stages — the stage graph, one or many (doc 08 §3). */
-export const CreateStages = z.union([CreateStage, z.array(CreateStage).min(1).max(20)]);
+export const CreateStages = z.union([unionArm(CreateStage), unionArm(z.array(CreateStage).min(1).max(20))]);
 
 /** PUT /divisions/{id}/stages: the same graph, but for an americano's rounds past the cap (T15 fix round 2, B-5). A stage stored past it before
  *  the cap existed may be sent back as it stands, and only the stored stage can say so: `replaceStages` asks, and refuses any other with the
@@ -386,7 +388,7 @@ const ReplaceStage = StageBody.refine((v) => !(v?.kind === "americano" && typeof
   path: ["config", "rounds"],
   when: () => true,
 });
-export const ReplaceStages = z.union([ReplaceStage, z.array(ReplaceStage).min(1).max(20)]);
+export const ReplaceStages = z.union([unionArm(ReplaceStage), unionArm(z.array(ReplaceStage).min(1).max(20))]);
 
 /** POST /stages/{id}/fixtures — ad-hoc single fixture (PROMPT-66).
  *
@@ -571,7 +573,7 @@ export const AddFixture = z
     home_entrant_id: Uuid,
     away_entrant_id: Uuid,
     round_no: z.number().int().min(1).optional(),
-    scheduled_at: z.string().datetime({ offset: true }).nullish(),
+    scheduled_at: isoInstant({ offset: true }).nullish(),
     venue_id: VenueId.nullish(),
     court_id: CourtId.nullish(),
   })

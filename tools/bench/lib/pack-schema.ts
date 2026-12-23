@@ -143,6 +143,7 @@
 import { z } from "zod";
 import { StageKind, type MatchOutcome, type StandingsDelta } from "@seazn/engine/core";
 import type { TiebreakerKey } from "@seazn/engine/sport";
+import { isoInstant } from "../../../apps/web/src/lib/iso-instant.ts";
 
 // ---------------------------------------------------------------------------
 // Primitives
@@ -629,7 +630,7 @@ export const PackEvent = z.strictObject({
   /** The real instant this happened, when the record gives one. Lands in a
    *  `timestamptz`; the offline fold never reads it. Must carry an offset
    *  for the same reason the import route requires one. */
-  at: z.iso.datetime({ offset: true }).optional(),
+  at: isoInstant({ offset: true }).optional(),
 });
 export type PackEvent = z.infer<typeof PackEvent>;
 
@@ -1032,8 +1033,8 @@ export const PackHistoricalAssignment = z.strictObject({
   fixtureExtKey: PackExtKey,
   venue: z.string().min(1).max(200),
   court: z.string().min(1).max(200).optional(),
-  startsAt: z.iso.datetime({ offset: true }),
-  endsAt: z.iso.datetime({ offset: true }).optional(),
+  startsAt: isoInstant({ offset: true }),
+  endsAt: isoInstant({ offset: true }).optional(),
   /**
    * B06b — this row is KNOWN to breach the pack's own encoding, and the string
    * says why. A published timetable can genuinely contradict itself: suite

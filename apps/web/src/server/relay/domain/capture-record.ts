@@ -127,7 +127,7 @@ export function screenRecordLine(text: string | null, bearer: string): ScreenedL
   }
   // Review fix 1: a key named twice hides its first value from everything below — the line cannot be read as sent.
   if (hasDuplicateKey(text)) return { ok: false, why: "shape" };
-  // Review fix 2: the twin also refuses an own `__proto__` key, which zod's strict check would otherwise skip.
+  // Review fix 2: the twin also refuses an own `__proto__` key, whatever zod's strict check makes of one.
   const parsed = CaptureRecordLine.safeParse(raw);
   if (!parsed.success) return { ok: false, why: "shape" };
   // The RAW parsed values, not the twin's output: `at` is normalised by the twin, and the rule reads what was sent.
