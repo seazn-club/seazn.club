@@ -384,6 +384,11 @@ test.describe("Match Day online - the board panel", () => {
     await expect(rows.first()).toBeVisible();
     await expect(panel(page)).toHaveCSS("position", "static");
     expect((await look(mid)).taller, "the whole panel is on the page, none of it scrolled away inside a box").toBe(false);
+    // So a press far down the list brings the panel's top into the window.
+    await scrollToRow(low);
+    expect((await look(low)).bottom, "premise: the open panel's heading is out of the window").toBeLessThan(0);
+    await press(low);
+    await expect.poll(async () => { const l = await look(low); return l.top >= l.bar && l.bottom <= l.windowH; }, { message: "the pressed board's heading is in the window" }).toBe(true);
   });
 
   test("a cancelled board with an open flag: its flag card and 'Mark as reviewed' (no settle on a cancelled board); the press closes the flag and the board leaves the list", async ({ page }) => {

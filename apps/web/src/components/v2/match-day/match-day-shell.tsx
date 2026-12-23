@@ -326,8 +326,13 @@ export function MatchDayShell({
     setOpened(null);
   };
 
+  /** Where the panel does not stay in view by itself (focus-panel.tsx), a press brings its top into view: below `md` it takes the list's place
+   *  at the head of the page; in a window under 30rem high (a phone held sideways) it stands beside the list, at the head of the two columns. */
+  const columns = useRef<HTMLDivElement>(null);
   const toTop = () => {
-    if (typeof window !== "undefined" && window.matchMedia("(max-width: 767.98px)").matches) window.scrollTo({ top: 0 });
+    if (typeof window === "undefined") return;
+    if (window.matchMedia("(max-width: 767.98px)").matches) window.scrollTo({ top: 0 });
+    else if (window.matchMedia("(max-height: 479.98px)").matches) columns.current?.scrollIntoView({ block: "start" });
   };
   const open = (courtId: string) => {
     setOpened({ kind: "court", id: courtId, name: courts.find((c) => c.court_id === courtId)?.court_name ?? "" });
@@ -570,7 +575,7 @@ export function MatchDayShell({
           )}
         </div>
       ) : (
-        <div className="min-w-0 md:grid md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] md:items-start md:gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
+        <div ref={columns} className="min-w-0 scroll-mt-[calc(var(--app-header-h)+1rem)] md:grid md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] md:items-start md:gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
           {reading && (
             <div data-testid="md-reading" role="status" className={`card mb-4 min-w-0 p-5 md:col-start-2 md:row-start-1 md:mb-0 ${FOCUS_CARD_IN_VIEW}`}>
               <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{t(dict, "matchDay.focus.reading")}</p>
