@@ -525,6 +525,7 @@ test("S2 doubles — a partner joins by invite link, then the organiser raises t
     await anon.getByRole("radio", { name: PARTNER }).check();
     await anon.locator("#reg-who-name").fill(PARTNER);
     await anon.locator("#reg-who-email").fill(`delivered+partner-${TAG}@resend.dev`);
+    await anon.locator("#reg-who-dob").fill("1991-09-23");
     await anon.locator("#reg-consent-privacy").check();
     await anon.getByRole("button", { name: /confirm my spot/i }).click();
     await expect(

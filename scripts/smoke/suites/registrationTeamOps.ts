@@ -98,7 +98,7 @@ export async function registrationTeamOpsSuite(): Promise<void> {
           division_id: div.id,
           entrant_kind: "team",
           free_agent: true,
-          players: [{ full_name: `Solo Player ${tag}` }],
+          players: [{ full_name: `Solo Player ${tag}`, dob: "1990-01-01" }],
           answers: {},
         },
       ],
@@ -116,7 +116,7 @@ export async function registrationTeamOpsSuite(): Promise<void> {
     newSession(),
     `/api/v1/public/orgs/${orgSlug}/competitions/${comp.slug}/register/join`,
     "POST",
-    { join_code: joinCode, player: { full_name: `Joiner ${tag}` }, privacy_consent: true },
+    { join_code: joinCode, player: { full_name: `Joiner ${tag}`, dob: "1990-01-01" }, privacy_consent: true },
   );
   const joinedData = v1data<JoinOut>(joined);
   check(

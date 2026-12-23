@@ -353,6 +353,7 @@ test("RS007 witness — cancelling one of two cart entries drops the money line 
     await anon.getByRole("radio", { name: MATES_A[0]! }).check();
     await anon.locator("#reg-who-name").fill(MATES_A[0]!);
     await anon.locator("#reg-who-email").fill(`delivered+mate-${TAG}@resend.dev`);
+    await anon.locator("#reg-who-dob").fill("1991-09-23");
     await anon.locator("#reg-consent-privacy").check();
     await anon.getByRole("button", { name: /confirm my spot/i }).click();
     await expect(

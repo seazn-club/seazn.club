@@ -226,7 +226,7 @@ test("a pooled solo sign-up is placed through the real Registrants-tab banner an
         division_id: div.id,
         entrant_kind: "team",
         free_agent: true,
-        players: [{ full_name: soloName }],
+        players: [{ full_name: soloName, dob: "1990-04-12" }],
         answers: {},
       },
     ],
@@ -347,7 +347,7 @@ test("an unplaced solo sign-up sees its own deadline, is auto-withdrawn once it 
         division_id: div.id,
         entrant_kind: "team",
         free_agent: true,
-        players: [{ full_name: solo1Name }],
+        players: [{ full_name: solo1Name, dob: "1990-04-12" }],
         answers: {},
       },
     ],
@@ -392,7 +392,8 @@ test("an unplaced solo sign-up sees its own deadline, is auto-withdrawn once it 
       await anon2.goto(registerUrl, { waitUntil: "load" });
       await anon2.getByRole("button", { name: /^accept$/i }).click({ timeout: 3000 }).catch(() => {});
 
-      // step 1: WHO — no "I'm playing" tick, so no DOB is required.
+      // step 1: WHO — no "I'm playing" tick, so no DOB is asked for here
+      // (the solo's own row asks for it at step 3).
       await anon2.locator("#reg-who-name").fill(`RS012 Solo B2 ${suffix}`);
       await anon2.locator("#reg-who-email").fill(`delivered+rs012-solo-b2-${suffix}@resend.dev`);
       await shot(anon2, "05-pool-full-who");
@@ -405,9 +406,9 @@ test("an unplaced solo sign-up sees its own deadline, is auto-withdrawn once it 
       await shot(anon2, "06-pool-full-entries");
       await anon2.getByTestId("reg-next").click();
 
-      // step 3: DETAILS — a free-agent entry has nothing to fill in
-      // (entryDetailsComplete is unconditionally true for one), so this
-      // step is a single read-only note and Next.
+      // step 3: DETAILS — the solo's own row, already carrying the contact's
+      // name. They sign up for themselves, so it asks for their date of birth.
+      await anon2.getByTestId("reg-roster-dob").fill("1990-04-12");
       await anon2.getByTestId("reg-next").click();
 
       // step 4: CONSENT

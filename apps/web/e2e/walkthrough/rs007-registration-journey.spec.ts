@@ -183,6 +183,8 @@ test("a captain enters a team, and a team-mate claims their spot from the link t
     await anon.getByRole("radio", { name: MATES[0]! }).check();
     await anon.locator("#reg-who-name").fill(MATES[0]!);
     await anon.locator("#reg-who-email").fill(`delivered+journey-mate-${TAG}@resend.dev`);
+    // Whoever joins gives their own date of birth, in every division.
+    await anon.locator("#reg-who-dob").fill("1991-09-23");
     await anon.locator("#reg-consent-privacy").check();
     await shot(anon, "08-join-filled");
     await anon.getByRole("button", { name: /confirm my spot/i }).click();
@@ -241,7 +243,7 @@ test("a captain enters a team, and a team-mate claims their spot from the link t
         {
           join_code: joinCode,
           player_id: player2Id,
-          player: { full_name: MATES[1], email: mate2Email },
+          player: { full_name: MATES[1], email: mate2Email, dob: "1992-02-17" },
           privacy_consent: true,
         },
       );
@@ -264,7 +266,8 @@ test("a captain enters a team, and a team-mate claims their spot from the link t
       await screenshotAtWidths(mate2Page, testInfo, "10-claim-accept");
       await claimButton.click();
 
-      // ClaimAccept redirects to /me?claimed=1 on success.
+      // ClaimAccept goes straight to /me?claimed=1: Mate Two gave a date of
+      // birth when joining, so the claim has nothing left to ask.
       await mate2Page.waitForURL(/\/me(\?|$)/, { timeout: 20_000 });
 
       // The opt-out toggle (RS007's own ConsentCard, on /me's Settings tab —
