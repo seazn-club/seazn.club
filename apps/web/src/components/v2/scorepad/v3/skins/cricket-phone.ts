@@ -4,8 +4,8 @@
 import { resolveVoids } from "@seazn/engine/core";
 import { cricketPadRules } from "@seazn/engine/pad";
 import { deriveCricketScorecard, soEligibleBatters, type CricketCfg, type CricketScorecard } from "@seazn/engine/sports/cricket";
-import { outcomeText } from "@/lib/outcome-text";
 import { summaryHeadline } from "../../view-model";
+import { outcomeLine } from "../phone/outcome-line";
 import type { PhoneAction, PhoneBoardSpec, PhoneChip, PhoneFact, PhoneInningsBoard, PhoneKeyLook, PhonePerson, PhoneQuestion, PhoneRow } from "../phone/types";
 import type { ContextSlot, PadHostView } from "../types";
 import {
@@ -343,12 +343,7 @@ function swapStrike(view: PadHostView, { state, scoring, byBall }: Read, t: TFn)
  *  the engine's headline is then only dashes. */
 function result(view: PadHostView, { state }: Read, t: TFn): string | null {
   if (resolvePhase(view) !== "post") return null;
-  const names: Record<string, string> = {};
-  for (const side of ["home", "away"] as const) {
-    const [id, name] = [state.entrants?.[side], view.entrantNames[side]];
-    if (id !== undefined && name !== undefined) names[id] = name;
-  }
-  const said = [outcomeText(t, state.outcome, names, view.stageKind), cricketHasNoInnings(view.state) ? null : summaryHeadline(view.summary)].filter((line) => line !== null);
+  const said = [outcomeLine(view, state, t), cricketHasNoInnings(view.state) ? null : summaryHeadline(view.summary)].filter((line) => line !== null);
   return said.length === 0 ? null : said.join("\n");
 }
 

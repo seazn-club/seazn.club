@@ -43,7 +43,8 @@ export function PhoneShell({
 }: {
   exit: PhoneHostProps["exit"];
   status: ReactNode;
-  tally?: string;
+  /** What a match of several periods stands at. `label` says what is counted, for a screen reader. */
+  tally?: { label: string; value: string };
   onMenu?: () => void;
   children: ReactNode;
 }): ReactNode {
@@ -68,12 +69,14 @@ export function PhoneShell({
               {exit.label}
             </button>
           )}
-          <div className={`flex min-w-0 flex-1 ${exit === null ? "pl-2" : "justify-center"}`}>{status}</div>
           {tally !== undefined && (
-            <span data-role="phone-tally" className="shrink-0 font-phone text-2xl font-bold text-phone-led" style={{ fontVariantNumeric: "tabular-nums" }}>
-              {tally}
+            // Between the way out and the sync state, with the room that is free shared between its two sides.
+            <span data-role="phone-tally" className="relative mx-auto shrink-0 px-2 font-phone text-[38px] font-bold leading-none text-phone-led" style={{ fontVariantNumeric: "tabular-nums" }}>
+              <span className="sr-only">{tally.label} </span>
+              {tally.value}
             </span>
           )}
+          <div className={`flex min-w-0 ${tally !== undefined ? "" : exit === null ? "flex-1 pl-2" : "flex-1 justify-center"}`}>{status}</div>
           {onMenu !== undefined && (
             <button type="button" data-role="phone-menu" aria-haspopup="dialog" onClick={onMenu} className={BAR_BUTTON_CLASS}>
               {msg("device.scan.match")}

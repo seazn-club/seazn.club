@@ -1,11 +1,12 @@
 // The organiser's fixture page on a phone (spec 2026-12-21, section 6): the pad's place holds the page's own score and one button,
 // and the pad is full screen while the address says it is open. The fake server keeps a ledger and refuses a stale seq, and a toss
 // after the Start, as the engine does, so the order of the writes is read from what it accepted.
-// Sport: cricket, the only one with a phone board today. Badminton stands for every sport without one.
+// Sport: cricket, the first with a phone board and the one that asks before the start. Table tennis stands for every sport without a
+// board.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
-import { badminton } from "@seazn/engine/sports/setbased";
 import { cricket } from "@seazn/engine/sports/cricket";
+import { tabletennis } from "@seazn/engine/sports/setbased";
 import { FixtureConsole, OPPORTUNISTIC_RESYNC_MS, type SideInfo } from "@/components/v2/fixture-console";
 import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
@@ -85,7 +86,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 
 type ConsoleProps = Parameters<typeof FixtureConsole>[0];
 const side = (id: string, name: string): SideInfo => ({ id, name, members: [], lineup: [] });
-function props(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof badminton = cricket): ConsoleProps {
+function props(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof tabletennis = cricket): ConsoleProps {
   const config = module.configSchema.parse(Object.values(module.variants)[0]);
   return {
     fixture: { id: "f1", status: stateNow().status, scheduled_at: null, venue_name: "Oval", court_name: "Court 2", round_no: 3, division_name: "Open" },
@@ -114,7 +115,7 @@ function props(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof
 const settle = async () => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
 };
-function open(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof badminton = cricket) {
+function open(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof tabletennis = cricket) {
   const base = props(over, module);
   const island = renderIsland(FixtureConsole, base);
   const find = (type: unknown): ReactElement | undefined => island.tree().find((el) => el.type === type);
@@ -486,7 +487,7 @@ describe("where nothing changes", () => {
     accept("core.start");
     const cases = [
       { name: "wide", mode: "wide" as const, over: {}, module: cricket },
-      { name: "no board", mode: "phone" as const, over: {}, module: badminton },
+      { name: "no board", mode: "phone" as const, over: {}, module: tabletennis },
       { name: "viewer", mode: "phone" as const, over: { canEdit: false, canOrganise: false }, module: cricket },
     ];
     for (const { name, mode, over, module } of cases) {

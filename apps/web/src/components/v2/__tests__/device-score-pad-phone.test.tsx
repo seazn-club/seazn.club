@@ -1,7 +1,8 @@
 // The courtside link on a phone (spec 2026-12-21, sections 5 and 6): a sport with a phone board starts, scores and ends in one
 // full-screen frame. The fake server below keeps a ledger and refuses a stale seq, and refuses a toss after the Start as the engine
 // does, so the order of the two writes is asserted from what it accepted and not from what was called.
-// Sport: cricket, the only one with a phone board today. Badminton stands for every sport without one.
+// Sport: cricket, the first with a phone board and the one that asks before the start. Table tennis stands for every sport without a
+// board.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { cricket } from "@seazn/engine/sports/cricket";
@@ -109,7 +110,7 @@ function props(over: Partial<PadProps> = {}): PadProps {
     ...over,
   };
 }
-const badminton = { key: "badminton", config: {}, scorerLabel: "Umpire", positionGroups: [], roles: [], lineupSize: 2, benchMax: 1 };
+const tabletennis = { key: "tabletennis", config: {}, scorerLabel: "Umpire", positionGroups: [], roles: [], lineupSize: 2, benchMax: 1 };
 
 const settle = async () => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
@@ -404,12 +405,12 @@ describe("where nothing changes", () => {
     for (const mode of ["phone", "unknown"] as const) {
       view.mode = mode;
       server.ledger = [];
-      const before = open({ sport: badminton });
+      const before = open({ sport: tabletennis });
       expect(before.startScreen()).toBeUndefined();
       expect(before.today()).toMatchObject({ header: true, confirm: true });
       expect(before.outer()).toBe("space-y-4");
       accept("core.start");
-      expect(open({ sport: badminton }).phone()).toBeUndefined();
+      expect(open({ sport: tabletennis }).phone()).toBeUndefined();
     }
   });
 

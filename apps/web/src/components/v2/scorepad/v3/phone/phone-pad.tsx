@@ -12,6 +12,7 @@ import type { OpenSheetRef } from "../pad-host";
 import { tilesForPhase } from "../tile-grid";
 import { MORE_SHEET_KEY, type ContextSlot, type ContextStripSpec, type PadPhase, type TileSpec } from "../types";
 import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, type BoardFit } from "./fit-board";
+import { HalvesBoard } from "./halves-board";
 import { InningsBoard } from "./innings-board";
 import { PhoneSheet } from "./phone-sheet";
 import { PhoneShell, type PhoneHostProps } from "./phone-shell";
@@ -76,11 +77,12 @@ export interface PhonePadProps {
   events: PadEvents;
 }
 
-/** `fitBoard` sets the variables for a board that has to be fitted to the screen; these are the heights without one. */
+/** `fitBoard` sets the variables for a board that has to be fitted to the screen; these are the heights without one. A row of keys
+ *  under two halves is the same on every screen but the shortest. */
 const ROW_HEIGHT_CLASS: Record<PhoneRow["height"], string> = {
   run: "h-[var(--phone-key-run,64px)]",
   extra: "h-[var(--phone-key-extra,48px)]",
-  action: "h-[var(--phone-key-action,56px)]",
+  action: "h-[var(--phone-key-action,52px)] [@media(max-height:500px)]:h-[var(--phone-key-action,44px)]",
 };
 
 /** Outlines on the board's ground: the led for the keys that matter, caution for extras and a loss, a plain line for the rest. */
@@ -125,15 +127,18 @@ interface BoardFrame {
   fit: BoardFit;
   players: { label: string; open: () => void } | null;
   act: (action: PhoneAction) => (() => void) | null;
+  onAction: PhonePadProps["onAction"];
+  /** How the match ended, for a board that says so itself. */
+  result: ReactNode;
 }
 
-/** The seam for the two boards. Task 9 draws "halves" here, whose taps go to `PhonePadProps.onAction`. */
-function drawBoard(board: PhoneBoardSpec["board"], frame: BoardFrame): ReactNode {
+/** The seam for the two boards. */
+function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, act, onAction, result }: BoardFrame): ReactNode {
   switch (board.kind) {
     case "innings":
-      return <InningsBoard board={board} {...frame} />;
+      return <InningsBoard board={board} fit={fit} players={players} covered={covered} act={act} />;
     case "halves":
-      return null;
+      return <HalvesBoard board={board} result={result} covered={covered} onTap={(event) => onAction({ event })} />;
     default: {
       const unknown: never = board;
       return unknown;
@@ -171,7 +176,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const hasResult = spec !== null && spec.result !== null;
   const { height, beyond, probe, above, result, last } = useUsableHeight({ above: props.above !== null, result: hasResult, refusal: props.refusal?.text ?? null });
   const fit = fitBoard((height ?? DESIGN_HEIGHT) + missingKeys(rows), beyond);
+  /** The innings board and the keys under it are cut to the screen (fit-board.ts). The halves are not: they take what is left. */
   const fitted = spec?.board.kind === "innings";
+  const halves = spec?.board.kind === "halves";
   usePhonePadShown(props.events, height);
   const players = spec?.players ?? null;
 
@@ -366,6 +373,12 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   /** On a short screen the line gives its place up, but never while it holds a refusal or something to tap. */
   const showLast = !fitted || fit.last || lineRefusal !== false || canAddDetail || undoOnLine;
 
+  const resultLine = (className: string): ReactNode =>
+    hasResult && (
+      <p ref={result} data-role="phone-result" className={`shrink-0 whitespace-pre-line break-words ${className}`}>
+        {spec.result}
+      </p>
+    );
   const undoKey = (className: string) => (
     <button key="undo" type="button" data-key="undo" disabled={covered || props.onUndo === null} onClick={props.onUndo ?? undefined} className={`${KEY_CLASS} ${LOOK_CLASS.control} ${className}`}>
       {t("history.undo")}
@@ -406,7 +419,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     <PhoneShell
       exit={props.exit}
       status={<SyncState {...props.sync} />}
-      {...(spec?.board.kind === "halves" ? { tally: spec.board.tally } : {})}
+      {...(spec?.board.kind === "halves" ? { tally: { label: spec.board.periodsLabel, value: spec.board.tally } } : {})}
       onMenu={() => {
         // The bar is outside every sheet, so this tap dismisses one that can be dismissed, like any tap outside it.
         if (!menuOpen) sheet?.onDismiss?.();
@@ -420,19 +433,22 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           {props.above !== null && <div ref={above} className="flex flex-col gap-2 p-2">{props.above}</div>}
           {spec !== null && (
             <div data-role="phone-board" className="flex flex-1 flex-col">
-              {drawBoard(spec.board, { covered, fit, act, players: players === null ? null : { label: t("persons.tableLabel"), open: openPlayers } })}
+              {drawBoard(spec.board, {
+                covered,
+                fit,
+                act,
+                onAction: props.onAction,
+                players: players === null ? null : { label: t("persons.tableLabel"), open: openPlayers },
+                result: resultLine("rounded-xl bg-phone-led px-3.5 py-2.5 font-phone text-[21px] font-bold leading-[1.15] text-phone-ground [@media(max-height:500px)]:px-3 [@media(max-height:500px)]:py-1.5 [@media(max-height:500px)]:text-[17px]"),
+              })}
             </div>
           )}
         </div>
-        {hasResult && (
-          <p ref={result} data-role="phone-result" className="shrink-0 whitespace-pre-line break-words bg-phone-raised px-3 py-2 text-center text-sm leading-6 text-phone-ink-2 first-line:font-phone first-line:text-xl first-line:font-semibold first-line:text-phone-ink">
-            {spec.result}
-          </p>
-        )}
+        {!halves && resultLine("bg-phone-raised px-3 py-2 text-center text-sm leading-6 text-phone-ink-2 first-line:font-phone first-line:text-xl first-line:font-semibold first-line:text-phone-ink")}
         <div
           ref={last}
           data-role="phone-last"
-          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""}` : "sr-only"}
+          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "mt-1.5 [@media(max-height:500px)]:mt-1" : ""}` : "sr-only"}
         >
           {lineRefusal || (
             <>
@@ -446,7 +462,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
               )}
             </>
           )}
-          {undoOnLine && undoKey("h-11 shrink-0 px-3")}
+          {undoOnLine && undoKey(halves ? "h-12 min-w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : "h-11 shrink-0 px-3")}
         </div>
         {rows.length > 0 && (
           <div data-role="phone-keys" style={fitted ? keyVariables(fit) : undefined} className="flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1">

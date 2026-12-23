@@ -67,21 +67,33 @@ export interface PhoneInningsBoard {
 /** The match detail: what a tall screen has under this over's balls, and the Players sheet at its top on every screen. */
 export type PhoneDetail = Pick<PhoneInningsBoard, "previous" | "facts">;
 
+/** One side, all of it one button: a tap says that side won the point. */
 export interface PhoneHalf {
   side: "home" | "away";
-  name: string;
+  /** One for a player, two for a pair. */
+  names: readonly string[];
   big: string;
+  /** Points won in the match so far, over every period. One more than before is a point just counted, which the half shows. */
+  won: number;
+  /** Null while the side is not serving, and for both while nobody can say who is. */
   serving: string | null;
   lit: boolean;
+  /** The finished ones, first to last. */
   periods: readonly { value: string; won: boolean }[];
-  card: "caution" | "dismissal" | null;
+  /** The side's worst so far, with its name for somebody who cannot see the colour. */
+  card: { tone: "caution" | "dismissal"; label: string } | null;
+  /** Null: the half is not a button now. */
   tap: TapEvent | null;
-  hint: string | null;
+  /** `text` is on the half; `says` is the whole of it, for a screen reader. */
+  hint: { text: string; says: string } | null;
 }
 
 export interface PhoneHalvesBoard {
   kind: "halves";
+  /** Periods won, for the bar at the top. */
   tally: string;
+  /** What the tally and the finished periods count. */
+  periodsLabel: string;
   left: string;
   right: string | null;
   halves: readonly [PhoneHalf, PhoneHalf];
