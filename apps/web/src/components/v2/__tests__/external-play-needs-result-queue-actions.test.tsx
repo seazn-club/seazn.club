@@ -56,6 +56,8 @@ const HELD = (fixtureId: string, over: Partial<HeldRow> = {}): HeldRow => ({
   canResync: true,
   seated: false,
   noResultOffer: { kind: "void" },
+  tiebreakOwed: false,
+  owed: null,
   reason: "aborted",
   ...over,
 });
@@ -76,10 +78,11 @@ const FLAGGED = (fixtureId: string, over: Partial<FlaggedBoard> = {}): FlaggedBo
     canSettle: true,
     whiteSide: "home",
     tiebreakOwed: false,
+    extra: null,
     noResultOffer: { kind: "void" },
     flags: [
-      { id: `${fixtureId}-a`, kind: "out_of_band_play", at: "2026-10-12T19:00:00.000Z", plies: null },
-      { id: `${fixtureId}-b`, kind: "out_of_band_play", at: "2026-10-12T19:01:00.000Z", plies: null },
+      { id: `${fixtureId}-a`, kind: "out_of_band_play", at: "2026-10-12T19:00:00.000Z", game: null, plies: null },
+      { id: `${fixtureId}-b`, kind: "out_of_band_play", at: "2026-10-12T19:01:00.000Z", game: null, plies: null },
     ],
     roundNo: 1,
     stageName: "League",
@@ -225,7 +228,7 @@ describe("where the answer shows", () => {
     click(byTestId(ui.tree(), "external-play-go-on")[0]);
     net.calls[0]!.resolve({ closed: 2, stillOpen: 1 });
     await flush();
-    ui.rerender({ held: [], flagged: [FLAGGED("g1", { flags: [{ id: "late", kind: "out_of_band_play", at: "2026-10-12T19:05:00.000Z", plies: null }] })], ownFlagged: 0, venueTz: "UTC", orgSlug: "o", compSlug: "c" });
+    ui.rerender({ held: [], flagged: [FLAGGED("g1", { flags: [{ id: "late", kind: "out_of_band_play", at: "2026-10-12T19:05:00.000Z", game: null, plies: null }] })], ownFlagged: 0, venueTz: "UTC", orgSlug: "o", compSlug: "c" });
     const notice = byTestId(ui.tree(), "external-play-row-notice");
     expect(textOf(notice[0])).toBe(tRuntime(EN_UI, "arbiter.notice.wentOnNew.one", { count: 1 }));
   });

@@ -6,7 +6,7 @@
 //     Each names what happened (one title and one sentence per needs_reason,
 //     external-play-held-copy.ts) and offers what settles it: Resync from
 //     Lichess when a game is on file, and Settle — four buttons by colour, or
-//     "Pick the winner" for a drawn knockout game, which opens on its own;
+//     "Pick the winner" for a drawn knockout game and for a match on its extra games, which opens on its own;
 //   - Flagged: boards whose game carried on with OPEN flags. Evidence, never
 //     a verdict: the flag cards are the ones Match Day's board panel draws, and "Let the game
 //     go on" (or, once the game is over, "Mark as reviewed") closes exactly
@@ -38,7 +38,7 @@ import { HELD_TITLE_KEYS, heldBody, namesByColour, queueRowAnchor, where } from 
 
 export type HeldRow = Pick<
   NeedsOrganiserExternalPlayRow,
-  "fixtureId" | "homeName" | "awayName" | "reason" | "whiteSide" | "revokedSeat" | "roundNo" | "boardNo" | "stageName" | "canResync" | "seated" | "noResultOffer"
+  "fixtureId" | "homeName" | "awayName" | "reason" | "whiteSide" | "revokedSeat" | "roundNo" | "boardNo" | "stageName" | "canResync" | "seated" | "noResultOffer" | "tiebreakOwed" | "owed"
 >;
 
 export type ExternalPlayQueueProps = {
@@ -138,17 +138,17 @@ export function ExternalPlayNeedsResultQueue({ held, flagged, ownFlagged, venueT
     return notice === null ? null : <section data-testid="external-play-needs-result-queue">{status}</section>;
   }
   const busy = decision.busy !== null;
-  const decided = held.filter((r) => r.reason !== "tiebreak_owed");
+  const decided = held.filter((r) => !r.tiebreakOwed);
   const knockouts = new Map<string, HeldRow[]>();
   for (const r of held) {
-    if (r.reason !== "tiebreak_owed") continue;
+    if (!r.tiebreakOwed) continue;
     knockouts.set(r.stageName, [...(knockouts.get(r.stageName) ?? []), r]);
   }
 
   const heldCard = (row: HeldRow) => {
     const { whiteName, blackName } = namesByColour(row);
-    const body = heldBody({ reason: row.reason, revokedSeat: row.revokedSeat, whiteName, blackName });
-    const tiebreak = row.reason === "tiebreak_owed";
+    const tiebreak = row.tiebreakOwed;
+    const body = heldBody({ reason: row.reason, revokedSeat: row.revokedSeat, whiteName, blackName, owed: row.owed, beforeExtraGame: tiebreak && !row.canResync });
     const guidance = settleGuidance({ tiebreakOwed: tiebreak, noResultOffer: row.noResultOffer });
     const fieldset = (
       <fieldset data-testid="external-play-settle" className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
