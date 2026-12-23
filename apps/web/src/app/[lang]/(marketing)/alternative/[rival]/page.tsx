@@ -15,15 +15,15 @@ import { SPORT_PAGES, sportKeyOf } from "@/lib/marketing/sport-pages";
 import { marketingMeta } from "@/lib/seo-meta";
 import { BRAND_NAME } from "@/lib/site-config";
 
-type Params = Promise<{ lang: string; tool: string }>;
+type Params = Promise<{ lang: string; rival: string }>;
 
 /** Only the tools we have copy for are pages; the [lang] layout supplies the locales. Anything else is a 404 below. */
 export function generateStaticParams() {
-  return Object.values(ALTERNATIVES).map(({ tool }) => ({ tool }));
+  return Object.values(ALTERNATIVES).map(({ tool }) => ({ rival: tool }));
 }
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { lang, tool: slug } = await params;
+  const { lang, rival: slug } = await params;
   const alt = alternativeBySlug(slug);
   if (!hasLocale(lang) || !alt) return {};
   const d = await getDictionary(lang, "marketing");
@@ -37,7 +37,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * lib/alternatives.ts.
  */
 export default async function AlternativePage({ params }: { params: Params }) {
-  const { lang, tool: slug } = await params;
+  const { lang, rival: slug } = await params;
   const alt = alternativeBySlug(slug);
   if (!hasLocale(lang) || !alt) notFound();
   const d = await getDictionary(lang, "marketing");

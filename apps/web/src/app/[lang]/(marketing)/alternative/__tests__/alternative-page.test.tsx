@@ -15,9 +15,9 @@ vi.mock("@/components/marketing/marketing-shell", () => ({
   MarketingShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
-const { default: Page, generateMetadata } = await import("../[tool]/page");
+const { default: Page, generateMetadata } = await import("../[rival]/page");
 const { AlternativeSignupLink } = await import("@/components/marketing/alternative/alternative-signup-link");
-const renderPage = (lang: string, tool: string) => render(Page, { lang, tool });
+const renderPage = (lang: string, tool: string) => render(Page, { lang, rival: tool });
 
 const SIGNUP = "/login?tab=signup&utm_source=alternative&utm_medium=landing&utm_campaign=alternative-challonge";
 
@@ -45,7 +45,7 @@ describe("/alternative/<tool>", () => {
       const html = await renderPage(lang, "challonge");
       heads.add(h1Of(html));
       expect(textOf(html), lang).not.toMatch(/alternative\.(shared|challonge)\./);
-      const meta = await generateMetadata({ params: Promise.resolve({ lang, tool: "challonge" }) });
+      const meta = await generateMetadata({ params: Promise.resolve({ lang, rival: "challonge" }) });
       const d = await getDictionary(lang, "marketing");
       const title = t(d, "alternative.challonge.meta.title");
       expect(JSON.stringify(meta.title), lang).toContain(title);
