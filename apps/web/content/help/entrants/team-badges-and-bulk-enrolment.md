@@ -29,6 +29,6 @@ New people created this way are never matched against your directory. If a playe
 The same request can carry a badge address for each entrant.
 
 > **Example**
-> A club sends a 26-player squad. One request creates the team "Stonebridge Stags" with 26 new people. All 26 appear on its roster. Two weeks later the club's secretary finds that one player was already in your directory as "Rohan Mehta". Merge the two records from **Directory → Players**.
+> A club sends a 26-player squad. One request creates the team "Stonebridge Stags" with 26 new people. All 26 appear on its roster. Two weeks later the club's secretary finds that one player was already in your directory as "Rohan Mehta". The same name puts the pair under **Possible duplicates** in **Directory**, **Players**, and you merge the two records there.
 
 The **Add entrant** form on the Entrants tab also has **Import CSV** and **Sample CSV** buttons for loading entrants from a spreadsheet.
