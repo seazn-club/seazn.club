@@ -84,13 +84,13 @@ export default async function ForOrganisersIndexPage({ params }: { params: Promi
                   </figcaption>
                 </figure>
               </Link>
-              {Object.values(ALTERNATIVES).map(({ tool }) => {
+              {Object.values(ALTERNATIVES).map(({ tool, cardImage }) => {
                 const name = t(d, `alternative.${tool}.eyebrow` as never);
                 const headline = t(d, `alternative.${tool}.h1` as never).replace(/\*/g, "");
                 return (
                   <Link key={tool} href={`/${lang}${alternativePath(tool)}`} className="mkp-sportcard" data-testid={`role-card-${tool}`}>
                     <figure>
-                      <Shot image="badmintonPadM" alt={`${name} — ${headline}`} />
+                      <Shot image={cardImage} alt={`${name} — ${headline}`} />
                       <figcaption>
                         <b>{name}</b>
                         {headline}

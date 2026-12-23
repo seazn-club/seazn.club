@@ -42,8 +42,9 @@ export default async function AlternativePage({ params }: { params: Params }) {
   if (!hasLocale(lang) || !alt) notFound();
   const d = await getDictionary(lang, "marketing");
   const s = (key: string) => t(d, `alternative.${alt.tool}.${key}`);
+  // What is only about us, and so the same on every one of these pages.
+  const shared = (key: string) => t(d, `alternative.shared.${key}`);
   const cta = t(d, "pilot.shared.cta");
-  const notes = (group: "hard" | "stronger", ids: string[]) => ids.map((id) => ({ id, title: s(`${group}.${id}.title`), body: s(`${group}.${id}.body`) }));
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
@@ -73,7 +74,7 @@ export default async function AlternativePage({ params }: { params: Params }) {
 
         <PilotBand tone="cream" title={s("fits.title")}>
           <AlternativeFits
-            us={{ title: s("fits.us.title"), items: [s("fits.us.1"), s("fits.us.2"), s("fits.us.3")] }}
+            us={{ title: shared("fits.us.title"), items: [s("fits.us.1"), s("fits.us.2"), s("fits.us.3")] }}
             them={{ title: s("fits.them.title"), items: [s("fits.them.1"), s("fits.them.2"), s("fits.them.3")] }}
           />
         </PilotBand>
@@ -81,7 +82,7 @@ export default async function AlternativePage({ params }: { params: Params }) {
         <PilotBand id="compare" title={s("table.title")} sub={s("table.sub")}>
           <AlternativeTable
             caption={s("table.title")}
-            need={s("table.need")}
+            need={shared("table.need")}
             names={{ us: BRAND_NAME, them: alt.name }}
             rows={alt.rows.map((id) => ({ id, label: s(`row.${id}.label`), us: s(`row.${id}.us`), them: s(`row.${id}.them`) }))}
           />
@@ -95,15 +96,15 @@ export default async function AlternativePage({ params }: { params: Params }) {
               <AlternativeScreen
                 key={screen.id}
                 id={screen.id}
-                title={s(`screen.${screen.id}.title`)}
-                points={Array.from({ length: screen.points }, (_, i) => s(`screen.${screen.id}.point.${i + 1}`))}
-                shots={screen.shots.map((shot) => ({ ...shot, alt: s(`shot.${shot.id}.alt`), caption: s(`shot.${shot.id}.caption`) }))}
+                title={shared(`screen.${screen.id}.title`)}
+                points={Array.from({ length: screen.points }, (_, i) => shared(`screen.${screen.id}.point.${i + 1}`))}
+                shots={screen.shots.map((shot) => ({ ...shot, alt: shared(`shot.${shot.id}.alt`), caption: shared(`shot.${shot.id}.caption`) }))}
               />
             ))}
-            <h3 className="mkp-d alt-hard-title">{s("hard.title")}</h3>
-            <AlternativeNotes tone="night" items={notes("hard", alt.hard)} />
+            <h3 className="mkp-d alt-hard-title">{shared("hard.title")}</h3>
+            <AlternativeNotes tone="night" items={alt.hard.map((id) => ({ id, title: shared(`hard.${id}.title`), body: shared(`hard.${id}.body`) }))} />
             <div className="alt-sports">
-              <p>{s("sports.title")}</p>
+              <p>{shared("sports.title")}</p>
               {SPORT_PAGES.map((sport) => (
                 <Link key={sport} href={`/${lang}/sports/${sport}`}>
                   {t(d, `nav.sport.${sportKeyOf(sport)}`)}
@@ -114,12 +115,12 @@ export default async function AlternativePage({ params }: { params: Params }) {
         </section>
 
         <PilotBand tone="wash" title={s("stronger.title")} sub={s("stronger.sub")}>
-          <AlternativeNotes tone="plain" items={notes("stronger", alt.stronger)} />
+          <AlternativeNotes tone="plain" items={alt.stronger.map((id) => ({ id, title: s(`stronger.${id}.title`), body: s(`stronger.${id}.body`) }))} />
         </PilotBand>
 
         <Questions title={s("faq.title")} items={alt.faq.map((id) => ({ q: s(`faq.${id}.q`), a: s(`faq.${id}.a`) }))} />
 
-        <PilotBand tone="night" title={s("closing.title")} sub={s("closing.sub")}>
+        <PilotBand tone="night" title={shared("closing.title")} sub={shared("closing.sub")}>
           <div className="mkp-btns">
             <AlternativeSignupLink tool={alt.tool} placement="closing" className="mkp-btn mkp-btn-l">
               {cta}
