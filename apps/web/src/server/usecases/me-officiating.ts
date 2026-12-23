@@ -16,7 +16,7 @@ import type { SlotLabel } from "@/server/usecases/stage-seeding";
 // doc comment.
 import { courtLabelsByOrg } from "./cross-org-court-labels";
 import { omit } from "@/lib/omit";
-import { unseatedForfeitLoserName, unseatedWithdrew } from "@/lib/forfeit-tag";
+import { creditsNobody, unseatedForfeitLoserName, unseatedWithdrew } from "@/lib/forfeit-tag";
 
 // refreshOfficialsCache is typed for the tenant tx; it only uses the tagged
 // template + .json, which the superuser `sql` shares — safe structural cast.
@@ -72,6 +72,9 @@ export interface MyOfficiatingAssignment {
   /** Match-report state for this assignment (SPEC-3), for the lane's report CTA
    *  chip. Null when nothing filed / not reportable. */
   report_status: "draft" | "submitted" | null;
+  /** A finished duty's score as it is stored, home side first ("2 — 1"). Absent or null where there is none to read: not played,
+   *  won by nobody (its stored 0 — 0 would read as a played match), or a line of dashes alone. */
+  score?: string | null;
 }
 
 export interface MyBlackout {
@@ -157,6 +160,7 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
       home_entrant_id: string | null;
       away_entrant_id: string | null;
       forfeit_loser_name: string | null;
+      headline: string | null;
     })[]
   >`
     select fo.fixture_id, fo.id as fixture_official_id, f.fixture_no, o.id as official_id,
@@ -167,6 +171,7 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
            h.display_name as home_name, a.display_name as away_name,
            f.home_slot_label, f.away_slot_label,
            f.outcome, f.home_entrant_id, f.away_entrant_id, le.display_name as forfeit_loser_name,
+           ms.summary->>'headline' as headline,
            org.default_locale as org_default_locale,
            f.scheduled_at, coalesce(vorg.timezone, 'UTC') as venue_tz,
            f.venue_id, ven.name as venue_name, f.court_id,
@@ -186,6 +191,7 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
     left join entrants h on h.id = f.home_entrant_id
     left join entrants a on a.id = f.away_entrant_id
     left join entrants le on le.division_id = f.division_id and le.id::text = f.outcome->>'loser'
+    left join match_states ms on ms.fixture_id = f.id
     where p.user_id = ${userId} and p.merged_into is null
       and f.status = any(${[...FINISHED_STATUSES]})
     order by f.scheduled_at desc nulls last, f.id, fo.role_key
@@ -206,7 +212,7 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
     };
   };
   const assignments = assignmentsRaw.map(resolveCourt);
-  const completed = completedRaw.map(({ outcome, home_entrant_id, away_entrant_id, forfeit_loser_name, ...r }) => {
+  const completed = completedRaw.map(({ outcome, home_entrant_id, away_entrant_id, forfeit_loser_name, headline, ...r }) => {
     const seats = { outcome, home_entrant_id, away_entrant_id, forfeit_loser_name };
     return resolveCourt({
       ...r,
@@ -214,6 +220,7 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
       away_name: r.away_name ?? unseatedForfeitLoserName(seats, "away"),
       home_withdrew: unseatedWithdrew(seats, "home") && unseatedForfeitLoserName(seats, "home") !== null,
       away_withdrew: unseatedWithdrew(seats, "away") && unseatedForfeitLoserName(seats, "away") !== null,
+      score: headline !== null && /[\p{L}\p{N}]/u.test(headline) && !creditsNobody(outcome) ? headline : null,
     });
   });
 
@@ -298,11 +305,13 @@ export interface ResponseInput {
 }
 
 /**
- * Accept / decline an assignment. Guard: only the assigned official's own
- * person may write. Transitions (spec): pending→accepted, pending→declined,
- * plus re-accept of a prior decline before matchday. Same-state writes are
- * idempotent no-ops. An accepted assignment cannot be self-declined — the
- * organiser re-picks manually (decline is a flag, never an auto-reassign).
+ * Accept / decline a match. Guard: only the assigned official's own person may write.
+ *
+ * A person can hold several roles on one match, and the organiser can add one after the others were answered, so an answer
+ * applies to the roles still WAITING and leaves the answered ones as they are. With none waiting: accepting takes this
+ * person's declined roles back, until the match's start time; declining is a no-op when every role is declined already, and
+ * refused when one was accepted: the organiser re-picks (decline is a flag, never an auto-reassign). A repeated accept
+ * changes nothing.
  */
 export async function setMyOfficiatingResponse(
   userId: string,
@@ -329,20 +338,22 @@ export async function setMyOfficiatingResponse(
   }
 
   const next = input.response;
-  for (const row of rows) {
-    if (row.response === next) continue; // idempotent
-    if (row.response === "accepted" && next === "declined") {
+  const holds = (response: OfficiatingResponse) => rows.some((r) => r.response === response);
+  let answers: OfficiatingResponse = "pending";
+  if (!holds("pending")) {
+    if (next === "declined" && holds("accepted")) {
       throw new HttpError(
         422,
         "You already accepted this assignment — ask the organiser to release you",
         "RESPONSE_LOCKED",
       );
     }
-    if (row.response === "declined" && next === "accepted") {
+    if (next === "accepted" && holds("declined")) {
       const at = fixture.scheduled_at ? new Date(fixture.scheduled_at).getTime() : null;
       if (at !== null && at <= Date.now()) {
         throw new HttpError(422, "Matchday has passed — this decline can't be reversed", "RESPONSE_LOCKED");
       }
+      answers = "declined";
     }
   }
 
@@ -353,7 +364,7 @@ export async function setMyOfficiatingResponse(
     from officials o, persons p
     where fo.fixture_id = ${fixtureId}
       and o.id = fo.official_id and p.id = o.person_id and p.user_id = ${userId} and p.merged_into is null
-      and fo.response <> ${next}`;
+      and fo.response = ${answers}`;
   await refreshOfficialsCache(superuser, [fixtureId]);
   return { fixture_id: fixtureId, response: next, decline_reason: reason };
 }

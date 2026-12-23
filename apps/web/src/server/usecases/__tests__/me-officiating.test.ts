@@ -375,6 +375,116 @@ describe.skipIf(!HAS_DB)("official onboarding (PROMPT-57)", () => {
     expect(kept!.response).toBe("accepted");
   });
 
+  describe("a person with two roles on one match", () => {
+    /** One match with the person as umpire and somebody else as referee; `addScorer` is the organiser adding the second role
+     *  later, which keeps the answers already given. */
+    async function twoRoles() {
+      const { auth } = await seedOrg();
+      const ref = await makeUser("two-role-ref");
+      const { fixtures } = await seedFutureDivision(auth);
+      const fixtureId = fixtures[0]!.id;
+      const official = await createOfficial(auth, { display_name: "Dana", role_keys: ["umpire", "scorer"] });
+      const other = await createOfficial(auth, { display_name: "Somebody else", role_keys: ["referee"] });
+      const invited = await inviteOfficial(auth, official.id, ref.email, "https://officials.test");
+      await claimPerson(invited.secret, ref.id, ref.email);
+      const umpire = { official_id: official.id, role_key: "umpire", locked: false };
+      const referee = { official_id: other.id, role_key: "referee", locked: false };
+      await patchFixtureOfficials(auth, fixtureId, { set: [umpire, referee] });
+      const answer = (response: "accepted" | "declined", decline_reason?: string) =>
+        setMyOfficiatingResponse(ref.id, fixtureId, { response, decline_reason });
+      const rows = async () =>
+        Object.fromEntries(
+          (
+            await sql<{ role_key: string; response: string; decline_reason: string | null }[]>`
+              select role_key, response, decline_reason from fixture_officials where fixture_id = ${fixtureId}`
+          ).map((r) => [r.role_key, r.decline_reason ? `${r.response}: ${r.decline_reason}` : r.response]),
+        );
+      return {
+        fixtureId,
+        answer,
+        rows,
+        addScorer: () =>
+          patchFixtureOfficials(auth, fixtureId, { set: [umpire, { ...umpire, role_key: "scorer" }, referee] }),
+        start: () => sql`update fixtures set scheduled_at = now() - interval '5 minutes' where id = ${fixtureId}`,
+      };
+    }
+    const waiting = { referee: "pending" };
+
+    it("a role added after an accept can be declined, and the accepted one stays", async () => {
+      const m = await twoRoles();
+      await m.answer("accepted");
+      await m.addScorer();
+      expect(await m.rows()).toEqual({ umpire: "accepted", scorer: "pending", ...waiting });
+
+      await m.answer("declined", "one job is enough");
+      expect(await m.rows()).toEqual({ umpire: "accepted", scorer: "declined: one job is enough", ...waiting });
+      // The organiser's copy on the match says the same.
+      const [cached] = await sql<{ officials: { role: string; response: string }[] }[]>`
+        select officials from fixtures where id = ${m.fixtureId}`;
+      expect(cached!.officials.find((o) => o.role === "scorer")).toMatchObject({ response: "declined" });
+
+      // Nothing waits now: the accepted role is the organiser's to release...
+      await expect(m.answer("declined")).rejects.toMatchObject({ status: 422, code: "RESPONSE_LOCKED" });
+      // ...and accepting takes the declined one back. A second accept changes nothing.
+      await m.answer("accepted");
+      await m.answer("accepted");
+      expect(await m.rows()).toEqual({ umpire: "accepted", scorer: "accepted", ...waiting });
+    });
+
+    it("accepting an added role leaves a declined one declined, until it is accepted on its own", async () => {
+      const m = await twoRoles();
+      await m.answer("declined", "away");
+      await m.answer("declined", "asked twice");
+      await m.addScorer();
+      expect(await m.rows()).toEqual({ umpire: "declined: away", scorer: "pending", ...waiting });
+
+      await m.answer("accepted");
+      expect(await m.rows()).toEqual({ umpire: "declined: away", scorer: "accepted", ...waiting });
+      await m.answer("accepted");
+      expect(await m.rows()).toEqual({ umpire: "accepted", scorer: "accepted", ...waiting });
+    });
+
+    it("once the match has started, a waiting role can still be answered and a declined one stays declined", async () => {
+      const m = await twoRoles();
+      await m.answer("declined");
+      await m.addScorer();
+      await m.start();
+
+      await m.answer("accepted");
+      expect(await m.rows()).toEqual({ umpire: "declined", scorer: "accepted", ...waiting });
+      await expect(m.answer("accepted")).rejects.toMatchObject({ status: 422, code: "RESPONSE_LOCKED" });
+      expect(await m.rows()).toEqual({ umpire: "declined", scorer: "accepted", ...waiting });
+    });
+  });
+
+  it("a finished duty carries its score, home side first; one nobody won carries none", async () => {
+    const { auth } = await seedOrg();
+    const ref = await makeUser("score-ref");
+    const { fixtures } = await seedFutureDivision(auth);
+    const official = await createOfficial(auth, { display_name: "Ref S", role_keys: ["referee"] });
+    const invited = await inviteOfficial(auth, official.id, ref.email, "https://officials.test");
+    await claimPerson(invited.secret, ref.id, ref.email);
+    const finished = [
+      { headline: "2 — 1", status: "decided", outcome: { kind: "draw" }, score: "2 — 1" },
+      // Stored as 0 — 0, which would read as a match that was played.
+      { headline: "0 — 0", status: "finalized", outcome: { kind: "double_walkover" }, score: null },
+      { headline: "— — —", status: "decided", outcome: { kind: "draw" }, score: null },
+    ];
+    for (const [i, f] of finished.entries()) {
+      const id = fixtures[i]!.id;
+      await patchFixtureOfficials(auth, id, { set: [{ official_id: official.id, role_key: "referee", locked: false }] });
+      await sql`
+        insert into match_states (fixture_id, org_id, last_seq, state, summary)
+        values (${id}, ${auth.orgId}, 1, '{}'::jsonb, ${sql.json({ headline: f.headline })})
+        on conflict (fixture_id) do update set summary = excluded.summary`;
+      await sql`update fixtures set status = ${f.status}, outcome = ${sql.json(f.outcome)} where id = ${id}`;
+    }
+    const { completed } = await getMyOfficiating(ref.id);
+    expect(finished.map((_, i) => completed.find((a) => a.fixture_id === fixtures[i]!.id)!.score)).toEqual(
+      finished.map((f) => f.score),
+    );
+  });
+
   it("blackouts are unique per (official, date) and delete clears them", async () => {
     const { auth } = await seedOrg();
     const ref = await makeUser("ref");
