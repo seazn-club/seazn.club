@@ -35,7 +35,7 @@ import { log } from "@/server/logger";
 import { getFixtureState } from "../fixtures";
 import { scoreEvent } from "../scoring";
 import { mintOrgOwnerAuth } from "./auth";
-import { advanceAfterDraw, gameIsKept, keepWonExtraGame } from "./extra-games";
+import { advanceAfterDraw, gameIsKept, keepWonExtraGame, type Advance } from "./extra-games";
 import { effectiveBridge, loadOnlinePlayFixture, type BridgeRow, type OnlinePlayFixture } from "./guard";
 import { isPlayableFixtureStatus } from "./preflight";
 import { readNeedsReason } from "./queue";
@@ -410,10 +410,8 @@ async function afterDraw(s: GameSnapshot, fixtureId: string, auth: Awaited<Retur
 /** A drawn game of a match whose tie-break is owed: on to the stage's next
  *  extra game, or to the organiser. */
 async function tiebreakOwed(s: GameSnapshot, fixtureId: string): Promise<ResultWrite> {
-  const went = await advanceAfterDraw({ fixtureId, gameId: s.gameId, endedBy: s.status });
-  // `gone`: another reader of this same game moved the match on already.
-  if (went.to === "extra_game" || went.to === "gone") return NEXT_GAME;
-  if (went.to === "organiser") return heldAnswer("tiebreak_owed");
+  const went = advanced(await advanceAfterDraw({ fixtureId, gameId: s.gameId, endedBy: s.status }));
+  if (went !== null) return went;
   // No extra games on this stage: held, as every such draw is.
   // hold() re-reads the fixture under its lock: one settled since (a settle
   // leaves the fold in "tiebreak", core/events.ts settleApplies) is not held.
@@ -424,6 +422,31 @@ async function tiebreakOwed(s: GameSnapshot, fixtureId: string): Promise<ResultW
     true,
   );
   return h.held ? heldAnswer(h.reason) : { wrote: "draw" };
+}
+
+/** The writer's answer to where a draw took the match; null when it took it
+ *  nowhere (`not_set`), which each caller answers as it did before there were
+ *  extra games. `gone`: somebody moved the match on from this game already. */
+function advanced(went: Advance): ResultWrite | null {
+  if (went.to === "extra_game" || went.to === "gone") return NEXT_GAME;
+  return went.to === "organiser" ? heldAnswer("tiebreak_owed") : null;
+}
+
+/** The main game ended, and the draw on the ledger is the ORGANISER's, written
+ *  first: on the scoring pad, or by Match Day's "Draw" whose own advance has
+ *  not run yet. That draw stands, whatever Lichess says of the game, and it
+ *  starts the extra games as the game's own draw does (for the pad: controller
+ *  ruling 2026-12-22, the design does not name it); `none` here would close
+ *  the board with its tie-break owed and nobody asked. The game is kept as a
+ *  draw ended by the organiser. A stage with no extra games: nothing is
+ *  written, `none`. */
+async function afterOrganisersDraw(s: GameSnapshot, fixtureId: string): Promise<ResultWrite> {
+  const went = advanced(await advanceAfterDraw({ fixtureId, gameId: s.gameId, endedBy: "organiser" }));
+  log.info(
+    { fixtureId, gameId: s.gameId, lichessStatus: s.status, lichessWinner: s.winner, wrote: (went ?? NONE).wrote },
+    "lichess result: a level result is already recorded, its tie-break pending — the game's own result is not written",
+  );
+  return went ?? NONE;
 }
 
 /** T16: a draw the ORGANISER wrote (resolveExternalPlay's "Draw") is the
@@ -483,7 +506,11 @@ async function replayed(
 ): Promise<ResultWrite | null> {
   if (d.kind !== "result" || !(await ledgerHolds(fixtureId, key))) return null;
   if (d.winner !== null) {
-    // An extra game whose copy a crash lost after its tie-break was written.
+    // A second reader of the same end, ahead of the first one's copy: the
+    // game is kept once, by either. A server that stops between the tie-break
+    // and the copy is NOT healed here: the fixture is decided, and reconcile
+    // closes its board without a read. The game is then on the row only, whole
+    // (extra-games.ts `keepWonExtraGame`).
     await keepWonExtraGame({ fixtureId, gameId: s.gameId, endedBy: s.status, winner: d.winner });
     return answerFor(d);
   }
@@ -536,6 +563,10 @@ async function extraGameEnded(
   // SEQ_CONFLICT and the retry (writeResultFrom) reads the match again.
   const now = await loadOnlinePlayFixture(fixtureId);
   if (now === null || !isPlayableFixtureStatus(now.fixtureStatus)) {
+    // Decided by whom? A second reader of this same end answers what the
+    // first one wrote.
+    const late = await replayed(s, fixtureId, d, engine.key);
+    if (late) return late;
     log.info({ fixtureId, gameId: s.gameId }, "lichess result: the match was decided while its extra game ended — nothing written");
     return NONE;
   }
@@ -605,16 +636,11 @@ async function attempt(
   if (b.game_no > 1) {
     return (await settledMeanwhile()) ?? extraGameEnded(s, f, b, d, { auth, state, key });
   }
-  // …or a level result the organiser entered on the pad, its tie-break now
-  // pending: the fixture still reads in_play, but its decision is the
-  // organiser's (review §4.1 — this used to reach the phase check and raise
-  // FOLD_STATUS_MISMATCH on every reconcile).
-  if (tiebreakPending(state)) {
-    const late = await settledMeanwhile();
-    if (late) return late;
-    log.info({ fixtureId, gameId: s.gameId }, "lichess result: a level result is already recorded, its tie-break pending — nothing written");
-    return NONE;
-  }
+  // …or a level result the organiser entered, its tie-break now pending: the
+  // fixture still reads in_play, but its decision is the organiser's (review
+  // §4.1 — this used to reach the phase check and raise FOLD_STATUS_MISMATCH
+  // on every reconcile).
+  if (tiebreakPending(state)) return (await settledMeanwhile()) ?? afterOrganisersDraw(s, fixtureId);
 
   if (d.kind === "hold") return holdEnded(s, fixtureId, d.reason, d.detail);
 

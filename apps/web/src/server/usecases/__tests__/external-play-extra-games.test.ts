@@ -7,6 +7,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
 import { mintOrgOwnerAuth } from "../external-play/auth";
+import { advanceAfterDraw } from "../external-play/extra-games";
 import { holdForOrganiser, resultIdempotencyKey, writeResultFrom, type ResultWrite } from "../external-play/result";
 import { getFixtureState } from "../fixtures";
 import { scoreEvent } from "../scoring";
@@ -57,6 +58,14 @@ async function voidDraw(g: SeededGame): Promise<void> {
   const events = await eventsOf(g.fixtureId);
   const draw = events.find((e) => e.type === "boardgame.result")!;
   await scoreEvent(auth, g.fixtureId, { expected_seq: events.at(-1)!.seq, type: "core.void", payload: { event_id: draw.id } });
+}
+
+/** The organiser records a draw of the main game while Lichess still plays it: on the scoring pad, or with Match Day's "Draw" (resolve.ts
+ *  writes the same event under a key of its own). */
+async function organiserDraws(g: SeededGame): Promise<void> {
+  const auth = await mintOrgOwnerAuth(g.orgId);
+  await scoreEvent(auth, g.fixtureId, { expected_seq: 0, type: "core.start", payload: {} });
+  await scoreEvent(auth, g.fixtureId, { expected_seq: 1, type: "boardgame.result", payload: { winner: null, method: "adjudication" } });
 }
 
 describe.runIf(HAS_DB)("a drawn knockout game: the next game waits", () => {
@@ -162,7 +171,7 @@ describe.runIf(HAS_DB)("an extra game ends", () => {
       { game_no: 1, game_id: g.gameId, winner_side: null },
       { game_no: 2, game_id: game2, winner_side: "away", white_side: "away", clock_limit_s: 300, clock_increment_s: 3, ended_by: "mate" },
     ]);
-    // Asked again: the same answer, one tie-break on the ledger, and a kept game a stop lost is kept now.
+    // Asked again by a second reader of the same end: the same answer, one tie-break on the ledger, and the game kept if the first has not yet.
     await sql`delete from fixture_external_games where game_id = ${game2}`;
     expect(await writeResultFrom(endedSnapshot(game2, { status: "mate", winner: "white" }), g.fixtureId)).toEqual({ wrote: "decided" });
     expect((await typesOf(g.fixtureId)).filter((t) => t === "boardgame.tiebreak").length).toBe(1);
@@ -246,6 +255,69 @@ describe.runIf(HAS_DB)("an extra game ends", () => {
     expect(await winCurrentGame(g, "white")).toEqual({ wrote: "none" });
     expect((await fixtureOf(g.fixtureId)).outcome).toMatchObject({ winner: g.home.entrantId });
     expect(await typesOf(g.fixtureId)).not.toContain("boardgame.tiebreak");
+  });
+});
+
+describe.runIf(HAS_DB)("the organiser records the draw before the Lichess game ends", () => {
+  it("the game then ends drawn, won or aborted: the organiser's draw stands and the extra games start, once (counted)", async () => {
+    let checked = 0;
+    for (const over of [{ status: "draw", winner: null }, { status: "mate", winner: "white" }, { status: "aborted", winner: null }] as const) {
+      const g = await seedKnockoutGame({ extraGames: "two" });
+      await organiserDraws(g);
+      const end = endedSnapshot(g.gameId, over);
+      expect(await writeResultFrom(end, g.fixtureId), over.status).toEqual(NEXT_GAME);
+      const waiting = await bridgeOf(g.fixtureId);
+      expect(waiting, over.status).toMatchObject({ status: "pending", needs_reason: null, game_no: 2, challenge_id: null, white_side: "away" });
+      expect(await secondsUntil("ready_by", g), over.status).toBeCloseTo(300, -1);
+      // The game is kept with the organiser's word on it, not Lichess's: a draw.
+      expect(await history(g), over.status).toMatchObject([{ game_no: 1, game_id: g.gameId, ended_by: "organiser", winner_side: null, move_count: 4 }]);
+      expect((await eventsOf(g.fixtureId)).map((e) => [e.type, e.payload.winner]), over.status).toEqual([["core.start", undefined], ["boardgame.result", null]]);
+      expect(await fixtureOf(g.fixtureId), over.status).toMatchObject({ status: "in_play", outcome: null });
+
+      expect(await writeResultFrom(end, g.fixtureId), `${over.status}: again`).toEqual(NEXT_GAME);
+      expect(await bridgeOf(g.fixtureId), `${over.status}: again`).toEqual(waiting);
+
+      // And the match is decided by game 2, whoever won game 1 at Lichess (home did, by the mate).
+      await putGameOnFile(g);
+      expect(await winCurrentGame(g, "white"), over.status).toEqual({ wrote: "decided" });
+      expect((await fixtureOf(g.fixtureId)).outcome, over.status).toMatchObject({ kind: "win", winner: g.away.entrantId });
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("Lichess's end and the organiser's own advance, in either order: the second is told the board has gone on, and changes nothing (counted)", async () => {
+    let checked = 0;
+    for (const first of ["the game's end", "the organiser's advance"] as const) {
+      const g = await seedKnockoutGame({ extraGames: "one" });
+      await organiserDraws(g);
+      const theEnd = () => writeResultFrom(endedSnapshot(g.gameId), g.fixtureId);
+      const theAdvance = () => advanceAfterDraw({ fixtureId: g.fixtureId, gameId: g.gameId, endedBy: "organiser" });
+      if (first === "the game's end") expect(await theEnd(), first).toEqual(NEXT_GAME);
+      else expect(await theAdvance(), first).toMatchObject({ to: "extra_game", gameNo: 2 });
+      const waiting = await bridgeOf(g.fixtureId);
+      expect(waiting, first).toMatchObject({ status: "pending", game_no: 2, challenge_id: null });
+      if (first === "the game's end") expect(await theAdvance(), first).toEqual({ to: "gone" });
+      else expect(await theEnd(), first).toEqual(NEXT_GAME);
+      expect(await bridgeOf(g.fixtureId), first).toEqual(waiting);
+      expect((await history(g)).length, first).toBe(1);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("no extra games on the stage: the game's end writes nothing and is answered `none`, as before (counted)", async () => {
+    let checked = 0;
+    for (const extraGames of ["none", undefined] as const) {
+      const g = await seedKnockoutGame({ extraGames });
+      await organiserDraws(g);
+      const before = await bridgeOf(g.fixtureId);
+      expect(await drawCurrentGame(g), String(extraGames)).toEqual({ wrote: "none" });
+      expect(await bridgeOf(g.fixtureId), String(extraGames)).toEqual(before);
+      expect(await history(g), String(extraGames)).toEqual([]);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 });
 

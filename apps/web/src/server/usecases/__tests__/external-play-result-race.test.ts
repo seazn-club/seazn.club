@@ -298,6 +298,20 @@ describe.runIf(HAS_DB)("writeResultFrom — the winner commits inside the loser'
     expect(checked).toBe(2);
   });
 
+  it("two readers of a WON extra game, the first writing it between the second's fold read and its last look at the fixture: both answer `decided`", async () => {
+    const g = await liveGameWithExtraGames();
+    expect(await writeResultFrom(drawn(g), g.fixtureId), "premise").toEqual(NEXT_GAME);
+    const won = endedSnapshot(await putGameOnFile(g), { status: "mate", winner: "white" });
+    let first: ResultWrite | undefined;
+    const probe = stage("load", "loser", 2, async () => { first = await inLane("winner", () => writeResultFrom(won, g.fixtureId)); });
+    const loser = await inLane("loser", () => writeResultFrom(won, g.fixtureId));
+    expect(probe.fired, "premise: the loser paused at its second fixture read").toBe(true);
+    expect([first, loser]).toEqual([{ wrote: "decided" }, { wrote: "decided" }]);
+    const rows = await sql<{ type: string }[]>`select type from score_events where fixture_id = ${g.fixtureId} order by seq`;
+    expect(rows.map((r) => r.type)).toEqual(["core.start", "boardgame.result", "boardgame.tiebreak"]);
+    expect(await matchOf(g.fixtureId)).toMatchObject({ game_no: 2, kept: [1, 2] });
+  });
+
   it("an organiser's keyless hand result between the fixture read and the fold read: nothing written, nothing raised", async () => {
     // The key is absent — settled elsewhere — and the fixture no longer
     // playable: `none`, as for any fixture an organiser decided.

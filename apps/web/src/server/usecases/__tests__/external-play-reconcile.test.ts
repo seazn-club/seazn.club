@@ -1522,6 +1522,26 @@ describe.runIf(HAS_DB)("reconcile — a game end is written once and closes the 
     expect(lichess.calls, "no game to read").toEqual([]);
   });
 
+  it("a draw entered on the pad while the game is played, with extra games to play: the game's end starts game 2 and never closes the board", async () => {
+    const g = await readyGame({ kind: "knockout" });
+    await sql`update stages set config = config || '{"extraGames":"two"}'::jsonb where id = ${g.stageId}`;
+    const auth = await mintOrgOwnerAuth(g.orgId);
+    await scoreEvent(auth, g.fixtureId, { expected_seq: 0, type: "core.start", payload: {} });
+    await scoreEvent(auth, g.fixtureId, { expected_seq: 1, type: "boardgame.result", payload: { winner: null } });
+    const events = await eventsOf(g.fixtureId);
+    // Lichess's own word is a win on time: the organiser's draw stands.
+    serveStream(gameFull(g, EXPIRED_2));
+    expect(await reconcile(g.fixtureId, "game_end", observed().deps)).toMatchObject({ result: { wrote: "next_game" }, finished: false });
+    const [row] = await sql<Record<string, unknown>[]>`
+      select status, game_no, challenge_id, needs_reason, finished_at from fixture_external_play where fixture_id = ${g.fixtureId}`;
+    expect({ ...row }).toEqual({ status: "pending", game_no: 2, challenge_id: null, needs_reason: null, finished_at: null });
+    const kept = await sql<Record<string, unknown>[]>`
+      select game_no, game_id, ended_by, winner_side, ended_at from fixture_external_games where fixture_id = ${g.fixtureId}`;
+    expect(kept.map((k) => ({ ...k }))).toEqual([{ game_no: 1, game_id: g.gameId, ended_by: "organiser", winner_side: null, ended_at: READ }]);
+    expect(await eventsOf(g.fixtureId)).toEqual(events);
+    expect(await fixtureStatus(g.fixtureId)).toBe("in_play");
+  });
+
   it("an aborted game: T12 holds `aborted` — never finished", async () => {
     // M9: an early resign lands as `aborted` with no winner.
     const g = await liveGame();

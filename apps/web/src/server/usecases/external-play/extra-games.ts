@@ -9,7 +9,7 @@ import "server-only";
 //
 // The DRAW itself is written before this, by the scoring door, in the door's own transaction (it takes the same lock, so it can never be
 // called inside this one). A server that stops between the two leaves a drawn board on its finished game, and the next read of that game
-// calls `advanceAfterDraw` again (result.ts `afterDraw`, which a replayed result runs too).
+// calls `advanceAfterDraw` again (result.ts `afterDraw`, which a replayed result runs too, or `afterOrganisersDraw`).
 import { sql, type Tx } from "@/lib/db";
 import { EXTRA_GAME_READY_MS, extraGameClock, extraGameClocks, extraGamesOf } from "@/lib/extra-games";
 import type { LichessClock } from "@/server/external-play/types";
@@ -73,7 +73,11 @@ export async function archiveGame(tx: Tx, g: EndedGame): Promise<boolean> {
 }
 
 /** An extra game was WON, and the engine has its tie-break: keep that game too. Once, and only for an extra game: a match decided by its main
- *  game has no history, only the row. */
+ *  game has no history, only the row.
+ *
+ *  The tie-break is written before this, in the scoring door's own transaction, and a server that stops between the two leaves this game on
+ *  the row only: the match is decided, so nothing reads the game again. The row still has all of it. Whoever lists a match's games takes the
+ *  history AND the row's game, when its id is not in the history. */
 export async function keepWonExtraGame(g: Omit<EndedGame, "winnerSide"> & { winner: "white" | "black" }): Promise<void> {
   await sql.begin(async (tx) => {
     const [row] = await tx<{ whiteSide: Side | null }[]>`
@@ -92,7 +96,7 @@ function clockOnRow(fixtureId: string, row: { gameNo: number; divisionConfig: un
 }
 
 /** A game of the match ended in a draw and the engine waits in its tie-break: keep the game and move the board on, once. The caller has
- *  checked that the tie-break is owed (result.ts `afterDraw`). */
+ *  checked that the tie-break is owed (result.ts `afterDraw`, `afterOrganisersDraw`). */
 export async function advanceAfterDraw(g: Omit<EndedGame, "winnerSide">): Promise<Advance> {
   return sql.begin(async (tx): Promise<Advance> => {
     await tx`select pg_advisory_xact_lock(hashtext(${"fixture:" + g.fixtureId}))`;
