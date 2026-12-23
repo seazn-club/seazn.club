@@ -1,6 +1,6 @@
 // A player shares their profile and takes it back (spec docs/superpowers/specs/2026-12-22-player-home-and-public-profile-design.md,
-// Part 2): they give a date of birth, let their club show their name and turn the link on; a signed-out visitor opens the card at 320 and
-// at 1280; they turn it off, and the same visitor's next load is not found, picture included.
+// Part 2): they give a date of birth, let their club show their name and turn the link on, which is still what /me says after Back; a signed-out
+// visitor opens the card at 320 and at 1280; they turn it off, and the same visitor's next load is not found, picture included.
 //
 // One sport: who wins and how is another file's; this one needs a match that counts. A fresh account, because a profile and a date of
 // birth belong to the person, and the shared Pro account is every other spec's too.
@@ -18,8 +18,8 @@ test.afterEach(closeOpenContexts);
 
 const BIRTHDAY = "1994-02-03";
 const PROFILE_API = "/api/v1/me/player-profile";
-/** Twelve seeding calls, a sign-in, and about sixteen steps on a page. */
-const BUDGET_MS = Math.max(FLOOR_MS, 12 * API_CALL_MS + 17 * STEP_MS);
+/** Twelve seeding calls, a sign-in, and about twenty-one steps on a page. */
+const BUDGET_MS = Math.max(FLOOR_MS, 12 * API_CALL_MS + 22 * STEP_MS);
 
 /** The panel, from /me's header. The page is drawn before it answers a click, so the click is tried again until the dialog is there. */
 async function openPanel(page: Page) {
@@ -87,6 +87,18 @@ test("a player turns their public profile on, a visitor opens it, and it is gone
   await expect(panel).toBeHidden();
   await expect(page.getByTestId("me-share-open")).toBeFocused();
 
+  // ---- Back ---------------------------------------------------------------------
+  // The router draws /me again from what it was first sent with, and the link was off then.
+  await page.getByTestId("player-app-switch-app").click();
+  await page.waitForURL((url) => url.pathname !== "/me");
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/me");
+  await openPanel(page);
+  await expect(panel.getByText(uiString("en", "me.share.on"))).toBeVisible();
+  await expect(panel.getByTestId("me-share-switch")).toBeChecked();
+  await expect(panel.getByTestId("me-share-name")).toHaveValue(chosen);
+  await page.keyboard.press("Escape");
+
   // ---- a visitor ----------------------------------------------------------------
   const visitors: Page[] = [];
   for (const width of [320, 1280]) {
@@ -94,6 +106,7 @@ test("a player turns their public profile on, a visitor opens it, and it is gone
     visitors.push(visitor);
     const res = await visitor.goto(address);
     expect(res?.status(), `${width}`).toBe(200);
+    expect(res!.headers()["cache-control"], "nobody keeps it past the link").toContain("no-store");
     await expect(visitor.getByRole("heading", { level: 1, name: chosen })).toBeVisible();
     await expect(visitor.getByTestId("player-profile-results").getByRole("listitem")).toHaveCount(1);
     await expect(visitor.getByTestId("player-profile-results")).toContainText(rival);
@@ -104,7 +117,10 @@ test("a player turns their public profile on, a visitor opens it, and it is gone
     expect(sent).not.toContain(BIRTHDAY);
     await expect(visitor.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   }
-  const picture = `${address}/card.png`;
+  // The picture a chat shows is the one the page names.
+  const named = new URL((await visitors[0]!.locator('meta[property="og:image"]').getAttribute("content"))!, visitors[0]!.url());
+  const picture = `${named.pathname}${named.search}`;
+  expect(picture).toBe(`${address}/card.png?lang=en`);
   const drawn = await visitors[0]!.request.get(picture);
   expect([drawn.status(), drawn.headers()["content-type"]]).toEqual([200, "image/png"]);
 
