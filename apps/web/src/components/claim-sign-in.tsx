@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/client";
 import { AuthForm } from "@/components/auth-form";
+import { ClaimDobStep } from "@/components/claim-dob-step";
 import { LegalNotice } from "@/components/legal-notice";
 import { useMsg } from "@/components/i18n/dict-provider";
 
@@ -23,6 +24,9 @@ import { useMsg } from "@/components/i18n/dict-provider";
  * server — which owns the clock — answers that with CLAIM_SIGNIN_EXPIRED, and the
  * card turns, in place, into the normal sign-in the console link gets (coming
  * back to this claim page once signed in): no reload, no raw refusal.
+ *
+ * The tap both claims and signs in; when the player's record has no date of birth the same card then asks for it once (ClaimDobStep),
+ * and only after that goes where the server said.
  */
 export function ClaimSignIn({ token, email }: { token: string; email: string }) {
   const msg = useMsg();
@@ -30,6 +34,13 @@ export function ClaimSignIn({ token, email }: { token: string; email: string }) 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
+  // Set once the claim is done and the record has no date of birth: where to go after the question.
+  const [askDobThen, setAskDobThen] = useState<string | null>(null);
+
+  function goTo(redirect: string) {
+    router.push(redirect);
+    router.refresh();
+  }
 
   async function claim() {
     // A second tap while the first is in flight would only meet the server's
@@ -37,9 +48,9 @@ export function ClaimSignIn({ token, email }: { token: string; email: string }) 
     setError(null);
     setBusy(true);
     try {
-      const out = await api<{ redirect: string }>(`/api/claims/${token}/accept`, { method: "POST" });
-      router.push(out.redirect);
-      router.refresh();
+      const out = await api<{ redirect: string; ask_dob?: boolean }>(`/api/claims/${token}/accept`, { method: "POST" });
+      if (out.ask_dob) setAskDobThen(out.redirect);
+      else goTo(out.redirect);
     } catch (err) {
       if (err instanceof ApiError && err.code === "CLAIM_SIGNIN_EXPIRED") {
         setExpired(true);
@@ -59,6 +70,14 @@ export function ClaimSignIn({ token, email }: { token: string; email: string }) 
         </p>
         <AuthForm next={`/claim/${token}`} />
       </>
+    );
+  }
+
+  if (askDobThen !== null) {
+    return (
+      <div className="card p-6">
+        <ClaimDobStep token={token} onDone={() => goTo(askDobThen)} />
+      </div>
     );
   }
 

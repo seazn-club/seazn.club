@@ -6,7 +6,7 @@ import { HttpError } from "@/lib/errors";
 import { rateLimit, AUTH_LIMIT } from "@/lib/rate-limit";
 import { routes } from "@/lib/routes";
 import { isSameOriginRequest } from "@/lib/same-origin";
-import { claimByEmailLink, claimPerson, type ResolvedClaim } from "@/server/usecases/person-claims";
+import { claimByEmailLink, claimPerson, type AcceptedClaim } from "@/server/usecases/person-claims";
 import { saveQuickMatchesForVerifiedUser } from "@/server/usecases/quick-match-save";
 
 type Ctx = { params: Promise<{ token: string }> };
@@ -14,12 +14,14 @@ type Ctx = { params: Promise<{ token: string }> };
 /** Where a claimed player lands — the same place the signed-in tap sends them. */
 const LANDING = `${routes.me()}?claimed=1`;
 
-function answer(claim: ResolvedClaim, signedIn: boolean) {
+function answer(claim: AcceptedClaim, signedIn: boolean) {
   return {
     person_id: claim.person_id,
     person_name: claim.person_name,
     org_name: claim.org_name,
     signed_in: signedIn,
+    // The page asks for the date of birth once, before it goes to `redirect` (POST ../dob).
+    ask_dob: claim.ask_dob,
     redirect: LANDING,
   };
 }

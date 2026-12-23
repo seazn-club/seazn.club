@@ -174,6 +174,7 @@ const BODY_VERDICTS: Record<string, true | string> = {
   "api/admin/orgs/[id]/addons": "`reason_code` is the staff-entered reason for a grant, not a credential",
   "api/admin/orgs/[id]/credits": "`reason_code` is the staff-entered reason for a grant, not a credential",
   "api/billing/address": "`postal_code` is a billing address field",
+  "api/claims/[token]/dob": "the body is a date of birth; the claim secret is in the path, so the body goes with it (the path rule, not this table)",
   "api/v1/public/orgs/[orgSlug]/competitions/[slug]/register": "`ref_code` is the registration reference, a lookup as /r/[ref] is, not auth; the access token is in the response",
   "api/auth/magic-link": "the body is an email and a `next`; the token is minted and emailed, never received; a `next` secret path is scrubbed in place",
   "api/quick-match": "the body is the guest's setup form (a name, the sport, the sides, an optional email); the home token is minted and answered in the 303's Location, never received",
@@ -278,7 +279,9 @@ const { all: bodyRouteKeys, readers } = bodyRoutes(helpers);
 const { found: passwordBodies, routeFiles: routeFilesRead } = passwordRoutes();
 const passwordKeys = new Set(passwordBodies.map((r) => r.key));
 const credentialReaders = readers.filter((r) => BODY_VERDICTS[r.key] === true);
-const innocentReaders = readers.filter((r) => typeof BODY_VERDICTS[r.key] === "string" && !passwordKeys.has(r.key));
+/** Routes with a secret in their PATH: they lose their body whatever is in it, and are swept as such below. */
+const pathSecretKeys = new Set(secretRoutes().filter((r) => VERDICTS[r.key] === true).flatMap((r) => r.handlers.map((h) => h.key)));
+const innocentReaders = readers.filter((r) => typeof BODY_VERDICTS[r.key] === "string" && !passwordKeys.has(r.key) && !pathSecretKeys.has(r.key));
 /** The links the app emails that land on an API route (not a page): `/api/auth/change-email/confirm`. */
 const apiLinkRoutes = [...linkBuilders().keys()].filter((r) => r.startsWith("/api/") && !(r in NOT_ONE_TIME));
 
@@ -495,7 +498,7 @@ describe("an event on a route that carries a secret in its PATH loses its body",
   it("the scan found the handlers (anti-vacuity): the invite, claim, check-in and revoke calls, and the capture routes", () => {
     expect(handlers.length).toBeGreaterThanOrEqual(12);
     const keys = handlers.map((h) => h.key);
-    for (const must of ["api/invites/[token]/accept", "api/invites/[token]/claim", "api/claims/[token]/accept", "api/checkin/[token]", "api/orgs/[id]/invites/[token]/revoke"]) {
+    for (const must of ["api/invites/[token]/accept", "api/invites/[token]/claim", "api/claims/[token]/accept", "api/claims/[token]/dob", "api/checkin/[token]", "api/orgs/[id]/invites/[token]/revoke"]) {
       expect(keys, must).toContain(must);
     }
   });
