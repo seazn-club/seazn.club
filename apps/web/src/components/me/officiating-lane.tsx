@@ -337,7 +337,9 @@ function AssignmentCard({ a, now }: { a: MyOfficiatingAssignment; now: number })
             // `.input` sets its own padding; `py-1.5 text-sm` beside it wins
             // under Tailwind's utilities layer and drops this under the
             // repo's 44px touch floor (S13/#422 W11). `min-h-11` survives it.
-            className="input min-h-11 min-w-0 flex-1 py-1.5 text-sm"
+            // `basis-52`, not `flex-1`: from a zero basis the two buttons beside
+            // it left 28px to type in at 320; now it takes its own line there.
+            className="input min-h-11 min-w-0 grow basis-52 py-1.5 text-sm"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder={msg("me.off.reasonPlaceholder")}
