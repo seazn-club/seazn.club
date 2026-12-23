@@ -1,7 +1,8 @@
 import { button, linkFallback, panel, paragraph, renderEmail } from "./compose";
 import { t, type Dict } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n-constants";
-import { fixtureWhen, officialRoleLabel } from "./official-assigned";
+import { officialRoleName } from "@/lib/official-role-names";
+import { fixtureWhen } from "./official-assigned";
 
 export interface OfficialAssignmentChangedArgs {
   orgName: string;
@@ -44,7 +45,7 @@ export function officialAssignmentChangedTemplate(
       title: t(dict, "officialChanged.title"),
       contentHtml:
         paragraph(
-          t(dict, "officialChanged.body", { orgName: args.orgName, role: officialRoleLabel(args.roleKey, dict) }),
+          t(dict, "officialChanged.body", { orgName: args.orgName, role: officialRoleName(args.roleKey, dict) }),
         ) +
         panel(args.label, detail) +
         button(t(dict, "officialChanged.button"), args.meUrl) +

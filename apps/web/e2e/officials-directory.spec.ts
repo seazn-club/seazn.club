@@ -290,7 +290,7 @@ test.describe.serial("officiating: accept, score, and access boundaries", () => 
       // Accept only fixtureA's assignment (Court 1's card) — Court 2 (offB,
       // fixtureB) stays untouched/pending.
       await page.goto("/me");
-      const cardA = page.locator("li").filter({ hasText: "Court 1" });
+      const cardA = page.getByTestId("me-official-card").filter({ hasText: "Court 1" });
       await expect(cardA).toBeVisible({ timeout: 20_000 });
 
       // On a small phone the reason for declining has room to be typed; it was 28px wide beside its two buttons.
@@ -304,16 +304,19 @@ test.describe.serial("officiating: accept, score, and access boundaries", () => 
       await page.setViewportSize(before);
 
       await cardA.getByRole("button", { name: "Accept" }).click();
-      await expect(cardA.getByText("Accepted")).toBeVisible({ timeout: 20_000 });
+      // Their only accepted match with its start still ahead: it moves up to the next-match card.
+      await expect(page.getByTestId("me-official-next").getByTestId("me-official-card")).toContainText("Court 1", { timeout: 20_000 });
+      await expect(cardA, "one card, not a second under Accepted").toHaveCount(1);
 
       // (a) Accepted fixture surfaces on /me and its full board opens, via the
       // slug link an official actually clicks. That is now the only address a
       // fixture has: the legacy /fixtures/{id} route was deleted 2026-08-06,
       // and it would not have served this account anyway (it resolved through
       // org membership, which an official does not hold).
-      const scoreLink = cardA.getByRole("link", { name: /Score this match/i });
-      await expect(scoreLink).toBeVisible({ timeout: 20_000 });
-      await scoreLink.click();
+      // It is a week away, so the link says "Match page"; "Score this match" comes on the day.
+      const boardLink = cardA.getByRole("link", { name: UI_EN["me.matchPage"]!, exact: true });
+      await expect(boardLink).toBeVisible({ timeout: 20_000 });
+      await boardLink.click();
       await page.waitForURL(/\/o\/[^/]+\/c\/[^/]+\/d\/[^/]+\/f\/\d+/, { timeout: 20_000 });
       await expect(page.getByText(/Slip|Cordon|Gully|Point/).first()).toBeVisible({ timeout: 20_000 });
       await scoreFixture(page.request, fixtureA, 2, 1);

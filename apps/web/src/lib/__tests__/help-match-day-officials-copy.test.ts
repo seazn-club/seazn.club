@@ -66,9 +66,9 @@ const NOT_A_SCREEN_STRING = new Set([
   "Whole competition · Opens Fri 20 Nov",
   // Screen text assembled from a dictionary string plus a live value (a time, a name, a count) or a glyph the screen draws.
   "3 free", "~", "~19:49", "Call to", "Called at", "Called at 19:19", "3 matches could start here now",
-  "referee", "accepted", "5", "✓", "·", "✗", "⚠", "✕", "— unavailable", "booked elsewhere", "OFFICIALS", "Marta Quinn",
+  "referee", "accepted", "5", "✓", "·", "✗", "⚠", "— unavailable", "booked elsewhere", "OFFICIALS", "Marta Quinn",
   "✓ Marta Quinn referee ⚠", "✗ Marta Quinn referee ⚠", "Marta Quinn — unavailable", "New officiating assignment",
-  "As Referee", "19 Nov 2026, 13:23 GMT-7", "13:23 GMT-7", "20:23 GMT", "Score this match →",
+  "13:23 GMT-7", "20:23 GMT",
   "4.0", "AVG · 3", "AVG · 2", "6/6", "5/6",
   // Names of things outside the dictionary: the app's own name in the document masthead, the phone app's screen name, the
   // claim page's heading (rendered upper case by CSS) and the claim button with the official's name.

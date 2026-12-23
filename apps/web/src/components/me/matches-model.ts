@@ -1,5 +1,16 @@
 // Which of a player's open matches goes where on the Matches tab (spec 2026-12-22 player home, Part 1). Pure and client-safe.
 
+import { routes } from "@/lib/routes";
+
+/** A match's public page; null where its competition has none. */
+export function publicMatchPage(
+  match: { org_slug: string; competition_slug: string; competition_visibility: string; division_slug: string },
+  fixtureId: string,
+): string | null {
+  if (match.competition_visibility !== "public" && match.competition_visibility !== "unlisted") return null;
+  return routes.publicFixture(match.org_slug, match.competition_slug, match.division_slug, fixtureId);
+}
+
 /** How many matches waiting for a date a phone shows before "Show n more". */
 export const UNDATED_ON_PHONE = 3;
 

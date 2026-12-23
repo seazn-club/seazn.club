@@ -3,7 +3,7 @@
 // lane gates on the link, response transitions are guarded and survive
 // re-apply, and blackout dates are unique per (official, date). Real Postgres
 // required; skipped without DATABASE_URL.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -373,6 +373,160 @@ describe.skipIf(!HAS_DB)("official onboarding (PROMPT-57)", () => {
       select response from fixture_officials
       where fixture_id = ${fixtureId} and official_id = ${official.id}`;
     expect(kept!.response).toBe("accepted");
+  });
+
+  describe("a person with two roles on one match", () => {
+    /** One match with the person as umpire and somebody else as referee; `addScorer` is the organiser adding the second role
+     *  later, which keeps the answers already given. */
+    async function twoRoles() {
+      const { auth } = await seedOrg();
+      const ref = await makeUser("two-role-ref");
+      const { fixtures } = await seedFutureDivision(auth);
+      const fixtureId = fixtures[0]!.id;
+      const official = await createOfficial(auth, { display_name: "Dana", role_keys: ["umpire", "scorer"] });
+      const other = await createOfficial(auth, { display_name: "Somebody else", role_keys: ["referee"] });
+      const invited = await inviteOfficial(auth, official.id, ref.email, "https://officials.test");
+      await claimPerson(invited.secret, ref.id, ref.email);
+      const umpire = { official_id: official.id, role_key: "umpire", locked: false };
+      const referee = { official_id: other.id, role_key: "referee", locked: false };
+      await patchFixtureOfficials(auth, fixtureId, { set: [umpire, referee] });
+      const answer = (response: "accepted" | "declined", decline_reason?: string) =>
+        setMyOfficiatingResponse(ref.id, fixtureId, { response, decline_reason });
+      const rows = async () =>
+        Object.fromEntries(
+          (
+            await sql<{ role_key: string; response: string; decline_reason: string | null }[]>`
+              select role_key, response, decline_reason from fixture_officials where fixture_id = ${fixtureId}`
+          ).map((r) => [r.role_key, r.decline_reason ? `${r.response}: ${r.decline_reason}` : r.response]),
+        );
+      return {
+        fixtureId,
+        answer,
+        rows,
+        addScorer: () =>
+          patchFixtureOfficials(auth, fixtureId, { set: [umpire, { ...umpire, role_key: "scorer" }, referee] }),
+        start: () => sql`update fixtures set scheduled_at = now() - interval '5 minutes' where id = ${fixtureId}`,
+      };
+    }
+    const waiting = { referee: "pending" };
+
+    it("a role added after an accept can be declined, and the accepted one stays", async () => {
+      const m = await twoRoles();
+      await m.answer("accepted");
+      await m.addScorer();
+      expect(await m.rows()).toEqual({ umpire: "accepted", scorer: "pending", ...waiting });
+
+      await m.answer("declined", "one job is enough");
+      expect(await m.rows()).toEqual({ umpire: "accepted", scorer: "declined: one job is enough", ...waiting });
+      // The organiser's copy on the match says the same.
+      const [cached] = await sql<{ officials: { role: string; response: string }[] }[]>`
+        select officials from fixtures where id = ${m.fixtureId}`;
+      expect(cached!.officials.find((o) => o.role === "scorer")).toMatchObject({ response: "declined" });
+
+      // Nothing waits now: the accepted role is the organiser's to release...
+      await expect(m.answer("declined")).rejects.toMatchObject({ status: 422, code: "RESPONSE_LOCKED" });
+      // ...and accepting takes the declined one back. A second accept changes nothing.
+      await m.answer("accepted");
+      await m.answer("accepted");
+      expect(await m.rows()).toEqual({ umpire: "accepted", scorer: "accepted", ...waiting });
+    });
+
+    it("accepting an added role leaves a declined one declined, until it is accepted on its own", async () => {
+      const m = await twoRoles();
+      await m.answer("declined", "away");
+      await m.answer("declined", "asked twice");
+      await m.addScorer();
+      expect(await m.rows()).toEqual({ umpire: "declined: away", scorer: "pending", ...waiting });
+
+      await m.answer("accepted");
+      expect(await m.rows()).toEqual({ umpire: "declined: away", scorer: "accepted", ...waiting });
+      await m.answer("accepted");
+      expect(await m.rows()).toEqual({ umpire: "accepted", scorer: "accepted", ...waiting });
+    });
+
+    it("two devices answer at once: the second is told what is stored, not what it asked for", async () => {
+      const m = await twoRoles();
+      let second: ReturnType<typeof m.answer> | undefined;
+      await sql.begin(async (first) => {
+        await first`
+          update fixture_officials set response = 'accepted', responded_at = now()
+          where fixture_id = ${m.fixtureId} and role_key = 'umpire'`;
+        second = m.answer("declined", "too late");
+        // Hold the first answer open until the second, which has read "pending", waits for it.
+        await vi.waitFor(
+          async () => {
+            const [held] = await sql<{ n: number }[]>`
+              select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock' and query like '%update fixture_officials fo%'`;
+            expect(held!.n).toBeGreaterThan(0);
+          },
+          { timeout: 20_000, interval: 50 },
+        );
+      });
+      expect(await second).toMatchObject({ response: "accepted", decline_reason: null });
+      expect(await m.rows()).toEqual({ umpire: "accepted", ...waiting });
+    });
+
+    it("once the match has started, a waiting role can still be answered and a declined one stays declined", async () => {
+      const m = await twoRoles();
+      await m.answer("declined");
+      await m.addScorer();
+      await m.start();
+
+      await m.answer("accepted");
+      expect(await m.rows()).toEqual({ umpire: "declined", scorer: "accepted", ...waiting });
+      await expect(m.answer("accepted")).rejects.toMatchObject({ status: 422, code: "RESPONSE_LOCKED" });
+      expect(await m.rows()).toEqual({ umpire: "declined", scorer: "accepted", ...waiting });
+    });
+  });
+
+  it("a match in play that nobody has scored for a day is marked, by the rule the player's own matches use", async () => {
+    const { auth } = await seedOrg();
+    const ref = await makeUser("stale-ref");
+    const { fixtures } = await seedFutureDivision(auth);
+    const official = await createOfficial(auth, { display_name: "Ref T", role_keys: ["referee"] });
+    const invited = await inviteOfficial(auth, official.id, ref.email, "https://officials.test");
+    await claimPerson(invited.secret, ref.id, ref.email);
+    const hours = [25, 23];
+    for (const [i, ago] of hours.entries()) {
+      const id = fixtures[i]!.id;
+      await patchFixtureOfficials(auth, id, { set: [{ official_id: official.id, role_key: "referee", locked: false }] });
+      await sql`
+        insert into match_states (fixture_id, org_id, last_seq, state, summary, updated_at)
+        values (${id}, ${auth.orgId}, 1, '{}'::jsonb, '{}'::jsonb, now() - ${ago} * interval '1 hour')
+        on conflict (fixture_id) do update set updated_at = excluded.updated_at`;
+      await sql`update fixtures set status = 'in_play' where id = ${id}`;
+    }
+    const { assignments } = await getMyOfficiating(ref.id);
+    expect(hours.map((_, i) => assignments.find((a) => a.fixture_id === fixtures[i]!.id)!.live_stale)).toEqual([true, false]);
+  });
+
+  it("a finished duty carries its score, home side first; one nobody won carries none", async () => {
+    const { auth } = await seedOrg();
+    const ref = await makeUser("score-ref");
+    const { fixtures } = await seedFutureDivision(auth);
+    const official = await createOfficial(auth, { display_name: "Ref S", role_keys: ["referee"] });
+    const invited = await inviteOfficial(auth, official.id, ref.email, "https://officials.test");
+    await claimPerson(invited.secret, ref.id, ref.email);
+    const finished = [
+      { headline: "2 — 1", status: "decided", outcome: { kind: "draw" }, score: "2 — 1" },
+      // Stored as 0 — 0, which would read as a match that was played.
+      { headline: "0 — 0", status: "finalized", outcome: { kind: "double_walkover" }, score: null },
+      { headline: "— — —", status: "decided", outcome: { kind: "draw" }, score: null },
+    ];
+    for (const [i, f] of finished.entries()) {
+      const id = fixtures[i]!.id;
+      await patchFixtureOfficials(auth, id, { set: [{ official_id: official.id, role_key: "referee", locked: false }] });
+      await sql`
+        insert into match_states (fixture_id, org_id, last_seq, state, summary)
+        values (${id}, ${auth.orgId}, 1, '{}'::jsonb, ${sql.json({ headline: f.headline })})
+        on conflict (fixture_id) do update set summary = excluded.summary`;
+      await sql`update fixtures set status = ${f.status}, outcome = ${sql.json(f.outcome)} where id = ${id}`;
+    }
+    const { completed } = await getMyOfficiating(ref.id);
+    expect(finished.map((_, i) => completed.find((a) => a.fixture_id === fixtures[i]!.id)!.score)).toEqual(
+      finished.map((f) => f.score),
+    );
   });
 
   it("blackouts are unique per (official, date) and delete clears them", async () => {

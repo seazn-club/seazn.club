@@ -81,9 +81,8 @@ function requireEn(key: string): string {
  * component. What this spec pays instead is a SECOND browser identity and a
  * lot more discrete round trips than a first pass estimated: two people,
  * two logins' worth of navigation, a directory create-then-invite (two
- * separate writes, not one), a claim, two SEPARATE full navigations back to
- * the officials tab, and a direct DB read for `fixture_officials.id`
- * (`fixtureOfficialRowId`) alongside every `expect.poll` re-read. Counted
+ * separate writes, not one), a claim, and two SEPARATE full navigations back to
+ * the officials tab alongside every `expect.poll` re-read. Counted
  * plainly rather than bucketed into 6 macro steps (a first pass at that
  * granularity underran and this test actually timed out at 50_000ms on this
  * machine, mid-run, screenshot-confirmed past the claim/accept/manual-assign
@@ -251,52 +250,6 @@ async function fixtureOfficials(
   );
   if (status !== 200) throw new Error(`GET /api/v1/fixtures/${fixtureId} → ${status}`);
   return data?.officials ?? [];
-}
-
-/**
- * `fixture_officials.id` — the surrogate row id `/me`'s card is keyed on
- * (`data-fixture-official-id`, officiating-lane.tsx:272), added by a later
- * migration (V294__official_marks_reports.sql:23) on top of the table's
- * original composite PK (`fixture_id, role_key, official_id`,
- * V243__officials.sql:28). No read route exposes it: `GET /api/v1/fixtures/
- * {id}`'s `officials` jsonb cache carries official_id/name/role/response but
- * not this row's own id (`refreshOfficialsCache`, officials.ts:698-724 never
- * selects `fo.id`). Without resolving it, scoping the accept click to "the
- * card for THIS assignment" is impossible and a bare `.first()` on a
- * repeated `me-official-card` picks whichever one happens to render first —
- * it would keep passing even if the assignment this walkthrough just made
- * never showed up at all. Same lightweight one-shot `postgres` client shape
- * as helpers.ts's exported `withDb`, which this file also imports for the
- * outbox-row checks.
- */
-async function fixtureOfficialRowId(fixtureId: string, officialId: string, roleKey = "referee"): Promise<string> {
-  const dbUrl = process.env.DATABASE_URL;
-  if (!dbUrl) throw new Error("DATABASE_URL required to resolve fixture_officials.id in e2e");
-  const { default: postgres } = await import("postgres");
-  const sql = postgres(dbUrl, {
-    connection: { search_path: process.env.DB_SCHEMA ?? "seazn_club" },
-    ssl:
-      process.env.DATABASE_SSL === "disable"
-        ? false
-        : /@(localhost|127\.0\.0\.1)[:/]/.test(dbUrl)
-          ? false
-          : "require",
-    prepare: !dbUrl.includes(":6543"),
-    max: 1,
-  });
-  try {
-    const rows = await sql<{ id: string }[]>`
-      select id from fixture_officials
-      where fixture_id = ${fixtureId} and official_id = ${officialId} and role_key = ${roleKey}`;
-    if (!rows[0]) {
-      throw new Error(
-        `no fixture_officials row for fixture ${fixtureId}, official ${officialId}, role "${roleKey}"`,
-      );
-    }
-    return rows[0].id;
-  } finally {
-    await sql.end();
-  }
 }
 
 // ============================================================================
@@ -619,6 +572,7 @@ test.describe("the officials handoff, both people driven", () => {
     // The official blacks out a day, from their own screen. First assertion
     // anywhere on the G9 read-back route from a browser.
     await officialPage.goto("/me");
+    const openBlackout = officialPage.getByTestId("official-blackout-open");
     const blackoutDate = officialPage.getByTestId("official-blackout-date");
     const addBlackout = officialPage.getByTestId("official-blackout-add");
 
@@ -626,8 +580,8 @@ test.describe("the officials handoff, both people driven", () => {
     // spec really hit — not bad luck and not a tight budget.
     //
     // The date input is CONTROLLED (`value={date}`,
-    // components/me/officiating-lane.tsx:475) and Add is
-    // `disabled={busy || !date}` (:486). `page.goto` resolves on `load`, which
+    // components/me/blocked-days.tsx) and Add is
+    // `disabled={busy || !date}`. `page.goto` resolves on `load`, which
     // is BEFORE React attaches `onChange`. A `fill()` that lands in that
     // window writes the DOM value with nothing listening; hydration then
     // re-renders `value={date}` with `date` still `""` and wipes it. The click
@@ -646,6 +600,8 @@ test.describe("the officials handoff, both people driven", () => {
     await expect
       .poll(
         async () => {
+          // "Add a day" opens the fields. Its click is lost before hydration too, so it is pressed until they show.
+          if (!(await blackoutDate.isVisible())) await openBlackout.click({ timeout: 5_000 }).catch(() => undefined);
           await blackoutDate.fill(BLACKOUT_DATE, { timeout: 5_000 }).catch(() => undefined);
           return await addBlackout.isEnabled().catch(() => false);
         },
@@ -744,20 +700,13 @@ test.describe("the officials handoff, both people driven", () => {
 
     // ---------------------------------------------------------------- 5
     // The official accepts, and the blackout collision is surfaced. Scoped
-    // to the SPECIFIC card for this assignment, not a bare `.first()` — the
-    // card's real identity is `data-fixture-official-id`
-    // (scheduling-testid-contract.test.tsx:97's IDENTITY map, "review round
-    // 2"). That same file's OWN "review round 1" comment (line 60) still
-    // names `data-fixture-id` for this card — stale: that attribute does not
-    // exist on `me-official-card` at all; it is a DIFFERENT attribute
-    // officials-panel.tsx legitimately owns for a real fixture id. An
-    // unscoped `.first()` would pass on whichever card happens to render
-    // first, including a wrong one, or none of them.
-    const foId = await fixtureOfficialRowId(fixtureA, officialId);
+    // to the SPECIFIC card for this match (`data-fixture-id`: the tab shows one
+    // card for each match), not a bare `.first()`, which would pass on whichever
+    // card happens to render first, including a wrong one.
     await officialPage.goto("/me");
     const acceptCard = officialPage
       .getByTestId("me-official-card")
-      .and(officialPage.locator(`[data-fixture-official-id="${foId}"]`));
+      .and(officialPage.locator(`[data-fixture-id="${fixtureA}"]`));
     await acceptCard.getByTestId("me-official-accept").click();
     await expect
       .poll(async () => (await fixtureOfficials(request, fixtureA)).find((o) => o.official_id === officialId)?.response)

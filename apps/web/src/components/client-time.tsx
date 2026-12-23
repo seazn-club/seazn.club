@@ -55,7 +55,8 @@ const dayIn = (locale: string, tz: string, value: string | Date) => fmtPublicDat
  * A time rendered in an explicit zone, always labelled, with the viewer's local
  * equivalent one glance (subtitle) or hover away. Superset of ClientTime:
  *  - `tz`       the zone to render the value in (venue tz, or the viewer's).
- *  - `showZone` append the zone abbrev ("19:00 IST").
+ *  - `showZone` append the zone abbrev ("19:00 IST"); "differs" only where the viewer's own time is shown beside it, for a
+ *               list whose times all read the same clock as the viewer's.
  *  - `you`      "subtitle" | "hover" | "off" — expose the viewer's local time
  *               (venue lane) when their clock or their day reads differently
  *               there and then; a zone that only goes by another name (UTC and
@@ -75,7 +76,7 @@ export function Zoned({
   value: string | Date | null;
   tz: string;
   mode?: "time" | "datetime" | "date";
-  showZone?: boolean;
+  showZone?: boolean | "differs";
   you?: "off" | "subtitle" | "hover";
 }) {
   const viewerTz = useViewerTz();
@@ -88,12 +89,14 @@ export function Zoned({
     if (!hydrated || !value) return { main: "", local: null };
     const fmtMain = mode === "date" ? fmtPublicDate : mode === "time" ? fmtPublicTime : fmtPublicDateTime;
     const label = fmtMain(locale, tz, value);
-    const shown = showZone ? `${label} ${fmtPublicZoneAbbrev(locale, tz, value)}` : label;
+    const zoned = `${label} ${fmtPublicZoneAbbrev(locale, tz, value)}`;
     const sameDay = dayIn(locale, tz, value) === dayIn(locale, viewerTz, value);
     const sameClock = fmtPublicTime(locale, tz, value) === fmtPublicTime(locale, viewerTz, value);
-    if (you === "off" || (sameDay && (sameClock || mode === "date"))) return { main: shown, local: null };
+    if (you === "off" || (sameDay && (sameClock || mode === "date"))) {
+      return { main: showZone === true ? zoned : label, local: null };
+    }
     const fmtLocal = mode === "date" ? fmtPublicDate : sameDay ? fmtPublicTime : fmtPublicDateTime;
-    return { main: shown, local: `${fmtLocal(locale, viewerTz, value)} ${fmtPublicZoneAbbrev(locale, viewerTz, value)}` };
+    return { main: showZone ? zoned : label, local: `${fmtLocal(locale, viewerTz, value)} ${fmtPublicZoneAbbrev(locale, viewerTz, value)}` };
   }, [hydrated, value, tz, mode, showZone, you, viewerTz, locale]);
 
   if (you === "hover" && local) {

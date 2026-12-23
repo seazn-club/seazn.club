@@ -51,15 +51,18 @@ const OWNED: Record<string, readonly string[]> = {
     "officials-assign-select",
     "officials-unavailable-note",
   ],
-  "src/components/me/officiating-lane.tsx": [
+  "src/components/me/blocked-days.tsx": [
+    // Opens the two fields and their Add button; until then they are in the page but hidden.
+    "official-blackout-open",
     "official-blackout-date",
     "official-blackout-add",
+  ],
+  "src/components/me/officiating-lane.tsx": [
     // The card root, and the ONLY thing in this lane that carries an identity.
-    // Review round 1: the three response testids below repeat once per
-    // assignment — `officiating-lane.tsx:78` maps `<AssignmentCard>` over
-    // `assignments`, and an official holding two open offers is the ordinary
-    // case — so `getByTestId("me-official-accept")` is a strict-mode violation
-    // on its own. They are scoped through this card's `data-fixture-id`.
+    // Review round 1: the three response testids below repeat once per card,
+    // and an official holding two open offers is the ordinary case, so
+    // `getByTestId("me-official-accept")` is a strict-mode violation on its
+    // own. They are scoped through this card's `data-fixture-id`.
     "me-official-card",
     "me-official-accept",
     "me-official-decline",
@@ -84,19 +87,14 @@ const OWNED: Record<string, readonly string[]> = {
  * `me-official-*` response testids are the same shape, scoped through
  * `me-official-card`.
  *
- * Review round 2: that card's identity is `data-fixture-official-id`, NOT the
- * fixture id. `officiating-lane.tsx` keys cards on
- * `${fixture_id}:${official_id}:${role_key}`, so one official holding two
- * ROLES on the same fixture renders two cards sharing a fixture id — the same
- * strict-mode defect one layer in. `fixture_official_id` is the
- * `fixture_officials` row surrogate (`me-officiating.ts:31`, selected as
- * `fo.id` by both lane queries), which is unique per card by construction.
+ * That card's identity is its fixture: the lane shows one card for each match,
+ * however many roles the official holds on it.
  */
 const IDENTITY: Record<string, readonly (readonly [string, string])[]> = {
   "src/components/v2/shared/court-multi-picker.tsx": [["court-option", "data-court-id"]],
   "src/components/v2/officials-panel.tsx": [["officials-assign-select", "data-fixture-id"]],
   "src/components/v2/constraints-panel.tsx": [["blackout-row", "data-blackout-index"]],
-  "src/components/me/officiating-lane.tsx": [["me-official-card", "data-fixture-official-id"]],
+  "src/components/me/officiating-lane.tsx": [["me-official-card", "data-fixture-id"]],
 };
 
 /**

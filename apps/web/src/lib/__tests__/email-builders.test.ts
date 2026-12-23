@@ -44,7 +44,7 @@ import emailsFr from "@/dictionaries/fr/emails.json";
 import emailsNl from "@/dictionaries/nl/emails.json";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { ALL_OFFICIAL_ROLES } from "@/lib/official-roles";
-import { officialRoleLabel } from "../email-templates/official-assigned";
+import { officialRoleName } from "../official-role-names";
 import { PASS_KEYS, type PassKey } from "@/lib/currency";
 
 const LINK = "https://seazn.club/x?token=abc";
@@ -1108,7 +1108,7 @@ describe("official notices name the role in the email's language", () => {
       for (const role of ALL_OFFICIAL_ROLES) {
         const label = (EMAILS[locale] as Record<string, string>)[`officialRole.${role}`];
         expect(label, `${locale} has officialRole.${role}`).toBeTruthy();
-        expect(officialRoleLabel(role, EMAILS[locale]), `${locale} ${role}`).toBe(label);
+        expect(officialRoleName(role, EMAILS[locale]), `${locale} ${role}`).toBe(label);
         checked++;
       }
     }
@@ -1117,6 +1117,6 @@ describe("official notices name the role in the email's language", () => {
   });
 
   it("a role the organiser typed is shown as typed", () => {
-    expect(officialRoleLabel("Assistant coach", EMAILS.nl)).toBe("Assistant coach");
+    expect(officialRoleName("Assistant coach", EMAILS.nl)).toBe("Assistant coach");
   });
 });

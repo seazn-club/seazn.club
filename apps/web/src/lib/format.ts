@@ -243,6 +243,11 @@ export function fmtNumber(
   return new Intl.NumberFormat(locale, opts).format(n);
 }
 
+/** Items as a phrase: "a", "a and b", "a, b and c", in the locale's own words. */
+export function fmtList(locale: string, items: readonly string[]): string {
+  return new Intl.ListFormat(intlLocaleFor(locale), { type: "conjunction" }).format(items);
+}
+
 /** Match/segment duration, e.g. "1 hr 5 min". Rounds to whole minutes; omits an
  *  empty hours field so short matches read "5 min", not "0 hr 5 min".
  *  Uses Intl.NumberFormat unit style (universally supported) rather than

@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { meEmptyState } from "@/app/me/me-empty-state";
 import { Zoned } from "@/components/client-time";
-import { groupUpcoming, UNDATED_ON_PHONE } from "@/components/me/matches-model";
+import { groupUpcoming, publicMatchPage, UNDATED_ON_PHONE } from "@/components/me/matches-model";
 import { NextSteps, type NextStep } from "@/components/me/next-steps";
 import { RsvpControl } from "@/components/me/rsvp-control";
 import { UndatedList } from "@/components/me/undated-list";
@@ -15,7 +15,6 @@ import { headlineFrom } from "@/lib/headline-from";
 import { t } from "@/lib/i18n";
 import type { Dict } from "@/lib/i18n-constants";
 import { outcomeTagWords } from "@/lib/outcome-text";
-import { routes } from "@/lib/routes";
 import type { MyFixture, MyResult } from "@/server/usecases/me";
 
 /** W2a: a knockout match that ended level, held until the organiser settles it. */
@@ -250,11 +249,7 @@ function UndatedRow({ f, ui }: { f: MyFixture; ui: Dict }) {
   );
 }
 
-/** Spectator link — only competitions with a public page get one. */
-function publicHref(f: MyFixture): string | null {
-  if (f.competition_visibility !== "public" && f.competition_visibility !== "unlisted") return null;
-  return routes.publicFixture(f.org_slug, f.competition_slug, f.division_slug, f.id);
-}
+const publicHref = (f: MyFixture): string | null => publicMatchPage(f, f.id);
 
 /** "Can you play?" is about a day, and it is over once the match has started. */
 function asksForAnswer(f: MyFixture): boolean {

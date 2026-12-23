@@ -60,6 +60,6 @@ On Pro, and for a competition with an [Event Pass](/help/billing/event-pass), ea
 
 The footer of the Order of play, Standings and Bracket poster also carries a small QR code to the division's live page, when the competition is public or unlisted.
 
-## Your own rota
+## An official's own timetable
 
-An official gets their own rota without console access. Their personal home has **Download my rota** in the **Officiating** section. It is a PDF of their own assignments, across every organisation they officiate for. See [what an official sees](/help/scheduling/officials-my-assignments).
+An official gets their own timetable without console access. Their player home has **Download my timetable (PDF)** at the bottom of the **Officiating** tab. It is a PDF of their own matches still to come, across every organisation they officiate for. See [what an official sees](/help/scheduling/officials-my-assignments).

@@ -154,15 +154,10 @@ const EXEMPT: readonly Exemption[] = [
   },
   // Names arrive already resolved by a read that asks the reader.
   {
-    file: "src/components/me/officiating-lane.tsx",
-    fn: "CompletedCard", sites: 2,
-    reason: "home_name/away_name arrive from getMyOfficiating's finished duties, which name her (unseatedForfeitLoserName)",
-    via: [{ file: "src/server/usecases/me-officiating.ts", decl: "getMyOfficiating" }],
-  },
-  {
-    file: "src/components/me/officiating-lane.tsx",
-    fn: "AssignmentCard", sites: 2,
-    reason: "outstanding duties (scheduled/in_play/needs_decision) — never a settled tie; names from getMyOfficiating",
+    file: "src/components/me/officiating-parts.tsx",
+    fn: "sides", sites: 2,
+    reason:
+      "both of getMyOfficiating's lists: outstanding duties (scheduled/in_play/needs_decision) are never a settled tie, and finished ones arrive with her named (unseatedForfeitLoserName)",
     via: [{ file: "src/server/usecases/me-officiating.ts", decl: "getMyOfficiating" }],
   },
   // Status-gated: the tie is `forfeited` (settled), and these list only unplayed or live fixtures.

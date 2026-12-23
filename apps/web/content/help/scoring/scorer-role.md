@@ -17,7 +17,7 @@ An **official** is someone from your officials pool, such as a referee or umpire
 
 ## What an official sees
 
-They open the **Officiating** tab of their **Player home**. Each assigned match is listed with its role (for example **As Referee**), the competition, the status (**Accepted**) and **Score this match**. An official with no assignments sees "No matches assigned to you yet."
+They open the **Officiating** tab of their **Player home**. Each assigned match is listed with their role, the time, the court and the competition. On the day of a match they have accepted, its link reads **Score this match**; before that it reads **Match page**. An official with no assignments sees "No matches assigned to you yet."
 
 They are not a member of your organisation. The app refuses them everywhere else: another match in the same competition, the competition's page and its data all answer as if they were not there.
 
