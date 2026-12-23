@@ -128,7 +128,7 @@ test.describe("pricing page v3", () => {
       // …and the two rows that carry a TICK rather than a number, which is a
       // different renderer and its own failure mode.
       for (const [label, feature] of [
-        ["Public player profiles", "dashboard.player_profiles"],
+        ["Public player cards", "dashboard.player_profiles"],
         ["Custom branding", "branding"],
       ] as const) {
         for (const plan of columns) {

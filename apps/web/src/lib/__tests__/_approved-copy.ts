@@ -272,7 +272,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "6fd8f81c667c0c20",
   "d030ba3a1d7ff0ae",
   "50010d1a099d7766",
-  // Re-digested by the implementer 2026-12-23 (player home, Task 11; owner read pending): 'public player cards', was 'public player profiles', because a player's own public profile is free and is not what the pass lifts. Read against server/public-site/data.ts (`dashboard.player_profiles` is asked for one competition's player card) and app/p/[slug]/page.tsx (a player's own page asks no plan).
+  // Re-digested by the implementer 2026-12-23 (player home, Task 11; owner said yes 2026-12-23): 'public player cards', was 'public player profiles', because a player's own public profile is free and is not what the pass lifts. Read against server/public-site/data.ts (`dashboard.player_profiles` is asked for one competition's player card) and app/p/[slug]/page.tsx (a player's own page asks no plan).
   "73defdc92304ec8d",
   "fb9eba15c72d7d99",
   "09ae4cd5cfabd421",
@@ -372,7 +372,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "631d2073630b49af",
   "9dab01ca4e2d1286",
   "3051b1364a98c37a",
-  // Re-digested by the implementer 2026-12-23 (player home, Task 11; owner read pending): the Pro list says 'public player cards', was 'public player profiles', and that a player's own public profile is free on every plan. Read against server/public-site/data.ts (`dashboard.player_profiles` is asked for one competition's player card) and app/p/[slug]/page.tsx (a player's own page asks no plan).
+  // Re-digested by the implementer 2026-12-23 (player home, Task 11; owner said yes 2026-12-23): the Pro list says 'public player cards', was 'public player profiles', and that a player's own public profile is free on every plan. Read against server/public-site/data.ts (`dashboard.player_profiles` is asked for one competition's player card) and app/p/[slug]/page.tsx (a player's own page asks no plan).
   "b19e2931c81dba45",
   "d030ba3a1d7ff0ae",
   "6fd8f81c667c0c20",
@@ -887,7 +887,7 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
   "712fb82fd8f93763",
   "49b9bd54c16490e0",
   "2b3e59b91a681c15",
-  // Re-digested by the implementer 2026-12-23 (player home, Task 11; owner read pending): the public pages bullet says the competition's public player cards are no longer shown, and that a player's own public profile stays. Read against server/public-site/data.ts (`dashboard.player_profiles` is asked for one competition's player card) and app/p/[slug]/page.tsx (a player's own page asks no plan).
+  // Re-digested by the implementer 2026-12-23 (player home, Task 11; owner said yes 2026-12-23): the public pages bullet says the competition's public player cards are no longer shown, and that a player's own public profile stays. Read against server/public-site/data.ts (`dashboard.player_profiles` is asked for one competition's player card) and app/p/[slug]/page.tsx (a player's own page asks no plan).
   "38639919551fd8d5",
   "c79ee24a28958616",
   "14f9d57f39b0e563",
