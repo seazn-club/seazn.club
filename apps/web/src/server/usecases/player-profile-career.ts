@@ -14,14 +14,14 @@ import type { Locale } from "@/lib/i18n-constants";
 import { msgFor } from "@/lib/messages-i18n";
 import { resolveNameDisplay } from "@/lib/name-display";
 import { outcomeTagWords } from "@/lib/outcome-text";
-import { groupCareerStatsBySport, type CareerSnapshotRow } from "@/server/player-stats";
+import { groupCareerStatsBySport, type CareerSnapshotRow, type CareerSportStats } from "@/server/player-stats";
 import { sportHeadline, type SportHeadline } from "@/server/player-headline";
 import { maskPublicEntrantNames, playerCardNameMask } from "@/server/public-site/data";
 import { readSettledMatches, type SettledMatch } from "@/server/public-site/public-player-matches";
 import type { EntrantShapeSource } from "./entrant-shape";
 import { notArchivedSql } from "./match-day-call";
 import { checkSnapshotsOnRead, enteredAs, type MyPerson } from "./me";
-import { playedFixtures, matchesByDivision, placedDivisions, type MatchesOwner } from "./player-stats";
+import { matchesByDivision, placedDivisions, playedFixtures, type MatchesOwner, type PlayedFixture } from "./player-stats";
 
 export interface ProfileSport {
   key: string;
@@ -111,14 +111,34 @@ export async function readProfileCareer(records: readonly MyPerson[], locale: Lo
     from player_stat_snapshots ps
     join divisions d on d.id = ps.division_id
     where ps.person_id in ${sql(owner.personIds as string[])} and ps.division_id in ${sql([...played.keys()])}`;
-  const sports = groupCareerStatsBySport(figures, played, (key) => msgFor(locale, key))
-    .map((s): ProfileSport => ({ key: s.sport_key, label: s.sport_label, matches: s.matches, headline: sportHeadline(s) }))
+  const career = groupCareerStatsBySport(figures, played, (key) => msgFor(locale, key));
+  const units = await unitsPlayed(counted, career);
+  const sports = career
+    .map((s): ProfileSport => ({
+      key: s.sport_key, label: s.sport_label, matches: s.matches, headline: sportHeadline({ ...s, unitsPlayed: units.get(s.sport_key) ?? 0 }),
+    }))
     .sort((a, b) => b.matches - a.matches || a.label.localeCompare(b.label, locale));
 
   const playedIn = [...played.keys()].map((id) => divisions.get(id)!);
   const results = await resultsOf(await readSettledMatches(sql, counted, RESULTS_SHOWN), divisions, shown, locale);
   await checkSnapshotsOnRead(playedIn.map((d) => ({ org_id: d.org_id, division_id: d.id })));
   return { photo, matches: counted.length, clubs: new Set(playedIn.map((d) => d.org_id)).size, sports, results };
+}
+
+/** The games or sets the counted matches came to, both sides together, for each sport that credits the player with some: what those
+ *  figures are checked against (`sportHeadline`). In these sports a side's line in the stored score is that number alone. */
+async function unitsPlayed(counted: readonly PlayedFixture[], career: readonly CareerSportStats[]): Promise<Map<string, number>> {
+  const bySets = new Set(career.filter((s) => s.metrics.some((m) => m.key === "sets_won" || m.key === "sets_lost")).map((s) => s.sport_key));
+  const sportOf = new Map(counted.filter((m) => bySets.has(m.sport_key)).map((m) => [m.id, m.sport_key]));
+  if (sportOf.size === 0) return new Map();
+  const rows = await sql<{ id: string; units: number }[]>`
+    select ms.fixture_id as id, sum((line #>> '{}')::int)::int as units
+    from match_states ms, jsonb_path_query(ms.summary, '$.perSide[*].line') as line
+    where ms.fixture_id in ${sql([...sportOf.keys()])} and line #>> '{}' ~ '^[0-9]{1,4}$'
+    group by ms.fixture_id`;
+  const units = new Map<string, number>();
+  for (const r of rows) units.set(sportOf.get(r.id)!, (units.get(sportOf.get(r.id)!) ?? 0) + r.units);
+  return units;
 }
 
 /** The first photo a club on the profile may show: "Show my photo publicly" is on there, and the club's own card of the player shows

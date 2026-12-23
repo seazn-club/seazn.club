@@ -219,9 +219,29 @@ describe.skipIf(!HAS_DB)("a public profile", () => {
     }
     const profile = (await read())!;
     expect(profile.matches).toBe(15);
-    expect(profile.sports[0]).toEqual({ key: "generic", label: "Generic", matches: 12, headline: { kind: "results", won: 11, drawn: null, lost: 0 } });
+    // Eleven wins, and the Hawks' loss, which is no player's own: "11 won, 0 lost" would stand above that loss.
+    expect(profile.sports[0]).toEqual({ key: "generic", label: "Generic", matches: 12, headline: { kind: "matches", value: 12 } });
+    undo.push(() => sql`update competitions set visibility = 'public' where id = ${teams.competitionId}`);
+    await sql`update competitions set visibility = 'private' where id = ${teams.competitionId}`;
+    expect((await read())!.sports[0]).toEqual({ key: "generic", label: "Generic", matches: 11, headline: { kind: "results", won: 11, drawn: null, lost: 0 } });
     expect(profile.results.map((r) => r.opponent)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((n) => `Rival ${n}`));
   }, 120_000);
+
+  it("does not say a player's games won and lost where a match's games were entered as a score, which credits nobody", async () => {
+    const league = await makeLeague(riverside, "badminton", "Scores Cup", [
+      { name: "Listed Riverside", persons: [atRiverside] }, { name: "Mo Partner", persons: [mo] },
+    ]);
+    undo.push(() => sql`update competitions set visibility = 'private' where id = ${league.competitionId}`);
+    const id = league.fixture(0, 1);
+    const [{ home }] = await sql<{ home: boolean }[]>`select home_entrant_id = ${league.entrants[0]!} as home from fixtures where id = ${id}`;
+    await post(riverside, id, "core.start", {});
+    for (let game = 0; game < 2; game++) await post(riverside, id, "badminton.game.summary", home ? { home: 10, away: 21 } : { home: 21, away: 10 });
+    await refresh(league);
+    const profile = (await read())!;
+    expect(profile.results.filter((r) => r.competition === "Scores Cup").map((r) => r.result)).toEqual(["lost"]);
+    // The other three came to four games won and two lost, one loss fewer than the list under it shows.
+    expect(profile.sports.find((s) => s.key === "badminton")).toEqual({ key: "badminton", label: "Badminton", matches: 4, headline: { kind: "matches", value: 4 } });
+  }, 60_000);
 
   it("hides an opponent and a partner who turned their public name off, and nobody else", async () => {
     await consent(ann, { public_name: false });

@@ -1,5 +1,9 @@
 // The one number a public profile gives a sport (spec 2026-12-22 player home and public profile, Part 3 and settled item 7). It picks
 // among the career's own figures (`groupCareerStatsBySport`) and counts nothing itself. Pure.
+//
+// A figure is not credited for every match counted: a team's result is no player's own, and a game entered as a score (21-10, not who
+// won it) credits nobody. "11 won, 0 lost" above a loss in the list would be untrue, so figures of winning and losing that do not add
+// up to every match give way to the matches played.
 import { resolveLatestModule } from "@/server/engine-db";
 import type { CareerSportStats } from "./player-stats";
 
@@ -24,20 +28,29 @@ function declaredBy(sportKey: string): ReadonlyMap<string, string> {
   }
 }
 
-export function sportHeadline(sport: Pick<CareerSportStats, "sport_key" | "matches" | "metrics">): SportHeadline {
+export interface HeadlineSport extends Pick<CareerSportStats, "sport_key" | "matches" | "metrics"> {
+  /** The games or sets of those matches, both sides', by the matches' own scores; asked only where the player has some won or lost. */
+  unitsPlayed: number;
+}
+
+export function sportHeadline(sport: HeadlineSport): SportHeadline {
+  const played: SportHeadline = { kind: "matches", value: sport.matches };
   const declared = declaredBy(sport.sport_key);
   // A figure of nought is not in `metrics`.
   const figure = (key: string) => sport.metrics.find((x) => x.key === key)?.value ?? 0;
 
   const [won, drawn, lost] = [figure("wins"), figure("draws"), figure("losses")];
   if (won + drawn + lost > 0) {
-    return { kind: "results", won, drawn: drawn > 0 ? drawn : null, lost: declared.has("losses") ? lost : null };
+    // Wins alone say nothing of the rest, so there is nothing for them to leave out.
+    if (!declared.has("losses")) return { kind: "results", won, drawn: null, lost: null };
+    return won + drawn + lost === sport.matches ? { kind: "results", won, drawn: drawn > 0 ? drawn : null, lost } : played;
   }
   const [taken, given] = [figure("sets_won"), figure("sets_lost")];
   if (taken + given > 0) {
+    if (taken + given !== sport.unitsPlayed) return played;
     // Badminton and table tennis score games under the engine's set keys; its own name for the figure says which word is right.
     return { kind: /^games\b/i.test(declared.get("sets_won") ?? "") ? "games" : "sets", won: taken, lost: given };
   }
   const first = sport.metrics[0];
-  return first ? { kind: "stat", label: first.label, value: first.value } : { kind: "matches", value: sport.matches };
+  return first ? { kind: "stat", label: first.label, value: first.value } : played;
 }
