@@ -1,5 +1,5 @@
 // The Directory's four empty states are text on a white card, so their colour has to clear WCAG AA (4.5:1). `text-slate-400` on white is
-// ~2.6:1: the venues one was that, and axe (mobile.spec.ts "key surfaces", which scans /directory?tab=venues) reddened at every width. The
+// ~2.6:1: the venues one was that, and axe (mobile.spec.ts "key surfaces", which scans the venues list) reddened at every width. The
 // Players and Clubs empty states carried the same class; Officials already used `text-slate-500`. Rendered through the REAL panels with
 // nothing in them, so a panel that stops rendering its empty state fails here instead of passing on an absent string.
 //

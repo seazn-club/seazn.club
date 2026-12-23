@@ -356,7 +356,7 @@ describe("resolveCourtNames (P9 pass 4d — item 2)", () => {
 describe("CourtMultiPicker — render", () => {
   it("renders the Directory pointer, not an empty control, when the org has no courts", () => {
     const html = renderToStaticMarkup(<CourtMultiPicker {...baseProps} venues={[]} value={[]} onChange={() => {}} />);
-    expect(html).toContain('href="/directory?tab=venues"');
+    expect(html).toContain('href="/directory"');
     expect(html).toContain("No courts yet");
     expect(html).not.toContain('data-testid="court-option"');
   });

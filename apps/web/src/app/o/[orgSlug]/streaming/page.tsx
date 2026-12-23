@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 // The org's Streaming page (owner, 2026-10-27, amending spec D3): where your matches stream to, on a top-nav page of its own.
-// It was the Directory's fifth tab; the Directory keeps four, and nothing forwards from `/directory?tab=streaming` (owner:
+// It was the Directory's fifth tab; the Directory keeps four, and nothing forwards from its old address there (owner:
 // "we don't need a forward") — an unknown tab simply opens the first one, as it always did.
 //
 // Offered in full exactly when the fixture panel offers Go live (`streamingPageOffered`, the predicate the connect start asks too):

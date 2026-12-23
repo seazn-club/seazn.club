@@ -845,7 +845,7 @@ test("8+9: three rows (one HELD, one Twitch seeded through the API, one legacy w
   await expect(strip).toBeVisible({ timeout: NAV_MS });
   const tabCount = await strip.locator("a[href]").count();
   expect(tabCount, "the strip holds the Directory's four tabs").toBe(4);
-  await expect(strip.locator('a[href="/directory?tab=streaming"]'), "Streaming is not a Directory tab any more").toHaveCount(0);
+  await expect(strip.locator('a[href*="streaming"]'), "Streaming is not a Directory tab any more").toHaveCount(0);
   expect(await tapTargets(strip), "every Directory tab was hit-tested").toBe(tabCount);
 });
 

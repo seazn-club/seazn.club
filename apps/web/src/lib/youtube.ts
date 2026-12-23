@@ -298,7 +298,7 @@ export const YOUTUBE_GRACE_MINUTES = 5;
 // --- The Streaming page and the connect round trip's landing --------------------------------------------------------------
 
 /** The org's Streaming page (owner, 2026-10-27: Streaming is its own top-nav page, not a Directory tab, and nothing forwards from
- *  the old `/directory?tab=streaming`). The ONE href for the nav item, the fixture panel's "Manage destinations" links and the
+ *  its old address there). The ONE href for the nav item, the fixture panel's "Manage destinations" links and the
  *  connect flow's landing. Constants only: no import, so the OpenAPI loader can read this file bare. */
 export const STREAMING_PAGE_HREF = "/streaming";
 /** The Streaming page under the org's own path (owner, 2026-11-18): the address decides the org. With no slug (a caller that cannot

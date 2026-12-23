@@ -118,7 +118,7 @@
 // `http.request.body.data` goes with the request body (`scrubSpanData`).
 //
 // What an organiser SEARCHES for is not a credential, but it is usually a person's name, and it rides the address of the
-// Players list (`/o/<org>/directory?tab=players&q=…`) and the registrants list. On an organiser page (`/o/…`) and on the
+// Players list (`/o/<org>/directory/players?q=…`) and the registrants list. On an organiser page (`/o/…`) and on the
 // registrants call, every `q=` value becomes `[search]`, plain or URL-encoded at any depth. A public page's `q=` stays.
 //
 // PostHog's `/flags` request does not pass through `before_send`: the SDK builds it from what it keeps in the browser, and that
