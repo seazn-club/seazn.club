@@ -282,6 +282,30 @@ export default async function DivisionSchedulePage({
     : [[] as string[], []];
   const defaultDay = defaultSheetDay(sheetDayList, localDateOf(new Date().toISOString(), orgTz));
 
+  // The schedule's own switch. `inRow` on the Board, where the board draws it first in its toolbar's row.
+  const scheduleTabs = (inRow: boolean) => (
+    <ScheduleTabs
+      active={tab}
+      baseHref={routes.divisionSchedule(orgSlug, compSlug, divSlug)}
+      inRow={inRow}
+      labels={{
+        board: msgFor(pageLocale, "schedule.tab.board"),
+        settings: msgFor(pageLocale, "schedule.tab.settings"),
+        courts: msgFor(pageLocale, "schedule.tab.courts"),
+        health: msgFor(pageLocale, "schedule.tab.health"),
+        constraints: msgFor(pageLocale, "schedule.tab.constraints"),
+        officials: msgFor(pageLocale, "schedule.tab.officials"),
+        history: msgFor(pageLocale, "schedule.tab.history"),
+        more: msgFor(pageLocale, "schedule.tab.more"),
+        navAria: msgFor(pageLocale, "schedule.tab.navAria"),
+      }}
+    />
+  );
+  const timeZoneNote = zoneNote ? <OrgTimeZoneNote orgId={zoneNote.orgId} example={zoneNote.example} /> : null;
+  // The Board's plan line: a club whose plan does not include editing the board.
+  const boardGate =
+    !boardEditable && canEdit && !billingFrozen ? <UpgradeGate feature="scheduling.board" compact viewerPlan={viewerPlan} /> : null;
+
   return (
     <>
       <main className="mx-auto max-w-6xl px-4 py-8">
@@ -312,32 +336,13 @@ export default async function DivisionSchedulePage({
         })}
 
         {/* Under the division's tab strip: the schedule's own switch. Board, Times and Courts, then "More" (Health, Constraints,
-            Officials, History) — and More wears the name of the one that is open (#96). */}
-        <ScheduleTabs
-          active={tab}
-          baseHref={routes.divisionSchedule(orgSlug, compSlug, divSlug)}
-          labels={{
-            board: msgFor(pageLocale, "schedule.tab.board"),
-            settings: msgFor(pageLocale, "schedule.tab.settings"),
-            courts: msgFor(pageLocale, "schedule.tab.courts"),
-            health: msgFor(pageLocale, "schedule.tab.health"),
-            constraints: msgFor(pageLocale, "schedule.tab.constraints"),
-            officials: msgFor(pageLocale, "schedule.tab.officials"),
-            history: msgFor(pageLocale, "schedule.tab.history"),
-            more: msgFor(pageLocale, "schedule.tab.more"),
-            navAria: msgFor(pageLocale, "schedule.tab.navAria"),
-          }}
-        />
-
-        {zoneNote && <OrgTimeZoneNote orgId={zoneNote.orgId} example={zoneNote.example} />}
+            Officials, History) — and More wears the name of the one that is open (#96). On the Board it is handed to the board,
+            which draws its toolbar on the same line (owner, 2026-12-22), with the time-zone note and the upgrade line under both. */}
+        {tab !== "board" && scheduleTabs(false)}
+        {tab !== "board" && timeZoneNote}
 
         {tab === "board" && (
           <>
-            {!boardEditable && canEdit && !billingFrozen && (
-              <div className="mb-4">
-                <UpgradeGate feature="scheduling.board" compact viewerPlan={viewerPlan} />
-              </div>
-            )}
             {/* #385: the AI rung weights and token budgets, resolved HERE —
                 this is a server component, and `resolveRungConfig` reads
                 AI_RUNG_* through a computed `process.env` key that Next never
@@ -371,6 +376,8 @@ export default async function DivisionSchedulePage({
               venueCap={venueLabel(division.sport_key)}
               venues={boardVenues}
               competitionVisibility={competition.visibility}
+              tabs={scheduleTabs(true)}
+              belowTabs={timeZoneNote || boardGate ? <>{timeZoneNote}{boardGate}</> : undefined}
               showSettings={false}
               viewerPlan={viewerPlan}
               // The header's Start is the division's one Start; the board draws none while the header shows it.

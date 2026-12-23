@@ -89,8 +89,9 @@ async function waitForPrintButton(page: Page, width: number) {
 }
 
 /** Paint is not reach (AGENTS.md 2): a tap at the control's centre must land
- *  on the control, and the control must be a 44px target. */
-async function hitTest(control: Locator, label: string) {
+ *  on the control, and the control must be a 44px target (`min`: the board's
+ *  toolbar buttons are 36px from lg, where a mouse is the norm, owner 2026-12-22). */
+async function hitTest(control: Locator, label: string, min = 44) {
   await control.scrollIntoViewIfNeeded();
   const box = await control.boundingBox();
   expect(box, `${label}: no box`).not.toBeNull();
@@ -100,7 +101,7 @@ async function hitTest(control: Locator, label: string) {
     return !!at && (at === el || el.contains(at));
   });
   expect(hit, `${label}: elementFromPoint at centre is not the control`).toBe(true);
-  expect(box!.height, `${label}: height under 44`).toBeGreaterThanOrEqual(44);
+  expect(box!.height, `${label}: height under ${min}`).toBeGreaterThanOrEqual(min);
 }
 
 /** The controls in `scope` (itself included), by tag and first line of text,
@@ -187,13 +188,14 @@ async function capture(
     await control.screenshot({ path: popPath, animations: "disabled" });
     await testInfo.attach(`${name}-${w}-popup`, { path: popPath, contentType: "image/png" });
     // The button that opens it, on the page behind: in the board's action bar at every width (inside Advanced on a phone), a 44px
-    // target. A refusal lives in the OPEN pop-up (opening it again starts clean), so a refused state keeps it open across the widths
-    // and leaves the button to the idle states, which read the same widths.
+    // target below lg and the toolbar's 36px from lg. A refusal lives in the OPEN pop-up (opening it again starts clean), so a
+    // refused state keeps it open across the widths and leaves the button to the idle states, which read the same widths.
     if (!error) {
       await closePrintDialog(page);
       await expectActionBarInsideItsColumn(page, `${name} ${w}`);
       await expect(actionBar(page).getByTestId("print-sheets-open"), `${name} ${w}: the button is in the board's action bar`).toBeVisible();
-      await hitTest(trigger, `${name} ${w} the QR sheets button`);
+      // In the toolbar's row from 768; 36px from lg (1024), 44px below it.
+      await hitTest(trigger, `${name} ${w} the QR sheets button`, w >= 1024 ? 36 : 44);
       const tbox = await trigger.boundingBox();
       expect(tbox, `${name} ${w}: the button has a box`).toBeTruthy();
       expect(tbox!.x + tbox!.width, `${name} ${w}: the button stays inside the viewport`).toBeLessThanOrEqual(w);
