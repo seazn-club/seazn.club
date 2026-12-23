@@ -496,7 +496,7 @@ export async function appendEventInTx(
       division.sport_key,
       sportModule,
       resolveFixtureCfg(fixture, division.config, stage, sportModule),
-      stage?.kind,
+      stage,
       division.config,
       await getDictionary("en", "public"),
     );

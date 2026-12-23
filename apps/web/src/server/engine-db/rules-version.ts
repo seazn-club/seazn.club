@@ -14,13 +14,14 @@ import type { Tx } from "@/lib/db";
 import type { Dict } from "@/lib/i18n-constants";
 import { rulesLineText } from "@/lib/rules-line";
 import { matchRulesLine } from "@/server/public-site/describe-rules";
+import { extraGamesLine } from "@/server/public-site/extra-games-line";
 import { hasFrozenCfg, resolveFixtureCfg, stageForfeitAward } from "./fixture-cfg";
 import { resolveModule } from "./registry";
 
 /**
  * A match's rules as the public line says them (`matchRulesLine`, the one composer every surface uses): the format, then
- * how a tied match ends in a stage of `stageKind`, then the abandon policy the stage changed from `divisionCfg`'s - in
- * `dict`'s language. Null when the describer has nothing honest to say of this sport or cfg; the caller then says "the
+ * how a tied match ends in `stage` (online chess: by the extra games the stage is set to, extra-games-line.ts), then the
+ * abandon policy the stage changed from `divisionCfg`'s - in `dict`'s language. Null when the describer has nothing honest to say of this sport or cfg; the caller then says "the
  * format changed" without naming it.
  *
  * Review I-1: this used to be the FORMAT alone, so a correction that moved only a decider (football's extra time
@@ -30,11 +31,11 @@ export function formatLineOf(
   sportKey: string,
   module: AnySportModule,
   cfg: unknown,
-  stageKind: string | null | undefined,
+  stage: { kind: string | null; config: unknown } | null | undefined,
   divisionCfg: unknown,
   dict: Dict,
 ): string | null {
-  const line = matchRulesLine(sportKey, module, cfg, divisionCfg, stageKind);
+  const line = matchRulesLine(sportKey, module, cfg, divisionCfg, stage?.kind, extraGamesLine(sportKey, divisionCfg, stage?.kind, stage?.config));
   return line === null ? null : rulesLineText(dict, line);
 }
 

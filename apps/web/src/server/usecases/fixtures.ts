@@ -170,8 +170,8 @@ export async function getFixtureRules(
   fixtureId: string,
   dict: Dict,
 ): Promise<{ cfg: unknown; rules_version: number; format_line: string | null }> {
-  const { cfg, rulesVersion, sportKey, sportModule, stageKind, divisionConfig } = await readPadRules(auth, fixtureId);
-  return { cfg, rules_version: rulesVersion, format_line: formatLineOf(sportKey, sportModule, cfg, stageKind, divisionConfig, dict) };
+  const { cfg, rulesVersion, sportKey, sportModule, stageKind, stageConfig, divisionConfig } = await readPadRules(auth, fixtureId);
+  return { cfg, rules_version: rulesVersion, format_line: formatLineOf(sportKey, sportModule, cfg, { kind: stageKind, config: stageConfig }, divisionConfig, dict) };
 }
 
 async function readPadRules(auth: AuthCtx, fixtureId: string) {
@@ -324,8 +324,9 @@ export async function fixtureFormatLines(auth: AuthCtx, fixtureIds: readonly str
        where f.id = any(${fixtureIds as string[]})`;
     for (const row of rows) {
       const sportModule = resolveModule(row.sport_key, row.module_version);
-      const effective = parsedCfg(sportModule, resolveFixtureCfg(row, row.division_config, { kind: row.stage_kind, config: row.stage_config }, sportModule));
-      const line = formatLineOf(row.sport_key, sportModule, effective, row.stage_kind, row.division_config, dict) ?? "";
+      const stage = { kind: row.stage_kind, config: row.stage_config };
+      const effective = parsedCfg(sportModule, resolveFixtureCfg(row, row.division_config, stage, sportModule));
+      const line = formatLineOf(row.sport_key, sportModule, effective, stage, row.division_config, dict) ?? "";
       if (line !== "") out.set(row.id, line);
     }
     return out;
@@ -368,11 +369,11 @@ export async function loadFixtureMatchRules(auth: AuthCtx, fixtureId: string, di
       sportKey: row.sport_key,
       stageKind,
       variant: row.variant_key,
-      stageLine: formatLineOf(row.sport_key, sportModule, stageRaw, row.stage_kind, row.division_config, dict) ?? "",
+      stageLine: formatLineOf(row.sport_key, sportModule, stageRaw, stage, row.division_config, dict) ?? "",
       override: isCfgObject(row.rules_override) ? row.rules_override : null,
       stageResolved,
       effective,
-      effectiveLine: formatLineOf(row.sport_key, sportModule, effective, row.stage_kind, row.division_config, dict) ?? "",
+      effectiveLine: formatLineOf(row.sport_key, sportModule, effective, stage, row.division_config, dict) ?? "",
       fields: matchFieldsFor({ module: sportModule, stageKind, variant: row.variant_key }),
       state: matchRulesState(row.outcome, standing, award),
       cancelled: row.status === "cancelled",
