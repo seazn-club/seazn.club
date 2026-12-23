@@ -128,7 +128,9 @@ export async function mintRetry(pass: Pass, c: RetryCandidate, create: NonNullab
 // Both players of a drawn knockout game pressed ready and their next game is not there: the server that should have made it stopped, a token
 // could not be opened, Lichess was busy. Nobody has to press again. The check-ins and their window say nothing here, they were the match's: the
 // game is owed until EXTRA_GAME_CREATE_GIVE_UP_MS after the players' limit (extra-games.ts `extraGameDueUntil`), and then the board is the
-// organiser's (extra-game-time.ts). The limit is at least that long after the later press, so one 5-minute sweep falls inside it.
+// organiser's (extra-game-time.ts). The limit is at least that long after the later press, so a 5-minute sweep almost
+// always falls inside it. Not always: a create counts as stranded only after STRANDED_CREATE_AFTER_MS, and a press may be checked for up to a
+// minute. When none does, the organiser is asked, and nobody has lost.
 //
 // Unlike a main game's, a create that was SENT and never recorded is asked for again as well: the create itself looks for its game at Lichess
 // before it sends another (create-game.ts `findSentGame`), and holds the board when it cannot tell. Without that, two players would sit in their

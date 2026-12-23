@@ -22,7 +22,9 @@ import { __resetCreationQueue } from "@/server/external-play/creation-queue";
 import { SEAT_CLAIM_MAX_MS } from "@/server/external-play/seat-ask-limit";
 import { DEADLINE_AFTER_MS, MINT_CLAIM_STALE_MS, NO_SHOW_CLOSE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS } from "@/server/external-play/window";
 import { startLichessFixtureServer, type LichessFixtureServer } from "../../../../e2e/lichess-fixture-server";
+import { log } from "@/server/logger";
 import { mintOrgOwnerAuth } from "../external-play/auth";
+import { createGameIfReady } from "../external-play/create-game";
 import { giveUpOnExtraGame } from "../external-play/extra-games";
 import { readRoom, type RoomDeps } from "../external-play/room";
 import { pressReady, settleReadyTime } from "../external-play/room-ready";
@@ -240,6 +242,26 @@ describe.runIf(HAS_DB)("the players' time is over, and no page is open", () => {
     expect(await forfeitsOf(g.fixtureId)).toHaveLength(1);
   });
 
+  it("the walkover was written, the server stopped, and the organiser took it back before the next pass: they are asked who wins", async () => {
+    const g = await waiting();
+    await press(g, "home");
+    await untilAfterLimit(g, 1_000);
+    const auth = await mintOrgOwnerAuth(g.orgId);
+    const tip = async () => (await eventsOf(g.fixtureId)).at(-1)!;
+    await scoreEvent(auth, g.fixtureId, {
+      expected_seq: (await tip()).seq, type: "core.forfeit", payload: { by: g.away.entrantId, reason: "walkover" }, idempotency_key: `extplay:ready:${g.fixtureId}:2`,
+    });
+    const walkover = await tip();
+    await scoreEvent(auth, g.fixtureId, { expected_seq: walkover.seq, type: "core.void", payload: { event_id: walkover.id } });
+    expect(await outcomeOf(g.fixtureId), "premise: the match is open again").toBeNull();
+    expect((await bridgeOf(g.fixtureId)).status, "premise: the board still waits").toBe("pending");
+
+    expect(await close([g])).toMatchObject({ extraGameSettled: 1, heldForOrganiser: 1, failures: [] });
+    expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "needs_organiser", needs_reason: "tiebreak_owed" });
+    expect(await forfeitsOf(g.fixtureId), "no second walkover").toHaveLength(1);
+    expect(await close([g]), "nothing is left to settle").toMatchObject({ scanned: 0, extraGameSettled: 0 });
+  });
+
   it("a board that cannot be settled is reported, and the others are settled", async () => {
     const bad = await waiting();
     const good = await waiting();
@@ -265,8 +287,11 @@ describe.runIf(HAS_DB)("the players' time is over, and no page is open", () => {
     await untilAfterLimit(first, 30_000);
     let clock = 0;
     // The first board takes the whole of the pass's time.
-    vi.mocked(publishExternalPlayLobby).mockImplementation(async () => void (clock += budget));
+    vi.mocked(publishExternalPlayLobby).mockImplementation(async () => void (clock += budget + 700));
+    const said = vi.spyOn(log, "info");
     expect(await pass([first, second], { wallClock: () => clock })).toMatchObject({ extraGameSettled: 1, deferred: 1, failures: [] });
+    expect(said.mock.calls.map(([fields]) => fields), "how long it took, once").toContainEqual({ budgetMs: budget, tookMs: budget + 700, extraGames: 1, noShows: 0 });
+    said.mockRestore();
     expect([await outcomeOf(first.fixtureId), await outcomeOf(second.fixtureId)]).toMatchObject([{ winner: first.home.entrantId }, null]);
     expect(await pass([first, second])).toMatchObject({ extraGameSettled: 1, deferred: 0 });
     expect(await outcomeOf(second.fixtureId)).toMatchObject({ winner: second.home.entrantId });
@@ -278,6 +303,18 @@ describe.runIf(HAS_DB)("the players' time is over, and no page is open", () => {
     await untilAfterLimit(g, NO_SHOW_CLOSE_WITHIN_MS + 1_000);
     expect(await close([g])).toMatchObject({ scanned: 0, extraGameSettled: 0 });
     expect(await sweep([g])).toMatchObject({ extraGameSettled: 1 });
+  });
+
+  it("the sweep settles the boards the close pass gave up on last: one that always fails cannot use the time of a new one", async () => {
+    const old = await waiting();
+    const fresh = await waiting();
+    for (const g of [old, fresh]) await press(g, "home");
+    await untilAfterLimit(old, NO_SHOW_CLOSE_WITHIN_MS + 1_000);
+    await untilAfterLimit(fresh, 1_000);
+    let clock = 0;
+    vi.mocked(publishExternalPlayLobby).mockImplementation(async () => void (clock += SWEEP_NO_SHOW_BUDGET_MS));
+    expect(await sweep([old, fresh], { wallClock: () => clock })).toMatchObject({ extraGameSettled: 1, deferred: 1, failures: [] });
+    expect([await outcomeOf(old.fixtureId), await outcomeOf(fresh.fixtureId)]).toMatchObject([null, { winner: fresh.home.entrantId }]);
   });
 });
 
@@ -306,6 +343,14 @@ describe.runIf(HAS_DB)("both players were ready, and the server did not make the
     await lastError("token_unavailable");
     expect(await sweep([g])).toMatchObject({ mintRetries: 1 });
     expect((await bridgeOf(g.fixtureId)).status).toBe("ready");
+  });
+
+  it("the stage has no such extra game (a broken row): it has no clock, so nothing is made", async () => {
+    const g = await waiting();
+    await bothReady(g);
+    await sql`update stages set config = config || '{"extraGames":"none"}'::jsonb where id = ${g.stageId}`;
+    expect(await createGameIfReady(g.fixtureId, { publish: async () => {} })).toEqual({ created: false, reason: "unplayable" });
+    expect(creates()).toHaveLength(0);
   });
 
   it("a create was sent and its answer lost: the sweep looks for its game first, and makes one only when there is none", async () => {

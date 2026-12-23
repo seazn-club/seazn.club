@@ -208,8 +208,11 @@ async function settleOnce(fixtureId: string, gameNo: number, deps: RoomDeps): Pr
     const detail = `extra game ${gameNo - 1}: the ${who.home ? "away" : "home"} player was not ready in time, but the walkover was refused (${err.code})`;
     return (await askOrganiser(fixtureId, () => holdWaitingBoard({ fixtureId, reason: "tiebreak_owed", detail }), deps)) ?? "moved";
   }
-  await closeDecided(fixtureId, deps);
-  return "walkover";
+  if (await closeDecided(fixtureId, deps)) return "walkover";
+  // The walkover is on file and the match is open: an earlier pass wrote it and stopped, and the organiser took it back since. The same key writes
+  // no second one, so the match is theirs. (A board somebody else closed meanwhile does not wait any more, and is not held.)
+  const detail = `extra game ${gameNo - 1}: the walkover of the ${who.home ? "away" : "home"} player was taken back. The tie-break is owed`;
+  return (await askOrganiser(fixtureId, () => holdWaitingBoard({ fixtureId, reason: "tiebreak_owed", detail }), deps)) ?? "walkover";
 }
 
 /** The board as it stands when nothing else can move it: whether the time is up, on the database's clock, who is ready, and whether a player who
@@ -234,9 +237,11 @@ async function askOrganiser(fixtureId: string, hold: () => Promise<boolean>, dep
   return "organiser";
 }
 
-/** The match is decided: its board is over, its camera rooms end, and the players' pages hear of it. */
-async function closeDecided(fixtureId: string, deps: RoomDeps): Promise<void> {
-  if (!(await closeBridgeIfUnplayable(fixtureId, deps.now ?? new Date()))) return;
+/** The match is decided: its board is over, its camera rooms end, and the players' pages hear of it. False when this call closed no board: another
+ *  one did, or the match is open. */
+async function closeDecided(fixtureId: string, deps: RoomDeps): Promise<boolean> {
+  if (!(await closeBridgeIfUnplayable(fixtureId, deps.now ?? new Date()))) return false;
   endRoomAtResult(fixtureId, deps.room);
   await (deps.publish ?? publishExternalPlayLobby)(fixtureId);
+  return true;
 }

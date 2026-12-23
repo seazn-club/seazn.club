@@ -316,12 +316,20 @@ function budgetSpent(pass: Pass, job: SweepJob): boolean {
 
 /** The time a pass has for closing boards (the extra games' time limit and the no-shows together): asked before each board that is due, it says
  *  whether `budgetMs` have gone since it was first asked. A board it stops is `deferred`: it stays due, and a later pass of either closer goes on
- *  with it. */
+ *  with it. The first one it stops is logged with the time the boards before it took, which is how long ONE takes where it matters. */
 export function closingTime(pass: Pass, budgetMs: number): () => boolean {
   let from: number | null = null;
+  let told = false;
   return () => {
     from ??= pass.clock();
-    return pass.clock() - from >= budgetMs;
+    const tookMs = pass.clock() - from;
+    if (tookMs < budgetMs) return false;
+    if (!told) {
+      told = true;
+      const { extraGameSettled, noShows } = pass.report;
+      log.info({ budgetMs, tookMs, extraGames: extraGameSettled, noShows }, "external-play sweep: no time left to close boards; the rest wait for the next pass");
+    }
+    return true;
   };
 }
 

@@ -60,8 +60,11 @@ import { codeOf, orgScope, type Pass } from "./pass";
 // One settle per room: `camera_evidence_at` is stamped, conditionally on
 // null, in the SAME transaction as the flags — a re-run, or a pass racing
 // this one, writes no second flag (V454). A room that is not readable for
-// every game waits; after a day it is settled with the flags of the games
-// that are (none, when nothing is) and REPORTED, never re-read forever.
+// every game waits; after a day it is settled and REPORTED, never re-read
+// forever. A game the list shows nothing of does not take the other games'
+// flags with it. A session still live, or a report that is not final, does:
+// the players stay in one session from game to game, so which game it belongs
+// to is not known, and the room is settled with no flag.
 
 export const CAMERA_EVIDENCE_AFTER_MS = 2 * 60_000;
 export const CAMERA_EVIDENCE_GIVE_UP_MS = 24 * 60 * 60_000;
@@ -113,8 +116,8 @@ type Span = { from: Date; to: Date };
 type CameraRead = { flags: CameraFlag[]; unread: boolean };
 const NOTHING_READ: CameraRead = { flags: [], unread: true };
 
-/** The camera of the player whose meeting this is (D16: one player per meeting), over each window. Nothing is read while any session of the
- *  games is live or any report is not final. A RealtimeKit failure THROWS. */
+/** The camera of the player whose meeting this is (D16: one player per meeting), over each window. Nothing is read, for any game,
+ *  while a session of the games is live or a report is not final. A RealtimeKit failure THROWS. */
 async function readCameraEvidence(c: CameraCandidate, windows: readonly Span[], rtk: RealtimeKitDeps): Promise<CameraRead> {
   // The players are the guard's (review M2): each side's ONE member with a
   // user account (loadSides) — never every entrant member, so a club
@@ -301,8 +304,8 @@ export async function cameraEvidence(pass: Pass, c: CameraCandidate, rtk: Realti
   else if (givenUp) await giveUpUnread(pass, c, read.flags);
 }
 
-/** A day on and a game still cannot be read: settled with the flags of the games
- *  that could be (none, when nothing was readable), and said so — the report's
+/** A day on and a game still cannot be read: settled with the flags that were read
+ *  (none, when the room or its policy could not be), and said so — the report's
  *  code, the log's cause when one is known. */
 async function giveUpUnread(pass: Pass, c: CameraCandidate, flags: readonly CameraFlag[], cause?: unknown): Promise<void> {
   await settleCamera(pass, c, flags);

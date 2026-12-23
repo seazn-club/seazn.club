@@ -2,7 +2,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { EXTRA_GAME_CREATE_GIVE_UP_MS } from "@/lib/extra-games";
 import { publishExternalPlayLobby } from "@/lib/realtime";
-import { liveMintClaimSince } from "@/server/external-play/window";
+import { NO_SHOW_CLOSE_WITHIN_MS, liveMintClaimSince } from "@/server/external-play/window";
 import { giveUpOnExtraGame } from "../extra-games";
 import type { RoomEndDeps } from "../room-end";
 import { settleReadyTime } from "../room-ready";
@@ -27,7 +27,8 @@ type DueExtraGame = {
   overForMs: number;
 };
 
-/** The boards whose extra game's time is over, the longest due first. No fixture status is asked: a match that is decided while its board still
+/** The boards whose extra game's time is over, the longest due first, and after them those the 30-second close does not look at any more: a board that
+ *  fails on every sweep must not take the time of one that is new. No fixture status is asked: a match that is decided while its board still
  *  waits (a walkover whose server stopped before it closed the board) is finished by `settleReadyTime` as well. */
 export async function dueExtraGames(pass: Pass): Promise<DueExtraGame[]> {
   return sql<DueExtraGame[]>`
@@ -40,7 +41,7 @@ export async function dueExtraGames(pass: Pass): Promise<DueExtraGame[]> {
              where ep.game_no > 1 and ep.status = 'pending' and ep.challenge_id is null
                ${orgScope(pass)}) waiting
      where due_at <= clock_timestamp()
-     order by due_at, "fixtureId"`;
+     order by due_at < clock_timestamp() - ${NO_SHOW_CLOSE_WITHIN_MS}::int * interval '1 millisecond', due_at, "fixtureId"`;
 }
 
 /** Settle `boards`, starting none once `timeIsUp`. `room` is where a decided match's camera rooms end (room-end.ts). */
