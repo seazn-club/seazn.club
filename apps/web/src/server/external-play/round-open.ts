@@ -213,8 +213,8 @@ export interface RoundOpenToday {
 export const ROUND_OPENS_TODAY_LOOKBACK_MS = Math.max(2 * 24 * 60 * 60_000, ROUND_WINDOW_SCAN_LOOKBACK_MS);
 
 /** The rounds of ONE organisation that can make a board "today" for Match Day: every round opened within `ROUND_OPENS_TODAY_LOOKBACK_MS`
- *  of `now`, and every older round that still has a game on file (a challenge on a bridge row that is not `finished`: a board kept
- *  open however long ago its round was opened). `windowLive` is `roundWindowBoundSql` against `now`: the ONE spelling of the bound.
+ *  of `now`, and every older round that still has a game on file (a challenge on a bridge row that is not `finished`, or a row that waits for
+ *  an extra game of a drawn knockout: a board kept open however long ago its round was opened). `windowLive` is `roundWindowBoundSql` against `now`: the ONE spelling of the bound.
  *  A superset by construction: the caller decides which board of which division a row makes today's.
  *
  *  `stage_round_opens` is sealed, so `db` must run with the pool's own privileges: the privileged `sql`, or a transaction BEFORE its
@@ -230,7 +230,7 @@ export async function roundOpensToday(db: AnySql, orgId: string, now: Date): Pro
                  select f.stage_id, f.round_no
                    from fixture_external_play ep
                    join fixtures f on f.id = ep.fixture_id
-                  where ep.org_id = ${orgId} and ep.challenge_id is not null and ep.status <> 'finished'))
+                  where ep.org_id = ${orgId} and (ep.challenge_id is not null or ep.game_no > 1) and ep.status <> 'finished'))
      order by o.opened_at, o.stage_id, o.round_no`;
 }
 

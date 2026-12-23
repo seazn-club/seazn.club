@@ -23,16 +23,17 @@ export const chessSeatRef = (fixtureId: string, colour: Colour): string => `${fi
 /** The bridge facts that decide whether a board can still be invited into,
  *  as read FRESH from the row (the guard's `BridgeRow` snapshot does not carry
  *  `create_sent_at`). */
-export type InviteBridgeFacts = { status: string; challenge_id: string | null; create_sent_at: Date | null };
+export type InviteBridgeFacts = { status: string; challenge_id: string | null; create_sent_at: Date | null; game_no: number };
 
 /** A bridge row that a game exists — or MAY exist — behind is never invited
  *  into and never re-attached: `challenge_id` is a recorded game; a
  *  `create_sent_at` marker is a create whose outcome is unknown (T9 I2); any
- *  status past `pending` is a game or an organiser's hold. No row at all takes
- *  invites. `attachToOpen` and `claimSeat` repeat this predicate in SQL. */
+ *  status past `pending` is a game or an organiser's hold; a `game_no` above 1
+ *  is a match whose main game was drawn, its players already here. No row at
+ *  all takes invites. `attachToOpen` and `claimSeat` repeat this predicate in SQL. */
 export function bridgeTakesInvites(b: InviteBridgeFacts | null): boolean {
   if (b === null) return true;
-  return b.status === "pending" && b.challenge_id === null && b.create_sent_at === null;
+  return b.status === "pending" && b.challenge_id === null && b.create_sent_at === null && b.game_no === 1;
 }
 
 export const STAMP_COLUMN = { white: "white_emailed_at", black: "black_emailed_at" } as const;
@@ -68,7 +69,7 @@ export async function claimSeat(
        set ${col} = ${at}, updated_at = now()
      where fixture_id = ${fixtureId} and ${col} is null
        and round_open_id = ${roundOpenId}
-       and status = 'pending' and challenge_id is null and create_sent_at is null
+       and status = 'pending' and challenge_id is null and create_sent_at is null and game_no = 1
      returning fixture_id`;
   return rows.length === 1;
 }

@@ -66,6 +66,8 @@ type Row = {
   scheduledAt: Date | null;
   bridgeStatus: string | null;
   challengeId: string | null;
+  /** Which game of the match the row holds; null with no row. */
+  gameNo: number | null;
   createSentAt: Date | null;
   /** A live mint claim is a game in flight (`bridgeGameOnFile`); with the challenge and the marker it is what refuses an extension. */
   mintClaimedAt: Date | null;
@@ -116,7 +118,9 @@ function takesInvites(b: Row): boolean {
   // The same: a re-armed board takes an invite as a board with no bridge row does.
   if (b.rearmable) return true;
   return bridgeTakesInvites(
-    b.bridgeStatus === null ? null : { status: b.bridgeStatus, challenge_id: b.challengeId, create_sent_at: b.createSentAt },
+    b.bridgeStatus === null
+      ? null
+      : { status: b.bridgeStatus, challenge_id: b.challengeId, create_sent_at: b.createSentAt, game_no: b.gameNo ?? 1 },
   );
 }
 
@@ -144,7 +148,7 @@ export async function listOpenRounds(
     select f.id as "fixtureId", f.stage_id as "stageId", s.name as "stageName", f.round_no as "roundNo",
            f.seq_in_round as "seq", ${boardRankSql(sql)} as "rank", f.status,
            f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId", f.scheduled_at as "scheduledAt",
-           ep.status as "bridgeStatus", ep.challenge_id as "challengeId", ep.create_sent_at as "createSentAt",
+           ep.status as "bridgeStatus", ep.challenge_id as "challengeId", ep.game_no as "gameNo", ep.create_sent_at as "createSentAt",
            ep.mint_claimed_at as "mintClaimedAt", ${boardExtraSql(sql)} as "extraMs",
            coalesce(ep.checkin_extensions, 0)::int as extensions,
            ep.round_open_id as "roundOpenId", ep.white_emailed_at as "whiteEmailedAt",
@@ -363,7 +367,7 @@ function extendReach(
       extensions: b.extensions,
       playable: isPlayableFixtureStatus(b.status) && b.bridgeStatus !== "finished",
       gameOnFile: bridgeGameOnFile(
-        { status: b.bridgeStatus ?? "pending", challengeId: b.challengeId, createSentAt: b.createSentAt, mintClaimedAt: b.mintClaimedAt },
+        { status: b.bridgeStatus ?? "pending", gameNo: b.gameNo ?? 1, challengeId: b.challengeId, createSentAt: b.createSentAt, mintClaimedAt: b.mintClaimedAt },
         now,
       ),
     };

@@ -92,6 +92,8 @@ type BoardRow = {
   bridgeStatus: string | null;
   needsReason: string | null;
   challengeId: string | null;
+  /** Which game of the match the row holds: above 1, an extra game of a drawn knockout. Null with no row. */
+  gameNo: number | null;
   /** The facts that make a game "on file" beside the challenge (a sent create, a live mint claim): `bridgeGameOnFile`. */
   createSentAt: Date | null;
   mintClaimedAt: Date | null;
@@ -458,7 +460,7 @@ function boardRows(auth: AuthCtx, where: postgres.Fragment, opts: { cancelled: b
            f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId",
            ep.status as "bridgeStatus", ep.needs_reason as "needsReason", ep.challenge_id as "challengeId", ep.white_side as "whiteSide",
            ms.state->>'colorOfHome' as "colorOfHome",
-           ep.create_sent_at as "createSentAt", ep.mint_claimed_at as "mintClaimedAt",
+           ep.game_no as "gameNo", ep.create_sent_at as "createSentAt", ep.mint_claimed_at as "mintClaimedAt",
            o.opened_at as "openedAt", o.staggered, ${boardRankSql(sql)} as rank, ${boardExtraSql(sql)} as "extraMs",
            coalesce(ep.checkin_extensions, 0)::int as extensions,
            ep.white_emailed_at as "whiteEmailedAt", ep.black_emailed_at as "blackEmailedAt",
@@ -941,7 +943,7 @@ function checkinOf(r: BoardRow, now: Date): CheckinExtendState | null {
     extensions: r.extensions,
     playable: isPlayableFixtureStatus(r.fixtureStatus) && r.bridgeStatus !== "finished",
     gameOnFile: bridgeGameOnFile(
-      { status: r.bridgeStatus ?? "pending", challengeId: r.challengeId, createSentAt: r.createSentAt, mintClaimedAt: r.mintClaimedAt },
+      { status: r.bridgeStatus ?? "pending", gameNo: r.gameNo ?? 1, challengeId: r.challengeId, createSentAt: r.createSentAt, mintClaimedAt: r.mintClaimedAt },
       now,
     ),
   });

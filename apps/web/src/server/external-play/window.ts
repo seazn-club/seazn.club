@@ -93,7 +93,7 @@ export const NO_SHOW_CLOSE_AFTER_MS = 15_000;
  *  owner, a forfeit refused every time) would otherwise wake the app twice a minute for ever. Past `LINE_DEADLINE_GRACE_MS`, so a board
  *  the check-in line held to its cap is still closed quickly, and past the three sweeps a refused forfeit takes to reach the organiser.
  *
- *  THE WORK GATE COPIES THESE NUMBERS. `cron_gate()` (db/migration/deltas/V601__stream_cron_gate_close_boards.sql, or a later one of the
+ *  THE WORK GATE COPIES THESE NUMBERS. `cron_gate()` (db/migration/deltas/V601__stream_cron_gate_extra_games.sql, or a later one of the
  *  family) spells this bound, NO_SHOW_CLOSE_AFTER_MS, CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS, DEADLINE_AFTER_MS and ROUND_WINDOW_SCAN_LOOKBACK_MS in SQL, so
  *  retuning any of them needs a new definition of the function; server/__tests__/cron-gate-migration.test.ts fails until there is one. */
 export const NO_SHOW_CLOSE_WITHIN_MS = 30 * 60_000;
@@ -133,13 +133,14 @@ export function checkInCounts(checkedInAt: Date | null, anchor: BoardAnchor): bo
 }
 
 /** Is a game on file - or possibly on file - behind a board's bridge row at `now`? A recorded challenge, a sent create (T9's
- *  marker) or a LIVE mint claim (T9 in flight, before its marker): the same three facts as `gameEvidenceOn` (video/realtimekit.ts,
+ *  marker), a LIVE mint claim (T9 in flight, before its marker) or a row on an extra game of a drawn knockout (the match's main
+ *  game was played): the same facts as `gameEvidenceOn` (video/realtimekit.ts,
  *  the SQL form the re-open and ensureMeeting keep), so the check-in extension refuses on exactly the boards a re-pair would. */
 export function bridgeGameOnFile(
-  b: { status: string; challengeId: string | null; createSentAt: Date | null; mintClaimedAt: Date | null },
+  b: { status: string; gameNo: number; challengeId: string | null; createSentAt: Date | null; mintClaimedAt: Date | null },
   now: Date,
 ): boolean {
-  if (b.challengeId !== null || b.createSentAt !== null) return true;
+  if (b.challengeId !== null || b.createSentAt !== null || b.gameNo > 1) return true;
   return b.status === "pending" && b.mintClaimedAt !== null && b.mintClaimedAt.getTime() >= liveMintClaimSince(now).getTime();
 }
 

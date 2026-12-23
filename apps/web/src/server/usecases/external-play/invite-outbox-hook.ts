@@ -93,7 +93,7 @@ export async function chessInviteEndedBadly(row: EndedRow): Promise<void> {
   const ref = chessSeatRef(seat.fixtureId, seat.colour);
   await sql.begin(async (tx) => {
     const [bridge] = await tx<InviteBridgeFacts[]>`
-      select status, challenge_id, create_sent_at from fixture_external_play
+      select status, challenge_id, create_sent_at, game_no from fixture_external_play
        where fixture_id = ${seat.fixtureId} for update`;
     // No row: no stamp to release. A game on file or a hold: leave the board alone (a stamp there is not an invite's record).
     if (!bridge || !bridgeTakesInvites(bridge)) return;
@@ -134,7 +134,7 @@ export async function findUnappliedChessEndings(limit: number): Promise<EndedRow
             on ep.fixture_id = case when o.meta->>'fixtureId' ~* ${UUID.source} then (o.meta->>'fixtureId')::uuid end
          where o.kind = 'chess_invite' and o.ref_type = ${CHESS_SEAT_REF_TYPE}
            and o.status = any(${ENDED_BADLY_STATUSES as OutboxStatus[]}::text[])
-           and ep.status = 'pending' and ep.challenge_id is null and ep.create_sent_at is null
+           and ep.status = 'pending' and ep.challenge_id is null and ep.create_sent_at is null and ep.game_no = 1
            and (case o.meta->>'colour' when 'white' then ep.white_emailed_at when 'black' then ep.black_emailed_at end)
                = (case when o.meta->>'stampedAt' ~ ${ISO_INSTANT} then (o.meta->>'stampedAt')::timestamptz end)
            and not exists (

@@ -39,7 +39,8 @@ const board = vi.hoisted(() => ({
 vi.mock("@/server/external-play/lichess/board-api", () => board);
 
 import { openRound } from "../open-round";
-import { claimSeat, releaseSeat, resendExternalPlayNotice } from "../invite";
+import { attachToOpen, claimSeat, releaseSeat, resendExternalPlayNotice } from "../invite";
+import { loadOnlinePlayFixture } from "../guard";
 import { readRoom } from "../room";
 import { createGameIfReady } from "../create-game";
 import { __resetCreationQueue } from "@/server/external-play/creation-queue";
@@ -139,8 +140,10 @@ describe.skipIf(!HAS_DB)("claimSeat / releaseSeat — the stamp's own guards", (
     expect(await claimSeat(sql, f, "white", id, new Date()), "challenge").toBe(false);
     await sql`update fixture_external_play set challenge_id = null, status = 'needs_organiser', needs_reason = 'provider_error' where fixture_id = ${f}`;
     expect(await claimSeat(sql, f, "white", id, new Date()), "held").toBe(false);
+    await sql`update fixture_external_play set status = 'pending', needs_reason = null, game_no = 2, ready_by = now() where fixture_id = ${f}`;
+    expect(await claimSeat(sql, f, "white", id, new Date()), "an extra game of a drawn knockout: its players were invited to the match").toBe(false);
     // positive pair: back to a plain pending row, the same claim succeeds
-    await sql`update fixture_external_play set status = 'pending', needs_reason = null where fixture_id = ${f}`;
+    await sql`update fixture_external_play set game_no = 1, ready_by = null where fixture_id = ${f}`;
     expect(await claimSeat(sql, f, "white", id, new Date())).toBe(true);
   });
 
@@ -297,6 +300,26 @@ describe.skipIf(!HAS_DB)("resendExternalPlayNotice", () => {
       code: "BOARD_HELD",
     });
     expect(mail.sent).toHaveLength(0);
+  });
+
+  it("a board that waits for an extra game takes no invite: Resend refuses 409 ONLINE_GAME_EXISTS, mails nobody, and the row is not attached to the open", async () => {
+    const r = await seedOnlineChessRound({ roundNo: 1, fixtures: 1 });
+    await open(r);
+    const f = r.boards[0]!.fixtureId;
+    // The row as a drawn main game leaves it (extra-games.ts resetForNextGame), the binding and White's stamp taken off so that an attach would show.
+    await sql`
+      update fixture_external_play
+         set game_no = 2, ready_by = now() + interval '5 minutes', round_open_id = null, white_emailed_at = null, black_emailed_at = null
+       where fixture_id = ${f}`;
+    const before = await rowOf(f);
+    mail.sent.length = 0;
+    expect(await refusal(resendExternalPlayNotice(r.owner, f, ORIGIN))).toEqual({ status: 409, code: "ONLINE_GAME_EXISTS" });
+    expect(mail.sent).toHaveLength(0);
+    expect(await rowOf(f)).toEqual(before);
+    // The attach itself says no as well (createGameIfReady and an open reach it by other doors).
+    const g = (await loadOnlinePlayFixture(f))!;
+    await attachToOpen(sql, g, { id: await openId(r.stageId), roundOpenedAt: new Date() });
+    expect(await rowOf(f)).toEqual(before);
   });
 
   it("the window rule openRound holds: after the deadline a resend is refused 409 WINDOW_CLOSED and mails nobody", async () => {
