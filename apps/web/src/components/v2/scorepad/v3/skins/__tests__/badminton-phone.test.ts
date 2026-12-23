@@ -136,6 +136,29 @@ describe("serving", () => {
     expect(known, "all but the two that have no rally yet").toBe(2 * (CASES.length - 1));
   });
 
+  // A Set score records a game with no rally in it, so only 7.6 can say who serves: its winner, from the right at 0 (10.1). After
+  // that the rallies decide again.
+  it("after a game entered by its score, its winner serves from the right, and then the rallies decide", () => {
+    const after = (...entries: Entry[]) => served(viewOf(entries));
+    expect(after(game(21, 18))).toEqual([RIGHT, null]);
+    expect(after(game(21, 18), game(12, 21))).toEqual([null, RIGHT]);
+    expect(after(game(21, 18), ...rallies("H"))).toEqual([LEFT, null]);
+    expect(after(game(21, 18), ...rallies("A")), "the receiver won the rally").toEqual([null, LEFT]);
+    expect(after(game(21, 18), ...rallies("AA"))).toEqual([null, RIGHT]);
+  });
+
+  it("an entry taken back across the end of a game gives the serve to who had it before", () => {
+    // Games to 3 here: the fourth rally ends the first game 3-1, and the third was won by away, on 1.
+    const over = rallies("HHAH");
+    expect(served(viewOf(over, { cfg: SHORT })), "game 2, at 0").toEqual([RIGHT, null]);
+    const back = viewOf([...over, ["core.void", {}, "e-4"]], { cfg: SHORT });
+    expect(each(back, (half) => half.big), "game 1 again").toEqual(["2", "1"]);
+    expect(served(back)).toEqual([null, LEFT]);
+    expect(served(viewOf([...over, ...rallies("A"), ["core.void", {}, "e-5"]], { cfg: SHORT })), "the first rally of game 2").toEqual([RIGHT, null]);
+    expect(served(viewOf([game(21, 18), game(12, 21), ["core.void", {}, "e-2"]])), "the second Set score").toEqual([RIGHT, null]);
+    expect(served(viewOf([game(21, 18), ["core.void", {}, "e-1"]])), "the only one: nobody has served yet").toEqual([null, null]);
+  });
+
   it("a rally taken back gives the serve back; a decided match has none", () => {
     expect(served(viewOf([...rallies("HA"), ["core.void", {}, "e-2"]]))).toEqual([LEFT, null]);
     const won = viewOf(rallies("HHHHHH"), { cfg: SHORT });
@@ -187,6 +210,19 @@ describe("the match", () => {
     expect(spec(view).result).toMatch(/^Sharma won/);
     expect(each(view, (half) => half.big)).toEqual(["2", "1"]);
     expect(boxes(view)).toEqual([["21*"], ["18"]]);
+  });
+
+  it("abandoned: says so, and what a tap would be refused with, while nothing can be tapped; taken back, the match goes on", () => {
+    const abandoned: Entry[] = [game(21, 18), ...rallies("HHA"), ["core.abandon", { reason: "rain" }]];
+    const view = viewOf(abandoned);
+    expect(spec(view).result).toBe("This match was abandoned. To decide it, settle the match. If it is being replayed, void the abandon first.");
+    expect(each(view, (half) => half.tap)).toEqual([null, null]);
+    expect(each(view, (half) => half.big), "where it stopped").toEqual(["2", "1"]);
+    const struck = viewOf([...rallies("HHA"), ["core.abandon", { reason: "withdrawn", expunge: true }]]);
+    expect(spec(struck).result, "a withdrawal took it off the table: nothing to settle").toBe("Match removed from the table");
+    const back = viewOf([...abandoned, ["core.void", {}, "e-5"]]);
+    expect(spec(back).result).toBeNull();
+    expect(each(back, (half) => half.tap !== null)).toEqual([true, true]);
   });
 
   it("a side's card is its worst so far, on its own half, and goes when it is taken back", () => {
