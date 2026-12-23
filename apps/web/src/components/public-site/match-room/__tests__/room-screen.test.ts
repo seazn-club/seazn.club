@@ -487,6 +487,8 @@ describe("between two games of a drawn knockout", () => {
     expect(roomScreen(between({}, { seat: refused("camera_required"), press: pressed }))).toEqual({ kind: "extraGame", refusal: "camera" });
     expect(roomScreen(between({}, { seat: refused("camera_starting"), press: pressed })), "still being looked at").toEqual({ kind: "extraGame", refusal: null });
     expect(roomScreen(between({}, { seat: refused("window_closed"), press: pressed }))).toEqual({ kind: "extraGame", refusal: "other" });
+    const ready = between({ extra: extra({ youReady: true }) }, { ...lost, press: pressed });
+    expect(roomScreen(ready), "ready is ready: a later seat call's refusal takes nothing back").toEqual({ kind: "extraGame", refusal: null });
   });
 
   it("a camera the browser blocks, and video that is down, are said before the press too: waiting cures neither", () => {

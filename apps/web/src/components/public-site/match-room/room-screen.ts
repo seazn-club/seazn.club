@@ -69,7 +69,7 @@ export function seatRefusalScreen(reason: SeatRefusal): CardKind {
  *  Nobody is told off for a camera the page is only just turning on, so a missing one is said once the player has pressed. What
  *  waiting cannot cure (the browser blocks the camera, video is down) is said at once, while there is time to do something. */
 function pressRefusal(s: RoomState, ctx: ScreenContext): PressRefusal | null {
-  if (s.seat === null || s.seat.seated) return null;
+  if (s.seat === null || s.seat.seated || s.snap.extra?.youReady === true) return null;
   const pressed = s.press?.gameNo === s.snap.gameNo;
   switch (s.seat.reason) {
     case "camera_blocked":
