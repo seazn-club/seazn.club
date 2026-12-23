@@ -600,6 +600,15 @@ async function legacyGuardianOnNoDob(w: World, guardian: Account): Promise<strin
   return regId;
 }
 
+/** A joiner's row as the join wrote it before it required a date of birth (2026-12-23): granted, no date, and tied to no account. Those
+ *  rows are still there. So: the real join's row, then the two columns the old join left empty. */
+async function asDatelessJoin(regId: string, fullName: string): Promise<void> {
+  const rows = await sql`
+    update registration_players set dob = null, user_id = null
+    where registration_id = ${regId} and full_name = ${fullName} and dob = ${ADULT} and user_id is not null returning id`;
+  expect(rows, "premise: today's join keeps the date and ties the account").toHaveLength(1);
+}
+
 describe.skipIf(!HAS_DB)("approve: a submitter who holds a link but gave no date of birth is seated by it", () => {
   for (const kind of ["individual", "team"] as const) {
     it(`${kind}: the organiser's Approve seats them`, async () => {
@@ -705,8 +714,9 @@ describe.skipIf(!HAS_DB)("approve: a submitter who holds a link but gave no date
       select id, full_name from registration_players where registration_id = ${regId} and consent_status = 'pending'`;
     await joinTeamEntry(
       { sessionUserId: mate.userId },
-      { join_code: res.entries[0]!.join_code!, player_id: slot!.id, player: { full_name: slot!.full_name }, privacy_consent: true },
+      { join_code: res.entries[0]!.join_code!, player_id: slot!.id, player: { full_name: slot!.full_name, dob: ADULT }, privacy_consent: true },
     );
+    await asDatelessJoin(regId, slot!.full_name);
     const rows = await sql<{ user_id: string | null; consent_status: string }[]>`select user_id, consent_status from registration_players where id = ${slot!.id}`;
     expect(rows[0], "premise: the claimed row is granted and, with no date of birth, untied - the captain's own row's shape").toEqual({ user_id: null, consent_status: "granted" });
     await withdrawLink(mate);
@@ -727,8 +737,9 @@ describe.skipIf(!HAS_DB)("approve: a submitter who holds a link but gave no date
     const regId = res.entries[0]!.registration_id;
     await joinTeamEntry(
       { sessionUserId: joiner.userId },
-      { join_code: res.entries[0]!.join_code!, player: { full_name: "Joiner " + joiner.lichessId }, privacy_consent: true },
+      { join_code: res.entries[0]!.join_code!, player: { full_name: "Joiner " + joiner.lichessId, dob: ADULT }, privacy_consent: true },
     );
+    await asDatelessJoin(regId, "Joiner " + joiner.lichessId);
     const rows = await sql<{ source: string; user_id: string | null }[]>`
       select source, user_id from registration_players where registration_id = ${regId}`;
     expect(rows, "premise: the joiner's is the one row, and it is not tied to an account (no date of birth)").toEqual([{ source: "self_joined", user_id: null }]);
@@ -859,8 +870,9 @@ describe.skipIf(!HAS_DB)("approve: the seat ties the submitter's own person to t
       select id, full_name from registration_players where registration_id = ${regId} and consent_status = 'pending'`;
     await joinTeamEntry(
       { sessionUserId: mate.userId },
-      { join_code: res.entries[0]!.join_code!, player_id: slot!.id, player: { full_name: slot!.full_name }, privacy_consent: true },
+      { join_code: res.entries[0]!.join_code!, player_id: slot!.id, player: { full_name: slot!.full_name, dob: ADULT }, privacy_consent: true },
     );
+    await asDatelessJoin(regId, slot!.full_name);
     loseTheFlag();
 
     await approveRegistration(w.auth, regId);

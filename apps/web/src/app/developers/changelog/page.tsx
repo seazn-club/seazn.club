@@ -7,6 +7,15 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
     date: "2026-12-23",
+    title: "A player who signs themselves up, or joins a team, gives a date of birth",
+    lines: [
+      "Changed: POST /public/orgs/{orgSlug}/competitions/{slug}/register/join needs `player.dob` in every division, not only one with an age rule. A request without it is refused and joins nobody. A joiner under 18 needs `guardian_name` and `guardian_consent`, as before.",
+      "Changed: POST /public/orgs/{orgSlug}/competitions/{slug}/register answers 422 for a `free_agent` entry that is the contact themselves and has no `dob`, on the player or on the contact. A free agent entered for somebody else, and a teammate a captain types in, still need one only where the division has an age rule.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-23",
     title: "Hours and closures for a whole venue, and roles for many officials, in one request",
     lines: [
       "New: PUT /orgs/{id}/venues/{venueId}/hours gives several courts of a venue the same week: `{ court_ids, hours: [{ weekday, open_min, close_min }] }`. Up to 200 courts; minutes count from midnight, and weekday 0 is Sunday. It replaces those courts' weekly hours and leaves their dates alone. `hours` is required, and an empty list means open all day, every day.",

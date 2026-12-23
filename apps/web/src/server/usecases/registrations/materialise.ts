@@ -187,7 +187,7 @@ export async function materialise(
     // null dob there always mints fresh, byte-for-byte the old anonymous
     // path.
     const personId = p?.user_id
-      ? await resolvePlayerPerson(tx, reg.org_id, p.user_id, fullName, dob, gender)
+      ? await resolvePlayerPerson(tx, reg.org_id, p.user_id, fullName, dob, gender, email)
       : await findOrCreatePlayerPerson(tx, reg.org_id, fullName, dob, gender, email);
     // A RESOLVED person can already sit on this entrant (re-confirm), which the
     // fresh-insert path could never hit — so the membership write is idempotent.
@@ -333,7 +333,7 @@ export async function joinExistingEntrant(
   const name = player.full_name.trim();
   if (!name) return null;
   const personId = player.user_id
-    ? await resolvePlayerPerson(tx, orgId, player.user_id, name, player.dob, player.gender)
+    ? await resolvePlayerPerson(tx, orgId, player.user_id, name, player.dob, player.gender, player.email)
     : await findOrCreatePlayerPerson(tx, orgId, name, player.dob, player.gender, player.email);
   await tx`
     insert into entrant_members (entrant_id, person_id, squad_number, is_captain)

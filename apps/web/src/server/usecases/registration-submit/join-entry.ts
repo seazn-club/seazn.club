@@ -10,6 +10,9 @@ import {
   deriveLinkUserId,
   isMinor,
   reconcileClaimedPerson,
+  recordIsSomeoneElse,
+  findOrCreatePlayerPerson,
+  fillPersonDob,
   backfillPersonEmail,
   joinExistingEntrant,
   inviteUnclaimedMembers,
@@ -62,7 +65,7 @@ import type { JoinTeamEntryCtx, JoinTeamEntryInput, JoinTeamEntryResult } from "
  * adult+no-guardian-fields rule that protects submit's self row protects a
  * join too (a guardian filling the form for a minor must not accidentally
  * link the CHILD's row to the guardian's own account). Eligibility, the
- * minor/guardian gate, AND the privacy-consent gate below all apply
+ * date of birth, the minor/guardian gate, AND the privacy-consent gate below all apply
  * identically on both paths — a CLAIMED row was typed in by the CAPTAIN,
  * who never consented on this player's behalf, so the claim moment is
  * exactly as much this player's OWN first consent as a fresh insert's is
@@ -137,7 +140,13 @@ export async function joinTeamEntry(
     await assertUserHasLichessForOnlinePlay(ctx.sessionUserId ?? null);
   }
 
-  const minor = !!input.player.dob && isMinor(input.player.dob, now);
+  // Whoever joins speaks for themselves, so their date of birth is always asked, whatever the division's age rule: it decides the
+  // guardian gate below and tells two people behind one address apart. PublicJoinRequest requires it on the wire; this is the same rule
+  // for every caller. After the link, roster and eligibility answers above, which keep their own words.
+  const dob = input.player.dob;
+  if (!dob) throw new HttpError(422, "A date of birth is required to join");
+
+  const minor = isMinor(dob, now);
   if (minor && !(input.guardian_consent && input.guardian_name?.trim())) {
     throw new HttpError(422, "A guardian's name and consent are required for players under 18");
   }
@@ -161,7 +170,7 @@ export async function joinTeamEntry(
       registering_self: true,
       guardian_name: input.guardian_name,
       guardian_consent: input.guardian_consent,
-      dob: input.player.dob,
+      dob,
     },
     now,
   );
@@ -221,17 +230,20 @@ export async function joinTeamEntry(
       // over whatever (if anything) the captain guessed at submit, same as
       // dob/gender/guardian_name here already do.
       //
-      // dob/gender use coalesce (RS007 review fix L2), not a bare overwrite:
-      // the join form renders those inputs only when requires_dob/
-      // requires_gender, so if an organiser removes the division's age band
-      // or gender rule between the captain's submit and this claim,
-      // input.player.dob/.gender arrive undefined even though the captain
-      // already typed a real value in. A claim may fill a blank or correct
-      // a value, never ERASE one — findOrCreatePlayerPerson's own dob rule
-      // (and any later youth handling) depends on it surviving.
+      // gender uses coalesce (RS007 review fix L2), not a bare overwrite:
+      // the join form renders that input only when requires_gender, so if an
+      // organiser removes the division's gender rule between the captain's
+      // submit and this claim, input.player.gender arrives undefined even
+      // though the captain already typed a real value in. A claim may fill a
+      // blank or correct a value, never ERASE one. The date of birth is
+      // always given (above), so it fills or corrects what the captain typed;
+      // `typed` is that earlier date, read first.
+      const [typed] = await tx<{ dob: string | null }[]>`
+        select to_char(dob, 'YYYY-MM-DD') as dob from registration_players
+        where id = ${input.player_id} and registration_id = ${reg.id}`;
       const [claimed] = await tx<{ id: string; person_id: string | null }[]>`
         update registration_players
-        set dob = coalesce(${input.player.dob ?? null}, dob),
+        set dob = ${dob},
             gender = coalesce(${input.player.gender ?? null}, gender),
             email = ${claimedEmail},
             consent_status = ${consentStatus},
@@ -272,15 +284,13 @@ export async function joinTeamEntry(
       // materialise()'s own findOrCreatePlayerPerson/resolvePlayerPerson
       // call — whenever it eventually fires — dedupes correctly on its own.
       if (claimed.person_id) {
-        const resolved = await reconcileClaimedPerson(
-          tx,
-          reg.org_id,
-          input.player.full_name,
-          input.player.dob ?? null,
-          input.player.gender ?? null,
-          linkUserId,
-          claimedEmail,
-        );
+        const gender = input.player.gender ?? null;
+        let resolved = await reconcileClaimedPerson(tx, reg.org_id, input.player.full_name, dob, gender, linkUserId, claimedEmail);
+        // The slot may sit on somebody else's record: the captain typed a shared address and no date, so the confirm matched it to the
+        // family member on file. The date just given says otherwise, so this player gets their own.
+        if (!resolved && (await recordIsSomeoneElse(tx, claimed.person_id, dob, typed?.dob ?? null))) {
+          resolved = await findOrCreatePlayerPerson(tx, reg.org_id, input.player.full_name, dob, gender, claimedEmail);
+        }
         if (resolved && resolved !== claimed.person_id) {
           // Repoint the ONE entrant_members row this claim owns from the
           // dummy person to the resolved one. Guarded: entrant_members'
@@ -315,12 +325,14 @@ export async function joinTeamEntry(
             const pg = err as { code?: string };
             if (pg.code !== "23505") throw err;
           }
-        } else if (!resolved && claimedEmail) {
+        } else {
           // No existing person to repoint to — this claimer's email is new
           // to the directory. The dummy IS the right person going forward;
           // give it the email it was minted without, so the NEXT
-          // registration for this same human can match on it.
-          await backfillPersonEmail(tx, claimed.person_id, claimedEmail);
+          // registration for this same human can match on it, and the date
+          // of birth just given, so nobody asks for it again.
+          if (!resolved && claimedEmail) await backfillPersonEmail(tx, claimed.person_id, claimedEmail);
+          await fillPersonDob(tx, claimed.person_id, dob, linkUserId);
         }
       }
       joinedMailId = await queueRegistrationJoinedMail(tx, { registrationId: reg.id, playerId: claimed.id, playerName: input.player.full_name, to: claimedEmail, userId: linkUserId });
@@ -340,7 +352,7 @@ export async function joinTeamEntry(
          privacy_consent_at, privacy_consent_version,
          media_consent_at, media_consent_version)
       values (
-        ${reg.id}, ${input.player.full_name}, ${input.player.dob ?? null}, ${input.player.gender ?? null},
+        ${reg.id}, ${input.player.full_name}, ${dob}, ${input.player.gender ?? null},
         ${claimedEmail},
         'self_joined', ${consentStatus}, now(), ${minor ? (input.guardian_name ?? null) : null}, ${linkUserId},
         ${input.privacy_consent ? tx`now()` : null}, ${input.privacy_consent ? LEGAL_VERSION : null},
@@ -360,7 +372,7 @@ export async function joinTeamEntry(
         joinExistingEntrant(tx, reg.org_id, entrantId, {
           id: player!.id,
           full_name: input.player.full_name,
-          dob: input.player.dob ?? null,
+          dob,
           gender: input.player.gender ?? null,
           email: claimedEmail,
           user_id: linkUserId,

@@ -89,6 +89,9 @@ export {
   findPlayerPersonByEmail,
   playerPersonConsentsByEmail,
   backfillPersonEmail,
+  findOrCreatePlayerPerson,
+  fillPersonDob,
+  recordIsSomeoneElse,
   reconcileClaimedPerson,
   inviteUnclaimedMembers,
 } from "./people";

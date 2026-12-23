@@ -370,6 +370,12 @@ export async function submitRegistrationGroup(
         // H-1: a solo sign-up is ONE person - their own eligibility applies; a roster's composition (a mixed team) is the team's.
       ).filter((issue) => !entry.free_agent || issue.playerIndex != null);
       if (issues.length > 0) throw eligibilityError(issues);
+      // A solo sign-up for oneself needs a date of birth, like a ticked "I'm one of the players" (which PublicRegisterGroupRequest
+      // refuses without one): the guardian gate below and the person record both rest on it. Asked here because WHOSE row it is is
+      // decided here. A solo entered for somebody else, and a captain's teammates, stay optional unless the division has an age rule.
+      if (entry.free_agent && ownRowIndex !== null && !players[ownRowIndex]?.dob) {
+        throw new HttpError(422, "A date of birth is required when you're registering yourself");
+      }
 
       // T20: the Lichess link is demanded only while the club is offered online chess (the PostHog flag
       // `online-chess`): with it off, nobody is asked to link an account for a feature they cannot see.

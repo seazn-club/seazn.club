@@ -6,6 +6,7 @@ import { dispatchNow } from "@/server/email-outbox";
 import { log } from "@/server/logger";
 import { createSystemClaimInvite } from "../person-claims";
 import { queueClaimInviteEmail } from "../claim-invite-mail";
+import { saveOwnEmail } from "../person-email";
 import type { Tx, AnySql } from "./types";
 import { fallbackOrigin } from "./lookups";
 
@@ -44,6 +45,9 @@ import { fallbackOrigin } from "./lookups";
  * (see `loadPlayers`'s doc comment). `materialise` calls this per player, in
  * both the individual and team branches, whenever that player's row carries a
  * `user_id`; a row with none keeps the plain unlinked insert.
+ *
+ * `email` is the one thing a later entry may ADD to an existing record (`saveOwnEmail` states when): without it a signed-in player's
+ * record carried no email at all, so their next signed-out entry could not find it and made a second record.
  */
 export async function resolvePlayerPerson(
   tx: Tx,
@@ -52,6 +56,7 @@ export async function resolvePlayerPerson(
   fullName: string,
   dob: string | null,
   gender: string | null,
+  email: string | null,
 ): Promise<string> {
   // consent defaults to public_name=true on the INSERT branch only (ruling
   // 5, review BLOCKER — this is the PRIMARY path a signed-in registrant's
@@ -69,6 +74,7 @@ export async function resolvePlayerPerson(
       where user_id is not null and lane = 'player' and merged_into is null
     do update set full_name = persons.full_name
     returning id`;
+  if (email) await saveOwnEmail(tx, person.id, email);
   return person.id;
 }
 
@@ -79,19 +85,50 @@ export async function resolvePlayerPerson(
  * `registration-submit.ts`'s `joinTeamEntry` can reconcile a claim against
  * the directory too (module topology: that file already imports from this
  * one; never the other way).
+ *
+ * One address is often a whole family's. So the single match is refused when BOTH sides have a date of birth and the dates differ: that
+ * is two people. A different or shorter name says nothing on its own (nicknames, initials) and a missing date on either side leaves the
+ * email as the only evidence, so both still match.
  */
 export async function findPlayerPersonByEmail(
   db: AnySql,
   orgId: string,
   email: string,
+  dob: string | null,
 ): Promise<string | null> {
   const trimmed = email.trim();
   if (!trimmed) return null;
-  const matches = await db<{ id: string }[]>`
-    select id from persons
+  const matches = await db<{ id: string; other_dob: boolean }[]>`
+    select id, coalesce(dob <> ${dob}::date, false) as other_dob from persons
     where org_id = ${orgId} and lane = 'player' and merged_into is null
       and lower(email) = lower(${trimmed})`;
-  return matches.length === 1 ? matches[0]!.id : null;
+  return matches.length === 1 && !matches[0]!.other_dob ? matches[0]!.id : null;
+}
+
+/**
+ * True when the record a claimed roster slot already sits on is somebody ELSE's: it carries a date of birth, the player joining gives a
+ * different one, and the record's date did not come from what the captain typed on this slot (`typedDob`) - a captain's typo that the
+ * player corrects is still that player. Reached when the captain typed a shared address and no date, so the confirm matched the slot to
+ * the family member already on file.
+ */
+export async function recordIsSomeoneElse(
+  tx: Tx,
+  personId: string,
+  dob: string,
+  typedDob: string | null,
+): Promise<boolean> {
+  const [other] = await tx<{ id: string }[]>`
+    select id from persons
+    where id = ${personId} and dob <> ${dob}::date and dob is distinct from ${typedDob}::date`;
+  return other !== undefined;
+}
+
+/** Fills a MISSING date of birth on the record of the player who just gave theirs, so it is not asked again. Never replaces a date
+ *  already there, and never writes to a record another account has claimed. */
+export async function fillPersonDob(tx: Tx, personId: string, dob: string, userId: string | null): Promise<void> {
+  await tx`
+    update persons set dob = ${dob}
+    where id = ${personId} and dob is null and (user_id is null or user_id = ${userId})`;
 }
 
 /**
@@ -167,7 +204,10 @@ export async function backfillPersonEmail(tx: Tx, personId: string, email: strin
  * `findPlayerPersonByEmail`. A person found via EITHER rule gets its email
  * backfilled if (and only if) it doesn't have one yet, so the NEXT
  * registration for the same human can match on email even if this one
- * matched on dob.
+ * matched on dob. An address whose one holder has a DIFFERENT date of birth
+ * is not a match (`findPlayerPersonByEmail`), so the name+dob rule and then a
+ * new record follow - two players typed into one sign-up with one address
+ * stay two.
  *
  * Never touches an EXISTING person's own data (name/dob/gender/consent) —
  * that person may already carry answers, including a consent opt-out, that a
@@ -185,7 +225,7 @@ export async function findOrCreatePlayerPerson(
 ): Promise<string> {
   const trimmedEmail = email?.trim() || null;
   if (trimmedEmail) {
-    const matchId = await findPlayerPersonByEmail(tx, orgId, trimmedEmail);
+    const matchId = await findPlayerPersonByEmail(tx, orgId, trimmedEmail, dob);
     if (matchId) {
       await backfillPersonEmail(tx, matchId, trimmedEmail);
       return matchId;
@@ -240,9 +280,9 @@ export async function reconcileClaimedPerson(
   userId: string | null,
   email: string | null,
 ): Promise<string | null> {
-  if (userId) return resolvePlayerPerson(tx, orgId, userId, fullName, dob, gender);
+  if (userId) return resolvePlayerPerson(tx, orgId, userId, fullName, dob, gender, email);
   const trimmedEmail = email?.trim() || null;
-  return trimmedEmail ? findPlayerPersonByEmail(tx, orgId, trimmedEmail) : null;
+  return trimmedEmail ? findPlayerPersonByEmail(tx, orgId, trimmedEmail, dob) : null;
 }
 
 /**

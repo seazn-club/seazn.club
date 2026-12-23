@@ -136,7 +136,7 @@ describe.skipIf(!HAS_DB)("a solo sign-up carries ONE player row: the registrant'
     const r = await rig();
     const contact = contactOf("Priya Raman");
     // The form seeds the solo's row from the contact; spacing and case are not a different person.
-    const regId = await submitSolo(r, contact, [{ full_name: "  priya  RAMAN ", gender: "f" }]);
+    const regId = await submitSolo(r, contact, [{ full_name: "  priya  RAMAN ", dob: "1993-02-11", gender: "f" }]);
     const rows = await playersOf(regId);
     expect(rows.length, "exactly one player row").toBe(1);
     expect(rows[0]).toMatchObject({ gender: "f", email: contact.email, consent_status: "granted" });
@@ -217,7 +217,7 @@ describe.skipIf(!HAS_DB)("a solo sign-up carries ONE player row: the registrant'
 describe.skipIf(!HAS_DB)("solo sign-up -> assign -> the team's roster -> the team's confirm seats them (H-1 chain)", () => {
   it("a solo sign-up the form made (no row sent, as the form used to) is placed as the contact and seated on the team's confirm", async () => {
     const r = await rig();
-    const soloId = await submitSolo(r, contactOf("Jordan Solo"), []);
+    const soloId = await submitSolo(r, contactOf("Jordan Solo", { dob: "1993-02-11" }), []);
     const [solo] = await sql<{ status: string }[]>`select status from registrations where id = ${soloId}`;
     expect(solo!.status, "premise: free + auto confirms the solo at submit (assign takes confirmed or paid)").toBe("confirmed");
     const teamId = await pendingTeam(r, "Team A");
@@ -235,7 +235,7 @@ describe.skipIf(!HAS_DB)("solo sign-up -> assign -> the team's roster -> the tea
 
   it("a solo sign-up made before this change (no player row at all) is placed as its registrant contact", async () => {
     const r = await rig();
-    const soloId = await submitSolo(r, contactOf("Legacy Lee"), []);
+    const soloId = await submitSolo(r, contactOf("Legacy Lee", { dob: "1993-02-11" }), []);
     await sql`delete from registration_players where registration_id = ${soloId}`;
     expect((await playersOf(soloId)).length, "premise: the solo sign-up has no player row").toBe(0);
     const teamId = await pendingTeam(r, "Team B");

@@ -26,7 +26,10 @@ import { stampTermsAcceptance } from "@/lib/legal";
 import { resolveOrCreateUser } from "@/lib/users";
 import { routes } from "@/lib/routes";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { retireOrgPlayerMatches } from "@/server/public-site/player-matches-cache-keys";
+import { firePersonRevalidate } from "@/server/public-site/revalidate";
 import { queueClaimInviteEmail } from "./claim-invite-mail";
+import { saveOwnEmail } from "./person-email";
 
 export const CLAIM_PREFIX = "pc_";
 const CLAIM_DAYS = 14;
@@ -286,6 +289,12 @@ export interface ResolvedClaim {
   is_official: boolean;
 }
 
+/** A claim that has just been accepted. `ask_dob`: the record is a player's and has no date of birth, so the claim page asks for it once
+ *  (`saveClaimedDob`), skippable. Officials are never asked: nothing about officiating reads one. */
+export interface AcceptedClaim extends ResolvedClaim {
+  ask_dob: boolean;
+}
+
 /** What the link that opened the claim may DO right now: `email` is the secret
  *  that only ever went into the invite email AND is still inside its sign-in
  *  window (CLAIM_EMAIL_SIGNIN_MS from when it was minted); `console` is the
@@ -413,18 +422,21 @@ export function assertClaimEmail(claim: ResolvedClaim, userEmail: string): void 
  *  null-user_id guard means two racing accepts can't both win; the loser gets
  *  CLAIM_CLAIMED. Locks `persons` before `person_claims` — the same order
  *  every writer here takes (unlinkPerson, the signed-in accept), so two of
- *  them cannot deadlock. */
-async function linkPerson(tx: Tx, claim: ResolvedClaim, userId: string): Promise<void> {
-  const [updated] = await tx<{ id: string }[]>`
+ *  them cannot deadlock.
+ *  The invited address, which the claimer has just proved is theirs, is saved on the record too (`saveOwnEmail` says when). */
+async function linkPerson(tx: Tx, claim: ResolvedClaim, userId: string): Promise<AcceptedClaim> {
+  const [updated] = await tx<{ ask_dob: boolean }[]>`
     update persons set user_id = ${userId}
     where id = ${claim.person_id} and user_id is null
-    returning id`;
+    returning (lane = 'player' and dob is null) as ask_dob`;
   if (!updated) {
     throw new HttpError(409, "This profile has already been claimed", "CLAIM_CLAIMED");
   }
+  await saveOwnEmail(tx, claim.person_id, claim.email);
   await tx`
     update person_claims set claimed_at = now()
     where id = ${claim.id} and claimed_at is null`;
+  return { ...claim, ask_dob: updated.ask_dob };
 }
 
 /** A thrown link failure, as the caller should see it. #402 —
@@ -458,13 +470,12 @@ function linkFailure(e: unknown): unknown {
  * (claimPerson) and the by-id flow (acceptMyOfficiatingClaim in
  * me-officiating.ts) call this — one acceptance mechanism, two ways in.
  */
-export async function acceptResolvedClaim(claim: ResolvedClaim, userId: string): Promise<ResolvedClaim> {
+export async function acceptResolvedClaim(claim: ResolvedClaim, userId: string): Promise<AcceptedClaim> {
   try {
-    await sql.begin((tx) => linkPerson(tx, claim, userId));
+    return (await sql.begin((tx) => linkPerson(tx, claim, userId))) as AcceptedClaim;
   } catch (e) {
     throw linkFailure(e);
   }
-  return claim;
 }
 
 /** postgres.js names the tripped index on `constraint_name`; other drivers use
@@ -489,10 +500,37 @@ export async function claimPerson(
   token: string,
   userId: string,
   userEmail: string,
-): Promise<ResolvedClaim> {
+): Promise<AcceptedClaim> {
   const claim = await resolveClaimToken(token);
   assertClaimEmail(claim, userEmail);
   return acceptResolvedClaim(claim, userId);
+}
+
+/**
+ * The date of birth the claim page asks a player for once, right after the claim (`AcceptedClaim.ask_dob`). The token names the claim and
+ * the session proves who is asking: only the account that claimed the profile may answer, and only while it still holds it - anything
+ * else is the same CLAIM_INVALID, which tells a stranger nothing.
+ *
+ * Fills a BLANK and nothing more: a date already on the record (an organiser's, or one that landed meanwhile) stays, and `saved` is
+ * false. A date under 16 locks the public name and photo settings like any other date on the record (`consentLocked` derives it).
+ */
+export async function saveClaimedDob(token: string, userId: string, dob: string): Promise<{ saved: boolean }> {
+  if (dob > new Date().toISOString().slice(0, 10)) {
+    throw new HttpError(422, "A date of birth can't be in the future", "DOB_IN_FUTURE");
+  }
+  const claim = await lookupClaimByToken(sql, token);
+  if (!claim?.claimed_at || claim.revoked_at || claim.user_id !== userId) {
+    throw new HttpError(404, "This claim link is not valid", "CLAIM_INVALID");
+  }
+  const [filled] = await sql<{ id: string }[]>`
+    update persons set dob = ${dob}
+    where id = ${claim.person_id} and user_id = ${userId} and lane = 'player' and merged_into is null and dob is null
+    returning id`;
+  if (!filled) return { saved: false };
+  // After the write, as patchPerson does for the same field: neither step rejects.
+  await firePersonRevalidate([filled.id], { person: filled.id });
+  await retireOrgPlayerMatches(claim.org_id, { person: filled.id });
+  return { saved: true };
 }
 
 /**
@@ -523,7 +561,7 @@ export async function claimPerson(
 export async function claimByEmailLink(
   token: string,
   now: number = Date.now(),
-): Promise<{ userId: string; claim: ResolvedClaim }> {
+): Promise<{ userId: string; claim: AcceptedClaim }> {
   const found = await lookupClaimByToken(sql, token);
   // Not the email secret: a console link (or no claim at all) proves nothing about its holder.
   if (!found || !found.via_email) throw new AuthError("Not authenticated");
@@ -554,8 +592,7 @@ export async function claimByEmailLink(
       // 2026-07-14; first acceptance wins). Inside the transaction: a failure here undoes the claim, the new
       // account and the verification, instead of leaving a consumed link and an error on screen.
       await stampTermsAcceptance(userId, tx);
-      await linkPerson(tx, claim, userId);
-      return { userId, claim };
+      return { userId, claim: await linkPerson(tx, claim, userId) };
     });
   } catch (e) {
     throw linkFailure(e);
