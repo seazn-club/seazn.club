@@ -1,13 +1,13 @@
 // The Directory's Officials with more people than one page holds. An organiser of two full pages and more turns pages, searches, filters by
 // role, by who is not invited and by who is free on a day, goes Back and reloads; ticks several to give them roles and to invite them; follows
-// an official's next match to its schedule; and a member without edit rights reads the same list.
+// an official's next match to their own page; and a member without edit rights reads the same list.
 //
 // Expected places come from the seeded names, which are numbered in list order. Sport: not applicable, an official belongs to no sport.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addYmdDays, zonedDateInput } from "../src/lib/zoned-datetime";
 import { LIST_PER_PAGE } from "../src/lib/paged-list";
 import { directoryPath, expectNoHorizontalScroll, failOnNativeDialog, withDb } from "./helpers";
-import { dismissConsent, freshOrg, officialRow, openAddOfficial, openOfficial, waitForHydration } from "./directory-kit";
+import { dismissConsent, expectPressedToTheEdges, freshOrg, officialRow, openAddOfficial, openOfficial, waitForHydration } from "./directory-kit";
 import { uiEn } from "./entrant-rename-kit";
 import { seedOfficiatedLeague } from "./officials-kit";
 
@@ -109,23 +109,30 @@ test("officials by page, by search and by filter, and Back, a reload and an old 
   await expect(range(page)).toHaveText(`${2 * PER + 1}–${MANY} of ${MANY}`);
 });
 
-test("a row says when they cannot come and what is next, and leads to that schedule", async ({ page }) => {
+test("a row says when they cannot come and what is next, and leads to the official's own page and back", async ({ page }) => {
   const { orgId, list } = await openOrg(page, "officials-next", 2);
   const soon = addYmdDays(zonedDateInput(new Date(), "UTC"), 3);
   await withDb((sql) => sql`
     insert into official_availability (org_id, official_id, date) select org_id, id, ${soon}::date from officials where org_id = ${orgId} and display_name = ${nameAt(1)}`);
   await withDb((sql) => sql`delete from official_availability where org_id = ${orgId} and official_id = (select id from officials where org_id = ${orgId} and display_name = ${nameAt(2)})`);
   const league = await seedOfficiatedLeague(page.request, orgId, nameAt(1));
-  await page.goto(list);
+  await page.goto(`${list}?role=referee`);
   const [one, two] = [officialRow(page, nameAt(1)), officialRow(page, nameAt(2))];
   const day = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${soon}T12:00:00Z`));
   await expect(one).toContainText(`Unavailable ${day.replace(",", "")}`);
   await expect(two).toContainText(uiEn["officials.list.notBlocked"]!);
   await expect(two).toContainText(uiEn["officials.list.next.none"]!);
-  const link = one.getByRole("link", { name: `${league.matches} matches · ${league.competition}`, exact: true });
-  await waitForHydration(link);
-  await link.click();
-  await expect(page).toHaveURL(new RegExp(`/c/${league.compSlug}/d/${league.divSlug}/schedule`));
+  // What is next opens the page that has every match; so does the name.
+  for (const name of [`${league.matches} matches · ${league.competition}`, nameAt(1)]) {
+    const link = one.getByRole("link", { name, exact: true });
+    await waitForHydration(link);
+    await expectPressedToTheEdges(one.getByRole("link", { name: nameAt(1), exact: true }), "the name");
+    await link.click();
+    await expect(page.getByRole("heading", { level: 1, name: nameAt(1), exact: true })).toBeVisible();
+    await expect(page.getByTestId("official-match")).toHaveCount(league.matches);
+    await page.getByRole("link", { name: uiEn["directory.tab.officials"], exact: true }).click();
+    await expect(page.getByTestId("officials-role")).toHaveValue("referee");
+  }
 });
 
 test("several officials get roles at once: added, then replaced, with the ticks kept until the results change", async ({ page }) => {
