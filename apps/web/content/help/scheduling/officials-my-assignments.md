@@ -7,13 +7,13 @@ related: scheduling/officials, scheduling/officials-assign, scheduling/matchday-
 
 Once an official [claims their profile](/help/scheduling/officials), they find their matches on the **Officiating** tab of their own player home. The tab opens first for an official who does not also play. They use the same sign-in as for any player profile they hold.
 
-![An official's home page. Two matches sit under My assignments, one marked Accepted with a Score this match link and one marked Declined with an Accept button. Below them are the Can't make these dates box and Download my rota.](/help/scheduling/officials-me.webp "An official's Officiating tab: one accepted match, one declined, the dates they can't make, and Download my rota.")
+![An official's Officiating tab on a phone. A dark card at the top shows their next match. Below it, under Needs your answer, one day has two matches, each with Decline and Accept, and an Accept both button beside the date.](/help/scheduling/officials-me.webp "The Officiating tab on a phone: the next match on a dark card, then the matches that wait for an answer, day by day.")
 
 ## What the tab shows
 
 Each match is there once, with every role the official has on it, for example "Umpire and scorer". From the top:
 
-- The next match, on a dark card: the one in play, or else the next one they have accepted. A match that runs late stays there for two hours after its start time.
+- The next match, on a dark card: the one in play, or else the next one they have accepted. A match that runs late stays there for two hours after its start time. A match in play that nobody has scored for a day goes back under **Accepted**.
 - The matches that wait for an answer, day by day, under a heading with their number, such as **Needs your answer (3)**.
 - **Accepted**, day by day, then **Declined**.
 - **Days you can't do**.
@@ -23,7 +23,7 @@ A match shows its two sides, the roles, the court, the competition, the division
 
 ## Accept or decline
 
-A match that waits for an answer has **Decline** and **Accept**. When a day has two or more, and it is not a day they blocked, a button such as **Accept both** or **Accept all 3** answers them together. If one does not go through, the tab names it and the others stay accepted.
+A match that waits for an answer has **Decline** and **Accept**. When a day has two or more, and it is not a day they can't do, a button such as **Accept both** or **Accept all 3** answers them together. If one does not go through, the tab names it and the others stay accepted.
 
 To decline:
 
