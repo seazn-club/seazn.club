@@ -62,11 +62,16 @@ async function server(url: string, init: RequestInit): Promise<Response> {
   }
   sent.push({ url, method: init.method, body: init.body ? JSON.parse(String(init.body)) : undefined });
   const a = answers.length > 1 ? answers.shift()! : answers[0];
+  await new Promise((r) => setTimeout(r));
+  whileSaving = active();
   if (a.lost) throw new TypeError("Failed to fetch");
   if (a.cut) return new Response('{"ok":true,"data":{"blo', { status: 200 });
   const status = a.status ?? 200;
   return reply(status < 400 ? { ok: true, data: a.data } : { ok: false, error: { code: a.code, message: a.message ?? "server words" } }, status);
 }
+
+/** Where focus was while the last change was being saved. */
+let whileSaving: unknown = null;
 
 /** As much of a page as the panel asks for: which part has focus, and the events of coming back to it. */
 const BODY = {};
@@ -75,13 +80,17 @@ let inPage: () => ReactElement[] = () => [];
 let heard: (() => void)[] = [];
 /** A part's id, or its test id where it needs none. */
 const partOf = (el: ReactElement) => (propsOf(el).id ?? propsOf(el)["data-testid"]) as string | undefined;
-/** Whether focus can be there: a browser takes it off what is gone, and off a disabled button. */
-const canHold = (part: string) => inPage().some((el) => typeof el.type === "string" && partOf(el) === part && propsOf(el).disabled !== true);
+const inPagePart = (id: string) => inPage().find((el) => typeof el.type === "string" && partOf(el) === id);
+/** Whether focus can be there: a browser takes it off what is gone, and off a disabled button, which cannot be given it either. */
+const canHold = (id: string) => {
+  const el = inPagePart(id);
+  return el !== undefined && propsOf(el).disabled !== true;
+};
 const active = () => {
   if (focusAt !== null && !canHold(focusAt)) focusAt = null;
   return focusAt === null ? BODY : { id: focusAt };
 };
-const part = (id: string) => ({ id, focus: () => { focusAt = id; } });
+const part = (id: string) => ({ id, focus: () => { if (inPagePart(id) === undefined || canHold(id)) focusAt = id; } });
 
 /** The dialog's body and its footer, and the switches in them drawn out. */
 const whole = (node: ReactNode): ReactElement[] =>
@@ -178,7 +187,7 @@ beforeEach(() => {
   vi.stubGlobal("document", {
     ...hears, body: BODY, visibilityState: "visible",
     get activeElement() { return active(); },
-    getElementById: (id: string) => (canHold(id) ? part(id) : null),
+    getElementById: (id: string) => (inPagePart(id) ? part(id) : null),
     querySelector: (what: string) => (what === 'main a[aria-current="page"]' ? part("open tab") : null),
   });
   refresh.mockClear();
@@ -644,6 +653,7 @@ describe("the keyboard stays in the dialog", () => {
     does(panel);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     await panel.settled();
+    expect(whileSaving, "while it is saved").not.toBe(BODY);
     await vi.waitFor(() => expect(active()).not.toBe(BODY));
     expect(stays((active() as { id: string }).id), JSON.stringify(active())).toBe(true);
   });

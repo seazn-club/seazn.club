@@ -42,18 +42,17 @@ function useStoredProfile(loaded: MyPlayerProfile, readConsents: () => Promise<u
     setStanding("known");
   }, []);
 
-  const ask = useCallback(async () => {
+  const ask = useCallback(() => {
     const mine = ++newest.current;
-    const [now, consents] = await Promise.all([
-      apiV1<MyPlayerProfile | undefined>("/api/v1/me/player-profile").catch(() => undefined),
-      readConsents(),
-    ]);
-    const answered = now !== undefined && consents !== null;
-    if (mine === newest.current) {
-      if (answered) take(now);
-      else setStanding("unknown");
-    }
-    return answered ? now : null;
+    const link = apiV1<MyPlayerProfile | undefined>("/api/v1/me/player-profile").catch(() => undefined);
+    return Promise.all([link, readConsents()]).then(([now, consents]) => {
+      const answered = now !== undefined && consents !== null;
+      if (mine === newest.current) {
+        if (answered) take(now);
+        else setStanding("unknown");
+      }
+      return answered ? now : null;
+    });
   }, [readConsents, take]);
   const read = useCallback(() => {
     setStanding("checking");
