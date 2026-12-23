@@ -652,6 +652,16 @@ export async function quickMatchSuite(): Promise<void> {
       start === "201" && rally === "201" && ledger.length === 2 && ledger[0]?.type === "core.start" && ledger[1]?.type === `${SPORT}.rally`,
     );
 
+    // The courtside page itself. The server cannot know the screen's width, so it draws the pad with both halves to tap and, for a
+    // sport with a phone pad (badminton has one), keeps it unseen below 768 until the phone has put its own pad in its place.
+    const courtside = await page(padAt.pathname);
+    const halves = [...courtside.html.matchAll(/<button[^>]*data-role="v3-scorebug-half"[^>]*data-side="(home|away)"/g)].map((m) => m[1]);
+    const waitsForPhone = /class="[^"]*\bmax-md:invisible\b/.test(courtside.html);
+    check(
+      `quick match: the courtside page serves the pad, a half to tap for each side, unseen on a phone until its own pad is up (got ${courtside.status}, halves ${halves.join(" and ") || "none"}, ${waitsForPhone ? "waits" : "does not wait"} for the phone)`,
+      courtside.status === 200 && courtside.html.includes('data-role="pad-v3"') && halves.join() === "home,away" && waitsForPhone,
+    );
+
     const after = await page(homePath);
     const kickerAfter = testidText(after.html, "qm-hero-kicker");
     const heroScore = testidText(after.html, "qm-hero-score", "span");
