@@ -425,7 +425,7 @@ describe.runIf(HAS_DB)("loadArbiterRound seats: what the invite did", () => {
   it.each([
     ["delivered row, stamp held: Delivered", "delivered", "delivered"],
     ["sent row: Sent", "sent", "sent"],
-    ["queued row: Delayed", "queued", "delayed"],
+    ["queued row: Not sent yet", "queued", "waiting"],
   ] as const)("%s", async (_name, status, word) => {
     const r = await openedRound(1);
     const b = r.boards[0]!;
@@ -448,8 +448,8 @@ describe.runIf(HAS_DB)("loadArbiterRound seats: what the invite did", () => {
       complained: "delivered",
       sent: "sent",
       delayed: "delayed",
-      queued: "delayed",
-      sending: "delayed",
+      queued: "waiting",
+      sending: "waiting",
       bounced: "bounced",
       failed: "not_delivered",
       suppressed: "not_delivered",

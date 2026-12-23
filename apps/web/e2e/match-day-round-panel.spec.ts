@@ -27,7 +27,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { DEADLINE_AFTER_MS, LINE_DEADLINE_GRACE_MS } from "../src/server/external-play/window";
 import { TAG, apiJson, expectNoHorizontalScroll, invalidateOrgEntitlements, setEntitlementOverrideSql, setOrgPlanBySql, withDb } from "./helpers";
 import { dismissConsent, freshOrg } from "./directory-kit";
-import { backdateOpenSql, inviteRowCount, openAnswerOf, openRoundSent, watchOpenRoundPosts } from "./match-day-online-kit";
+import { backdateOpenSql, closeInviteProgress, inviteRowCount, openAnswerOf, openRoundSent, watchOpenRoundPosts } from "./match-day-online-kit";
 import { fill, seedOnlineRound, seedSeatInvite, uiEn, type SeededRound } from "./match-room-kit";
 
 // ── budget (class 20): a derived ceiling, never one flat number ──────────────────────────────────────────────────────────────────
@@ -110,6 +110,7 @@ test.describe("Match Day online - the round panel", () => {
     ).toBe(1);
     expect(await inviteRowCount(r.boards.map((b) => b.fixtureId)), "one invite row per player's address, none doubled").toBe(seatCount);
     expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "no reload: the same document").toBe(true);
+    await closeInviteProgress(page);
 
     // 2. checking in: both boards wait; Resend and +5 on a row, +5 to the round
     const rows = page.getByTestId("arbiter-waiting-row");

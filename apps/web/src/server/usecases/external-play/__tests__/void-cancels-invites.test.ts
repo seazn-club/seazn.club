@@ -530,7 +530,7 @@ describe.skipIf(!HAS_DB)("an Unpair ends the round's queued invites (spec §7)",
     expect(expectVoided(end.filter((r) => first.some((f) => f.id === r.id)), ROUND_VOIDED), "the voided rows are untouched by it").toBe(first.length);
   });
 
-  it("after Unpair and the same re-pair, the arbiter reads the seats as Not invited, where the invites in flight read Delayed (P8)", async () => {
+  it("after Unpair and the same re-pair, the arbiter reads the seats as Not invited, where the invites in flight read Not sent yet (P8)", async () => {
     const s = await openedSwiss(4);
     const first = await expectQueuedRows(s.orgId, 4);
     const fixtures = [...new Set(first.map(fixtureOf))];
@@ -545,10 +545,10 @@ describe.skipIf(!HAS_DB)("an Unpair ends the round's queued invites (spec §7)",
       return out;
     };
 
-    // The positive pair: with the invites in flight, every seat reads the word for a queued mail (inviteWordOf: queued -> delayed).
+    // The positive pair: with the invites in flight, every seat reads the word for a queued mail (inviteWordOf: queued -> waiting).
     const flying = await seatWords();
     expect(flying.size, "premise: four seats").toBe(4);
-    for (const [ref, words] of flying) expect(words, `${ref} while its invite is retrying`).toEqual(["delayed"]);
+    for (const [ref, words] of flying) expect(words, `${ref} while its invite is retrying`).toEqual(["waiting"]);
 
     await unpairSwissRound(s.owner, s.stageId);
     await generateStageFixtures(s.owner, s.stageId, { pairing: "fold" });

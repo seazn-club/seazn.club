@@ -375,6 +375,7 @@ export const ROUND_COLUMN_HELPER_KEYS: readonly ColumnKey[] = [
   "arbiter.invite.delivered",
   "arbiter.invite.notDelivered",
   "arbiter.invite.sent",
+  "arbiter.invite.waiting",
   // HELD_TITLE_KEYS
   "externalPlay.held.aborted",
   "externalPlay.held.accountChanged",

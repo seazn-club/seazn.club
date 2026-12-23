@@ -152,7 +152,7 @@ export {
 export {
   SwissReshapeResult, SwissRoundsJudgementResult, GenerateResult, GenerateStageInput, RebuildResult, UnpairResult,
   PatchSwissStage, PatchSwissStageResult, PatchKnockoutStage, PatchKnockoutStageResult, PatchDoubleElimStage, PatchDoubleElimStageResult, PatchAmericanoStage, PatchAmericanoStageResult, AmericanoViewReply, PatchStage, AddSwissRoundResult, FinishSwissResult, SwissCutDriftResult, OpenRoundInput,
-  OpenRoundSkip, OpenRoundResult, CheckinExtendBoardOut, ExtendRoundCheckinInput, CheckinExtendRoundOut,
+  OpenRoundSkip, OpenRoundResult, InviteProgressQuery, InviteProgressOut, CheckinExtendBoardOut, ExtendRoundCheckinInput, CheckinExtendRoundOut,
   CompleteResult,
 } from "./generation.ts";
 export {

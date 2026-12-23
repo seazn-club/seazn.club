@@ -6,6 +6,7 @@ import { isoInstant } from "../../../lib/iso-instant.ts";
 import { SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "../../../lib/swiss-refusals.ts";
 // T19 (D12): the Open round vocabulary — one list, shared with the organiser control.
 import { OPEN_ROUND_REFUSALS, OPEN_ROUND_SKIP_REASONS } from "../../../lib/open-round.ts";
+import { INVITE_GROUP_STATES, INVITE_PROBLEM_KINDS } from "../../../lib/invite-progress.ts";
 import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "../../../lib/round-minutes.ts";
 import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
 import { unionArm } from "../../../lib/union-arm.ts";
@@ -364,6 +365,42 @@ export const OpenRoundResult = z.union([
   z.object({ opened: z.literal(false), reason: z.literal("already_open"), skipped: z.array(OpenRoundSkip) }),
   z.object({ opened: z.literal(false), reason: z.enum(OPEN_ROUND_REFUSALS) }),
 ]);
+
+/** GET /stages/{id}/open-round: which round's invites. A query value is a string, so the number is coerced. */
+export const InviteProgressQuery = z.object({ roundNo: z.coerce.number().int().positive() });
+
+/** How far the newest press of a round's invites has got, with any earlier one it overtook (lib/invite-progress.ts says what each field means). Counts are PLAYERS, by the
+ *  newest email of each: `sent + failed + left = total`. `pressedAt` null: no press is on file, and every count is 0. */
+export const InviteProgressOut = z.object({
+  pressedAt: z.iso.datetime({ offset: true }).nullable(),
+  ageMs: z.number().int(),
+  opening: z.boolean(),
+  total: z.number().int(),
+  sent: z.number().int(),
+  failed: z.number().int(),
+  left: z.number().int(),
+  msLeft: z.number().int().nullable(),
+  dailyLimit: z.boolean(),
+  delayed: z.boolean(),
+  groups: z.array(z.object({
+    fromBoard: z.number().int(),
+    toBoard: z.number().int(),
+    total: z.number().int(),
+    sent: z.number().int(),
+    state: z.enum(INVITE_GROUP_STATES),
+    opensAt: z.iso.datetime({ offset: true }),
+    closesAt: z.iso.datetime({ offset: true }),
+    here: z.number().int(),
+    players: z.number().int(),
+  })),
+  problems: z.array(z.object({
+    kind: z.enum(INVITE_PROBLEM_KINDS),
+    fixtureId: Uuid,
+    boardNo: z.number().int(),
+    player: z.string().nullable(),
+    closesAt: z.iso.datetime({ offset: true }),
+  })),
+});
 
 /** POST /fixtures/{id}/external-play/extend-checkin (spec §3.2.2) - the arbiter adds time to ONE board's check-in. No body. */
 export const CheckinExtendBoardOut = z.object({

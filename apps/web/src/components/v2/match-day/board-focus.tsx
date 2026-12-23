@@ -44,7 +44,7 @@ import { BoardPosition } from "./board-position";
 import type { MatchDayCtx } from "./court-focus";
 import { OnlineFocusFrame } from "./online-focus";
 import { WORD_TONE } from "./online-tone";
-import { CARD_BOX } from "./round-focus";
+import { CARD_BOX } from "./round-focus-style";
 import { MatchRoundChip } from "./round-chip";
 
 /** What the audit log records with a video override: a record, not copy - the organiser's reason as Match Day states it. */

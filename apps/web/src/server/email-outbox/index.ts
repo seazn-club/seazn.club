@@ -24,11 +24,13 @@ export {
 export {
   emailsQueuedWithin,
   latestEmailStatus,
+  latestPressEmails,
   latestStatusesOfRows,
   lockQueuedEmails,
   purgeOldEmails,
   scrubEndedRecipients,
   type EmailStatusRow,
+  type PressEmailRow,
   type QueuedEmailRow,
 } from "./status";
 export {

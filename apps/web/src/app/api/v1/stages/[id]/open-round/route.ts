@@ -1,10 +1,21 @@
 import { v1, parseBody } from "@/server/api-v1/http";
 import { requireResourceAuth } from "@/server/api-v1/auth";
-import { OpenRoundInput } from "@/server/api-v1/schemas";
+import { InviteProgressQuery, OpenRoundInput } from "@/server/api-v1/schemas";
 import { HttpError } from "@/lib/errors";
-import { openRound } from "@/server/usecases/external-play";
+import { inviteProgress, openRound } from "@/server/usecases/external-play";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+/** How far the round's invites have got: what Match Day shows while they go out. The open's own readers only: it names players and what
+ *  became of their emails, so a viewer is refused as the open refuses one, and it is never an API-key route. */
+export async function GET(req: Request, { params }: Ctx) {
+  return v1(async () => {
+    const { id } = await params;
+    const auth = await requireResourceAuth(req, "stage", id, "write");
+    const { roundNo } = InviteProgressQuery.parse(Object.fromEntries(new URL(req.url).searchParams));
+    return inviteProgress(auth, { stageId: id, roundNo });
+  });
+}
 
 /** D12 — the organiser opens one round of an online-play stage: stamps it and
  *  invites its players. Never an API-key route (key-scopes NEVER_KEY_ROUTES):

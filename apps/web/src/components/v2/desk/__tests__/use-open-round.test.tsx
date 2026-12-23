@@ -220,7 +220,7 @@ describe("useOpenRoundWith - the presses follow THIS round", () => {
 
   it("the handle has no round-extend press: the round's +5 is the panel's own control, so nothing here can send one", () => {
     const { handle } = mount(VIEW());
-    expect(Object.keys(handle()).sort()).toEqual(["ask", "cancel", "closePay", "open", "pay", "resend", "state"]);
+    expect(Object.keys(handle()).sort()).toEqual(["ask", "cancel", "closePay", "open", "pay", "resend", "seen", "state"]);
   });
 
   it("a redraw with another round number retargets the press, and the runner survives it: a double tap across the redraw sends ONE request", async () => {

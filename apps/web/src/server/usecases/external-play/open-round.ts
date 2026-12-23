@@ -710,6 +710,7 @@ export async function openRound(
               origin: deps.origin,
               now,
               stampedAt: now,
+              pressedAt: now,
             });
             return { board: p.board, seat, rowIds };
           });

@@ -20,12 +20,13 @@
 //
 // House theme (spec §4): ink / soft / muted text, `#e7e3f3` borders, `#7c3aed` for the one primary button per block, 44px targets, one DOM,
 // mobile-first, `min-w-0` down every ancestor of a name. The countdown is the check-in's one large element.
-import { useEffect, useMemo, useReducer, type ReactNode } from "react";
+import { useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import type { ArbiterBoard, ArbiterRound } from "@/lib/arbiter-view";
 import { extendEdgesOf, watchedWindows } from "@/lib/checkin-extend";
 import { apiV1 } from "@/lib/client-v1";
 import { INVITE_WORD_KEYS, seatWords, type SeatInviteWord } from "@/lib/invite-status";
+import type { InviteProgress } from "@/lib/invite-progress";
 import { linkHolds, mayPress, onlineRoundPhase, pairNextOffer, roundRowWord, type LinkHold, type Reader } from "@/lib/match-day/online";
 import { onlineRoundMeta, onlineRoundTitle, roundWordLines } from "@/lib/match-day/online-copy";
 import type { MatchDayOnlineRound } from "@/lib/match-day/types";
@@ -63,8 +64,10 @@ import { OpenPayReceipt } from "../online-chess/open-pay-receipt";
 import { useExtendClock } from "../use-extend-clock";
 import { useVenueClock } from "../venue-clock";
 import type { MatchDayCtx } from "./court-focus";
+import { InviteProgressDialog, InviteProgressLine, SHOW_PROGRESS_ID } from "./invite-progress";
 import { OnlineFocusFrame } from "./online-focus";
 import { WORD_TONE } from "./online-tone";
+import { BUTTON_PRIMARY, CARD_BOX, INK } from "./round-focus-style";
 import {
   boardExtendRunner,
   boardExtendUi,
@@ -75,11 +78,8 @@ import {
   type BoardExtendState,
   type PairNextState,
 } from "./round-presses";
-
-export const INK = "text-[#2e1065]";
-export const CARD_BOX = "min-w-0 rounded-xl border border-[#e7e3f3] bg-white p-3";
-export const BUTTON_PRIMARY =
-  "min-h-11 w-full cursor-pointer rounded-[10px] bg-[#7c3aed] px-4 text-[15px] font-semibold text-white hover:bg-[#5b21b6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7c3aed] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto";
+import { isStale } from "./invite-progress-state";
+import { useInviteProgress } from "./use-invite-progress";
 
 type Msg = ReturnType<typeof useMsg>;
 type Plural = ReturnType<typeof useMsgPlural>;
@@ -263,7 +263,7 @@ export function OpenRoundBlockView({
         </button>
       )}
 
-      {notice !== null && (
+      {notice !== null && notice.length > 0 && (
         <div role="status" data-testid="arbiter-column-open-notice" className={`min-w-0 space-y-0.5 text-sm ${SOFT}`}>
           {notice.map((line, i) => (
             <p key={i} className="m-0">
@@ -361,11 +361,13 @@ export function roundPress(a: {
   /** Match Day (MD-R2/R22): a board of the round is held for a Lichess link, so the press is named for what it does here -
    *  "Open round N again" - and carries its own test id. */
   linkHeld?: boolean;
+  /** How far the round's invites have got (`openNoticeText`'s `live`): the answer's counts are the panel's line's while emails are left. */
+  live?: InviteProgress | null;
 }): { owedView: OpenRoundView | null; button: ReactNode; notice: ReactNode; dialog: ReactNode } {
   const { round, view, tz, openRound, msg, plural } = a;
   const { state } = openRound;
   const owedView = view !== null && (view.press === "reinvite" || view.press === "reopen") ? view : null;
-  const notice = view !== null && state.notice !== null ? openNoticeText(state.notice, view, msg, plural) : null;
+  const notice = view !== null && state.notice !== null ? openNoticeText(state.notice, view, msg, plural, a.live ?? null) : [];
   const owed = owedView === null ? 0 : owedPlayers(owedView);
   const reinvite = owedView?.press === "reinvite";
   // The confirmation words each seat as the waiting list does (D2): the round on screen's own boards are where the seats are read.
@@ -390,7 +392,7 @@ export function roundPress(a: {
         </button>
       ),
     notice:
-      notice === null ? null : (
+      notice.length === 0 ? null : (
         <div role="status" data-testid="arbiter-column-reinvite-notice" className={`min-w-0 space-y-0.5 text-sm ${SOFT}`}>
           {notice.map((line, i) => (
             <p key={i} className="m-0">
@@ -463,11 +465,13 @@ export type CheckinHeroProps = {
   press?: RoundPress;
   /** Whether the hero draws the press's button and answer (default true). The confirmation is always the hero's. */
   pressInHero?: boolean;
+  /** The "Sending invites" line, while the round's emails are still going out (invite-progress.tsx). */
+  invites?: ReactNode;
 };
 
 /** The check-in hero (spec §5.3): the countdown to the NEXT board closing, who has checked in, what is already playing, the round's
  *  +5 (the node the panel hands over), the round's own reinvite or reopen press, and the staggered groups. */
-export function CheckinHero({ round, view, tz, nowMs, openRound, roundExtend, mayPress, linkHeld = false, bare = false, press: given, pressInHero = true }: CheckinHeroProps) {
+export function CheckinHero({ round, view, tz, nowMs, openRound, roundExtend, mayPress, linkHeld = false, bare = false, press: given, pressInHero = true, invites = null }: CheckinHeroProps) {
   const msg = useMsg();
   const plural = useMsgPlural();
   const venueAt = useVenueClock(tz);
@@ -561,6 +565,8 @@ export function CheckinHero({ round, view, tz, nowMs, openRound, roundExtend, ma
         </div>
       )}
 
+      {invites}
+
       {/* The panel's one "+5 min to the round", exactly as it is handed over (its button, why line and answer). */}
       {roundExtend}
 
@@ -630,13 +636,14 @@ export type WaitingListProps = {
 };
 
 /** Spec §4: violet for what is on its way or has arrived, amber for late, red for what failed, an outline for no mail at all. A
- *  Record over the declared words, so a seventh word cannot be added without choosing its colour. */
+ *  Record over the declared words, so an eighth word cannot be added without choosing its colour. */
 const VIOLET_CHIP = "border-[#c9bdf0] bg-[#f3effc] text-[#5b21b6]";
 const AMBER_CHIP = "border-[#f5d27a] bg-[#fef3c7] text-[#713f12]";
 const RED_CHIP = "border-[#f1c4c0] bg-[#fef2f2] text-[#b42318]";
 const CHIP_PAIR: Record<SeatInviteWord, string> = {
   sent: VIOLET_CHIP,
   delivered: VIOLET_CHIP,
+  waiting: VIOLET_CHIP,
   delayed: AMBER_CHIP,
   bounced: RED_CHIP,
   not_delivered: RED_CHIP,
@@ -816,6 +823,9 @@ function extendCopyOf(msg: Msg, plural: Plural, hm: (iso: string) => string | nu
   return { t: (key, vars) => msg(key as MessageKey, vars), plural, hm };
 }
 
+/** The panel's heading, where focus goes when nothing nearer is left (see `progressUp`). */
+const ROUND_TITLE_ID = "md-round-title";
+
 export function RoundFocus(p: RoundFocusProps) {
   const { ctx, round, next, reader } = p;
   // The check-in clock's digits and the "+5 min" press arriving and leaving AT a window's edge need a finer clock than the shell's minute: the
@@ -838,6 +848,18 @@ export function RoundFocus(p: RoundFocusProps) {
   const rr = round.round;
 
   const openRound = useOpenRoundWith(view, refresh);
+  const invites = useInviteProgress({ stageId: round.stage_id, roundNo: round.round_no, reads: reader.editor && phase === "checkin", openRound, refresh });
+  const invited = invites.ui.progress;
+  const stale = isStale(invites.ui);
+  // The confirmation (or the receipt) that was up makes way first: one dialog at a time, and a press that emailed nobody has nothing to draw.
+  const progressUp = invites.ui.open && invited !== null && invited.total > 0 && !openRound.state.confirming && openRound.state.pay === null;
+  // The pop-up stood up over a confirmation that has gone, or outlived the line's own button, so closing it can leave focus nowhere: the panel's
+  // line takes it, or the panel's heading once the line has gone with its last email.
+  const wasUp = useRef(false);
+  useEffect(() => {
+    if (wasUp.current && !progressUp && document.activeElement === document.body) (document.getElementById(SHOW_PROGRESS_ID) ?? document.getElementById(ROUND_TITLE_ID))?.focus();
+    wasUp.current = progressUp;
+  }, [progressUp]);
   const [roundExt, dispatchRound] = useReducer(roundExtendUi, undefined, initialRoundExtend);
   const [boardExt, dispatchBoard] = useReducer(boardExtendUi, undefined, initialBoardExtend);
   const [pair, dispatchPair] = useReducer(pairNextUi, undefined, initialPairNext);
@@ -937,6 +959,7 @@ export function RoundFocus(p: RoundFocusProps) {
           buttonClass: holdsPress || phase === "playing" ? PRIMARY_PRESS_CLASS : HERO_PRESS_CLASS,
           mayPress: canPress,
           linkHeld: holdsPress,
+          live: invited,
         })
       : null;
 
@@ -980,6 +1003,7 @@ export function RoundFocus(p: RoundFocusProps) {
           linkHeld={holdsPress}
           press={own}
           pressInHero={!holdsPress}
+          invites={invited !== null && <InviteProgressLine progress={invited} stale={stale} onShow={invites.show} />}
           bare
         />
         <WaitingList
@@ -1019,6 +1043,7 @@ export function RoundFocus(p: RoundFocusProps) {
     <OnlineFocusFrame
       testAttrs={{ "data-online": "round", "data-key": round.key, "data-state": phase }}
       title={onlineRoundTitle(ctx.dict, round)}
+      titleId={ROUND_TITLE_ID}
       backLabel={p.backLabel}
       onBack={p.onBack}
       hiddenOnPhone={p.hiddenOnPhone ?? false}
@@ -1045,6 +1070,7 @@ export function RoundFocus(p: RoundFocusProps) {
           onClose={openRound.closePay}
         />
       )}
+      {progressUp && <InviteProgressDialog progress={invited} stale={stale} round={round.round_no} onClose={invites.close} />}
     </OnlineFocusFrame>
   );
 }
