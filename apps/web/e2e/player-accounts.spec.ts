@@ -302,8 +302,8 @@ test.describe("player accounts (PROMPT-53)", () => {
 
   test("growth nudge: claimed player sees run-your-own; organiser does not", async ({ page }) => {
     // Ada is player-only (claim never hands out a default org) → the PLG
-    // night ribbon shows. The organiser session has an org → both nudges
-    // (ribbon + footer "create an organisation" line) stay hidden.
+    // night ribbon shows, as the page's last line. The organiser session has
+    // an org → no nudge to start one.
     await playerPage.goto("/me");
     await expect(playerPage.getByTestId("run-your-own")).toBeVisible();
     await page.goto("/me");

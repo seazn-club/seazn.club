@@ -267,8 +267,10 @@ test("a captain enters a team, and a team-mate claims their spot from the link t
       // ClaimAccept redirects to /me?claimed=1 on success.
       await mate2Page.waitForURL(/\/me(\?|$)/, { timeout: 20_000 });
 
-      // The opt-out toggle (RS007's own ConsentCard, /me — no new UI built
-      // for this task). Toggling it OFF is the whole point of this segment.
+      // The opt-out toggle (RS007's own ConsentCard, on /me's Settings tab —
+      // no new UI built for this task). Toggling it OFF is the whole point of
+      // this segment.
+      await mate2Page.getByTestId("me-tab-settings").click();
       const nameConsent = mate2Page.getByLabel(/show my name publicly/i);
       await expect(nameConsent, "could not find the existing /me public-name opt-out toggle").toBeVisible();
       await expect(nameConsent).toBeChecked(); // RS007 default: consent, not silence
