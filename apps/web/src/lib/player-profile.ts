@@ -44,6 +44,11 @@ export function isPlausibleDob(dob: string, now: Date = new Date()): boolean {
   return age >= PLAUSIBLE_AGE.from && age <= PLAUSIBLE_AGE.to;
 }
 
+/** Whether a word from an address bar can be a profile's address: what the column accepts (V597). */
+export function isProfileAddress(slug: string): boolean {
+  return slug.length <= 80 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug);
+}
+
 /** The account's own name as a first suggestion, or null where it gives away the start of the account's email address: many names
  *  were made from it (`displayNameFromEmail` turns jane.doe@ into "Jane Doe"), so then the player types one. */
 export function suggestedProfileName(account: { display_name: string; email: string }): string | null {

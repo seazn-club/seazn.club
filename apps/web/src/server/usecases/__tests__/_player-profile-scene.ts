@@ -48,18 +48,19 @@ export interface Side {
   kind?: "individual" | "pair" | "team";
 }
 
+/** Who wins: whether they are the home side, and their entrant. */
+type Winner = { home: boolean; by: string };
+
 const SPORTS = {
   badminton: {
     variant: "bwf",
-    /** The first side listed wins by two games. */
-    win: (home: boolean) => {
-      const game = home ? { home: 21, away: 10 } : { home: 10, away: 21 };
-      return [game, game].map((payload) => ({ type: "badminton.game.summary", payload }));
-    },
+    /** Two games to nil. Entered by who won them: the engine credits no player with a game entered as home and away. */
+    win: ({ by }: Winner) =>
+      [1, 2].map(() => ({ type: "badminton.game.summary", payload: { by, forBy: 21, forOpp: 10 } })),
   },
   generic: {
     variant: "score",
-    win: (home: boolean) => [{ type: "generic.result", payload: home ? { p1Score: 3, p2Score: 1 } : { p1Score: 1, p2Score: 3 } }],
+    win: ({ home }: Winner) => [{ type: "generic.result", payload: home ? { p1Score: 3, p2Score: 1 } : { p1Score: 1, p2Score: 3 } }],
   },
 } as const;
 
@@ -111,7 +112,7 @@ export async function play(league: PlayedLeague, sport: keyof typeof SPORTS, win
   const id = league.fixture(winner, loser);
   const [{ home }] = await sql<{ home: boolean }[]>`select home_entrant_id = ${league.entrants[winner]!} as home from fixtures where id = ${id}`;
   await post(league.auth, id, "core.start", {});
-  for (const event of SPORTS[sport].win(home)) await post(league.auth, id, event.type, event.payload);
+  for (const event of SPORTS[sport].win({ home, by: league.entrants[winner]! })) await post(league.auth, id, event.type, event.payload);
   await refresh(league);
   return id;
 }

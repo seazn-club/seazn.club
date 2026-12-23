@@ -9,12 +9,14 @@ import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { consentLocked } from "@/lib/guardian";
 import { isPlayerRecord } from "@/components/me/me-tabs-model";
-import { isPlausibleDob, profileAddress, suggestedProfileName } from "@/lib/player-profile";
+import type { Locale } from "@/lib/i18n-constants";
+import { isPlausibleDob, isProfileAddress, profileAddress, suggestedProfileName } from "@/lib/player-profile";
 import { PROFILE_ERRORS } from "@/lib/player-profile-constants";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { retireOrgPlayerMatches } from "@/server/public-site/player-matches-cache-keys";
 import { firePersonRevalidate } from "@/server/public-site/revalidate";
 import { listMyPersons, type MyPerson } from "./me";
+import { readProfileCareer, type ProfileCareer } from "./player-profile-career";
 
 /** Why an account has no profile to share, or null where it may have one. The Share button and the public page both ask this. */
 export type ProfileBlock = "under_16" | "no_player_record";
@@ -158,4 +160,27 @@ export async function renameMyPlayerProfile(userId: string, name: string): Promi
     update player_share_profiles set name = ${name}, updated_at = now() where user_id = ${userId} returning user_id`;
   if (renamed.length === 0) throw new HttpError(404, "Turn the link on first.", PROFILE_ERRORS.NOT_CREATED);
   return getMyPlayerProfile(userId);
+}
+
+export interface PublicPlayerProfile extends ProfileCareer {
+  name: string;
+}
+
+/**
+ * What a visitor sees at /p/<slug>, in their language, or null: there is one answer for an address nobody has, a link that is off,
+ * a deleted account, a locked one and one whose age is not known, so a visitor can never tell which it was.
+ *
+ * NEVER CACHE IT, here or in the page that draws it: turning the link off, a club's switch, or a birthday that locks the account
+ * must show on the next load (Part 2 rule 2).
+ */
+export async function readPublicPlayerProfile(slug: string, locale: Locale): Promise<PublicPlayerProfile | null> {
+  if (!isProfileAddress(slug)) return null;
+  const [row] = await sql<{ user_id: string; name: string }[]>`
+    select pr.user_id, pr.name
+    from player_share_profiles pr join users u on u.id = pr.user_id and u.deleted_at is null
+    where pr.slug = ${slug} and pr.is_on`;
+  if (!row) return null;
+  const { records, blocked, needsDob } = await standingOf(row.user_id);
+  if (blocked !== null || needsDob) return null;
+  return { name: row.name, ...(await readProfileCareer(records, locale)) };
 }

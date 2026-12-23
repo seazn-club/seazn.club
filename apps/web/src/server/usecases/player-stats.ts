@@ -934,11 +934,17 @@ type Queryable = postgres.ISql;
  *  `sql([])` guard) must be identical, which is the whole point of sharing
  *  this function (review round 2, finding 2 — the same completed-status
  *  defect was duplicated three times because the query itself was). */
-export type MatchesOwner = { by: "person"; personId: string } | { by: "claimedPersons"; userId: string };
+export type MatchesOwner =
+  | { by: "person"; personId: string }
+  | { by: "claimedPersons"; userId: string }
+  /** Some of a user's records: those a public profile may show. None of them owns nothing. */
+  | { by: "persons"; personIds: readonly string[] };
 
-/** The `persons p` rows an owner resolves to, as a join condition: the person, or every live person the user claimed. */
+/** The `persons p` rows an owner resolves to, as a join condition: the person, the persons, or every live person the user claimed. */
 function ownedPersons(q: Queryable, owner: MatchesOwner) {
-  return owner.by === "person" ? q`p.id = ${owner.personId}` : q`p.user_id = ${owner.userId} and p.merged_into is null`;
+  if (owner.by === "person") return q`p.id = ${owner.personId}`;
+  if (owner.by === "persons") return q`p.id in ${q(owner.personIds as string[])}`;
+  return q`p.user_id = ${owner.userId} and p.merged_into is null`;
 }
 
 /** The divisions an owner's person is PLACED in — a roster row, or a `player` row on a fixture's sheet — as a
@@ -1061,6 +1067,17 @@ export async function countMatchesByDivision(
   return new Map([...played].map(([divisionId, d]) => [divisionId, d.matches]));
 }
 
+/** `countMatchesByDivision`, with each played division's sport and variant: what a career LISTING needs to card a
+ *  division the count found and no snapshot row holds (`groupCareerStatsBySport`). Only divisions with a match
+ *  played are in the map. */
+export async function careerMatchesByDivision(
+  db: Queryable,
+  owner: MatchesOwner,
+  divisionIds: readonly string[],
+): Promise<Map<string, CareerPlayedDivision>> {
+  return matchesByDivision(await playedFixtures(db, owner, divisionIds));
+}
+
 /** One match a person played. */
 export interface PlayedFixture {
   id: string;
@@ -1069,16 +1086,19 @@ export interface PlayedFixture {
   variant_key: string;
   /** The side they played it on. */
   entrant_id: string;
+  /** It gave its players a win, a draw or a loss of their own (`StatsReading.result`). */
+  result: boolean;
 }
 
 /** The matches `countMatchesByDivision` counts, one row each, in no particular order: the ONE query behind the career
- *  count and the organiser's player page (`person-page.ts`), so the list and the number cannot disagree. */
+ *  count, the organiser's player page (`person-page.ts`) and the public profile (`player-profile-career.ts`), so the
+ *  lists and the number cannot disagree. */
 export async function playedFixtures(db: Queryable, owner: MatchesOwner, divisionIds: readonly string[]): Promise<PlayedFixture[]> {
   if (divisionIds.length === 0) return [];
   // Who appeared in which settled fixture is the ONE appearance rule (`@/server/appearances`, ruling 122 and its
   // round-1 review) the public match lines read too: its relational half here, one side per fixture and owned person,
   // then its bench half. Which of those matches were played is the engine's (`fixturesPlayedInStats`).
-  const sides = await db<(StatsFixture & PlayedFixture & { slot: string | null; person_id: string })[]>`
+  const sides = await db<(StatsFixture & Omit<PlayedFixture, "result"> & { slot: string | null; person_id: string })[]>`
     select f.id, f.division_id, d.sport_key, d.module_version, d.variant_key, mine.entrant_id, mine.slot, p.id as person_id
     from fixtures f
     join divisions d on d.id = f.division_id
@@ -1091,22 +1111,17 @@ export async function playedFixtures(db: Queryable, owner: MatchesOwner, divisio
     sides.map((r) => ({ fixtureId: r.id, slot: r.slot, sportKey: r.sport_key, personId: r.person_id })),
   );
   const rows = [...new Map(sides.filter((r) => appeared.has(r.id)).map((r) => [r.id, r])).values()];
-  const played = await fixturesPlayedInStats(db, rows);
-  return rows
-    .filter((r) => played.has(r.id))
-    .map(({ id, division_id, sport_key, variant_key, entrant_id }) => ({ id, division_id, sport_key, variant_key, entrant_id }));
+  const reading = await fixturesStatsReading(db, rows);
+  return rows.flatMap(({ id, division_id, sport_key, variant_key, entrant_id }) => {
+    const read = reading.get(id);
+    return read?.played ? [{ id, division_id, sport_key, variant_key, entrant_id, result: read.result }] : [];
+  });
 }
 
-/** `countMatchesByDivision`, with each played division's sport and variant: what a career LISTING needs to card a
- *  division the count found and no snapshot row holds (`groupCareerStatsBySport`). Only divisions with a match
- *  played are in the map. */
-export async function careerMatchesByDivision(
-  db: Queryable,
-  owner: MatchesOwner,
-  divisionIds: readonly string[],
-): Promise<Map<string, CareerPlayedDivision>> {
+/** The count those matches make, per division. */
+export function matchesByDivision(counted: readonly PlayedFixture[]): Map<string, CareerPlayedDivision> {
   const matches = new Map<string, CareerPlayedDivision>();
-  for (const r of await playedFixtures(db, owner, divisionIds)) {
+  for (const r of counted) {
     const d = matches.get(r.division_id);
     if (d === undefined) matches.set(r.division_id, { sport_key: r.sport_key, variant_key: r.variant_key, matches: 1 });
     else d.matches++;

@@ -255,7 +255,7 @@ export async function listMyFixtures(userId: string): Promise<{
 
 /** What somebody entered as. The directory import stores every entry as a team, whatever its division takes (imports.ts,
  *  `entrant.create`); where a division takes players and no teams, one of those with one person in it is that player alone. */
-function enteredAs(entry: Pick<MyTeam, "kind"> & EntrantShapeSource & { members: number }): MyTeam["kind"] {
+export function enteredAs(entry: Pick<MyTeam, "kind"> & EntrantShapeSource & { members: number }): MyTeam["kind"] {
   if (entry.kind !== "team" || entry.members !== 1) return entry.kind;
   const takes = entrantShapeOf(entry);
   return takes.defaultKind === "individual" && !takes.kinds.includes("team") ? "individual" : "team";
@@ -442,7 +442,7 @@ export interface MyStatBlock {
  *  they stood and the next one shows the refold. Grouped by org, because the
  *  check runs under each division's own tenant. The refresh module is
  *  imported lazily: it imports `player-stats`, which this file imports too. */
-async function checkSnapshotsOnRead(rows: readonly { org_id: string; division_id: string }[]): Promise<void> {
+export async function checkSnapshotsOnRead(rows: readonly { org_id: string; division_id: string }[]): Promise<void> {
   if (rows.length === 0) return;
   const byOrg = new Map<string, Set<string>>();
   for (const r of rows) byOrg.set(r.org_id, (byOrg.get(r.org_id) ?? new Set<string>()).add(r.division_id));
