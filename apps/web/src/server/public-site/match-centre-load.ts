@@ -674,6 +674,7 @@ export async function loadMatchCentre(
     hrefs: ctx.hrefs,
     stage: ctx.stage,
     stageKind: configRows.stage?.kind ?? null,
+    onlineKnockout: extraGames !== null,
     moduleVersion: ctx.division.moduleVersion,
     formatLabel,
     resolveMsg: publicDict === null ? undefined : (msg) => t(publicDict, msg.key, msg.params),

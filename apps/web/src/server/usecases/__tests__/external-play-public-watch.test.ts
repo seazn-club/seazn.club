@@ -15,9 +15,11 @@ vi.mock("next/cache", () => ({
 import { sql, statementCount } from "@/lib/db";
 import type { PublicExternalPlay } from "@/server/external-play/public-view";
 import enPublic from "@/dictionaries/en/public.json";
+import { t as translate } from "@/lib/i18n-runtime";
 import { rulesLineText } from "@/lib/rules-line";
 import { resolveLatestModule } from "@/server/engine-db";
 import { getPublicDivision, getPublicFixture } from "@/server/public-site/data";
+import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
 import { stageFormatLines } from "@/server/public-site/stage-format-lines";
 import { mintOrgOwnerAuth } from "../external-play/auth";
 import { reconcile } from "../external-play/reconcile";
@@ -25,6 +27,7 @@ import { settleReadyTime } from "../external-play/room-ready";
 import { holdForOrganiser } from "../external-play/result";
 import { loadDivisionWatch, publicFixtureBoard, watchFromLedger } from "../external-play-read";
 import { getFixtureState } from "../fixtures";
+import { publicFixture } from "../public";
 import { scoreEvent } from "../scoring";
 import { seedOnlineChessRound } from "./_external-play-seed";
 import { drawCurrentGame, endedSnapshot, LINE, putGameOnFile, seedKnockoutGame, winCurrentGame, type SeededGame } from "./_extra-games-seed";
@@ -323,6 +326,24 @@ const STATES: [string, () => Promise<SeededGame>, Want][] = [
     },
   ],
   [
+    "home won game 2, the organiser took that back and gave the match to away: it is the organiser's decision, and game 2 keeps its result",
+    async () => {
+      const g = await onGame2();
+      await lichessEnds(g, { status: "mate", winner: "black" });
+      await takeBack(g, "boardgame.tiebreak");
+      await organiserSettles(g, "away");
+      return g;
+    },
+    {
+      play: {
+        decided: true, hold: null, result: { kind: "win", winner: "away" },
+        tiebreak: { state: "decided", winner: "away", by: "organiser", undecided: null, games: [GAME_1, { no: 2, clock: "5+3", score: "0–1", method: "checkmate", winner: "home" }] },
+      },
+      board: { gameNo: 2, over: true, clockRunning: false },
+      link: FINAL("½–½"),
+    },
+  ],
+  [
     "the draw was taken back while game 2 waited, and recorded again later: the organiser decides, and no player is said to have been late",
     async () => {
       const g = await waiting();
@@ -405,6 +426,22 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     const { division, stages } = (await getPublicDivision(...(await slugsOf(g))))!;
     const [line] = stageFormatLines("boardgame", resolveLatestModule("boardgame"), division.config, stages);
     expect(rulesLineText(enPublic as never, line!.line)).toBe(TWO.charAt(0).toUpperCase() + TWO.slice(1));
+  });
+
+  it("the organiser picks who wins a level match: the match page and its poll say who wins the match, and over the board who advanced", { timeout: 60_000 }, async () => {
+    const says = async (g: SeededGame) => {
+      const { statusLine } = (await pageOf(g))!.matchCentre.header;
+      const poll = (await publicFixture(g.fixtureId)) as { match_centre: MatchCentreDocT };
+      expect(poll.match_centre.header.statusLine, "the page and its poll say the same").toEqual(statusLine);
+      return translate(enPublic as never, statusLine!.key, statusLine!.params).replace(String(statusLine!.params!.winner), "NAME");
+    };
+    const online = await waiting();
+    await organiserSettles(online, "home");
+    expect(await says(online)).toBe("NAME wins the match, by the organiser's decision");
+    const board = await waiting();
+    await sql`update divisions set config = config || '{"onlinePlay":"off"}' where id = ${board.divisionId}`;
+    await organiserSettles(board, "home");
+    expect(await says(board)).toBe("NAME advanced by organiser decision");
   });
 
   it("a match on its MAIN game has no tie-break to speak of", { timeout: 60_000 }, async () => {

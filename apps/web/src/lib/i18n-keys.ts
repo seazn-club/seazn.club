@@ -5800,6 +5800,7 @@ export type DictionaryKey =
   | "matchCentre.result.settled_higher_seed"
   | "matchCentre.result.settled_lot"
   | "matchCentre.result.settled_organiser"
+  | "matchCentre.result.settled_organiser.online"
   | "matchCentre.result.shootout"
   | "matchCentre.result.shootoutHockey"
   | "matchCentre.result.shootoutHockeyPlain"

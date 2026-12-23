@@ -138,6 +138,10 @@ describe("WatchPanel — first paint, every state", () => {
     ["finished", finished(), "finished", null, true, ["externalPlay.watch.finalTitle"]],
   ];
 
+  it("a drawn knockout game that waits for the organiser says who will decide the match", () => {
+    expect(paint(docOf(ep("needs_organiser", board(9, { over: true }), { hold: "tiebreak" })), "en")).toContain("The organiser will decide who wins the match.");
+  });
+
   it("each state names itself in its own words, in all four locales; one owner per testid; none links to Lichess", () => {
     let checked = 0;
     for (const [label, doc, state, hold, hasBoard, keys] of STATES) {
@@ -462,7 +466,7 @@ describe("WatchPanel - a match on its extra games", () => {
         expect(games(html).map(([no]) => no), `${at}: the games`).toEqual(listed);
         const ids = testids(html);
         expect(ids.filter((id, i) => ids.indexOf(id) !== i), `${at}: a testid owned twice`).toEqual([]);
-        // The old single-game line talks of who "goes through"; a match with extra games has its own.
+        // The single-game line; a match with extra games has its own.
         expect(html, at).not.toContain(esc(s(loc, "externalPlay.watch.hold.tiebreakBody")));
         // One clock line for a match of several clocks would be false: each game says its own.
         expect(html, at).not.toContain('data-detail="time-control"');

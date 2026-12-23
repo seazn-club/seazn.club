@@ -219,6 +219,7 @@
   "matchCentre.result.settled_lot": "{winner} advanced on lot",
   "matchCentre.result.settled_higher_seed": "{winner} advanced as higher seed",
   "matchCentre.result.settled_organiser": "{winner} advanced by organiser decision",
+  "matchCentre.result.settled_organiser.online": "{winner} wins the match, by the organiser's decision",
   "matchCentre.result.tiebreak_rapid": "{winner} won on rapid tie-break",
   "matchCentre.result.tiebreak_blitz": "{winner} won on blitz tie-break",
   "matchCentre.result.tiebreak_armageddon": "{winner} won on Armageddon",

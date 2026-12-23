@@ -219,6 +219,7 @@
   "matchCentre.result.settled_lot": "{winner} avanzó por sorteo",
   "matchCentre.result.settled_higher_seed": "{winner} avanzó como mejor cabeza de serie",
   "matchCentre.result.settled_organiser": "{winner} avanzó por decisión del organizador",
+  "matchCentre.result.settled_organiser.online": "{winner} gana el partido, por decisión del organizador",
   "matchCentre.result.tiebreak_rapid": "{winner} ganó el desempate de rápidas",
   "matchCentre.result.tiebreak_blitz": "{winner} ganó el desempate de blitz",
   "matchCentre.result.tiebreak_armageddon": "{winner} ganó en el Armagedón",

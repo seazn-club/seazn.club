@@ -8905,7 +8905,7 @@
   "externalPlay.watch.result.toConfirm": "El resultado aún está por confirmar.",
   "externalPlay.watch.result.noRecord": "No se registró ningún resultado para este encuentro.",
   "externalPlay.watch.hold.tiebreakTitle": "Tablas · ganador por decidir",
-  "externalPlay.watch.hold.tiebreakBody": "La partida terminó en tablas. El organizador decide quién gana el partido.",
+  "externalPlay.watch.hold.tiebreakBody": "El organizador decidirá quién gana el partido.",
   "externalPlay.watch.hold.confirmTitle": "Resultado por confirmar",
   "externalPlay.watch.details.title": "Detalles del encuentro",
   "externalPlay.watch.details.scheduled": "Programado",

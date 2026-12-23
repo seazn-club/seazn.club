@@ -134,6 +134,8 @@ export interface MatchCentreInput {
   stage: { name: string; roundLabel: string | null } | null;
   /** P1 G3 #78: the fixture's stage kind, which bye sentence a bye line reads (`byeWordKey`). Absent or null: none. */
   stageKind?: string | null;
+  /** The stage is a knockout played online: a drawn match goes on with extra games, and one the organiser settles says who wins the match. */
+  onlineKnockout?: boolean;
   /** Fix round 1 (Important #2) — the DIVISION's own pinned module version
    *  (`data.ts:190`'s `module_version`, threaded through by Task 9). A single
    *  division's read must always resolve its OWN pinned version
@@ -803,6 +805,7 @@ function resultMsg(
   sides: readonly [SideT, SideT],
   sportKey: string,
   locale: string,
+  onlineKnockout: boolean,
 ): MsgT | null {
   if (outcome == null || outcome.kind === undefined) return null;
   const winnerName = (id: string | null | undefined): string => (id ? sideNameOf(sides, id) : "");
@@ -849,6 +852,7 @@ function resultMsg(
           return { key: `matchCentre.result.${kind}.scored`, params: { winner, score: margins.tiebreakScore } };
         }
       }
+      if (kind === "settled_organiser" && onlineKnockout) return { key: "matchCentre.result.settled_organiser.online", params: { winner } };
       // A method that IS the sentence ("won on the super over", and every W2a decider: "advanced on lot", "won on
       // Armageddon") needs no count, and is answered BEFORE the cricket margin. Fix round 1 (M13) restores the decider
       // half as a guard: today a settle or tie-break only ever follows a LEVEL result, whose cricket fold carries
@@ -982,6 +986,7 @@ function buildHeader(
     unseatedForfeitLoser?: { readonly id: string; readonly name: string } | null;
     entrantStatuses?: ForfeitEntrantStatuses;
     stageKind?: string | null;
+    onlineKnockout?: boolean;
   },
   onlineGameInPlay: boolean,
   onlineGameStarting: boolean,
@@ -1067,6 +1072,7 @@ function buildHeader(
       sides,
       sportKey,
       locale,
+      forfeitExtra.onlineKnockout === true,
     );
     // W4 B5b (owner pick 3A): a final the organiser ruled JOINT WINNERS is decided with NO outcome, so `resultMsg` names no
     // winner and the line was empty. It says "Joint winners" (the division banner's own `title.joint`).
@@ -1123,6 +1129,7 @@ function buildHeader(
             sides,
             sportKey,
             locale,
+            forfeitExtra.onlineKnockout === true,
           )
         : null;
     const unseated = forfeitExtra.unseatedForfeitLoser ?? null;
@@ -1486,6 +1493,7 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
       unseatedForfeitLoser: input.unseatedForfeitLoser,
       entrantStatuses: input.entrantStatuses,
       stageKind: input.stageKind,
+      onlineKnockout: input.onlineKnockout,
     },
     input.onlineGameInPlay === true,
     input.onlineGameStarting === true,

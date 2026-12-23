@@ -8905,7 +8905,7 @@
   "externalPlay.watch.result.toConfirm": "Le résultat reste à confirmer.",
   "externalPlay.watch.result.noRecord": "Aucun résultat n'a été enregistré pour ce match.",
   "externalPlay.watch.hold.tiebreakTitle": "Nulle · vainqueur à désigner",
-  "externalPlay.watch.hold.tiebreakBody": "La partie s'est terminée par une nulle. L'organisateur décide qui gagne le match.",
+  "externalPlay.watch.hold.tiebreakBody": "L'organisateur décidera qui gagne le match.",
   "externalPlay.watch.hold.confirmTitle": "Résultat à confirmer",
   "externalPlay.watch.details.title": "Détails du match",
   "externalPlay.watch.details.scheduled": "Programmé",

@@ -8905,7 +8905,7 @@
   "externalPlay.watch.result.toConfirm": "The result is still to be confirmed.",
   "externalPlay.watch.result.noRecord": "No result was recorded for this match.",
   "externalPlay.watch.hold.tiebreakTitle": "Drawn · winner to be decided",
-  "externalPlay.watch.hold.tiebreakBody": "The game was drawn. The organiser decides who wins the match.",
+  "externalPlay.watch.hold.tiebreakBody": "The organiser will decide who wins the match.",
   "externalPlay.watch.hold.confirmTitle": "Result to be confirmed",
   "externalPlay.watch.details.title": "Match details",
   "externalPlay.watch.details.scheduled": "Scheduled",

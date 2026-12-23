@@ -219,6 +219,7 @@
   "matchCentre.result.settled_lot": "{winner} door na loting",
   "matchCentre.result.settled_higher_seed": "{winner} door als hoogst geplaatste",
   "matchCentre.result.settled_organiser": "{winner} door na beslissing van de organisator",
+  "matchCentre.result.settled_organiser.online": "{winner} wint de wedstrijd, door een beslissing van de organisator",
   "matchCentre.result.tiebreak_rapid": "{winner} won de rapid-tiebreak",
   "matchCentre.result.tiebreak_blitz": "{winner} won de snelschaak-tiebreak",
   "matchCentre.result.tiebreak_armageddon": "{winner} won de armageddon",
