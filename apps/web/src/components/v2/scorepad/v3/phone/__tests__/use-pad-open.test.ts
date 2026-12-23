@@ -150,6 +150,30 @@ describe("usePadOpen", () => {
     reloaded.unmount();
   });
 
+  it("tapped before Next's router follows the history: it is told of the address, and the page's next refresh leaves the pad open", () => {
+    const win = openWindow(PAGE, { __NA: true });
+    // Next's app-router.js: it follows a call that does not carry its own mark, and writes the address it has at a refresh. Until its
+    // effect has run, a call goes to the browser alone.
+    let routed = PAGE;
+    const { history } = window;
+    const plain = history.replaceState.bind(history);
+    const page = mount();
+    page.pad().openPad();
+    history.replaceState = (state: { __NA?: boolean } | null, title: string, url?: string) => {
+      if (!state?.__NA && url) routed = url;
+      plain(state?.__NA || !url ? state : { ...state, __NA: true }, title, url);
+    };
+    page.rerender();
+    expect(routed).toBe(`${PAGE}?pad=open`);
+    plain({ __NA: true }, "", routed);
+    page.rerender();
+    expect(page.pad().open).toBe(true);
+    page.pad().closePad();
+    expect(win.settle(), "and closing still goes back over the entry it pushed").toBe(1);
+    expect(win.here()).toBe(PAGE);
+    page.unmount();
+  });
+
   it("a pad opened by its address closes in place: the entry before it is another page", () => {
     const win = openWindow(`${PAGE}?tab=x&pad=open`);
     const page = mount();

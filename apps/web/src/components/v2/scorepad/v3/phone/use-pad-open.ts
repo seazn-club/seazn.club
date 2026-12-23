@@ -78,7 +78,11 @@ export function usePadOpen(): { open: boolean; openPad: () => void; closePad: ()
   // Not when the page goes: what `pagehide` writes to the entry is lost in Chromium, and iOS sends no `beforeunload`. Added to what
   // the entry holds, because without the router's own part the router could not come back to it.
   useEffect(() => {
-    if (pushedHere && isOpen() && !entryIsPushed()) window.history.replaceState({ ...window.history.state, [PUSHED]: true }, "");
+    if (!pushedHere || !isOpen()) return;
+    // A tap on a page that is still waking up can come before the router follows the history. It is told here, or its next refresh would
+    // write back the address it has, and the pad would close by itself.
+    if (window.history.state?.__NA !== true) window.history.replaceState({ [PUSHED]: true }, "", window.location.href);
+    else if (!entryIsPushed()) window.history.replaceState({ ...window.history.state, [PUSHED]: true }, "");
   });
   return { open, openPad, closePad };
 }
