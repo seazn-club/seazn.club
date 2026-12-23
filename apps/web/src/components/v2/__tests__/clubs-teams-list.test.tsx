@@ -106,6 +106,17 @@ describe("the rows", () => {
     expect(cellsOf(render({ teams: [CASUALS], query: { show: "unattached" }, canEdit: false }))[1]).toEqual(["SC|Sunday Casuals", "standalone", "0|0 players"]);
   });
 
+  it("a team on a phone: its club, or that it has none, and its players are lines of their own, under its name", () => {
+    const html = render({ teams: [U12, CASUALS], query: { show: "teams" } });
+    const rows = [...html.matchAll(/<tr[ >][\s\S]*?<\/tr>/g)].slice(1).map(([row]) => [...row.matchAll(/<td class="([^"]*)"/g)].map(([, cls]) => cls!.split(" ")));
+    expect(rows).toHaveLength(2);
+    for (const [name, club, players] of rows) {
+      for (const cell of [name, club, players]) expect(cell).toContain("max-md:block");
+      // Past the 32px badge and its 10px gap.
+      for (const cell of [club, players]) expect(cell).toContain("max-md:pl-[2.625rem]");
+    }
+  });
+
   it("is drawn once, whatever the width, and everything to press is 44px", () => {
     const html = render({ clubs: [RIVERSIDE], teams: [] }) + render({ teams: [U12, CASUALS], query: { show: "teams" } });
     expect(html.match(/Riverside U12/g)).toHaveLength(1);
@@ -114,7 +125,7 @@ describe("the rows", () => {
     expect(pressed.length).toBeGreaterThan(12);
     // The club's name reaches over the line below it, which is drawn later and would take the press.
     const club = [...html.matchAll(/<a ([^>]*)>/g)].map(([, attrs]) => attrs!).find((attrs) => attrs.includes(`href="${BASE}/c-1"`));
-    expect(club).toMatch(/class="relative /);
+    expect(club).toMatch(/class="[^"]* max-md:relative /);
   });
 });
 

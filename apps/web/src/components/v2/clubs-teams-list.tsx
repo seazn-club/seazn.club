@@ -51,15 +51,22 @@ export interface ClubsListPosition {
   totals: ClubsAndTeamsTotals;
 }
 
-/** Under `md` there are no columns: a row is its name with the rest on the line below. One copy of every row at every width. */
-const ROW = "max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-1.5 max-md:px-3 max-md:py-2.5";
-const FIRST = "max-md:block max-md:w-full max-md:p-0 [overflow-wrap:anywhere]";
-const CELL = "max-md:block max-md:min-w-0 max-md:p-0 [overflow-wrap:anywhere]";
-/** 44px to press on one 20px line, and the margin takes the padding back, so a row is as tall as its text however many lines a name takes. */
-const NAME = "flex min-h-11 w-fit min-w-11 max-w-full font-medium text-slate-800 hover:text-purple-700 hover:underline";
-const TEAM_NAME = `-my-3 py-3 ${NAME}`;
-/** Over the line below it, not under it, and no higher than the row, which on a phone can be the first of the card. */
-const CLUB_NAME = `relative -mb-3.5 -mt-2.5 pb-3.5 pt-2.5 ${NAME}`;
+/** Under `md` there are no columns: a row is its name with the rest on the lines below. One copy of every row at every width. */
+const ROW = "max-md:block max-md:px-3 max-md:py-2.5";
+const CELL = "max-md:block max-md:p-0 [overflow-wrap:anywhere]";
+/** Under the name: past the badge (32px) and its gap (10px). */
+const UNDER_NAME = `${CELL} max-md:pl-[2.625rem]`;
+
+/** 44px to press on a 20px line, of which the margin takes back what is past the text. No link reaches out of its own row, whatever the name
+ *  takes: the next row's would lie over it. In a column that is 6px above and below, inside the cell's 8px. */
+const LINK = "flex min-h-11 w-fit min-w-11 max-w-full hover:text-purple-700 hover:underline md:-my-1.5 md:items-center md:py-1.5";
+const NAME = `${LINK} font-medium text-slate-800`;
+/** On a phone: up to the row's edge, and (`relative`) over the line below. */
+const CLUB_NAME = `${NAME} max-md:relative max-md:-mb-3.5 max-md:-mt-2.5 max-md:pb-3.5 max-md:pt-2.5`;
+/** On a phone the club is a link too, 8px under the name. The name's 44px end where the club's text starts, and the club's go on from there,
+ *  over the number of players. */
+const TEAM_NAME = `${NAME} max-md:-mb-0.5 max-md:-mt-2.5 max-md:items-end max-md:pb-2 max-md:pt-2.5`;
+const CLUB_OF_TEAM = `${LINK} text-slate-700 max-md:relative max-md:-mb-6 max-md:pb-6`;
 
 /** A club's or a team's badge, or its initials. */
 function Crest({ src, name }: { src: string | null; name: string }) {
@@ -260,7 +267,7 @@ export function ClubsTeamsList({
           >
             {clubs.map((club) => (
               <tr key={club.id} className={ROW}>
-                <td className={FIRST}>
+                <td className={CELL}>
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Crest src={crestOf(club)} name={club.name} />
                     <span className="block min-w-0 flex-1">
@@ -292,7 +299,7 @@ export function ClubsTeamsList({
           >
             {teams.map((team) => (
               <tr key={team.id} className={ROW}>
-                <td className={FIRST}>
+                <td className={CELL}>
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Crest src={crestOf(team)} name={team.name} />
                     <Link href={routes.directoryTeam(orgSlug, team.id)} className={TEAM_NAME}>
@@ -303,11 +310,11 @@ export function ClubsTeamsList({
                     </Link>
                   </span>
                 </td>
-                <td className={`${CELL} max-md:pl-[2.625rem]`}>
+                <td className={`${UNDER_NAME} max-md:pb-2 max-md:pt-0.5`}>
                   {team.club ? (
                     <Link
                       href={routes.directoryClub(orgSlug, team.club.id, "teams")}
-                      className="inline-flex min-h-11 min-w-11 items-center text-slate-700 hover:text-purple-700 hover:underline md:-my-3"
+                      className={CLUB_OF_TEAM}
                     >
                       {team.club.name}
                     </Link>
@@ -335,10 +342,10 @@ export function ClubsTeamsList({
                     </span>
                   )}
                 </td>
-                <td className={CELL}>
+                <td className={UNDER_NAME}>
                   {/* Under its heading, a number; on a phone, where there is no heading, the number in words. */}
                   <span className="tabular-nums max-md:hidden">{team.squad_count.toLocaleString(locale)}</span>
-                  <span className="text-xs text-slate-500 md:hidden">{plural("persons.count", team.squad_count, { count: team.squad_count.toLocaleString(locale) })}</span>
+                  <span className="block text-xs text-slate-500 md:hidden">{plural("persons.count", team.squad_count, { count: team.squad_count.toLocaleString(locale) })}</span>
                 </td>
               </tr>
             ))}
