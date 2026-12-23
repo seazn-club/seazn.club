@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { Accent, Closing, PageHero, ProductPage, Questions, Shot } from "@/components/marketing/product/parts";
+import { ALTERNATIVES, alternativePath } from "@/lib/alternatives";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import {
@@ -29,7 +30,8 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 
 /**
  * Hub linking the six eligible organiser role pages (/for/[role]) and the
- * Spreadsheets & WhatsApp comparison page (/compare/spreadsheets).
+ * Spreadsheets & WhatsApp comparison page (/compare/spreadsheets), then the
+ * "alternative to <tool>" pages (lib/alternatives.ts).
  */
 export default async function ForOrganisersIndexPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
@@ -82,6 +84,21 @@ export default async function ForOrganisersIndexPage({ params }: { params: Promi
                   </figcaption>
                 </figure>
               </Link>
+              {Object.values(ALTERNATIVES).map(({ tool }) => {
+                const name = t(d, `alternative.${tool}.eyebrow` as never);
+                const headline = t(d, `alternative.${tool}.h1` as never).replace(/\*/g, "");
+                return (
+                  <Link key={tool} href={`/${lang}${alternativePath(tool)}`} className="mkp-sportcard" data-testid={`role-card-${tool}`}>
+                    <figure>
+                      <Shot image="badmintonPadM" alt={`${name} — ${headline}`} />
+                      <figcaption>
+                        <b>{name}</b>
+                        {headline}
+                      </figcaption>
+                    </figure>
+                  </Link>
+                );
+              })}
             </div>
           </div>
         </section>
