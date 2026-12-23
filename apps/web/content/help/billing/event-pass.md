@@ -29,7 +29,7 @@ The pass also adds, for that competition only:
 - advanced formats, such as ladders and americano
 - live scores that update instantly on the public pages, and a slideshow and court screens that update the moment a score is entered
 - branded PDF and spreadsheet exports
-- public player profiles
+- [public player cards](/help/players/player-stats-and-photo#your-public-player-card)
 - sponsor tiers and online sponsor invoices
 
 It also turns on career stats across its divisions, automatic officials assignment, automatic suspension tracking, embeds and auto-drafted result posts. The upgrade page shows the comparison above.

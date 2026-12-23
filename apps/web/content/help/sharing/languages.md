@@ -27,7 +27,7 @@ Your own words stay as you typed them. Organisation, competition and division na
 
 ## The footer picker
 
-The **Language** picker is in the footer of the Seazn Sports site, on the home page and the other site pages. Your pick is remembered on that device and changes those pages. Your club's public pages do not follow it.
+The **Language** picker is in the footer of the Seazn Sports site, on the home page and the other site pages. Your pick is remembered on that device and changes those pages. Your club's public pages do not follow it. A player's own [public profile](/help/players/share-your-profile) belongs to no club, so it does follow the visitor's language.
 
 ## Emails
 

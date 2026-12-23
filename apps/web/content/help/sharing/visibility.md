@@ -31,6 +31,8 @@ The choice applies alike to the competition page, its division pages, the **Pres
 
 A [court screen](/help/sharing/court-screens) and the [slideshow's TV link](/help/sharing/slideshow) are the exception: their links work whatever the setting, a **Private** competition's too, for anyone who has them. Anyone who has the slideshow's TV link can see every table, bracket and result of the divisions ticked on it, even if the competition is **Private**. **Revoke** turns a link off.
 
+A player's own [public profile](/help/players/share-your-profile) lists results only from competitions that are **Public** and published. Results from a **Private** or **Link only** competition, or from a draft, are never on it.
+
 ## Changing it later
 
 You can go public later, and back. Switch a competition to **Private** and its public pages return a not-found page at once. An embed on another website can keep showing for up to a minute. Switch **Private** back to **Link only** and the pages open again.
