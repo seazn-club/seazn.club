@@ -5,7 +5,7 @@ import { Accent, ProductPage } from "@/components/marketing/product/parts";
 import "@/components/marketing/pilot/pilot.css";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
-import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotMediaSrc, pilotStreamingUntil } from "@/lib/pilot";
+import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotKey, pilotMediaSrc, pilotStreamingUntil } from "@/lib/pilot";
 import { marketingMeta } from "@/lib/seo-meta";
 import { BRAND_NAME } from "@/lib/site-config";
 
@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 
 /**
  * The pilot's front door: the offer in one line, then a card for every live sport's own page. A card says nothing of its own (the sport's
- * name and the picture its clip opens on), so a sport that goes live in lib/pilot.ts appears here with no change.
+ * name, as the nav has it unless the pilot names it, and the picture its clip opens on), so a sport that goes live in lib/pilot.ts appears here with no change.
  */
 export default async function PilotIndexPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
@@ -52,7 +52,7 @@ export default async function PilotIndexPage({ params }: { params: Promise<{ lan
                         <img src={pilotMediaSrc(key, hero).poster} width={hero.width} height={hero.height} alt="" loading="lazy" decoding="async" />
                       </div>
                       <figcaption>
-                        <b>{t(d, `nav.sport.${key}`)}</b>
+                        <b>{t(d, pilotKey(d, key, "name", `nav.sport.${key}`))}</b>
                       </figcaption>
                     </figure>
                   </a>

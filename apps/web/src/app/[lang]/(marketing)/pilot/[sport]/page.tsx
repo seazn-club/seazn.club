@@ -8,14 +8,21 @@ import { PilotSignupLink } from "@/components/marketing/pilot/pilot-signup-link"
 import { ProductPage, Questions } from "@/components/marketing/product/parts";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
-import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotMediaSrc, pilotShareImagePath, pilotStreamingUntil, type PilotMedia } from "@/lib/pilot";
+import {
+  PILOT_CHESS_OFFER,
+  PILOT_OFFER,
+  livePilotSlugs,
+  pilotBySlug,
+  pilotCreditsUntil,
+  pilotKey,
+  pilotMediaSrc,
+  pilotShareImagePath,
+  pilotStreamingUntil,
+  type PilotMedia,
+} from "@/lib/pilot";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import { marketingMeta, withShareImage } from "@/lib/seo-meta";
 import { BRAND_NAME } from "@/lib/site-config";
-
-/** The questions whose answer is the sport's own. `entries` is asked the same way everywhere and answered in the sport's words. */
-const SPORT_QUESTIONS = ["scoring", "phones"];
-const SPORT_ANSWERS = [...SPORT_QUESTIONS, "entries"];
 
 /** Only the live sports are pages; the [lang] layout supplies the locales. Anything else is a 404 below. */
 export function generateStaticParams() {
@@ -42,8 +49,9 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 /**
  * A sport's pilot page (docs/superpowers/specs/2026-12-21-pilot-badminton-landing-design.md, layout A): the page the owner links in his emails
  * to organisers, with one action, Sign up free. Everything but the sport's words and clips is shared, so another sport is data and copy.
+ * A shared line gives way to the sport's own where the sport has one (pilotKey), as online chess does for every line that says "event".
  *
- * The offer's two figures come from PILOT_OFFER, never from a dictionary. Offline scoring is claimed for the phone app only.
+ * The offer's figures come from PILOT_OFFER and PILOT_CHESS_OFFER, never from a dictionary. Offline scoring is claimed for the phone app only.
  *
  * The shell keeps its default server-side session read, as every page under [lang] does. Without it this page would be prerendered, and a
  * prerendered page has no CSP nonce: the proxy's nonce policy would then block its scripts, and no clip would play.
@@ -53,8 +61,15 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
   const sport = pilotBySlug(slug);
   if (!hasLocale(lang) || !sport) notFound();
   const d = await getDictionary(lang, "marketing");
-  const vars = { months: PILOT_OFFER.proMonths, until: pilotStreamingUntil(lang), count: sport.clips.length };
-  const shared = (key: string) => t(d, `pilot.shared.${key}`, vars);
+  const vars = {
+    months: PILOT_OFFER.proMonths,
+    until: pilotStreamingUntil(lang),
+    creditsUntil: pilotCreditsUntil(lang),
+    players: PILOT_CHESS_OFFER.maxPlayers,
+    count: sport.clips.length,
+  };
+  const perk = sport.perk ?? "stream";
+  const shared = (key: string) => t(d, pilotKey(d, sport.key, key), vars);
   const own = (key: string) => t(d, `pilot.${sport.key}.${key}`, vars);
 
   const labels = { play: shared("clip.play"), pause: shared("clip.pause") };
@@ -98,7 +113,7 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
           facts={[
             { big: shared("fact.pro.big"), small: shared("fact.pro.small") },
             { big: shared("fact.phone.big"), small: own("fact.phone.small") },
-            { big: shared("fact.stream.big"), small: shared("fact.stream.small") },
+            { big: shared(`fact.${perk}.big`), small: shared(`fact.${perk}.small`) },
           ]}
         >
           <PilotHeroClip {...media(sport.hero)} alt={own("hero.alt")} caption={own("hero.caption")} labels={labels} />
@@ -125,7 +140,7 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
               title: shared("deal.get.title"),
               items: [
                 { line: shared("deal.get.pro.line"), note: shared("deal.get.pro.note") },
-                { line: shared("deal.get.stream.line"), note: shared("deal.get.stream.note") },
+                { line: shared(`deal.get.${perk}.line`), note: shared(`deal.get.${perk}.note`) },
                 { line: shared("deal.get.setup.line"), note: own("deal.get.setup.note") },
                 { line: shared("deal.get.test.line"), note: shared("deal.get.test.note") },
                 { line: shared("deal.get.oncall.line"), note: own("deal.get.oncall.note") },
@@ -141,10 +156,7 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
 
         <Questions
           title={shared("faq.title")}
-          items={sport.faq.map((id) => ({
-            q: SPORT_QUESTIONS.includes(id) ? own(`faq.${id}.q`) : shared(`faq.${id}.q`),
-            a: SPORT_ANSWERS.includes(id) ? own(`faq.${id}.a`) : shared(`faq.${id}.a`),
-          }))}
+          items={sport.faq.map((id) => ({ q: shared(`faq.${id}.q`), a: shared(`faq.${id}.a`) }))}
         />
 
         <PilotBand tone="night" title={shared("closing.title")} sub={shared("closing.sub")}>
