@@ -22,6 +22,8 @@ export const FOCUSABLE_SELECTOR =
  *  should wrap to the opposite end. Returns the element to move focus to,
  *  or null when this press is not at a boundary the trap needs to
  *  intervene on — native Tab order handles every other case unassisted.
+ *  `active` null: focus is on nothing in the dialog (`focusIsOut`), so the
+ *  press brings it back in, at the end it was heading for.
  *
  *  Deliberately pure (no DOM reads or writes) so it is unit-testable
  *  without jsdom, which this workspace does not have — see modal.test.ts. */
@@ -29,8 +31,18 @@ export function nextTrapFocus<T>(focusable: readonly T[], active: T | null, shif
   if (focusable.length === 0) return null;
   const first = focusable[0]!;
   const last = focusable[focusable.length - 1]!;
-  if (shiftKey) return active === first ? last : null;
-  return active === last ? first : null;
+  if (shiftKey) return active === null || active === first ? last : null;
+  return active === null || active === last ? first : null;
+}
+
+/** Whether focus has left `dialog` and its trap should bring it back. A press
+ *  on the dialog's plain text does that: focus goes to whatever focusable
+ *  thing holds the dialog, or to nothing, and Tab from there reaches the page
+ *  behind the overlay. `open` is every open dialog in document order; the last
+ *  is the one on top (a confirm, an enlarged QR), and while that is another
+ *  one, focus is that dialog's to keep. */
+export function focusIsOut(dialog: Element | null, active: Element | null, open: ArrayLike<Element>): boolean {
+  return dialog !== null && !dialog.contains(active) && open[open.length - 1] === dialog;
 }
 
 /** The classes `placement="side"` ADDS to the overlay and to the dialog - every one is `md:`, so below 768 a side modal is the
@@ -120,7 +132,8 @@ export function Modal({
         // The list this is compared against is `HTMLElement[]` from
         // `querySelectorAll<HTMLElement>`, so narrowing here is what keeps the
         // returned element callable rather than casting at the call.
-        const active = document.activeElement as HTMLElement | null;
+        const focused = document.activeElement as HTMLElement | null;
+        const active = focusIsOut(dialog, focused, document.querySelectorAll('[aria-modal="true"]')) ? null : focused;
         const target = nextTrapFocus(focusables(), active, e.shiftKey);
         if (target) {
           e.preventDefault();

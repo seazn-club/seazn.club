@@ -27,7 +27,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { ReactElement } from "react";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
-import { Modal, nextTrapFocus, FOCUSABLE_SELECTOR } from "@/components/modal";
+import { Modal, focusIsOut, nextTrapFocus, FOCUSABLE_SELECTOR } from "@/components/modal";
 
 const source = readFileSync(fileURLToPath(new URL("../modal.tsx", import.meta.url)), "utf8");
 
@@ -69,6 +69,37 @@ describe("nextTrapFocus — pure Tab/Shift+Tab boundary decision, no DOM", () =>
 
   it("an active element outside the tracked list does not trigger a wrap", () => {
     expect(nextTrapFocus(["a", "b", "c"], "somewhere-else", false)).toBeNull();
+  });
+
+  it("no active element (the caller says focus is out of the dialog): Tab goes to the first, Shift+Tab to the last", () => {
+    expect(nextTrapFocus(["a", "b", "c"], null, false)).toBe("a");
+    expect(nextTrapFocus(["a", "b", "c"], null, true)).toBe("c");
+  });
+});
+
+// A press on the dialog's plain text moves focus to the nearest focusable thing AROUND the dialog, or to nothing: Match Day's scrolling
+// panel is a tab stop, so there Tab went on to the controls behind the sheet.
+describe("focusIsOut - has focus left this dialog, with no dialog open on top of it?", () => {
+  /** A stand-in for an element: it contains itself and what it is given, as `Node.contains` does. */
+  const box = (...inside: unknown[]) => {
+    const self = { contains: (n: unknown): boolean => n === self || inside.includes(n) };
+    return self as unknown as Element;
+  };
+  const control = box();
+  const behind = box();
+  const dialog = box(control);
+  const above = box();
+
+  it.each([
+    ["on a control in the dialog", dialog, control, [dialog], false],
+    ["on the page behind it", dialog, behind, [dialog], true],
+    ["on nothing", dialog, null, [dialog], true],
+    ["on the page, with an older dialog under this one", dialog, behind, [above, dialog], true],
+    ["in a dialog on top of this one", dialog, above, [dialog, above], false],
+    ["on the page, with a dialog on top of this one", dialog, behind, [dialog, above], false],
+    ["and this dialog is gone", null, behind, [], false],
+  ])("focus %s", (_where, mine, active, open, out) => {
+    expect(focusIsOut(mine, active, open)).toBe(out);
   });
 });
 
@@ -129,6 +160,8 @@ describe("Modal — focus-trap wiring (source-level pins; see file header)", () 
     // fixed.
     expect(source).toMatch(/document\.activeElement as HTMLElement \| null/);
     expect(source).toMatch(/nextTrapFocus\(focusables\(\),\s*\w+,\s*e\.shiftKey\)/);
+    // ...and focus that is out of the dialog reaches that decision as "no active element".
+    expect(source).toMatch(/focusIsOut\(dialog, focused, document\.querySelectorAll\(\S+\)\) \? null : focused/);
   });
 
   it("restores focus to the captured pre-open target when the dialog closes", () => {

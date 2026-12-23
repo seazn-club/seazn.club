@@ -62,6 +62,7 @@ import { CourtScoreboard } from "./court-scoreboard";
 import { CourtStreamPreview } from "./court-stream-preview";
 import { CourtStreamBand, CourtStreamSheet, LinkCourtAction } from "./court-stream-sheet";
 import { CourtStreamSwitch } from "./court-stream-switch";
+import { FocusPanel } from "./focus-panel";
 import { MatchRoundChip } from "./round-chip";
 import { Queue } from "./court-queue";
 import { ScorerMark } from "./scorer-mark";
@@ -207,12 +208,13 @@ export function CourtFocus({
     return () => clearInterval(id);
   }, [waitingForPhone]);
   return (
-    <section
-      data-testid="md-focus"
-      data-court-id={court.court_id}
-      data-state={court.state}
-      aria-label={court.court_name}
-      className={`grid min-w-0 content-start gap-4${hiddenOnPhone ? " max-md:hidden" : ""}`}
+    // Keyed by the court: this component stays mounted from one court to the next (its open sheet and its pairing are kept per court), and the
+    // next court's panel starts at its top.
+    <FocusPanel
+      key={court.court_id}
+      testAttrs={{ "data-court-id": court.court_id, "data-state": court.state }}
+      label={court.court_name}
+      hiddenOnPhone={hiddenOnPhone}
     >
       <BackButton label={backLabel} onBack={onBack} />
 
@@ -331,7 +333,7 @@ export function CourtFocus({
       )}
 
       {court.state !== "free" && <Queue ctx={ctx} court={court} onChanged={onChanged} onRefused={onRefused} />}
-    </section>
+    </FocusPanel>
   );
 }
 
@@ -363,14 +365,7 @@ export function NoCourtFocus({
   // Fix round 1, R3: its own sport's word ("Playing, no board" for an online chess match).
   const title = t(dict, `matchDay.noCourt.title.${venueNoun(f.sport_key)}`);
   return (
-    <section
-      data-testid="md-focus"
-      data-state="playing"
-      data-no-court="true"
-      data-fixture-id={f.id}
-      aria-label={title}
-      className={`grid min-w-0 content-start gap-4${hiddenOnPhone ? " max-md:hidden" : ""}`}
-    >
+    <FocusPanel testAttrs={{ "data-state": "playing", "data-no-court": "true", "data-fixture-id": f.id }} label={title} hiddenOnPhone={hiddenOnPhone}>
       <BackButton label={backLabel} onBack={onBack} />
       <header className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <h2 className="min-w-0 truncate text-xl font-semibold text-purple-950">{title}</h2>
@@ -401,7 +396,7 @@ export function NoCourtFocus({
       {!ctx.readOnly && (
         <ScorerPanel ctx={ctx} fixture={f} attention={f.scorer_attention} memoryKey={`fixture-${f.id}`} onChanged={onChanged} />
       )}
-    </section>
+    </FocusPanel>
   );
 }
 

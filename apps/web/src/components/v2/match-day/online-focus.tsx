@@ -5,6 +5,7 @@
 // `BoardFocus` (board-focus.tsx, Task 8: the chess board, flags, decisions); each draws its own body inside this frame.
 import type { ReactNode } from "react";
 import { BackButton } from "./court-focus";
+import { FocusPanel } from "./focus-panel";
 
 export function OnlineFocusFrame({
   testAttrs,
@@ -24,18 +25,13 @@ export function OnlineFocusFrame({
   children?: ReactNode;
 }) {
   return (
-    <section
-      data-testid="md-focus"
-      {...testAttrs}
-      aria-label={title}
-      className={`grid min-w-0 content-start gap-4${hiddenOnPhone ? " max-md:hidden" : ""}`}
-    >
+    <FocusPanel testAttrs={testAttrs} label={title} hiddenOnPhone={hiddenOnPhone}>
       <BackButton label={backLabel} onBack={onBack} />
       <header className="min-w-0">
         <h2 className="min-w-0 text-xl font-semibold text-purple-950 [overflow-wrap:anywhere]">{title}</h2>
         <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-slate-600 [overflow-wrap:anywhere]">{subtitle}</p>
       </header>
       {children}
-    </section>
+    </FocusPanel>
   );
 }
