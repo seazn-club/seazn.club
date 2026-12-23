@@ -179,6 +179,10 @@ function boardChanged(): HttpError {
   return new HttpError(409, "This board changed while you were deciding — reload to see it", "BOARD_CHANGED");
 }
 
+function tiebreakNeedsWinner(): HttpError {
+  return new HttpError(409, "A drawn knockout needs a winner", "TIEBREAK_NEEDS_WINNER");
+}
+
 /** A settle's ledger write. A ledger conflict is the board changing under the organiser (`boardChanged`), never a
  *  bare engine error. */
 async function settleWrite(
@@ -210,7 +214,7 @@ async function settleWrite(
  *    for — `no_result` asked of a board that now offers the double walkover, or the reverse: who turned up changed
  *    under a stale screen. The board stays held;
  *  - 409 TIEBREAK_NEEDS_WINNER: a draw, no result or double walkover for a board whose
- *    tie-break is owed;
+ *    tie-break is owed, or whose match is on an extra game;
  *  - 409 KNOCKOUT_NEEDS_WINNER (I-3): No result in any knockout — every stage kind where a level result is forbidden,
  *    a line that feeds a next match as much as a final. The board stays held;
  *  - 409 SWISS_NEEDS_RESULT (I-3, fix round 3): No result where a void would hold the next round up — a Swiss (and
@@ -265,33 +269,36 @@ export async function resolveExternalPlay(
     if (game !== null) later(() => endLichessGame(game, decision, deps.lichess));
   };
   const tellThePlayers = () => later(() => (deps.publish ?? publishExternalPlayLobby)(fixtureId));
-  /** The winner is written: the board closes, and the game still on at Lichess ends for the player who lost. An extra game is looked up only
-   *  now, because one can start while the organiser decides, and the closed board takes no more. */
+  /** The winner is written: the board closes, and the game still on at Lichess ends for the player who lost. The extra game is asked for on
+   *  every board and only now: the match can go on to one after this settle read its row, and the closed board takes no more. */
   const closeWithWinner = async (loser: Side, running: GameToEnd | null) => {
     await close();
-    endTheGame(b.gameNo > 1 ? await stopExtraGame(fixtureId) : running, { kind: "win", loser });
-    if (b.gameNo > 1) tellThePlayers();
+    endTheGame((await stopExtraGame(fixtureId)) ?? running, { kind: "win", loser });
   };
 
+  const winner = kind === "home_wins" ? b.homeEntrantId : kind === "away_wins" ? b.awayEntrantId : null;
+  // A match on an extra game takes a winner only, as every screen offers it (arbiter-extra.ts `winnerOnly`): also when the draw that brought the
+  // game was taken back on the pad, where the engine alone would take another one and start the next game over the one being played.
+  if (winner === null && b.gameNo > 1) throw tiebreakNeedsWinner();
   const fs = await getFixtureState(auth, fixtureId);
-  const winnerOf = (k: ResolveKind) => (k === "home_wins" ? b.homeEntrantId : k === "away_wins" ? b.awayEntrantId : null);
 
   // A tie-break owed (a bracket draw on file): the organiser picks who wins
   // the match — W2a's settle, never a second game result. The players may be
   // in its extra games: the pick ends them.
   if (tiebreakIsPending(fs)) {
-    const winner = winnerOf(kind);
-    if (winner === null) {
-      throw new HttpError(409, "A drawn knockout needs a winner", "TIEBREAK_NEEDS_WINNER");
-    }
+    if (winner === null) throw tiebreakNeedsWinner();
+    // A pick leaves the engine in its tie-break, so the fold cannot tell a match that waits from one decided since the row was read. The fixture,
+    // read after the fold, can; whatever lands later moves the ledger on, and `settleWrite` answers for that.
+    if (!isPlayableFixtureStatus((await loadBoard(auth, fixtureId)).fixtureStatus)) throw boardChanged();
     await settleWrite(auth, fixtureId, {
       expected_seq: fs.last_seq,
       type: "core.settle",
       payload: { winner, method: "organiser" },
       idempotency_key: decisionKey(fixtureId, fs.last_seq, kind),
     });
-    // Nothing of the main game to end: it ended in the draw on file.
+    // The main game has its draw on the ledger and is left alone at Lichess (a draw entered on the pad may leave it running there).
     await closeWithWinner(kind === "home_wins" ? "away" : "home", null);
+    tellThePlayers();
     return { status: "finished" };
   }
 
@@ -339,10 +346,11 @@ export async function resolveExternalPlay(
         idempotency_key: decisionKey(fixtureId, fs.last_seq, kind),
       });
       await closeWithWinner(loserSide, toEnd);
+      if (b.gameNo > 1) tellThePlayers();
       return { status: "finished" };
     }
   }
-  const payload = { winner: winnerOf(kind), method: "adjudication" as const };
+  const payload = { winner, method: "adjudication" as const };
 
   // boardgame refuses a result before the game starts (decideResult): start
   // the fold first, as T12's writer does.
@@ -365,6 +373,7 @@ export async function resolveExternalPlay(
 
   if (kind !== "draw") {
     await closeWithWinner(kind === "home_wins" ? "away" : "home", toEnd);
+    if (b.gameNo > 1) tellThePlayers();
     return { status: "finished" };
   }
   const drawn = await afterOrganisersDraw(auth, fixtureId, b.gameId);

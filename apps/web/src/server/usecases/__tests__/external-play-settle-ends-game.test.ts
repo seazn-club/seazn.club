@@ -24,6 +24,7 @@ import { startLichessFixtureServer, type LichessFixtureServer } from "../../../.
 import { RESOLVE_KINDS, resolveExternalPlay, type ResolveKind } from "../external-play/resolve";
 import { holdForOrganiser, holdRefusedNoShow } from "../external-play/result";
 import { listNeedsOrganiserExternalPlay } from "../external-play/queue";
+import { scoreEvent } from "../scoring";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { seedOnlineChessRound, type SeedOnlineChessRoundResult, type SeedRoundBoard } from "./_external-play-seed";
 import { drawCurrentGame, seedKnockoutGame, type SeededGame } from "./_extra-games-seed";
@@ -374,6 +375,15 @@ describe.runIf(HAS_DB)("an online knockout's extra games, and the organiser", ()
        where fixture_id = ${g.fixtureId}`;
     return made.challengeId;
   }
+  /** The bracket's next match, whose home seat (slot 1) this match's winner takes. */
+  async function nextMatchOf(g: SeededGame): Promise<string> {
+    const [next] = await sql<{ id: string }[]>`
+      insert into fixtures (stage_id, division_id, org_id, round_no, seq_in_round, ext_key, status)
+      values (${g.stageId}, ${g.divisionId}, ${g.orgId}, 2, 1, ${`nx-${g.fixtureId.slice(0, 6)}`}, 'scheduled')
+      returning id`;
+    await sql`update fixtures set winner_to_fixture = ${next!.id}, winner_to_slot = 1 where id = ${g.fixtureId}`;
+    return next!.id;
+  }
   async function waiting(): Promise<SeededGame> {
     const g = await seedKnockoutGame({ extraGames: "two" });
     register(g);
@@ -394,9 +404,13 @@ describe.runIf(HAS_DB)("an online knockout's extra games, and the organiser", ()
   it("stopped while an extra game is being played: the pick stands, that game is ended for the player who lost, and kept as the organiser's", async () => {
     const g = await waiting();
     const gameId = await playOn(g, 2);
+    const final = await nextMatchOf(g);
     const since = fx.calls.length;
     expect(await settle(g, "home_wins")).toEqual({ status: "finished", told: [g.fixtureId] });
     expect(await winnerOf(g.fixtureId)).toBe(g.home.entrantId);
+    const [seats] = await sql<{ home: string | null; away: string | null }[]>`
+      select home_entrant_id as home, away_entrant_id as away from fixtures where id = ${final}`;
+    expect(seats, "the winner has their seat in the next match").toEqual({ home: g.home.entrantId, away: null });
     // The colours swapped after the draw: away has White, and resigns.
     expect(boardCalls(since)).toEqual([`resign ${token(g.away.lichessId)}`]);
     expect(ending(gameId)).toEqual({ status: "resign", winner: "black" });
@@ -429,6 +443,32 @@ describe.runIf(HAS_DB)("an online knockout's extra games, and the organiser", ()
     expect(await historyOf(g.fixtureId)).toEqual([{ no: 1, id: gameId, endedBy: "organiser", winner: null }]);
     expect(ending(gameId)).toEqual({ status: "draw", winner: null });
     expect(await listNeedsOrganiserExternalPlay(ownerOf(g), g.divisionId), "nobody is asked").toEqual([]);
+  });
+
+  it("anything but a winner is refused for an extra game, also when the main game's draw was taken back on the scoring pad: nothing is written, and the game plays on", async () => {
+    const g = await waiting();
+    const gameId = await playOn(g, 2);
+    const events = await sql<{ id: string; seq: number; type: string }[]>`select id, seq, type from score_events where fixture_id = ${g.fixtureId} order by seq`;
+    await scoreEvent(ownerOf(g), g.fixtureId, {
+      expected_seq: events.at(-1)!.seq,
+      type: "core.void",
+      payload: { event_id: events.find((e) => e.type === "boardgame.result")!.id },
+    });
+    const before = await rowOf(g.fixtureId);
+    const since = fx.calls.length;
+    let refused = 0;
+    for (const kind of ["draw", "no_result", "double_walkover"] as const) {
+      await expect(settle(g, kind), kind).rejects.toMatchObject({ status: 409, code: "TIEBREAK_NEEDS_WINNER" });
+      refused += 1;
+    }
+    expect(refused).toBe(3);
+    expect(await rowOf(g.fixtureId)).toEqual(before);
+    expect((await historyOf(g.fixtureId)).map((x) => x.no)).toEqual([1]);
+    expect(boardCalls(since)).toEqual([]);
+    // A winner is still taken, and ends the game.
+    expect(await settle(g, "home_wins")).toMatchObject({ status: "finished" });
+    expect(await winnerOf(g.fixtureId)).toBe(g.home.entrantId);
+    expect(ending(gameId)).toEqual({ status: "resign", winner: "black" });
   });
 
   it("a stage where the organiser decides: their Draw holds the board for the pick, as before the extra games", async () => {

@@ -40,7 +40,7 @@ import { resolveExternalPlay } from "../external-play/resolve";
 import { writeResultFrom, type ResultWrite } from "../external-play/result";
 import { scoreEvent } from "../scoring";
 import { seedOnlineChessFixture } from "./_external-play-seed";
-import { endedSnapshot, putGameOnFile } from "./_extra-games-seed";
+import { drawCurrentGame, endedSnapshot, putGameOnFile, seedKnockoutGame, winCurrentGame, type SeededGame } from "./_extra-games-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -502,5 +502,93 @@ describe.runIf(HAS_DB)("resolveExternalPlay — another organiser settles betwee
     // The next press reads the board settled: that is "already has its result", not a change mid-settle.
     expect(await refusalOf(resolveExternalPlay(organiser, g.fixtureId, "draw"))).toEqual({ refused: [409, "ALREADY_RESOLVED"] });
     expect(await results(g.fixtureId)).toHaveLength(1);
+  });
+});
+
+// The pick that decides a drawn knockout (`core.settle`), and an extra game that may be played while it is made. Each case pauses the late
+// answer at its read of the ledger, after it has read the board's row, and lets the other one land first.
+describe.runIf(HAS_DB)("a tie-break the organiser decides, and someone else at the same moment", () => {
+  const organiserOf = (g: SeededGame) => ({ orgId: g.orgId, via: "session", userId: g.ownerUserId, role: "owner", keyId: null }) as AuthCtx;
+  /** The pick with its tail run to the end, as its answer or its refusal. */
+  const pick = async (g: SeededGame, kind: "home_wins" | "away_wins" | "draw"): Promise<unknown> => {
+    const tail: Promise<unknown>[] = [];
+    const answer = await resolveExternalPlay(organiserOf(g), g.fixtureId, kind, { defer: (fn) => void tail.push(fn()), publish: async () => {} }).catch(
+      (err: unknown) => (err instanceof HttpError ? { refused: [err.status, err.code] } : Promise.reject(err)),
+    );
+    await Promise.all(tail);
+    return answer;
+  };
+  const picksOf = (fixtureId: string) =>
+    sql<{ winner: string }[]>`
+      select payload->>'winner' as winner from score_events where fixture_id = ${fixtureId} and type in ('core.settle', 'boardgame.tiebreak') order by seq`;
+  const winnerOf = async (fixtureId: string) =>
+    (await sql<{ outcome: { winner?: string } | null }[]>`select outcome from fixtures where id = ${fixtureId}`)[0]!.outcome?.winner ?? null;
+  const gamesOf = (fixtureId: string) =>
+    sql<{ no: number; endedBy: string }[]>`select game_no as no, ended_by as "endedBy" from fixture_external_games where fixture_id = ${fixtureId} order by game_no`;
+  /** The main game drawn; the match plays its first extra game. */
+  async function onExtraGame(): Promise<SeededGame> {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    expect(await drawCurrentGame(g), "premise: the match goes on").toEqual({ wrote: "next_game" });
+    await putGameOnFile(g);
+    return g;
+  }
+
+  it("the same winner pressed twice, and two organisers with different winners: one pick is recorded, the second is refused", async () => {
+    let checked = 0;
+    for (const [label, second] of [["the same press twice", "home_wins"], ["another organiser, the other player", "away_wins"]] as const) {
+      const g = await onExtraGame();
+      let first: unknown;
+      const probe = stage("state", "late", 1, async () => { first = await inLane("first", () => pick(g, "home_wins")); });
+      const late = await inLane("late", () => pick(g, second));
+      expect(probe.fired, `${label}: premise, the late pick waited while the first was written`).toBe(true);
+      expect(first, label).toEqual({ status: "finished" });
+      expect(late, label).toEqual({ refused: [409, "BOARD_CHANGED"] });
+      expect(await picksOf(g.fixtureId), `${label}: one pick on the ledger`).toEqual([{ winner: g.home.entrantId }]);
+      expect(await winnerOf(g.fixtureId), label).toBe(g.home.entrantId);
+      expect(await gamesOf(g.fixtureId), `${label}: the game they were playing is kept once`).toEqual([{ no: 1, endedBy: "draw" }, { no: 2, endedBy: "organiser" }]);
+      // A press after that reads the board settled.
+      expect(await pick(g, second), label).toEqual({ refused: [409, "ALREADY_RESOLVED"] });
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the extra game is won at Lichess as the organiser picks the other player: the win stands, the pick is refused", async () => {
+    const g = await onExtraGame();
+    // After the draw the colours swapped: Black is home.
+    const probe = stage("state", "late", 1, async () => { await inLane("game", () => winCurrentGame(g, "black")); });
+    expect(await inLane("late", () => pick(g, "away_wins"))).toEqual({ refused: [409, "BOARD_CHANGED"] });
+    expect(probe.fired).toBe(true);
+    expect(await picksOf(g.fixtureId)).toEqual([{ winner: g.home.entrantId }]);
+    expect(await winnerOf(g.fixtureId)).toBe(g.home.entrantId);
+  });
+
+  it("the organiser's Draw, and a read of the same game that moves the match on first: one extra game, and the organiser is told of it", async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    // The second read of the ledger comes after the organiser's draw is written, before the board moves on.
+    let read: unknown;
+    const probe = stage("state", "late", 2, async () => { read = await inLane("game", () => drawCurrentGame(g)); });
+    expect(await inLane("late", () => pick(g, "draw"))).toEqual({ status: "next_game" });
+    expect(probe.fired).toBe(true);
+    expect(read, "premise: the read moved the match on").toEqual({ wrote: "next_game" });
+    const [row] = await sql<{ no: number; status: string }[]>`select game_no as no, status from fixture_external_play where fixture_id = ${g.fixtureId}`;
+    expect(row).toEqual({ no: 2, status: "pending" });
+    expect((await gamesOf(g.fixtureId)).map((x) => x.no)).toEqual([1]);
+  });
+
+  it("the main game is drawn and the next one starts as the organiser picks: the pick stands, and the game just started is stopped", async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    const probe = stage("state", "late", 1, async () => {
+      await inLane("game", async () => {
+        await drawCurrentGame(g);
+        await putGameOnFile(g);
+      });
+    });
+    expect(await inLane("late", () => pick(g, "home_wins"))).toEqual({ status: "finished" });
+    expect(probe.fired).toBe(true);
+    expect(await winnerOf(g.fixtureId)).toBe(g.home.entrantId);
+    expect(await gamesOf(g.fixtureId)).toEqual([{ no: 1, endedBy: "draw" }, { no: 2, endedBy: "organiser" }]);
+    // The colours swapped after the draw: away has White, and resigns.
+    expect(board.resignGame).toHaveBeenCalledTimes(1);
   });
 });
