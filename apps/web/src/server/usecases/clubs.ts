@@ -156,6 +156,20 @@ export async function listClubMembers(auth: AuthCtx, clubId: string): Promise<Cl
   });
 }
 
+/** How many `listClubMembers` lists, without reading them. */
+export async function countClubMembers(auth: AuthCtx, clubId: string): Promise<number> {
+  return withTenant(auth.orgId, async (tx) => {
+    await assertClub(tx, clubId);
+    const [row] = await tx<{ count: number }[]>`
+      select count(distinct p.id)::int as count
+      from teams t
+      join team_members tm on tm.team_id = t.id
+      join persons p on p.id = tm.person_id
+      where t.club_id = ${clubId} and p.merged_into is null`;
+    return row!.count;
+  });
+}
+
 export interface PatchClubInput {
   name?: string;
   short_name?: string | null;

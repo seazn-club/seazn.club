@@ -23,7 +23,7 @@ import { viewerPlanFrom } from "@/lib/viewer-plan";
 import { absentIsNotFound } from "@/server/absent-is-not-found";
 import { isUuid } from "@/server/api-v1/auth";
 import { requireOrgPage } from "@/server/page-auth";
-import { getClub, listClubMembers } from "@/server/usecases/clubs";
+import { countClubMembers, getClub, listClubMembers } from "@/server/usecases/clubs";
 
 export default async function DirectoryClubPage({
   params,
@@ -36,10 +36,15 @@ export default async function DirectoryClubPage({
   const sp = await searchParams;
   const { auth, canEdit, org } = await requireOrgPage(orgSlug, { tail: `/directory/clubs/${encodeURIComponent(clubId)}`, search: searchOf(sp) });
   if (!isUuid(clubId)) notFound();
-  const [club, members] = await Promise.all([getClub(auth, clubId), listClubMembers(auth, clubId)]).catch(absentIsNotFound);
+  const tab = clubTabOf(sp);
+  // Every tab says how many members there are; only their own tab needs who they are.
+  const [club, members, memberCount] = await Promise.all([
+    getClub(auth, clubId),
+    tab === "members" ? listClubMembers(auth, clubId) : null,
+    tab === "members" ? null : countClubMembers(auth, clubId),
+  ]).catch(absentIsNotFound);
   const viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
   const ui = await getDictionary(await resolveLocale(), "ui");
-  const tab = clubTabOf(sp);
   const storageBase = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/storage/v1/object/public/assets`;
   const colors = (club.colors ?? null) as Record<string, string> | null;
   const teams = (club.teams as { id: string; name: string; logo_path: string | null; entries: { division_id: string; division_name: string }[] }[]).map(
@@ -47,7 +52,7 @@ export default async function DirectoryClubPage({
   );
   const counts: Partial<Record<ClubTab, number>> = {
     teams: teams.length,
-    members: members.length,
+    members: members?.length ?? memberCount ?? 0,
     entries: teams.reduce((n, team) => n + team.entries.length, 0),
     contacts: club.contacts.length,
   };
@@ -111,7 +116,7 @@ export default async function DirectoryClubPage({
           viewerPlan={viewerPlan}
         />
       )}
-      {tab === "members" && <MembersTab orgSlug={org.slug} members={members} />}
+      {members && <MembersTab orgSlug={org.slug} members={members} />}
       {tab === "entries" && <EntriesTab club={{ teams }} />}
       {tab === "contacts" && (
         <ContactsTab

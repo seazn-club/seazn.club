@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HttpError } from "@/lib/errors";
 
-const m = vi.hoisted(() => ({ canEdit: true, club: vi.fn(), members: vi.fn(), gate: vi.fn() }));
+const m = vi.hoisted(() => ({ canEdit: true, club: vi.fn(), members: vi.fn(), count: vi.fn(), gate: vi.fn() }));
 vi.mock("@/server/page-auth", () => ({
   requireOrgPage: async (_slug: string, opts: unknown) => {
     m.gate(opts);
@@ -13,7 +13,7 @@ vi.mock("@/server/page-auth", () => ({
 }));
 vi.mock("@/lib/entitlements", () => ({ orgPlanKey: async () => "pro" }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
-vi.mock("@/server/usecases/clubs", () => ({ getClub: m.club, listClubMembers: m.members }));
+vi.mock("@/server/usecases/clubs", () => ({ getClub: m.club, listClubMembers: m.members, countClubMembers: m.count }));
 vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => async () => true }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
@@ -56,6 +56,7 @@ beforeEach(() => {
   m.gate.mockReset();
   m.club.mockReset().mockResolvedValue(CLUB);
   m.members.mockReset().mockResolvedValue(MEMBERS);
+  m.count.mockReset().mockResolvedValue(MEMBERS.length);
 });
 
 describe("Directory, a club's page", () => {
@@ -97,6 +98,16 @@ describe("Directory, a club's page", () => {
     expect(pressable(html)).toBe(0);
   });
 
+  it("every tab says how many members there are, and only Members reads them", async () => {
+    for (const tab of ["overview", "teams", "entries", "contacts"]) expect(wordsOf(await open({ tab })), tab).toContain("|Members|2|");
+    expect(m.members).not.toHaveBeenCalled();
+    expect(m.count).toHaveBeenCalledWith({ orgId: "org-1" }, ID);
+    m.count.mockClear();
+    expect(wordsOf(await open({ tab: "members" }))).toContain("|Members|2|");
+    expect(m.members).toHaveBeenCalledTimes(1);
+    expect(m.count, "the list says it").not.toHaveBeenCalled();
+  });
+
   it("Contacts and Entries show the club's own, and an address with no tab, or one there is not, is Overview", async () => {
     expect(wordsOf(below(await open({ tab: "contacts" })))).toContain("|Secretary|Sam Lee|Primary|sam@club.test|");
     expect(wordsOf(below(await open({ tab: "entries" })))).toContain("|Riverside Men|Open|");
@@ -123,6 +134,7 @@ describe("Directory, a club's page", () => {
   it("a club with nothing yet says so on each tab, and asks a viewer for nothing", async () => {
     m.club.mockResolvedValue({ ...CLUB, short_name: null, logo_path: null, colors: null, home_ground: null, website: null, notes: null, teams: [], contacts: [] });
     m.members.mockResolvedValue([]);
+    m.count.mockResolvedValue(0);
     const said = async () => {
       const out: string[] = [];
       for (const tab of ["teams", "members", "entries", "contacts"]) out.push(wordsOf(below(await open({ tab }))).match(/\|(No(?:ne)? [^|]*)\|/)?.[1] ?? "");

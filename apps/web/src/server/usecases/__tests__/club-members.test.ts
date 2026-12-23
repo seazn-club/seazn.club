@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { sql } from "@/lib/db";
-import { createClub, listClubMembers } from "../clubs";
+import { countClubMembers, createClub, listClubMembers } from "../clubs";
 import { createPerson } from "../persons";
 import { createTeam, getTeamForPage, setTeamClub, setTeamSquad } from "../teams";
 import { seedOrg } from "./_seed";
@@ -34,6 +34,7 @@ describe.skipIf(!HAS_DB)("listClubMembers", () => {
       { person_id: adam, full_name: "adam Young", teams: [{ id: men.id, name: "Riverside Men" }, { id: mixed.id, name: "Riverside Mixed" }] },
       { person_id: zoe, full_name: "Zoe Hall", teams: [{ id: mixed.id, name: "Riverside Mixed" }] },
     ]);
+    expect(await countClubMembers(auth, club.id), "each once").toBe(2);
     // A team that leaves the club takes its players with it.
     await setTeamClub(auth, mixed.id, null);
     expect((await listClubMembers(auth, club.id)).map((m) => [m.full_name, m.teams.length])).toEqual([["adam Young", 1]]);
@@ -45,6 +46,7 @@ describe.skipIf(!HAS_DB)("listClubMembers", () => {
     expect(await listClubMembers(auth, club.id)).toEqual([]);
     await createTeam(auth, { name: "Riverside Men", club_id: club.id });
     expect(await listClubMembers(auth, club.id)).toEqual([]);
+    expect(await countClubMembers(auth, club.id)).toBe(0);
   });
 
   it("the record of a player who was merged into another is no member", async () => {
@@ -57,12 +59,16 @@ describe.skipIf(!HAS_DB)("listClubMembers", () => {
     // A merge moves the squad place as well. This is a place that was left behind.
     await sql`update persons set merged_into = ${kept} where id = ${gone}`;
     expect((await listClubMembers(auth, club.id)).map((m) => m.person_id)).toEqual([kept]);
+    expect(await countClubMembers(auth, club.id)).toBe(1);
   });
 
   it("another organisation's club is not found", async () => {
     const [mine, theirs] = [await seedOrg(), await seedOrg()];
     const club = await createClub(theirs.auth, { name: "Riverside" });
-    for (const id of [club.id, randomUUID()]) await expect(listClubMembers(mine.auth, id)).rejects.toMatchObject({ status: 404 });
+    for (const id of [club.id, randomUUID()]) {
+      await expect(listClubMembers(mine.auth, id)).rejects.toMatchObject({ status: 404 });
+      await expect(countClubMembers(mine.auth, id)).rejects.toMatchObject({ status: 404 });
+    }
   });
 });
 
