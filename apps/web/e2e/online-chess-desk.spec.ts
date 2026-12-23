@@ -1492,7 +1492,8 @@ test.describe("online chess — /me", () => {
     // Labelled SQL: the player unlinks (the real unlink also revokes at Lichess, a network call e2e never makes).
     await withDb((sql) => sql`delete from user_external_accounts where user_id = ${room.white.userId} and provider = 'lichess'`);
 
-    const ctx = await cold(browser);
+    // Cookie notice answered: the Settings tab ends with this card, so nothing below it can scroll the notice off its button.
+    const ctx = await cold(browser, { consented: true });
     const p = await ctx.newPage();
     await loginUi(p, room.white.email, "/me");
     await p.waitForURL((u) => u.pathname === "/me");
@@ -1511,7 +1512,7 @@ test.describe("online chess — /me", () => {
     await shoot(p, "me-lichess-unlinked");
     await ctx.close();
 
-    const ctx2 = await cold(browser);
+    const ctx2 = await cold(browser, { consented: true });
     const q = await ctx2.newPage();
     await loginUi(q, room.black.email, "/me");
     await q.waitForURL((u) => u.pathname === "/me");
