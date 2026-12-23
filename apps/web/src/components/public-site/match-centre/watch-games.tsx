@@ -68,7 +68,8 @@ export function WatchTiebreakResult({
 }
 
 /** The match's games in playing order. `gameNo`: the game the match is on - a push can be ahead of the list. `across`: side by side from md,
- *  for the full width under a finished match's header. */
+ *  for the full width under a finished match's header. A row that is too narrow for its two parts puts the result under the game's name: a
+ *  name of any length, in any language, is never drawn over the game's own words. */
 export function WatchGames({ tiebreak, gameNo, names, across, t }: { tiebreak: PublicTiebreak; gameNo: number; names: Names; across: boolean; t: RoomT }) {
   if (tiebreak.games.length === 0) return null;
   const current = tiebreak.state === "playing" ? gameNo : null;
@@ -84,9 +85,9 @@ export function WatchGames({ tiebreak, gameNo, names, across, t }: { tiebreak: P
             <li
               key={g.no}
               data-game={g.no}
-              className={`flex min-w-0 items-center justify-between gap-3 py-2 ${across && i > 0 ? "md:pl-4" : ""}`}
+              className={`flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 ${across && i > 0 ? "md:pl-4" : ""}`}
             >
-              <span className="flex min-w-0 flex-col">
+              <span className="flex max-w-full shrink-0 flex-col">
                 <span className="text-sm font-semibold text-[#2e1065]">{gameName(g.no, t)}</span>
                 <span className="text-[13px] tabular-nums text-[#6b5b8a]">{[g.clock, method].filter(Boolean).join(", ")}</span>
               </span>
@@ -96,7 +97,7 @@ export function WatchGames({ tiebreak, gameNo, names, across, t }: { tiebreak: P
                   {t("chip.live")}
                 </span>
               ) : (
-                <span className="min-w-0 text-right text-sm font-semibold tabular-nums text-[#2e1065] [overflow-wrap:anywhere]">{ended(g, names, t)}</span>
+                <span className="min-w-0 text-sm font-semibold tabular-nums text-[#2e1065] [overflow-wrap:anywhere]">{ended(g, names, t)}</span>
               )}
             </li>
           );

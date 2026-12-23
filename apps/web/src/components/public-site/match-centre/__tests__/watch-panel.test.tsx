@@ -482,6 +482,28 @@ describe("WatchPanel - a match on its extra games", () => {
     expect(liveRows(paintMatch(docOf(ep("live", game2(1), { gameNo: 2, tiebreak: tb({ state: "playing" }) }))))).toEqual([]);
   });
 
+  it("a long winner's name goes under the name of its game, never over it: the row wraps, the game's words do not give way, the name does", () => {
+    // Node has no layout: this pins the classes, and the browser check looks at the overlap (task-11-report.md, fix round 1).
+    const LONG = "Maximiliana-Alexandrina van der Westhuizen"; // 42 characters, and its longest word is 23
+    const rows = (html: string) => [...html.matchAll(/<li data-game="\d+" class="([^"]*)"><span class="([^"]*)">[^]*?<\/span><\/span><span class="([^"]*)">([^<]*)<\/span>/g)];
+    let checked = 0;
+    for (const [state, listed] of [["wonGame", 2], ["wonOrganiser", 2], ["allDrawn", 2], ["waiting", 1]] as const) {
+      current.locale = "fr";
+      const html = renderToStaticMarkup(<WatchPanel fixtureId="f1" initial={DOC[state]} names={{ home: LONG, away: "Ravi Shah" }} details={DETAILS} pairedWhiteSide="home" />);
+      const found = rows(html);
+      expect(found.length, `${state}: every row read`).toBe(listed);
+      for (const [, row, game, result] of found) {
+        const has = (cls: string | undefined, ...want: string[]) => expect(cls!.split(" "), state).toEqual(expect.arrayContaining(want));
+        has(row, "flex", "min-w-0", "flex-wrap");
+        has(game, "shrink-0", "max-w-full");
+        has(result, "min-w-0", "[overflow-wrap:anywhere]");
+        checked += 1;
+      }
+      if (state === "wonGame") expect(found[1]![4], "the name is in the row").toBe(`${LONG} a gagné`);
+    }
+    expect(checked, "anti-vacuity: rows").toBe(7);
+  });
+
   it("a board that does not say who has White names nobody on an extra game: the page's pairing is the main game's, and the colours swap", () => {
     const start = game2(0, { whiteSide: null, whiteMs: null, blackMs: null });
     const html = (d: PublicWatchDoc) => part(paintMatch(d), "watch-board", 'data-testid="watch-heading"');
