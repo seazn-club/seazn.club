@@ -678,13 +678,24 @@ describe("a tracker that throws", () => {
 // Not analytics: here because this is the rig that has the whole pad on a phone.
 describe("a match that already has a result refuses a tap", () => {
   const says = (control: string) => en("scorepad.refusal.alreadyDecidedDevice", { control });
-  const decided = () => {
+  const decided = (over: Partial<PadHostV3Props> = {}) => {
     let refuse = false;
-    return { pad: mountPhone({ code: "ALREADY_DECIDED", refuse: () => refuse }), over: () => void (refuse = true) };
+    return { pad: mountPhone({ code: "ALREADY_DECIDED", refuse: () => refuse, over }), over: () => void (refuse = true) };
   };
 
-  it("after this phone's own entry the sentence names the pad's Undo, which is there to press", async () => {
-    const { pad, over } = decided();
+  // The same refusal, each time after an entry of this phone's own, so that Undo is there to press.
+  const doors: { who: string; over: Partial<PadHostV3Props>; sentence: string }[] = [
+    { who: "a scorer on a scoring link is told of Undo", over: {}, sentence: says(en("history.undo")) },
+    { who: "a quick match's guest is told of Undo", over: { quickMatch: true }, sentence: en("scorepad.refusal.alreadyDecidedGuest", { control: en("history.undo") }) },
+    {
+      // That sentence sends its reader to the match console, the page behind the pad, which has a button of its own and no Undo.
+      who: "the organiser is told of the match console's own button",
+      over: { auth: { kind: "session" }, identity: { recordedBy: "u-1", deviceLinkId: null }, canOrganise: true },
+      sentence: en("engineError.ALREADY_DECIDED", { control: en("score.voidLast") }),
+    },
+  ];
+  it.each(doors)("$who", async ({ over: door, sentence }) => {
+    const { pad, over } = decided(door);
     pad.key("one");
     await settle();
     over();
@@ -692,7 +703,7 @@ describe("a match that already has a result refuses a tap", () => {
     await settle();
     expect(pad.sent, "premise: one taken, one refused").toHaveLength(2);
     expect(propsOf(by(pad.tree(), "data-key", "undo")!).disabled, "Undo has the first one to take back").toBe(false);
-    expect(pad.props().refusal!.text).toBe(says(en("history.undo")));
+    expect(pad.props().refusal!.text).toBe(sentence);
   });
 
   it("with nothing for Undo to take back it names the button of the Match menu", async () => {

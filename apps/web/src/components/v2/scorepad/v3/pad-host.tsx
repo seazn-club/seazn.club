@@ -3469,8 +3469,10 @@ export function PadHostV3(props: PadHostV3Props) {
     };
     // Not `ribbonUndoTarget`'s question, and only of entries this scorer recorded: never `voidableIds`, which has a court screen's too.
     const undoId = phoneUndoTarget(activityEvents, held?.id ?? null, ownEntries, props.identity.deviceLinkId);
-    // The refusal that says which button scores again names this pad's own, whenever there is something for it to take back.
-    const said = (undoId === null ? rejectionMsg : rejectionText(pipeline.lastRejection, msg, refusalSurface, t("history.undo"))) ?? dispatchRefusal;
+    // The refusal that says which button scores again names this pad's own, whenever there is something for it to take back. Not the
+    // organiser's: that sentence is about the match console, the page behind the pad, and keeps the name of the button there.
+    const undoNamed = undoId !== null && refusalSurface !== "console";
+    const said = (undoNamed ? rejectionText(pipeline.lastRejection, msg, refusalSurface, t("history.undo")) : rejectionMsg) ?? dispatchRefusal;
     return (
       <div className="contents" style={sportThemeStyle(props.skin.key)} data-sport-theme={sportThemeAttr(props.skin.key)}>
         <PhonePad
