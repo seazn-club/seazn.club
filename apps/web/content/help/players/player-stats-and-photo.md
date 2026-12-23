@@ -58,4 +58,4 @@ Once you are on a team, a photo control sits above the tickboxes on that club's 
 
 ## Under 16
 
-If the organiser has your date of birth on file and you are under 16, an organiser manages your public name and photo settings until your 16th birthday. The tickboxes are locked, with the line **An organiser manages this until you're 16.** You cannot upload a photo, and you cannot have a public profile. Without a date of birth on file there is no lock, but a public profile asks for your date of birth first.
+If the date of birth on your profile says you are under 16, whether you or the organiser entered it, an organiser manages your public name and photo settings until your 16th birthday. The tickboxes are locked, with the line **An organiser manages this until you're 16.** You cannot upload a photo, and you cannot have a public profile. Without a date of birth on file there is no lock, but a public profile asks for your date of birth first.

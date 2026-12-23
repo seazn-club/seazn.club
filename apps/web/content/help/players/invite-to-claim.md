@@ -25,7 +25,7 @@ Two links can open the claim page, on purpose:
 - **The link in the email** signs the player in. They tap **Claim and sign in** and the profile is theirs, with no password. Opening the email proves the address is theirs. It signs them in for 72 hours after you send it. After that it behaves like the link below.
 - **The link the window shows** is for you to hand over yourself. Whoever opens it signs in first, and only the invited address can accept. If they are already signed in as the invited address, it goes straight to **This is me — claim**. A link pasted into a group chat does not move the profile to someone else.
 
-Ask players to treat the email like a sign-in email and not forward it. The player's side is in [claim your player profile](/help/players/claim-your-profile). The date of birth on a profile is never shown publicly. It is for eligibility, and it keeps players under 16 from having a public profile. See [your stats, photo and privacy](/help/players/player-stats-and-photo) for what claiming makes public.
+Ask players to treat the email like a sign-in email and not forward it. The player's side is in [claim your player profile](/help/players/claim-your-profile). If the profile has no date of birth, the player is asked for it once, right after claiming, and can skip it. A date you entered is never replaced. It is used to check eligibility and to tell players apart, it keeps players under 16 from having a public profile, and it is never shown publicly. See [your stats, photo and privacy](/help/players/player-stats-and-photo) for what claiming makes public.
 
 ## Change or cancel an invite
 

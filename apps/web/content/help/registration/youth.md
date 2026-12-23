@@ -11,7 +11,7 @@ A division is a youth division when its **Maximum age** is below 18. Set it in t
 
 Guardian consent works in two ways, depending on who is registering.
 
-- **A player registering for themselves.** If the player is under 18, the **Consent** step adds an **Under-18 entry — guardian consent** block. It asks for a parent or guardian's name and a tick that says "I am this player's parent or guardian and I consent to their registration." The entry cannot go on without both. This sits beside the privacy consent box that every registrant ticks.
+- **A player registering for themselves.** This is a player who ticks **I'm one of the players**, signs up solo or opens a join link. They always give their date of birth. If they are under 18, the **Consent** step adds an **Under-18 entry — guardian consent** block. It asks for a parent or guardian's name and a tick that says "I am this player's parent or guardian and I consent to their registration." The entry cannot go on without both. This sits beside the privacy consent box that every registrant ticks.
 - **A parent or guardian registering a child.** An adult who enters a player with a date of birth under 18 sees a box that reads "I'm the parent or guardian of the players under 18 I'm entering." Tick it and the consent is recorded for the child, who is then not asked to confirm. Leave it unticked and each player confirms for themselves when they join or claim their place.
 
 ![The Consent step with the under-18 guardian block](/help/registration/guardian-consent.webp "A player under 18 registering for themselves must give a guardian's name and consent")
