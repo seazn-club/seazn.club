@@ -5,6 +5,7 @@ import {
   handleRegistrationCheckoutAsyncPaymentFailed,
   handleRegistrationCheckoutCompleted,
   handleRegistrationDispute,
+  settleRegistrationCardFee,
   syncRegistrationRefund,
 } from "@/server/usecases/registrations";
 import { syncConnectAccount } from "@/server/usecases/stripe-connect";
@@ -57,6 +58,8 @@ export async function processStripeEvent(event: Stripe.Event): Promise<void> {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.metadata?.kind === "registration_group") {
         await handleRegistrationCheckoutCompleted(session);
+        // The organiser's card fee, as on `checkout.session.completed` (billing-events/checkout.ts).
+        await settleRegistrationCardFee(session);
       } else if (session.metadata?.kind === "stream_credits") {
         // Match credits (streaming R1). A delayed method completes the session
         // UNPAID, so the `completed` event's payment_status gate refuses the

@@ -19,7 +19,7 @@ import { recordPackPurchase, walletIdFor } from "@/lib/credits";
 // that the two are distinct rather than duplicated. The PURCHASE grant lives in
 // stream-credits-checkout.ts, shared with reconcile-on-return (Task 14 G1).
 import { fulfilStreamCreditsCheckout } from "@/server/usecases/stream-credits-checkout";
-import { handleRegistrationCheckoutCompleted } from "@/server/usecases/registrations";
+import { handleRegistrationCheckoutCompleted, settleRegistrationCardFee } from "@/server/usecases/registrations";
 import { alertCreditPackGrantFailed } from "./staff-alerts";
 import { checkoutGroupId } from "./group-resolution";
 import { reportOneOffSale } from "./one-off-sales";
@@ -38,6 +38,9 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
   // reconcile-on-return paths, so there is exactly one gate that can drift.
   if (session.metadata?.kind === "registration_group") {
     await handleRegistrationCheckoutCompleted(session);
+    // The organiser pays Stripe's exact card fee (owner, 2026-12-22): taken back off the charge's transfer once every entry is
+    // confirmed above, so it never holds a confirmation back. A failure throws and leaves this event for the retry (card-fee.ts).
+    await settleRegistrationCardFee(session);
     return;
   }
 

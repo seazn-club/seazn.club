@@ -32,6 +32,18 @@ const stripeMock = vi.hoisted(() => {
   const chargeRetrieve = vi.fn();
   const reversalCreate = vi.fn();
   const reversalList = vi.fn();
+  // The webhook now takes the organiser's card fee after a paid registration checkout (registrations/card-fee.ts reads the
+  // intent's charge). These suites are not about that fee, so every intent reports a charge on which Stripe took none: the
+  // card-fee step books "no_fee" and makes no other Stripe call. registration-card-fee.test.ts covers the fee itself.
+  const intentRetrieve = vi.fn(async (id: string) => ({
+    id,
+    latest_charge: {
+      id: `ch_${id}`,
+      status: "succeeded",
+      balance_transaction: { currency: "gbp", fee: 0, fee_details: [] },
+      transfer: { id: `tr_${id}`, currency: "gbp", amount: 0, amount_reversed: 0 },
+    },
+  }));
   return {
     checkoutCreate,
     checkoutRetrieve,
@@ -45,6 +57,7 @@ const stripeMock = vi.hoisted(() => {
       },
       refunds: { create: refundCreate },
       charges: { retrieve: chargeRetrieve },
+      paymentIntents: { retrieve: intentRetrieve },
       transfers: {
         createReversal: reversalCreate,
         listReversals: reversalList,
