@@ -1,5 +1,6 @@
 // The Directory's Clubs & Teams with more teams than one page holds. An organiser of 60 teams turns pages, searches, changes between the
-// three lists, goes Back and reloads; adds a team and puts it in a club; and a member without edit rights reads the same lists.
+// three lists, goes Back and reloads; adds a team and puts it in a club; makes a club with another of their organisations open in a second
+// tab; and a member without edit rights reads the same lists.
 //
 // Expected places come from the seeded names, which are numbered in list order. Sport: not applicable, a team here belongs to no sport.
 import { expect, test, type Page } from "@playwright/test";
@@ -153,6 +154,51 @@ test("a team is added, found, given a club and opened; over the plan's limit the
   await expect(popup.locator('[data-feature="teams.max"]')).toBeVisible();
   await expect(popup.getByLabel(uiEn["clubs.list.newTeamPrompt"]!)).toHaveValue("One Too Many");
   await expect(page.getByTestId("team-added")).toHaveCount(0);
+});
+
+test("a club made in one tab is in that tab's organisation, with another organisation open in a second one", async ({ page }) => {
+  const { orgId, clubs } = await openOrg(page, "clubs-two-tabs", 1);
+  const other = await withDb(async (sql) => {
+    const slug = `clubs-other-${stamp()}`;
+    const [org] = await sql<{ id: string }[]>`insert into organizations (name, slug) values (${slug}, ${slug}) returning id`;
+    await sql`insert into org_members (org_id, user_id, role) select ${org!.id}, user_id, 'owner' from org_members where org_id = ${orgId}`;
+    return { id: org!.id, slug };
+  });
+  const active = async () => (await page.context().cookies()).find((c) => c.name === "seazn_org")?.value;
+  const told = (url: string) => new URL(url).pathname === "/api/orgs/active";
+  await page.goto(clubs);
+  const add = page.getByRole("button", { name: uiEn["clubs.list.newClub"], exact: true });
+  await waitForHydration(add);
+  let posts = 0;
+  page.on("request", (request) => {
+    if (told(request.url())) posts++;
+  });
+
+  // Playwright keeps every page focused, so what the browser fires on the way out and back is fired here.
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  const second = await page.context().newPage();
+  await Promise.all([second.waitForResponse((r) => told(r.url()) && r.ok()), second.goto(`/o/${other.slug}/directory/clubs`)]);
+  expect(await active(), "the second tab's organisation is the active one now").toBe(other.id);
+
+  const answer = page.waitForResponse((r) => told(r.url()));
+  await page.bringToFront();
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect((await answer).ok()).toBe(true);
+  expect(await active()).toBe(orgId);
+
+  const name = `Harbour ${stamp()}`;
+  await add.click();
+  const popup = page.getByRole("dialog", { name: uiEn["clubs.list.newClub"], exact: true });
+  await popup.getByLabel(uiEn["clubs.list.newClubPrompt"]!).fill(name);
+  await popup.getByRole("button", { name: uiEn["clubs.list.create"], exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+  expect(new URL(page.url()).pathname.startsWith(`${clubs}/`)).toBe(true);
+  const kept = await withDb((sql) => sql<{ org_id: string }[]>`select org_id from clubs where name = ${name}`);
+  expect(kept.map((club) => club.org_id)).toEqual([orgId]);
+  expect(posts, "one return, one post").toBe(1);
 });
 
 test("with teams but no club, the first view leads to the teams", async ({ page }) => {
