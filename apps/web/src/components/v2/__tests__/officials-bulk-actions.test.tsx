@@ -31,6 +31,8 @@ function mount({ ticked = PEOPLE.slice(0, 2), multi = true } = {}) {
     press: (name: string) => (button(name)!.props.onClick as () => unknown)(),
     /** The dialog's title and its words; null when none is open. */
     dialog: () => (modal() ? { title: modal()!.props.title, says: `${modal()!.text} ${textOf(modal()!.props.footer as never)}` } : null),
+    /** Escape, X and a tap outside are the modal's one `onClose`. */
+    close: () => (modal()!.props.onClose as () => void)(),
     /** A button of the dialog's footer. */
     foot: (name: string) => {
       const inFooter = renderIsland(() => modal()!.props.footer as never, {}).tree().map((el) => ({ el, props: propsOf(el), text: textOf(el) }));
@@ -100,6 +102,23 @@ describe("Set roles", () => {
     expect(bar.dialog()!.says).toContain("official not found");
     expect(bar.says()).not.toContain("Roles saved");
     expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("stays while the roles are being saved, so that a refusal can be read in it", async () => {
+    let refuse!: (e: Error) => void;
+    api.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    const bar = mount();
+    bar.press("Set roles");
+    bar.role("judge");
+    const saving = (bar.foot("Add roles").onClick as () => Promise<void>)();
+    bar.close();
+    expect(bar.dialog()).not.toBeNull();
+    expect(bar.foot("Cancel").disabled).toBe(true);
+    refuse(new Error("official not found"));
+    await saving;
+    expect(bar.dialog()!.says).toContain("official not found");
+    bar.close();
+    expect(bar.dialog(), "nothing is on its way now").toBeNull();
   });
 
   it("where several roles are switched off, it only replaces, with one role", async () => {

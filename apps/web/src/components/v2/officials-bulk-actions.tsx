@@ -90,6 +90,11 @@ export function OfficialsBulkActions({
     setSetting(true);
   }
 
+  /** Not while they are being saved: a refusal is read in the dialog. */
+  const closeRoles = () => {
+    if (busy === null) setSetting(false);
+  };
+
   const toggle = (role: string) =>
     setChosen(chosen.includes(role) ? chosen.filter((r) => r !== role) : rolesMultiAllowed ? [...chosen, role] : [role]);
 
@@ -177,10 +182,10 @@ export function OfficialsBulkActions({
           title={count("officials.bulk.roles.title", ticked.length)}
           closeLabel={msg("sheets.close")}
           closeSize="lg"
-          onClose={() => setSetting(false)}
+          onClose={closeRoles}
           footer={
             <>
-              <button type="button" className="btn btn-ghost min-h-11" onClick={() => setSetting(false)}>
+              <button type="button" className="btn btn-ghost min-h-11" disabled={busy !== null} onClick={closeRoles}>
                 {msg("officials.cancel")}
               </button>
               <button type="button" className="btn btn-primary min-h-11" disabled={busy !== null || chosen.length === 0} onClick={saveRoles}>
