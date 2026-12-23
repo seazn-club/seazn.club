@@ -59,6 +59,7 @@ export default async function DirectoryPlayerPage({
               user_id: person.user_id,
             }}
             claimPending={person.claim_pending === true}
+            behind={{ list: "players", state: query }}
           />
         )}
       </PlayerHeader>

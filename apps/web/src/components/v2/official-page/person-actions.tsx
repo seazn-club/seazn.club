@@ -7,16 +7,19 @@ import Link from "@/components/ui/console-link";
 import type { PersonDraft } from "@/components/v2/person-form";
 import { EditPlayerDialog } from "@/components/v2/player-page/edit-dialog";
 import { apiV1 } from "@/lib/client-v1";
-import { routes } from "@/lib/routes";
+import { mergeHref, type ListBehind } from "@/lib/merge-address";
 
 export function OfficialPersonActions({
   orgSlug,
   official,
   person,
+  behind,
 }: {
   orgSlug: string;
   official: { id: string; display_name: string };
   person: PersonDraft & { id: string };
+  /** The list this page was opened from. */
+  behind: ListBehind;
 }) {
   const msg = useMsg();
   const [editing, setEditing] = useState(false);
@@ -25,7 +28,7 @@ export function OfficialPersonActions({
       <button type="button" onClick={() => setEditing(true)} className="btn btn-ghost min-h-11">
         {msg("persons.page.edit")}
       </button>
-      <Link href={routes.directoryDuplicates(orgSlug, { keep: person.id })} className="btn btn-ghost min-h-11">
+      <Link href={mergeHref(orgSlug, { keep: person.id }, behind)} className="btn btn-ghost min-h-11">
         {msg("officials.page.details.merge")}
       </Link>
       {editing && (

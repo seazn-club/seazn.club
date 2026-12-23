@@ -10,6 +10,7 @@ import { ListHeader, type ListHeaderAction } from "@/components/v2/list-header";
 import { ListPager } from "@/components/v2/list-pager";
 import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
 import { PersonsPanel } from "@/components/v2/persons-panel";
+import { DuplicatesBar, DuplicatesLink } from "@/components/v2/waiting-duplicates";
 import { ApiV1Error } from "@/lib/client-v1";
 import { LIST_PER_PAGE } from "@/lib/paged-list";
 import type { PlayersQuery } from "@/lib/players-list";
@@ -127,8 +128,17 @@ describe("a player's name in the list", () => {
     expect(linksOf(html).filter(([name]) => name!.startsWith("Player "))).toEqual([["Player 1", at("p-1")], ["Player 2", at("p-2")]]);
     const classes = [...html.matchAll(/<a ([^>]*href="[^"]*players\/p-[^>]*)>/g)].map(([, attrs]) => attrs!.match(/class="([^"]*)"/)![1]!.split(/\s+/));
     expect(classes).toHaveLength(2);
+    expect([...html.matchAll(/<a (?:[^>]*\s)?id="([^"]*)"/g)].map(([, id]) => id), "where the focus goes once they were invited").toEqual(["player-p-1", "player-p-2"]);
     // `relative`: above the record on the next line, which it reaches over and which is drawn later.
     for (const cls of classes) expect(cls, "44px to press").toEqual(expect.arrayContaining(["min-h-11", "min-w-11", "relative"]));
+  });
+});
+
+describe("the way to the possible duplicates", () => {
+  it("knows the list it leaves, whichever of the two leads there", () => {
+    const list = drive([1, 2], { q: "a b", club: "c-1", page: 2 });
+    const to = `${BASE}/duplicates?list_q=a+b&club=c-1&page=2`;
+    expect(list.duplicates()).toEqual([to, to]);
   });
 });
 
@@ -264,6 +274,7 @@ function drive(rows: number[], first: Partial<PlayersQuery> = {}, inPairs = Prom
     answerWith: (persons: ReturnType<typeof person>[]) => island.rerender({ ...propsFor(rows, first), persons }),
     invite,
     pressInvite: (id: string) => (propsOf(find((p) => (p.person as { id: string } | undefined)?.id === id)!).onInvite as () => void)(),
+    duplicates: () => island.tree().filter((el) => el.type === DuplicatesBar || el.type === DuplicatesLink).map((el) => propsOf(el).href),
     /** Who each row is, and the read its mark comes from. */
     rows: () => island.tree().filter((el) => "person" in propsOf(el)).map((el) => [(propsOf(el).person as { id: string }).id, propsOf(el).inPairs]),
     turnTo: (href: string) => (propsOf(find((p) => typeof p.onPaged === "function")!).onPaged as (href: string) => void)(href),
@@ -349,7 +360,7 @@ describe("inviting a player from their row", () => {
     const panel = drive([1, 2]);
     expect(panel.invite(), "closed until it is asked for").toBeUndefined();
     panel.pressInvite("p-2");
-    expect(panel.invite()).toMatchObject({ personId: "p-2", personName: "Player 2" });
+    expect(panel.invite()).toMatchObject({ personId: "p-2", personName: "Player 2", invitedFocusId: "player-p-2" });
     panel.answerWith([person(1), person(2, { claim_pending: true })]);
     expect(panel.invite(), "its answer is still being read").toMatchObject({ personId: "p-2" });
     (panel.invite()!.onClose as () => void)();

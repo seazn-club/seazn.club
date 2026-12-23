@@ -342,13 +342,13 @@ const ENCODED_SEARCH_ROUTE_QUERY = new RegExp(
   `(${ENCODED_ROUTE_ROOT}%(?:25)*2[Ff](?:o%(?:25)*2[Ff]|api%(?:25)*2[Ff]v1%(?:25)*2[Ff](?:competitions%(?:25)*2[Ff][^%&/?#\\s"'<>]+%(?:25)*2[Ff]registrations|orgs%(?:25)*2[Ff][^%&/?#\\s"'<>]+%(?:25)*2[Ff]persons%(?:25)*2[Ff]search))(?:[^%&?#\\s"'<>]|%(?:25)*2[Ff]){0,512}%((?:25)*)3[Ff])([^&#\\s"'<>\\\\]*)`,
   "g",
 );
-/** `q=` as a parameter of a bare query string, with a value. */
-const SEARCH_PARAM = /(^|&)(q=)[^&]+/g;
-/** Every `q` value of a query encoded `depth` levels deep. An `&` INSIDE a value is encoded once more, so it does not split. */
+/** `q=`, or the `list_q=` of the list behind the merge page (lib/merge-address.ts), as a parameter of a bare query string, with a value. */
+const SEARCH_PARAM = /(^|&)((?:list_)?q=)[^&]+/g;
+/** Every search value of a query encoded `depth` levels deep. An `&` INSIDE a value is encoded once more, so it does not split. */
 function scrubEncodedSearch(query: string, depth: string): string {
   return query
     .split(`%${depth}26`)
-    .map((param) => param.replace(new RegExp(`^(q%${depth}3[Dd]).+$`), "$1[search]"))
+    .map((param) => param.replace(new RegExp(`^((?:list_)?q%${depth}3[Dd]).+$`), "$1[search]"))
     .join(`%${depth}26`);
 }
 /** Cheap pre-check: nothing any of the patterns could match. */
@@ -378,8 +378,8 @@ const MAYBE_TOKEN = new RegExp(
     prefixAlternation("%(?:25)*2[Ff]"),
     ONE_TIME_ROUTE,
     ENCODED_ONE_TIME_ROUTE,
-    "[?&]q=",
-    "%(?:25)*(?:3[Ff]|26)q%",
+    "[?&](?:list_)?q=",
+    "%(?:25)*(?:3[Ff]|26)(?:list_)?q%",
   ].join("|"),
 );
 

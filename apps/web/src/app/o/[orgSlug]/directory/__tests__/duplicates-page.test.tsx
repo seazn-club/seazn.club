@@ -38,6 +38,11 @@ const PEOPLE = new Map([AISHA, TWIN, person("p3", "A. Okafor"), REFEREE].map((p)
 const open = async (sp: Record<string, string> = {}) =>
   renderToStaticMarkup(await DuplicatesPage({ params: Promise.resolve({ orgSlug: "riverside" }), searchParams: Promise.resolve(sp) }));
 const digestOf = (sp: Record<string, string>) => open(sp).then(() => "a page", (err: { digest?: string }) => err.digest ?? String(err));
+/** The link above the title: its words and its address. */
+const backOf = (html: string) => {
+  const [, href, words] = html.match(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/)!;
+  return [words!.replace(/<[^>]*>|←/g, "").trim(), href!.replaceAll("&amp;", "&")];
+};
 const heading = (html: string) => html.match(/<h1[^>]*>([^<]*)/)?.[1];
 
 beforeEach(() => {
@@ -98,8 +103,28 @@ describe("Directory, the duplicates page", () => {
     // One whose official was deleted has no such page, and is an official's record all the same.
     m.pages.mockResolvedValue(new Map());
     const left = await open({ keep: "p8" });
-    expect([heading(left), left.includes('href="/o/riverside/directory/players"'), left.includes('href="/o/riverside/directory/players/p8"')]).toEqual(["Merge with another official", true, true]);
+    expect([heading(left), backOf(left)]).toEqual(["Merge with another official", ["Ana Ruiz", "/o/riverside/directory/players/p8"]]);
     expect(left).toContain('aria-label="Merge with another official"');
+  });
+
+  it("goes back one step at a time to the list it was opened from, at the same search and page", async () => {
+    const list = { club: "c-1", page: "3" };
+    const at = "?q=oka&club=c-1&page=3";
+    expect(backOf(await open({ list_q: "oka", ...list })), "the queue, to the list").toEqual(["Players", `/o/riverside/directory/players${at}`]);
+    const pick = await open({ keep: "p1", q: "aisha", list_q: "oka", ...list });
+    expect(backOf(pick), "the search for the other one, to the player").toEqual(["Aisha Okafor", `/o/riverside/directory/players/p1${at}`]);
+    expect(pick.match(/<a[^>]*data-testid="merge-kept"[^>]*>/)![0].replaceAll("&amp;", "&")).toContain(`href="/o/riverside/directory/players/p1${at}"`);
+    expect(m.search.mock.lastCall![1], "the list's search is not the one here").toMatchObject({ q: "aisha", clubId: null, page: 1 });
+    expect(pick).toContain("/directory/players/duplicates?keep=p1&amp;with=p2&amp;q=aisha&amp;list_q=oka&amp;club=c-1&amp;page=3");
+    // Without scripts the search is a plain form: what is not typed in it goes along in hidden fields.
+    expect(Object.fromEntries([...pick.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)"/g)].map(([, name, value]) => [name, value]))).toEqual({ keep: "p1", list_q: "oka", ...list });
+
+    // A player who also officiates has two pages: Back leads to the one they came from.
+    m.pages.mockResolvedValue(new Map([["p1", { id: "o-1", display_name: "Aisha O." }]]));
+    expect(backOf(await open({ keep: "p1", list_q: "oka" }))).toEqual(["Aisha Okafor", "/o/riverside/directory/players/p1?q=oka"]);
+    const officials = { list: "officials", list_q: "ai", role: "judge" };
+    expect(backOf(await open({ keep: "p1", ...officials }))).toEqual(["Aisha O.", "/o/riverside/directory/officials/o-1?q=ai&role=judge"]);
+    expect(backOf(await open(officials)), "after a merge, the queue").toEqual(["Officials", "/o/riverside/directory/officials?q=ai&role=judge"]);
   });
 
   it("&with opens the comparison; a merged record's address compares with nobody twice", async () => {

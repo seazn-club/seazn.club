@@ -122,10 +122,13 @@ test("two players whose names differ are merged from one's own page, and every c
     }
   };
 
-  await page.goto(`${players}/${ids[0]}`);
+  // Opened from a search, which stays in every address from here to the end of the merge.
+  await page.goto(`${players}/${ids[0]}?q=wil`);
   await page.getByRole("link", { name: uiEn["persons.page.merge"], exact: true }).click();
   await expect(heading(page, uiEn["persons.page.merge"]!)).toBeVisible();
-  expect(new URL(page.url()).search).toBe(`?keep=${ids[0]}`);
+  expect(new URL(page.url()).search).toBe(`?keep=${ids[0]}&list_q=wil`);
+  const wayBack = page.locator("main").getByRole("link", { name: long, exact: true }).first();
+  await expect(wayBack).toHaveAttribute("href", `${players}/${ids[0]}?q=wil`);
   await expect(page.getByTestId("merge-kept")).toHaveText(long);
   // It starts from the first name, which nobody else has.
   const search = page.getByRole("searchbox", { name: uiEn["persons.search"] });
@@ -140,7 +143,7 @@ test("two players whose names differ are merged from one's own page, and every c
   await expect(found).toContainText("Minnie Cholmondeley");
   await expect(found).toContainText("2 Apr 2001");
   const searched = new URL(page.url()).search;
-  expect(searched).toBe(`?keep=${ids[0]}&q=cholmondeley`);
+  expect(searched).toBe(`?keep=${ids[0]}&q=cholmondeley&list_q=wil`);
 
   // Opened, and left both ways: nothing is merged and the search is still there.
   await found.click();
@@ -177,7 +180,7 @@ test("two players whose names differ are merged from one's own page, and every c
   await comparison(page).locator('[data-merge-confirm="1"]').click();
   const outcome = page.getByRole("dialog", { name: "Merged into Minnie Cholmondeley", exact: true });
   await expect(outcome).toBeVisible();
-  await expect.poll(() => new URL(page.url()).search, "the merge's own address is left").toBe("");
+  await expect.poll(() => new URL(page.url()).search, "the merge's own address is left, and the list's search is not").toBe("?list_q=wil");
   await outcome.getByRole("link", { name: "Open Minnie Cholmondeley", exact: true }).click();
   await expect(heading(page, "Minnie Cholmondeley")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(`${players}/${ids[1]}`);

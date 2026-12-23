@@ -17,6 +17,7 @@ import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-
 import { uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 import { PlayersFilterBar } from "@/components/v2/players-filter-bar";
 import { DuplicatesBar, DuplicatesLink, PlayerRecord, useLastAnswer } from "@/components/v2/waiting-duplicates";
+import { mergeHref } from "@/lib/merge-address";
 import { recordLine } from "@/lib/person-words";
 import { playerHref, playersHref, type PlayersQuery } from "@/lib/players-list";
 
@@ -49,6 +50,9 @@ export interface PlayersListPosition {
  *  name. One copy of every row at every width. */
 const ROW = "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:px-3 max-md:py-2.5";
 const CELL = "max-md:block max-md:min-w-0 max-md:p-0";
+
+/** The link that a row's name is. */
+const nameId = (personId: string) => `player-${personId}`;
 
 function PlayerRow({
   person: p,
@@ -86,6 +90,7 @@ function PlayerRow({
             {/* 44px to press on a 20px line; the margin takes the padding back, so the row is as tall as its two lines. `relative`: over the
                 record below, not under it. More of it below than above: the row can be the first of the card, which cuts off what is higher. */}
             <Link
+              id={nameId(p.id)}
               href={href}
               className="relative -mb-3.5 -mt-2.5 flex min-h-11 w-fit min-w-11 max-w-full rounded-md pb-3.5 pt-2.5 text-sm font-medium text-slate-800 hover:text-purple-700 hover:underline"
             >
@@ -159,6 +164,7 @@ export function PersonsPanel({
   const picky = query.club !== "" || query.added;
   const narrowed = picky || query.q !== "";
   const { listTop, onPaged } = usePageTurn(persons, playersHref(orgSlug, query));
+  const duplicates = mergeHref(orgSlug, {}, { list: "players", state: query });
 
   function openAdd() {
     setAdded(null);
@@ -213,7 +219,14 @@ export function PersonsPanel({
           }}
         />
       )}
-      {inviting && <ClaimInviteDialog personId={inviting.id} personName={inviting.full_name} onClose={() => setInviting(null)} />}
+      {inviting && (
+        <ClaimInviteDialog
+          personId={inviting.id}
+          personName={inviting.full_name}
+          onClose={() => setInviting(null)}
+          invitedFocusId={nameId(inviting.id)}
+        />
+      )}
       {added && (
         <p
           role="status"
@@ -231,7 +244,7 @@ export function PersonsPanel({
         </p>
       )}
 
-      <DuplicatesBar orgSlug={orgSlug} />
+      <DuplicatesBar href={duplicates} />
 
       {/* Nobody at all: there is nothing to search. */}
       {(total > 0 || narrowed) && <PlayersFilterBar orgSlug={orgSlug} query={query} clubs={clubs} />}
@@ -294,7 +307,7 @@ export function PersonsPanel({
           onPaged={onPaged}
         />
       </section>
-      <DuplicatesLink orgSlug={orgSlug} />
+      <DuplicatesLink href={duplicates} />
     </div>
   );
 }

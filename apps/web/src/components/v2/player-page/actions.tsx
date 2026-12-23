@@ -8,16 +8,19 @@ import { InviteClaim } from "@/components/v2/invite-claim";
 import { EditPlayerDialog } from "@/components/v2/player-page/edit-dialog";
 import Link from "@/components/ui/console-link";
 import { HelpNote } from "@/components/ui/help-note";
-import { routes } from "@/lib/routes";
+import { mergeHref, type ListBehind } from "@/lib/merge-address";
 
 export function PlayerActions({
   orgSlug,
   person,
   claimPending,
+  behind,
 }: {
   orgSlug: string;
   person: DupPerson & { consent: { public_name: boolean; public_photo: boolean } };
   claimPending: boolean;
+  /** The list this page was opened from. */
+  behind: ListBehind;
 }) {
   const msg = useMsg();
   const [editing, setEditing] = useState(false);
@@ -28,7 +31,7 @@ export function PlayerActions({
           {msg("persons.page.edit")}
         </button>
         <InviteClaim personId={person.id} personName={person.full_name} claimed={person.user_id !== null} claimPending={claimPending} />
-        <Link href={routes.directoryDuplicates(orgSlug, { keep: person.id })} className="btn btn-ghost min-h-11">
+        <Link href={mergeHref(orgSlug, { keep: person.id }, behind)} className="btn btn-ghost min-h-11">
           {msg("persons.page.merge")}
         </Link>
       </div>

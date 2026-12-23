@@ -109,6 +109,29 @@ describe("the official as a whole", () => {
     expect(page.find(Modal)).toBeDefined();
   });
 
+  it.each([
+    ["RenameDialog", "Rename", "official-rename"],
+    ["LimitDialog", "Daily limit", "official-limit"],
+    ["OfficialRolesDialog", "Edit roles", null],
+  ])("%s does not close while its save is on its way: a refusal is said there or nowhere", async (dialog, opener, form) => {
+    let refuse!: (e: Error) => void;
+    api.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    const page = actions(dialog);
+    // Escape, X and a tap outside are the modal's one `onClose`.
+    const close = () => (propsOf(page.find(Modal)!).onClose as () => void)();
+    page.press(opener);
+    if (form) page.submit(form);
+    else void page.press("Save roles");
+    close();
+    page.press("Cancel");
+    expect(page.find(Modal), "still open").toBeDefined();
+    expect(propsOf(page.button("Cancel")!).disabled).toBe(true);
+    refuse(new Error("official not found"));
+    await vi.waitFor(() => expect(page.said("alert")).toContain("official not found"));
+    close();
+    expect(page.find(Modal), "nothing is on its way now").toBeUndefined();
+  });
+
   it("their roles are the list's own dialog", async () => {
     const page = actions();
     page.press("Edit roles");
@@ -257,7 +280,7 @@ describe("a long list of matches", () => {
 describe("the record behind them", () => {
   it("a new name in Edit details is sent to the official as well, who is listed under it", async () => {
     const person = { id: "p-1", full_name: "Ana Ruiz", dob: null, gender: null, consent: { public_name: false, public_photo: false } };
-    const page = drive(OfficialPersonActions, { orgSlug: "riverside", official: { id: "o-1", display_name: "Ana R." }, person });
+    const page = drive(OfficialPersonActions, { orgSlug: "riverside", official: { id: "o-1", display_name: "Ana R." }, person, behind: { list: "officials", state: {} } });
     page.press("Edit details");
     const { alsoNamed } = propsOf(page.find(EditPlayerDialog)!) as { alsoNamed: { name: string; differs: string; rename: (name: string) => Promise<unknown>; failed: string } };
     await alsoNamed.rename("Ana Bello");

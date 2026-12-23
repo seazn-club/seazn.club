@@ -78,6 +78,7 @@ const props = (canEdit: boolean, over: Partial<ComponentProps<typeof DuplicatesP
   dismissed: [],
   merges: [],
   picking: null,
+  behind: { list: "players" as const, state: {} },
   ...over,
 });
 const PAGE = "/o/riverside/directory/players/duplicates";
@@ -381,7 +382,7 @@ describe("DuplicatesPanel — answering a pair", () => {
 
 describe("DuplicatesPanel — one player picked, the other still to find", () => {
   const FOUND = person({ id: "p3", full_name: "A. Lovelace", dob: "1990-01-02", gender: "f" });
-  const picking = (over: object = {}) => ({ title: "persons.page.merge" as const, kept: SURVIVOR, q: "a. l", found: [FOUND], total: 1, other: null, toldApart: null, ...over });
+  const picking = (over: object = {}) => ({ title: "persons.page.merge" as const, kept: SURVIVOR, q: "a. l", found: [FOUND], total: 1, other: null, toldApart: null, keptHref: KEPT_PAGE, ...over });
   const links = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>/g)].map((m) => m[1]!.replaceAll("&amp;", "&"));
   beforeEach(() => {
     for (const fn of Object.values(router)) fn.mockClear();
@@ -420,6 +421,15 @@ describe("DuplicatesPanel — one player picked, the other still to find", () =>
     expect(router.replace).toHaveBeenLastCalledWith(PAGE, { scroll: false });
     island.rerender(props(true));
     expect(island.tree().some((el) => el.type === MergeOutcomeCard), "what the merge did is still on screen there").toBe(true);
+  });
+
+  it("closing the comparison and merging keep the list the page was opened from in the address", () => {
+    const behind = { list: "players" as const, state: { q: "ada", page: 2 } };
+    const island = renderIsland(DuplicatesPanel, props(true, { behind, picking: picking({ other: FOUND }) }));
+    const comparison = propsOf(island.tree().find((el) => el.type === MergeConfirmDialog)!);
+    (comparison.onCancel as () => void)();
+    (comparison.onMerged as (r: unknown, kept: DupPerson, gone: DupPerson) => void)({ merge_id: "m-1", survivor: { id: "p1" }, revealed: [] }, SURVIVOR, FOUND);
+    expect(router.replace.mock.calls.map(([href]) => href)).toEqual([`${PAGE}?keep=p1&q=a.+l&list_q=ada&page=2`, `${PAGE}?list_q=ada&page=2`]);
   });
 });
 

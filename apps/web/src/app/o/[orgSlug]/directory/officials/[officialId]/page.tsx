@@ -43,7 +43,8 @@ export default async function DirectoryOfficialPage({
     orgPlanKey(auth.orgId),
   ]);
   const viewerPlan = viewerPlanFrom(planKey);
-  const listHref = officialsHref(orgSlug, officialsQueryOf(sp));
+  const query = officialsQueryOf(sp);
+  const listHref = officialsHref(orgSlug, query);
   // Contact information: it does not leave the server for somebody who cannot use it.
   const email = canEdit ? official.email : null;
   const { id, display_name, role_keys, max_per_day } = official;
@@ -119,6 +120,7 @@ export default async function DirectoryOfficialPage({
                     gender: person.gender,
                     consent: { public_name: consent.public_name === true, public_photo: consent.public_photo === true },
                   }}
+                  behind={{ list: "officials", state: query }}
                 />
               )}
             </Section>

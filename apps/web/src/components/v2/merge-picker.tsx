@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
 import type { DupPerson } from "@/components/v2/duplicates-panel";
+import { listBehindParams, mergeHref, type ListBehind } from "@/lib/merge-address";
 import { LIST_SEARCH_MAX } from "@/lib/paged-list";
 import { recordLine } from "@/lib/person-words";
 import { routes } from "@/lib/routes";
@@ -17,6 +18,8 @@ export interface MergePick {
   /** What the page and the search on it are called: whose record is kept. */
   title: "persons.page.merge" | "persons.page.mergeOfficial";
   kept: DupPerson;
+  /** Their own page, with the list behind it. */
+  keptHref: string;
   /** The search in force. */
   q: string;
   found: DupPerson[];
@@ -28,12 +31,12 @@ export interface MergePick {
   toldApart: string | null;
 }
 
-export function MergePicker({ orgSlug, pick, keptHref }: { orgSlug: string; pick: MergePick; keptHref: string }) {
+export function MergePicker({ orgSlug, pick, behind }: { orgSlug: string; pick: MergePick; behind: ListBehind }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
   const router = useRouter();
   const [searching, startSearch] = useTransition();
-  const { kept, q, found, total } = pick;
+  const { kept, keptHref, q, found, total } = pick;
   return (
     <section aria-label={msg(pick.title)} className="space-y-5">
       <div className="card border-l-4 border-l-purple-600 p-4 sm:p-5">
@@ -61,10 +64,12 @@ export function MergePicker({ orgSlug, pick, keptHref }: { orgSlug: string; pick
             e.preventDefault();
             const typed = String(new FormData(e.currentTarget).get("q") ?? "").trim();
             // A search is not a step to come back to: Back leads to where the person was picked.
-            startSearch(() => router.replace(routes.directoryDuplicates(orgSlug, { keep: kept.id, q: typed }), { scroll: false }));
+            startSearch(() => router.replace(mergeHref(orgSlug, { keep: kept.id, q: typed }, behind), { scroll: false }));
           }}
         >
-          <input type="hidden" name="keep" value={kept.id} />
+          {Object.entries({ keep: kept.id, ...listBehindParams(behind) }).map(([name, value]) => (
+            <input key={name} type="hidden" name={name} value={value} />
+          ))}
           <input
             // The box shows the search in force: a new one from the address starts it again.
             key={q}
@@ -94,7 +99,7 @@ export function MergePicker({ orgSlug, pick, keptHref }: { orgSlug: string; pick
           {found.map((person) => (
             <li key={person.id}>
               <Link
-                href={routes.directoryDuplicates(orgSlug, { keep: kept.id, with: person.id, q })}
+                href={mergeHref(orgSlug, { keep: kept.id, with: person.id, q }, behind)}
                 scroll={false}
                 data-merge-with={person.id}
                 className="flex min-h-11 flex-wrap items-center gap-x-3 rounded-md px-2 py-2 transition hover:bg-purple-50"
@@ -107,7 +112,7 @@ export function MergePicker({ orgSlug, pick, keptHref }: { orgSlug: string; pick
         </ul>
       </div>
 
-      <Link href={routes.directoryDuplicates(orgSlug)} className="inline-flex min-h-11 items-center text-sm font-medium text-purple-700 underline underline-offset-2 hover:text-purple-900">
+      <Link href={mergeHref(orgSlug, {}, behind)} className="inline-flex min-h-11 items-center text-sm font-medium text-purple-700 underline underline-offset-2 hover:text-purple-900">
         {msg("persons.dupes.all")}
       </Link>
     </section>

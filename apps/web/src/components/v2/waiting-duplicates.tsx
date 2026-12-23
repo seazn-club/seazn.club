@@ -8,7 +8,6 @@
 import { createContext, startTransition, Suspense, use, useEffect, useState, type ReactNode } from "react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
-import { routes } from "@/lib/routes";
 import type { WaitingDuplicates } from "@/server/usecases/person-duplicates";
 
 /** Null: it could not be read. */
@@ -48,16 +47,16 @@ function useWaiting(): WaitingDuplicates | null {
   return answer && use(answer);
 }
 
-/** How many pairs wait and why, with the way to them. Nothing when none does. */
-export function DuplicatesBar({ orgSlug }: { orgSlug: string }) {
+/** How many pairs wait and why, with the way to them (`href`). Nothing when none does. */
+export function DuplicatesBar({ href }: { href: string }) {
   return (
     <Suspense fallback={null}>
-      <Bar orgSlug={orgSlug} />
+      <Bar href={href} />
     </Suspense>
   );
 }
 
-function Bar({ orgSlug }: { orgSlug: string }) {
+function Bar({ href }: { href: string }) {
   const msg = useMsg();
   const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
@@ -69,7 +68,7 @@ function Bar({ orgSlug }: { orgSlug: string }) {
         <span className="font-semibold">{plural("persons.dupes.notice", waiting.pairs, { count: waiting.pairs.toLocaleString(locale) })}.</span>{" "}
         {msg(waiting.sameDob ? "persons.dupes.why.nameAndDob" : "persons.dupes.evidence.name")}.
       </p>
-      <Link href={routes.directoryDuplicates(orgSlug)} data-testid="players-duplicates" className="btn btn-ghost min-h-11 shrink-0">
+      <Link href={href} data-testid="players-duplicates" className="btn btn-ghost min-h-11 shrink-0">
         {msg("persons.dupes.review")}
       </Link>
     </div>
@@ -77,10 +76,10 @@ function Bar({ orgSlug }: { orgSlug: string }) {
 }
 
 /** The way to the same page while no pair waits, and until that is known. */
-export function DuplicatesLink({ orgSlug }: { orgSlug: string }) {
+export function DuplicatesLink({ href }: { href: string }) {
   const msg = useMsg();
   const link = {
-    href: routes.directoryDuplicates(orgSlug),
+    href,
     children: msg("persons.dupes.open"),
     className: "flex min-h-11 w-fit items-center text-sm font-medium text-purple-700 underline underline-offset-2 hover:text-purple-900",
   };

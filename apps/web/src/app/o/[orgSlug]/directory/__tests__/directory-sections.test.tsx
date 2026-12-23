@@ -41,6 +41,7 @@ vi.mock("@/components/v2/venues-panel", () => ({ VenuesPanel: () => <div data-te
 vi.mock("@/components/ui/tip", () => ({ Tip: () => null }));
 
 import { DuplicatesBar, DuplicatesLink, PlayerRecord } from "@/components/v2/waiting-duplicates";
+import { routes } from "@/lib/routes";
 import DirectoryPage from "../page";
 import ListsLayout from "../(lists)/layout";
 import PlayersLayout from "../(lists)/players/layout";
@@ -150,10 +151,10 @@ describe("the possible duplicates on the Players list", () => {
    *  document whose first thing is still being waited for. */
   const list = (inPairs: Promise<string[]>) => (
     <div>
-      <DuplicatesBar orgSlug="riverside" />
+      <DuplicatesBar href={routes.directoryDuplicates("riverside")} />
       <p id="p-1"><PlayerRecord inPairs={inPairs} personId="p-1" record="2 Apr 1990 · Male" /></p>
       <p id="p-2"><PlayerRecord inPairs={inPairs} personId="p-2" record="" /></p>
-      <DuplicatesLink orgSlug="riverside" />
+      <DuplicatesLink href={routes.directoryDuplicates("riverside")} />
     </div>
   );
   const QUIET = "Possible duplicates and past merges";

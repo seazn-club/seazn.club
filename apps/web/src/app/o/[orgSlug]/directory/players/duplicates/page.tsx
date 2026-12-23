@@ -8,9 +8,11 @@ import { DuplicatesPanel, type DupPerson } from "@/components/v2/duplicates-pane
 import type { MergePick } from "@/components/v2/merge-picker";
 import { fmtPublicDate } from "@/lib/format";
 import { getDictionary, t } from "@/lib/i18n";
-import { playersHref, playersQueryOf } from "@/lib/players-list";
+import { listBehindHref, listBehindOf, type ListBehind } from "@/lib/merge-address";
+import { officialHref } from "@/lib/officials-list";
+import { playerHref, playersQueryOf } from "@/lib/players-list";
 import { resolveLocale } from "@/lib/resolve-locale";
-import { routes, searchOf } from "@/lib/routes";
+import { searchOf } from "@/lib/routes";
 import { resolveVenueTz } from "@/lib/tz";
 import { absentIsNotFound } from "@/server/absent-is-not-found";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -42,13 +44,15 @@ const shownAmong = (officials: Officials) => (p: PersonRow): DupPerson => ({
   official_id: officials.get(p.id)?.id ?? null,
 });
 
-/** One person held, and everybody they could be merged with. `official`: the one they are the record behind, whose page led here. */
+/** One person held, and everybody they could be merged with. `back`: their own page, as it was opened from the list `behind`. */
 async function pickFor(
   auth: AuthCtx,
+  orgSlug: string,
   sp: SearchParams,
+  behind: ListBehind,
   keep: string,
   day: (iso: string) => string,
-): Promise<{ pick: MergePick; official: { id: string; display_name: string } | null }> {
+): Promise<{ pick: MergePick; back: { href: string; label: string } }> {
   const kept = await getPersonForConsole(auth, keep).catch(absentIsNotFound);
   const picked = first(sp.with);
   const found = picked ? await getPersonForConsole(auth, picked).catch(absentIsNotFound) : null;
@@ -70,17 +74,23 @@ async function pickFor(
   ]);
   const officials = await officialsBehind(auth, [kept, ...matches.items, ...(other ? [other] : [])].map((p) => p.id));
   const shown = shownAmong(officials);
+  // A player who also officiates has a page of each kind, and goes back to the one they came from.
+  const official = behind.list === "officials" || kept.lane === "official" ? officials.get(kept.id) : undefined;
+  const back = official
+    ? { href: officialHref(orgSlug, official.id, behind.list === "officials" ? behind.state : {}), label: official.display_name }
+    : { href: playerHref(orgSlug, kept.id, behind.list === "players" ? behind.state : {}), label: kept.full_name };
   return {
     pick: {
       title: kept.lane === "official" ? "persons.page.mergeOfficial" : "persons.page.merge",
       kept: shown(kept),
+      keptHref: back.href,
       q,
       found: matches.items.map(shown),
       total: matches.total,
       other: other && shown(other),
       toldApart: apart && day(apart),
     },
-    official: officials.get(kept.id) ?? null,
+    back,
   };
 }
 
@@ -98,7 +108,8 @@ export default async function DirectoryDuplicatesPage({
   const tz = resolveVenueTz(org.timezone);
   const day = (iso: string) => fmtPublicDate(locale, tz, iso, { day: "numeric", month: "short", year: "numeric" });
   const keep = first(sp.keep);
-  const picking = canEdit && keep ? await pickFor(auth, sp, keep, day) : null;
+  const behind = listBehindOf(sp);
+  const picking = canEdit && keep ? await pickFor(auth, orgSlug, sp, behind, keep, day) : null;
   // The queue and the two lists under it wait while somebody is being looked for.
   const [suggested, total, apart, merges] = picking
     ? [[], 0, [], []]
@@ -110,10 +121,7 @@ export default async function DirectoryDuplicatesPage({
       ]);
   const shown = shownAmong(await officialsBehind(auth, [...suggested, ...apart].flatMap((pair) => [pair.a.id, pair.b.id])));
   const ui = await getDictionary(locale, "ui");
-  const official = picking?.official ?? null;
-  const back = official
-    ? { href: routes.directoryOfficial(orgSlug, official.id), label: official.display_name }
-    : { href: playersHref(orgSlug, {}), label: t(ui, "directory.tab.players") };
+  const back = picking?.back ?? { href: listBehindHref(orgSlug, behind), label: t(ui, `directory.tab.${behind.list}`) };
   return (
     <main className="mx-auto max-w-4xl px-4 py-6">
       <BackLink {...back} className="min-h-11 max-w-full [overflow-wrap:anywhere]" />
@@ -135,6 +143,7 @@ export default async function DirectoryDuplicatesPage({
           when: day(m.created_at),
         }))}
         picking={picking?.pick ?? null}
+        behind={behind}
       />
     </main>
   );

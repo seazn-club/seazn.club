@@ -20,15 +20,16 @@ export function playersQueryOf(sp: SearchParams): PlayersQuery {
   return { ...listSearchOf(sp), club: firstOf(sp, "club"), added: firstOf(sp, "added") === ADDED_RECENTLY };
 }
 
-const queryStringOf = (state: Partial<PlayersQuery>) =>
+/** A state as an address's query. Only what differs from the list as it opens is written. */
+export const playersQueryString = (state: Partial<PlayersQuery>): string =>
   listQueryString(state, { club: state.club ?? "", added: state.added ? ADDED_RECENTLY : "" });
 
 /** The list's address for a state. */
 export function playersHref(orgSlug: string, state: Partial<PlayersQuery>): string {
-  return routes.orgDirectory(orgSlug, "players") + queryStringOf(state);
+  return routes.orgDirectory(orgSlug, "players") + playersQueryString(state);
 }
 
 /** A player's page, carrying the state of the list it is opened from: its way back is the same page of the same search. */
 export function playerHref(orgSlug: string, personId: string, state: Partial<PlayersQuery>): string {
-  return routes.directoryPlayer(orgSlug, personId) + queryStringOf(state);
+  return routes.directoryPlayer(orgSlug, personId) + playersQueryString(state);
 }

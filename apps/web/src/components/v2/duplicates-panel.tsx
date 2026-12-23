@@ -26,6 +26,7 @@ import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { Modal } from "@/components/modal";
 import Link from "@/components/ui/console-link";
 import { MergePicker, type MergePick } from "@/components/v2/merge-picker";
+import { mergeHref, type ListBehind } from "@/lib/merge-address";
 import type { MessageKey } from "@/lib/messages";
 import { americanoErrorText } from "@/lib/americano-error";
 import { birthDate, genderWord, recordLine } from "@/lib/person-words";
@@ -193,6 +194,7 @@ export function DuplicatesPanel({
   dismissed,
   merges,
   picking,
+  behind,
 }: {
   orgId: string;
   orgSlug: string;
@@ -204,6 +206,8 @@ export function DuplicatesPanel({
   merges: MergeEntry[];
   /** One person is picked and the other half is being looked for: the search stands in for the queue. */
   picking: MergePick | null;
+  /** The list this page was opened from; its addresses carry it. */
+  behind: ListBehind;
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
@@ -274,7 +278,7 @@ export function DuplicatesPanel({
     if (picking) {
       setClosed(picking.other?.id ?? null);
       // The merge is made, so its address goes too: Back must not open it again.
-      router.replace(routes.directoryDuplicates(orgSlug), { scroll: false });
+      router.replace(mergeHref(orgSlug, {}, behind), { scroll: false });
     }
     router.refresh();
     // A revealed board arrives as a bare id. Name and status are fetched after
@@ -304,7 +308,7 @@ export function DuplicatesPanel({
   return (
     <div className="space-y-8">
       {picking ? (
-        <MergePicker orgSlug={orgSlug} pick={picking} keptHref={href(picking.kept)} />
+        <MergePicker orgSlug={orgSlug} pick={picking} behind={behind} />
       ) : (
         <section ref={queue} tabIndex={-1} aria-label={msg("persons.dupes.title")} className="space-y-3 outline-none">
           {total > 0 && (
@@ -502,7 +506,7 @@ export function DuplicatesPanel({
           toldApart={picking.toldApart}
           onCancel={() => {
             setClosed(other.id);
-            router.replace(routes.directoryDuplicates(orgSlug, { keep: picking.kept.id, q: picking.q }), { scroll: false });
+            router.replace(mergeHref(orgSlug, { keep: picking.kept.id, q: picking.q }, behind), { scroll: false });
           }}
           onMerged={onMerged}
         />

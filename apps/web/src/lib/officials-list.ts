@@ -35,15 +35,16 @@ export function officialsQueryOf(sp: SearchParams): OfficialsQuery {
   };
 }
 
-const queryStringOf = (state: Partial<OfficialsQuery>): string =>
+/** A state as an address's query. Only what differs from the list as it opens is written. */
+export const officialsQueryString = (state: Partial<OfficialsQuery>): string =>
   listQueryString(state, { role: state.role ?? "", invited: state.invited ?? "", free: state.free ?? "" });
 
 /** The list's address for a state. */
 export function officialsHref(orgSlug: string, state: Partial<OfficialsQuery>): string {
-  return routes.orgDirectory(orgSlug, "officials") + queryStringOf(state);
+  return routes.orgDirectory(orgSlug, "officials") + officialsQueryString(state);
 }
 
 /** An official's page, carrying the state of the list it is opened from: its way back is the same page of the same search. */
 export function officialHref(orgSlug: string, officialId: string, state: Partial<OfficialsQuery>): string {
-  return routes.directoryOfficial(orgSlug, officialId) + queryStringOf(state);
+  return routes.directoryOfficial(orgSlug, officialId) + officialsQueryString(state);
 }

@@ -114,7 +114,10 @@ describe("Directory, an official's page", () => {
   it("an editor has everything to do here; a viewer reads the same facts without the email, a day's note, the marks or a control", async () => {
     const editor = await open();
     expect(buttonsOf(editor)).toEqual(["Edit roles", "Daily limit", "Delete", "Remove", "Block day", "Invite again", "Withdraw invite", "Edit details"]);
-    expect(linksOf(editor)).toContainEqual(["Merge with another record", "/o/riverside/directory/players/duplicates?keep=p-1"]);
+    expect(linksOf(editor)).toContainEqual(["Merge with another record", "/o/riverside/directory/players/duplicates?keep=p-1&list=officials"]);
+    expect(linksOf(await open({ q: "ana", role: "judge" })), "with the list behind this page").toContainEqual([
+      "Merge with another record", "/o/riverside/directory/players/duplicates?keep=p-1&list=officials&list_q=ana&role=judge",
+    ]);
     expect([words(editor).includes("ana@x.test"), editor.includes('data-testid="official-marks-section"')]).toEqual([true, true]);
     m.canEdit = false;
     const viewer = await open();

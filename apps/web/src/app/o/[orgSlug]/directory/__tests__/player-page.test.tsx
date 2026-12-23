@@ -78,6 +78,7 @@ describe("Directory, a player's page", () => {
     const editor = await open(KEPT);
     expect(buttonsOf(editor)).toEqual(["Edit details", "Invite to claim…"]);
     expect(editor).toMatch(new RegExp(`<a [^>]*${review.replace("?", "\\?")}[^>]*>Merge with another player</a>`));
+    expect(await open(KEPT, { q: "aisha", page: "2" }), "with the list behind this page").toContain(`${review.slice(0, -1)}&amp;list_q=aisha&amp;page=2"`);
     expect(editor, "what the two consents do, now that the list has no switches").toContain("What makes a profile public");
     m.canEdit = false;
     const html = await open(KEPT);

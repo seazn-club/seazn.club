@@ -279,6 +279,7 @@ test("a player without a login is invited from their row, which then says so by 
   await expect(done, "the window stays for its answer to be read").toBeVisible();
   await done.click();
   await expect(dialog).toHaveCount(0);
+  await expect(row(page, nameAt(2)).getByRole("link", { name: nameAt(2), exact: true }), "the button is gone, so the keyboard is on the name").toBeFocused();
   await expect(state).toBeVisible();
   await expect(table(page).getByRole("button"), "everybody else on the page").toHaveCount(PER - 1);
 
