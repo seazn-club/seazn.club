@@ -392,15 +392,19 @@ for (const viewport of [PHONE_390, TABLET]) test(`badminton v3 device link at ${
     await partialBadge(page).click();
     await expect(detailDock(page), "the amendment must be open before we cancel it").toBeVisible({ timeout: 20_000 });
     await closeEntries(page);
+    // Still held: on a phone closing the list closed the question with it, and the button that asks it again is what is left.
+    const asking = isPhoneWidth(page) ? pad(page).locator('[data-role="phone-add-detail"]') : detailDock(page);
+    await expect(asking, "premise: there is something held to take back").toBeVisible();
     await takeBack(page).click();
-    await expect(detailDock(page), "the reopened question must close on take-back").not.toBeVisible({ timeout: 20_000 });
+    await expect(asking, "take-back closes the question").not.toBeVisible({ timeout: 20_000 });
 
     // ROUND 1 SHIPPED THE OPPOSITE OF THIS. The void was enqueued as a sibling
     // of the held replacement, so take-back dropped the replacement and left the
     // void to drain ALONE — the original struck through with nothing in its
     // place and the score a point down, the pad deleting the very event the
     // scorer opened the amend to repair. Settled for real: nothing may arrive.
-    await page.waitForTimeout(DOUBLE_SUBMIT_WINDOW_MS + 2_000);
+    // Read only once the hold has run out: a take-back that did nothing leaves the ledger as it was until then.
+    await page.waitForTimeout(DRAIN_MS);
     const all = await ledger(request, fx.fixtureId);
     expect(
       all.filter((e) => e.type === "core.void"),

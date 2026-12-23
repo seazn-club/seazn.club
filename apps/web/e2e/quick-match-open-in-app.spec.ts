@@ -19,6 +19,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expectNoHorizontalScroll, TAG, withDb } from "./helpers";
+import { phoneStart } from "./helpers/phone-pad";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 
 const ENABLED = process.env.NEXT_PUBLIC_OPEN_IN_APP === "1";
@@ -252,8 +253,8 @@ test.describe("Android phone, flag on", () => {
       expect(await linkOnScreen(page)).toBe(secret);
       await scoreButton(page).tap();
       await expect(page).toHaveURL(`${new URL(homeUrl).origin}/score/${secret}`, { timeout: STEP_MS });
-      // The real pad takes the link: a match nobody has started opens on its pre-match card.
-      await expect(page.getByTestId("score-start-match")).toBeVisible({ timeout: STEP_MS });
+      // The real pad takes the link: a match nobody has started opens on the phone pad's start screen.
+      await expect(phoneStart(page)).toBeVisible({ timeout: STEP_MS });
       // The detector's own proof: the pad's request does carry the link in its path, and the same search finds it.
       expect((await requestsCarrying(requests, secret)).length, "the search can see a carrier").toBeGreaterThan(0);
 
