@@ -26,10 +26,10 @@ const RECORD_DAYS = declared("CAPTURE_RECORD_RETENTION_DAYS");
 
 const text = renderToStaticMarkup(<PrivacyPage />).replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
 const from = text.indexOf("8. The Seazn Sports phone app");
-const section = text.slice(from, text.indexOf("9. Sub-processors"));
+const section = text.slice(from, text.indexOf("9. Public player profiles"));
 
 describe("privacy policy: the phone app (Google Play User Data policy)", () => {
-  it("has its own section, between YouTube and Sub-processors", () => {
+  it("has its own section, between YouTube and Public player profiles", () => {
     expect(from, "section 8 exists").toBeGreaterThan(text.indexOf("7. YouTube live streaming"));
     expect(section.length, "the section has a body").toBeGreaterThan(400);
   });

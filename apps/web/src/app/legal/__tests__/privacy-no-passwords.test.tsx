@@ -56,11 +56,11 @@ describe("legal pages — no mention of password sign-in", () => {
 
   it("the privacy policy says how people sign in instead, in the places the password lines were", () => {
     const text = textOf(renderToStaticMarkup(<PrivacyPage />));
-    // Security section: the replacement sentence sits in section 13 (11 until YouTube Connect T19 inserted section 7, 12 until the phone app's section 8) beside the TLS
+    // Security section: the replacement sentence sits in section 14 (11 until YouTube Connect T19 inserted section 7, 12 until the phone app's section 8, 13 until public player profiles' section 9) beside the TLS
     // line it used to follow.
-    const from = text.indexOf("13. Security");
-    expect(from, "section 13 exists").toBeGreaterThan(-1);
-    const security = text.slice(from, text.indexOf("14.", from));
+    const from = text.indexOf("14. Security");
+    expect(from, "section 14 exists").toBeGreaterThan(-1);
+    const security = text.slice(from, text.indexOf("15.", from));
     expect(security).toContain("Data is encrypted in transit (TLS) and at rest.");
     expect(security).toContain("Sign-in is by a single-use emailed link or by Google.");
     // Account data lists the email, name and avatar and nothing about credentials.
