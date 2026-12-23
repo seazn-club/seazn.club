@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Browser, type Locator, type Page } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, overflowingIn, seedRosteredFixture, setDivisionConfigSql, TAG } from "../helpers";
 import {
   answerBowler,
@@ -21,52 +21,37 @@ import {
   startWithToss,
   type KeyBox,
 } from "../helpers/phone-pad";
-import { DOUBLE_TAP_MS } from "../../src/components/v2/scorepad/v3/phone/tap-guard";
 import { POLL_MS } from "../../src/components/v2/scorepad/use-fixture-stream";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
-import { expectDisplayFace, expectPainted, projectTag, projectViewport } from "./_shared";
+import {
+  budget,
+  closeAfterTest,
+  closeOpened,
+  courtside,
+  expectKeysInReach,
+  expectNoScroll,
+  keysThatStay,
+  LANDS_MS,
+  ledger,
+  MEDIUM_SHORT,
+  PHONE,
+  post,
+  SHORT,
+  viewport,
+  type Entry,
+} from "./_phone-pad-kit";
+import { expectDisplayFace, expectPainted, projectTag } from "./_shared";
 
 // The phone layout of the scoring pad, proven with cricket in a real browser at every width this directory runs at
 // (docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md). On the courtside link, signed out, with touch: that is how a
 // scorer meets it. phone-pad-console.spec.ts has what only the organiser's fixture page does.
-// Cricket: the only sport with a phone board today.
-
-const viewport = () => projectViewport()!;
-const PHONE = () => viewport().width < 768;
-
-/** The shortest screen the pad takes the phone layout on is 440; this one is a small phone with the browser's bars shown. */
-const SHORT = { width: 320, height: 460 };
-/** The same for a phone of the size most people have. */
-const MEDIUM_SHORT = { width: 390, height: 664 };
+// phone-pad-badminton.spec.ts has the board of two halves.
 
 /** What the approved mockup draws and the sport's board does not name: a sheet, and an outline that is not an answer's. */
 const MOCKUP = { sheet: "#241650", outline: "#b7aede" };
 /** Its run figures, by the height of the screen. */
 const runFigure = (height: number) => (height >= 740 ? 50 : height > 540 ? 42 : 38);
-
-/** What one tap may cost: the pad's own pause after a sheet, the request, and the reads that follow it. Cricket sends a ball at once, so
- *  no hold is in it. A run's budget is counted from its taps, never a flat number beside them. */
-const TAP_MS = DOUBLE_TAP_MS + 2_700;
-const LANDS_MS = 20_000;
-const budget = (taps: number) => Math.max(90_000, 60_000 + taps * TAP_MS);
-
-interface Entry {
-  id: string;
-  type: string;
-  payload: Record<string, unknown>;
-}
-async function ledger(request: APIRequestContext, fixtureId: string): Promise<Entry[]> {
-  const read = await apiJson<Entry[]>(request, `/api/v1/fixtures/${fixtureId}/events?since_seq=0`);
-  expect(read.status, JSON.stringify(read.error)).toBe(200);
-  return read.data!;
-}
-
-async function post(request: APIRequestContext, fixtureId: string, type: string, payload: object): Promise<void> {
-  const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${fixtureId}/state`);
-  const sent = await apiJson(request, `/api/v1/fixtures/${fixtureId}/events`, "POST", { expected_seq: state.data!.last_seq, type, payload });
-  expect(sent.status, `${type}: ${JSON.stringify(sent.error)}`).toBeLessThan(300);
-}
 
 interface Match {
   fixtureId: string;
@@ -115,77 +100,9 @@ async function seedAnOver(request: APIRequestContext, label: string): Promise<{ 
   return { match, names };
 }
 
-/** Open the match's courtside link on a phone of its own: signed out, touch, and the size asked for. Closed by the test's end. */
-async function courtside(browser: Browser, request: APIRequestContext, fixtureId: string, size = viewport()): Promise<Page> {
-  const link = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${fixtureId}/device-links`, "POST", { label: "Court 1" });
-  expect(link.status, JSON.stringify(link.error)).toBeLessThan(300);
-  const phone = await browser.newContext({ viewport: size, hasTouch: true, isMobile: true, storageState: { cookies: [], origins: [] } });
-  opened.push(() => phone.close());
-  const page = await phone.newPage();
-  await page.goto(`/score/${link.data!.secret}`, { waitUntil: "load" });
-  return page;
-}
-const opened: (() => Promise<void>)[] = [];
-test.afterEach(async () => {
-  for (const close of opened.splice(0)) await close();
-});
-
 const board = (page: Page): Locator => phonePad(page).locator('[data-role="phone-board"]');
 
-/** The page is the pad and nothing else: it cannot be scrolled down or sideways. */
-async function expectNoScroll(page: Page, where: string): Promise<void> {
-  const at = await page.evaluate(() => ({
-    tall: document.documentElement.scrollHeight - window.innerHeight,
-    wide: document.documentElement.scrollWidth - window.innerWidth,
-    width: window.innerWidth,
-  }));
-  expect(at, where).toEqual({ tall: 0, wide: 0, width: page.viewportSize()!.width });
-}
-
-/** Every key is a finger wide and high, and a tap in its middle meets the key and not something over it. */
-async function expectKeysInReach(page: Page, where: string): Promise<number> {
-  await phoneGuardGone(page);
-  const keys = await phoneKeys(page)
-    .locator("[data-key]")
-    .evaluateAll((all) =>
-      all.map((key) => {
-        const { x, y, width, height } = key.getBoundingClientRect();
-        const met = document.elementFromPoint(x + width / 2, y + height / 2);
-        return { id: key.getAttribute("data-key"), small: width < 44 || height < 44, missed: met === null || !(met === key || key.contains(met)) };
-      }),
-    );
-  expect(keys.length, `${where}: there are keys`).toBeGreaterThan(0);
-  expect(keys.filter(({ small, missed }) => small || missed), where).toEqual([]);
-  return keys.length;
-}
-
-/** Remembers where the keys were first, and holds them to it at every later look. */
-function keysThatStay(page: Page) {
-  let first: KeyBox[] | null = null;
-  let looks = 0;
-  let comparisons = 0;
-  const moved: string[] = [];
-  return {
-    async look(when: string): Promise<void> {
-      const now = await keyBoxes(page);
-      looks++;
-      first ??= now;
-      expect(now.map(({ id }) => id), `${when}: the same keys in the same order`).toEqual(first.map(({ id }) => id));
-      for (const [index, box] of now.entries()) {
-        for (const side of ["x", "y", "width", "height"] as const) {
-          comparisons++;
-          const by = box[side] - first[index]![side];
-          if (Math.abs(by) > 0.5) moved.push(`${when}: ${box.id} ${side} by ${by.toFixed(1)}px`);
-        }
-      }
-    },
-    verdict(where: string): void {
-      console.log(`[phone-pad ${projectTag()} ${where}] ${looks} looks at the keys, ${comparisons} comparisons, ${moved.length} moved`);
-      expect(comparisons, "rig: something was compared").toBeGreaterThan(0);
-      expect(moved).toEqual([]);
-    },
-  };
-}
+test.afterEach(closeOpened);
 
 test.describe("on a phone", () => {
   test.beforeEach(() => {
@@ -946,7 +863,7 @@ test.describe("on a phone", () => {
     const path = await fixturePath(request, match.fixtureId);
     const { cookies, origins } = await page.context().storageState();
     const desk = await browser.newContext({ viewport: { width: 1280, height: 900 }, storageState: { cookies, origins } });
-    opened.push(() => desk.close());
+    closeAfterTest(() => desk.close());
     const wide = await desk.newPage();
 
     const texts = (rows: Locator) => rows.evaluateAll((all) => all.filter((el) => (el as HTMLElement).offsetHeight > 0).map((el) => (el.textContent ?? "").trim()));

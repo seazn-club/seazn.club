@@ -8,7 +8,7 @@ import { DOUBLE_TAP_MS } from "../../src/components/v2/scorepad/v3/phone/tap-gua
 // The organiser's fixture page on a phone (docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md, section 6): one button
 // opens the pad over the whole screen, the open pad is in the address, and a tap waiting on this phone survives closing the pad, a
 // reload and a lost network. From 768 up the page has no such button, so there is nothing here to test.
-// Cricket: the only sport with a phone board today.
+// Cricket: what is proven here belongs to the frame, which is the same for every sport with a phone board.
 
 const MD = 768;
 /** The longest a tap may take: a sport may hold one for `HOLD_MS`, and the rest is the request and the page's own reading. */
