@@ -3,7 +3,7 @@
 import type { Dict } from "@/lib/i18n-constants";
 import { lookup } from "@/lib/i18n-runtime";
 
-export type PilotSportKey = "badminton" | "cricket" | "football" | "icehockey" | "tennis" | "tabletennis" | "volleyball" | "onlinechess";
+export type PilotSportKey = "badminton" | "cricket" | "football" | "icehockey" | "tennis" | "tabletennis" | "volleyball" | "hockey" | "onlinechess";
 /** How the picture is framed: a phone screen, or a browser window. */
 export type PilotFrame = "phone" | "web";
 
@@ -89,6 +89,7 @@ const ICEHOCKEY_SCORING: PilotMedia = { kind: "clip", file: "icehockey-scoring",
 const TENNIS_SCORING: PilotMedia = { kind: "clip", file: "tennis-scoring", width: 720, height: 1438, frame: "phone" };
 const TABLETENNIS_SCORING: PilotMedia = { kind: "clip", file: "tabletennis-scoring", width: 720, height: 1438, frame: "phone" };
 const VOLLEYBALL_SCORING: PilotMedia = { kind: "clip", file: "volleyball-scoring", width: 720, height: 1438, frame: "phone" };
+const HOCKEY_SCORING: PilotMedia = { kind: "clip", file: "hockey-scoring", width: 720, height: 1438, frame: "phone" };
 
 // Online chess is played in a browser, so its hero is the game as a phone's browser shows it.
 const CHESS_GAME: PilotMedia = { kind: "clip", file: "the-game", width: 780, height: 1688, frame: "phone" };
@@ -173,6 +174,15 @@ export const PILOT_SPORTS: Record<PilotSportKey, PilotSport> = {
     live: true,
     hero: VOLLEYBALL_SCORING,
     clips: eventClips(VOLLEYBALL_SCORING),
+    faq: PILOT_FAQ,
+  },
+  // Field hockey: the product's sport is `hockey`, the page is named in full beside ice hockey's.
+  hockey: {
+    key: "hockey",
+    slug: "field-hockey",
+    live: true,
+    hero: HOCKEY_SCORING,
+    clips: eventClips(HOCKEY_SCORING),
     faq: PILOT_FAQ,
   },
   onlinechess: {

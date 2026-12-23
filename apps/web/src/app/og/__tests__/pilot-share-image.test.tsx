@@ -44,8 +44,8 @@ describe("/og/pilot/<lang>/<sport>/card.png", () => {
       }
     }
     expect(requested.filter((u) => !u.startsWith("data:"))).toEqual([]);
-    // Four languages, eight sports.
-    expect(checked).toBe(32);
+    // Four languages, nine sports.
+    expect(checked).toBe(36);
   });
 
   it("an unknown sport is a 404", async () => {
