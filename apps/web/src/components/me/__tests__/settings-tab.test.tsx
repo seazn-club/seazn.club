@@ -122,6 +122,47 @@ describe("SettingsTab: what is where", () => {
     expect(tile(header)).toBe("JA");
   });
 
+  describe("a choice whose answer never comes", () => {
+    /** The first record's name switch, and the changes sent. `holds` is what a read finds, null where it cannot be reached either. */
+    const lose = (holds: boolean | null) => {
+      const sent: unknown[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+        if (init.method === "PATCH") sent.push(JSON.parse(String(init.body)));
+        if (init.method === "PATCH" || holds === null) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ ok: true, data: [{ ...PERSON, consent: { public_name: holds } }] }));
+      }));
+      const card = renderIsland(ConsentCard, { persons });
+      const box = () => propsOf(card.tree().find((e) => propsOf(e).type === "checkbox")!);
+      const fails = () => vi.waitFor(() => expect(textOf(card.tree()[0])).toContain(en["me.share.error.failed"]));
+      return { sent, box, press: () => (box().onChange as () => void)(), fails, words: () => textOf(card.tree()[0]) };
+    };
+
+    it("goes back to the last one the server gave, however often it is pressed", async () => {
+      const { sent, box, press, fails } = lose(null);
+      press();
+      expect(box().checked, "drawn before the answer").toBe(true);
+      press(); // Not while the first is being saved.
+      await fails();
+      expect([box().checked, sent]).toEqual([false, [{ public_name: true }]]);
+      press();
+      expect(box().checked).toBe(true);
+      await fails();
+      expect([box().checked, sent.length]).toEqual([false, 2]);
+    });
+
+    it("is the stored one where that can be read: saved after all, or not", async () => {
+      const saved = lose(true);
+      saved.press();
+      await vi.waitFor(() => expect(saved.sent).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 20));
+      expect([saved.box().checked, saved.words().includes(en["me.share.error.failed"])]).toEqual([true, false]);
+      const not = lose(false);
+      not.press();
+      await not.fails();
+      expect(not.box().checked).toBe(false);
+    });
+  });
+
   it("a choice the server refuses goes back, and says why in the block it is about", async () => {
     answer(403, { ok: false, error: { message: "Not allowed", code: "X" } });
     const card = renderIsland(ConsentCard, { persons });

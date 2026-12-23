@@ -190,7 +190,8 @@ export function ConsentCard({
                   <p className="mt-1 text-xs text-slate-500">{msg("me.consent.locked")}</p>
                 )}
                 {[errors[p.id], consents.errors[p.id]].map(
-                  (error, i) => error && <p key={i} className="mt-1 text-xs text-red-600">{error}</p>,
+                  // "" is a change with no answer, so with no words of the server's.
+                  (error, i) => typeof error === "string" && <p key={i} className="mt-1 text-xs text-red-600">{error || msg("me.share.error.failed")}</p>,
                 )}
               </div>
             ))}

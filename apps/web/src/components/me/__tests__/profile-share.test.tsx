@@ -1,7 +1,7 @@
 // The share panel on /me (spec 2026-12-22 player home, Part 2 and what follows it): one panel, opened from the header and from the
 // Settings tab. What the server decides is usecases/__tests__/player-profile.test.ts's; this is what the player is shown and sends.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactElement, ReactNode } from "react";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import en from "@/dictionaries/en/ui.json";
 import es from "@/dictionaries/es/ui.json";
@@ -20,9 +20,12 @@ import { ConsentsContext, type Consents } from "../consents";
 import { ProfileSharePanel, type ProfileSharePanelProps } from "../profile-share-panel";
 import { ProfileShareProvider, ProfileShareRow, ShareProfileButton } from "../profile-share";
 
+type Profile = ProfileSharePanelProps["profile"];
+
 const DICTS = { en, es, fr, nl } as unknown as Record<Locale, Dict>;
-const NEVER_ON = { blocked: null, needs_dob: false, on: false, slug: null, name: null, suggested_name: "Ada Player" } as const;
-const ON = { blocked: null, needs_dob: false, on: true, slug: "ada-player", name: "Ada Player", suggested_name: null } as const;
+const NEVER_ON: Profile = { blocked: null, needs_dob: false, on: false, switched_on: false, slug: null, name: null, suggested_name: "Ada Player" };
+const ON: Profile = { blocked: null, needs_dob: false, on: true, switched_on: true, slug: "ada-player", name: "Ada Player", suggested_name: null };
+const OFF: Profile = { ...ON, on: false, switched_on: false };
 
 type Person = Parameters<typeof ProfileShareProvider>[0]["persons"][number];
 const person = (over: Partial<Person> & { id: string }): Person => ({
@@ -32,52 +35,152 @@ const person = (over: Partial<Person> & { id: string }): Person => ({
 
 interface Sent { url: string; method: string; body: unknown }
 let sent: Sent[] = [];
-/** Each request in turn gets the next answer; the last one stays. */
-function answer(...answers: { status?: number; data?: unknown; code?: string; message?: string }[]) {
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-    sent.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) : undefined });
-    const a = answers.length > 1 ? answers.shift()! : answers[0]!;
-    const ok = (a.status ?? 200) < 400;
-    return new Response(JSON.stringify(ok ? { ok, data: a.data } : { ok, error: { code: a.code, message: a.message ?? "server words" } }), { status: a.status ?? 200 });
-  }));
+/** What the server holds, for whoever asks; null while it cannot be reached. */
+let stored: { profile: Profile; persons: readonly Person[] } | null;
+let asked = 0;
+/** What a read waits for. */
+let held: Promise<unknown> = Promise.resolve();
+interface Answer {
+  status?: number; data?: unknown; code?: string; message?: string;
+  /** The connection drops before it, or halfway. */
+  lost?: true; cut?: true;
 }
+/** Each change in turn gets the next answer; the last one stays. */
+let answers: [Answer, ...Answer[]];
+const answer = (...given: [Answer, ...Answer[]]) => {
+  answers = given;
+};
+async function server(url: string, init: RequestInit): Promise<Response> {
+  active(); // What the wait for an answer does to focus.
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  if (init.method === undefined) {
+    asked++;
+    const now = stored;
+    await held;
+    if (now === null) throw new TypeError("Failed to fetch");
+    return reply({ ok: true, data: url.endsWith("/persons") ? now.persons : now.profile });
+  }
+  sent.push({ url, method: init.method, body: init.body ? JSON.parse(String(init.body)) : undefined });
+  const a = answers.length > 1 ? answers.shift()! : answers[0];
+  if (a.lost) throw new TypeError("Failed to fetch");
+  if (a.cut) return new Response('{"ok":true,"data":{"blo', { status: 200 });
+  const status = a.status ?? 200;
+  return reply(status < 400 ? { ok: true, data: a.data } : { ok: false, error: { code: a.code, message: a.message ?? "server words" } }, status);
+}
+
+/** As much of a page as the panel asks for: which part has focus, and the events of coming back to it. */
+const BODY = {};
+let focusAt: string | null = null;
+let inPage: () => ReactElement[] = () => [];
+let heard: (() => void)[] = [];
+/** A part's id, or its test id where it needs none. */
+const partOf = (el: ReactElement) => (propsOf(el).id ?? propsOf(el)["data-testid"]) as string | undefined;
+/** Whether focus can be there: a browser takes it off what is gone, and off a disabled button. */
+const canHold = (part: string) => inPage().some((el) => typeof el.type === "string" && partOf(el) === part && propsOf(el).disabled !== true);
+const active = () => {
+  if (focusAt !== null && !canHold(focusAt)) focusAt = null;
+  return focusAt === null ? BODY : { id: focusAt };
+};
+const part = (id: string) => ({ id, focus: () => { focusAt = id; } });
 
 /** The dialog's body and its footer, and the switches in them drawn out. */
 const whole = (node: ReactNode): ReactElement[] =>
   walk(node).flatMap((el) => [
     el,
     ...walk((propsOf(el).footer as ReactNode) ?? null),
-    ...(el.type === slimSwitch ? walk(slimSwitch(propsOf(el) as unknown as SlimSwitchProps)) : []),
+    // By name: a test that loads the page afresh has a switch of its own.
+    ...((el.type as { name?: string }).name === slimSwitch.name ? walk(slimSwitch(propsOf(el) as unknown as SlimSwitchProps)) : []),
   ]);
 
-function mountPanel(over: Partial<ProfileSharePanelProps> = {}, options: { clientMount?: boolean } = {}) {
-  const onLocked = vi.fn();
-  const consents: Consents = { of: (p) => p.consent, errors: {}, set: vi.fn() };
-  let props: ProfileSharePanelProps = {
-    profile: NEVER_ON, persons: [person({ id: "p1" })], consents, readOnly: false, onClose: () => undefined, onLocked,
-    onProfile: (profile) => { props = { ...props, profile }; panel.rerender(props); },
-    ...over,
-  };
-  const panel = renderIsland(ProfileSharePanel, props, whole, options);
-  const find = (testId: string) => panel.tree().find((e) => propsOf(e)["data-testid"] === testId);
+/** What a player does in the panel, and what it then says. */
+function drive(tree: () => ReactElement[]) {
+  const find = (testId: string) => tree().find((e) => propsOf(e)["data-testid"] === testId);
   const get = (testId: string) => {
     const el = find(testId);
-    if (!el) throw new Error(`no ${testId} in the panel: ${panel.tree().map((e) => propsOf(e)["data-testid"]).filter(Boolean).join(", ")}`);
+    if (!el) throw new Error(`no ${testId} in the panel: ${tree().map((e) => propsOf(e)["data-testid"]).filter(Boolean).join(", ")}`);
     return el;
   };
   return {
-    find, get, onLocked, consents,
-    words: () => [textOf(panel.tree()[0]), ...panel.tree().slice(0, 1).map((e) => textOf(propsOf(e).footer as ReactNode))].join(" ").replace(/\s+/g, " "),
+    find, get,
+    words: () => tree().slice(0, 1).flatMap((e) => [textOf(e), textOf(propsOf(e).footer as ReactNode)]).join(" ").replace(/\s+/g, " "),
     type: (testId: string, value: string) => (propsOf(get(testId)).onChange as (e: unknown) => void)({ target: { value } }),
-    press: (testId: string) => (propsOf(get(testId)).onClick as () => void)(),
+    press: (testId: string) => {
+      focusAt = partOf(get(testId))!;
+      (propsOf(get(testId)).onClick as () => void)();
+    },
     /** Enter in a field, or the button that belongs to the form. */
     submit: () => (propsOf(get("me-share-form")).onSubmit as (e: unknown) => void)({ preventDefault: () => undefined }),
     settled: () => vi.waitFor(() => expect(propsOf(get("me-share-form"))["aria-busy"]).toBe(false)),
   };
 }
 
+/** The panel alone, on what it is given. */
+function mountPanel(over: Partial<ProfileSharePanelProps> = {}, options: { clientMount?: boolean } = {}) {
+  const onLocked = vi.fn();
+  const consents: Consents = { of: (p) => p.consent, errors: {}, set: vi.fn(), read: async () => null };
+  const give = (more: Partial<ProfileSharePanelProps>) => {
+    props = { ...props, ...more };
+    panel.rerender(props);
+  };
+  let props: ProfileSharePanelProps = {
+    profile: NEVER_ON, standing: "known", persons: [person({ id: "p1" })], consents, readOnly: false, onClose: () => undefined, onLocked,
+    onProfile: (profile) => give({ profile, standing: "known" }),
+    onRead: async () => {
+      give({ standing: "checking" });
+      const now = stored?.profile ?? null;
+      await Promise.resolve();
+      give(now === null ? { standing: "unknown" } : { profile: now, standing: "known" });
+      return now;
+    },
+    ...over,
+  };
+  inPage = () => [];
+  const panel = renderIsland(ProfileSharePanel, props, whole, options);
+  inPage = panel.tree;
+  return { ...drive(panel.tree), onLocked, consents };
+}
+
+/** /me with its tabs left out: what holds the link's state, the Settings section, and the panel once it is open. */
+function mountPage(loaded: Profile, from = { ProfileShareProvider, ProfileShareRow }) {
+  const persons = [person({ id: "p1" })];
+  const sentWith = (profile: Profile) => ({ profile, persons, readOnly: false, children: null });
+  const page = renderIsland(from.ProfileShareProvider, sentWith(loaded));
+  const holder = () => page.tree().find((e) => (propsOf(e).value as { open?: unknown } | undefined)?.open)!;
+  const given = () => page.tree().find((e) => (e.type as { name?: string }).name === "ProfileSharePanel");
+  let panel: ReturnType<typeof renderIsland<ProfileSharePanelProps>> | null = null;
+  const tree = () => {
+    const el = given();
+    if (!el) return [];
+    const props = propsOf(el) as unknown as ProfileSharePanelProps;
+    if (panel === null) panel = renderIsland(el.type as typeof ProfileSharePanel, props, whole);
+    else panel.rerender(props);
+    return panel.tree();
+  };
+  return {
+    ...drive(tree),
+    open: (button = part("opener")) => (propsOf(holder()).value as { open: (e: unknown) => void }).open({ currentTarget: button }),
+    close: () => (propsOf(given()!).onClose as () => void)(),
+    /** The page is read again, and brings this. */
+    refreshed: (profile: Profile) => page.rerender(sentWith(profile)),
+    /** What the Settings section says. */
+    section: () =>
+      renderToStaticMarkup(<DictProvider dict={DICTS.en} locale="en">{cloneElement(holder(), {}, <from.ProfileShareRow />)}</DictProvider>),
+  };
+}
+
 beforeEach(() => {
-  sent = [];
+  [sent, asked, held, stored, focusAt, heard] = [[], 0, Promise.resolve(), { profile: NEVER_ON, persons: [] }, null, []];
+  answer({ status: 500, code: "INTERNAL" });
+  inPage = () => [];
+  vi.stubGlobal("fetch", vi.fn(server));
+  const hears = { addEventListener: (_: string, back: () => void) => void heard.push(back), removeEventListener: () => undefined };
+  vi.stubGlobal("window", { ...hears, location: { origin: "https://site.test" } });
+  vi.stubGlobal("document", {
+    ...hears, body: BODY, visibilityState: "visible",
+    get activeElement() { return active(); },
+    getElementById: (id: string) => (canHold(id) ? part(id) : null),
+    querySelector: (what: string) => (what === 'main a[aria-current="page"]' ? part("open tab") : null),
+  });
   refresh.mockClear();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -107,10 +210,16 @@ describe("who can share a profile", () => {
   });
 
   it("under 16: no way in, and the settings say who decides", () => {
-    const { header, row } = parts(render({ ...ON, on: false, blocked: "under_16" }));
+    const { header, row } = parts(render({ ...OFF, blocked: "under_16" }));
     expect(header).toBe(false);
     expect(row).toContain(en["me.share.locked"]);
     expect(row).not.toContain("<button");
+  });
+
+  it("under 16 with a link that was on: the settings say it can open again, and let them turn it off", () => {
+    const { header, row } = parts(render({ ...ON, on: false, blocked: "under_16" }));
+    expect(header).toBe(false);
+    for (const says of ["me.share.locked", "me.share.closed", "me.share.button"] as const) expect(row).toContain(en[says]);
   });
 
   it("no player record: nothing at all", () => {
@@ -118,18 +227,141 @@ describe("who can share a profile", () => {
   });
 });
 
-it("the header and the settings open the one panel, which closes", () => {
-  const island = renderIsland(ProfileShareProvider, { profile: NEVER_ON, persons: [person({ id: "p1" })], readOnly: false, children: null });
-  const open = () => island.tree().map((e) => propsOf(e).value as { open?: (e: unknown) => void } | undefined).find((v) => v?.open)!.open!;
-  const panel = () => island.tree().find((e) => e.type === ProfileSharePanel);
-  expect(panel()).toBeUndefined();
-  const button = { focus: vi.fn() };
-  open()({ currentTarget: button });
-  expect(panel()).toBeDefined();
-  // Safari does not focus a pressed button, and the dialog hands focus back to what had it.
-  expect(button.focus).toHaveBeenCalled();
-  (propsOf(panel()!).onClose as () => void)();
-  expect(panel()).toBeUndefined();
+describe("the one panel the header and the settings open", () => {
+  beforeEach(() => {
+    inPage = () => [<button key="opener" id="opener" />];
+  });
+
+  it("opens, with focus on what opened it for the dialog to hand back, and closes", () => {
+    const page = mountPage(NEVER_ON);
+    expect(page.words()).toBe("");
+    page.open();
+    // Safari does not focus a pressed button, and the dialog hands focus back to what had it.
+    expect(focusAt).toBe("opener");
+    expect(page.words()).toContain(en["me.share.link"]);
+    page.close();
+    expect(page.words()).toBe("");
+  });
+
+  it("closed after the button that opened it is gone, leaves focus on the open tab", () => {
+    const page = mountPage(NEVER_ON);
+    page.open();
+    page.close();
+    expect(focusAt, "still there: the dialog's to hand back").toBe("opener");
+    page.open();
+    inPage = () => [];
+    page.close();
+    expect(focusAt).toBe("open tab");
+  });
+});
+
+/** What is stored may not be what the page was sent with. */
+describe("the link's state is the stored one", () => {
+  const comeBack = () => heard.forEach((back) => back());
+  const EITHER = [en["me.share.on"], en["me.share.off"]];
+  const saysNeither = (words: string) => EITHER.every((says) => !words.includes(says));
+
+  it("opened in a tab older than the link: it says it is checking, does nothing meanwhile, then is right", async () => {
+    vi.resetModules();
+    const page = mountPage(NEVER_ON, await import("../profile-share"));
+    expect([page.section().includes(en["me.share.off"]), asked], "the first /me of a visit is as it came").toEqual([true, 0]);
+
+    stored = { profile: { ...ON, name: "Ada C." }, persons: [person({ id: "p1", consent: { public_name: false } })] };
+    page.open();
+    expect(page.words()).toContain(en["me.share.checking"]);
+    expect(saysNeither(page.words()) && saysNeither(page.section())).toBe(true);
+    expect([page.find("me-share-switch"), page.find("me-share-club-org-a")]).toEqual([undefined, undefined]);
+    expect(propsOf(page.get("me-share-turn-on"))["aria-disabled"]).toBe(true);
+    page.submit();
+
+    await vi.waitFor(() => expect(page.words()).toContain(en["me.share.on"]));
+    expect(page.section()).toContain(en["me.share.on"]);
+    expect(propsOf(page.get("me-share-switch"))["aria-checked"]).toBe(true);
+    expect(propsOf(page.get("me-share-name")).value).toBe("Ada C.");
+    expect(propsOf(page.get("me-share-club-org-a"))["aria-checked"]).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it("back on /me, drawn again from what it was first sent with: the same, before anything is opened", async () => {
+    mountPage(NEVER_ON);
+    for (const [now, says] of [[ON, "me.share.on"], [OFF, "me.share.off"]] as const) {
+      stored = { profile: now, persons: [] };
+      const again = mountPage(now.on ? NEVER_ON : ON);
+      expect(again.section()).toContain(en["me.share.checking"]);
+      expect(saysNeither(again.section())).toBe(true);
+      await vi.waitFor(() => expect(again.section()).toContain(en[says]));
+    }
+  });
+
+  it("back in the tab: read again, a hidden tab not", async () => {
+    const page = mountPage(NEVER_ON);
+    await vi.waitFor(() => expect(page.section()).toContain(en["me.share.off"]));
+    stored = { profile: ON, persons: [] };
+    const before = asked;
+    vi.stubGlobal("document", { ...document, visibilityState: "hidden" });
+    comeBack();
+    expect(asked).toBe(before);
+    vi.stubGlobal("document", { ...document, visibilityState: "visible" });
+    comeBack();
+    await vi.waitFor(() => expect(page.section()).toContain(en["me.share.on"]));
+  });
+
+  it("the page itself read again: the link with it", async () => {
+    const page = mountPage(NEVER_ON);
+    await vi.waitFor(() => expect(page.section()).toContain(en["me.share.off"]));
+    stored = { profile: ON, persons: [] };
+    page.refreshed({ ...NEVER_ON });
+    expect(page.section()).toContain(en["me.share.checking"]);
+    await vi.waitFor(() => expect(page.section()).toContain(en["me.share.on"]));
+  });
+
+  it("out of reach: it says it could not check, and tries again when asked", async () => {
+    const page = mountPage(ON);
+    stored = null;
+    page.open();
+    await vi.waitFor(() => expect(page.words()).toContain(en["me.share.unknown"]));
+    expect(saysNeither(page.words()) && saysNeither(page.section())).toBe(true);
+    expect(page.find("me-share-switch")).toBeUndefined();
+    stored = { profile: OFF, persons: [] };
+    page.press("me-share-retry");
+    await vi.waitFor(() => expect(page.words()).toContain(en["me.share.off"]));
+    expect(page.find("me-share-retry")).toBeUndefined();
+  });
+
+  it("a read that a change overtook is not taken for the newer of the two", async () => {
+    const page = mountPage(NEVER_ON);
+    page.open();
+    await vi.waitFor(() => expect(page.words()).toContain(en["me.share.off"]));
+    answer({ data: ON });
+    let arrive: (_: unknown) => void = () => undefined;
+    held = new Promise((r) => (arrive = r));
+    page.submit(); // On its way when the player looks away and back, which reads what was stored before it.
+    comeBack();
+    await vi.waitFor(() => expect(page.words()).toContain(en["me.share.on"]));
+    arrive(null);
+    await new Promise((r) => setTimeout(r));
+    expect(page.words()).toContain(en["me.share.on"]);
+  });
+
+  it("nor for the newer of two club switches", async () => {
+    const [hidden, shown] = [person({ id: "p1", consent: { public_name: false } }), person({ id: "p1" })];
+    stored = { profile: ON, persons: [hidden] };
+    const page = mountPage(ON);
+    page.open();
+    const club = () => propsOf(page.get("me-share-club-org-a"))["aria-checked"];
+    await vi.waitFor(() => expect(club()).toBe(false));
+    answer({ data: shown });
+    let arrive: (_: unknown) => void = () => undefined;
+    held = new Promise((r) => (arrive = r));
+    page.press("me-share-club-org-a");
+    comeBack();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await new Promise((r) => setTimeout(r)); // The save is answered; the read, sent before it was, is not yet.
+    stored = { profile: ON, persons: [shown] };
+    arrive(null);
+    await vi.waitFor(() => expect(page.find("me-share-club-org-a")).toBeDefined());
+    expect(club()).toBe(true);
+  });
 });
 
 describe("turning the link on", () => {
@@ -144,7 +376,7 @@ describe("turning the link on", () => {
     answer({ data: { ...ON, slug: "ada-lovelace-7kfm", name: "Ada Lovelace" } });
     panel.submit();
     await panel.settled();
-    expect(sent).toEqual([{ url: "/api/v1/me/player-profile", method: "PUT", body: { name: "Ada Lovelace" } }]);
+    expect(sent).toEqual([{ url: "/api/v1/me/player-profile", method: "PUT", body: { name: "Ada Lovelace", replaces: null } }]);
     expect(panel.words()).toContain(en["me.share.on"]);
     expect(String(propsOf(panel.get("me-share-address")).value)).toMatch(/\/p\/ada-lovelace-7kfm$/);
     expect(propsOf(panel.get("me-share-preview"))).toMatchObject({ href: "/p/ada-lovelace-7kfm", target: "_blank" });
@@ -162,10 +394,24 @@ describe("turning the link on", () => {
   });
 
   it("the address it had is the one it gets again, whatever the name is now", () => {
-    const panel = mountPanel({ profile: { ...ON, on: false } });
+    const panel = mountPanel({ profile: OFF });
     panel.type("me-share-name", "Somebody Else");
     expect(panel.words()).toContain("/p/ada-player");
     expect(panel.words()).not.toContain("somebody-else");
+  });
+
+  it("says which name it goes in place of, and when another was chosen since, keeps that one and says so", async () => {
+    answer({ data: ON }, { data: { ...ON, name: "Ada C." } });
+    const [same, older] = [mountPanel({ profile: { ...OFF, name: "Ada P." } }), mountPanel({ profile: { ...OFF, name: "Ada P." } })];
+    for (const panel of [same, older]) {
+      panel.type("me-share-name", "Ada Player");
+      panel.submit();
+      await vi.waitFor(() => expect(panel.words()).toContain(en["me.share.on"]));
+    }
+    expect(sent.map((s) => s.body)).toEqual([{ name: "Ada Player", replaces: "Ada P." }, { name: "Ada Player", replaces: "Ada P." }]);
+    expect([same, older].map((panel) => [propsOf(panel.get("me-share-name")).value, panel.words().includes(en["me.share.name.kept"])])).toEqual([
+      ["Ada Player", false], ["Ada C.", true],
+    ]);
   });
 
   it("the switch does what the button does, once however often it is pressed", async () => {
@@ -199,7 +445,7 @@ describe("turning the link on", () => {
 });
 
 describe("the date of birth", () => {
-  const NEEDED = { ...NEVER_ON, needs_dob: true } as const;
+  const NEEDED: Profile = { ...NEVER_ON, needs_dob: true };
   /** A birthday `years` ago to the day, so the age is the same whenever this runs. */
   const born = (years: number) => {
     const d = new Date();
@@ -220,7 +466,7 @@ describe("the date of birth", () => {
     panel.type("me-share-dob", born(16));
     panel.submit();
     await panel.settled();
-    expect(sent.map((s) => s.body)).toEqual([{ name: "Ada Player", dob: born(16) }]);
+    expect(sent.map((s) => s.body)).toEqual([{ name: "Ada Player", replaces: null, dob: born(16) }]);
     expect(panel.find("me-share-dob")).toBeUndefined();
   });
 
@@ -249,7 +495,7 @@ describe("the date of birth", () => {
     panel.type("me-share-dob", born(30));
     panel.submit();
     await panel.settled();
-    expect(sent.map((s) => s.body)).toEqual([{ name: "Ada Player", dob: born(30) }]);
+    expect(sent.map((s) => s.body)).toEqual([{ name: "Ada Player", replaces: null, dob: born(30) }]);
   });
 
   it("confirmed under 16: the date is sent, the panel says who decides now, and the page behind it is read again", async () => {
@@ -259,7 +505,7 @@ describe("the date of birth", () => {
     panel.submit();
     panel.press("me-share-dob-save");
     await vi.waitFor(() => expect(panel.words()).toContain(en["me.share.locked"]));
-    expect(sent.map((s) => s.body)).toEqual([{ name: "Ada Player", dob: born(15) }]);
+    expect(sent.map((s) => s.body)).toEqual([{ name: "Ada Player", replaces: null, dob: born(15) }]);
     expect(panel.onLocked).toHaveBeenCalledTimes(1);
     for (const gone of ["me-share-form", "me-share-turn-on", "me-share-switch", "me-share-dob-save"]) expect(panel.find(gone), gone).toBeUndefined();
   });
@@ -299,7 +545,7 @@ describe("with the link on", () => {
   });
 
   it("the switch turns it off", async () => {
-    answer({ data: { ...ON, on: false } });
+    answer({ data: OFF });
     const panel = mountPanel({ profile: ON });
     panel.press("me-share-switch");
     await panel.settled();
@@ -309,7 +555,6 @@ describe("with the link on", () => {
   });
 
   it("copies the link, and says when the browser would not", async () => {
-    vi.stubGlobal("window", { location: { origin: "https://site.test" } });
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const panel = mountPanel({ profile: ON }, { clientMount: true });
@@ -320,6 +565,87 @@ describe("with the link on", () => {
     vi.stubGlobal("navigator", {});
     panel.press("me-share-copy");
     await vi.waitFor(() => expect(panel.words()).toContain(en["me.share.copyFailed"]));
+  });
+});
+
+describe("closed because of a date of birth a club gave", () => {
+  it.each([
+    ["one that cannot be right", { ...ON, on: false, needs_dob: true }, { ...OFF, needs_dob: true }],
+    ["one under 16", { ...ON, on: false, blocked: "under_16" }, { ...OFF, blocked: "under_16" }],
+  ] satisfies [string, Profile, Profile][])("%s: it says it can open again, and the switch still turns it off", async (_, closed, after) => {
+    answer({ data: after });
+    const panel = mountPanel({ profile: closed });
+    expect(panel.words()).toContain(en["me.share.closed"]);
+    expect(propsOf(panel.get("me-share-switch"))["aria-checked"]).toBe(true);
+    panel.press("me-share-switch");
+    await vi.waitFor(() => expect(panel.words()).not.toContain(en["me.share.closed"]));
+    expect(sent.map((s) => s.method)).toEqual(["DELETE"]);
+    // Under 16 there is nothing left to press.
+    expect(panel.find("me-share-switch") !== undefined).toBe(after.blocked === null);
+  });
+});
+
+describe("a change whose answer does not come back whole", () => {
+  const RENAMED: Profile = { ...ON, name: "Ada Lovelace" };
+  const CHANGES = {
+    "turning it on": { from: NEVER_ON, to: ON, does: (panel: ReturnType<typeof mountPanel>) => panel.submit(), says: en["me.share.on"] },
+    "turning it off": { from: ON, to: OFF, does: (panel: ReturnType<typeof mountPanel>) => panel.press("me-share-switch"), says: en["me.share.off"] },
+    "a new name": {
+      from: ON, to: RENAMED, says: en["me.share.name.saved"],
+      does: (panel: ReturnType<typeof mountPanel>) => {
+        panel.type("me-share-name", "Ada Lovelace");
+        panel.submit();
+      },
+    },
+  };
+  it.each(Object.entries(CHANGES))("%s: what is stored says whether it was saved", async (_, { from, to, does, says }) => {
+    for (const broken of [{ lost: true }, { cut: true }, { status: 500, code: "INTERNAL" }] satisfies Answer[]) {
+      answer(broken);
+      stored = { profile: to, persons: [] };
+      const saved = mountPanel({ profile: from });
+      does(saved);
+      await vi.waitFor(() => expect(saved.words(), JSON.stringify(broken)).toContain(says));
+      expect(saved.words()).not.toContain(en["me.share.error.failed"]);
+
+      stored = { profile: from, persons: [] };
+      const not = mountPanel({ profile: from });
+      does(not);
+      await vi.waitFor(() => expect(not.words(), JSON.stringify(broken)).toContain(en["me.share.error.failed"]));
+      expect(not.words()).not.toContain(says);
+
+      stored = null;
+      const nobodyKnows = mountPanel({ profile: from });
+      does(nobodyKnows);
+      await vi.waitFor(() => expect(nobodyKnows.words(), JSON.stringify(broken)).toContain(en["me.share.unknown"]));
+      expect(nobodyKnows.words()).not.toContain(en["me.share.error.failed"]);
+    }
+  });
+});
+
+describe("the keyboard stays in the dialog", () => {
+  const NEEDED: Profile = { ...NEVER_ON, needs_dob: true };
+  type Panel = ReturnType<typeof mountPanel>;
+  const FAILS: Answer = { status: 500, code: "INTERNAL" };
+  it.each<[string, Profile, Answer, (panel: Panel) => void, (id: string) => boolean]>([
+    ["turning the link off", ON, { data: OFF }, (p) => p.press("me-share-switch"), (id) => id.endsWith("-switch")],
+    ["turning it off fails", ON, FAILS, (p) => p.press("me-share-switch"), (id) => id.endsWith("-switch")],
+    ["turning it on", NEVER_ON, { data: ON }, (p) => p.submit(), (id) => id.endsWith("-copy")],
+    ["turning it on fails", NEVER_ON, FAILS, (p) => p.submit(), (id) => id === "me-share-turn-on"],
+    ["a date is refused after the question", NEEDED, { status: 422, code: "PROFILE_DOB_AT_CLUB" }, (p) => {
+      p.type("me-share-dob", `${new Date().getUTCFullYear() - 12}-01-01`);
+      p.submit();
+      p.press("me-share-dob-save");
+    }, (id) => id.endsWith("-dob")],
+  ])("%s", async (_, profile, given, does, stays) => {
+    answer(given);
+    stored = { profile, persons: [] };
+    const panel = mountPanel({ profile });
+    focusAt = "me-share-turn-on";
+    does(panel);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await panel.settled();
+    await vi.waitFor(() => expect(active()).not.toBe(BODY));
+    expect(stays((active() as { id: string }).id), JSON.stringify(active())).toBe(true);
   });
 });
 
@@ -357,14 +683,14 @@ describe("the clubs", () => {
   });
 
   it("says under the club when its switch would not save", () => {
-    const consents: Consents = { of: (p) => p.consent, errors: { p3: "server words" }, set: vi.fn() };
+    const consents: Consents = { of: (p) => p.consent, errors: { p3: "" }, set: vi.fn(), read: async () => null };
     const panel = mountPanel({ persons, consents });
     expect(panel.words()).toMatch(new RegExp(`Hillside.*${en["me.share.error.failed"]}`));
     expect(panel.words()).not.toMatch(new RegExp(`Riverside.*${en["me.share.error.failed"]}.*Hillside`));
   });
 
   it("is the same switch as the one in the settings: changed in one, it is changed in the other", async () => {
-    answer({ data: {} });
+    answer({ data: { ...persons[0], consent: { public_name: true } } });
     const provider = renderIsland(ProfileShareProvider, { profile: ON, persons, readOnly: false, children: null });
     const consents = () => propsOf(provider.tree().find((e) => e.type === ConsentsContext || (e.type as { _context?: unknown })._context === ConsentsContext)!).value as Consents;
     const ticks = () =>
@@ -380,7 +706,7 @@ describe("the clubs", () => {
 it("a staff view: everything to read, nothing to change", () => {
   answer({ data: ON });
   let locked = 0;
-  for (const profile of [ON, NEVER_ON, { ...NEVER_ON, needs_dob: true } as const]) {
+  for (const profile of [ON, NEVER_ON, { ...NEVER_ON, needs_dob: true }]) {
     const panel = mountPanel({ profile, readOnly: true });
     expect(panel.words()).toContain(en["me.share.staff"]);
     for (const id of ["me-share-switch", "me-share-name", "me-share-dob", "me-share-turn-on", "me-share-club-org-a"]) {
@@ -401,11 +727,11 @@ it("a staff view: everything to read, nothing to change", () => {
 it("reads whole in each language, off and on", () => {
   let read = 0;
   for (const locale of ["en", "es", "fr", "nl"] as const) {
-    for (const profile of [{ ...NEVER_ON, needs_dob: true } as const, ON]) {
+    for (const [profile, standing] of [[{ ...NEVER_ON, needs_dob: true }, "known"], [ON, "known"], [ON, "checking"]] as const) {
       const html = renderToStaticMarkup(
         <DictProvider dict={DICTS[locale]} locale={locale}>
-          <ProfileSharePanel profile={profile} persons={[person({ id: "p1", consent: {} })]} consents={{ of: (p) => p.consent, errors: {}, set: () => undefined }}
-            readOnly={false} onProfile={() => undefined} onLocked={() => undefined} onClose={() => undefined} />
+          <ProfileSharePanel profile={profile} standing={standing} persons={[person({ id: "p1", consent: {} })]} consents={{ of: (p) => p.consent, errors: {}, set: () => undefined, read: async () => null }}
+            readOnly={false} onProfile={() => undefined} onRead={async () => null} onLocked={() => undefined} onClose={() => undefined} />
         </DictProvider>,
       );
       expect(html.replaceAll("&#x27;", "'"), locale).toContain(DICTS[locale]["me.share.clubs.nowhere"] as string);
@@ -414,5 +740,5 @@ it("reads whole in each language, off and on", () => {
       read++;
     }
   }
-  expect(read).toBe(8);
+  expect(read).toBe(12);
 });
