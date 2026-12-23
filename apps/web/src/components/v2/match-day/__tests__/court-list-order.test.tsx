@@ -7,7 +7,8 @@
 //  - a court that is free with an EMPTY queue folds into one row, "N more courts free (Courts 5–10)", which expands in place;
 //  - if EVERY court is free and empty the list is shown whole (nothing to rank them against).
 // Two decisions the brief left open, pinned here so they are decisions and not accidents: another competition's court is not free,
-// so it is never folded into "free" (it sits between "up next" and "free"); and a fold hides at least two courts.
+// so it is never folded into "free" (it sits after "free", before "closed": P2 #184, a court that cannot be used from here never
+// leads the list); and a fold hides at least two courts.
 //
 // Anti-vacuity: every sweep reports what it checked, and zero checked fails.
 import { describe, expect, it } from "vitest";
@@ -131,8 +132,8 @@ describe("courtGroup — every state, with and without a queue", () => {
     expect(new Set(table.map(([o]) => o.state))).toEqual(new Set(["playing", "called", "free", "in_use_elsewhere"]));
   });
 
-  it("the group list is the brief's order, with the not-free group between up next and free and the closed group last (m2)", () => {
-    expect([...COURT_GROUPS]).toEqual(["playing", "called", "up_next", "elsewhere", "free", "closed"]);
+  it("the group list is the brief's order, with another competition's courts after every free one (#184) and the closed group last (m2)", () => {
+    expect([...COURT_GROUPS]).toEqual(["playing", "called", "up_next", "free", "elsewhere", "closed"]);
   });
 });
 
@@ -144,7 +145,7 @@ describe("orderCourts", () => {
 
   it("m2: a closed court sorts after the free ones, whatever its place in the day", () => {
     const ordered = orderCourts([closed(2), free(5), playing(1), closed(3, { queue: [queued("q-3")] }), upNext(4), free(6), elsewhere(7)]);
-    expect(ids(ordered)).toEqual(["c-1", "c-4", "c-7", "c-5", "c-6", "c-2", "c-3"]);
+    expect(ids(ordered)).toEqual(["c-1", "c-4", "c-5", "c-6", "c-7", "c-2", "c-3"]);
   });
 
   it("an empty list is an empty list", () => {
@@ -476,6 +477,31 @@ describe("the court list as drawn", () => {
     (propsOf(toggle(island.tree())).onClick as () => void)();
     expect(propsOf(toggle(island.tree()))["aria-expanded"]).toBe(false);
     expect(folded(island.tree())).toHaveLength(0);
+  });
+
+  // index1 finding (court-list.tsx 79-80): the fold row is the end of THIS competition's free courts, so another competition's
+  // courts draw AFTER it, never above it - free courts, the folded line, then courts held elsewhere, then the closed ones.
+  it("courts held elsewhere draw after the folded line, not above it; open or shut, before the closed ones", () => {
+    const day = orderCourts([elsewhere(2), free(5), closed(4), free(6), elsewhere(3, true), playing(1), free(7)]);
+    const html = render(day);
+    const at = (needle: string) => html.indexOf(needle);
+    const order = ['data-court-id="c-1"', 'data-testid="md-court-fold"', 'data-court-id="c-2"', 'data-court-id="c-3"', 'data-court-id="c-4"'];
+    for (const n of order) expect(at(n), `${n} is drawn`).toBeGreaterThan(-1);
+    for (let i = 1; i < order.length; i++) expect(at(order[i]!), `${order[i]} after ${order[i - 1]}`).toBeGreaterThan(at(order[i - 1]!));
+    expect(rowsOf(html)).toEqual(["c-1", "c-2", "c-3", "c-4"]);
+    expect(html).toContain("3 more courts free (Courts 5–7)");
+
+    // Opened, the folded courts sit inside the fold row: still above every court held elsewhere.
+    const island = renderIsland(CourtList, { courts: day, selectedId: null, dict, words: WORDS, locale: "en" as Locale, tz: "Europe/London", onSelect: () => {} });
+    (propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "md-court-fold-toggle")!).onClick as () => void)();
+    const drawn = island.tree().flatMap((e) => (propsOf(e).court ? [(propsOf(e).court as MatchDayCourt).court_id] : []));
+    expect(drawn).toEqual(["c-1", "c-5", "c-6", "c-7", "c-2", "c-3", "c-4"]);
+  });
+
+  it("no fold (one free court): the order is unchanged - here, then held elsewhere, then closed", () => {
+    const html = render(orderCourts([elsewhere(2), free(5), playing(1), closed(4)]));
+    expect(html).not.toContain('data-testid="md-court-fold"');
+    expect(rowsOf(html)).toEqual(["c-1", "c-5", "c-2", "c-4"]);
   });
 
   it("the fold row is a real control: a 44px target (min-h-14) that is a button", () => {

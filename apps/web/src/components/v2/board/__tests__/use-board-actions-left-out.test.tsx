@@ -84,7 +84,8 @@ const outOfOrder = (fixtureId: string) => ({
   blocking: true,
   details: { kind: "round_order_same_day", round_no: 2, other_round_no: 1, day: "2026-08-05", other_fixture_id: "played" },
 });
-const ORDER_SENTENCE = "Round 2 starts before round 1 on 2026-08-05 (with Alpha vs Bravo)";
+// The reader's short date (English: day before month), and a full stop: one reason is one sentence (owner, 2026-12-22).
+const ORDER_SENTENCE = "Round 2 starts before round 1 on Wed 5 Aug (with Alpha vs Bravo).";
 // What the run says of a match left out behind a locked later round: the engine's own `no_slot_round_barrier`, and the app's
 // word that the match it names is locked, and when.
 const behindLock = (fixtureId: string, round: number, lockedAt = "2026-08-06T09:00:00.000Z") => ({
@@ -121,7 +122,7 @@ describe("autoRun says why matches were left out", () => {
     const actions = driveHook();
     await actions().autoRun("s1", "d1", false);
     expect(actions().error).toBe(
-      "2 matches were left out of this run. Charlie vs Delta is locked on Thu, Aug 6 at 09:00, and the rounds have to be played in order, so the earlier rounds cannot all fit. Unlock it, or move it, then press Auto-schedule again.",
+      "2 matches were left out of this run. Charlie vs Delta is locked on Thu 6 Aug at 09:00, and the rounds have to be played in order, so the earlier rounds cannot all fit. Unlock it, or move it, then press Auto-schedule again.",
     );
   });
 
@@ -131,7 +132,7 @@ describe("autoRun says why matches were left out", () => {
     const actions = driveHook();
     await actions().autoRun("s1", "d1", false);
     expect(actions().error).toBe(
-      "2 matches were left out of this run. Charlie vs Delta is locked on Thu, Aug 6 at 09:00, and the rounds have to be played in order, so the earlier rounds cannot all fit. Unlock it, or move it, then press Auto-schedule again.",
+      "2 matches were left out of this run. Charlie vs Delta is locked on Thu 6 Aug at 09:00, and the rounds have to be played in order, so the earlier rounds cannot all fit. Unlock it, or move it, then press Auto-schedule again.",
     );
   });
 
@@ -142,7 +143,7 @@ describe("autoRun says why matches were left out", () => {
     const actions = driveHook("Asia/Kolkata");
     await actions().autoRun("s1", "d1", false);
     expect(actions().error).toBe(
-      "1 match was left out of this run. Charlie vs Delta is locked on Fri, Aug 7 at 03:30, and the rounds have to be played in order, so the earlier rounds cannot all fit. Unlock it, or move it, then press Auto-schedule again.",
+      "1 match was left out of this run. Charlie vs Delta is locked on Fri 7 Aug at 03:30, and the rounds have to be played in order, so the earlier rounds cannot all fit. Unlock it, or move it, then press Auto-schedule again.",
     );
   });
 
@@ -175,7 +176,7 @@ describe("autoRun says why matches were left out", () => {
     expect(actions().error).toBeNull();
   });
 
-  it("counts matches rather than refusals, and quotes at most three different reasons", async () => {
+  it("counts matches rather than refusals, and quotes at most three different reasons, one per line, counting the rest", async () => {
     const codes = ["conflict.court", "warn.rest", "warn.person_overlap", "warn.window", "warn.blackout"];
     net.autoQueue = [
       proposal(
@@ -193,7 +194,7 @@ describe("autoRun says why matches were left out", () => {
     expect(codes.slice(0, 4).map(said).every((s) => typeof s === "string" && s.length > 0)).toBe(true);
     expect(actions().autoIssue).toEqual({
       kind: "empty",
-      text: `5 matches were left out of this run. ${codes.slice(0, 3).map(said).join(" ")}`,
+      text: ["5 matches were left out of this run:", ...codes.slice(0, 3).map((c) => `• ${said(c)}`), "…and 2 more reasons"].join("\n"),
     });
   });
 

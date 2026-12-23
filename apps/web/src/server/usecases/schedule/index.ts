@@ -27,6 +27,7 @@ import "server-only";
 //   apply.ts          applySchedule (transactional persist) and lastAiApply
 //   move.ts           moveFixture: the single-fixture drag-and-drop move
 //   publish.ts        publishSchedule and startDivision (its status transaction: startDivisionInTx): both take a division live
+//                     rehearseStartDivision: Start's own checks on a rolled-back transaction (Start competition's preview)
 export type { ScheduleSettingsOut, FixtureLite, RoundFields, RoundSequenceStages } from "./types";
 export { afterScheduleWrite, SCHEDULE_FIXTURE_PUSH_CAP } from "./after-write";
 export {
@@ -96,5 +97,6 @@ export {
   publishSchedule,
   startDivision,
   startDivisionInTx,
+  rehearseStartDivision,
 } from "./publish";
 export type { PublishScheduleOut, StartDivisionOut } from "./publish";

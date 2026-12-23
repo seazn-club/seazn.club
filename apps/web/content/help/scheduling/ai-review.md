@@ -21,7 +21,7 @@ The proposal opens with a **Summary** the AI wrote, then a **blocking** count. U
 
 Under **To review** you find the things worth a look before you apply. The heading counts the rows below it: **12 things to review**, for instance. The console says **None of these block the schedule. Check them before you apply.** One tap on **Show the 12 flagged fixtures on the board** highlights them all. Three kinds of row appear:
 
-- **Warnings**: a placement the checker flagged but let through. Each names the match and the reason, such as **breaks your instruction** and **12 matches on 2026-12-05 — your instruction allows 4 a day**.
+- **Warnings**: a placement the checker flagged but let through. Each names the match and the reason, such as **breaks your instruction** and **12 matches on Sat 5 Dec, but your instruction allows 4 a day**.
 - **Left out — stays in the tray**: a match the run could not place. You place it by hand, or widen the window and run again.
 - **Assumed**: what the AI assumed while it placed matches.
 
@@ -30,9 +30,9 @@ A few problems are **blocking** instead of warnings: a match outside the dates, 
 Rest gaps, blackouts, session windows and rules from your sentence are warnings.
 
 > **Example**
-> You write: "Play at most 2 matches a day. Give every player 30 minutes rest." The league has 6 matches on two courts. The AI's summary says it honoured the limit and moved round 3 to 6 December. The checker disagrees: **4 matches on 2026-12-05 — your instruction allows 2 a day**. The console shows **blocking 0** and **4 things to review**, each reading **breaks your instruction**. The summary is the AI's own account, so read the list under it.
+> You write: "Play at most 2 matches a day. Give every player 30 minutes rest." The league has 6 matches on two courts. The AI's summary says it honoured the limit and moved round 3 to 6 December. The checker disagrees: **4 matches on Sat 5 Dec, but your instruction allows 2 a day**. The console shows **blocking 0** and **4 things to review**, each reading **breaks your instruction**. The summary is the AI's own account, so read the list under it.
 >
-> A 15-match league given "Finish by 6pm and play at most 4 matches a day. Give every player 30 minutes rest." showed **12 things to review** the same way: **12 matches on 2026-12-05 — your instruction allows 4 a day**.
+> A 15-match league given "Finish by 6pm and play at most 4 matches a day. Give every player 30 minutes rest." showed **12 things to review** the same way: **12 matches on Sat 5 Dec, but your instruction allows 4 a day**.
 
 ## Clashes fixed before you see them
 

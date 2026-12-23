@@ -7,12 +7,14 @@
 //                       the line under the live player (Task 33c), and the held box's two lines, a live or a replay coming (Task 33f)
 //   overlay.replay      the replay region's name, the one word the Seazn island takes from the overlay group (an exact key: the rest of
 //                       `overlay.` is the stream overlay's and stays on the server)
+//   term.               the period in play on a goal sport's court card ("2nd half", "4th quarter"): the public scoreboard's own words
+//                       (court card, Option A, 2026-12-22)
 //
 // The island is the match page's own (`SeaznVideoIsland`), which reads its labels through `seaznVideoLabels(dict)`; a slice without these
 // keys makes `t()` print the KEY NAME where the sentence belongs, in every locale (the Task 15 review's m6).
 import type { Dict } from "@/lib/i18n-constants";
 import { pickDictPrefixes } from "@/lib/i18n-subset";
 
-export const MATCH_DAY_SCORE_DICT_PREFIXES = ["matchCentre.", "forfeit.", "seaznVideo.", "overlay.replay"] as const;
+export const MATCH_DAY_SCORE_DICT_PREFIXES = ["matchCentre.", "forfeit.", "seaznVideo.", "overlay.replay", "term."] as const;
 
 export const matchDayScoreDict = (pub: Dict): Dict => pickDictPrefixes(pub, MATCH_DAY_SCORE_DICT_PREFIXES);

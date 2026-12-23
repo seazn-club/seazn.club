@@ -257,6 +257,8 @@ for (const vp of WIDTHS) {
       await expect(called.getByTestId("md-called-panel")).toBeVisible();
       await expect(called.getByTestId("md-undo-call"), "no Undo call on a frozen competition").toHaveCount(0);
       await expect(called).not.toContainText(UI_EN["matchDay.called.undo"]!);
+      // Not the call path: a frozen competition still scores, so Start match stays (PB2).
+      await expect(called.getByTestId("md-start-match")).toHaveText(UI_EN["matchDay.called.start"]!);
       await expectNoHorizontalScroll(page);
 
       // Court 3 — free: its candidates are listed, and none can be called.
@@ -267,22 +269,19 @@ for (const vp of WIDTHS) {
       await expect(free.getByRole("button", { name: /^Call to / }), "no Call on a frozen competition").toHaveCount(0);
       await expectNoHorizontalScroll(page);
 
-      // Court 1 — playing: the scoreboard, no "+ Connect a stream", Open pad, and a scorer QR that mints and shows.
+      // Court 1 — playing: the card, Open pad, and Court tools with no Stream this court, whose Scoring QR makes and
+      // shows the scorer's QR (court card Option A).
       let playing = await openCourt(page, seed.courts.playing, "playing");
       await expect(playing.getByTestId("md-scoreboard")).toBeVisible();
-      await expect(playing.getByTestId("md-stream-connect"), "no new stream on a frozen competition").toHaveCount(0);
-      await expect(playing).not.toContainText(UI_EN["matchDay.stream.connect"]!);
       await expect(playing.getByTestId("md-open-pad")).toHaveText(UI_EN["matchDay.focus.openPad"]!);
-      const scorer = playing.getByTestId("md-scorer");
-      await expect(scorer).toBeVisible();
-      const mint = scorer.getByTestId("device-link-mint").or(scorer.getByTestId("device-link-row-create")).first();
-      await mint.click();
-      const qr = scorer.getByTestId("dlink-qr");
-      const showQr = scorer.getByTestId("device-link-show");
-      await expect(qr.or(showQr).first()).toBeVisible({ timeout: 15_000 });
-      if (!(await qr.isVisible())) await showQr.click();
+      await playing.getByTestId("md-court-tools-toggle").click();
+      await expect(playing.getByTestId("md-cs-link"), "no new stream on a frozen competition").toHaveCount(0);
+      await playing.getByTestId("md-scoring-link").click();
+      const qr = page.getByRole("dialog").getByTestId("md-scorer").getByTestId("dlink-qr");
       await expect(qr, "the scorer's QR shows").toBeVisible({ timeout: 15_000 });
       await expectNoHorizontalScroll(page);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
 
       // 3. Open pad → the fixture page's pad; one tap on the home half, and the point lands.
       await playing.getByTestId("md-open-pad").click();
@@ -302,10 +301,9 @@ for (const vp of WIDTHS) {
       expect(await storedFrozen(), "nor freeze the other competition in its place").toEqual([seed.competitionId]);
       await expect(courtRow(page, seed.courts.playing).locator("[data-md-row-score]"), "Court 1's row reads the point").toHaveText(/^1\D+0$/);
       playing = await openCourt(page, seed.courts.playing, "playing");
-      // Anchored on the scoreboard's own headline figure (fix round 1, m1): a bare "1" is in the court's name and the clock.
-      await expect(playing.getByTestId("md-scoreboard").getByTestId("ls-score-large"), "Court 1's scoreboard reads the point").toHaveText(
-        /^1\D+0$/,
-      );
+      // Anchored on the card's own figures (fix round 1, m1): a bare "1" is in the court's name and the clock.
+      await expect(playing.locator('[data-md-figure="home"]'), "Court 1's card reads the point").toHaveText("1");
+      await expect(playing.locator('[data-md-figure="away"]')).toHaveText("0");
       await expectNoHorizontalScroll(page);
 
       // ...and on the fixture page, opened again from Match Day: the pad loads with the point already on it.

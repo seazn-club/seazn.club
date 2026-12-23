@@ -92,7 +92,8 @@ export function ScheduleActionsHelp({
         aria-label={msg("board.actionsHelp.toggle")}
         title={msg("board.actionsHelp.toggle")}
         onClick={() => setOpen((v) => !v)}
-        className={`grid h-11 w-11 place-items-center rounded-lg transition hover:bg-purple-50 hover:text-purple-700 ${
+        // The toolbar's button height (`board/toolbar-button.ts`): 44px below lg, 36px from lg.
+        className={`grid h-11 w-11 place-items-center rounded-lg transition hover:bg-purple-50 hover:text-purple-700 lg:h-9 lg:w-9 ${
           open ? "bg-purple-100 text-purple-700" : "text-slate-500"
         }`}
       >

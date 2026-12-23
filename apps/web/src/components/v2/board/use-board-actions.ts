@@ -46,14 +46,13 @@ import {
   type BoardFixture,
   type PublishAllOutcome,
 } from "./types";
-import { roundOrderText } from "./conflict-detail-format";
+import { roundOrderGroupKey, roundOrderGroups, roundOrderText } from "./conflict-detail-format";
+import { reasonsMessage, withSuffix } from "./reason-lines";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 
 /** The board's safety-net refresh (realtime push nudges, spec §4.3). It runs whether push is up or not: before it
  *  the board relied on push alone, so a board on a topic gone silent never refreshed until reload. */
 export const BOARD_POLL_MS = 60_000;
-
-/** An auto run can leave dozens of matches out: its message quotes this many different reasons, beside the count. */
-const LEFT_OUT_REASONS_SHOWN = 3;
 
 // P9 pass 4a: court_id — the merge `{...f, ...o}` (below) has to overwrite
 // the field board-grid/movableForRun/etc. actually key on, or an optimistic
@@ -366,10 +365,13 @@ export function useBoardActions(
     };
   }, [queueValidate, fixtures]);
 
-  /** One sentence per different reason in `list`, each naming the match it is against: a refused write
-   *  (`fail`) and the matches an auto run left out say it the same way. */
+  /** One sentence per different reason in `list`, in the order first met: a refused write (`fail`) and the matches an
+   *  auto run left out say it the same way. Owner, 2026-12-22: never the same sentence twice. Rows that say the same
+   *  thing about several rounds are one sentence listing the rounds (`roundOrderGroups`); one sentence against several
+   *  matches names them all once: "… (with Charlie vs Delta and Echo vs Foxtrot)". */
   const conflictReasons = useCallback(
     (list: readonly BoardConflict[]): string[] => {
+      const intlLocale = intlLocaleFor(locale);
       const titleOf = (id: string) => {
         const f = board.find((x) => x.id === id);
         // Fix round 3 (Important 3): `lookup` was left off — an unfilled
@@ -383,38 +385,55 @@ export function useBoardActions(
         const l = msg(k);
         return l === k ? (CONFLICT_HELP[code] ?? msg("board.action.slotFail")) : l;
       };
-      return [
-        ...new Set(
-          list.map((c) => {
-            // A match left out behind a LOCKED one says so, with the one's name and time, instead of the engine's round arithmetic.
-            if (c.blocked_by_lock !== undefined) {
-              return msg("board.action.lockedInTheWay", {
-                title: titleOf(c.blocked_by_lock.fixture_id),
-                day: dayLabel(dayKey(c.blocked_by_lock.scheduled_at, tz), locale),
-                time: timeLabel(c.blocked_by_lock.scheduled_at, tz),
-              });
-            }
-            let m =
-              roundOrderText(c.details, {
-                msg,
-                entrantNames,
-                fixtureTitles: c.details?.other_fixture_id
-                  ? { [c.details.other_fixture_id]: titleOf(c.details.other_fixture_id) }
-                  : {},
-              })?.help ?? helpOf(c.code);
-            // Structured `details.other_fixture_id` (C3, 2026-08-13 design
-            // amendment) — never a regex scrape of the deprecated prose.
-            // The old regex took the FIRST UUID-shaped substring in
-            // `c.detail`, which for `entrant_overlap`/`person_overlap` is
-            // the ENTRANT/PERSON id, not the counterparty fixture — so
-            // `board.find` missed it and this silently degraded to
-            // "another match" instead of naming the real one.
-            const otherId = c.details?.other_fixture_id;
-            if (otherId) m += msg("board.action.withMatch", { title: titleOf(otherId) });
-            return m;
-          }),
-        ),
-      ];
+      const rounds = roundOrderGroups(
+        list.map((c) => (c.blocked_by_lock === undefined ? c.details : undefined)),
+        { msg, entrantNames, fixtureTitles: {}, locale },
+      );
+      // Sentence -> the matches it is against, each once. A Map keeps the order each sentence was first met.
+      const against = new Map<string, string[]>();
+      for (const c of list) {
+        let sentence: string;
+        // Structured `details.other_fixture_id` (C3, 2026-08-13 design
+        // amendment) — never a regex scrape of the deprecated prose.
+        // The old regex took the FIRST UUID-shaped substring in
+        // `c.detail`, which for `entrant_overlap`/`person_overlap` is
+        // the ENTRANT/PERSON id, not the counterparty fixture — so
+        // `board.find` missed it and this silently degraded to
+        // "another match" instead of naming the real one.
+        let otherId: string | undefined;
+        if (c.blocked_by_lock !== undefined) {
+          // A match left out behind a LOCKED one says so, with the one's name and time, instead of the engine's round arithmetic.
+          sentence = msg("board.action.lockedInTheWay", {
+            title: titleOf(c.blocked_by_lock.fixture_id),
+            day: dayLabel(dayKey(c.blocked_by_lock.scheduled_at, tz), intlLocale),
+            time: timeLabel(c.blocked_by_lock.scheduled_at, tz),
+          });
+        } else {
+          otherId = c.details?.other_fixture_id;
+          const group = roundOrderGroupKey(c.details);
+          sentence =
+            (group === null ? undefined : rounds.get(group)) ??
+            roundOrderText(c.details, {
+              msg,
+              entrantNames,
+              fixtureTitles: otherId ? { [otherId]: titleOf(otherId) } : {},
+              locale,
+            })?.help ??
+            helpOf(c.code);
+        }
+        const titles = against.get(sentence) ?? [];
+        against.set(sentence, titles);
+        const title = otherId ? titleOf(otherId) : undefined;
+        if (title !== undefined && !titles.includes(title)) titles.push(title);
+      }
+      return [...against].map(([sentence, titles]) => {
+        // A sentence that already names the match (`no_slot_round_barrier`'s "before Charlie vs Delta in round 3") does
+        // not say it twice.
+        const named = titles.filter((title) => !sentence.includes(title));
+        if (named.length === 0) return sentence;
+        const title = new Intl.ListFormat(intlLocale, { style: "long", type: "conjunction" }).format(named);
+        return withSuffix(sentence, msg("board.action.withMatch", { title }));
+      });
     },
     [board, entrantNames, feedLabels, locale, msg, tz],
   );
@@ -450,9 +469,14 @@ export function useBoardActions(
         setError(msg("schedule.error.played"));
       } else if (err instanceof ApiV1Error && err.code === "SCHEDULE_CONFLICT") {
         const reasons = conflictReasons((err.extra.conflicts as BoardConflict[] | undefined) ?? []);
+        // One reason on the line itself; several as a list, one per line (the board renders `error` pre-line).
         setError(
           reasons.length > 0
-            ? msg("board.action.cantSchedule", { reasons: reasons.join(" ") })
+            ? reasonsMessage(reasons, {
+                one: (reason) => msg("board.action.cantSchedule", { reasons: reason }),
+                several: () => msg("board.action.cantScheduleList"),
+                more: (count) => plural("board.action.moreReasons", count),
+              })
             : msg("board.action.cantScheduleClash"),
         );
       } else if (err instanceof ApiV1Error && isSwissRefusalCode(err.code)) {
@@ -646,8 +670,12 @@ export function useBoardActions(
           ]);
           const why = (p.conflicts ?? []).filter((c) => !listed.has(c.fixture_id) && !stays.has(c.fixture_id));
           if (why.length === 0) return null;
-          return plural("board.action.leftOut", new Set(why.map((c) => c.fixture_id)).size, {
-            reasons: conflictReasons(why).slice(0, LEFT_OUT_REASONS_SHOWN).join(" "),
+          // Counts matches, not refusals; an auto run can leave dozens out, so it quotes the first few different reasons.
+          const count = new Set(why.map((c) => c.fixture_id)).size;
+          return reasonsMessage(conflictReasons(why), {
+            one: (reason) => plural("board.action.leftOut", count, { reasons: reason }),
+            several: () => plural("board.action.leftOutList", count),
+            more: (more) => plural("board.action.moreReasons", more),
           });
         };
 

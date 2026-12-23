@@ -9,7 +9,7 @@
 // the pin/undo affordances predate v3 and stay.
 import { ThirdPlaceUseShared } from "@/components/v2/third-place-use-shared";
 import { UpdateDrawAction } from "@/components/v2/update-draw-action";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { AutoIssueNote } from "@/components/v2/board/auto-issue-note";
 import { useDirectoryHref } from "@/components/use-org-paths";
 import { autoIssueText } from "@/lib/auto-schedule-issue";
@@ -51,7 +51,8 @@ import type { AiScope } from "./board/ai-console-state";
 import { computeAiDiff, ghostToneFor, type AiConsoleFixture } from "./board/ai-diff";
 import { ConflictsBadge, ConflictsPanel } from "./board/conflicts-panel";
 import { MovePanel } from "./board/move-panel";
-import { AdvancedToolsPanel } from "./board/advanced-tools-panel";
+import { AdvancedToolsPanel, AdvancedToolsToggle, useAdvancedToolsOpen } from "./board/advanced-tools-panel";
+import { TOOLBAR_BUTTON_SIZE } from "./board/toolbar-button";
 import { BoardFullscreenToggle, FULLSCREEN_ROOT_CLASS, useBoardFullscreen } from "./board/board-fullscreen";
 import { ScheduleActionsHelp } from "./board/schedule-actions-help";
 import { PrintScorerSheets, printOffered, type PrintSheetsProps } from "@/components/v2/print-scorer-sheets";
@@ -535,6 +536,12 @@ interface Props {
    *  admits the board to its private `division:{id}` topics (realtime push nudges). Separate from `competition`,
    *  which only the competition schedule page passes and which turns the joint AI console on. */
   realtimeCompetitionId: string;
+  /** The schedule's own tabs (Board, Times, Courts, More), from a division's Schedule tab. The board draws them at the start of its
+   *  action row, the toolbar on the same line at its far end (owner, 2026-12-22), and leaves them out in full screen. The
+   *  competition board passes none and keeps its toolbar on its own row. */
+  tabs?: ReactNode;
+  /** What that page puts under the tabs (the time-zone note, a plan's upgrade line): drawn right after the row, out of full screen. */
+  belowTabs?: ReactNode;
 }
 
 /** Advance a YYYY-MM-DD key by n calendar days. Zone-free: a day key carries no zone, so a day is exactly one day here, whatever
@@ -572,6 +579,8 @@ export function ScheduleBoard({
   viewerPlan,
   startInHeader = false,
   printSheets,
+  tabs,
+  belowTabs,
   ...props
 }: Props) {
   const msg = useMsg();
@@ -843,6 +852,11 @@ export function ScheduleBoard({
   const bulkDayTools = single !== null && !competition;
   // The id of "Whole day", which names the two shift buttons as one group.
   const wholeDayLabelId = useId();
+  // Advanced's open state is the board's, not the toggle's: beside the schedule's tabs the toggle sits in the action bar and the body
+  // on its own line under the whole row, two boxes apart. Held open while a failed run's note is up, so it is always seen (the note
+  // sits inside, by the button).
+  const [advancedOpen, toggleAdvanced] = useAdvancedToolsOpen(canEdit && activeStage !== null && Boolean(actions.autoIssue));
+  const advancedBodyId = useId();
   /** The params of whichever run last populated `actions.lastRun`, so the
    *  infeasible escape hatch can repeat the SAME request with
    *  `ignore_locks: true` rather than silently switching solver. Reading it is
@@ -1508,7 +1522,7 @@ export function ScheduleBoard({
         onClick={() => void toggleFreeze()}
         aria-label={fullName}
         title={fullName}
-        className={`btn min-h-11 px-3 py-1.5 text-xs${inRow && !locked ? " max-md:hidden" : ""} ${
+        className={`btn ${TOOLBAR_BUTTON_SIZE}${inRow && !locked ? " max-md:hidden" : ""} ${
           locked ? "border border-amber-300 bg-amber-50 text-amber-800" : "btn-ghost"
         }`}
       >
@@ -1524,7 +1538,7 @@ export function ScheduleBoard({
       <PrintScorerSheets
         {...printSheets}
         short={inRow}
-        triggerClassName={`btn btn-ghost min-h-11 px-3 py-1.5 text-xs${inRow ? " max-md:hidden" : ""}`}
+        triggerClassName={`btn btn-ghost ${TOOLBAR_BUTTON_SIZE}${inRow ? " max-md:hidden" : ""}`}
       />
     ) : null;
   // The Publish button's own conditions, read by the button and by the help beside it, so the help never names a button that is not there.
@@ -1542,6 +1556,398 @@ export function ScheduleBoard({
   // Full screen, grid of one day: the grid and tray take every pixel the controls above them leave, the grid scrolling inside
   // itself. The other views just scroll in the cover.
   const fill = fullscreenOn && density === "board" && view === "day";
+
+  // Whether the board offers Advanced at all, and its body: drawn by the toggle in the bar off the tabs' row, and as the tabs' row's
+  // last item beside them (`tabs`), so that opening it never widens the bar past the tabs' line.
+  const advancedShown = movingTools || phoneOnlyTools;
+  const advancedBody = advancedShown ? (
+    <AdvancedToolsPanel
+      id={advancedBodyId}
+      open={advancedOpen}
+      warning={msg("board.advanced.warning")}
+      // A phone user who may only print still reaches Advanced, but is not warned about tools that are not there.
+      warned={movingTools}
+      plain={
+        phoneOnlyTools ? (
+          <>
+            {phoneLock && lockControl(false)}
+            {printControl(false)}
+          </>
+        ) : null
+      }
+    >
+      {/* Repair nudge (Task 16): the amber line sits inside the panel, above the
+          tools, so the toolbar stays calm; it neither opens the panel nor puts
+          a count on its button (owner, 2026-12-15). Its CTA opens the console in
+          repair mode pre-scoped to the disruptions. */}
+      {showRepairBanner && single && (
+        <div className="basis-full">
+          <AiRepairBanner
+            count={disruptions.fixtureIds.length}
+            divisionId={single.id}
+            onFix={openRepair}
+            onShown={onRepairShown}
+          />
+        </div>
+      )}
+      {canEdit && activeStage && (
+        /* The three solver actions, joined into one control and ordered by
+           how much of the board each disturbs: rebuild everything, then
+           fix only what clashes, then tighten the times already there.
+           `min-h-11` on all three: `py-1.5 text-xs` alone renders a 28px
+           control, well under the 44px touch target, and these are the
+           primary actions of the surface, so the floor holds at every
+           width (#349).
+
+           The group says out loud which stage it is pointed at. The
+           selector beside it carries the same fact visually; this is the
+           one an organiser gets by hovering the thing they are about to
+           click, and it is why the buttons themselves can stay short.
+
+           Below md the group may WRAP: its longest words (Spanish:
+           "automáticamente", "desbloqueados") sum wider than a 320
+           column, and an unwrappable group ran 20px past the viewport
+           (e2e run 36127251596). Each button grows from a zero basis, so
+           a line breaks on min-content: one row whenever the words fit,
+           two only when they cannot, never a word split. `max-w-max` caps
+           each at its natural width, so a width where the row already fits
+           lays out as before. md and up is untouched. */
+        <div
+          className="isolate inline-flex max-md:max-w-full max-md:flex-wrap"
+          // Gated on the DIVISION's stage count, not on how many can still
+          // run: the surface names its target whenever there is more than one
+          // stage to confuse it with, which is the rule the old interpolated
+          // label followed.
+          title={stages.length > 1 ? msg("board.actionTarget", { name: activeStage.name }) : undefined}
+        >
+          {autoButton}
+          <button
+            type="button"
+            data-testid="schedule-reflow"
+            disabled={actions.busy}
+            onClick={() =>
+              setPendingAction({
+                kind: "reflow",
+                stageId: activeStage.id,
+                divisionId: activeStage.division_id,
+                ...actionCounts(activeStage.id, "reflow"),
+              })
+            }
+            className="btn btn-ghost relative -ml-px min-h-11 rounded-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
+            title={msg("board.reflowTitle")}
+          >
+            {msg("board.reflow")}
+          </button>
+          {/* POLISH — the tier solver over a board that is already legal.
+              Beside its siblings rather than behind a menu: it is the same
+              kind of action, and the three only differ by what they ask
+              the solver for. The mode is passed EXPLICITLY because
+              `only_unlocked` cannot express it — polish and re-flow both
+              send `true` and run different solvers. */}
+          <button
+            type="button"
+            data-testid="schedule-polish"
+            disabled={actions.busy}
+            onClick={() =>
+              setPendingAction({
+                kind: "polish",
+                stageId: activeStage.id,
+                divisionId: activeStage.division_id,
+                ...actionCounts(activeStage.id, "polish"),
+              })
+            }
+            className="btn btn-ghost relative -ml-px min-h-11 rounded-l-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
+            title={msg("board.polishTitle")}
+          >
+            {msg("board.polish")}
+          </button>
+        </div>
+      )}
+      {/* AI schedule architect (v4) — the console dock's entry point. Free
+          orgs still see it; the paywall lives inside the dock. `min-h-11`
+          here and on freeze/publish/start below (#349 review): these four
+          never carried the 44px floor their auto/reflow/polish siblings
+          got, so they rendered a 28px control at every width, unlike the
+          siblings' sm-only regression. */}
+      {aiAvailable && (
+        <button
+          type="button"
+          data-testid="board-ai-schedule"
+          onClick={() => {
+            setAiRepairScope(null);
+            setAiOpen(true);
+          }}
+          title={msg("board.ai.buttonTitle")}
+          aria-haspopup="dialog"
+          aria-expanded={aiOpen}
+          className="btn min-h-11 inline-flex items-center gap-1.5 border border-violet-200 bg-gradient-to-br from-violet-50 to-indigo-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:from-violet-100 hover:to-indigo-100"
+        >
+          <span aria-hidden>✦</span>
+          {msg("board.ai.button")}
+          {!aiAllowed && (
+            <svg aria-hidden viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3 shrink-0 text-violet-500">
+              <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 6h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 5H6V4.5a2 2 0 1 1 4 0V6Z" />
+            </svg>
+          )}
+        </button>
+      )}
+      {/* The reason an auto run could not happen, by the buttons that ran it. The panel is held open while it shows. */}
+      {canEdit && activeStage && actions.autoIssue && (
+        <AutoIssueNote
+          said={autoIssueText(actions.autoIssue, msg, venueWords(msg, venueNounOf(venueCap)))}
+          courtsHref={courtsHref}
+          noteRef={autoIssueRef}
+        />
+      )}
+      {/* Whole-day shift: the DIVISION board only (the competition board
+          has no whole-day row at all). Day view, editors. */}
+      {canEdit && bulkDayTools && density === "board" && view === "day" && (
+        <div className="flex basis-full items-center gap-2 text-xs text-slate-600">
+          <span id={wholeDayLabelId} className="font-medium">{msg("board.advanced.wholeDay")}</span>
+          {/* The label names the two buttons as one group. Each asks first, saying how many matches move;
+              a day with none disables both rather than opening an empty dialog. */}
+          <div role="group" aria-labelledby={wholeDayLabelId} className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="board-shift-back"
+              disabled={actions.busy || shiftCount === 0}
+              onClick={() => setPendingAction({ kind: "shift", day, minutes: -15, count: shiftCount })}
+              className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+            >
+              −15m
+            </button>
+            <button
+              type="button"
+              data-testid="board-shift-forward"
+              disabled={actions.busy || shiftCount === 0}
+              onClick={() => setPendingAction({ kind: "shift", day, minutes: 15, count: shiftCount })}
+              className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+            >
+              +15m
+            </button>
+          </div>
+        </div>
+      )}
+    </AdvancedToolsPanel>
+  ) : null;
+
+  const actionBar = (
+    /* Action bar (toolbar redesign, 2026-08-25 — direction A "one desk, one
+        target"). Three zones, left to right: which stage the actions aim at,
+        the actions themselves, and the division's lifecycle. The zones are
+        separated by hairlines rather than by the stretched `flex-1` spacer
+        that used to sit here — that spacer stranded "Freeze schedule" alone
+        on row 1 at tablet widths (#349 Verdict D) and told a reader nothing
+        about why the two halves were apart. */
+    /* Owner ruling (2026-08-26): the caption that used to sit here as a
+        visible line was traded for a hover title on the action group,
+        knowingly reintroducing the desktop-only gap the two comments below
+        (and #652) had argued against — locked-card behaviour is no longer
+        legible on touch without a tap-and-hold. */
+    /* Beside the schedule's tabs (`tabs`) the bar is one item of their row: as wide as what it holds from md, so it sits at the
+        row's far end and wraps as one piece; the full row below md, and in full screen, where the tabs are not drawn. */
+    <div
+      data-testid="schedule-action-bar"
+      className={`flex flex-wrap items-center gap-x-3 gap-y-2${
+        tabs ? ` min-w-0 ${fullscreenOn ? "basis-full" : "max-md:basis-full"}` : ""
+      }`}
+      title={canEdit && activeStage ? msg("board.ladderCaption") : undefined}
+    >
+      {canEdit && activeStage && (
+        <>
+          {/* A DIVISION WITH MORE THAN ONE STAGE ALWAYS NAMES THE ONE IT IS
+              POINTED AT — as a chooser when there is something to choose
+              between, and as a plain chip when there is not.
+
+              The chip is not decoration. Before this toolbar existed the
+              stage rode inside the button label, gated on `stages.length > 1`
+              — so a league that has FINISHED beside a playoff stage that has
+              not (the ordinary shape of a competition mid-way through) read
+              "Auto-schedule Playoffs". Naming it only when a SELECTOR renders
+              dropped that: one runnable stage means no selector, and the
+              organiser was left with a bare "Auto-schedule" and nothing
+              anywhere saying which stage a destructive rebuild would hit.
+              A `title` alone does not repair it either — the old name was
+              visible, and a hover title is desktop-only.
+
+              A single-stage division still shows nothing, exactly as before:
+              there is only one thing the actions could mean. */}
+          {runnableStages.length > 1 && divisions.length > 1 ? (
+            // COMPETITION board: one chip naming the target, a menu grouped
+            // by division behind it. Pills multiplied by five divisions
+            // pushed the solver buttons into a ragged wrap; the chip keeps
+            // the action row to one line at every width and scales to any
+            // division count. Gated on the DIVISION count, not on how many
+            // groups survive the legend filter, so the control does not
+            // change shape when an organiser filters down to one division.
+            <StagePicker
+              groups={stageGroups}
+              divisionNames={divisionNames}
+              activeStage={activeStage}
+              onPick={setPickedStageId}
+              label={msg("board.stageLabel")}
+              menuLabel={msg("board.stageAria")}
+            />
+          ) : runnableStages.length > 1 ? (
+            <div className="flex items-center gap-2">
+              <span className="app-display text-[10px] font-semibold text-slate-500">
+                {msg("board.stageLabel")}
+              </span>
+              <div
+                role="group"
+                aria-label={msg("board.stageAria")}
+                // WRAPS, and that is the mobile answer rather than an
+                // `overflow-x-auto` strip: a scrolling strip can leave the
+                // ACTIVE option off-screen at 320px with nothing to say so
+                // (the tab-strip trap this repo has already paid for), while
+                // a wrapped group keeps every option — and the pressed
+                // state — on screen at the cost of a second line.
+                className="flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-0.5"
+              >
+                {runnableStages.map((s) => (
+                  // `aria-pressed`, not a radio group: these are toggle
+                  // buttons that re-aim a control, not a form value that
+                  // gets submitted.
+                  <button
+                    key={s.id}
+                    type="button"
+                    data-testid="schedule-stage"
+                    data-stage-id={s.id}
+                    aria-pressed={s.id === activeStage.id}
+                    onClick={() => setPickedStageId(s.id)}
+                    // A SELECTION, not an action. The purple fill this used
+                    // to carry put a second loud control next to the
+                    // primary button and made the pair read as one compound
+                    // thing ("Auto League"), which is precisely how it was
+                    // reported. Solid purple now means exactly one thing on
+                    // this bar: the action that rebuilds the board.
+                    className={`min-h-11 rounded-md px-3 py-1.5 text-xs transition ${
+                      s.id === activeStage.id
+                        ? "bg-white font-semibold text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : stages.length > 1 ? (
+            <div className="flex items-center gap-2">
+              <span className="app-display text-[10px] font-semibold text-slate-500">
+                {msg("board.stageLabel")}
+              </span>
+              <span
+                data-testid="schedule-stage-static"
+                className="inline-flex min-h-11 items-center rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-900"
+              >
+                {activeStage.name}
+              </span>
+            </div>
+          ) : null}
+          {/* The hairline separates the stage zone from the actions, so it
+              renders only when there IS a stage zone — otherwise it opens the
+              bar with a rule against nothing. */}
+          {stages.length > 1 && (
+            <div className="hidden h-8 w-px bg-purple-100 lg:block" aria-hidden />
+          )}
+        </>
+      )}
+      {/* The bulk scheduling tools sit behind one closed control, with a
+          standing warning once it is open (owner, 2026-12-06): one click on
+          any of them can rearrange times that were set by hand. The testids
+          below are unchanged — an e2e that clicks one opens the panel first. */}
+      {advancedShown && (
+        <AdvancedToolsToggle
+          label={msg("board.advanced.toggle")}
+          open={advancedOpen}
+          controls={advancedBodyId}
+          onToggle={toggleAdvanced}
+        />
+      )}
+      {/* Off the tabs' row the body is this bar's item, after its toggle; beside the tabs it is the row's (see the render). */}
+      {!tabs && advancedBody}
+      {/* Lifecycle actions travel as one cluster (#349 Verdict D): at
+          tablet widths (md) the toolbar doesn't fit on one line, and the
+          flat list used to let "Freeze schedule" alone fit on row 1 —
+          stranded past a stretched `flex-1` spacer — while Publish/Start
+          wrapped to row 2. Nesting the group means the outer flex-wrap
+          treats it as a single box: it either stays on row 1 in full
+          (desktop) or wraps to row 2 in full (tablet), never split
+          mid-cluster.
+
+          `ms-auto` replaces that spacer element. Both push the cluster to
+          the trailing edge on a row with room to spare, but an auto margin
+          is a property of the cluster rather than a sibling box competing
+          for the row: nothing can wrap BETWEEN a stretched spacer and the
+          thing it was pushing, because there is no longer a spacer to wrap
+          after. It also collapses to nothing once the row wraps, so the
+          cluster starts at the leading edge of its own line instead of
+          hanging off the right of a half-empty one — hence `lg:ms-auto`
+          rather than a bare `ms-auto`, which keeps pushing right even on a
+          wrapped second row (observed at 768: the cluster hung off the right
+          of an otherwise empty line). */}
+      <div className="flex flex-wrap items-center gap-2 lg:ms-auto">
+        <ConflictsBadge
+          count={visibleConflicts.length}
+          open={panelOpen}
+          onToggle={() => setPanelOpen((o) => !o)}
+          checkFailed={actions.checkFailed}
+          checking={actions.checking}
+          onRetry={() => void actions.revalidate()}
+        />
+        {/* Three buttons, one row, right-aligned (owner, 2026-12-15): Lock the whole schedule, Publish schedule to players,
+            Print scoring QR sheets — each an icon and one short word ("Lock", "Publish", "QR sheets") with the full name as its
+            accessible name, then one help button. Lock and Print are the ones a phone has no room for beside the rest: below md
+            they sit inside Advanced instead (`phoneOnlyTools`), each placed ONCE and with its full name.
+            Every button of the row is a 44px target below lg, where a finger is the norm, and 36px from lg, where a mouse is (owner,
+            2026-12-22: "a little bit smaller"); the text and the icons keep their size. */}
+        {!phoneLock && lockControl(true)}
+        {publishShown && (
+          <button
+            type="button"
+            data-testid="board-publish-schedule"
+            disabled={actions.busy}
+            onClick={() => setPublishAsk({ scope: "division" })}
+            aria-label={msg("board.publish")}
+            title={msg("board.publish")}
+            className={`btn btn-ghost ${TOOLBAR_BUTTON_SIZE}`}
+          >
+            <Send aria-hidden className="h-4 w-4 shrink-0" />
+            {msg("board.publishShort")}
+          </button>
+        )}
+        {!phone && printControl(true)}
+        {/* One help button explains the buttons above it, only those this person has, and pinning a single match (it replaced the
+            information button beside Advanced). */}
+        <ScheduleActionsHelp
+          lock={Boolean(canEdit && single)}
+          publish={publishShown ? (props.competitionVisibility === "private" ? "private" : "public") : false}
+          print={printOffered(printSheets)}
+          inAdvanced={{ lock: phoneLock, print: phone }}
+          pin={canEdit}
+        />
+        {/* The competition board of a one-division competition keeps its own Start; a division's header has the one Start. */}
+        {canEdit && single && !startInHeader && single.status !== "active" && single.status !== "completed" && (
+          <button
+            type="button"
+            data-testid="board-start-division"
+            disabled={actions.busy}
+            onClick={() =>
+              void runGated(
+                "start",
+                `/api/v1/divisions/${single.id}/start`,
+                msg("board.startNotice"),
+              )
+            }
+            className={`btn btn-primary ${TOOLBAR_BUTTON_SIZE}`}
+          >
+            {msg("board.start")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
   // ------------------------------------------------------------- render
   return (
@@ -1564,12 +1970,28 @@ export function ScheduleBoard({
         {announce}
       </p>
 
+      {/* A division's Schedule tab: its tabs, then this toolbar, on one line, the toolbar at the far end (owner, 2026-12-22). The
+          row wraps rather than squeezing: below md the toolbar always takes its own line (as it did under the tabs), and where the
+          two do not fit side by side the toolbar drops under the tabs WHOLE, starting at the left (`justify-between` puts a lone
+          item at the start). Full screen leaves the tabs out, and the toolbar spans the row as it does off this page. The body of
+          Advanced is the row's last item, on its own line under both: inside the bar it would widen the bar and push it off the
+          tabs' line the moment it opened. */}
+      {tabs && (
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-3">
+          {!fullscreenOn && tabs}
+          {actionBar}
+          {advancedBody}
+        </div>
+      )}
+      {tabs && belowTabs && <div className={fullscreenOn ? "hidden" : "space-y-4"}>{belowTabs}</div>}
+
       {actions.paywall && <UpgradeGate feature={actions.paywall} viewerPlan={viewerPlan} />}
       {actions.notice && (
         <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{actions.notice}</p>
       )}
       {actions.error && (
-        <p data-testid="board-error" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
+        // pre-line: a refusal with several reasons puts each on its own line (board/reason-lines.ts).
+        <p data-testid="board-error" className="whitespace-pre-line rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
       )}
       {actions.error && actions.updateDraw && (
         <UpdateDrawAction stageId={actions.updateDraw.stageId} disabled={actions.busy} onBusyChange={actions.updateDrawBusy} onDone={actions.updateDrawDone} />
@@ -1591,376 +2013,7 @@ export function ScheduleBoard({
         />
       )}
 
-      {/* Action bar (toolbar redesign, 2026-08-25 — direction A "one desk, one
-          target"). Three zones, left to right: which stage the actions aim at,
-          the actions themselves, and the division's lifecycle. The zones are
-          separated by hairlines rather than by the stretched `flex-1` spacer
-          that used to sit here — that spacer stranded "Freeze schedule" alone
-          on row 1 at tablet widths (#349 Verdict D) and told a reader nothing
-          about why the two halves were apart. */}
-      {/* Owner ruling (2026-08-26): the caption that used to sit here as a
-          visible line was traded for a hover title on the action group,
-          knowingly reintroducing the desktop-only gap the two comments below
-          (and #652) had argued against — locked-card behaviour is no longer
-          legible on touch without a tap-and-hold. */}
-      <div
-        data-testid="schedule-action-bar"
-        className="flex flex-wrap items-center gap-x-3 gap-y-2"
-        title={canEdit && activeStage ? msg("board.ladderCaption") : undefined}
-      >
-        {canEdit && activeStage && (
-          <>
-            {/* A DIVISION WITH MORE THAN ONE STAGE ALWAYS NAMES THE ONE IT IS
-                POINTED AT — as a chooser when there is something to choose
-                between, and as a plain chip when there is not.
-
-                The chip is not decoration. Before this toolbar existed the
-                stage rode inside the button label, gated on `stages.length > 1`
-                — so a league that has FINISHED beside a playoff stage that has
-                not (the ordinary shape of a competition mid-way through) read
-                "Auto-schedule Playoffs". Naming it only when a SELECTOR renders
-                dropped that: one runnable stage means no selector, and the
-                organiser was left with a bare "Auto-schedule" and nothing
-                anywhere saying which stage a destructive rebuild would hit.
-                A `title` alone does not repair it either — the old name was
-                visible, and a hover title is desktop-only.
-
-                A single-stage division still shows nothing, exactly as before:
-                there is only one thing the actions could mean. */}
-            {runnableStages.length > 1 && divisions.length > 1 ? (
-              // COMPETITION board: one chip naming the target, a menu grouped
-              // by division behind it. Pills multiplied by five divisions
-              // pushed the solver buttons into a ragged wrap; the chip keeps
-              // the action row to one line at every width and scales to any
-              // division count. Gated on the DIVISION count, not on how many
-              // groups survive the legend filter, so the control does not
-              // change shape when an organiser filters down to one division.
-              <StagePicker
-                groups={stageGroups}
-                divisionNames={divisionNames}
-                activeStage={activeStage}
-                onPick={setPickedStageId}
-                label={msg("board.stageLabel")}
-                menuLabel={msg("board.stageAria")}
-              />
-            ) : runnableStages.length > 1 ? (
-              <div className="flex items-center gap-2">
-                <span className="app-display text-[10px] font-semibold text-slate-500">
-                  {msg("board.stageLabel")}
-                </span>
-                <div
-                  role="group"
-                  aria-label={msg("board.stageAria")}
-                  // WRAPS, and that is the mobile answer rather than an
-                  // `overflow-x-auto` strip: a scrolling strip can leave the
-                  // ACTIVE option off-screen at 320px with nothing to say so
-                  // (the tab-strip trap this repo has already paid for), while
-                  // a wrapped group keeps every option — and the pressed
-                  // state — on screen at the cost of a second line.
-                  className="flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-0.5"
-                >
-                  {runnableStages.map((s) => (
-                    // `aria-pressed`, not a radio group: these are toggle
-                    // buttons that re-aim a control, not a form value that
-                    // gets submitted.
-                    <button
-                      key={s.id}
-                      type="button"
-                      data-testid="schedule-stage"
-                      data-stage-id={s.id}
-                      aria-pressed={s.id === activeStage.id}
-                      onClick={() => setPickedStageId(s.id)}
-                      // A SELECTION, not an action. The purple fill this used
-                      // to carry put a second loud control next to the
-                      // primary button and made the pair read as one compound
-                      // thing ("Auto League"), which is precisely how it was
-                      // reported. Solid purple now means exactly one thing on
-                      // this bar: the action that rebuilds the board.
-                      className={`min-h-11 rounded-md px-3 py-1.5 text-xs transition ${
-                        s.id === activeStage.id
-                          ? "bg-white font-semibold text-slate-900 shadow-sm"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      {s.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : stages.length > 1 ? (
-              <div className="flex items-center gap-2">
-                <span className="app-display text-[10px] font-semibold text-slate-500">
-                  {msg("board.stageLabel")}
-                </span>
-                <span
-                  data-testid="schedule-stage-static"
-                  className="inline-flex min-h-11 items-center rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-900"
-                >
-                  {activeStage.name}
-                </span>
-              </div>
-            ) : null}
-            {/* The hairline separates the stage zone from the actions, so it
-                renders only when there IS a stage zone — otherwise it opens the
-                bar with a rule against nothing. */}
-            {stages.length > 1 && (
-              <div className="hidden h-8 w-px bg-purple-100 lg:block" aria-hidden />
-            )}
-          </>
-        )}
-        {/* The bulk scheduling tools sit behind one closed control, with a
-            standing warning once it is open (owner, 2026-12-06): one click on
-            any of them can rearrange times that were set by hand. The testids
-            below are unchanged — an e2e that clicks one opens the panel first. */}
-        {(movingTools || phoneOnlyTools) && (
-          // Held open while a failed run's note is up, so it is always seen (the note sits inside, by the button).
-          <AdvancedToolsPanel
-            label={msg("board.advanced.toggle")}
-            warning={msg("board.advanced.warning")}
-            // A phone user who may only print still reaches Advanced, but is not warned about tools that are not there.
-            warned={movingTools}
-            plain={
-              phoneOnlyTools ? (
-                <>
-                  {phoneLock && lockControl(false)}
-                  {printControl(false)}
-                </>
-              ) : null
-            }
-            forceOpen={canEdit && activeStage !== null && Boolean(actions.autoIssue)}
-          >
-            {/* Repair nudge (Task 16): the amber line sits inside the panel, above the
-                tools, so the toolbar stays calm; it neither opens the panel nor puts
-                a count on its button (owner, 2026-12-15). Its CTA opens the console in
-                repair mode pre-scoped to the disruptions. */}
-            {showRepairBanner && single && (
-              <div className="basis-full">
-                <AiRepairBanner
-                  count={disruptions.fixtureIds.length}
-                  divisionId={single.id}
-                  onFix={openRepair}
-                  onShown={onRepairShown}
-                />
-              </div>
-            )}
-            {canEdit && activeStage && (
-              /* The three solver actions, joined into one control and ordered by
-                 how much of the board each disturbs: rebuild everything, then
-                 fix only what clashes, then tighten the times already there.
-                 `min-h-11` on all three: `py-1.5 text-xs` alone renders a 28px
-                 control, well under the 44px touch target, and these are the
-                 primary actions of the surface, so the floor holds at every
-                 width (#349).
-
-                 The group says out loud which stage it is pointed at. The
-                 selector beside it carries the same fact visually; this is the
-                 one an organiser gets by hovering the thing they are about to
-                 click, and it is why the buttons themselves can stay short.
-
-                 Below md the group may WRAP: its longest words (Spanish:
-                 "automáticamente", "desbloqueados") sum wider than a 320
-                 column, and an unwrappable group ran 20px past the viewport
-                 (e2e run 36127251596). Each button grows from a zero basis, so
-                 a line breaks on min-content: one row whenever the words fit,
-                 two only when they cannot, never a word split. `max-w-max` caps
-                 each at its natural width, so a width where the row already fits
-                 lays out as before. md and up is untouched. */
-              <div
-                className="isolate inline-flex max-md:max-w-full max-md:flex-wrap"
-                // Gated on the DIVISION's stage count, not on how many can still
-                // run: the surface names its target whenever there is more than one
-                // stage to confuse it with, which is the rule the old interpolated
-                // label followed.
-                title={stages.length > 1 ? msg("board.actionTarget", { name: activeStage.name }) : undefined}
-              >
-                {autoButton}
-                <button
-                  type="button"
-                  data-testid="schedule-reflow"
-                  disabled={actions.busy}
-                  onClick={() =>
-                    setPendingAction({
-                      kind: "reflow",
-                      stageId: activeStage.id,
-                      divisionId: activeStage.division_id,
-                      ...actionCounts(activeStage.id, "reflow"),
-                    })
-                  }
-                  className="btn btn-ghost relative -ml-px min-h-11 rounded-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
-                  title={msg("board.reflowTitle")}
-                >
-                  {msg("board.reflow")}
-                </button>
-                {/* POLISH — the tier solver over a board that is already legal.
-                    Beside its siblings rather than behind a menu: it is the same
-                    kind of action, and the three only differ by what they ask
-                    the solver for. The mode is passed EXPLICITLY because
-                    `only_unlocked` cannot express it — polish and re-flow both
-                    send `true` and run different solvers. */}
-                <button
-                  type="button"
-                  data-testid="schedule-polish"
-                  disabled={actions.busy}
-                  onClick={() =>
-                    setPendingAction({
-                      kind: "polish",
-                      stageId: activeStage.id,
-                      divisionId: activeStage.division_id,
-                      ...actionCounts(activeStage.id, "polish"),
-                    })
-                  }
-                  className="btn btn-ghost relative -ml-px min-h-11 rounded-l-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
-                  title={msg("board.polishTitle")}
-                >
-                  {msg("board.polish")}
-                </button>
-              </div>
-            )}
-            {/* AI schedule architect (v4) — the console dock's entry point. Free
-                orgs still see it; the paywall lives inside the dock. `min-h-11`
-                here and on freeze/publish/start below (#349 review): these four
-                never carried the 44px floor their auto/reflow/polish siblings
-                got, so they rendered a 28px control at every width, unlike the
-                siblings' sm-only regression. */}
-            {aiAvailable && (
-              <button
-                type="button"
-                data-testid="board-ai-schedule"
-                onClick={() => {
-                  setAiRepairScope(null);
-                  setAiOpen(true);
-                }}
-                title={msg("board.ai.buttonTitle")}
-                aria-haspopup="dialog"
-                aria-expanded={aiOpen}
-                className="btn min-h-11 inline-flex items-center gap-1.5 border border-violet-200 bg-gradient-to-br from-violet-50 to-indigo-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:from-violet-100 hover:to-indigo-100"
-              >
-                <span aria-hidden>✦</span>
-                {msg("board.ai.button")}
-                {!aiAllowed && (
-                  <svg aria-hidden viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3 shrink-0 text-violet-500">
-                    <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 6h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 5H6V4.5a2 2 0 1 1 4 0V6Z" />
-                  </svg>
-                )}
-              </button>
-            )}
-            {/* The reason an auto run could not happen, by the buttons that ran it. The panel is held open while it shows. */}
-            {canEdit && activeStage && actions.autoIssue && (
-              <AutoIssueNote
-                said={autoIssueText(actions.autoIssue, msg, venueWords(msg, venueNounOf(venueCap)))}
-                courtsHref={courtsHref}
-                noteRef={autoIssueRef}
-              />
-            )}
-            {/* Whole-day shift: the DIVISION board only (the competition board
-                has no whole-day row at all). Day view, editors. */}
-            {canEdit && bulkDayTools && density === "board" && view === "day" && (
-              <div className="flex basis-full items-center gap-2 text-xs text-slate-600">
-                <span id={wholeDayLabelId} className="font-medium">{msg("board.advanced.wholeDay")}</span>
-                {/* The label names the two buttons as one group. Each asks first, saying how many matches move;
-                    a day with none disables both rather than opening an empty dialog. */}
-                <div role="group" aria-labelledby={wholeDayLabelId} className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="board-shift-back"
-                    disabled={actions.busy || shiftCount === 0}
-                    onClick={() => setPendingAction({ kind: "shift", day, minutes: -15, count: shiftCount })}
-                    className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
-                  >
-                    −15m
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="board-shift-forward"
-                    disabled={actions.busy || shiftCount === 0}
-                    onClick={() => setPendingAction({ kind: "shift", day, minutes: 15, count: shiftCount })}
-                    className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
-                  >
-                    +15m
-                  </button>
-                </div>
-              </div>
-            )}
-          </AdvancedToolsPanel>
-        )}
-        {/* Lifecycle actions travel as one cluster (#349 Verdict D): at
-            tablet widths (md) the toolbar doesn't fit on one line, and the
-            flat list used to let "Freeze schedule" alone fit on row 1 —
-            stranded past a stretched `flex-1` spacer — while Publish/Start
-            wrapped to row 2. Nesting the group means the outer flex-wrap
-            treats it as a single box: it either stays on row 1 in full
-            (desktop) or wraps to row 2 in full (tablet), never split
-            mid-cluster.
-
-            `ms-auto` replaces that spacer element. Both push the cluster to
-            the trailing edge on a row with room to spare, but an auto margin
-            is a property of the cluster rather than a sibling box competing
-            for the row: nothing can wrap BETWEEN a stretched spacer and the
-            thing it was pushing, because there is no longer a spacer to wrap
-            after. It also collapses to nothing once the row wraps, so the
-            cluster starts at the leading edge of its own line instead of
-            hanging off the right of a half-empty one — hence `lg:ms-auto`
-            rather than a bare `ms-auto`, which keeps pushing right even on a
-            wrapped second row (observed at 768: the cluster hung off the right
-            of an otherwise empty line). */}
-        <div className="flex flex-wrap items-center gap-2 lg:ms-auto">
-          <ConflictsBadge
-            count={visibleConflicts.length}
-            open={panelOpen}
-            onToggle={() => setPanelOpen((o) => !o)}
-            checkFailed={actions.checkFailed}
-            checking={actions.checking}
-            onRetry={() => void actions.revalidate()}
-          />
-          {/* Three buttons, one row, right-aligned (owner, 2026-12-15): Lock the whole schedule, Publish schedule to players,
-              Print scoring QR sheets — each an icon and one short word ("Lock", "Publish", "QR sheets") with the full name as its
-              accessible name, then one help button. Lock and Print are the ones a phone has no room for beside the rest: below md
-              they sit inside Advanced instead (`phoneOnlyTools`), each placed ONCE and with its full name. */}
-          {!phoneLock && lockControl(true)}
-          {publishShown && (
-            <button
-              type="button"
-              data-testid="board-publish-schedule"
-              disabled={actions.busy}
-              onClick={() => setPublishAsk({ scope: "division" })}
-              aria-label={msg("board.publish")}
-              title={msg("board.publish")}
-              className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
-            >
-              <Send aria-hidden className="h-4 w-4 shrink-0" />
-              {msg("board.publishShort")}
-            </button>
-          )}
-          {!phone && printControl(true)}
-          {/* One help button explains the buttons above it, only those this person has, and pinning a single match (it replaced the
-              information button beside Advanced). */}
-          <ScheduleActionsHelp
-            lock={Boolean(canEdit && single)}
-            publish={publishShown ? (props.competitionVisibility === "private" ? "private" : "public") : false}
-            print={printOffered(printSheets)}
-            inAdvanced={{ lock: phoneLock, print: phone }}
-            pin={canEdit}
-          />
-          {/* The competition board of a one-division competition keeps its own Start; a division's header has the one Start. */}
-          {canEdit && single && !startInHeader && single.status !== "active" && single.status !== "completed" && (
-            <button
-              type="button"
-              data-testid="board-start-division"
-              disabled={actions.busy}
-              onClick={() =>
-                void runGated(
-                  "start",
-                  `/api/v1/divisions/${single.id}/start`,
-                  msg("board.startNotice"),
-                )
-              }
-              className="btn btn-primary min-h-11 px-3 py-1.5 text-xs"
-            >
-              {msg("board.start")}
-            </button>
-          )}
-        </div>
-      </div>
+      {!tabs && actionBar}
 
       {/* Legend doubles as the division filter (v3/04 §2) — URL-backed. */}
       <BoardLegend

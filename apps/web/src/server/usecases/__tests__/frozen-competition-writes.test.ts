@@ -117,7 +117,7 @@ function writes(s: SeededBracket): Array<[site: string, attempt: () => Promise<u
         }),
     ],
     ["schedule/publish.ts#publishSchedule", () => publishSchedule(s.auth, s.divisionId)],
-    ["schedule/publish.ts#startDivision", () => startDivision(s.auth, s.divisionId)],
+    ["schedule/publish.ts#planStart", () => startDivision(s.auth, s.divisionId)],
     ["entrants.ts#createEntrants", () => createEntrants(s.auth, s.divisionId, [{ kind: "individual", display_name: "Late Entry", members: [] }])],
     [
       "stages/stage-graph.ts#insertStageBatch",

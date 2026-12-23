@@ -14,7 +14,7 @@
 // enough either (4.35:1 on the tinted card). Keep new dim text at slate-600.
 import { useMemo } from "react";
 import { timeLabel } from "@/lib/day-label";
-import { useMsg, usePlural } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg, usePlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import type { AiPlanResponse } from "@/server/api-v1/schemas";
 import {
@@ -64,6 +64,7 @@ export function AiDiffPanel({
 }) {
   const msg = useMsg();
   const plural = usePlural();
+  const locale = useLocaleOrDefault();
   const byId = useMemo(() => new Map(fixtures.map((f) => [f.id, f])), [fixtures]);
   // Fixture id -> matchup, for a blocking row's `details.otherFixtureId` (C3,
   // 2026-08-13 design amendment). This surface has no per-ENTRANT name map
@@ -202,7 +203,7 @@ export function AiDiffPanel({
                     </p>
                     {c.details && (
                       <p className="mt-0.5 text-[10px] text-slate-500">
-                        {formatConflictDetail(c.details, { msg, entrantNames, fixtureTitles })}
+                        {formatConflictDetail(c.details, { msg, entrantNames, fixtureTitles, locale })}
                       </p>
                     )}
                     {isExcluded && (

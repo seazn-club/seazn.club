@@ -32,6 +32,8 @@
 // other is ignored with no notice (a board the viewer plays on is never listed). Needs you's board and round rows open in place.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
+import type { DivisionStartIn } from "@/components/v2/fixture-console";
+import { divisionStartsAsked } from "@/lib/division-start";
 import Link from "@/components/ui/console-link";
 import { fmtPublicDate } from "@/lib/format";
 import type { Currency } from "@/lib/currency";
@@ -107,6 +109,10 @@ export interface MatchDayShellProps {
   locale: Locale;
   /** The competition's live divisions, for the filter chips. */
   divisions: { id: string; name: string }[];
+  /** Owner rulings 2026-12-22: per division, what a called court's Start match needs to ask the division's own Start first
+   *  (`divisionStartOffer`, read at load for an organiser); a division absent, or with a match in play on the day as polled, is not
+   *  asked (`divisionStartsAsked`). Absent: no court card asks. */
+  divisionStarts?: Readonly<Record<string, DivisionStartIn>>;
   initial: MatchDayView;
   /** The `ui` dictionary's `matchDay.*` keys, and the borrowed ones the page lists (page.tsx). */
   dict: Dict;
@@ -146,6 +152,7 @@ export function MatchDayShell({
   streamCosts,
   locale,
   divisions,
+  divisionStarts,
   initial,
   dict,
   scoreDict,
@@ -260,7 +267,7 @@ export function MatchDayShell({
   const allCourts = useMemo(() => courtsAtClock(view.courts, clock), [view.courts, clock]);
 
   const filter = chosen.size === 0 ? null : chosen;
-  // Listed by group — playing, called, up next, in use elsewhere, free — and the first of that list is the desktop's default focus.
+  // Listed by group — playing, called, up next, free, in use elsewhere — and the first usable one is the desktop's default focus.
   const venueChoices = useMemo(() => venueOptions(allCourts), [allCourts]);
   const venueFilterOn = venueChoices.length > 1;
   const courts = useMemo(
@@ -291,7 +298,7 @@ export function MatchDayShell({
   /** A phone shows one court (a match, a round, a board) full-screen only while what it opened is still there. */
   const phoneCourt = phoneOpen && (focused !== null || focusedMatch !== null || focusedRound !== null || focusedBoard !== null);
   const noun = sharedNoun(courts.length > 0 ? courts : allCourts);
-  const ctx: MatchDayCtx = { competitionId, orgSlug, compSlug, locale, tz: view.tz, dict, scoreDict, viewerPlan, readOnly, frozen: frozenNow, orgId, currency, discountPercent, streamCosts, viewNow: view.now, onTailEnd: refreshOnTailEnd };
+  const ctx: MatchDayCtx = { competitionId, orgSlug, compSlug, locale, tz: view.tz, dict, scoreDict, viewerPlan, readOnly, frozen: frozenNow, orgId, currency, discountPercent, streamCosts, viewNow: view.now, onTailEnd: refreshOnTailEnd, divisionStarts: divisionStartsAsked(divisionStarts, view) };
   const words = levelWords(scoreDict);
   /** The round or board in focus, for the list's highlight (`aria-current`). */
   const selectedOnline: OnlineOpened | null =

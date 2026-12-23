@@ -14,7 +14,7 @@ import {
   type BoardFixture,
 } from "./types";
 import { formatBoardConflictDetail, roundOrderText } from "./conflict-detail-format";
-import { useMsg, usePlural } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg, usePlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 
 /**
@@ -131,6 +131,7 @@ export function ConflictsPanel({
   fixtureTitles?: Record<string, string>;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   const conflictLabel = (code: string) => {
     const key = `board.conflict.${code}` as MessageKey;
     const label = msg(key);
@@ -153,7 +154,7 @@ export function ConflictsPanel({
     const help = msg(key);
     if (help !== key) return help;
     if (CONFLICT_HELP[code]) return CONFLICT_HELP[code];
-    return details ? formatBoardConflictDetail(details, { msg, entrantNames, fixtureTitles }) : "";
+    return details ? formatBoardConflictDetail(details, { msg, entrantNames, fixtureTitles, locale }) : "";
   };
   const ref = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -236,7 +237,7 @@ export function ConflictsPanel({
                 >
                   {roundOrderText(c.details, { msg, entrantNames, fixtureTitles })?.label ?? conflictLabel(c.code)}
                 </span>
-                {roundOrderText(c.details, { msg, entrantNames, fixtureTitles })?.help ??
+                {roundOrderText(c.details, { msg, entrantNames, fixtureTitles, locale })?.help ??
                   conflictHelp(c.code, c.details)}
               </p>
               {f && (

@@ -28,7 +28,8 @@ import { boardRoundCodes, type RoundCodeFixture } from "../../src/components/v2/
  *   2. The court list: playing first, then the courts with something waiting, the closed court last, the two free-and-empty courts
  *      folded into one row that opens in place; the header's counts; the board's round chip on every row.
  *   3. The venue filter: Hall A off, one venue listed, the address carries it, a reload keeps it; "Show all venues" is everything.
- *   4. Remote scoring on the playing court: Hide, the one-row state, Show (create), Hide again, Show QR - one link, never two.
+ *   4. Scoring QR on the playing court, from Court tools: the sheet makes the link as it opens; re-opened, the same QR -
+ *      one link, never two.
  *   5. A court closed for the rest of today: Call stays ON (hit-tested - the ground truth is the tap, not the attribute), the sheet
  *      asks "Call anyway", Cancel calls nothing.
  *   6. A free court: its seven candidates ranked, every one wearing the board's round code; Call to Court -> the sheet previews the
@@ -358,38 +359,30 @@ test.describe("Match Day - the organiser's day, walked", () => {
     expect(await courtIdsInList(page), "Show all venues: everything again, folded").toEqual(folded);
     await expectNoHorizontalScroll(page);
 
-    // ── 4. REMOTE SCORING on the playing court: Hide, Show ─────────────────────────────────────────────────────────────────────
+    // ── 4. SCORING QR on the playing court, from Court tools (court card Option A) ────────────────────────────────────
     await row(page, a1.name).click();
     const focus = page.getByTestId("md-focus");
     await expect(focus).toHaveAttribute("data-court-id", a1.id);
     await expect(focus).toHaveAttribute("data-state", "playing");
-    const scorer = focus.getByTestId("md-scorer");
-    const panel = scorer.locator('[data-role="device-link-panel"]');
-    const hide = scorer.getByTestId("device-link-hide");
-    const qr = scorer.getByTestId("dlink-qr");
-    await expect(scorer.getByRole("heading", { name: uiEn["dlink.title"]! })).toBeVisible();
-    await expect(panel, "nobody scores this court, so its panel starts open").toHaveAttribute("data-hide-state", "open");
-    await hide.click();
-    await expect(panel).toHaveAttribute("data-hide-state", "hidden");
-    await expect(scorer.getByTestId("device-link-row-state")).toContainText(uiEn["dlink.noLink"]!);
-    await expect(qr, "hidden is one row: no QR in the page").toHaveCount(0);
-    await expect(scorer.getByTestId("device-link-more")).toHaveCount(0);
-    expect((await panel.boundingBox())!.height, "one row, not a panel").toBeLessThan(140);
+    const tools = focus.getByTestId("md-court-tools-toggle");
+    await tools.click();
+    const item = focus.getByTestId("md-scoring-link");
+    await expect(item.locator('[data-md-scorer="no_scorer"]'), "nobody scores this court, so the item carries the mark").toBeVisible();
+    await item.click();
+    const linkSheet = page.getByRole("dialog");
+    const qr = linkSheet.getByTestId("md-scorer").getByTestId("dlink-qr");
+    await expect(qr, "opening the sheet makes the one link").toBeVisible({ timeout: 15_000 });
     await expectNoHorizontalScroll(page);
-    // Show: the row's own button opens the panel and mints the one link.
-    await scorer.getByTestId("device-link-row-create").click();
-    await expect(panel).toHaveAttribute("data-hide-state", "open");
-    await expect(qr).toBeVisible({ timeout: 15_000 });
-    await hide.click();
-    await expect(panel).toHaveAttribute("data-hide-state", "hidden");
-    await expect(scorer.getByTestId("device-link-row-state")).toContainText(uiEn["dlink.linkReady"]!);
-    const show = scorer.getByTestId("device-link-row-show");
-    await expect(show).toHaveText(uiEn["dlink.showQr"]!);
-    await show.click();
-    await expect(panel).toHaveAttribute("data-hide-state", "open");
-    await expect(qr, "Show QR brings the same link's QR back").toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press("Escape");
+    await expect(linkSheet).toHaveCount(0);
+    // Again: the same link's QR comes back.
+    await tools.click();
+    await focus.getByTestId("md-scoring-link").click();
+    await expect(page.getByRole("dialog").getByTestId("dlink-qr"), "re-opening shows the same link's QR").toBeVisible({ timeout: 15_000 });
     const links = await withDb((sql) => sql<{ n: number }[]>`select count(*)::int as n from device_links where fixture_id = ${fx.sf1}`);
-    expect(links[0]!.n, "hide / show / hide / show never made a second link").toBe(1);
+    expect(links[0]!.n, "open / close / open never made a second link").toBe(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expectNoHorizontalScroll(page);
 
     // The matches that could start on a free court, from the seed: the queue head of each OTHER court (Ana v Cal behind the semi-final on A1,

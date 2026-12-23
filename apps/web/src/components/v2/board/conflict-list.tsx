@@ -13,7 +13,7 @@
 // The markup here is byte-for-byte what the dialog rendered before the
 // extraction, which is why `schedule-gate-dialog.test.tsx` (22KB of markup
 // assertions) is the regression net for this file.
-import { useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import type { FeedLabelPair } from "@/lib/schedule-board";
 import {
@@ -53,6 +53,7 @@ export function ConflictList({
   keyPrefix?: string;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   // The same two lookups the conflicts panel uses, so a code reads identically
   // whether the organiser met it in the panel or in this refusal.
   const label = (code: string) => {
@@ -75,7 +76,7 @@ export function ConflictList({
     const out = msg(key);
     if (out !== key) return out;
     if (CONFLICT_HELP[code]) return CONFLICT_HELP[code];
-    return details ? formatBoardConflictDetail(details, { msg, entrantNames, fixtureTitles }) : "";
+    return details ? formatBoardConflictDetail(details, { msg, entrantNames, fixtureTitles, locale }) : "";
   };
 
   const byId = new Map(board.map((f) => [f.id, f]));
@@ -118,7 +119,7 @@ export function ConflictList({
               >
                 {roundOrderText(c.details, { msg, entrantNames, fixtureTitles })?.label ?? label(c.code)}
               </span>
-              {roundOrderText(c.details, { msg, entrantNames, fixtureTitles })?.help ?? help(c.code, c.details)}
+              {roundOrderText(c.details, { msg, entrantNames, fixtureTitles, locale })?.help ?? help(c.code, c.details)}
             </p>
           </li>
         );

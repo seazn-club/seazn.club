@@ -271,8 +271,8 @@ export function AiArchitectDemo({ locale, weights }: { locale: Locale; weights: 
   // response — never a script written for the demo.
   const trace = useMemo(() => {
     if (!fixture || !plan || joint) return null;
-    return buildScheduleTrace(plan, fixture.board.courts.length, t);
-  }, [fixture, plan, joint, t]);
+    return buildScheduleTrace(plan, fixture.board.courts.length, t, locale);
+  }, [fixture, plan, joint, t, locale]);
 
   const total = trace?.events.length ?? 0;
   const revealed = reduced ? total : Math.min(shown, total);

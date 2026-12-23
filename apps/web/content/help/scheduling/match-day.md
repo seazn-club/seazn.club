@@ -15,11 +15,15 @@ On a day with matches, the competition page shows **Open Match Day**. On other d
 
 Owners and admins run the day. A Viewer in your organisation opens the same page and sees **View only. Calling matches and scorer links are for the competition's organisers.** They cannot call a match, make a scorer link or make a Match Day code. Anyone outside your organisation gets a page-not-found.
 
+While a division of the competition has not started, owners and admins see a bar above the page, such as **1 division has not started**, with **Start competition**. It starts every division that is ready, publishes the competition if it is still a draft, and says why the others cannot start yet; see [start every division at once](/help/getting-started/start-scoring#start-every-division-at-once).
+
 ## Read the court list
 
 The header counts what is on: for example **6 courts**, **1 playing**, **3 free**. Each court row reads **Playing** with its match, **Called** while a match waits for its players, **Free**, or **Closed** with the hours it is shut. **In use: Other Cup** means another competition is using the court, and you can't use it from here until the court is free. That happens once no unfinished match from another competition is left on it. Select the court and owners and admins also see how many there are, for example **1 unfinished match on this court · since 14 Jul**. **Show** lists them with the two sides of each, and **Open** takes you to one. See [what is holding a match or a court](#what-is-holding-a-match-or-a-court).
 
 Free courts with nothing queued fold into a line such as **2 free courts**. Select a court to see its scoreboard and **Up next here**.
+
+A playing court's scoreboard reads **In play**. The two big figures are the points of the game in play, and one line under them gives the games or sets won, or the period for football and hockey. For cricket the big figures are each side's runs and wickets, and the line gives the over and, in a chase, the runs still needed. **Live** shows beside **In play** only while the match is streaming. **Open pad** opens the match's own page. **Court tools** holds **Stream this court** and **Scoring QR** for the court.
 
 The list holds the courts your divisions picked on the **Courts** tab of their schedule, any court that has one of this competition's matches today or a match in play, and any court with a live court link, so you can still stop or unlink it. A division that picked no courts adds none. So with nine courts in your organisation and an event that uses two, Match Day lists two. Until a division has picked a court or a match is on one, Match Day lists every court, so you can still call a match onto one. A match left in play with no activity for 24 hours does not put a court on the list. Auto-schedule is not affected: with no courts picked it still uses every court.
 
@@ -31,7 +35,7 @@ The list holds the courts your divisions picked on the **Courts** tab of their s
 
 The sheet shows each later match on that court with its planned time and the time it is now expected, marked with a **~**: **planned 19:29, now ~19:49**. It ends with **Players aren't notified. Tell them where to go.**
 
-After you confirm, the court shows **Called: waiting for players** and **Called at** with the time.
+After you confirm, the court shows **Called: waiting for players** and **Called at** with the time. When the players are on court, select **Start match**. It opens the match's own page and starts the match there. If nobody has started the division yet and none of its matches is being played, Match Day asks you to start the division first. Select **Cancel** to stay on Match Day with the match still called. Confirm, and the division starts and the match's page opens and starts the match. When another match of the division is already being played, **Start match** starts the match with no question.
 
 A call moves the match you called, and nothing else. It takes the court you chose and the time of the call, and the public schedule shows it there. Every other match keeps its planned time. The **~** times are estimates you see only on this page.
 

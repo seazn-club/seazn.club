@@ -46,11 +46,15 @@ export function ScheduleTabs({
   active,
   baseHref,
   labels,
+  inRow = false,
 }: {
   active: ScheduleTab;
   /** The schedule page's own path; each tab is `?tab=<id>` on it. */
   baseHref: string;
   labels: ScheduleTabLabels;
+  /** On the Board the switch is the first item of the board's toolbar row (owner, 2026-12-22): the row spaces it, so it carries no
+   *  margin of its own. */
+  inRow?: boolean;
 }) {
   const hrefOf = (id: ScheduleTab) => `${baseHref}?tab=${id}`;
   const moreActive = (MORE_TABS as readonly string[]).includes(active);
@@ -64,7 +68,7 @@ export function ScheduleTabs({
   return (
     <nav
       aria-label={labels.navAria}
-      className="mb-6 flex w-fit max-w-full items-stretch gap-1 rounded-xl border border-purple-200 bg-white p-1"
+      className={`${inRow ? "" : "mb-6 "}flex w-fit max-w-full items-stretch gap-1 rounded-xl border border-purple-200 bg-white p-1`}
     >
       <ScrollActiveTabIntoView className="scroll-x flex min-w-0 gap-1 whitespace-nowrap max-md:gap-0">
         {PRIMARY_TABS.map((id) => (

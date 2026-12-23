@@ -40,7 +40,8 @@ describe("formatConflictDetail — localized output", () => {
 
   it("interpolates scalar fields (no name resolution involved)", () => {
     const d: ConflictDetail = { kind: "round_order_day", roundNo: 2, day: "2026-08-14", otherRoundNo: 1, otherDay: "2026-08-15" };
-    expect(formatConflictDetail(d, baseCtx)).toBe("Round 2 is on 2026-08-14, before round 1 on 2026-08-15");
+    // A day reads as the reader's short date, never the engine's day key (owner, 2026-12-22); English is day before month.
+    expect(formatConflictDetail(d, baseCtx)).toBe("Round 2 is on Fri 14 Aug, before round 1 on Sat 15 Aug");
   });
 
   it("a kind with no fields at all renders the static sentence", () => {
@@ -61,14 +62,14 @@ describe("formatConflictDetail — instruction_time splits on ruleType", () => {
   it("not_before", () => {
     const d: ConflictDetail = { kind: "instruction_time", ruleType: "not_before", time: "08:00", requiredTime: "09:00" };
     expect(formatConflictDetail(d, baseCtx)).toBe(
-      "Starts at 08:00 — your instruction asks for nothing before 09:00",
+      "Starts at 08:00, but your instruction asks for nothing before 09:00",
     );
   });
 
   it("not_after", () => {
     const d: ConflictDetail = { kind: "instruction_time", ruleType: "not_after", time: "22:00", requiredTime: "21:00" };
     expect(formatConflictDetail(d, baseCtx)).toBe(
-      "Starts at 22:00 — your instruction asks for nothing after 21:00",
+      "Starts at 22:00, but your instruction asks for nothing after 21:00",
     );
   });
 });
@@ -88,21 +89,21 @@ describe("formatConflictDetail — court_double_booking's optional otherFixtureI
       otherFixtureId: "f2",
     };
     const text = formatConflictDetail(d, baseCtx);
-    expect(text).toBe("Court Court 1 (Riverside Centre) is already taken by Charlie vs Delta");
+    expect(text).toBe("Court 1 (Riverside Centre) is already taken by Charlie vs Delta");
     expect(text).not.toContain(COURT_UUID);
   });
 
   it("falls back to the generic sentence when otherFixtureId is absent (calendar.ts:1384's reportability guard) — still through courtName", () => {
     const d: ConflictDetail = { kind: "court_double_booking", court: COURT_UUID, courtName: "Court 1 (Riverside Centre)" };
     const text = formatConflictDetail(d, baseCtx);
-    expect(text).toBe("Court Court 1 (Riverside Centre) is already taken by another match");
+    expect(text).toBe("Court 1 (Riverside Centre) is already taken by another match");
     expect(text).not.toContain(COURT_UUID);
   });
 
   it("a courtName miss degrades to the shared unknown-court string — never the raw uuid", () => {
     const d: ConflictDetail = { kind: "court_double_booking", court: COURT_UUID, otherFixtureId: "f2" };
     const text = formatConflictDetail(d, baseCtx);
-    expect(text).toBe("Court Unknown court is already taken by Charlie vs Delta");
+    expect(text).toBe("Unknown court is already taken by Charlie vs Delta");
     expect(text).not.toContain(COURT_UUID);
   });
 });
@@ -126,7 +127,7 @@ describe("formatConflictDetail — the Swiss round barrier and rounds-per-day ki
 
   it("rounds_per_day names the day and the cap", () => {
     expect(formatConflictDetail({ kind: "rounds_per_day", day: "2026-08-14", requiredCount: 2 }, baseCtx)).toBe(
-      "More than 2 rounds on 2026-08-14",
+      "More than 2 rounds on Fri 14 Aug",
     );
   });
 
@@ -161,28 +162,28 @@ describe("formatConflictDetail — locked_slot_clash and court_tag_mismatch reso
   it("locked_slot_clash names the resolved court, never the raw id", () => {
     const d: ConflictDetail = { kind: "locked_slot_clash", court: COURT_UUID, courtName: "Court 2" };
     const text = formatConflictDetail(d, baseCtx);
-    expect(text).toBe("The pinned time clashes on court Court 2");
+    expect(text).toBe("Its locked time clashes with another match on Court 2");
     expect(text).not.toContain(COURT_UUID);
   });
 
   it("locked_slot_clash degrades to the unknown-court string on a courtName miss", () => {
     const d: ConflictDetail = { kind: "locked_slot_clash", court: COURT_UUID };
     const text = formatConflictDetail(d, baseCtx);
-    expect(text).toBe("The pinned time clashes on court Unknown court");
+    expect(text).toBe("Its locked time clashes with another match on Unknown court");
     expect(text).not.toContain(COURT_UUID);
   });
 
   it("court_tag_mismatch names the resolved court, never the raw id (previously untested entirely)", () => {
     const d: ConflictDetail = { kind: "court_tag_mismatch", court: COURT_UUID, courtName: "Show Court" };
     const text = formatConflictDetail(d, baseCtx);
-    expect(text).toBe("Court Show Court does not carry a required tag");
+    expect(text).toBe("Show Court does not have a tag this match needs");
     expect(text).not.toContain(COURT_UUID);
   });
 
   it("court_tag_mismatch degrades to the unknown-court string on a courtName miss", () => {
     const d: ConflictDetail = { kind: "court_tag_mismatch", court: COURT_UUID };
     const text = formatConflictDetail(d, baseCtx);
-    expect(text).toBe("Court Unknown court does not carry a required tag");
+    expect(text).toBe("Unknown court does not have a tag this match needs");
     expect(text).not.toContain(COURT_UUID);
   });
 
@@ -223,14 +224,14 @@ describe("formatConflictDetail — stranded_fixture (P10) resolves courtName lik
   it("names the resolved court, never the raw id", () => {
     const d: ConflictDetail = { kind: "stranded_fixture", court: COURT_UUID, courtName: "Court 1" };
     const text = formatConflictDetail(d, baseCtx);
-    expect(text).toBe("Court Court 1 is no longer available");
+    expect(text).toBe("Court 1 is no longer available");
     expect(text).not.toContain(COURT_UUID);
   });
 
   it("degrades to the shared unknown-court string on a courtName miss — a stranded court is often DELETED, so there is frequently no name left to resolve", () => {
     const d: ConflictDetail = { kind: "stranded_fixture", court: COURT_UUID };
     const text = formatConflictDetail(d, baseCtx);
-    expect(text).toBe("Court Unknown court is no longer available");
+    expect(text).toBe("Unknown court is no longer available");
     expect(text).not.toContain(COURT_UUID);
   });
 });
@@ -451,7 +452,7 @@ describe("fromBoardConflictDetail / formatBoardConflictDetail — the snake_case
       otherFixtureId: "f2",
     });
     const text = formatBoardConflictDetail(wire, baseCtx);
-    expect(text).toBe("Court Court 1 (Riverside Centre) is already taken by Charlie vs Delta");
+    expect(text).toBe("Court 1 (Riverside Centre) is already taken by Charlie vs Delta");
     expect(text).not.toContain(UUID);
   });
 });

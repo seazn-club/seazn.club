@@ -246,12 +246,12 @@ describe("Playing, no court", () => {
 });
 
 describe("the focus panel", () => {
-  it("the match on court: chip before the names, meta line 'division · stage · round name'", () => {
+  it("the match in play: its court card carries the round's DARK chip in its status row (court card Option A, 2026-12-22)", () => {
     const f = fx({ round: roundOf("ko-sf2") });
     const html = focusHtml(court({ current: f }));
-    expect(html).toContain(`${chipHtml(f.round)} Zara Khan v Ella Brooks`);
-    expect(html).toContain(esc(matchMeta(f)));
-    expect(matchMeta(f)).toBe(`Girls U14 · Knockout · ${f.round.label}`);
+    const card = html.slice(html.indexOf('data-testid="md-scoreboard"'));
+    expect(card.indexOf(chipHtml(f.round, "dark")), "the chip is the card's").toBeGreaterThan(-1);
+    expect(card.indexOf(chipHtml(f.round, "dark"))).toBeLessThan(card.indexOf("Zara Khan"));
   });
 
   it("the called panel carries the DARK chip", () => {
@@ -274,11 +274,10 @@ describe("the focus panel", () => {
     expect(html.split('data-testid="md-queue-row"')).toHaveLength(1);
   });
 
-  it("a match in play with no court: chip and meta in its own focus panel", () => {
+  it("a match in play with no court: the chip on its own court card", () => {
     const f = fx({ round: roundOf("ko-3p") });
     const html = renderToStaticMarkup(<NoCourtFocus ctx={ctx} fixture={f} backLabel="All courts" onBack={() => {}} onChanged={() => {}} />);
-    expect(html).toContain(chipHtml(f.round));
-    expect(html).toContain(esc(matchMeta(f)));
+    expect(html.slice(html.indexOf('data-testid="md-scoreboard"'))).toContain(chipHtml(f.round, "dark"));
   });
 });
 
@@ -311,8 +310,7 @@ describe("candidates and the call sheet", () => {
       const html = renderToStaticMarkup(
         <CourtFocus ctx={lctx} court={court({ current: f })} backLabel="" onBack={() => {}} onChanged={() => {}} onRefused={() => {}} notice={null} refreshKey="k" divisions={null} />,
       );
-      expect(chipsOf(html)[0], locale).toMatchObject({ code: f.round.code, title: f.round.label });
-      expect(html, locale).toContain(esc(matchMeta(f)));
+      expect(chipsOf(html)[0], locale).toMatchObject({ code: f.round.code, title: f.round.label, sr: esc(f.round.label) });
       checked++;
     }
     expect(checked).toBe(4);

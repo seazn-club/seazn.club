@@ -17,7 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import type { BoardDivision, BoardFixture, BoardStage } from "../board/types";
 import { StagePicker, StagePickerMarkup, type StagePickerProps } from "../board/stage-picker";
-import { AdvancedToolsPanel } from "../board/advanced-tools-panel";
+import { AdvancedToolsPanel, AdvancedToolsToggle } from "../board/advanced-tools-panel";
 
 const nav = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn(), search: "" }));
 
@@ -516,7 +516,8 @@ describe("the bulk tools sit behind the Advanced control", () => {
       expect(inside, `${id} inside the panel`).toContain(id);
       expect(allWithProp(tree, "data-testid", id), `${id} renders once`).toHaveLength(1);
     }
-    expect(propsOf(panel).label).toBe("Advanced");
+    // The board draws the toggle apart from the body (owner, 2026-12-22): the label is the toggle's.
+    expect(propsOf(tree.find((el) => el.type === AdvancedToolsToggle)!).label).toBe("Advanced");
     expect(String(propsOf(panel).warning)).toContain("Times you set by hand can change unless the match is locked.");
   });
 
@@ -564,5 +565,66 @@ describe("the bulk tools sit behind the Advanced control", () => {
     for (const id of ["schedule-reflow", "schedule-polish", "board-ai-schedule"]) {
       expect(inside, `${id} inside the panel`).toContain(id);
     }
+  });
+});
+
+/**
+ * A division's Schedule tab puts the toolbar on the tabs' own line (owner, 2026-12-22: "move this into the end" of the row holding
+ * Board, Times, Courts and More). The page hands its tabs to the board, which draws them first in one wrapping row, the action bar
+ * after them, and the Advanced body last, as an item of that ROW and not of the bar: inside the bar, opening it would widen the bar
+ * past the line and push the whole toolbar under the tabs. Whether the two really share a line at a width is the browser's to say
+ * (e2e/schedule-tab.spec.ts); this pins the order a keyboard walks and where each part sits.
+ */
+describe("on a division's Schedule tab the toolbar shares the tabs' row", () => {
+  const TABS = <nav data-testid="probe-schedule-tabs" />;
+  const BELOW = <p data-testid="probe-below-tabs">Set your time zone</p>;
+  const divisionPage = (): BoardProps =>
+    ({ ...baseProps(), competition: undefined, tabs: TABS, belowTabs: BELOW }) as unknown as BoardProps;
+
+  /** The elements directly inside an element, fragments and arrays flattened. */
+  const childrenOf = (el: ReactElement): ReactElement[] => {
+    const out: ReactElement[] = [];
+    const visit = (n: ReactNode) => {
+      if (Array.isArray(n)) n.forEach(visit);
+      else if (n && typeof n === "object" && "props" in n) {
+        const e = n as ReactElement;
+        if (typeof e.type === "symbol") visit(propsOf(e).children as ReactNode);
+        else out.push(e);
+      }
+    };
+    visit(propsOf(el).children as ReactNode);
+    return out;
+  };
+  const nameOf = (el: ReactElement) =>
+    (propsOf(el)["data-testid"] as string | undefined) ?? (typeof el.type === "function" ? el.type.name : String(el.type));
+
+  it("draws the tabs, then the action bar, then the Advanced body, in one row; the bar holds the toggle and not the body", () => {
+    const tree = renderIsland(ScheduleBoard, divisionPage()).tree();
+    const rows = tree.filter((el) => childrenOf(el).some((c) => propsOf(c)["data-testid"] === "probe-schedule-tabs"));
+    expect(rows, "one row holds the tabs").toHaveLength(1);
+    expect(childrenOf(rows[0]!).map(nameOf)).toEqual(["probe-schedule-tabs", "schedule-action-bar", "AdvancedToolsPanel"]);
+
+    const bar = withProp(tree, "data-testid", "schedule-action-bar");
+    const inBar = walk(bar);
+    expect(inBar.filter((el) => el.type === AdvancedToolsToggle), "the Advanced toggle is in the bar").toHaveLength(1);
+    expect(inBar.filter((el) => el.type === AdvancedToolsPanel), "the Advanced body is not").toHaveLength(0);
+    // The caption stays a hover title of the bar, never of a row that also holds the tabs.
+    expect(propsOf(bar).title).toBe("Rebuild → fix clashes → tighten times. Locked cards stay put.");
+    expect(propsOf(rows[0]!).title).toBeUndefined();
+
+    // What the page puts under the tabs (the time-zone note) comes after the row, not above it.
+    const at = (testId: string) => tree.findIndex((el) => propsOf(el)["data-testid"] === testId);
+    expect(at("probe-below-tabs"), "drawn").toBeGreaterThan(-1);
+    expect(at("probe-below-tabs")).toBeGreaterThan(tree.indexOf(rows[0]!));
+    expect(at("probe-below-tabs"), "and before the legend").toBeLessThan(
+      tree.findIndex((el) => typeof el.type === "function" && el.type.name === "BoardLegend"),
+    );
+  });
+
+  it("the competition board, with no tabs, keeps the Advanced body inside its action bar", () => {
+    const tree = renderIsland(ScheduleBoard, { ...baseProps(), competition: undefined } as BoardProps).tree();
+    const inBar = walk(withProp(tree, "data-testid", "schedule-action-bar"));
+    expect(inBar.filter((el) => el.type === AdvancedToolsToggle)).toHaveLength(1);
+    expect(inBar.filter((el) => el.type === AdvancedToolsPanel)).toHaveLength(1);
   });
 });

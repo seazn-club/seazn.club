@@ -100,7 +100,6 @@ export function StartConfirmDialog({
       onCancel={onCancel}
     >
       {fromMatch && <p data-testid="start-confirm-from-match">{msg("launch.confirm.fromMatch")}</p>}
-      <p>{msg("launch.confirm.lead")}</p>
       <ul className="list-disc space-y-1 pl-5" data-testid="start-confirm-consequences">
         {entrantsLine === "closes" && (
           <li data-testid="start-confirm-entrants">{msg("launch.confirm.entrants")}</li>

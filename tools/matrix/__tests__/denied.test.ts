@@ -23,11 +23,9 @@ import {
   functionBody,
   gatesChain,
   productFormatGates,
-  readProduct,
   readStages,
 } from "./product-gates-source.ts";
-
-const read = readProduct;
+import { errorEnvelopeText } from "./product-text.ts";
 
 /** The product's gates in the order the stage batch asks them (`assertStageBatchGates`, followed from createStages): which
  *  feature each requires and which stage kinds its body names. */
@@ -44,7 +42,7 @@ const productGateOf = (row: RowKey): string | null => GATES.find((g) => stagesFo
 
 /** api-v1's answer to a PaymentRequiredError, as http.ts spells it. */
 const HTTP_402 = (() => {
-  const m = /if \(err instanceof PaymentRequiredError\) \{[\s\S]*?return errorResponse\(requestId, (\d{3}), "([A-Z_]+)", err\.message, \{([\s\S]*?)\}\);/.exec(read("apps/web/src/server/api-v1/http.ts"));
+  const m = /if \(err instanceof PaymentRequiredError\) \{[\s\S]*?return envelope\((\d{3}), "([A-Z_]+)", err\.message, \{([\s\S]*?)\}\);/.exec(errorEnvelopeText());
   return { status: Number(m?.[1]), code: m?.[2] ?? "(PaymentRequiredError branch moved)", extras: m?.[3] ?? "" };
 })();
 

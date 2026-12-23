@@ -58,6 +58,8 @@ The division's own tabs run along the top of the page: **Entrants**, **Fixtures*
 
 Under them, a switch picks the schedule's own view. **Board** is the board. **Times** holds the schedule's start and end dates, play hours, match length (with a different length for a stage, if you need one) and rest between matches. **Courts** picks the courts the division may use. **More** holds the four you open now and then: **Health**, **Constraints**, **Officials** and **History**. While one of those is open, the **More** button shows its name, for example **Health**. An old link to any of them still opens the same view, and the schedule keeps its address.
 
+On **Board**, the board's bar shares the switch's line: **Advanced** and the buttons after it sit at the right end. On a phone, and on a tablet when they do not fit beside the switch, they move to the line under it.
+
 ## Several divisions at once
 
 On the competition's own board (**Competition**, then **Schedule**), **Filter by division** shows a chip for each division. Pick one to see just that division.
@@ -92,9 +94,11 @@ A few moves are refused outright. The board will not save a move that
 - places a match outside the days from the **Start date & time** to the **End date** on the Times tab.
 
 > **Example**
-> In a four-player knockout with both semi-finals at 08:00, you place the final at 08:00. The board answers **Can't schedule here. This match feeds a later one, so it can't start until the earlier match has finished and its players have had their rest.** and names both semi-finals. Nothing is saved.
+> In a four-player knockout with both semi-finals at 08:00, you place the final at 08:00. The board answers **Can't schedule here. This match feeds a later one, so it can't start until the earlier match has finished and its players have had their rest**, and names both semi-finals in one line. Nothing is saved.
 
-When two matches in a league share a player, the board answers **Can't schedule here. Someone would be playing in two matches at once. A clash you introduce is refused; one already on the board stays a badge you can edit around.**
+When two matches in a league share a player, the board answers **Can't schedule here. Someone would be playing in two matches at once**, names the other match, and adds **A clash you introduce is refused; one already on the board stays a badge you can edit around.**
+
+When a move breaks several rules at once, the board lists each reason on its own line, up to three, and says how many more there are.
 
 Everything else is a badge you can act on or ignore, such as short rest or a blackout. The card gets a tag like **rest**, and the header shows a **⚠ conflicts** button that opens the full list.
 

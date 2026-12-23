@@ -62,25 +62,55 @@ export class StubPostgresError extends Error {}
 
 export interface CatchAllText {
   /** The `message` the v1 catch-all builds for `err` and answers a 500 INTERNAL with: the product's own expression,
-   *  read from http.ts v1Inner and executed, with `isDriverError` the product's own predicate, executed. */
+   *  read from http.ts errorEnvelopeOf and executed, with `isDriverError` the product's own predicate, executed. */
   bodyFor(err: Error): string;
   /** The product's `isDriverError`, executed (the scrub's predicate alone). */
   isDriverError(err: Error): boolean;
 }
 
-/** W5 stress fix F1 (b94e171a1a; B2 m-4): the v1 catch-all (api-v1/http.ts v1Inner, the arm no earlier `instanceof`
- *  claims) answers a database driver's or socket's error with a body that carries none of its text. Controller ruling
- *  2026-11-22: that scrub is the product truth, so the matrix reads the 500's body from THIS text, never from a typed
- *  copy of what it used to say (a self-pair's `entrant_members_pkey` violation is a database error, so it reaches the
- *  wire as the scrub). Refused by name when v1Inner's catch-all or `isDriverError` is not in the shape this reads. */
-export function catchAllText(http: string = read("apps/web/src/server/api-v1/http.ts")): CatchAllText {
+const HTTP_TS = "apps/web/src/server/api-v1/http.ts";
+
+/** The body of api-v1 http.ts `errorEnvelopeOf`: the one function that maps an error to the status, code, message and extra
+ *  the wire carries. Every reader of "what http.ts answers" reads it from here, because this also holds the wire to it: v1Inner
+ *  sends that envelope whole, `envelope()` builds it from its arguments as given, and nothing else in the file calls
+ *  `errorResponse`. Each is refused by name when it no longer holds - a reader of the mapping alone would then be reading an
+ *  answer the wire does not give. */
+export function errorEnvelopeText(http: string = read(HTTP_TS)): string {
   const at = http.indexOf("\nasync function v1Inner<T>(");
   if (at < 0) throw new Error("product-text: http.ts v1Inner not found");
   const inner = http.slice(at, http.indexOf("\n}\n", at) + 2);
-  // The arm: after the HttpError arm (an error none of the earlier arms claims reaches it), Sentry, then the message const
-  // and the INTERNAL 500 that carries exactly that const.
-  const arm = /\n {4}if \(err instanceof HttpError\) \{[\s\S]*?\n {4}\}\n {4}Sentry\.captureException\(err\);\n(?:[^\n]*\n)*? {4}const message = ([^\n]+);\n(?:[^\n]*\n)*? {4}return errorResponse\(requestId, 500, "INTERNAL", message\);\n {2}\}\n\}$/.exec(inner);
-  if (arm === null) throw new Error("product-text: http.ts v1Inner's catch-all is not in the shape [Sentry; const message = <expr>; return errorResponse(requestId, 500, \"INTERNAL\", message)] after the HttpError arm");
+  if (!/\n {2}\} catch \(err: unknown\) \{\n {4}reportServerFault\(err\);\n {4}const e = errorEnvelopeOf\(err\);\n {4}return errorResponse\(requestId, e\.status, e\.code, e\.message, e\.extra, e\.headers\);\n {2}\}\n\}$/.test(inner)) {
+    throw new Error("product-text: http.ts v1Inner's catch no longer sends errorEnvelopeOf's envelope whole (status, code, message, extra, headers)");
+  }
+  if (!/\nfunction envelope\([^)]*\): ErrorEnvelope \{\n {2}return \{ status, code, message, extra, headers \};\n\}\n/.test(http)) {
+    throw new Error("product-text: http.ts envelope() no longer returns its arguments as given");
+  }
+  // Its definition and v1Inner's call (full-line comments aside).
+  const uses = http.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "").match(/\berrorResponse\(/g)?.length ?? 0;
+  if (uses !== 2) throw new Error(`product-text: http.ts names errorResponse( ${uses} times, want 2 (its definition and v1Inner's catch) - an answer outside errorEnvelopeOf is one no reader sees`);
+  const body = /\nexport function errorEnvelopeOf\(err: unknown\): ErrorEnvelope \{(\n[\s\S]*?\n)\}\n/.exec(http)?.[1];
+  if (body === undefined) throw new Error("product-text: http.ts errorEnvelopeOf(err: unknown): ErrorEnvelope not found");
+  return body;
+}
+
+/** W5 stress fix F1 (b94e171a1a; B2 m-4): the v1 catch-all (api-v1/http.ts errorEnvelopeOf, the arm no earlier `instanceof`
+ *  claims) answers a database driver's or socket's error with a body that carries none of its text. Controller ruling
+ *  2026-11-22: that scrub is the product truth, so the matrix reads the 500's body from THIS text, never from a typed
+ *  copy of what it used to say (a self-pair's `entrant_members_pkey` violation is a database error, so it reaches the
+ *  wire as the scrub). Refused by name when errorEnvelopeOf's catch-all, the page it owes or `isDriverError` is not in the
+ *  shape this reads. */
+export function catchAllText(http: string = read(HTTP_TS)): CatchAllText {
+  const envelope = errorEnvelopeText(http);
+  // The page: v1Inner reports the same error first, and what the HttpError arm does not claim reaches Sentry unconditionally.
+  const reportAt = http.indexOf("\nfunction reportServerFault(err: unknown): void {\n");
+  const report = reportAt < 0 ? "" : http.slice(reportAt, http.indexOf("\n}\n", reportAt) + 2);
+  if (!/\n {2}if \(err instanceof HttpError\) \{[\s\S]*?\n {2}\}\n {2}Sentry\.captureException\(err\);\n {2}log\.error\([^\n]*\);\n\}$/.test(report)) {
+    throw new Error("product-text: http.ts reportServerFault no longer sends Sentry an error the HttpError arm does not claim");
+  }
+  // The arm: after the HttpError arm (an error none of the earlier arms claims reaches it), the message const and the
+  // INTERNAL 500 that carries exactly that const.
+  const arm = /\n {2}if \(err instanceof HttpError\) \{[\s\S]*?\n {2}\}\n(?:[^\n]*\n)*? {2}const message = ([^\n]+);\n(?:[^\n]*\n)*? {2}return envelope\(500, "INTERNAL", message\);\n$/.exec(envelope);
+  if (arm === null) throw new Error("product-text: http.ts errorEnvelopeOf's catch-all is not in the shape [const message = <expr>; return envelope(500, \"INTERNAL\", message)] after the HttpError arm");
   const predicate = /\n(?:export )?function isDriverError\(err: Error\): boolean \{\n {2}return ([^\n]+);\n\}\n/.exec(http);
   if (predicate === null) throw new Error("product-text: http.ts isDriverError(err: Error): boolean is not a one-line `return <expr>;`");
   // The only TypeScript in either expression is the `(err as { code?: unknown })` cast; any other TS is a SyntaxError here,
@@ -349,7 +379,7 @@ export function nextMatchStartedText(): NextMatchText {
   // api-v1 http.ts: an HttpError's extra is spread into the envelope's `error`, beside code and message.
   const http = read("apps/web/src/server/api-v1/http.ts");
   const spreads = /\n\s*const body: ErrorBody = \{ ok: false, error: \{ code, message, \.\.\.extra \}, requestId \};/.test(http)
-    && /\n\s*if \(err instanceof HttpError\) \{[\s\S]*?return errorResponse\(\s*requestId,\s*err\.status,\s*err\.code \?\? statusCode\(err\.status\),\s*err\.message,\s*err\.extra,(?:\s*err\.headers,?)?\s*\);/.test(http);
+    && /\n\s*if \(err instanceof HttpError\) \{[\s\S]*?return envelope\(\s*err\.status,\s*err\.code \?\? statusCode\(err\.status\),\s*err\.message,\s*err\.extra,(?:\s*err\.headers,?)?\s*\);/.test(errorEnvelopeText(http));
   if (!spreads) throw new Error("product-text: api-v1 http.ts no longer spreads an HttpError's extra into `error` — re-read it and update the driver's RefusedCall.extra");
   const from = new RegExp(`import \\{[^}]*\\b${thrown[2]}\\b[^}]*\\} from "@/([^"]+)";`).exec(fed);
   if (from === null) throw new Error(`product-text: fed-seats.ts does not import ${thrown[2]} from an @/ module — resolve it`);

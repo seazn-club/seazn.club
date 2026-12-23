@@ -56,6 +56,7 @@ import {
 } from "@/lib/match-day/view";
 import { CourtList, NoCourtList } from "@/components/v2/match-day/court-list";
 import { CourtFocus, NoCourtFocus, type MatchDayCtx } from "@/components/v2/match-day/court-focus";
+import { ScoringLinkSheet } from "@/components/v2/match-day/court-tools";
 import { CandidateRows, FreeCourtBody } from "@/components/v2/match-day/candidate-list";
 import { BlockerList } from "@/components/v2/match-day/blocker-list";
 import { CallSheetBody } from "@/components/v2/match-day/call-sheet";
@@ -76,6 +77,9 @@ import { youtubeVideoId, youtubeWatchUrl } from "@/lib/youtube";
 // The golden-stream corpus and the engine's sport list are shared with the score reader's own suite (task B3): one corpus.
 import { CORPORA, SPORTS, goldenMoments, hasOpenSet, inPlaySummary, liveOf, liveSidesOf, midOf, tennisMatchTiebreak } from "@/lib/score/__tests__/_golden";
 import { levelWords, scoreLevels } from "@/lib/score/levels";
+import { courtCardScore } from "@/lib/match-day/court-card-score";
+import { GAME_UNIT_SPORTS } from "@/lib/public-site";
+import { fmtPublicTime } from "@/lib/format";
 
 /** A live level's words (TB, MTB, Ad) in English (task F5): what the shell hands its lists. */
 const WORDS = levelWords(publicEn as Dict);
@@ -224,11 +228,47 @@ const focus = (c: MatchDayCourt, notice: string | null = null) =>
     />,
   );
 
-/** The large type of a set sport's panel: the element carrying `data-testid="md-score-large"`, to its closing tag. */
-function largeOf(html: string): string {
-  const at = html.indexOf('data-testid="md-score-large"');
-  if (at < 0) return "";
-  return html.slice(at, html.indexOf("</p>", at));
+/** React's text escaping, undone, for a text node read out of static markup. */
+const unesc = (v: string): string =>
+  v.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+/** The court card's two figures, home then away (`data-md-figure`); [] when it draws none. */
+const figuresIn = (sb: string): string[] =>
+  [...sb.matchAll(/<span data-md-figure="(?:home|away)"[^>]*>([^<]*)<\/span>/g)].map((m) => unesc(m[1]!));
+/** The card's one quiet line, or null when it draws none. */
+function quietIn(sb: string): string | null {
+  const m = /data-testid="md-score-line"[^>]*>([^<]*)<\/p>/.exec(sb);
+  return m === null ? null : unesc(m[1]!);
+}
+/** The side whose row carries `mark` (`data-md-mark`), or null when neither does. */
+function markedSide(sb: string, mark: string): "home" | "away" | null {
+  for (const part of sb.split('data-md-side="').slice(1)) {
+    if (part.includes(`data-md-mark="${mark}"`)) return part.startsWith("home") ? "home" : "away";
+  }
+  return null;
+}
+
+/**
+ * What a set sport's court card must say at `s` (owner rulings 2026-12-22, the hall TV court board's rule), from the engine's own
+ * fields and the reader's words - never from the card's code: the open level's points are the figures (a game point called
+ * advantage in the reader's word); the quiet line is the games or sets won, then tennis's games in the set and its tie-break mark,
+ * or a set sport's finished games in play order. Between levels the games or sets won are the figures and the line is the
+ * finished games.
+ */
+function expectedSetCard(key: string, s: MatchDaySummary, pd: Dict = pub): { figures: string[]; quiet: string | null } {
+  const won = `${s.perSide![0]!.line}–${s.perSide![1]!.line}`;
+  const closed = setsOf(s).filter((x) => x.closed).map((x) => `${x.home}–${x.away}`).join(", ");
+  const live = liveOf(s);
+  if (live === null) return { figures: [s.perSide![0]!.line, s.perSide![1]!.line], quiet: closed === "" ? null : closed };
+  const m = /^(?:(TB|MTB) )?([^–]+)–(.+)$/.exec(live)!;
+  const word = (side: string) => (side === "Ad" ? (pd["matchCentre.level.advantage"] as string) : side);
+  const unit = key !== "tennis" && GAME_UNIT_SPORTS.has(key) ? "matchCentre.games" : "matchCentre.sets";
+  const parts = [`${pd[unit] as string} ${won}`];
+  const mid = midOf(s);
+  if (mid !== null) parts.push(`${pd["matchCentre.games"] as string} ${mid}`);
+  if (m[1] === "TB") parts.push(pd["matchCentre.level.tiebreak"] as string);
+  if (m[1] === "MTB") parts.push(pd["matchCentre.level.matchTiebreak"] as string);
+  if (key !== "tennis" && closed !== "") parts.push(closed);
+  return { figures: [word(m[2]!), word(m[3]!)], quiet: parts.join(" · ") };
 }
 
 /** The scoreboard's own markup: from its section to the first section closing after it (LiveScoreBody nests none). */
@@ -261,82 +301,58 @@ function rowsOf(html: string, testId: string): string[] {
 }
 
 describe("focused court: playing", () => {
-  it("C1 — no stream: the sport's scoreboard, a '+ Connect a stream' link to the match's stream panel, and no video slot", () => {
+  it("C1 — no stream: the court card, and no video slot (§5: never an empty black box)", () => {
     expect(BADMINTON, "a badminton golden stream mid-game").not.toBeNull();
     const html = focus(goldenCourt("badminton", BADMINTON!, { stream: null }));
-    const sb = scoreboardOf(html);
-    expect(sb).not.toBe("");
-    const connect = t(dict, "matchDay.stream.connect");
-    expect(sb).toContain(connect);
-    const streamHref = `${routes.fixture("acme", "safe-badminton", "girls-u14", 7)}?stream=open`;
-    expect(html).toContain(`href="${streamHref}"`);
-    // No empty black video box (§5 anti-goal): no player element and no preview slot.
+    expect(scoreboardOf(html)).not.toBe("");
     expect(html).not.toMatch(/<video|<iframe/);
     expect(html).not.toContain('data-testid="md-stream-preview"');
     expect(html).not.toContain('data-md-stream="');
   });
 
-  it("V3 — a set sport: games won in large type, the CURRENT game's points beside them, never a finished game's score; the set table, both sides named", () => {
+  it("V3 — a set sport: the CURRENT game's points are the figures, never a finished game's score; the quiet line says the games won, then the finished ones; both sides named", () => {
     const summary = BADMINTON!;
     expect(summary, "a badminton golden stream mid-game 2").not.toBeNull();
     const sb = scoreboardOf(focus(goldenCourt("badminton", summary)));
-    const big = largeOf(sb);
-    expect(big, "the large type").not.toBe("");
-    // Expected values from the engine's own fold, read off its totals and set table (never the headline the code reads).
-    const sets = setsOf(summary);
+    const want = expectedSetCard("badminton", summary);
+    expect(figuresIn(sb)).toEqual(want.figures);
+    expect(quietIn(sb)).toBe(want.quiet);
     const live = liveOf(summary)!;
-    const closed = sets.filter((x) => x.closed).map((x) => `${x.home}–${x.away}`);
+    const closed = setsOf(summary).filter((x) => x.closed).map((x) => `${x.home}–${x.away}`);
     expect(closed.length).toBeGreaterThan(0);
-    expect(big).toContain(`>${gamesWon(summary)}<`);
-    expect(big).toContain(`>${live}<`);
     for (const done of closed) {
       expect(done, "a finished game whose score differs from the live one (else the next line proves nothing)").not.toBe(live);
-      expect(big).not.toContain(done);
+      expect(figuresIn(sb).join("–")).not.toBe(done);
     }
-    // Nor the engine's one-line headline, whole or with its live points stripped.
+    // Not the engine's one-line headline: the card reads the structure.
     expect(sb).not.toContain(esc(summary.headline!));
-    expect(sb).not.toContain(esc(summary.headline!.replace(/\s*\([^)]*\)\s*$/, "")));
-    // The set table: its heading and a column per set the engine reports (whichever unit the sport counts in).
-    const unit = (["game", "set"] as const).find((u) => sb.includes(esc(t(pub, "matchCentre.scoreByUnit", { unit: t(pub, `matchCentre.unit.${u}`) }))));
-    expect(unit, "the set table's heading").toBeDefined();
-    for (let n = 1; n <= sets.length; n++) expect(sb).toContain(t(pub, `matchCentre.col.${unit}`, { n }));
-    expect(sb).not.toContain(t(pub, `matchCentre.col.${unit}`, { n: sets.length + 1 }));
     expect(sb).toContain(HOME.name);
     expect(sb).toContain(AWAY.name);
-    expect(sb).not.toContain(">—<");
   });
 
-  it("S1 — a set kernel's serve marker comes from the wire's `serving` (the engine's serve reader): on that side, in the panel and the table, for either side", () => {
+  it("S1 — a set kernel's serve mark comes from the wire's `serving` (the engine's serve reader): on that side's row, named for assistive tech, for either side", () => {
     const summary = BADMINTON!;
-    // The badminton summary itself never says who serves: the marker below can only come from the wire.
+    // The badminton summary itself never says who serves: the mark below can only come from the wire.
     expect(detailOf(summary).serving).toBeUndefined();
-    const word = t(pub, "matchCentre.serving");
     let checked = 0;
-    for (const [side, name, other] of [["home", HOME.name, AWAY.name], ["away", AWAY.name, HOME.name]] as const) {
+    for (const side of ["home", "away"] as const) {
       const sb = scoreboardOf(focus(goldenCourt("badminton", summary, { serving: side })));
-      const panel = sb.slice(sb.indexOf("data-md-serving"));
-      expect(sb, side).toContain("data-md-serving");
-      expect(panel.slice(0, panel.indexOf("</p>")), side).toContain(`${esc(name)} `);
-      expect(panel.slice(0, panel.indexOf("</p>")), side).toContain(`>${esc(word)}<`);
-      expect(sb, side).toContain(`● ${esc(name)}`);
-      expect(sb, side).not.toContain(`● ${esc(other)}`);
+      expect(markedSide(sb, "serving"), side).toBe(side);
+      const row = sb.slice(sb.indexOf(`data-md-side="${side}"`));
+      expect(row.slice(0, row.indexOf("</div>")), side).toContain(`, ${t(dict, "matchDay.live.serving")}`);
       checked++;
     }
     expect(checked).toBe(2);
-    // Unknown (the engine will not say): no marker anywhere — never a guess, never a placeholder.
+    // Unknown (the engine will not say): no mark anywhere — never a guess, never a placeholder.
     const unknown = scoreboardOf(focus(goldenCourt("badminton", summary, { serving: null })));
-    expect(unknown).not.toContain("data-md-serving");
-    expect(unknown).not.toContain("●");
+    expect(markedSide(unknown, "serving")).toBeNull();
+    expect(unknown).not.toContain("data-md-mark=");
   });
 
-  it("I1 — the serve marker beside the serving side, when the engine's summary says who serves (tennis)", () => {
+  it("I1 — the serve mark beside the serving side, when the engine's summary says who serves (tennis)", () => {
     expect(TENNIS, "a tennis golden stream with the server known").not.toBeNull();
-    const serving = detailOf(TENNIS!).serving === "home" ? HOME.name : AWAY.name;
-    const other = serving === HOME.name ? AWAY.name : HOME.name;
     const sb = scoreboardOf(focus(goldenCourt("tennis", TENNIS!)));
-    expect(sb).toContain(`● ${serving}`);
-    expect(sb).not.toContain(`● ${other}`);
-    expect(sb).toContain("data-md-serving");
+    expect(markedSide(sb, "serving")).toBe(detailOf(TENNIS!).serving);
   });
 
   it("V1 — the panel says the match is in play; 'Live' is the stream's word only", () => {
@@ -351,23 +367,20 @@ describe("focused court: playing", () => {
     expect(blank).not.toMatch(new RegExp(`\\b${t(dict, "matchDay.stream.live")}\\b`));
   });
 
-  it("stream live: the Live badge and the watch link instead of '+ Connect a stream' (the positive half of the pair above)", () => {
+  it("stream live: the card's small Live mark beside In play (the positive half of the pair above)", () => {
     const sb = scoreboardOf(focus(goldenCourt("badminton", BADMINTON!, { stream: "live" })));
     expect(sb).toContain('data-md-stream="live"');
-    expect(sb).toContain(t(dict, "matchDay.stream.watch"));
-    expect(sb).not.toContain(t(dict, "matchDay.stream.connect"));
-    // "Live" appears once — on the stream link — and the panel still says in play.
+    // "Live" appears once — the stream's — and the card still says in play.
     expect(sb.split(`>${t(dict, "matchDay.stream.live")}<`).length - 1).toBe(1);
     expect(sb).toContain(t(pub, "matchCentre.status.in_play"));
   });
 
-  it("names the match, its division and stage, and opens its pad at the console address", () => {
-    const html = focus(court());
-    expect(html).toContain("Zara Khan v Ella Brooks");
-    expect(html).toContain("Girls U14");
-    expect(html).toContain("Swiss round 3");
-    expect(html).toContain(`href="${routes.fixture("acme", "safe-badminton", "girls-u14", 7)}"`);
-    expect(html).toContain(t(dict, "matchDay.focus.openPad"));
+  it("names both sides and opens its pad at the console address, the card's one button", () => {
+    const sb = scoreboardOf(focus(court()));
+    expect(sb).toContain("Zara Khan");
+    expect(sb).toContain("Ella Brooks");
+    expect(sb).toContain(`href="${routes.fixture("acme", "safe-badminton", "girls-u14", 7)}"`);
+    expect(sb).toMatch(new RegExp(`data-testid="md-open-pad"[^>]*>${t(dict, "matchDay.focus.openPad")}<`));
   });
 
   it("the queue lists the court's next matches with their '~' estimate, and the plan when the estimate is later", () => {
@@ -456,7 +469,8 @@ describe("focused court: called, free, in use elsewhere", () => {
     // Only the phone's back control may be a button here.
     const buttons = html.match(/<button[^>]*>/g) ?? [];
     expect(buttons.every((b) => b.includes('data-testid="md-back"'))).toBe(true);
-    expect(html).not.toContain(t(dict, "matchDay.stream.connect"));
+    // No way to stream it either: "Stream this court" lives in Court tools, which an in-use court does not offer.
+    expect(html).not.toContain('data-testid="md-cs-link"');
   });
 });
 
@@ -786,18 +800,15 @@ const TENNIS_BETWEEN_SETS = inPlaySummary(
 );
 
 describe("B3 — Match Day reads the score's levels from the engine's structure", () => {
-  it("tennis mid-game: sets won large, then the set's games, then the game's points — three levels, each its own number, in that order", () => {
+  it("tennis mid-game: the game's points are the figures; the quiet line says the sets won, then the set's games — no finished set's score", () => {
     const summary = TENNIS_MID_GAME;
     expect(summary, "a tennis golden stream mid-game after a finished set").not.toBeNull();
-    const big = largeOf(scoreboardOf(focus(goldenCourt("tennis", summary!))));
-    const want = expectedLevels(summary!);
-    expect(big).toContain(`>${esc(want.won)}<`);
-    expect(levelText(big, "mid")).toBe(want.mid);
-    expect(levelText(big, "live")).toBe(want.live);
-    expect(big.indexOf(esc(want.won))).toBeLessThan(big.indexOf("data-md-score-mid"));
-    expect(big.indexOf("data-md-score-mid")).toBeLessThan(big.indexOf("data-md-score-live"));
-    for (const x of setsOf(summary!).filter((y) => y.closed)) expect(big, `a finished set's ${x.home}–${x.away}`).not.toContain(`${x.home}–${x.away}`);
-    expect(big).not.toMatch(/[()]/);
+    const sb = scoreboardOf(focus(goldenCourt("tennis", summary!)));
+    const want = expectedSetCard("tennis", summary!);
+    expect(figuresIn(sb)).toEqual(want.figures);
+    expect(quietIn(sb)).toBe(want.quiet);
+    expect(quietIn(sb)).toBe(`${t(pub, "matchCentre.sets")} ${wonDash(summary!)} · ${t(pub, "matchCentre.games")} ${midOf(summary!)}`);
+    for (const x of setsOf(summary!).filter((y) => y.closed)) expect(quietIn(sb), `a finished set's ${x.home}–${x.away}`).not.toContain(`${x.home}–${x.away}`);
   });
 
   it("tennis mid-game, the court list's row: 'sets · games · points' on one line, tabular figures", () => {
@@ -806,51 +817,50 @@ describe("B3 — Match Day reads the score's levels from the engine's structure"
     expect(rowScore(goldenCourt("tennis", summary))).toBe(`${wonDash(summary)} · ${want.mid} · ${want.live}`);
   });
 
-  it("tennis in a set's tie-break: the games stay the middle level and the tie-break's points are live ('TB 3–2')", () => {
+  it("tennis in a set's tie-break: the tie-break's points are the figures, the games stay on the quiet line with the TB mark", () => {
     const summary = TENNIS_SET_TIEBREAK;
     expect(summary, "a tennis golden stream inside a set tie-break").not.toBeNull();
     const court = goldenCourt("tennis", summary!);
-    const big = largeOf(scoreboardOf(focus(court)));
-    expect(levelText(big, "mid")).toBe(midOf(summary!));
-    expect(levelText(big, "live")).toBe(detailOf(summary!).game);
-    expect(levelText(big, "live")).toMatch(/^TB \d+–\d+$/);
+    const sb = scoreboardOf(focus(court));
+    const [, h, a] = /^TB (\d+)–(\d+)$/.exec(String(detailOf(summary!).game))!;
+    expect(figuresIn(sb)).toEqual([h, a]);
+    expect(quietIn(sb)).toBe(expectedSetCard("tennis", summary!).quiet);
+    expect(quietIn(sb)!.split(" · ")).toContain(t(pub, "matchCentre.level.tiebreak"));
     expect(rowScore(court)).toBe(`${wonDash(summary!)} · ${midOf(summary!)} · ${detailOf(summary!).game}`);
   });
 
-  it("tennis in the match tie-break: no games level, the tie-break's points are live ('MTB 3–2') and the finished sets stay out of the large type", () => {
+  it("tennis in the match tie-break: its points are the figures, no games level, the MTB mark on the quiet line", () => {
     const { summary, decided } = tennisMatchTiebreak(["H", "H", "A", "H", "A"]);
     expect(decided).toBe(false);
     expect(detailOf(summary).game).toBe("MTB 3–2");
     const court = goldenCourt("tennis", summary);
-    const big = largeOf(scoreboardOf(focus(court)));
-    expect(big).toContain(`>${esc(gamesWon(summary))}<`);
-    expect(levelText(big, "mid")).toBeNull();
-    expect(levelText(big, "live")).toBe("MTB 3–2");
-    for (const x of setsOf(summary).filter((y) => y.closed)) expect(big, `a finished set's ${x.home}–${x.away}`).not.toContain(`${x.home}–${x.away}`);
+    const sb = scoreboardOf(focus(court));
+    expect(figuresIn(sb)).toEqual(["3", "2"]);
+    expect(quietIn(sb)).toBe(`${t(pub, "matchCentre.sets")} ${wonDash(summary)} · ${t(pub, "matchCentre.level.matchTiebreak")}`);
     expect(rowScore(court)).toBe(`${wonDash(summary)} · MTB 3–2`);
   });
 
-  it("tennis after a set that went to a tie-break: its '7–6(3)' is neither large type nor live", () => {
+  it("tennis after a set that went to a tie-break: its '7–6(3)' is neither a figure nor on the quiet line", () => {
     const summary = TENNIS_AFTER_TIEBREAK;
     expect(summary, "a tennis golden stream with a finished tie-break set and another under way").not.toBeNull();
     const tb = setsOf(summary!).find((x) => x.closed && (x as { tb?: unknown }).tb !== undefined)!;
     const court = goldenCourt("tennis", summary!);
-    const big = largeOf(scoreboardOf(focus(court)));
-    expect(big).not.toContain(`${tb.home}–${tb.away}`);
-    expect(big).not.toMatch(/[()]/);
-    expect(levelText(big, "live")).toBe(liveOf(summary!));
+    const sb = scoreboardOf(focus(court));
+    expect(figuresIn(sb)).toEqual(expectedSetCard("tennis", summary!).figures);
+    expect(quietIn(sb)).not.toContain(`${tb.home}–${tb.away}`);
+    expect(quietIn(sb)).not.toMatch(/[()]/);
     expect(rowScore(court)).not.toMatch(/[()]/);
     expect(rowScore(court)).not.toContain(`${tb.home}–${tb.away}`);
   });
 
-  it("tennis between sets: only the sets won — no games, no points", () => {
+  it("tennis between sets: the sets won are the figures — no games, no points", () => {
     const summary = TENNIS_BETWEEN_SETS;
     expect(summary, "a tennis golden stream between sets").not.toBeNull();
     const court = goldenCourt("tennis", summary!);
-    const big = largeOf(scoreboardOf(focus(court)));
-    expect(big).toContain(`>${esc(gamesWon(summary!))}<`);
-    expect(levelText(big, "mid")).toBeNull();
-    expect(levelText(big, "live")).toBeNull();
+    const sb = scoreboardOf(focus(court));
+    expect(figuresIn(sb)).toEqual([summary!.perSide![0]!.line, summary!.perSide![1]!.line]);
+    expect(quietIn(sb)).toBe(expectedSetCard("tennis", summary!).quiet);
+    expect(quietIn(sb) ?? "").not.toContain(t(pub, "matchCentre.games"));
     expect(rowScore(court)).toBe(wonDash(summary!));
   });
 
@@ -869,7 +879,7 @@ describe("B3 — Match Day reads the score's levels from the engine's structure"
   // One test per set sport rather than one for all four: each renders the whole focus panel per moment (~2200 in all), and a single
   // test spanning them is a budget that a loaded runner (CI runs every file at once) can blow while each sport alone is quick.
   it.each(["badminton", "tabletennis", "volleyball", "tennis"])(
-    "every in-play moment of %s's golden streams: panel and row say exactly the engine's levels (count reported)",
+    "every in-play moment of %s's golden streams: card and row say exactly the engine's levels (count reported)",
     (key) => {
       let moments = 0;
       let withMid = 0;
@@ -878,11 +888,11 @@ describe("B3 — Match Day reads the score's levels from the engine's structure"
         if (m.decided || !isSetSport(m.summary)) continue;
         const court = goldenCourt(key, m.summary);
         const want = expectedLevels(m.summary);
+        const card = expectedSetCard(key, m.summary);
         const where = `${key} stream ${m.stream} @${m.events}`;
-        const big = largeOf(scoreboardOf(focus(court)));
-        expect(big, where).toContain(`>${esc(want.won)}<`);
-        expect(levelText(big, "mid"), where).toBe(want.mid);
-        expect(levelText(big, "live"), where).toBe(want.live);
+        const sb = scoreboardOf(focus(court));
+        expect(figuresIn(sb), where).toEqual(card.figures);
+        expect(quietIn(sb), where).toBe(card.quiet);
         expect(rowScore(court), where).toBe([wonDash(m.summary), want.mid, want.live].filter((x) => x !== null).join(" · "));
         moments++;
         if (want.mid !== null) withMid++;
@@ -942,23 +952,30 @@ describe("F4/F5 — one adapter, in the reader's words: Match Day's court scoreb
   const firstSpan = (big: string): string => /<span[^>]*>([^<]*)<\/span>/.exec(big)?.[1] ?? "";
 
   it.each(["badminton", "tabletennis", "volleyball", "tennis"])(
-    "every in-play moment of %s: the court scoreboard and the public page draw the same won · mid · live (count reported)",
+    "every in-play moment of %s: the court card and the public page draw the same won · mid · live (count reported)",
     (key) => {
       const kinds = new Map<string, number>();
       for (const m of goldenMoments(key)) {
         if (m.decided || !isSetSport(m.summary)) continue;
         const where = `${key} stream ${m.stream} @${m.events}`;
-        const md = largeOf(scoreboardOf(panelIn(goldenCourt(key, m.summary), pub)));
+        const md = scoreboardOf(panelIn(goldenCourt(key, m.summary), pub));
         const pg = publicLarge(m.summary, key, pub);
         expect(md, where).not.toBe("");
         expect(pg, where).not.toBe("");
-        // The sets won: the same two numbers (the surfaces set them with their own dash).
-        expect(numbers(firstSpan(md)), where).toEqual(numbers(gamesWon(m.summary)));
+        // The sets won: the public page's large type, and the head of the card's quiet line (or its figures between levels).
         expect(numbers(firstSpan(pg)), where).toEqual(numbers(gamesWon(m.summary)));
-        expect(levelText(md, "mid"), where).toBe(publicLevel(pg, "mid"));
-        expect(levelText(md, "live"), where).toBe(publicLevel(pg, "live"));
-        const live = scoreLevels(m.summary)?.live ?? null;
-        const kind = live === null ? "none" : live.kind === "game" && live.sides.includes("Ad") ? "advantage" : live.kind;
+        const live = publicLevel(pg, "live");
+        const mid = publicLevel(pg, "mid");
+        if (live === null) {
+          expect(numbers(figuresIn(md).join(" ")), where).toEqual(numbers(gamesWon(m.summary)));
+        } else {
+          // The public page's live level IS the card's two figures (its TB / MTB mark moves to the quiet line).
+          expect(figuresIn(md).join("–"), where).toBe(live.replace(/^\S+ (?=\S+–)/, ""));
+          expect(numbers(quietIn(md)!.split(" · ")[0]!), where).toEqual(numbers(gamesWon(m.summary)));
+        }
+        if (mid !== null) expect(quietIn(md)!.split(" · "), where).toContain(`${t(pub, "matchCentre.games")} ${mid}`);
+        const lv = scoreLevels(m.summary)?.live ?? null;
+        const kind = lv === null ? "none" : lv.kind === "game" && lv.sides.includes("Ad") ? "advantage" : lv.kind;
         kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
       }
       console.info(`[F4 one adapter] ${key}: ${JSON.stringify(Object.fromEntries(kinds))}`);
@@ -973,7 +990,7 @@ describe("F4/F5 — one adapter, in the reader's words: Match Day's court scoreb
     },
   );
 
-  it("TB, MTB and Ad read in the reader's words on the panel, the row and the public page — all four locales", () => {
+  it("TB, MTB and Ad read in the reader's words on the card, the row and the public page — all four locales", () => {
     const tennis = goldenMoments("tennis").filter((m) => !m.decided && isSetSport(m.summary));
     const tb = tennis.find((m) => scoreLevels(m.summary)?.live?.kind === "tiebreak");
     const ad = tennis.find((m) => scoreLevels(m.summary)?.live?.kind === "game" && liveSidesOf(m)!.includes("Ad"));
@@ -999,7 +1016,11 @@ describe("F4/F5 — one adapter, in the reader's words: Match Day's court scoreb
         const want = expectedIn(pd);
         const where = `${locale} ${c.name}`;
         const crt = goldenCourt("tennis", c.m.summary);
-        expect(levelText(largeOf(scoreboardOf(panelIn(crt, pd))), "live"), `${where}: panel`).toBe(want);
+        // The card: the points in the reader's words are its figures, the tie-break's mark its quiet line's.
+        const card = scoreboardOf(panelIn(crt, pd));
+        const [h, a] = liveSidesOf(c.m)!;
+        expect(figuresIn(card), `${where}: card figures`).toEqual([word(pd, h), word(pd, a)]);
+        if (c.mark !== null) expect(quietIn(card)!.split(" · "), `${where}: card line`).toContain(pd[c.mark] as string);
         expect(publicLevel(publicLarge(c.m.summary, "tennis", pd), "live"), `${where}: public page`).toBe(want);
         expect(rowIn(crt, pd).split(" · ").at(-1), `${where}: row`).toBe(want);
         checked++;
@@ -1011,7 +1032,7 @@ describe("F4/F5 — one adapter, in the reader's words: Match Day's court scoreb
     expect(unlikeEnglish, "cases whose words are not English").toBeGreaterThanOrEqual(3);
   });
 
-  it("a set summary the levels cannot be read from keeps the engine's headline WHOLE on both surfaces — no '(…)' cut off its end", () => {
+  it("a set summary the levels cannot be read from keeps the engine's headline WHOLE on the public page, and each side's own engine line on the card — no '(…)' cut off", () => {
     // A finished tennis set that went to a tie-break: the headline ends "7–6(5)". One field set to a kind the reader does not
     // know, so the reader refuses — the case the public page's old regex fallback ate the "(5)" in.
     const m = goldenMoments("tennis").find(
@@ -1025,7 +1046,7 @@ describe("F4/F5 — one adapter, in the reader's words: Match Day's court scoreb
     const pg = publicLarge(summary, "tennis", pub);
     expect(pg).toContain(`>${esc(headline)}`);
     const md = scoreboardOf(panelIn(goldenCourt("tennis", summary), pub));
-    expect(md).toContain(`>${esc(headline)}<`);
+    expect(figuresIn(md)).toEqual(summary.perSide!.map((p) => p.line));
   });
 });
 
@@ -1050,30 +1071,26 @@ describe("every sport: the court noun and the scoreboard follow the sport (G5)",
       const sb = scoreboardOf(html);
       expect(sb, key).not.toBe("");
       if (isSetSport(summary)) {
-        // V3 / B3: sets or games won large, then tennis's games in the set and the live points, no finished set's score — every
-        // level read off the engine's fields, none off the headline.
-        const big = largeOf(sb);
-        expect(big, key).toContain(`>${esc(gamesWon(summary))}<`);
-        const live = liveOf(summary);
-        const mid = midOf(summary);
-        if (live !== null) expect(big, key).toContain(`>${esc(live)}<`);
-        else expect(big, `${key}: no live level, none shown`).not.toContain("data-md-score-live");
-        if (mid !== null) expect(big, key).toContain(`>${esc(mid)}<`);
-        else expect(big, `${key}: no middle level, none shown`).not.toContain("data-md-score-mid");
-        for (const x of setsOf(summary).filter((y) => y.closed)) {
-          const done = `${x.home}–${x.away}`;
-          if (done !== live && done !== mid) expect(big, `${key} shows finished ${done}`).not.toContain(done);
-        }
+        // V3 / B3: the level in play large, the won count and the rest on the quiet line — every level read off the engine's
+        // fields, none off the headline.
+        const want = expectedSetCard(key, summary);
+        expect(figuresIn(sb), key).toEqual(want.figures);
+        expect(quietIn(sb), key).toBe(want.quiet);
         setSports.push(key);
       } else {
-        expect(sb, key).toContain(`>${esc(summary.headline!)}</p>`);
-        expect(largeOf(sb), key).toBe("");
+        // Every other sport: the card draws the sport's own rule (court-card-score.ts, swept over the engine's folds in its own
+        // suite) - the seam is that the card shows exactly that, its figures and its one quiet line.
+        const started = t(dict, "matchDay.focus.started", { time: fmtPublicTime("en", "Europe/London", "2026-10-31T11:20:00.000Z") });
+        const card = courtCardScore(
+          { sportKey: key, summary, serving: null, homeId: HOME.id, awayId: AWAY.id },
+          { dict, scoreDict: pub, started },
+        );
+        expect(card, key).not.toBeNull();
+        expect(figuresIn(sb), key).toEqual(card!.figures ?? []);
+        expect(quietIn(sb), key).toBe(card!.line.length === 0 ? null : card!.line.join(" · "));
       }
       expect(sb, key).toContain(esc(HOME.name));
       expect(sb, key).toContain(esc(AWAY.name));
-      expect(sb, key).not.toContain(">—<");
-      // Each side's own line, where the engine gives one and no set table takes its place.
-      if (!hasSets(summary)) for (const side of summary.perSide ?? []) expect(sb, key).toContain(`>${esc(side.line)}<`);
       expect(sb, key).toContain(t(pub, "matchCentre.status.in_play"));
       swept.push(key);
     }
@@ -1228,6 +1245,44 @@ describe("the header, the filter and the poll's cadence", () => {
     // B4: a match playing on no court is a match playing — its score moves, so the page polls fast, courts or none.
     expect(isLive(view([], [fx()]))).toBe(true);
     expect(isLive(view([court({ state: "free", current: null })], [fx()]))).toBe(true);
+  });
+});
+
+// #184 (P2 walkthrough): "blocked courts from another competition are listed first and one is selected by default, so the first
+// thing I read is 'It can't be used from here'. Show my usable courts first." The rule, from the walkthrough and not from the code:
+// a court this competition can use now (free, or the one its match is on) is listed ahead of one another competition holds, and the
+// page opens on a usable court - never a held one. Drawn through the real shell from a view, as the page draws it.
+describe("#184 — the first view opens on a court this competition can use", () => {
+  const named = (n: number) => ({ court_id: `c-${n}`, court_name: `Court ${n}` });
+  const held = (n: number) => court({ ...named(n), state: "in_use_elsewhere", current: null, in_use_by: "Winter Open" });
+  const free = (n: number) => court({ ...named(n), state: "free", current: null });
+  const playing = (n: number) => court({ ...named(n), state: "playing" });
+  const shut = (n: number) => court({ ...named(n), state: "free", current: null, closure: { kind: "now", until: "2026-10-31T15:00:00.000Z" } });
+  const rowIds = (html: string) => [...html.matchAll(/data-testid="md-court-row" data-court-id="([^"]+)"/g)].map((m) => m[1]!);
+  const focusTag = (html: string) => tagWith(html, "md-focus");
+
+  it("a day in four steps: our free court leads and is open; then the court our match is on; then our shut court; never a held one", () => {
+    // 1. Morning, the server's order: two courts another competition holds come first, then ours.
+    const morning = shellHtml(view([held(1), held(2), free(3), free(4), shut(5)]));
+    expect(focusTag(morning), "opens on our first free court").toContain('data-court-id="c-3"');
+    expect(focusTag(morning)).toContain('data-state="free"');
+    const order = rowIds(morning);
+    expect(order, "every court drawn once").toHaveLength(5);
+    expect(order[0], "our free court leads the list").toBe("c-3");
+    for (const ours of ["c-3", "c-4"]) {
+      for (const theirs of ["c-1", "c-2"]) expect(order.indexOf(ours), `${ours} before ${theirs}`).toBeLessThan(order.indexOf(theirs));
+    }
+    // 2. Our match goes on Court 4: the live match leads and is open.
+    const live = shellHtml(view([held(1), held(2), free(3), playing(4), shut(5)]));
+    expect(focusTag(live)).toContain('data-court-id="c-4"');
+    expect(rowIds(live).slice(0, 2)).toEqual(["c-4", "c-3"]);
+    // 3. Another competition takes Courts 3 and 4 too: the court shut by its hours is still OURS (Call anyway reaches it) and is open.
+    const taken = shellHtml(view([held(1), held(2), held(3), held(4), shut(5)]));
+    expect(focusTag(taken)).toContain('data-court-id="c-5"');
+    // 4. Every court is held elsewhere: nothing opens rather than a court that cannot be used from here.
+    const allHeld = shellHtml(view([held(1), held(2), held(3)]));
+    expect(rowIds(allHeld), "the list is still drawn").toEqual(["c-1", "c-2", "c-3"]);
+    expect(allHeld).not.toContain('data-testid="md-focus"');
   });
 });
 
@@ -1427,129 +1482,56 @@ describe("A4 — Needs you, behind the header's attention button", () => {
   });
 });
 
-/** The shape a Match Day host gives the console's panel, open: what it draws once the first read finds no link (m4). */
+/** The shape Match Day's Scoring QR sheet gives the console's panel (court-tools.tsx): its first paint, before the link
+ *  it makes on opening comes back. */
 const OPEN_PANEL = () =>
   renderToStaticMarkup(
-    <DeviceLinkPanel
-      stageKind="league"
-      fixtureId="f-1"
-      sportKey="badminton"
-      embedded
-      compact
-      onChanged={() => {}}
-      viewerPlan="pro"
-      hide={{ storageKey: "k", heading: <h3 id="md-scorer-f-1">{t(dict, "dlink.title")}</h3>, initiallyOpen: true, followLink: false }}
-    />,
+    <DeviceLinkPanel stageKind="league" fixtureId="f-1" sportKey="badminton" embedded compact autoShow onChanged={() => {}} />,
   );
 
-describe("A4 — the scorer's QR on a called or playing court", () => {
+// Court card Option A (owner rulings 2026-12-22): the scorer's QR is "Scoring QR" in Court tools, a sheet that makes the link
+// as it opens (match-day-scorer-hide.test.tsx drives that seam). Here: what the menu offers, as the server paints it.
+describe("A4 — the scorer's QR on a called or playing court: Court tools' Scoring QR", () => {
   /** The panel's explainer, as the dictionary words it up to its `{scorer}` slot (the slot is the sport's official's name). */
   const DESC_HEAD = esc(String(dict["dlink.desc"]).split("{scorer}")[0]!);
   const CALLED = () => court({ state: "called", current: fx({ started_at: null, headline: null, called_at: "2026-10-31T11:31:00.000Z" }) });
   /** A playing court the desk says nobody is scoring: the case where the hand-over panel opens (E2 item 6). */
   const UNSCORED = () => court({ current: fx({ scorer_attention: "no_scorer" }) });
 
-  it("playing (nobody scoring) and called: the console's Remote scoring panel, embedded AND compact, under the court's own heading for it - the hidden row on the first paint (m4: nobody knows the link yet)", () => {
+  it("playing (nobody scoring) and called: ONE Court tools menu, closed on the first paint, holding Scoring QR named for the match", () => {
     let checked = 0;
     for (const c of [UNSCORED(), CALLED()]) {
       const html = focus(c);
-      const at = html.indexOf('data-testid="md-scorer"');
-      expect(at, c.state).toBeGreaterThan(-1);
-      const section = html.slice(at, html.indexOf("</section>", html.indexOf('data-role="device-link-panel"', at)));
-      expect(section, c.state).toContain(`>${t(dict, "dlink.title")}<`);
-      expect(section, c.state).toContain('data-role="device-link-panel"');
-      expect(section, c.state).toContain('data-compact="true"');
-      expect(section, c.state).toContain('data-hide-state="hidden"');
-      // Embedded: no card of its own and no second "Remote scoring" heading inside it.
-      expect(section.split(`>${t(dict, "dlink.title")}<`).length - 1, c.state).toBe(1);
-      expect(section, c.state).toContain('data-testid="device-link-row-create"');
+      expect(tagWith(html, "md-court-tools-toggle"), c.state).toContain('aria-haspopup="menu"');
+      expect(tagWith(html, "md-court-tools-toggle"), c.state).toContain('aria-expanded="false"');
+      expect(html.match(/role="menu"[^>]*hidden=""/g) ?? [], `${c.state}: the panel is in the markup, hidden until opened`).toHaveLength(1);
+      const item = html.slice(html.indexOf('data-testid="md-scoring-link"'));
+      expect(item.slice(0, item.indexOf("</button>")), c.state).toContain(`>${t(dict, "matchDay.tools.scoringLink")}<`);
+      expect(item.slice(0, item.indexOf("</button>")), c.state).toContain(esc(t(dict, "matchDay.tools.scoringLinkHint", { match: "Zara Khan v Ella Brooks" })));
+      expect(tagWith(html, "md-scoring-link"), c.state).toContain('role="menuitem"');
+      // The scorer panel is not on the page until the item is pressed.
+      expect(html, c.state).not.toContain('data-role="device-link-panel"');
       checked++;
     }
     expect(checked).toBe(2);
   });
 
-  it("the OPEN panel a read of 'no link' lands on: the hand-over button first, the More fold closed after it, the explainer inside the fold", () => {
+  it("the sheet's panel, first paint: the hand-over button first, the More fold closed after it, the explainer inside the fold", () => {
     const section = OPEN_PANEL();
-    expect(section).toContain('data-hide-state="open"');
     expect(section).toContain('data-compact="true"');
     expect(section).toContain('data-testid="device-link-mint"');
-    expect(section.split(`>${t(dict, "dlink.title")}<`).length - 1).toBe(1);
+    // The sheet's own title names it, as its one heading: the panel inside it draws no second one.
+    const sheet = renderToStaticMarkup(<ScoringLinkSheet ctx={ctx} fixture={fx()} onClose={() => {}} onChanged={() => {}} />);
+    expect([...sheet.matchAll(/<h[1-6][^>]*>([^<]*)<\/h[1-6]>/g)].map((m) => m[1])).toEqual([t(dict, "matchDay.tools.scoringLink")]);
     const more = section.indexOf('data-testid="device-link-more"');
     expect(more).toBeGreaterThan(section.indexOf('data-testid="device-link-mint"'));
     expect(section.slice(section.lastIndexOf("<", more), section.indexOf(">", more))).not.toMatch(/\sopen=""/);
     expect(section.indexOf(DESC_HEAD)).toBeGreaterThan(more);
   });
 
-  it("E2-6 — PLAYING with a scorer (or nothing the desk complains of): the panel is HIDDEN to one row, after the scoreboard, at every width", () => {
-    let checked = 0;
-    for (const attention of [null, "not_recording"] as const) {
-      const html = focus(court({ current: fx({ scorer_attention: attention }) }));
-      const tag = tagWith(html, "md-scorer");
-      expect(tag, String(attention)).toMatch(/^<section/); // not the old native disclosure
-      expect(tag).not.toContain("data-folded");
-      const scorer = html.slice(html.indexOf('data-testid="md-scorer"'), html.indexOf("</section>", html.indexOf('data-role="device-link-panel"')));
-      expect(scorer, String(attention)).toContain('data-hide-state="hidden"');
-      // The row: the court's own heading, and the one control that makes a link (no read has landed on the server).
-      expect(scorer, String(attention)).toContain(`>${t(dict, "dlink.title")}<`);
-      expect(scorer, String(attention)).toContain('data-testid="device-link-row-create"');
-      expect(scorer, String(attention)).not.toContain('data-testid="device-link-hide"');
-      expect(scorer, String(attention)).not.toContain('data-testid="device-link-mint"');
-      expect(scorer, "no QR and no More fold while hidden").not.toContain('data-testid="device-link-more"');
-      // No width-conditional hiding: hidden is hidden at 320 and at 1280.
-      expect(scorer).not.toMatch(/(?:^|\s|")(?:max-)?(?:sm|md|lg):hidden/);
-      expect(html.indexOf('data-testid="md-scorer"'), "the scoreboard outranks the panel").toBeGreaterThan(html.indexOf('data-testid="md-scoreboard"'));
-      checked++;
-    }
-    expect(checked).toBe(2);
-  });
-
-  it("m4 — the FIRST PAINT is the same hidden row for every playing court and a called one, whatever the desk says: the link decides, and nobody knows it yet (counted)", () => {
-    let checked = 0;
-    for (const c of [UNSCORED(), court({ current: fx({ scorer_attention: "not_recording" }) }), court({ current: fx({ scorer_attention: null }) }), CALLED()]) {
-      const html = focus(c);
-      expect(html, c.state).toContain('data-hide-state="hidden"');
-      expect(html, c.state).not.toContain('data-hide-state="open"');
-      expect(html, c.state).not.toContain('data-testid="device-link-hide"');
-      checked++;
-    }
-    expect(checked).toBe(4);
-  });
-
-  it("a link made, re-shown or revoked on Match Day re-reads the board: the panel gets the focus's own onChanged (I1: a live link IS a scorer)", () => {
-    let checked = 0;
-    for (const c of [court(), CALLED()]) {
-      const onChanged = () => {};
-      const island = renderIsland(
-        CourtFocus,
-        { ctx, court: c, backLabel: "All courts", onBack: () => {}, onChanged, onRefused: () => {}, notice: null, refreshKey: "k", divisions: null },
-        // The scorer section is a hookless component inside court-focus.tsx: expand it to reach the panel element it mounts.
-        (node) => {
-          const els = walk(node);
-          const scorer = els.filter((e) => typeof e.type === "function" && "memoryKey" in propsOf(e));
-          return [...els, ...scorer.flatMap((e) => walk((e.type as (p: unknown) => ReactNode)(e.props)))];
-        },
-      );
-      const panels = island.tree().filter((e) => e.type === DeviceLinkPanel);
-      expect(panels, c.state).toHaveLength(1);
-      expect(propsOf(panels[0]!).onChanged, c.state).toBe(onChanged);
-      expect(propsOf(panels[0]!).compact, c.state).toBe(true);
-      island.unmount?.();
-      checked++;
-    }
-    expect(checked).toBe(2);
-  });
-
-  it("V5 / E2-6 — CALLED: no fold around the panel (the old native disclosure is gone), and the open shape puts Hide in its heading row before the hand-over button", () => {
-    const html = focus(CALLED());
-    expect(html).toMatch(/<section[^>]*data-testid="md-scorer"/);
-    expect(html).not.toMatch(/<details[^>]*data-testid="md-scorer"/);
-    expect(html).not.toContain('data-folded="true"');
-    const open = OPEN_PANEL();
-    expect(open.indexOf('data-testid="device-link-hide"')).toBeGreaterThan(-1);
-    expect(open.indexOf('data-testid="device-link-hide"')).toBeLessThan(open.indexOf('data-testid="device-link-mint"'));
-  });
-
-  it("free and in use elsewhere: no scorer QR (nothing to score here) — decided by the court's STATE, not by whether a match rode along", () => {
+  it("free and in use elsewhere: no Scoring QR (nothing to score here) — decided by the court's STATE, not by whether a match rode along", () => {
+    // The sibling case is not vacuous: a playing court offers it.
+    expect(focus(court())).toContain('data-testid="md-scoring-link"');
     for (const c of [
       court({ state: "free", current: null }),
       court({ state: "in_use_elsewhere", current: null, in_use_by: "Winter Open" }),
@@ -1557,9 +1539,7 @@ describe("A4 — the scorer's QR on a called or playing court", () => {
       court({ state: "free", current: fx() }),
       court({ state: "in_use_elsewhere", current: fx(), in_use_by: "Winter Open" }),
     ]) {
-      const html = focus(c);
-      expect(html, c.state).not.toContain('data-testid="md-scorer"');
-      expect(html, c.state).not.toContain('data-role="device-link-panel"');
+      expect(focus(c), c.state).not.toContain('data-testid="md-scoring-link"');
     }
   });
 });
@@ -1603,14 +1583,13 @@ describe("A4 — no_scorer / not_recording mark the affected court's row", () =>
     expect(courtScorerAttention(court({ current: fx({ scorer_attention: "not_recording" }) }))).toBe("not_recording");
   });
 
-  it("the focused court's QR heading carries the mark for BOTH kinds on the first paint (the hidden row), whatever the link turns out to be", () => {
+  it("the focused court's Scoring QR carries the mark for BOTH kinds, in the desk's words", () => {
     let checked = 0;
     for (const kind of ["no_scorer", "not_recording"] as const) {
       const html = focus(court({ current: fx({ scorer_attention: kind }) }));
-      const scorer = html.slice(html.indexOf('data-testid="md-scorer"'), html.indexOf("</section>", html.indexOf('data-role="device-link-panel"')));
-      expect(scorer, kind).toContain('data-hide-state="hidden"');
-      expect(scorer, kind).toContain(`data-md-scorer="${kind}"`);
-      expect(scorer, kind).toContain(`>${esc(t(dict, `matchDay.scorer.${kind}`))}<`);
+      const item = html.slice(html.indexOf('data-testid="md-scoring-link"'));
+      expect(item.slice(0, item.indexOf("</button>")), kind).toContain(`data-md-scorer="${kind}"`);
+      expect(item.slice(0, item.indexOf("</button>")), kind).toContain(`>${esc(t(dict, `matchDay.scorer.${kind}`))}<`);
       checked++;
     }
     expect(checked).toBe(2);
@@ -1988,22 +1967,18 @@ describe("B4 — 'Playing, no court': the group under the courts", () => {
     expect(b).toContain('aria-current="true"');
   });
 
-  it("its panel: the match, the scoreboard named by the match, the scorer QR hideable — and no queue, nothing to call, no Undo", () => {
+  it("its panel: the court card named by the match, Court tools with Scoring QR — and no queue, nothing to call, no Undo", () => {
     const f = goldenMatch("badminton", BADMINTON!, { started_at: "2026-10-31T11:20:00.000Z" });
     const html = noCourtFocus(f);
     expect(tagWith(html, "md-focus")).toContain('data-no-court="true"');
     expect(html).toContain(`>${t(dict, "matchDay.noCourt.title.court")}<`);
     expect(html).toContain(`aria-label="${esc(t(dict, "matchDay.noCourt.scoreboard", { match: t(dict, "matchDay.match", { home: HOME.name, away: AWAY.name }) }))}"`);
     expect(scoreboardOf(html)).not.toBe("");
-    expect(tagWith(html, "md-scorer")).toMatch(/^<section/);
-    expect(html).toContain('data-role="device-link-panel"');
-    expect(html).toContain('data-hide-state="hidden"'); // playing, nobody flagged: hidden to its row
+    expect(tagWith(html, "md-scoring-link")).toContain('role="menuitem"');
     expect(html).not.toContain(`>${t(dict, "matchDay.queue.title")}<`);
     expect(html).not.toContain('data-testid="md-undo-call"');
     expect(html).not.toContain(`>${t(dict, "matchDay.candidate.call", { court: "" }).trim()}`);
     expect(tagWith(html, "md-open-pad")).toContain(`href="${routes.fixture("acme", "safe-badminton", "girls-u14", 7)}"`);
-    // Its stream: the same "+ Connect a stream" a playing court offers.
-    expect(html).toContain(`>${esc(t(dict, "matchDay.stream.connect"))}<`);
   });
 
   it("SWEEP — every registered sport with a recorded golden stream: a match on no court shows that sport's scoreboard, both sides named (count reported)", () => {
@@ -2168,16 +2143,17 @@ describe("B4 — Q1(c): a day with no courts", () => {
 describe("B4 — Q1(b): a view-only member sees the day and nothing that writes", () => {
   const CALLED = () => court({ state: "called", current: fx({ started_at: null, headline: null, called_at: "2026-10-31T11:31:00.000Z" }) });
 
-  it("EMPTY CASE FIRST (the organiser's page is unchanged): an editor gets Undo, the scorer QR, 'Open pad' and '+ Connect a stream'", () => {
-    expect(focus(CALLED())).toContain('data-testid="md-undo-call"');
+  it("EMPTY CASE FIRST (the organiser's page is unchanged): an editor gets Start match and Undo, Scoring QR and 'Open pad'", () => {
+    const called = focus(CALLED());
+    expect(called).toContain('data-testid="md-undo-call"');
+    expect(tagWith(called, "md-start-match")).toContain(`href="${routes.fixture("acme", "safe-badminton", "girls-u14", 7)}?start=match"`);
     const playing = focus(court());
-    expect(playing).toContain('data-testid="md-scorer"');
-    expect(playing).toContain(`>${esc(t(dict, "matchDay.stream.connect"))}<`);
+    expect(playing).toContain('data-testid="md-scoring-link"');
     expect(playing).toContain(`>${t(dict, "matchDay.focus.openPad")}<`);
     expect(shellWith(view([court()]))).not.toContain('data-testid="md-read-only"');
   });
 
-  it("a called court: no Undo call; a playing court: no scorer QR, no '+ Connect a stream', 'Open match' for the pad", () => {
+  it("a called court: no Start match and no Undo call, 'Open match' instead; a playing court: no Court tools, 'Open match' for the pad", () => {
     const roFocus = (c: MatchDayCourt) =>
       renderToStaticMarkup(
         <CourtFocus ctx={roCtx} court={c} backLabel="All courts" onBack={() => {}} onChanged={() => {}} onRefused={() => {}} refreshKey="k" divisions={null} />,
@@ -2185,12 +2161,12 @@ describe("B4 — Q1(b): a view-only member sees the day and nothing that writes"
     const called = roFocus(CALLED());
     expect(called).toContain(`>${t(dict, "matchDay.called.title")}<`);
     expect(called).not.toContain('data-testid="md-undo-call"');
-    expect(called).not.toContain('data-testid="md-scorer"');
+    expect(called).not.toContain('data-testid="md-start-match"');
+    expect(called).toMatch(new RegExp(`data-testid="md-open-pad"[^>]*>${t(dict, "matchDay.focus.openMatch")}<`));
+    expect(called).not.toContain('data-testid="md-court-tools"');
     const playing = roFocus(court());
     expect(scoreboardOf(playing)).not.toBe("");
-    expect(playing).not.toContain('data-testid="md-scorer"');
-    expect(playing).not.toContain('data-role="device-link-panel"');
-    expect(playing).not.toContain(`>${esc(t(dict, "matchDay.stream.connect"))}<`);
+    expect(playing).not.toContain('data-testid="md-court-tools"');
     expect(playing).toContain(`>${t(dict, "matchDay.focus.openMatch")}<`);
     expect(playing).not.toContain(`>${t(dict, "matchDay.focus.openPad")}<`);
   });
@@ -2204,11 +2180,10 @@ describe("B4 — Q1(b): a view-only member sees the day and nothing that writes"
     expect(viewer).not.toContain("<button");
   });
 
-  it("a match on no court: its scoreboard, no scorer QR, 'Open match'", () => {
+  it("a match on no court: its court card, no Court tools, 'Open match'", () => {
     const html = noCourtFocus(goldenMatch("badminton", BADMINTON!), roCtx);
     expect(scoreboardOf(html)).not.toBe("");
-    expect(html).not.toContain('data-testid="md-scorer"');
-    expect(html).not.toContain(`>${esc(t(dict, "matchDay.stream.connect"))}<`);
+    expect(html).not.toContain('data-testid="md-court-tools"');
     expect(html).toMatch(new RegExp(`data-testid="md-open-pad"[^>]*>${t(dict, "matchDay.focus.openMatch")}<`));
   });
 
@@ -2243,19 +2218,17 @@ describe("F1 — a billing-frozen competition: no Call, no Undo call", () => {
     expect(shellWith(view([court()]))).not.toContain('data-testid="md-frozen"');
   });
 
-  it("frozen: the called court has no Undo call, but keeps its panel, its scorer QR and 'Open pad' (PB2: a frozen competition still scores)", () => {
+  it("frozen: the called court has no Undo call, but keeps its panel, Start match and Scoring QR (PB2: a frozen competition still scores)", () => {
     const html = focusWith(CALLED(), frozenCtx);
     expect(html).toContain(`>${t(dict, "matchDay.called.title")}<`);
     expect(html).not.toContain('data-testid="md-undo-call"');
     expect(html).not.toContain(`>${esc(t(dict, "matchDay.called.undo"))}<`);
     // Not the call path: scoring and the pad stay.
-    expect(html).toContain('data-testid="md-scorer"');
-    expect(html).toMatch(new RegExp(`data-testid="md-open-pad"[^>]*>${t(dict, "matchDay.focus.openPad")}<`));
+    expect(html).toContain('data-testid="md-scoring-link"');
+    expect(html).toMatch(new RegExp(`data-testid="md-start-match"[^>]*>${t(dict, "matchDay.called.start")}<`));
     const playing = focusWith(court(), frozenCtx);
-    expect(playing).toContain('data-testid="md-scorer"');
-    // PB2 item 2: a NEW stream is not offered on a frozen competition (the create route 402s).
-    expect(playing).not.toContain('data-testid="md-stream-connect"');
-    expect(playing).not.toContain(`>${esc(t(dict, "matchDay.stream.connect"))}<`);
+    expect(playing).toContain('data-testid="md-scoring-link"');
+    expect(playing).toMatch(new RegExp(`data-testid="md-open-pad"[^>]*>${t(dict, "matchDay.focus.openPad")}<`));
   });
 
   it("frozen: a free court still lists its candidates, with no call button at all", () => {
@@ -2400,13 +2373,15 @@ describe("PB2 — a billing-frozen competition keeps the scorer QR / device link
     ["a match on no court", (x, a) => noCourtFocus(fx({ scorer_attention: a }), x)],
   ];
   const offersScoring = (html: string, label: string) => {
-    expect(html, label).toContain('data-testid="md-scorer"');
-    expect(html, label).toContain('data-role="device-link-panel"');
-    expect(html, label).toMatch(new RegExp(`data-testid="md-open-pad"[^>]*>${t(dict, "matchDay.focus.openPad")}<`));
+    expect(html, label).toContain('data-testid="md-scoring-link"');
+    // The pad: Open pad on a match in play, Start match on a called one (both the console's page).
+    expect(html, label).toMatch(
+      new RegExp(`data-testid="md-(?:open-pad|start-match)"[^>]*>(?:${t(dict, "matchDay.focus.openPad")}|${t(dict, "matchDay.called.start")})<`),
+    );
     expect(html, label).not.toContain(`>${t(dict, "matchDay.focus.openMatch")}<`);
   };
 
-  it("EMPTY CASE FIRST (an unfrozen editor): every shape offers the scorer QR panel and 'Open pad', linked device or not", () => {
+  it("EMPTY CASE FIRST (an unfrozen editor): every shape offers Scoring QR and the pad, linked device or not", () => {
     let checked = 0;
     for (const [name, render] of SHAPES) {
       for (const a of ["no_scorer", null] as const) {
@@ -2417,7 +2392,7 @@ describe("PB2 — a billing-frozen competition keeps the scorer QR / device link
     expect(checked).toBe(SHAPES.length * 2);
   });
 
-  it("frozen editor, with or without a linked device: the same scorer QR panel, device-link panel and 'Open pad' in every shape", () => {
+  it("frozen editor, with or without a linked device: the same Scoring QR and the pad in every shape", () => {
     let checked = 0;
     for (const [name, render] of SHAPES) {
       for (const a of ["no_scorer", null] as const) {
@@ -2433,38 +2408,34 @@ describe("PB2 — a billing-frozen competition keeps the scorer QR / device link
     let checked = 0;
     for (const [name, render] of SHAPES) {
       const html = render(both, "no_scorer");
-      expect(html, name).not.toContain('data-testid="md-scorer"');
-      expect(html, name).not.toContain('data-role="device-link-panel"');
+      expect(html, name).not.toContain('data-testid="md-scoring-link"');
       expect(html, name).toMatch(new RegExp(`data-testid="md-open-pad"[^>]*>${t(dict, "matchDay.focus.openMatch")}<`));
       checked++;
     }
     expect(checked).toBe(SHAPES.length);
   });
 
-  it("the page: a frozen competition's 'playing, no court' list says 'Open pad', and the focused court carries the scorer panel", () => {
+  it("the page: a frozen competition's 'playing, no court' list says 'Open pad', and the focused court offers Scoring QR", () => {
     const nc = fx({ id: "nc-1" });
     const base = shellWith({ ...view([court()], [nc]) });
     const frozen = shellWith({ ...view([court()], [nc]) }, { frozen: true });
     const label = (html: string) => html.match(/data-testid="md-no-court-open"[^>]*>([^<]*)</)?.[1];
     expect(label(base)).toBe(esc(t(dict, "matchDay.focus.openPad")));
     expect(label(frozen)).toBe(esc(t(dict, "matchDay.focus.openPad")));
-    expect(base).toContain('data-testid="md-scorer"');
-    expect(frozen).toContain('data-testid="md-scorer"');
+    expect(base).toContain('data-testid="md-scoring-link"');
+    expect(frozen).toContain('data-testid="md-scoring-link"');
     // …while the banner still says why Call and Undo are gone.
     expect(frozen).toContain('data-testid="md-frozen"');
   });
 });
 
-// Match Day PB2 item 2 (owner 2026-11-02, "hide"): "+ Connect a stream" is not offered on a billing-frozen competition — the
-// stream-session create route answers the freeze's 402 (stream-sessions routes.test.ts) — while a stream that is already up
-// (waiting for its phone, live, or live with a preview) still shows, with its way to the stream panel (Stop is the one write
-// a frozen page keeps there, F1). Every (shape x stream state) cell, the unfrozen editor first.
-describe("PB2 — '+ Connect a stream' is hidden on a frozen competition; a stream that is up still shows", () => {
+// Match Day PB2 item 2 (owner 2026-11-02, "hide"), with the court card of 2026-12-22: a stream that is up still shows on a
+// billing-frozen competition exactly as on an unfrozen one - the card's Live mark, or the live preview - and the rest of the court
+// (its score, Scoring QR) is untouched. Every (shape x stream state) cell, the unfrozen editor first.
+describe("PB2 — a stream that is up shows the same on a frozen competition", () => {
   const frozenCtx: MatchDayCtx = { ...ctx, frozen: true };
   const VIDEO = "dQw4w9WgXcQ";
   const STATES: Array<[string, Partial<MatchDayFixture>]> = [
-    ["no stream", { stream: null }],
-    ["waiting for the phone", { stream: "waiting" }],
     ["live, nothing to embed", { stream: "live", live_video: null }],
     ["live, with a preview", { stream: "live", live_video: { url: youtubeWatchUrl(VIDEO), made_for_kids: false } }],
   ];
@@ -2478,48 +2449,26 @@ describe("PB2 — '+ Connect a stream' is hidden on a frozen competition; a stre
     ],
     ["a match on no court", (x, o) => noCourtFocus(goldenMatch("badminton", BADMINTON!, { id: "nc-1", ...o }), x)],
   ];
-  const CONNECT = 'data-testid="md-stream-connect"';
-  /** What the corner shows for a stream that is up, read off the markup: the waiting word, the live badge, the preview. */
+  /** What shows for a stream that is up, read off the markup: the live preview with its settings link, or the card's Live mark. */
   const upShows = (html: string, state: string) =>
-    state === "waiting for the phone"
-      ? html.includes(`>${esc(t(dict, "matchDay.stream.waiting"))}<`)
-      : state.startsWith("live, with")
-        ? html.includes('data-testid="md-stream-preview"') && html.includes(`>${esc(t(dict, "matchDay.stream.settings"))}<`)
-        : html.includes('data-md-stream="live"');
+    state.startsWith("live, with")
+      ? html.includes('data-testid="md-stream-preview"') && html.includes(`>${esc(t(dict, "matchDay.stream.settings"))}<`)
+      : html.includes('data-md-stream="live"');
 
-  it("EMPTY CASE FIRST (an unfrozen editor): no stream offers '+ Connect a stream'; a stream that is up shows instead", () => {
+  it("an unfrozen editor and a frozen one see the same: the Live mark or the preview, and Scoring QR beside it (count reported)", () => {
     expect(BADMINTON, "a badminton golden stream mid-game").not.toBeNull();
     let checked = 0;
     for (const [shape, render] of SHAPES) {
       for (const [state, o] of STATES) {
-        const html = render(ctx, o);
-        if (state === "no stream") {
-          expect(html, `${shape}, ${state}`).toContain(CONNECT);
-          expect(html, `${shape}, ${state}`).toContain(`>${esc(t(dict, "matchDay.stream.connect"))}<`);
-        } else {
-          expect(html, `${shape}, ${state}`).not.toContain(CONNECT);
-          expect(upShows(html, state), `${shape}, ${state}`).toBe(true);
+        for (const [who, x] of [["unfrozen", ctx], ["frozen", frozenCtx]] as const) {
+          const html = render(x, o);
+          expect(upShows(html, state), `${who}: ${shape}, ${state}`).toBe(true);
+          expect(html, `${who}: ${shape}, ${state}`).toContain('data-testid="md-scoring-link"');
+          checked++;
         }
-        checked++;
       }
     }
-    expect(checked).toBe(SHAPES.length * STATES.length);
-  });
-
-  it("frozen: never '+ Connect a stream', in any shape or state; a stream that is up shows exactly as unfrozen", () => {
-    let checked = 0;
-    for (const [shape, render] of SHAPES) {
-      for (const [state, o] of STATES) {
-        const html = render(frozenCtx, o);
-        expect(html, `${shape}, ${state}`).not.toContain(CONNECT);
-        expect(html, `${shape}, ${state}`).not.toContain(`>${esc(t(dict, "matchDay.stream.connect"))}<`);
-        if (state !== "no stream") expect(upShows(html, state), `${shape}, ${state}`).toBe(true);
-        // The rest of the court is untouched: the score and the scorer QR (item 1).
-        expect(html, `${shape}, ${state}`).toContain('data-testid="md-scorer"');
-        checked++;
-      }
-    }
-    expect(checked).toBe(SHAPES.length * STATES.length);
+    expect(checked).toBe(SHAPES.length * STATES.length * 2);
   });
 });
 
@@ -2596,22 +2545,23 @@ describe("B4 — §9 carried (fix round 1, R2/R3): Needs you's unscheduled row f
   });
 });
 
-describe("B4 — A4 n1/n2: the panel's More fold is a NAMED group (the scorer's own fold is gone: Hide replaced it, E2 item 6)", () => {
-  it("More's chevron turns on More's own open only; no unnamed group-open anywhere in the court's panel, and no scorer fold group left", () => {
-    // Only the OPEN panel has a More fold in the markup (the first paint is the hidden row), so the fold is read off the open shape
-    // inside the court's own focus: the open panel's markup spliced where the host puts it must keep every rule below.
-    const html = focus(court({ state: "called", current: fx({ started_at: null, headline: null, called_at: "2026-10-31T11:31:00.000Z" }) }));
+describe("B4 — A4 n1/n2: the panel's More fold is a NAMED group, inside the Scoring QR sheet", () => {
+  it("More's chevron turns on More's own open only; no unnamed group-open anywhere in the sheet, and no scorer fold group", () => {
+    // The sheet's first paint is the panel before its first read; the OPEN panel (what it draws once the link is made) is spliced
+    // where the sheet puts it, and every rule below must hold for both.
+    const sheet = renderToStaticMarkup(<ScoringLinkSheet ctx={ctx} fixture={fx()} onClose={() => {}} onChanged={() => {}} />);
     const open = OPEN_PANEL();
-    const scorer = tagWith(html, "md-scorer");
+    const scorer = tagWith(sheet, "md-scorer");
+    expect(scorer, "the sheet holds the scorer section").not.toBe("");
     expect(scorer).not.toMatch(/\bgroup\/scorer\b/);
     expect(scorer).not.toMatch(/class="group\s|\sgroup\s|\sgroup"/);
-    const panel = html.slice(html.indexOf('data-testid="md-scorer"')) + open;
+    const panel = sheet.slice(sheet.indexOf('data-testid="md-scorer"')) + open;
     expect(panel).not.toContain("group-open/scorer");
     const more = tagWith(open, "device-link-more");
     expect(more).toMatch(/class="[^"]*\bgroup\/more\b/);
     expect(panel).toContain("group-open/more:rotate-90");
-    // No unnamed variant left anywhere in the court's panel: an unnamed `group-open:` would turn on ANY open ancestor group.
-    expect(html + open).not.toMatch(/[\s"]group-open:/);
+    // No unnamed variant left anywhere: an unnamed `group-open:` would turn on ANY open ancestor group.
+    expect(sheet + open).not.toMatch(/[\s"]group-open:/);
   });
 });
 

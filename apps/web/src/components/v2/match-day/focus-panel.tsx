@@ -11,6 +11,7 @@
 //    and focus rings stay whole. The content sits exactly where it sat.
 //  - `has-[[aria-modal=true]]:z-50`: a sticky box is a stacking context, and a sheet opened from the panel is drawn inside it. Without this
 //    the app's bar (z-20) covers the top of the sheet.
+//  - `has-[[role=menu]…]:overflow-visible`: an open Court tools menu is not clipped by the scroll box (see IN_VIEW).
 //  - no `overscroll-contain`: at rest the panel starts below the page's header, so its foot can be past the window's. The wheel has to go on
 //    to the page when the panel has no more to scroll.
 import type { ReactNode } from "react";
@@ -19,6 +20,10 @@ const IN_VIEW = [
   "md:[@media(min-height:30rem)]:sticky md:top-[calc(var(--app-header-h)+0.25rem)] md:has-[[aria-modal=true]]:z-50",
   "md:[@media(min-height:30rem)]:max-h-[calc(100dvh-var(--app-header-h)-1.5rem)] md:[@media(min-height:30rem)]:overflow-y-auto",
   "md:-m-3 md:scroll-py-3 md:p-3",
+  // An open Court tools menu (court-tools.tsx) is 20rem wide and hangs from the header's right edge, so in a panel narrower than that
+  // (768) its left part lies outside this scroll box: clipped, and a press there reaches the list under it. While it is open the box lets
+  // it show, as it did before the panel scrolled.
+  "md:has-[[role=menu]:not([hidden])]:overflow-visible",
 ].join(" ");
 
 /** A short card in the panel's place ("no longer on this list"): it stays in view as the panel does, its top where the panel's content starts. */

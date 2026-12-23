@@ -20,7 +20,7 @@
 //   generation.ts            stage actions: generate, rebuild and unpair results, Swiss reshape and rounds, open round, check-in extension, complete
 //   scheduling.ts            scheduling console (doc 12): ScheduleConfig and settings, rule codes, conflicts and their detail, auto-schedule request and metrics
 //   schedule-analysis.ts     capacity pre-check (D2), schedule health (D3), auto-schedule result, apply, validate and publish
-//   scorer.ts                scorer console (doc 13): AssignedFixture, start-division request and result
+//   scorer.ts                scorer console (doc 13): AssignedFixture, start-division request and result, start-competition preview and result
 //   registration.ts          registration and entry fees: staff side, the public register/join/status flow, Stripe Connect onboarding
 //   clubs.ts                 clubs, contacts, standalone teams, logo assignment, bulk import preview and commit, officials CRUD
 //   sponsors.ts              sponsor CRM: sponsors, stream settings, report links, packages, sponsor deals
@@ -165,7 +165,7 @@ export {
   PublishCompetitionScheduleRequest, PublishCompetitionScheduleResult,
 } from "./schedule-analysis.ts";
 export {
-  AssignedFixture, StartDivisionRequest, StartDivisionResult,
+  AssignedFixture, StartDivisionRequest, StartDivisionResult, CompetitionStartPreview, CompetitionStartResult,
 } from "./scorer.ts";
 export {
   RegistrationStatus, RegistrationSort, RegistrationPaymentMethod, RegistrationApproval, RegistrationFormField,

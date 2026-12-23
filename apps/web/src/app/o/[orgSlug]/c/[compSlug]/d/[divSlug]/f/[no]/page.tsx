@@ -7,7 +7,6 @@ import { requireFixturePage } from "@/server/page-auth";
 import {
   eventRecorderNames,
   fixtureFeedsNextMatch,
-  listDivisionFixtures,
   getFixture,
   getFixtureState,
   getLineup,
@@ -19,12 +18,8 @@ import {
 import { getDivision } from "@/server/usecases/divisions";
 import { getScheduleSettings } from "@/server/usecases/schedule";
 import { getCompetition } from "@/server/usecases/competitions";
-import { DEPARTED_STATUSES, getEntrant, listEntrants } from "@/server/usecases/entrants";
-import { listStages } from "@/server/usecases/stages";
-import { startMatchStartsDivision } from "@/lib/division-start";
-import { startEntrantsLine } from "@/lib/open-entry-stages";
-import { startPromotesCompetition } from "@/lib/start-promotes-competition";
-import { publishWouldList } from "@/lib/competition-listing";
+import { DEPARTED_STATUSES, getEntrant } from "@/server/usecases/entrants";
+import { divisionStartOffer } from "@/server/division-start-offer";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { entrantDisplayName } from "@/lib/entrant-name";
 import { isStoredVoidLine } from "@/lib/bye-line";
@@ -76,7 +71,7 @@ export default async function FixturePage({
 }: {
   params: Promise<{ orgSlug: string; compSlug: string; divSlug: string; no: string }>;
   /** The checkout return (relay-checkout/route.ts) and the run-sheet chip land here with `?stream=open`. */
-  searchParams: Promise<{ stream?: string | string[]; checkout?: string | string[]; session_id?: string | string[] }>;
+  searchParams: Promise<{ stream?: string | string[]; start?: string | string[]; checkout?: string | string[]; session_id?: string | string[] }>;
 }) {
   const [{ orgSlug, compSlug, divSlug, no }, sp] = await Promise.all([params, searchParams]);
   const fixtureNo = Number(no);
@@ -205,26 +200,14 @@ export default async function FixturePage({
   // is not billing-frozen), and the session read runs only for an organiser: a scorer's or viewer's refresh pays nothing.
   const frozen = competition.frozen ?? false;
   // Owner ruling 2026-12-22: Start match in a division nobody has started asks the division's own Start confirmation first, of an
-  // organiser who can start it (role and not billing-frozen, as the division header's Start). Read only then: the stages (what
-  // starting does to the entrant list), and the division's matches and names, so the publish gate's refusal can name them.
-  const divisionStart: DivisionStartIn | undefined = startMatchStartsDivision({
-    divisionStatus: division.status,
+  // organiser who can start it (role and not billing-frozen, as the division header's Start), and never while another of its
+  // matches is under way (the owner's clarification the same day). The same read Match Day's called court card makes.
+  const divisionStart: DivisionStartIn | undefined = await divisionStartOffer(auth, {
+    division,
+    competition,
     canStartDivision: canEdit && !frozen,
-  })
-    ? await Promise.all([
-        listStages(auth, division.id),
-        listDivisionFixtures(auth, division.id),
-        listEntrants(auth, division.id),
-      ]).then(([stages, board, entrants]) => ({
-        divisionId: division.id,
-        entrantsLine: startEntrantsLine(stages),
-        competitionPromotes: startPromotesCompetition(competition.status),
-        unlistedDraft: publishWouldList({ visibility: competition.visibility, status: competition.status }),
-        settingsHref: routes.competitionSettings(orgSlug, compSlug),
-        board,
-        entrantNames: Object.fromEntries(entrants.map((e) => [e.id, e.display_name])),
-      }))
-    : undefined;
+    settingsHref: routes.competitionSettings(orgSlug, compSlug),
+  });
   const locale = await resolveLocale();
   const ui = await getDictionary(locale, "ui");
   const organiserRules = offersMatchRules({ canEdit, frozen });
@@ -469,6 +452,7 @@ export default async function FixturePage({
           }
           stream={streamMount}
           streamReturn={first(sp.stream) === "open"}
+          startOnOpen={first(sp.start) === "match"}
           matchRules={matchRules === null ? undefined : matchRulesBlockProps(id, matchRules)}
           matchFormatLine={formatLine ?? undefined}
           viewerPlan={viewerPlan}
