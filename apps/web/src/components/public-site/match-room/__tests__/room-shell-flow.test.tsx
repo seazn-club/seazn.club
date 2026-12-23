@@ -27,7 +27,7 @@ import { initialRoomState } from "../room-state";
 import { RECOVER_BACKOFF_MS, RECOVER_MAX_ATTEMPTS, STAMP_RETRY_MS } from "../camera-session";
 import { CAMERA_EVIDENCE_MAX_POLLS, CAMERA_REPORT_HEARTBEAT_MS, PRESS_CHECK_MS, SEAT_RETRIES, cameraEvidenceDelayMs, type RoomSnapshot } from "../room-snapshot";
 import type { OwnCamera } from "../camera-loader";
-import { IDLE_POLL_MS, LIVE_POLL_MS, PRESS_REPLACE_MS, READY_REPEAT_MS, READY_RETRY_MS, SEAT_CALL_MAX_MS, SETTLED_POLL_MS, TIME_UP_REPEAT_MS } from "../use-room";
+import { IDLE_POLL_MS, LIVE_POLL_MS, PRESS_REPLACE_MS, READY_REPEAT_MS, READY_RETRY_MS, CALL_MAX_MS, SETTLED_POLL_MS, TIME_UP_REPEAT_MS } from "../use-room";
 
 const T0 = Date.parse("2026-10-12T10:00:00.000Z");
 let tick = 0;
@@ -80,7 +80,7 @@ let calls: Call[] = [];
 let seatAnswers: (() => unknown)[] = [];
 /** What a GET room answers; the check-in by default. */
 // A Response is a refusal by status (fix round 4b).
-let getAnswer: () => RoomSnapshot | Response = () => snap();
+let getAnswer: () => RoomSnapshot | Response | Promise<never> = () => snap();
 /** Knockout extra games: what `room/ready` answers, a press or "time is up". */
 let readyAnswer: (body: { game_no: number; kind: string }) => unknown = () => new Response("{}", { status: 500 });
 /** The presses that are out: neither answered nor given up by the page. `most`: the most there ever were at one time. */
@@ -121,7 +121,7 @@ beforeEach(() => {
       return answer instanceof Response ? answer : ok(answer);
     }
     if (init.method === "GET") {
-      const a = getAnswer();
+      const a = await getAnswer();
       return a instanceof Response ? a : ok(a);
     }
     return new Response("{}", { status: 500 });
@@ -729,7 +729,7 @@ describe("I-1: our guard's fault, through the real shell — stamped, re-joined,
         }
         if (init.method === "POST" && url.startsWith("/api/v1/fixtures/f1/external-play/room?")) return ok(seatAnswers.shift()?.());
         if (init.method === "GET") {
-        const a = getAnswer();
+        const a = await getAnswer();
         return a instanceof Response ? a : ok(a);
       }
         return new Response("{}", { status: 500 });
@@ -1333,6 +1333,7 @@ describe("a drawn knockout game goes on with an extra game in the same room", ()
     opponentReady: false,
     state: "waiting",
     decidedBy: null,
+    undecided: null,
     games: [{ no: 1, clock: "10+5", outcome: "draw" }],
   };
   const game = (gameId: string, over: boolean) => ({
@@ -1763,7 +1764,7 @@ describe("a drawn knockout game goes on with an extra game in the same room", ()
     const island = renderIsland(RoomShell, { initial: between({}, off), token: "tok", selfPath: "/x" });
     await settle(0);
     screenProps(island).onReady();
-    await settle(SEAT_CALL_MAX_MS - 1);
+    await settle(CALL_MAX_MS - 1);
     expect(presses().length).toBe(1);
     await settle(1);
     expect(pressedAt()).toEqual([-25_000, -15_000]);
@@ -1775,8 +1776,32 @@ describe("a drawn knockout game goes on with an extra game in the same room", ()
     screenProps(island).onReady();
     await settle(30_000);
     expect(presses().length).toBe(all.length);
-    expect(SEAT_CALL_MAX_MS).toBe(10_000);
+    expect(CALL_MAX_MS).toBe(10_000);
     island.unmount();
+  });
+
+  it("a READ that hangs from the moment of the draw: given up after 10 seconds and asked again at once, so the card is not hidden while the time runs", async () => {
+    const off = { cameraPolicy: "off" as const };
+    const gets = () => calls.filter((c) => c.method === "GET").length;
+    const reads: (() => RoomSnapshot | Promise<never>)[] = [hangs, () => between({}, off)];
+    getAnswer = () => (reads.length > 1 ? reads.shift()! : reads[0]!)();
+    const island = renderIsland(RoomShell, { initial: playing1(off), token: "tok", selfPath: "/x" });
+    await settle(LIVE_POLL_MS);
+    expect([gets(), screenOf(island)], "premise: the read is out, and the page is still on game 1").toEqual([1, "live"]);
+    await settle(CALL_MAX_MS - 1);
+    expect([gets(), screenOf(island)], "one read at a time").toEqual([1, "live"]);
+    await settle(1);
+    expect([gets(), screenOf(island)]).toEqual([2, "extraGame"]);
+    island.unmount();
+  });
+
+  it("a read that hangs stops with the page", async () => {
+    getAnswer = hangs;
+    const island = renderIsland(RoomShell, { initial: playing1({ cameraPolicy: "off" }), token: "tok", selfPath: "/x" });
+    await settle(LIVE_POLL_MS);
+    island.unmount();
+    await settle(60_000);
+    expect(calls.filter((c) => c.method === "GET").length).toBe(1);
   });
 
   it("a press that hangs stops with the page", async () => {
@@ -1832,11 +1857,11 @@ describe("a drawn knockout game goes on with an extra game in the same room", ()
     const answers: (() => unknown)[] = [() => new Response("{}", { status: 503 }), () => ({ snapshot: (getAnswer = () => between({ youReady: true }))(), seat: seated, create: null })];
     readyAnswer = () => answers.shift()!();
     const island = renderIsland(RoomShell, { initial: between(), token: "tok", selfPath: "/x" });
-    await settle(SEAT_CALL_MAX_MS);
+    await settle(CALL_MAX_MS);
     expect([seatPosts(), presses().length]).toEqual([2, 0]);
     await settle(5_000);
     screenProps(island).onReady();
-    await settle(SEAT_CALL_MAX_MS - 5_000);
+    await settle(CALL_MAX_MS - 5_000);
     expect(pressedAt()).toEqual([-45_000, -40_000]);
     expect([seatPosts(), screenProps(island).camera.status, mostLivePresses]).toEqual([2, "live", 1]);
     island.unmount();
@@ -1850,7 +1875,7 @@ describe("a drawn knockout game goes on with an extra game in the same room", ()
     const island = renderIsland(RoomShell, { initial: between(), token: "tok", selfPath: "/x" });
     await settle(5_000);
     screenProps(island).onReady();
-    await settle(SEAT_CALL_MAX_MS - 1);
+    await settle(CALL_MAX_MS - 1);
     expect([pressedAt(), seatPosts(), mostLivePresses], "the seat call's own ten seconds are over, the press's are not").toEqual([[-55_000], 1, 1]);
     await settle(1);
     expect([pressedAt(), seatPosts(), mostLivePresses]).toEqual([[-55_000, -45_000], 1, 1]);

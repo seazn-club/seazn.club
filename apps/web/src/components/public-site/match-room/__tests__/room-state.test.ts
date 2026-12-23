@@ -1223,6 +1223,7 @@ describe("a match that goes on with an extra game", () => {
     opponentReady: false,
     state: "waiting",
     decidedBy: null,
+    undecided: null,
     games: [{ no: 1, clock: "10+5", outcome: "draw" }],
   };
   const black = { colour: "black" as const, name: "Ada Okonkwo", checkedIn: true };
@@ -1266,6 +1267,10 @@ describe("a match that goes on with an extra game", () => {
     expect(read(held, between({ serverNow: iso(T0 + 60_000) }))).toBe(held);
     const other = initialRoomState(between({ extra: { ...waiting, opponentReady: true } }), T0);
     expect(read(other, between({ serverNow: iso(T0 + 60_000) }))).toBe(other);
+    // Only a read that still WAITS can be from before a press: the organiser's hold and a result are news, whatever they say of who was ready.
+    for (const state of ["organiser", "decided", "playing"] as const) {
+      expect(read(held, between({ serverNow: iso(T0 + 60_000), extra: { ...waiting, state } })).snap.extra?.state).toBe(state);
+    }
     // The next game starts with nobody ready.
     expect(read(held, between({ gameNo: 3, extra: { ...waiting, gameNo: 3 } })).snap.extra?.youReady).toBe(false);
   });

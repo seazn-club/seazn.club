@@ -213,9 +213,10 @@ export function readyTimeOver(snap: RoomSnapshot, serverMs: number): boolean {
   return snap.result === null && snap.extra?.state === "waiting" && serverMs >= Date.parse(snap.extra.readyBy) + PRESS_CHECK_MS;
 }
 
-/** Does `next` take back a "ready" of the same game? Only the write that moves on to the next number clears one (extra-games.ts). */
+/** Does `next`, still waiting for the players, take back a "ready" of the same game? Only the write that moves on to the next number clears one
+ *  (extra-games.ts). A match that waits no more is news, whatever it says of who was ready. */
 function takesReadyBack(held: RoomSnapshot["extra"], next: RoomSnapshot["extra"]): boolean {
-  return held !== null && next !== null && ((held.youReady && !next.youReady) || (held.opponentReady && !next.opponentReady));
+  return held !== null && next?.state === "waiting" && ((held.youReady && !next.youReady) || (held.opponentReady && !next.opponentReady));
 }
 
 /** Merge a fresher snapshot, keeping the held game when the snapshot's is

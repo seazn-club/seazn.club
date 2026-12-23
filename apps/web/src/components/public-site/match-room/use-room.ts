@@ -51,10 +51,11 @@ export const READY_REPEAT_MS = 15_000;
 /** A press that brought no answer (the network, a 5xx) goes out again by itself after this long: the player has pressed, and the
  *  time limit does not wait for their connection. So does the seat call that brings the camera's token (room-shell). */
 export const READY_RETRY_MS = 5_000;
-/** Between two games a seat call with no answer is given up after this long and made again at once: the page cannot tell a slow check from
- *  a request that never arrived, and a press that never arrived loses the match. Giving up loses nothing: the server stores a press's
- *  arrival before it checks, and finishes the check without the page. Six a minute, against the seat door's twenty. */
-export const SEAT_CALL_MAX_MS = 10_000;
+/** A read of the room, and between two games a seat call, with no answer is given up after this long and made again at once: the page cannot
+ *  tell a slow answer from a request that never arrived. A read that never arrived hides the "I'm ready" card while its time runs, and a press
+ *  that never arrived loses the match. Giving up loses nothing: the server stores a press's arrival before it checks, and finishes the check
+ *  without the page. Six a minute, against the seat door's twenty. */
+export const CALL_MAX_MS = 10_000;
 /** A tap takes the place of a press that has been out for longer than this. Until then the press may well be on its way, and the tap adds
  *  nothing. */
 export const PRESS_REPLACE_MS = 3_000;
@@ -139,14 +140,29 @@ export function useRoom(initial: RoomSnapshot, token: string | null, grantRefuse
     stateRef.current = state;
   });
 
+  const pageGone = useRef(false);
+  useEffect(() => {
+    pageGone.current = false;
+    return () => {
+      pageGone.current = true;
+    };
+  }, []);
+
   const inFlight = useRef(false);
+  /** One read of the room at a time, made again for as long as it only hangs. */
   const refresh = useCallback(async () => {
     if (inFlight.current) return;
     inFlight.current = true;
     try {
-      const r = await fetchRoom(fixtureId, token);
-      if (r.ok) dispatch({ type: "snapshot", snap: r.data, receivedAt: Date.now() });
-      else dispatch({ type: "fetch_failed", status: r.status, code: r.code });
+      for (let hung = true; hung && !pageGone.current; ) {
+        const giveUp = new AbortController();
+        const timer = setTimeout(() => giveUp.abort(), CALL_MAX_MS);
+        const r = await fetchRoom(fixtureId, token, (url, init) => fetch(url, { ...init, signal: giveUp.signal }));
+        clearTimeout(timer);
+        if (r.ok) return dispatch({ type: "snapshot", snap: r.data, receivedAt: Date.now() });
+        dispatch({ type: "fetch_failed", status: r.status, code: r.code });
+        hung = giveUp.signal.aborted && stateRef.current.polling;
+      }
     } finally {
       inFlight.current = false;
     }
@@ -257,13 +273,6 @@ export function useRoom(initial: RoomSnapshot, token: string | null, grantRefuse
   const serverMs = useCallback(() => Date.now() + stateRef.current.skewMs, []);
   /** The seat calls that are out, and the numbers of the last one sent and the newest one answered. */
   const seatCalls = useRef({ open: new Set<SeatCall>(), sent: 0, answered: 0 });
-  const pageGone = useRef(false);
-  useEffect(() => {
-    pageGone.current = false;
-    return () => {
-      pageGone.current = true;
-    };
-  }, []);
   /** One seat call, as the press for game `asked` or (null) as a plain one, made again for as long as it only hangs. */
   const askSeat = useCallback(async (asked: number | null): Promise<RoomClaimAnswer | null> => {
     const seats = seatCalls.current;
@@ -275,7 +284,7 @@ export function useRoom(initial: RoomSnapshot, token: string | null, grantRefuse
       dispatch({ type: "seat_sent", press: call.press });
       const cut: Fetcher = (url, init) => fetch(url, { ...init, signal: call.giveUp.signal });
       // A plain timer: the check-in of the main game is left to the browser, as ever.
-      const timer = betweenGames(snap) ? setTimeout(() => call.giveUp.abort(), SEAT_CALL_MAX_MS) : undefined;
+      const timer = betweenGames(snap) ? setTimeout(() => call.giveUp.abort(), CALL_MAX_MS) : undefined;
       // The participant whose token this browser holds, if any (D21-fix-3, F1): the room keeps it across a
       // `camera_starting` or `queued` answer (roomReducer), so the server need not hand it over again.
       const held = seat?.participant?.participantId ?? null;
