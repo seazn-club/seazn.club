@@ -87,7 +87,7 @@ Every registrant ticks a required box agreeing that your organisation and Seazn 
 
 Registration never needs an account. On the first step every player sees a tick box, **I'm one of the players**, signed in or not. Ticking it asks for their date of birth and puts them in as player 1 on the entry. With several entries in the cart, they choose which entries are theirs. On a team entry they are asked **Which player are you?**
 
-If they are also signed in and an adult, the entry is linked to their account's player record. The one exception is a parent whose account holds their child's record: the parent's own entry gets a separate record. A player under 18 is never linked this way. A parent entering two children should leave the box unticked, so each child keeps a separate record.
+If they are also signed in and an adult, the entry is linked to their account's player record. The one exception is a parent whose account holds their child's record: the parent's own entry gets a separate record. In a division played online the entry stays on the account's record, because the board finds a player by their account. A player under 18 is never linked this way. A parent entering two children should leave the box unticked, so each child keeps a separate record.
 
 ## How a player keeps one record
 

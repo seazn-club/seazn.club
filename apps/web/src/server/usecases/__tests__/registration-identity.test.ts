@@ -23,6 +23,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { claimPerson, createClaimInvite, unlinkPerson } from "../person-claims";
+import { approveRegistration } from "../registration-approval";
 import { confirmRegistration, putRegistrationSettings } from "../registrations";
 import { joinTeamEntry, submitRegistrationGroup, type SubmitGroupContact } from "../registration-submit";
 import { farFutureDate } from "./_registration-fixtures";
@@ -570,6 +571,37 @@ describe.skipIf(!HAS_DB)("G: two players of one entry are two people unless name
     expect(records["Rob"]).toBe(own);
     expect(await membersOf(both.regId)).toEqual([own, records["Sam Reyes"]!].sort());
     expect(records["Sam Reyes"]).not.toBe(own);
+  });
+
+  it("a teammate filled in on the captain's phone before the entry is approved: the captain keeps their record, blank email and all", async () => {
+    const r = await rig("team");
+    await sql`update registration_settings set approval = 'manual' where division_id = ${r.divisionId}`;
+    const robin = await makeUser("robin");
+    const own = await seedPerson(r.auth.orgId, { name: "Robin Reyes" });
+    await sql`update persons set user_id = ${robin.id} where id = ${own}`;
+    const res = await submitRegistrationGroup({ ...r.ctx, sessionUserId: robin.id }, {
+      contact: { name: "Robin Reyes", email: robin.email, dob: ADULT },
+      privacy_consent: true,
+      entries: [{
+        division_id: r.divisionId, entrant_kind: "team", team_name: "Team " + randomUUID().slice(0, 6), answers: {},
+        registering_self: true, self_player_index: 0, players: [{ full_name: "Robin Reyes", is_captain: true }, { full_name: "Sam Stone" }],
+      }],
+    });
+    const { registration_id: regId, join_code } = res.entries[0]!;
+    const [slot] = await sql<{ id: string }[]>`
+      select id from registration_players where registration_id = ${regId} and full_name = 'Sam Stone' and person_id is null`;
+    const sam = { full_name: "Sam Stone", dob: OTHER_ADULT, email: mail("sam") };
+    await join({ code: join_code! }, sam, { slotId: slot!.id, userId: robin.id });
+    // One login speaks for one player of an entry. The joins made before this rule left it on both rows, and those entries still wait.
+    const both = await sql`update registration_players set user_id = ${robin.id} where id = ${slot!.id} and user_id is null returning id`;
+    expect(both, "the join left Robin's login off Sam's row").toHaveLength(1);
+
+    await approveRegistration(r.auth, regId);
+    const records = await recordsOf(regId);
+    expect(records["Robin Reyes"]).toBe(own);
+    expect(await person(own)).toEqual({ full_name: "Robin Reyes", dob: ADULT, email: robin.email });
+    expect(await person(records["Sam Stone"]!)).toEqual({ full_name: "Sam Stone", dob: OTHER_ADULT, email: sam.email });
+    expect(await membersOf(regId)).toEqual([own, records["Sam Stone"]!].sort());
   });
 
   it("two rows that shared one record part, with a place each, once one of them gives another date", async () => {

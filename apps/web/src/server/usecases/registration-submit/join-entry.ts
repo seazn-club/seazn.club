@@ -219,6 +219,12 @@ export async function joinTeamEntry(
       throw new HttpError(422, "This entry is no longer accepting players");
     }
 
+    // One login speaks for one player of an entry: a teammate filled in on somebody's phone is not that somebody. Read under the lock.
+    const [spoken] = await tx`
+      select 1 from registration_players
+      where registration_id = ${reg.id} and user_id = ${linkUserId} and id is distinct from ${input.player_id ?? null}::uuid limit 1`;
+    const rowUserId = spoken ? null : linkUserId;
+
     if (input.player_id) {
       // Atomic compare-and-swap: the WHERE clause IS the verification
       // (belongs to this entry, still a pending captain-entered row) — a
@@ -248,7 +254,7 @@ export async function joinTeamEntry(
             consent_status = ${consentStatus},
             consent_at = now(),
             guardian_name = ${minor ? (input.guardian_name ?? null) : null},
-            user_id = ${linkUserId},
+            user_id = ${rowUserId},
             privacy_consent_at = ${input.privacy_consent ? tx`now()` : null},
             privacy_consent_version = ${input.privacy_consent ? LEGAL_VERSION : null},
             media_consent_at = ${input.media_consent ? tx`now()` : null},
@@ -288,7 +294,7 @@ export async function joinTeamEntry(
         const { personId, shared } = await recordForClaimedSlot(
           tx,
           { orgId: reg.org_id, entrantId, rowId: claimed.id, personId: from, typed: typed! },
-          { full_name: input.player.full_name, dob, gender: input.player.gender ?? null, email: claimedEmail, userId: linkUserId },
+          { full_name: input.player.full_name, dob, gender: input.player.gender ?? null, email: claimedEmail, userId: rowUserId },
         );
         if (personId !== from && shared) {
           // Two rows had been taken for one person, and this one now proves to be somebody else: the other row keeps the place the record
@@ -355,7 +361,7 @@ export async function joinTeamEntry(
       values (
         ${reg.id}, ${input.player.full_name}, ${dob}, ${input.player.gender ?? null},
         ${claimedEmail},
-        'self_joined', ${consentStatus}, now(), ${minor ? (input.guardian_name ?? null) : null}, ${linkUserId},
+        'self_joined', ${consentStatus}, now(), ${minor ? (input.guardian_name ?? null) : null}, ${rowUserId},
         ${input.privacy_consent ? tx`now()` : null}, ${input.privacy_consent ? LEGAL_VERSION : null},
         ${input.media_consent ? tx`now()` : null}, ${input.media_consent ? LEGAL_VERSION : null}
       )
@@ -376,7 +382,7 @@ export async function joinTeamEntry(
           dob,
           gender: input.player.gender ?? null,
           email: claimedEmail,
-          user_id: linkUserId,
+          user_id: rowUserId,
         }),
       );
       americanoStages = stageIds;

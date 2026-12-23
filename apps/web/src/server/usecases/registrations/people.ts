@@ -4,6 +4,7 @@ import { sql } from "@/lib/db";
 import { isMinor } from "@/lib/registration-rules";
 import { routes } from "@/lib/routes";
 import { dispatchNow } from "@/server/email-outbox";
+import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import { log } from "@/server/logger";
 import { createSystemClaimInvite } from "../person-claims";
 import { queueClaimInviteEmail } from "../claim-invite-mail";
@@ -23,8 +24,14 @@ export interface EntryRow {
  * has its record holds that one; a row still waiting for one holds the record it is about to get (its account's, or the one with its
  * name and date), so the order the rows were typed in does not decide who keeps their history. A member no row speaks for (added by
  * the organiser) counts by the name and date on the record. No row given: a one-player entry, where nobody else can hold anything.
+ * `account`: the login this row speaks for (`speaksForAccount`), so a waiting teammate with the same login does not hold its record.
  */
-async function heldByTeammates(db: AnySql, row: EntryRow | undefined, ids: string[]): Promise<ReadonlySet<string>> {
+async function heldByTeammates(
+  db: AnySql,
+  row: EntryRow | undefined,
+  ids: string[],
+  account: string | null = null,
+): Promise<ReadonlySet<string>> {
   if (!row || ids.length === 0) return new Set();
   const held = await db<{ id: string }[]>`
     with me as (
@@ -39,12 +46,36 @@ async function heldByTeammates(db: AnySql, row: EntryRow | undefined, ids: strin
       exists (
         select 1 from mate
         where mate.person_id = p.id or (mate.person_id is null
-          and (mate.user_id = p.user_id or (mate.dob = p.dob and mate.name = lower(trim(p.full_name))))))
+          and ((mate.user_id = p.user_id and p.user_id is distinct from ${account}::uuid) or (mate.dob = p.dob and mate.name = lower(trim(p.full_name))))))
       or (
         exists (select 1 from entrant_members em where em.entrant_id = ${row.entrantId} and em.person_id = p.id)
         and not exists (select 1 from registration_players rp where rp.registration_id = me.registration_id and rp.person_id = p.id)
         and not (lower(trim(p.full_name)) = me.name and p.dob is not distinct from me.dob)))`;
   return new Set(held.map((h) => h.id));
+}
+
+/**
+ * Whether this row is the ONE of its entry that the account's record is for. Two waiting rows can carry one login: the captain filled in a
+ * teammate's join on their own phone (the join no longer leaves the login there, but entries made before that are still waiting). The row
+ * with the record's name comes first, then the submitter's own (consented in the submit's transaction), then the older one.
+ */
+async function speaksForAccount(tx: Tx, orgId: string, userId: string, row: EntryRow): Promise<boolean> {
+  const [first] = await tx<{ id: string }[]>`
+    select rp.id from registration_players rp
+    left join persons own on own.org_id = ${orgId} and own.user_id = ${userId} and own.lane = 'player' and own.merged_into is null
+    where rp.registration_id = (select registration_id from registration_players where id = ${row.rowId})
+      and (rp.id = ${row.rowId} or (rp.user_id = ${userId} and rp.person_id is null))
+    order by lower(trim(rp.full_name)) = lower(trim(own.full_name)) desc nulls last,
+      (rp.source = 'captain_entered' and rp.consent_at = rp.created_at) desc nulls last, rp.created_at, rp.id
+    limit 1`;
+  return first?.id === row.rowId;
+}
+
+/** Whether the entry is in a division played online, where the board finds a player only by the login on their record. */
+async function playsOnline(tx: Tx, entrantId: string): Promise<boolean> {
+  const [division] = await tx<{ sport_key: string; config: unknown }[]>`
+    select d.sport_key, d.config from entrants e join divisions d on d.id = e.division_id where e.id = ${entrantId}`;
+  return division !== undefined && divisionPlaysOnline(division);
 }
 
 /** One date is a child's and the other an adult's: a parent signing up a child, or the reverse, never one person's typing slip. */
@@ -95,7 +126,8 @@ function childAndAdult(a: string | null, b: string | null): boolean {
  *
  * The account's record is NOT used, and the entry goes the way a signed-out one does, to a record without the login, when one of the
  * two dates is a child's and the other an adult's (`childAndAdult`), or when the record is another player of this same entry
- * (`heldByTeammates`). Two different adult dates stay one person: more likely a slip.
+ * (`speaksForAccount`, `heldByTeammates`). Two different adult dates stay one person: more likely a slip. In a division played ONLINE
+ * the dates do not count: a seat on a record without the login can never be played, and may have been paid for.
  */
 export async function resolvePlayerPerson(
   tx: Tx,
@@ -105,8 +137,12 @@ export async function resolvePlayerPerson(
   dob: string | null,
   gender: string | null,
   email: string | null,
-  row?: EntryRow,
+  row: EntryRow,
 ): Promise<string> {
+  // Asked before the upsert, which would make a record under this row's name for a login that is the other row's.
+  if (!(await speaksForAccount(tx, orgId, userId, row))) {
+    return findOrCreatePlayerPerson(tx, orgId, fullName, dob, gender, email, row);
+  }
   // consent defaults to public_name=true on the INSERT branch only (ruling
   // 5, review BLOCKER — this is the PRIMARY path a signed-in registrant's
   // own first-ever linked person takes, so it owes the ruling exactly like
@@ -123,7 +159,10 @@ export async function resolvePlayerPerson(
       where user_id is not null and lane = 'player' and merged_into is null
     do update set full_name = persons.full_name
     returning id, to_char(dob, 'YYYY-MM-DD') as dob`;
-  if (childAndAdult(person.dob, dob) || (await heldByTeammates(tx, row, [person.id])).has(person.id)) {
+  const somebodyElses =
+    (childAndAdult(person.dob, dob) && !(await playsOnline(tx, row.entrantId))) ||
+    (await heldByTeammates(tx, row, [person.id], userId)).has(person.id);
+  if (somebodyElses) {
     return findOrCreatePlayerPerson(tx, orgId, fullName, dob, gender, email, row);
   }
   if (dob) await fillPersonDob(tx, person.id, dob, userId);

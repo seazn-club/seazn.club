@@ -933,6 +933,18 @@ describe.skipIf(!HAS_DB)("approve: the seat ties the submitter's own person to t
     count("approve-tie");
   });
 
+  it("an adult whose account holds a child's record is still seated on it: a seat with no account could never be played", async () => {
+    const w = await world("individual", true, { approval: "manual" });
+    const parent = await account(w, "plays", true);
+    await sql`update persons set dob = '2015-03-01' where id = ${parent.personId}`;
+    const regId = (await submit(w, "individual", parent, 0, { dob: ADULT })).entries[0]!.registration_id;
+
+    await approveRegistration(w.auth, regId);
+
+    expect((await seatedPeople(regId)).map((p) => [p.id, p.user_id])).toEqual([[parent.personId, parent.userId]]);
+    count("approve-tie");
+  });
+
   it("a row that names its OWN account keeps it: the cart's account does not override it", async () => {
     const w = await world("individual", true, { approval: "manual" });
     const submitter = await account(w, "plays", false);
@@ -1085,7 +1097,7 @@ describe.skipIf(!HAS_DB)("the writers file ran what it owes", () => {
     // assign: 12 scenarios above; submit: 5 per kind x 2 kinds + 2 (a captain with no date of birth, per kind) + 3;
     // approve-submitter: 2 (individual, team) + 3 (link withdrawn, identity-only, sequence) + 3 (pair: typed-in mate, claimed with a date of
     // birth, claimed without) + 1 (joiner) + 3 (minor, guardian on no-dob, guardian tick on adult) + 1 (a person matched through another entry's row) + 1 (not online).
-    // approve-tie: 8 (the captain, a claimed teammate, a minor, a guardian on no date of birth, a division not online, an account that already holds a person, a row naming its own account, the second entry).
-    expect(ran.scenarios).toBe(12 + (5 * 2 + 2 + 3) + (2 + 3 + 3 + 1 + 3 + 1 + 1) + 8);
+    // approve-tie: 9 (the captain, a claimed teammate, a minor, a guardian on no date of birth, a division not online, an account that already holds a person, an account that holds a child's, a row naming its own account, the second entry).
+    expect(ran.scenarios).toBe(12 + (5 * 2 + 2 + 3) + (2 + 3 + 3 + 1 + 3 + 1 + 1) + 9);
   });
 });

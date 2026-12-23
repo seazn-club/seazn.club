@@ -137,6 +137,7 @@ const EXEMPT: readonly Exemption[] = [
   { file: "src/server/usecases/person-claims.ts", fn: "linkPerson", sites: 1, reason: "whether the claimed record is a player's with no date of birth, so the claim asks for it once; credits nothing" },
   { file: "src/server/usecases/person-claims.ts", fn: "saveClaimedDob", sites: 1, reason: "fills that blank date on the claimed player's own record; credits nothing" },
   // Registration finds a person in the player lane (persons_org_user_lane_uq).
+  { file: "src/server/usecases/registrations/people.ts", fn: "speaksForAccount", sites: 1, reason: "reads the name on the login's record in the player lane, to tell which of two entry rows it is for; credits nothing" },
   { file: "src/server/usecases/registrations/people.ts", fn: "resolvePlayerPerson", sites: 1, reason: "registration's person lookup in the player lane; credits nothing" },
   { file: "src/server/usecases/registrations/people.ts", fn: "findPlayerPersonByEmail", sites: 1, reason: "registration's person lookup in the player lane; credits nothing" },
   { file: "src/server/usecases/registrations/people.ts", fn: "playerPersonConsentsByEmail", sites: 1, reason: "registration's consent lookup in the player lane; credits nothing" },
