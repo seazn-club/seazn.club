@@ -104,7 +104,7 @@ async function organiserSettles(g: SeededGame, winner: "home" | "away"): Promise
 /** Lichess says the game on the row is over: the sweep reads it, with no player's stream open, exactly as in production. */
 async function lichessEnds(g: SeededGame, over: Parameters<typeof endedSnapshot>[1]): Promise<void> {
   const read = await reconcile(g.fixtureId, "sweep", {
-    readStream: async () => ({ ok: false, code: "unavailable" }),
+    readStream: async () => ({ ok: false, code: "unavailable", raw: "" }),
     exportGame: async (gameId) => endedSnapshot(gameId, over),
     publish: async () => {},
     room: { defer: () => {} },
