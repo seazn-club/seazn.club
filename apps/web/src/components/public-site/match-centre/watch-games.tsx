@@ -67,10 +67,11 @@ export function WatchTiebreakResult({
   );
 }
 
-/** The match's games in playing order. `across`: side by side from md, for the full width under a finished match's header. */
-export function WatchGames({ tiebreak, names, across, t }: { tiebreak: PublicTiebreak; names: Names; across: boolean; t: RoomT }) {
+/** The match's games in playing order. `gameNo`: the game the match is on - a push can be ahead of the list. `across`: side by side from md,
+ *  for the full width under a finished match's header. */
+export function WatchGames({ tiebreak, gameNo, names, across, t }: { tiebreak: PublicTiebreak; gameNo: number; names: Names; across: boolean; t: RoomT }) {
   if (tiebreak.games.length === 0) return null;
-  const current = tiebreak.state === "playing" ? tiebreak.games.at(-1)!.no : null;
+  const current = tiebreak.state === "playing" ? gameNo : null;
   return (
     <div data-testid="watch-games" className="min-w-0 rounded-[14px] border border-[#e7e3f3] bg-white px-4 py-3">
       <h3 className="m-0 text-xs font-semibold uppercase tracking-[0.06em] text-[#6b5b8a]">{t("matchDay.extra.word")}</h3>

@@ -478,6 +478,15 @@ describe("WatchPanel - a match on its extra games", () => {
     expect(liveRows(paintMatch(DOC.notMoved))).toEqual([2]);
     expect(liveRows(paintMatch(DOC.waiting))).toEqual([]);
     expect(liveRows(paintMatch(DOC.toConfirm))).toEqual([]);
+    // Game 2's first push is ahead of the list, which the next poll brings: game 1 is not the one being played.
+    expect(liveRows(paintMatch(docOf(ep("live", game2(1), { gameNo: 2, tiebreak: tb({ state: "playing" }) }))))).toEqual([]);
+  });
+
+  it("a board that does not say who has White names nobody on an extra game: the page's pairing is the main game's, and the colours swap", () => {
+    const start = game2(0, { whiteSide: null, whiteMs: null, blackMs: null });
+    const html = (d: PublicWatchDoc) => part(paintMatch(d), "watch-board", 'data-testid="watch-heading"');
+    expect(html(docOf(ep("ready", start, { gameNo: 2, tiebreak: tb({ state: "playing" }) })))).not.toContain("Meena Rao");
+    expect(html(docOf(ep("ready", { ...start, gameNo: 1 }))), "the main game: the pairing's").toContain("Meena Rao");
   });
 
   it("the waiting line may take two lines on a phone: nothing cuts it; the lines of a game being played stay one line high", () => {

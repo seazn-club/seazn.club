@@ -126,9 +126,10 @@ export function WatchPanelInner({ fixtureId, initial, names, details, pairedWhit
   const tiebreak = play?.tiebreak ?? null;
   const gameBoard =
     watch !== null && watch.ply > 0 && (view === "live" || view === "waiting" || view === "held" || view === "finished") ? watch : null;
-  // The page's clock is the main game's: an extra game's comes with its board, or is not known.
+  // The page's colours and clock are the main game's: an extra game's come with its board, or are not known.
   const initialMs = details.clock === null || tiebreak !== null ? null : details.clock.limitSeconds * 1000;
-  const board = gameBoard ?? (view === "not_started" || view === "waiting" ? startBoard(watch, pairedWhiteSide, initialMs) : null);
+  const paired = tiebreak === null ? pairedWhiteSide : null;
+  const board = gameBoard ?? (view === "not_started" || view === "waiting" ? startBoard(watch, paired, initialMs) : null);
   const status: WatchStatusKind | null =
     view === "waiting" ? "next_game" : view === "not_started" ? "waiting" : view === "live" && board !== null && !board.over ? board.turn : null;
   const side = board?.whiteSide ?? null;
@@ -161,12 +162,12 @@ export function WatchPanelInner({ fixtureId, initial, names, details, pairedWhit
       aria-label={t(finished ? "externalPlay.watch.finalTitle" : "externalPlay.watch.title")}
       className="mb-4 flex min-w-0 flex-col gap-3 rounded-xl border border-[#e7e3f3] bg-white p-3 shadow-sm md:p-4"
     >
-      {!finished ? null : tiebreak !== null && winner !== null ? (
-        <WatchTiebreakResult tiebreak={tiebreak} winner={winner} score={result?.score ?? ""} whiteSide={watch?.whiteSide ?? null} names={names} t={t} />
+      {!finished ? null : tiebreak !== null && winner !== null && result !== null ? (
+        <WatchTiebreakResult tiebreak={tiebreak} winner={winner} score={result.score} whiteSide={watch?.whiteSide ?? null} names={names} t={t} />
       ) : (
         <WatchResult result={result} names={names} ply={watch?.ply ?? 0} t={t} />
       )}
-      {finished && tiebreak !== null ? <WatchGames tiebreak={tiebreak} names={names} across t={t} /> : null}
+      {finished && tiebreak !== null ? <WatchGames tiebreak={tiebreak} gameNo={play!.gameNo} names={names} across t={t} /> : null}
       {/* V3 (T17 fix round 2): one DOM. The heading row is the board column's grid SIBLING — after it in source, so
           the one-column 768 keeps the board first; ordered first below md, so a phone reads heading, status line,
           board, then the rest; and placed top-right at lg, where it sat inside the right-hand column. The row gap is
@@ -198,7 +199,7 @@ export function WatchPanelInner({ fixtureId, initial, names, details, pairedWhit
           ) : null}
         </div>
         <aside className={`flex min-w-0 flex-col gap-4${board !== null ? " lg:col-start-2 lg:row-start-2" : ""}`}>
-          {!finished && tiebreak !== null ? <WatchGames tiebreak={tiebreak} names={names} across={false} t={t} /> : null}
+          {!finished && tiebreak !== null ? <WatchGames tiebreak={tiebreak} gameNo={play!.gameNo} names={names} across={false} t={t} /> : null}
           {view === "live" || view === "not_started" ? (
             <p className="m-0 text-sm leading-relaxed text-[#4a3a6b]">{t("externalPlay.watch.intro")}</p>
           ) : null}
