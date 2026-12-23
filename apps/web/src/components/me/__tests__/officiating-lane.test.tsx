@@ -1,12 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { OfficiatingLane } from "@/components/me/officiating-lane";
 import { PendingInvites } from "@/components/me/pending-invites";
 import { routes } from "@/lib/routes";
-import type { MyOfficiatingAssignment } from "@/server/usecases/me-officiating";
+import type { MyBlackout, MyOfficiatingAssignment } from "@/server/usecases/me-officiating";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import enUi from "@/dictionaries/en/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
+import { duty } from "./officiating-rows";
 
 const en = enUi as Record<string, string>;
 const fr = frUi as Record<string, string>;
@@ -14,41 +17,32 @@ const fr = frUi as Record<string, string>;
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
 }));
+const apiV1 = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/client-v1", () => ({ apiV1 }));
 
-function makeAssignment(overrides: Partial<MyOfficiatingAssignment> = {}): MyOfficiatingAssignment {
-  return {
-    fixture_id: "fx1",
-    fixture_no: 1,
-    fixture_official_id: "fo1",
-    official_id: "off1",
-    org_name: "Riverside Cup",
-    org_slug: "riverside",
-    competition_name: "Summer",
-    competition_slug: "summer",
-    competition_visibility: "public",
-    division_name: "U11",
-    division_slug: "u11",
-    sport_key: "football",
-    home_name: "Home FC",
-    away_name: "Away FC",
-    home_slot_label: null,
-    away_slot_label: null,
-    org_default_locale: "en",
-    scheduled_at: null,
-    venue_tz: null,
-    venue_id: null,
-    venue_name: null,
-    court_id: null,
-    court_name: null,
-    fixture_status: "scheduled",
-    role_key: "referee",
-    response: "accepted",
-    decline_reason: null,
-    responded_at: null,
-    report_status: null,
-    ...overrides,
-  };
+/** Sunday 27 December 2026, noon. */
+const NOW = Date.parse("2026-12-27T12:00:00Z");
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  apiV1.mockReset();
+});
+afterEach(() => vi.useRealTimers());
+
+interface Sent {
+  assignments?: MyOfficiatingAssignment[];
+  completed?: MyOfficiatingAssignment[];
+  blackouts?: MyBlackout[];
+  myAverage?: { average: number; count: number } | null;
 }
+const EMPTY = { assignments: [], completed: [], blackouts: [] };
+function page(sent: Sent, locale?: "fr"): string {
+  const lane = <OfficiatingLane {...EMPTY} {...sent} />;
+  return renderToStaticMarkup(locale ? <DictProvider dict={{ ...en, ...fr } as never} locale={locale}>{lane}</DictProvider> : lane);
+}
+/** What a reader sees, tags out. */
+const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+/** One section of the tab, up to the next one. */
+const section = (html: string, testId: string) => words(html.split(`data-testid="${testId}"`)[1]!.split("<section")[0]!);
 
 // v11.1 follow-up: officials belong to multiple orgs, so /me must surface a
 // "Pending invites" card EVEN WHEN the signed-in login has no linked
@@ -65,7 +59,7 @@ describe("PendingInvites (v11.1)", () => {
     expect(html).toContain("Priya Ref");
     expect(html).toMatch(/>\s*Accept\s*</);
     expect(html).not.toContain("No matches assigned to you yet.");
-    expect(html).not.toContain("Can&#x27;t make these dates");
+    expect(html).not.toContain("Days you can&#x27;t do");
   });
 
   it("renders nothing when no invite is waiting", () => {
@@ -84,261 +78,243 @@ describe("PendingInvites (v11.1)", () => {
   });
 });
 
-// Task 4 (design v11 A4): accepted officials already have scoring auth on
-// the fixture console (Tasks 1-3), so "Score this match" now points straight
-// at the full board — not the stripped device-link mint that used to live
-// behind this control.
-describe("OfficiatingLane — score action repoints at the full board", () => {
-  it("Score this match links to routes.fixture for the assignment's slugs", () => {
-    const a = makeAssignment({
-      response: "accepted",
-      fixture_status: "scheduled",
-      org_slug: "riverside",
-      competition_slug: "summer",
-      division_slug: "u11",
-      fixture_no: 7,
+describe("OfficiatingLane: the tab in order", () => {
+  const today = "2026-12-27T15:00:00Z";
+  const names = (home_name: string, away_name: string) => ({ home_name, away_name });
+  const sent: Sent = {
+    assignments: [
+      duty("next", today, "accepted", { ...names("Lions", "Tigers"), role_key: "scorer", court_name: "Court 2" }),
+      duty("next", today, "accepted", { ...names("Lions", "Tigers"), role_key: "umpire", court_name: "Court 2" }),
+      duty("w1", "2026-12-28T09:00:00Z", "pending", names("Bears", "Wolves")),
+      duty("w2", "2026-12-28T10:00:00Z", "pending", names("Hawks", "Owls")),
+      duty("w3", "2026-12-29T10:00:00Z", "accepted", { ...names("Rams", "Bulls"), role_key: "umpire" }),
+      duty("w3", "2026-12-29T10:00:00Z", "pending", { ...names("Rams", "Bulls"), role_key: "scorer" }),
+      duty("yes", "2026-12-30T10:00:00Z", "accepted", names("Foxes", "Crows")),
+      duty("no", "2026-12-31T10:00:00Z", "declined", names("Kites", "Swans")),
+    ],
+    completed: [
+      duty("done", "2026-12-19T10:00:00Z", "accepted", {
+        ...names("Falcons", "Doves"),
+        role_key: "scorer",
+        fixture_status: "decided",
+        score: "2 — 1",
+        report_status: "submitted",
+      }),
+      duty("done", "2026-12-19T10:00:00Z", "accepted", { ...names("Falcons", "Doves"), role_key: "umpire", fixture_status: "decided" }),
+    ],
+    blackouts: [
+      { date: "2026-12-29", note: "Family day" },
+      { date: "2026-12-30", note: null },
+    ] as MyBlackout[],
+    myAverage: { average: 4.6, count: 8 },
+  };
+
+  it("next, needs your answer, accepted, declined, days, finished, timetable; each with its own words", () => {
+    const html = page(sent);
+    const order = [
+      "me-official-next",
+      "me-official-waiting",
+      "me-official-accepted",
+      "me-official-declined",
+      "me-official-blackouts",
+      "me-official-finished",
+    ].map((id) => html.indexOf(`data-testid="${id}"`));
+    expect(order.every((at) => at > 0), "each section is on the page").toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(html.indexOf('href="/api/v1/me/rota.pdf"')).toBeGreaterThan(order.at(-1)!);
+
+    const next = section(html, "me-official-next");
+    expect(next).toContain("Next, today");
+    expect(next).toContain("Lions vs Tigers Scorer and umpire Summer, U11, Riverside Cup Score this match Match page");
+    expect(html.match(/data-testid="me-official-card"/g), "one card for each match").toHaveLength(6);
+
+    const waiting = section(html, "me-official-waiting");
+    expect(waiting).toContain("Needs your answer (3) Monday 28 December Accept both");
+    // One role answered already, on a day she blocked: both are said, and the day has no "accept all".
+    expect(waiting).toContain("Tuesday 29 December Rams vs Bulls Umpire and scorer Summer, U11, Riverside Cup Umpire accepted Scorer: no answer yet");
+    expect(waiting).toContain("You blocked Tuesday 29 December. Decline, or remove the blocked day. Match page Decline Accept");
+    expect(waiting.match(/Accept both|Accept all/g)).toHaveLength(1);
+
+    const accepted = section(html, "me-official-accepted");
+    expect(accepted).toContain("Foxes vs Crows");
+    expect(accepted).toContain("You blocked Wednesday 30 December. Ask the organiser to release you, or remove the blocked day.");
+    expect(accepted, "the next match is not repeated").not.toContain("Lions");
+    expect(section(html, "me-official-declined")).toMatch(/Kites vs Swans .* Accept$/);
+
+    const blocked = section(html, "me-official-blackouts");
+    expect(blocked).toContain("Tue 29 Dec , Family day");
+    expect(blocked).toContain("Wed 30 Dec");
+    expect(html).toContain('aria-label="Remove Wednesday 30 December"');
+
+    const finished = section(html, "me-official-finished");
+    expect(finished).toContain("Finished Average mark 4.6 from 8 19 Dec Falcons vs Doves 2 — 1 Scorer and umpire");
+    expect(finished, "each role keeps its own report").toContain("Scorer: Match report filed Umpire: File match report");
+  });
+
+  it("nothing at all: today's message, the days, and nothing else", () => {
+    const html = page({});
+    expect(words(html)).toMatch(/^No matches assigned to you yet\. Days you can't do Add a day/);
+    expect(html).not.toContain("rota.pdf");
+  });
+
+  it("in French: the roles, the days and the join are French", () => {
+    const text = words(page(sent, "fr"));
+    expect(text).toContain("Lions contre Tigers Marqueur et arbitre");
+    expect(text).toContain("lundi 28 décembre Accepter les deux");
+    expect(text).toContain("Note moyenne 4,6 sur 8 notes");
+  });
+});
+
+/** The lane with its cards mounted: `Days` holds no state, so it is opened in place. */
+function mount(sent: Sent) {
+  const open = (node: ReactNode): ReactElement[] =>
+    walk(node).flatMap((el) =>
+      typeof el.type === "function" && el.type.name === "Days" ? [el, ...open((el.type as (p: unknown) => ReactNode)(el.props))] : [el],
+    );
+  const lane = renderIsland(OfficiatingLane, { ...EMPTY, ...sent }, open);
+  const parts = (name: string) => lane.tree().filter((el) => typeof el.type === "function" && el.type.name === name);
+  return {
+    lane,
+    /** The fixtures of each section that is on the page, day by day. */
+    sections: () =>
+      Object.fromEntries(
+        parts("Days")
+          .map((el) => propsOf(el) as { testId: string; groups: { matches: { fixture_id: string }[] }[] })
+          .filter((p) => p.groups.length > 0)
+          .map((p) => [p.testId, p.groups.flatMap((g) => g.matches.map((m) => m.fixture_id))]),
+      ),
+    day: () => renderIsland(parts("Day")[0]!.type as (p: unknown) => ReactNode, propsOf(parts("Day")[0]!)),
+  };
+}
+
+describe("OfficiatingLane: answering", () => {
+  it("accept all sends one answer for each match, keeps the ones that worked and names the one that did not", async () => {
+    apiV1.mockImplementation(async (url: string) => {
+      if (url.includes("/b/")) throw new Error("no connection");
     });
-    const html = renderToStaticMarkup(
-      <OfficiatingLane assignments={[a]} completed={[]} blackouts={[]} />,
-    );
-    const expectedHref = routes.fixture("riverside", "summer", "u11", 7);
-    expect(expectedHref).toBe("/o/riverside/c/summer/d/u11/f/7");
-    const match = html.match(/<a[^>]*href="([^"]*)"[^>]*>Score this match/);
-    expect(match).not.toBeNull();
-    expect(match![1]).toBe(expectedHref);
-  });
+    const at = (hour: string) => `2026-12-28T${hour}:00:00Z`;
+    const { lane, sections, day } = mount({
+      assignments: [
+        duty("a", at("09"), "pending"),
+        duty("b", at("10"), "pending", { home_name: "Bears", away_name: "Wolves" }),
+        duty("c", at("11"), "pending"),
+      ],
+    });
+    expect(sections()).toEqual({ "me-official-waiting": ["a", "b", "c"] });
 
-  it("does not render a score control for a declined assignment", () => {
-    const a = makeAssignment({ response: "declined", fixture_status: "scheduled" });
-    const html = renderToStaticMarkup(
-      <OfficiatingLane assignments={[a]} completed={[]} blackouts={[]} />,
-    );
-    expect(html).not.toContain("Score this match");
-  });
-});
+    const card = day();
+    const button = card.tree().find((el) => propsOf(el)["data-testid"] === "me-official-accept-all")!;
+    expect(textOf(button)).toBe("Accept all 3");
+    (propsOf(button).onClick as () => void)();
+    await vi.waitFor(() => expect(card.text()).toContain("Not accepted: Bears vs Wolves. Try again."));
 
-// SPEC-3: the report CTA rides the completed[] union (not a date window, #122),
-// and the lane header carries the official's own average badge once ≥3 marks.
-describe("OfficiatingLane — SPEC-3 report CTA + marks badge", () => {
-  it("shows a File-match-report CTA on an accepted, decided completed row", () => {
-    const a = makeAssignment({ response: "accepted", fixture_status: "decided", report_status: null });
-    const html = renderToStaticMarkup(
-      <OfficiatingLane assignments={[]} completed={[a]} blackouts={[]} />,
+    expect(apiV1.mock.calls).toEqual(
+      ["a", "b", "c"].map((id) => [
+        `/api/v1/me/fixtures/${id}/officiating-response`,
+        { method: "PATCH", json: { response: "accepted", decline_reason: null } },
+      ]),
     );
-    expect(html).toContain("File match report");
-  });
-
-  it("labels the CTA 'filed' once a report is submitted", () => {
-    const a = makeAssignment({ response: "accepted", fixture_status: "decided", report_status: "submitted" });
-    const html = renderToStaticMarkup(
-      <OfficiatingLane assignments={[]} completed={[a]} blackouts={[]} />,
-    );
-    expect(html).toContain("Match report filed");
-  });
-
-  it("hides the report CTA for a declined completed assignment", () => {
-    const a = makeAssignment({ response: "declined", fixture_status: "decided", report_status: null });
-    const html = renderToStaticMarkup(
-      <OfficiatingLane assignments={[]} completed={[a]} blackouts={[]} />,
-    );
-    expect(html).not.toContain("File match report");
-  });
-
-  it("renders the average badge when the official has ≥3 marks", () => {
-    const html = renderToStaticMarkup(
-      <OfficiatingLane
-        assignments={[]}
-        completed={[]}
-        blackouts={[]}
-       
-        myAverage={{ average: 4.2, count: 5 }}
-      />,
-    );
-    expect(html).toContain("4.2");
-    expect(html).toContain("avg · 5");
-  });
-
-  it("shows the collecting-marks note (not a badge) below the threshold with completed work", () => {
-    const a = makeAssignment({ response: "accepted", fixture_status: "decided" });
-    const html = renderToStaticMarkup(
-      <OfficiatingLane
-        assignments={[]}
-        completed={[a]}
-        blackouts={[]}
-       
-        myAverage={null}
-      />,
-    );
-    expect(html).toContain("Collecting marks");
-    expect(html).not.toContain('data-testid="mark-badge"');
+    // The first accepted match is now the next one, the other is under Accepted, and the one that failed still waits.
+    expect(sections()).toEqual({ "me-official-waiting": ["b"], "me-official-accepted": ["c"] });
+    const next = lane.tree().find((el) => typeof el.type === "function" && el.type.name === "NextCard")!;
+    expect((propsOf(next).m as { fixture_id: string }).fixture_id).toBe("a");
   });
 });
 
-// Finished matches are collapsed behind a "Completed matches" disclosure so the
-// lane leads with outstanding duties; the link expands the list.
-describe("OfficiatingLane — completed matches panel", () => {
-  it("collapses finished matches behind a 'Completed matches' disclosure", () => {
-    const done = makeAssignment({ fixture_status: "decided", home_name: "Falcons", away_name: "Hawks" });
-    const html = renderToStaticMarkup(
-      <OfficiatingLane assignments={[]} completed={[done]} blackouts={[]} />,
-    );
-    expect(html).toContain("Completed matches (1)");
-    expect(html).toContain("<details");
-    expect(html).toContain("Falcons");
-    expect(html).toContain("Hawks");
-  });
-
-  it("renders no completed disclosure when there are none", () => {
-    const html = renderToStaticMarkup(
-      <OfficiatingLane assignments={[]} completed={[]} blackouts={[]} />,
-    );
-    expect(html).not.toContain("Completed matches");
-  });
-});
-
-// Fix-wave finding 1: F4 selected home_slot_label/away_slot_label into
-// MyOfficiatingAssignment and resolved them on the export path (buildMyRotaDoc),
-// but this component still printed `a.home_name ?? msg("me.tbd")` — the data
-// reached the component and was left unread. Old code (pre-fix) could only
-// ever render "TBD" for both sides here; these fail against it.
-describe("OfficiatingLane — day-one placeholder slot labels (fix-wave finding 1)", () => {
-  const placeholder = {
-    home_name: null,
-    away_name: null,
-    home_slot_label: { key: "slot.winner_group", params: { g: "A" } },
-    away_slot_label: { key: "slot.runner_up_group", params: { g: "B" } },
-  } as const;
-
-  it("an outstanding assignment card resolves a placeholder slot label, not TBD", () => {
-    const a = makeAssignment({ fixture_status: "scheduled", ...placeholder });
-    const html = renderToStaticMarkup(
-      <OfficiatingLane assignments={[a]} completed={[]} blackouts={[]} />,
-    );
-    expect(html).toContain("Winner of Group A");
-    expect(html).toContain("Runner-up of Group B");
-    expect(html).not.toContain("TBD");
-  });
-
-  it("a completed-panel card resolves a placeholder slot label, not TBD", () => {
-    const done = makeAssignment({ fixture_status: "decided", ...placeholder });
-    const html = renderToStaticMarkup(
-      <OfficiatingLane assignments={[]} completed={[done]} blackouts={[]} />,
-    );
-    expect(html).toContain("Winner of Group A");
-    expect(html).toContain("Runner-up of Group B");
-    expect(html).not.toContain("TBD");
-  });
-});
-
-// W2a Task 13 (addendum 8) — a HELD fixture (`needs_decision`) stays in the official's outstanding duties (ruling D-F3),
-// so its card says it is held, in the viewer's locale, and still links to the fixture: a chess tie-break is the
-// scorer's to record there. The completed card's status badge was the RAW token ("decided", English in every locale).
-describe("OfficiatingLane — held fixtures and localised statuses (W2a)", () => {
-  const lane = (a: MyOfficiatingAssignment, where: "assignments" | "completed", dict?: Record<string, string>) => {
-    const tree = (
-      <OfficiatingLane
-        assignments={where === "assignments" ? [a] : []}
-        completed={where === "completed" ? [a] : []}
-        blackouts={[]}
-       
-      />
-    );
-    return renderToStaticMarkup(dict ? <DictProvider dict={dict as never} locale="fr">{tree}</DictProvider> : tree);
+// Accepted officials have scoring rights on the fixture console, so their link goes to the full board; a person who has not accepted
+// gets 404 there, so theirs goes to the public page.
+describe("OfficiatingLane: where a match links to", () => {
+  const board = routes.fixture("riverside", "summer", "u11", 1);
+  const link = (row: MyOfficiatingAssignment, locale?: "fr") => {
+    const card = page({ assignments: [row] }, locale).split('data-testid="me-official-card"')[1]!.split("<section")[0]!;
+    return [...card.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]])[0] ?? null;
   };
-  const scoreHref = (a: MyOfficiatingAssignment) => routes.fixture(a.org_slug, a.competition_slug, a.division_slug, a.fixture_no);
+  const on = (day: string, response: MyOfficiatingAssignment["response"], over = {}) => duty("fx1", `2026-12-${day}T15:00:00Z`, response, over);
+  const publicPage = routes.publicFixture("riverside", "summer", "u11", "fx1");
 
-  it("empty case first: a scheduled duty shows no held badge, and links to the fixture", () => {
-    const a = makeAssignment({ fixture_status: "scheduled" });
-    const html = lane(a, "assignments");
-    expect(html).not.toContain('data-held="true"');
-    expect(html).toContain(`href="${scoreHref(a)}"`);
+  it("score on the day or in play, view while held, otherwise the match page", () => {
+    const cases: [MyOfficiatingAssignment, string, string][] = [
+      [on("27", "accepted"), board, en["me.off.score"]!],
+      [on("26", "accepted", { fixture_status: "in_play" }), board, en["me.off.score"]!],
+      [on("28", "accepted"), board, en["me.matchPage"]!],
+      [on("27", "accepted", { fixture_status: "needs_decision" }), board, en["me.off.view"]!],
+      [on("27", "pending"), publicPage, en["me.matchPage"]!],
+    ];
+    for (const [row, href, label] of cases) expect(link(row), `${row.response} ${row.fixture_status}`).toEqual([href, label]);
+    expect(link(on("27", "pending", { competition_visibility: "private" })), "no public page").toBeNull();
+    expect(link(on("28", "declined")), "a declined match").toBeNull();
+    expect(link(on("27", "accepted", { fixture_status: "needs_decision" }), "fr")).toEqual([board, fr["me.off.view"]]);
   });
 
-  it("a held duty says so in the viewer's words and still links to the fixture", () => {
-    const a = makeAssignment({ fixture_status: "needs_decision" });
-    const html = lane(a, "assignments");
-    expect(html).toContain('data-held="true"');
-    expect(html).toContain(en["score.status.needs_decision"]);
-    // The dictionary's sentence case survives: `.badge` capitalizes every word unless the badge opts out (seen live
-    // as "Needs A Decision" at 320/768/1280 before this).
-    expect(html).toMatch(/data-held="true" class="[^"]*\bnormal-case\b/);
-    expect(html).toContain(`href="${scoreHref(a)}"`);
-    const french = lane(a, "assignments", fr);
-    expect(french).toContain(fr["score.status.needs_decision"]);
-    expect(fr["score.status.needs_decision"]).not.toBe(en["score.status.needs_decision"]);
-  });
-
-  it("D-H3: a held duty's link reads View match — the official has nothing to score there; a live duty still reads Score", () => {
-    const held = makeAssignment({ fixture_status: "needs_decision" });
-    const html = lane(held, "assignments");
-    expect(html).toMatch(new RegExp(`<a[^>]*href="${scoreHref(held)}"[^>]*>${en["me.off.view"]} →</a>`));
-    expect(html).not.toContain(en["me.off.score"]);
-    expect(lane(held, "assignments", fr)).toContain(`${fr["me.off.view"]} →`);
-    expect(fr["me.off.view"]).not.toBe(en["me.off.view"]);
-    // The positive pairs: a scheduled and an in-play duty keep "Score this match".
-    let checked = 0;
-    for (const status of ["scheduled", "in_play"]) {
-      const live = lane(makeAssignment({ fixture_status: status }), "assignments");
-      expect(live, status).toContain(`${en["me.off.score"]} →`);
-      expect(live, status).not.toContain(en["me.off.view"]);
-      checked++;
+  it("a held match says so in the reader's words, in the dictionary's own case", () => {
+    const held = on("27", "accepted", { fixture_status: "needs_decision" });
+    for (const [html, word] of [
+      [page({ assignments: [held] }), en["score.status.needs_decision"]],
+      [page({ assignments: [held] }, "fr"), fr["score.status.needs_decision"]],
+    ] as const) {
+      expect(html).toMatch(new RegExp(`data-held="true" class="[^"]*\\bnormal-case\\b[^"]*">${word}<`));
     }
-    expect(checked).toBe(2);
-  });
-
-  it("a declined held duty keeps no link (the existing decline rule still wins)", () => {
-    const a = makeAssignment({ fixture_status: "needs_decision", response: "declined" });
-    expect(lane(a, "assignments")).not.toContain(`href="${scoreHref(a)}"`);
-  });
-
-  it("the completed card's status badge is the dictionary's word, not the raw token", () => {
-    let checked = 0;
-    for (const status of ["decided", "finalized", "abandoned", "forfeited", "cancelled"]) {
-      const html = lane(makeAssignment({ fixture_status: status }), "completed", fr);
-      const word = fr[`score.status.${status}`]!;
-      expect(word, status).toBeTruthy();
-      expect(html, status).toContain(`>${word}</span>`);
-      expect(html, status).toMatch(/class="badge [^"]*\bnormal-case\b[^"]*">/);
-      expect(html, status).not.toMatch(/class="badge bg-slate-100 [^"]*\bcapitalize\b/);
-      checked++;
-    }
-    expect(checked).toBe(5);
+    expect(page({ assignments: [on("27", "accepted")] })).not.toContain('data-held="true"');
   });
 });
 
-// Design audit 4.1: a finished duty whose empty seat names ruling 116's withdrawn winner marks her — the departed-entrant
-// chip after her name (ladder-panel's pattern, the entrant status's own word), on her seat alone; the pair: the same duty
-// unflagged carries none. Audit 4.2's sibling: the join is the dictionary's word (fr "contre"), never a typed "vs".
-describe("OfficiatingLane — a finished duty marks a side that withdrew (audit 4.1)", () => {
-  const UI = enUi as Record<string, string>;
-  const FR = { ...UI, ...(frUi as Record<string, string>) };
-  const render = (a: MyOfficiatingAssignment, dict?: Record<string, string>) => {
-    const tree = <OfficiatingLane assignments={[]} completed={[a]} blackouts={[]} />;
-    return renderToStaticMarkup(dict ? <DictProvider dict={dict as never} locale="fr">{tree}</DictProvider> : tree);
-  };
-  it("either seat: her name then the Withdrawn chip; unflagged, no chip", () => {
-    const word = UI["entrants.status.withdrawn"]!;
-    let checked = 0;
-    for (const seat of ["home", "away"] as const) {
-      const a = makeAssignment({ fixture_status: "forfeited", home_name: "Charlie Gone", away_name: "Bears of Brockley", ...(seat === "home" ? { home_withdrew: true } : { away_withdrew: true }) });
-      const html = render(a);
-      const name = seat === "home" ? "Charlie Gone" : "Bears of Brockley";
-      expect(html, `${seat}: the chip right after that seat's name`).toMatch(new RegExp(`${name}</span><span class="shrink-0"><span data-testid="me-withdrawn"[^>]*>${word}</span></span>`));
-      // Whole at 320 beside the opponent: a flex names line whose names each truncate, the chip an atomic inline.
-      expect(html, `${seat}: the names line is a flex row`).toContain('<p class="flex min-w-0 items-baseline text-sm text-slate-700">');
-      expect((html.match(/<span class="min-w-0 truncate[^"]*">(Charlie Gone|Bears of Brockley)<\/span>/g) ?? []).length, `${seat}: each name truncates on its own`).toBe(2);
-      expect((html.match(/data-testid="me-withdrawn"/g) ?? []).length, `${seat}: one chip`).toBe(1);
-      checked++;
-    }
-    expect(checked).toBe(2);
-    const plain = render(makeAssignment({ fixture_status: "forfeited", home_name: "Charlie Gone", away_name: "Bears of Brockley" }));
-    expect(plain, "unflagged: no chip").not.toContain('data-testid="me-withdrawn"');
-    expect(plain, "unflagged: the one truncating line, as before").toContain('<p class="min-w-0 truncate text-sm text-slate-700">');
+describe("OfficiatingLane: finished matches", () => {
+  const done = (over: Partial<MyOfficiatingAssignment>) => duty("fx1", "2026-12-19T10:00:00Z", over.response ?? "accepted", { fixture_status: "decided", ...over });
+
+  it("a report belongs to an accepted role on a match that ended", () => {
+    const cta = (over: Partial<MyOfficiatingAssignment>) => {
+      const text = section(page({ completed: [done(over)] }), "me-official-finished");
+      return [en["report.cta.file"]!, en["report.cta.draft"]!, en["report.cta.filed"]!].filter((label) => text.includes(label));
+    };
+    expect(cta({ report_status: null })).toEqual([en["report.cta.file"]]);
+    expect(cta({ report_status: "submitted" })).toEqual([en["report.cta.filed"]]);
+    expect(cta({ response: "declined" })).toEqual([]);
+    expect(cta({ fixture_status: "cancelled" })).toEqual([]);
+    expect(section(page({ completed: [done({ response: "declined" })] }), "me-official-finished")).toContain("Referee declined");
   });
-  it("fr: the sides join with the French dictionary's word", () => {
-    const html = render(makeAssignment({ fixture_status: "decided", home_name: "Falcons", away_name: "Hawks" }), FR);
-    expect(FR["schedule.vs"], "premise: French has its own word").not.toBe("vs");
-    expect(html).toContain(`>${FR["schedule.vs"]}</span>`);
-    expect(html).not.toContain(">vs</span>");
+
+  it("no average yet: says marks are being collected", () => {
+    expect(section(page({ completed: [done({})], myAverage: null }), "me-official-finished")).toContain(en["marks.collecting"]);
+  });
+
+  it("without a score, the status is the dictionary's word", () => {
+    const statuses = ["decided", "finalized", "abandoned", "forfeited", "cancelled"];
+    for (const status of statuses) {
+      const html = page({ completed: [done({ fixture_status: status })] }, "fr");
+      expect(html, status).toMatch(new RegExp(`class="badge [^"]*\\bnormal-case\\b[^"]*">${fr[`score.status.${status}`]}<`));
+    }
+    expect(statuses).toHaveLength(5);
+  });
+
+  it("five first, the rest behind a button", () => {
+    const rows = Array.from({ length: 7 }, (_, i) => duty(`f${i}`, "2026-12-19T10:00:00Z", "accepted", { fixture_status: "decided" }));
+    const html = page({ completed: rows });
+    expect(html.match(/data-testid="me-official-finished-card"/g)).toHaveLength(5);
+    expect(html).toContain("Show 2 more");
+  });
+
+  it("a side named in a seat she had left (ruling 116) carries the Withdrawn chip, and only that side", () => {
+    const names = { home_name: "Charlie Gone", away_name: "Bears of Brockley", fixture_status: "forfeited" };
+    const text = (over: Partial<MyOfficiatingAssignment>) => section(page({ completed: [done({ ...names, ...over })] }), "me-official-finished");
+    expect(text({ home_withdrew: true })).toContain("Charlie Gone Withdrawn vs Bears of Brockley forfeited");
+    expect(text({ away_withdrew: true })).toContain("Charlie Gone vs Bears of Brockley Withdrawn");
+    expect(text({})).toContain("Charlie Gone vs Bears of Brockley forfeited");
+  });
+});
+
+describe("OfficiatingLane: a side not known yet", () => {
+  it("reads as its place in the draw, not TBD, waiting or finished", () => {
+    const slots = {
+      home_name: null,
+      away_name: null,
+      home_slot_label: { key: "slot.winner_group", params: { g: "A" } },
+      away_slot_label: { key: "slot.runner_up_group", params: { g: "B" } },
+    } as const;
+    for (const sent of [
+      { assignments: [duty("fx1", null, "pending", slots)] },
+      { completed: [duty("fx1", null, "accepted", { ...slots, fixture_status: "cancelled" })] },
+    ]) {
+      expect(words(page(sent))).toContain("Winner of Group A vs Runner-up of Group B");
+    }
   });
 });

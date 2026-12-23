@@ -44,7 +44,7 @@ import emailsFr from "@/dictionaries/fr/emails.json";
 import emailsNl from "@/dictionaries/nl/emails.json";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { ALL_OFFICIAL_ROLES } from "@/lib/official-roles";
-import { officialRoleLabel } from "../email-templates/official-assigned";
+import { officialRoleLabel } from "../official-roles";
 import { PASS_KEYS, type PassKey } from "@/lib/currency";
 
 const LINK = "https://seazn.club/x?token=abc";

@@ -1,7 +1,8 @@
 import { button, linkFallback, panel, paragraph, renderEmail } from "./compose";
 import { t, type Dict } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n-constants";
-import { fixtureWhen, officialRoleLabel } from "./official-assigned";
+import { officialRoleLabel } from "@/lib/official-roles";
+import { fixtureWhen } from "./official-assigned";
 
 export interface OfficialAssignmentChangedArgs {
   orgName: string;

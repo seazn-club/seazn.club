@@ -144,8 +144,8 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
     order by f.scheduled_at nulls last, f.id, fo.role_key
     limit 100`;
 
-  // Finished matches — most recent first — for the collapsed "completed"
-  // panel. Same slot-label / org-locale columns as `assignments` above (fix-
+  // Finished matches — most recent first — for the tab's "Finished"
+  // list. Same slot-label / org-locale columns as `assignments` above (fix-
   // wave finding 2): FINISHED_STATUSES includes 'cancelled' and 'abandoned',
   // and a day-one placeholder can be cancelled before its slots ever
   // resolve, so this query can return unfilled home/away rows too — the

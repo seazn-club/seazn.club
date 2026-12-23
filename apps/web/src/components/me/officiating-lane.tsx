@@ -1,41 +1,61 @@
 "use client";
-
-// Officiating lane in /me (PROMPT-57): assignments with accept/decline,
-// blackout dates, and the score-pad door. Sibling of the player lane — same
-// card/section grammar; the one signature is the response rail (left edge of
-// each card: amber = awaiting you, lime = accepted, red = declined).
+// The Officiating tab of /me (option B, owner 2026-12-23): the next match first, on the night card the Matches tab uses, then what
+// needs an answer, what was accepted, what was declined, the days the person can't do, and what is finished. What goes where is
+// officiating-model.ts's. Mounted only for a linked official; an invite still waiting sits above the tabs (`pending-invites.tsx`),
+// where somebody with no official record yet sees it too.
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiV1 } from "@/lib/client-v1";
-import { useMsg } from "@/components/i18n/dict-provider";
-import { useNow } from "@/components/public-site/match-centre/use-now";
+import { useRouter } from "next/navigation";
 import { Zoned } from "@/components/client-time";
+import { BlockedDays } from "@/components/me/blocked-days";
+import { publicMatchPage } from "@/components/me/matches-model";
+import { FinishedDuties } from "@/components/me/officiating-finished";
+import {
+  canTakeBack,
+  dayAt,
+  isScoringTime,
+  matchesOf,
+  officiatingSections,
+  rolesThat,
+  standingOf,
+  withAnswer,
+  type DayGroup,
+  type OfficiatingMatch,
+} from "@/components/me/officiating-model";
+import {
+  MatchDetails,
+  MatchNames,
+  OFF_HEADING,
+  OFF_ROW,
+  RoleAnswers,
+  useOfficiatingWords,
+} from "@/components/me/officiating-parts";
+import { useNow } from "@/components/public-site/match-centre/use-now";
+import { apiV1 } from "@/lib/client-v1";
+import type { MessageKey } from "@/lib/messages";
 import { routes } from "@/lib/routes";
-import { MarkBadge } from "@/components/officials/mark-badge";
-import { ReportForm } from "@/components/officials/report-form";
-import { resolveSlotLabel } from "@/lib/slot-label";
 import { scoreStatusLabel } from "@/lib/score-status-label";
-import type {
-  MyBlackout,
-  MyOfficiatingAssignment,
-  OfficiatingResponse,
-} from "@/server/usecases/me-officiating";
+import type { MyBlackout, MyOfficiatingAssignment } from "@/server/usecases/me-officiating";
 
-const RAIL: Record<OfficiatingResponse, string> = {
-  pending: "border-l-amber-400",
-  accepted: "border-l-lime-500",
-  declined: "border-l-red-400",
-};
-
-/** How often the lane re-reads the clock, so Accept leaves a declined card
- *  once its match has started without a reload. Kick-offs are whole minutes,
- *  so a minute is as fresh as the rule can be. Read ONCE here and handed to
- *  every card, not one interval per card. */
+/** How often the tab re-reads the clock: the next match, "Score this match" and the last moment to take a declined match back all
+ *  follow it. Kick-offs are whole minutes, so a minute is as fresh as the rules can be. Read once here, for every card. */
 const NOW_TICK_MS = 60_000;
 
-/** Mounted only for a linked official (/me's Officiating tab). An invite still waiting is not here: it sits above the tabs
- *  (`pending-invites.tsx`), where somebody with no official record yet sees it too. */
+/** A knockout match that ended level: the organiser settles it, so there is nothing to score, only to view (ruling D-H3). */
+const HELD_STATUS = "needs_decision";
+
+type Answer = "accepted" | "declined";
+/** Sends one answer for each match and says which did not go through; the ones that did stay. */
+type SendAnswer = (matches: readonly OfficiatingMatch[], answer: Answer, reason?: string) => Promise<{ match: OfficiatingMatch; error: string }[]>;
+
+/** What the server sent, changed here at once by an answer, and replaced whenever the page sends it again. */
+function useSent<T>(sent: T) {
+  const [state, setState] = useState({ sent, value: sent });
+  if (state.sent !== sent) setState({ sent, value: sent });
+  const change = (to: (value: T) => T) => setState((s) => ({ ...s, value: to(s.value) }));
+  return [state.value, change] as const;
+}
+
 export function OfficiatingLane({
   assignments,
   completed,
@@ -45,300 +65,310 @@ export function OfficiatingLane({
   assignments: MyOfficiatingAssignment[];
   completed: MyOfficiatingAssignment[];
   blackouts: MyBlackout[];
-  /** The official's own GLOBAL average — cross-org, ≥3 marks only (D4). Null
-   *  below the threshold; the "collecting marks" note stands in. */
+  /** The official's own average over every organisation, from three marks on (D4); null below that. */
   myAverage?: { average: number; count: number } | null;
 }) {
-  const msg = useMsg();
+  const { msg, match, list } = useOfficiatingWords();
+  const router = useRouter();
   const now = useNow(NOW_TICK_MS);
-  return (
-    <section className="mb-8" aria-label={msg("me.off.title")}>
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="text-xs font-medium uppercase tracking-wide text-slate-400">
-          {msg("me.off.title")} · {msg("me.off.assignments")}
-        </h2>
-        {myAverage ? (
-          <MarkBadge average={myAverage.average} count={myAverage.count} className="ml-auto" />
-        ) : completed.length > 0 ? (
-          <span className="ml-auto text-[11px] text-slate-400">{msg("marks.collecting")}</span>
-        ) : null}
-      </div>
+  const [rows, changeRows] = useSent(assignments);
+  const [days, changeDays] = useSent(blackouts);
+  // An answered card moves to another section, so what happened is said as well.
+  const [said, setSaid] = useState("");
 
-      {assignments.length === 0 ? (
-        <p className="card p-4 text-sm text-slate-500">{msg("me.off.empty")}</p>
-      ) : (
-        <ul className="space-y-2">
-          {assignments.map((a) => (
-            <AssignmentCard key={`${a.fixture_id}:${a.official_id}:${a.role_key}`} a={a} now={now} />
-          ))}
-        </ul>
+  const send: SendAnswer = async (matches, answer, reason = "") => {
+    const failed: { match: OfficiatingMatch; error: string }[] = [];
+    const answered: string[] = [];
+    for (const m of matches) {
+      try {
+        await apiV1(`/api/v1/me/fixtures/${m.fixture_id}/officiating-response`, {
+          method: "PATCH",
+          json: { response: answer, decline_reason: answer === "declined" ? reason.trim() || null : null },
+        });
+        changeRows((all) => withAnswer(all, m.fixture_id, answer));
+        answered.push(match(m));
+      } catch (err) {
+        failed.push({ match: m, error: err instanceof Error ? err.message : msg("me.off.failed") });
+      }
+    }
+    if (answered.length > 0) {
+      setSaid(msg(answer === "accepted" ? "me.off.youAccepted" : "me.off.youDeclined", { matches: list(answered) }));
+    }
+    router.refresh();
+    return failed;
+  };
+
+  const { next, waiting, waitingCount, accepted, declined } = officiatingSections(matchesOf(rows), now);
+  const shared = { now, blocked: new Set(days.map((d) => d.date)), send };
+  return (
+    <section aria-label={msg("me.off.title")}>
+      <p role="status" className="sr-only">
+        {said}
+      </p>
+      {rows.length === 0 && completed.length === 0 && (
+        <p className="card mb-8 p-4 text-sm text-slate-500">{msg("me.off.empty")}</p>
       )}
-      <BlackoutEditor blackouts={blackouts} />
-      {/* v12 task 15: the rota PDF export lives at /api/v1/me/rota.pdf —
-          only meaningful once this lane is showing (i.e. the signed-in
-          person is a linked official). */}
-      <p className="mt-3 text-xs">
-        <a href="/api/v1/me/rota.pdf" className="font-medium text-purple-600 hover:underline">
+      {next && <NextCard key={next.fixture_id} m={next} {...shared} />}
+      <Days testId="me-official-waiting" title={msg("me.off.waiting", { count: waitingCount })} groups={waiting} {...shared} />
+      <Days testId="me-official-accepted" title={msg("me.off.accepted")} groups={accepted} {...shared} />
+      <Days testId="me-official-declined" title={msg("me.off.declined")} groups={declined} {...shared} />
+      <BlockedDays days={days} change={changeDays} />
+      {completed.length > 0 && <FinishedDuties matches={matchesOf(completed)} average={myAverage} />}
+      {/* What is still to come, as a file (`buildMyRotaDoc`): with nothing to come there is no timetable. */}
+      {rows.length > 0 && (
+        <a
+          href="/api/v1/me/rota.pdf"
+          className="mb-8 inline-flex min-h-11 items-center text-sm font-medium text-purple-700 underline underline-offset-2 hover:text-purple-800"
+        >
           {msg("me.off.rota")}
         </a>
-      </p>
-
-      {completed.length > 0 && (
-        <details className="mt-4">
-          <summary className="cursor-pointer list-none text-xs font-medium uppercase tracking-wide text-slate-400 hover:text-slate-600">
-            {msg("me.off.completed", { count: completed.length })}
-          </summary>
-          <ul className="mt-2 space-y-2">
-            {completed.map((a) => (
-              <CompletedCard key={`${a.fixture_id}:${a.official_id}:${a.role_key}`} a={a} />
-            ))}
-          </ul>
-        </details>
       )}
     </section>
   );
 }
 
-// A finished match is reportable when it ended (decided/finalized/abandoned)
-// and the official accepted it. Report state keys off the completed union, not
-// a date window (#122 lesson).
-const REPORTABLE = new Set(["decided", "finalized", "abandoned"]);
-/** W2a: a held bracket fixture (`needs_decision`) — played level, the verdict waits on the organiser. */
-const HELD_STATUS = "needs_decision";
-/** The statuses whose card links to the fixture's page: still to play, in play, or held. A held fixture's link reads
- *  "View match" (ruling D-H3): the settle is the organiser's, so the official has nothing to score there. (A chess
- *  tie-break still owed is `in_play`, not held, so its card keeps "Score this match".) */
-const SCOREABLE = new Set(["scheduled", "in_play", "needs_decision"]); // the literal, not HELD_STATUS: status-set-sweep pins it IN
+interface Shared {
+  now: number;
+  blocked: ReadonlySet<string>;
+  send: SendAnswer;
+}
 
-/** Read-only row for a finished match (no accept/decline/score) — shown inside
- *  the collapsed "completed" disclosure. Reportable rows carry the match-report
- *  CTA (draft/submitted state chip) that opens the report form inline. */
-function CompletedCard({ a }: { a: MyOfficiatingAssignment }) {
-  const msg = useMsg();
-  // Design audit 4.1: a side named in an empty seat that WITHDREW (ruling 116) is marked as a departed entrant is in the
-  // ladder (`ladder-panel.tsx`): her name muted, then the entrant status's own word in a chip (slate-600: the ladder's
-  // slate-500 measures 4.3:1 on slate-100). Such a card's names line is the run sheet's withdrawn composition
-  // (`desk/run-sheet-row.tsx`): each name a `min-w-0 truncate` span, the chips and "vs" `shrink-0`, so at 320 the names
-  // shorten and the chip stays whole — one truncating string would cut it and the opponent off.
-  const home = a.home_name ?? resolveSlotLabel(a.home_slot_label, msg, "me.tbd");
-  const away = a.away_name ?? resolveSlotLabel(a.away_slot_label, msg, "me.tbd");
-  const homeGone = a.home_withdrew === true && a.home_name !== null;
-  const awayGone = a.away_withdrew === true && a.away_name !== null;
-  const seatName = (label: string, withdrew: boolean) =>
-    withdrew ? (
-      <>
-        <span className="min-w-0 truncate text-slate-500">{label}</span>
-        <span className="shrink-0">
-          <span data-testid="me-withdrawn" className="ml-1.5 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">
-            {msg("entrants.status.withdrawn")}
-          </span>
-        </span>
-      </>
-    ) : (
-      <span className="min-w-0 truncate">{label}</span>
-    );
-  const [open, setOpen] = useState(false);
-  const canReport = a.response === "accepted" && REPORTABLE.has(a.fixture_status);
-  const ctaLabel =
-    a.report_status === "submitted"
-      ? msg("report.cta.filed")
-      : a.report_status === "draft"
-        ? msg("report.cta.draft")
-        : msg("report.cta.file");
+/** One match that has an accepted role, on the same night card as the Matches tab's next match. */
+function NextCard({ m, now, blocked, send }: Shared & { m: OfficiatingMatch }) {
+  const { msg, day } = useOfficiatingWords();
+  const today = m.day === dayAt(now, m.venue_tz);
+  const live = m.fixture_status === "in_play";
+  const link = matchLink(m, now);
+  const publicPage = publicMatchPage(m, m.fixture_id);
+  const scores = isScoringTime(m, now);
   return (
-    <li className="card space-y-1 border-l-4 border-l-slate-200 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {homeGone || awayGone ? (
-          <p className="flex min-w-0 items-baseline text-sm text-slate-700">
-            {seatName(home, homeGone)}
-            <span className="mx-1 shrink-0 text-slate-400">{msg("schedule.vs")}</span>
-            {seatName(away, awayGone)}
-            <span className="ml-1 shrink-0">
-              <span className="inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] capitalize text-slate-500">
-                {msg("me.off.role", { role: a.role_key })}
-              </span>
+    <section data-testid="me-official-next" className="app-empty-tile mb-8 rounded-2xl p-5 sm:p-6">
+      <div data-testid="me-official-card" data-fixture-id={m.fixture_id}>
+        <h2 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-lime-400">
+          {live && <span>{msg("me.off.next.live")}</span>}
+          {/* The day is said once: here, unless the match is being played on it. */}
+          {m.day !== null && !(live && today) && (
+            <span className="first-letter:uppercase">
+              {live ? day(m.day) : today ? msg("me.off.next.today") : msg("me.off.next.on", { day: day(m.day) })}
             </span>
-          </p>
-        ) : (
-          <p className="min-w-0 truncate text-sm text-slate-700">
-            {home}{" "}
-            <span className="text-slate-400">{msg("schedule.vs")}</span>{" "}
-            {away}{" "}
-            <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] capitalize text-slate-500">
-              {msg("me.off.role", { role: a.role_key })}
-            </span>
+          )}
+          <HeldBadge m={m} />
+        </h2>
+        {/* The second, local time is teal for a light page; on this card it takes the card's own ink. */}
+        {(m.scheduled_at !== null || m.court_name !== null) && (
+          <p className="app-display mt-2 flex min-h-10 flex-wrap items-baseline gap-x-3 text-3xl font-bold leading-tight text-cream [--tz-you:color-mix(in_srgb,var(--color-cream)_75%,transparent)] sm:min-h-12 sm:text-4xl">
+            {m.scheduled_at !== null && <VenueTime m={m} className="normal-case" />}
+            {m.court_name !== null && (
+              <span className="min-w-0 normal-case text-cream/80 [overflow-wrap:anywhere]">{m.court_name}</span>
+            )}
           </p>
         )}
-        {/* `normal-case`, not `.badge`'s `capitalize`: the word is the dictionary's own sentence-case copy now, and
-            `capitalize` turned it into title case ("Needs A Decision", "Décision Requise") in every locale. */}
-        <span className="badge bg-slate-100 normal-case text-slate-600">{scoreStatusLabel(msg, a.fixture_status)}</span>
-      </div>
-      <p className="text-xs text-slate-400">
-        {a.competition_name} · {a.division_name} · {a.org_name}
-        {a.court_name ? ` · ${a.court_name}` : ""}
-      </p>
-      {a.scheduled_at && (
-        <p className="text-xs text-slate-400">
-          <Zoned value={a.scheduled_at} tz={a.venue_tz ?? "UTC"} mode="datetime" showZone you="subtitle" />
+        <p className="app-display mt-1 text-2xl font-bold leading-tight text-cream [overflow-wrap:anywhere] sm:text-3xl">
+          <MatchNames m={m} vsClassName="text-cream/50" />
         </p>
-      )}
-      {canReport && (
-        <>
+        <p className="mt-1.5 text-sm text-cream/70 [overflow-wrap:anywhere]">
+          <MatchDetails m={m} court={false} />
+        </p>
+        <RoleAnswers m={m} onDark />
+        <BlockedNote m={m} blocked={blocked} />
+        <div className="mt-4 flex flex-wrap items-start gap-2">
+          {link && (
+            <Link
+              href={link.href}
+              className={`btn min-h-11 max-sm:w-full ${
+                scores ? "bg-lime-400 font-semibold text-night hover:bg-lime-300" : "border border-cream/30 text-cream hover:border-cream/60"
+              }`}
+            >
+              {msg(link.label)}
+            </Link>
+          )}
+          {scores && publicPage && (
+            <Link href={publicPage} className="btn min-h-11 border border-cream/30 text-cream hover:border-cream/60 max-sm:w-full">
+              {msg("me.matchPage")}
+            </Link>
+          )}
+          <AnswerControls m={m} now={now} send={send} onDark />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** A section of matches, a list for each day. One with nothing in it is not on the page. */
+function Days({ testId, title, groups, ...shared }: Shared & { testId: string; title: string; groups: readonly DayGroup[] }) {
+  if (groups.length === 0) return null;
+  return (
+    <section data-testid={testId} className="mb-8">
+      <h2 className={`mb-1 ${OFF_HEADING}`}>{title}</h2>
+      {groups.map((group) => (
+        <Day key={group.day ?? "no-date"} group={group} {...shared} />
+      ))}
+    </section>
+  );
+}
+
+function Day({ group, now, blocked, send }: Shared & { group: DayGroup }) {
+  const { msg, day, match, list } = useOfficiatingWords();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string[]>([]);
+  const { matches } = group;
+  // All of a day at once: only where each match waits, and never on a day the person said they can't do.
+  const together =
+    group.day !== null && !blocked.has(group.day) && matches.length > 1 && matches.every((m) => standingOf(m) === "pending");
+
+  async function acceptAll() {
+    setBusy(true);
+    setFailed([]);
+    setFailed((await send(matches, "accepted")).map((f) => match(f.match)));
+    setBusy(false);
+  }
+
+  return (
+    <div className="mb-4 last:mb-0">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1">
+        <h3 className="text-sm text-slate-600 first-letter:uppercase">{group.day === null ? msg("me.off.noDate") : day(group.day)}</h3>
+        {together && (
           <button
             type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            className={`inline-flex min-h-[44px] items-center gap-1 text-xs font-medium hover:underline ${
-              a.report_status === "submitted" ? "text-lime-700" : "text-purple-600"
-            }`}
+            data-testid="me-official-accept-all"
+            className="btn btn-ghost min-h-11"
+            disabled={busy}
+            onClick={() => void acceptAll()}
           >
-            {a.report_status === "submitted" ? "✓ " : ""}
-            {ctaLabel}
+            {matches.length === 2 ? msg("me.off.acceptBoth") : msg("me.off.acceptAll", { count: matches.length })}
           </button>
-          {open && (
-            <div className="pt-1">
-              <ReportForm
-                fixtureOfficialId={a.fixture_official_id}
-                venueTz={a.venue_tz ?? "UTC"}
-                onClose={() => setOpen(false)}
-              />
-            </div>
-          )}
-        </>
+        )}
+      </div>
+      {failed.length > 0 && (
+        <p role="alert" className="mb-2 text-sm text-red-600 [overflow-wrap:anywhere]">
+          {msg("me.off.notAccepted", { matches: list(failed) })}
+        </p>
       )}
+      <ul className="card overflow-hidden">
+        {matches.map((m) => (
+          <MatchCard key={m.fixture_id} m={m} now={now} blocked={blocked} send={send} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function MatchCard({ m, now, blocked, send }: Shared & { m: OfficiatingMatch }) {
+  const { msg } = useOfficiatingWords();
+  const link = matchLink(m, now);
+  return (
+    // One card for each match, so its fixture is what names it.
+    <li data-testid="me-official-card" data-fixture-id={m.fixture_id} className={OFF_ROW}>
+      <p className={`text-[15px] font-semibold text-slate-800 ${m.scheduled_at === null ? "max-md:hidden" : "min-h-6"}`}>
+        {m.scheduled_at !== null && <VenueTime m={m} />}
+      </p>
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <p className="text-[15px] font-semibold text-slate-800">
+          <MatchNames m={m} vsClassName="font-normal text-slate-500" />
+        </p>
+        <p className="mt-0.5 text-[13px] text-slate-500">
+          <MatchDetails m={m} />
+        </p>
+        <RoleAnswers m={m} />
+        <HeldBadge m={m} className="mt-1.5" />
+        <BlockedNote m={m} blocked={blocked} />
+        {link && (
+          <Link href={link.href} className="inline-flex min-h-11 items-center text-sm font-medium text-purple-700 hover:underline">
+            {msg(link.label)}
+          </Link>
+        )}
+      </div>
+      <AnswerControls m={m} now={now} send={send} />
     </li>
   );
 }
 
-function AssignmentCard({ a, now }: { a: MyOfficiatingAssignment; now: number }) {
-  const msg = useMsg();
-  const router = useRouter();
-  const [response, setResponse] = useState<OfficiatingResponse>(a.response);
-  const [reason, setReason] = useState("");
+/** The start on the venue's clock, with the reader's own under it where that differs. Written after hydration, so the line that
+ *  holds it keeps its height (`min-h-*`). */
+function VenueTime({ m, className = "" }: { m: OfficiatingMatch; className?: string }) {
+  return (
+    <span className={`tabular-nums ${className}`}>
+      <Zoned value={m.scheduled_at} tz={m.venue_tz ?? "UTC"} mode="time" showZone="differs" you="subtitle" />
+    </span>
+  );
+}
+
+function HeldBadge({ m, className = "" }: { m: OfficiatingMatch; className?: string }) {
+  const { msg } = useOfficiatingWords();
+  if (m.fixture_status !== HELD_STATUS) return null;
+  return (
+    <span data-held="true" className={`badge bg-amber-100 normal-case text-amber-800 ${className}`}>
+      {scoreStatusLabel(msg, m.fixture_status)}
+    </span>
+  );
+}
+
+/** A match on a day the person blocked, while it is still theirs or still asked of them. */
+function BlockedNote({ m, blocked }: { m: OfficiatingMatch; blocked: ReadonlySet<string> }) {
+  const { msg, day } = useOfficiatingWords();
+  const standing = standingOf(m);
+  if (m.day === null || !blocked.has(m.day) || standing === "declined") return null;
+  return (
+    <p data-testid="me-official-blocked" className="mt-2 rounded-lg bg-amber-100 px-3 py-2 text-[13px] text-amber-900">
+      {msg(standing === "pending" ? "me.off.blocked.pending" : "me.off.blocked.accepted", { day: day(m.day) })}
+    </p>
+  );
+}
+
+/** Where a match's link goes and what it says. An accepted official's opens the page they score on, on any day, and says "Score"
+ *  only when there is something to score. That page answers 404 to an official who has not accepted (`page-auth.ts`), so until then
+ *  the link is the public page, where the competition has one. */
+function matchLink(m: OfficiatingMatch, now: number): { href: string; label: MessageKey } | null {
+  const page = m.fixture_status === HELD_STATUS ? "me.off.view" : "me.matchPage";
+  if (rolesThat(m, "accepted").length === 0) {
+    const href = standingOf(m) === "pending" ? publicMatchPage(m, m.fixture_id) : null;
+    return href === null ? null : { href, label: page };
+  }
+  return {
+    href: routes.fixture(m.org_slug, m.competition_slug, m.division_slug, m.fixture_no),
+    label: isScoringTime(m, now) ? "me.off.score" : page,
+  };
+}
+
+/** Accept and Decline while a role waits, Accept alone while a declined one can still be taken back, otherwise nothing. */
+function AnswerControls({ m, now, send, onDark = false }: Omit<Shared, "blocked"> & { m: OfficiatingMatch; onDark?: boolean }) {
+  const { msg } = useOfficiatingWords();
   const [declining, setDeclining] = useState(false);
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const waiting = standingOf(m) === "pending";
+  if (!waiting && !canTakeBack(m, now)) return null;
 
-  async function respond(next: "accepted" | "declined") {
+  async function respond(answer: Answer) {
     setBusy(true);
     setError(null);
-    try {
-      await apiV1(`/api/v1/me/fixtures/${a.fixture_id}/officiating-response`, {
-        method: "PATCH",
-        json: { response: next, decline_reason: next === "declined" ? reason.trim() || null : null },
-      });
-      setResponse(next);
-      setDeclining(false);
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : msg("me.off.failed"));
-    } finally {
-      setBusy(false);
-    }
+    const [failed] = await send([m], answer, reason);
+    if (failed) setError(failed.error);
+    else setDeclining(false);
+    setBusy(false);
   }
 
-  const matchdayPassed =
-    a.scheduled_at !== null && new Date(a.scheduled_at).getTime() <= now;
-
-  return (
-    <li
-      data-testid="me-official-card"
-      // The fixture_officials row surrogate, NOT the fixture id: cards are
-      // keyed `${fixture_id}:${official_id}:${role_key}`, so one official
-      // holding two roles on one fixture renders two cards sharing a fixture
-      // id. `fo.id` is unique per card by construction (me-officiating.ts).
-      data-fixture-official-id={a.fixture_official_id}
-      className={`card space-y-2 border-l-4 p-4 ${RAIL[response]}`}
+  const quiet = onDark ? "btn border border-cream/30 text-cream hover:border-cream/60" : "btn btn-ghost";
+  const accept = (className: string) => (
+    <button
+      type="button"
+      data-testid="me-official-accept"
+      className={`${className} min-h-11 flex-1 md:flex-none`}
+      disabled={busy}
+      onClick={() => void respond("accepted")}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-slate-800">
-            {a.home_name ?? resolveSlotLabel(a.home_slot_label, msg, "me.tbd")}{" "}
-            <span className="text-slate-400">{msg("schedule.vs")}</span>{" "}
-            {a.away_name ?? resolveSlotLabel(a.away_slot_label, msg, "me.tbd")}{" "}
-            <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] capitalize text-slate-500">
-              {msg("me.off.role", { role: a.role_key })}
-            </span>
-          </p>
-          <p className="mt-0.5 text-xs text-slate-400">
-            {a.competition_name} · {a.division_name} · {a.org_name}
-            {a.venue_name ? ` · ${a.venue_name}` : ""}
-            {a.court_name ? ` · ${a.court_name}` : ""}
-          </p>
-          <p className="mt-0.5 text-xs font-medium text-slate-600">
-            {a.scheduled_at ? (
-              <Zoned
-                value={a.scheduled_at}
-                tz={a.venue_tz ?? "UTC"}
-                mode="datetime"
-                showZone
-                you="subtitle"
-              />
-            ) : (
-              msg("me.unscheduled")
-            )}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {response === "pending" && !declining && (
-            <>
-              <span className="text-xs text-amber-600">{msg("me.off.pending")}</span>
-              <button
-                type="button"
-                data-testid="me-official-accept"
-                className="btn btn-primary py-1.5 text-sm"
-                disabled={busy}
-                onClick={() => void respond("accepted")}
-              >
-                {msg("me.off.accept")}
-              </button>
-              <button
-                type="button"
-                data-testid="me-official-decline"
-                className="btn btn-ghost py-1.5 text-sm"
-                disabled={busy}
-                onClick={() => setDeclining(true)}
-              >
-                {msg("me.off.decline")}
-              </button>
-            </>
-          )}
-          {response === "accepted" && (
-            <span className="badge bg-lime-100 text-lime-800">{msg("me.off.accepted")}</span>
-          )}
-          {/* W2a: a held fixture stays an outstanding duty (D-F3) — say why it is not finished. */}
-          {a.fixture_status === HELD_STATUS && (
-            <span data-held="true" className="badge bg-amber-100 normal-case text-amber-800">
-              {scoreStatusLabel(msg, a.fixture_status)}
-            </span>
-          )}
-          {response === "declined" && (
-            <>
-              <span className="badge bg-red-100 text-red-700">{msg("me.off.declined")}</span>
-              {!matchdayPassed && (
-                <button
-                  type="button"
-                  data-testid="me-official-accept"
-                  className="btn btn-ghost py-1.5 text-sm"
-                  disabled={busy}
-                  onClick={() => void respond("accepted")}
-                >
-                  {msg("me.off.accept")}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-
-      {declining && (
+      {msg("me.off.accept")}
+    </button>
+  );
+  return (
+    <div className={`grid gap-2 ${waiting && declining ? "md:col-span-full" : ""}`}>
+      {waiting && declining ? (
         <div className="flex flex-wrap items-center gap-2">
           <input
-            // `.input` sets its own padding; `py-1.5 text-sm` beside it wins
-            // under Tailwind's utilities layer and drops this under the
-            // repo's 44px touch floor (S13/#422 W11). `min-h-11` survives it.
-            // `basis-52`, not `flex-1`: from a zero basis the two buttons beside
-            // it left 28px to type in at 320; now it takes its own line there.
+            // `.input` sets its own padding; `py-1.5 text-sm` beside it wins under Tailwind's utilities layer and drops this under
+            // the repo's 44px touch floor (S13/#422 W11). `min-h-11` survives it. `basis-52`, not `flex-1`: from a zero basis the
+            // two buttons beside it left 28px to type in at 320; now it takes its own line there.
             className="input min-h-11 min-w-0 grow basis-52 py-1.5 text-sm"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
@@ -348,132 +378,37 @@ function AssignmentCard({ a, now }: { a: MyOfficiatingAssignment; now: number })
           <button
             type="button"
             data-testid="me-official-decline-confirm"
-            className="btn btn-primary py-1.5 text-sm"
+            className="btn btn-primary min-h-11"
             disabled={busy}
             onClick={() => void respond("declined")}
           >
             {msg("me.off.confirmDecline")}
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost py-1.5 text-sm"
-            disabled={busy}
-            onClick={() => setDeclining(false)}
-          >
+          <button type="button" className="btn btn-ghost min-h-11" disabled={busy} onClick={() => setDeclining(false)}>
             {msg("me.off.cancel")}
           </button>
         </div>
-      )}
-
-      {response !== "declined" && SCOREABLE.has(a.fixture_status) && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={routes.fixture(a.org_slug, a.competition_slug, a.division_slug, a.fixture_no)}
-            className="text-xs font-medium text-purple-600 hover:underline"
+      ) : waiting ? (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            data-testid="me-official-decline"
+            className={`${quiet} min-h-11 flex-1 md:flex-none`}
+            disabled={busy}
+            onClick={() => setDeclining(true)}
           >
-            {msg(a.fixture_status === HELD_STATUS ? "me.off.view" : "me.off.score")} →
-          </Link>
+            {msg("me.off.decline")}
+          </button>
+          {accept("btn btn-primary")}
         </div>
-      )}
-      {error && <p className="text-xs text-red-500">{error}</p>}
-    </li>
-  );
-}
-
-function BlackoutEditor({ blackouts }: { blackouts: MyBlackout[] }) {
-  const msg = useMsg();
-  const router = useRouter();
-  const [items, setItems] = useState(blackouts);
-  const [date, setDate] = useState("");
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function add() {
-    if (!date) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const row = await apiV1<MyBlackout>("/api/v1/me/availability/officiating", {
-        method: "POST",
-        json: { date, note: note.trim() || null },
-      });
-      setItems((prev) => [...prev.filter((b) => b.date !== row.date), row].sort((x, y) => x.date.localeCompare(y.date)));
-      setDate("");
-      setNote("");
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : msg("me.off.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove(d: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      await apiV1(`/api/v1/me/availability/officiating?date=${d}`, { method: "DELETE" });
-      setItems((prev) => prev.filter((b) => b.date !== d));
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : msg("me.off.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="card mt-3 space-y-2 p-4">
-      <p className="text-sm font-medium text-slate-800">{msg("me.off.blackouts")}</p>
-      <p className="text-xs text-slate-400">{msg("me.off.blackoutHint")}</p>
-      {items.length === 0 ? (
-        <p className="text-xs text-slate-400">{msg("me.off.blackoutEmpty")}</p>
       ) : (
-        <ul className="flex flex-wrap gap-2">
-          {items.map((b) => (
-            <li
-              key={b.date}
-              className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-surface px-3 py-1 text-xs text-slate-600"
-            >
-              <span className="font-medium text-slate-800">{b.date}</span>
-              {b.note && <span className="text-slate-400">· {b.note}</span>}
-              <button
-                type="button"
-                aria-label={`${msg("me.off.remove")} ${b.date}`}
-                className="text-slate-400 hover:text-red-500"
-                disabled={busy}
-                onClick={() => void remove(b.date)}
-              >
-                ✕
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="flex">{accept(quiet)}</div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="date"
-          data-testid="official-blackout-date"
-          // Same override as the reason/note inputs below (S13/#422 W11):
-          // `.input`'s own padding loses to `py-1.5 text-sm`. `min-h-11` survives it.
-          className="input min-h-11 py-1.5 text-sm"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          aria-label={msg("me.off.blackoutAdd")}
-        />
-        <input
-          className="input min-h-11 min-w-0 flex-1 py-1.5 text-sm"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder={msg("me.off.blackoutNotePlaceholder")}
-          aria-label={msg("me.off.blackoutNotePlaceholder")}
-        />
-        <button type="button" data-testid="official-blackout-add" className="btn btn-ghost py-1.5 text-sm" disabled={busy || !date} onClick={() => void add()}>
-          {msg("me.off.blackoutAdd")}
-        </button>
-      </div>
-      {error && <p className="text-xs text-red-500">{error}</p>}
+      {error && (
+        <p role="alert" className={`text-[13px] ${onDark ? "text-red-300" : "text-red-600"}`}>
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { button, linkFallback, panel, paragraph, renderEmail } from "./compose";
+import { officialRoleLabel } from "@/lib/official-roles";
 import { t, type Dict } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n-constants";
 
@@ -39,28 +40,6 @@ export function fixtureWhen(at: string | null, tz: string | null, locale: Locale
   } catch {
     return `${new Date(at).toISOString()} (UTC)`;
   }
-}
-
-// Static map, not a template literal: the repo's i18n convention keeps message keys enumerable. The preset crews' roles
-// (lib/official-roles.ts ALL_OFFICIAL_ROLES); a custom role an organiser typed is shown as typed.
-const ROLE_LABEL_KEY = new Map<string, string>([
-  ["referee", "officialRole.referee"],
-  ["chair_umpire", "officialRole.chair_umpire"],
-  ["line_umpire", "officialRole.line_umpire"],
-  ["linesman", "officialRole.linesman"],
-  ["scorekeeper", "officialRole.scorekeeper"],
-  ["timekeeper", "officialRole.timekeeper"],
-  ["umpire", "officialRole.umpire"],
-  ["technical_officer", "officialRole.technical_officer"],
-  ["reserve_umpire", "officialRole.reserve_umpire"],
-  ["judge", "officialRole.judge"],
-  ["scorer", "officialRole.scorer"],
-]);
-
-/** An officiating role in the email's language: a preset role from the dictionary, a custom one as the organiser typed it. */
-export function officialRoleLabel(roleKey: string, dict: Dict): string {
-  const key = ROLE_LABEL_KEY.get(roleKey);
-  return key !== undefined ? t(dict, key) : roleKey;
 }
 
 /** New officiating assignment(s) (PROMPT-57): one panel per match, CTA to the /me officiating lane where accept/decline lives.

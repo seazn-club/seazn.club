@@ -114,12 +114,12 @@ describe("Zoned", () => {
   });
 
   /** Zoned as a page draws it once hydrated: its viewer's zone and its language given. */
-  const page = (at: string, venue: string, viewer: string, locale: "en" | "es" | "fr" | "nl" = "en") => {
+  const page = (at: string, venue: string, viewer: string, locale: "en" | "es" | "fr" | "nl" = "en", showZone: true | "differs" = true) => {
     hydrated.current = true;
     const html = renderToStaticMarkup(
       <DictProvider dict={UI[locale] as unknown as Dict} locale={locale}>
         <ViewerTzProvider tz={viewer}>
-          <Zoned value={at} tz={venue} showZone you="subtitle" />
+          <Zoned value={at} tz={venue} showZone={showZone} you="subtitle" />
         </ViewerTzProvider>
       </DictProvider>,
     );
@@ -155,6 +155,13 @@ describe("Zoned", () => {
     expect([page(winter, "UTC", "Europe/London").main, page(winter, "UTC", "Europe/London").second]).toEqual(["14 Jan 2026, 20:28 UTC", null]);
     // The same two zones in summer are an hour apart.
     expect(page("2026-07-14T20:28:00Z", "UTC", "Europe/London").second).toBe("21:28 BST");
+  });
+
+  it('showZone="differs": the zone is named only where the reader\'s own time stands beside it', () => {
+    const at = (viewer: string) => page(AT, "Asia/Kolkata", viewer, "en", "differs");
+    expect([at("Asia/Kolkata").main, at("Asia/Kolkata").second]).toEqual(["14 Aug 2026, 19:00", null]);
+    expect(at("Europe/Madrid").main).toBe("14 Aug 2026, 19:00 IST");
+    expect(at("Europe/Madrid").second).toMatch(/^15:30 /);
   });
 
   it("the second time says its day when that is another day", () => {
