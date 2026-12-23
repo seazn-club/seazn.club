@@ -390,7 +390,8 @@ const RESET_DISPOSITION: Record<string, Disposition> = {
   draw_offer_by: "cleared", white_draw_offer_ply: "cleared", black_draw_offer_ply: "cleared",
   pending_move_ply: "cleared", pending_move_uci: "cleared", pending_move_at: "cleared",
   mint_claimed_at: "cleared", create_sent_at: "cleared", needs_reason: "cleared", last_error: "cleared", revoked_seat: "cleared",
-  strays_closed_at: "cleared", strays_closed_reason: "cleared", home_ready_at: "cleared", away_ready_at: "cleared",
+  strays_closed_at: "cleared", strays_closed_reason: "cleared",
+  home_pressed_at: "cleared", away_pressed_at: "cleared", home_ready_at: "cleared", away_ready_at: "cleared",
   sweep_no_truth_reads: "zero", strays_attempts: "zero", updated_at: "now", game_no: "plus one", ready_by: "five minutes",
 };
 
@@ -402,7 +403,7 @@ describe.runIf(HAS_DB)("the reset, column by column", () => {
          where table_schema = current_schema() and table_name = 'fixture_external_play' order by ordinal_position`
     ).map((r) => r.c);
     expect(columnsInDb.filter((c) => !(c in RESET_DISPOSITION))).toEqual([]);
-    expect(columnsInDb.length).toBeGreaterThanOrEqual(47);
+    expect(columnsInDb.length).toBeGreaterThanOrEqual(49);
 
     // From game 2 to game 3, so that the two "ready" stamps can hold a value (game 1 has none).
     const g = await seedKnockoutGame({ extraGames: "two" });
@@ -420,7 +421,8 @@ describe.runIf(HAS_DB)("the reset, column by column", () => {
              pending_move_ply = 4, pending_move_uci = 'f1b5', pending_move_at = ${at(8)},
              mint_claimed_at = ${at(9)}, create_sent_at = ${at(10)},
              strays_closed_at = ${at(11)}, strays_closed_reason = 'cancelled', strays_attempts = 2, sweep_no_truth_reads = 3,
-             home_ready_at = ${at(12)}, away_ready_at = ${at(13)}, updated_at = ${at(14)}
+             home_ready_at = ${at(12)}, away_ready_at = ${at(13)}, updated_at = ${at(14)},
+             home_pressed_at = ${at(15)}, away_pressed_at = ${at(16)}
        where fixture_id = ${g.fixtureId}`;
     const before = await bridgeOf(g.fixtureId);
     expect(await drawCurrentGame(g)).toEqual(NEXT_GAME);

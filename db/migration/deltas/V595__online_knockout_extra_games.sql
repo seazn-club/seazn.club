@@ -57,12 +57,17 @@ grant select, insert, update, delete on fixture_external_games to app_user;
 -- game_no                       the game of the match this row holds: 1 is the main game, 2 is the first extra game.
 -- ready_by                      by when both players must press "I'm ready" for this extra game: the database clock at the draw plus five
 --                               minutes. Game 1 has none (its window hangs off the round's open), every later game has one.
--- home_ready_at, away_ready_at  when each side pressed it. By side, not by colour: the colours swap between games.
+-- home_pressed_at,              when each side's press ARRIVED, before its camera and its Lichess account are checked. The check takes seconds, and
+-- away_pressed_at               a player who pressed in time is never put out because it ended after the time limit (room-ready.ts).
+-- home_ready_at, away_ready_at  the arrival of the press whose check passed: the side is ready. By side, not by colour: the colours swap
+--                               between games.
 alter table fixture_external_play
   add column game_no int not null default 1 check (game_no >= 1),
   add column ready_by timestamptz,
+  add column home_pressed_at timestamptz,
+  add column away_pressed_at timestamptz,
   add column home_ready_at timestamptz,
   add column away_ready_at timestamptz,
   add constraint fixture_external_play_extra_game check (
     (game_no = 1) = (ready_by is null)
-    and (game_no > 1 or (home_ready_at is null and away_ready_at is null)));
+    and (game_no > 1 or (home_pressed_at is null and away_pressed_at is null and home_ready_at is null and away_ready_at is null)));

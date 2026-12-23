@@ -349,8 +349,8 @@ export async function holdForOrganiser(a: {
    *  never widen a seat freeze or overwrite the evidence of a hold that landed while it was being made. */
   ifNotHeld?: boolean;
   /** The Lichess game the caller's evidence is about. Give it whenever there is one: a report about a finished game must
-   *  not hold the board that has gone on to the next (see `hold`). */
-  gameId?: string;
+   *  not hold the board that has gone on to the next (see `hold`). Null when it is about a board that waits with no game. */
+  gameId?: string | null;
 }): Promise<ResultWrite> {
   // The union is the contract, and a cast must not smuggle a no-show past it.
   if (!(HOLD_REASONS as readonly string[]).includes(a.reason)) {

@@ -196,11 +196,12 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
     // is submitting (I4). V465 adds the arbiter's check-in extension (spec §3.2.2): the milliseconds
     // added to the board's deadline and the number of presses that made them. V601 adds when the board's no-show got into the
     // stage's stored table (sweep/stage-settle.ts).
-    // V595 adds the extra games of a knockout: which game the row holds, the time limit to press ready, and each side's press.
+    // V595 adds the extra games of a knockout: which game the row holds, the time limit to press ready, and for each side
+    // when its press arrived and when it counted.
     expect(await columns("fixture_external_play")).toEqual([
-      "away_ready_at", "black_draw_offer_ply", "black_emailed_at", "black_lichess_id", "black_ms",
+      "away_pressed_at", "away_ready_at", "black_draw_offer_ply", "black_emailed_at", "black_lichess_id", "black_ms",
       "challenge_id", "checkin_extensions", "checkin_extra_ms", "clock_increment_s", "create_sent_at", "created_at",
-      "draw_offer_by", "expires_at", "finished_at", "fixture_id", "game_no", "game_over_at", "home_ready_at", "last_error",
+      "draw_offer_by", "expires_at", "finished_at", "fixture_id", "game_no", "game_over_at", "home_pressed_at", "home_ready_at", "last_error",
       "last_move_at", "last_polled_at", "mint_claimed_at", "move_count", "moves_uci",
       "needs_reason", "org_id", "pending_move_at", "pending_move_ply", "pending_move_uci",
       "provider", "ready_by", "revoked_seat", "round_open_id",
@@ -772,26 +773,30 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
   // ---------------------------------------------------------------------------
   // V595: the extra games of an online knockout. The bridge row holds the CURRENT game; a finished one is a row of
   // fixture_external_games.
-  const EXTRA_GAME = ["game_no", "ready_by", "home_ready_at", "away_ready_at"] as const;
+  const EXTRA_GAME = ["game_no", "ready_by", "home_pressed_at", "away_pressed_at", "home_ready_at", "away_ready_at"] as const;
+  const NO_PRESS = { home_pressed_at: null, away_pressed_at: null, home_ready_at: null, away_ready_at: null };
   const EXTRA_GAME_CHECK = "fixture_external_play_extra_game";
   const GAME_NO_CHECK = "fixture_external_play_game_no_check";
 
-  it("V595: a new row is on game 1, with no time limit and no ready stamps", async () => {
+  it("V595: a new row is on game 1, with no time limit and nobody's press", async () => {
     expect(await tryBridge({}, EXTRA_GAME)).toEqual({
-      accepted: true, row: { game_no: 1, ready_by: null, home_ready_at: null, away_ready_at: null },
+      accepted: true, row: { game_no: 1, ready_by: null, ...NO_PRESS },
     });
   });
 
-  it("V595: a game above 1 carries its time limit, and game 1 carries neither a limit nor a ready stamp", async () => {
+  it("V595: a game above 1 carries its time limit, and game 1 carries neither a limit nor a press", async () => {
     const waiting = { status: "pending", challenge_id: null, game_no: 2, ready_by: AT };
     expect(await tryBridge(waiting, EXTRA_GAME), "nobody pressed yet").toEqual({
-      accepted: true, row: { game_no: 2, ready_by: AT, home_ready_at: null, away_ready_at: null },
+      accepted: true, row: { game_no: 2, ready_by: AT, ...NO_PRESS },
     });
-    expect(await tryBridge({ ...waiting, home_ready_at: AT, away_ready_at: AT }, EXTRA_GAME), "both pressed").toMatchObject({ accepted: true });
+    expect(await tryBridge({ ...waiting, home_pressed_at: AT, away_pressed_at: AT }, EXTRA_GAME), "both pressed").toMatchObject({ accepted: true });
+    expect(await tryBridge({ ...waiting, home_ready_at: AT, away_ready_at: AT }, EXTRA_GAME), "both ready").toMatchObject({ accepted: true });
     let checked = 0;
     for (const [cols, constraint] of [
       [{ ...waiting, ready_by: null }, EXTRA_GAME_CHECK],
       [{ ready_by: AT }, EXTRA_GAME_CHECK],
+      [{ home_pressed_at: AT }, EXTRA_GAME_CHECK],
+      [{ away_pressed_at: AT }, EXTRA_GAME_CHECK],
       [{ home_ready_at: AT }, EXTRA_GAME_CHECK],
       [{ away_ready_at: AT }, EXTRA_GAME_CHECK],
       [{ ...waiting, game_no: 0 }, GAME_NO_CHECK],
@@ -799,7 +804,7 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
       expect(await tryBridge(cols, EXTRA_GAME), JSON.stringify(cols)).toEqual({ accepted: false, code: CHECK_VIOLATION, constraint });
       checked++;
     }
-    expect(checked, "anti-vacuity: refused rows").toBe(5);
+    expect(checked, "anti-vacuity: refused rows").toBe(7);
   });
 
   /** One finished game of the shared fixture, as the archive will write it: game 1, drawn after two moves. */

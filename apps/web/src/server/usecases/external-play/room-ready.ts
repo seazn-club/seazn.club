@@ -7,22 +7,29 @@ import "server-only";
 //     ready is left alone, because the server has its own five minutes to make their game (EXTRA_GAME_CREATE_GIVE_UP_MS, the sweep's).
 //     Either player's page asks for it (`reportReadyTimeUp`) and so does the sweep, in any order and at the same time.
 //
-// ONE CLOCK AND ONE LOCK decide who was in time: both readers take the fixture's append lock first and only then read the DATABASE's clock. A
-// press that got the lock before the limit is seen by the settlement; one that got it after finds the limit gone. So a player is never both
-// ready and walked over, whatever waited for what.
+// A press counts from the moment it ARRIVES. The seat's check behind it (the camera above all) takes seconds, and the limit can run out
+// meanwhile, so the arrival is on the row before the check starts (`*_pressed_at`). A side with an arrival and no ready stamp is still being
+// checked: the settlement leaves the match alone until READY_CHECK_MS after the arrival, the longest a check takes, and then the side was not
+// ready. Whatever becomes of the check, a refusal or a stopped server, the match waits no longer than that.
+//
+// ONE CLOCK AND ONE LOCK decide who was in time: everybody takes the fixture's append lock first and only then reads the DATABASE's clock. A
+// press that got the lock before the limit is seen by the settlement; one that got it after finds the limit gone. And a check that ends after
+// READY_CHECK_MS cannot stamp any more. So a player is never both ready and walked over, whatever waited for what.
 //
 // An extra game is owed only while the engine waits in its tie-break. The organiser can take the draw back meanwhile, so a press and the
 // settlement both ask the fold first, and a match that is not waiting any more goes to the organiser.
 import { EngineError } from "@seazn/engine/core";
 import { sql, type Tx } from "@/lib/db";
 import { publishExternalPlayLobby } from "@/lib/realtime";
+import { LINE_CLAIM_COST } from "@/server/external-play/seat-line";
+import { REALTIMEKIT_TIMEOUT_MS } from "@/server/external-play/video/realtimekit";
 import { log } from "@/server/logger";
 import { getFixtureState } from "../fixtures";
 import { scoreEvent } from "../scoring";
 import { mintOrgOwnerAuth } from "./auth";
 import { closeBridgeIfUnplayable } from "./bridge-close";
 import { createGameIfReady, type CreateOutcome } from "./create-game";
-import { readyForfeitKey } from "./extra-games";
+import { extraGameDueUntil, readyForfeitKey } from "./extra-games";
 import { effectiveBridge, loadOnlinePlayFixture, waitsForExtraGame, type OnlinePlayFixture, type Side } from "./guard";
 import { isPlayableFixtureStatus } from "./preflight";
 import { holdWaitingBoard, tiebreakIsPending } from "./result";
@@ -30,7 +37,7 @@ import { claimRoomSeat, readRoom, resolveRoom, type RoomClaim, type RoomDeps, ty
 import { endRoomAtResult } from "./room-end";
 
 /** What the time limit did for a board:
- *  - `too_early`: the players still have time;
+ *  - `too_early`: the players still have time, or a press that came in time is still being checked. Ask again;
  *  - `both_ready`: they are both ready, and their game is the server's to make;
  *  - `walkover`: one was ready, and has won the match;
  *  - `organiser`: nobody was ready, or the match cannot be settled here: the organiser is asked;
@@ -39,6 +46,15 @@ export type ReadySettle = "too_early" | "both_ready" | "walkover" | "organiser" 
 
 /** A write that lands on the match between our read of it and our own is read again this many times before the caller is told. */
 const SETTLE_ATTEMPTS = 4;
+
+/** The longest the check of a press takes: every call to the camera's vendor that one claim can make, each to the vendor's own timeout. */
+const READY_CHECK_MS = LINE_CLAIM_COST * REALTIMEKIT_TIMEOUT_MS;
+
+const PRESSED = { home: "home_pressed_at", away: "away_pressed_at" } as const;
+const READY = { home: "home_ready_at", away: "away_ready_at" } as const;
+
+/** Is `side`'s press still inside its check's time, on the database's clock? Null (not true) for a side that has not pressed. */
+const checkRuns = (tx: Tx, side: Side) => tx`clock_timestamp() < ${tx(PRESSED[side])} + ${READY_CHECK_MS}::int * interval '1 millisecond'`;
 
 /** Does the board wait for exactly this game? */
 function waitsFor(f: OnlinePlayFixture, gameNo: number): boolean {
@@ -63,8 +79,9 @@ const holdDrawTakenBack = (fixtureId: string, gameNo: number) =>
   });
 
 /** POST ready, `kind: "ready"`: the caller's seat, exactly as a seat claim takes it (who they are, their Lichess account, their camera), and
- *  then the press. A refused seat is the answer, with nothing stamped. The FIRST press counts: a second one, after an answer the player never
- *  got, changes nothing and answers the same. A press for a game the match does not wait for answers the state as it is. */
+ *  then the press. A refused seat is the answer, and the player is not ready: they can press again while the limit lasts, and a page that asks
+ *  again after it is still answered for the press that came in time. The FIRST press that passes counts: a second one, after an answer the
+ *  player never got, changes nothing and answers the same. A press for a game the match does not wait for answers the state as it is. */
 export async function pressReady(
   id: RoomIdentity,
   fixtureId: string,
@@ -74,8 +91,11 @@ export async function pressReady(
   const r = await resolveRoom(id, fixtureId, { tellRepairing: true, tellNoAccount: true });
   if (!waitsFor(r.f, a.gameNo)) return { snapshot: await readRoom(id, fixtureId, deps), seat: null, create: null };
 
+  await recordPress(fixtureId, a.gameNo, r.player.side);
   const claim = await claimRoomSeat(id, fixtureId, deps, { heldParticipantId: a.heldParticipantId ?? null });
-  if (claim.seat === null || !claim.seat.seated) return claim;
+  if (claim.seat === null) return claim;
+  // Both were ready already and only their game is missing: this press asks for it again, whatever their camera does by now.
+  if (!claim.seat.seated && (await extraGameDueUntil(fixtureId, a.gameNo)) === null) return claim;
 
   const publish = deps.publish ?? publishExternalPlayLobby;
   let create: CreateOutcome | null = null;
@@ -94,13 +114,27 @@ export async function pressReady(
   return { snapshot: await readRoom(id, fixtureId, deps), seat: claim.seat, create };
 }
 
-/** The player's press, if they are in time. True when both players are ready. */
+/** The player's press has arrived, if they are in time. Of two in time the LATER is kept: the first may have been refused long ago, and the one
+ *  being checked now needs the whole of the check's time. A player who is ready stays as they are. */
+async function recordPress(fixtureId: string, gameNo: number, side: Side): Promise<void> {
+  await underFixtureLock(
+    fixtureId,
+    (tx) => tx`
+      update fixture_external_play
+         set ${tx(PRESSED[side])} = clock_timestamp(), updated_at = now()
+       where fixture_id = ${fixtureId} and game_no = ${gameNo} and status = 'pending' and challenge_id is null
+         and ${tx(READY[side])} is null and clock_timestamp() < ready_by`,
+  );
+}
+
+/** The check of the player's press has passed: they are ready since it arrived. Nothing when no press came in time, or when the check's own
+ *  time is over. True when both players are ready. */
 async function stampReady(fixtureId: string, gameNo: number, side: Side): Promise<boolean> {
   return underFixtureLock(fixtureId, async (tx) => {
-    const mine = tx(side === "home" ? "home_ready_at" : "away_ready_at");
+    const mine = tx(READY[side]);
     const [row] = await tx<{ bothReady: boolean }[]>`
       update fixture_external_play
-         set ${mine} = coalesce(${mine}, case when clock_timestamp() < ready_by then clock_timestamp() end), updated_at = now()
+         set ${mine} = coalesce(${mine}, case when ${checkRuns(tx, side)} then ${tx(PRESSED[side])} end), updated_at = now()
        where fixture_id = ${fixtureId} and game_no = ${gameNo} and status = 'pending' and challenge_id is null
       returning (home_ready_at is not null and away_ready_at is not null) as "bothReady"`;
     return row?.bothReady === true;
@@ -157,7 +191,7 @@ async function settleOnce(fixtureId: string, gameNo: number, deps: RoomDeps): Pr
 
   const who = await readyNow(fixtureId, gameNo);
   if (who === null || !isPlayableFixtureStatus(who.fixtureStatus)) return "moved";
-  if (!who.timeUp) return "too_early";
+  if (!who.timeUp || who.checking) return "too_early";
   if (who.home && who.away) return "both_ready";
   if (!who.home && !who.away) {
     const detail = `extra game ${gameNo - 1}: neither player was ready in time. The tie-break is owed`;
@@ -182,12 +216,14 @@ async function settleOnce(fixtureId: string, gameNo: number, deps: RoomDeps): Pr
   return "walkover";
 }
 
-/** The board as it stands when nothing else can move it: whether the time is up, on the database's clock, and who was ready. Null when the
- *  board does not wait for this game. */
+/** The board as it stands when nothing else can move it: whether the time is up, on the database's clock, who is ready, and whether a player who
+ *  is not is still being checked. Null when the board does not wait for this game. */
 function readyNow(fixtureId: string, gameNo: number) {
   return underFixtureLock(fixtureId, async (tx) => {
-    const [row] = await tx<{ timeUp: boolean; home: boolean; away: boolean; fixtureStatus: string }[]>`
+    const [row] = await tx<{ timeUp: boolean; home: boolean; away: boolean; checking: boolean; fixtureStatus: string }[]>`
       select clock_timestamp() >= ep.ready_by as "timeUp", ep.home_ready_at is not null as home, ep.away_ready_at is not null as away,
+             coalesce((ep.home_ready_at is null and ${checkRuns(tx, "home")}) or (ep.away_ready_at is null and ${checkRuns(tx, "away")}), false)
+               as checking,
              f.status as "fixtureStatus"
         from fixture_external_play ep join fixtures f on f.id = ep.fixture_id
        where ep.fixture_id = ${fixtureId} and ep.game_no = ${gameNo} and ep.status = 'pending' and ep.challenge_id is null`;

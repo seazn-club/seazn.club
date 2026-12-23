@@ -206,7 +206,7 @@ export async function createGameIfReady(
   if (!isPlayableFixtureStatus(f.fixtureStatus)) return { created: false, reason: "not_ready" };
 
   const extra = known !== null && known.game_no > 1 ? known : null;
-  if (extra !== null && !(await extraGameIsOwed(f, extra))) return { created: false, reason: "not_ready" };
+  if (extra !== null && (await extraGameOwedUntil(f, extra.game_no)) === null) return { created: false, reason: "not_ready" };
   if (extra === null && !(await checkedInAndOpen(now, f, home, away))) return { created: false, reason: "not_ready" };
 
   // T20: a new game STARTS online play, so the club must be offered it (the PostHog flag `online-chess`). Asked only
@@ -234,7 +234,7 @@ export async function createGameIfReady(
     const refused = await playGrantRefusal(userId);
     if (!refused) continue;
     if (extra === null) return { created: false, reason: refused };
-    await holdSeat({ fixtureId, reason: "token_revoked", seat: seatOnRow(extra, side), detail: `the next extra game cannot be made: ${refused}` });
+    await holdSeat({ fixtureId, gameId: null, reason: "token_revoked", seat: seatOnRow(extra, side), detail: `the next extra game cannot be made: ${refused}` });
     refusal ??= refused;
   }
   if (refusal !== null) return { created: false, reason: refusal };
@@ -289,7 +289,7 @@ export async function createGameIfReady(
     // The match is on the two accounts its games were played on (the row's). A player who linked another one meanwhile does not bring it in.
     const changed = ([home, away] as const).filter((s) => s.lichess?.id !== accountOnRow(extra, s.side));
     for (const s of changed) {
-      await holdSeat({ fixtureId, reason: "account_changed", seat: seatOnRow(extra, s.side), detail: "the next extra game cannot be made: the player linked another Lichess account" });
+      await holdSeat({ fixtureId, gameId: null, reason: "account_changed", seat: seatOnRow(extra, s.side), detail: "the next extra game cannot be made: the player linked another Lichess account" });
     }
     if (changed.length > 0) return { created: false, reason: "provider_error" };
   }
@@ -359,11 +359,12 @@ async function createAlreadySent(fixtureId: string): Promise<boolean> {
   return row?.sent === true;
 }
 
-/** Is extra game `b.game_no` to be made now? Both players are ready, the server's time is not used up, and the engine still waits in the
- *  match's tie-break: the organiser may have taken the draw back since the presses. */
-async function extraGameIsOwed(f: OnlinePlayFixture, b: BridgeRow): Promise<boolean> {
-  if ((await extraGameDueUntil(f.fixtureId, b.game_no)) === null) return false;
-  return tiebreakIsPending(await getFixtureState(await mintOrgOwnerAuth(f.orgId), f.fixtureId));
+/** Until when extra game `gameNo` is to be made; null when it is not. Both players are ready, the server's time is not used up, and the engine
+ *  still waits in the match's tie-break: the organiser may have taken the draw back since the presses, or while the create was queued. */
+async function extraGameOwedUntil(f: OnlinePlayFixture, gameNo: number): Promise<Date | null> {
+  const until = await extraGameDueUntil(f.fixtureId, gameNo);
+  if (until === null) return null;
+  return tiebreakIsPending(await getFixtureState(await mintOrgOwnerAuth(f.orgId), f.fixtureId)) ? until : null;
 }
 
 /** Is the main game to be made now, judged at `now`?
@@ -482,7 +483,7 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
   // the deadline, and judging the plan's snapshot would refuse a create the board is still owed - or, past it, size the row's expiry
   // from a deadline the players are no longer on. A round that was un-opened while the create waited has no window: refused.
   const sides = await loadSides(g);
-  const dueUntil = plan.gameNo > 1 ? await extraGameDueUntil(fixtureId, plan.gameNo) : await mainGameDueUntil(judgedAt, g, sides);
+  const dueUntil = plan.gameNo > 1 ? await extraGameOwedUntil(g, plan.gameNo) : await mainGameDueUntil(judgedAt, g, sides);
   if (dueUntil === null) return { stage: "refused" };
   if ((await whiteSideNow(g)) !== plan.whiteSide) return { stage: "refused" }; // colours re-allocated
   const whiteNow = plan.whiteSide === "home" ? sides.home : sides.away;
@@ -619,7 +620,7 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
       await holdForOrganiser(fixtureId, claim, {
         needsReason: needsReasonFor(made.code),
         lastError: `create:${made.code}: ${made.raw}`,
-        ...refusedSeat(plan, made.code, "white"),
+        ...refusedWhite(plan, made.code),
       });
       return { stage: "held" };
     }
@@ -632,13 +633,14 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
     if (!acc.ok) {
       // The challenge EXISTS at Lichess. Record it, so the unique index makes
       // a second create impossible and reconcile can still find the game, and
-      // hand the fixture to an organiser.
+      // hand the fixture to an organiser. No seat is named: with a game on
+      // the row, one frozen seat means that the other plays on (play.ts
+      // `frozenSeats`), and this game never started.
       let recorded: boolean;
       try {
         recorded = await holdForOrganiser(fixtureId, claim, {
           needsReason: needsReasonFor(acc.code),
           lastError: `accept:${acc.code}: ${acc.raw}`,
-          ...refusedSeat(plan, acc.code, "black"),
           game: { challengeId: gameId, plan },
         });
       } catch (err) {
@@ -696,10 +698,10 @@ async function mainGameDueUntil(judgedAt: Date, g: OnlinePlayFixture, sides: { h
   return judgedAt.getTime() < deadline.getTime() ? deadline : boardCap(open.anchor);
 }
 
-/** The seat a refused token froze, recorded with an EXTRA game's hold: the match is half played, and the organiser must know whose token it was.
- *  (A main game's hold has never named one.) */
-function refusedSeat(plan: CreationPlan, code: BoardErrorCode, seat: "white" | "black"): { seat?: RevokedSeat } {
-  return plan.gameNo > 1 && needsReasonFor(code) === "token_revoked" ? { seat } : {};
+/** White's seat, recorded with the hold of an EXTRA game whose create Lichess refused for White's token: the match is half played, and the
+ *  organiser must know whose token it was. (A main game's hold has never named one.) */
+function refusedWhite(plan: CreationPlan, code: BoardErrorCode): { seat?: RevokedSeat } {
+  return plan.gameNo > 1 && needsReasonFor(code) === "token_revoked" ? { seat: "white" } : {};
 }
 
 /** N2 (T17 re-review; controller ruling 2026-10-13): fixture_external_play_challenge_idx is UNIQUE — a write of a game

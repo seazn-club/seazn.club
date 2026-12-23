@@ -18,17 +18,19 @@ const FX = vi.hoisted(() => {
 import { EngineError } from "@seazn/engine/core";
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
-import { __resetCreationQueue } from "@/server/external-play/creation-queue";
+import { __resetCreationQueue, enqueueCreation } from "@/server/external-play/creation-queue";
 import { createBoardApi } from "@/server/external-play/lichess/board-api";
+import { LINE_CLAIM_COST } from "@/server/external-play/seat-line";
+import { REALTIMEKIT_TIMEOUT_MS } from "@/server/external-play/video/realtimekit";
 import { MINT_CLAIM_STALE_MS } from "@/server/external-play/window";
 import { startLichessFixtureServer, type LichessFixtureServer } from "../../../../e2e/lichess-fixture-server";
 import { mintOrgOwnerAuth } from "../external-play/auth";
 import { createGameIfReady } from "../external-play/create-game";
 import { archiveGame } from "../external-play/extra-games";
 import { onlineChessOffered } from "../external-play/online-chess-flag";
-import { seatPlayer } from "../external-play/preflight";
+import { playGrantRefusal, seatPlayer, type SeatResult } from "../external-play/preflight";
 import { claimRoomSeat, readRoom, type RoomDeps } from "../external-play/room";
-import { pressReady, reportReadyTimeUp, settleReadyTime } from "../external-play/room-ready";
+import { pressReady, reportReadyTimeUp, settleReadyTime, type ReadySettle } from "../external-play/room-ready";
 import { stampFixtureCheckIn } from "../me";
 import { scoreEvent } from "../scoring";
 import { configureRealtimeKit, fakeRealtimeKit } from "./_external-play-rtk-fake";
@@ -45,6 +47,16 @@ vi.mock("../external-play/online-chess-flag", async (importOriginal) => {
   const real = await importOriginal<typeof import("../external-play/online-chess-flag")>();
   return { ...real, onlineChessOffered: vi.fn(real.onlineChessOffered) };
 });
+// The queue, wrapped so that a case can see a create join it.
+vi.mock("@/server/external-play/creation-queue", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/server/external-play/creation-queue")>();
+  return { ...real, enqueueCreation: vi.fn(real.enqueueCreation) };
+});
+// The grant check, wrapped so that two cases can have another server write to the board during it.
+vi.mock("../external-play/preflight", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../external-play/preflight")>();
+  return { ...real, playGrantRefusal: vi.fn(real.playGrantRefusal) };
+});
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -59,13 +71,14 @@ afterAll(async () => {
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.mocked(onlineChessOffered).mockReset();
+  vi.mocked(playGrantRefusal).mockReset();
   __resetCreationQueue();
   fx?.reset();
 });
 afterEach(() => vi.unstubAllEnvs());
 
 type Side = "home" | "away";
-type Row = Record<string, unknown> & { status: string; needs_reason: string | null; game_no: number; challenge_id: string | null; ready_by: string; home_ready_at: string | null; away_ready_at: string | null; last_error: string | null };
+type Row = Record<string, unknown> & { status: string; needs_reason: string | null; game_no: number; challenge_id: string | null; ready_by: string; home_pressed_at: string | null; away_pressed_at: string | null; home_ready_at: string | null; away_ready_at: string | null; last_error: string | null };
 /** The whole row as jsonb: timestamps are ISO strings. */
 async function bridgeOf(fixtureId: string): Promise<Row> {
   const [row] = await sql<{ r: Row }[]>`select to_jsonb(ep) as r from fixture_external_play ep where fixture_id = ${fixtureId}`;
@@ -98,6 +111,25 @@ const settle = (g: SeededGame, gameNo = 2) => settleReadyTime(g.fixtureId, gameN
 async function timeIsUp(g: SeededGame): Promise<void> {
   await sql`update fixture_external_play set ready_by = clock_timestamp() - interval '1 second' where fixture_id = ${g.fixtureId}`;
 }
+/** The players have `ms` left. */
+async function timeLeft(g: SeededGame, ms: number): Promise<void> {
+  await sql`update fixture_external_play set ready_by = clock_timestamp() + ${ms}::int * interval '1 millisecond' where fixture_id = ${g.fixtureId}`;
+}
+/** `ms` go by on the database's clock: every instant of the players' limit is that much longer ago. */
+async function timePasses(g: SeededGame, ms: number): Promise<void> {
+  const ago = sql`${ms}::int * interval '1 millisecond'`;
+  await sql`
+    update fixture_external_play
+       set ready_by = ready_by - ${ago}, home_pressed_at = home_pressed_at - ${ago}, away_pressed_at = away_pressed_at - ${ago},
+           home_ready_at = home_ready_at - ${ago}, away_ready_at = away_ready_at - ${ago}
+     where fixture_id = ${g.fixtureId}`;
+}
+/** A seat check that takes as long as `meanwhile` does, and then gives the real answer, or `answer`. */
+const slowly = (meanwhile: () => Promise<unknown>, answer?: SeatResult): RoomDeps["seat"] => async (ask, d) => {
+  await meanwhile();
+  return answer ?? seatPlayer(ask, d);
+};
+const CAMERA_OFF: SeatResult = { seated: false, reason: "camera_required", participant: null };
 async function takeTheDrawBack(g: SeededGame): Promise<void> {
   const events = await eventsOf(g.fixtureId);
   const draw = events.find((e) => e.type === "boardgame.result")!;
@@ -146,17 +178,19 @@ describe.runIf(HAS_DB)("pressing ready", () => {
   it("the answer was lost and the player presses again: the same answer, the first press stands", async () => {
     const g = await waiting();
     await press(g, "home");
-    const firstStamp = (await bridgeOf(g.fixtureId)).home_ready_at;
-    expect(firstStamp).not.toBeNull();
+    const { home_pressed_at, home_ready_at } = await bridgeOf(g.fixtureId);
+    expect(home_ready_at).not.toBeNull();
     expect((await press(g, "home")).snapshot.extra).toMatchObject({ youReady: true, opponentReady: false });
-    expect((await bridgeOf(g.fixtureId)).home_ready_at).toEqual(firstStamp);
+    expect(await bridgeOf(g.fixtureId)).toMatchObject({ home_pressed_at, home_ready_at });
   });
 
-  it("after the time limit a press is not taken", async () => {
+  it("after the time limit a press is not taken, and it holds nothing up", async () => {
     const g = await waiting();
+    await press(g, "home");
     await timeIsUp(g);
     expect((await press(g, "away")).snapshot.extra!.youReady).toBe(false);
-    expect((await bridgeOf(g.fixtureId)).away_ready_at).toBeNull();
+    expect(await bridgeOf(g.fixtureId)).toMatchObject({ away_pressed_at: null, away_ready_at: null });
+    expect(await settle(g)).toBe("walkover");
   });
 
   it("a press for a game the match has gone past answers the state as it is", async () => {
@@ -304,24 +338,6 @@ describe.runIf(HAS_DB)("the time limit", () => {
     expect(checked).toBe(3);
   });
 
-  it("a press and the settlement meet at the limit: the player is ready or walked over, never both (counted)", async () => {
-    const seen = { ready: 0, walkedOver: 0 };
-    for (let run = 0; run < 4; run++) {
-      const g = await waiting();
-      await press(g, "home");
-      // Even runs: the press is in time. Odd runs: it is a second late.
-      if (run % 2 === 1) await timeIsUp(g);
-      const [pressed, settled] = await Promise.all([press(g, "away"), settle(g)]);
-      const stamped = (await bridgeOf(g.fixtureId)).away_ready_at !== null;
-      const forfeits = (await forfeitsOf(g.fixtureId)).length;
-      expect([stamped, forfeits], `run ${run}: ${settled}`).toEqual(run % 2 === 0 ? [true, 0] : [false, 1]);
-      expect(pressed.snapshot.extra!.youReady).toBe(stamped);
-      if (stamped) seen.ready++;
-      else seen.walkedOver++;
-    }
-    expect(seen).toEqual({ ready: 2, walkedOver: 2 });
-  });
-
   it("the draw was taken back: the organiser is asked, and nobody is walked over", async () => {
     const g = await waiting();
     await press(g, "home");
@@ -343,6 +359,111 @@ describe.runIf(HAS_DB)("the time limit", () => {
     expect(await settle(g)).toBe("gone");
     expect(await fixtureOf(g.fixtureId)).toMatchObject({ outcome: { winner: g.away.entrantId } });
     expect((await bridgeOf(g.fixtureId)).status).toBe("finished");
+  });
+});
+
+// The seat's check asks the camera's vendor, so it takes seconds. The players' limit runs out during it here: they press with 30 s left and
+// 32 s go by. A check may take a claim's calls, each to the vendor's own timeout (seat-line.ts, realtimekit.ts).
+describe.runIf(HAS_DB)("the limit runs out while a press is being checked", () => {
+  const CHECK_MS = LINE_CLAIM_COST * REALTIMEKIT_TIMEOUT_MS;
+  const LEFT_MS = 30_000;
+  const GONE_BY_MS = 32_000;
+  it("premise: the limit is over by then, and the check may still go on", () => {
+    expect(GONE_BY_MS).toBeGreaterThan(LEFT_MS);
+    expect(GONE_BY_MS + 20_000).toBeLessThan(CHECK_MS);
+    expect(2 * GONE_BY_MS).toBeGreaterThan(CHECK_MS);
+  });
+  /** One player is ready, the other has `LEFT_MS` to press. */
+  async function oneToGo(ready: Side = "home"): Promise<SeededGame> {
+    const g = await waiting();
+    await press(g, ready);
+    await timeLeft(g, LEFT_MS);
+    return g;
+  }
+  /** What the settlement does during a check in which the limit runs out. */
+  function limitDuring(g: SeededGame) {
+    const settled: ReadySettle[] = [];
+    return { settled, meanwhile: async () => { await timePasses(g, GONE_BY_MS); settled.push(await settle(g)); } };
+  }
+
+  it("the check passes: the player was in time, and the game is made", async () => {
+    const g = await oneToGo();
+    const limit = limitDuring(g);
+    const answer = await press(g, "away", 2, { seat: slowly(limit.meanwhile) });
+    expect(limit.settled, "nobody is put out during the check").toEqual(["too_early"]);
+    expect(answer).toMatchObject({ seat: { seated: true }, create: { created: true }, snapshot: { extra: { state: "playing", youReady: true } } });
+    const row = await bridgeOf(g.fixtureId);
+    expect(row.away_ready_at, "ready since the press arrived").toEqual(row.away_pressed_at);
+    expect(Date.parse(row.away_ready_at!)).toBeLessThan(Date.parse(row.ready_by));
+    expect(await forfeitsOf(g.fixtureId)).toEqual([]);
+  });
+
+  it("the check refuses, or breaks: the other player wins when a check's time is over, not before (counted)", async () => {
+    let checked = 0;
+    for (const [how, ready, late] of [["refuses", "home", "away"], ["breaks", "away", "home"]] as const) {
+      const g = await oneToGo(ready);
+      const limit = limitDuring(g);
+      const seat = slowly(async () => {
+        await limit.meanwhile();
+        if (how === "breaks") throw new Error("the camera's vendor is down");
+      }, CAMERA_OFF);
+      if (how === "breaks") await expect(press(g, late, 2, { seat }), how).rejects.toThrow("vendor is down");
+      else {
+        const answer = await press(g, late, 2, { seat });
+        expect(answer, how).toMatchObject({ seat: { seated: false, reason: "camera_required" }, snapshot: { extra: { state: "waiting", youReady: false } } });
+      }
+      expect([...limit.settled, await settle(g)], how).toEqual(["too_early", "too_early"]);
+      await timePasses(g, GONE_BY_MS);
+      expect(await settle(g), how).toBe("walkover");
+      expect(await fixtureOf(g.fixtureId), how).toMatchObject({ outcome: { winner: g[ready].entrantId } });
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("both are being checked: nobody is put out, and one game is made", async () => {
+    const g = await waiting();
+    await timeLeft(g, LEFT_MS);
+    const limit = limitDuring(g);
+    let inside = 0;
+    let open!: () => void;
+    const over = new Promise<void>((resolve) => { open = resolve; });
+    const seat = slowly(async () => {
+      if (++inside === 2) await limit.meanwhile().finally(open);
+      await over;
+    });
+    await Promise.all([press(g, "home", 2, { seat }), press(g, "away", 2, { seat })]);
+    expect(limit.settled).toEqual(["too_early"]);
+    expect(creates()).toHaveLength(1);
+    expect((await bridgeOf(g.fixtureId)).status).toBe("ready");
+    expect(await forfeitsOf(g.fixtureId)).toEqual([]);
+  });
+
+  it("refused, the camera put right, and pressed again before the limit: the second press has a whole check of its own", async () => {
+    const g = await oneToGo();
+    await timeLeft(g, LEFT_MS + GONE_BY_MS);
+    expect((await press(g, "away", 2, { seat: slowly(async () => {}, CAMERA_OFF) })).seat).toMatchObject({ seated: false });
+    await timePasses(g, GONE_BY_MS);
+    // 64 s after the first press, 32 s after the second.
+    const limit = limitDuring(g);
+    const answer = await press(g, "away", 2, { seat: slowly(limit.meanwhile) });
+    expect(limit.settled).toEqual(["too_early"]);
+    expect(answer).toMatchObject({ create: { created: true }, snapshot: { extra: { youReady: true } } });
+  });
+
+  it("the camera was still starting at the limit, and the page asks again: the press in time is the one that counts", async () => {
+    const g = await oneToGo();
+    const starting: SeatResult = { seated: false, reason: "camera_starting", participant: null };
+    await press(g, "away", 2, { seat: slowly(async () => {}, starting) });
+    await timePasses(g, GONE_BY_MS);
+    expect((await press(g, "away")).create).toMatchObject({ created: true });
+  });
+
+  it("a check that ends after its time is over does not count", async () => {
+    const g = await oneToGo();
+    const answer = await press(g, "away", 2, { seat: slowly(() => timePasses(g, 2 * GONE_BY_MS)) });
+    expect(answer).toMatchObject({ seat: { seated: true }, create: null, snapshot: { extra: { youReady: false } } });
+    expect(await settle(g)).toBe("walkover");
   });
 });
 
@@ -412,6 +533,49 @@ describe.runIf(HAS_DB)("making the game goes wrong", () => {
     });
   });
 
+  it("Lichess refuses Black's token at the accept: the game never started, so neither player is offered a move, as on a main game", async () => {
+    const g = await waiting();
+    await press(g, "away");
+    // Game 2: home has Black.
+    fx.revokeToken(token(g.home.lichessId));
+    expect((await press(g, "home")).create).toEqual({ created: false, reason: "provider_error" });
+    const row = await bridgeOf(g.fixtureId);
+    expect(row).toMatchObject({ status: "needs_organiser", needs_reason: "token_revoked", revoked_seat: null });
+    expect(row.last_error, "whose token it was").toContain("accept:unauthorized");
+    expect(fx.game(row.challenge_id!), "premise: only a challenge").toMatchObject({ status: "created" });
+    let checked = 0;
+    for (const side of ["home", "away"] as const) {
+      expect(await readRoom(as(g, side), g.fixtureId, deps()), side).toMatchObject({ canAct: false, frozen: "both" });
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("another server recorded the game a moment before: neither the missing grant nor the other account holds that game (counted)", async () => {
+    let checked = 0;
+    for (const why of ["grant", "account"] as const) {
+      const g = await waiting();
+      await sql`update fixture_external_play set home_ready_at = clock_timestamp(), away_ready_at = clock_timestamp() where fixture_id = ${g.fixtureId}`;
+      if (why === "account") await sql`update user_external_accounts set external_user_id = ${"other-" + g.home.lichessId} where user_id = ${g.home.userId}`;
+      let gameId = "";
+      vi.mocked(playGrantRefusal).mockImplementationOnce(async () => {
+        gameId = await putGameOnFile(g);
+        return why === "grant" ? "lichess_reconsent_required" : null;
+      });
+      expect(await createGameIfReady(g.fixtureId, { publish: async () => {} }), why).toMatchObject({ created: false });
+      expect(await bridgeOf(g.fixtureId), why).toMatchObject({ status: "live", challenge_id: gameId, needs_reason: null });
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("both were ready and the create failed: a press makes the game, also when that player's camera is off by now", async () => {
+    const g = await waiting();
+    await sql`update fixture_external_play set home_ready_at = clock_timestamp(), away_ready_at = clock_timestamp() where fixture_id = ${g.fixtureId}`;
+    const answer = await press(g, "home", 2, { seat: slowly(async () => {}, CAMERA_OFF) });
+    expect(answer).toMatchObject({ seat: { seated: false, reason: "camera_required" }, create: { created: true } });
+  });
+
   /** Both ready, and an earlier send whose answer was never recorded: a create may exist at Lichess. */
   async function lostCreate(g: SeededGame): Promise<void> {
     const at = new Date(Date.now() - MINT_CLAIM_STALE_MS - 1);
@@ -467,12 +631,30 @@ describe.runIf(HAS_DB)("making the game goes wrong", () => {
     expect(creates()).toEqual([]);
   });
 
-  it("the draw is taken back after both pressed: no game is made", async () => {
+  it("the draw is taken back after both pressed: no game is made, and a player's missing grant is no matter any more", async () => {
     const g = await waiting();
     await sql`update fixture_external_play set home_ready_at = clock_timestamp(), away_ready_at = clock_timestamp() where fixture_id = ${g.fixtureId}`;
+    await sql`update user_external_accounts set scopes = ${sql.array(["board:play"])} where user_id = ${g.home.userId}`;
     await takeTheDrawBack(g);
     expect(await createGameIfReady(g.fixtureId, { publish: async () => {} })).toEqual({ created: false, reason: "not_ready" });
     expect(creates()).toEqual([]);
+    expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "pending", needs_reason: null });
+  });
+
+  it("the draw is taken back while the create waits in the queue: no game is made", async () => {
+    const g = await waiting();
+    await sql`update fixture_external_play set home_ready_at = clock_timestamp(), away_ready_at = clock_timestamp() where fixture_id = ${g.fixtureId}`;
+    let release!: () => void;
+    const ahead = new Promise<void>((resolve) => { release = resolve; });
+    const blocker = enqueueCreation({ key: `blocker-${g.fixtureId}`, challenger: `blocker-${g.fixtureId}` }, () => ahead);
+    const create = createGameIfReady(g.fixtureId, { publish: async () => {} });
+    await vi.waitFor(() => expect(enqueueCreation).toHaveBeenCalledWith(expect.objectContaining({ key: g.fixtureId }), expect.anything()), { timeout: 600_000, interval: 50 });
+    await takeTheDrawBack(g);
+    release();
+    await blocker;
+    expect(await create).toEqual({ created: false, reason: "not_ready" });
+    expect(creates()).toEqual([]);
+    expect((await bridgeOf(g.fixtureId)).challenge_id).toBeNull();
   });
 
   it("our create is lost and Lichess lists only a finished game of this match: a new game is made", async () => {

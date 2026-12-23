@@ -155,7 +155,7 @@ async function resetForNextGame(tx: Tx, g: { fixtureId: string; gameId: string }
            game_no = game_no + 1,
            -- The database's clock, at the reset: five minutes from the draw for both players, whoever's page asked.
            ready_by = clock_timestamp() + ${EXTRA_GAME_READY_MS}::int * interval '1 millisecond',
-           home_ready_at = null, away_ready_at = null,
+           home_pressed_at = null, away_pressed_at = null, home_ready_at = null, away_ready_at = null,
            -- The colours swap, and what is recorded by colour swaps with them (an UPDATE reads the old values).
            white_side = case white_side when 'home' then 'away' else 'home' end,
            white_lichess_id = black_lichess_id, black_lichess_id = white_lichess_id,
