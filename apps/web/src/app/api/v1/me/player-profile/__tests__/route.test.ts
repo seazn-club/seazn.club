@@ -3,7 +3,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({ session: null as { user: { id: string }; impersonated: boolean } | null }));
-vi.mock("@/lib/auth", () => ({ getCurrentSession: async () => auth.session }));
+vi.mock("@/lib/auth", async () => {
+  const { AuthError } = await import("@/lib/errors");
+  return {
+    getCurrentSession: async () => auth.session,
+    requireUser: async () => {
+      if (!auth.session) throw new AuthError("Not authenticated");
+      return auth.session.user;
+    },
+  };
+});
 const usecase = vi.hoisted(() => ({
   getMyPlayerProfile: vi.fn<(...given: unknown[]) => Promise<unknown>>(async () => ({ did: "read" })),
   turnOnMyPlayerProfile: vi.fn<(...given: unknown[]) => Promise<unknown>>(async () => ({ did: "on" })),
