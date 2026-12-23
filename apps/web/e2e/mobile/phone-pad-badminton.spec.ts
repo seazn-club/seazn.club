@@ -616,6 +616,7 @@ test.describe("on a phone", () => {
     // Three games as two numbers each, on this phone. Undo first: Set score is for a game with no rally in it.
     await expect.poll(async () => types(await ledger(request, match.fixtureId)), { timeout: HOLD_MS + LANDS_MS }).toEqual(["core.start", "rally", "sanction"]);
     await undo(page).tap();
+    await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
     await undo(page).tap();
     await expect(points(page, "home")).toHaveText("0");
     await expect.poll(async () => types(await ledger(request, match.fixtureId)).slice(3), { timeout: LANDS_MS }).toEqual(["core.void", "core.void"]);

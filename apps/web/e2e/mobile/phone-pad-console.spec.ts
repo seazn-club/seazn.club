@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
-import { phoneDoor as door, phoneKey as key, phonePad as frame } from "../helpers/phone-pad";
+import { phoneDoor as door, phoneHalf, phoneKey as key, phonePad as frame } from "../helpers/phone-pad";
+import { focusCourt, seedCalled, test as onOwnOrg } from "../match-day-court-kit";
 import { expectDisplayFace, projectTag, projectViewport } from "./_shared";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { DOUBLE_TAP_MS } from "../../src/components/v2/scorepad/v3/phone/tap-guard";
@@ -269,6 +270,7 @@ test("Match Day's Start match opens the pad on the toss; after Back and a reload
   const asked = async () => {
     await page.goto(`${match}?start=match`, { waitUntil: "load" });
     await expect(frame(page).locator('[data-role="phone-start-answer"]'), "the pad is open and asks, with nothing pressed on it").toHaveCount(2, { timeout: 30_000 });
+    await expect(frame(page).locator("h1"), "the question has the focus, not the page's section around it").toBeFocused();
     await expect(page).toHaveURL(`${match}?pad=open`);
     expect((await ledger(request, fixtureId)).length, "nothing is sent before the toss is answered").toBe(0);
   };
@@ -292,6 +294,49 @@ test("Match Day's Start match opens the pad on the toss; after Back and a reload
   await expect(frame(page)).toHaveCount(0);
   await expect(page).toHaveURL(match);
   await expect(door(page)).toHaveText("Score");
+});
+
+// The way a person takes: a press on the card, so the page arrives by the router and not by a load. Badminton: it asks nothing before it
+// starts, so whatever pressed Start again would show as a second write. One width: how the page arrives does not depend on it.
+onOwnOrg.describe("from Match Day's own card", () => {
+  onOwnOrg.use({ storageState: { cookies: [], origins: [] } });
+  onOwnOrg.skip(({ viewport }) => viewport?.width !== 390, "one phone width is enough");
+
+  onOwnOrg("Start match starts the match once and opens its pad; Close, Back and Forward start nothing", async ({ page }) => {
+    onOwnOrg.setTimeout(180_000);
+    const seed = await seedCalled(page.request, "Phone", true);
+    const focus = await focusCourt(page, seed.competitionId, seed.court);
+    const matchDay = page.url();
+    const writes: string[] = [];
+    page.on("request", (sent) => {
+      if (sent.method() === "POST" && sent.url().endsWith(`/api/v1/fixtures/${seed.fixtureId}/events`)) writes.push((sent.postDataJSON() as { type: string }).type);
+    });
+    const types = async () => (await ledger(page.request, seed.fixtureId)).map((entry) => entry.type);
+
+    await focus.getByTestId("md-start-match").click();
+    await expect(phoneHalf(page, "home"), "the pad is open on its board").toBeEnabled({ timeout: 30_000 });
+    expect(await types()).toEqual(["core.start"]);
+
+    await frame(page).locator('[data-role="phone-exit"]').click();
+    await expect(frame(page)).toHaveCount(0);
+    await expect(door(page)).toHaveText("Score");
+    const match = page.url();
+    expect(new URL(match).search, "nothing left in the address to start it again").toBe("");
+
+    await page.goBack();
+    await expect(page).toHaveURL(matchDay);
+    await expect(page.getByTestId("md-court-row").first()).toBeVisible({ timeout: 30_000 });
+    await page.goForward();
+    await expect(page).toHaveURL(match);
+    // Forward brings back the address but not always the page: after a refresh under the open pad (every Start asks for one) the router
+    // can stay on Match Day. So the page is loaded as well, and both had time for a press on arrival to go out.
+    await page.waitForTimeout(2_000);
+    await page.reload({ waitUntil: "load" });
+    await expect(door(page)).toHaveText("Score", { timeout: 30_000 });
+    await page.waitForTimeout(2_000);
+    expect(writes, "one Start was sent, by the card's press").toEqual(["core.start"]);
+    expect(await types()).toEqual(["core.start"]);
+  });
 });
 
 test("a ball tapped with no network, and a reload once it is back: the ledger holds it once", async ({ page, request, context }) => {

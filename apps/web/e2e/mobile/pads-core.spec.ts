@@ -11,10 +11,10 @@ import {
   seedRosteredFixture,
   overflowingIn,
 } from "../helpers";
+import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { V3_SKIN_CASES, type V3SkinRosterSlot } from "../v3-skin-catalog";
 import { WIDTH_MATRIX_CLOCK_SPORTS } from "../v3-width-matrix-coverage";
-import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { consolePanel, openConsolePanel } from "../helpers/console-panels";
 import { answerBowler, answerOpeners, closePhonePad, isPhoneWidth, openPhoneMore, openPhonePad, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phonePad, phoneSheet, startWithToss } from "../helpers/phone-pad";
 import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, v3Sheet } from "./_shared";

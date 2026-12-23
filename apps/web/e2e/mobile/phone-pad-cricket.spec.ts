@@ -215,6 +215,7 @@ test.describe("on a phone", () => {
       expect(undone).toMatchObject({ type: "core.void", payload: { event_id: wicket.id } });
       await expect(board(page), "the batter who was out is back").toContainText(HOME[0]!);
       await expect(board(page)).not.toContainText(HOME[2]!);
+      await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
       const again = await lands("a second Undo", key("undo"), "5/0");
       expect(again).toMatchObject({ type: "core.void", payload: { event_id: wide.id } });
 
