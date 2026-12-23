@@ -75,7 +75,8 @@ export default async function DirectoryOfficialPage({
         <div className="min-w-0 space-y-8">
           <OfficialDays
             officialId={id}
-            days={blackouts.map((b) => ({ ...b, matches: assignments.filter((a) => a.day === b.date).length }))}
+            // The day is for everybody who plans with them; what was written beside it is for whoever may change it.
+            days={blackouts.map((b) => ({ date: b.date, note: canEdit ? b.note : null, matches: assignments.filter((a) => a.day === b.date).length }))}
             today={today}
             viewerPlan={viewerPlan}
             canEdit={canEdit}

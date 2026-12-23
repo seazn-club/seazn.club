@@ -111,7 +111,7 @@ describe("Directory, an official's page", () => {
     expect(await login({ invite: null })).toEqual([expect.stringContaining("Not invited"), ["Invite"]]);
   });
 
-  it("an editor has everything to do here; a viewer reads the same facts without the email, the marks or a control", async () => {
+  it("an editor has everything to do here; a viewer reads the same facts without the email, a day's note, the marks or a control", async () => {
     const editor = await open();
     expect(buttonsOf(editor)).toEqual(["Edit roles", "Daily limit", "Delete", "Remove", "Block day", "Invite again", "Withdraw invite", "Edit details"]);
     expect(linksOf(editor)).toContainEqual(["Merge with another record", "/o/riverside/directory/players/duplicates?keep=p-1"]);
@@ -120,7 +120,10 @@ describe("Directory, an official's page", () => {
     const viewer = await open();
     expect(buttonsOf(viewer)).toEqual([]);
     expect([viewer.includes("ana@x.test"), viewer.includes('data-testid="official-marks-section"'), viewer.includes("<form"), viewer.includes("duplicates")]).toEqual([false, false, false, false]);
-    for (const fact of ["Ana Ruiz", "chair umpire", "Up to 2 a day", "Home 2 vs Away 2", "Holiday", "Invited 28 Oct", "Ana Maria Ruiz"]) expect(words(viewer), fact).toContain(fact);
+    for (const fact of ["Ana Ruiz", "chair umpire", "Up to 2 a day", "Home 2 vs Away 2", "Invited 28 Oct", "Ana Maria Ruiz"]) expect(words(viewer), fact).toContain(fact);
+    expect([part(editor, "official-days-section"), part(viewer, "official-days-section")]).toEqual([
+      expect.stringContaining("Sat 7 Nov 1 match Holiday"), expect.stringMatching(/Sat 7 Nov 1 match$/),
+    ]);
   });
 
   it("leads back to the list it was opened from; a renamed organisation's old address keeps the whole of it", async () => {
