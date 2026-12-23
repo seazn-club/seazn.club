@@ -222,7 +222,9 @@ describe("Stats: in each language", () => {
         locale,
       );
       expect(words(cards[0]!.own), locale).toContain([say("career.matches", 12), say("career.divisions", 2), say("career.variants", 2)].join(", "));
-      expect(words(cards[1]!.own), locale).toContain([say("career.matches", 1), say("career.divisions", 1), say("career.variants", 1)].join(", "));
+      // Played one way only, it has no variants to tell apart, and the word is not said.
+      expect(words(cards[1]!.own), locale).toContain([say("career.matches", 1), say("career.divisions", 1)].join(", "));
+      expect(words(cards[1]!.own), locale).not.toContain(say("career.variants", 1));
       expect(words(cards[0]!.own), locale).toContain(d["me.stats.byDivision"]!);
       expect(cards[0]!.divisions[0]!.figures[0], locale).toBe(`${d["stat.badminton.matches"]} 7`);
       folds.add(d["me.stats.byDivision"]!);

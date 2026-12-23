@@ -74,8 +74,9 @@ function SportTotals({ sport, ui, locale }: { sport: CareerSportStats; ui: Dict;
           {[
             plural(ui, "career.matches", sport.matches, locale),
             plural(ui, "career.divisions", sport.divisions, locale),
-            plural(ui, "career.variants", sport.variants, locale),
-          ].join(", ")}
+            // One way of playing it is nothing to count.
+            sport.variants > 1 && plural(ui, "career.variants", sport.variants, locale),
+          ].filter(Boolean).join(", ")}
         </p>
       </div>
       {sport.metrics.length > 0 ? (
