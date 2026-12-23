@@ -1060,6 +1060,7 @@
   "playerProfile.headline.matches": "Matches played",
   "playerProfile.moreSports.one": "{count} more sport",
   "playerProfile.moreSports.other": "{count} more sports",
+  "playerProfile.otherGames": "Other games",
   "playerProfile.fewerSports": "Show fewer",
   "playerProfile.vs": "vs {name}",
   "playerProfile.opponent": "Opponent",

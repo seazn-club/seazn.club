@@ -1060,6 +1060,7 @@
   "playerProfile.headline.matches": "Gespeelde wedstrijden",
   "playerProfile.moreSports.one": "Nog {count} sport",
   "playerProfile.moreSports.other": "Nog {count} sporten",
+  "playerProfile.otherGames": "Andere spellen",
   "playerProfile.fewerSports": "Minder tonen",
   "playerProfile.vs": "tegen {name}",
   "playerProfile.opponent": "Tegenstander",

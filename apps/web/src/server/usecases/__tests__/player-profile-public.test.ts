@@ -97,7 +97,7 @@ describe.skipIf(!HAS_DB)("a public profile", () => {
     expect(profile.sports).toEqual([
       { key: "badminton", label: "Badminton", matches: 3, headline: { kind: "games", won: 4, lost: 2 } },
       // A team's result is no player's own win or loss, so there is nothing to put before the matches.
-      { key: "generic", label: "Generic", matches: 1, headline: { kind: "matches", value: 1 } },
+      { key: "generic", label: "Other games", matches: 1, headline: { kind: "matches", value: 1 } },
     ]);
     expect(profile.results.map(({ competition, side, opponent, result, played_at, tag: why }) => ({ competition, side, opponent, result, played_at, why }))).toEqual([
       { competition: "Team Cup", side: { kind: "team", name: "Hawks" }, opponent: "Owls", result: "lost", played_at: null, why: null },
@@ -242,10 +242,10 @@ describe.skipIf(!HAS_DB)("a public profile", () => {
     const profile = (await read())!;
     expect(profile.matches).toBe(15);
     // Eleven wins, and the Hawks' loss, which is no player's own: "11 won, 0 lost" would stand above that loss.
-    expect(profile.sports[0]).toEqual({ key: "generic", label: "Generic", matches: 12, headline: { kind: "matches", value: 12 } });
+    expect(profile.sports[0]).toEqual({ key: "generic", label: "Other games", matches: 12, headline: { kind: "matches", value: 12 } });
     undo.push(() => sql`update competitions set visibility = 'public' where id = ${teams.competitionId}`);
     await sql`update competitions set visibility = 'private' where id = ${teams.competitionId}`;
-    expect((await read())!.sports[0]).toEqual({ key: "generic", label: "Generic", matches: 11, headline: { kind: "results", won: 11, drawn: null, lost: 0 } });
+    expect((await read())!.sports[0]).toEqual({ key: "generic", label: "Other games", matches: 11, headline: { kind: "results", won: 11, drawn: null, lost: 0 } });
     expect(profile.results.map((r) => r.opponent)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((n) => `Rival ${n}`));
   }, 120_000);
 

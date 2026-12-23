@@ -116,7 +116,11 @@ export async function readProfileCareer(records: readonly MyPerson[], locale: Lo
   const units = await unitsPlayed(counted, career);
   const sports = career
     .map((s): ProfileSport => ({
-      key: s.sport_key, label: s.sport_label, matches: s.matches, headline: sportHeadline({ ...s, unitsPlayed: units.get(s.sport_key) ?? 0 }),
+      key: s.sport_key,
+      // "Generic" is our word for a game with no sport of its own, and means nothing to a visitor.
+      label: s.sport_key === "generic" ? msgFor(locale, "playerProfile.otherGames") : s.sport_label,
+      matches: s.matches,
+      headline: sportHeadline({ ...s, unitsPlayed: units.get(s.sport_key) ?? 0 }),
     }))
     .sort((a, b) => b.matches - a.matches || a.label.localeCompare(b.label, locale));
 

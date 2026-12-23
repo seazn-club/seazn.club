@@ -8756,6 +8756,7 @@ export type DictionaryKey =
   | "playerProfile.notFound.body"
   | "playerProfile.notFound.title"
   | "playerProfile.opponent"
+  | "playerProfile.otherGames"
   | "playerProfile.partner"
   | "playerProfile.vs"
   | "playerProfile.with"
