@@ -112,7 +112,7 @@ export async function VenueFrame({
                           <Link
                             href={routes.directoryVenue(org.slug, venue.id, "hours", own.has(group.courtIds[0]!) ? group.courtIds[0] : undefined)}
                             aria-label={say("venues.page.editHoursOf", { courts: named })}
-                            className="-my-2 inline-flex min-h-11 shrink-0 items-center px-2 font-medium text-purple-700 underline"
+                            className="-my-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center px-2 font-medium text-purple-700 underline"
                           >
                             {say("venues.page.edit")}
                           </Link>
