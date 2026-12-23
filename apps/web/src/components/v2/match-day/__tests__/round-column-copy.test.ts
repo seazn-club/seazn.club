@@ -242,6 +242,8 @@ const NON_LITERAL_SITES: Record<string, readonly Site[]> = {
     { expr: "SEAT_WORD_KEYS[w] as MessageKey", maps: ["SEAT_WORD_KEYS"] },
     { expr: "OPEN_ROUND_REFUSAL_KEYS[r.reason] as MessageKey", maps: ["OPEN_ROUND_REFUSAL_KEYS"] },
     { expr: "OPEN_ROUND_INVITED_KEY", maps: ["OPEN_ROUND_ALREADY_OPEN_KEY and OPEN_ROUND_INVITED_KEY (the open's answers)"] },
+    // Twice: the open's own answer, and the answer settled by one read after a lost connection.
+    { expr: "OPEN_ROUND_INVITED_KEY", maps: ["OPEN_ROUND_ALREADY_OPEN_KEY and OPEN_ROUND_INVITED_KEY (the open's answers)"] },
     { expr: "OPEN_ROUND_ALREADY_OPEN_KEY as MessageKey", maps: ["OPEN_ROUND_ALREADY_OPEN_KEY and OPEN_ROUND_INVITED_KEY (the open's answers)"] },
     { expr: "OPEN_ROUND_SKIP_KEYS[s.reason] as MessageKey", maps: ["OPEN_ROUND_SKIP_KEYS"] },
     { expr: "RESEND_REFUSAL_KEYS[n.code] as MessageKey", maps: ["RESEND_REFUSAL_KEYS"] },
@@ -441,7 +443,7 @@ describe("a call whose key is not a literal is pinned, and tied to the map that 
       sites += NON_LITERAL_SITES[name]!.length;
     }
     expect(files, "anti-vacuity: the column's files, the helper files and the two functions").toBe(COLUMN_FILES.length + HELPER_FILES.length + 2);
-    expect(sites, "anti-vacuity: twenty-three sites are pinned (15 + the board panel's 8; B1 deleted the two reason helpers' calls)").toBe(23);
+    expect(sites, "anti-vacuity: twenty-four sites are pinned (16 + the board panel's 8; B1 deleted the two reason helpers' calls)").toBe(24);
   });
 
   it("a variable key added to the column's file is caught by the pin (a scratch copy with msg(someNewVar) differs from the list)", () => {
@@ -473,7 +475,7 @@ describe("a call whose key is not a literal is pinned, and tied to the map that 
         accounted += 1;
       }
     }
-    expect(accounted, "anti-vacuity: all twenty-three sites accounted for").toBe(23);
+    expect(accounted, "anti-vacuity: all twenty-four sites accounted for").toBe(24);
   });
 });
 
