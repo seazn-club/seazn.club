@@ -13,6 +13,10 @@ import { spokenClock, type RoomPlural, type RoomT } from "../match-room/room-cop
 
 const METHODS: ReadonlySet<string> = new Set(BoardgameMethod.options);
 
+/** How a game ended, or null for a method this page has no word for: it is left out, never printed as a key. */
+export const methodWord = (method: string | null, t: RoomT): string | null =>
+  method !== null && METHODS.has(method) ? t(`method.${method}` as never) : null;
+
 /** "14:05", or "Thu 16 Oct, 19:00" with the day, in the VENUE's zone (one zone per fixture). */
 export function formatWatchTime(iso: string, timeZone: string, locale: string, withDay: boolean): string {
   const opts: Intl.DateTimeFormatOptions = withDay
@@ -74,41 +78,45 @@ const NOTE_COPY: Record<NoteKind, { title: string; body: string; testid: string 
   confirm: { title: "externalPlay.watch.hold.confirmTitle", body: "externalPlay.needsOrganiser", testid: "watch-hold" },
 };
 
-/** What the board is waiting for: the first move (from the round's open), then whose move it is. */
-export type WatchStatusKind = "waiting" | "white" | "black";
+/** What the board is waiting for: the first move (from the round's open), then whose move it is; after a drawn
+ *  knockout game, the match's next game. */
+export type WatchStatusKind = "waiting" | "white" | "black" | "next_game";
 
 const STATUS_COPY: Record<WatchStatusKind, string> = {
   waiting: "externalPlay.watch.status.waiting",
   white: "externalPlay.watch.status.whiteToMove",
   black: "externalPlay.watch.status.blackToMove",
+  next_game: "externalPlay.watch.extra.waiting",
 };
 
 /** The one line above the board while the game is to be played. One slot for every kind, one line high, so the
  *  first move swaps its words and nothing below it moves; as wide as the board's column (WatchBoard's own
  *  `max-w-[560px]`, centred below lg), so it starts where the board starts. The marker is the colour to move — a hollow disc for
- *  White, a filled one for Black — and, while it waits for the first move, it pulses (motion-safe only). */
+ *  White, a filled one for Black — and, while it waits for the first move, it pulses (motion-safe only). Between two
+ *  games there is no colour to move: an amber dot, and a sentence that takes the lines it needs on a phone. */
 export function WatchStatus({ kind, t }: { kind: WatchStatusKind; t: RoomT }) {
-  const black = kind === "black";
+  const between = kind === "next_game";
   return (
     <p
       data-testid="watch-status"
       data-kind={kind}
       aria-live="polite"
-      className="mx-auto my-0 flex min-h-6 w-full min-w-0 max-w-[560px] items-center gap-2 text-sm font-semibold leading-6 text-[#2e1065] lg:mx-0"
+      className="mx-auto my-0 flex min-h-6 w-full min-w-0 max-w-[560px] items-start gap-2 text-sm font-semibold leading-6 text-[#2e1065] lg:mx-0"
     >
       <span
         aria-hidden="true"
-        className={`size-2.5 shrink-0 rounded-full border-2 border-[#2e1065] ${black ? "bg-[#2e1065]" : "bg-white"} ${
-          kind === "waiting" ? "motion-safe:animate-pulse" : ""
-        }`}
+        className={`mt-[7px] size-2.5 shrink-0 rounded-full border-2 ${
+          between ? "border-[#b45309] bg-[#fef3c7]" : kind === "black" ? "border-[#2e1065] bg-[#2e1065]" : "border-[#2e1065] bg-white"
+        } ${between || kind === "waiting" ? "motion-safe:animate-pulse" : ""}`}
       />
-      <span className="min-w-0 truncate">{t(STATUS_COPY[kind] as never)}</span>
+      <span className={between ? "min-w-0" : "min-w-0 truncate"}>{t(STATUS_COPY[kind] as never)}</span>
     </p>
   );
 }
 
-/** The card that says why there is no live board to watch — never an empty board. */
-export function WatchNote({ kind, t }: { kind: NoteKind; t: RoomT }) {
+/** The card that says why there is no live board to watch — never an empty board. `bodyKey`: the body of a match on its
+ *  extra games, which is more than one drawn game. */
+export function WatchNote({ kind, bodyKey, t }: { kind: NoteKind; bodyKey?: string; t: RoomT }) {
   const copy = NOTE_COPY[kind];
   const icon = NOTE_ICON[kind];
   const held = kind === "tiebreak" || kind === "confirm";
@@ -136,7 +144,7 @@ export function WatchNote({ kind, t }: { kind: NoteKind; t: RoomT }) {
       </svg>
       <div className="flex min-w-0 flex-col gap-1">
         <h3 className="m-0 text-base font-semibold leading-snug text-[#2e1065]">{t(copy.title as never)}</h3>
-        <p className="m-0 text-sm leading-relaxed text-[#4a3a6b]">{t(copy.body as never)}</p>
+        <p className="m-0 text-sm leading-relaxed text-[#4a3a6b]">{t((bodyKey ?? copy.body) as never)}</p>
       </div>
     </div>
   );
@@ -239,7 +247,8 @@ export function WatchResult({
           ? t("externalPlay.watch.result.draw")
           : t("externalPlay.watch.result.noResult");
   const parts: string[] = [];
-  if (result?.method != null && METHODS.has(result.method)) parts.push(t(`method.${result.method}` as never));
+  const method = methodWord(result?.method ?? null, t);
+  if (method !== null) parts.push(method);
   if (ply > 0) parts.push(t("externalPlay.watch.result.move", { move: Math.ceil(ply / 2) }));
   const score = result?.score ?? "";
   return (

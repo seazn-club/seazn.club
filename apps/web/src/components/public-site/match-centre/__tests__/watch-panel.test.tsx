@@ -21,7 +21,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { plural as pluralRuntime, t as tRuntime } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
-import type { PublicBoardPush, PublicExternalPlay, PublicGameResult, PublicWatch, PublicWatchDoc } from "@/server/external-play/public-view";
+import type { PublicBoardPush, PublicExternalPlay, PublicGameBoard, PublicGameResult, PublicTiebreak, PublicWatch, PublicWatchDoc } from "@/server/external-play/public-view";
 
 const LOCALES = ["en", "es", "fr", "nl"] as const;
 type Loc = (typeof LOCALES)[number];
@@ -70,7 +70,8 @@ const NAMES = { home: "Ada Home", away: "Bo Away" };
 // The venue's zone is an hour off UTC in October, so a clock read in UTC is visibly wrong.
 const DETAILS = { scheduledAt: "2026-10-16T18:00:00.000Z", clock: { limitSeconds: 900, incrementSeconds: 10 }, timeZone: "Europe/London" };
 const SAN = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O"];
-const board = (ply: number, o: Partial<PublicWatch> = {}): PublicWatch => ({
+const board = (ply: number, o: Partial<PublicGameBoard> = {}): PublicGameBoard => ({
+  gameNo: 1,
   fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
   lastMove: "e2e4",
   turn: ply % 2 === 0 ? "white" : "black",
@@ -85,12 +86,14 @@ const board = (ply: number, o: Partial<PublicWatch> = {}): PublicWatch => ({
   ...o,
 });
 const OPENED_AT = "2026-10-13T09:58:00.000Z";
-const ep = (status: PublicExternalPlay["status"], watch: PublicWatch | null, o: Partial<PublicExternalPlay> = {}): PublicExternalPlay => ({
+const ep = (status: PublicExternalPlay["status"], watch: PublicGameBoard | null, o: Partial<PublicExternalPlay> = {}): PublicExternalPlay => ({
   status,
+  gameNo: 1,
   watch,
   decided: false,
   hold: null,
   result: null,
+  tiebreak: null,
   ...o,
 });
 const docOf = (play: PublicExternalPlay | null, roundOpened = true): PublicWatchDoc => ({
@@ -98,7 +101,7 @@ const docOf = (play: PublicExternalPlay | null, roundOpened = true): PublicWatch
   roundOpenedAt: roundOpened ? OPENED_AT : null,
   externalPlay: play,
 });
-const live = (w: PublicWatch): PublicWatchDoc => docOf(ep("live", w));
+const live = (w: PublicGameBoard): PublicWatchDoc => docOf(ep("live", w));
 const RESULT: PublicGameResult = { kind: "win", winner: "home", method: "resign", score: "0–1", recordedAt: "2026-10-13T10:05:00.000Z" };
 const finished = (o: Partial<PublicExternalPlay> = {}) =>
   docOf(ep("finished", board(9, { over: true }), { decided: true, result: RESULT, ...o }));
@@ -369,6 +372,129 @@ describe("WatchPanel — first paint, every state", () => {
   });
 });
 
+// Extra games of an online knockout (plan 2026-12-22 Task 11; mockup ktb01, section 6): the match's score stays drawn, the line under it says
+// who won and how, and the games are listed. Home has White in game 1, so Black in game 2.
+describe("WatchPanel - a match on its extra games", () => {
+  const PLAYERS = { home: "Meena Rao", away: "Ravi Shah" };
+  const GAME_1 = { no: 1, clock: "10+5", score: "½–½", method: null, winner: null };
+  const NO_SCORE = { score: null, method: null, winner: null };
+  const tb = (o: Partial<PublicTiebreak>): PublicTiebreak => ({ state: "waiting", winner: null, by: null, undecided: null, games: [GAME_1], ...o });
+  const drawnBoard = board(9, { over: true, whiteSide: "home" });
+  const game2 = (ply: number, o: Partial<PublicGameBoard> = {}) => board(ply, { gameNo: 2, whiteSide: "away", ...o });
+  const DREW: PublicGameResult = { kind: "win", winner: "home", method: "agreement", score: "½–½", recordedAt: "2026-10-13T10:25:00.000Z" };
+  const DOC = {
+    waiting: docOf(ep("pending", drawnBoard, { gameNo: 2, tiebreak: tb({}) })),
+    notMoved: docOf(ep("ready", game2(0, { whiteMs: 300_000, blackMs: 300_000 }), { gameNo: 2, tiebreak: tb({ state: "playing", games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] }) })),
+    playing: docOf(ep("live", game2(3), { gameNo: 2, tiebreak: tb({ state: "playing", games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] }) })),
+    allDrawn: docOf(ep("needs_organiser", game2(5, { over: true }), { gameNo: 2, hold: "tiebreak", tiebreak: tb({ state: "organiser", undecided: "all_drawn", games: [GAME_1, { ...GAME_1, no: 2, clock: "3+2", method: "stalemate" }] }) })),
+    noneReady: docOf(ep("needs_organiser", drawnBoard, { gameNo: 2, hold: "tiebreak", tiebreak: tb({ state: "organiser", undecided: "none_ready" }) })),
+    toConfirm: docOf(ep("needs_organiser", game2(5), { gameNo: 2, hold: "confirm", tiebreak: tb({ state: "organiser", games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] }) })),
+    wonGame: docOf(ep("finished", game2(9, { over: true }), {
+      gameNo: 2, decided: true, result: DREW, tiebreak: tb({ state: "decided", winner: "home", by: "game", games: [GAME_1, { no: 2, clock: "5+3", score: "0–1", method: "time", winner: "home" }] }),
+    })),
+    wonReady: docOf(ep("finished", drawnBoard, { gameNo: 2, decided: true, result: DREW, tiebreak: tb({ state: "decided", winner: "home", by: "ready" }) })),
+    wonOrganiser: docOf(ep("finished", game2(5, { over: true }), {
+      gameNo: 2, decided: true, result: { ...DREW, winner: "away" }, tiebreak: tb({ state: "decided", winner: "away", by: "organiser", games: [GAME_1, { ...GAME_1, no: 2, clock: "3+2" }] }),
+    })),
+  };
+  const paintMatch = (doc: PublicWatchDoc, loc: Loc = "en") => {
+    current.locale = loc;
+    return renderToStaticMarkup(<WatchPanel fixtureId="f1" initial={doc} names={PLAYERS} details={DETAILS} pairedWhiteSide="home" />);
+  };
+  /** The text a reader meets, in order. */
+  const textOf = (html: string) => html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+  const part = (html: string, testid: string, end: string) => html.slice(html.indexOf(`data-testid="${testid}"`), html.indexOf(end));
+  /** The games as they are listed: each row's text. */
+  const games = (html: string) => [...html.matchAll(/<li data-game="(\d+)"[^>]*>([^]*?)<\/li>/g)].map((m) => [Number(m[1]), textOf(m[2]!).split("|").filter(Boolean)]);
+
+  it("won in the extra game: the drawn score, then who won the tie-break, then the games - in all four locales", () => {
+    let checked = 0;
+    for (const loc of LOCALES) {
+      const html = paintMatch(DOC.wonGame, loc);
+      const text = textOf(html);
+      const won = sv(loc, "externalPlay.watch.extra.won", { name: "Meena Rao" });
+      const order = ["½–½", won, sv(loc, "externalPlay.extra.gameN", { n: 1 })].map((x) => text.indexOf(esc(x)));
+      expect(order.every((i) => i >= 0) && order[0]! < order[1]! && order[1]! < order[2]!, `${loc}: ${order}`).toBe(true);
+      expect(games(html), loc).toEqual([
+        [1, [esc(s(loc, "externalPlay.extra.game1")), "10+5", "½–½"]],
+        [2, [esc(sv(loc, "externalPlay.extra.gameN", { n: 1 })), `5+3, ${esc(s(loc, "method.time"))}`, esc(sv(loc, "externalPlay.watch.result.won", { name: "Meena Rao" }))]],
+      ]);
+      // The method and the move of ONE game are not the match's: the header leaves them to the list and the board.
+      expect(part(html, "watch-result", 'data-testid="watch-games"'), loc).not.toContain(esc(s(loc, "method.agreement")));
+      expect(html, loc).toContain('data-state="finished"');
+      checked += 1;
+    }
+    expect(checked).toBe(4);
+    expect(paintMatch(DOC.wonGame)).toContain("Meena Rao won the tie-break");
+  });
+
+  it("the finished header names the players in the score's order: White of the board on screen first", () => {
+    const names = (html: string) => textOf(html.match(/<p data-testid="watch-score"[^]*?<\/p>/)![0]).split("|").filter(Boolean);
+    expect(names(paintMatch(DOC.wonGame)), "Ravi Shah has White in game 2").toEqual(["Ravi Shah", "½–½", "Meena Rao"]);
+    expect(names(paintMatch(DOC.wonReady)), "Meena Rao had White in game 1").toEqual(["Meena Rao", "½–½", "Ravi Shah"]);
+  });
+
+  it("every state says what it is, in all four locales: one owner per testid, the game on the board named, nothing about going through", () => {
+    // [state, data-state, the words, the heading, the ids of the list's games]
+    const name = { home: { name: "Meena Rao", other: "Ravi Shah" }, away: { name: "Ravi Shah", other: "Meena Rao" } };
+    const extra1 = (loc: Loc) => sv(loc, "externalPlay.extra.gameN", { n: 1 });
+    const CELLS: [keyof typeof DOC, string, (loc: Loc) => string[], (loc: Loc) => string, number[]][] = [
+      ["waiting", "waiting", (loc) => [s(loc, "externalPlay.watch.extra.waiting"), sv(loc, "externalPlay.watch.finalLine", { move: "5. O-O" })], (loc) => s(loc, "externalPlay.extra.game1"), [1]],
+      ["notMoved", "not_started", (loc) => [s(loc, "externalPlay.watch.status.waiting"), "5:00"], extra1, [1, 2]],
+      ["playing", "live", (loc) => [s(loc, "externalPlay.watch.status.blackToMove"), s(loc, "chip.live")], extra1, [1, 2]],
+      ["allDrawn", "held", (loc) => [s(loc, "externalPlay.watch.hold.tiebreakTitle"), s(loc, "externalPlay.extra.allDrawn"), s(loc, "method.stalemate")], extra1, [1, 2]],
+      ["noneReady", "held", (loc) => [s(loc, "externalPlay.watch.hold.tiebreakTitle"), s(loc, "externalPlay.extra.noneReady")], (loc) => s(loc, "externalPlay.extra.game1"), [1]],
+      ["toConfirm", "held", (loc) => [s(loc, "externalPlay.watch.hold.confirmTitle"), s(loc, "externalPlay.needsOrganiser"), s(loc, "externalPlay.watch.result.noResult")], extra1, [1, 2]],
+      ["wonGame", "finished", (loc) => [sv(loc, "externalPlay.watch.extra.won", name.home)], (loc) => s(loc, "externalPlay.watch.finalTitle"), [1, 2]],
+      ["wonReady", "finished", (loc) => [sv(loc, "externalPlay.watch.extra.wentThrough", name.home)], (loc) => s(loc, "externalPlay.watch.finalTitle"), [1]],
+      ["wonOrganiser", "finished", (loc) => [sv(loc, "externalPlay.watch.result.won", name.away)], (loc) => s(loc, "externalPlay.watch.finalTitle"), [1, 2]],
+    ];
+    expect(CELLS.map(([k]) => k).sort(), "every state is a cell").toEqual(Object.keys(DOC).sort());
+    let checked = 0;
+    for (const [key, state, words, heading, listed] of CELLS) {
+      for (const loc of LOCALES) {
+        const at = `${loc} ${key}`;
+        const html = paintMatch(DOC[key], loc);
+        expect(html, at).toContain(`data-testid="watch-panel" data-state="${state}"`);
+        expect(html, at).toContain('data-testid="watch-board"');
+        for (const w of words(loc)) expect(html, `${at}: ${w}`).toContain(esc(w));
+        expect(html.match(/<h2[^>]*>([^<]*)<\/h2>/)?.[1], `${at}: the heading`).toBe(esc(heading(loc)));
+        expect(games(html).map(([no]) => no), `${at}: the games`).toEqual(listed);
+        const ids = testids(html);
+        expect(ids.filter((id, i) => ids.indexOf(id) !== i), `${at}: a testid owned twice`).toEqual([]);
+        // The old single-game line talks of who "goes through"; a match with extra games has its own.
+        expect(html, at).not.toContain(esc(s(loc, "externalPlay.watch.hold.tiebreakBody")));
+        // One clock line for a match of several clocks would be false: each game says its own.
+        expect(html, at).not.toContain('data-detail="time-control"');
+        checked += 1;
+      }
+    }
+    expect(checked, "anti-vacuity: states x locales").toBe(CELLS.length * LOCALES.length);
+  });
+
+  it("only the game being played is marked live - never the drawn one, and none once the organiser has the board", () => {
+    const liveRows = (html: string) => games(html).filter(([, text]) => (text as string[]).includes(s("en", "chip.live"))).map(([no]) => no);
+    expect(liveRows(paintMatch(DOC.playing))).toEqual([2]);
+    expect(liveRows(paintMatch(DOC.notMoved))).toEqual([2]);
+    expect(liveRows(paintMatch(DOC.waiting))).toEqual([]);
+    expect(liveRows(paintMatch(DOC.toConfirm))).toEqual([]);
+  });
+
+  it("the waiting line may take two lines on a phone: nothing cuts it; the lines of a game being played stay one line high", () => {
+    const line = (html: string) => html.match(/<p[^>]*data-testid="watch-status"[^]*?<\/p>/)![0];
+    expect(line(paintMatch(DOC.waiting))).not.toMatch(/truncate/);
+    expect(line(paintMatch(DOC.playing)), "the positive pair").toMatch(/truncate/);
+  });
+
+  it("abandoned on its extra games: No result, with no winner and no score", () => {
+    const html = paintMatch(docOf(ep("finished", drawnBoard, {
+      gameNo: 2, decided: true, result: { kind: "no_result", winner: null, method: null, score: "", recordedAt: null }, tiebreak: tb({ state: "decided" }),
+    })));
+    expect(part(html, "watch-result", 'data-testid="watch-games"')).toContain(s("en", "externalPlay.watch.result.noResult"));
+    expect(html).not.toContain('data-testid="watch-tiebreak-line"');
+  });
+});
+
 describe("showWatchPanel — when the page shows it", () => {
   it("an open fixture always; a decided or cancelled one only with a game to show", () => {
     const none = docOf(null);
@@ -487,6 +613,33 @@ describe("WatchPanel — after hydration", () => {
     await flush();
     expect(fetchBoard, "a placeable push asks nothing").toHaveBeenCalledTimes(2);
     b.unmount();
+  });
+
+  it("extra games: the page asks on while the next game waits, takes game 2's first push and asks at once, and a late push of game 1 does nothing", async () => {
+    const game1 = { no: 1, clock: "10+5", score: "½–½", method: null, winner: null };
+    const tiebreak = (state: "waiting" | "playing"): PublicTiebreak => ({
+      state, winner: null, by: null, undecided: null, games: state === "waiting" ? [game1] : [game1, { no: 2, clock: "5+3", score: null, method: null, winner: null }],
+    });
+    const waiting = docOf(ep("pending", board(9, { over: true }), { gameNo: 2, tiebreak: tiebreak("waiting") }));
+    const onGame2 = docOf(ep("live", board(1, { gameNo: 2, whiteSide: "home" }), { gameNo: 2, tiebreak: tiebreak("playing") }));
+    fetchBoard.mockResolvedValue(waiting);
+    const island = mount(live(board(9, { over: true })));
+    await flush();
+    expect(attr(island, "data-state")).toBe("waiting");
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(fetchBoard, "still asking").toHaveBeenCalledTimes(2);
+
+    fetchBoard.mockResolvedValue(onGame2);
+    publishBoardPush("f1", pushOf(1, { gameNo: 2 }));
+    await flush();
+    expect(fetchBoard, "who has White in game 2 is asked at once").toHaveBeenCalledTimes(3);
+    expect(boards(island).map((w) => [w.ply, w.whiteSide])).toEqual([[1, "home"]]);
+
+    publishBoardPush("f1", pushOf(9, { gameNo: 1, over: true }));
+    await flush();
+    expect(boards(island).map((w) => w.ply), "game 1's last word, late").toEqual([1]);
+    expect(fetchBoard, "nothing to ask about it").toHaveBeenCalledTimes(3);
+    island.unmount();
   });
 
   it("polling ends once the game is over for us — the bridge finished, or the fixture DECIDED under a held bridge (I1) — and a failed poll keeps the board", async () => {

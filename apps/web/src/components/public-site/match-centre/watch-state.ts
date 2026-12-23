@@ -15,22 +15,31 @@
 // spectators whatever its bridge row reads, never "needs the organiser", and
 // nothing is polled for it any more.
 //
+// Extra games (plan 2026-12-22 Task 11): a drawn knockout game is followed by
+// another, on the same page. The board is one GAME's, and plies count from
+// that game's start, so "older" is read across games first: nothing of an
+// earlier game takes the spectators back from a later one - and that is the
+// one push that does not land.
+//
 // Known limit: a correction that SHORTENS the ledger reaches a poll-only
 // spectator at the next move or a reload, not at once (a poll cannot tell it
 // from a stale answer). A pushed spectator gets it at once.
 import type {
   PublicBoardPush,
   PublicExternalPlay,
+  PublicGameBoard,
   PublicHold,
+  PublicTiebreak,
   PublicWatch,
   PublicWatchDoc,
 } from "@/server/external-play/public-view";
 
 export type WatchModel = { roundOpened: boolean; roundOpenedAt: string | null; play: PublicExternalPlay | null };
 export type WatchEvent = { kind: "poll"; doc: PublicWatchDoc } | { kind: "push"; push: PublicBoardPush; at: string };
-/** live: the game is being played. held: the organiser has the board (a knockout draw's winner, or a result to
- *  confirm). finished: the game is over — its board and its result, or the line that it has none yet. */
-export type WatchView = "live" | "held" | "finished" | "not_opened" | "not_started";
+/** live: the game is being played. waiting: it was drawn, and the match's next game waits for its players. held: the
+ *  organiser has the board (a knockout draw's winner, or a result to confirm). finished: the game is over — its board
+ *  and its result, or the line that it has none yet. */
+export type WatchView = "live" | "waiting" | "held" | "finished" | "not_opened" | "not_started";
 
 export function initialWatch(doc: PublicWatchDoc): WatchModel {
   return { roundOpened: doc.roundOpened, roundOpenedAt: doc.roundOpenedAt, play: stopped(doc.externalPlay) };
@@ -72,66 +81,99 @@ export function startBoard(
 }
 
 /** Is `next` older than the board on screen — would showing it take the board back? */
-function goesBack(cur: PublicWatch, next: PublicWatch | null): boolean {
+function goesBack(cur: PublicGameBoard, next: PublicGameBoard | null): boolean {
   if (next === null) return true;
+  if (next.gameNo !== cur.gameNo) return next.gameNo < cur.gameNo;
   if (next.ply !== cur.ply) return next.ply < cur.ply;
   return cur.over && !next.over;
 }
 
-export function nextWatch(m: WatchModel, e: WatchEvent): WatchModel {
-  if (e.kind === "push") {
-    const prev = m.play;
-    const p = e.push;
-    const decided = prev?.decided === true;
-    const watch: PublicWatch = {
-      fen: p.fen,
-      lastMove: p.lastMove,
-      turn: p.turn,
-      ply: p.ply,
-      whiteMs: p.whiteMs,
-      blackMs: p.blackMs,
-      asOf: e.at,
-      clockRunning: p.ply >= 2 && !p.over && !decided,
-      over: p.over || decided,
-      whiteSide: prev?.watch?.whiteSide ?? null,
-      // A push carries the board, not the list: the list on screen stays until the next poll brings it level
-      // (the panel asks for that poll at once — movesBehind).
-      moves: prev?.watch?.moves ?? [],
-    };
-    const status = prev?.status === "finished" || prev?.status === "needs_organiser" ? prev.status : "live";
-    // roundOpened is left as it was: once a board is on screen it is never read (watchView draws the board, or
-    // the hold, before it asks), and a poll never takes the board away.
-    return {
-      ...m,
-      play: { status, watch, decided, hold: prev?.hold ?? null, result: prev?.result ?? null },
-    };
+/** The game a push is of. A server that names none has only the main game. */
+const gameOf = (p: PublicBoardPush): number => p.gameNo ?? 1;
+
+/** A push that was on its way when the match went on to its next game. */
+const isLate = (m: WatchModel, p: PublicBoardPush): boolean => m.play !== null && gameOf(p) < m.play.gameNo;
+
+/** Does the server have to be asked after this push? It carries a board and no more: not who has White, not the moves before it. Asked of the
+ *  model the push arrives at. */
+export function asksAfterPush(m: WatchModel, p: PublicBoardPush): boolean {
+  if (isLate(m, p)) return false;
+  const w = m.play?.watch ?? null;
+  return w === null || w.gameNo !== gameOf(p) || w.whiteSide === null || p.ply > w.moves.length;
+}
+
+/** The first a page hears of an extra game can be its first push: the games before it are the next poll's to list. */
+const TIEBREAK_BEGAN: PublicTiebreak = { state: "playing", winner: null, by: null, undecided: null, games: [] };
+
+function afterPush(m: WatchModel, p: PublicBoardPush, at: string): WatchModel {
+  if (isLate(m, p)) return m;
+  const prev = m.play;
+  const gameNo = gameOf(p);
+  const decided = prev?.decided === true;
+  // What the board on screen knows and a push does not say is that GAME's: the colours swap, and the moves start again.
+  const same = prev?.watch?.gameNo === gameNo ? prev.watch : null;
+  const watch: PublicGameBoard = {
+    gameNo,
+    fen: p.fen,
+    lastMove: p.lastMove,
+    turn: p.turn,
+    ply: p.ply,
+    whiteMs: p.whiteMs,
+    blackMs: p.blackMs,
+    asOf: at,
+    clockRunning: p.ply >= 2 && !p.over && !decided,
+    over: p.over || decided,
+    whiteSide: same?.whiteSide ?? null,
+    // A push carries the board, not the list: the list on screen stays until the next poll brings it level
+    // (the panel asks for that poll at once — asksAfterPush).
+    moves: same?.moves ?? [],
+  };
+  // roundOpened is left as it was: once a board is on screen it is never read (watchView draws the board, or
+  // the hold, before it asks), and a poll never takes the board away.
+  if (gameNo > 1 && same === null && !decided) {
+    return { ...m, play: { status: "live", gameNo, watch, decided, hold: null, result: null, tiebreak: { ...(prev?.tiebreak ?? TIEBREAK_BEGAN), state: "playing" } } };
   }
+  const status = prev?.status === "finished" || prev?.status === "needs_organiser" ? prev.status : "live";
+  return {
+    ...m,
+    play: { status, gameNo, watch, decided, hold: prev?.hold ?? null, result: prev?.result ?? null, tiebreak: prev?.tiebreak ?? null },
+  };
+}
+
+export function nextWatch(m: WatchModel, e: WatchEvent): WatchModel {
+  if (e.kind === "push") return afterPush(m, e.push, e.at);
   const roundOpened = m.roundOpened || e.doc.roundOpened;
   const roundOpenedAt = m.roundOpenedAt ?? e.doc.roundOpenedAt;
-  const cur = m.play?.watch ?? null;
+  const play = m.play;
   const nextPlay = e.doc.externalPlay;
+  const cur = play?.watch ?? null;
   const next = nextPlay?.watch ?? null;
+  if (play !== null && nextPlay !== null && nextPlay.gameNo > play.gameNo) return { roundOpened, roundOpenedAt, play: stopped(nextPlay) };
+  // An answer from before the game on screen: nothing in it is news, not the match's state either.
+  if (play !== null && nextPlay !== null && (nextPlay.gameNo < play.gameNo || (cur !== null && next !== null && next.gameNo < cur.gameNo))) {
+    return { roundOpened, roundOpenedAt, play };
+  }
   if (cur !== null && goesBack(cur, next)) {
     // Stale board: keep the one on screen (learning White's side if it lacks it). The fixture's own facts are
     // still the poll's — a result, a decision or a hold is never older than the board it is shown with.
     const side = cur.whiteSide ?? next?.whiteSide ?? null;
     const watch = side === cur.whiteSide ? cur : { ...cur, whiteSide: side };
-    const play: PublicExternalPlay = nextPlay === null ? { ...m.play!, watch } : { ...nextPlay, watch };
-    return { roundOpened, roundOpenedAt, play: stopped(play) };
+    return { roundOpened, roundOpenedAt, play: stopped(nextPlay === null ? { ...play!, watch } : { ...nextPlay, watch }) };
   }
   return { roundOpened, roundOpenedAt, play: stopped(nextPlay) };
 }
 
 /** What the panel shows. The fixture decides first: decided ⇒ finished. Then a hold the public is told about —
  *  the bridge's, or the fixture's own while it awaits the organiser's decision (a knockout draw), which outlives
- *  the bridge's close. Then the bridge closed ⇒ finished. Then a board with a move on it. Otherwise the round's
- *  own line. */
+ *  the bridge's close. Then the bridge closed ⇒ finished. Then a match between two of its games. Then a board with a
+ *  move on it. Otherwise the round's own line. */
 export function watchView(m: WatchModel): WatchView {
   const p = m.play;
   if (p !== null) {
     if (p.decided) return "finished";
     if (p.hold !== null) return "held";
     if (p.status === "finished") return "finished";
+    if (p.tiebreak?.state === "waiting") return "waiting";
     if (p.watch !== null && p.watch.ply > 0) return "live";
   }
   return m.roundOpened ? "not_started" : "not_opened";
