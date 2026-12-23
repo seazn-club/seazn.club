@@ -206,12 +206,8 @@ test("roles_multi is free on community, swaps under a deny, and sticks once allo
   // The swap reached the SERVER, not just the picker's local state. The roster
   // renders `role_keys` straight off the row it read back, so one chip here is
   // the denied org's single role as stored.
-  await expect(
-    row.locator("span").filter({ hasText: new RegExp(`^${label(roleB)}$`) }),
-  ).toBeVisible();
-  await expect(
-    row.locator("span").filter({ hasText: new RegExp(`^${label(roleA)}$`) }),
-  ).toHaveCount(0);
+  await expect(row.getByText(label(roleB), { exact: true })).toBeVisible();
+  await expect(row.getByText(label(roleA), { exact: true })).toHaveCount(0);
 
   // --- C. allowed again: both stick, are SAVED, and survive a reload -------
   await setBoolEntitlementOverrideSql(orgId, "officials.roles_multi", true);

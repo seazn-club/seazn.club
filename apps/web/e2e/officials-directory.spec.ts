@@ -111,8 +111,8 @@ test("directory Officials tab: edit roles on an existing official", async ({ pag
   await dialog.getByRole("group", { name: "Roles" }).getByRole("button", { name: "scorer", exact: true }).click();
   await dialog.getByRole("button", { name: "Save roles" }).click();
   await expect(dialog).toHaveCount(0, { timeout: 20_000 });
-  await expect(row.locator("span").filter({ hasText: /^scorer$/ })).toBeVisible();
-  await expect(row.locator("span").filter({ hasText: /^referee$/ })).toBeVisible();
+  await expect(row.getByText("scorer", { exact: true })).toBeVisible();
+  await expect(row.getByText("referee", { exact: true })).toBeVisible();
 });
 
 test("directory Officials tab: delete removes the official after an explicit confirm", async ({
