@@ -40,7 +40,7 @@ const KEY_FACTS = [
   "Online chess: tournaments played on Lichess, with pairings, results and standings kept by Seazn Sports.",
   "Languages: English, French, Spanish and Dutch.",
   "Plans: a free plan, a Pro subscription and a one-off Event Pass. Limits are counted per division. Current prices are on the pricing page.",
-  "Not offered: an iPhone app (an iPhone scores in the browser), an app for spectators, betting or predictions.",
+  "Not offered: betting or predictions.",
 ];
 
 interface Entry {
