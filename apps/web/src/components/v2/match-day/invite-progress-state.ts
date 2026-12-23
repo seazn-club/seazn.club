@@ -11,7 +11,8 @@
 //   P5 reads go on only while a press is being looked for, an email is still to go, or the pop-up is up and a check-in still open
 //      (`progressPollMs`). A pop-up over a press that is no longer on file closes;
 //   P6 reads that fail (offline, a deploy) are asked for less often after a few in a row, and what is drawn is then called out of date
-//      (`isStale`). They stop at the last check-in deadline, or for a press never seen, `PRESS_GIVE_UP_MS` after it.
+//      (`isStale`). They stop at the last check-in deadline, or for a press never seen, `PRESS_GIVE_UP_MS` after it, but never before what is
+//      drawn is called out of date: one read cut off by a laptop's sleep must not leave old numbers looking live.
 import type { InviteProgress } from "@/lib/invite-progress";
 
 export type InviteProgressUi = {
@@ -106,8 +107,9 @@ export function inviteProgressUi(s: InviteProgressUi, a: InviteProgressAction): 
     }
     case "failed": {
       const until = giveUpAt(s);
-      const over = until !== null && a.at >= until;
-      return { ...s, failures: s.failures + 1, over, press: over ? null : s.press };
+      const failures = s.failures + 1;
+      const over = failures >= STALE_AFTER_FAILURES && until !== null && a.at >= until;
+      return { ...s, failures, over, press: over ? null : s.press };
     }
     case "show":
       return s.progress === null || s.open ? s : { ...s, open: true };

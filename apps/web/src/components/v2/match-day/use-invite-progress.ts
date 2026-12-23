@@ -15,6 +15,9 @@ import type { OpenRoundHandle } from "../desk/use-open-round";
 import { browserBandPollDeps, startPolling } from "../desk/band-poll";
 import { initialInviteProgress, inviteProgressUi, progressPollMs, type InviteProgressAction, type InviteProgressUi } from "./invite-progress-state";
 
+/** A read with no answer by now is one that failed: until it settles no other is asked for, and what is drawn would go on looking live. */
+const READ_TIMEOUT_MS = 15_000;
+
 /** One read at a time. `read()` during a read does nothing (the next poll asks again); `read(true)` asks once more as soon as it is back, for a
  *  caller that knows something has changed since. */
 export function progressReader(deps: { get: () => Promise<InviteProgress>; dispatch: (a: InviteProgressAction) => void; now: () => number }) {
@@ -80,7 +83,13 @@ export function useInviteProgress(a: {
     dispatch({ type: "reset" });
   }
   const reader = useMemo(
-    () => progressReader({ get: () => apiV1<InviteProgress>(`/api/v1/stages/${encodeURIComponent(stageId)}/open-round?roundNo=${roundNo}`), dispatch, now: Date.now }),
+    () =>
+      progressReader({
+        get: () =>
+          apiV1<InviteProgress>(`/api/v1/stages/${encodeURIComponent(stageId)}/open-round?roundNo=${roundNo}`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) }),
+        dispatch,
+        now: Date.now,
+      }),
     [stageId, roundNo],
   );
   useEffect(() => {

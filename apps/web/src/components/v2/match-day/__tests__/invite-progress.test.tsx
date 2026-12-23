@@ -26,15 +26,17 @@ import enUi from "@/dictionaries/en/ui.json";
 import { checkinRound, iso, NOW, round } from "./_online-fixtures";
 
 type Call = { url: string; json?: unknown; resolve: (v: unknown) => void; reject: (e: unknown) => void };
-/** `read`: answers every read of the progress by itself, at once (it may throw); null leaves each to the test. */
-const net = vi.hoisted(() => ({ calls: [] as Call[], read: null as null | (() => unknown) }));
+/** `read`: answers every read of the progress by itself, at once (it may throw); null leaves each to the test. `real`: the reads go through the
+ *  product's own `apiV1`, to whatever `fetch` the test put there. */
+const net = vi.hoisted(() => ({ calls: [] as Call[], read: null as null | (() => unknown), real: false }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
   return {
     ...actual,
-    apiV1: (url: string, options?: { json?: unknown }) =>
+    apiV1: (url: string, options?: RequestInit & { json?: unknown }) =>
       new Promise((resolve, reject) => {
         net.calls.push({ url, json: options?.json, resolve, reject });
+        if (net.real) return void actual.apiV1(url, options).then(resolve, reject);
         if (net.read !== null && url.includes("/open-round?roundNo=")) resolve(net.read());
       }),
   };
@@ -62,6 +64,7 @@ let drawn: () => string = () => "";
 beforeEach(() => {
   net.calls.length = 0;
   net.read = null;
+  net.real = false;
   focused = [];
   drawn = () => "";
   vi.useFakeTimers({ now: NOW });
@@ -75,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const html = (node: ReactNode) => renderToStaticMarkup(<DictProvider dict={enUi as unknown as Dict} locale="en">{node}</DictProvider>);
@@ -352,6 +356,25 @@ describe("RoundFocus: Open round becomes its progress", () => {
     await vi.advanceTimersByTimeAsync(PAST_THE_END);
     // Then every 30 s: at 60, 90 and 120, the deadline.
     expect([reads().length, m.line()?.stale]).toEqual([4 + 3, true]);
+  });
+
+  it("a read that never answers is given up after fifteen seconds, and counts as one that failed", async () => {
+    serve(() => ({}));
+    const m = mount(opened);
+    await vi.advanceTimersByTimeAsync(0);
+    // The browser's own timeout runs on a real clock, which the faked one never reaches: the same thing on the faked one.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms);
+      return c.signal;
+    });
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason))));
+    net.real = true;
+    // Asked at 10, 30 and 50 s, given up at 25, 45 and 65: the polls in between find a read still out.
+    await vi.advanceTimersByTimeAsync(64_999);
+    expect([reads().length, m.line()?.stale]).toEqual([4, false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([reads().length, m.line()?.stale]).toEqual([4, true]);
   });
 
   it("a press that leaves the file while its pop-up is up takes the pop-up with it, and nothing more is read", async () => {

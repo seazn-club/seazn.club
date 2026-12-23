@@ -87,15 +87,25 @@ describe("inviteProgressUi", () => {
     expect([isStale(back), progressPollMs(back), back.open]).toEqual([false, 3_000, true]);
   });
 
-  it("P6: failing reads are given up at the last deadline, by the server's clock; and for a press never seen, ten minutes after it", () => {
+  /** `n` failures in a row, each back at `at`. */
+  const failing = (s: InviteProgressUi, n: number, at: number) => Array.from({ length: n }).reduce<InviteProgressUi>((x) => inviteProgressUi(x, { type: "failed", at }), s);
+
+  it("P6: failing reads are given up at the last deadline, by the server's clock, and only once the numbers are called out of date", () => {
     // The read came back at T0 + 700 with the press 500 ms old, so the deadline is 599.5 s after that on this screen's clock.
     const up = run(pressed, { type: "read", askedAt: T0 + 100, at: T0 + 700, progress: progress() });
     const deadline = T0 + 700 + TEN_MIN - 500;
-    expect(progressPollMs(inviteProgressUi(up, { type: "failed", at: deadline - 1 }))).toBe(3_000);
-    expect(progressPollMs(inviteProgressUi(up, { type: "failed", at: deadline }))).toBeNull();
+    const after = (n: number, at: number) => { const s = failing(up, n, at); return [isStale(s), progressPollMs(s)]; };
+    // A laptop opened after the deadline: its first reads fail before the network is back.
+    expect(after(1, deadline), "one late failure: still asking").toEqual([false, 3_000]);
+    expect(after(2, deadline)).toEqual([false, 3_000]);
+    expect(after(3, deadline), "the third stops, and says so").toEqual([true, null]);
+    expect(after(3, deadline - 1), "before the deadline they go on").toEqual([true, 30_000]);
+  });
+
+  it("P6: a press never seen is given up ten minutes after it", () => {
     const looking = run(pressed, { type: "settled", at: T0 + 900, emailed: true });
-    expect(progressPollMs(inviteProgressUi(looking, { type: "failed", at: T0 + PRESS_GIVE_UP_MS - 1 }))).toBe(3_000);
-    const given = inviteProgressUi(looking, { type: "failed", at: T0 + PRESS_GIVE_UP_MS });
+    expect(progressPollMs(failing(looking, 3, T0 + PRESS_GIVE_UP_MS - 1))).toBe(30_000);
+    const given = failing(looking, 3, T0 + PRESS_GIVE_UP_MS);
     expect([given.press, progressPollMs(given)]).toEqual([null, null]);
     expect(PRESS_GIVE_UP_MS).toBe(TEN_MIN);
     expect(progressPollMs(inviteProgressUi(given, { type: "pressed", at: T0 + 2 * TEN_MIN })), "a new press is looked for again").toBe(1_000);
