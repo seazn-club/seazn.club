@@ -210,10 +210,11 @@ export function JoinForm({
   return (
     <div className="space-y-4">
       <fieldset className="rounded-xl border border-zinc-200/80 bg-surface p-4 shadow-sm sm:p-6">
-        <legend className="font-display text-xl font-semibold uppercase tracking-wide text-ink">
+        {/* Floated, a legend sits inside the box; left alone, the browser draws it across the top border. */}
+        <legend className="float-left w-full font-display text-xl font-semibold uppercase tracking-wide text-ink">
           {t("register.join.slot.heading")}
         </legend>
-        <div className="mt-4 space-y-2">
+        <div className="clear-both space-y-2 pt-4">
           {slots.map((slot) => (
             <label
               key={slot.player_id}
