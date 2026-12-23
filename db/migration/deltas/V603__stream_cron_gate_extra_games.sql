@@ -1,21 +1,21 @@
 -- =============================================================================
--- V601 - cron_gate(): the key `external-play-close` and the extra games of an online knockout. Redefines V598's function
+-- V603 - cron_gate(): the key `external-play-close` and the extra games of an online knockout. Redefines V601's function
 --        (`create or replace`): one conjunct of `close_boards` and one new statement, `extra_games`.
 -- =============================================================================
 -- THE NUMBER is claimed at merge, not reserved: every member of this family replaces the whole function, so the one applied LAST is the gate.
--- After V599, whose columns it reads.
+-- After V602, whose columns it reads.
 --
--- WHY. A drawn online knockout game is followed by an extra game, and the board waits for it with a `pending` row and no game (V599): the shape
--- of a board nobody came to. V598's close arm took it for one, for half an hour after the match's check-in ended, and woke the app about every
+-- WHY. A drawn online knockout game is followed by an extra game, and the board waits for it with a `pending` row and no game (V602): the shape
+-- of a board nobody came to. V601's close arm took it for one, for half an hour after the match's check-in ended, and woke the app about every
 -- 30 s for a board the close pass must leave alone. Now `close_boards` asks for the MAIN game (`game_no = 1`), as the pass's own query does.
 --
 -- And the same pass settles the extra game's own time limit (usecases/external-play/sweep/extra-game-time.ts), so the key opens when that is due:
 -- written at its statement below. It stays open while a player's press is still being checked, and closes when the board is settled.
 --
--- Everything else is V598's, character for character: the owner guard, every other arm (`close_tables` among them), the grants and the ACL loop.
+-- Everything else is V601's, character for character: the owner guard, every other arm (`close_tables` among them), the grants and the ACL loop.
 -- The key `external-play` needs no change: a waiting row is a bridge row that is not finished. Who may call the function, why it is SECURITY
 -- DEFINER and why the file name says `stream` are in V570's and V571's headers. apps/web/src/server/__tests__/cron-gate-migration.test.ts holds
--- this file to V598, to the app's constants and to the app statement each arm mirrors.
+-- this file to V601, to the app's constants and to the app statement each arm mirrors.
 -- =============================================================================
 
 create or replace function ${flyway:defaultSchema}.cron_gate() returns jsonb

@@ -108,7 +108,7 @@ Both ready but no game 5 minutes after `ready_by` (Lichess down): the board is h
 - Both deploy workflows run Flyway before the new machines start, so old code meets the new columns first. All four have defaults or are nullable, and old code names none of them. A game in play has `game_no = 1` and is read exactly as before.
 - Only a stage with the new `extraGames` key can reach a second game, and only new code writes that key. An online stage without it keeps today's hold and "Pick who goes through".
 - If an old machine still running during the deploy, or a rollback, meets a waiting extra game: the old no-show job holds it as `not_started`, and an old result writer leaves the tie-break to the organiser on the pad. No result is lost or invented.
-- Forward only. Flyway's `outOfOrder` is off, so the file is written as V599 and **its number is claimed at merge**: take the next free number on `origin/main` in the last rebase. Its name must not contain stream, capture, youtube or seazn.
+- Forward only. Flyway's `outOfOrder` is off, so the file is written as V602 and **its number is claimed at merge**: take the next free number on `origin/main` in the last rebase. Its name must not contain stream, capture, youtube or seazn.
 
 ## Readers and writers
 
@@ -186,7 +186,7 @@ Both ready but no game 5 minutes after `ready_by` (Lichess down): the board is h
 
 | File (under `apps/web/src/`) | Holds |
 |---|---|
-| `db/migration/deltas/V599__online_knockout_extra_games.sql` (repo root) | Columns and the history table |
+| `db/migration/deltas/V602__online_knockout_extra_games.sql` (repo root) | Columns and the history table |
 | `lib/extra-games.ts` | The setting, its clocks and the two time limits. Pure, safe in the browser |
 | `EP/extra-games.ts` | Archive and advance |
 | `EP/room-ready.ts` | Press, time-up and settlement |
@@ -251,7 +251,7 @@ expect(lastView().status).toBe("live");
 ### Task 2: The data, and "the current game" in one place
 
 **Files:**
-- Create: `db/migration/deltas/V599__online_knockout_extra_games.sql`, `apps/web/src/lib/extra-games.ts`
+- Create: `db/migration/deltas/V602__online_knockout_extra_games.sql`, `apps/web/src/lib/extra-games.ts`
 - Modify: `EP/guard.ts` (`BridgeRow`, `RawBridge`, `reviveBridge`, `loadOnlinePlayFixture`, `isStale`, `resetStaleBridge`)
 - Test: `apps/web/src/lib/__tests__/extra-games.test.ts` (new), `server/usecases/__tests__/external-play-schema.test.ts`, `external-play-guard.test.ts`
 
