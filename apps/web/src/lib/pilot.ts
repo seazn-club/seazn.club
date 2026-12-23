@@ -85,8 +85,7 @@ const PILOT_FAQ = ["free", "scoring", "phones", "accounts", "entries", "after"];
 const BADMINTON_SCORING: PilotMedia = { kind: "clip", file: "badminton-scoring", width: 720, height: 1438, frame: "phone" };
 const CRICKET_SCORING: PilotMedia = { kind: "clip", file: "cricket-scoring", width: 720, height: 1438, frame: "phone" };
 const FOOTBALL_SCORING: PilotMedia = { kind: "clip", file: "football-scoring", width: 720, height: 1438, frame: "phone" };
-// Recorded in the phone's browser, not in the app: this page's copy claims neither the app nor scoring without a signal.
-const ICEHOCKEY_SCORING: PilotMedia = { kind: "clip", file: "icehockey-pad-penalty", width: 780, height: 1688, frame: "phone" };
+const ICEHOCKEY_SCORING: PilotMedia = { kind: "clip", file: "icehockey-scoring", width: 720, height: 1438, frame: "phone" };
 const TENNIS_SCORING: PilotMedia = { kind: "clip", file: "tennis-scoring", width: 720, height: 1438, frame: "phone" };
 const TABLETENNIS_SCORING: PilotMedia = { kind: "clip", file: "tabletennis-scoring", width: 720, height: 1438, frame: "phone" };
 const VOLLEYBALL_SCORING: PilotMedia = { kind: "clip", file: "volleyball-scoring", width: 720, height: 1438, frame: "phone" };

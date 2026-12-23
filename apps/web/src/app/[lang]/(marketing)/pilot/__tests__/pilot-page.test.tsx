@@ -64,14 +64,14 @@ describe("/pilot/<sport>", () => {
     expect(await shareImages("en", "football")).toEqual(shareImageOf("en", "football"));
   });
 
-  it("renders the ice hockey pilot, scored in the phone's browser and not in the app", async () => {
+  it("renders the ice hockey pilot with its own scoring clip", async () => {
     const html = await renderPage("en", "ice-hockey");
     expect(h1Of(html)).toContain("ice hockey");
-    expect(html).toContain("The scoring pad in a phone browser.");
+    expect(html).toContain("The Seazn Sports Mobile App, 1st period.");
     expect(html).toContain("It needs a connection at the rink.");
-    expect(html).toContain("/media/pilot/icehockey/icehockey-pad-penalty.mp4");
+    expect(html).toContain("/media/pilot/icehockey/icehockey-scoring.mp4");
     expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(7);
-    expect(html).not.toMatch(/badminton|cricket|football|pilot\.icehockey\.|mobile app|no signal/i);
+    expect(html).not.toMatch(/badminton|cricket|football|pilot\.icehockey\.|no signal/i);
     expect(await shareImages("en", "ice-hockey")).toEqual(shareImageOf("en", "ice-hockey"));
   });
 
