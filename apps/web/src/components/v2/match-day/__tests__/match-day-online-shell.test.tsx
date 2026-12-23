@@ -283,6 +283,35 @@ describe("?board= and ?round= (read as ?court= is: a value naming a listed row o
   });
 });
 
+describe("from md the panel stays in view and scrolls by itself", () => {
+  it("whatever it shows - a court, a match on no court, a round, a board - the box that scrolls is a named tab stop, so a keyboard reaches all of it", () => {
+    const r = checkinRound("stage-1:3");
+    const board = r.round!.boards[0]!.fixtureId;
+    const panels: Record<string, string> = {
+      court: shell(onlineView([r], { courts: [court("c-1", "Court 1")] })),
+      "match on no court": shell(onlineView([r], { playing_no_court: [match("m-1")] })),
+      round: shell(onlineView([r])),
+      board: shell(onlineView([r]), { focusBoardId: board }),
+    };
+    // Four different panels, told apart by what each says it is - not one panel read four times.
+    const kinds = Object.values(panels).map((html) => {
+      const tag = tagWith(html, "md-focus");
+      return attr(tag, "data-online") ?? (attr(tag, "data-no-court") !== null ? "match" : "court");
+    });
+    expect(kinds).toEqual(["court", "match", "round", "board"]);
+    let checked = 0;
+    for (const [kind, html] of Object.entries(panels)) {
+      const tag = tagWith(html, "md-focus");
+      expect(tag, `${kind}: it stays put while the list scrolls`).toMatch(/[\s"]md:sticky[\s"]/);
+      expect(tag, `${kind}: and scrolls by itself when it is taller than the window`).toMatch(/[\s"]md:overflow-y-auto[\s"]/);
+      expect(attr(tag, "tabindex"), `${kind}: a tab stop`).toBe("0");
+      expect(attr(tag, "aria-label") ?? "", `${kind}: with a name`).not.toBe("");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every kind of panel").toBe(4);
+  });
+});
+
 describe("the phone's way back says where it goes", () => {
   const open = (v: MatchDayView) => shell(v, { focusRoundKey: "stage-1:3" });
   const backOf = (html: string) => {

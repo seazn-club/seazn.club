@@ -1,8 +1,8 @@
 "use client";
 // Match Day (spec 2026-10-31 §6, task A3): "court list + focus" (owner pick C). The header — "Match Day · <weekday date>", the
 // competition, "N courts · N playing · N free", the division chips — then the court list and the focused court: two columns
-// from md, and on a phone the list as home with a court opening full-screen over it ("‹ All courts" back). One DOM, branched
-// with max-md:/md:hidden (AGENTS.md "The phone composition").
+// from md (the court stays in view while the list scrolls: focus-panel.tsx), and on a phone the list as home with a court opening
+// full-screen over it ("‹ All courts" back). One DOM, branched with max-md:/md:hidden (AGENTS.md "The phone composition").
 //
 // SSR-first, then polled through the competition desk's own schedule (desk/band-poll.ts): fast while a match is playing or
 // called, slow while the day is quiet, paused while the tab is hidden. A poll that fails (a rare race on the server, task A2
@@ -78,6 +78,7 @@ import { NeedsYou } from "@/components/v2/desk/needs-you";
 import { CourtFocus, NoCourtFocus, fixtureHref, type MatchDayCtx } from "./court-focus";
 import { CourtList, NoCourtList } from "./court-list";
 import { BoardFocus } from "./board-focus";
+import { FOCUS_CARD_IN_VIEW } from "./focus-panel";
 import { meetingKeysOf, useArbiterJoins } from "./online/arbiter-joins";
 import { OnlineList } from "./online-list";
 import { RoundFocus } from "./round-focus";
@@ -571,12 +572,12 @@ export function MatchDayShell({
       ) : (
         <div className="min-w-0 md:grid md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] md:items-start md:gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
           {reading && (
-            <div data-testid="md-reading" role="status" className="card mb-4 min-w-0 p-5 md:col-start-2 md:row-start-1 md:mb-0">
+            <div data-testid="md-reading" role="status" className={`card mb-4 min-w-0 p-5 md:col-start-2 md:row-start-1 md:mb-0 ${FOCUS_CARD_IN_VIEW}`}>
               <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{t(dict, "matchDay.focus.reading")}</p>
             </div>
           )}
           {focus.kind === "lost" && !reading && (
-            <div data-testid="md-lost" role="status" className="card mb-4 min-w-0 p-5 md:col-start-2 md:row-start-1 md:mb-0">
+            <div data-testid="md-lost" role="status" className={`card mb-4 min-w-0 p-5 md:col-start-2 md:row-start-1 md:mb-0 ${FOCUS_CARD_IN_VIEW}`}>
               <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">
                 {focus.name === "" ? t(dict, "matchDay.focus.leftUnnamed") : t(dict, "matchDay.focus.left", { court: focus.name })}
               </p>
