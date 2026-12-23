@@ -12,7 +12,7 @@
 //   - a row whose token cannot be opened (no usable KEK) is listed by name, without a link, and one warning names it (B29);
 //   - C9: the saved match is not among the account's own competitions and does not count toward its plan;
 //   - the viewer's language;
-//   - the "Nothing here yet" card is not printed above a list of quick matches (it would be false), and is with none;
+//   - the line that says there is no match is not printed above a list of quick matches (it would be false), and is with none;
 //   - under a staff impersonation (the REAL impersonate page's session) every row is named WITHOUT its link: staff never get a
 //     guest's link (T6 review m3, the admin page's rule), and that is no fault (no B29 warning); the person's own session links.
 //
