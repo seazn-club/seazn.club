@@ -1,6 +1,6 @@
 import { ZodError } from "zod";
 import { v1, parseBody } from "@/server/api-v1/http";
-import { NOT_A_MEMBER, requireResourceAuth, type AuthCtx } from "@/server/api-v1/auth";
+import { NOT_A_MEMBER, requireResourceAuth } from "@/server/api-v1/auth";
 import { AuthError, HttpError } from "@/lib/errors";
 import { ReverseMerge } from "@/server/api-v1/schemas";
 import { reverseMerge } from "@/server/usecases/person-merge";
@@ -20,17 +20,13 @@ function confirmationOr422(err: unknown): never {
   throw err;
 }
 
-/** Signed in to the merge's own organisation, whichever one the browser is on. Somebody outside it gets the answer for a merge that does
- *  not exist, so an id says nothing about whose it is. */
-async function authForMerge(req: Request, id: string): Promise<AuthCtx> {
-  try {
-    return await requireResourceAuth(req, "person_merge", id, "write");
-  } catch (err) {
-    const absent = err instanceof HttpError && err.status === 404;
-    const outside = err instanceof AuthError && err.message === NOT_A_MEMBER;
-    if (absent || outside) throw new HttpError(404, "merge not found", "MERGE_NOT_FOUND");
-    throw err;
-  }
+/** Somebody outside the merge's own organisation gets the answer for a merge that does not exist, so an id says nothing about whose it is.
+ *  Every other refusal of the door stays as it is. */
+function outsiderOr404(err: unknown): never {
+  const absent = err instanceof HttpError && err.status === 404;
+  const outside = err instanceof AuthError && err.message === NOT_A_MEMBER;
+  if (absent || outside) throw new HttpError(404, "merge not found", "MERGE_NOT_FOUND");
+  throw err;
 }
 
 /** Undo a merge (#404 §8). */
@@ -38,8 +34,9 @@ export async function POST(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;
     // Authenticate BEFORE reading the body: an unauthenticated caller gets 401,
-    // never a verdict on whether their payload was well formed.
-    const auth = await authForMerge(req, id);
+    // never a verdict on whether their payload was well formed. The door is the
+    // merge's own organisation, whichever one the browser is on.
+    const auth = await requireResourceAuth(req, "person_merge", id, "write").catch(outsiderOr404);
     await parseBody(req, ReverseMerge).catch(confirmationOr422);
     if (!auth.userId) {
       throw new HttpError(
