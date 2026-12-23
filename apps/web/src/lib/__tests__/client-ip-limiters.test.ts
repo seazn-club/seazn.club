@@ -35,7 +35,6 @@ import { POST as consent } from "@/app/api/consent/route";
 import { POST as funnelClaim } from "@/app/api/funnel/claim/route";
 import { POST as funnelStart } from "@/app/api/funnel/start/route";
 import { POST as inviteClaim } from "@/app/api/invites/[token]/claim/route";
-import { POST as deviceLinkMint } from "@/app/api/v1/fixtures/[id]/device-links/route";
 import { POST as deviceLinkReissue } from "@/app/api/v1/fixtures/[id]/device-links/reissue/route";
 import { GET as joinPreview, POST as join } from "@/app/api/v1/public/orgs/[orgSlug]/competitions/[slug]/register/join/route";
 import { POST as register } from "@/app/api/v1/public/orgs/[orgSlug]/competitions/[slug]/register/route";
@@ -87,7 +86,9 @@ const LIMITERS: Row[] = [
   { name: "POST /api/funnel/claim", namespace: "funnel-claim", call: (h) => funnelClaim(post("/api/funnel/claim", h)) },
   { name: "POST /api/funnel/start", namespace: "funnel-start", call: (h) => funnelStart(post("/api/funnel/start", h)) },
   { name: "POST /api/invites/[token]/claim", namespace: "invite-claim", call: (h) => inviteClaim(post("/api/invites/t/claim", h), ctx({ token: "t" })) },
-  { name: "POST /api/v1/fixtures/[id]/device-links", namespace: "dlmint", call: (h) => deviceLinkMint(post(`/api/v1/fixtures/${ID}/device-links`, h), ctx({ id: ID })) },
+  // POST /api/v1/fixtures/[id]/device-links is not a row: it spends `dlmint` only when it really mints, inside the mint's own
+  // transaction (a re-shown link costs nothing), so this mock-only table cannot reach its limiter. Its per-IP key is pinned by
+  // device-links/__tests__/route.test.ts (DB); the reissue row below shares the namespace and spends it on every call.
   {
     name: "POST /api/v1/fixtures/[id]/device-links/reissue",
     namespace: "dlmint",
@@ -139,10 +140,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-// 17 rows for the 18 IP-keyed buckets in the 16 files: register's second, per-competition bucket (`regsubmit:${ip}:org:slug`,
+// 16 rows (the device-links mint is out: it spends its bucket inside the mint transaction) for 17 of the 18 IP-keyed buckets in the 15 files: register's second, per-competition bucket (`regsubmit:${ip}:org:slug`,
 // behind its honeypot and body) reuses the `ip` its first bucket is proven on here.
-it("covers all 17 limiter calls, in 16 files (anti-vacuity: an emptied table would pass every row below by not running)", () => {
-  expect(LIMITERS).toHaveLength(17);
+it("covers all 16 limiter calls, in 15 files (anti-vacuity: an emptied table would pass every row below by not running)", () => {
+  expect(LIMITERS).toHaveLength(16);
   expect(TOPOLOGIES).toHaveLength(3);
 });
 
@@ -171,7 +172,7 @@ describe("Task 25d: an IPv6 client is its /64 on every limiter", () => {
       call: (h) => quickMatch(post("/api/quick-match", h) as never),
     },
   ];
-  it("covers the 17 rows and the quick-match create (anti-vacuity)", () => expect(ROWS).toHaveLength(18));
+  it("covers the 16 rows and the quick-match create (anti-vacuity)", () => expect(ROWS).toHaveLength(17));
 
   it.each(ROWS)("$name: two addresses of one /64 share $namespace's bucket; the next /64 is another", async ({ namespace, call, extra }) => {
     const ownKeys: string[] = [];
