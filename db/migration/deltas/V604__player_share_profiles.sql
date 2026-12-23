@@ -1,5 +1,5 @@
 -- =============================================================================
--- V597 - the public profile a player can turn on and share
+-- V604 - the public profile a player can turn on and share
 -- (design docs/superpowers/specs/2026-12-22-player-home-and-public-profile-design.md, Part 2 and "Simplified").
 --
 -- One row per account that has turned its link on at least once. The page is /p/<slug>.

@@ -2,7 +2,7 @@
 //
 // Import-free on purpose: server/api-v1/schemas/player-profile.ts imports it by relative `.ts` path.
 
-/** As long as an account's display name may be (`updateProfileSchema`), and what the column holds (V597). */
+/** As long as an account's display name may be (`updateProfileSchema`), and what the column holds (V604). */
 export const PROFILE_NAME_MAX = 80;
 
 /** Something to read, and nothing that does not print: a control character (Postgres cannot store NUL), half a character, or a mark

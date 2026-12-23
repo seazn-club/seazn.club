@@ -54,7 +54,7 @@ export function mergedDob(own: string | null, duplicates: string | null): { kept
   return { kept: canBe(own) || (own !== null && !canBe(duplicates)) ? own : duplicates, differ: canBe(own) && canBe(duplicates) && own !== duplicates };
 }
 
-/** Whether a word from an address bar can be a profile's address: what the column accepts (V597). */
+/** Whether a word from an address bar can be a profile's address: what the column accepts (V604). */
 export function isProfileAddress(slug: string): boolean {
   return slug.length <= 80 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug);
 }

@@ -158,7 +158,7 @@ export async function DELETE(req: Request) {
       await tx`
         delete from org_members where user_id = ${user.id}`;
 
-      // The public profile (V597) goes now: the users row below is only marked, so no foreign key takes it along.
+      // The public profile (V604) goes now: the users row below is only marked, so no foreign key takes it along.
       await tx`
         delete from player_share_profiles where user_id = ${user.id}`;
 

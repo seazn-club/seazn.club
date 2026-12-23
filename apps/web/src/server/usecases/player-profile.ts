@@ -1,6 +1,6 @@
 import "server-only";
 // The public profile a player turns on and shares, at /p/<slug> (spec docs/superpowers/specs/2026-12-22-player-home-and-public-
-// profile-design.md, Part 2; its last two sections win). Free on every plan. The row is player_share_profiles (V597); the
+// profile-design.md, Part 2; its last two sections win). Free on every plan. The row is player_share_profiles (V604); the
 // per-club choice is not stored here, it is the club's own "Show my name publicly" (`setMyConsent`, usecases/me.ts).
 //
 // Every function takes the signed-in account's id, never an id from a request. The routes refuse a staff view first.
