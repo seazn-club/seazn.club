@@ -34,14 +34,20 @@ test.describe("Match Day court card", () => {
     const seed = await seedCalled(page.request, "Undo", true);
     const focus = await focusCourt(page, seed.competitionId, seed.court);
     // Every time the router asks for the match page: to open it, then to refresh it after the Start.
+    let asked = 0;
     let drawn = 0;
-    page.on("response", (res) => void (/\/f\/\d+$/.test(new URL(res.url()).pathname) && res.url().includes("_rsc=") && drawn++));
+    let last = 0;
+    const forMatchPage = (url: string) => /\/f\/\d+$/.test(new URL(url).pathname) && url.includes("_rsc=");
+    page.on("request", (req) => void (forMatchPage(req.url()) && (asked++, (last = Date.now()))));
+    page.on("response", (res) => void (forMatchPage(res.url()) && (drawn++, (last = Date.now()))));
     await focus.getByTestId("md-start-match").click();
     await expect.poll(() => ledgerTypes(page.request, seed.fixtureId), { timeout: 30_000 }).toEqual(["core.start"]);
     await expect.poll(() => drawn, { timeout: 30_000, message: "the page was refreshed after the Start" }).toBeGreaterThanOrEqual(2);
-    // The router writes its own address once it has drawn the answer: a reload before that would see nothing of the fault.
-    // Not `finished()`: it can stay open for an answer the router stops reading.
-    await page.waitForTimeout(4_000);
+    // The router writes its own address as it draws the answer: a reload before that would see nothing of the fault. So: every request
+    // for the page is answered, and it was quiet for a second. Not `finished()`: it can stay open for an answer the router stops reading.
+    await expect
+      .poll(() => asked === drawn && Date.now() - last > 1_000, { timeout: 30_000, message: "the router has settled on the refreshed page" })
+      .toBe(true);
     await expect(page.getByTestId("score-pad")).toBeVisible({ timeout: 30_000 });
 
     const [started] = (await apiJson<{ id: string }[]>(page.request, `/api/v1/fixtures/${seed.fixtureId}/events?since_seq=0`)).data!;

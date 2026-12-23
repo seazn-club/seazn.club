@@ -360,7 +360,6 @@ describe("the start screen, with what the page knows", () => {
   });
 });
 
-// Owner ruling 2026-12-22: Start match in a division nobody has started asks the division's own Start confirmation first.
 describe("the match rules, among what the phone pad says of the match", () => {
   /** The longest line the server composes for cricket, in French: a Hundred knockout with a super over that may stay level. */
   const LONGEST = "100 balles par équipe, max. 20 balles par lanceur, super over, si l'égalité persiste, l'organisateur tranche";
@@ -428,6 +427,7 @@ describe("the match rules, among what the phone pad says of the match", () => {
   });
 });
 
+// Owner ruling 2026-12-22: Start match in a division nobody has started asks the division's own Start confirmation first.
 describe("in a division nobody has started", () => {
   const divisionStart = { divisionId: "d1", entrantsLine: "closes" as const, competitionPromotes: false, unlistedDraft: false, settingsHref: "/settings", board: [], entrantNames: {} };
   const over = (page: ReturnType<typeof open>) => propsOf(page.island.tree().find((el) => el.type === OverPad)!) as { up: boolean; dialog: string | null; onOutside: () => void; children: ReactNode };

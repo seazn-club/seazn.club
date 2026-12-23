@@ -302,7 +302,7 @@ onOwnOrg.describe("from Match Day's own card", () => {
   onOwnOrg.use({ storageState: { cookies: [], origins: [] } });
   onOwnOrg.skip(({ viewport }) => viewport?.width !== 390, "one phone width is enough");
 
-  onOwnOrg("Start match starts the match once and opens its pad; Close, Back and Forward start nothing", async ({ page }) => {
+  onOwnOrg("Start match starts the match once and opens its pad; Close, Back and a reload start nothing", async ({ page }) => {
     onOwnOrg.setTimeout(180_000);
     const seed = await seedCalled(page.request, "Phone", true);
     const focus = await focusCourt(page, seed.competitionId, seed.court);
@@ -329,8 +329,8 @@ onOwnOrg.describe("from Match Day's own card", () => {
     await page.goForward();
     await expect(page).toHaveURL(match);
     // Forward brings back the address but not always the page: after a refresh under the open pad (every Start asks for one) the router
-    // can stay on Match Day. So the page is loaded as well, and both had time for a press on arrival to go out.
-    await page.waitForTimeout(2_000);
+    // can stay on Match Day, where nothing could press. So Forward proves nothing here (the console's unit test covers it): the page is
+    // loaded, which draws the match, and a press on arrival gets the time to go out.
     await page.reload({ waitUntil: "load" });
     await expect(door(page)).toHaveText("Score", { timeout: 30_000 });
     await page.waitForTimeout(2_000);
