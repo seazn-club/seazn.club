@@ -1,9 +1,10 @@
-// Knockout extra games, Task 1: a MEASUREMENT, on today's code and today's schema, of two things the feature rests on.
+// Knockout extra games, Task 1: a MEASUREMENT of two things the feature rests on. First run before the feature was built (its answers are
+// the plan's table); since then a drawn game takes the match to its first extra game by itself, and the probe follows it there.
 //
-//   A. The camera between two games of one match. A drawn knockout game leaves both rooms on the "over" screen, where the room has
-//      stopped the player's camera. The probe then writes by SQL what the feature will write, in its two moments: A, waiting (the row
-//      `pending`, no game) and B, playing (the row `ready` with a second game), with no reload. For each player at each moment it
-//      records the room's screen and how many cameras the room STARTED. A room starts one camera session per spell and each session
+//   A. The camera between two games of one match. A drawn knockout game leaves both rooms on the "extraGame" screen, waiting for the
+//      players. The probe writes the row by SQL in its two moments: A, waiting (the row `pending`, no game) and B, playing (the row
+//      `ready` with a second game), with no reload. For each player at each moment it records the room's screen and how many cameras the
+//      room STARTED (A counts from the draw, since the room starts the camera again by itself). A room starts one camera session per spell and each session
 //      opens with a camera-report whose `heartbeat` is false. The same report sent again because the server did not take it is not a
 //      second start: a start is the first such report since the last one that was taken.
 //   B. A rematch. The two players press Rematch on lichess.org, a game our server never asked for: does either room show it, and does
@@ -205,8 +206,9 @@ async function makeGame(white: RoundPlayer, black: RoundPlayer): Promise<string>
 }
 
 /** The bridge row as the feature will leave it: a clean ledger, the colours of the game it stands for, and either a game in play
- *  (`ready`, what create-game.ts commits) or none yet (`pending`). Only columns today's schema has; an extra game's own columns keep
- *  their defaults. `sentAt` is a create that went out and whose answer was lost; `cameraExcused` lets a claim seat without a camera. */
+ *  (`ready`, what create-game.ts commits) or none yet (`pending`). The number of the game is left as the server has it. `sentAt` is a
+ *  create that went out and whose answer was lost, for which both players had pressed ready; `cameraExcused` lets a claim seat without a
+ *  camera. */
 async function writeRow(
   fixtureId: string,
   to: { gameId: string | null; whiteSide: "home" | "away"; white: RoundPlayer; black: RoundPlayer; sentAt?: Date; cameraExcused?: boolean },
@@ -225,6 +227,7 @@ async function writeRow(
              strays_closed_at = null, strays_closed_reason = null, strays_attempts = 0,
              mint_claimed_at = null, create_sent_at = ${to.sentAt ?? null},
              video_override_at = ${to.cameraExcused ? sql`now()` : null},
+             home_ready_at = ${to.sentAt ? sql`now()` : null}, away_ready_at = ${to.sentAt ? sql`now()` : null},
              updated_at = now()
        where fixture_id = ${fixtureId}`;
     expect(res.count, "the board's bridge row (was the round opened?)").toBe(1);
@@ -288,30 +291,32 @@ test("between two games in one room: the camera, and a rematch we did not ask fo
   expect(lichess.game(game1)?.movesUci, "the server under test plays at the Lichess fixture (LICHESS_BASE_URL)").toEqual(["e2e4"]);
   await act(awaySeat, fixtureId, { kind: "move", uci: "e7e5" });
   await act(homeSeat, fixtureId, { kind: "draw", accept: true });
+  // Counted before the draw is agreed: the room starts the camera again as soon as it waits for the extra game.
+  const startedInGame1 = seats.map((s) => s.cameraStarts.length);
+  expect(startedInGame1, "premise: each camera started exactly once in the whole of game 1").toEqual([1, 1]);
   await act(awaySeat, fixtureId, { kind: "draw", accept: true });
   expect(lichess.game(game1)?.status, "premise: drawn at Lichess").toBe("draw");
   for (const s of seats) {
-    await expect(s.page.getByTestId("match-room"), `premise: ${s.who}'s room shows the drawn game over`).toHaveAttribute("data-screen", "over", { timeout: 30_000 });
+    await expect(s.page.getByTestId("match-room"), `premise: ${s.who}'s room waits for the extra game`).toHaveAttribute("data-screen", "extraGame", { timeout: 30_000 });
   }
-  for (const s of seats) expect(s.cameraStarts.length, `premise: ${s.who}'s camera started exactly once in the whole of game 1`).toBe(1);
   const drawn = await bridgeRow(fixtureId);
   say(`game 1 drawn: row=${drawn?.status}/${drawn?.needs_reason ?? "-"}, slowest camera start ${slowestStart} ms, settle ${settleMs} ms`);
 
-  // ── a rematch pressed on lichess.org, while our row still holds the drawn game ───────────────────────────────────────────
+  // ── a rematch pressed on lichess.org, while our row waits for the extra game ─────────────────────────────────────────────
   const rematch = lichess.rematch(game1);
   const rematchAt = new Date(lichess.game(rematch)!.lastMoveAt);
   for (const s of seats) {
     await readAgain(s);
     const held = (await readRoomAs(s.ctx.request, fixtureId, s.token)).game?.gameId;
     const screen = await screenOf(s);
-    readRematch(`${s.who}'s room shows it`, `${held === rematch || screen !== "over" ? "YES" : "no"} (screen=${screen})`);
+    readRematch(`${s.who}'s room shows it`, `${held === rematch || screen !== "extraGame" ? "YES" : "no"} (screen=${screen})`);
   }
 
   // ── the two moments ──────────────────────────────────────────────────────────────────────────────────────────────────────
-  const measure = async (moment: string, write: () => Promise<void>) => {
+  const measure = async (moment: string, write: () => Promise<void>, since?: number[]) => {
     // A report still untaken here would hide the next start behind it: the count could not be trusted, so say that instead.
     for (const s of seats) await expect.poll(() => s.reportTaken, { message: `${s.who}'s last camera report was taken`, timeout: 10_000 }).toBe(true);
-    const before = seats.map((s) => s.cameraStarts.length);
+    const before = since ?? seats.map((s) => s.cameraStarts.length);
     await write();
     for (const s of seats) await readAgain(s);
     await homeSeat.page.waitForTimeout(settleMs);
@@ -319,7 +324,7 @@ test("between two games in one room: the camera, and a rematch we did not ask fo
       readCamera({ moment, who: s.who, screen: await screenOf(s), started: s.cameraStarts.length - before[i]! });
     }
   };
-  await measure("A waiting", () => writeRow(fixtureId, { gameId: null, whiteSide: "away", white: away, black: home }));
+  await measure("A waiting", () => writeRow(fixtureId, { gameId: null, whiteSide: "away", white: away, black: home }), startedInGame1);
   // The second game is the fixture's one other game of these two, colours swapped: what the feature's own create would have made.
   await measure("B playing", () => writeRow(fixtureId, { gameId: rematch, whiteSide: "away", white: away, black: home }));
 
