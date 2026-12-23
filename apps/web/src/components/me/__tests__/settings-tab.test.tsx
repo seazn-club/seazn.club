@@ -13,6 +13,7 @@ const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 import { ConsentCard, type ConsentPerson } from "../consent-card";
+import { MeHeader } from "../me-header";
 import { SettingsTab } from "../settings-tab";
 
 const PERSON: ConsentPerson = {
@@ -98,6 +99,17 @@ describe("SettingsTab: what is where", () => {
     expect(html).toContain('aria-labelledby="me-settings-org-b"');
     // Two choices for a player, one for the referee, who has no photo.
     expect(cards.map((c) => [c.split('type="checkbox"').length - 1, c.split('data-testid="me-photo"').length - 1])).toEqual([[3, 1], [2, 1]]);
+  });
+
+  it("without a photo, a record's tile has the initials the page's header has for the same name", () => {
+    const name = "Jean-Baptiste Oluwaseun Abernathy";
+    const tile = (html: string) => /<span aria-hidden="true"[^>]*>([^<]+)<\/span>/.exec(html)?.[1];
+    const header = renderToStaticMarkup(
+      <MeHeader name={name} photo={null} counts={{ sports: 0, matches: 0, clubs: 0 }} onlyOfficiates={false} ui={en as unknown as Dict} locale="en" />,
+    );
+    const card = renderToStaticMarkup(<ConsentCard persons={[{ ...PERSON, full_name: name, photo: null }]} />);
+    expect(tile(card)).toBe("JA");
+    expect(tile(header)).toBe("JA");
   });
 
   it("a choice the server refuses goes back, and says why in the block it is about", async () => {

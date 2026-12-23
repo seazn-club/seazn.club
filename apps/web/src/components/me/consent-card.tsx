@@ -7,6 +7,7 @@
 import { useRef, useState } from "react";
 import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { initials } from "@/components/ui/entity-logo";
 import { type MessageKey } from "@/lib/messages";
 
 export interface ConsentPerson {
@@ -134,7 +135,7 @@ export function ConsentCard({
                         aria-hidden
                         className="flex h-12 w-12 items-center justify-center rounded-lg bg-purple-50 text-sm font-bold text-purple-600"
                       >
-                        {p.full_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("")}
+                        {initials(p.full_name)}
                       </span>
                     )}
                     {!p.consent_locked && (
