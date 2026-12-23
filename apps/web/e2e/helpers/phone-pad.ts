@@ -50,10 +50,13 @@ export async function phoneGuardGone(page: Page): Promise<void> {
 /** The organiser's fixture page at a phone width: open the pad over it. Above `md` the pad is on the page already. */
 export async function openPhonePad(page: Page): Promise<void> {
   if (!isPhoneWidth(page)) return;
-  // A reload can come back to the open pad (`?pad=open`): then there is nothing to press.
   await expect(phoneDoor(page).or(phonePad(page)).first()).toBeVisible({ timeout: 30_000 });
-  if ((await phonePad(page).count()) === 0) await phoneDoor(page).click();
-  await expect(phonePad(page)).toBeVisible();
+  // A reload can come back to the open pad (`?pad=open`). The page arrives with its button all the same, and the pad takes its place a
+  // moment later, under a press already on its way: so each try looks again whether there is anything to press.
+  await expect(async () => {
+    if ((await phonePad(page).count()) === 0) await phoneDoor(page).click({ timeout: 2_000 });
+    await expect(phonePad(page)).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 export async function closePhonePad(page: Page): Promise<void> {

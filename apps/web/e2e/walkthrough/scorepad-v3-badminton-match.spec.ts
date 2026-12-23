@@ -30,7 +30,7 @@ import {
   TAG,
   type RosteredFixture,
 } from "../helpers";
-import { closePhonePad, openPhonePad, phoneDoor, phonePad } from "../helpers/phone-pad";
+import { closePhonePad, isPhoneWidth, openPhonePad, phoneDoor, phonePad } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 
@@ -90,7 +90,8 @@ async function shot(page: Page, caption: string): Promise<void> {
     await page.setViewportSize({ width, height: 1100 });
     await expectNoHorizontalScroll(page);
     // At 320 the page has the way to the phone pad instead of the pad, so that one is opened for its picture.
-    if ((await phoneDoor(page).count()) > 0) {
+    // The width decides: until a wide page wakes, the button is in it too, hidden.
+    if (isPhoneWidth(page) && (await phoneDoor(page).count()) > 0) {
       await openPhonePad(page);
       await expect(phonePad(page).locator('[data-role="phone-board"]')).toBeVisible();
       await expectNoHorizontalScroll(page);

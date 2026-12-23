@@ -26,7 +26,7 @@ import {
   TAG,
   type RosteredFixture,
 } from "../helpers";
-import { closePhonePad, openPhonePad, phoneDoor, phoneGuardGone, phonePad } from "../helpers/phone-pad";
+import { closePhonePad, isPhoneWidth, openPhonePad, phoneDoor, phoneGuardGone, phonePad } from "../helpers/phone-pad";
 
 // Each test seeds its own fixture — no shared state.
 test.describe.configure({ mode: "parallel" });
@@ -80,7 +80,8 @@ async function shot(page: Page, dir: string, caption: string, width = 1280): Pro
   await page.setViewportSize({ width, height: width === 320 ? 1100 : 1100 });
   await page.waitForTimeout(350);
   // Below 768 a sport with a phone pad has a button on the page instead of the pad, so the pad is opened for its picture.
-  if ((await phoneDoor(page).count()) > 0) {
+  // The width decides: until a wide page wakes, the button is in it too, hidden.
+  if (isPhoneWidth(page) && (await phoneDoor(page).count()) > 0) {
     await openPhonePad(page);
     await expect(phonePad(page).locator('[data-role="phone-board"]')).toBeVisible();
     await phoneGuardGone(page);

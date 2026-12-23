@@ -92,8 +92,11 @@ for (const width of [320, 768, 1280]) {
     // no horizontal page scroll with the wider armed row
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-    // Cancel disarms and still voids nothing
-    await row.locator('[data-role="v3-activity-void-cancel"]').click();
+    // Cancel disarms and still voids nothing. The ledger read and the picture above can outlast the 4s on a busy machine: then it is armed afresh.
+    await expect(async () => {
+      if (await voidBtn.isVisible()) await voidBtn.click({ timeout: 2_000 });
+      await row.locator('[data-role="v3-activity-void-cancel"]').click({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
     await expect(voidBtn).toBeVisible();
     expect(await voids(page.request, fx.fixtureId)).toHaveLength(0);
 
