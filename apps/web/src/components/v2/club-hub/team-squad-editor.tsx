@@ -48,7 +48,6 @@ export interface SquadEligibilityWarning {
 interface PersonHit {
   id: string;
   full_name: string;
-  external_ref: string | null;
 }
 
 /** How long the typing pauses before the server is asked. */
@@ -242,7 +241,6 @@ export function TeamSquadEditor({
                 className="min-h-11 max-w-full rounded-full border border-slate-200 px-4 py-2 text-left text-slate-700 [overflow-wrap:anywhere] hover:border-purple-300 hover:text-purple-700 disabled:opacity-50"
               >
                 + {p.full_name}
-                {p.external_ref && <span className="text-slate-500"> {p.external_ref}</span>}
               </button>
             ))}
             {candidates.length === 0 && !moreMatch && (

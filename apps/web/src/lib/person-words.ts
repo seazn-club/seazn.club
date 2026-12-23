@@ -21,7 +21,7 @@ export function birthDate(dob: string | null, locale: string): string {
   return dob ? fmtPublicDate(locale, UTC, dob, { day: "numeric", month: "short", year: "numeric" }) : "";
 }
 
-/** The line that tells two players of one name apart: date of birth, gender, player ID. "" when nothing of it is known. */
-export function recordLine(person: { dob: string | null; gender: string | null; external_ref: string | null }, locale: string, say: Say): string {
-  return [birthDate(person.dob, locale), genderWord(person.gender, say), person.external_ref].filter(Boolean).join(" · ");
+/** The line that tells two players of one name apart: date of birth and gender. "" when nothing of it is known. */
+export function recordLine(person: { dob: string | null; gender: string | null }, locale: string, say: Say): string {
+  return [birthDate(person.dob, locale), genderWord(person.gender, say)].filter(Boolean).join(" · ");
 }

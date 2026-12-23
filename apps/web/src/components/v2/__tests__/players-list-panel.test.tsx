@@ -24,7 +24,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const BASE = "/o/riverside/directory/players";
 const [PER, MORE, MOST] = LIST_PER_PAGE;
 const person = (n: number, over: object = {}) => ({
-  id: `p-${n}`, full_name: `Player ${n}`, dob: null, gender: null, external_ref: null, photo_path: null, user_id: null, claim_pending: false,
+  id: `p-${n}`, full_name: `Player ${n}`, dob: null, gender: null, photo_path: null, user_id: null, claim_pending: false,
   clubs: [] as string[], teams: [] as string[], ...over,
 });
 
@@ -80,11 +80,11 @@ describe("a row", () => {
   const shown = (first: object, canEdit = true) => cellsOf(render({ rows: 1, total: 1, pages: 1, canEdit, first }));
 
   it("is the player, their clubs, their teams and their account, the same for an editor and a viewer", () => {
-    const first = { full_name: "Aarav Shah", dob: "1990-04-02", gender: "m", external_ref: "REF-1", clubs: ["Eastfield", "Northgate"], teams: ["U15 Boys", "Vets"], user_id: "u-1" };
+    const first = { full_name: "Aarav Shah", dob: "1990-04-02", gender: "m", clubs: ["Eastfield", "Northgate"], teams: ["U15 Boys", "Vets"], user_id: "u-1" };
     const [head, row] = shown(first);
     expect(head).toEqual(["Player", "Club", "Teams", "Account"]);
     // On a phone the club's cell carries the teams too, on one line, and theirs is not drawn.
-    expect(row).toEqual(["AS|Aarav Shah|2 Apr 1990 · Male · REF-1", "Eastfield, Northgate| · U15 Boys, Vets", "U15 Boys, Vets", "Linked"]);
+    expect(row).toEqual(["AS|Aarav Shah|2 Apr 1990 · Male", "Eastfield, Northgate| · U15 Boys, Vets", "U15 Boys, Vets", "Linked"]);
     expect(shown(first, false)).toEqual([head, row]);
     const html = render({ rows: 1, total: 1, pages: 1, first });
     expect(html.match(/<tr[\s\S]*<\/tr>/)![0], "nothing to press in a row but the name").not.toContain("<button");

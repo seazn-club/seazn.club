@@ -27,8 +27,8 @@ const nameAt = (n: number) => `Player ${String(n).padStart(3, "0")}`;
 const seedPlayers = (orgId: string) =>
   withDb(async (sql) => {
     await sql`
-      insert into persons (org_id, full_name, external_ref, created_at)
-      select ${orgId}, 'Player ' || lpad(n::text, 3, '0'), 'REF-' || lpad(n::text, 4, '0'), now() - interval '90 days' - n * interval '1 minute'
+      insert into persons (org_id, full_name, created_at)
+      select ${orgId}, 'Player ' || lpad(n::text, 3, '0'), now() - interval '90 days' - n * interval '1 minute'
         from generate_series(1, ${SEEDED}) n`;
   });
 
@@ -103,12 +103,12 @@ test("every one of 230 players can be found by typing and by turning pages, and 
   expect(await listed(page)).toEqual(run(100, 99 + PER));
   await expect(box(page)).toHaveValue("Player 1");
 
-  // The reference finds a player the old read never loaded, and an address opened cold shows the same list.
-  await box(page).fill("ref-0001");
+  // A player the old read never loaded, in small letters, and an address opened cold shows the same list.
+  await box(page).fill("player 001");
   await expect.poll(() => listed(page)).toEqual([nameAt(1)]);
   await page.reload();
   await expect.poll(() => listed(page)).toEqual([nameAt(1)]);
-  await expect(box(page)).toHaveValue("ref-0001");
+  await expect(box(page)).toHaveValue("player 001");
 });
 
 test("a link clicked after typing wins over the search", async ({ page }) => {

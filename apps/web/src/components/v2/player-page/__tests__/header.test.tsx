@@ -6,7 +6,7 @@ import en from "@/dictionaries/en/ui.json";
 
 const PERSON = {
   id: "p-1", full_name: "Aisha Okafor", dob: "2001-02-04", gender: "f", consent: { public_name: true, public_photo: false },
-  external_ref: "RSH-0412", photo_path: null, user_id: null, claim_pending: false,
+  photo_path: null, user_id: null, claim_pending: false,
 };
 
 describe("PlayerHeader", () => {
@@ -19,10 +19,10 @@ describe("PlayerHeader", () => {
 
   it("says what is stored and what the public sees", () => {
     expect(facts({})).toEqual({
-      "Date of birth": "4 Feb 2001", Gender: "Female", "Player ID": "RSH-0412", "Public name": "Shown", "Public photo": "Hidden", Account: "Not linked",
+      "Date of birth": "4 Feb 2001", Gender: "Female", "Public name": "Shown", "Public photo": "Hidden", Account: "Not linked",
     });
-    expect(facts({ dob: null, gender: null, external_ref: null, claim_pending: true })).toMatchObject({
-      "Date of birth": "Not set", Gender: "Not set", "Player ID": "Not set", Account: "Invite pending",
+    expect(facts({ dob: null, gender: null, claim_pending: true })).toMatchObject({
+      "Date of birth": "Not set", Gender: "Not set", Account: "Invite pending",
     });
     expect(facts({ user_id: "u-1", claim_pending: true }).Account, "an account outranks an old invite").toBe("Claimed");
   });

@@ -11,7 +11,7 @@ import { uiEn } from "./entrant-rename-kit";
 test.use({ storageState: { cookies: [], origins: [] } });
 test.setTimeout(180_000);
 
-type Seed = { name: string; ref: string; dob?: string; linked?: boolean };
+type Seed = { name: string; dob?: string; linked?: boolean };
 
 /** An organisation of its own holding these people, oldest first: a pair keeps its older record until somebody swaps it. `linked` is
  *  signed in to by the organiser's own account. */
@@ -23,8 +23,8 @@ async function openOrg(page: Page, label: string, people: Seed[]): Promise<{ pla
     const made: string[] = [];
     for (const [i, p] of people.entries()) {
       const [row] = await sql<{ id: string }[]>`
-        insert into persons (org_id, full_name, external_ref, dob, gender, created_at, user_id)
-        values (${orgId}, ${p.name}, ${p.ref}, ${p.dob ?? null}, 'f', now() - ${people.length - i} * interval '1 hour',
+        insert into persons (org_id, full_name, dob, gender, created_at, user_id)
+        values (${orgId}, ${p.name}, ${p.dob ?? null}, 'f', now() - ${people.length - i} * interval '1 hour',
                 ${p.linked ? sql`(select user_id from org_members where org_id = ${orgId} limit 1)` : null})
         returning id`;
       made.push(row!.id);
@@ -43,10 +43,11 @@ const roster = (page: Page) => page.getByRole("table", { name: uiEn["persons.tab
 
 test("a suggested pair is told apart, taken back, merged and undone, and the Players list keeps count", async ({ page }) => {
   const name = "Ines Okonkwo";
-  const { players, ids } = await openOrg(page, "dupes", [{ name, ref: "KEEP-1" }, { name, ref: "DUPE-2" }, { name: "Zoe Ng", ref: "ZOE-3" }]);
+  const { players, ids } = await openOrg(page, "dupes", [{ name }, { name }, { name: "Zoe Ng" }]);
   const pair = page.locator(`[data-candidate="${ids[0]}:${ids[1]}"]`);
   const bar = page.getByTestId("players-duplicates-bar");
   const there = page.getByTestId("players-duplicates");
+  const both = roster(page).getByRole("row").filter({ hasText: name });
   const marked = roster(page).getByRole("row").filter({ hasText: uiEn["persons.dupes.mark"] });
 
   await page.goto(players);
@@ -64,9 +65,9 @@ test("a suggested pair is told apart, taken back, merged and undone, and the Pla
   await expect(pair).toHaveCount(0);
   await expect(queue(page).locator("[data-dupes-empty]")).toBeVisible();
   await expect(page.getByTestId("not-same-done")).toContainText(`${name} and ${name} will not be suggested again.`);
-  await expect(toldApart(page)).toContainText("DUPE-2");
+  await expect(toldApart(page)).toContainText(name);
   await page.getByRole("link", { name: uiEn["directory.tab.players"], exact: true }).click();
-  await expect(roster(page)).toContainText("DUPE-2");
+  await expect(both).toHaveCount(2);
   await expect(there, "nothing left to review, and still the way there").toHaveText(uiEn["persons.dupes.open"]!);
 
   // They are the same after all: restored from the list of pairs, on a page opened again.
@@ -97,16 +98,16 @@ test("a suggested pair is told apart, taken back, merged and undone, and the Pla
   await expect(merges).toContainText(uiEn["persons.dupes.history.reversed"]!);
   await page.getByRole("link", { name: uiEn["directory.tab.players"], exact: true }).click();
   await expect(bar).toContainText("1 possible duplicate");
-  for (const ref of ["KEEP-1", "DUPE-2"]) await expect(roster(page)).toContainText(ref);
+  await expect(both, "each is a record of its own again").toHaveCount(2);
 });
 
 test("two players whose names differ are merged from one's own page, and every control on the way is 44px", async ({ page }) => {
   // Forty-three characters, and the account is on the other record: the comparison then has its account line, with a swap of its own.
   const long = "Wilhelmina Featherstonehaugh-Cholmondeley J";
   const { players, ids } = await openOrg(page, "dupes-pick", [
-    { name: long, ref: "KEEP-1", dob: "2001-02-04" },
-    { name: "Minnie Cholmondeley", ref: "DUPE-2", dob: "2001-04-02", linked: true },
-    { name: "Zoe Ng", ref: "ZOE-3" },
+    { name: long, dob: "2001-02-04" },
+    { name: "Minnie Cholmondeley", dob: "2001-04-02", linked: true },
+    { name: "Zoe Ng" },
   ]);
   let targets = 0;
   /** A label is the target of the box it holds. The shared modal's close is the one exception, as on the player's page. */

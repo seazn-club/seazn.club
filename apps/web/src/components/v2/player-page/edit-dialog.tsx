@@ -7,16 +7,15 @@ import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { Modal } from "@/components/modal";
-import { PersonForm, uploadPersonPhoto, type PersonDraft, type StoredPerson } from "@/components/v2/person-form";
+import { PersonForm, uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 
 /** The fields that differ from what is stored: a PATCH that repeated the rest would undo a change made elsewhere meanwhile. */
-function changesOf(stored: StoredPerson, draft: PersonDraft): Partial<PersonDraft> {
+function changesOf(stored: PersonDraft, draft: PersonDraft): Partial<PersonDraft> {
   const next: PersonDraft = { ...draft, full_name: draft.full_name.trim() };
   const changed: Partial<PersonDraft> = {};
   if (next.full_name !== stored.full_name) changed.full_name = next.full_name;
   if (next.dob !== stored.dob) changed.dob = next.dob;
   if (next.gender !== stored.gender) changed.gender = next.gender;
-  if (next.external_ref !== stored.external_ref) changed.external_ref = next.external_ref;
   const was = stored.consent;
   if (next.consent.public_name !== was.public_name || next.consent.public_photo !== was.public_photo) changed.consent = next.consent;
   return changed;
@@ -27,7 +26,7 @@ export function EditPlayerDialog({
   alsoNamed,
   onClose,
 }: {
-  person: StoredPerson & { id: string };
+  person: PersonDraft & { id: string };
   /** Somewhere else that keeps their name, `name` there now. A save leaves the form's name there too, after the record has it: `differs` says
    *  so beforehand when the two are not the same, and `failed` when only that was refused. */
   alsoNamed?: { name: string; differs: string; rename: (name: string) => Promise<unknown>; failed: string };
@@ -38,7 +37,7 @@ export function EditPlayerDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** What is stored now: what the dialog opened on, and what it has saved since. */
-  const stored = useRef<StoredPerson>(person);
+  const stored = useRef<PersonDraft>(person);
   /** The name `alsoNamed` has now. */
   const named = useRef(alsoNamed?.name);
   const saying = (err: unknown) => (err instanceof Error && err.message ? err.message : msg("persons.page.saveFailed"));

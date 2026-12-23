@@ -116,7 +116,6 @@ export default async function DirectoryOfficialPage({
                     dob: person.dob,
                     gender: person.gender,
                     consent: { public_name: consent.public_name === true, public_photo: consent.public_photo === true },
-                    external_ref: person.external_ref,
                   }}
                 />
               )}

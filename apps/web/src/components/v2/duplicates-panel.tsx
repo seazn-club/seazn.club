@@ -42,7 +42,6 @@ export interface DupPerson {
   dob: string | null;
   gender: string | null;
   consent: Record<string, unknown> | null;
-  external_ref: string | null;
   photo_path: string | null;
   user_id: string | null;
   /** The official they are the record behind: their own page is that one's, not a player's. */
@@ -613,7 +612,6 @@ export function MergeConfirmDialog({
     { label: "persons.dupes.field.name", of: (p) => p.full_name },
     { label: "persons.dupes.field.dob", of: (p) => birthDate(p.dob, locale) },
     { label: "persons.dupes.field.gender", of: (p) => genderWord(p.gender, msg) },
-    { label: "persons.form.ref", of: (p) => p.external_ref ?? "" },
     {
       label: "persons.dupes.field.account",
       of: (p) => (p.user_id ? msg("persons.dupes.value.linked") : ""),

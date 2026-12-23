@@ -37,7 +37,6 @@ const shownAmong = (officials: Officials) => (p: PersonRow): DupPerson => ({
   dob: p.dob,
   gender: p.gender,
   consent: (p.consent ?? {}) as Record<string, unknown>,
-  external_ref: p.external_ref,
   photo_path: p.photo_path,
   user_id: p.user_id,
   official_id: officials.get(p.id)?.id ?? null,

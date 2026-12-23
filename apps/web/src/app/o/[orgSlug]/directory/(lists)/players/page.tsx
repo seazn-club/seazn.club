@@ -49,7 +49,6 @@ export default async function DirectoryPlayersPage({
         full_name: p.full_name,
         dob: p.dob,
         gender: p.gender,
-        external_ref: p.external_ref,
         photo_path: p.photo_path,
         user_id: p.user_id,
         claim_pending: p.claim_pending,

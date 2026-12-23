@@ -13,15 +13,7 @@ export interface PersonDraft {
   dob: string | null;
   gender: string | null;
   consent: { public_name: boolean; public_photo: boolean };
-  /** Collected only for a player who exists already (`initial`). */
-  external_ref?: string | null;
 }
-
-/** What the form opens on for a player who exists already. */
-export type StoredPerson = PersonDraft & { external_ref: string | null };
-
-/** The longest player ID the API takes (`PatchPerson`). */
-const PERSON_REF_MAX = 200;
 
 /** A chosen photo goes up after the person exists. Throws the server's message when it is refused. */
 export async function uploadPersonPhoto(personId: string, photo: File): Promise<void> {
@@ -55,8 +47,8 @@ export function PersonForm({
   autoFocusName?: boolean;
   /** The Full name box opens with this (the pair picker's search text); read once, as the form opens. */
   initialName?: string;
-  /** Edit this player: every field opens on what is stored, and their player ID is a field too. Read once, as the form opens. */
-  initial?: StoredPerson;
+  /** Edit this player: every field opens on what is stored. Read once, as the form opens. */
+  initial?: PersonDraft;
   testIdPrefix?: string;
   onCancel?: () => void;
   cancelLabel?: string;
@@ -65,7 +57,6 @@ export function PersonForm({
   const [name, setName] = useState(initial?.full_name ?? initialName);
   const [dob, setDob] = useState(initial?.dob ?? "");
   const [gender, setGender] = useState(initial?.gender ?? "");
-  const [ref, setRef] = useState(initial?.external_ref ?? "");
   const [publicName, setPublicName] = useState(initial?.consent.public_name ?? false);
   const [publicPhoto, setPublicPhoto] = useState(initial?.consent.public_photo ?? false);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -84,7 +75,6 @@ export function PersonForm({
             dob: dob || null,
             gender: gender || null,
             consent: { public_name: publicName, public_photo: publicPhoto },
-            ...(initial ? { external_ref: ref.trim() || null } : {}),
           },
           photo,
         );
@@ -116,19 +106,6 @@ export function PersonForm({
           <option value="x">{msg("register.who.gender.x")}</option>
         </select>
       </label>
-      {initial && (
-        <label className="block min-w-0">
-          <span className="label">{msg("persons.form.ref")}</span>
-          <input
-            data-testid={testId("ref")}
-            maxLength={PERSON_REF_MAX}
-            autoComplete="off"
-            value={ref}
-            onChange={(e) => setRef(e.target.value)}
-            className="input min-h-11"
-          />
-        </label>
-      )}
       <label className="block min-w-0">
         <span className="label">{msg("persons.form.photo")}</span>
         <input

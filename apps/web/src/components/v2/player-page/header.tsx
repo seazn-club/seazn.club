@@ -5,7 +5,7 @@ import type { Dict, Locale } from "@/lib/i18n-constants";
 import { birthDate, genderWord } from "@/lib/person-words";
 import type { PersonRow } from "@/server/usecases/persons";
 
-type Details = Pick<PersonRow, "dob" | "gender" | "consent" | "external_ref">;
+type Details = Pick<PersonRow, "dob" | "gender" | "consent">;
 
 /** What is kept about a person, and what the public sees of them, as a label's key and its value in words. */
 export function personFacts(person: Details, locale: Locale, ui: Dict): [label: string, value: string][] {
@@ -15,7 +15,6 @@ export function personFacts(person: Details, locale: Locale, ui: Dict): [label: 
   return [
     ["persons.dupes.field.dob", birthDate(person.dob, locale) || none],
     ["persons.dupes.field.gender", genderWord(person.gender, (key) => t(ui, key)) || none],
-    ["persons.form.ref", person.external_ref || none],
     ["persons.page.publicName", shown(consent.public_name)],
     ["persons.page.publicPhoto", shown(consent.public_photo)],
   ];

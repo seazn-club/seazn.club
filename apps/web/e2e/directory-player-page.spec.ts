@@ -90,6 +90,7 @@ async function shot(page: Page, state: string, width: number): Promise<void> {
 test("an organiser opens a player from a search, reads what they have done, corrects them and goes back to the same place", async ({ page }) => {
   const { orgId, ids, players } = await openOrg(page, "player-page", Array.from({ length: 60 }, (_, i) => nameAt(i + 1)));
   const { pastAt, comingAt } = await seedCareer(page, orgId, [ids[29]!, ids[30]!, ids[31]!], [nameAt(30), nameAt(31), nameAt(32)]);
+  await withDb((sql) => sql`update persons set external_ref = 'RSH-0412' where id = ${ids[29]!}`); // as an import stores it: on no screen
 
   await page.goto(`${players}?q=Player&page=2`);
   await expect(page.getByTestId("list-range")).toHaveText(PAGE_2);
@@ -122,18 +123,18 @@ test("an organiser opens a player from a search, reads what they have done, corr
   await dialog.getByLabel(uiEn["persons.form.fullName"]!).fill(renamed);
   await dialog.getByLabel(uiEn["persons.form.dob"]!).fill("2001-02-04");
   await dialog.getByLabel(uiEn["persons.form.gender"]!).selectOption("f");
-  await dialog.getByLabel(uiEn["persons.form.ref"]!).fill("RSH-0412");
   await dialog.getByLabel(uiEn["persons.form.consentName"]!).check();
   await dialog.getByLabel(uiEn["persons.form.photoAria"]!).setInputFiles({ name: "face.png", mimeType: "image/png", buffer: Buffer.from("png") });
   await button(dialog, "persons.page.save").click();
   await expect(dialog).toHaveCount(0);
   expect(photos).toEqual([`POST /api/v1/persons/${ids[29]}/photo`]);
+  const [kept] = await withDb((sql) => sql<{ external_ref: string }[]>`select external_ref from persons where id = ${ids[29]!}`);
+  expect(kept!.external_ref, "saving left the stored number alone").toBe("RSH-0412");
 
   const corrected = async () => {
     await expect(heading(page, renamed)).toBeVisible();
     await expect(fact(page, "persons.dupes.field.dob")).toHaveText("4 Feb 2001");
     await expect(fact(page, "persons.dupes.field.gender")).toHaveText(uiEn["register.who.gender.f"]!);
-    await expect(fact(page, "persons.form.ref")).toHaveText("RSH-0412");
     await expect(fact(page, "persons.page.publicName")).toHaveText(uiEn["persons.dupes.consent.on"]!);
     // The pair is named after its players, so it follows.
     await expect(section(page, "persons.page.entries")).toContainText(`${renamed} & ${nameAt(31)}`);
@@ -189,7 +190,7 @@ test("the page and its dialogs hold at three widths, by touch and by keyboard", 
   const { orgId, players, ids } = await openOrg(page, "player-widths", names);
   await seedCareer(page, orgId, [ids[0]!, ids[1]!, ids[2]!], [names[0]!, names[1]!, names[2]!]);
   await withDb((sql) => sql`
-    update persons set dob = '2001-02-04', gender = 'f', external_ref = 'RSH-0412', consent = '{"public_name": true, "public_photo": false}' where id = ${ids[0]!}`);
+    update persons set dob = '2001-02-04', gender = 'f', consent = '{"public_name": true, "public_photo": false}' where id = ${ids[0]!}`);
   let targets = 0;
   /** Everything in here that can be pressed is 44px both ways. A label is the target of the box it holds. The shared modal's close is the
    *  one exception: 44px on a phone and 40px from 768 up, the size the owner set for it (`components/modal.tsx`, `closeSize`). */

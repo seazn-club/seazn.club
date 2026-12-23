@@ -37,7 +37,6 @@ const person = (over: Partial<DupPerson> & { id: string; full_name: string }): D
   dob: null,
   gender: null,
   consent: {},
-  external_ref: null,
   photo_path: null,
   user_id: null,
   ...over,
@@ -128,8 +127,8 @@ describe("DuplicatesPanel — the merge confirmation", () => {
   // leaving two near-identical values with nothing to tell them apart.
   it("names the side of every value, so the stacked diff still reads", () => {
     const html = renderToStaticMarkup(<MergeConfirmDialog {...dialogProps(SURVIVOR, ABSORBED)} />);
-    expect(html.match(/data-role="keep"/g) ?? []).toHaveLength(5);
-    expect(html.match(/data-role="absorb"/g) ?? []).toHaveLength(5);
+    expect(html.match(/data-role="keep"/g) ?? []).toHaveLength(4);
+    expect(html.match(/data-role="absorb"/g) ?? []).toHaveLength(4);
   });
 
   it("sends the explicit confirmation, and the dob override only when the dates differ", async () => {
@@ -381,7 +380,7 @@ describe("DuplicatesPanel — answering a pair", () => {
 });
 
 describe("DuplicatesPanel — one player picked, the other still to find", () => {
-  const FOUND = person({ id: "p3", full_name: "A. Lovelace", dob: "1990-01-02", gender: "f", external_ref: "REF-3" });
+  const FOUND = person({ id: "p3", full_name: "A. Lovelace", dob: "1990-01-02", gender: "f" });
   const picking = (over: object = {}) => ({ title: "persons.page.merge" as const, kept: SURVIVOR, q: "a. l", found: [FOUND], total: 1, other: null, toldApart: null, ...over });
   const links = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>/g)].map((m) => m[1]!.replaceAll("&amp;", "&"));
   beforeEach(() => {
@@ -392,7 +391,7 @@ describe("DuplicatesPanel — one player picked, the other still to find", () =>
     const html = renderToStaticMarkup(<DuplicatesPanel {...props(true, { picking: picking() })} />);
     expect(html).toContain(">Ada Lovelace<");
     expect(html).toMatch(/<input[^>]*type="search"[^>]*name="q"[^>]*value="a\. l"/);
-    expect(html).toContain("2 Jan 1990 · Female · REF-3");
+    expect(html).toContain("2 Jan 1990 · Female");
     expect(links(html)).toContain(`${PAGE}?keep=p1&with=p3&q=a.+l`);
     expect(links(html), "and the way to the whole queue").toContain(PAGE);
     expect(html).not.toContain("data-dupes-empty");

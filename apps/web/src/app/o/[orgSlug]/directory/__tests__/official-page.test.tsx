@@ -118,7 +118,7 @@ describe("Directory, an official's page", () => {
     const viewer = await open();
     expect(buttonsOf(viewer)).toEqual([]);
     expect([viewer.includes("ana@x.test"), viewer.includes('data-testid="official-marks-section"'), viewer.includes("<form"), viewer.includes("duplicates")]).toEqual([false, false, false, false]);
-    for (const fact of ["Ana Ruiz", "chair umpire", "Up to 2 a day", "Home 2 vs Away 2", "Holiday", "Invited 28 Oct", "Ana Maria Ruiz", "R-7"]) expect(words(viewer), fact).toContain(fact);
+    for (const fact of ["Ana Ruiz", "chair umpire", "Up to 2 a day", "Home 2 vs Away 2", "Holiday", "Invited 28 Oct", "Ana Maria Ruiz"]) expect(words(viewer), fact).toContain(fact);
   });
 
   it("leads back to the list it was opened from; a renamed organisation's old address keeps the whole of it", async () => {

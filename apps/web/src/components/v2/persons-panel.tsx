@@ -24,7 +24,6 @@ interface Person {
   full_name: string;
   dob: string | null;
   gender: string | null;
-  external_ref: string | null;
   photo_path: string | null;
   user_id: string | null;
   claim_pending?: boolean;

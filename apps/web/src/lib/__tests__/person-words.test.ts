@@ -18,7 +18,7 @@ describe("a date of birth", () => {
 
   it("stands first in the line that tells two players of one name apart", () => {
     const say = (key: string) => key;
-    expect(recordLine({ dob: "2001-02-04", gender: null, external_ref: "REF-1" }, "en", say)).toBe("4 Feb 2001 · REF-1");
-    expect(recordLine({ dob: null, gender: null, external_ref: null }, "en", say)).toBe("");
+    expect(recordLine({ dob: "2001-02-04", gender: "f" }, "en", say)).toBe("4 Feb 2001 · register.who.gender.f");
+    expect(recordLine({ dob: null, gender: null }, "en", say)).toBe("");
   });
 });

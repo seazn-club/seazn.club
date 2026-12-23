@@ -63,22 +63,12 @@ describe("PersonForm: the one add-a-person form", () => {
     );
   });
 
-  it("opened on a player it holds what is stored, shows the player ID, and hands back every field", () => {
-    const initial = {
-      full_name: "Zoe Ng", dob: "2001-02-03", gender: "f", consent: { public_name: true, public_photo: false }, external_ref: "REF-7",
-    };
+  it("opened on a player it holds what is stored, and hands back every field it shows", () => {
+    const initial = { full_name: "Zoe Ng", dob: "2001-02-03", gender: "f", consent: { public_name: true, public_photo: false } };
     const f = form({ initial });
-    const ref = () => f.island.tree().find((el) => propsOf(el)["data-testid"] === "new-player-ref");
     expect(f.values()).toEqual(["Zoe Ng", "2001-02-03", "f", true, false]);
-    expect(propsOf(ref()!).value).toBe("REF-7");
-    expect(f.island.text()).toContain(EN["persons.form.ref"]!);
     f.submit();
     expect(f.onSubmit).toHaveBeenLastCalledWith(initial, null);
-    f.change(ref()!, { value: "  " });
-    f.submit();
-    expect(f.onSubmit, "emptied is no ID, not a blank one").toHaveBeenLastCalledWith({ ...initial, external_ref: null }, null);
-
-    expect(form().island.tree().some((el) => propsOf(el)["data-testid"] === "new-player-ref"), "adding a player asks for no ID").toBe(false);
   });
 
   it("the gender choices read as words, the ones a player's page shows; what is stored is unchanged", () => {

@@ -7994,7 +7994,6 @@ export type DictionaryKey =
   | "persons.form.namePlaceholder"
   | "persons.form.photo"
   | "persons.form.photoAria"
-  | "persons.form.ref"
   | "persons.noMatch.both"
   | "persons.noMatch.filters"
   | "persons.noMatch.search"

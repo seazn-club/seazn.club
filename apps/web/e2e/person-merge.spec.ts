@@ -24,12 +24,12 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const STAMP = Date.now().toString(36);
 // One human, two records. The names must fold identically — a shared normalised
-// name is the queue's entry ticket — so the external reference is the only thing
-// that tells the two rows apart on screen, and it is what every roster assertion
-// below keys on.
+// name is the queue's entry ticket — and two different dates of birth would take
+// the pair out of it. So one record has a date of birth and the other a gender:
+// what each says on screen is what every roster assertion below keys on.
 const NAME = `Ines Okonkwo ${STAMP}`;
-const KEEP_REF = `keep-${STAMP}`;
-const DUPE_REF = `dupe-${STAMP}`;
+const KEEP = "6 May 1994";
+const DUPE = "Female";
 
 const roster = (page: Page) => page.getByRole("table", { name: "Players" });
 const queue = (page: Page) => page.getByRole("region", { name: "Possible duplicates" });
@@ -48,25 +48,25 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   // `public_photo` agrees and `public_name` does not: a consent pair that
   // disagrees is the only shape that can tell "the stricter setting wins" from
   // "the survivor's setting wins" or "every flag is turned off".
-  const mk = async (ref: string, consent: Record<string, boolean>) => {
+  const mk = async (known: { dob: string } | { gender: string }, consent: Record<string, boolean>) => {
     const res = await apiJson<{ id: string }>(page.request, "/api/v1/persons", "POST", {
       full_name: NAME,
-      external_ref: ref,
+      ...known,
       consent,
     });
-    expect(res.status, `create person ${ref}`).toBe(201);
+    expect(res.status, `create person ${JSON.stringify(known)}`).toBe(201);
     return res.data!.id;
   };
-  const keepId = await mk(KEEP_REF, { public_name: true, public_photo: true });
-  const dupeId = await mk(DUPE_REF, { public_name: false, public_photo: true });
+  const keepId = await mk({ dob: "1994-05-06" }, { public_name: true, public_photo: true });
+  const dupeId = await mk({ gender: "f" }, { public_name: false, public_photo: true });
 
   // Both records are on the roster before anything is merged. Without this the
   // "duplicate is gone" assertion below is satisfied by a roster that never
   // held it.
   const players = await directoryPath(page, "players");
   await page.goto(players, { waitUntil: "load" });
-  await expect(roster(page).getByText(KEEP_REF)).toBeVisible();
-  await expect(roster(page).getByText(DUPE_REF)).toBeVisible();
+  await expect(roster(page).getByText(KEEP)).toBeVisible();
+  await expect(roster(page).getByText(DUPE)).toBeVisible();
 
   // --- 1. The queue offers the pair, and says why.
   await page.getByTestId("players-duplicates").click();
@@ -103,8 +103,8 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   await card.getByRole("button", { name: "Review" }).click();
   const confirm = page.getByRole("dialog", { name: "Merge two records" });
   await expect(confirm).toBeVisible();
-  await expect(confirm.getByText(KEEP_REF)).toBeVisible();
-  await expect(confirm.getByText(DUPE_REF)).toBeVisible();
+  await expect(confirm.getByText(KEEP)).toBeVisible();
+  await expect(confirm.getByText(DUPE)).toBeVisible();
   await expect(confirm.getByText("Nothing is deleted. You can undo this merge at any time."))
     .toBeVisible();
   // One record hid the name → the merged record hides it. Both allowed the
@@ -137,8 +137,8 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   await expect(queue(page).locator("[data-dupes-empty]")).toBeVisible();
 
   await page.goto(players, { waitUntil: "load" });
-  await expect(roster(page).getByText(KEEP_REF)).toBeVisible();
-  await expect(roster(page).getByText(DUPE_REF)).toHaveCount(0);
+  await expect(roster(page).getByText(KEEP)).toBeVisible();
+  await expect(roster(page).getByText(DUPE)).toHaveCount(0);
 
   // --- 4. Undo from the merge log, on a page opened again: this is the durable
   // log and not a toast.
@@ -156,6 +156,6 @@ test("an organiser merges a suggested duplicate, then undoes it", async ({ page 
   // Reversed, not erased: the pair is a live duplicate again.
   await expect(card).toBeVisible();
   await page.goto(players, { waitUntil: "load" });
-  await expect(roster(page).getByText(DUPE_REF)).toBeVisible();
-  await expect(roster(page).getByText(KEEP_REF)).toBeVisible();
+  await expect(roster(page).getByText(DUPE)).toBeVisible();
+  await expect(roster(page).getByText(KEEP)).toBeVisible();
 });

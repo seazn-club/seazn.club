@@ -17,7 +17,7 @@ const ORG = "0b8f6a52-0000-4000-8000-000000000001";
 const member = (id: string, full_name: string, more: Partial<SquadMember> = {}): SquadMember => ({
   person_id: id, full_name, squad_number: null, default_position_key: null, is_captain: false, roles: [], ...more,
 });
-const hit = (id: string, full_name: string, external_ref: string | null = null) => ({ id, full_name, external_ref });
+const hit = (id: string, full_name: string) => ({ id, full_name });
 
 /** What each search answers, by its text. A promise is waited for; anything not listed finds nobody. */
 let answers: Record<string, unknown>;
@@ -72,14 +72,13 @@ describe("finding a player", () => {
     const squad = drive([]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(api, "nothing is asked for").not.toHaveBeenCalled();
-    answers["zoë & co"] = [hit("p-1", "Zoë & Co", "MEM-7")];
+    answers["zoë & co"] = [hit("p-1", "Zoë & Co")];
     for (const text of ["z", "zo", "zoë & co"]) squad.typeOnly(text);
     expect(searches(), "still typing").toEqual([]);
     expect(squad.text()).toContain("Searching…");
     await vi.advanceTimersByTimeAsync(1000);
     expect(searches()).toEqual([`/api/v1/orgs/${ORG}/persons/search?q=zo%C3%AB%20%26%20co`]);
-    // The player ID tells two people of one name apart.
-    expect(squad.buttons()).toEqual(["+ Zoë & Co MEM-7", "Save squad"]);
+    expect(squad.buttons()).toEqual(["+ Zoë & Co", "Save squad"]);
   });
 
   it("an answer that a newer search overtook is not shown", async () => {

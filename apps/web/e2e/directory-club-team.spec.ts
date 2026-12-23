@@ -199,7 +199,7 @@ test("both pages hold at three widths, with 44px to press", async ({ page }) => 
     await sql`update clubs set name = ${LONG_CLUB} where id = ${club}`;
     await sql`update persons set full_name = ${LONG_PLAYER} where org_id = ${orgId}`;
     await sql`update club_contacts set email = 'bartholomew.montgomery-fitzwilliam@resend.dev', phone = '+44 20 7946 0958' where club_id = ${club}`;
-    await sql`insert into persons (org_id, full_name, external_ref) values (${orgId}, ${`${LONG_PLAYER}r`}, 'RSH-0412')`;
+    await sql`insert into persons (org_id, full_name) values (${orgId}, ${`${LONG_PLAYER}r`})`;
   });
   let targets = 0;
   /** Everything in the page that can be pressed is 44px both ways. A label is the target of the box it holds. */

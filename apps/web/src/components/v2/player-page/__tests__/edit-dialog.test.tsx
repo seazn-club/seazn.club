@@ -5,6 +5,10 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 import { Modal } from "@/components/modal";
 import { EditPlayerDialog } from "@/components/v2/player-page/edit-dialog";
 import { PersonForm } from "@/components/v2/person-form";
+import { sql } from "@/lib/db";
+import { PatchPerson } from "@/server/api-v1/schemas";
+import { seedOrg } from "@/server/usecases/__tests__/_seed";
+import { createPerson, patchPerson } from "@/server/usecases/persons";
 
 const m = vi.hoisted(() => ({ api: vi.fn(), photo: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/lib/client-v1", async (original) => ({ ...(await original<typeof import("@/lib/client-v1")>()), apiV1: m.api }));
@@ -19,7 +23,6 @@ const STORED = {
   dob: "2001-02-04",
   gender: "f",
   consent: { public_name: true, public_photo: false },
-  external_ref: "RSH-0412",
 };
 const PERSON = { id: "p-1", ...STORED };
 /** Somewhere else that keeps the same name. */
@@ -45,10 +48,8 @@ describe("EditPlayerDialog", () => {
   it("opens on what is stored, and sends only what was changed", async () => {
     const f = open();
     expect(f.form().initial).toEqual(PERSON);
-    await f.save({ dob: "2001-03-05", gender: null, external_ref: "RSH-9" });
-    expect(m.api.mock.calls).toEqual([
-      ["/api/v1/persons/p-1", { method: "PATCH", json: { dob: "2001-03-05", gender: null, external_ref: "RSH-9" } }],
-    ]);
+    await f.save({ dob: "2001-03-05", gender: null });
+    expect(m.api.mock.calls).toEqual([["/api/v1/persons/p-1", { method: "PATCH", json: { dob: "2001-03-05", gender: null } }]]);
     expect(m.photo).not.toHaveBeenCalled();
     expect([m.refresh.mock.calls.length, f.onClose.mock.calls.length]).toEqual([1, 1]);
   });
@@ -150,5 +151,24 @@ describe("EditPlayerDialog", () => {
     expect(f.error()).toEqual(["Name is too long"]);
     close();
     expect(f.onClose, "nothing is on its way now").toHaveBeenCalledTimes(1);
+  });
+});
+
+// No screen shows it, so nobody could see it go.
+describe.skipIf(!process.env.DATABASE_URL)("the number an import or the API stored for a player", () => {
+  it("is still there after their details are saved, from the form to the database", async () => {
+    const { auth } = await seedOrg();
+    const { id } = await createPerson(auth, { ...STORED, external_ref: "RSH-0412" });
+    m.api.mockImplementation((_url: string, init: { json: object }) => patchPerson(auth, id, PatchPerson.parse(init.json)));
+    const [row] = await sql`select id, full_name, dob::text as dob, gender, consent, external_ref from persons where id = ${id}`;
+
+    const dialog = renderIsland(EditPlayerDialog, { person: row, onClose: vi.fn() } as never);
+    const form = renderIsland(PersonForm, propsOf(dialog.tree().find((el) => el.type === PersonForm)!) as never);
+    const field = (type: string) => propsOf(form.tree().find((el) => propsOf(el).type === type)!);
+    (field("date").onChange as (e: object) => void)({ target: { value: "2001-03-05" } });
+    (propsOf(form.tree().find((el) => el.type === "form")!).onSubmit as (e: object) => void)({ preventDefault: () => {}, stopPropagation: () => {} });
+
+    await vi.waitFor(() => expect(m.refresh).toHaveBeenCalled(), 20_000);
+    expect(await sql`select dob::text as dob, external_ref from persons where id = ${id}`).toEqual([{ dob: "2001-03-05", external_ref: "RSH-0412" }]);
   });
 });

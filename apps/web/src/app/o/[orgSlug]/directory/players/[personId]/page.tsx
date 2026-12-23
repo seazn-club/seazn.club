@@ -55,7 +55,6 @@ export default async function DirectoryPlayerPage({
               dob: person.dob,
               gender: person.gender,
               consent: { public_name: consent.public_name === true, public_photo: consent.public_photo === true },
-              external_ref: person.external_ref,
               photo_path: person.photo_path,
               user_id: person.user_id,
             }}

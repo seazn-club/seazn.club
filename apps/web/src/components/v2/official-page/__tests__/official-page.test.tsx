@@ -229,7 +229,7 @@ describe("a long list of matches", () => {
 
 describe("the record behind them", () => {
   it("a new name in Edit details is sent to the official as well, who is listed under it", async () => {
-    const person = { id: "p-1", full_name: "Ana Ruiz", dob: null, gender: null, external_ref: null, consent: { public_name: false, public_photo: false } };
+    const person = { id: "p-1", full_name: "Ana Ruiz", dob: null, gender: null, consent: { public_name: false, public_photo: false } };
     const page = drive(OfficialPersonActions, { orgSlug: "riverside", official: { id: "o-1", display_name: "Ana R." }, person });
     page.press("Edit details");
     const { alsoNamed } = propsOf(page.find(EditPlayerDialog)!) as { alsoNamed: { name: string; differs: string; rename: (name: string) => Promise<unknown>; failed: string } };

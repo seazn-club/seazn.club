@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
-import type { StoredPerson } from "@/components/v2/person-form";
+import type { PersonDraft } from "@/components/v2/person-form";
 import { EditPlayerDialog } from "@/components/v2/player-page/edit-dialog";
 import { apiV1 } from "@/lib/client-v1";
 import { routes } from "@/lib/routes";
@@ -16,7 +16,7 @@ export function OfficialPersonActions({
 }: {
   orgSlug: string;
   official: { id: string; display_name: string };
-  person: StoredPerson & { id: string };
+  person: PersonDraft & { id: string };
 }) {
   const msg = useMsg();
   const [editing, setEditing] = useState(false);
