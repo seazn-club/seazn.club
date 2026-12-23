@@ -3,7 +3,8 @@ import { EngineError, playRecorded } from "@seazn/engine/core";
 import { boardgame } from "@seazn/engine/sports/boardgame";
 import { sql } from "@/lib/db";
 import { anchorOfRow, boardExtraSql, boardRankSql } from "@/server/external-play/round-open";
-import { type BoardAnchor } from "@/server/external-play/window";
+import { claimMayBeRunning, SEAT_CLAIM_MAX_MS } from "@/server/external-play/seat-ask-limit";
+import { NO_SHOW_CLOSE_AFTER_MS, type BoardAnchor } from "@/server/external-play/window";
 import { boardPhase } from "@/server/external-play/seat-line";
 import { getFixtureState, listEvents } from "../../fixtures";
 import { scoreEvent } from "../../scoring";
@@ -12,7 +13,7 @@ import { ensureBridgeRow, loadOnlinePlayFixture, loadSides, whiteSideOf, type On
 import { closeBridgeIfUnplayable } from "../bridge-close";
 import { holdForOrganiser, holdRefusedNoShow } from "../result";
 import { checkIns } from "../room";
-import { PLAYABLE_STATUSES, anchorIfClosedNow, codeOf, gameMayBeOnFile, orgScope, playableWindow, type BridgeFacts, type Pass } from "./pass";
+import { PLAYABLE_STATUSES, anchorIfClosedNow, codeOf, each, gameMayBeOnFile, orgScope, playableWindow, type BridgeFacts, type Pass } from "./pass";
 
 // ─── Job 0: a fixture no longer playable closes its bridge (T16 fix round 1, I1)
 //
@@ -75,15 +76,31 @@ export async function noShowCandidates(pass: Pass, fixtureId?: string): Promise<
                         where se.fixture_id = f.id and se.idempotency_key = ${NO_SHOW_KEY_PREFIX} || f.id::text)
        ${fixtureId === undefined ? sql`` : sql`and f.id = ${fixtureId}`}
        ${orgScope(pass)}
-     order by o.opened_at, f.id`;
+     -- A board with both check-ins on file waits for its game or its cap and is looked at again by every pass: last, so that a pass with
+     -- little time spends it on the boards somebody missed.
+     order by (select count(*) from fixture_availability fa where fa.fixture_id = f.id and fa.checked_in_at is not null) >= 2, o.opened_at, f.id`;
   return rows.map((r) => ({ ...r, anchor: anchorOfRow(r) }));
 }
 
+/** How long ago the listed board's check-in ended, by the pass's own clock and the anchor it was listed with (negative: it is still open). */
+export const lateBy = (pass: Pass, c: { anchor: BoardAnchor }): number => pass.now.getTime() - playableWindow(c.anchor).deadline.getTime();
+
+/** `noShow` over `boards`, starting none once `budgetMs` has gone since the first: the due ones left over are `deferred`, and a later pass of either
+ *  closer finds them again (a closed board has left the candidates). */
+export async function ruleNoShows(pass: Pass, boards: readonly NoShowCandidate[], budgetMs: number, opts?: { countRefusals?: boolean }): Promise<void> {
+  let from: number | null = null;
+  await each(pass, "no_show", boards, async (c) => {
+    if (lateBy(pass, c) < NO_SHOW_CLOSE_AFTER_MS) return;
+    from ??= pass.clock();
+    if (pass.clock() - from >= budgetMs) pass.report.deferred++;
+    else await noShow(pass, c, opts);
+  });
+}
+
 /** `countRefusals: false` is the 30-second close's (close-pass.ts): a refused forfeit is thrown, and only the sweep's passes count it. */
-export async function noShow(pass: Pass, listed: NoShowCandidate, { countRefusals = true }: { countRefusals?: boolean } = {}): Promise<void> {
-  // Cheap, lock-free first look: the candidate's own anchor. A board still inside its window needs no lock; one past it is
-  // re-read under the window lock (an extension may have landed since the candidate query).
-  if (pass.now.getTime() < playableWindow(listed.anchor).deadline.getTime()) return;
+async function noShow(pass: Pass, listed: NoShowCandidate, { countRefusals = true }: { countRefusals?: boolean } = {}): Promise<void> {
+  // `ruleNoShows` took the cheap, lock-free first look, at the candidate's own anchor; a board past that is re-read under the window lock (an
+  // extension may have landed since the candidate query).
   if (gameMayBeOnFile(pass, listed)) return;
   const fresh = await anchorIfClosedNow(pass, listed.fixtureId);
   if (fresh === null) return;
@@ -125,6 +142,10 @@ export async function noShow(pass: Pass, listed: NoShowCandidate, { countRefusal
     if (held.wrote === "needs_organiser") pass.report.heldForOrganiser++;
     return;
   }
+  // A player who pressed Check in before the end and whose camera is still answering has no check-in on file yet, and will have one dated in time.
+  // Until the longest such claim must have ended, a board with a claim that may still be running waits; after that nobody can be on the way.
+  const missing = [came.home ? null : home.personId, came.away ? null : away.personId].filter((p): p is string => p !== null);
+  if (fresh.now.getTime() < deadline.getTime() + SEAT_CLAIM_MAX_MS && (await claimMayBeRunning({ fixtureId: f.fixtureId, personIds: missing, at: fresh.now }))) return;
   const by = !came.home && !came.away ? "both" : !came.home ? f.homeEntrantId : f.awayEntrantId;
   const auth = await mintOrgOwnerAuth(f.orgId);
   const state = await getFixtureState(auth, f.fixtureId);

@@ -1,8 +1,8 @@
 import "server-only";
-import { NO_SHOW_CLOSE_WITHIN_MS } from "@/server/external-play/window";
+import { NO_SHOW_CLOSE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS } from "@/server/external-play/window";
 import { NO_SHOW_CLOSE_BUDGET_MS } from "./pass-limits";
-import { noShow, noShowCandidates } from "./no-show";
-import { each, playableWindow, startPass, type SweepDeps, type SweepReport } from "./pass";
+import { lateBy, noShowCandidates, ruleNoShows } from "./no-show";
+import { startPass, type SweepDeps, type SweepReport } from "./pass";
 import { underPassLock } from "./pass-lock";
 
 // ─── The no-show close: the sweep's job 1 on its own, about every 30 seconds ─────────────────────────────────────────
@@ -11,7 +11,7 @@ import { underPassLock } from "./pass-lock";
 // pass on every firing and again half a minute later, and only while `cron_gate()`'s `external-play-close` key says a board is waiting.
 //
 // It is the sweep's OWN no-show (`noShowCandidates`, `noShow`), so the ruling, the holds and the races are decided in one place. What differs:
-//   - the boards: past their own deadline, and not for longer than NO_SHOW_CLOSE_WITHIN_MS. The gate asks the same, so a board nobody can
+//   - the boards: NO_SHOW_CLOSE_AFTER_MS past their own deadline, and not for longer than NO_SHOW_CLOSE_WITHIN_MS. The gate asks the same, so a board nobody can
 //     close wakes the app for that long and no longer; the 5-minute sweep, which has no such bound, keeps it.
 //   - the time: no board is STARTED after NO_SHOW_CLOSE_BUDGET_MS. The rest is `deferred` and the next pass goes on with it: a closed board
 //     has left the candidates, so nothing is done twice and nothing has to be remembered.
@@ -28,7 +28,7 @@ const NO_SHOW_CLOSE_LOCK = "external-play-close";
 export type NoShowCloseReport = {
   /** 1: a pass of this job was still working, so this one looked at nothing. The ordinary shape of a big round, not a failure. */
   skipped: number;
-  /** Boards past their deadline this pass looked at. */
+  /** Boards past their deadline this pass found, the `deferred` ones included. */
   scanned: number;
   /** Boards closed: the walkover, or the 0-0 when neither player came. */
   noShows: number;
@@ -52,17 +52,8 @@ export async function closeNoShows(deps: NoShowCloseDeps = {}): Promise<NoShowCl
 
 async function closePass(deps: NoShowCloseDeps): Promise<NoShowCloseReport> {
   const pass = startPass(deps);
-  const due = (await noShowCandidates(pass)).filter((c) => {
-    const late = pass.now.getTime() - playableWindow(c.anchor).deadline.getTime();
-    return late >= 0 && late <= NO_SHOW_CLOSE_WITHIN_MS;
-  });
-  for (const [i, board] of due.entries()) {
-    if (pass.clock() - pass.startedAt >= NO_SHOW_CLOSE_BUDGET_MS) {
-      pass.report.deferred += due.length - i;
-      break;
-    }
-    await each(pass, "no_show", [board], (c) => noShow(pass, c, { countRefusals: false }));
-  }
+  const due = (await noShowCandidates(pass)).filter((c) => lateBy(pass, c) >= NO_SHOW_CLOSE_AFTER_MS && lateBy(pass, c) <= NO_SHOW_CLOSE_WITHIN_MS);
+  await ruleNoShows(pass, due, NO_SHOW_CLOSE_BUDGET_MS, { countRefusals: false });
   const { scanned, noShows, heldForOrganiser, deferred, failures } = pass.report;
   return { skipped: 0, scanned, noShows, heldForOrganiser, deferred, failed: failures.length, failures };
 }

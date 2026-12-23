@@ -43,6 +43,8 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { LINE_POLL_MIN_MS, SEAT_ASK_WINDOW_S } from "@/components/public-site/match-room/room-snapshot";
+import { LINE_CLAIM_COST } from "./seat-line";
+import { REALTIMEKIT_TIMEOUT_MS } from "./video/realtimekit";
 
 /** The two doors. Mirrors V458's CHECK: a third is a migration as well as a line here. */
 export const SEAT_ASK_ROUTES = ["seat", "camera", "line"] as const;
@@ -58,6 +60,24 @@ export const LINE_ASK_LIMIT = 2 * (Math.ceil((SEAT_ASK_WINDOW_S * 1_000) / LINE_
 
 /** Asks one (fixture, person) may make of each door inside one window. Derivation above; pinned by seat-ask-limit.test.ts. */
 export const SEAT_ASK_LIMIT: Readonly<Record<SeatAskRoute, number>> = { seat: 20, camera: 10, line: LINE_ASK_LIMIT };
+
+/** The longest a seat claim's vendor calls take: every call one claim can make, one after the other, each running to its timeout. */
+export const SEAT_CLAIM_MAX_MS = LINE_CLAIM_COST * REALTIMEKIT_TIMEOUT_MS;
+
+/**
+ * May a claim one of `personIds` made on this board still be running at `at`? A claim's row here is committed before its first vendor call and
+ * its check-in is saved after the last one, so in between this is the only trace of it, whatever the camera policy (a check-in line's stay is
+ * written for a Required camera alone, and keeps its first claim's time). The row holds when its window STARTED, and the last ask in it can be a
+ * whole window later: a yes can therefore be one minute late, a no is never early.
+ */
+export async function claimMayBeRunning({ fixtureId, personIds, at }: { fixtureId: string; personIds: readonly string[]; at: Date }): Promise<boolean> {
+  if (personIds.length === 0) return false;
+  const since = new Date(at.getTime() - SEAT_ASK_WINDOW_S * 1000 - SEAT_CLAIM_MAX_MS);
+  const [row] = await sql<{ running: boolean }[]>`
+    select exists (select 1 from fixture_seat_asks
+                    where fixture_id = ${fixtureId} and person_id in ${sql(personIds as string[])} and window_started_at > ${since}) as running`;
+  return row!.running;
+}
 
 const TOO_MANY = "Too many requests — slow down and try again.";
 

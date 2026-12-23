@@ -100,7 +100,6 @@ const SITES: readonly { file: string; fn: Consumer; times: number; readers: read
   // expected end is reconcile.ts's. 1 + 2 + 1 + 1 = the five the one file held.
   { file: "server/usecases/external-play/sweep/pass.ts", fn: "playableWindow", times: 1, readers: ["no-show", "teardown"] },
   { file: "server/usecases/external-play/sweep/no-show.ts", fn: "playableWindow", times: 2, readers: ["no-show"] },
-  { file: "server/usecases/external-play/sweep/close-pass.ts", fn: "playableWindow", times: 1, readers: ["no-show"] },
   { file: "server/usecases/external-play/sweep/teardown.ts", fn: "playableWindow", times: 1, readers: ["teardown"] },
   { file: "server/usecases/external-play/sweep/reconcile.ts", fn: "playableWindow", times: 1, readers: ["expected-end"] },
   { file: "server/usecases/external-play/invite.ts", fn: "windowFor", times: 1, readers: ["invite"] },

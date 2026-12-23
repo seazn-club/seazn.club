@@ -112,10 +112,13 @@ describe("POST /api/cron/external-play", () => {
   });
 
   it("I-1: the pass's wall-clock budget stops below the Worker's per-job timeout", async () => {
-    const { SWEEP_PASS_BUDGET_MS } = await vi.importActual<typeof import("@/server/usecases/external-play/sweep")>(
+    const { SWEEP_NO_SHOW_BUDGET_MS, SWEEP_PASS_BUDGET_MS } = await vi.importActual<typeof import("@/server/usecases/external-play/sweep")>(
       "@/server/usecases/external-play/sweep",
     );
     expect(SWEEP_PASS_BUDGET_MS).toBeGreaterThan(0);
     expect(SWEEP_PASS_BUDGET_MS).toBeLessThan(JOB_TIMEOUT_MS);
+    // The no-show job has its own, from its own start, and may start when the pass's is spent.
+    expect(SWEEP_NO_SHOW_BUDGET_MS).toBeGreaterThan(0);
+    expect(SWEEP_PASS_BUDGET_MS + SWEEP_NO_SHOW_BUDGET_MS).toBeLessThan(JOB_TIMEOUT_MS);
   });
 });

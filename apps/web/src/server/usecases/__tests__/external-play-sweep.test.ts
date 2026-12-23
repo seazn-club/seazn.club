@@ -58,6 +58,7 @@ import {
   DEADLINE_AFTER_MS,
   LINE_DEADLINE_GRACE_MS,
   MINT_CLAIM_STALE_MS,
+  NO_SHOW_CLOSE_AFTER_MS,
   ROUND_WINDOW_TAIL_MS,
   boardCap,
   roomPhase,
@@ -910,13 +911,13 @@ describe.runIf(HAS_DB)("job 1 — the deadline no-show (the chess forfeit no oth
     expect(await bridgeOf(b.fixtureId)).toEqual({ status: "needs_organiser", needs_reason: "not_started" });
   });
 
-  it("BEFORE the deadline nobody is ruled absent — the minute before, and the deadline itself", async () => {
+  it("nobody is ruled absent before NO_SHOW_CLOSE_AFTER_MS past the deadline (a check-in pressed in time is saved first) — 1 ms before it, and that instant itself", async () => {
     const b = await openedBoard({ checkedIn: [] });
     const { deadline } = playableWindow(boardAnchor(b.opened, 0, false));
-    await sweep(b, { now: new Date(deadline.getTime() - 1) });
-    expect(forfeitsAttempted(b.fixtureId), "one millisecond before the deadline").toEqual([]);
-    await sweep(b, { now: deadline });
-    expect(forfeitsAttempted(b.fixtureId).length, "at the deadline exactly: the room has closed").toBe(1);
+    for (const early of [deadline.getTime(), deadline.getTime() + NO_SHOW_CLOSE_AFTER_MS - 1]) await sweep(b, { now: new Date(early) });
+    expect(forfeitsAttempted(b.fixtureId), "at the deadline, and one millisecond before the bound").toEqual([]);
+    await sweep(b, { now: new Date(deadline.getTime() + NO_SHOW_CLOSE_AFTER_MS) });
+    expect(forfeitsAttempted(b.fixtureId).length, "at the bound exactly").toBe(1);
   });
 
   it("a SECOND pass does not forfeit the same board twice", async () => {
@@ -1643,7 +1644,7 @@ describe.runIf(HAS_DB)("job 2 — retry a create that lost to Lichess's 429 wall
     expect((await bridgeStatus(both.fixtureId)).challenge_id, "and it landed").toBe(gameId);
     // The pair: one player alone owes no create past the deadline - the no-show rules instead.
     const one = await openedBoard({ checkedIn: ["home"] });
-    const t2 = new Date(playableWindow(boardAnchor(one.opened, 0, false)).deadline.getTime() + 1_000);
+    const t2 = new Date(playableWindow(boardAnchor(one.opened, 0, false)).deadline.getTime() + NO_SHOW_CLOSE_AFTER_MS);
     const second = recordingCreate();
     await sweep(one, { now: t2, createGameIfReady: second.createGame });
     expect(second.tried, "one player: no create retried past the deadline").toEqual([]);
@@ -6656,11 +6657,12 @@ describe.runIf(HAS_DB)("the sweep in timed batches - each board's window is its 
     expect(forfeitsAttempted(b2.fixtureId), "not even attempted").toEqual([]);
     expect((await fixtureRow(b2.fixtureId)).status).toBe("scheduled");
 
-    // The boundary pair on batch 2's own deadline.
-    const justBefore = await sweep(b2, { now: new Date(deadlineOf(b2, 2).getTime() - 1) });
-    expect(justBefore.noShows, "1 ms before the batch's deadline").toBe(0);
-    const atDeadline = await sweep(b2, { now: deadlineOf(b2, 2) });
-    expect(atDeadline.noShows, "at the batch's deadline").toBe(1);
+    // The boundary pair on batch 2's own deadline, plus the time a check-in pressed in time has to be saved in.
+    const due = deadlineOf(b2, 2).getTime() + NO_SHOW_CLOSE_AFTER_MS;
+    const justBefore = await sweep(b2, { now: new Date(due - 1) });
+    expect(justBefore.noShows, "1 ms before batch 2 is due").toBe(0);
+    const atDue = await sweep(b2, { now: new Date(due) });
+    expect(atDue.noShows, "when batch 2 is due").toBe(1);
     expect(forfeitsAttempted(b2.fixtureId).map((c) => c.input.payload)).toEqual([{ by: b2.away.entrantId, reason: WALKOVER }]);
     expect((await fixtureRow(b2.fixtureId)).status).toBe("forfeited");
   });

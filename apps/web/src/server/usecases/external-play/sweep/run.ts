@@ -8,7 +8,8 @@ import { createGameIfReady } from "../create-game";
 import { reconcile } from "../reconcile";
 import { SWEEP_RTK_CALLS_PER_PASS, each, emptyReport, startPass, type SweepDeps, type SweepReport } from "./pass";
 import { underPassLock } from "./pass-lock";
-import { closeUnplayable, noShow, noShowCandidates, unplayableCandidates } from "./no-show";
+import { closeUnplayable, noShowCandidates, ruleNoShows, unplayableCandidates } from "./no-show";
+import { SWEEP_NO_SHOW_BUDGET_MS } from "./pass-limits";
 import { mintRetry, retryCandidates } from "./mint-retry";
 import { endParkedRoom, parkedRoomCandidates, teardown, teardownCandidates } from "./teardown";
 import { reconcileCandidates, sweepReconcile } from "./reconcile";
@@ -53,7 +54,7 @@ async function runPass(deps: SweepDeps): Promise<SweepReport> {
   await each(pass, "reconcile", await reconcileCandidates(pass), (c) => sweepReconcile(pass, c, read));
   const create = deps.createGameIfReady ?? ((id, d) => createGameIfReady(id, { now: d.now }));
   await each(pass, "mint_retry", await retryCandidates(pass), (c) => mintRetry(pass, c, create));
-  await each(pass, "no_show", await noShowCandidates(pass), (c) => noShow(pass, c));
+  await ruleNoShows(pass, await noShowCandidates(pass), SWEEP_NO_SHOW_BUDGET_MS);
   // R3: is a check-in window open anywhere in scope? Read ONCE, here: the three jobs below that are housekeeping defer on it. The
   // games the earlier jobs create or finish are never held back (they build their own adapters and take no part in the cap either:
   // see SWEEP_RTK_CALLS_PER_PASS). A failing read is the pass's failure, loudly: guessing "no window" would spend the vendor

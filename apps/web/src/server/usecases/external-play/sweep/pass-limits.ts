@@ -1,4 +1,4 @@
-// The sweep pass's two budgets, and the no-show close's one, in a leaf with no imports so the load harness (e2e/load, outside Next's
+// The sweep pass's two budgets, and the two no-show ones, in a leaf with no imports so the load harness (e2e/load, outside Next's
 // server graph, where pass.ts's `server-only` cannot load) derives its waits from the SAME numbers the server runs on. pass.ts re-exports
 // the sweep's two.
 
@@ -18,6 +18,11 @@ export const SWEEP_PASS_BUDGET_MS = 45_000;
  *  busy database, so a pass ends well inside the Worker's 60 s, and before its second pass of the minute (30 s after the first), which goes on
  *  with the rest: two passes a minute, most of the minute spent closing. */
 export const NO_SHOW_CLOSE_BUDGET_MS = 25_000;
+
+/** The same for the sweep's own no-show, from the moment that job starts: it runs after the network jobs, whose budget it must not wait on (a
+ *  slow Lichess would then hold up every walkover), and the two together have to end inside the Worker's 60 s (external-play/route.test.ts).
+ *  What it leaves is `deferred`: the close goes on with it within half a minute. */
+export const SWEEP_NO_SHOW_BUDGET_MS = 10_000;
 
 /** Check-in capacity plan 2 Task 8 (finding 15): the RealtimeKit requests one pass makes for the jobs the cap applies to - teardown,
  *  the camera evidence, the TTL and ended-room arms of the arbiter removal, and the parked rooms (a stale-paired retire is the

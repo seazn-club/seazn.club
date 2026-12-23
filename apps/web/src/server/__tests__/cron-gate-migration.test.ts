@@ -28,7 +28,7 @@ import { CAMERA_POLICIES } from "@/lib/camera-policy";
 import { connectionOptions } from "@/lib/db";
 import { SWISS_BYE_SHELL_EXT_KEY_SQL_PATTERN, isSwissByeShellExtKey } from "@/lib/swiss-shell";
 import {
-  CHECKIN_BATCH_GAP_MS, CHECKIN_BATCH_SIZE, CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MS, DEADLINE_AFTER_MS, LINE_DEADLINE_GRACE_MS, NO_SHOW_CLOSE_WITHIN_MS,
+  CHECKIN_BATCH_GAP_MS, CHECKIN_BATCH_SIZE, CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MS, DEADLINE_AFTER_MS, LINE_DEADLINE_GRACE_MS, NO_SHOW_CLOSE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS,
   ROUND_WINDOW_SCAN_LOOKBACK_MS, boardAnchor, windowFor,
 } from "@/server/external-play/window";
 import {
@@ -334,12 +334,12 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     // the numbers, each where it is used, and no other number of any size (0 and 1 are the case's arms and the interval's unit)
     expect(arm, "DEADLINE_AFTER_MS, plus the board's extension").toContain(`(${DEADLINE_AFTER_MS} + coalesce(ep.checkin_extra_ms, 0) + case when o.staggered then ${CHECKIN_BATCH_GAP_MS} * (`);
     expect(arm, "CHECKIN_BATCH_SIZE").toContain(`(f.seq_in_round, f.id)) / ${CHECKIN_BATCH_SIZE}) else 0 end)`);
-    expect(arm, "NO_SHOW_CLOSE_WITHIN_MS").toContain(`between interval '0' and interval '${NO_SHOW_CLOSE_WITHIN_MS} milliseconds'`);
+    expect(arm, "NO_SHOW_CLOSE_AFTER_MS to NO_SHOW_CLOSE_WITHIN_MS").toContain(`between interval '${NO_SHOW_CLOSE_AFTER_MS} milliseconds' and interval '${NO_SHOW_CLOSE_WITHIN_MS} milliseconds'`);
     expect(arm, "no deadline is before the stamp plus DEADLINE_AFTER_MS").toContain(`o.opened_at <= now() - interval '${DEADLINE_AFTER_MS} milliseconds'`);
     const oldest = ROUND_WINDOW_SCAN_LOOKBACK_MS + NO_SHOW_CLOSE_WITHIN_MS;
     expect(arm, "the oldest round a board that still counts can be in").toContain(`o.opened_at >= now() - interval '${oldest} milliseconds'`);
     const numbers = [...arm.matchAll(/\b\d+\b/g)].map((m) => Number(m[0])).filter((n) => n > 1);
-    expect(numbers.sort((a, b) => a - b)).toEqual([CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS, DEADLINE_AFTER_MS, DEADLINE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS, oldest].sort((a, b) => a - b));
+    expect(numbers.sort((a, b) => a - b)).toEqual([CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS, DEADLINE_AFTER_MS, DEADLINE_AFTER_MS, NO_SHOW_CLOSE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS, oldest].sort((a, b) => a - b));
     // the bound leaves room for what it must not cut off: a board the check-in line holds until its cap
     expect(NO_SHOW_CLOSE_WITHIN_MS).toBeGreaterThan(LINE_DEADLINE_GRACE_MS);
   });
@@ -983,7 +983,7 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
     expect(r.checked).toBe(CLOSE.length);
   });
 
-  it("V596 against window.ts: the key opens at the very millisecond the board's own check-in ends, over ranks, stagger and extensions", async () => {
+  it("V596 against window.ts: the key opens NO_SHOW_CLOSE_AFTER_MS after the board's own check-in ends, to the millisecond, over ranks, stagger and extensions", async () => {
     const pressesSeen = new Set<string>();
     let checked = 0;
     let open = 0;
@@ -994,13 +994,13 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
           // every number of extensions is met, once in a staggered round and once in one that is not
           const presses = (i + (staggered ? 1 : 0)) % (CHECKIN_EXTEND_MAX + 1);
           pressesSeen.add(`${presses}/${staggered}`);
-          for (const overBy of [-1, 0, NO_SHOW_CLOSE_WITHIN_MS - 1, NO_SHOW_CLOSE_WITHIN_MS + 1]) {
+          for (const overBy of [NO_SHOW_CLOSE_AFTER_MS - 1, NO_SHOW_CLOSE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS - 1, NO_SHOW_CLOSE_WITHIN_MS + 1]) {
             const extraMs = presses * CHECKIN_EXTEND_STEP_MS;
             await inCase(tx, async (sp) => {
               const { openedAt, now } = await seedCloseBoard(sp, { rank, staggered, extraMs, overBy });
               const late = now.getTime() - windowFor(boardAnchor(openedAt, rank, staggered, extraMs)).deadline.getTime();
               expect(late, "PREMISE: the seed is where the case says").toBe(overBy);
-              const want = late >= 0 && late <= NO_SHOW_CLOSE_WITHIN_MS;
+              const want = late >= NO_SHOW_CLOSE_AFTER_MS && late <= NO_SHOW_CLOSE_WITHIN_MS;
               expect((await callGate(sp))[CL], `rank ${rank}, staggered ${staggered}, ${presses} extensions, ${overBy} ms after the deadline`).toBe(want);
               checked++;
               if (want) open++;

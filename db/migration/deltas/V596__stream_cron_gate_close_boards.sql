@@ -1,13 +1,17 @@
 -- =============================================================================
 -- V596 - cron_gate(): a fifth key, `external-play-close`. Redefines V571's function (`create or replace`); one statement and one key are new.
 -- =============================================================================
+-- THE NUMBER is claimed at merge, not reserved: every member of this family replaces the whole function, so the one applied LAST is the gate.
+-- V595 (online knockout tie-break games, another branch) and this one must reach a database in number order; whichever merges second takes
+-- a number above every one already on main.
+--
 -- WHY (owner 2026-12-22). A board whose check-in has ended was closed by the 5-minute sweep, so its players waited up to five minutes for a
 -- result nobody was playing for. The Worker now has a job of its own for it, `external-play-close` (apps/cron-worker/src/schedule.ts), due on
 -- every pass, about every 30 s. The app must not be called when there is nothing to close, so the job is gated here like the others:
 --
 --   {"stream-tick": bool, "external-play": bool, "external-play-close": bool, "external-play-premint": bool, "email-outbox": bool}
 --
--- WHAT THE KEY ASKS is written at its statement below. It is TRUE only while a board of an OPENED round is past its OWN check-in deadline (its
+-- WHAT THE KEY ASKS is written at its statement below. It is TRUE only while a board of an OPENED round is 15 s past its OWN check-in deadline (its
 -- batch's start, its extensions) and still has nobody's result and no game: never for a paired round nobody opened, never for a round still
 -- checking in.
 --
@@ -81,6 +85,7 @@ begin
   -- round-open.ts boardRankSql: every fixture row of the (stage, round) counts, by (seq_in_round, id)), plus DEADLINE_AFTER_MS (600000), plus
   -- the board's own check-in extension. A retune of any of them needs a new definition of this function: the test beside it fails first.
   --
+  -- NOT AT ONCE: from NO_SHOW_CLOSE_AFTER_MS (15000) after the deadline, as both closers do, so a check-in pressed in its last second is saved first.
   -- NOT FOR EVER. The key looks at a board for NO_SHOW_CLOSE_WITHIN_MS (1800000) after its deadline and the close pass takes the same bound, so
   -- a board nobody can close (an org with no owner, a refused forfeit) opens it for half an hour and is the 5-minute sweep's from then on.
   -- The two looks at `opened_at` alone are there for the cost: no deadline is earlier than the stamp plus DEADLINE_AFTER_MS, and none that
@@ -113,7 +118,7 @@ begin
                                                                             where rk.stage_id = f.stage_id and rk.round_no = f.round_no
                                                                               and (rk.seq_in_round, rk.id) < (f.seq_in_round, f.id)) / 20)
                                                             else 0 end) * interval '1 millisecond')
-                                         between interval '0' and interval '1800000 milliseconds'
+                                         between interval '15000 milliseconds' and interval '1800000 milliseconds'
                                    limit 1));
 
   return jsonb_build_object(

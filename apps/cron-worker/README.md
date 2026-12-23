@@ -107,8 +107,8 @@ Supabase URL or key skips the second pass and its sleep altogether (`second-pass
 One Sentry event per hour per job holds across the two passes: both share the firing's scheduled time, so at the first slot of the
 hour a job that fails in both reports the first failure only.
 
-**Closing boards.** `external-play-close` is what the 30 s are for: a board whose check-in has ended is closed by the next pass, so about
-half a minute later at most. It runs the sweep's no-show job and nothing else, for at most 25 s a pass
+**Closing boards.** `external-play-close` is what the 30 s are for: a board whose check-in ended 15 s ago or more (`NO_SHOW_CLOSE_AFTER_MS`:
+a check-in pressed in the last second is saved first) is closed by the next pass, so within about 45 s. It runs the sweep's no-show job and nothing else, for at most 25 s a pass
 (`NO_SHOW_CLOSE_BUDGET_MS`), and the next pass goes on with the boards it did not reach (`deferred` in its report, not a
 failure). It holds a lock of its own, so a pass that meets one still working answers `skipped` (not a failure either), and the
 five-minute `external-play` never does because of it. That sweep still closes no-shows too: it is the safety net, and the only
