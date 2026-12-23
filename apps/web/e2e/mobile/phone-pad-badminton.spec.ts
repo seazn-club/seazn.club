@@ -536,10 +536,15 @@ test.describe("on a phone", () => {
     await phoneGuardGone(page);
     await doubleTap(await middle(phoneOption(page, "warning")), "the answer");
 
+    // The board shows a point the moment it is tapped. Read before the next one, which is the away side's too: on its own a point
+    // nobody meant would make the list below.
+    await expect(points(page, "home"), "neither double tap gave a point").toHaveText("5");
+    await expect(points(page, "away"), "neither double tap gave a point").toHaveText("1");
+
     // The halves are only shut for that moment. The pad sends in order, so once this point is in, all that came before it is too: a
-    // point nobody meant, or a second warning.
+    // second warning, say.
     await page.touchscreen.tap(...lower);
-    await expect.poll(winners, { message: "neither double tap gave a point", timeout: LANDS_MS }).toEqual([...five, "away"]);
+    await expect.poll(winners, { message: "the halves take points again", timeout: LANDS_MS }).toEqual([...five, "away"]);
     expect(await cards(), "one warning").toBe(1);
   });
 

@@ -171,6 +171,7 @@ test("the keyboard stays in the open pad; after a Start and a reload, closing le
   const inert = () => page.locator("[inert]").count();
   const inertOnThePage = await inert();
 
+  // Pressed once and by hand: `openPhonePad` tries again, and would not see a button that needs two presses.
   await door(page).click();
   await expect(frame(page)).toBeVisible();
   const start = await tabs(page);
