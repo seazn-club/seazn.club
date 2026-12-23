@@ -3,10 +3,11 @@
 // throughout, and a stand-in for the browser that does what one does with a press: the pointer comes up, then the click runs its
 // handler with `window.event` set, each event stamped on the `performance.now()` clock however late it is handled.
 //
-// Single sport (generic, and football's tiles for the whole pad): the guard compares two entries and their times, and never reads the sport.
+// The times are proven on one sport (generic, and football's tiles for the whole pad): the guard never reads the sport for those. What it leaves
+// out of the comparison does differ by sport, and is proven here through each pad that has such a field; pressed-fields.test.ts walks them all.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
-import type { EventEnvelope } from "@seazn/engine/core";
+import type { EventEnvelope, LineupPair } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
@@ -18,10 +19,13 @@ import type { QueueStore } from "../queue-store";
 import { lineupPairFrom } from "../registry";
 import { deviceLinkTransport } from "../transport";
 import { usePadPipeline, type UsePadPipelineParams, type UsePadPipelineResult } from "../use-pad-pipeline";
-import { PadHostV3, type PadHostV3Props } from "../v3/pad-host";
+import { GuidedSheet, type GuidedSheetProps } from "../v3/guided-sheet";
+import { PadClockBar, PadHostV3, type PadHostV3Props } from "../v3/pad-host";
 import { resolvePad } from "../v3/registry";
+import { Scorebug, type ScorebugProps } from "../v3/scorebug";
 import { TileGrid, type TileGridProps } from "../v3/tile-grid";
-import { footballCfg } from "../v3/__tests__/_football-fold";
+import { ballSeq, cricketLineups, tiedWithSuperOver } from "../v3/__tests__/_cricket-fold";
+import { footballCfg, lineupsFor } from "../v3/__tests__/_football-fold";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("../queue-store", async (importOriginal) => {
@@ -107,8 +111,8 @@ const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return new Response(JSON.stringify({ ok: true, data }), { status: 200 });
 }) as typeof fetch;
 
-/** The pipeline alone, on the generic module. */
-async function mountPipeline() {
+/** The pipeline alone, on the generic module unless told otherwise. */
+async function mountPipeline(on: Partial<UsePadPipelineParams> = {}) {
   const generic = resolveModuleClient("generic", builtinModules.find((m) => m.key === "generic")!.version);
   let latest!: UsePadPipelineResult;
   const params: UsePadPipelineParams = {
@@ -123,12 +127,14 @@ async function mountPipeline() {
     streamConnector: { connect: (p) => (p.onStatus(true), { unsubscribe() {} }) },
     initialEvents: [START, { ...START, id: "e-2", seq: 2, type: "generic.score", payload: { by: HOME, points: 5 } }],
     queueDbName: `double-press-${++n}`,
+    ...on,
   };
   const island = renderIsland((p: { p: UsePadPipelineParams }) => ((latest = usePadPipeline(p.p)), null), { p: params });
   undo.push(() => island.unmount());
   await pass(0);
   const score = (points = 1) => ({ by: HOME, points });
   return {
+    pipeline: () => latest,
     scores: () => latest.events.filter((e) => e.type === "generic.score").length - 1, // less the one it opened with
     refusal: () => latest.lastRejection?.code ?? null,
     by: {
@@ -243,61 +249,326 @@ describe("the clock a press is judged on", () => {
   });
 });
 
-describe("through the whole pad", () => {
-  async function mountPad() {
-    const sport = resolveModuleClient("football", builtinModules.find((m) => m.key === "football")!.version);
-    const props: PadHostV3Props = {
-      module: sport,
-      cfg: sport.configSchema.parse(footballCfg()),
-      stageKind: null,
-      canOrganise: false,
-      entrantNames: { home: "Riverside", away: "Summit" },
-      sideWords: {},
-      fixtureId: "fx-1",
-      lineups: lineupPairFrom(side(HOME), side(AWAY)),
-      identity: { recordedBy: null, deviceLinkId: "dl-1" },
-      transport: deviceLinkTransport("dl_secret", { fetchFn }),
-      entitlements: {},
-      initialEvents: [START],
-      queueDbName: `double-press-${++n}`,
-      skin: resolvePad("football", (key, vars) => en(key as MessageKey, vars)),
-      auth: { kind: "device_link", token: "dl_secret" },
-      onEvents: (events) => void (shown = events),
-    };
-    let shown: readonly EventEnvelope[] = [];
-    const island = renderIsland(PadHostV3, props);
-    undo.push(() => island.unmount());
-    await pass(0);
-    /** What the home goal tile's own button does when clicked, as drawn now. */
-    const goalButton = () => {
-      const grid = island.tree().find((e) => e.type === TileGrid)!;
-      const tile = walk(TileGrid(propsOf(grid) as unknown as TileGridProps)).find((e) => (propsOf(e).tile as { id: string } | undefined)?.id === "goal-home")!;
-      const button = (tile.type as (props: unknown) => ReactNode)(tile.props) as ReactElement;
-      expect([button.type, propsOf(button)["data-tile-id"]], "rig: the tile's button").toEqual(["button", "goal-home"]);
-      return propsOf(button).onClick as () => void;
-    };
-    return { click: () => goalButton()(), goals: () => shown.filter((e) => e.type === "football.goal").length, text: () => island.text() };
-  }
-  const REFUSED = en("scorepad.rejection.fallback");
+type Played = readonly (readonly [type: string, payload: unknown])[];
+interface PadRig {
+  sport: string;
+  cfg?: unknown;
+  lineups?: LineupPair;
+  /** What the match already holds after its start. */
+  played?: Played;
+}
+const REFUSED = en("scorepad.rejection.fallback");
 
+/** The whole pad, each control pressed the way its own button is: `onClick` as the pad draws it at that moment. */
+async function mountPad({ sport: key, cfg, lineups, played = [] }: PadRig) {
+  const sport = resolveModuleClient(key, builtinModules.find((m) => m.key === key)!.version);
+  const opened = played.map(([type, payload], i): EventEnvelope => ({ ...START, id: `e-${i + 2}`, seq: i + 2, type, payload }));
+  let shown: readonly EventEnvelope[] = [];
+  const props: PadHostV3Props = {
+    module: sport,
+    cfg: sport.configSchema.parse(cfg ?? {}),
+    stageKind: null,
+    canOrganise: false,
+    entrantNames: { home: "Riverside", away: "Summit" },
+    sideWords: {},
+    fixtureId: "fx-1",
+    lineups: lineups ?? lineupPairFrom(side(HOME), side(AWAY)),
+    identity: { recordedBy: null, deviceLinkId: "dl-1" },
+    transport: deviceLinkTransport("dl_secret", { fetchFn }),
+    entitlements: {},
+    initialEvents: [START, ...opened],
+    queueDbName: `double-press-${++n}`,
+    skin: resolvePad(key, (k, vars) => en(k as MessageKey, vars)),
+    auth: { kind: "device_link", token: "dl_secret" },
+    onEvents: (events) => void (shown = events),
+  };
+  const island = renderIsland(PadHostV3, props);
+  undo.push(() => island.unmount());
+  await pass(0);
+
+  const drawn = (type: unknown) => island.tree().find((e) => e.type === type);
+  const clickOf = (el: ReactElement | undefined, what: string) => {
+    expect(el?.type, `rig: ${what} is a button on the pad`).toBe("button");
+    return propsOf(el!).onClick as () => void;
+  };
+  const tileButton = (id: string) => {
+    const tile = walk(TileGrid(propsOf(drawn(TileGrid)!) as unknown as TileGridProps)).find((e) => (propsOf(e).tile as { id: string } | undefined)?.id === id)!;
+    expect(tile, `rig: tile ${id} is on the pad`).toBeDefined();
+    return (tile.type as (props: unknown) => ReactNode)(tile.props) as ReactElement;
+  };
+  /** Mount a child that keeps state of its own, from the props the pad hands it now. */
+  const child = <P,>(component: (props: P) => ReactNode) => {
+    const el = drawn(component);
+    expect(el, "rig: the pad draws it").toBeDefined();
+    const mounted = renderIsland(component, el!.props as P);
+    undo.push(() => mounted.unmount());
+    return mounted;
+  };
+  return {
+    /** What this pad added to the match. */
+    made: () => shown.slice(1 + played.length).map((e) => ({ type: e.type, payload: e.payload as Record<string, unknown> })),
+    refused: () => island.text().includes(REFUSED),
+    tile: (id: string) => () => clickOf(tileButton(id), id)(),
+    tileIsOff: (id: string) => propsOf(tileButton(id)).disabled === true,
+    half: (which: "home" | "away") => () =>
+      clickOf(child<ScorebugProps>(Scorebug).tree().find((e) => propsOf(e)["data-side"] === which), `the ${which} score`)(),
+    clock: () => propsOf(drawn(PadClockBar)!) as unknown as { onToggle(): void; onAdjust(seconds: number): void },
+    /** Open a guided sheet and answer it up to its last button, which is returned unpressed. */
+    async lastButton(sheetTile: string, answers: readonly string[]) {
+      page.press(now(), this.tile(sheetTile));
+      const sheet = child<GuidedSheetProps>(GuidedSheet);
+      const option = (id: string) =>
+        clickOf(sheet.tree().find((e) => propsOf(e)["data-choice-option-id"] === id || propsOf(e)["data-candidate-id"] === id), `the sheet's ${id}`);
+      for (const answer of answers.slice(0, -1)) {
+        await pass(400);
+        page.press(now(), option(answer));
+      }
+      await pass(400);
+      return option(answers.at(-1)!);
+    },
+  };
+}
+type Pad = Awaited<ReturnType<typeof mountPad>>;
+
+const football: PadRig = { sport: "football", cfg: footballCfg(), lineups: lineupsFor(footballCfg()) };
+
+describe("through the whole pad", () => {
   it("a double press on a goal tile, the second handled 400 ms late, is one goal, and the scorer is told", async () => {
-    const pad = await mountPad();
+    const pad = await mountPad(football);
     const first = now();
-    page.press(first, pad.click);
+    page.press(first, pad.tile("goal-home"));
     await pass(400);
-    expect([pad.goals(), pad.text().includes(REFUSED)], "rig: the first goal is in").toEqual([1, false]);
-    page.press(first + 80, pad.click);
+    expect([pad.made().length, pad.refused()], "rig: the first goal is in").toEqual([1, false]);
+    page.press(first + 80, pad.tile("goal-home"));
     await pass(0);
-    expect([pad.goals(), pad.text().includes(REFUSED)]).toEqual([1, true]);
+    expect([pad.made().length, pad.refused()]).toEqual([1, true]);
   });
 
   it("two deliberate presses on it, 400 ms apart and handled together, are two goals", async () => {
-    const pad = await mountPad();
+    const pad = await mountPad(football);
     const first = now();
     await pass(900);
-    page.press(first, pad.click);
-    page.press(first + 400, pad.click);
+    page.press(first, pad.tile("goal-home"));
+    page.press(first + 400, pad.tile("goal-home"));
     await pass(0);
-    expect([pad.goals(), pad.text().includes(REFUSED)]).toEqual([2, false]);
+    expect([pad.made().length, pad.refused()]).toEqual([2, false]);
+  });
+});
+
+// The pad fills some fields of an entry in by itself: the next ball's number, the batters who crossed, the next server, the next period. The
+// second tap of a double press carries the NEXT value of each, so the two never compared equal and both were recorded.
+const H = (i: number) => `H-${i}`;
+const A = (i: number) => `A-${i}`;
+const singles: LineupPair = {
+  home: { entrantId: "H", slots: [{ personId: H(1), slot: "starting", orderNo: 1 }] },
+  away: { entrantId: "A", slots: [{ personId: A(1), slot: "starting", orderNo: 1 }] },
+};
+/** A beach pair in serving order: indoors the pad names no server at all. */
+const beach: PadRig = {
+  sport: "volleyball",
+  cfg: { bestOf: 3, setTo: 21, finalSetTo: 15, records: { timeouts: true, sanctions: true, substitutions: false, expedite: false } },
+  lineups: Object.fromEntries(
+    Object.entries({ home: "H", away: "A" }).map(([key, id]) => [
+      key,
+      { entrantId: id, slots: [1, 2].map((i) => ({ personId: `${id}-${i}`, slot: "starting" as const, orderNo: i, pairOrder: i })) },
+    ]),
+  ) as unknown as LineupPair,
+  played: [["volleyball.rally", { wonBy: "H", serving: "H" }]],
+};
+const atTheCrease = { striker: H(1), nonStriker: H(2), bowler: A(11) };
+/** `n` dots of the first over: one is enough for the pad to know who bats and who bowls. */
+const dots = (count: number): Played => {
+  const ball = ballSeq();
+  return Array.from({ length: count }, () => ball("cricket.ball", atTheCrease));
+};
+/** Both innings tied without a run, then the super over's first ball. */
+const superOver = (): Played => {
+  const over = (type: string, who: typeof atTheCrease, count: number) => {
+    const ball = ballSeq();
+    return Array.from({ length: count }, () => ball(type, who));
+  };
+  const chase = { striker: A(1), nonStriker: A(2), bowler: H(11) };
+  return [...over("cricket.ball", atTheCrease, 6), ...over("cricket.ball", chase, 6), ...over("cricket.superover.ball", { ...chase, bowler: H(10) }, 1)];
+};
+const cricket: PadRig = { sport: "cricket", lineups: cricketLineups(), played: dots(1) };
+
+interface Tap {
+  name: string;
+  rig: PadRig;
+  same: (pad: Pad) => () => void;
+  /** Another control, pressed right after. */
+  other: (pad: Pad) => () => void;
+  /** The fields the pad moves by itself between the two taps: without them the case proves nothing. */
+  moves: string[];
+}
+const TAPS: Tap[] = [
+  { name: "cricket, a 4", rig: cricket, same: (p) => p.tile("run4"), other: (p) => p.tile("run1"), moves: ["ballInOver"] },
+  { name: "cricket, a single, which swaps the batters", rig: cricket, same: (p) => p.tile("run1"), other: (p) => p.tile("run4"), moves: ["ballInOver", "nonStriker", "striker"] },
+  { name: "cricket, a dot", rig: cricket, same: (p) => p.tile("run0"), other: (p) => p.tile("run1"), moves: ["ballInOver"] },
+  { name: "cricket, 5 penalty runs", rig: cricket, same: (p) => p.tile("extra-penalty"), other: (p) => p.tile("run0"), moves: ["ballInOver"] },
+  {
+    name: "cricket, a super over's 4",
+    rig: { ...cricket, cfg: tiedWithSuperOver(), played: superOver() },
+    same: (p) => p.tile("run4"),
+    other: (p) => p.tile("run1"),
+    moves: ["ballInOver"],
+  },
+  {
+    name: "badminton, a rally the receiver wins",
+    rig: { sport: "badminton", lineups: singles, played: [["badminton.rally", { wonBy: "H" }]] },
+    same: (p) => p.half("away"),
+    other: (p) => p.half("home"),
+    moves: ["server"],
+  },
+  {
+    name: "table tennis, the second of a server's two points",
+    rig: { sport: "tabletennis", lineups: singles, played: [["tabletennis.rally", { wonBy: "H", serving: "H" }]] },
+    same: (p) => p.half("home"),
+    other: (p) => p.half("away"),
+    moves: ["server"],
+  },
+  {
+    name: "tennis, the point that ends a game",
+    rig: { sport: "tennis", lineups: singles, played: [1, 2, 3].map(() => ["tennis.point", { by: "H" }] as const) },
+    same: (p) => p.half("home"),
+    other: (p) => p.half("away"),
+    moves: ["server"],
+  },
+  {
+    name: "beach volleyball, a side-out",
+    rig: beach,
+    same: (p) => p.half("away"),
+    other: (p) => p.half("home"),
+    moves: ["server"],
+  },
+  { name: "hockey, the whistle", rig: { sport: "hockey" }, same: (p) => p.tile("advance"), other: (p) => p.tile("goal-home"), moves: ["at", "to"] },
+  { name: "ice hockey, the whistle", rig: { sport: "icehockey" }, same: (p) => p.tile("advance"), other: (p) => p.tile("goal-home"), moves: ["at", "to"] },
+];
+/** The fields two entries differ in. */
+const differ = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
+
+describe.each(TAPS)("a double tap on a control whose entry moves on by itself: $name", ({ rig, same, other, moves }) => {
+  it("counts once, and the scorer is told", async () => {
+    const pad = await mountPad(rig);
+    page.press(now(), same(pad));
+    await pass(80);
+    expect([pad.made().length, pad.refused()], "rig: the first tap is in").toEqual([1, false]);
+    page.press(now(), same(pad));
+    await pass(0);
+    expect([pad.made().length, pad.refused()]).toEqual([1, true]);
+  });
+
+  it("two taps made 400 ms apart both count, each with what the pad filled in at that moment", async () => {
+    const pad = await mountPad(rig);
+    page.press(now(), same(pad));
+    await pass(400);
+    page.press(now(), same(pad));
+    await pass(0);
+    const [first, second] = pad.made();
+    expect([pad.made().length, pad.refused()]).toEqual([2, false]);
+    expect(differ(first!.payload, second!.payload), "what is recorded is unchanged: the second names the next one").toEqual(moves);
+  });
+
+  it("another control pressed right after it counts too", async () => {
+    const pad = await mountPad(rig);
+    page.press(now(), same(pad));
+    await pass(80);
+    page.press(now(), other(pad));
+    await pass(0);
+    // Hockey asks what kind of goal it was before it records one: the tap was taken, and nothing was refused.
+    const asked = rig.sport === "hockey";
+    expect([pad.made().length, pad.refused()]).toEqual([asked ? 1 : 2, false]);
+  });
+});
+
+describe("a correction is never taken for a double tap", () => {
+  it("two Corrects close together that differ only in who served are both made: there the scorer chose every field", async () => {
+    const badminton = resolveModuleClient("badminton", builtinModules.find((m) => m.key === "badminton")!.version);
+    const rally = (seq: number): EventEnvelope => ({ ...START, id: `e-${seq}`, seq, type: "badminton.rally", payload: { wonBy: "H" } });
+    const pad = await mountPipeline({ module: badminton, cfg: badminton.configSchema.parse({}), lineups: singles, initialEvents: [START, rally(2), rally(3)] });
+    const correct = (server: string, replaces: string) => () =>
+      void pad.pipeline().submitCorrection("badminton.rally", { wonBy: "H", server }, replaces, HOLD_MS, () => {});
+    page.press(now(), correct(H(1), "e-2"));
+    await pass(80);
+    page.press(now(), correct(A(1), "e-3"));
+    const replaced = pad.pipeline().events.filter((e) => e.type === "core.void").map((e) => e.voids);
+    expect([replaced, pad.refusal()]).toEqual([["e-2", "e-3"], null]);
+  });
+});
+
+describe("cricket at the end of an over", () => {
+  it.each(["run0", "run1"])("a double tap on the over's last ball counts once: the tiles wait for the next bowler (%s)", async (tile) => {
+    const pad = await mountPad({ ...cricket, played: dots(5) });
+    page.press(now(), pad.tile(tile));
+    await pass(80);
+    expect([pad.made().length, pad.tileIsOff(tile)], "the button is off, so the browser gives the second tap to nothing").toEqual([1, true]);
+  });
+});
+
+describe("the last button of a guided entry", () => {
+  it.each([
+    ["cricket, a wide", cricket, "wide", ["1"]],
+    ["cricket, a no ball with a single off the bat", cricket, "extra-noball", ["bat:1"]],
+    ["cricket, a wicket", cricket, "wicket", ["bowled", H(3)]],
+    ["football, a card", football, "card-home", ["yellow", "dissent"]],
+  ] as [string, PadRig, string, string[]][])("a double tap on it counts once, and the scorer is told: %s", async (_name, rig, tile, answers) => {
+    const pad = await mountPad(rig);
+    const last = await pad.lastButton(tile, answers);
+    page.press(now(), last);
+    await pass(80);
+    page.press(now(), last);
+    await pass(0);
+    expect([pad.made().length, pad.refused()]).toEqual([1, true]);
+  });
+});
+
+describe("with the match clock running", () => {
+  /** A pad whose clock was started `sinceStart` ms ago. */
+  async function running(rig: PadRig, sinceStart: number) {
+    const pad = await mountPad(rig);
+    page.press(now(), () => pad.clock().onToggle());
+    await pass(sinceStart);
+    const before = pad.made().length;
+    expect(before, "rig: starting the clock is an entry").toBe(1);
+    return { pad, made: () => pad.made().slice(before) };
+  }
+
+  it.each([
+    ["football", football],
+    ["ice hockey", { sport: "icehockey" }],
+  ] as [string, PadRig][])("a double tap on a goal across a second's edge is one goal: %s", async (_name, rig) => {
+    const { pad, made } = await running(rig, 1_950);
+    page.press(now(), pad.tile("goal-home"));
+    await pass(80);
+    page.press(now(), pad.tile("goal-home"));
+    await pass(0);
+    expect([made().length, pad.refused()]).toEqual([1, true]);
+    await pass(400);
+    page.press(now(), pad.tile("goal-home"));
+    await pass(0);
+    const at = made().map((e) => (e.payload.at as { elapsed: number }).elapsed);
+    expect([at, pad.refused()], "the next goal is its own, at its own second").toEqual([[1, 2], false]);
+  });
+
+  it("a double tap on a card's last button across a second's edge is one card", async () => {
+    const { pad, made } = await running(football, 1_150);
+    const last = await pad.lastButton("card-home", ["yellow", "dissent"]); // two answers 400 ms apart: 1,950 ms on the clock
+    page.press(now(), last);
+    await pass(80);
+    page.press(now(), last);
+    await pass(0);
+    expect([made().length, pad.refused()]).toEqual([1, true]);
+  });
+
+  // The clock's own entry: there `at` IS what the scorer pressed, and + is tapped quickly on purpose.
+  it("two quick taps on the clock's own + are both recorded", async () => {
+    const { pad, made } = await running(football, 1_000);
+    page.press(now(), () => pad.clock().onAdjust(60));
+    await pass(80);
+    page.press(now(), () => pad.clock().onAdjust(60));
+    await pass(0);
+    const at = made().map((e) => (e.payload.at as { elapsed: number }).elapsed);
+    expect([at, pad.refused()]).toEqual([[61, 121], false]);
   });
 });

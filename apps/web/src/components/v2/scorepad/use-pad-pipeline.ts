@@ -354,6 +354,7 @@ import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
 import { PAD_FLUSH_CAP_MS, drainForNavigation, registerPadFlush } from "./pad-flush";
 import { createLeaveSends } from "./leave-send";
 import { createPressClock } from "./press-clock";
+import { pressedFields } from "./pressed-fields";
 
 // Review finding 2: submit() minted a fresh idempotency key/expected_seq on
 // EVERY call with no guard at all, so a courtside double-tap (or two bound
@@ -396,26 +397,29 @@ export const DOUBLE_SUBMIT_WINDOW_MS = 250;
  */
 export const HUMAN_FASTEST_REPEAT_MS = 350;
 
-/** The last action the double-submit guard accepted (`admitAction`), and when its press was made (press-clock.ts). */
-type AcceptedAction = { type: string; payload: unknown; at: number };
+/** The last action the double-submit guard accepted (`admitAction`): what was pressed, and when the press was made (press-clock.ts). */
+type AcceptedAction = { type: string; pressed: unknown; at: number };
 
 /**
  * Review finding 2's double-submit guard, the ONE copy (R55 review M8: `submit`, `submitHeld` and `submitCorrection` each
  * carried it inline, so a fix to one could miss the others — R7-42 already shipped once against the copy no real tap
- * reached). Refuses an action identical in (type, payload) — structurally, via pipeline.ts's `deepEqual` — to the last
+ * reached). Refuses an action identical in (type, pressed) — structurally, via pipeline.ts's `deepEqual` — to the last
  * accepted one within `DOUBLE_SUBMIT_WINDOW_MS`, and otherwise records it as the last accepted. Synchronous: a caller
  * runs it before its first `await`, so two calls in the SAME tick (two handlers bound to one press) meet the window too.
  * Returns whether the action may go on; the caller shows a refusal (R7-42/R7-30: never silently).
  *
+ * `pressed` is what the scorer pressed. A tap's is its payload less what the pad filled in by itself (pressed-fields.ts): the second tap of a
+ * double press names the next ball or the next server. A Correct's is its whole payload, since there the scorer chose every field.
+ *
  * `at` is when the press was MADE (press-clock.ts), not when the page got to it. The window runs both ways from the last accepted one: a
  * time far before it is a clock that moved, and must not refuse every repeat until the clock catches up.
  */
-function admitAction(lastAccepted: { current: AcceptedAction | null }, type: string, payload: unknown, at: number): boolean {
+function admitAction(lastAccepted: { current: AcceptedAction | null }, type: string, pressed: unknown, at: number): boolean {
   const last = lastAccepted.current;
-  if (last !== null && last.type === type && deepEqual(last.payload, payload) && Math.abs(at - last.at) < DOUBLE_SUBMIT_WINDOW_MS) {
+  if (last !== null && last.type === type && deepEqual(last.pressed, pressed) && Math.abs(at - last.at) < DOUBLE_SUBMIT_WINDOW_MS) {
     return false; // identical action accepted too recently — likely one physical tap read twice
   }
-  lastAccepted.current = { type, payload, at };
+  lastAccepted.current = { type, pressed, at };
   return true;
 }
 
@@ -1466,7 +1470,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // guarantee, not that ordering).
   const enqueuesInFlight = useRef<Map<string, Promise<void>>>(new Map());
 
-  // Review finding 2's double-submit guard, keyed on (type, payload) via
+  // Review finding 2's double-submit guard, keyed on (type, what was pressed) via
   // pipeline.ts's own deepEqual (structural, not reference — a fresh object
   // literal per render must still compare equal). ONE mechanism: an identical
   // action within DOUBLE_SUBMIT_WINDOW_MS of the last accepted one is
@@ -2623,7 +2627,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // leaves without landing: `runDrain` for a refusal or a
       // dead-lettered undo (review I-2), `dropHeldSubmission` for a take-back
       // (review I-B).
-      if (!admitAction(lastAccepted, type, payload, presses.read())) {
+      if (!admitAction(lastAccepted, type, pressedFields(type, payload), presses.read())) {
         // R7-42/R7-30 — still refused, but no longer SILENTLY: "the pad
         // silently records less than the scorer did" was the exact defect
         // this guard shipped as. Client-only code, no ENGINE_ERROR_KEY/
@@ -2719,7 +2723,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
-      if (!admitAction(lastAccepted, type, payload, presses.read())) {
+      if (!admitAction(lastAccepted, type, pressedFields(type, payload), presses.read())) {
         // R7-42/R7-30 — the SAME visible-refusal fix as submit() above.
         // `submitHeld` is the copy every real v3 tap actually calls
         // (createSkinDispatch's `heldSubmit`, pad-host.tsx), so a fix that
