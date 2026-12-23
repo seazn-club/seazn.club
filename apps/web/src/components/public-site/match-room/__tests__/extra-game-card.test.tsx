@@ -188,11 +188,12 @@ describe("the card between two games", () => {
     expect(words(card({ checking: true, pressed: true }))).toContain("Checking your camera…");
   });
 
-  it("asked too often: the button waits out the wait, and says how long", () => {
+  it("asked too often: the button is never shut, because a tap counts from its arrival; how long the page waits is said once the player has pressed", () => {
     const html = card({ seatWaitS: 12, pressed: true, failed: true });
-    expect(tagOf(html, "room-extra-ready")).toContain("disabled=");
+    expect(tagOf(html, "room-extra-ready")).not.toContain("disabled");
     expect(words(html)).toContain("Try again in 12 s");
     expect(words(html)).not.toContain("That didn't go through");
+    expect(words(card({ seatWaitS: 12 })), "a wait of the page's own camera calls is not the player's").not.toContain("Try again in 12 s");
   });
 });
 
@@ -234,11 +235,29 @@ describe("the room between two games", () => {
 
   it("a press is never met with silence: the camera is being looked at, or the room has stopped asking and says so", () => {
     const starting = { seated: false as const, reason: "camera_starting" as const, participant: null };
-    const state = at({ cameraPolicy: "required" }, { seat: starting, press: { gameNo: 2, state: "sent" } });
+    const state = at({ cameraPolicy: "required" }, { seat: starting, press: { gameNo: 2, state: "answered" } });
     const as = (over: { checkingCamera?: boolean; startBudgetSpent?: boolean }) =>
       words(renderToStaticMarkup(<Screen {...screenProps(state)} {...over} t={tEn} plural={((k: string) => k) as never} />));
     expect(as({ checkingCamera: true })).toContain("Checking your camera…");
     expect(as({ startBudgetSpent: true })).toContain("That didn't go through. Try again.");
+  });
+
+  it("a press answered with a seat and no 'ready' (its check took too long) is said to have failed, while the player can still press", async () => {
+    vi.useFakeTimers();
+    const shown = async (state: RoomState, at: number) => {
+      vi.setSystemTime(at);
+      const island = renderIsland(Screen, { ...screenProps(state), t: tEn, plural: ((k: string) => k) as never });
+      await vi.advanceTimersByTimeAsync(0);
+      const props = propsOf(walk(island.tree()).find((e) => e.type === ExtraGameCard)!) as unknown as CardProps;
+      island.unmount();
+      return words(renderToStaticMarkup(<ExtraGameCard {...props} />));
+    };
+    const seat = { seated: true as const, participant: null };
+    const answered = at({}, { seat, press: { gameNo: 2, state: "answered" } });
+    expect(await shown(answered, T0 + 60_000)).toContain("That didn't go through. Try again.");
+    expect(await shown(answered, T0 + 5 * 60_000), "past the limit another press cannot help").not.toContain("Try again");
+    expect(await shown(at({}, { seat, press: { gameNo: 2, state: "sent" } }), T0 + 60_000), "still out: no answer to speak of").not.toContain("Try again");
+    vi.useRealTimers();
   });
 
   it("opened between the games there is no board to show, and the card stands alone", () => {

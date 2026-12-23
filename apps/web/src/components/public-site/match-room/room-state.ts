@@ -19,7 +19,7 @@
 import { isGameNo } from "@/lib/extra-games";
 import type { CameraAnswer, RoomActAnswer, RoomActBody, RoomClaimAnswer, SeatAnswer } from "./room-api";
 import { optimisticAfterDrop, type OptimisticClock } from "./clock-math";
-import { ROOM_BEING_REPAIRED, ROOM_SEAT_NO_ACCOUNT, type Colour, type LineWire, type RoomGame, type RoomSnapshot } from "./room-snapshot";
+import { PRESS_CHECK_MS, ROOM_BEING_REPAIRED, ROOM_SEAT_NO_ACCOUNT, type Colour, type LineWire, type RoomGame, type RoomSnapshot } from "./room-snapshot";
 import { lineOf } from "./line-view";
 
 /** Lichess statuses past which the game is over (LICHESS_STATUSES minus the
@@ -126,18 +126,21 @@ export type RoomState = {
   /** The game before the current one, as this page last saw it, and the viewer's colour in it (colours swap): what the board
    *  shows until the next game is on file. null when this page never saw that game (a reload between two games). */
   last: { game: RoomGame; you: Colour } | null;
-  /** The player tapped "I'm ready" on this page for game `gameNo`: `waiting` to be sent (a seat call was out), `sent`, or
-   *  `failed` when that call brought no answer. Whether it still has to go is `pressDue`'s to say. */
-  press: { gameNo: number; state: "waiting" | "sent" | "failed" } | null;
+  /** The player tapped "I'm ready" in time for game `gameNo`, on this page or before it was reloaded (press-memory.ts): the press is
+   *  `sent`, `answered`, or it brought no answer (`failed`, and `limited` when the server said "too many asks"). Whether it still has
+   *  to go is `pressDue`'s to say. */
+  press: { gameNo: number; state: "sent" | "answered" | "failed" | "limited" } | null;
 };
 
 export type RoomEvent =
   | { type: "snapshot"; snap: RoomSnapshot; receivedAt: number }
   | { type: "broadcast"; b: RoomBroadcastWire; receivedAt: number }
   | { type: "ready_pressed" }
-  | { type: "seat_sent" }
-  | { type: "seat_answered"; answer: RoomClaimAnswer; receivedAt: number }
-  | { type: "seat_failed"; status: number; code?: string | null }
+  // `press`: the call is the player's "I'm ready", which may go out beside an open seat call. `more`: another call is still open.
+  // `late`: a call that went out after this one has been answered already.
+  | { type: "seat_sent"; press?: boolean }
+  | { type: "seat_answered"; answer: RoomClaimAnswer; receivedAt: number; press?: boolean; more?: boolean; late?: boolean }
+  | { type: "seat_failed"; status: number; code?: string | null; press?: boolean; more?: boolean }
   /** D21-fix-3: the camera route's answer for an optional seat that was seated with no token (the budget was spent). */
   | { type: "camera_answered"; answer: CameraAnswer }
   /** `at` is the sender's wall clock (Date.now()) when the act was sent: the reducer stays pure, so the instant arrives
@@ -192,14 +195,15 @@ export function betweenGames(snap: RoomSnapshot): boolean {
   return snap.result === null && (snap.extra?.state === "waiting" || snap.extra?.state === "creating");
 }
 
-/** The game this page owes the server a press for, or null. Before the game is asked for, only when the player tapped, and until
- *  the server has it; once both are ready, from either page, because a repeated press is what asks for a game that did not come.
- *  While it is due, every seat call the room makes goes out as the press. */
-export function pressDue(s: RoomState): number | null {
+/** The game this page owes the server a press for at `serverMs`, or null. Before the game is asked for, only when the player tapped in
+ *  time, until the server has it or can take it no more (PRESS_CHECK_MS past the limit); once both are ready, from either page, because
+ *  a repeated press is what asks for a game that did not come. While it is due, every seat call the room makes goes out as the press. */
+export function pressDue(s: RoomState, serverMs: number): number | null {
   const { extra, gameNo } = s.snap;
   if (extra === null || !betweenGames(s.snap)) return null;
   if (extra.state === "creating") return gameNo;
-  return !extra.youReady && s.press?.gameNo === gameNo ? gameNo : null;
+  if (extra.youReady || s.press?.gameNo !== gameNo) return null;
+  return serverMs < Date.parse(extra.readyBy) + PRESS_CHECK_MS ? gameNo : null;
 }
 
 /** Merge a fresher snapshot, keeping the held game when the snapshot's is
@@ -220,6 +224,9 @@ function mergeSnapshot(s: RoomState, snap: RoomSnapshot, receivedAt: number): Ro
     };
   }
   if (Date.parse(snap.serverNow) < Date.parse(s.snap.serverNow)) return s; // stale answer
+  // A game number never loses its game: the write that clears a game moves on to the next number (extra-games.ts). An answer that still
+  // waits for the game on this board was read before it was made, however late it was stamped.
+  if (held !== null && snap.game === null && betweenGames(snap)) return s;
   let game = snap.game;
   // Monotonic within ONE game: a game on file never disappears, and a
   // snapshot behind the held ply keeps the held board. A different gameId is
@@ -295,20 +302,20 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
     }
     case "broadcast":
       return endNotices(s, applyBroadcast(s, e.b, e.receivedAt), false);
-    case "ready_pressed": {
-      const { extra, gameNo } = s.snap;
-      if (extra?.state !== "waiting" || extra.youReady) return s;
-      // This very press is out already: a second tap adds nothing.
-      if (s.press?.gameNo === gameNo && s.press.state === "sent" && s.pending !== null) return s;
-      return { ...s, press: { gameNo, state: "waiting" } };
-    }
+    case "ready_pressed":
+      return { ...s, press: { gameNo: s.snap.gameNo, state: "sent" } };
     case "seat_sent": {
-      if (s.pending !== null) return s;
-      const press = s.press !== null && pressDue(s) !== null ? { ...s.press, state: "sent" as const } : s.press;
+      const press = e.press === true && s.press !== null ? { ...s.press, state: "sent" as const } : s.press;
+      // A press does not wait for the call that is out: the room is busy with both.
+      if (s.pending !== null) return press === s.press ? s : { ...s, press };
       return { ...s, pending: { kind: "seat" }, error: null, press };
     }
     case "seat_answered": {
       const merged = mergeSnapshot(s, e.answer.snapshot, e.receivedAt);
+      const pending = s.pending?.kind === "seat" && e.more !== true ? null : s.pending;
+      // The seat has a newer answer already: this one is a read of the board and no more.
+      if (e.late === true) return { ...merged, pending };
+      const press = e.press === true && merged.press !== null ? { ...merged.press, state: "answered" as const } : merged.press;
       // D21: `camera_starting` with no token is the platform's RealtimeKit call budget being spent before the server could
       // refresh one — "not yet", never "no camera". The camera has already joined with the token the room holds, so the
       // answer keeps it (and ONLY this answer does: every other tokenless answer means there is none).
@@ -326,7 +333,7 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
       const queued = lineOf(seat);
       const lineLeft = queued === null ? null : (queued.left ?? s.lineLeft);
       const relink = seat !== null && !seat.seated && (seat.reason === "lichess_link_required" || seat.reason === "lichess_reconsent_required");
-      return { ...merged, seat, lineLeft, pending: s.pending?.kind === "seat" ? null : s.pending, error: relink ? "relink" : null, repairing: false, noAccount: false };
+      return { ...merged, seat, lineLeft, pending, press, error: relink ? "relink" : null, repairing: false, noAccount: false };
     }
     case "camera_answered": {
       // Only the seat that asked is changed: a seat that has since been refused, or replaced by a claim that carried its
@@ -340,8 +347,8 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
     case "seat_failed":
       return {
         ...roomCallFailed(s, e.status, e.code ?? null),
-        pending: s.pending?.kind === "seat" ? null : s.pending,
-        press: s.press?.state === "sent" ? { ...s.press, state: "failed" } : s.press,
+        pending: s.pending?.kind === "seat" && e.more !== true ? null : s.pending,
+        press: e.press === true && s.press !== null ? { ...s.press, state: e.status === 429 ? "limited" : "failed" } : s.press,
       };
     case "act_sent":
       if (s.pending !== null) return s;

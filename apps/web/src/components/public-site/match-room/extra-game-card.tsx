@@ -12,7 +12,7 @@ export type ExtraGame = NonNullable<RoomSnapshot["extra"]>;
 
 // 48px, across the card: on a phone it is the one thing to find, and the first thing on the page.
 const READY_BUTTON =
-  "flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl border-0 bg-[#7c3aed] px-4 text-base font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
+  "flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl border-0 bg-[#7c3aed] px-4 text-base font-semibold text-white";
 const RELOAD_BUTTON =
   "flex min-h-11 w-full cursor-pointer items-center justify-center rounded-[10px] border-0 bg-[#713f12] px-4 text-[15px] font-semibold text-white";
 const BODY = "m-0 text-sm leading-[1.45] text-[#4a3a6b]";
@@ -118,7 +118,7 @@ export function ExtraGameCard({
   checking: boolean;
   /** The press brought no answer; it goes out again by itself. */
   failed: boolean;
-  /** Whole seconds left of the seat door's 429 wait, or null. */
+  /** Whole seconds left of the seat door's 429 wait, or null: the page's own pause before it repeats the press. */
   seatWaitS: number | null;
   onReady: () => void;
   onReload: () => void;
@@ -127,8 +127,10 @@ export function ExtraGameCard({
 }) {
   const name = firstName(opponent);
   const timeUp = leftMs !== null && leftMs <= 0;
-  // The camera never shuts the button: the server says why, below it. A second tap adds nothing (room-state `ready_pressed`).
+  // Nothing shuts the button, neither the camera nor a wait: a tap counts from the moment it reaches the server, and the server says why
+  // it was not enough, below it. A second tap while the first is out adds nothing (use-room `ready`).
   const button = !extra.youReady && (!timeUp || pressed);
+  const waitS = pressed ? seatWaitS : null;
   const title = extra.youReady
     ? t("externalPlay.extra.waiting", { name })
     : t(extra.gameNo > 2 ? "externalPlay.extra.titleAgain" : "externalPlay.extra.title");
@@ -152,16 +154,16 @@ export function ExtraGameCard({
         </>
       )}
       {button ? (
-        <div className={`flex min-w-0 flex-col ${seatWaitS !== null ? "gap-3" : ""}`}>
-          <button type="button" data-testid="room-extra-ready" className={READY_BUTTON} disabled={seatWaitS !== null} onClick={onReady}>
+        <div className={`flex min-w-0 flex-col ${waitS !== null ? "gap-3" : ""}`}>
+          <button type="button" data-testid="room-extra-ready" className={READY_BUTTON} onClick={onReady}>
             {t("externalPlay.extra.ready")}
           </button>
-          <SeatWaitNote remainingS={seatWaitS} t={t} />
+          <SeatWaitNote remainingS={waitS} t={t} />
         </div>
       ) : null}
       {refusal !== null ? (
         <Refusal reason={refusal} onReload={onReload} t={t} />
-      ) : failed && seatWaitS === null ? (
+      ) : failed && waitS === null ? (
         <Refusal reason="other" onReload={onReload} t={t} />
       ) : checking ? (
         <p role="status" data-testid="room-extra-checking" className={BODY}>

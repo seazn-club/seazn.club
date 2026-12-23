@@ -124,6 +124,9 @@ export const LINE_ABANDON_AFTER_MS = 20_000;
 /** The window every per-seat ask limit (seat-ask-limit.ts) is counted in, and the longest a 429's `Retry-After` can say: the
  *  room's seat-wait countdown (seat-wait.ts) clamps to it. */
 export const SEAT_ASK_WINDOW_S = 60;
+/** Knockout extra games: how long after `extra.readyBy` the server can still take a press that came in time, because the seat's check
+ *  behind it runs for as long as this (seat-ask-limit.ts SEAT_CLAIM_MAX_MS; room-state.test.ts holds the two together). */
+export const PRESS_CHECK_MS = 60_000;
 
 /** The longest from a stay's first read to its verdict: the server waits CAMERA_EVIDENCE_DEADLINE_MS for a camera it has seen
  *  join, and the verdict needs a read after it, up to one back-off step late. Added to the estimate in `mayTimeOut`, because

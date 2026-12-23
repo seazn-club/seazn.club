@@ -2,7 +2,8 @@
 // The seat 429 wait (spec §6.1 (3), owner decision C5): when the seat door refuses a claim for asking too often, the room shows
 // a countdown from `Retry-After` and brings the button back when it reaches zero - never before. Until then the room sends no
 // seat request at all, from anywhere (the button, a visibility change, the `camera_starting` back-off): the guard is the one
-// place that knows, so the wait does not spend the asks it is waiting out.
+// place that knows, so the wait does not spend the asks it is waiting out. One request is not held: a tap on an extra game's
+// "I'm ready", which the server counts from its arrival, whatever it answers (use-room.ts `ready`).
 //
 // The clock is MONOTONIC (`performance.now()`): a phone whose system clock is changed mid-wait neither shortens nor stretches it.
 import { useCallback, useEffect, useRef, useState } from "react";

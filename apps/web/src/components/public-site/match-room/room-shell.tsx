@@ -62,7 +62,7 @@ import { cameraEnds, roomScreen } from "./room-screen";
 import { betweenGames, canMove, cameraRetryDue, moveNotice, ownMeetingRetired, plyOf, type RoomState } from "./room-state";
 import { lineOf } from "./line-view";
 import { formatCountdown, formatPromisedTime, formatTimeOfDay, useFlagFallen, useServerNow } from "./room-time";
-import { useRoom } from "./use-room";
+import { READY_RETRY_MS, useRoom } from "./use-room";
 import { joinOwnCamera, type JoinOwnCamera } from "./camera-loader";
 import { deliverCameraFault, deliverCameraReport } from "./room-api";
 import { useOwnCamera } from "./use-own-camera";
@@ -341,16 +341,34 @@ export function RoomShell({
 
   // Knockout extra games: "I'm ready" is only taken from a player whose camera is on, so between two games the camera comes up by
   // itself, before anybody presses. A room open since the last game joins again with the token it holds (cameraEnds is false there); one
-  // that holds none (a reload), or whose token no longer joins, takes the seat again for a new one. Once a game: a camera that will not
-  // start is the player's to turn on, from the banner or with the press.
+  // that holds none (a reload), or whose token no longer joins, takes the seat again for a new one. One ANSWER a game: a camera that will
+  // not start is the player's to turn on, from the banner or with the press. A call that brought none is made again after a pause.
   const { ready } = room;
-  const cameraAskedFor = useRef<number | null>(null);
+  const cameraAsked = useRef<{ gameNo: number; answered: boolean } | null>(null);
   const cameraOwed = cameraOn && screen.kind === "extraGame" && (participantToken === null || camera.status === "failed") && !cameraRetryDue(state);
+  const gameNo = snap.gameNo;
+  const seatWaiting = room.seatWaitS !== null;
   useEffect(() => {
-    if (!cameraOwed || state.pending !== null || cameraAskedFor.current === snap.gameNo) return;
-    cameraAskedFor.current = snap.gameNo;
-    void claim();
-  }, [cameraOwed, state.pending, snap.gameNo, claim]);
+    if (!cameraOwed || state.pending !== null) return;
+    const before = cameraAsked.current?.gameNo === gameNo ? cameraAsked.current : null;
+    if (before?.answered === true) return;
+    const ask = () => {
+      const call: NonNullable<typeof cameraAsked.current> = { gameNo, answered: false };
+      cameraAsked.current = call;
+      void claim().then((answer) => {
+        call.answered = answer !== null;
+      });
+    };
+    if (before === null) {
+      ask();
+      return;
+    }
+    const id = setTimeout(() => {
+      if (!before.answered) ask();
+    }, READY_RETRY_MS);
+    return () => clearTimeout(id);
+    // `seatWaiting`: the end of a 429 wait runs this again. While it lasts, `claim` itself sends nothing.
+  }, [cameraOwed, seatWaiting, state.pending, gameNo, claim]);
   const pressReady = useCallback(() => {
     freshBudgets();
     ready();
@@ -687,9 +705,12 @@ export function Screen({
       const extra = snap.extra!;
       const drawn = state.last;
       const pressed = !extra.youReady && state.press?.gameNo === snap.gameNo;
-      const failed = pressed && state.press?.state === "failed";
-      // The camera's report never came and the room has stopped asking: the player is told, never left with a button that did nothing.
-      const refusal = screen.refusal ?? (pressed && startBudgetSpent ? "other" : null);
+      const leftMs = now === null ? null : Date.parse(extra.readyBy) - now;
+      const failed = pressed && (state.press?.state === "failed" || state.press?.state === "limited");
+      // The player is told, never left with a button that did nothing: the camera's report never came and the room has stopped asking,
+      // or the seat was taken and the player is not ready (its check took too long), while another press can still be in time.
+      const tookTooLong = pressed && state.press?.state === "answered" && state.seat?.seated === true && (leftMs === null || leftMs > 0);
+      const refusal = screen.refusal ?? (tookTooLong || (pressed && startBudgetSpent) ? "other" : null);
       const checking = policyOn && pressed && !failed && (busy || checkingCamera || (state.seat?.seated === false && cameraComing));
       return (
         <div
@@ -708,7 +729,7 @@ export function Screen({
                 extra={extra}
                 you={snap.you.name}
                 opponent={snap.opponent.name}
-                leftMs={now === null ? null : Date.parse(extra.readyBy) - now}
+                leftMs={leftMs}
                 pressed={pressed}
                 refusal={refusal}
                 checking={checking}
