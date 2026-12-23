@@ -263,10 +263,10 @@ describe("Nav -> Player | App (owner, 2026-12-22)", () => {
   it("the switch leaves tablets with icon-only links, so each one names itself on hover", async () => {
     m.hasClaimedProfile.mockResolvedValue(true);
     const html = await render("riverside");
-    for (const key of ["nav.dashboard", "nav.directory", "nav.sponsors"]) {
+    // The Directory's button is directory-menu.test.tsx's.
+    for (const key of ["nav.dashboard", "nav.sponsors"]) {
       const word = CONSOLE.en![key]!;
-      // The Directory's is a button that opens a menu.
-      const link = (html.match(/<(?:a|button)\b[^>]*>/g) ?? []).find((a) => a.includes(`aria-label="${word}"`));
+      const link = (html.match(/<a\b[^>]*>/g) ?? []).find((a) => a.includes(`aria-label="${word}"`));
       expect(link, key).toContain(`title="${word}"`);
     }
   });

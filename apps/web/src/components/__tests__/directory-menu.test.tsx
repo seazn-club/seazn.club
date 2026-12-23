@@ -78,7 +78,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("DirectoryMenu", () => {
   it("closed: a named button in the look of its neighbours, no links, and nothing asked for", () => {
     const menu = mount();
-    expect(propsOf(menu.trigger())).toMatchObject({ "aria-label": "Directory", "aria-haspopup": "menu", "aria-expanded": false, className: "link-look" });
+    expect(propsOf(menu.trigger())).toMatchObject({ "aria-label": "Directory", title: "Directory", "aria-haspopup": "menu", "aria-expanded": false, className: "link-look" });
     expect(menu.items()).toEqual([]);
     expect(h.api).not.toHaveBeenCalled();
   });
