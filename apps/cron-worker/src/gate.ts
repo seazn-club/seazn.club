@@ -5,14 +5,14 @@
  * stays asleep through an idle night.
  *
  * The database side is `seazn_club.cron_gate()` (db/migration/deltas/V570__stream_cron_gate.sql, redefined by every later
- * `V<n>__stream_cron_gate*.sql`, e.g. V571__stream_cron_gate_real_pairings.sql; the NEWEST is the live definition): one read-only function that answers a
- * jsonb object with one boolean per gated job, `{"stream-tick": bool, "external-play": bool, "external-play-premint": bool,
- * "email-outbox": bool}`. A key is TRUE when ANY of that job's candidate queries could return a row. The function's predicates are a
+ * `V<n>__stream_cron_gate*.sql`, e.g. V596__stream_cron_gate_close_boards.sql; the NEWEST is the live definition): one read-only function that answers a
+ * jsonb object with one boolean per gated job, `{"stream-tick": bool, "external-play-close": bool, "external-play": bool,
+ * "external-play-premint": bool, "email-outbox": bool}`. A key is TRUE when ANY of that job's candidate queries could return a row. The function's predicates are a
  * SUPERSET of the route's own (a key may say "maybe work", never "no work" when there is some): the route re-judges every
  * candidate itself, so a false open costs one idle call, while a false closed would strand work. Housekeeping the function does
  * not cover is bounded by the hourly floor (run.ts `gateRuns`), not left to chance.
  *
- * One call per PASS, shared by every gated job in it (`GateCache`): a pass with four gated jobs asks once, not four times.
+ * One call per PASS, shared by every gated job in it (`GateCache`): a pass with five gated jobs asks once, not five times.
  *
  * FAIL OPEN, at the pre-gate cadence: a call that errors, times out, answers non-2xx, answers a body that is not a JSON object, or
  * answers an object WITHOUT a boolean for the job asked about is "unknown", never "closed". The caller then runs the job on the
@@ -22,9 +22,9 @@
  */
 
 /** The keys of the function's answer, which are also the ids of the jobs they gate. test/gate-sql.test.ts holds the migration's text
- *  to exactly these four, and apps/web/src/server/__tests__/cron-gate-migration.test.ts (the one CI runs against a database) holds
+ *  to exactly these five, and apps/web/src/server/__tests__/cron-gate-migration.test.ts (the one CI runs against a database) holds
  *  the live answer to them. */
-export const GATE_KEYS = ["stream-tick", "external-play", "external-play-premint", "email-outbox"] as const;
+export const GATE_KEYS = ["stream-tick", "external-play-close", "external-play", "external-play-premint", "email-outbox"] as const;
 export type GateKey = (typeof GATE_KEYS)[number];
 
 export type GateState = "open" | "closed" | "unknown";

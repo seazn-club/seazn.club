@@ -1,5 +1,6 @@
-// The sweep pass's two budgets, in a leaf with no imports so the load harness (e2e/load, outside Next's server graph, where
-// pass.ts's `server-only` cannot load) derives its waits from the SAME numbers the server runs on. pass.ts re-exports both.
+// The sweep pass's two budgets, and the no-show close's one, in a leaf with no imports so the load harness (e2e/load, outside Next's
+// server graph, where pass.ts's `server-only` cannot load) derives its waits from the SAME numbers the server runs on. pass.ts re-exports
+// the sweep's two.
 
 /** Final review I-1: the pass stops STARTING network work (NETWORK_JOBS) once this much wall-clock time has gone. The
  *  cron Worker abandons a job at 60 s (JOB_TIMEOUT_MS, apps/cron-worker/src/call.ts) and records a timeout; stopping
@@ -12,6 +13,11 @@
  *  FLAG_SETTLE_HOLD_MS, bounded at LICHESS_TIMEOUT_MS + the hold). D20 bounds that: SWEEP_SETTLING_READS_PER_PASS and
  *  SWEEP_RECONCILE_BUDGET_MS (pass.ts). */
 export const SWEEP_PASS_BUDGET_MS = 45_000;
+
+/** The no-show close (close-pass.ts) stops STARTING boards once this much wall-clock time has gone. A board takes one to two seconds on a
+ *  busy database, so a pass ends well inside the Worker's 60 s, and before its second pass of the minute (30 s after the first), which goes on
+ *  with the rest: two passes a minute, most of the minute spent closing. */
+export const NO_SHOW_CLOSE_BUDGET_MS = 25_000;
 
 /** Check-in capacity plan 2 Task 8 (finding 15): the RealtimeKit requests one pass makes for the jobs the cap applies to - teardown,
  *  the camera evidence, the TTL and ended-room arms of the arbiter removal, and the parked rooms (a stale-paired retire is the

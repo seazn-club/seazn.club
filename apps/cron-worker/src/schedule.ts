@@ -50,8 +50,8 @@ export interface Job {
 /** The hourly trigger. Daily and weekly rows hang off it, and it alone runs the inactive probe. */
 export const TRIGGER_CRON = "17 * * * *";
 
-/** Every minute: the ONE fast trigger of BOTH envs (still 2 triggers per env, 4 of the Free plan's 5). The stream tick, the
- *  external-play sweep (on its `minuteMod` firings), the pre-mint pass and the email outbox's worker ride it. On prod every firing
+/** Every minute: the ONE fast trigger of BOTH envs (still 2 triggers per env, 4 of the Free plan's 5). The stream tick, the no-show
+ *  close, the external-play sweep (on its `minuteMod` firings), the pre-mint pass and the email outbox's worker ride it. On prod every firing
  *  calls the app, as before. On stg (owner decision 2026-12-02, replacing the 2026-10-27 `*\/5` ruling) a firing calls the app
  *  only for a job whose work gate is open (gate.ts), so a minute trigger no longer keeps `min_machines_running = 0` awake all day. */
 export const MINUTE_CRON = "* * * * *";
@@ -183,6 +183,24 @@ export const JOBS: readonly Job[] = [
     // Gate (owner 2026-12-02): the route's four passes (the YouTube end step, the open sessions, the Seazn recording lock and
     // replay discovery, the replay mover) each have an arm in `cron_gate()`; the key is true when ANY of them can have work.
     gate: "stream-tick",
+  },
+  // The no-show close (owner 2026-12-22: a board closes about 30 s after its check-in ends, not at the next 5-minute sweep): the sweep's own
+  // `no_show` job and nothing else (sweep/close-pass.ts), due on EVERY firing and so, being gated, in both passes. Its key is true only
+  // while a board of an opened round is past its own check-in deadline and not closed yet, so a quiet evening costs the app nothing.
+  // Ahead of the sweep, which may take its whole 45 s. A pass stops starting boards at NO_SHOW_CLOSE_BUDGET_MS (25 s), so it is done
+  // before the second pass, which goes on with the rest. Never retried: that second pass IS the retry. `failed` counts boards whose close
+  // threw. `skipped` (a pass of its own is still working) and `deferred` (its time ran out) are the ordinary shape of a big round, NOT
+  // failures. It never takes the sweep's lock, so the sweep never reports `skipped` because of it, and the sweep still closes no-shows
+  // itself: a gate that answers wrong costs the old five minutes, not the board.
+  {
+    id: "external-play-close",
+    path: "/api/cron/external-play-close",
+    trigger: FAST_TRIGGER,
+    due: { kind: "every" },
+    retry: false,
+    manual: true,
+    failureCounts: ["data.failed"],
+    gate: "external-play-close",
   },
   // Chess in-page board design §4: "The 5-minute cron … is NOT optional". One pass of the external-play sweep: the
   // deadline no-show, the mint retry after a 429, meeting teardown, the reconcile of every game on file, camera evidence

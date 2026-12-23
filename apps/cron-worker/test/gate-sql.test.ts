@@ -60,7 +60,7 @@ describe("cron_gate migration: the shape of the text (the database half is apps/
     expect(BODY + GRANTS, "the two halves are the whole of the code").toBe(CODE);
     expect(FAMILY[0]!.name, "the family starts at the merged V570").toMatch(/^V570__stream_cron_gate\.sql$/);
     // The tables are not typed here: V570's own are read from V570's text, and a later definition may add (the pre-mint arm reads the
-    // competition, its stages, the round opens and the online package) but must not stop reading what the four jobs needed.
+    // competition, its stages, the round opens and the online package) but must not stop reading what the first four jobs needed.
     const first = tablesOf(bodyOf(codeOf(readFileSync(FAMILY[0]!.file, "utf8"))));
     expect(first.length, "V570's tables were read").toBeGreaterThan(0);
     for (const t of first) expect(TABLES, `the newest definition (${LATEST.name}) still reads ${t}`).toContain(t);
@@ -123,7 +123,7 @@ describe("cron_gate migration: the shape of the text (the database half is apps/
     const keys = [...CODE.matchAll(/^\s{4}'([a-z-]+)',/gm)].map((m) => m[1]!);
     expect(keys.sort()).toEqual([...GATE_KEYS].sort());
     const gated = JOBS.filter((j) => j.gate !== undefined);
-    expect(gated.length, "gated rows").toBe(4);
+    expect(gated.length, "gated rows").toBe(5);
     for (const j of gated) expect(j.gate, `${j.id} is gated by its own id`).toBe(j.id);
     expect(gated.map((j) => j.id).sort()).toEqual([...GATE_KEYS].sort());
   });

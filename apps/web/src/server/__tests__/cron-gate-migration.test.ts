@@ -4,14 +4,14 @@
  * apps/cron-worker/test (they pin the keys, the shape of the SQL and the Worker's reading of the answer).
  *
  * The function was defined by V570 and tightened by V571 (a placeholder fixture, TBD vs TBD, no longer holds the external-play gate
- * open, and the pre-mint arm is the pre-mint pass's own candidate rule). Every case judges the LATEST definition (`MIGRATION_FILE`, found
+ * open, and the pre-mint arm is the pre-mint pass's own candidate rule); V596 added the fifth key, the no-show close's. Every case judges the LATEST definition (`MIGRATION_FILE`, found
  * by name and ordered by version); V570's text is kept as a witness (`V570_FILE`) that the placeholder defect was real and is not live.
  *
  * Two layers, one file:
  *  1. STATIC (no database): the migration's text is held to the app's own declarations (state lists, output-input roles, playable
  *     statuses, the pre-mint's board rule conjunct by conjunct) and each arm to the app statement it mirrors, which must still be in the app.
  *  2. DATABASE (DATABASE_URL, a SUPERUSER): every case runs in a transaction that is ALWAYS rolled back, against the function
- *     installed from the migration FILE into a SANDBOX schema holding empty copies of the 15 tables it reads (same columns, defaults,
+ *     installed from the migration FILE into a SANDBOX schema holding empty copies of the 16 tables it reads (same columns, defaults,
  *     CHECKs, row security; no foreign keys, no triggers). The sandbox is what makes the file safe on a database that other suites are
  *     using at the same moment: emptying the real tables inside a transaction would hold a row lock on every row of them, and
  *     leftovers of other files would be rows the function counts. Each arm gets a row that ALONE opens its job's key and a twin that
@@ -28,6 +28,10 @@ import { CAMERA_POLICIES } from "@/lib/camera-policy";
 import { connectionOptions } from "@/lib/db";
 import { SWISS_BYE_SHELL_EXT_KEY_SQL_PATTERN, isSwissByeShellExtKey } from "@/lib/swiss-shell";
 import {
+  CHECKIN_BATCH_GAP_MS, CHECKIN_BATCH_SIZE, CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MS, DEADLINE_AFTER_MS, LINE_DEADLINE_GRACE_MS, NO_SHOW_CLOSE_WITHIN_MS,
+  ROUND_WINDOW_SCAN_LOOKBACK_MS, boardAnchor, windowFor,
+} from "@/server/external-play/window";
+import {
   ACTIVE_STATES, GATE_MIGRATIONS, MIGRATION_FILE, ONLINE_DIVISION_CONJUNCTS, OUTPUT_INPUT_ROLE, PLAYABLE_FIXTURE_STATUSES, PREMINT_BOARD_CONJUNCTS,
   RECORDING_LITERAL, RECORDING_SPREADS_TERMINAL, RECORDING_STATES, SWEEP_JOBS, TERMINAL_STATES, V570_FILE, YOUTUBE_OPEN_STATES, app,
 } from "./_cron-gate-declarations";
@@ -37,9 +41,11 @@ const SCHEMA = process.env.DB_SCHEMA ?? "seazn_club";
 /** Where the function is installed for the cases: a schema of empty copies, private to the transaction that makes it. */
 const SANDBOX = "cron_gate_sandbox";
 /** The keys of the function's answer: the Worker's GATE_KEYS (apps/cron-worker/src/gate.ts). That package's test pins the SQL's keys to
- *  its own; this file pins the LIVE answer to the same four, so the two cannot drift apart without one of them failing. */
-const GATE_KEYS = ["stream-tick", "external-play", "external-play-premint", "email-outbox"] as const;
+ *  its own; this file pins the LIVE answer to the same five, so the two cannot drift apart without one of them failing. */
+const GATE_KEYS = ["stream-tick", "external-play", "external-play-close", "external-play-premint", "email-outbox"] as const;
 type GateKey = (typeof GATE_KEYS)[number];
+/** What V570's own text answers: the fifth key is V596's. */
+const V570_KEYS: readonly GateKey[] = GATE_KEYS.filter((k) => k !== "external-play-close");
 
 const MIGRATION = readFileSync(MIGRATION_FILE, "utf8");
 /** The migration with its comments stripped: what is left is the code (and the one `comment on` literal). */
@@ -72,7 +78,7 @@ const TABLES = [...new Set([...BODY.matchAll(/\b(?:from|join)\s+(?:\$\{flyway:de
 // ─── 1. STATIC ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe("cron_gate migration: the text against the app's declarations", () => {
-  it("anti-vacuity: the app's declarations were read, and the function reads the 15 tables the Worker's four jobs need", () => {
+  it("anti-vacuity: the app's declarations were read, and the function reads the 16 tables the Worker's five jobs need", () => {
     expect(ACTIVE_STATES.length).toBe(5);
     expect(TERMINAL_STATES.length).toBe(2);
     expect(YOUTUBE_OPEN_STATES.length).toBe(5);
@@ -83,11 +89,12 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     // started-or-paired, not completed, camera on, playable, not an unseated bye shell, round never opened, a live online package
     expect(PREMINT_BOARD_CONJUNCTS.length, "the pre-mint's own board rule, read out of premint.ts").toBe(7);
     // V570 asked 11 tables; V571's pre-mint arm is the pre-mint pass's own rule, which also reads the competition, its stages, the round
-    // opens and the online package. score_events is NOT among them: a board's played moves are not what the gate reads (in_play is).
+    // opens and the online package. V596's close arm added score_events, for ONE row of it: the board's own no-show, already in the ledger. A
+    // board's played moves are still not what the gate reads (in_play is).
     expect(TABLES).toEqual([
       "competitions", "division_online_packages", "divisions", "email_outbox", "fixture_external_play", "fixture_stream_inputs",
       "fixture_stream_sessions", "fixture_video_meetings", "fixture_video_participants", "fixture_video_replays", "fixtures",
-      "stage_round_opens", "stages", "video_rooms_to_end", "youtube_broadcasts",
+      "score_events", "stage_round_opens", "stages", "video_rooms_to_end", "youtube_broadcasts",
     ]);
   });
 
@@ -97,9 +104,9 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(RECORDING_SPREADS_TERMINAL, "RECORDING_STATES still spreads TERMINAL_STATES").toBe(true);
     expect(sqlList(/s\.destination_kind = 'seazn' and s\.state in \(([^)]*)\)/)).toEqual(RECORDING_STATES);
     expect(RECORDING_LITERAL).toEqual(["live", "ending"]);
-    // The playable list is asked in TWO places now (the external-play arm and the pre-mint arm); each carries the app's own list.
+    // The playable list is asked in THREE places (the external-play arm, the pre-mint arm and the close arm); each carries the app's own list.
     const playable = sqlLists(/f\.status in \(([^)]*)\)/);
-    expect(playable.length, "the playable list appears in both online-board arms").toBe(2);
+    expect(playable.length, "the playable list appears in all three online-board arms").toBe(3);
     for (const list of playable) expect(list).toEqual(PLAYABLE_FIXTURE_STATUSES);
   });
 
@@ -125,6 +132,19 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     "no-show-candidates": [
       "usecases/external-play/sweep/no-show.ts",
       [/where f\.status in \$\{sql\(PLAYABLE_STATUSES as string\[\]\)\} and \(ep\.fixture_id is null or \(ep\.status = 'pending' and ep\.challenge_id is null\)\)/],
+    ],
+    // ...and the no-show close (sweep/close-pass.ts) asks the very same select, then the board's own window, then the guard
+    "close-boards": [
+      "usecases/external-play/sweep/no-show.ts",
+      [
+        /not exists \(select 1 from score_events se where se\.fixture_id = f\.id and se\.idempotency_key = \$\{NO_SHOW_KEY_PREFIX\} \|\| f\.id::text\)/,
+        /const NO_SHOW_KEY_PREFIX = "extplay-noshow:";/,
+      ],
+    ],
+    "close-boards-guard": ["usecases/external-play/guard.ts", [/and d\.status not in \('setup', 'scheduled'\)/]],
+    "close-boards-rank": [
+      "external-play/round-open.ts",
+      [/select count\(\*\)::int from fixtures rk where rk\.stage_id = f\.stage_id and rk\.round_no = f\.round_no and \(rk\.seq_in_round, rk\.id\) < \(f\.seq_in_round, f\.id\)/],
     ],
     "mint-retry-candidates": [
       "usecases/external-play/sweep/mint-retry.ts",
@@ -174,6 +194,9 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     "bridge-reconcile": BRIDGE_PENDING,
     "no-show-candidates": BRIDGE_PENDING,
     "mint-retry-candidates": BRIDGE_PENDING,
+    "close-boards": /not exists \(select 1 from \$\{flyway:defaultSchema\}\.score_events se where se\.fixture_id = f\.id and se\.idempotency_key = 'extplay-noshow:' \|\| f\.id::text\)/,
+    "close-boards-guard": /and coalesce\(d\.config->>'onlinePlay', 'off'\) = 'lichess' and d\.status not in \('setup', 'scheduled'\) and f\.status in/,
+    "close-boards-rank": /select count\(\*\)::int from \$\{flyway:defaultSchema\}\.fixtures rk where rk\.stage_id = f\.stage_id and rk\.round_no = f\.round_no and \(rk\.seq_in_round, rk\.id\) < \(f\.seq_in_round, f\.id\)/,
     "bridge-strays": BRIDGE_STRAYS,
     "teardown-open": /fixture_video_meetings m where m\.ended_at is null or m\.camera_evidence_at is null/,
     "meetings-open": /m\.ended_at is null or m\.camera_evidence_at is null/,
@@ -224,7 +247,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(armOf("premint_boards")).toMatch(/d\.status <> 'completed'/);
     expect(armOf("online_boards"), "the external-play arm asks no division status").not.toMatch(/d\.status/);
     expect(FLAT).toMatch(/'external-play-premint', premint_boards,/);
-    expect(FLAT).toMatch(/or online_boards, 'external-play-premint'/);
+    expect(FLAT).toMatch(/or online_boards, 'external-play-close', close_boards, 'external-play-premint'/);
   });
 
   // V571, the external-play arm. The per-select finding that licenses dropping a placeholder from it (and nothing else):
@@ -300,6 +323,41 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(b.middle.length, "...and it is there").toBeGreaterThan(200);
   });
 
+  // V596 (owner 2026-12-22: a board closes about 30 s after its check-in ends). The close arm copies window.ts in SQL, so its numbers are held
+  // to window.ts here and its arithmetic, over real boards, in the database half below.
+  it("the close arm: the online-board rule of a STARTED division, a paired playable board with no game on file, and window.ts's own numbers", () => {
+    const arm = armOf("close_boards");
+    for (const c of ONLINE_DIVISION_CONJUNCTS) expect(arm, `the app's division rule: ${c}`).toContain(c);
+    expect(arm).toContain(`f.status in (${PLAYABLE_FIXTURE_STATUSES.map((s) => `'${s}'`).join(", ")})`);
+    expect(arm).toContain("f.home_entrant_id is not null and f.away_entrant_id is not null");
+    expect(arm, "no game on file: the candidate select's own bridge rule").toContain("(ep.fixture_id is null or (ep.status = 'pending' and ep.challenge_id is null))");
+    // the numbers, each where it is used, and no other number of any size (0 and 1 are the case's arms and the interval's unit)
+    expect(arm, "DEADLINE_AFTER_MS, plus the board's extension").toContain(`(${DEADLINE_AFTER_MS} + coalesce(ep.checkin_extra_ms, 0) + case when o.staggered then ${CHECKIN_BATCH_GAP_MS} * (`);
+    expect(arm, "CHECKIN_BATCH_SIZE").toContain(`(f.seq_in_round, f.id)) / ${CHECKIN_BATCH_SIZE}) else 0 end)`);
+    expect(arm, "NO_SHOW_CLOSE_WITHIN_MS").toContain(`between interval '0' and interval '${NO_SHOW_CLOSE_WITHIN_MS} milliseconds'`);
+    expect(arm, "no deadline is before the stamp plus DEADLINE_AFTER_MS").toContain(`o.opened_at <= now() - interval '${DEADLINE_AFTER_MS} milliseconds'`);
+    const oldest = ROUND_WINDOW_SCAN_LOOKBACK_MS + NO_SHOW_CLOSE_WITHIN_MS;
+    expect(arm, "the oldest round a board that still counts can be in").toContain(`o.opened_at >= now() - interval '${oldest} milliseconds'`);
+    const numbers = [...arm.matchAll(/\b\d+\b/g)].map((m) => Number(m[0])).filter((n) => n > 1);
+    expect(numbers.sort((a, b) => a - b)).toEqual([CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS, DEADLINE_AFTER_MS, DEADLINE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS, oldest].sort((a, b) => a - b));
+    // the bound leaves room for what it must not cut off: a board the check-in line holds until its cap
+    expect(NO_SHOW_CLOSE_WITHIN_MS).toBeGreaterThan(LINE_DEADLINE_GRACE_MS);
+  });
+
+  it("V596 changes ONLY the close: without its variable, its statement and its key the function is V571's, byte for byte (comments aside)", () => {
+    const code = (file: string): string =>
+      readFileSync(file, "utf8").replace(/^\s*--.*$/gm, "").replace(/comment on function[\s\S]*?;\s*$/m, "").replace(/\s+/g, " ").trim();
+    const i = GATE_MIGRATIONS.findIndex((m) => m.file.endsWith("__stream_cron_gate_close_boards.sql"));
+    expect(i, "the close's migration is a later member of the family").toBeGreaterThan(1);
+    const close = code(GATE_MIGRATIONS[i]!.file);
+    let rest = close;
+    for (const own of [/ close_boards boolean;/, / close_boards := exists \(.*?\);/, / 'external-play-close', close_boards,/]) {
+      expect(rest, `${own} is in V596`).toMatch(own);
+      rest = rest.replace(own, "");
+    }
+    expect(rest).toBe(code(GATE_MIGRATIONS[i - 1]!.file));
+  });
+
   // I3 (review): every job of the external-play sweep has an arm in the gate that covers its candidates, so a job added to the sweep
   // without one reds HERE instead of stranding its work behind a closed gate. SWEEP_JOBS is the app's own list (read out of pass.ts); the
   // table is held equal to it in BOTH directions, so a new job with no row and a row for a removed job both red. Several jobs share an
@@ -360,7 +418,7 @@ const CASE_DONE = new Error("case done");
 const installFunction = (tx: Tx, text: string = MIGRATION) => tx.unsafe(text.replaceAll("${flyway:defaultSchema}", SANDBOX));
 
 /**
- * A rolled-back transaction on an EMPTY gate: a sandbox schema of empty copies of the 15 tables (columns, defaults, CHECKs and indexes
+ * A rolled-back transaction on an EMPTY gate: a sandbox schema of empty copies of the 16 tables (columns, defaults, CHECKs and indexes
  * of the real ones; no foreign keys, no triggers; the real tables' row security, enabled and forced where they are), the function
  * installed in it from the file, and the search path pointed at it so a seed names its table bare. Nothing outside the transaction is
  * touched, locked or read: another suite may be writing the real tables at this moment.
@@ -402,11 +460,11 @@ async function inCase<T>(tx: Tx, fn: (sp: Tx) => Promise<T>): Promise<T> {
 
 const COUNT_ALL = `select (${TABLES.map((t) => `(select count(*) from "${SANDBOX}"."${t}")`).join(" + ")})::int as n`;
 const rowsIn = async (tx: Tx): Promise<number> => Number((await tx.unsafe(COUNT_ALL))[0]!.n);
-async function callGate(tx: Tx): Promise<Gate> {
+async function callGate(tx: Tx, keys: readonly GateKey[] = GATE_KEYS): Promise<Gate> {
   const [r] = await tx.unsafe(`select "${SANDBOX}".cron_gate() as g`);
   const g = r!.g as Record<string, unknown>;
-  expect(Object.keys(g).sort(), "the answer carries exactly the Worker's keys").toEqual([...GATE_KEYS].sort());
-  for (const k of GATE_KEYS) expect(typeof g[k], `${k} is a boolean`).toBe("boolean");
+  expect(Object.keys(g).sort(), "the answer carries exactly the Worker's keys").toEqual([...keys].sort());
+  for (const k of keys) expect(typeof g[k], `${k} is a boolean`).toBe("boolean");
   return g as Gate;
 }
 const opened = (g: Gate): GateKey[] => GATE_KEYS.filter((k) => g[k]).sort();
@@ -574,6 +632,7 @@ const ST: GateKey = "stream-tick";
 const EP: GateKey = "external-play";
 const PM: GateKey = "external-play-premint";
 const OB: GateKey = "email-outbox";
+const CL: GateKey = "external-play-close";
 const ONLINE_BOARD = { fixture: "scheduled", division: "active", sport: "boardgame", config: { onlinePlay: "lichess" } };
 /** A fixture status the schema has and the app does not call playable. The online-boards sweep ASSERTS both, so it is never assumed. */
 const NOT_PLAYABLE = "decided";
@@ -789,6 +848,83 @@ const PAIRING: Case[] = [
   { name: "a paired playable fixture of a division with NO onlinePlay key: nothing", seed: (tx) => seedBoard(tx, { config: {} }), open: [] },
 ];
 
+// ─── V596: the no-show close ────────────────────────────────────────────────────────────────────────────────────────────────
+//
+// `external-play-close` is true only while the close pass (usecases/external-play/sweep/close-pass.ts) has a board to look at. What each case
+// changes is ONE thing about a board whose check-in ended a minute ago.
+
+interface CloseOpts extends DivisionOpts, FixtureOpts {
+  /** How long ago the board's check-in ended (negative: it is still open). Default one minute. */
+  overBy?: number;
+  /** The board's zero-based place in its round: the boards ranked before it are seeded decided, so only this one can be wanted. */
+  rank?: number;
+  staggered?: boolean;
+  extraMs?: number;
+  /** The board's bridge row: its status, and a game on file. A row is also made whenever the check-in was extended. Default none. */
+  bridge?: { status: string; challenge?: boolean };
+  /** An event of the board's ledger, by its idempotency key's prefix. */
+  ledger?: "extplay-noshow:" | "pad:";
+  /** false: the round was never opened. */
+  opened?: boolean;
+}
+/** The board, its round's stamp placed so that its check-in ended `overBy` ago BY window.ts: the stamp is `now - overBy - (deadline - stamp)`,
+ *  read from `windowFor(boardAnchor(...))`. To the millisecond, as a JS Date holds an instant. */
+async function seedCloseBoard(tx: Tx, o: CloseOpts = {}): Promise<{ openedAt: Date; now: Date }> {
+  const d = await seedDivision(tx, o);
+  const rank = o.rank ?? 0;
+  if (rank > 0) {
+    await tx`
+      insert into fixtures (stage_id, division_id, org_id, round_no, seq_in_round, fixture_no, status, home_entrant_id, away_entrant_id)
+      select ${d.stageId}, ${d.id}, ${d.orgId}, 1, g, g, ${NOT_PLAYABLE}, gen_random_uuid(), gen_random_uuid() from generate_series(1, ${rank}) g`;
+  }
+  const seats = o.seats ?? "both";
+  const [f] = await tx<{ id: string }[]>`
+    insert into fixtures (stage_id, division_id, org_id, round_no, seq_in_round, fixture_no, status, home_entrant_id, away_entrant_id)
+    values (${d.stageId}, ${d.id}, ${d.orgId}, 1, ${rank + 1}, ${rank + 1}, ${o.fixture ?? "scheduled"},
+            ${seats === "none" || seats === "away" ? null : uid()}, ${seats === "both" || seats === "away" ? uid() : null})
+    returning id`;
+  const [{ now }] = (await tx`select date_trunc('milliseconds', now()) as now`) as unknown as [{ now: Date }];
+  const span = windowFor(boardAnchor(now, rank, o.staggered ?? false, o.extraMs ?? 0)).deadline.getTime() - now.getTime();
+  const openedAt = new Date(now.getTime() - span - (o.overBy ?? 60_000));
+  if (o.opened !== false) {
+    await tx`insert into stage_round_opens (stage_id, org_id, round_no, opened_by, opened_at, staggered) values (${d.stageId}, ${d.orgId}, 1, ${uid()}, ${openedAt}, ${o.staggered ?? false})`;
+  }
+  if (o.bridge !== undefined || o.extraMs !== undefined) {
+    const status = o.bridge?.status ?? "pending";
+    await tx`
+      insert into fixture_external_play (fixture_id, org_id, scheduled_at_basis, status, challenge_id, needs_reason, checkin_extra_ms, checkin_extensions)
+      values (${f!.id}, ${d.orgId}, ${openedAt}, ${status}, ${o.bridge?.challenge ? "game-" + uid() : null}, ${status === "needs_organiser" ? "no_show_white" : null},
+              ${o.extraMs ?? 0}, ${(o.extraMs ?? 0) / CHECKIN_EXTEND_STEP_MS})`;
+  }
+  if (o.ledger !== undefined) {
+    await tx`
+      insert into score_events (fixture_id, org_id, seq, type, payload, idempotency_key)
+      values (${f!.id}, ${d.orgId}, 1, 'core.forfeit', '{}'::jsonb, ${o.ledger} || ${f!.id}::text)`;
+  }
+  return { openedAt, now };
+}
+const closeCase = (name: string, o: CloseOpts, open: GateKey[]): Case => ({ name, seed: (tx) => seedCloseBoard(tx, o).then(() => undefined), open });
+const CLOSE: Case[] = [
+  closeCase("check-in ended a minute ago, nobody closed it: the close (and the sweep behind it)", {}, [EP, CL]),
+  closeCase("the same board with its round never opened: not the close", { opened: false }, [EP, PM]),
+  closeCase("its round just opened, check-in still running", { overBy: -DEADLINE_AFTER_MS }, [EP]),
+  closeCase("a bridge row with no game yet (every invited board has one)", { bridge: { status: "pending" } }, [EP, CL]),
+  closeCase("a game on file under a pending row", { bridge: { status: "pending", challenge: true } }, [EP]),
+  closeCase("a ready game", { bridge: { status: "ready", challenge: true } }, [EP]),
+  closeCase("a live game", { bridge: { status: "live", challenge: true } }, [EP]),
+  closeCase("ON HOLD for the organiser: the close leaves it alone, so it opens nothing of its own", { bridge: { status: "needs_organiser" } }, [EP]),
+  closeCase("its no-show is in the ledger already (closed, or closed and then voided by the organiser)", { ledger: "extplay-noshow:" }, [EP]),
+  closeCase("another write in its ledger is not the no-show", { ledger: "pad:" }, [EP, CL]),
+  closeCase("no pairing", { seats: "none", camera: "off" }, []),
+  closeCase("one seat filled", { seats: "home", camera: "off" }, []),
+  closeCase("the other seat filled", { seats: "away", camera: "off" }, []),
+  closeCase("online play switched off after the open: the organiser took the board back", { config: { onlinePlay: "off" } }, []),
+  // For ever: a board the pass can never close (no owner to sign it, a clock Lichess has no word for) is the 5-minute sweep's after the bound.
+  closeCase("still not closed a second before the bound", { overBy: NO_SHOW_CLOSE_WITHIN_MS - 1_000 }, [EP, CL]),
+  closeCase("a millisecond past the bound: the sweep's alone", { overBy: NO_SHOW_CLOSE_WITHIN_MS + 1 }, [EP]),
+  closeCase("a day later", { overBy: 24 * H }, [EP]),
+];
+
 /** A read-only look at the schema, in its own rolled-back transaction (no case state). */
 async function peekSchema<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   let out: { v: T } | undefined;
@@ -820,8 +956,8 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
   });
 
   it("the same cases from a caller whose search_path is full of empty look-alike tables: the function names every table it reads", async () => {
-    const r = await runCases([...ALONE, ...PAIRING], true);
-    expect(r.checked).toBe(ALONE.length + PAIRING.length);
+    const r = await runCases([...ALONE, ...PAIRING, ...CLOSE], true);
+    expect(r.checked).toBe(ALONE.length + PAIRING.length + CLOSE.length);
   });
 
   it("V571: a placeholder is not a board for external-play; the pre-mint arm is the pre-mint's own rule (paired or not, round open or not, package, rooms, bye shell)", async () => {
@@ -840,6 +976,67 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
     expect(PAIRING.filter((c) => c.open.includes(PM) && !c.open.includes(EP)).length, "the pre-mint open and external-play closed (a placeholder it wants)").toBeGreaterThanOrEqual(4);
   });
 
+  it("V596, the close: only a paired board of an opened round, past its own check-in and with no game, no hold and no no-show yet", async () => {
+    const r = await runCases(CLOSE);
+    expect(CLOSE.filter((c) => c.open.includes(CL)).length, "cases that open the close").toBeGreaterThanOrEqual(4);
+    expect(CLOSE.filter((c) => !c.open.includes(CL)).length, "cases that do not").toBeGreaterThanOrEqual(10);
+    expect(r.checked).toBe(CLOSE.length);
+  });
+
+  it("V596 against window.ts: the key opens at the very millisecond the board's own check-in ends, over ranks, stagger and extensions", async () => {
+    const pressesSeen = new Set<string>();
+    let checked = 0;
+    let open = 0;
+    await onEmptyDb(async (tx) => {
+      // the first and the last board of a batch, the first of the next, and a board two batches on
+      for (const [i, rank] of [0, CHECKIN_BATCH_SIZE - 1, CHECKIN_BATCH_SIZE, 2 * CHECKIN_BATCH_SIZE].entries())
+        for (const staggered of [false, true]) {
+          // every number of extensions is met, once in a staggered round and once in one that is not
+          const presses = (i + (staggered ? 1 : 0)) % (CHECKIN_EXTEND_MAX + 1);
+          pressesSeen.add(`${presses}/${staggered}`);
+          for (const overBy of [-1, 0, NO_SHOW_CLOSE_WITHIN_MS - 1, NO_SHOW_CLOSE_WITHIN_MS + 1]) {
+            const extraMs = presses * CHECKIN_EXTEND_STEP_MS;
+            await inCase(tx, async (sp) => {
+              const { openedAt, now } = await seedCloseBoard(sp, { rank, staggered, extraMs, overBy });
+              const late = now.getTime() - windowFor(boardAnchor(openedAt, rank, staggered, extraMs)).deadline.getTime();
+              expect(late, "PREMISE: the seed is where the case says").toBe(overBy);
+              const want = late >= 0 && late <= NO_SHOW_CLOSE_WITHIN_MS;
+              expect((await callGate(sp))[CL], `rank ${rank}, staggered ${staggered}, ${presses} extensions, ${overBy} ms after the deadline`).toBe(want);
+              checked++;
+              if (want) open++;
+            });
+          }
+        }
+    });
+    expect(checked, "boards asked").toBe(4 * 2 * 4);
+    expect(pressesSeen.size, "every number of extensions, staggered and not").toBe(2 * (CHECKIN_EXTEND_MAX + 1));
+    expect(open, "boards the key opened for").toBe(checked / 2);
+  });
+
+  it("V596: every fixture status, every division status and every sport: the close is a started online division's playable board, no other", async () => {
+    const fstatuses = await peekSchema((tx) => universe(tx, "fixtures", "status"));
+    const dstatuses = await peekSchema((tx) => universe(tx, "divisions", "status"));
+    const sports = await peekSchema(async (tx) => (await tx.unsafe(`select key from "${SCHEMA}".sports order by key`)).map((r) => String(r.key)));
+    expect(sports.length, "the sport registry is seeded").toBeGreaterThanOrEqual(10);
+    const notStarted = ["setup", "scheduled"];
+    expect(dstatuses).toEqual(expect.arrayContaining(notStarted));
+    let checked = 0;
+    let open = 0;
+    await onEmptyDb(async (tx) => {
+      const ask = async (o: CloseOpts, want: boolean, name: string) => {
+        const got = await inCase(tx, async (sp) => { await seedCloseBoard(sp, o); return (await callGate(sp))[CL]; });
+        expect(got, name).toBe(want);
+        checked++;
+        if (want) open++;
+      };
+      for (const fixture of fstatuses) await ask({ fixture }, PLAYABLE_FIXTURE_STATUSES.includes(fixture), `fixture ${fixture}`);
+      for (const division of dstatuses) await ask({ division }, !notStarted.includes(division), `division ${division}`);
+      for (const sport of sports) await ask({ sport }, sport === "boardgame", `sport ${sport}`);
+    });
+    expect(checked).toBe(fstatuses.length + dstatuses.length + sports.length);
+    expect(open).toBe(PLAYABLE_FIXTURE_STATUSES.length + (dstatuses.length - notStarted.length) + 1);
+  });
+
   it("V571 against V570: the placeholder V570 held open is closed by the latest definition, and V570's text is not the live function", async () => {
     expect(MIGRATION_FILE, "the live definition is a later migration than V570").not.toBe(V570_FILE);
     expect(GATE_MIGRATIONS.map((m) => m.version), "the definitions are in version order").toEqual([...GATE_MIGRATIONS.map((m) => m.version)].sort((a, b) => a - b));
@@ -855,7 +1052,7 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
       await installFunction(tx, V570); // create or replace, in the same sandbox: now the OLD text is what runs
       const old = await inCase(tx, async (sp) => {
         await placeholderOnly(sp);
-        return opened(await callGate(sp));
+        return opened(await callGate(sp, V570_KEYS));
       });
       expect(old, "V570, on the very same rows: external-play AND the pre-mint stay open on a placeholder (the defect, witnessed, not assumed)").toEqual([EP, PM].sort());
       // the same text, installed again, is the latest: the gap between the two answers is the function, not the sandbox

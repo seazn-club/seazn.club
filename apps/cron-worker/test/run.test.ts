@@ -224,17 +224,18 @@ describe("runDue: the R4 trigger seam", () => {
     ] as const) {
       const h = harness();
       const results = await runDue(MONDAY_0805, trigger, e, h.deps);
-      // The fast rows, in table order: stream-tick (capture QR v2 §6.11; every firing since T15), the external-play sweep (chess
+      // The fast rows, in table order: stream-tick (capture QR v2 §6.11; every firing since T15), the no-show close (every firing), the external-play sweep (chess
       // in-page §4), the email outbox's worker (owner ruling 2026-10-20) and, LAST (check-in capacity plan 2 Task 8: its vendor
-      // calls never delay the other three), the pre-mint pass (every firing). Minute 05 is a multiple of FIVE_MINUTES on both envs.
-      expect(results.map((r) => r.job), name).toEqual(["stream-tick", "external-play", "email-outbox", "external-play-premint"]);
+      // calls never delay the other four), the pre-mint pass (every firing). Minute 05 is a multiple of FIVE_MINUTES on both envs.
+      expect(results.map((r) => r.job), name).toEqual(["stream-tick", "external-play-close", "external-play", "email-outbox", "external-play-premint"]);
       expect(h.posts(), name).toEqual([
         `${origin}/api/cron/stream-tick`,
+        `${origin}/api/cron/external-play-close`,
         `${origin}/api/cron/external-play`,
         `${origin}/api/cron/email-outbox`,
         `${origin}/api/cron/external-play-premint`,
       ]);
-      expect(h.lines.at(-1), name).toMatchObject({ event: "run", cron: trigger, jobs: 4 });
+      expect(h.lines.at(-1), name).toMatchObject({ event: "run", cron: trigger, jobs: 5 });
     }
   });
 
@@ -254,19 +255,20 @@ describe("runDue: the R4 trigger seam", () => {
     expect(checked).toBe(2);
   });
 
-  it("prod's minute trigger at a minute that is not a multiple of FIVE_MINUTES runs the stream tick, the pre-mint pass and the outbox — and NOT external-play (T15: the tick joined the outbox here)", async () => {
+  it("prod's minute trigger at a minute that is not a multiple of FIVE_MINUTES runs the stream tick, the no-show close, the pre-mint pass and the outbox — and NOT external-play (T15: the tick joined the outbox here)", async () => {
     const h = harness();
     const notFive = new Date(Date.parse("2026-09-28T08:00:00Z") + (FIVE_MINUTES + 1) * 60_000);
     const results = await runDue(notFive, FAST_PROD, env(), h.deps);
-    expect(results.map((r) => r.job)).toEqual(["stream-tick", "email-outbox", "external-play-premint"]);
+    expect(results.map((r) => r.job)).toEqual(["stream-tick", "external-play-close", "email-outbox", "external-play-premint"]);
     expect(h.posts()).toEqual([
       "https://seazn.club/api/cron/stream-tick",
+      "https://seazn.club/api/cron/external-play-close",
       "https://seazn.club/api/cron/email-outbox",
       "https://seazn.club/api/cron/external-play-premint",
     ]);
   });
 
-  it("one prod hour of minute firings posts the stream tick, the pre-mint pass and the outbox every minute and external-play every FIVE_MINUTES (the Worker's own count, through runDue)", async () => {
+  it("one prod hour of minute firings posts the stream tick, the no-show close, the pre-mint pass and the outbox every minute and external-play every FIVE_MINUTES (the Worker's own count, through runDue)", async () => {
     const h = harness();
     const HOUR = Date.parse("2026-09-28T08:00:00Z");
     let firings = 0;
@@ -276,6 +278,7 @@ describe("runDue: the R4 trigger seam", () => {
     expect(per("/api/cron/email-outbox")).toBe(60);
     expect(per("/api/cron/stream-tick")).toBe(60);
     expect(per("/api/cron/external-play-premint")).toBe(60);
+    expect(per("/api/cron/external-play-close")).toBe(60);
     expect(per("/api/cron/external-play")).toBe(60 / FIVE_MINUTES);
   });
 
@@ -286,7 +289,7 @@ describe("runDue: the R4 trigger seam", () => {
     for (let m = 0; m < 60; m++, firings++) await runDue(new Date(HOUR + m * 60_000), FAST_STG, stgEnv(), h.deps);
     expect(firings).toBe(60);
     const per = (path: string) => h.posts().filter((u) => u.endsWith(path)).length;
-    for (const path of ["/api/cron/stream-tick", "/api/cron/external-play-premint", "/api/cron/email-outbox"]) expect(per(path), path).toBe(60);
+    for (const path of ["/api/cron/stream-tick", "/api/cron/external-play-close", "/api/cron/external-play-premint", "/api/cron/email-outbox"]) expect(per(path), path).toBe(60);
     expect(per("/api/cron/external-play")).toBe(60 / FIVE_MINUTES);
     expect(h.calls.filter((c) => c.url.includes("/rest/v1/")), "no gate call when the gate is off").toEqual([]);
   });
