@@ -474,7 +474,8 @@ export const PublicRegisterGroupContact = z.object({
 
 /** One player row on an entry (`SubmitGroupPlayerInput` mirror, registration-
  *  submit.ts:60-67). Reused unchanged by the join request below — a joiner
- *  IS a player row, just for an entry that already exists. */
+ *  IS a player row, just for an entry that already exists. The age a `dob`
+ *  may give is the usecases' answer (player-dob.ts, 422 DOB_INVALID). */
 export const PublicRegisterGroupPlayer = z.object({
   full_name: z.string().min(1).max(120),
   dob: z.iso.date().nullish(),

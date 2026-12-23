@@ -30,6 +30,7 @@ import { retireOrgPlayerMatches } from "@/server/public-site/player-matches-cach
 import { firePersonRevalidate } from "@/server/public-site/revalidate";
 import { queueClaimInviteEmail } from "./claim-invite-mail";
 import { saveOwnEmail } from "./person-email";
+import { assertPlausibleDob } from "./player-dob";
 
 export const CLAIM_PREFIX = "pc_";
 const CLAIM_DAYS = 14;
@@ -515,9 +516,7 @@ export async function claimPerson(
  * false. A date under 16 locks the public name and photo settings like any other date on the record (`consentLocked` derives it).
  */
 export async function saveClaimedDob(token: string, userId: string, dob: string): Promise<{ saved: boolean }> {
-  if (dob > new Date().toISOString().slice(0, 10)) {
-    throw new HttpError(422, "A date of birth can't be in the future", "DOB_IN_FUTURE");
-  }
+  assertPlausibleDob(dob);
   const claim = await lookupClaimByToken(sql, token);
   if (!claim?.claimed_at || claim.revoked_at || claim.user_id !== userId) {
     throw new HttpError(404, "This claim link is not valid", "CLAIM_INVALID");
@@ -662,6 +661,9 @@ async function accountForInvitedAddress(tx: Tx, email: string): Promise<string> 
 /**
  * Staff unlink: detach the login and close every live claim row. The claimed
  * row keeps claimed_at AND gains revoked_at — that pair is the unlink audit.
+ * The login's own email goes with it: left on the record, the wrong
+ * claimer's next signed-out entry would land there again, and the right
+ * player's address could not be saved. Any other address stays.
  */
 export async function unlinkPerson(auth: AuthCtx, personId: string): Promise<void> {
   requireSessionEditor(auth);
@@ -669,7 +671,12 @@ export async function unlinkPerson(auth: AuthCtx, personId: string): Promise<voi
     const [person] = await tx<{ id: string }[]>`
       select id from persons where id = ${personId} and merged_into is null`;
     if (!person) throw new HttpError(404, "person not found");
-    await tx`update persons set user_id = null where id = ${personId}`;
+    await tx`
+      update persons p set user_id = null,
+        email = case when exists (
+          select 1 from users u where u.id = p.user_id and lower(u.email) = lower(p.email)
+        ) then null else p.email end
+      where p.id = ${personId}`;
     await tx`
       update person_claims set revoked_at = now()
       where person_id = ${personId} and revoked_at is null`;

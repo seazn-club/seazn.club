@@ -42,6 +42,7 @@ import { onlineChessOffered } from "../external-play/online-chess-flag";
 import { openRegistrationSeatGate, type RegistrationSeatGate } from "../online-seat-gate";
 import { assertDivisionTakesKind, entrantShapeOf } from "../entrant-shape";
 import { duplicateNameError } from "../entrant-name";
+import { assertPlausibleDob } from "../player-dob";
 import { loadEntryDivisionCtx, loadSubmitSettings, eligibilityError, type SubmitSettingsRow } from "./helpers";
 import type { SubmitGroupEntryInput, SubmitGroupPlayerInput, SubmitGroupContact, SubmitGroupInput, SubmitGroupCtx, SubmitGroupResult, SubmitGroupEntryResult } from "./types";
 
@@ -357,6 +358,9 @@ export async function submitRegistrationGroup(
           : p,
       );
 
+      // Before the age rules, which would call a year typed as "15" too old: the date itself is what is wrong. The contact's own counts
+      // when they said they play (a contact who did not may carry one from a box the form no longer shows).
+      for (const dob of [...players.map((p) => p.dob), entry.registering_self ? input.contact.dob : null]) assertPlausibleDob(dob, now);
       const issues = rosterIssues(
         {
           category: divCtx.category,

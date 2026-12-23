@@ -300,7 +300,7 @@ export async function materialise(
  *    them onto the entrant that actually gets fielded. Called with no
  *    `squad_number`/`is_captain` (a self-joiner is never seeded as either).
  *    Never called for the CLAIM branch — a claimed row's person resolution
- *    is `reconcileClaimedPerson`'s job, not this one's, because a claim
+ *    is `recordForClaimedSlot`'s job, not this one's, because a claim
  *    UPDATES a row `materialise()` already turned into a member (dummy or
  *    real); there is no membership missing to create.
  *
@@ -332,9 +332,11 @@ export async function joinExistingEntrant(
 ): Promise<string | null> {
   const name = player.full_name.trim();
   if (!name) return null;
+  // The row being seated: the entry's other players are never the answer for it, so everyone on it gets a place (`heldByTeammates`).
+  const row = { entrantId, rowId: player.id };
   const personId = player.user_id
-    ? await resolvePlayerPerson(tx, orgId, player.user_id, name, player.dob, player.gender, player.email)
-    : await findOrCreatePlayerPerson(tx, orgId, name, player.dob, player.gender, player.email);
+    ? await resolvePlayerPerson(tx, orgId, player.user_id, name, player.dob, player.gender, player.email, row)
+    : await findOrCreatePlayerPerson(tx, orgId, name, player.dob, player.gender, player.email, row);
   await tx`
     insert into entrant_members (entrant_id, person_id, squad_number, is_captain)
     values (${entrantId}, ${personId}, ${player.squad_number ?? null}, ${player.is_captain ?? false})

@@ -11,6 +11,7 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
     lines: [
       "Changed: POST /public/orgs/{orgSlug}/competitions/{slug}/register/join needs `player.dob` in every division, not only one with an age rule. A request without it is refused and joins nobody. A joiner under 18 needs `guardian_name` and `guardian_consent`, as before.",
       "Changed: POST /public/orgs/{orgSlug}/competitions/{slug}/register answers 422 for a `free_agent` entry that is the contact themselves and has no `dob`, on the player or on the contact. A free agent entered for somebody else, and a teammate a captain types in, still need one only where the division has an age rule.",
+      "Changed: both answer 422 DOB_INVALID for a date of birth that gives an age under 4 or over 110, on any player of the request. A year typed as 15 (0015-06-01) used to pass for an adult's.",
       "These land in v1 in place: no client outside the web app uses the API yet.",
     ],
   },

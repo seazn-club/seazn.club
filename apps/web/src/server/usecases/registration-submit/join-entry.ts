@@ -9,11 +9,7 @@ import { dispatchNow } from "@/server/email-outbox";
 import {
   deriveLinkUserId,
   isMinor,
-  reconcileClaimedPerson,
-  recordIsSomeoneElse,
-  findOrCreatePlayerPerson,
-  fillPersonDob,
-  backfillPersonEmail,
+  recordForClaimedSlot,
   joinExistingEntrant,
   inviteUnclaimedMembers,
   queueRegistrationJoinedMail,
@@ -22,6 +18,7 @@ import {
   divisionEligibilityIssues,
   seasonStartYearFrom,
 } from "../registration-eligibility";
+import { assertPlausibleDob } from "../player-dob";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import { assertUserHasLichessForOnlinePlay } from "../external-accounts";
 import { onlineChessOffered } from "../external-play/online-chess-flag";
@@ -122,6 +119,8 @@ export async function joinTeamEntry(
 
   const divCtx = await loadEntryDivisionCtx(reg.division_id);
 
+  // Before the age rules, which would call a year typed as "15" too old: the date itself is what is wrong.
+  assertPlausibleDob(input.player.dob, now);
   const issues = divisionEligibilityIssues(
     {
       category: divCtx.category,
@@ -237,9 +236,9 @@ export async function joinTeamEntry(
       // though the captain already typed a real value in. A claim may fill a
       // blank or correct a value, never ERASE one. The date of birth is
       // always given (above), so it fills or corrects what the captain typed;
-      // `typed` is that earlier date, read first.
-      const [typed] = await tx<{ dob: string | null }[]>`
-        select to_char(dob, 'YYYY-MM-DD') as dob from registration_players
+      // `typed` is what the captain had put, read first.
+      const [typed] = await tx<{ full_name: string; dob: string | null; gender: string | null }[]>`
+        select full_name, to_char(dob, 'YYYY-MM-DD') as dob, gender from registration_players
         where id = ${input.player_id} and registration_id = ${reg.id}`;
       const [claimed] = await tx<{ id: string; person_id: string | null }[]>`
         update registration_players
@@ -283,21 +282,31 @@ export async function joinTeamEntry(
       // persisted above) and `user_id` now sit on the row, so
       // materialise()'s own findOrCreatePlayerPerson/resolvePlayerPerson
       // call — whenever it eventually fires — dedupes correctly on its own.
-      if (claimed.person_id) {
-        const gender = input.player.gender ?? null;
-        let resolved = await reconcileClaimedPerson(tx, reg.org_id, input.player.full_name, dob, gender, linkUserId, claimedEmail);
-        // The slot may sit on somebody else's record: the captain typed a shared address and no date, so the confirm matched it to the
-        // family member on file. The date just given says otherwise, so this player gets their own.
-        if (!resolved && (await recordIsSomeoneElse(tx, claimed.person_id, dob, typed?.dob ?? null))) {
-          resolved = await findOrCreatePlayerPerson(tx, reg.org_id, input.player.full_name, dob, gender, claimedEmail);
-        }
-        if (resolved && resolved !== claimed.person_id) {
+      if (claimed.person_id && locked.entrant_id) {
+        const entrantId = locked.entrant_id;
+        const from = claimed.person_id;
+        const { personId, shared } = await recordForClaimedSlot(
+          tx,
+          { orgId: reg.org_id, entrantId, rowId: claimed.id, personId: from, typed: typed! },
+          { full_name: input.player.full_name, dob, gender: input.player.gender ?? null, email: claimedEmail, userId: linkUserId },
+        );
+        if (personId !== from && shared) {
+          // Two rows had been taken for one person, and this one now proves to be somebody else: the other row keeps the place the record
+          // holds, this player gets one, exactly as a new player on the entry does below.
+          const { changeAmericanoPlayer } = await import("../americano-roster");
+          const { stageIds } = await changeAmericanoPlayer(tx, linkUserId, reg.division_id, entrantId, () => false, async () => {
+            await tx`
+              insert into entrant_members (entrant_id, person_id) values (${entrantId}, ${personId})
+              on conflict (entrant_id, person_id) do nothing`;
+            await tx`update registration_players set person_id = ${personId}, updated_at = now() where id = ${claimed.id}`;
+          });
+          americanoStages = stageIds;
+        } else if (personId !== from) {
           // Repoint the ONE entrant_members row this claim owns from the
           // dummy person to the resolved one. Guarded: entrant_members'
-          // primary key is (entrant_id, person_id) — if `resolved` is
-          // somehow ALREADY a member of this same entrant (a second row on
-          // this roster independently resolving to the same human — not
-          // expected in practice, but not impossible), the UPDATE below
+          // primary key is (entrant_id, person_id) — if the resolved person is
+          // ALREADY a member of this same entrant (this player typed twice:
+          // another row with their name and date), the UPDATE below
           // would violate it. A raw try/catch cannot recover from that on
           // its own: Postgres marks the WHOLE transaction aborted the
           // instant one statement errors, so every later statement
@@ -313,26 +322,18 @@ export async function joinTeamEntry(
               // T15 fix round 2: the same human under the directory's record. A drawn americano or mexicano seats them in pairs of its own, so
               // their seats and their place in the field follow; when that record already plays in this division the slot keeps its own.
               const { repointAmericanoPlayer } = await import("../americano-roster");
-              if (!(await repointAmericanoPlayer(sp, reg.division_id, claimed.person_id!, resolved))) return;
+              if (!(await repointAmericanoPlayer(sp, reg.division_id, from, personId))) return;
               await sp`
-                update entrant_members set person_id = ${resolved}
-                where entrant_id = ${locked.entrant_id} and person_id = ${claimed.person_id}`;
+                update entrant_members set person_id = ${personId}
+                where entrant_id = ${entrantId} and person_id = ${from}`;
               await sp`
-                update registration_players set person_id = ${resolved}, updated_at = now()
+                update registration_players set person_id = ${personId}, updated_at = now()
                 where id = ${claimed.id}`;
             });
           } catch (err) {
             const pg = err as { code?: string };
             if (pg.code !== "23505") throw err;
           }
-        } else {
-          // No existing person to repoint to — this claimer's email is new
-          // to the directory. The dummy IS the right person going forward;
-          // give it the email it was minted without, so the NEXT
-          // registration for this same human can match on it, and the date
-          // of birth just given, so nobody asks for it again.
-          if (!resolved && claimedEmail) await backfillPersonEmail(tx, claimed.person_id, claimedEmail);
-          await fillPersonDob(tx, claimed.person_id, dob, linkUserId);
         }
       }
       joinedMailId = await queueRegistrationJoinedMail(tx, { registrationId: reg.id, playerId: claimed.id, playerName: input.player.full_name, to: claimedEmail, userId: linkUserId });

@@ -12,10 +12,33 @@
 import { describe, expect, it } from "vitest";
 import {
   ageBandEligibilityIssues,
+  isPlausibleDob,
   isValidCutoffDay,
   mixedCompositionTally,
   rosterCompositionIssues,
 } from "../registration-rules";
+
+// The rule is the owner's (2026-12-23): a real date, and an age from 4 to 110. "Today" is fixed so the birthdays are the boundary.
+describe("isPlausibleDob", () => {
+  const TODAY = new Date("2026-12-23T12:00:00Z");
+  it.each([
+    ["2022-12-23", true, "4 today"],
+    ["2022-12-24", false, "4 tomorrow"],
+    ["1916-12-23", true, "110 today"],
+    ["1915-12-24", true, "111 tomorrow"],
+    ["1915-12-23", false, "111 today"],
+    ["2026-12-23", false, "born today: where a phone's date box opens"],
+    ["2031-01-01", false, "the future"],
+    ["0015-06-01", false, "a year typed as 15"],
+    ["2013-02-31", false, "no such day: Date would roll it into March"],
+    ["2012-02-29", true, "a leap day"],
+    ["2013-02-29", false, "a leap day in a year without one"],
+    ["1994-3-8", false, "not the date box's own format"],
+    ["", false, "nothing"],
+  ])("%s is %s (%s)", (dob, plausible) => {
+    expect(isPlausibleDob(dob, TODAY)).toBe(plausible);
+  });
+});
 
 describe("mixedCompositionTally", () => {
   it("is false/false for an empty roster", () => {

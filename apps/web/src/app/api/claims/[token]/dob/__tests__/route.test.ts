@@ -144,12 +144,16 @@ describe.skipIf(!HAS_DB)("the date of birth after a claim", () => {
     expect((await saveDob(token, "1994-03-08")).status).toBe(200);
   });
 
-  it("a date in the future is refused with its own code; something that is no date is 400", async () => {
+  it("a date that is no player's is refused with its own code and nothing is saved; something that is no date is 400", async () => {
     const { personId, token } = await rig();
     await accept(token);
-    const nextYear = `${new Date().getUTCFullYear() + 1}-06-01`;
-    expect(await saveDob(token, nextYear)).toMatchObject({ status: 422, body: { code: "DOB_IN_FUTURE" } });
-    expect((await saveDob(token, "08/03/1994")).status).toBe(400);
+    const thisYear = new Date().getUTCFullYear();
+    for (const dob of [`${thisYear + 1}-06-01`, new Date().toISOString().slice(0, 10), `${thisYear - 3}-01-01`, "0015-06-01"]) {
+      expect(await saveDob(token, dob), dob).toMatchObject({ status: 422, body: { code: "DOB_INVALID" } });
+    }
+    for (const none of ["08/03/1994", "2013-02-31"]) expect((await saveDob(token, none)).status, none).toBe(400);
     expect((await record(personId)).dob).toBeNull();
+    // Nothing was locked in by a slip: the real date still goes in.
+    expect(await saveDob(token, "1994-03-08")).toMatchObject({ status: 200, body: { data: { saved: true } } });
   });
 });

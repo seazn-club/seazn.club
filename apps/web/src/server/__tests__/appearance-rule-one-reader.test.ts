@@ -133,6 +133,9 @@ const EXEMPT: readonly Exemption[] = [
     reason:
       "final re-review 2, R2-2: under the meeting row's lock, is this person still a member of one of the board's two entrants NOW — a video participant is stored only for the pairing the meeting was made for; who appeared is never asked, credits nothing",
   },
+  // A claim asks a PLAYER for the date of birth their record lacks (never an official or a coach), and fills it there.
+  { file: "src/server/usecases/person-claims.ts", fn: "linkPerson", sites: 1, reason: "whether the claimed record is a player's with no date of birth, so the claim asks for it once; credits nothing" },
+  { file: "src/server/usecases/person-claims.ts", fn: "saveClaimedDob", sites: 1, reason: "fills that blank date on the claimed player's own record; credits nothing" },
   // Registration finds a person in the player lane (persons_org_user_lane_uq).
   { file: "src/server/usecases/registrations/people.ts", fn: "resolvePlayerPerson", sites: 1, reason: "registration's person lookup in the player lane; credits nothing" },
   { file: "src/server/usecases/registrations/people.ts", fn: "findPlayerPersonByEmail", sites: 1, reason: "registration's person lookup in the player lane; credits nothing" },
