@@ -58,7 +58,8 @@ export function VenueHeader({
               busy={busy}
               run={run}
               onEdit={() => setEditing(true)}
-              onDeleted={() => router.push(routes.orgDirectory(orgSlug, "venues"))}
+              // `replace`: Back must not bring back the page of a venue that is gone.
+              onDeleted={() => router.replace(routes.orgDirectory(orgSlug, "venues"))}
             />
           </div>
         )}

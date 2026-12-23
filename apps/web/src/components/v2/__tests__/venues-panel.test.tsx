@@ -143,6 +143,7 @@ describe("actions", () => {
       expect(onDeleted).not.toHaveBeenCalled();
       await item.onSelect();
       expect(vi.mocked(apiV1).mock.calls, id).toEqual([[`/api/v1/orgs/${ORG}/venues/${url}`, { method }]]);
+      expect(m.confirm, `${id}: buttons for a finger`).toHaveBeenLastCalledWith(expect.objectContaining({ size: "touch" }));
       vi.mocked(apiV1).mockClear();
     }
     expect(onDeleted).toHaveBeenCalledTimes(1);
@@ -169,5 +170,13 @@ describe("actions", () => {
   it("with no venues the form is open from the start", () => {
     expect(markup([])).toContain('data-testid="venue-add-form"');
     expect(markup([], false)).not.toContain('data-testid="venue-add-form"');
+  });
+
+  it("and it opens when the last venue is deleted from the list, with nothing to go back to", () => {
+    const list = drive([HALL]);
+    const form = () => list.island.tree().find((e) => e.type === AddVenueForm);
+    expect(form()).toBeUndefined();
+    list.island.rerender(props([]));
+    expect(propsOf(form()!).onCancel).toBeUndefined();
   });
 });

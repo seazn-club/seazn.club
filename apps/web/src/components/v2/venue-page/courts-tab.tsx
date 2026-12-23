@@ -137,6 +137,7 @@ export function CourtRow({
       title: msg("venues.court.confirmArchive.title"),
       body: msg("venues.court.confirmArchive.body"),
       confirmLabel: msg("venues.court.confirmArchive.confirm"),
+      size: "touch",
     });
     if (ok) await run(() => apiV1(`/api/v1/orgs/${orgId}/courts/${court.id}/archive`, { method: "POST" }), msg("venues.notice.courtArchived"));
   };
@@ -146,6 +147,7 @@ export function CourtRow({
       body: msg("venues.court.confirmDelete.body"),
       confirmLabel: msg("venues.court.confirmDelete.confirm"),
       tone: "danger",
+      size: "touch",
     });
     if (ok) await run(() => apiV1(`/api/v1/orgs/${orgId}/courts/${court.id}`, { method: "DELETE" }), msg("venues.notice.courtDeleted"));
   };

@@ -30,6 +30,7 @@ export function VenueMenu({
       title: msg("venues.venue.confirmArchive.title"),
       body: msg("venues.venue.confirmArchive.body"),
       confirmLabel: msg("venues.venue.confirmArchive.confirm"),
+      size: "touch",
     });
     if (ok) await run(() => apiV1(`/api/v1/orgs/${orgId}/venues/${venue.id}/archive`, { method: "POST" }), msg("venues.notice.venueArchived"));
   };
@@ -39,6 +40,7 @@ export function VenueMenu({
       body: msg("venues.venue.confirmDelete.body"),
       confirmLabel: msg("venues.venue.confirmDelete.confirm"),
       tone: "danger",
+      size: "touch",
     });
     if (ok && (await run(() => apiV1(`/api/v1/orgs/${orgId}/venues/${venue.id}`, { method: "DELETE" }), msg("venues.notice.venueDeleted")))) onDeleted?.();
   };

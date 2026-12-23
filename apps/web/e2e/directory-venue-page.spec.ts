@@ -212,7 +212,8 @@ test("the list and every tab fit a phone, a tablet and a desktop", async ({ page
     await expectNoHorizontalScroll(page);
     const small = await page
       .getByRole("main")
-      .locator("button:visible, input:not([type=checkbox]):not([type=radio]):visible, a.btn:visible")
+      // `a.min-h-11`: the way back to the list, which is a line of text above the page.
+      .locator("button:visible, input:not([type=checkbox]):not([type=radio]):visible, a.btn:visible, a.min-h-11:visible")
       .evaluateAll((els) => els.map((el) => [el.textContent || el.getAttribute("aria-label"), el.getBoundingClientRect()] as const)
         .filter(([, box]) => box.height < 44 || box.width < 44)
         .map(([name, box]) => `${name} ${Math.round(box.width)}x${Math.round(box.height)}`));

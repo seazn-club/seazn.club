@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const m = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), confirm: vi.fn(async () => true) }));
+const m = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), confirm: vi.fn(async (_asked: { size?: string }) => true) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: m.push, refresh: m.refresh }) }));
 vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => m.confirm }));
 vi.mock("@/lib/client-v1", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/client-v1")>()), apiV1: vi.fn() }));
@@ -96,6 +96,7 @@ describe("a court's menu", () => {
       ["POST", "/api/v1/orgs/org-1/courts/c-2/archive", undefined],
       ["DELETE", "/api/v1/orgs/org-1/courts/c-2", undefined],
     ]);
+    expect(m.confirm.mock.calls.map(([asked]) => asked.size), "buttons for a finger").toEqual(["touch", "touch", "touch"]);
 
     vi.mocked(apiV1).mockClear();
     const { tab } = drive();

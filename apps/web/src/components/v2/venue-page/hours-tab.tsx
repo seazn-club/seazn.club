@@ -8,7 +8,7 @@ import { courtsInWords, weekLines } from "@/components/v2/venue-page/hours-words
 import { OutsideHours, useVenueWrites, WriteNotice, type SavedCourts } from "@/components/v2/venue-page/use-venue-writes";
 import { WeekEditor } from "@/components/v2/venue-page/week-editor";
 import { apiV1 } from "@/lib/client-v1";
-import { sharedWeek, weekKey } from "@/lib/venue-hours";
+import { sharedWeek } from "@/lib/venue-hours";
 import type { Court } from "@/lib/venue-list";
 import type { CourtHoursRange } from "@/server/usecases/venues";
 
@@ -33,6 +33,14 @@ export function HoursTab({
   const [saved, setSaved] = useState<SavedCourts | null>(null);
   const active = courts.filter((c) => !c.archived_at);
   const [editing, setEditing] = useState(active.length > 1 && active.some((c) => c.id === opened) ? opened! : null);
+  // The shared week's editor holds what is changed in it and not saved yet. A refresh can make another week the shared one, so the week
+  // cannot tell the editors apart: a new one starts when the page brings the week that this one saved.
+  const [edition, setEdition] = useState(0);
+  const [savedOver, setSavedOver] = useState<Court[] | null>(null);
+  if (savedOver && savedOver !== courts) {
+    setSavedOver(null);
+    setEdition(edition + 1);
+  }
   const editor = useRef<HTMLLIElement>(null);
   useEffect(() => {
     // In braces: newer browsers answer with a promise, and React would call that as a clean-up.
@@ -68,10 +76,12 @@ export function HoursTab({
         </p>
         {canEdit ? (
           <WeekEditor
-            key={weekKey(shared.hours)}
+            key={edition}
             hours={shared.hours}
             busy={busy}
-            onSave={(hours) => save(none ? all : shared.followers, hours)}
+            onSave={async (hours) => {
+              if (await save(none ? all : shared.followers, hours)) setSavedOver(courts);
+            }}
           />
         ) : (
           <Lines hours={shared.hours} />

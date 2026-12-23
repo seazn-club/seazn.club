@@ -59,7 +59,7 @@ export async function VenueFrame({
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-8">
-      <BackLink href={routes.orgDirectory(org.slug, "venues")} label={say("directory.tab.venues")} />
+      <BackLink href={routes.orgDirectory(org.slug, "venues")} label={say("directory.tab.venues")} className="min-h-11" />
       <section className="card mb-6">
         <VenueHeader
           venue={{ id: venue.id, name: venue.name, address: venue.address, archived }}

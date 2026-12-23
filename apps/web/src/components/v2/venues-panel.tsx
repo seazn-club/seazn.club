@@ -31,7 +31,7 @@ export function VenuesPanel({
   const params = useSearchParams();
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [archived, setArchived] = useState(params.get("archived") === "1");
-  const [adding, setAdding] = useState(venues.length === 0);
+  const [adding, setAdding] = useState(false);
   const { busy, notice, error, run } = useVenueWrites();
 
   const shown = visibleVenues(venues, query, archived);
@@ -53,7 +53,8 @@ export function VenuesPanel({
       router.push(routes.directoryVenue(orgSlug, venue.id));
     });
 
-  const form = canEdit && adding && (
+  // With no venues there is nothing else to do here, so the form is open.
+  const form = canEdit && (adding || venues.length === 0) && (
     <AddVenueForm
       busy={busy}
       onAdd={(name, address) => void add(name, address)}

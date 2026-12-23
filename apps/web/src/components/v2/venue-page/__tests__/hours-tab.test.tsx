@@ -45,6 +45,27 @@ describe("the shared week", () => {
     expect(sent()).toEqual([["PUT", URL, { court_ids: ["c-1", "c-2"], hours: week(480, 1320) }]]);
   });
 
+  it("keeps its changes while a refresh brings another week as the shared one, and starts afresh with the week that was saved", async () => {
+    const { tab, editors } = drive([court(1, HALL), court(2, HALL), court(3, SCHOOL)]);
+    // The editor holds what was changed for as long as it is the same one.
+    const which = () => tab.tree().find((e) => e.type === WeekEditor)!.key;
+    const first = which();
+    tab.rerender(props([court(1, HALL), court(2, SCHOOL), court(3, SCHOOL)]));
+    expect(editors()[0]!.hours, "another week is shared now").toEqual(SCHOOL);
+    expect(which()).toBe(first);
+    vi.mocked(apiV1).mockRejectedValueOnce(new Error("offline"));
+    await editors()[0]!.onSave(week(480, 1320));
+    tab.rerender(props([court(1, HALL), court(2, SCHOOL), court(3, SCHOOL)]));
+    expect(which(), "refused, so nothing is saved yet").toBe(first);
+    await editors()[0]!.onSave(week(480, 1320));
+    expect(which(), "the page has not brought it yet").toBe(first);
+    tab.rerender(props([court(1, HALL), court(2, week(480, 1320)), court(3, week(480, 1320))]));
+    const second = which();
+    expect(second).not.toBe(first);
+    tab.rerender(props([court(1, HALL), court(2, HALL), court(3, week(480, 1320))]));
+    expect(which()).toBe(second);
+  });
+
   it("goes to every court of a venue where none has hours yet", async () => {
     const { tab, editors } = drive([court(1, []), court(2, [])]);
     expect(tab.text()).toContain("No court has hours yet, so each one is open all day.");
