@@ -2157,7 +2157,8 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 }
 
 /* One look for every answer on a dark sheet. `.phone-borrowed` holds a part of the desktop pad (its guided sheets, the lineup
-   change, the action forms, the context strip), whose own classes draw it as a card of small pills. */
+   change, the action forms, the context strip, the docks), whose own classes draw it as a card of small pills. Its parts are found
+   by `data-role`, never by a utility class. */
 .phone-option,
 .phone-borrowed button {
   border: 1.5px solid var(--phone-led);
@@ -2190,13 +2191,13 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   color: var(--phone-line);
 }
 .phone-option.phone-chosen,
-.phone-borrowed button:is(.bg-violet-600, [data-role="sheet-confirm"]) {
+.phone-borrowed button:is([aria-pressed="true"], [data-role="sheet-confirm"], [data-role="sheet-picked"]) {
   border-color: var(--phone-led);
   background-color: var(--phone-led);
   color: var(--phone-raised);
 }
 .phone-option.phone-chosen:active:enabled,
-.phone-borrowed button:is(.bg-violet-600, [data-role="sheet-confirm"]):active:enabled {
+.phone-borrowed button:is([aria-pressed="true"], [data-role="sheet-confirm"], [data-role="sheet-picked"]):active:enabled {
   background-color: color-mix(in srgb, var(--phone-led) 80%, var(--phone-raised));
 }
 .phone-option.phone-chosen small {
@@ -2204,21 +2205,21 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 }
 /* The way out without an answer: words only. */
 .phone-option.phone-quiet,
-.phone-borrowed button.border-dashed:not([data-role]) {
+.phone-borrowed [data-role="sheet-quiet"] {
   border-color: transparent;
   font-size: 18px;
   color: var(--phone-ink-2);
 }
 
 /* The borrowed card is the sheet itself. */
-.phone-borrowed > .rounded-2xl {
+.phone-borrowed > [data-role="sheet-card"] {
   overflow: visible;
   border: 0;
   border-radius: 0;
   background-color: transparent;
   box-shadow: none;
 }
-.phone-borrowed .px-4 {
+.phone-borrowed [data-role="sheet-card"] > :not([aria-hidden]) {
   padding-inline: 14px;
 }
 .phone-borrowed h2 {
@@ -2234,18 +2235,19 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .phone-borrowed .mk-eyebrow::before {
   content: none;
 }
-/* Back, beside the question: not an answer, so not in an answer's lime. */
-.phone-borrowed .justify-between > button {
+/* Back, or who goes off, beside the question: not an answer to it, so not in an answer's lime. */
+.phone-borrowed [data-role="sheet-head"] > button {
   border-color: var(--phone-line);
   padding-block: 0;
   font-size: 17px;
 }
 /* A row of pills becomes two columns, and people one, as wide as the sheet: a name is read, and may wrap. */
-.phone-borrowed .flex-wrap:has(> button) {
+.phone-borrowed [data-role="sheet-options"],
+.phone-borrowed [data-role="sheet-head"]:has(> [data-role="sheet-picked"]) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.phone-borrowed .flex-wrap:has(> [data-candidate-id], > [data-role="context-chip"]) {
+.phone-borrowed [data-role="sheet-options"]:has(> [data-candidate-id], > [data-role="context-chip"]) {
   grid-template-columns: minmax(0, 1fr);
 }
 .phone-borrowed [data-candidate-id] {
@@ -2259,8 +2261,12 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   width: 100%;
 }
 /* The engine's own actions, under the tiles listed in More. */
-.phone-borrowed > .flex-col > button {
+.phone-borrowed > [data-role="action-list"] > button {
   text-align: left;
+}
+/* A sanction in its card's colour, which the desktop washes over white. */
+.phone-night .pad-tone-wash {
+  background-color: color-mix(in srgb, var(--pad-tone) 12%, var(--phone-raised));
 }
 /* A pick that is only told, not offered. */
 .phone-borrowed [data-role="context-chip"][data-readonly="true"] {
@@ -2272,17 +2278,17 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   color: var(--phone-ink-2);
 }
 /* Nobody picked yet for the next ball. */
-.phone-borrowed [data-role="context-chip"].border-dashed {
+.phone-borrowed [data-role="context-chip"][data-unset] {
   border-color: var(--phone-line);
   border-style: dashed;
 }
 /* Cancel stays in reach under a long list. */
-.phone-borrowed .justify-end:last-child {
+.phone-borrowed [data-role="sheet-foot"] {
   position: sticky;
   bottom: 0;
   background-color: var(--phone-raised);
 }
-.phone-borrowed .justify-end:last-child > button {
+.phone-borrowed [data-role="sheet-foot"] > button {
   flex: 1;
 }
 .phone-borrowed :is(input, select) {

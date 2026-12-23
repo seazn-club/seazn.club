@@ -1192,6 +1192,9 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
   const DRAWN: readonly Pair[] = [
     ...["ink", "ink-2", "line", "led", "caution"].flatMap((what) => ["ground", "raised"].map((on): Pair => [what, on, "ground", TEXT])),
     ["ink", "surface", "ground", TEXT],
+    ["ink-2", "surface", "ground", TEXT], // the hint on a half, and a finished game the side lost
+    ["led", "surface", "ground", TEXT], // a half's points, and a finished game it won
+    ["ground", "led", "ground", TEXT], // who serves, and the result over the halves
     ["caution", "surface", "ground", TEXT],
     ["raised", "led", "ground", TEXT], // the words of a chosen answer and of Confirm
     ["ground", "ink", "ground", TEXT], // a wicket in the over strip
@@ -1220,8 +1223,11 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
   /** The palettes a phone board is drawn in today. A sport without a palette of its own is on the default one. */
   const WITH_A_BOARD = new Set(Object.keys(V3_SKINS).filter(hasPhoneBoard).map((key) => (key in SPORT_PALETTES ? key : PALETTES[0]![0])));
 
+  const WASH = /background-color:\s*([^;]+)/.exec(rules.find(({ selector }) => selector === ".phone-night .pad-tone-wash")!.declarations)![1]!.trim();
+
   it("the pad's own in every sport, the borrowed sheets' in every sport with a phone board", () => {
     let checked = 0;
+    let washes = 0;
     const low: string[] = [];
     for (const [name, palette] of PALETTES) {
       const own = name in SPORT_PALETTES;
@@ -1239,8 +1245,14 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
         if (ratio < floor) low.push(`${name}: ${what} on ${on} is ${ratio.toFixed(2)}, not ${floor}`);
         checked++;
       }
+      for (const tone of WITH_A_BOARD.has(name) ? SPORT_TONES : []) {
+        const ratio = contrastRatio(colour("ink").hex, work(WASH, { ...vars, "--pad-tone": `var(--sport-${tone})` }).hex);
+        if (ratio < TEXT) low.push(`${name}: a ${tone} option is ${ratio.toFixed(2)}, not ${TEXT}`);
+        washes++;
+      }
     }
     expect(low).toEqual([]);
+    expect(washes, "a sanction's options, in every sport with a phone board").toBe(WITH_A_BOARD.size * SPORT_TONES.length);
     expect(WITH_A_BOARD.size, "cricket has a phone board").toBeGreaterThan(0);
     expect(checked).toBe(PALETTES.length * DRAWN.length + WITH_A_BOARD.size * DRAWN_WITH_A_BOARD.length);
     expect(checked).toBeGreaterThan(100);

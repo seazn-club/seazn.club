@@ -484,7 +484,7 @@ function renderChoiceRow(
   return (
     <div className="flex flex-col gap-2">
       {hintKey && <p className="text-sm text-slate-600">{t(hintKey)}</p>}
-      <div className={rows ? "flex flex-col gap-2" : "flex flex-wrap gap-2"}>
+      <div data-role={rows ? undefined : "sheet-options"} className={rows ? "flex flex-col gap-2" : "flex flex-wrap gap-2"}>
         {options.map((opt) => {
           // R2c: same treatment renderCandidateRow gives a blocked person —
           // visible, natively disabled, reason as real text, stable data-*.
@@ -682,6 +682,7 @@ function renderConfirmStep(
       {extra}
       <button
         type="button"
+        data-role="sheet-confirm"
         data-testid="pad-sheet-confirm"
         onClick={onConfirm}
         style={{ minHeight: 44 }}
@@ -789,11 +790,11 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
   const emptyText = t("scorepad.attribution.noRoster");
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div data-role="sheet-card" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       {/* Loop R M7(c): the header row does not wrap. At 320 a title that filled the width pushed Back onto a line of
           its own ABOVE the options; now the title shrinks and wraps beside Back, and a hyphenated word ("tie-break")
           is one unbreakable run, so the eyebrow never splits it "TIE-" / "BREAK?". */}
-      <div className="flex items-center justify-between gap-2 px-4 pt-3">
+      <div data-role="sheet-head" className="flex items-center justify-between gap-2 px-4 pt-3">
         {/* `.mk-eyebrow` is an inline-flex (its lime bar is a ::before): the title's words go in ONE span, so the flex
             row is bar + one text item — loose text nodes beside the nowrap run would each become a flex item and
             stack out of order. The bar keeps its width (`before:shrink-0`) while the words wrap beside Back. The span is
@@ -818,8 +819,8 @@ export function GuidedSheet({ spec, views, personNames, t, onComplete, onCancel,
               ? renderConfirmStep(step, state.answers, t, () => handleAnswer("confirmed"), confirmExtra?.(spec.buildPayload(state.answers)) ?? null)
               : renderPersonStep(step, views[step.side], personNames, t, handleAnswer, emptyText)}
       </div>
-      <div className="flex justify-end px-4 pb-3">
-        <button type="button" onClick={handleCancel} style={{ minHeight: 44 }} className={cancelButtonClass}>
+      <div data-role="sheet-foot" className="flex justify-end px-4 pb-3">
+        <button type="button" data-role="sheet-quiet" onClick={handleCancel} style={{ minHeight: 44 }} className={cancelButtonClass}>
           {t("pad.sheet.cancel")}
         </button>
       </div>

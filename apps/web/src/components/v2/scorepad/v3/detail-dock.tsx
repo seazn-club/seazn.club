@@ -555,6 +555,7 @@ export function DetailDock({ spec, heldId, store, heldUntil, t, now = Date.now }
       ref={rootRef}
       role="group"
       aria-label={t("pad.dock.title")}
+      data-role="sheet-card"
       className="overflow-hidden rounded-2xl border-t-2 border-lime-400 bg-cream shadow-lg"
     >
       <div
@@ -577,6 +578,7 @@ export function DetailDock({ spec, heldId, store, heldUntil, t, now = Date.now }
         </div>
         <button
           type="button"
+          data-role="sheet-quiet"
           data-testid="pad-send-now"
           onClick={handleDismiss}
           aria-label={t("pad.dock.dismiss")}
@@ -589,7 +591,7 @@ export function DetailDock({ spec, heldId, store, heldUntil, t, now = Date.now }
         </button>
       </div>
 
-      <div className="flex flex-wrap gap-2 px-4 py-3 max-md:grid max-md:grid-cols-2">
+      <div data-role="sheet-options" className="flex flex-wrap gap-2 px-4 py-3 max-md:grid max-md:grid-cols-2">
         {controller.chips.map(({ chip, selected }) => (
           <button
             key={chip.id}
@@ -687,13 +689,14 @@ export function ChoiceDock({ spec, t, onChoose, onCancel }: ChoiceDockProps) {
       role="group"
       aria-label={spec.title}
       data-testid="pad-dock-choice"
+      data-role="sheet-card"
       className="overflow-hidden rounded-2xl border-t-2 border-lime-400 bg-cream shadow-lg"
     >
       <div className="px-4 pt-3">
         <p className="text-sm font-semibold text-slate-800">{spec.title}</p>
       </div>
 
-      <div className="flex flex-wrap gap-2 px-4 py-3 max-md:grid max-md:grid-cols-2">
+      <div data-role="sheet-options" className="flex flex-wrap gap-2 px-4 py-3 max-md:grid max-md:grid-cols-2">
         {spec.chips.map((chip) => (
           <button
             key={chip.id}
@@ -709,6 +712,7 @@ export function ChoiceDock({ spec, t, onChoose, onCancel }: ChoiceDockProps) {
         <span className="min-w-0 text-xs font-medium text-slate-600">{t("pad.dock.choice.hint")}</span>
         <button
           type="button"
+          data-role="sheet-quiet"
           data-testid="pad-dock-cancel"
           onClick={onCancel}
           style={{ minHeight: 44 }}
