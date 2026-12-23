@@ -152,6 +152,63 @@ describe.skipIf(!HAS_DB)("the organiser's card fee after a paid checkout", () =>
     expect(await ledgerRow(pi)).toMatchObject({ status: "succeeded", attempts: 1, error: null });
   });
 
+  it("a reversal Stripe already holds for the charge is adopted: booked under its id, and no second one is made", async () => {
+    const pi = "pi_cf_" + randomUUID().slice(0, 8);
+    const charge = "ch_cf_" + randomUUID().slice(0, 8);
+    const prior = "trr_prior_" + randomUUID().slice(0, 8);
+    stripeMock.intentRetrieve.mockResolvedValue(
+      intentFor({ pi, charge, feeLines: [{ amount: 99, description: "Stripe processing fees" }], transferAmount: 2500, transferReversed: 99 }),
+    );
+    // A run that made the reversal and died before booking it. The other row is a refund's own reversal: it is not ours to adopt.
+    stripeMock.reversalList.mockResolvedValue({
+      data: [
+        { id: "trr_refund", amount: 40, metadata: {} },
+        { id: prior, amount: 99, metadata: { seazn_card_fee_charge: charge } },
+      ],
+    });
+    const out = await settleRegistrationCardFee({ ...fakeSession(randomUUID(), 2500), payment_intent: pi } as Stripe.Checkout.Session);
+    expect(out).toMatchObject({ status: "succeeded", reversalId: prior, fee: 99, amount: 99 });
+    expect(stripeMock.reversalCreate).not.toHaveBeenCalled();
+    expect(await ledgerRow(pi)).toMatchObject({ status: "succeeded", reversal_id: prior, amount: 99 });
+  });
+
+  it("after a refund, only what is left on the transfer is taken: the rest of it, or nothing at all", async () => {
+    const cases = [
+      { refunded: 2440, expected: { status: "succeeded", fee: 99, amount: 60 } },
+      { refunded: 2500, expected: { status: "skipped", fee: 99, amount: 0, reason: "transfer_already_reversed" } },
+    ];
+    let checked = 0;
+    for (const { refunded, expected } of cases) {
+      stripeMock.reversalCreate.mockClear();
+      const pi = "pi_cf_" + randomUUID().slice(0, 8);
+      const charge = "ch_cf_" + randomUUID().slice(0, 8);
+      stripeMock.intentRetrieve.mockResolvedValue(
+        intentFor({ pi, charge, feeLines: [{ amount: 99, description: "Stripe processing fees" }], transferAmount: 2500, transferReversed: refunded }),
+      );
+      const out = await settleRegistrationCardFee({ ...fakeSession(randomUUID(), 2500), payment_intent: pi } as Stripe.Checkout.Session);
+      expect(out, `${refunded} refunded`).toMatchObject(expected);
+      const taken = stripeMock.reversalCreate.mock.calls.map((c) => (c[1] as { amount: number }).amount);
+      expect(taken, `${refunded} refunded: what Stripe was asked for`).toEqual(expected.amount ? [expected.amount] : []);
+      expect((await ledgerRow(pi))?.amount).toBe(expected.amount);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("a run that died while asking Stripe leaves a pending row, and the next delivery finishes it", async () => {
+    const pi = "pi_cf_" + randomUUID().slice(0, 8);
+    const charge = "ch_cf_" + randomUUID().slice(0, 8);
+    stripeMock.intentRetrieve.mockResolvedValue(intentFor({ pi, charge, feeLines: [{ amount: 99, description: "Stripe processing fees" }], transferAmount: 2500 }));
+    await sql`
+      insert into registration_card_fee_reversals (charge_id, payment_intent_id, transfer_id, fee, amount, currency, status)
+      values (${charge}, ${pi}, ${"tr_" + charge}, 99, 99, 'gbp', 'pending')`;
+    const out = await settleRegistrationCardFee({ ...fakeSession(randomUUID(), 2500), payment_intent: pi } as Stripe.Checkout.Session);
+    expect(out).toMatchObject({ status: "succeeded", amount: 99 });
+    // Same attempt, same key: had Stripe made the reversal, it answers with that one.
+    expect(stripeMock.reversalCreate.mock.calls.map((c) => c[2])).toEqual([{ idempotencyKey: `registration-card-fee:${charge}:0` }]);
+    expect(await ledgerRow(pi)).toMatchObject({ status: "succeeded", amount: 99, attempts: 0 });
+  });
+
   it("refuses by name when Stripe's fee is not in the transfer's currency, and never reverses", async () => {
     const pi = "pi_cf_" + randomUUID().slice(0, 8);
     const charge = "ch_cf_" + randomUUID().slice(0, 8);
@@ -189,6 +246,24 @@ describe.skipIf(!HAS_DB)("the organiser's card fee after a paid checkout", () =>
       checked++;
     }
     expect(checked).toBe(2);
+  });
+
+  it("a payment that clears after checkout (async_payment_succeeded) pays its card fee too, and only then", async () => {
+    const { competition, division } = await stripeRig({ feeCents: 2500 });
+    const seeded = await seedRegistration(competition.id, division.id, { fee_cents: 2500, currency: "gbp", payment_method: "stripe" });
+    const pi = "pi_cf_" + randomUUID().slice(0, 8);
+    const charge = "ch_cf_" + randomUUID().slice(0, 8);
+    stripeMock.intentRetrieve.mockResolvedValue(intentFor({ pi, charge, feeLines: [{ amount: 99, description: "Stripe processing fees" }], transferAmount: 2500 }));
+    const session = { ...fakeSession(seeded.registration.id, 2500), payment_intent: pi } as Stripe.Checkout.Session;
+    const deliver = (type: string, payment_status: string) =>
+      processStripeEvent({ id: "evt_" + randomUUID().slice(0, 8), type, data: { object: { ...session, payment_status } } } as unknown as Stripe.Event);
+
+    await deliver("checkout.session.completed", "unpaid");
+    expect(await ledgerRow(pi), "not paid yet: no fee to take").toBeNull();
+    await deliver("checkout.session.async_payment_succeeded", "paid");
+    const [reg] = await sql<{ status: string }[]>`select status from registrations where id = ${seeded.registration.id}`;
+    expect(reg?.status).toBe("confirmed");
+    expect(await ledgerRow(pi)).toMatchObject({ status: "succeeded", fee: 99, amount: 99 });
   });
 });
 
