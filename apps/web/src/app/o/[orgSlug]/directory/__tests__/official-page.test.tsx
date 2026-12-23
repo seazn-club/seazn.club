@@ -93,7 +93,7 @@ describe("Directory, an official's page", () => {
     m.page.mockResolvedValue(shown({ official: { ...shown().official, max_per_day: null, person_id: null, invite_pending: false }, person: null, assignments: [], blackouts: [], invite: null }));
     const html = await open();
     const said = words(html);
-    for (const line of ["0 matches to come", "No daily limit", "Nothing assigned yet.", "No dates blocked", "Not invited"]) expect(said).toContain(line);
+    for (const line of ["0 matches to come", "No daily limit", "No matches to come.", "No dates blocked", "Not invited"]) expect(said).toContain(line);
     expect(said).not.toContain("Personal details");
   });
 

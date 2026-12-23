@@ -11,7 +11,7 @@ import { apiV1 } from "@/lib/client-v1";
 import { dateRangeInWords } from "@/lib/venue-dates";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 
-/** How many the section opens with. */
+/** How many the section opens with, and every later one with a match on it. */
 export const FIRST_DAYS = 8;
 
 export function OfficialDays({
@@ -35,7 +35,12 @@ export function OfficialDays({
   const [done, setDone] = useState<string | null>(null);
   const { busy, refusal, write } = useOfficialWrites(viewerPlan, () => setDone(null));
   const inWords = (day: string) => dateRangeInWords(day, day, today, locale);
-  const { shown, button } = useShowAll(days, FIRST_DAYS, plural("officials.page.showDays", days.length, { count: days.length.toLocaleString(locale) }));
+  const { shown, button } = useShowAll(
+    days,
+    FIRST_DAYS,
+    plural("officials.page.showDays", days.length, { count: days.length.toLocaleString(locale) }),
+    (d) => d.matches > 0,
+  );
   // Sent again, it would wipe the note the day has.
   const already = days.some((d) => d.date === date);
 

@@ -12,7 +12,7 @@ import { routes } from "@/lib/routes";
 import { dateRangeInWords } from "@/lib/venue-dates";
 import type { OfficialAssignment } from "@/server/usecases/officials-console";
 
-/** How many a page opens with. */
+/** How many a page opens with, and every later one that is on a day they cannot come: the warning at the top speaks of those. */
 export const FIRST_MATCHES = 10;
 
 export function OfficialMatches({
@@ -32,7 +32,12 @@ export function OfficialMatches({
   const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
   const total = assignments.length;
-  const { shown, button } = useShowAll(assignments, FIRST_MATCHES, plural("officials.page.showMatches", total, { count: total.toLocaleString(locale) }));
+  const { shown, button } = useShowAll(
+    assignments,
+    FIRST_MATCHES,
+    plural("officials.page.showMatches", total, { count: total.toLocaleString(locale) }),
+    (match) => match.onBlockedDate,
+  );
   const days: { day: string | null; matches: OfficialAssignment[] }[] = [];
   for (const match of shown) {
     const last = days.at(-1);

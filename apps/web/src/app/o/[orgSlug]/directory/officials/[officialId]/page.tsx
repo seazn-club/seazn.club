@@ -82,6 +82,7 @@ export default async function DirectoryOfficialPage({
           <OfficialLogin
             official={{ id, display_name, email }}
             personId={person?.id ?? null}
+            isPlayer={person?.lane === "player"}
             claimed={official.claimed}
             invite={invite}
             viewerPlan={viewerPlan}
@@ -108,6 +109,7 @@ export default async function DirectoryOfficialPage({
               {canEdit && (
                 <OfficialPersonActions
                   orgSlug={orgSlug}
+                  officialId={id}
                   person={{
                     id: person.id,
                     full_name: person.full_name,

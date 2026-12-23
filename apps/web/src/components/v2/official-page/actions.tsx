@@ -41,7 +41,8 @@ export function OfficialActions({
         <button
           type="button"
           disabled={busy}
-          onClick={() => remove(official, () => router.push(listHref))}
+          // `replace`: Back must not bring back the page of somebody who is gone.
+          onClick={() => remove(official, () => router.replace(listHref))}
           className="btn btn-ghost min-h-11 text-red-600 hover:bg-red-50"
         >
           {msg("officials.delete")}

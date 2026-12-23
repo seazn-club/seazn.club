@@ -28,37 +28,42 @@ export function useOfficialWrites(viewerPlan: ViewerPlan, onStart?: () => void) 
     setPaywall(null);
   };
 
-  /** True when it worked, and then the screen is read again, or `after` happens instead. A plan limit shows the way to a bigger plan, any
-   *  other refusal the server's own words. */
-  async function write(work: () => Promise<unknown>, after: () => void = () => router.refresh()): Promise<boolean> {
+  /** True when it worked. Then the screen is read again, or `leave` goes to another one, and nothing here can be pressed on the way. A plan
+   *  limit shows the way to a bigger plan, any other refusal the server's own words. */
+  async function write(work: () => Promise<unknown>, leave?: () => void): Promise<boolean> {
     setBusy(true);
     clear();
     onStart?.();
     try {
       await work();
-      after();
-      return true;
     } catch (err) {
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") setPaywall(String(err.extra.feature_key ?? ""));
       else setError(err instanceof Error ? err.message : msg("officials.failed"));
+      setBusy(false);
       return false;
-    } finally {
+    }
+    if (leave) leave();
+    else {
+      router.refresh();
       setBusy(false);
     }
+    return true;
   }
 
   const saveRoles = (id: string, role_keys: string[]) =>
     write(() => apiV1(`/api/v1/officials/${id}`, { method: "PATCH", json: { role_keys } }));
 
-  /** Asks first. */
-  async function remove(official: { id: string; display_name: string }, after?: () => void) {
+  /** Asks first. `leave`: where to go from a screen that is only about them. */
+  async function remove(official: { id: string; display_name: string }, leave?: () => void) {
     const sure = await confirm({
       title: msg("officials.deleteTitle", { name: official.display_name }),
       body: msg("officials.deleteBody"),
       confirmLabel: msg("officials.deleteLabel"),
+      cancelLabel: msg("officials.cancel"),
       tone: "danger",
+      size: "touch",
     });
-    if (sure) await write(() => apiV1(`/api/v1/officials/${official.id}`, { method: "DELETE" }), after);
+    if (sure) await write(() => apiV1(`/api/v1/officials/${official.id}`, { method: "DELETE" }), leave);
   }
 
   // Where it is read: in the dialog that asked, or on the screen behind it.

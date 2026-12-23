@@ -14,6 +14,7 @@ import type { ViewerPlan } from "@/lib/viewer-plan";
 export function OfficialLogin({
   official,
   personId,
+  isPlayer,
   claimed,
   invite,
   viewerPlan,
@@ -23,6 +24,8 @@ export function OfficialLogin({
   official: { id: string; display_name: string; email: string | null };
   /** The record that has the login or the invite. */
   personId: string | null;
+  /** That record is a player's: the login is the one they have as a player. */
+  isPlayer: boolean;
   claimed: boolean;
   /** The open one: the day it was sent, and whether its email is known not to have arrived. */
   invite: { on: string; notDelivered: boolean } | null;
@@ -38,9 +41,11 @@ export function OfficialLogin({
   async function unlink() {
     const sure = await confirm({
       title: msg("officials.page.unlink.title", { name: official.display_name }),
-      body: msg("officials.page.unlink.body"),
+      body: isPlayer ? `${msg("officials.page.unlink.body")} ${msg("officials.page.unlink.player")}` : msg("officials.page.unlink.body"),
       confirmLabel: msg("claim.unlink"),
+      cancelLabel: msg("officials.cancel"),
       tone: "danger",
+      size: "touch",
     });
     if (sure) await write(() => apiV1(`/api/v1/persons/${personId}/unlink`, { method: "POST" }));
   }
@@ -57,7 +62,10 @@ export function OfficialLogin({
       : [<Chip key="state" tone="plain">{msg("officials.list.filter.notInvited")}</Chip>, "officials.page.login.none" as const];
   return (
     <Section id="login" title={msg("officials.list.col.login")} aside={state}>
-      <p className={`text-sm ${!claimed && invite?.notDelivered ? "font-medium text-amber-800" : "text-slate-600"}`}>{msg(says)}</p>
+      <p className={`text-sm ${!claimed && invite?.notDelivered ? "font-medium text-amber-800" : "text-slate-600"}`}>
+        {msg(says)}
+        {canEdit && !claimed && invite?.notDelivered && ` ${msg("officials.page.login.checkEmail")}`}
+      </p>
       {canEdit && (
         <div className="mt-3 flex flex-wrap gap-2">
           {claimed ? (

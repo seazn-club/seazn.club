@@ -6,9 +6,18 @@ import { useMsg } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
 import type { StoredPerson } from "@/components/v2/person-form";
 import { EditPlayerDialog } from "@/components/v2/player-page/edit-dialog";
+import { apiV1 } from "@/lib/client-v1";
 import { routes } from "@/lib/routes";
 
-export function OfficialPersonActions({ orgSlug, person }: { orgSlug: string; person: StoredPerson & { id: string } }) {
+export function OfficialPersonActions({
+  orgSlug,
+  officialId,
+  person,
+}: {
+  orgSlug: string;
+  officialId: string;
+  person: StoredPerson & { id: string };
+}) {
   const msg = useMsg();
   const [editing, setEditing] = useState(false);
   return (
@@ -19,7 +28,17 @@ export function OfficialPersonActions({ orgSlug, person }: { orgSlug: string; pe
       <Link href={routes.directoryDuplicates(orgSlug, { keep: person.id })} className="btn btn-ghost min-h-11">
         {msg("officials.page.details.merge")}
       </Link>
-      {editing && <EditPlayerDialog person={person} onClose={() => setEditing(false)} />}
+      {editing && (
+        <EditPlayerDialog
+          person={person}
+          // The Officials list and the schedules show the official's own name, not the record's.
+          alsoNamed={{
+            rename: (display_name) => apiV1(`/api/v1/officials/${officialId}`, { method: "PATCH", json: { display_name } }),
+            failed: msg("officials.page.details.renameFailed"),
+          }}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </div>
   );
 }
