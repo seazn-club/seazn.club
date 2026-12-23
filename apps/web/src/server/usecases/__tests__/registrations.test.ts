@@ -1944,6 +1944,13 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
     const args = stripeMock.checkoutCreate.mock.calls[0][0];
     expect(args.line_items[0].price_data.unit_amount).toBe(500);
     expect(args.payment_intent_data.application_fee_amount).toBe(cutAt(500, await feeBpsOf("pro")));
+    // Synchronous capture: Stripe's fee and the transfer exist when the webhook lands, which is when card-fee.ts reads them (with
+    // Stripe's asynchronous default they are null for some seconds; measured in test mode 2026-12-23).
+    expect(args.payment_intent_data.capture_method).toBe("automatic");
+    // Still a plain destination charge: on_behalf_of would have Stripe take its fee from the organiser itself, and card-fee.ts
+    // would then take it a second time.
+    expect(args.payment_intent_data.transfer_data.destination, "premise: a destination charge").toMatch(/^acct_/);
+    expect(args.payment_intent_data).not.toHaveProperty("on_behalf_of");
   });
 
   // V312: the fee rate locks at the FIRST paid entry, so a plan change or a

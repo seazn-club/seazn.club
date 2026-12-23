@@ -7,8 +7,8 @@
 // Each row is its own org on its own connected TEST account (organizations_stripe_account_idx is unique, so an account belongs to one
 // org): a GBP club on the GB Express fixture, a USD club on a US account, a EUR club on an IE account, paid with a US card and a UK
 // card. The REAL mintGroupCheckout opens the session. A Checkout page cannot be paid without a browser, so a PaymentIntent of the
-// session's own shape (amount, currency, our application fee, the destination) is confirmed with a test card, and the session is
-// handed to the webhook as paid with that intent. The expected reversal is read back from Stripe (the charge's balance transaction),
+// session's own shape is confirmed with a test card - its amount and currency, and the very payment_intent_data the mint sent Stripe
+// (our application fee, the destination, the capture method) - and the session is handed to the webhook as paid with that intent. The expected reversal is read back from Stripe (the charge's balance transaction),
 // never computed by us.
 //
 // Skipped unless BILLING_LIVE=1 with a TEST key and a database (vitest.config.ts drops STRIPE_SECRET_KEY otherwise). Refuses any key
@@ -18,7 +18,7 @@
 //     npx vitest run --reporter=default src/server/usecases/__tests__/registration-card-fee.live.test.ts
 //
 // Sport: not applicable (registration payments are sport-agnostic).
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 
 import { sql } from "@/lib/db";
@@ -94,6 +94,7 @@ describe.skipIf(!RUN)("live: the organiser pays Stripe's exact card fee after ea
         { ...SETTINGS_BASE, fee_cents: row.fee, currency: row.currency, payment_method: "stripe" },
         { refCode: generateRefCode(), displayName: `Card fee ${row.currency}` },
       );
+      const create = vi.spyOn(stripe.checkout.sessions, "create"); // passes through: it only records what our mint sent
       const url = await mintGroupCheckout(
         seeded.registration.group_id,
         division.id,
@@ -102,6 +103,8 @@ describe.skipIf(!RUN)("live: the organiser pays Stripe's exact card fee after ea
         await cartAsWritten(seeded.registration.group_id, division.id),
       );
       expect(url).toContain("checkout.stripe.com");
+      const sent = (create.mock.calls[0]![0] as Stripe.Checkout.SessionCreateParams).payment_intent_data!;
+      create.mockRestore();
       const [grp] = await sql<{ checkout_session_id: string }[]>`
         select checkout_session_id from registration_groups where id = ${seeded.registration.group_id}`;
       opened.push(grp!.checkout_session_id);
@@ -116,37 +119,31 @@ describe.skipIf(!RUN)("live: the organiser pays Stripe's exact card fee after ea
         payment_method_types: ["card"],
         payment_method: row.card,
         confirm: true,
-        application_fee_amount: cut,
-        transfer_data: { destination: row.account },
-        metadata: { ...(minted.metadata ?? {}), live_probe: "registration-card-fee" },
+        application_fee_amount: sent.application_fee_amount,
+        transfer_data: sent.transfer_data,
+        capture_method: sent.capture_method,
+        metadata: { ...sent.metadata, live_probe: "registration-card-fee" },
       });
       expect(intent.status).toBe("succeeded");
       const paid = { ...minted, status: "complete", payment_status: "paid", payment_intent: intent.id } as Stripe.Checkout.Session;
       const deliver = (n: number) =>
         processStripeEvent({ id: `evt_probe${n}_${intent.id}`, type: "checkout.session.completed", data: { object: paid } } as unknown as Stripe.Event);
 
-      // Delivered at once, as Stripe's webhook can be. With asynchronous capture (the default on this API version) the charge's
-      // balance transaction and transfer can still be null here (measured 2026-12-23: null on all four rows), so the card-fee step
-      // throws to have the event retried. The entry is confirmed either way.
+      // Delivered at once, before Stripe has had any time to catch up. The checkout asks for synchronous capture, so the fee and the
+      // transfer are there and the FIRST delivery settles. (With Stripe's asynchronous default the same first delivery found neither,
+      // on all four rows, for 4-5 s; measured 2026-12-23.)
       const t0 = Date.now();
       const first = await deliver(1).then(
         () => "settled",
-        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+        (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e)),
       );
-      if (first !== "settled") expect(first).toMatch(/has no (balance transaction|transfer) yet/);
+      const firstMs = Date.now() - t0;
+      expect(first, "the first delivery finds Stripe's fee").toBe("settled");
       const [reg] = await sql<{ status: string }[]>`select status from registrations where id = ${seeded.registration.id}`;
       expect(reg?.status, "the entry is confirmed").toBe("confirmed");
 
-      // Stripe's own statement of the charge, read independently of card-fee.ts, once Stripe has written it.
-      let charge = await stripe.charges.retrieve(intent.latest_charge as string, { expand: ["balance_transaction", "transfer"] });
-      while (!charge.balance_transaction || !charge.transfer) {
-        expect(Date.now() - t0, "Stripe wrote the balance transaction and transfer within 10 minutes").toBeLessThan(600_000);
-        await new Promise((r) => setTimeout(r, 3000));
-        charge = await stripe.charges.retrieve(intent.latest_charge as string, { expand: ["balance_transaction", "transfer"] });
-      }
-      const lagSeconds = Math.round((Date.now() - t0) / 1000);
-      // The retry (Stripe's redelivery, or the stuck-event sweep's replay).
-      if (first !== "settled") await deliver(2);
+      // Stripe's own statement of the charge, read independently of card-fee.ts.
+      const charge = await stripe.charges.retrieve(intent.latest_charge as string, { expand: ["balance_transaction", "transfer"] });
       const bt = charge.balance_transaction as Stripe.BalanceTransaction;
       const transfer = await stripe.transfers.retrieve((charge.transfer as Stripe.Transfer).id);
       const [ledger] = await sql<{ status: string; fee: number; amount: number; currency: string; reversal_id: string }[]>`
@@ -168,7 +165,7 @@ describe.skipIf(!RUN)("live: the organiser pays Stripe's exact card fee after ea
       }
 
       // A further delivery of the same checkout reverses nothing more.
-      await deliver(3);
+      await deliver(2);
       const again = await stripe.transfers.retrieve(transfer.id);
       expect(again.amount_reversed, "a replay takes nothing more").toBe(bt.fee);
 
@@ -176,9 +173,9 @@ describe.skipIf(!RUN)("live: the organiser pays Stripe's exact card fee after ea
       table.push(
         `${row.name} | charged ${minted.amount_total} ${minted.currency} | settled ${bt.amount} ${bt.currency} | Stripe fee ${bt.fee} (${feeLines}) | ` +
           `reversed ${transfer.amount_reversed} | our cut ${platformCut!.amount} ${platformCut!.currency} | organiser ${organiserBeforeCut} ${transfer.currency} before our cut | ` +
-          `first delivery ${first === "settled" ? "settled" : "threw (no balance transaction yet)"}, charge readable after ${lagSeconds}s`,
+          `capture ${sent.capture_method}, first delivery ${first} in ${firstMs} ms`,
       );
     },
-    720_000,
+    180_000,
   );
 });

@@ -32,6 +32,9 @@ describe("who pays Stripe's card fee on a card entry", () => {
     const checkout = SRC("server/usecases/registrations/checkout.ts");
     expect(checkout, "the charge sends the money on to the organiser's account").toMatch(/transfer_data:\s*\{\s*destination\s*\}/);
     expect(checkout, "our cut is an application fee on that charge").toMatch(/application_fee_amount:\s*applicationFeeMinor\(/);
+    // on_behalf_of makes the CONNECTED account the settlement merchant: Stripe would take its fee from the organiser itself, and
+    // the reversal below would charge them for it twice.
+    expect(checkout, "no on_behalf_of on the charge").not.toMatch(/on_behalf_of/);
     const cardFee = SRC("server/usecases/registrations/card-fee.ts");
     expect(cardFee, "the fee is read off the charge's balance transaction").toMatch(/latest_charge\.balance_transaction/);
     expect(cardFee, "and taken back off the charge's transfer").toMatch(/transfers\.createReversal\(/);
