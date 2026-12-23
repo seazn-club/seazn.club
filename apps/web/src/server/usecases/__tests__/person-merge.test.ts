@@ -486,6 +486,8 @@ describe.skipIf(!HAS_DB)("#404 mergePersons", () => {
         "americano_presence",
         // Not a table: the date of birth the merge gave the survivor, for the undo to take back. Empty when it gave none.
         "carried_dob",
+        // Not a table: the email address the merge gave the survivor, for the same reason.
+        "carried_email",
         "entrant_members",
         // Not a table: the derived entrant names the merge moved, for the undo
         // to put back (review item 13). Always present, empty when none moved.

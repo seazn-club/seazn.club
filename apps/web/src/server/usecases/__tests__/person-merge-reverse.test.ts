@@ -46,15 +46,16 @@ interface PersonOpts {
   full_name?: string;
   user_id?: string | null;
   dob?: string | null;
+  email?: string;
   consent?: Record<string, unknown>;
   lane?: "player" | "official";
 }
 
 async function person(orgId: string, opts: PersonOpts = {}): Promise<string> {
   const [row] = await sql<{ id: string }[]>`
-    insert into persons (org_id, full_name, user_id, dob, consent, lane)
+    insert into persons (org_id, full_name, user_id, dob, email, consent, lane)
     values (${orgId}, ${opts.full_name ?? "Alex Morgan"}, ${opts.user_id ?? null},
-            ${opts.dob ?? null}, ${sql.json((opts.consent ?? {}) as never)},
+            ${opts.dob ?? null}, ${opts.email ?? null}, ${sql.json((opts.consent ?? {}) as never)},
             ${opts.lane ?? "player"})
     returning id`;
   return row!.id;
@@ -290,6 +291,28 @@ describe.skipIf(!HAS_DB)("#404 reverseMerge", () => {
     const third = await mergePersons(auth, survivor, await person(auth.orgId, { dob: "2013-05-04" }), { confirmedBy: auth.userId! });
     await reverseMerge(auth, third.merge_id, { confirmedBy: auth.userId! });
     expect(await dated(survivor)).toBe("2013-05-04");
+  });
+
+  // The next signed-out entry finds the player's record by the address, and never finds a tombstone.
+  it("an email address only the absorbed record had goes to the survivor, and back again; the survivor's own always stays", async () => {
+    const { auth } = await seedOrg("pro");
+    const [mine, theirs] = [`kept-${rnd()}@test.local`, `absorbed-${rnd()}@test.local`];
+    const address = (id: string) => sql<{ email: string | null }[]>`select email from persons where id = ${id}`.then(([p]) => p!.email);
+    const survivor = await person(auth.orgId);
+    const absorbed = await person(auth.orgId, { email: theirs });
+    const before = await capture([survivor, absorbed]);
+
+    const first = await mergePersons(auth, survivor, absorbed, { confirmedBy: auth.userId! });
+    expect(await address(survivor)).toBe(theirs);
+    await reverseMerge(auth, first.merge_id, { confirmedBy: auth.userId! });
+    expect(await address(survivor)).toBeNull();
+    expect(await capture([survivor, absorbed])).toEqual(before);
+
+    await sql`update persons set email = ${mine} where id = ${survivor}`;
+    const second = await mergePersons(auth, survivor, absorbed, { confirmedBy: auth.userId! });
+    expect(await address(survivor)).toBe(mine);
+    await reverseMerge(auth, second.merge_id, { confirmedBy: auth.userId! });
+    expect([await address(survivor), await address(absorbed)]).toEqual([mine, theirs]);
   });
 
   it("a date that cannot be right counts as none: the absorbed record's real one is kept, unasked, and each has its own again after", async () => {

@@ -94,6 +94,7 @@ interface PersonFull {
   org_id: string;
   user_id: string | null;
   dob: string | null;
+  email: string | null;
   lane: string;
   consent: unknown;
   merged_into: string | null;
@@ -359,6 +360,11 @@ export async function mergePersons(
     // takes back this one, and no date entered later.
     snapshot.carried_dob = dob.kept === survivor.dob ? [] : [{ id: survivorId, dob: dob.kept, was: survivor.dob }];
 
+    // And the email address: the player's next signed-out entry finds their record by it (`findPlayerPersonByEmail`), and a tombstone is
+    // never found. The survivor's own always stays. In the snapshot for the undo, like the date.
+    const email = survivor.email ?? absorbed.email;
+    snapshot.carried_email = email === survivor.email ? [] : [{ id: survivorId, email }];
+
     // 3. Repoint, per §4.3. The ad-hoc entrants the absorbed record is on are
     //    read first, while the names their rosters derive still hold. After the
     //    repoint, each derived name follows: the absorbed record's token becomes
@@ -405,7 +411,7 @@ export async function mergePersons(
     for (const division_id of divisions) await recomputePlayerStats(tx, division_id);
 
     const [updated] = await tx<PersonRow[]>`
-      update persons set consent = ${tx.json(consent as never)}, user_id = ${carriedUserId}, dob = ${dob.kept}
+      update persons set consent = ${tx.json(consent as never)}, user_id = ${carriedUserId}, dob = ${dob.kept}, email = ${email}
       where id = ${survivorId} returning ${tx(RESULT_COLS)}`;
 
     // 7. The ledger row — audit trail and undo record in one.
@@ -667,10 +673,10 @@ export async function reverseMerge(
     const snapshot = merge.snapshot ?? {};
     const rowsOf = (table: string): Record<string, unknown>[] => snapshot[table] ?? [];
 
-    // 1. The persons rows. A merge writes four things to a persons row —
-    //    `consent`, the carried `user_id` and a carried `dob` on the survivor, and
-    //    `merged_into` (plus the released `user_id`) on the absorbed row and
-    //    every tombstone it flattened — so those four are what comes back.
+    // 1. The persons rows. A merge writes five things to a persons row —
+    //    `consent`, the carried `user_id`, a carried `dob` and a carried `email`
+    //    on the survivor, and `merged_into` (plus the released `user_id`) on the
+    //    absorbed row and every tombstone it flattened — so those are what comes back.
     //    Restoring the whole row would clobber an edit the organiser made to a
     //    live person after the merge, which the merge never touched.
     //
@@ -695,6 +701,10 @@ export async function reverseMerge(
     // and one recorded before `was` took the place of none.
     for (const carried of rowsOf("carried_dob")) {
       await tx`update persons set dob = ${(carried.was as string | undefined) ?? null} where id = ${carried.id as string} and dob = ${carried.dob as string}`;
+    }
+    // The same for the email address, which only ever fills a blank.
+    for (const carried of rowsOf("carried_email")) {
+      await tx`update persons set email = null where id = ${carried.id as string} and email = ${carried.email as string}`;
     }
 
     // 2. The dependent rows. For each table the snapshot's rows are deleted from
