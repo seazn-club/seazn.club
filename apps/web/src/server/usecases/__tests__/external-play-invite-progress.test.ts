@@ -40,6 +40,7 @@ import { inviteProgress } from "../external-play/invite-progress";
 import { resendExternalPlayNotice } from "../external-play/invite";
 import { openRound } from "../external-play/open-round";
 import { stampFixtureCheckIn } from "../me";
+import { decide, noResultThenVoid } from "./_external-play-d17";
 import { seedOnlineChessRound, seedOnlineChessRoundWithRankedBoard, type SeedOnlineChessRoundResult } from "./_external-play-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -235,12 +236,13 @@ describe.skipIf(!HAS_DB)("inviteProgress - a press made while an earlier one is 
     expect(counts(stuck)).toEqual({ total: 4, sent: 0, failed: 0, left: 4 });
     expect(stuck).toMatchObject({ delayed: true, msLeft: null });
 
-    mail.rateLimit.delete(at(r, 1));
-    await worker(r.boards.map((b) => b.fixtureId));
+    // Board 1's two go: only they are given to the worker, which stops at the first refusal and takes rows of one instant in any order.
+    for (const i of [0, 1]) mail.rateLimit.delete(at(r, i));
+    await worker([r.boards[0]!.fixtureId]);
     const moving = await read(r);
-    expect(counts(moving)).toEqual({ total: 4, sent: 1, failed: 0, left: 3 });
+    expect(counts(moving)).toEqual({ total: 4, sent: 2, failed: 0, left: 2 });
     expect(moving.delayed).toBe(false);
-    expect(moving.msLeft, "one went in that time, so three more take three times it").toBeGreaterThanOrEqual(3 * DELAYED_AFTER_MS);
+    expect(moving.msLeft, "two went in that time, so the other two take as long").toBeGreaterThanOrEqual(DELAYED_AFTER_MS);
   });
 
   it("three in a row: every press that still had emails waiting when the newest was made, and none that had not", async () => {
@@ -274,6 +276,35 @@ describe.skipIf(!HAS_DB)("inviteProgress - a press made while an earlier one is 
       await worker(ids);
       expect(counts(await read(r))).toEqual({ total: after, sent: after, failed: 0, left: 0 });
     }
+  });
+});
+
+describe.skipIf(!HAS_DB)("inviteProgress - a round opened again", () => {
+  it("counts no press of the opening before, even one with emails still waiting", async () => {
+    const r = await seedOnlineChessRound({ fixtures: 2 });
+    for (const to of addresses(r)) mail.rateLimit.add(to);
+    await press(r);
+    const first = await read(r);
+    expect(counts(first)).toEqual({ total: 4, sent: 0, failed: 0, left: 4 });
+
+    // Board 2 is decided and board 1 has to be played again: opening the round again gives board 1 a new check-in.
+    await decide(r, r.boards[1]!);
+    await noResultThenVoid(r, r.boards[0]!.fixtureId);
+    expect(await press(r)).toMatchObject({ opened: true });
+    const again = await read(r);
+    expect(Date.parse(again.pressedAt!)).toBeGreaterThan(Date.parse(first.pressedAt!));
+    expect(counts(again), "board 1's two players").toEqual({ total: 2, sent: 0, failed: 0, left: 2 });
+    expect(again.opening).toBe(true);
+  });
+
+  it("by a press that could write no invite, has no press on file: the one before is not shown for it", async () => {
+    const r = await seedOnlineChessRound({ fixtures: 1 });
+    for (const to of addresses(r)) mail.fail.add(to);
+    await press(r);
+    expect(counts(await read(r)), "nobody was reached, so the next press opens the round afresh").toEqual({ total: 2, sent: 0, failed: 2, left: 0 });
+    for (const to of addresses(r)) mail.unbuilt.add(to);
+    await press(r);
+    expect(await read(r)).toMatchObject({ pressedAt: null, total: 0, left: 0 });
   });
 });
 
