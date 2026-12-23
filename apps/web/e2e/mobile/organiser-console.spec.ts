@@ -860,7 +860,7 @@ test("decider consoles: no horizontal scroll, score pad renders (not just a 2xx)
 // that). 2026-10-27 (owner): Streaming left the Directory for a top-nav page of
 // its own, so the strip is FOUR tabs again and Venues is its last — the one
 // furthest past the edge. `/directory?tab=streaming` is now an unknown tab and
-// would open Players, so the test names the tab it drives.
+// opens the landing page, which has no strip, so the test names the tab it drives.
 test("Directory: the active tab is scrolled into view at this width", async ({ page }) => {
   await page.goto(await directoryPath(page, "venues"), { waitUntil: "load" });
 

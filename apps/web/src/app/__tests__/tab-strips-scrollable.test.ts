@@ -12,7 +12,11 @@ import { join } from "node:path";
 // measure with, and the failure mode is a missing class rather than a
 // computed width.
 const ROOT = join(process.cwd(), "src/app");
-const FILES_WITH_TAB_STRIPS = ["../components/v2/directory-sections.tsx", "o/[orgSlug]/directory/clubs/[clubId]/page.tsx"];
+const FILES_WITH_TAB_STRIPS = [
+  "../components/v2/directory-sections.tsx",
+  "o/[orgSlug]/directory/clubs/[clubId]/page.tsx",
+  "../components/v2/venue-page/venue-frame.tsx",
+];
 
 describe("console tab strips survive a narrow viewport", () => {
   for (const rel of FILES_WITH_TAB_STRIPS) {

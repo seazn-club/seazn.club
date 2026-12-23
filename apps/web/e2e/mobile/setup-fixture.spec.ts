@@ -437,7 +437,9 @@ test("console routes: no horizontal scroll", async ({ page, request }) => {
       path: `/o/${orgSlug}/c/${compSlug}/upgrade`,
       allowancePx: test.info().project.name === "mobile-320" ? 6 : undefined,
     },
+    // The landing page, and the list it used to be.
     { path: "/directory" },
+    { path: `/o/${orgSlug}/directory/players` },
     // The Directory's venues, and one venue's page on each of its tabs. directory-venue-page.spec.ts opens the time picker, which this
     // route-level pass cannot.
     { path: `/o/${orgSlug}/directory/venues` },

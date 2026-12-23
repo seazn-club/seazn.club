@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { BackLink } from "@/components/back-link";
 import Link from "@/components/ui/console-link";
 import { ScrollActiveTabIntoView } from "@/components/ui/scroll-active-tab-into-view";
+import { ScrollHintX } from "@/components/ui/scroll-hint-x";
 import { courtsInWords, datesInWords, openTodayWords, weekLines, type Say } from "@/components/v2/venue-page/hours-words";
 import { TodayMap } from "@/components/v2/venue-page/today-map";
 import { VenueHeader } from "@/components/v2/venue-page/venue-header";
@@ -150,23 +151,25 @@ export async function VenueFrame({
       </section>
 
       <ScrollActiveTabIntoView>
-        <nav
-          className="scroll-x scroll-x-fade mb-6 flex gap-1 whitespace-nowrap border-b border-slate-200"
-          aria-label={say("venues.page.sections")}
-        >
-          {tabs.map(({ id, label, count }) => (
-            <Link
-              key={id}
-              href={routes.directoryVenue(org.slug, venue.id, id === "courts" ? undefined : id)}
-              aria-current={id === tab ? "page" : undefined}
-              className={`flex min-h-11 items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-medium transition max-sm:px-3 ${
-                id === tab ? "border-purple-600 text-purple-700" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {label}
-              {!!count && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs tabular-nums text-slate-600">{count}</span>}
-            </Link>
-          ))}
+        <nav className="mb-6 border-b border-slate-200" aria-label={say("venues.page.sections")}>
+          <ScrollHintX label={say("venues.page.sections")} className="scroll-x whitespace-nowrap">
+            {/* As wide as its tabs, so the hint sees them grow. */}
+            <div className="flex w-max gap-1">
+              {tabs.map(({ id, label, count }) => (
+                <Link
+                  key={id}
+                  href={routes.directoryVenue(org.slug, venue.id, id === "courts" ? undefined : id)}
+                  aria-current={id === tab ? "page" : undefined}
+                  className={`flex min-h-11 items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-medium transition max-sm:px-3 ${
+                    id === tab ? "border-purple-600 text-purple-700" : "border-transparent text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {label}
+                  {!!count && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs tabular-nums text-slate-600">{count}</span>}
+                </Link>
+              ))}
+            </div>
+          </ScrollHintX>
         </nav>
       </ScrollActiveTabIntoView>
       {children}
