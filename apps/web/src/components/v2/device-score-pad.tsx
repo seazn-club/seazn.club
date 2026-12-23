@@ -44,6 +44,7 @@ import { StartTossQuestion, useStartWithToss, type CatchUp } from "@/components/
 import { isVoidableEventType } from "@/components/v2/scorepad/v3/activity";
 import { ownEntriesKey, useRememberedEntries } from "@/components/v2/scorepad/v3/phone/own-entries";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
+import { rulesFact, useRulesLine } from "@/components/v2/scorepad/v3/phone/rules-fact";
 import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
 import { hasPhoneBoard } from "@/components/v2/scorepad/v3/registry";
 import { useQuickMatchExit } from "@/components/v2/quick-match-back-link";
@@ -138,6 +139,9 @@ interface Props {
    *  This chrome's own writes ("Void my last entry", Start) send it, like the inner pad's taps: after a correction
    *  they are refused, never applied under rules the scorer did not see. Absent: sent as nothing (never checked). */
   rulesVersion?: number;
+  /** The match's rules in words, in the viewer's language, read as the page loads: the phone pad says them before the Start and in its
+   *  Match menu. A correction brings a line of its own. Absent, null or "": the server has no words for them, and there is no row. */
+  formatLine?: string | null;
   /** Quick match (branch-fix A review Q1/Q2, controller ruling 2026-11-12): a guest's pad, in the system org. Branches
    *  the COPY only (`decidedKey`, `viewOnlyKey`, `askFreshLinkKey`): a guest has no organiser to ask. Absent: an
    *  ordinary pad. */
@@ -184,6 +188,7 @@ export function DeviceScorePad({
   scorePadV2 = null,
   initialViewOnly = null,
   rulesVersion: loadedRulesVersion,
+  formatLine: loadedFormatLine = null,
   quickMatch = false,
   tvScan = false,
   roundMinutes = null,
@@ -228,6 +233,7 @@ export function DeviceScorePad({
    *  cfg and version (the pad then folds under them), and said in the banner until the scorer dismisses it. */
   const [chromeRules, setChromeRules] = useState<{ cfg: unknown; rulesVersion: number; formatLine: string | null } | null>(null);
   const [chromeRulesShown, setChromeRulesShown] = useState(false);
+  const { rulesLine, onCorrected } = useRulesLine(loadedFormatLine, loadedRulesVersion);
   /** True while an opportunistic post-pad-event `resync()` is in flight.
    *  Separate from `busy` on purpose: `busy` means "a send of MINE is
    *  running" and its own `finally` clears it, so reusing it here would let a
@@ -417,24 +423,26 @@ export function DeviceScorePad({
       // asks again. With no pad (no bootstrap, so no pin) nothing reads the cfg through a record: it is adopted as read.
       const cfg: unknown =
         scorePadV2 === null ? read.cfg : resolveModuleClient(sport.key, scorePadV2.moduleVersion).configSchema.parse(read.cfg);
+      const formatLine = typeof read.format_line === "string" && read.format_line.length > 0 ? read.format_line : null;
       setRulesVersion((prev) => (prev === undefined || version > prev ? version : prev));
-      setChromeRules({
-        cfg,
-        rulesVersion: version,
-        formatLine: typeof read.format_line === "string" && read.format_line.length > 0 ? read.format_line : null,
-      });
+      setChromeRules({ cfg, rulesVersion: version, formatLine });
+      onCorrected(version, formatLine);
       setChromeRulesShown(true);
     } catch {
       // Kept as is: the refusal line already says the entry was not recorded.
     }
-  }, [authed, fixture.id, scorePadV2, sport.key]);
+  }, [authed, fixture.id, onCorrected, scorePadV2, sport.key]);
 
   /** W2c Task 15 — the inner pad reloaded the rules after its own tap was refused: this chrome's writes follow it,
    *  and the pad's own banner is the one that speaks (this chrome's would repeat it). */
-  const handlePadRulesChanged = useCallback((version: number) => {
-    setRulesVersion((prev) => (prev === undefined || version > prev ? version : prev));
-    setChromeRulesShown(false);
-  }, []);
+  const handlePadRulesChanged = useCallback(
+    (version: number, formatLine: string | null) => {
+      setRulesVersion((prev) => (prev === undefined || version > prev ? version : prev));
+      onCorrected(version, formatLine);
+      setChromeRulesShown(false);
+    },
+    [onCorrected],
+  );
 
   // `expectedSeq` (S2-7, TN-TS-1): the toss-then-Start sequence's second write names the seq its first one left, rather
   // than this render's `live.last_seq` (`runTossThenStart`). Every other caller omits it.
@@ -801,7 +809,8 @@ export function DeviceScorePad({
         {msg(voidsScreenEntry ? "device.undoScreen" : "device.undoMine")}
       </button>
     );
-  const matchFacts = (label: string, ink: string) => (
+  // `rules`: for the phone pad only. The card a wide screen has before the Start is as it was.
+  const matchFacts = (label: string, ink: string, rules: string | null = null) => (
     <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       {fixture.court_label && (
         <>
@@ -830,6 +839,7 @@ export function DeviceScorePad({
           </span>
         ) : null}
       </dd>
+      {rulesFact(rules, label, ink, msg)}
     </dl>
   );
 
@@ -868,7 +878,7 @@ export function DeviceScorePad({
           title={[fixture.competition_name, fixture.match_ref].filter(Boolean).join(" · ")}
           card={
             <div className="flex min-w-0 flex-col gap-4">
-              {matchFacts("pad-ink-70", "pad-ink")}
+              {matchFacts("pad-ink-70", "pad-ink", rulesLine)}
               <p className="pad-ink-80 text-sm">{msg("device.scan.confirmHint")}</p>
               {phoneVoid("border-amber-500/40 bg-amber-500/10 text-amber-300 active:bg-amber-500/20")}
               {openInApp}
@@ -1161,7 +1171,7 @@ export function DeviceScorePad({
                       menu: (
                         <div className="flex min-w-0 flex-col gap-3 text-slate-700">
                           <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 pb-3">
-                            {matchFacts("text-slate-600", "text-slate-900")}
+                            {matchFacts("text-slate-600", "text-slate-900", rulesLine)}
                           </div>
                           {phoneNotice}
                           {timeCall}

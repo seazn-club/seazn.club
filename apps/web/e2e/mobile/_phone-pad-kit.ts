@@ -37,6 +37,13 @@ export async function post(request: APIRequestContext, fixtureId: string, type: 
   expect(sent.status, `${type}: ${JSON.stringify(sent.error)}`).toBeLessThan(300);
 }
 
+/** The rules the test's own division was made with. */
+export async function rulesOf<T>(request: APIRequestContext, divisionId: string): Promise<T> {
+  const division = await apiJson<{ config: T }>(request, `/api/v1/divisions/${divisionId}`);
+  expect(division.status, JSON.stringify(division.error)).toBe(200);
+  return division.data!.config;
+}
+
 const opened: (() => Promise<void>)[] = [];
 /** For a context a test opens itself. */
 export const closeAfterTest = (close: () => Promise<void>): void => void opened.push(close);

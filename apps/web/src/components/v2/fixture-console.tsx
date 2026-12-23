@@ -93,6 +93,7 @@ import { hasPhoneBoard, resolvePad } from "@/components/v2/scorepad/v3/registry"
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
+import { rulesFact, useRulesLine } from "@/components/v2/scorepad/v3/phone/rules-fact";
 import { usePadOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
 import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
 import { cricketHasNoInnings } from "@/components/v2/scorepad/v3/skins/cricket";
@@ -523,6 +524,9 @@ interface Props {
    *  it (a scorer, a viewer, a billing-frozen competition): the same Match format component, read-only. Ignored while
    *  `matchRules` is present (the organiser's block says it). */
   matchFormatLine?: string;
+  /** The format this match plays, in the public line's words, whoever is reading: the phone pad says it before the Start and in its
+   *  Match menu. Absent, null or "": the server has no words for it, and there is no row. */
+  rulesLine?: string | null;
   viewerPlan: ViewerPlan;
   /** W7a app PR B Task 10 (RB7-T6): a timed americano/mexicano round's length (`loadFixturePadCfg`'s `americanoTiming`), shown on the
    *  Call time row only - it never gates the control (`timeCallOffer` does). Absent/null: nothing to show. */
@@ -709,6 +713,7 @@ export function FixtureConsole({
   initialPanel,
   matchRules,
   matchFormatLine,
+  rulesLine: loadedRulesLine,
   viewerPlan,
   roundMinutes = null,
   divisionStart,
@@ -1675,6 +1680,7 @@ export function FixtureConsole({
   }, [sizing]);
   // What the phone pad says of the match besides its score: before the Start on the board, then in its Match menu.
   const place = [fixture.venue_name, fixture.court_name].filter(Boolean).join(" · ");
+  const { rulesLine, onCorrected } = useRulesLine(loadedRulesLine, scorePadV2?.rulesVersion);
   const matchFacts = (label: string, ink: string) => (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       {(
@@ -1692,6 +1698,7 @@ export function FixtureConsole({
             </Fragment>
           ),
       )}
+      {rulesFact(rulesLine, label, ink, msg)}
     </dl>
   );
   const padExit = { label: msg("pad.recording.close"), onExit: pad.closePad };
@@ -2438,6 +2445,7 @@ export function FixtureConsole({
                   canOrganise={canOrganise}
                   // W2c Task 15 (X-SR-7): the version the page loaded the cfg with — this pad's taps send it.
                   rulesVersion={scorePadV2.rulesVersion}
+                  onRulesChanged={onCorrected}
                   onEvents={handlePadEvents}
                   onStateChange={reportPadSummary}
                   // R7/C1 — this console mounts the one ledger itself, below.

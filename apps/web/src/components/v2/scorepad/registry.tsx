@@ -238,8 +238,8 @@ export interface ScorePadProps {
    *  a refusal that ends this surface's rights on the fixture, so the chrome
    *  can leave the pad. Only the device pad passes it. */
   onTerminalRefusal?: (rejection: RejectionInfo) => void;
-  /** W2c Task 15 — forwarded straight to `PadHostV3.onRulesChanged`. Only the device pad passes it. */
-  onRulesChanged?: (rulesVersion: number) => void;
+  /** W2c Task 15 — forwarded straight to `PadHostV3.onRulesChanged`. */
+  onRulesChanged?: (rulesVersion: number, formatLine: string | null) => void;
   auth: PadAuthMode;
   /**
    * R7/C1 (D-4) — the chrome around this pad already mounts the one activity

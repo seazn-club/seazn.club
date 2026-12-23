@@ -2113,9 +2113,10 @@ export interface PadHostV3Props {
    *  chrome can leave the pad. The pad still shows its own refusal banner. */
   onTerminalRefusal?: (rejection: RejectionInfo) => void;
   /** W2c Task 15 (X-SR-7) — fired once per correction this pad reloaded (`usePadPipeline`'s `rulesChanged`), with the
-   *  version it now scores to. The device chrome keeps its own writes ("Void my last entry") on the same version, or
-   *  its next write would be refused for a correction the pad already follows. */
-  onRulesChanged?: (rulesVersion: number) => void;
+   *  version it now scores to and the line that says the rules now (null: the server has no words for them). The device chrome
+   *  keeps its own writes ("Void my last entry") on the same version, or its next write would be refused for a correction the
+   *  pad already follows; both pages say the line in the phone's Match menu. */
+  onRulesChanged?: (rulesVersion: number, formatLine: string | null) => void;
   /** Load-bearing for REALTIME specifically, and for nothing else on this
    *  host. `transport` above is ALREADY built with the right credential by
    *  registry.tsx (`deviceLinkTransport` vs `sessionTransport`), so reads and
@@ -2263,9 +2264,10 @@ export function PadHostV3(props: PadHostV3Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pipeline.lastRejection]);
   // W2c Task 15: keyed on the VERSION (not the object, which a dismiss nulls): each correction is reported once.
-  const reloadedRulesVersion = pipeline.rulesChanged?.rulesVersion;
+  const reloadedRules = pipeline.rulesChanged;
+  const reloadedRulesVersion = reloadedRules?.rulesVersion;
   useEffect(() => {
-    if (reloadedRulesVersion !== undefined) props.onRulesChanged?.(reloadedRulesVersion);
+    if (reloadedRules) props.onRulesChanged?.(reloadedRules.rulesVersion, reloadedRules.formatLine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadedRulesVersion]);
 

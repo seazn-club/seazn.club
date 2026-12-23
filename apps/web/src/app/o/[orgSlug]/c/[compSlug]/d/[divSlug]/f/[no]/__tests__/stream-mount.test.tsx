@@ -345,6 +345,7 @@ describe("the organiser fixture page mounts the match rules block (W2c Task 19, 
     // Match Day C2: the block carries the format; the read-only line is not read twice.
     expect(spies.formatLines).not.toHaveBeenCalled();
     expect(props.matchFormatLine).toBeUndefined();
+    expect(props.rulesLine, "the phone pad says the line in force, whoever is reading").toBe(MATCH_RULES.effectiveLine);
   });
 
   it("organisers only: a scorer without canEdit is not offered the block, and its facts are not read", async () => {
@@ -356,6 +357,7 @@ describe("the organiser fixture page mounts the match rules block (W2c Task 19, 
     expect(spies.formatLines).toHaveBeenCalledTimes(1);
     expect(spies.formatLines.mock.calls[0]![1]).toEqual(["fx-7"]);
     expect(props.matchFormatLine).toBe("line of fx-7");
+    expect(props.rulesLine).toBe("line of fx-7");
   });
 
   it("a billing-frozen competition is offered no block, and nothing is read", async () => {
@@ -364,13 +366,15 @@ describe("the organiser fixture page mounts the match rules block (W2c Task 19, 
     expect(props.matchRules).toBeUndefined();
     expect(spies.matchRules).not.toHaveBeenCalled();
     expect(props.matchFormatLine, "the read-only format is still said").toBe("line of fx-7");
+    expect(props.rulesLine).toBe("line of fx-7");
   });
 
-  it("a sport with nothing to change for one match (the loader answers no fields) gets no block", async () => {
-    spies.matchRules.mockImplementation(async () => ({ ...MATCH_RULES, sportKey: "generic", fields: [] }));
+  it("a sport with nothing to change for one match (the loader answers no fields) gets no block, and the match's own line all the same", async () => {
+    spies.matchRules.mockImplementation(async () => ({ ...MATCH_RULES, sportKey: "generic", fields: [], stageLine: "First to 7", effectiveLine: "First to 5" }));
     const props = await consoleProps();
     expect(spies.matchRules).toHaveBeenCalledTimes(1);
     expect(props.matchRules).toBeUndefined();
+    expect(props.rulesLine, "this match's rules, not its stage's").toBe("First to 5");
   });
 });
 

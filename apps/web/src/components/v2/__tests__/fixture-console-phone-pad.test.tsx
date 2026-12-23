@@ -347,6 +347,73 @@ describe("the start screen, with what the page knows", () => {
 });
 
 // Owner ruling 2026-12-22: Start match in a division nobody has started asks the division's own Start confirmation first.
+describe("the match rules, among what the phone pad says of the match", () => {
+  /** The longest line the server composes for cricket, in French: a Hundred knockout with a super over that may stay level. */
+  const LONGEST = "100 balles par équipe, max. 20 balles par lanceur, super over, si l'égalité persiste, l'organisateur tranche";
+  const pairs = (node: ReactNode) => {
+    const facts = walk(node).filter((el) => el.type === "dt" || el.type === "dd");
+    return facts.flatMap((el, at) => (el.type === "dt" && textOf(el) === en["rulesStrip.format"] ? [facts[at + 1]!] : []));
+  };
+  const rule = (node: ReactNode) => pairs(node).map(textOf);
+
+  it("the line the page has, whole, before the Start and in the Match menu", () => {
+    view.open = true;
+    const start = pairs(open({ rulesLine: LONGEST }).start()!.card);
+    expect(start.map(textOf)).toEqual([LONGEST]);
+    expect(String(propsOf(start[0]!).className), "it wraps, and is never cut").not.toMatch(/truncate|line-clamp|overflow-hidden/);
+    accept("core.start");
+    expect(rule(open({ rulesLine: LONGEST }).phone()!.menu)).toEqual([LONGEST]);
+  });
+
+  it("a match the server has no line for has no row", () => {
+    view.open = true;
+    let checked = 0;
+    for (const rulesLine of [undefined, null, ""]) {
+      server.ledger = [];
+      const card = open({ rulesLine }).start()!.card;
+      expect(rule(card), String(rulesLine)).toEqual([]);
+      expect(walk(card).map(textOf).join("\n"), "the other facts stay").toContain("Court 2");
+      accept("core.start");
+      expect(rule(open({ rulesLine }).phone()!.menu), String(rulesLine)).toEqual([]);
+      checked += 1;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("a correction the pad has followed takes the line's place, until the page brings one as new", () => {
+    accept("core.start");
+    view.open = true;
+    const base = props({ rulesLine: "20 overs a side" });
+    const at = (rulesVersion: number, rulesLine: string) => ({ ...base, rulesLine, scorePadV2: { ...base.scorePadV2!, rulesVersion } });
+    const island = renderIsland(FixtureConsole, at(1, "20 overs a side"), walk);
+    const pad = () => propsOf(island.tree().find((el) => el.type === ScorePad)!);
+    const said = () => rule((pad().phone as PhoneHostProps).menu);
+    const correct = (version: number, line: string | null) => (pad().onRulesChanged as (version: number, line: string | null) => void)(version, line);
+    expect(said()).toEqual(["20 overs a side"]);
+    correct(2, "10 overs a side");
+    expect(said()).toEqual(["10 overs a side"]);
+    correct(3, null);
+    expect(said(), "corrected to rules the server has no words for: the old words would be wrong").toEqual([]);
+    correct(2, "10 overs a side");
+    expect(said(), "a slow answer about an older correction").toEqual([]);
+    island.rerender(at(3, "5 overs a side"));
+    expect(said()).toEqual(["5 overs a side"]);
+  });
+
+  it("from 768 up the page is the same with it as without it", () => {
+    view.mode = "wide";
+    let checked = 0;
+    for (const started of [false, true]) {
+      server.ledger = [];
+      if (started) accept("core.start");
+      expect(open({ rulesLine: LONGEST }).shape()).toEqual(open().shape());
+      expect(rule(open({ rulesLine: LONGEST }).island.tree())).toEqual([]);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+});
+
 describe("in a division nobody has started", () => {
   const divisionStart = { divisionId: "d1", entrantsLine: "closes" as const, competitionPromotes: false, unlistedDraft: false, settingsHref: "/settings", board: [], entrantNames: {} };
   const over = (page: ReturnType<typeof open>) => propsOf(page.island.tree().find((el) => el.type === OverPad)!) as { up: boolean; dialog: string | null; onOutside: () => void; children: ReactNode };

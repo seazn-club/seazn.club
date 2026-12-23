@@ -457,6 +457,7 @@ export default async function FixturePage({
           startOnOpen={first(sp.start) === "match"}
           matchRules={matchRules === null ? undefined : matchRulesBlockProps(id, matchRules)}
           matchFormatLine={formatLine ?? undefined}
+          rulesLine={matchRules?.effectiveLine ?? formatLine}
           viewerPlan={viewerPlan}
           divisionStart={divisionStart}
         />

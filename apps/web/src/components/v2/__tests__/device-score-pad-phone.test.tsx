@@ -41,6 +41,8 @@ const server = vi.hoisted(() => ({
   /** Lose the next writes on their way: no answer, and nothing recorded. */
   loseWrites: 0,
   outcome: null as unknown,
+  /** What GET /rules answers. */
+  rules: null as { cfg: unknown; rules_version: number; format_line: string | null } | null,
 }));
 const standing = () => server.ledger.filter((e) => e.type !== "core.void" && !server.ledger.some((v) => v.voids_event_id === e.id));
 const has = (type: string) => standing().some((e) => e.type === type);
@@ -63,6 +65,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
         server.loseReads -= 1;
         throw new TypeError("Failed to fetch");
       }
+      if (url.endsWith("/rules")) return server.rules;
       if (options?.method !== "POST") return url.includes("/events") ? server.ledger.map((e) => ({ ...e, recorded_at: "2026-12-22T10:00:00.000Z" })) : stateNow();
       const { type, payload, expected_seq } = options.json!;
       server.asked.push(type);
@@ -153,6 +156,7 @@ beforeEach(() => {
   server.loseReads = 0;
   server.loseWrites = 0;
   server.outcome = null;
+  server.rules = null;
   view.exit = null;
   vi.useRealTimers();
 });
@@ -383,6 +387,75 @@ describe("scoring and the result", () => {
     expect(page.island.tree().some((el) => el.type === OpenInAppRow)).toBe(true);
     expect(page.phone()).toBeUndefined();
     expect(page.island.tree().some((el) => el.type === ScoringErrorBoundary), "its reload is on the page").toBe(true);
+  });
+});
+
+describe("the match rules, among what the phone pad says of the match", () => {
+  /** The longest line the server composes for cricket, in French: a Hundred knockout with a super over that may stay level. */
+  const LONGEST = "100 balles par équipe, max. 20 balles par lanceur, super over, si l'égalité persiste, l'organisateur tranche";
+  const pairs = (node: ReactNode) => {
+    const facts = within(node).filter((el) => el.type === "dt" || el.type === "dd");
+    return facts.flatMap((el, at) => (el.type === "dt" && textOf(el) === en["rulesStrip.format"] ? [facts[at + 1]!] : []));
+  };
+  const rule = (node: ReactNode) => pairs(node).map(textOf);
+
+  it("the line the page was loaded with, whole, before the Start and in the Match menu; a guest's quick match too", () => {
+    let checked = 0;
+    for (const quickMatch of [false, true]) {
+      server.ledger = [];
+      const start = pairs(open({ formatLine: LONGEST, quickMatch }).startScreen()!.card);
+      expect(start.map(textOf)).toEqual([LONGEST]);
+      expect(String(propsOf(start[0]!).className), "it wraps, and is never cut").not.toMatch(/truncate|line-clamp|overflow-hidden/);
+      accept("core.start");
+      expect(rule(open({ formatLine: LONGEST, quickMatch }).phone()!.menu)).toEqual([LONGEST]);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("a match the server has no line for has no row", () => {
+    let checked = 0;
+    for (const formatLine of [undefined, null, ""]) {
+      server.ledger = [];
+      expect(rule(open({ formatLine }).startScreen()!.card), String(formatLine)).toEqual([]);
+      accept("core.start");
+      expect(rule(open({ formatLine }).phone()!.menu), String(formatLine)).toEqual([]);
+      checked += 1;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("a Start refused because the rules were corrected: the corrected line takes the place of the one the page was loaded with", async () => {
+    accept("cricket.toss", { wonBy: "H", elected: "bat" });
+    const page = open({ formatLine: "20 overs a side", rulesVersion: 1 });
+    expect(rule(page.startScreen()!.card)).toEqual(["20 overs a side"]);
+    server.refuse = { type: "core.start", code: "FIXTURE_RULES_CHANGED" };
+    server.rules = { cfg: cricket.variants.odi, rules_version: 2, format_line: "50 overs a side" };
+    page.startScreen()!.start.press();
+    await settle();
+    expect(rule(page.startScreen()!.card)).toEqual(["50 overs a side"]);
+    page.startScreen()!.start.press();
+    await settle();
+    expect(rule(page.phone()!.menu), "and in the Match menu after it").toEqual(["50 overs a side"]);
+  });
+
+  it("a correction the pad has followed on its own takes the line's place in the Match menu, and one with no words takes the row away", () => {
+    accept("core.start");
+    const page = open({ formatLine: "20 overs a side", rulesVersion: 1 });
+    const correct = (version: number, line: string | null) => (propsOf(page.pad()!).onRulesChanged as (version: number, line: string | null) => void)(version, line);
+    correct(2, "10 overs a side");
+    expect(rule(page.phone()!.menu)).toEqual(["10 overs a side"]);
+    correct(3, null);
+    expect(rule(page.phone()!.menu)).toEqual([]);
+  });
+
+  it("from 768 up the card before the Start does not have it", () => {
+    view.mode = "wide";
+    const page = open({ formatLine: LONGEST });
+    expect(page.today().confirm, "rig: the card is there").toBe(true);
+    expect(page.today().words).toContain("Court 2");
+    expect(page.today().words).not.toContain(LONGEST);
+    expect(rule(page.island.tree())).toEqual([]);
   });
 });
 

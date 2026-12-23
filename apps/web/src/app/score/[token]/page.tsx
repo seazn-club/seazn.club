@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 // localStorage.
 import { deviceLinkCopyFacts, resolveDeviceLinkToken, type ResolvedDeviceLink } from "@/server/usecases/device-links";
 import {
+  fixtureFormatLines,
   getFixtureState,
   getLineup,
   listEvents,
@@ -253,10 +254,16 @@ export default async function ScorePadPage({
   const lineupCatalog = lineupCatalogFor(sportModule, fixture.config);
   // FR4 m2: a quick match's Not played match also says whether its league has finished (`/state`'s own addition), so
   // the pad's first paint already knows no Put back can come.
-  const [state, events] = await Promise.all([
+  const [state, events, formatLine] = await Promise.all([
     getFixtureState(read, fixture.id).then((s) => withQuickMatchFinished(link.org_id, s)),
     // As the link itself, not `read`: the ledger read marks the entries this link may void besides its own (link-void.ts).
     listEvents(deviceLinkActor(link), fixture.id, 0),
+    // The match's rules in the viewer's words, for the phone pad, which may be offline later. As on the organiser's page, a read that
+    // fails costs the line and never the pad.
+    getDictionary(locale, "public")
+      .then((dict) => fixtureFormatLines(read, [fixture.id], dict))
+      .then((lines) => lines.get(fixture.id) ?? null)
+      .catch(() => null),
   ]);
 
   const fixtureId = fixture.id; // a closure does not keep `fixture`'s null check
@@ -378,6 +385,7 @@ export default async function ScorePadPage({
         initialViewOnly={screen.screen === "view_only" ? screen.reason : null}
         // W2c Task 15 (X-SR-7): the chrome's own writes send the version the pad was loaded with.
         rulesVersion={rulesVersion}
+        formatLine={formatLine}
         // Branch-fix A review Q1/Q2: a guest's pad (the system org, orphan or not) names no organiser. Copy only.
         quickMatch={link.org_id === QUICK_MATCH_SYSTEM_ORG_ID}
         // Task 10 re-review: a link scanned off a court screen. Its copy (a dead link, the decided line) and the pad's sanction

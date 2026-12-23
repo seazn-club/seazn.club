@@ -16,6 +16,7 @@ import {
   phonePad,
   phonePerson,
   phoneQuestion,
+  phoneRules,
   phoneSheet,
   phoneStart,
   startWithToss,
@@ -37,6 +38,7 @@ import {
   MEDIUM_SHORT,
   PHONE,
   post,
+  rulesOf,
   SHORT,
   viewport,
   type Entry,
@@ -124,6 +126,8 @@ test.describe("on a phone", () => {
 
       await expect(phoneStart(page)).toBeVisible({ timeout: 30_000 });
       await expectNoScroll(page, "the start screen");
+      const rules = await rulesOf<{ ballsPerInnings: number; ballsPerOver: number; maxOversPerBowler: number }>(request, match.divisionId);
+      await expect(phoneRules(page)).toHaveText(`${rules.ballsPerInnings / rules.ballsPerOver} overs a side, max ${rules.maxOversPerBowler} overs a bowler`);
       await startWithToss(page, "home", "bat");
       await expect.poll(types, { timeout: LANDS_MS }).toEqual(["cricket.toss", "core.start"]);
       expect((await rows())[0]!.payload).toEqual({ wonBy: match.homeId, elected: "bat" });

@@ -32,6 +32,8 @@ export const phoneOption = (page: Page, id: string): Locator => phoneSheet(page)
 /** A person offered by a question or by a step of a sheet. */
 export const phonePerson = (page: Page, personId: string): Locator => phoneSheet(page).locator(`[data-candidate-id="${personId}"]`);
 export const phoneStart = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-match"]');
+/** The rules the match is played to, in words: before the Start, and in the Match menu. */
+export const phoneRules = (page: Page): Locator => phonePad(page).locator('[data-role="phone-rules"]');
 export const phoneStartAnswers = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-answer"]');
 
 /** Every cricket tile that bowls a ball (`buildTiles`, skins/cricket.tsx), for a pad that must have none of them. */

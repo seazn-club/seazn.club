@@ -503,6 +503,30 @@ describe("after a reload", () => {
   });
 });
 
+describe("rules corrected while the pad is open", () => {
+  it("the page is told the version and the line that now stand, for its Match menu", async () => {
+    const cfg = hostProps().cfg;
+    const refusal = { ok: false, error: { code: "FIXTURE_RULES_CHANGED", message: "raw", details: { rules_version: 4 } } };
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify(refusal), { status: 409 });
+      const url = String(input);
+      const data = url.endsWith("/rules")
+        ? { cfg, rules_version: 4, format_line: "First to 5" }
+        : url.endsWith("/state")
+          ? { status: "in_play", last_seq: 1, state: null, summary: null, outcome: null }
+          : [];
+      return new Response(JSON.stringify({ ok: true, data }), { status: 200 });
+    }) as typeof fetch;
+    const onRulesChanged = vi.fn();
+    const { pad } = mountHost({ rulesVersion: 3, onRulesChanged, transport: deviceLinkTransport("dl_secret", { fetchFn }) });
+    await settle();
+    expect(onRulesChanged, "nothing was corrected yet").not.toHaveBeenCalled();
+    pad().onAction(PLUS_ONE.action);
+    await settle();
+    expect(onRulesChanged.mock.calls).toEqual([[4, "First to 5"]]);
+  });
+});
+
 describe("the host's branch", () => {
   const ROOT = /<div data-role="pad-v3" class="([^"]*)"/;
   const today = () => renderToStaticMarkup(createElement(PadHostV3, hostProps({ phone: undefined, queueDbName: "same" })));

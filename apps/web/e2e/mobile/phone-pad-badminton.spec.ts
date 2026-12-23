@@ -14,6 +14,7 @@ import {
   phoneOption,
   phonePad,
   phonePerson,
+  phoneRules,
   phoneSheet,
   phoneStart,
   phoneStartAnswers,
@@ -34,6 +35,7 @@ import {
   MEDIUM_SHORT,
   PHONE,
   post,
+  rulesOf,
   SHORT,
   viewport,
   type Entry,
@@ -53,6 +55,7 @@ const BOARD = { ...DEFAULT_SPORT_PALETTE, ...SPORT_PALETTES.badminton };
 
 interface Match {
   fixtureId: string;
+  divisionId: string;
   /** What the match calls each side: on the sanction keys, and in the result. */
   name: Record<Side, string>;
   entrant: Record<Side, string>;
@@ -70,6 +73,7 @@ async function seedMatch(request: APIRequestContext, label: string, names: Recor
   const ids = (side: Side) => names[side].map((name) => seeded.personIds[name]!);
   return {
     fixtureId: seeded.fixtureId,
+    divisionId: seeded.divisionId,
     // What the page calls an entry of people: their names, whatever the entry itself was named.
     name: { home: names.home.join(" / "), away: names.away.join(" / ") },
     entrant: { home: seeded.homeEntrantId, away: seeded.awayEntrantId },
@@ -244,6 +248,8 @@ test.describe("on a phone", () => {
 
       await expect(phoneStart(page)).toBeVisible({ timeout: 30_000 });
       await expectNoScroll(page, "the start screen");
+      const { bestOf, setTo, cap } = await rulesOf<{ bestOf: number; setTo: number; cap: number }>(request, match.divisionId);
+      await expect(phoneRules(page)).toHaveText(`Best of ${bestOf}, ${setTo} points (cap ${cap})`);
       await phoneStart(page).tap();
       await expect(phoneStartAnswers(page), "badminton asks nothing before it starts").toHaveCount(0);
       await expect(half(page, "home")).toBeEnabled({ timeout: 30_000 });

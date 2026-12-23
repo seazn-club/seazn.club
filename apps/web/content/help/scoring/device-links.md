@@ -16,7 +16,7 @@ A **device link** turns a phone or tablet into the scorer for exactly one match.
 
 The phone opens a card headed **Check the match before you start**, with both names. When they are the right players, the holder presses **Start match** and scores on the same pad you use.
 
-Cricket and badminton on a phone fill the screen instead, with both names and **Start match**. Cricket then asks for the toss, the openers and the first bowler, one question at a time. See [cricket on a phone](/help/sports/cricket#on-a-phone) and [badminton on a phone](/help/sports/badminton#on-a-phone).
+Cricket and badminton on a phone fill the screen instead, with both names, the match rules and **Start match**. Cricket then asks for the toss, the openers and the first bowler, one question at a time. See [cricket on a phone](/help/sports/cricket#on-a-phone) and [badminton on a phone](/help/sports/badminton#on-a-phone).
 
 On an Android phone the page also offers **Open in app**, which opens the same match in the Seazn Sports Mobile App. Nothing has to be installed to score in the browser. An Americano or Mexicano match has no **Open in app** button: score it in the browser.
 
