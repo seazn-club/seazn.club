@@ -28,6 +28,7 @@ type Errors = Partial<Record<"name" | "dob" | "link", MessageKey>>;
 const REFUSALS: Readonly<Record<string, Errors>> = {
   [PROFILE_ERRORS.DOB_NEEDED]: { dob: "register.errors.dob" },
   [PROFILE_ERRORS.DOB_INVALID]: { dob: "me.share.error.dob" },
+  [PROFILE_ERRORS.DOB_AT_CLUB]: { dob: "me.share.error.dobAtClub" },
   [PROFILE_ERRORS.NO_PLAYER_RECORD]: { link: "me.share.error.noRecord" },
   [PROFILE_ERRORS.IMPERSONATED]: { link: "me.share.staff" },
 };
@@ -139,7 +140,6 @@ export function ProfileSharePanel({ profile, persons, consents, readOnly, onProf
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (readOnly) return;
     void (profile.on ? rename() : turnOn(false));
   }
 

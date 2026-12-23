@@ -264,6 +264,15 @@ describe("the date of birth", () => {
     for (const gone of ["me-share-form", "me-share-turn-on", "me-share-switch", "me-share-dob-save"]) expect(panel.find(gone), gone).toBeUndefined();
   });
 
+  it("refused because a club holds one that cannot be right: it says the club has to correct it", async () => {
+    answer({ status: 422, code: "PROFILE_DOB_AT_CLUB" });
+    const panel = mountPanel({ profile: NEEDED });
+    panel.type("me-share-dob", born(30));
+    panel.submit();
+    await panel.settled();
+    expect(panel.words()).toContain(en["me.share.error.dobAtClub"]);
+  });
+
   it("a club's date removed since the page loaded: the panel asks for one after all", async () => {
     answer({ status: 422, code: "PROFILE_DOB_NEEDED" });
     const panel = mountPanel();
