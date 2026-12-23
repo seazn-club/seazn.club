@@ -3012,7 +3012,8 @@ export function PadHostV3(props: PadHostV3Props) {
   // No memo, matching the legacy reader's own reasoning: a cheap read, and
   // `pipeline.summary` already changes identity on every fold advance.
   const headline = summaryHeadline(pipeline.summary);
-  const doublePress = isDoublePress(pipeline.lastRejection);
+  // What was not recorded, in red. The notice about a double press lost nothing, so it shows only when nothing was lost.
+  const lost = (isDoublePress(pipeline.lastRejection) ? null : rejectionMsg) ?? dispatchRefusal;
 
   const events = pipeline.events;
 
@@ -3364,13 +3365,13 @@ export function PadHostV3(props: PadHostV3Props) {
        *  kinds of failure apart. Server first when both are set, because it
        *  carries a real reason code while the client one is always the generic
        *  fallback. */}
-      {(rejectionMsg ?? dispatchRefusal) && (
+      {(lost ?? rejectionMsg) && (
         // P0 (2026-12): a refused tap stays reported until the scorer dismisses it - a later tap does not erase it (`usePadPipeline`'s
         // `lastRejection`), which is how a ball lost among rapid taps went unnoticed. The dismiss sits BESIDE the live region, not inside
         // it: the alert reads the sentence, and the button is its own control (own row's column, so it never wraps under the text at 320).
         // A double press lost nothing, so its line has the look of a notice (`RulesChangedBanner`'s), not of an error.
         <div
-          className={`flex min-w-0 items-center gap-3 rounded-md border px-3 py-2 text-sm ${doublePress ? "border-amber-300 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-700"}`}
+          className={`flex min-w-0 items-center gap-3 rounded-md border px-3 py-2 text-sm ${lost === null ? "border-amber-300 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-700"}`}
         >
           <p
             data-role="v3-rejection"
@@ -3383,7 +3384,7 @@ export function PadHostV3(props: PadHostV3Props) {
             role="alert"
             className="min-w-0 flex-1 break-words"
           >
-            {rejectionMsg ?? dispatchRefusal}
+            {lost ?? rejectionMsg}
           </p>
           <button
             type="button"
@@ -3393,7 +3394,7 @@ export function PadHostV3(props: PadHostV3Props) {
               setDispatchRefusal(null);
             }}
             style={{ minHeight: 44 }}
-            className={`shrink-0 rounded-md border bg-white px-3 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${doublePress ? "border-amber-300 text-amber-900 hover:bg-amber-100 focus-visible:outline-amber-700" : "border-red-200 text-red-700 hover:bg-red-100 focus-visible:outline-red-700"}`}
+            className={`shrink-0 rounded-md border bg-white px-3 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${lost === null ? "border-amber-300 text-amber-900 hover:bg-amber-100 focus-visible:outline-amber-700" : "border-red-200 text-red-700 hover:bg-red-100 focus-visible:outline-red-700"}`}
           >
             {msg("scorepad.rejection.dismiss")}
           </button>

@@ -890,6 +890,12 @@ function afterNextTap(prev: RejectionInfo | null): RejectionInfo | null {
   return prev !== null && !isSticky(prev) ? null : prev;
 }
 
+/** What a double press leaves there: its own notice, but never over a refusal that is evidence. The notice goes with the next tap, and the
+ *  report of the lost entry would go with it. */
+function afterDoublePress(prev: RejectionInfo | null): RejectionInfo {
+  return prev !== null && isSticky(prev) ? prev : { code: "DOUBLE_SUBMIT", message: "" };
+}
+
 /**
  * The ledger's highest known seq — NOT `events.length`. This is the WRITE
  * cursor: both `expected_seq` sites below take it, and the poll's READ cursor
@@ -2638,7 +2644,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // silently records less than the scorer did" was the exact defect
         // this guard shipped as. Client-only code with a line of its own:
         // `isDoublePress` (refusal-copy.ts).
-        setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
+        setLastRejection(afterDoublePress);
         return; // identical action accepted too recently — likely one physical tap read twice
       }
       // W3 task 1 — the TIP plus what is already in flight, never the
@@ -2736,7 +2742,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // is refused HERE too, and just as visibly (R7-46): `lastAccepted`
         // is written by `admitAction` before the first `await`, so the repeat
         // is inside the window by construction.
-        setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
+        setLastRejection(afterDoublePress);
         return null; // identical action accepted too recently — same guard submit() uses
       }
       // W3 task 1 — the SECOND `expected_seq` copy of this cursor, and the
@@ -2795,7 +2801,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
       if (!admitAction(lastAccepted, type, payload, presses.read())) {
         // `submitHeld`'s refusal, as visibly: a double tap on Correct makes one Correct.
-        setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
+        setLastRejection(afterDoublePress);
         return null;
       }
       const nextExpectedSeq = ledgerTipSeq(ledgerEventsRef.current) + pendingEnvelopesRef.current.size;
@@ -2851,7 +2857,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   const claimPress = useCallback(
     (control: string): boolean => {
       if (admitAction(lastClaimed, control, null, presses.read())) return true;
-      setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
+      setLastRejection(afterDoublePress);
       return false;
     },
     [presses],

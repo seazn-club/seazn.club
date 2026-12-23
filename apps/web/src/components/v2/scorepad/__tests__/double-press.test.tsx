@@ -126,6 +126,7 @@ const answering = (post: () => Response) => (async (input: RequestInfo | URL, in
   return new Response(JSON.stringify({ ok: true, data }), { status: 200 });
 }) as typeof fetch;
 const fetchFn = answering(offline);
+const refusing = (): Response => new Response(JSON.stringify({ ok: false, error: { code: "VALIDATION", message: "raw" } }), { status: 422 });
 
 /** The pipeline alone, on the generic module unless told otherwise. */
 async function mountPipeline(on: Partial<UsePadPipelineParams> = {}) {
@@ -157,6 +158,7 @@ async function mountPipeline(on: Partial<UsePadPipelineParams> = {}) {
       submit: (points?: number) => void latest.submit("generic.score", score(points)),
       submitHeld: (points?: number) => void latest.submitHeld("generic.score", score(points), HOLD_MS, () => {}),
       submitCorrection: (points?: number) => void latest.submitCorrection("generic.score", score(points), "e-2", HOLD_MS, () => {}),
+      claimPress: () => void latest.claimPress("take-back"),
     },
   };
 }
@@ -188,6 +190,25 @@ describe.each(["submit", "submitHeld", "submitCorrection"] as const)("a press is
     expect([pad.scores(), pad.refusal()]).toEqual([1, "DOUBLE_SUBMIT"]);
     page.press(now(), () => pad.by[door](2));
     expect([pad.scores(), pad.refusal()]).toEqual([2, null]);
+  });
+});
+
+describe("a lost entry stays reported", () => {
+  it.each(["submit", "submitHeld", "submitCorrection", "claimPress"] as const)("a double press never takes the server's refusal down: %s", async (door) => {
+    let answers = 0;
+    const once = () => (answers++ === 0 ? refusing() : offline());
+    const pad = await mountPipeline({ transport: deviceLinkTransport("dl_secret", { fetchFn: answering(once) }) });
+    page.press(now(), () => pad.by.submit(9));
+    await pass(400);
+    expect(pad.refusal(), "rig: the server refused an entry").toBe("VALIDATION");
+    for (const gap of [80, 400]) {
+      page.press(now(), pad.by[door]);
+      await pass(gap);
+      expect(pad.refusal()).toBe("VALIDATION");
+    }
+    pad.pipeline().dismissRejection();
+    await pass(0);
+    expect(pad.refusal(), "until the scorer dismisses it").toBeNull();
   });
 });
 
@@ -510,11 +531,25 @@ describe("what the pad says of a double press", () => {
   });
 
   it("an entry the server refused is still said in red", async () => {
-    const refusal = () => new Response(JSON.stringify({ ok: false, error: { code: "VALIDATION", message: "raw" } }), { status: 422 });
-    const pad = await mountPad({ ...football, answer: refusal });
+    const pad = await mountPad({ ...football, answer: refusing });
     page.press(now(), pad.tile("goal-home"));
     await pass(HOLD_MS + 1_000);
     expect(pad.line()).toEqual({ says: en("scorepad.refusal.invalid"), red: true });
+  });
+
+  it("a tap an open question refused is said in its place", async () => {
+    const pad = await mountPad({ sport: "hockey" });
+    for (const gap of [80, 400]) {
+      page.press(now(), pad.tile("advance"));
+      await pass(gap);
+    }
+    expect(pad.line(), "rig: a double press").toEqual({ says: TWICE, red: false });
+    page.press(now(), pad.tile("goal-home"));
+    await pass(400);
+    expect(pad.asks(), "rig: the goal asks its question").toBe(true);
+    page.press(now(), pad.tile("goal-away"));
+    await pass(0);
+    expect(pad.line()).toEqual({ says: en("pad.dock.choice.blocked"), red: true });
   });
 });
 
