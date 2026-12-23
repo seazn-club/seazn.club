@@ -7992,7 +7992,7 @@
   "register.errors.name": "Introduce tu nombre",
   "register.errors.nameTooLong": "Ese nombre es un poco largo — prueba con menos de 120 caracteres",
   "register.errors.dob": "Introduce tu fecha de nacimiento",
-  "register.errors.dobInvalid": "Esa no es la fecha de nacimiento de un jugador. Revisa el año.",
+  "register.errors.dobInvalid": "Esa fecha no puede ser correcta. Revisa el año.",
   "register.errors.gender": "Selecciona una opción",
   "register.errors.summary.one": "{count} cosa que corregir antes de continuar: {list}",
   "register.errors.summary.other": "{count} cosas que corregir antes de continuar: {list}",

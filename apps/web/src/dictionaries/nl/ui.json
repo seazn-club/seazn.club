@@ -7992,7 +7992,7 @@
   "register.errors.name": "Vul je naam in",
   "register.errors.nameTooLong": "Die naam is wat lang — probeer minder dan 120 tekens",
   "register.errors.dob": "Vul je geboortedatum in",
-  "register.errors.dobInvalid": "Dat is geen geboortedatum van een speler. Controleer het jaar.",
+  "register.errors.dobInvalid": "Die datum kan niet kloppen. Controleer het jaar.",
   "register.errors.gender": "Kies een optie",
   "register.errors.summary.one": "{count} ding om te verbeteren voordat je verdergaat: {list}",
   "register.errors.summary.other": "{count} dingen om te verbeteren voordat je verdergaat: {list}",

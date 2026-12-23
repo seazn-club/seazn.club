@@ -7,6 +7,6 @@ import { isPlausibleDob } from "@/lib/registration-rules";
  *  adult out of their own settings. No date is not this rule's business. Organiser-typed dates do not come through here. */
 export function assertPlausibleDob(dob: string | null | undefined, now: Date = new Date()): void {
   if (dob && !isPlausibleDob(dob, now)) {
-    throw new HttpError(422, "That is not a player's date of birth. Check the year.", "DOB_INVALID");
+    throw new HttpError(422, "That date can't be right. Check the year.", "DOB_INVALID");
   }
 }
