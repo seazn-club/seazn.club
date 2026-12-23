@@ -1,7 +1,8 @@
 // The roles an official holds, as /me's Officiating tab writes them, in the reader's language.
 import { describe, expect, it } from "vitest";
 import { LOCALES, type Dict, type Locale } from "@/lib/i18n-constants";
-import { ALL_OFFICIAL_ROLES, officialRolesText } from "../official-roles";
+import { ALL_OFFICIAL_ROLES } from "../official-roles";
+import { officialRolesText } from "../official-role-names";
 import enUi from "@/dictionaries/en/ui.json";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";

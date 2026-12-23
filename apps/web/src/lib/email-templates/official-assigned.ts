@@ -1,5 +1,5 @@
 import { button, linkFallback, panel, paragraph, renderEmail } from "./compose";
-import { officialRoleLabel } from "@/lib/official-roles";
+import { officialRoleName } from "@/lib/official-role-names";
 import { t, type Dict } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n-constants";
 
@@ -56,7 +56,7 @@ export function officialAssignedTemplate(
     const where = [f.court_label, f.venue].filter(Boolean).join(" · ");
     return {
       title: f.label,
-      body: `${officialRoleLabel(f.role_key, dict)} · ${fixtureWhen(f.scheduled_at, f.venue_tz, locale, tbc)}${where ? ` · ${where}` : ""}`,
+      body: `${officialRoleName(f.role_key, dict)} · ${fixtureWhen(f.scheduled_at, f.venue_tz, locale, tbc)}${where ? ` · ${where}` : ""}`,
     };
   });
   return {

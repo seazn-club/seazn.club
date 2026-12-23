@@ -5,7 +5,7 @@ import { useDict, useLocaleOrDefault, useMsg } from "@/components/i18n/dict-prov
 import { rolesThat, standingOf, type OfficiatingMatch } from "@/components/me/officiating-model";
 import { dayDateShort, dayLabel, dayLabelLong } from "@/lib/day-label";
 import { fmtList } from "@/lib/format";
-import { officialRolesText } from "@/lib/official-roles";
+import { officialRolesText } from "@/lib/official-role-names";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { resolveSlotLabel } from "@/lib/slot-label";
 

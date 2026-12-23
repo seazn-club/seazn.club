@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Check, LoaderCircle, Search, X } from "lucide-react";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { useListFilters, type ListAddress } from "@/components/v2/use-list-filters";
-import { officialRoleKeyWords } from "@/lib/official-roles";
+import { officialRoleLabel } from "@/lib/official-roles";
 import { dayOf, officialsHref, officialsQueryOf, type OfficialsFilters, type OfficialsQuery } from "@/lib/officials-list";
 import { LIST_SEARCH_MAX } from "@/lib/paged-list";
 
@@ -81,7 +81,7 @@ export function OfficialsFilterBar({
         <option value="">{msg("officials.list.filter.anyRole")}</option>
         {[...new Set(draft.role ? [...roles, draft.role] : roles)].map((role) => (
           <option key={role} value={role}>
-            {officialRoleKeyWords(role)}
+            {officialRoleLabel(role)}
           </option>
         ))}
       </select>
