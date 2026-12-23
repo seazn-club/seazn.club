@@ -47,10 +47,10 @@ A public player card is a different page. It belongs to the club and covers one 
 2. The club's plan carries public player cards. Pro does, and so does a competition with an [Event Pass](/help/billing/event-pass). Community does not. See [plans at a glance](/help/billing/plans).
 3. The division shows full names. A youth division shows a first name and an initial by default, so it has no card.
 
-When all three hold, **Public profile** appears with that division on your **Stats** tab and opens the card. Where a sport has two or more divisions, tap **By division** first. When one fails, there is no link. The card's own page then reads **This player page isn’t available**.
+When all three hold, **Public player card** appears with that division on your **Stats** tab and opens the card. Where a sport has two or more divisions, tap **By division** first. When one fails, there is no link. The card's own page then reads **This player page isn’t available**.
 
 > **Example**
-> **Dana Whitfield** has scored 1 goal in **Premier** at a Pro club, so her **Football** card shows 1 under **Goals** and names **Premier**. Her name tickbox is off, so there is no **Public profile** link. She ticks **Show my name publicly**. The link appears with **Premier**, and the public card shows Dana Whitfield, **Riverside Rockets** and **#9**. Public pages can take a few minutes to catch up. At a Community club the same goal shows on her **Stats** tab and the tickbox works, but there is no link and the card page is not available.
+> **Dana Whitfield** has scored 1 goal in **Premier** at a Pro club, so her **Football** card shows 1 under **Goals** and names **Premier**. Her name tickbox is off, so there is no **Public player card** link. She ticks **Show my name publicly**. The link appears with **Premier**, and the public card shows Dana Whitfield, **Riverside Rockets** and **#9**. Public pages can take a few minutes to catch up. At a Community club the same goal shows on her **Stats** tab and the tickbox works, but there is no link and the card page is not available.
 
 ## Your photo
 
