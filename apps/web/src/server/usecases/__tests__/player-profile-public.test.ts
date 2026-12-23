@@ -140,23 +140,25 @@ describe.skipIf(!HAS_DB)("a public profile", () => {
   });
 
   // One sport: who stood where is the match sheet's, in every team sport alike.
-  it("names both teams of a match between the player's team then and their team now", async () => {
+  it("names both teams of a match between the player's team now and their team then, but not one that has the club's name for them", async () => {
     const [kite, crow] = [await makePerson(hillside, "Kite"), await makePerson(hillside, "Crow")];
     const cup = await makeLeague(hillside, "generic", "Moving Cup", [
       { name: "Falcons", persons: [atHillside], kind: "team" }, { name: "Crows", persons: [crow], kind: "team" }, { name: "Kites", persons: [kite], kind: "team" },
     ]);
     undo.push(() => sql`update competitions set status = 'archived' where id = ${cup.competitionId}`);
     const [falcons, crows] = cup.entrants as [string, string];
-    const before = await play(cup, "generic", 0, 1);
+    const before = await play(cup, "generic", 0, 2);
     await sql`
       insert into lineups (fixture_id, entrant_id, person_id, org_id, slot, position_key, order_no, roles, role)
       values (${before}, ${falcons}, ${atHillside}, ${hillside.orgId}, 'starting', null, 1, ${sql.json([])}, 'player')`;
     await sql`update entrant_members set entrant_id = ${crows} where entrant_id = ${falcons} and person_id = ${atHillside}`;
-    await play(cup, "generic", 1, 2);
-    const rows = (await read())!.results.filter((r) => r.competition === "Moving Cup");
-    expect(new Set(rows.map((r) => `${(r.side as { name?: string }).name} v ${r.opponent}: ${r.result}`))).toEqual(
-      new Set(["Falcons v Crows: won", "Crows v Kites: won"]),
-    );
+    await play(cup, "generic", 1, 0);
+    const rows = async () =>
+      new Set((await read())!.results.filter((r) => r.competition === "Moving Cup").map(({ side, opponent, result }) => JSON.stringify([side, opponent, result])));
+    const crowsWin = (over: string | null) => JSON.stringify([{ kind: "team", name: "Crows" }, over, "won"]);
+    expect(await rows()).toEqual(new Set([JSON.stringify([{ kind: "team", name: "Falcons" }, "Kites", "won"]), crowsWin("Falcons")]));
+    await sql`update entrants set display_name = 'Listed Hillside' where id = ${falcons}`;
+    expect(await rows()).toEqual(new Set([JSON.stringify([{ kind: "alone" }, "Kites", "won"]), crowsWin(null)]));
   });
 
   describe("a club counts while the player's name is public there", () => {
