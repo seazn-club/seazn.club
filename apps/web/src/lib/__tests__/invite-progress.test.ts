@@ -28,13 +28,15 @@ describe("sendingTimeLeftMs", () => {
   it("has no answer without a pace: too fresh, nothing sent, nothing moved for a minute, nothing left", () => {
     const going = { ageMs: 90_000, accepted: 60, left: 80, sinceLastMs: 2_000 };
     const none: [string, Partial<typeof going>][] = [
-      ["10 s after the press", { ageMs: 10_000 }],
+      // The request's own first seconds: 17 emails in them would promise 128 in about two minutes, and the worker behind it takes three.
+      ["just short of 30 s after the press", { ageMs: 29_999 }],
       ["nothing accepted", { accepted: 0 }],
       ["the last went a minute ago", { sinceLastMs: 60_000 }],
       ["nothing left", { left: 0 }],
     ];
     for (const [name, over] of none) expect(sendingTimeLeftMs({ ...going, ...over }), name).toBeNull();
     expect(sendingTimeLeftMs({ ...going, sinceLastMs: 59_999 }), "just inside the minute").not.toBeNull();
+    expect(sendingTimeLeftMs({ ...going, ageMs: 30_000 }), "a pace to read").not.toBeNull();
     expect(none.length).toBe(4);
   });
 });

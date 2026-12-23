@@ -369,7 +369,7 @@ export const OpenRoundResult = z.union([
 /** GET /stages/{id}/open-round: which round's invites. A query value is a string, so the number is coerced. */
 export const InviteProgressQuery = z.object({ roundNo: z.coerce.number().int().positive() });
 
-/** How far the newest press of a round's invites has got (lib/invite-progress.ts says what each field means). Counts are PLAYERS, by the
+/** How far the newest press of a round's invites has got, with any earlier one it overtook (lib/invite-progress.ts says what each field means). Counts are PLAYERS, by the
  *  newest email of each: `sent + failed + left = total`. `pressedAt` null: no press is on file, and every count is 0. */
 export const InviteProgressOut = z.object({
   pressedAt: z.iso.datetime({ offset: true }).nullable(),
@@ -398,6 +398,7 @@ export const InviteProgressOut = z.object({
     fixtureId: Uuid,
     boardNo: z.number().int(),
     player: z.string().nullable(),
+    closesAt: z.iso.datetime({ offset: true }),
   })),
 });
 

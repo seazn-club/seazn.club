@@ -8,14 +8,16 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliverMessage } from "@/server/email-outbox/transport";
 import { stubOutboxEnv, type InviteMail } from "@/server/usecases/__tests__/_invite-mail";
 
-/** `daily`: the provider answers every send 429 `daily_quota_exceeded`. */
+/** `daily`: the provider answers every send 429 `daily_quota_exceeded`. `unbuilt`: the invite to this address cannot be written, so its player's
+ *  seat takes no stamp and no email is on file. */
 const mail = vi.hoisted(() => ({
-  sent: [], fail: new Set<string>(), rateLimit: new Set<string>(), holdFirst: null, daily: false,
-}) as InviteMail & { rateLimit: Set<string>; daily: boolean });
+  sent: [], fail: new Set<string>(), rateLimit: new Set<string>(), holdFirst: null, daily: false, unbuilt: new Set<string>(),
+}) as InviteMail & { rateLimit: Set<string>; daily: boolean; unbuilt: Set<string> });
 vi.mock("@/lib/email", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email")>();
   const h = await import("@/server/usecases/__tests__/_invite-mail");
-  return { ...actual, externalPlayInviteEmail: h.renderInviteForTest };
+  const render: typeof h.renderInviteForTest = (to, ...rest) => (mail.unbuilt.has(to) ? Promise.reject(new Error("no invite")) : h.renderInviteForTest(to, ...rest));
+  return { ...actual, externalPlayInviteEmail: render };
 });
 vi.mock("@/server/email-outbox/transport", async () => {
   const h = await import("@/server/usecases/__tests__/_invite-mail");
@@ -50,6 +52,7 @@ beforeEach(() => {
   mail.rateLimit.clear();
   mail.holdFirst = null;
   mail.daily = false;
+  mail.unbuilt.clear();
 });
 afterAll(async () => {
   if (HAS_DB) await sql.end({ timeout: 2 }).catch(() => undefined);
@@ -152,7 +155,7 @@ describe.skipIf(!HAS_DB)("inviteProgress - which press", () => {
     const first = await read(r);
     expect(counts(first)).toEqual({ total: 4, sent: 3, failed: 1, left: 0 });
     expect(first.groups.map((g) => g.state)).toEqual(["problem"]);
-    expect(first.problems).toEqual([{ kind: "not_delivered", fixtureId: r.boards[1]!.fixtureId, boardNo: 2, player: "P2W" }]);
+    expect(first.problems).toEqual([{ kind: "not_delivered", fixtureId: r.boards[1]!.fixtureId, boardNo: 2, player: "P2W", closesAt: first.groups[0]!.closesAt }]);
 
     // Invite again: only the seat that was let go is owed one.
     await press(r);
@@ -173,6 +176,136 @@ describe.skipIf(!HAS_DB)("inviteProgress - which press", () => {
     expect(repaired.pressedAt).toBe(again.pressedAt);
     expect(counts(repaired)).toEqual({ total: 1, sent: 1, failed: 0, left: 0 });
     expect(repaired.problems).toEqual([]);
+  });
+});
+
+/** The seats of a round are mailed board by board, White first; `at(r, 3)` is the fourth email's player. */
+const at = (r: Pick<SeedOnlineChessRoundResult, "boards">, i: number) => addresses(r)[i]!;
+
+describe.skipIf(!HAS_DB)("inviteProgress - a press made while an earlier one is still sending", () => {
+  it("covers the players of both, once each, until every email is out; the next press with nothing waiting counts its own again", async () => {
+    const r = await seedOnlineChessRound({ fixtures: 4 });
+    // Three go, the fourth is refused for good, and the provider stops the request at the fifth.
+    mail.fail.add(at(r, 3));
+    mail.rateLimit.add(at(r, 4));
+    await press(r);
+    const first = await read(r);
+    expect(counts(first), "eight players").toEqual({ total: 8, sent: 3, failed: 1, left: 4 });
+
+    // "Invite 1 player": the one who was let go. His email goes at once; four of the first press still wait.
+    mail.fail.clear();
+    expect(await press(r)).toMatchObject({ opened: true, invited: 1, retrying: 0 });
+    const both = await read(r);
+    expect(counts(both), "he is counted once, and the four are still to go").toEqual({ total: 8, sent: 4, failed: 0, left: 4 });
+    expect(Date.parse(both.pressedAt!), "named by the newer press").toBeGreaterThan(Date.parse(first.pressedAt!));
+    expect(both.opening, "the opening's own emails are among them").toBe(true);
+
+    mail.rateLimit.clear();
+    await worker(r.boards.map((b) => b.fixtureId));
+    expect(counts(await read(r)), "the total stands as they go out").toEqual({ total: 8, sent: 8, failed: 0, left: 0 });
+
+    await bounce(at(r, 0));
+    await press(r);
+    const alone = await read(r);
+    expect(counts(alone)).toEqual({ total: 1, sent: 1, failed: 0, left: 0 });
+    expect(alone.opening).toBe(false);
+  });
+
+  it("knows the waiting emails of the earlier press after a check-in extension has written them again", async () => {
+    const r = await seedOnlineChessRound({ fixtures: 2 });
+    mail.fail.add(at(r, 0));
+    for (const i of [1, 2, 3]) mail.rateLimit.add(at(r, i)); // the extension sends what it writes again
+    await press(r);
+    await extendRoundCheckin(r.owner, { stageId: r.stageId, roundNo: r.roundNo }, { publish: async () => {} });
+    expect((await rowsOf(r.boards.map((b) => b.fixtureId))).filter((x) => x.status === "replaced").length, "premise: the three were written again").toBe(3);
+    mail.fail.clear();
+    await press(r);
+    expect(counts(await read(r))).toEqual({ total: 4, sent: 1, failed: 0, left: 3 });
+  });
+
+  it("times the emails from the first of the presses it counts: a second press neither quiets the delay nor quickens the pace", async () => {
+    const r = await seedOnlineChessRound({ fixtures: 2 });
+    mail.fail.add(at(r, 0));
+    for (const i of [1, 2, 3]) mail.rateLimit.add(at(r, i));
+    await press(r, new Date(Date.now() - DELAYED_AFTER_MS));
+    mail.fail.clear();
+    mail.rateLimit.add(at(r, 0));
+    await press(r);
+    const stuck = await read(r);
+    expect(counts(stuck)).toEqual({ total: 4, sent: 0, failed: 0, left: 4 });
+    expect(stuck).toMatchObject({ delayed: true, msLeft: null });
+
+    mail.rateLimit.delete(at(r, 1));
+    await worker(r.boards.map((b) => b.fixtureId));
+    const moving = await read(r);
+    expect(counts(moving)).toEqual({ total: 4, sent: 1, failed: 0, left: 3 });
+    expect(moving.delayed).toBe(false);
+    expect(moving.msLeft, "one went in that time, so three more take three times it").toBeGreaterThanOrEqual(3 * DELAYED_AFTER_MS);
+  });
+
+  it("three in a row: every press that still had emails waiting when the newest was made, and none that had not", async () => {
+    // `firstDone`: the worker finishes the first press before the third is made; the second's one email still waits either way.
+    for (const [firstDone, want, after] of [
+      [false, { total: 6, sent: 1, failed: 0, left: 5 }, 6],
+      [true, { total: 2, sent: 1, failed: 0, left: 1 }, 2],
+    ] as const) {
+      const r = await seedOnlineChessRound({ fixtures: 3 });
+      const ids = r.boards.map((b) => b.fixtureId);
+      mail.fail.add(at(r, 1));
+      mail.rateLimit.add(at(r, 2));
+      await press(r);
+      expect(counts(await read(r))).toEqual({ total: 6, sent: 1, failed: 1, left: 4 });
+
+      mail.fail.clear();
+      mail.rateLimit.add(at(r, 1));
+      await press(r);
+      expect(counts(await read(r)), "the second press's email waits too").toEqual({ total: 6, sent: 1, failed: 0, left: 5 });
+
+      if (firstDone) {
+        mail.rateLimit.delete(at(r, 2));
+        await worker(ids.slice(1));
+        expect(counts(await read(r)), "all of the first press is out").toEqual({ total: 6, sent: 5, failed: 0, left: 1 });
+      }
+      await bounce(at(r, 0));
+      await press(r);
+      expect(counts(await read(r)), `firstDone ${firstDone}`).toEqual(want);
+
+      mail.rateLimit.clear();
+      await worker(ids);
+      expect(counts(await read(r))).toEqual({ total: after, sent: after, failed: 0, left: 0 });
+    }
+  });
+});
+
+describe.skipIf(!HAS_DB)("inviteProgress - emails that will never go", () => {
+  it("names a player no invite could be written for, who is in no count", async () => {
+    const r = await seedOnlineChessRound({ fixtures: 2 });
+    mail.unbuilt.add(at(r, 2));
+    expect(await press(r)).toMatchObject({ opened: true, invited: 3, skipped: [{ fixtureId: r.boards[1]!.fixtureId, reason: "send_failed" }] });
+    const p = await read(r);
+    expect(counts(p)).toEqual({ total: 3, sent: 3, failed: 0, left: 0 });
+    expect(p.problems.map((x) => [x.kind, x.boardNo, x.player])).toEqual([["not_invited", 2, "P2W"]]);
+    // Once a game is on the board, nobody can be invited into it.
+    const board2 = r.boards[1]!.fixtureId;
+    await sql`update fixture_external_play set challenge_id = ${`gm-${randomUUID().slice(0, 8)}`}, status = 'ready', white_side = 'home' where fixture_id = ${board2}`;
+    expect((await read(r)).problems).toEqual([]);
+    await sql`update fixture_external_play set challenge_id = null, status = 'pending', white_side = null where fixture_id = ${board2}`;
+
+    mail.unbuilt.clear();
+    await press(r);
+    expect((await read(r)).problems).toEqual([]);
+  });
+
+  it("a send nobody finished ends with the check-in, as a waiting email does, once its lease has lapsed", async () => {
+    const r = await seedOnlineChessRound({ fixtures: 1 });
+    mail.rateLimit.add(at(r, 0));
+    await press(r);
+    const deadline = Date.parse((await read(r)).groups[0]!.closesAt);
+    // The worker took both and died: `sending`, on a lease that runs a minute past the deadline.
+    const lease = new Date(deadline + 60_000);
+    await sql`update email_outbox set status = 'sending', attempts = 1, lease_until = ${lease} where kind = 'chess_invite' and split_part(ref_id, ':', 1) = ${r.boards[0]!.fixtureId}`;
+    expect(counts(await read(r, new Date(deadline + 1_000))), "the send may still be running").toEqual({ total: 2, sent: 0, failed: 0, left: 2 });
+    expect(counts(await read(r, lease))).toEqual({ total: 2, sent: 0, failed: 2, left: 0 });
   });
 });
 
@@ -227,7 +360,7 @@ describe.skipIf(!HAS_DB)("inviteProgress - the check-in groups", () => {
     await press(r);
     const p = await read(r);
     expect(counts(p), "board 2's two players only").toEqual({ total: 2, sent: 2, failed: 0, left: 0 });
-    expect(p.problems).toEqual([{ kind: "lichess_unlinked", fixtureId: r.boards[0]!.fixtureId, boardNo: 1, player: null }]);
+    expect(p.problems).toEqual([{ kind: "lichess_unlinked", fixtureId: r.boards[0]!.fixtureId, boardNo: 1, player: null, closesAt: p.groups[0]!.closesAt }]);
     expect(p.groups.map((g) => [g.fromBoard, g.toBoard, g.players]), "a board held for the organiser is not waited for").toEqual([[1, 2, 2]]);
   });
 });

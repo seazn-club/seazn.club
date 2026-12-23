@@ -1,5 +1,5 @@
-// The progress of ONE press of a round's invites: how many players' emails the provider has taken, how many are still waiting, and what went
-// wrong. Counts are PLAYERS (the newest email of each seat), never outbox rows. The server read (usecases/external-play/invite-progress.ts)
+// The progress of the newest press of a round's invites, with any earlier one it overtook: how many players' emails the provider has taken, how
+// many are still waiting, and what went wrong. Counts are PLAYERS (the newest email of each seat), never outbox rows. The server read (usecases/external-play/invite-progress.ts)
 // answers in these shapes, and Match Day's pop-up and round panel draw them; nothing here is a timer.
 //
 // Relative with `.ts`, not "@/…": api-v1/schemas/ imports this file (tsconfig.scripts.json, nodenext).
@@ -8,8 +8,9 @@
 export const INVITE_GROUP_STATES = ["waiting", "sending", "sent", "problem"] as const;
 export type InviteGroupState = (typeof INVITE_GROUP_STATES)[number];
 
-/** What stands between a board and its invite. The last two are the open's own link holds (`OPEN_ROUND_SKIP_REASONS`). */
-export const INVITE_PROBLEM_KINDS = ["bounced", "not_delivered", "lichess_unlinked", "lichess_reconnect"] as const;
+/** What stands between a board and its invite. `not_invited`: no email is on file for the player (it could not be written, they have no address, or
+ *  the round has let the seat go since). The last two are the open's own link holds (`OPEN_ROUND_SKIP_REASONS`). */
+export const INVITE_PROBLEM_KINDS = ["bounced", "not_delivered", "not_invited", "lichess_unlinked", "lichess_reconnect"] as const;
 export type InviteProblemKind = (typeof INVITE_PROBLEM_KINDS)[number];
 
 export type InviteProgressGroup = {
@@ -34,14 +35,17 @@ export type InviteProgressProblem = {
   boardNo: number;
   /** Who the email was for; null for a link hold, which is the board's. */
   player: string | null;
+  /** The board's own check-in deadline: after it, inviting the player again helps nobody. */
+  closesAt: string;
 };
 
 export type InviteProgress = {
-  /** The press these counts belong to, or null when the round has none on file. */
+  /** The newest press, which these counts belong to, or null when the round has none on file. An earlier press that still had emails to send when
+   *  this one was made is counted with it, each player once. */
   pressedAt: string | null;
   /** How long ago that press was, on the server's clock: a screen that has just pressed knows its own press by it without comparing clocks. */
   ageMs: number;
-  /** The press opened the round (or opened it again), rather than inviting more players into a round already open. */
+  /** The emails that opened the round (or opened it again) are among these, rather than only more players invited into a round already open. */
   opening: boolean;
   /** Players: `sent + failed + left = total`. */
   total: number;
@@ -65,15 +69,16 @@ export function inviteGroupState(g: { total: number; sent: number; left: number;
   return g.started ? "sending" : "waiting";
 }
 
-/** The first seconds of a press go at the request's own pace, far quicker than the mail worker's that follows. */
-export const PACE_SETTLES_MS = 15_000;
+/** The first seconds of a press go at the request's own pace, far quicker than the mail worker's that follows: read too early, the time left is
+ *  short and then goes up. */
+export const PACE_SETTLES_MS = 30_000;
 /** Nothing has moved for this long: the pace so far says nothing about what is left. */
 export const PACE_STALE_MS = 60_000;
 /** Nothing has moved for this long: say that some emails are delayed. Longer than the pause between two passes of the mail worker (one a
  *  minute), which is no delay, and a refusal the next pass puts right is none either. */
 export const DELAYED_AFTER_MS = 90_000;
 
-/** Time left = emails left at the average pace since the press. Null while there is no pace to read: nothing sent yet, the press is too fresh,
+/** Time left = emails left at the average pace since the first press counted. Null while there is no pace to read: nothing sent yet, the press is too fresh,
  *  nothing has moved for a minute, or nothing is left. */
 export function sendingTimeLeftMs(p: { ageMs: number; accepted: number; left: number; sinceLastMs: number | null }): number | null {
   if (p.left <= 0 || p.accepted <= 0 || p.sinceLastMs === null) return null;
