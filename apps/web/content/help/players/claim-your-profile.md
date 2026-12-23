@@ -41,9 +41,9 @@ None of these changes your profile or its history.
 
 ## Several clubs, and officials
 
-One login can claim a profile at each organisation that has you on file. **What's public about you** on your player home lists each club on its own, so your choices are per club.
+One login can claim a profile at each organisation that has you on file. **What's public about you**, on the **Settings** tab of your player home, has a card for each club, so your choices are per club.
 
-A referee gets a different page, **Claim your officiating profile**. A pending officiating invite also shows on your player home under **Pending invites**, with **Accept**.
+A referee gets a different page, **Claim your officiating profile**. A pending officiating invite also shows at the top of your player home under **Pending invites**, with **Accept**.
 
 ## What you get
 

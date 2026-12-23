@@ -34,7 +34,7 @@ If you started the team yourself, your registration page has an **Invite your te
 
 Every registration needs one thing before it submits. You agree that the organisation and Seazn Sports may store and process the details on the form to run the competition. The form links to the Privacy Policy. A second box, for photos and video from the event, is optional and never stops you entering.
 
-By default your name appears on the competition's public pages. The **Consent** step tells you that you can switch to initials from your profile. Sign in and open **My matches & teams**. The **What's public about you** card lets you turn your name and photo off, club by club. For a player under 16 the switches are locked, and the card says "An organiser manages this until you're 16." A youth division shortens names whatever you choose. See [youth divisions](/help/registration/youth).
+By default your name appears on the competition's public pages. The **Consent** step tells you that you can switch to initials from your profile. Sign in and open the **Settings** tab of your [player home](/help/players/player-stats-and-photo). **What's public about you** lets you turn your name and photo off, club by club. For a player under 16 the switches are locked, and the card says "An organiser manages this until you're 16." A youth division shortens names whatever you choose. See [youth divisions](/help/registration/youth).
 
 If you enter other people, the step tells you that each of them confirms their own details and consent when they join or claim their place.
 

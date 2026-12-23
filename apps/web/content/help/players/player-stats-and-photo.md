@@ -11,7 +11,7 @@ Your numbers come from the matches you play. There is nothing to enter. Play, ge
 
 The **Stats** tab on your player home has one card for each sport you have played, the sport with the most matches first. Each card adds up every division in that sport. It has a line such as **5 matches, 2 divisions, 1 variant**, then the sport's own numbers such as **Goals** and **Points**.
 
-- With two or more divisions in a sport, **By division** on its card opens a row for each one, with its competition, its organisation and the same numbers for that division.
+- With two or more divisions in a sport, **By division** on its card opens a row for each one, with its competition, its organisation, how many of the matches it had, and your numbers in that division. A division where you have no numbers reads **No stats yet**.
 - With one division in a sport there is nothing to open. The card names the division and its competition under the numbers.
 
 Private competitions are included, because the numbers are yours. Before your first scored match the tab reads **No career stats yet — they'll appear here once you've played in a scored match.**
@@ -24,7 +24,7 @@ Where [plans at a glance](/help/billing/plans) and the [Event Pass](/help/billin
 
 ## What is public about you
 
-On the **Settings** tab of your player home, **What's public about you** has a card for each club that has you on file. The screen says: **These switches control whether your name and photo appear on public pages — per club.** Each is a tickbox:
+On the **Settings** tab of your player home, **What's public about you** has a card for each club that has you on file. The screen says: **These switches control whether your name and photo appear on public pages — per club.** If a club has you as a player and as an official, both are on its card. Each choice is a tickbox:
 
 - **Show my name publicly**
 - **Show my photo publicly**, which appears once you are on a team
@@ -32,6 +32,8 @@ On the **Settings** tab of your player home, **What's public about you** has a c
 ![The What's public about you card on a player home, for one club: the player's initials with an Add photo button, Show my name publicly ticked, and Show my photo publicly not ticked.](/help/players/privacy-card.webp "What's public about you, on the Settings tab.")
 
 A change can take a few minutes to reach public pages.
+
+Under the clubs, **Connected accounts** is where you link a Lichess account for online chess, or unlink it.
 
 ## Your public player card
 
@@ -48,7 +50,7 @@ When all three hold, **Public profile** appears with that division on your **Sta
 
 ## Your photo
 
-Once you are on a team, a photo control sits above the tickboxes. Choose **Add photo** to upload your own. You do not need to ask an organiser, and it works on every plan. A photo shows publicly only when **Show my photo publicly** is ticked and a public card exists.
+Once you are on a team, a photo control sits above the tickboxes on that club's card. Choose **Add photo** to upload your own. You do not need to ask an organiser, and it works on every plan. A photo shows publicly only when **Show my photo publicly** is ticked and a public card exists.
 
 ## Under 16
 

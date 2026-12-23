@@ -17,7 +17,7 @@ An **official** is someone from your officials pool, such as a referee or umpire
 
 ## What an official sees
 
-They open **My matches & teams**. Each assigned match is listed with its role (for example **As Referee**), the competition, the status (**Accepted**) and **Score this match**. An official with no assignments sees "No matches assigned to you yet."
+They open the **Officiating** tab of their **Player home**. Each assigned match is listed with its role (for example **As Referee**), the competition, the status (**Accepted**) and **Score this match**. An official with no assignments sees "No matches assigned to you yet."
 
 They are not a member of your organisation. The app refuses them everywhere else: another match in the same competition, the competition's page and its data all answer as if they were not there.
 
@@ -37,7 +37,7 @@ They cannot **settle** a held match, record a **forfeit** or **walkover**, or **
 Once an official finalizes a match, the result is locked for everyone, you included. **Void** is no longer offered to anyone, and there is no way to reopen the match. Ask your officials to check the score with both sides before they press **Finalize**. A result that is entered but not yet finalized can still be voided and entered again.
 
 > **Example**
-> You assign Priya Nair to the match between Ana and Ben as referee. She claims her profile, accepts, and scores it from **My matches & teams**. Ben's team says the score is wrong before she presses **Finalize**, so Priya voids the entry and enters it again. If she had already finalized, nobody could change it, so she checks the score with both sides first.
+> You assign Priya Nair to the match between Ana and Ben as referee. She claims her profile, accepts, and scores it from her player home. Ben's team says the score is wrong before she presses **Finalize**, so Priya voids the entry and enters it again. If she had already finalized, nobody could change it, so she checks the score with both sides first.
 
 ## Common questions
 
