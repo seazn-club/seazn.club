@@ -35,7 +35,8 @@ import { anchorIfClosedNow, bothCameFor, candidateAnchor, gameMayBeOnFile, orgSc
 //     The predicate is the TOTAL NEGATION of the pre-mint's own board rule (`premintBoardLeftWhere`: `is not true`, so a NULL reads left), so the two jobs can never disagree: a room
 //     of a board the pre-mint job still wants is never ended here, and there is no make-and-unmake loop between them.
 // A game on file that is not finished keeps its meeting, past the deadline or not:
-// "nothing in our system ends a live game early" (spec §3.6).
+// "nothing in our system ends a live game early" (spec §3.6). So does a board between two games of a drawn knockout, or held on an extra one:
+// its players stay in their rooms until the match has a result (gameMayBeOnFile).
 //
 // Check-in capacity R3 (plan 2 Task 8): while a check-in window is open anywhere in scope (`pass.windowsOpen`) a room that is not
 // STALE-paired is not torn down - the pass's vendor calls belong to the players' claims - and is counted `deferred` (it keeps its
@@ -67,7 +68,7 @@ type TeardownCandidate = BridgeFacts & {
 export async function teardownCandidates(pass: Pass): Promise<TeardownCandidate[]> {
   const rows = await sql<(Omit<TeardownCandidate, "anchor"> & { rank: number; extraMs: number; staggered: boolean | null })[]>`
     select m.fixture_id as "fixtureId", m.side, m.meeting_id as "meetingId", f.status as "fixtureStatus",
-           ep.status as "bridgeStatus", ep.challenge_id as "challengeId", ep.create_sent_at as "createSentAt",
+           ep.status as "bridgeStatus", ep.challenge_id as "challengeId", ep.game_no as "gameNo", ep.create_sent_at as "createSentAt",
            ep.mint_claimed_at as "mintClaimedAt", o.opened_at as "openedAt", o.staggered, ${boardRankSql(sql)} as rank, ${boardExtraSql(sql)} as "extraMs",
            (f.home_entrant_id is not null and f.away_entrant_id is not null
             and m.home_entrant_id is not null

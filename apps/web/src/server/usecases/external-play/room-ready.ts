@@ -9,20 +9,19 @@ import "server-only";
 //
 // A press counts from the moment it ARRIVES. The seat's check behind it (the camera above all) takes seconds, and the limit can run out
 // meanwhile, so the arrival is on the row before the check starts (`*_pressed_at`). A side with an arrival and no ready stamp is still being
-// checked: the settlement leaves the match alone until READY_CHECK_MS after the arrival, the longest a check takes, and then the side was not
+// checked: the settlement leaves the match alone until SEAT_CLAIM_MAX_MS after the arrival, the longest a check takes, and then the side was not
 // ready. Whatever becomes of the check, a refusal or a stopped server, the match waits no longer than that.
 //
 // ONE CLOCK AND ONE LOCK decide who was in time: everybody takes the fixture's append lock first and only then reads the DATABASE's clock. A
 // press that got the lock before the limit is seen by the settlement; one that got it after finds the limit gone. And a check that ends after
-// READY_CHECK_MS cannot stamp any more. So a player is never both ready and walked over, whatever waited for what.
+// SEAT_CLAIM_MAX_MS cannot stamp any more. So a player is never both ready and walked over, whatever waited for what.
 //
 // An extra game is owed only while the engine waits in its tie-break. The organiser can take the draw back meanwhile, so a press and the
 // settlement both ask the fold first, and a match that is not waiting any more goes to the organiser.
 import { EngineError } from "@seazn/engine/core";
 import { sql, type Tx } from "@/lib/db";
 import { publishExternalPlayLobby } from "@/lib/realtime";
-import { LINE_CLAIM_COST } from "@/server/external-play/seat-line";
-import { REALTIMEKIT_TIMEOUT_MS } from "@/server/external-play/video/realtimekit";
+import { SEAT_CLAIM_MAX_MS } from "@/server/external-play/seat-ask-limit";
 import { log } from "@/server/logger";
 import { getFixtureState } from "../fixtures";
 import { scoreEvent } from "../scoring";
@@ -47,14 +46,11 @@ export type ReadySettle = "too_early" | "both_ready" | "walkover" | "organiser" 
 /** A write that lands on the match between our read of it and our own is read again this many times before the caller is told. */
 const SETTLE_ATTEMPTS = 4;
 
-/** The longest the check of a press takes: every call to the camera's vendor that one claim can make, each to the vendor's own timeout. */
-const READY_CHECK_MS = LINE_CLAIM_COST * REALTIMEKIT_TIMEOUT_MS;
-
 const PRESSED = { home: "home_pressed_at", away: "away_pressed_at" } as const;
 const READY = { home: "home_ready_at", away: "away_ready_at" } as const;
 
 /** Is `side`'s press still inside its check's time, on the database's clock? Null (not true) for a side that has not pressed. */
-const checkRuns = (tx: Tx, side: Side) => tx`clock_timestamp() < ${tx(PRESSED[side])} + ${READY_CHECK_MS}::int * interval '1 millisecond'`;
+const checkRuns = (tx: Tx, side: Side) => tx`clock_timestamp() < ${tx(PRESSED[side])} + ${SEAT_CLAIM_MAX_MS}::int * interval '1 millisecond'`;
 
 /** Does the board wait for exactly this game? */
 function waitsFor(f: OnlinePlayFixture, gameNo: number): boolean {

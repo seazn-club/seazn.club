@@ -1,13 +1,15 @@
 import "server-only";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { extraGameClock, extraGamesOf } from "@/lib/extra-games";
 import { log } from "@/server/logger";
 import type { BoardgameClockInput } from "@/server/external-play/clock";
 import { assertTimeControl, estimatedSeconds, type TimeControl } from "@/server/external-play/time-controls";
 import { boardExtraSql, boardRankSql } from "@/server/external-play/round-open";
 import { type BoardAnchor } from "@/server/external-play/window";
+import { mintOrgOwnerAuth } from "../auth";
 import { RECONCILED_WHILE_HELD, type ReconcileOutcome } from "../reconcile";
-import { holdForOrganiser } from "../result";
+import { holdForOrganiser, holdOwedTiebreak } from "../result";
 import { PLAYABLE_STATUSES, SWEEP_SETTLING_READS_PER_PASS, candidateAnchor, orgScope, playableWindow, type Pass, type SweepDeps } from "./pass";
 
 // ─── Job 4: the reconcile sweep (spec §3.5, §4; T11 review M3, M4) ─────────
@@ -44,6 +46,14 @@ import { PLAYABLE_STATUSES, SWEEP_SETTLING_READS_PER_PASS, candidateAnchor, orgS
 // that finds the game over, and the back-off still reaches it within the
 // hour. A held row is never held again, and reconcile re-placing the hold it
 // already has is not a new hold in the report.
+//
+// A GAME NOBODY MOVES IN tells the truth at every read ("started"), so nothing
+// above ever ends it: before both players have moved no clock runs, and Lichess
+// need not end such a game. Where the match's tie-break is owed already (its
+// extra game, or a main game whose draw the organiser wrote) the players have
+// had their time once the game could be over, and the organiser is asked
+// (`holdUnplayed`). A game with both players in it is never held for its
+// length: its clocks end it.
 
 /** Spec §4: the 5-minute cron. */
 export const SWEEP_CADENCE_MS = 5 * 60_000;
@@ -80,6 +90,10 @@ const CREATE_TIME_HOLD = "^(create|accept|recover):";
 
 type ReconcileCandidate = {
   fixtureId: string;
+  orgId: string;
+  /** Which game of the match it is: 1 the main game, above it an extra game of a drawn knockout. */
+  gameNo: number;
+  stageConfig: unknown;
   bridgeStatus: string;
   gameId: string;
   startedAt: Date | null;
@@ -98,13 +112,15 @@ type ReconcileCandidate = {
 
 export async function reconcileCandidates(pass: Pass): Promise<ReconcileCandidate[]> {
   const rows = await sql<(Omit<ReconcileCandidate, "anchor"> & { rank: number; extraMs: number; staggered: boolean | null })[]>`
-    select ep.fixture_id as "fixtureId", ep.status as "bridgeStatus", ep.challenge_id as "gameId",
+    select ep.fixture_id as "fixtureId", ep.org_id as "orgId", ep.game_no as "gameNo", s.config as "stageConfig",
+           ep.status as "bridgeStatus", ep.challenge_id as "gameId",
            ep.started_at as "startedAt", date_trunc('milliseconds', ep.last_polled_at) as "lastPolledAt",
            ep.sweep_no_truth_reads as "noTruthReads", o.opened_at as "openedAt", o.staggered,
            ${boardRankSql(sql)} as rank, ${boardExtraSql(sql)} as "extraMs", d.config->'clock' as clock, ep.updated_at as "gameCreatedAt"
       from fixture_external_play ep
       join fixtures f on f.id = ep.fixture_id
       join divisions d on d.id = f.division_id
+      join stages s on s.id = f.stage_id
       left join stage_round_opens o on o.stage_id = f.stage_id and o.round_no = f.round_no
      where ep.challenge_id is not null
        and (ep.status in ('ready', 'live')
@@ -128,8 +144,15 @@ function timeControlOf(clock: BoardgameClockInput | null): TimeControl | null {
   }
 }
 
+/** The clock of the candidate's own game: the stage's for an extra game, the division's for the main one. */
+function clockOf(c: ReconcileCandidate): TimeControl | null {
+  if (c.gameNo === 1) return timeControlOf(c.clock);
+  const extra = extraGameClock(extraGamesOf(c.stageConfig), c.gameNo);
+  return extra === null ? null : timeControlOf({ base: extra.limit, increment: extra.increment });
+}
+
 function expectedEnd(c: ReconcileCandidate): Date | null {
-  const tc = timeControlOf(c.clock);
+  const tc = clockOf(c);
   if (tc === null) return null;
   if (c.startedAt !== null) return expectedEndAt(c.startedAt, tc);
   if (c.bridgeStatus === "live") {
@@ -139,6 +162,8 @@ function expectedEnd(c: ReconcileCandidate): Date | null {
     log.error({ fixtureId: c.fixtureId }, "external-play sweep: a live game on file has no started_at");
     return null;
   }
+  // An extra game has nothing to do with the round's window: it was made after the players pressed ready.
+  if (c.gameNo > 1) return c.gameCreatedAt === null ? null : expectedEndAt(c.gameCreatedAt, tc);
   // Never started on our side. T9 creates no game after the board's cap (spec §5.7.8: the deadline, or - both players having come
   // while the check-in line held the create back - up to LINE_DEADLINE_GRACE_MS past it) and Lichess aborts one whose first move
   // does not come, so the base is the LATER of the board's deadline and the game's creation, or a game created late would be
@@ -233,6 +258,23 @@ async function readAndRule(
   await sql`
     update fixture_external_play set sweep_no_truth_reads = 0
      where fixture_id = ${c.fixtureId} and sweep_no_truth_reads <> 0`;
+  if (outcome.result === null && outcome.snapshot.movesSan.length < CLOCKS_RUN_FROM_PLY && end !== null && pass.now.getTime() > end.getTime()) {
+    await holdUnplayed(c, end);
+  }
+}
+
+/** Lichess starts the clocks when both players have made their first move (scalachess Clock.step). */
+const CLOCKS_RUN_FROM_PLY = 2;
+
+/** The game still runs at Lichess with nobody playing it. Only where the engine waits in the match's tie-break: any other match is waiting for
+ *  this very game. Counted by the read's before/after (review M6). */
+async function holdUnplayed(c: ReconcileCandidate, end: Date): Promise<void> {
+  await holdOwedTiebreak(
+    c.fixtureId,
+    await mintOrgOwnerAuth(c.orgId),
+    `sweep: Lichess still has game ${c.gameId} running with no clock started, past the time it could have lasted (${end.toISOString()}). The tie-break is owed`,
+    c.gameId,
+  );
 }
 
 /** One more read that left the board where it was — the back-off's count. */
@@ -252,6 +294,7 @@ async function noTruth(pass: Pass, c: ReconcileCandidate, end: Date | null): Pro
   // Counted by the read's before/after (review M6), never here too.
   await holdForOrganiser({
     fixtureId: c.fixtureId,
+    gameId: c.gameId,
     reason: "provider_error",
     detail: `sweep: ${row.reads} reads of game ${c.gameId} past its expected end (${end.toISOString()}) told us nothing`,
   });

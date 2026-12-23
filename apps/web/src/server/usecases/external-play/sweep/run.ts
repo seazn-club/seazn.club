@@ -6,12 +6,13 @@ import { prunePresence } from "@/server/external-play/video/presence";
 import { anyCheckinWindowOpen, windowDeferralOn } from "@/server/external-play/round-open";
 import { createGameIfReady } from "../create-game";
 import { reconcile } from "../reconcile";
-import { SWEEP_RTK_CALLS_PER_PASS, each, emptyReport, startPass, type SweepDeps, type SweepReport } from "./pass";
+import { SWEEP_RTK_CALLS_PER_PASS, closingTime, each, emptyReport, startPass, type SweepDeps, type SweepReport } from "./pass";
 import { underPassLock } from "./pass-lock";
 import { closeUnplayable, noShowCandidates, ruleNoShows, unplayableCandidates } from "./no-show";
+import { dueExtraGames, settleExtraGames } from "./extra-game-time";
 import { SWEEP_NO_SHOW_BUDGET_MS } from "./pass-limits";
 import { settleStages } from "./stage-settle";
-import { mintRetry, retryCandidates } from "./mint-retry";
+import { extraGameRetry, extraGameRetryCandidates, mintRetry, retryCandidates } from "./mint-retry";
 import { endParkedRoom, parkedRoomCandidates, teardown, teardownCandidates } from "./teardown";
 import { reconcileCandidates, sweepReconcile } from "./reconcile";
 import { cameraCandidates, cameraEvidence } from "./camera-evidence";
@@ -54,8 +55,14 @@ async function runPass(deps: SweepDeps): Promise<SweepReport> {
   const read = deps.reconcile ?? ((a) => reconcile(a.fixtureId, a.trigger, { now: pass.now, settle: a.settle }));
   await each(pass, "reconcile", await reconcileCandidates(pass), (c) => sweepReconcile(pass, c, read));
   const create = deps.createGameIfReady ?? ((id, d) => createGameIfReady(id, { now: d.now }));
+  // The extra games first: two players are sitting in their rooms, and the server has minutes to make their game.
+  await each(pass, "mint_retry", await extraGameRetryCandidates(pass), (c) => extraGameRetry(pass, c, create));
   await each(pass, "mint_retry", await retryCandidates(pass), (c) => mintRetry(pass, c, create));
-  await ruleNoShows(pass, await noShowCandidates(pass), SWEEP_NO_SHOW_BUDGET_MS);
+  // One time for both. The extra games go first: there are few of them, a player who was ready is waiting for the answer, and a big round of
+  // no-shows would use all of it.
+  const timeIsUp = closingTime(pass, SWEEP_NO_SHOW_BUDGET_MS);
+  await settleExtraGames(pass, await dueExtraGames(pass), timeIsUp, { endMeeting: deps.endMeeting });
+  await ruleNoShows(pass, await noShowCandidates(pass), timeIsUp);
   await settleStages(pass);
   // R3: is a check-in window open anywhere in scope? Read ONCE, here: the three jobs below that are housekeeping defer on it. The
   // games the earlier jobs create or finish are never held back (they build their own adapters and take no part in the cap either:

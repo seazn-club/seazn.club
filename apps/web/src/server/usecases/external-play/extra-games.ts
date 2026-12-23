@@ -14,6 +14,7 @@ import { sql, type Tx } from "@/lib/db";
 import { EXTRA_GAME_CREATE_GIVE_UP_MS, EXTRA_GAME_READY_MS, extraGameClock, extraGameClocks, extraGamesOf } from "@/lib/extra-games";
 import type { LichessClock } from "@/server/external-play/types";
 import { log } from "@/server/logger";
+import { PLAYABLE_FIXTURE_STATUSES } from "./bridge-close";
 import { currentClock, onlinePlayClock, type Side } from "./guard";
 import { isPlayableFixtureStatus } from "./preflight";
 
@@ -51,6 +52,36 @@ export async function extraGameDueUntil(fixtureId: string, gameNo: number): Prom
          and home_ready_at is not null and away_ready_at is not null) due
      where clock_timestamp() < until`;
   return row?.until ?? null;
+}
+
+/** Both players were ready for extra game `gameNo` and the server's time to make it is over: the board goes to the organiser. The other half of
+ *  `extraGameDueUntil`, on the same clock. `create_outcome_unknown` when a create was sent and nothing came back (a game may exist at Lichess),
+ *  `not_started` when none was: in both the players did everything right, and nobody has lost.
+ *
+ *  Not while a create may still be on its way (a claim taken at or after `liveClaimSince`): it ends by itself, and the caller comes back. The row
+ *  leaves `pending` in this one statement, and every write of a create asks for `pending` and its own claim, so a create that is slower still can
+ *  neither record a game over this hold nor send one after it. False when nothing was given up. */
+export async function giveUpOnExtraGame(fixtureId: string, gameNo: number, liveClaimSince: Date): Promise<boolean> {
+  return sql.begin(async (tx) => {
+    // No result lands between the look at the fixture's status and the hold (append-event.ts takes the same lock).
+    await tx`select pg_advisory_xact_lock(hashtext(${"fixture:" + fixtureId}))`;
+    const held = await tx`
+      update fixture_external_play ep
+         set status = 'needs_organiser',
+             needs_reason = case when ep.create_sent_at is null then 'not_started' else 'create_outcome_unknown' end,
+             last_error = ${`extra game ${gameNo - 1}: both players were ready, and no game was made in time`}
+                          || coalesce('. The last try: ' || left(ep.last_error, 300), ''),
+             updated_at = now()
+        from fixtures f
+       where ep.fixture_id = ${fixtureId} and f.id = ep.fixture_id
+         and ep.game_no = ${gameNo} and ep.game_no > 1 and ep.status = 'pending' and ep.challenge_id is null
+         and ep.home_ready_at is not null and ep.away_ready_at is not null
+         and ep.ready_by + ${EXTRA_GAME_CREATE_GIVE_UP_MS}::int * interval '1 millisecond' <= clock_timestamp()
+         and (ep.mint_claimed_at is null or ep.mint_claimed_at < ${liveClaimSince})
+         and f.status in ${tx(PLAYABLE_FIXTURE_STATUSES as string[])}
+      returning ep.fixture_id`;
+    return held.length > 0;
+  }) as Promise<boolean>;
 }
 
 /** Is `gameId` one of this match's finished games? */

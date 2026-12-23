@@ -13,7 +13,7 @@ import { ensureBridgeRow, loadOnlinePlayFixture, loadSides, whiteSideOf, type On
 import { closeBridgeIfUnplayable } from "../bridge-close";
 import { holdForOrganiser, holdRefusedNoShow } from "../result";
 import { checkIns } from "../room";
-import { PLAYABLE_STATUSES, anchorIfClosedNow, codeOf, each, gameMayBeOnFile, orgScope, playableWindow, type BridgeFacts, type Pass } from "./pass";
+import { PLAYABLE_STATUSES, anchorIfClosedNow, closingTime, codeOf, each, gameMayBeOnFile, orgScope, playableWindow, type BridgeFacts, type Pass } from "./pass";
 
 // ─── Job 0: a fixture no longer playable closes its bridge (T16 fix round 1, I1)
 //
@@ -47,7 +47,10 @@ export async function closeUnplayable(pass: Pass, c: { fixtureId: string }): Pro
 // A board is a no-show candidate only when its round was OPENED (inner join),
 // the fixture is still playable (T8's predicate — never needs_decision, never a
 // withdrawn or settled board), and no game is — or may be — on file (above):
-// no bridge row, or a `pending` one with no challenge. The window is then
+// no bridge row, or a `pending` one with no challenge. Of the MAIN game only
+// (`game_no = 1`): a board that waits for an extra game is `pending` with no
+// challenge too, its check-in long over, and has a time limit of its own
+// (extra-game-time.ts). `cron_gate()` asks the same. The window is then
 // judged per board, and the guard loads it. A sent create past the deadline
 // is held for the organiser (I3), never ruled a no-show: a game may exist.
 
@@ -68,7 +71,7 @@ export async function noShowCandidates(pass: Pass, fixtureId?: string): Promise<
   // like with like whatever precision a writer used.
   const rows = await sql<(Omit<NoShowCandidate, "anchor"> & { rank: number; extraMs: number; staggered: boolean })[]>`
     select f.id as "fixtureId", o.opened_at as "openedAt", o.staggered, ${boardRankSql(sql)} as rank, ${boardExtraSql(sql)} as "extraMs",
-           ep.status as "bridgeStatus", ep.challenge_id as "challengeId",
+           ep.status as "bridgeStatus", ep.challenge_id as "challengeId", ep.game_no as "gameNo",
            date_trunc('milliseconds', ep.create_sent_at) as "createSentAt",
            date_trunc('milliseconds', ep.mint_claimed_at) as "mintClaimedAt",
            (s.kind in ${sql([...TABLE_KINDS])} and s.status <> 'complete' and not d.auto_posts) as "tableWaits"
@@ -78,7 +81,7 @@ export async function noShowCandidates(pass: Pass, fixtureId?: string): Promise<
       join stage_round_opens o on o.stage_id = f.stage_id and o.round_no = f.round_no
       left join fixture_external_play ep on ep.fixture_id = f.id
      where f.status in ${sql(PLAYABLE_STATUSES as string[])}
-       and (ep.fixture_id is null or (ep.status = 'pending' and ep.challenge_id is null))
+       and (ep.fixture_id is null or (ep.status = 'pending' and ep.challenge_id is null and ep.game_no = 1))
        -- Review M3: the sweep's own no-show is in the ledger (or was, and an
        -- organiser voided it): never asked for again.
        and not exists (select 1 from score_events se
@@ -94,14 +97,17 @@ export async function noShowCandidates(pass: Pass, fixtureId?: string): Promise<
 /** How long ago the listed board's check-in ended, by the pass's own clock and the anchor it was listed with (negative: it is still open). */
 export const lateBy = (pass: Pass, c: { anchor: BoardAnchor }): number => pass.now.getTime() - playableWindow(c.anchor).deadline.getTime();
 
-/** `noShow` over `boards`, starting none once `budgetMs` has gone since the first: the due ones left over are `deferred`, and a later pass of either
- *  closer finds them again (a closed board has left the candidates). */
-export async function ruleNoShows(pass: Pass, boards: readonly NoShowCandidate[], budgetMs: number, opts?: { countRefusals?: boolean }): Promise<void> {
-  let from: number | null = null;
+/** `noShow` over `boards`, starting none once `timeIsUp`: the due ones left over are `deferred`, and a later pass of either closer finds them again
+ *  (a closed board has left the candidates). */
+export async function ruleNoShows(
+  pass: Pass,
+  boards: readonly NoShowCandidate[],
+  timeIsUp: ReturnType<typeof closingTime>,
+  opts?: { countRefusals?: boolean },
+): Promise<void> {
   await each(pass, "no_show", boards, async (c) => {
     if (lateBy(pass, c) < NO_SHOW_CLOSE_AFTER_MS) return;
-    from ??= pass.clock();
-    if (pass.clock() - from >= budgetMs) pass.report.deferred++;
+    if (timeIsUp()) pass.report.deferred++;
     else await noShow(pass, c, opts);
   });
 }

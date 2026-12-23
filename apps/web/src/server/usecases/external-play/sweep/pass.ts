@@ -4,6 +4,7 @@ import "server-only";
 // The 5-minute cron's FIVE jobs, every one of which happens when no page is
 // open (spec §4):
 //   1. the deadline no-show     → `core.forfeit {by, reason: "walkover"}`;
+//      and the time limit of an extra game of a drawn knockout (extra-game-time.ts);
 //   2. the mint retry         for a create that hit Lichess's 429 wall (M3);
 //   3. meeting teardown       at the result, or at the deadline when nobody played;
 //   4. the reconcile sweep    every game on file, read from the BOARD STREAM by
@@ -48,6 +49,7 @@ export const SWEEP_JOBS = [
   "arbiter_revocation",
   "close_unplayable",
   "no_show",
+  "extra_game_time",
   "mint_retry",
   "teardown",
   "reconcile",
@@ -85,6 +87,9 @@ export type SweepReport = {
    *  (job 7, `close_strays`): what a withdrawal or a void left open for Black to accept. */
   straysCancelled: number;
   noShows: number;
+  /** Boards that waited for an extra game and whose time was over: the player who was ready won, or the organiser was asked (those are in
+   *  `heldForOrganiser` too). */
+  extraGameSettled: number;
   mintRetries: number;
   meetingsEnded: number;
   reconciled: number;
@@ -189,9 +194,9 @@ export const SWEEP_SETTLING_READS_PER_PASS = 2;
  *  drains: bounded and graceful, not a defect (review m3). */
 export const SWEEP_RECONCILE_BUDGET_MS = 20_000;
 
-/** I-1: the jobs that call Lichess or RealtimeKit, so the pass budget applies to them. Job 0 (close) and job 1 (the
- *  deadline no-show) touch only our own database, and the no-show is time-critical: a slow Lichess must never push a
- *  forfeit past its tick. */
+/** I-1: the jobs that call Lichess or RealtimeKit, so the pass budget applies to them. Job 0 (close), job 1 (the
+ *  deadline no-show) and the time limit of an extra game touch only our own database, and the last two are time-critical:
+ *  a slow Lichess must never push a forfeit past its tick. Those two have a time of their own (`closingTime`). */
 const NETWORK_JOBS: ReadonlySet<SweepJob> = new Set<SweepJob>([
   "arbiter_revocation",
   "reconcile",
@@ -265,6 +270,7 @@ export function emptyReport(skipped: 0 | 1): SweepReport {
     bridgesClosed: 0,
     straysCancelled: 0,
     noShows: 0,
+    extraGameSettled: 0,
     mintRetries: 0,
     meetingsEnded: 0,
     reconciled: 0,
@@ -306,6 +312,17 @@ function budgetSpent(pass: Pass, job: SweepJob): boolean {
   const elapsed = pass.clock() - pass.startedAt;
   if (elapsed >= SWEEP_PASS_BUDGET_MS) pass.spent = true;
   return pass.spent || (job === "reconcile" && elapsed >= SWEEP_RECONCILE_BUDGET_MS);
+}
+
+/** The time a pass has for closing boards (the extra games' time limit and the no-shows together): asked before each board that is due, it says
+ *  whether `budgetMs` have gone since it was first asked. A board it stops is `deferred`: it stays due, and a later pass of either closer goes on
+ *  with it. */
+export function closingTime(pass: Pass, budgetMs: number): () => boolean {
+  let from: number | null = null;
+  return () => {
+    from ??= pass.clock();
+    return pass.clock() - from >= budgetMs;
+  };
 }
 
 export async function each<T extends { fixtureId: string }>(
@@ -375,6 +392,8 @@ export function orgScope(pass: Pick<Pass, "orgIds">) {
 // only PAST the deadline — before it neither job rules on anything, so a sent
 // marker T9's next caller can still recover (findSentGame) is never judged:
 //   - a challenge is recorded: a game is on file;
+//   - the row is on an extra game (`game_no` above 1): the match's main game was played. It waits for the next one with no challenge, and
+//     its players sit in their rooms meanwhile;
 //   - a `pending` row under a LIVE mint claim: T9 is in flight, and its create
 //     may land past the deadline (it judged the window at its claim).
 // Past the deadline a sent marker (`create_sent_at`, T9 I2) under a stale (or
@@ -386,6 +405,8 @@ export function orgScope(pass: Pick<Pass, "orgIds">) {
 export type BridgeFacts = {
   bridgeStatus: string | null;
   challengeId: string | null;
+  /** The game of the match the row holds; null when the board has no row. */
+  gameNo: number | null;
   createSentAt: Date | null;
   mintClaimedAt: Date | null;
 };
@@ -395,7 +416,7 @@ function claimIsLive(pass: Pass, claimedAt: Date | null): boolean {
 }
 
 export function gameMayBeOnFile(pass: Pass, r: BridgeFacts): boolean {
-  if (r.challengeId !== null) return true;
+  if (r.challengeId !== null || (r.gameNo !== null && r.gameNo > 1)) return true;
   return r.bridgeStatus === "pending" && claimIsLive(pass, r.mintClaimedAt);
 }
 

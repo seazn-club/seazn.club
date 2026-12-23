@@ -81,7 +81,7 @@ import "server-only";
 // claimant has since recorded it as its own (fix round 1, Minor b).
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { extraGameClocks, type ExtraGamesSetting } from "@/lib/extra-games";
+import { extraGameClocks, extraGamesOf, type ExtraGamesSetting } from "@/lib/extra-games";
 import { publishExternalPlayLobby } from "@/lib/realtime";
 import { CreationRateLimited, enqueueCreation } from "@/server/external-play/creation-queue";
 import {
@@ -107,6 +107,7 @@ import { mintOrgOwnerAuth } from "./auth";
 import { extraGameDueUntil } from "./extra-games";
 import {
   accountOnRow,
+  currentClock,
   effectiveBridge,
   ensureBridgeRow,
   loadOnlinePlayFixture,
@@ -1048,6 +1049,10 @@ export type ClosedBoardStrays =
  * does not repeat that fence or the sweep's org scope: both only move one way (no writer re-opens a finished bridge or
  * renews a claim on one, and a fixture never changes org), so a row the candidate read let through stays let through.
  *
+ * A board closed while an EXTRA game was being made: that game's colours and accounts are on the row, its clock is the stage's, and its create
+ * carried `noRematch`, which nothing a player sends by hand does (`challengeVerdict`). A player who linked another account since cannot cancel
+ * for the one that sent it, so such a board is `unidentifiable`.
+ *
  * `clock` is the wall clock (the sweep passes its own); the marker is the wall clock at its write (createAtDequeue).
  */
 export async function cancelClosedBoardStrays(
@@ -1055,13 +1060,18 @@ export async function cancelClosedBoardStrays(
   { clock = () => new Date() }: { clock?: () => Date } = {},
 ): Promise<ClosedBoardStrays> {
   const [row] = await sql<
-    { orgId: string; homeEntrantId: string | null; awayEntrantId: string | null; config: unknown; sentAt: Date }[]
+    {
+      orgId: string; homeEntrantId: string | null; awayEntrantId: string | null; config: unknown; stageConfig: unknown; sentAt: Date;
+      gameNo: number; whiteSide: Side | null; whiteId: string | null; blackId: string | null;
+    }[]
   >`
-    select f.org_id as "orgId", f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId", d.config,
-           ep.create_sent_at as "sentAt"
+    select f.org_id as "orgId", f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId", d.config, s.config as "stageConfig",
+           ep.create_sent_at as "sentAt", ep.game_no as "gameNo", ep.white_side as "whiteSide",
+           ep.white_lichess_id as "whiteId", ep.black_lichess_id as "blackId"
       from fixture_external_play ep
       join fixtures f on f.id = ep.fixture_id
       join divisions d on d.id = f.division_id
+      join stages s on s.id = f.stage_id
      where ep.fixture_id = ${fixtureId}
        and ep.status = 'finished' and ep.challenge_id is null and ep.create_sent_at is not null
        and ep.strays_closed_at is null
@@ -1089,13 +1099,15 @@ export async function cancelClosedBoardStrays(
 
   // A board with a create sent had both seats; one emptied since leaves no pair to match a challenge against.
   if (row.homeEntrantId === null || row.awayEntrantId === null) return done(0, "unidentifiable");
-  const whiteSide = await whiteSideOf({ orgId: row.orgId, fixtureId });
+  const extra = row.gameNo > 1;
+  const whiteSide = extra ? row.whiteSide : await whiteSideOf({ orgId: row.orgId, fixtureId });
   const { home, away } = await loadSides({ homeEntrantId: row.homeEntrantId, awayEntrantId: row.awayEntrantId });
   const white = whiteSide === "home" ? home : away;
   const black = whiteSide === "home" ? away : home;
   const mapped = onlinePlayClock(row.config);
-  const tc = mapped.ok ? playableTimeControl(mapped.clock) : null;
-  if (white.userId === null || white.lichess === null || black.lichess === null || tc === null) {
+  const tc = mapped.ok ? playableTimeControl(currentClock(fixtureId, mapped.clock, extraGamesOf(row.stageConfig), row.gameNo)) : null;
+  const sameAccounts = !extra || (white.lichess?.id === row.whiteId && black.lichess?.id === row.blackId);
+  if (whiteSide === null || !sameAccounts || white.userId === null || white.lichess === null || black.lichess === null || tc === null) {
     // Nothing to match ours by (an unlink, a clock no create could have sent): never a guess at whose challenge is whose.
     log.warn({ fixtureId, white: white.lichess !== null, black: black.lichess !== null, clock: tc !== null }, "lichess: a closed board's strays cannot be identified; left");
     return done(0, "unidentifiable");
@@ -1113,8 +1125,7 @@ export async function cancelClosedBoardStrays(
   // elsewhere: nothing is cancelled. The price, I1's direction: a slow answer can skip our own challenge.
   const answeredAt = clock();
   if (answeredAt.getTime() > challengeWindowEnd(row.sentAt)) return notListed(answeredAt, true);
-  // The main game's colours, clock and rules. TODO(plan Task 7): a board closed while an extra game was being made.
-  const plan = { white: { userId: white.userId, lichessId: white.lichess.id }, tc, gameNo: 1 };
+  const plan = { white: { userId: white.userId, lichessId: white.lichess.id }, tc, gameNo: row.gameNo };
   const blackId = black.lichess.id.toLowerCase();
   const matches = listed.challenges
     .filter((c) => c.destUserId?.toLowerCase() === blackId && !CLOSED_CHALLENGE.has(c.status) && challengeVerdict(c, plan) === "ours")

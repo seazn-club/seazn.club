@@ -30,6 +30,7 @@ import { EngineError } from "@seazn/engine/core";
 import { boardgame, type BoardgameMethod } from "@seazn/engine/sports/boardgame";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { extraGameClocks } from "@/lib/extra-games";
 import { SEAT_HOLD_REASONS, isSeatHold, type GameSnapshot, type NeedsReason } from "@/server/external-play/types";
 import { log } from "@/server/logger";
 import { getFixtureState } from "../fixtures";
@@ -467,18 +468,25 @@ async function afterOrganisersDraw(s: GameSnapshot, fixtureId: string): Promise<
  *  hold(). Unlike a snapshot's hold it REPLACES any reason on the row: the
  *  organiser's own decision is the newest word on the board, and the queue
  *  must now ask for the winner, not repeat the diagnosis just decided.
+ *  With `gameId`, only while the row is still on that game (see `hold`).
  *  `true` when the board is now held. */
-export async function holdOwedTiebreak(fixtureId: string, auth: Awaited<ReturnType<typeof mintOrgOwnerAuth>>, detail: string): Promise<boolean> {
+export async function holdOwedTiebreak(
+  fixtureId: string,
+  auth: Awaited<ReturnType<typeof mintOrgOwnerAuth>>,
+  detail: string,
+  gameId?: string,
+): Promise<boolean> {
   if (!tiebreakPending(await getFixtureState(auth, fixtureId))) return false;
   return sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${"fixture:" + fixtureId}))`;
-    const [row] = await tx<{ status: string; fixture_status: string }[]>`
-      select ep.status, f.status as fixture_status
+    const [row] = await tx<{ status: string; challenge_id: string | null; fixture_status: string }[]>`
+      select ep.status, ep.challenge_id, f.status as fixture_status
         from fixture_external_play ep join fixtures f on f.id = ep.fixture_id
        where ep.fixture_id = ${fixtureId}
          for update of ep`;
     // hold()'s two refusals: a closed bridge, a fixture settled meanwhile.
     if (!row || row.status === "finished" || !isPlayableFixtureStatus(row.fixture_status)) return false;
+    if (gameId !== undefined && row.challenge_id !== gameId) return false;
     await tx`
       update fixture_external_play
          set status = 'needs_organiser', needs_reason = 'tiebreak_owed', revoked_seat = null,
@@ -652,7 +660,14 @@ async function attempt(
   // fixture still reads in_play, but its decision is the organiser's (review
   // §4.1 — this used to reach the phase check and raise FOLD_STATUS_MISMATCH
   // on every reconcile).
-  if (tiebreakPending(state)) return (await settledMeanwhile()) ?? afterOrganisersDraw(s, fixtureId);
+  if (tiebreakPending(state)) {
+    const late = await settledMeanwhile();
+    if (late) return late;
+    // The match would go on to an extra game, against a player whom Lichess has just ended a game for cheating: the organiser decides, as when an
+    // extra game ends like that. With no extra games the organiser is choosing the winner already, and nothing is added.
+    if (d.kind === "hold" && d.reason === "fair_play" && extraGameClocks(f.extraGames).length > 0) return holdEnded(s, fixtureId, d.reason, d.detail);
+    return afterOrganisersDraw(s, fixtureId);
+  }
 
   if (d.kind === "hold") return holdEnded(s, fixtureId, d.reason, d.detail);
 

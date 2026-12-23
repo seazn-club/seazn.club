@@ -2848,7 +2848,7 @@ describe.runIf(HAS_DB)("M8 — one pass at a time", () => {
     await inside;
     const second = await lockedSweep(b, { now: b.at(8), reconcile: async () => { reads++; return null; } });
     expect(second).toEqual({
-      skipped: 1, bridgesClosed: 0, straysCancelled: 0, noShows: 0, mintRetries: 0, meetingsEnded: 0, reconciled: 0, heldForOrganiser: 0,
+      skipped: 1, bridgesClosed: 0, straysCancelled: 0, noShows: 0, extraGameSettled: 0, mintRetries: 0, meetingsEnded: 0, reconciled: 0, heldForOrganiser: 0,
       cameraSettled: 0, cameraFlags: 0, connectionFlags: 0, deviceFlags: 0, arbitersRemoved: 0, windowsOpen: 0, scanned: 0, deferred: 0, failed: 0, failures: [],
     });
     release();
@@ -6707,6 +6707,23 @@ describe.runIf(HAS_DB)("close_strays — a cleanup that THROWS is listed and cou
   });
 });
 
+// The time limit of an extra game: its own behaviour is external-play-extra-game-sweep.test.ts's; here, only that its failure is listed AND counted.
+describe.runIf(HAS_DB)("extra_game_time — a board that cannot be settled is listed and counted", () => {
+  it("one player was ready, and the club has no owner to sign the walkover: one failure, and the board still waits", async () => {
+    const b = await openedBoard({ checkedIn: ["home", "away"], kind: "knockout" });
+    // LABELLED SQL: the board as a drawn main game leaves it (extra-games.ts), its players' time over; one of them was ready.
+    const rows = await sql`
+      update fixture_external_play
+         set game_no = 2, ready_by = now() - interval '1 minute', home_pressed_at = now() - interval '2 minutes', home_ready_at = now() - interval '2 minutes'
+       where fixture_id = ${b.fixtureId} returning fixture_id`;
+    expect(rows, "premise: the board has its row").toHaveLength(1);
+    await sql`delete from org_members where org_id = ${b.orgId}`;
+    const r = await checkedPass({ now: b.at(1), orgIds: [b.orgId] });
+    expect(r.failures.filter((f) => f.job === "extra_game_time")).toHaveLength(1);
+    expect((await bridgeOf(b.fixtureId))?.status).toBe("pending");
+  });
+});
+
 describe.runIf(HAS_DB)("N-1 — `failed` equals the listed failures, over every failure kind", () => {
   it("every pass in this file held failed = failures.length, and those passes reported every job's failure and the give-up", () => {
     const kinds: readonly string[] = [...SWEEP_JOBS, GIVE_UP];
@@ -6714,7 +6731,7 @@ describe.runIf(HAS_DB)("N-1 — `failed` equals the listed failures, over every 
     const missing = kinds.filter((k) => !failureKindsSeen.has(k));
     expect(missing, `kinds seen: ${JSON.stringify(Object.fromEntries(failureKindsSeen))}`).toEqual([]);
     expect([...failureKindsSeen.keys()].filter((k) => !kinds.includes(k)), "no kind outside the vocabulary").toEqual([]);
-    expect(kinds.length, "9 jobs and the give-up").toBe(10);
+    expect(kinds.length, "10 jobs and the give-up").toBe(11);
   });
 });
 

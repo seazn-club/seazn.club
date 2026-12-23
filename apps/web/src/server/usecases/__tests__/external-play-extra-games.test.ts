@@ -286,6 +286,20 @@ describe.runIf(HAS_DB)("the organiser records the draw before the Lichess game e
     expect(checked).toBe(3);
   });
 
+  it("Lichess ends that game for cheating: the organiser is asked, once, and no extra game starts", async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    await organiserDraws(g);
+    const end = endedSnapshot(g.gameId, { status: "cheat", winner: "white" });
+    const FAIR_PLAY = { wrote: "needs_organiser", reason: "fair_play" };
+    expect(await writeResultFrom(end, g.fixtureId)).toEqual(FAIR_PLAY);
+    const held = await bridgeOf(g.fixtureId);
+    expect(held).toMatchObject({ status: "needs_organiser", needs_reason: "fair_play", game_no: 1, challenge_id: g.gameId });
+    expect(await history(g)).toEqual([]);
+    expect(await writeResultFrom(end, g.fixtureId), "read again").toEqual(FAIR_PLAY);
+    expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "needs_organiser", needs_reason: "fair_play", game_no: 1 });
+    expect(await typesOf(g.fixtureId), "the draw stands, and nothing was added to it").toEqual(["core.start", "boardgame.result"]);
+  });
+
   it("Lichess's end and the organiser's own advance, in either order: the second is told the board has gone on, and changes nothing (counted)", async () => {
     let checked = 0;
     for (const first of ["the game's end", "the organiser's advance"] as const) {
@@ -381,7 +395,7 @@ type Disposition =
   | { swappedWith: string } | "other side";
 const RESET_DISPOSITION: Record<string, Disposition> = {
   fixture_id: "kept", org_id: "kept", provider: "kept", scheduled_at_basis: "kept", round_open_id: "kept", created_at: "kept",
-  checkin_extra_ms: "kept", checkin_extensions: "kept", video_override_at: "kept",
+  checkin_extra_ms: "kept", checkin_extensions: "kept", video_override_at: "kept", table_settled_at: "kept",
   status: "pending", challenge_id: "cleared", white_side: "other side",
   white_lichess_id: { swappedWith: "black_lichess_id" }, black_lichess_id: { swappedWith: "white_lichess_id" },
   white_emailed_at: { swappedWith: "black_emailed_at" }, black_emailed_at: { swappedWith: "white_emailed_at" },
@@ -414,7 +428,7 @@ describe.runIf(HAS_DB)("the reset, column by column", () => {
       update fixture_external_play ep
          set status = 'needs_organiser', needs_reason = 'token_revoked', revoked_seat = 'white', last_error = 'a diagnosis of game 2',
              round_open_id = (select o.id from stage_round_opens o where o.stage_id = ${g.stageId}),
-             checkin_extra_ms = 300000, checkin_extensions = 1, video_override_at = ${at(1)},
+             checkin_extra_ms = 300000, checkin_extensions = 1, video_override_at = ${at(1)}, table_settled_at = ${at(17)},
              white_emailed_at = ${at(2)}, black_emailed_at = ${at(3)},
              game_over_at = ${at(4)}, finished_at = ${at(5)}, expires_at = ${at(6)}, last_polled_at = ${at(7)},
              draw_offer_by = 'white', white_draw_offer_ply = 4, black_draw_offer_ply = 2,
