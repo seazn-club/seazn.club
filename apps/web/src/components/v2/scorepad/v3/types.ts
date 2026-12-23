@@ -30,7 +30,6 @@ import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
 import type { TFn } from "./context-strip";
-import type { PadNamedAction } from "./pad-events";
 import type { PhoneBoardSpec } from "./phone/types";
 import type { SportTone } from "./sport-theme";
 
@@ -1581,6 +1580,9 @@ export interface SkinDefV3<View = unknown> {
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
   phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }
+
+/** The names `phoneCounts` can give. */
+export type PadNamedAction = "bowler_picked" | "bowler_changed";
 
 /**
  * R2/task B — the single data bag `pad-host.tsx` builds ONCE per render and

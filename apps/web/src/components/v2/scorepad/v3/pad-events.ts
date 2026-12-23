@@ -9,13 +9,12 @@
 import { useEffect, useRef, useState } from "react";
 import { EVENTS, track } from "@/lib/analytics";
 import { useAnalyticsConsent } from "@/lib/use-analytics-consent";
-import type { RejectionInfo } from "../use-pad-pipeline";
+import type { UsePadPipelineResult } from "../use-pad-pipeline";
 import type { PadHostV3Props } from "./pad-host";
 import { fitBoard } from "./phone/fit-board";
 import { usePhonePad } from "./phone/use-phone-pad";
+import type { PadNamedAction } from "./types";
 
-/** The actions a skin may name one of its picks or entries. */
-export type PadNamedAction = "bowler_picked" | "bowler_changed";
 type PadAction = "undo" | "players_opened" | "more_opened";
 /** The part of the phone pad a named action was reached from. */
 type PadPart = "board" | "more" | "players";
@@ -54,11 +53,18 @@ function heightBand(height: number): HeightBand {
   return facts ? "821_up" : previous ? "759_820" : action ? "655_758" : "under_655";
 }
 
+/** What the pad knows of its entries, in one render. */
+type Entries = Pick<UsePadPipelineResult, "events" | "ownEventIds" | "lastRejection">;
+/** How many entries of a type this pad has made. One the server refuses is taken off again. */
+const ownCount = ({ events, ownEventIds }: Entries, type: string) => events.filter((event) => event.type === type && ownEventIds.has(event.id)).length;
+/** An entry as it was when it was tapped: the server may take its time, and the phone be turned or another sheet opened meanwhile. */
+type Tap = { type: string; count: number; rejection: Entries["lastRejection"]; pad: Pad; action: PadNamedAction | undefined; from: PadPart };
+
 export interface PadEvents {
   /** The phone pad is on the screen, with this much height for its board. */
   shown: (height: number) => void;
-  /** The pad took an entry. `before`: the refusal it was showing when the entry was tapped. */
-  recorded: (type: string, before: RejectionInfo | null) => void;
+  /** An entry is on its way to the pad. Call what it returns when the pad has done its work with it: only then is it looked at. */
+  tapped: (type: string) => () => void;
   used: (action: PadAction) => void;
   /** Somebody was picked for a context slot. Sent when the skin has a name for that slot. */
   picked: (slotId: string, from: PadPart) => void;
@@ -66,8 +72,7 @@ export interface PadEvents {
   openedOnBoard: () => void;
 }
 
-/** `rejection`: what the pad says was not recorded, now. */
-export function usePadEvents({ fixtureId, module, auth, skin, phone }: Pick<PadHostV3Props, "fixtureId" | "module" | "auth" | "skin" | "phone">, rejection: RejectionInfo | null): PadEvents {
+export function usePadEvents({ fixtureId, module, auth, skin, phone }: Pick<PadHostV3Props, "fixtureId" | "module" | "auth" | "skin" | "phone">, entries: Entries): PadEvents {
   const mode = usePhonePad();
   const consented = useAnalyticsConsent();
   const sport_key = module.key;
@@ -83,27 +88,40 @@ export function usePadEvents({ fixtureId, module, auth, skin, phone }: Pick<PadH
     if (standardShown && first(EVENTS.SCORING_PAD_OPENED, fixtureId)) say(EVENTS.SCORING_PAD_OPENED, { sport_key, layout: "standard", surface });
   }, [standardShown, fixtureId, sport_key, surface]);
 
-  // Whether an entry was refused is known in the render that has both the entry and the refusal, so it is judged there, once.
-  const [entry, setEntry] = useState<{ type: string; before: RejectionInfo | null } | null>(null);
-  const judged = useRef<typeof entry>(null);
   const reachedFrom = useRef<PadPart>("more");
+  const waiting = useRef<Tap[]>([]);
+  // Whether an entry was taken is seen in the render that has the answer, so each is judged there, once, and by its own entry: a
+  // refusal on the screen may be another's.
+  const [answered, setAnswered] = useState<readonly Tap[]>([]);
+  const judged = useRef(0);
   useEffect(() => {
-    if (entry === null || judged.current === entry) return;
-    judged.current = entry;
-    // A second press of the same key is refused, and says nothing of the first.
-    if (rejection !== null && rejection !== entry.before && rejection.code !== "DOUBLE_SUBMIT") return;
-    if (first(EVENTS.SCORING_PAD_FIRST_ENTRY, fixtureId)) say(EVENTS.SCORING_PAD_FIRST_ENTRY, pad);
-    const action = names?.[entry.type];
-    if (action !== undefined) say(EVENTS.SCORING_PAD_ACTION, { ...pad, action, from: reachedFrom.current });
+    for (const tap of answered.slice(judged.current)) {
+      // Refused by the server, or by the pad itself, which then keeps the entry for the server to decide.
+      const { lastRejection } = entries;
+      if (ownCount(entries, tap.type) <= tap.count || (lastRejection?.source === "fold" && lastRejection !== tap.rejection)) continue;
+      if (first(EVENTS.SCORING_PAD_FIRST_ENTRY, fixtureId)) say(EVENTS.SCORING_PAD_FIRST_ENTRY, tap.pad);
+      if (tap.action !== undefined) say(EVENTS.SCORING_PAD_ACTION, { ...tap.pad, action: tap.action, from: tap.from });
+    }
+    judged.current = answered.length;
   });
 
   return {
     shown: (height) => {
       if (consented && first(EVENTS.SCORING_PAD_OPENED, fixtureId)) say(EVENTS.SCORING_PAD_OPENED, { sport_key, layout: "phone", surface, height: heightBand(height) });
     },
-    recorded: (type, before) => {
-      // The pad is drawn once more for this, so only for an entry there is something to say about.
-      if (names?.[type] !== undefined || !said.has(onceKey(EVENTS.SCORING_PAD_FIRST_ENTRY, fixtureId))) setEntry({ type, before });
+    tapped: (type) => {
+      const action = names?.[type];
+      // The pad is drawn once more for an answer, so only for an entry there is something to say about.
+      if (action === undefined && said.has(onceKey(EVENTS.SCORING_PAD_FIRST_ENTRY, fixtureId))) return () => {};
+      const tap: Tap = { type, count: ownCount(entries, type), rejection: entries.lastRejection, pad, action, from: reachedFrom.current };
+      waiting.current.push(tap);
+      return () => {
+        const before = waiting.current.slice(0, waiting.current.indexOf(tap));
+        waiting.current = waiting.current.filter((other) => other !== tap);
+        // Entries are answered in their order. One that is done before an earlier one of its type is a key pressed twice at once: the pad
+        // turned the second press away, and the first speaks for itself.
+        if (!before.some((other) => other.type === type)) setAnswered((taps) => [...taps, tap]);
+      };
     },
     used: (action) => {
       if (action === "more_opened") reachedFrom.current = "more";

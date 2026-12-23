@@ -87,6 +87,7 @@ vi.mock("../../module-client", async (importOriginal) => {
 const local = new Map<string, string>();
 const undo: (() => void)[] = [];
 beforeEach(() => {
+  vi.useFakeTimers(); // no test waits for a real clock, so none depends on how fast the machine is
   screen.mode = "wide";
   screen.height = 844;
   Object.assign(posthog, { on: false, broken: false });
@@ -100,9 +101,11 @@ beforeEach(() => {
   vi.stubGlobal("window", { localStorage: storage, location: new URL("https://seaznsports.com/score/dl_secret"), matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), ...events });
   vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
 });
-afterEach(() => {
+afterEach(async () => {
   for (const f of undo.splice(0).reverse()) f();
+  await settle(); // a pad that leaves sends what it still holds, and needs the page for it
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 /** The choice an earlier page left behind. */
 const accepted = () => {
@@ -110,8 +113,9 @@ const accepted = () => {
   local.set(CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION);
   posthog.on = true;
 };
+/** Lets everything that is not waiting for the clock finish. The clock stands still. */
 const settle = async () => {
-  for (let i = 0; i < 40; i++) await new Promise<void>((r) => setTimeout(r, 0));
+  for (let i = 0; i < 10; i++) await vi.advanceTimersByTimeAsync(0);
 };
 const heard = (event: string) => posthog.heard.filter((said) => said.event === `scoring_pad_${event}`).map(({ properties }) => properties!);
 const actions = () => heard("action").map(({ action, from }) => (from === undefined ? action : `${action} from ${from}`));
@@ -149,9 +153,23 @@ const plainSkin = (over: Partial<SkinDefV3> = {}): SkinDefV3 => ({
 const generic = { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false };
 
 let n = 0;
-interface Rig { sport?: string; cfg?: unknown; over?: Partial<PadHostV3Props>; refuse?: () => boolean }
+interface Rig {
+  sport?: string;
+  cfg?: unknown;
+  over?: Partial<PadHostV3Props>;
+  /** Asked for each entry, with what it is. */
+  refuse?: (payload: Record<string, unknown>) => boolean;
+  /** The server answers an entry only after this. */
+  answer?: () => Promise<void>;
+}
+/** A server that keeps an entry waiting until it is told to answer. */
+function slowServer() {
+  let release = () => {};
+  let wait = Promise.resolve();
+  return { answer: () => wait, hold: () => void (wait = new Promise<void>((r) => (release = r))), release: () => release() };
+}
 /** The host of one match. Every match is a new one unless `over.fixtureId` says otherwise. */
-function mount({ sport = "generic", cfg, over = {}, refuse = () => false }: Rig = {}) {
+function mount({ sport = "generic", cfg, over = {}, refuse = () => false, answer = async () => {} }: Rig = {}) {
   const sent: string[] = [];
   const ledger = (over.initialEvents ?? [env(1, "core.start", {})]).map(({ id, seq, type, payload, recordedAt }) => ({ id, fixture_id: "fx", seq, type, payload, recorded_at: recordedAt, recorded_by: null, device_link_id: null as string | null, voids_event_id: null as string | null }));
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -159,7 +177,8 @@ function mount({ sport = "generic", cfg, over = {}, refuse = () => false }: Rig 
     if (init?.method === "POST") {
       const { type, payload } = JSON.parse(String(init.body));
       sent.push(type);
-      if (refuse()) return new Response(JSON.stringify({ ok: false, error: { code: "ILLEGAL_EVENT", message: "raw" } }), { status: 422 });
+      await answer();
+      if (refuse(payload)) return new Response(JSON.stringify({ ok: false, error: { code: "ILLEGAL_EVENT", message: "raw" } }), { status: 422 });
       const row = { ...ledger[0]!, id: `s-${ledger.length + 1}`, seq: ledger.length + 1, type, payload, device_link_id: "dl-1", voids_event_id: type === "core.void" ? payload.event_id : null };
       ledger.push(row);
       return reply({ event_id: row.id, seq: row.seq, state_summary: null, outcome: null, status: "in_play" });
@@ -214,6 +233,12 @@ function mountPhone(rig: Rig = {}) {
   const key = (id: string) => press(by(tree(), "data-key", id));
   return { ...pad, phone, props, tree, find, inside, key };
 }
+/** One press read as two, before the pad is drawn again and with no time between them. */
+const pressTwice = (pad: Pick<ReturnType<typeof mount>, "host">, tile: TileSpec) => {
+  const onAction = propsOf(pad.host(TileGrid)!).onAction as (a: TileSpec["action"]) => void;
+  onAction(tile.action);
+  onAction(tile.action);
+};
 const press = (el: ReactElement | undefined) => {
   expect(el, "there is something to tap").toBeDefined();
   expect(propsOf(el!).disabled ?? false, "and it can be tapped").toBe(false);
@@ -369,14 +394,71 @@ describe("scoring_pad_first_entry", () => {
 
   it("a key pressed twice at once is one entry, and it counts although the second press is refused", async () => {
     accepted();
-    const pad = mount();
+    const server = slowServer();
+    server.hold();
+    const pad = mount({ answer: server.answer });
     await settle();
-    pad.tap(POINT);
-    pad.tap(POINT);
+    pressTwice(pad, POINT);
+    server.release();
     await settle();
     expect(pad.sent).toEqual(["generic.score"]);
     expect(by(pad.island.tree(), "data-role", "v3-rejection"), "premise: the second press is on the screen as not recorded").toBeDefined();
     expect(heard("first_entry")).toEqual([STANDARD]);
+  });
+
+  it("a refused key pressed twice at once sends nothing, before the answer or after it; the next good one is the first", async () => {
+    accepted();
+    let refuse = true;
+    const server = slowServer();
+    server.hold();
+    const pad = mount({ refuse: () => refuse, answer: server.answer });
+    await settle();
+    pressTwice(pad, POINT);
+    await settle();
+    expect(pad.sent, "premise: sent, not answered yet").toEqual(["generic.score"]);
+    expect(by(pad.island.tree(), "data-role", "v3-rejection"), "premise: the pad says the second press was not recorded").toBeDefined();
+    expect(heard("first_entry"), "before the answer").toEqual([]);
+    server.release();
+    await settle();
+    expect(pad.sent, "premise: there was no second entry").toHaveLength(1);
+    expect(heard("first_entry"), "after it").toEqual([]);
+    refuse = false;
+    pad.tap(TWO);
+    await settle();
+    expect(heard("first_entry")).toEqual([STANDARD]);
+  });
+
+  it("a good entry with a refused one behind it is reported, once, with no later entry needed", async () => {
+    accepted();
+    const server = slowServer();
+    server.hold();
+    const pad = mount({ refuse: ({ points }) => points === 2, answer: server.answer });
+    await settle();
+    pad.tap(POINT);
+    pad.tap(TWO);
+    await settle();
+    expect(heard("first_entry"), "nobody has answered yet").toEqual([]);
+    server.release();
+    await settle();
+    expect(pad.sent, "premise: both were sent, one after the other").toEqual(["generic.score", "generic.score"]);
+    expect(by(pad.island.tree(), "data-role", "v3-rejection"), "premise: the second was refused").toBeDefined();
+    expect(heard("first_entry")).toEqual([STANDARD]);
+  });
+
+  it("says the layout it was tapped in, though the phone is turned before the server answers", async () => {
+    accepted();
+    const server = slowServer();
+    server.hold();
+    const pad = mountPhone({ answer: server.answer });
+    await settle();
+    pad.key("one");
+    await settle();
+    screen.mode = "wide";
+    pad.island.rerender({ ...pad.hostProps });
+    expect(pad.host(TileGrid), "premise: turned").toBeDefined();
+    server.release();
+    await settle();
+    expect(heard("first_entry")).toEqual([PHONE]);
   });
 
   it("a refused tap is not an entry: the next one the server takes is the first", async () => {
@@ -395,18 +477,18 @@ describe("scoring_pad_first_entry", () => {
     expect(heard("first_entry"), "with the refusal of the other still on the screen").toEqual([STANDARD]);
   });
 
-  it("nor is a tap the pad's own fold refuses, one the open question turns away, or an entry left in the queue before a reload", async () => {
+  it("nor is a tap the pad itself refuses, one the open question turns away, or an entry left in the queue before a reload", async () => {
     accepted();
-    // Held, so no server has said anything: a point in a match that is over.
     const chip = { id: "kind", label: "history.undo", mutate: (p: Record<string, unknown>) => ({ ...p, kind: "x" }) } as const;
-    const over = env(2, "generic.result", { p1Score: 2, p2Score: 1 });
-    const folded = mount({ over: { initialEvents: [env(1, "core.start", {}), over], skin: plainSkin({ dock: () => ({ title: "Who?", chips: [chip] }) }) } });
+    // A point for nobody in the match. The pad takes it and waits for its detail, so no server has said anything; its own rules refuse it.
+    const folded = mount({ over: { skin: plainSkin({ dock: () => ({ title: "Who?", chips: [chip] }) }) } });
     await settle();
     expect(by(folded.island.tree(), "data-role", "v3-rejection")).toBeUndefined();
-    folded.tap(POINT);
+    folded.tap({ ...POINT, action: { event: { type: "generic.score", payload: { by: "nobody", points: 1 } } } } as TileSpec);
     await settle();
     expect(folded.sent).toEqual([]);
-    expect(by(folded.island.tree(), "data-role", "v3-rejection"), "premise: the pad itself says it was not recorded").toBeDefined();
+    expect(by(folded.island.tree(), "data-role", "v3-dock"), "premise: the pad took it").toBeDefined();
+    expect(by(folded.island.tree(), "data-role", "v3-rejection"), "premise: and says it was not recorded").toBeDefined();
     expect(heard("first_entry")).toEqual([]);
 
     const asking = mount({ over: { skin: plainSkin({ dock: () => ({ title: "Which?", chips: [chip], requires: "kind" }) }) } });
@@ -521,6 +603,23 @@ describe("scoring_pad_action", () => {
       expect(actions().slice(2)).toEqual(["bowler_changed from board"]);
       expect(pad.sent).toEqual(["cricket.ball", "cricket.bowler.change", "cricket.ball", "cricket.bowler.change"]);
       expect(heard("first_entry")).toEqual([CRICKET]);
+    });
+
+    it("says where it was reached from, though More is opened before the server answers", async () => {
+      const server = slowServer();
+      const pad = await openersAndBowler({ answer: server.answer });
+      pad.key("run1");
+      await settle();
+      server.hold();
+      change(pad);
+      confirm(pad, A(9));
+      await settle();
+      expect(actions(), "not answered yet").toEqual([]);
+      pad.key("more");
+      server.release();
+      await settle();
+      expect(pad.sent).toEqual(["cricket.ball", "cricket.bowler.change"]);
+      expect(actions()).toEqual(["more_opened", "bowler_changed from board"]);
     });
 
     it("in the standard layout it is an entry like any other", async () => {

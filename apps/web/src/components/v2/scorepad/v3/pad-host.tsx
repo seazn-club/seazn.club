@@ -2231,7 +2231,7 @@ export function PadHostV3(props: PadHostV3Props) {
     // A lineup saved on the console or on another pad reaches this one only by loading the page again.
     onLineupSaved: reloadMatch,
   });
-  const padEvents = usePadEvents(props, pipeline.lastRejection);
+  const padEvents = usePadEvents(props, pipeline);
   // W2c Task 15 (X-SR-7): the format this pad scores under NOW — the loaded one, or the rules the pipeline reloaded
   // after a correction. Read below in place of `props.cfg`, so the board, the actions and the fold never disagree.
   const cfg = pipeline.cfg;
@@ -2577,12 +2577,13 @@ export function PadHostV3(props: PadHostV3Props) {
   // field now — see `runAmend`.
   const heldSubmit = useCallback(
     async (type: string, payload: unknown) => {
+      const taken = padEvents.tapped(type);
       const result = await pipeline.submitHeld(type, payload, HOLD_MS, () => {
         setHeld(null);
         void pipeline.retryDrain();
       });
       if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
-      if (result) padEvents.recorded(type, pipeline.lastRejection);
+      taken();
       return result;
     },
     [pipeline, padEvents],
@@ -2616,8 +2617,9 @@ export function PadHostV3(props: PadHostV3Props) {
         }
         setChoosing(null);
         if (plan === "send") {
+          const taken = padEvents.tapped(type);
           await pipeline.submit(type, payload);
-          padEvents.recorded(type, pipeline.lastRejection);
+          taken();
           return;
         }
         await heldSubmit(type, payload);
