@@ -119,7 +119,7 @@ test("officials with an open invite: an address shows them, a page at a time and
     with who as (select id, gen_random_uuid() as person, display_name from officials where org_id = ${orgId} and display_name <= ${nameAt(invited)}),
          p as (insert into persons (id, org_id, full_name, lane) select person, ${orgId}, display_name, 'official' from who returning id),
          c as (insert into person_claims (org_id, person_id, email, token_hash, expires_at)
-               select ${orgId}, id, 'delivered+' || id || '@resend.dev', 'open-' || id, now() + interval '7 days' from p returning person_id)
+               select ${orgId}, id, replace('delivered+ID@resend.dev', 'ID', id::text), 'open-' || id, now() + interval '7 days' from p returning person_id)
     update officials o set person_id = c.person_id from who join c on c.person_id = who.person where o.id = who.id`);
   const on = page.getByTestId("officials-invite-open");
   const none = page.getByTestId("officials-not-invited");
@@ -235,7 +235,7 @@ test("several officials are invited at once, and the answer names who was not an
   const { orgId, list } = await openOrg(page, "officials-invites", 4);
   await linkLogin(orgId, 2);
   await withDb((sql) => sql`
-    update officials set email = 'delivered+' || id || '@resend.dev' where org_id = ${orgId} and display_name in ${sql([1, 2, 4].map(nameAt))}`);
+    update officials set email = replace('delivered+ID@resend.dev', 'ID', id::text) where org_id = ${orgId} and display_name in ${sql([1, 2, 4].map(nameAt))}`);
   await page.goto(`${list}?invited=no`);
   await waitForHydration(tick(page, nameAt(1)));
   await expect(count(page), "one has a login").toHaveText("3 officials");
