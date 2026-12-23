@@ -95,6 +95,16 @@ describe("/pilot/<sport>", () => {
     expect(await shareImages("en", "table-tennis")).toEqual(shareImageOf("en", "table-tennis"));
   });
 
+  it("renders the volleyball pilot with its own words and clips", async () => {
+    const html = await renderPage("en", "volleyball");
+    expect(h1Of(html)).toContain("volleyball");
+    expect(html).toContain("a deciding set to 15");
+    expect(html).toContain("/media/pilot/volleyball/volleyball-scoring.mp4");
+    expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(7);
+    expect(html).not.toMatch(/badminton|cricket|football|tennis|pilot\.volleyball\./i);
+    expect(await shareImages("en", "volleyball")).toEqual(shareImageOf("en", "volleyball"));
+  });
+
   it("every language has its own headline", async () => {
     const heads = await Promise.all(["en", "fr", "es", "nl"].map(async (l) => h1Of(await renderPage(l, "badminton"))));
     expect(new Set(heads).size).toBe(4);
