@@ -272,34 +272,30 @@ function tagWords(r: MyResult, ui: Dict) {
   );
 }
 
-function resultTag(r: MyResult, ui: Dict): ReactNode {
-  const tag = tagWords(r, ui);
-  if (tag === null) return null;
-  return (
-    <span role="img" aria-label={tag.full} title={tag.full} className="ml-1.5 normal-case text-slate-500">
-      {tag.word}
-    </span>
-  );
-}
-
-/** Loop R2 N-5 — the score cell: the headline, then its house tag (`resultTag`); a line with no stored headline prints
- *  the dash alone, since a tag beside nothing ("— w/o") gives a reason with no score for it to explain. */
+/** Loop R2 N-5 — the score cell: the headline, then its house tag; a line with no stored headline prints the dash alone, since
+ *  a tag beside nothing ("— w/o") gives a reason with no score for it to explain.
+ *
+ *  A headline need not hold a number. With no winner it is only dashes ("— — —", a match called off before any score), so the tag
+ *  stands alone. With one it is how the line says who won ("W — L"), so it stays; and where it already reads "W/O" (the generic
+ *  sport's walkover) the tag would say that twice, so its full words are the hover text instead. */
 function scoreLine(r: MyResult, ui: Dict): ReactNode {
   const score = headline(r);
   if (score === null) return "—";
+  const tag = tagWords(r, ui);
+  if (tag === null) return score;
+  if (score.includes("W/O")) return <span title={tag.full}>{score}</span>;
   return (
     <>
-      {!tagAlone(r, ui) && score}
-      {resultTag(r, ui)}
+      {(/\d/.test(score) || namesWinner(r.outcome)) && score}
+      <span role="img" aria-label={tag.full} title={tag.full} className="ml-1.5 normal-case text-slate-500">
+        {tag.word}
+      </span>
     </>
   );
 }
 
-/** A stored headline with no number in it ("— — —" for a match called off before any score, "W/O — L" where only the winner
- *  is kept) says less than its tag, so the tag stands alone. A played "W — L" has no tag and stays. */
-function tagAlone(r: MyResult, ui: Dict): boolean {
-  const stored = storedHeadline(r);
-  return stored !== null && !/\d/.test(stored) && tagWords(r, ui) !== null;
+function namesWinner(outcome: unknown): boolean {
+  return typeof (outcome as { winner?: unknown } | null)?.winner === "string";
 }
 
 /** The line's two names in the order its score reads: hers first, unless her away score could not be turned. */

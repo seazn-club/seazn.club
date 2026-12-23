@@ -190,9 +190,10 @@ export async function listMyFixtures(userId: string): Promise<{
   // and a knockout match that ended level (`needs_decision`): it is played and has its score, only who goes on is open.
   // Two rows hold one of them and are no match of hers: a bye, and a match a withdrawal took away, or nobody ever played, which
   // is `abandoned` with no abandon reason. One that was abandoned has its reason, and its line says so. Newest first: by its
-  // date, and one with no date by when it finished (`finished_at`, kept by V430's trigger for every status listed here).
+  // date or by when it finished (`finished_at`, kept by V430's trigger for every status listed here), whichever came first
+  // (`least` skips a null): a match given to one side weeks before its day does not lead the list until that day.
   const results = await sql<MyResult[]>`
-    select distinct on (coalesce(f.scheduled_at, f.finished_at), f.id)
+    select distinct on (least(f.scheduled_at, f.finished_at), f.id)
            f.id, f.fixture_no, f.status,
            c.name as competition_name, c.slug as competition_slug,
            c.visibility as competition_visibility,
@@ -217,7 +218,7 @@ export async function listMyFixtures(userId: string): Promise<{
       and f.status in ${sql([...STATS_MATCH_STATUSES, "needs_decision"] as string[])}
       and ${countsAsMatchSql(sql, "f")}
       and (f.status <> 'abandoned' or ${activeAbandonReasonSql(sql, "f")} is not null)
-    order by coalesce(f.scheduled_at, f.finished_at) desc nulls last, f.id
+    order by least(f.scheduled_at, f.finished_at) desc nulls last, f.id
     limit 10`;
 
   const teams = await sql<MyTeam[]>`
@@ -228,10 +229,11 @@ export async function listMyFixtures(userId: string): Promise<{
     from persons p
     join entrant_members em on em.person_id = p.id
     join entrants e on e.id = em.entrant_id and e.status in ${sql(ROSTERED)}
-    join divisions d on d.id = e.division_id and d.archived_at is null
+    join divisions d on d.id = e.division_id
     join competitions c on c.id = d.competition_id
     join organizations o on o.id = d.org_id
     where p.user_id = ${userId} and p.merged_into is null
+      and ${notArchivedSql(sql, sql`d.id`)}
     order by o.name, o.id, c.name, d.name, e.id, p.id`;
 
   return { upcoming, results, teams };

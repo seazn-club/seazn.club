@@ -174,16 +174,30 @@ describe("Matches: a result line", () => {
   const summary = (headline: string) => ({ headline }) as unknown as MyResult["summary"];
   const walkover = { kind: "award", winner: "e1", loser: "e2", reason: "walkover" };
 
-  it("a score with no number in it leaves the word that says what happened, alone", () => {
-    const tail = "Cup · Open · Club";
-    // What the generic sport stores for a match called off before any score, and for a walkover scored by winner only.
-    expect(line({ summary: summary("— — —"), outcome: null, abandon_reason: "rain" })).toBe(`Pat vs Cy ${tail} ${en["forfeit.tag.abandoned"]}`);
-    expect(line({ summary: summary("W/O — L"), outcome: walkover })).toBe(`Pat vs Cy ${tail} ${en["forfeit.tag.walkover"]}`);
+  const TAIL = "Cup · Open · Club";
+  const away = { player_home: false };
+
+  it("a match called off before any score leaves the word that says so, alone", () => {
+    const calledOff = { summary: summary("— — —"), outcome: null, abandon_reason: "rain" };
+    expect(line(calledOff)).toBe(`Pat vs Cy ${TAIL} ${en["forfeit.tag.abandoned"]}`);
     // From the away seat too: there is no score for the names to follow.
-    expect(line({ summary: summary("— — —"), outcome: null, abandon_reason: "rain", player_home: false })).toMatch(/^Pat vs Cy /);
+    expect(line({ ...calledOff, ...away })).toMatch(/^Pat vs Cy /);
     // A number stays, and so does a played result written in letters.
-    expect(line({ summary: summary("2 — 0"), outcome: walkover })).toBe(`Pat vs Cy ${tail} 2 — 0 ${en["forfeit.tag.walkover"]}`);
-    expect(line({ summary: summary("W — L"), outcome: { kind: "win", winner: "e1" } })).toBe(`Pat vs Cy ${tail} W — L`);
+    expect(line({ summary: summary("2 — 0"), outcome: walkover })).toBe(`Pat vs Cy ${TAIL} 2 — 0 ${en["forfeit.tag.walkover"]}`);
+    expect(line({ summary: summary("W — L"), outcome: { kind: "win", winner: "e1" } })).toBe(`Pat vs Cy ${TAIL} W — L`);
+  });
+
+  // The generic sport with no score kept: "W/O" on a walkover's winner, "W" on the winner of a retirement or a disqualification.
+  it("a result with no number still says who won, from either seat, and a walkover says so once", () => {
+    const retired = { ...walkover, reason: "retired" };
+    const ret = en["forfeit.tag.retired"];
+    expect(line({ summary: summary("W — L"), outcome: retired })).toBe(`Pat vs Cy ${TAIL} W — L ${ret}`);
+    expect(line({ summary: summary("W — L"), outcome: retired, ...away }), "the loser's own side first").toBe(`Pat vs Cy ${TAIL} L — W ${ret}`);
+    expect(line({ summary: summary("W/O — L"), outcome: walkover })).toBe(`Pat vs Cy ${TAIL} W/O — L`);
+    expect(line({ summary: summary("W/O — L"), outcome: walkover, ...away })).toBe(`Pat vs Cy ${TAIL} L — W/O`);
+    // The full words are still there to be read.
+    const cell = render({ results: [result("Cy", { summary: summary("W/O — L"), outcome: walkover })] }).rows("me-results")[0]!;
+    expect(cell).toContain(`title="${en["forfeit.tagFull.walkover"]}"`);
   });
 
   it("a level knockout match says it waits for a decision; a decided one does not", () => {

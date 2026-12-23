@@ -349,6 +349,9 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
     for (const [i, id] of ids.entries()) await sql`update fixtures set finished_at = ${`${days[i]}T12:00:00Z`} where id = ${id}`;
     await sql`update fixtures set scheduled_at = '2026-03-02T18:00:00Z', finished_at = '2026-06-01T12:00:00Z' where id = ${ids[1]!}`;
     expect((await listMyFixtures(player)).results.map((r) => r.id)).toEqual([ids[3], ids[2], ids[1], ids[0]]);
+    // Decided before its day came (a walkover given in January for a match in March): it does not wait on top for that day.
+    await sql`update fixtures set scheduled_at = '2031-03-01T12:00:00Z' where id = ${ids[0]!}`;
+    expect((await listMyFixtures(player)).results.map((r) => r.id)).toEqual([ids[3], ids[2], ids[1], ids[0]]);
   });
 
   it("a division the organiser archived is in none of the three lists", async () => {
@@ -365,13 +368,17 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
     expect(await sizes()).toEqual([0, 0, 0]);
   });
 
-  it("an archived competition promises no match to come", async () => {
+  it("an archived competition promises no match to come, and is no team of hers", async () => {
     const { owner } = await seedOrg("archived-comp");
     const { persons, competition } = await rig(owner);
     const player = await claim(persons[0].id);
-    expect((await listMyFixtures(player)).upcoming, "premise").toHaveLength(3);
+    const sizes = async () => {
+      const l = await listMyFixtures(player);
+      return [l.upcoming.length, l.teams.length];
+    };
+    expect(await sizes(), "premise").toEqual([3, 1]);
     await sql`update competitions set status = 'archived' where id = ${competition.id}`;
-    expect((await listMyFixtures(player)).upcoming).toEqual([]);
+    expect(await sizes()).toEqual([0, 0]);
   });
 
   it("a match being played stays whatever its date; one still to start stays through its day at the venue", async () => {
@@ -459,7 +466,11 @@ describe.skipIf(!HAS_DB)("player home /me (PROMPT-53)", () => {
     await decide(owner, mine[1]!, 0, 1);
     await withdrawEntrantCascade(owner, played.entrants[0].id);
     const after = await listMyFixtures(ada);
-    expect(after.results.map((r) => r.id)).toEqual(expect.arrayContaining([mine[0], mine[1]]));
+    // Half her matches were played, so the third was given to the other side: hers too, as a loss.
+    expect(after.results.map((r) => r.id).sort()).toEqual([...mine].sort());
+    const given = after.results.find((r) => r.id === mine[2])!;
+    expect(given.status).toBe("forfeited");
+    expect((given.outcome as { loser?: string }).loser).toBe(played.entrants[0].id);
     expect([after.upcoming, after.teams], "she is in no team and owes no match").toEqual([[], []]);
 
     const unplayed = await rig(owner);
