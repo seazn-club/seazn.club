@@ -1102,7 +1102,7 @@ export async function playedFixtures(db: Queryable, owner: MatchesOwner, divisio
     select f.id, f.division_id, d.sport_key, d.module_version, d.variant_key, mine.entrant_id, mine.slot, p.id as person_id
     from fixtures f
     join divisions d on d.id = f.division_id
-    join persons p on ${ownedPersons(db, owner)}
+    join persons p on p.org_id = d.org_id and (${ownedPersons(db, owner)})
     join lateral (${appearanceSide(db)}) mine on true
     where f.division_id in ${db(divisionIds as string[])}
       and f.status in ${db(STATS_MATCH_STATUSES as string[])}`;
