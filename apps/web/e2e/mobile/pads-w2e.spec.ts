@@ -17,6 +17,8 @@ import { consentedAnonymousState, dismissCookieBanner } from "../scorepad-a11y-k
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
 import { openConsolePanel } from "../helpers/console-panels";
+import { isPhoneWidth, openPhonePad, phoneHalf, phoneKey, phonePad, phoneSheet } from "../helpers/phone-pad";
+import { V3_SKIN_CASES } from "../v3-skin-catalog";
 import { projectTag, assertTapFloor, projectViewport, assertV3PadHoldsAtThisWidth, padTile, v3Sheet } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -73,6 +75,16 @@ async function seedPendingEnding(request: APIRequestContext, sport: (typeof ENDI
   return fx;
 }
 
+/** Below `md` a sport with a phone pad asks the same question there, in a sheet over the board. */
+const onPhonePad = (page: Page, sportKey: string): boolean => isPhoneWidth(page) && V3_SKIN_CASES.some((skin) => skin.key === sportKey && skin.phonePad === true);
+/** The box the prompt is drawn in, for the clipping scan. */
+const promptScope = (page: Page, sportKey: string): string => (onPhonePad(page, sportKey) ? '[data-role="phone-sheet"]' : '[data-role="v3-ending"]');
+/** Nothing can be scored under the prompt: every tap would be refused by the write path. */
+async function expectNothingToScore(page: Page, sportKey: string): Promise<void> {
+  if (onPhonePad(page, sportKey)) for (const side of ["home", "away"] as const) await expect(phoneHalf(page, side)).toBeDisabled();
+  else await expect(page.locator('[data-role="pad-v3"] [data-role="v3-tiles"]')).toHaveCount(0);
+}
+
 for (const sport of ENDING_SPORTS) {
   test(`${sport.key} v3 pad: a pending ending sanction opens the pad on the ending prompt — both answers reachable at 44px, no horizontal scroll`, async ({
     page,
@@ -82,10 +94,16 @@ for (const sport of ENDING_SPORTS) {
     const fx = await seedPendingEnding(request, sport, "Organiser");
 
     await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
-    const pad = page.getByTestId("score-pad");
+    const onPhone = onPhonePad(page, sport.key);
+    if (onPhone) await openPhonePad(page);
+    const pad = onPhone ? phonePad(page) : page.getByTestId("score-pad");
     await expect(pad).toBeVisible({ timeout: 20_000 });
     const prompt = pad.getByTestId("pad-ending-pending");
     await expect(prompt, "the pad must open on the ending prompt for a ledger that is pending").toBeVisible({ timeout: 20_000 });
+
+    // On the phone pad the prompt is the open sheet: it opens on its question. A long name makes it taller than a small screen, and the
+    // hit tests below scroll the sheet to the answers.
+    if (onPhone) await expect(phoneSheet(page).getByTestId("pad-ending-pending").getByRole("heading"), "the sheet opens on the question").toBeInViewport({ ratio: 1 });
 
     // Both answers, hit-tested at their top and bottom edges and 44px tall (the organiser console is offered both).
     await assertTapFloor(prompt.getByTestId("pad-ending-record"), "Record the ending");
@@ -93,17 +111,18 @@ for (const sport of ENDING_SPORTS) {
 
     // Phone composition: the prompt is in the host's unordered band, so it sits ABOVE the ordered rows (ribbon, recording
     // chip, activity) on a phone and in source order at md+. The pad's one open question is the first thing under the score.
-    const promptBox = await prompt.boundingBox();
-    expect(promptBox, "the prompt has no box").not.toBeNull();
-    const ribbonBox = await pad.locator('[data-role="v3-ribbon"]').boundingBox();
-    expect(ribbonBox, "the ribbon (the sanction just recorded) has no box").not.toBeNull();
-    expect(promptBox!.y, "the prompt must come before the ribbon and the rest of the ordered rows").toBeLessThan(ribbonBox!.y);
+    if (!onPhone) {
+      const promptBox = await prompt.boundingBox();
+      expect(promptBox, "the prompt has no box").not.toBeNull();
+      const ribbonBox = await pad.locator('[data-role="v3-ribbon"]').boundingBox();
+      expect(ribbonBox, "the ribbon (the sanction just recorded) has no box").not.toBeNull();
+      expect(promptBox!.y, "the prompt must come before the ribbon and the rest of the ordered rows").toBeLessThan(ribbonBox!.y);
+    }
 
-    // The board is not offered under the prompt (every tap on it would be refused by the write path).
-    await expect(pad.locator('[data-role="v3-tiles"]')).toHaveCount(0);
+    await expectNothingToScore(page, sport.key);
 
     await expectNoHorizontalScroll(page);
-    const { clipped } = await overflowingIn(page, '[data-role="v3-ending"]', "*", "the ending prompt was not in the DOM");
+    const { clipped } = await overflowingIn(page, promptScope(page, sport.key), "*", "the ending prompt was not in the DOM");
     expect(clipped, "the ending prompt must not clip its own content at this width").toEqual([]);
   });
 }
@@ -156,7 +175,7 @@ for (const sport of ENDING_SPORTS) {
         await page.goto(`/score/${link.data!.secret}`, { waitUntil: "load" });
         await dismissCookieBanner(page);
         // The handed device has no console wrapper: the pad is addressed by its own `data-role`, not the console's `score-pad`.
-        const pad = page.locator('[data-role="pad-v3"]');
+        const pad = onPhonePad(page, sport.key) ? phonePad(page) : page.locator('[data-role="pad-v3"]');
         await expect(pad).toBeVisible({ timeout: 20_000 });
         const prompt = pad.getByTestId("pad-ending-pending");
         await expect(prompt, "a handed device opens on the ending prompt for a pending ledger").toBeVisible({ timeout: 20_000 });
@@ -166,10 +185,10 @@ for (const sport of ENDING_SPORTS) {
         await expect(prompt.getByTestId("pad-ending-void"), "a handed device is not offered a void of a row it did not write").toHaveCount(0);
         if (variant.record) await assertTapFloor(prompt.getByTestId("pad-ending-record"), "Record the ending");
         else await expect(prompt.getByTestId("pad-ending-record"), "where the server would answer 403, the card offers no button").toHaveCount(0);
-        await expect(pad.locator('[data-role="v3-tiles"]')).toHaveCount(0);
+        await expectNothingToScore(page, sport.key);
 
         await expectNoHorizontalScroll(page);
-        const { clipped } = await overflowingIn(page, '[data-role="v3-ending"]', "*", "the ending prompt was not in the DOM");
+        const { clipped } = await overflowingIn(page, promptScope(page, sport.key), "*", "the ending prompt was not in the DOM");
         expect(clipped, "the ending prompt must not clip its own content at this width").toEqual([]);
         // The whole card is reachable: its bottom edge is inside the document, so scrolling brings all of it on screen.
         const box = await prompt.boundingBox();
@@ -247,14 +266,15 @@ for (const sport of ENDING_SPORTS) {
 
       await page.goto(`/score/${link.data!.secret}`, { waitUntil: "load" });
       await dismissCookieBanner(page);
-      const pad = page.locator('[data-role="pad-v3"]');
+      const pad = onPhonePad(page, sport.key) ? phonePad(page) : page.locator('[data-role="pad-v3"]');
       await expect(pad).toBeVisible({ timeout: 20_000 });
 
       // The device records the end-level sanction through the pad: tile -> level -> read-back -> Confirm.
-      const tile = pad.locator('[data-tile-id="sanction-home"]');
+      const onPhone = onPhonePad(page, sport.key);
+      const tile = onPhone ? phoneKey(page, "sanction-home") : pad.locator('[data-tile-id="sanction-home"]');
       await expect(tile, "the sanction tile is on a live pad").toBeVisible({ timeout: 20_000 });
       await tile.click();
-      const sheet = pad.locator('[data-role="v3-sheet"]');
+      const sheet = onPhone ? phoneSheet(page) : pad.locator('[data-role="v3-sheet"]');
       await expect(sheet, "the sanction sheet opens").toBeVisible({ timeout: 20_000 });
       await sheet.getByRole("button", { name: levelLabel!, exact: true }).click();
       await expect(sheet.getByTestId("pad-sheet-summary"), `${sport.level} asks 'This ends the match' before anything is sent`).toBeVisible();
@@ -289,10 +309,10 @@ for (const sport of ENDING_SPORTS) {
       const voidButton = prompt.getByTestId("pad-ending-void");
       await expect(voidButton, "the device's own sanction can be voided").toHaveCount(1);
       await assertTapFloor(voidButton, "Void the sanction");
-      await expect(pad.locator('[data-role="v3-tiles"]')).toHaveCount(0);
+      await expectNothingToScore(page, sport.key);
 
       await expectNoHorizontalScroll(page);
-      const { clipped } = await overflowingIn(page, '[data-role="v3-ending"]', "*", "the ending prompt was not in the DOM");
+      const { clipped } = await overflowingIn(page, promptScope(page, sport.key), "*", "the ending prompt was not in the DOM");
       expect(clipped, "the ending prompt must not clip its own content at this width").toEqual([]);
 
       const width = projectViewport()?.width ?? 1280;

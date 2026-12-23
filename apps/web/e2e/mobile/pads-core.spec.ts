@@ -16,7 +16,7 @@ import { V3_SKIN_CASES, type V3SkinRosterSlot } from "../v3-skin-catalog";
 import { WIDTH_MATRIX_CLOCK_SPORTS } from "../v3-width-matrix-coverage";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { consolePanel, openConsolePanel } from "../helpers/console-panels";
-import { answerBowler, answerOpeners, closePhonePad, isPhoneWidth, openPhoneMore, openPhonePad, phoneDoor, phoneGuardGone, phoneKey, phonePad, phoneSheet, startWithToss } from "../helpers/phone-pad";
+import { answerBowler, answerOpeners, closePhonePad, isPhoneWidth, openPhoneMore, openPhonePad, phoneDoor, phoneGuardGone, phoneHalf, phoneKey, phonePad, phoneSheet, startWithToss } from "../helpers/phone-pad";
 import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, v3Sheet } from "./_shared";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -24,8 +24,8 @@ import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertT
 /** Phone composition (spec 2026-09-02-scorepad-v3-phone-composition-design.md §6.2).
  *  Prints the visible control list so a reviewer can diff phone vs desktop by
  *  eye, then asserts the composition — not the box sizes — at this project's
- *  width. `model` "S": the scorebug halves are the rally buttons; "T": a tile
- *  pad, which on a phone is a screen of its own, so the button that opens it
+ *  width. `model` "S": the scorebug halves are the rally buttons; "T": the
+ *  sport's pad is a screen of its own on a phone, so the button that opens it
  *  is the page's primary tap (phone pad, 2026-12-21). Close the pad first. */
 async function expectPhoneComposition(page: Page, model: "S" | "T"): Promise<void> {
   const vp = projectViewport();
@@ -119,9 +119,8 @@ async function expectPhoneComposition(page: Page, model: "S" | "T"): Promise<voi
     // `min-w-0` exists to remove), holds a RESERVED strip item at its full
     // natural width on the phone rail instead of letting flex-shrink squeeze
     // the cell until an unbroken token (a candidate name) overflows it.
-    // Only badminton's flow (model "S") ever produces a reserved item here —
-    // the "server" slot, skins/badminton.tsx:851 — cricket's strip carries no
-    // `reserve` at all. Measured directly: the wrapper's rendered width
+    // Only table tennis's flow (model "S") ever produces a reserved item here:
+    // the "server" slot of its skin. Measured directly: the wrapper's rendered width
     // against its own scrollWidth; if shrink-0 were not holding, an unbroken
     // token would push scrollWidth past rect.width.
     if (model === "S") {
@@ -147,8 +146,7 @@ async function expectPhoneComposition(page: Page, model: "S" | "T"): Promise<voi
       expect(await rows.evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetHeight > 0).length)).toBe(1);
       await activityToggle.click();
       // Re-count after expand: a tap's ledger row can land between the initial
-      // `rowCount` snapshot and this click (badminton's two half-taps are
-      // back-to-back with no poll), and `max-md:hidden` only toggles on the
+      // `rowCount` snapshot and this click, and `max-md:hidden` only toggles on the
       // rows that exist at render time — stale `rowCount` then reads "expected
       // 2, got 3 visible" even though the product is correct.
       const expandedCount = await rows.count();
@@ -777,11 +775,28 @@ test("badminton v3 pad: both scoring halves and the Set-score tile hold the 44px
   });
 
   await page.goto(await fixturePath(page.request, fx.fixtureId), { waitUntil: "load" });
-  await assertRacquetPadFloor(page);
+  // Below `md` badminton has the phone pad: its halves, its Set score and the server it names are the same things there.
+  const onPhone = isPhoneWidth(page);
+  const half = (side: "home" | "away") => (onPhone ? phoneHalf(page, side) : padHalf(page, side));
+  // The SERVER item specifically, never `.first()`. `buildStrip` pushes an
+  // unconditional "games" item ahead of everything else, so a `.first()` probe
+  // resolves whether or not a single rally was ever tapped — proven by
+  // commenting out both taps below and watching this test still pass. The
+  // server item is gated on the reader being able to NAME a server, which for
+  // badminton takes the second rally, so it fails if the taps stop landing.
+  const server = onPhone
+    ? phoneHalf(page, "home").locator('[data-role="phone-serving"]')
+    : page.getByTestId("score-pad").locator('[data-role="v3-scorebug"] [data-strip-item-id="server"]');
+  if (onPhone) await openPhonePad(page);
+  else await expect(page.getByTestId("score-pad")).toBeVisible({ timeout: 20_000 });
+  await assertTouchFloor(half("home"), "home scoreboard half");
+  await assertTouchFloor(half("away"), "away scoreboard half");
+  await expectNoHorizontalScroll(page);
+  await expect(server, "nobody serves before the first rally").toHaveCount(0);
 
   // The Set-score tile is the band-0 action that survives at every fidelity
   // band, so it is the one tile guaranteed present on a fresh live pad.
-  await assertTouchFloor(padTile(page, "setScore"), "Set-score tile");
+  await assertTouchFloor(onPhone ? phoneKey(page, "setScore") : padTile(page, "setScore"), "Set-score tile");
 
   // A real rally tap, then the context strip it brings on screen — the strip
   // is a new v3 surface and only renders once the reader can name a server,
@@ -789,19 +804,10 @@ test("badminton v3 pad: both scoring halves and the Set-score tile hold the 44px
   // to derive the serve from). Two taps on one half are two rallies only as far
   // apart as a scorer's own: any closer and they are one double tap, whoever
   // the pad says served the second.
-  await padHalf(page, "home").click();
+  await half("home").click();
   await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
-  await padHalf(page, "home").click();
-  // The SERVER item specifically, never `.first()`. `buildStrip` pushes an
-  // unconditional "games" item ahead of everything else, so a `.first()` probe
-  // resolves whether or not a single rally was ever tapped — proven by
-  // commenting out both taps above and watching this test still pass. The
-  // server item is gated on the reader being able to NAME a server, which for
-  // badminton takes the second rally, so it fails if the taps stop landing.
-  const serverItem = page
-    .getByTestId("score-pad")
-    .locator('[data-role="v3-scorebug"] [data-strip-item-id="server"]');
-  await expect(serverItem, "two tapped rallies must bring the server onto the strip").toBeVisible({
+  await half("home").click();
+  await expect(server, "two tapped rallies must bring the server onto the strip").toBeVisible({
     timeout: 20_000,
   });
   // Same poll the cricket v3 test pays before `expectPhoneComposition`: the
@@ -820,7 +826,8 @@ test("badminton v3 pad: both scoring halves and the Set-score tile hold the 44px
     )
     .toBe(2);
   await expectNoHorizontalScroll(page);
-  await expectPhoneComposition(page, "S");
+  await closePhonePad(page);
+  await expectPhoneComposition(page, "T");
 });
 
 test("table tennis v3 pad: the serve-anchor tile and its sheet hold the 44px floor, no horizontal scroll", async ({
@@ -855,6 +862,24 @@ test("table tennis v3 pad: the serve-anchor tile and its sheet hold the 44px flo
   await assertTouchFloor(sheet.locator('[data-choice-option-id="home"]'), "anchor sheet: home option");
   await assertTouchFloor(sheet.locator('[data-choice-option-id="away"]'), "anchor sheet: away option");
   await expectNoHorizontalScroll(page);
+
+  // The composition of a pad whose halves are on the page itself. Home served and won, then a tap on a half: the strip names a server.
+  await sheet.locator('[data-choice-option-id="home"]').click();
+  await expect(sheet).toContainText("Who won it?");
+  await sheet.locator('[data-choice-option-id="home"]').click();
+  await expect(sheet).toHaveCount(0);
+  await padHalf(page, "away").click();
+  await expect(page.getByTestId("score-pad").locator('[data-role="v3-scorebug"] [data-strip-item-id="server"]')).toBeVisible({ timeout: 20_000 });
+  await expect
+    .poll(
+      async () => {
+        const res = await apiJson<{ type: string }[]>(page.request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`);
+        return (res.data ?? []).filter((e) => e.type === "tabletennis.rally").length;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(2);
+  await expectPhoneComposition(page, "S");
 });
 
 test("volleyball v3 pad: the anchor sheet and the libero Swap-sheet hold the 44px floor, no horizontal scroll", async ({

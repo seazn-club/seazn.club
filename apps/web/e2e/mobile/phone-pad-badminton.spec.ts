@@ -639,7 +639,8 @@ test.describe("on a phone", () => {
     await expectInside("the match is over");
     await expectFits(page, "the match is over");
     expect(places, "every screen was looked at").toBe(10);
-    expect((await ledger(request, match.fixtureId)).filter(({ type }) => type === "badminton.game.summary").map(({ payload }) => payload)).toEqual([{ home: 11, away: 9 }, { home: 13, away: 15 }, { home: 15, away: 14 }]);
+    // The board shows the last one at once; it is sent after the pad's hold.
+    await expect.poll(async () => (await ledger(request, match.fixtureId)).filter(({ type }) => type === "badminton.game.summary").map(({ payload }) => payload), { timeout: LANDS_MS }).toEqual([{ home: 11, away: 9 }, { home: 13, away: 15 }, { home: 15, away: 14 }]);
   });
 
   test("the fullest board: both halves, their figures and every key on the screen at once, and nothing on the pad scrolls", async ({ browser, request }) => {

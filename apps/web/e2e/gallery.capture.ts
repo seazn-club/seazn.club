@@ -115,7 +115,7 @@ const ACTIVE_WIDTHS = parseActiveWidths();
 
 /** A skin with a phone pad has another pad below 768, on a screen of its own, and a resize across 768 swaps the two: a sheet or a
  *  picker that is open is lost. So at 320 such a sport is captured on its phone pad, and only in the states with nothing open.
- *  `e2e/mobile/phone-pad-cricket.spec.ts` has the phone pad's own sheets. */
+ *  The `e2e/mobile/phone-pad-*.spec.ts` files have the phone pad's own sheets. */
 const PHONE_PAD_SPORTS: ReadonlySet<string> = new Set(V3_SKIN_CASES.filter((skin) => skin.phonePad === true).map((skin) => skin.key));
 const PHONE_PAD_STATES: ReadonlySet<string> = new Set(["01-pre", "02-live", "03-scored", "05-devicelink"]);
 const isAt320 = (slug: string, state: string): boolean => !PHONE_PAD_SPORTS.has(slug) || PHONE_PAD_STATES.has(state);

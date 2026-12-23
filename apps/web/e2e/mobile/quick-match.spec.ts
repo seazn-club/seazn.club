@@ -10,7 +10,7 @@ import { uiEn } from "../match-room-kit";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
-import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneMenu, openPhoneMore, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneMenu, openPhoneMore, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { projectViewport, projectTag, hitFloor, expectPainted, expectScorebugNotClipped, paintedInsideViewport } from "./_shared";
 import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
 import { waitForHydration } from "../directory-kit";
@@ -233,16 +233,20 @@ test("quick match (guest): the setup form, the home with Add a match open, the p
     // ── 3. The pad: Score → the Confirm card → Start match → one rally to the home side ──
     await hero.getByTestId("qm-score").click();
     await page.waitForURL(/\/score\/dl_[A-Za-z0-9_-]+$/, { timeout: QM_NAV_MS });
-    await expect(page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
+    // Below md the link opens on the phone pad's own start screen, and the pad covers the page.
+    const onPhone = isPhoneWidth(page);
+    const start = onPhone ? phoneStart(page) : page.getByTestId("score-start-match");
+    await expect(onPhone ? start : page.getByTestId("scan-confirm")).toBeVisible({ timeout: QM_NAV_MS });
     await expectNoHorizontalScroll(page);
-    await page.getByTestId("score-start-match").click();
-    const half = (s: "home" | "away") => page.locator(`[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="${s}"]`);
+    await start.click();
+    const half = (s: "home" | "away") => (onPhone ? phoneHalf(page, s) : page.locator(`[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="${s}"]`));
     await expect(half("home"), "Start opens the pad, its halves tappable").toBeVisible({ timeout: QM_NAV_MS });
     // Each half is the rally button: 44px tall and a tap at its edges and centre lands on it (a hit test, not a box size).
     await hitFloor(half("home"), "the home half", 44);
     await hitFloor(half("away"), "the away half", 44);
     await half("home").click();
-    await expectScorebugNotClipped(page, "the quick match pad, a long name on it");
+    if (onPhone) await qmNotClipped(page, '[data-role="phone-pad"]', "the quick match pad, a long name on it");
+    else await expectScorebugNotClipped(page, "the quick match pad, a long name on it");
     await expectNoHorizontalScroll(page);
     // The pad soft-commits: the rally is sent after the hold (queue.ts), so the record is polled past it before leaving.
     await expect
@@ -256,9 +260,9 @@ test("quick match (guest): the setup form, the home with Add a match open, the p
         { timeout: HOLD_MS + QM_NAV_MS, message: "the rally never reached the ledger" },
       )
       .toBe(1);
-    // The way back: on screen at this width (under the pad on a phone, above it from md), a real 44px target.
-    const back = page.getByTestId("quick-match-back-link");
-    await expect(back).toHaveAccessibleName(qmUi("quickMatch.backToMatch"));
+    // The way back: on screen at this width (on the pad's bar on a phone, above the pad from md), a real 44px target.
+    const back = onPhone ? phonePad(page).locator('[data-role="phone-exit"]') : page.getByTestId("quick-match-back-link");
+    await expect(back).toHaveAccessibleName(qmUi(onPhone ? "pad.sheet.back" : "quickMatch.backToMatch"));
     scanned += await paintedInsideViewport(back, "Back to the quick match");
     await hitFloor(back, "Back to the quick match", 44);
     await back.click();

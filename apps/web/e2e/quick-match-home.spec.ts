@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { stageDefaultsFor } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { expectNoHorizontalScroll, overflowingIn, TAG, withDb } from "./helpers";
+import { phoneHalf, phonePad, phoneStart } from "./helpers/phone-pad";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
@@ -386,8 +387,8 @@ test("Edit result (review I1): a French home at 320 with a settled row: its ⋯ 
   // ---- The match, played on the pad until it is decided ----
   await page.getByTestId("qm-hero").getByTestId("qm-score").click();
   await expect(page).toHaveURL(/\/score\/dl_/);
-  await pressStart(page);
-  const homeHalf = page.locator('[data-role="pad-v3"] button[data-role="v3-scorebug-half"][data-side="home"]');
+  await pressHydrated(phoneStart(page), "the phone pad's Start");
+  const homeHalf = phoneHalf(page, "home");
   await expect(homeHalf).toBeVisible({ timeout: 20_000 });
   let last = Number.NEGATIVE_INFINITY;
   for (let k = 0; k < taps; k++) {
@@ -396,10 +397,13 @@ test("Edit result (review I1): a French home at 320 with a settled row: its ⋯ 
     await homeHalf.click();
     last = Date.now();
   }
-  await expect(page.getByText(fr(FR_UI, "device.quickMatch.resultSaved")), "the pad's decided line, in French").toBeVisible({
+  const pad = phonePad(page);
+  const winner = (await homeHalf.locator('[data-role="phone-half-names"]').textContent())!;
+  await expect(pad.locator('[data-role="phone-result"]'), "the pad says who won, in French").toHaveText(fr(FR_UI, "schedule.outcome.won", { name: winner }), {
     timeout: HOLD_MS + 20_000,
   });
-  await page.getByTestId("quick-match-back-link").click();
+  await expect(pad.locator('[data-role="v3-queue-status"]'), "and that it is saved").toContainText(fr(FR_UI, "scorepad.queue.synced"), { timeout: HOLD_MS + 20_000 });
+  await pad.locator('[data-role="phone-exit"]').click();
   await expect(page).toHaveURL(new RegExp(`${home}$`));
 
   // ---- The settled row at 320 ----
