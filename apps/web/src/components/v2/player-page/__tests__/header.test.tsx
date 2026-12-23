@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PlayerHeader } from "@/components/v2/player-page/header";
 import en from "@/dictionaries/en/ui.json";
 
+/** The words of the Players list's Account column. */
+const ACCOUNT = { linked: "Linked", invited: "Invited", none: "No login" };
+
 const PERSON = {
   id: "p-1", full_name: "Aisha Okafor", dob: "2001-02-04", gender: "f", consent: { public_name: true, public_photo: false },
   photo_path: null, user_id: null, claim_pending: false,
@@ -19,11 +22,14 @@ describe("PlayerHeader", () => {
 
   it("says what is stored and what the public sees", () => {
     expect(facts({})).toEqual({
-      "Date of birth": "4 Feb 2001", Gender: "Female", "Public name": "Shown", "Public photo": "Hidden", Account: "Not linked",
+      "Date of birth": "4 Feb 2001", Gender: "Female", "Public name": "Shown", "Public photo": "Hidden", Account: ACCOUNT.none,
     });
     expect(facts({ dob: null, gender: null, claim_pending: true })).toMatchObject({
-      "Date of birth": "Not set", Gender: "Not set", Account: "Invite pending",
+      "Date of birth": "Not set", Gender: "Not set", Account: ACCOUNT.invited,
     });
-    expect(facts({ user_id: "u-1", claim_pending: true }).Account, "an account outranks an old invite").toBe("Claimed");
+    expect(facts({ user_id: "u-1", claim_pending: true }).Account, "an account outranks an old invite").toBe(ACCOUNT.linked);
+    expect(ACCOUNT, "the list says the same").toEqual({
+      linked: en["persons.account.linked"], invited: en["persons.account.invited"], none: en["persons.account.none"],
+    });
   });
 });

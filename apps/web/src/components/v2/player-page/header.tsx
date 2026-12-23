@@ -35,7 +35,7 @@ export function PlayerHeader({
 }) {
   const facts: [label: string, value: string][] = [
     ...personFacts(person, locale, ui),
-    ["persons.dupes.field.account", t(ui, person.user_id ? "claim.claimed" : person.claim_pending ? "claim.invited" : "persons.page.notLinked")],
+    ["persons.dupes.field.account", t(ui, person.user_id ? "persons.account.linked" : person.claim_pending ? "persons.account.invited" : "persons.account.none")],
   ];
   return (
     <div className="card p-4 sm:p-6">

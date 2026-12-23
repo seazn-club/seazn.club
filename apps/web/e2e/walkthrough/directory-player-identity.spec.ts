@@ -217,7 +217,7 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   // A claim is run from the player's own page.
   await page.goto(`${players}/${personId}`);
 
-  /** What their page says of the account: "Not linked", "Invite pending" or "Claimed". */
+  /** What their page says of the account: "No login", "Invited" or "Linked". */
   const account = () => page.locator("dt", { hasText: /^Account$/ }).locator("xpath=following-sibling::dd[1]");
   const control = (name: string) => page.getByTestId("player-actions").getByRole("button", { name });
   const claimButton = (p: Page) => p.getByRole("button", { name: /This is me — claim/ });
@@ -263,7 +263,7 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
     // The page's verb flips from "Invite to claim…" to "Withdraw invite" only
     // once router.refresh() lands, which is AFTER the dialog closes. Settling
     // on the account line here is what keeps a later step off a stale button.
-    await expect(account()).toHaveText("Invite pending");
+    await expect(account()).toHaveText("Invited");
     return link;
   }
 
@@ -311,11 +311,11 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   // The control about to be clicked, not the page: it exists by now (the player
   // is invited) and is the thing whose handler must be attached.
   await waitForHydration(control("Withdraw invite"));
-  await expect(account()).toHaveText("Invite pending");
+  await expect(account()).toHaveText("Invited");
 
   // --- 2. the organiser withdraws it -------------------------------------
   await control("Withdraw invite").click();
-  await expect(account()).toHaveText("Not linked");
+  await expect(account()).toHaveText("No login");
   await expect(control("Invite to claim…")).toBeVisible();
   await owner.goto(link1);
   await expect(owner.getByRole("heading", { name: "Invite withdrawn" })).toBeVisible();
@@ -335,7 +335,7 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   await owner.waitForURL(/\/me(\?|$)/, { timeout: 15_000 });
   await page.reload();
   await waitForHydration(control("Unlink"));
-  await expect(account()).toHaveText("Claimed");
+  await expect(account()).toHaveText("Linked");
 
   // --- 4. accepting spends it --------------------------------------------
   await owner.goto(link2);
@@ -350,7 +350,7 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   await unlinkDialog.getByRole("button", { name: "Unlink" }).click();
   // The invite verb coming back is the real claim being made: the profile is
   // invitable again.
-  await expect(account()).toHaveText("Not linked");
+  await expect(account()).toHaveText("No login");
   await expect(control("Invite to claim…")).toBeVisible();
   await owner.goto(link2);
   await expect(owner.getByRole("heading", { name: "Already claimed" })).toBeVisible();

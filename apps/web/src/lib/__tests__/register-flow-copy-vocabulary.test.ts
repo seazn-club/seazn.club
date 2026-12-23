@@ -65,7 +65,7 @@ describe("the registration join flow does not borrow the profile-claim vocabular
     // there would be no second concept left to collide with.
     const profileClaimKeys = Object.keys(en).filter((k) => k.startsWith("claim."));
     expect(profileClaimKeys.length).toBeGreaterThan(5);
-    expect(en["claim.claimed"]).toMatch(/\bclaimed\b/i);
+    expect(en["claim.invite"]).toMatch(/\bclaim\b/i);
   });
 });
 

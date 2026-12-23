@@ -16,7 +16,7 @@ A claimed player sees their own matches, answers **In**, **Maybe** or **Out**, a
 3. Select **Invite** on the player's row. It is in the **Account** column, or beside the name on a phone. You can also press the name to open the player's page and choose **Invite to claim…** there. Both open the same window.
 4. Type the player's address under **Their email**. Choose **Send invite**.
 
-The player gets an email with a link. Only an account signed in with that address can accept it. Their row now shows **Invited** in place of the button, and their page shows **Invite pending** under **Account**.
+The player gets an email with a link. Only an account signed in with that address can accept it. Their row now shows **Invited** in place of the button, and so does their page, under **Account**.
 
 When the email is sent, the window says **Invite emailed to** and the address. The link in it works for 14 days. If the email fails, the window says **The email didn't go out straight away. It may arrive late, or not at all — copy the link below and share it with them yourself.** It then shows a link with **Copy**. That link works for 14 days and is shown only once. The window has no QR code. Choose **Done** when you have copied it.
 
@@ -34,7 +34,7 @@ Ask players to treat the email like a sign-in email and not forward it. The play
 
 ## Unlink a claimed player
 
-A claimed player's page shows **Claimed** under **Account**, and an **Unlink** button. **Unlink** opens **Unlink this player account?** It tells you the player loses access to this profile on their player home, and that matches and results stay. Choose **Unlink** to confirm. The page goes back to **Invite to claim…**, and you can invite them again later.
+A claimed player shows **Linked** in the list and on their page. The page also has an **Unlink** button. **Unlink** opens **Unlink this player account?** It tells you the player loses access to this profile on their player home, and that matches and results stay. Choose **Unlink** to confirm. The page goes back to **Invite to claim…**, and you can invite them again later.
 
 A claimed profile has no **Invite to claim…**. **Unlink** it first.
 
