@@ -66,7 +66,7 @@ looser than the route, its comment in the migration says what it leaves out. It 
 | --- | --- |
 | `stream-tick` | a session is in an active state; a YouTube broadcast is open and not backed off; the output input of a Seazn session is not yet both locked and discovered; a replay row is due |
 | `external-play` | a bridge row is not finished (or a finished one still owes its strays); a room is open or its camera evidence unread; an arbiter watch is not removed; a parked room exists; a playable fixture of an online-play boardgame division **with both entrants set** (a real pairing), whatever the division's status, whether or not it has a start time, and whether its round is open or not yet opened (V571) |
-| `external-play-close` | a board of an opened round is past its OWN check-in (its batch of a staggered round and every extension counted) and not for longer than 30 minutes, and is still the no-show job's: a playable fixture with both entrants set, of a started online-play boardgame division, with no game on file, not on hold for the organiser, and without the no-show already in its ledger (V601); or a table still owed: a closed board of a league, group or Swiss stage whose no-show is not taken back, is not older than 30 minutes, and is not in the stored table yet (`fixture_external_play.table_settled_at` is null). The numbers are `window.ts`'s, copied into the SQL and held to it by the test above |
+| `external-play-close` | a board of an opened round is past its OWN check-in (its batch of a staggered round and every extension counted) and not for longer than 30 minutes, and is still the no-show job's: a playable fixture with both entrants set, of a started online-play boardgame division, with no game on file, not waiting for an extra game (V601), not on hold for the organiser, and without the no-show already in its ledger (V598); or an extra game of a drawn knockout is past its own limit and not for longer than 30 minutes (`ready_by`, or 5 minutes later when both players were ready), and its board still waits (V601); or a table still owed: a closed board of a league, group or Swiss stage whose no-show is not taken back, is not older than 30 minutes, and is not in the stored table yet (`fixture_external_play.table_settled_at` is null). The numbers are `window.ts`'s, copied into the SQL and held to it by the test above |
 | `external-play-premint` | the pre-mint pass's own candidate rule (V571): a playable fixture of an online-play boardgame division that is not completed and has started (or the fixture is paired), whose camera policy is not `off` (stage, then division, then competition), that is not an unseated Swiss bye shell, whose round has never been opened, whose division has a live package that is paid or frozen, and at least one of whose two sides has no room yet |
 | `email-outbox` | a `queued` row is due or past its expiry; a `sending` row's lease lapsed |
 
@@ -108,12 +108,15 @@ One Sentry event per hour per job holds across the two passes: both share the fi
 hour a job that fails in both reports the first failure only.
 
 **Closing boards.** `external-play-close` is what the 30 s are for: a board whose check-in ended 15 s ago or more (`NO_SHOW_CLOSE_AFTER_MS`:
-a check-in pressed in the last second is saved first) is closed by the next pass, so within about 45 s. It runs the sweep's no-show job and nothing else, for at most 25 s a pass
+a check-in pressed in the last second is saved first) is closed by the next pass, so within about 45 s. It runs the sweep's no-show job and its extra-game time limit and nothing else, for at most 25 s a pass
 (`NO_SHOW_CLOSE_BUDGET_MS`), and the next pass goes on with the boards it did not reach (`deferred` in its report, not a
 failure). It holds a lock of its own, so a pass that meets one still working answers `skipped` (not a failure either), and the
 five-minute `external-play` never does because of it. After its last board the pass stores each stage's table once, and tells the division's
 pages once. That sweep still closes no-shows too: it is the safety net, and the only
 closer of a board that has been past its check-in for more than 30 minutes.
+
+The same pass settles the time limit of an extra game (a drawn online knockout goes on with one, and its players press ready for it): the player who was
+ready wins, or the organiser is asked. Those boards go first and share the 25 s.
 
 ### Subrequests (Free plan: 50 per invocation)
 
@@ -145,6 +148,7 @@ One gate call per pass, so at most 2 per invocation. Worst case at a fifth minut
 - `external-play-close` can be true with nothing to close yet: a board BOTH players came to while its game is still owed, or one the check-in line
   is holding for a player, is not judged until 5 minutes after its check-in (about ten idle calls), and a board that cannot be closed at all
   (the engine refuses the forfeit) keeps the key open for the 30 minutes and no longer (about sixty). The function cannot see the line's holds.
+  An extra game past its limit is the same while a press that came in time is still being checked, or a create is still on its way (a minute at most).
 - A YouTube broadcast on a revoked connection keeps `stream-tick` true until the daily pass purges it (at most a day).
 
 ### Tests
