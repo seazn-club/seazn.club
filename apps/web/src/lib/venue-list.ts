@@ -46,7 +46,11 @@ export function venueListRows(venues: readonly Venue[], today: string, tz: strin
 }
 
 /** The rows whose name, or the name of a court on show, has `query` in it. Archived ones only when asked for, and last. */
-export function visibleVenues(rows: readonly VenueListRow[], query: string, archived: boolean): VenueListRow[] {
+export function visibleVenues<Row extends Pick<VenueListRow, "name" | "archived" | "courts">>(
+  rows: readonly Row[],
+  query: string,
+  archived: boolean,
+): Row[] {
   const q = query.trim().toLowerCase();
   const hits = (name: string) => name.toLowerCase().includes(q);
   return rows
