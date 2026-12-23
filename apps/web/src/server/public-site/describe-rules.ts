@@ -628,6 +628,9 @@ export function rulesDifferFromDivision(
  * Null also when the effective rules cannot be described at all (no module, a
  * refused config, a shape no family claims): there is nothing true to put in
  * the preset's place.
+ *
+ * `deciders`: what settles a tied match where it is NOT the config's own deciders - an online chess knockout's extra games
+ * (`extraGamesLine`). Null, or omitted, for every other stage.
  */
 export function effectiveRulesLine(
   sportKey: string,
@@ -635,9 +638,10 @@ export function effectiveRulesLine(
   effectiveCfg: unknown,
   divisionCfg: unknown,
   kind?: string | null,
+  deciders?: RulesLineT | null,
 ): RulesLineT | null {
   if (!module_ || !rulesDifferFromDivision(sportKey, module_, effectiveCfg, divisionCfg)) return null;
-  return matchRulesLine(sportKey, module_, effectiveCfg, divisionCfg, kind);
+  return matchRulesLine(sportKey, module_, effectiveCfg, divisionCfg, kind, deciders);
 }
 
 /**
@@ -659,10 +663,11 @@ export function matchRulesLine(
   cfg: unknown,
   divisionCfg: unknown,
   kind?: string | null,
+  deciders?: RulesLineT | null,
 ): RulesLineT | null {
   const format = describeMatchRules(sportKey, module_, cfg);
   if (format === null) return null;
   const abandon = describeAbandon(module_, cfg);
   const changed = canonical(abandon) !== canonical(describeAbandon(module_, divisionCfg));
-  return [...format, ...describeDeciders(module_, kind, cfg), ...(changed ? abandon : [])];
+  return [...format, ...(deciders ?? describeDeciders(module_, kind, cfg)), ...(changed ? abandon : [])];
 }

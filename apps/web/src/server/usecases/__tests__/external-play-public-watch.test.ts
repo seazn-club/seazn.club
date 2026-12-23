@@ -14,7 +14,11 @@ vi.mock("next/cache", () => ({
 
 import { sql, statementCount } from "@/lib/db";
 import type { PublicExternalPlay } from "@/server/external-play/public-view";
-import { getPublicFixture } from "@/server/public-site/data";
+import enPublic from "@/dictionaries/en/public.json";
+import { rulesLineText } from "@/lib/rules-line";
+import { resolveLatestModule } from "@/server/engine-db";
+import { getPublicDivision, getPublicFixture } from "@/server/public-site/data";
+import { stageFormatLines } from "@/server/public-site/stage-format-lines";
 import { mintOrgOwnerAuth } from "../external-play/auth";
 import { settleReadyTime } from "../external-play/room-ready";
 import { holdForOrganiser, writeResultFrom } from "../external-play/result";
@@ -300,6 +304,18 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
       for (const secret of secrets) expect(wire, `${door}: ${secret}`).not.toContain(secret);
     }
     expect(JSON.stringify(doc)).not.toMatch(PRIVATE_WORDS);
+  });
+
+  it("the division page and the match page both say the stage's extra games, not the rungs a board would play", { timeout: 60_000 }, async () => {
+    const TWO = "two extra games after a draw (5+3, then 3+2), a match still level after that waits for the organiser";
+    // Drawn, so the fixture's rules are frozen: the line is read from the stage all the same.
+    const g = await waiting();
+    const page = await pageOf(g);
+    const format = page!.matchCentre.info.rows.find((r) => r.label.key === "matchCentre.info.format");
+    expect(format?.value.params?.format).toMatch(new RegExp(`${TWO.replace(/[()+]/g, "\\$&")}$`));
+    const { division, stages } = (await getPublicDivision(...(await slugsOf(g))))!;
+    const [line] = stageFormatLines("boardgame", resolveLatestModule("boardgame"), division.config, stages);
+    expect(rulesLineText(enPublic as never, line!.line)).toBe(TWO.charAt(0).toUpperCase() + TWO.slice(1));
   });
 
   it("a match on its MAIN game has no tie-break to speak of", { timeout: 60_000 }, async () => {

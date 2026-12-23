@@ -476,6 +476,8 @@
   "format.rules.decider.blitz": "départage en blitz",
   "format.rules.decider.armageddon": "Armageddon",
   "format.rules.decider.extraBoard": "plateau supplémentaire",
+  "format.rules.decider.twoExtraGames": "deux parties supplémentaires après une nulle ({first}, puis {second})",
+  "format.rules.decider.oneExtraGame": "une partie supplémentaire après une nulle ({first})",
   "format.rules.decider.none": "les matchs à égalité attendent l'organisateur",
   "format.rules.decider.thenOrganiser": "si l'égalité persiste, l'organisateur tranche",
   "format.rules.abandon.replay": "un match abandonné est rejoué",

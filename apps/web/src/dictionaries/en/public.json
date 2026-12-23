@@ -476,6 +476,8 @@
   "format.rules.decider.blitz": "blitz tie-break",
   "format.rules.decider.armageddon": "Armageddon",
   "format.rules.decider.extraBoard": "extra board",
+  "format.rules.decider.twoExtraGames": "two extra games after a draw ({first}, then {second})",
+  "format.rules.decider.oneExtraGame": "one extra game after a draw ({first})",
   "format.rules.decider.none": "level matches wait for the organiser",
   "format.rules.decider.thenOrganiser": "a match still level after that waits for the organiser",
   "format.rules.abandon.replay": "an abandoned match is replayed",

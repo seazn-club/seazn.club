@@ -34,6 +34,7 @@ import { readPublicLineups } from "./public-lineups";
 import { buildMatchCentre, type MatchCentreInput } from "./match-centre";
 import { rulesLineText } from "@/lib/rules-line";
 import { effectiveRulesLine } from "./describe-rules";
+import { extraGamesLine } from "./extra-games-line";
 import type { MatchCentreDocT, SideT } from "./match-centre-schema";
 import type { PublicFixture } from "./data";
 import { readOnlinePlay, supportsOnlinePlay } from "@/server/external-play/online-play";
@@ -619,8 +620,9 @@ export async function loadMatchCentre(
   // PUBLIC dictionary, where the describer's keys live so the hub can resolve
   // the same clauses client-side — and joined by the one `rulesLineText`.
   // The stage's KIND rides along so a bracket match's line says how a tied match ENDS (W2c Task 16: the deciders), as
-  // its stage's chip does - and a table match's does not.
-  const rulesLine = effectiveRulesLine(ctx.division.sportKey, sportModule, rawCfg, configRows.division?.config, configRows.stage?.kind);
+  // its stage's chip does - and a table match's does not. Online chess: the stage's extra games, read off the stage as it is.
+  const extraGames = extraGamesLine(ctx.division.sportKey, configRows.division?.config, configRows.stage?.kind, configRows.stage?.config);
+  const rulesLine = effectiveRulesLine(ctx.division.sportKey, sportModule, rawCfg, configRows.division?.config, configRows.stage?.kind, extraGames);
   const formatLabel =
     rulesLine === null
       ? ctx.division.formatLabel

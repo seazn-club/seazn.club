@@ -476,6 +476,8 @@
   "format.rules.decider.blitz": "blitz-tiebreak",
   "format.rules.decider.armageddon": "Armageddon",
   "format.rules.decider.extraBoard": "extra bord",
+  "format.rules.decider.twoExtraGames": "twee extra partijen na remise ({first}, daarna {second})",
+  "format.rules.decider.oneExtraGame": "één extra partij na remise ({first})",
   "format.rules.decider.none": "gelijke wedstrijden wachten op de organisator",
   "format.rules.decider.thenOrganiser": "blijft het gelijk, dan beslist de organisator",
   "format.rules.abandon.replay": "een gestaakte wedstrijd wordt opnieuw gespeeld",

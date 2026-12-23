@@ -476,6 +476,8 @@
   "format.rules.decider.blitz": "desempate de blitz",
   "format.rules.decider.armageddon": "Armagedón",
   "format.rules.decider.extraBoard": "tablero extra",
+  "format.rules.decider.twoExtraGames": "dos partidas extra después de unas tablas ({first} y después {second})",
+  "format.rules.decider.oneExtraGame": "una partida extra después de unas tablas ({first})",
   "format.rules.decider.none": "los empates esperan al organizador",
   "format.rules.decider.thenOrganiser": "si el empate persiste, decide el organizador",
   "format.rules.abandon.replay": "un partido suspendido se repite",

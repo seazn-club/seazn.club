@@ -13,7 +13,11 @@ import type { AnySportModule } from "@seazn/engine/sport";
 import { deciderKeysFor, stageDefaultsFor } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { decidersOffRules } from "@/lib/stage-decider-off";
+import { forbidsLevelResult, StageKind } from "@seazn/engine/core";
 import enPublic from "@/dictionaries/en/public.json";
+import esPublic from "@/dictionaries/es/public.json";
+import frPublic from "@/dictionaries/fr/public.json";
+import nlPublic from "@/dictionaries/nl/public.json";
 import { rulesLineText } from "@/lib/rules-line";
 import { resolveLatestModule } from "@/server/engine-db";
 import { stageFormatLines } from "../stage-format-lines";
@@ -46,6 +50,66 @@ function numbersOf(preset: Record<string, unknown>, m: AnySportModule): number[]
   }
   return out;
 }
+
+// Online, a drawn knockout game is followed by the stage's own extra games, which Seazn makes (lib/extra-games.ts; owner, 2026-12-22), never
+// by a rung list: naming rapid, blitz and Armageddon there promises games nobody plays. The clocks are the spec's: 5+3 then 3+2, or one 3+2.
+describe("stage format line - an online chess knockout names its extra games", () => {
+  const chess = mod("boardgame");
+  const online = { ...divisionCfg(chess, "classical"), onlinePlay: "lichess", clock: { base: 600, increment: 5 } };
+  const lineOf = (extra_games: unknown, o: { kind?: string; division?: Record<string, unknown> } = {}) =>
+    stageFormatLines("boardgame", chess, o.division ?? online, [{ ...stage("s1", 1, o.kind ?? "knockout"), extra_games }]);
+  const NONE = "Level matches wait for the organiser";
+
+  it("each setting, and a stage from before the setting", () => {
+    const cells: [unknown, string][] = [
+      ["two", "Two extra games after a draw (5+3, then 3+2), a match still level after that waits for the organiser"],
+      ["one", "One extra game after a draw (3+2), a match still level after that waits for the organiser"],
+      ["none", NONE],
+      [undefined, NONE],
+    ];
+    let checked = 0;
+    for (const [setting, want] of cells) {
+      expect(lineOf(setting).map(words), String(setting)).toEqual([want]);
+      checked += 1;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("every bracket kind says them; a table stage, where a draw is a result, says nothing", () => {
+    let said = 0;
+    let silent = 0;
+    for (const kind of StageKind.options) {
+      const lines = lineOf("one", { kind });
+      if (forbidsLevelResult(kind)) {
+        expect(lines.map(words).join(), kind).toMatch(/^One extra game after a draw/);
+        said += 1;
+      } else {
+        expect(lines, kind).toEqual([]);
+        silent += 1;
+      }
+    }
+    expect([said > 0, silent > 0], "both classes reached").toEqual([true, true]);
+  });
+
+  it("over the board the rung list is played, and is what the line says", () => {
+    expect(lineOf("two", { division: { ...online, onlinePlay: "off" } }).map(words)).toEqual(["Rapid tie-break, blitz tie-break, Armageddon"]);
+  });
+
+  it("the words exist in every language, with the same clocks", () => {
+    let checked = 0;
+    for (const [loc, dict] of Object.entries({ es: esPublic, fr: frPublic, nl: nlPublic })) {
+      for (const setting of ["two", "one"]) {
+        const [line] = lineOf(setting);
+        const text = rulesLineText(dict as never, line!.line as never);
+        expect(text, `${loc} ${setting}`).toContain("3+2");
+        expect(text, `${loc} ${setting}: translated`).not.toBe(words(line!));
+        expect(text, `${loc} ${setting}: no key in place of words`).not.toContain("format.rules");
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(6);
+  });
+});
 
 describe("stage format line - a stage's deciders reach its line (batch 4 M4, closed by Task 16)", () => {
   it("every sport that declares a decider is described, and a knockout stage created with the sport's preset names how a tie ends (counted)", () => {
