@@ -23,7 +23,7 @@ export type ProfileBlock = "under_16" | "no_player_record";
 
 export interface MyPlayerProfile {
   blocked: ProfileBlock | null;
-  /** None of the player's records has a date of birth: turning the page on must bring one. Never true beside `blocked`. */
+  /** None of the player's records has a date of birth that can be right: turning the page on must bring one. Never true beside `blocked`. */
   needs_dob: boolean;
   /** The page opens now. */
   on: boolean;
@@ -50,10 +50,11 @@ async function standingOf(userId: string): Promise<Standing> {
   const players = records.filter(isPlayerRecord);
   // `hasPhotoFeature`: the record is on a roster.
   if (!players.some((p) => p.hasPhotoFeature)) return { records, blocked: "no_player_record", needsDob: false };
-  // That lock takes an unknown age for an adult's; a public page may not (owner, 2026-12-23). Only whether there is a date is read.
-  const [{ known }] = await sql<{ known: boolean }[]>`
-    select exists (select 1 from persons where id in ${sql(players.map((p) => p.id))} and dob is not null) as known`;
-  return { records, blocked: null, needsDob: !known };
+  // That lock takes an unknown age for an adult's; a public page may not (owner, 2026-12-23). A year a club mistyped ("0015") is no
+  // known age either, so a stored date is held to the rule a sent one is.
+  const dates = await sql<{ dob: string }[]>`
+    select dob::text as dob from persons where id in ${sql(players.map((p) => p.id))} and dob is not null`;
+  return { records, blocked: null, needsDob: !dates.some(({ dob }) => isPlausibleDob(dob)) };
 }
 
 const underSixteen = () => new HttpError(403, "A player under 16 cannot have a public profile.", PROFILE_ERRORS.UNDER_16);
@@ -117,13 +118,20 @@ function isTakenAddress(err: unknown): boolean {
 }
 
 /** Turn the link on under `name`. The first time makes the address; later it is the one it had, whatever the name is now. `dob` is
- *  needed while no player record has one, and fills those that have none. */
+ *  needed while no player record has one, and fills those that have none. One under 16 closes the link, whatever the records say. */
 export async function turnOnMyPlayerProfile(userId: string, name: string, dob?: string): Promise<MyPlayerProfile> {
   const standing = await standingOf(userId);
   assertNotBlocked(standing);
   if (dob !== undefined) {
     await giveDateOfBirth(userId, standing.records, dob);
-    if (consentLocked(dob)) throw underSixteen();
+    if (consentLocked(dob)) {
+      await turnOffMyPlayerProfile(userId);
+      throw underSixteen();
+    }
+    // It filled nothing where every record holds a date already, and none that can be right: those are the clubs' to correct.
+    if (standing.needsDob && (await standingOf(userId)).needsDob) {
+      throw new HttpError(422, "A club has a date of birth for this player that cannot be right. The club has to correct it.", PROFILE_ERRORS.DOB_AT_CLUB);
+    }
   } else if (standing.needsDob) {
     throw dobNeeded();
   }

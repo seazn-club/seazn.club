@@ -1,5 +1,5 @@
 // The link a player turns on and off (spec 2026-12-22 player home and public profile, Part 2): who may have one, the address, the
-// name, and what off means. What the page shows is public-player-profile.test.ts's. Real Postgres.
+// name, and what off means. What the page shows is player-profile-public.test.ts's. Real Postgres.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
 import { getMyPlayerProfile, renameMyPlayerProfile, turnOffMyPlayerProfile, turnOnMyPlayerProfile } from "../player-profile";
@@ -152,6 +152,35 @@ describe.skipIf(!HAS_DB)("a player's own public link", () => {
       const userId = await player({ dob: "1988-01-02" });
       await expect(turnOnMyPlayerProfile(userId, "Two Ages", yearsAgo(12))).rejects.toMatchObject({ status: 403, code: "CONSENT_LOCKED" });
       expect(await getMyPlayerProfile(userId)).toMatchObject({ on: false, slug: null });
+    });
+
+    it("under 16 closes a link that is already open, and changes no date an organiser entered", async () => {
+      const userId = await player({ dob: "1988-01-02" });
+      expect(await turnOnMyPlayerProfile(userId, "Two Ages")).toMatchObject({ on: true });
+      await expect(turnOnMyPlayerProfile(userId, "Two Ages", yearsAgo(12))).rejects.toMatchObject({ status: 403, code: "CONSENT_LOCKED" });
+      expect(await getMyPlayerProfile(userId)).toMatchObject({ blocked: null, on: false });
+      expect(await kept(userId)).toEqual({ "Listed Name": "1988-01-02" });
+    });
+
+    it("counts as missing where an organiser entered an impossible year, on an open link too", async () => {
+      // "15" typed for the year, and a 1900 stand-in: a child would read as a known adult.
+      const slips = ["0015-05-04", "1900-01-01"];
+      for (const slip of slips) {
+        const userId = await player();
+        await turnOnMyPlayerProfile(userId, "Mistyped Year");
+        await sql`update persons set dob = ${slip} where user_id = ${userId}`;
+        expect(await getMyPlayerProfile(userId), slip).toMatchObject({ blocked: null, needs_dob: true, on: false });
+        await expect(turnOnMyPlayerProfile(userId, "Mistyped Year"), slip).rejects.toMatchObject({ status: 422, code: "PROFILE_DOB_NEEDED" });
+
+        // The club's date is the club's to correct, so the player's own cannot stand in for it there...
+        await expect(turnOnMyPlayerProfile(userId, "Mistyped Year", "1991-07-08"), slip).rejects.toMatchObject({ status: 422, code: "PROFILE_DOB_AT_CLUB" });
+        expect(await getMyPlayerProfile(userId), slip).toMatchObject({ needs_dob: true, on: false });
+        // ...but does on another record of theirs that has none.
+        await makePerson(await makeOrg("Second club"), "Also Empty", { userId });
+        expect(await turnOnMyPlayerProfile(userId, "Mistyped Year", "1991-07-08"), slip).toMatchObject({ needs_dob: false, on: true });
+        expect(await kept(userId), slip).toEqual({ "Listed Name": slip, "Also Empty": "1991-07-08" });
+      }
+      expect(slips).toHaveLength(2);
     });
 
     it("is refused, and not kept, when it is no player's", async () => {

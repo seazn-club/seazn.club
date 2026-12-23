@@ -21,6 +21,13 @@ describe("profileAddress", () => {
     expect(names.length).toBe(5);
   });
 
+  it("gives every name that begins with ours a random ending, and no other for having it inside", () => {
+    const ours = ["Seazn Support", "SEAZN", "Seaznsports Help", "Séazn Admin"];
+    for (const name of ours) expect(profileAddress(name), name).toMatchObject({ base: expect.stringMatching(/^seazn/), needsEnding: true });
+    expect(ours).toHaveLength(4);
+    expect(profileAddress("Ann Seazner")).toEqual({ base: "ann-seazner", needsEnding: false });
+  });
+
   it("leaves room for the ending, and never ends on a dash", () => {
     const { base } = profileAddress(`${"a".repeat(59)} ${"b".repeat(20)}`);
     expect(base).toBe("a".repeat(59));
