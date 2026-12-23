@@ -5428,7 +5428,7 @@
   "officials.deleteTitle": "¿Eliminar a {name}?",
   "officials.editRoles": "Editar roles",
   "officials.saveRoles": "Guardar roles",
-  "officials.manageInDirectory": "Gestionar árbitros en el directorio",
+  "officials.manageInDirectory": "Gestionar oficiales en el directorio",
   "officials.list.added": "{name} se ha añadido a tus oficiales.",
   "officials.list.added.open": "Buscar en la lista",
   "officials.list.none": "Aún no hay oficiales. Los que se añadan aquí se podrán asignar a partidos en todas las divisiones.",

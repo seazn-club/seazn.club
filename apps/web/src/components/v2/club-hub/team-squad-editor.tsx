@@ -21,6 +21,7 @@ import { useClubWrite } from "./use-club-write";
 // (`@/lib/registration-rules`, no `server-only`), same import
 // `entrants-panel.tsx`'s MISSING_DOB/MISSING_GENDER chips use.
 import type { EligibilityIssue } from "@/lib/registration-rules";
+import { eligibilityIssueText } from "@/lib/eligibility-issue-i18n";
 
 export interface SquadMember {
   person_id: string;
@@ -290,7 +291,7 @@ export function TeamSquadEditor({
                       ? `${issue.playerName}: `
                       : issue.playerIndex != null
                         ? `${msg("divset.entrants.eligibilityGate.playerFallback", { n: issue.playerIndex })}: `
-                        : "") + issue.message}
+                        : "") + eligibilityIssueText(issue, msg)}
                   </li>
                 )),
               )}

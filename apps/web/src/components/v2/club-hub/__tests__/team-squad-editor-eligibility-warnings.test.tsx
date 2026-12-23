@@ -16,6 +16,7 @@ import { t } from "@/lib/i18n-runtime";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
 
+const CATEGORY = "divset.entrants.eligibilityGate.issue.categoryMismatch";
 const testMsg = (key: string, vars?: Record<string, string | number>) => t(uiEn, key, vars);
 
 const api = vi.hoisted(() => ({
@@ -84,7 +85,7 @@ describe("TeamSquadEditor — eligibility_warnings from PUT /teams/{id}/squad re
           issues: [
             {
               code: "CATEGORY_MISMATCH",
-              message: "This division is not open to your gender category.",
+              message: "The server's own English.",
               playerIndex: 1,
               playerName: "Alice",
             },
@@ -94,7 +95,7 @@ describe("TeamSquadEditor — eligibility_warnings from PUT /teams/{id}/squad re
     };
 
     const island = renderIsland(TeamSquadEditor, editorProps());
-    expect(textOf(island.tree())).not.toContain("This division is not open to your gender category.");
+    expect(textOf(island.tree())).not.toContain(testMsg(CATEGORY));
 
     await (propsOf(findSaveButton(island.tree())).onClick as () => Promise<void>)();
 
@@ -102,12 +103,12 @@ describe("TeamSquadEditor — eligibility_warnings from PUT /teams/{id}/squad re
     expect(api.calls[0]!.options?.method).toBe("PUT");
     const text = textOf(island.tree());
     expect(text).toContain(testMsg("clubs.squad.eligibilityWarning.label"));
-    expect(text).toContain("Alice: This division is not open to your gender category.");
+    expect(text).toContain(`Alice: ${testMsg(CATEGORY)}`);
   });
 
-  it("a warning about a player without a name counts them, in the language of the page", async () => {
+  it("the warning and the count of a player without a name are in the language of the page", async () => {
     const issues = [{ code: "CATEGORY_MISMATCH", message: "Not open to them.", playerIndex: 2, playerName: null }];
-    for (const [dict, words] of [[uiEn, "Player 2: Not open to them."], [uiFr, "Joueur 2: Not open to them."]] as const) {
+    for (const [dict, words] of [[uiEn, `Player 2: ${t(uiEn, CATEGORY)}`], [uiFr, `Joueur 2: ${t(uiFr, CATEGORY)}`]] as const) {
       page.dict = dict as Record<string, string>;
       api.putResponse = { members: [member("p1", "Alice")], eligibility_warnings: [{ division_id: "div-1", issues }] };
       const island = renderIsland(TeamSquadEditor, editorProps());
