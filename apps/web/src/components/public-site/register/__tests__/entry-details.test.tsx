@@ -262,6 +262,35 @@ describe("EntryDetails — a solo sign-up's card collects the player", () => {
     expect(view("Jo Solo", null, null, true).missing, "an age rule's own message is the only one").toBe(1);
   });
 
+  // A pasted list can carry dates into a division that asks for none, so a wrong one must have a box to be corrected in.
+  it("a teammate's date that is no player's is said once, beside a box to correct it, whether or not the division asks for dates", () => {
+    const row = (dob: string | null, requires_dob: boolean) => {
+      const tree = walk(
+        EntryDetails({
+          entry: makeEntry({ players: [{ ...EMPTY_ROSTER_PLAYER, full_name: "Ben Two", dob }] }),
+          division: { ...DIVISION, requires_dob, age_max: requires_dob ? 99 : null },
+          contact: { ...EMPTY_CONTACT, name: "Jo Solo" },
+          isSelfEntry: false,
+          selfPlayerIndex: null,
+          seasonStartYear: 2026,
+          orgName: "Test Org",
+          dispatch: () => {},
+          importText: "",
+          onImportTextChange: () => {},
+        }),
+      );
+      const cells = walk(RosterTable(propsOf(tree.find((el) => el.type === RosterTable)!) as unknown as Parameters<typeof RosterTable>[0]));
+      const input = cells.find((el) => propsOf(el)["data-testid"] === "reg-roster-dob");
+      const said = cells.filter((el) => ["register.errors.dobInvalid", "register.entries.ineligible.age"].includes(propsOf(el).children as string));
+      return { box: input !== undefined, invalid: input !== undefined && propsOf(input)["aria-invalid"] === true, said: said.map((el) => propsOf(el).children) };
+    };
+    for (const asks of [false, true]) {
+      expect(row("0015-06-01", asks), `asks ${asks}`).toEqual({ box: true, invalid: true, said: ["register.errors.dobInvalid"] });
+      expect(row("1990-01-01", asks), `asks ${asks}`).toEqual({ box: true, invalid: false, said: [] });
+    }
+    expect(row(null, false)).toEqual({ box: false, invalid: false, said: [] });
+  });
+
   // Polish wave sign-off V3: the note read "Nothing else needed for a solo sign-up" directly above the player row the card now asks
   // for (P5 H-1), and said "assign YOU" for a player who may be someone else (final fix m4). It now says only what happens next.
   it("the solo note never says nothing else is needed, and names the player, not the registrant (4 locales)", async () => {

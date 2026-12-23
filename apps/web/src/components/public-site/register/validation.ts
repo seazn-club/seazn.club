@@ -4,7 +4,7 @@
 // PublicRegisterGroupRequest's superRefine) is truth — this file exists so
 // "Next" doesn't let a cart through that the server will 400/422 on submit,
 // not to replace that check.
-import { isMinor } from "@/lib/registration-rules";
+import { isMinor, isPlausibleDob } from "@/lib/registration-rules";
 import { registeringSelfAnywhere, rosterNoticeKey } from "./cart";
 import { effectiveSelfDob, effectiveSelfPlayers, resolveSelfPlayerIndex, sameName, soloOwnDob } from "./roster";
 import { rosterEligibilityForDivision, selfEligibilityForDivision } from "./eligibility-presentation";
@@ -63,15 +63,6 @@ export function whoFieldRequirements(
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function isValidIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const d = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return false;
-  // Reject a rolled-over date (e.g. "2024-02-30" → March 1) rather than
-  // silently accepting it under a different meaning.
-  return d.toISOString().slice(0, 10) === value;
-}
-
 export interface ContactValidation {
   valid: boolean;
   errors: {
@@ -105,7 +96,7 @@ export function validateContact(
   if (requirements.dobRequired) {
     if (!contact.dob) {
       errors.dob = "dobRequired";
-    } else if (!isValidIsoDate(contact.dob)) {
+    } else if (!isPlausibleDob(contact.dob)) {
       errors.dob = "dobInvalid";
     }
   }
@@ -415,6 +406,8 @@ export function validateDetails(
   for (const entry of cart.entries) {
     const division = byId.get(entry.division_id);
     if (!division) continue;
+    // A date on any row that is no player's: the server refuses the cart for it (player-dob.ts), and the row says so.
+    if (entry.players.some((p) => p.dob && !isPlausibleDob(p.dob))) return { valid: false, error: "incomplete" };
     if (entry.free_agent) {
       // P5 H-1: the solo player's OWN eligibility (with the contact's dob/gender as fallbacks, the server's self-row rule); a roster's
       // composition is the team's - those issues carry no player index.

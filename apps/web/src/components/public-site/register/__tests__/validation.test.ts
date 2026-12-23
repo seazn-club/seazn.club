@@ -135,6 +135,16 @@ describe("validateContact", () => {
     const c: ContactState = { ...EMPTY_CONTACT, name: "Alex Test", email: "alex@example.com", dob: "not-a-date" };
     expect(validateContact(c, required).valid).toBe(false);
   });
+
+  // The sign-up's Contact step and the join form both ask through here.
+  it("rejects a date that is no player's, by its own message, and leaves a box nobody sees alone", () => {
+    const c: ContactState = { ...EMPTY_CONTACT, name: "Alex Test", email: "alex@example.com" };
+    const today = new Date().toISOString().slice(0, 10);
+    for (const dob of ["0015-06-01", today, `${new Date().getUTCFullYear() + 1}-01-01`]) {
+      expect(validateContact({ ...c, dob }, { dobRequired: true, genderRequired: false }).errors.dob, dob).toBe("dobInvalid");
+      expect(validateContact({ ...c, dob }, { dobRequired: false, genderRequired: false }).valid, `${dob}, not asked`).toBe(true);
+    }
+  });
 });
 
 describe("validateEntries", () => {
@@ -620,6 +630,36 @@ describe("validateDetails — step 3's Next gate", () => {
     expect(verdict("Jo Solo", "1990-01-01", null).valid).toBe(true);
     expect(verdict("Jo Solo", null, "1990-01-01").valid).toBe(true);
     expect(verdict("Sam Player", null, null).valid).toBe(true);
+    // A date typed on the Contact step and then hidden there is no answer: the row asks for one of its own.
+    expect(verdict("Jo Solo", null, "0015-06-01").valid).toBe(false);
+    expect(verdict("Jo Solo", "1990-01-01", "0015-06-01").valid).toBe(true);
+  });
+
+  it("a row with a date that is no player's blocks, whoever it is and whatever the division asks", () => {
+    const open: DivisionLike = { ...BASE_DIVISION, division_id: "d-open", entrant_kind: "team" };
+    const verdict = (dob: string | null) =>
+      validateDetails(
+        {
+          ...EMPTY_CART,
+          entries: [
+            entry({
+              id: "e1",
+              division_id: "d-open",
+              entrant_kind: "team",
+              players: [
+                { ...EMPTY_ROSTER_PLAYER, full_name: "Ana One", dob: "1990-01-01" },
+                { ...EMPTY_ROSTER_PLAYER, full_name: "Ben Two", dob },
+              ],
+            }),
+          ],
+        },
+        [open],
+        EMPTY_CONTACT,
+        SEASON_START_YEAR,
+      );
+    expect(verdict("0015-06-01")).toEqual({ valid: false, error: "incomplete" });
+    expect(verdict("1991-01-01").valid).toBe(true);
+    expect(verdict(null).valid).toBe(true);
   });
 
   it("uses the CONTACT's dob/gender as a fallback for the self row — does not false-positive block on a blank self row (design: 'collected once')", () => {

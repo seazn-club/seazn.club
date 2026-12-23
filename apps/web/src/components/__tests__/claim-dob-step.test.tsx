@@ -109,7 +109,7 @@ describe.each(CARDS)("$name", ({ mount }) => {
 });
 
 describe("the step's own answers", () => {
-  it("Save with nothing filled in, a date the server calls future, and a failure: each says so, stays, and Skip still works", async () => {
+  it("Save with nothing filled in, a date that is no player's, and a failure: each says so, stays, and Skip still works", async () => {
     const card = CARDS[1]!.mount();
     press(buttons(card.tree())[0]!);
     await flush();
@@ -119,13 +119,20 @@ describe("the step's own answers", () => {
     press(step.button("claim.dob.save"));
     await flush();
     expect(textOf(alert() as ReactNode)).toBe(dict["register.errors.dob"]);
-    expect(h.posts.map((p) => p.url)).not.toContain(DOB_URL);
+    for (const dob of ["0015-06-01", new Date().toISOString().slice(0, 10), "2999-01-01"]) {
+      step.type(dob);
+      press(step.button("claim.dob.save"));
+      await flush();
+      expect(textOf(alert() as ReactNode), dob).toBe(dict["register.errors.dobInvalid"]);
+    }
+    expect(h.posts.map((p) => p.url), "nothing was sent").not.toContain(DOB_URL);
 
-    step.type("2999-01-01");
-    h.dobError = new ApiError("server English", 422, "DOB_IN_FUTURE");
+    // The server's own refusal of the same thing (its clock can be a day ahead) reads the same.
+    step.type("1994-03-08");
+    h.dobError = new ApiError("server English", 422, "DOB_INVALID");
     press(step.button("claim.dob.save"));
     await flush();
-    expect(textOf(alert() as ReactNode)).toBe(dict["claim.dob.future"]);
+    expect(textOf(alert() as ReactNode)).toBe(dict["register.errors.dobInvalid"]);
 
     h.dobError = new ApiError("server English", 500);
     press(step.button("claim.dob.save"));
@@ -137,6 +144,66 @@ describe("the step's own answers", () => {
     expect(h.pushed).toEqual(["/me?claimed=1"]);
   });
 
+  // Once saved, a date under 16 locks the player's own settings and only an organiser can correct it: a slip must be caught first.
+  it("a date under 16 is read back and saved only on a second yes; changing it goes back to the box with the date still in it", async () => {
+    const card = CARDS[0]!.mount();
+    press(buttons(card.tree())[0]!);
+    await flush();
+    const step = openStep(card);
+    const year = new Date().getUTCFullYear() - 13;
+    step.type(`${year}-01-02`);
+    press(step.button("claim.dob.save"));
+    await flush();
+    expect(h.posts.map((p) => p.url), "not sent yet").not.toContain(DOB_URL);
+    expect(step.island.text()).toContain(dict["claim.dob.confirm"]!.replace("{date}", `2 January ${year}`));
+    expect(step.island.text()).toContain(dict["claim.dob.confirm.after"]);
+
+    press(step.button("claim.dob.confirm.change"));
+    expect(propsOf(step.input()).value).toBe(`${year}-01-02`);
+    press(step.button("claim.dob.save"));
+    await flush();
+    press(step.button("claim.dob.confirm.save"));
+    await flush();
+    expect(h.posts.at(-1)).toEqual({ url: DOB_URL, json: { dob: `${year}-01-02` } });
+    expect(h.pushed).toEqual(["/me?claimed=1"]);
+  });
+
+  it("moves the focus to the question when it asks, and back to the box's heading when the date is to be changed", async () => {
+    const card = CARDS[0]!.mount();
+    press(buttons(card.tree())[0]!);
+    await flush();
+    const step = openStep(card);
+    // Both views' headings hold the one ref; without a DOM, this stands in for whichever of them is on the page.
+    const heading = () => propsOf(step.island.tree().find((el) => el.type === "h2")!) as { ref: { current: unknown }; tabIndex: number };
+    let focused = 0;
+    heading().ref.current = { focus: () => void focused++ };
+    step.type(`${new Date().getUTCFullYear() - 13}-01-02`);
+    expect(focused, "typing moves nothing").toBe(0);
+    press(step.button("claim.dob.save"));
+    await flush();
+    expect(textOf(step.island.tree().find((el) => el.type === "h2") as ReactNode)).toContain("under 16");
+    expect([focused, heading().tabIndex]).toEqual([1, -1]);
+    press(step.button("claim.dob.confirm.change"));
+    await flush();
+    expect(focused).toBe(2);
+  });
+
+  it("a failed save of a confirmed date goes back to the box and says so", async () => {
+    const card = CARDS[0]!.mount();
+    press(buttons(card.tree())[0]!);
+    await flush();
+    const step = openStep(card);
+    step.type(`${new Date().getUTCFullYear() - 13}-01-02`);
+    press(step.button("claim.dob.save"));
+    await flush();
+    h.dobError = new ApiError("server English", 500);
+    press(step.button("claim.dob.confirm.save"));
+    await flush();
+    expect(textOf(step.island.tree().find((el) => propsOf(el).role === "alert") as ReactNode)).toBe(dict["claim.dob.failed"]);
+    expect(step.input()).toBeTruthy();
+    expect(h.pushed).toEqual([]);
+  });
+
   it("every control is a 44px target", async () => {
     const card = CARDS[0]!.mount();
     press(buttons(card.tree())[0]!);
@@ -145,5 +212,11 @@ describe("the step's own answers", () => {
     const controls = walk(step.island.tree()).filter((el) => el.type === "button" || el.type === "input");
     expect(new Set(controls).size).toBeGreaterThanOrEqual(3);
     for (const el of controls) expect(String(propsOf(el).className)).toContain("min-h-11");
+    step.type(`${new Date().getUTCFullYear() - 13}-01-02`);
+    press(step.button("claim.dob.save"));
+    await flush();
+    const asked = buttons(step.island.tree());
+    expect(asked).toHaveLength(2);
+    for (const el of asked) expect(String(propsOf(el).className)).toContain("min-h-11");
   });
 });
