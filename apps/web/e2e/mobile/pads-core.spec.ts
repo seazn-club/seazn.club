@@ -14,6 +14,7 @@ import {
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { V3_SKIN_CASES, type V3SkinRosterSlot } from "../v3-skin-catalog";
 import { WIDTH_MATRIX_CLOCK_SPORTS } from "../v3-width-matrix-coverage";
+import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { consolePanel, openConsolePanel } from "../helpers/console-panels";
 import { projectViewport, projectTag, expectScorebugNotClipped, padTile, assertTapFloor, assertV3PadHoldsAtThisWidth, v3Sheet } from "./_shared";
 
@@ -759,11 +760,11 @@ test("badminton v3 pad: both scoring halves and the Set-score tile hold the 44px
   // A real rally tap, then the context strip it brings on screen — the strip
   // is a new v3 surface and only renders once the reader can name a server,
   // which for badminton takes the SECOND rally (the first has no prior rally
-  // to derive the serve from). R7-42/R7-30/R7-43 (owner ruling, `_INDEX.md`):
-  // the pipeline's double-submit guard (compares the whole payload) is now
-  // 250ms (was 600ms) and a refused repeat is VISIBLE rather than silent, so
-  // the clearance the two same-payload taps used to pay is gone.
+  // to derive the serve from). Two taps on one half are two rallies only as far
+  // apart as a scorer's own: any closer and they are one double tap, whoever
+  // the pad says served the second.
   await padHalf(page, "home").click();
+  await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
   await padHalf(page, "home").click();
   // The SERVER item specifically, never `.first()`. `buildStrip` pushes an
   // unconditional "games" item ahead of everything else, so a `.first()` probe

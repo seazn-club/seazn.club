@@ -183,7 +183,7 @@ function homeHalf(page: Page) {
  *
  * Every call site uses a DISTINCT amount so the final ledger assertion pins an
  * exact payload per slot, not merely a count. That is doubly load-bearing on
- * v3: the double-submit guard compares (type, payload) at SUBMIT time, before
+ * v3: the double-submit guard compares what was pressed at SUBMIT time, before
  * any chip has run, so three half taps are three IDENTICAL submissions
  * (every half tap's PRE-amend payload is the same `points: 1`) and the guard
  * legitimately swallows any repeat landing inside its window

@@ -20,6 +20,7 @@ import {
 import { answerStartToss } from "./helpers/start-toss";
 import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "../src/lib/consent";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
+import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { officialLabelKey } from "../src/lib/official-label";
 import { gallerySportBudgetMs } from "./gallery-budget";
 
@@ -1421,6 +1422,8 @@ const SPORTS: GallerySport[] = [
         bowler: `Gallery Cricket Bowler ${tag}`,
       });
       for (let i = 0; i < 6; i++) {
+        // Six dots in a row, and a ball is sent on its tap: the ledger can have it before the next tap is more than the second of a double tap.
+        await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
         await pad(page).getByRole("button", { name: "0", exact: true }).click();
         await waitForLedgerGrowth(page.request, fx.fixtureId, before);
         before += 1;
