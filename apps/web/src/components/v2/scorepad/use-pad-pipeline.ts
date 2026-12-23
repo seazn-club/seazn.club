@@ -353,7 +353,7 @@ import type { ShownSides } from "@/lib/players-changed";
 import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
 import { PAD_FLUSH_CAP_MS, drainForNavigation, registerPadFlush } from "./pad-flush";
 import { createLeaveSends } from "./leave-send";
-import { createPressClock, pressesApart, type Press } from "./press-clock";
+import { anotherBetween, createPressClock, pressesApart, type Press } from "./press-clock";
 import { pressedFields } from "./pressed-fields";
 
 // Review finding 2: submit() minted a fresh idempotency key/expected_seq on
@@ -646,8 +646,8 @@ export interface UsePadPipelineResult {
   dropHeldSubmission: (id: string) => Promise<boolean>;
   /**
    * Whether the press being handled may work `control`, a button that does something else the second time (Take back, the clock's Start). The
-   * second half of a double press may not, and is refused where the scorer sees it, as a double tap on a score is. Call it once a press, first
-   * thing in the handler, before any `await`.
+   * second half of a double press may not, and is refused where the scorer sees it, as a double tap on a score is. Two presses with a press of
+   * something else between them are no double press. Call it once a press, first thing in the handler, before any `await`.
    */
   claimPress: (control: string) => boolean;
   /** S12/#421 — every known event (durable ledger + still-queued local
@@ -2856,7 +2856,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   const lastClaimed = useRef<AcceptedAction | null>(null);
   const claimPress = useCallback(
     (control: string): boolean => {
-      if (admitAction(lastClaimed, control, null, presses.read())) return true;
+      const press = presses.read();
+      // A press of something else in between may have given this button something new to do: a tile's question to cancel, a goal to take back.
+      if (lastClaimed.current !== null && anotherBetween(lastClaimed.current.press, press)) lastClaimed.current = null;
+      if (admitAction(lastClaimed, control, null, press)) return true;
       setLastRejection(afterDoublePress);
       return false;
     },

@@ -256,7 +256,7 @@ describe("the clock a press is judged on", () => {
     ["each touch has its own id", "own"],
     ["every press has the same id, as a mouse's", "shared"],
     ["the click has no id, as in Safari before 18.2", "none"],
-  ] as const)("no order of events is judged worse than by the time of handling: %s", { timeout: 120_000 }, async (_name, ids) => {
+  ] as const)("no order of events is judged worse than by the time of handling: %s", async (_name, ids) => {
     /** What the page handles, and when, in ms from the first press; `gap` is how far apart the two presses were made. */
     const orders: Record<string, (gap: number) => (readonly [what: "finger1" | "click1" | "finger2" | "click2", at: number])[]> = {
       "at once": (gap) => [["finger1", 0], ["click1", 5], ["finger2", gap], ["click2", gap + 5]],
@@ -463,6 +463,7 @@ async function mountPad({ sport: key, cfg, lineups, played = [], answer = offlin
       clickOf(child<ScorebugProps>(Scorebug).tree().find((e) => propsOf(e)["data-side"] === which), `the ${which} score`)(),
     takeBack: () => () => clickOf(island.tree().find((e) => propsOf(e)["data-role"] === "v3-ribbon-undo"), "Take back")(),
     asks: () => island.tree().some((e) => e.type === ChoiceDock),
+    cancel: () => () => (propsOf(drawn(ChoiceDock)!).onCancel as () => void)(),
     clock: () => propsOf(drawn(PadClockBar)!) as unknown as { onToggle(): void; onAdjust(seconds: number): void },
     /** Open a guided sheet and answer it up to its last button, which is returned unpressed. */
     async lastButton(sheetTile: string, answers: readonly string[]) {
@@ -753,6 +754,30 @@ describe("Take back", () => {
     page.press(now(), pad.takeBack());
     await pass(0);
     expect([pad.made(), pad.asks(), pad.refused()]).toEqual([before, false, true]);
+  });
+});
+
+// 80 ms between any two: faster than a person, and what a browser test does. The two presses of one button are not a double press all the same.
+describe("something else pressed in between", () => {
+  it("Cancel closes the question the press in between opened", async () => {
+    const pad = await mountPad({ sport: "hockey" });
+    for (const asks of [true, false, true, false]) {
+      page.press(now(), asks ? pad.tile("goal-home") : pad.cancel());
+      await pass(80);
+      expect([pad.asks(), pad.refused()]).toEqual([asks, false]);
+    }
+    expect(pad.made(), "two questions, two cancels").toEqual([]);
+  });
+
+  it("Take back takes back the entry the press in between made", async () => {
+    const pad = await mountPad(football);
+    page.press(now(), pad.tile("goal-home"));
+    await pass(400);
+    for (const [control, entries] of [["back", 0], ["goal", 1], ["back", 0]] as const) {
+      page.press(now(), control === "back" ? pad.takeBack() : pad.tile("goal-home"));
+      await pass(80);
+      expect([pad.made().length, pad.refused()]).toEqual([entries, false]);
+    }
   });
 });
 

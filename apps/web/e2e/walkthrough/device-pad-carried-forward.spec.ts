@@ -86,6 +86,7 @@ import {
 } from "../helpers";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
+import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 
 /** The copy the screen must say, read from the shipped dictionary (same idiom
  *  as `run-sheet.spec.ts`): a JSON-backed `src` import would stop this file
@@ -298,6 +299,9 @@ async function stallStateReads(device: Page, postsSent: () => number): Promise<D
  *  waits out its soft-commit hold (`HOLD_MS`), the re-read does not — a read
  *  that only follows the send carries the count one higher and fails this. */
 async function tapAndExpectReReadFirst(drops: readonly DroppedRead[], postsSent: () => number, target: Locator) {
+  // `openLinkedPhone` ended with a tap on this same half. A rally is sent on the tap, so what it waits for can all be done in 200 ms, and a
+  // second tap that soon is the pad's double press: left out, and nothing is re-read.
+  await target.page().waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
   const postsBefore = postsSent();
   const tappedAt = Date.now();
   await target.click();

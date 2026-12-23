@@ -21,6 +21,7 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, fixturePath, seedRosteredFixture, TAG } from "../helpers";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
+import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 
 // Five taps, each of which SOFT-COMMITS: the pad holds the event for HOLD_MS
 // before it ever reaches the wire, so this spec's wall clock is dominated by
@@ -53,9 +54,8 @@ async function rallies(request: APIRequestContext, fixtureId: string) {
 }
 
 /** Tap, then WAIT FOR THE REPLAY to be answered, then FOR THE LEDGER to reach
- *  `expected`. Polling the real ledger is a network round trip, which by itself
- *  exceeds `DOUBLE_SUBMIT_WINDOW_MS` — so unlike the unit-level pad specs this
- *  needs no hand-tuned clearance, and cannot go stale when that constant moves.
+ *  `expected`. Both can be done inside `DOUBLE_SUBMIT_WINDOW_MS`, so each tap
+ *  first waits as long as a person needs between two.
  *
  *  The replay comes first because the ledger already holds the rally after the
  *  FIRST write: a read made then passes without the duplicate having reached
@@ -69,6 +69,7 @@ async function tapRallyAndSettle(
   expected: number,
   replayStatuses: readonly number[],
 ): Promise<void> {
+  await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
   await half(page, side).click();
   await expect
     .poll(() => replayStatuses.length, {

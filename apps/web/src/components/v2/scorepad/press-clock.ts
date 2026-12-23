@@ -7,10 +7,11 @@
 //
 // All of it is the `performance.now()` clock, the one events are stamped on. Never compare it with `Date.now()`.
 
-/** One press: when it was made, null where its events do not say for certain, and when the page got to it. */
+/** One press: when it was made, null where its events do not say for certain, when the page got to it, and how many clicks the page has had. */
 export interface Press {
   madeAt: number | null;
   handledAt: number;
+  clicks: number;
 }
 
 /**
@@ -20,6 +21,11 @@ export interface Press {
  */
 export function pressesApart(a: Press, b: Press): number {
   return a.madeAt !== null && b.madeAt !== null ? Math.abs(a.madeAt - b.madeAt) : Math.abs(a.handledAt - b.handledAt);
+}
+
+/** Whether something else was pressed between the two. */
+export function anotherBetween(a: Press, b: Press): boolean {
+  return b.clicks - a.clicks > 1;
 }
 
 export interface PressClock {
@@ -40,6 +46,7 @@ export function createPressClock(): PressClock {
   let waiting: { id: number; at: number; handledAt: number }[] = [];
   // Kept per click, so everything one press records is recorded at one time.
   let last: { click: Event; press: Press } | null = null;
+  let clicks = 0;
 
   // A tap's time is its finger's: that Safari stamps the click itself when the page gets to it.
   function madeAt(click: PointerEvent, now: number): number | null {
@@ -53,7 +60,7 @@ export function createPressClock(): PressClock {
 
   function pressOf(click: Event): Press {
     const now = performance.now();
-    if (last?.click !== click) last = { click, press: { madeAt: madeAt(click as PointerEvent, now), handledAt: now } };
+    if (last?.click !== click) last = { click, press: { madeAt: madeAt(click as PointerEvent, now), handledAt: now, clicks: ++clicks } };
     return last.press;
   }
 
@@ -61,7 +68,7 @@ export function createPressClock(): PressClock {
     read() {
       const event = typeof window === "undefined" ? undefined : window.event;
       // Only a click is a press: another event being handled (a message, the store's answer) says nothing of the scorer's finger.
-      return event?.type === "click" ? pressOf(event) : { madeAt: null, handledAt: performance.now() };
+      return event?.type === "click" ? pressOf(event) : { madeAt: null, handledAt: performance.now(), clicks };
     },
     watch() {
       if (typeof window === "undefined") return () => {};
