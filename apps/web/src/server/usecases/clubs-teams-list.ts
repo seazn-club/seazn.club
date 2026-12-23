@@ -46,6 +46,7 @@ export async function listClubsForConsole(auth: AuthCtx, query: ConsoleListQuery
     return pageOf(
       query,
       tx<{ total: number }[]>`select count(*)::int as total from clubs c where ${matching}`,
+      // The page is cut first, and what is counted for a club is counted for its rows alone.
       (limit, offset) => tx<ClubWithMeta[]>`
         select c.id, c.name, c.short_name, c.logo_path, c.colors, c.external_ref,
                c.slug, c.home_ground, c.website, c.notes, c.created_at,
@@ -56,9 +57,10 @@ export async function listClubsForConsole(auth: AuthCtx, query: ConsoleListQuery
                (select cc.full_name from club_contacts cc
                  where cc.club_id = c.id and cc.org_id = ${auth.orgId}
                  order by cc.is_primary desc, cc.role_key, cc.full_name limit 1) as contact
-        from clubs c where ${matching}
-        order by lower(c.name), c.id
-        limit ${limit} offset ${offset}`,
+        from (select * from clubs c where ${matching}
+               order by lower(c.name), c.id
+               limit ${limit} offset ${offset}) c
+        order by lower(c.name), c.id`,
     );
   });
 }

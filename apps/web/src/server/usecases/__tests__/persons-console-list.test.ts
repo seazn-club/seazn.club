@@ -172,6 +172,41 @@ describe.skipIf(!HAS_DB)("listPersonsForConsole: one page of the Directory's Pla
     expect(await read({ clubId: club.id, q: "player" })).toEqual([1, ["Player 007"]]);
   });
 
+  it("a late page of a club and a search has the players that belong there, in order, each with their own clubs, teams and invite", async () => {
+    const { auth } = await seedOrg();
+    const [north, east] = [await createClub(auth, { name: "Northgate" }), await createClub(auth, { name: "Eastfield" })];
+    const [first, second, away] = [
+      await createTeam(auth, { name: "Northgate 1", club_id: north.id }),
+      await createTeam(auth, { name: "Northgate 2", club_id: north.id }),
+      await createTeam(auth, { name: "Eastfield 1", club_id: east.id }),
+    ];
+    // 40 of one name, told apart by their player ID, so that only the id orders them.
+    const twins = await sql<{ id: string; external_ref: string }[]>`
+      insert into persons (org_id, full_name, external_ref)
+      select ${auth.orgId}, 'Sam Reed', 'REF-' || n from generate_series(1, 40) n returning id, external_ref`;
+    // In the club but not in the search, and in the search but not in the club.
+    const [other, outside] = [await addPerson(auth.orgId, "Ada Moss"), await addPerson(auth.orgId, "Sam Reed", { ref: "OUTSIDE" })];
+    const squad = (ids: string[]) => ids.map((person_id) => ({ person_id, is_captain: false, roles: [] }));
+    // Written down directly: the plan of a new organisation has room for fewer in one squad.
+    await sql`insert into team_members (team_id, person_id, org_id) select ${first.id}, unnest(${[...twins.map((p) => p.id), other]}::uuid[]), ${auth.orgId}`;
+    const order = [...twins].sort((a, b) => (a.id < b.id ? -1 : 1));
+    const [plain, both] = [order[36]!, order[37]!];
+    await setTeamSquad(auth, second.id, squad([both.id]));
+    await setTeamSquad(auth, away.id, squad([both.id, outside]));
+    await sql`insert into person_claims (org_id, person_id, email, token_hash, expires_at)
+      values (${auth.orgId}, ${both.id}, 'sam@x.test', ${`late-${both.id}`}, now() + interval '7 days')`;
+
+    const read = (page: number) => listPersonsForConsole(auth, { ...ALL, q: "reed", clubId: north.id, page, per: 15 });
+    const last = await read(3);
+    expect([last.total, last.page, last.pages]).toEqual([40, 3, 3]);
+    expect(last.items.map((p) => p.id)).toEqual(order.slice(30).map((p) => p.id));
+    const shown = (id: string) => last.items.filter((p) => p.id === id).map((p) => [p.external_ref, p.clubs, p.teams, p.claim_pending]);
+    expect(shown(plain.id)).toEqual([[plain.external_ref, ["Northgate"], ["Northgate 1"], false]]);
+    expect(shown(both.id)).toEqual([[both.external_ref, ["Eastfield", "Northgate"], ["Eastfield 1", "Northgate 1", "Northgate 2"], true]]);
+    const pages = [await read(1), await read(2), last].flatMap((page) => page.items.map((p) => p.id));
+    expect(pages, "every one once").toEqual(order.map((p) => p.id));
+  });
+
   it("names each player's clubs once and every one of their teams, in order, and says when there are none", async () => {
     const { auth } = await seedOrg();
     const north = await createClub(auth, { name: "Northgate" });

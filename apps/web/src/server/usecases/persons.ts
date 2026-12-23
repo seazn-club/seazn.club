@@ -80,8 +80,8 @@ export async function listPersons(auth: AuthCtx, query: ListQuery): Promise<Page
   });
 }
 
-/** What the Directory's Players tab asks for: one page of an org's people, narrowed by any of the three filters. */
-export interface ConsolePersonsQuery {
+/** Who is on the Directory's Players tab, narrowed by any of the three filters. */
+export interface PersonsWanted {
   /** Part of a name or of a player ID (`external_ref`), any capitalisation, matched literally. Blank is no filter. */
   q: string;
   /** Only people in one of this club's teams. A person belongs to a club through `team_members` and nothing else. */
@@ -90,6 +90,10 @@ export interface ConsolePersonsQuery {
   addedRecently: boolean;
   /** Only people this one could be merged with: not themselves, and of the same lane, because a merge refuses a player with an official. */
   mergesWith?: { id: string; lane: string };
+}
+
+/** One page of them. */
+export interface ConsolePersonsQuery extends PersonsWanted {
   /** 1-based. A page past the end shows the last one. */
   page: number;
   per: number;
@@ -132,14 +136,12 @@ export async function officialsBehind(auth: AuthCtx, personIds: string[]): Promi
   });
 }
 
-/**
- * The Directory's Players tab. Not `listPersons`: that is the public API's cursor read (oldest first, no search, no total) and feeds
- * the player pickers, so it stays as it is.
- *
- * Everyone unmerged is on it but the officials (`isBehind`). Asked who a record can be merged with, it offers its whole lane: an official
- * is merged with another official from their page.
- */
-export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersonsQuery): Promise<ConsolePersonsPage> {
+/** Counts them, and hands `read` the total with the condition they are picked by: over `persons`, under that name. */
+function amongPersons<T>(
+  auth: AuthCtx,
+  query: PersonsWanted,
+  read: (tx: postgres.TransactionSql, total: number, matching: postgres.PendingQuery<postgres.Row[]>) => Promise<T>,
+): Promise<T> {
   const text = query.q.trim();
   return withTenant(auth.orgId, async (tx) => {
     const matching = tx`
@@ -156,9 +158,26 @@ export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersons
     // Counted on its own, not `count(*) over ()`: a window count comes back on the rows, so a page past the end would have no total
     // to clamp by.
     const [counted] = await tx<{ total: number }[]>`select count(*)::int as total from persons where ${matching}`;
-    const total = counted!.total;
+    return read(tx, counted!.total, matching);
+  });
+}
+
+/** How many the Players tab has. */
+export const personsTotal = (auth: AuthCtx, query: PersonsWanted): Promise<number> => amongPersons(auth, query, async (_tx, total) => total);
+
+/**
+ * The Directory's Players tab. Not `listPersons`: that is the public API's cursor read (oldest first, no search, no total) and feeds
+ * the player pickers, so it stays as it is.
+ *
+ * Everyone unmerged is on it but the officials (`isBehind`). Asked who a record can be merged with, it offers its whole lane: an official
+ * is merged with another official from their page.
+ */
+export function listPersonsForConsole(auth: AuthCtx, query: ConsolePersonsQuery): Promise<ConsolePersonsPage> {
+  return amongPersons(auth, query, async (tx, total, matching) => {
     const pages = Math.max(1, Math.ceil(total / query.per));
     const page = Math.min(query.page, pages);
+    // The page is cut first, and the clubs, the teams and the invite are looked up for its rows alone: beside `limit` they would be worked
+    // out for everybody on the pages before it as well.
     const items = await tx<ConsolePerson[]>`
       select ${tx(COLS)},
              exists(select 1 from person_claims pc
@@ -171,9 +190,10 @@ export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersons
              array(select t.name from team_members tm join teams t on t.id = tm.team_id
                     where tm.person_id = persons.id and t.org_id = ${auth.orgId}
                     order by lower(t.name), t.id) as teams
-      from persons where ${matching}
-      order by lower(full_name), id
-      limit ${query.per} offset ${(page - 1) * query.per}`;
+      from (select ${tx(COLS)} from persons where ${matching}
+             order by lower(full_name), id
+             limit ${query.per} offset ${(page - 1) * query.per}) persons
+      order by lower(full_name), id`;
     return { items, total, page, pages };
   });
 }

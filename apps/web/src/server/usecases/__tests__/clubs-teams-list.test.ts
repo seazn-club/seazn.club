@@ -46,6 +46,14 @@ describe.skipIf(!HAS_DB)("listClubsForConsole and listTeamsForConsole", () => {
     const second = await listClubsForConsole(auth, { ...ALL, page: 2 });
     expect([second.total, second.page, second.pages]).toEqual([PER + 5, 2, 2]);
     expect(names(second)).toEqual([1, 2, 3, 4, 5].map((n) => `Club ${PER + n}`));
+    // What is worked out for a club is worked out for the ones on the page, a late one too.
+    const club = second.items[1]!;
+    await createTeam(auth, { name: "First", club_id: club.id });
+    await createClubContact(auth, club.id, { role_key: "secretary", full_name: "Sam Lee" });
+    const again = await listClubsForConsole(auth, { ...ALL, q: "club", page: 2 });
+    expect(again.items.map((c) => [c.name, c.team_count, c.contact])).toEqual(
+      [1, 2, 3, 4, 5].map((n) => [`Club ${PER + n}`, n === 2 ? 1 : 0, n === 2 ? "Sam Lee" : null]),
+    );
   });
 
   it("finds by name and by short name in any capitalisation, and reads %, _ and \\ as themselves", async () => {
