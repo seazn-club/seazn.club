@@ -69,7 +69,7 @@ function usePersonSearch(orgId: string) {
       if (!stop.signal.aborted) setAnswer({ to: asked, hits });
     };
     const timer = setTimeout(() => {
-      apiV1<PersonHit[]>(`/api/v1/orgs/${orgId}/persons/search?q=${encodeURIComponent(q)}`, { signal: stop.signal }).then(answered, () => answered(null));
+      apiV1<PersonHit[]>(`/api/v1/orgs/${orgId}/persons/search?${new URLSearchParams({ q })}`, { signal: stop.signal }).then(answered, () => answered(null));
     }, SEARCH_PAUSE_MS);
     return () => {
       clearTimeout(timer);

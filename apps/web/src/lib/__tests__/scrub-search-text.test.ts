@@ -1,5 +1,6 @@
 // What an organiser types in a search box is usually a person's name, and it rides the page address (`?q=`) on the
-// Directory's Players list and the registrants list. It must not reach PostHog in any property that holds an address.
+// Directory's Players list and the registrants list, and the call that finds a person for a squad. It must not reach PostHog in
+// any property that holds an address.
 //
 // Sport: not applicable - the lists are sport-agnostic.
 import type { CaptureResult } from "posthog-js";
@@ -20,9 +21,13 @@ describe("search text on organiser pages", () => {
     ["the Players list", PLAYERS, "/o/lakeside/directory/players?q=[search]&club=c1&page=2"],
     ["the registrants list", REGISTRANTS, "/o/lakeside/c/summer-open/registration?tab=registrants&status=confirmed&q=[search]&sort=newest"],
     ["a repeated q", "/o/lakeside/directory?q=jose&q=brien", "/o/lakeside/directory?q=[search]&q=[search]"],
-  ])("%s: only the search text goes, relative or with an origin", (_name, path, expected) => {
+    ["the squad editor's person search", `/api/v1/orgs/0b7e/persons/search?${typed}`, "/api/v1/orgs/0b7e/persons/search?q=[search]"],
+  ])("%s: only the search text goes, relative or with an origin, plain or inside another address", (_name, path, expected) => {
     expect(scrubScoreUrl(path)).toBe(expected);
     expect(scrubScoreUrl(ORIGIN + path)).toBe(ORIGIN + expected);
+    const inside = (address: string) => encodeURIComponent(address).replaceAll("%5Bsearch%5D", "[search]");
+    expect(scrubScoreUrl(encodeURIComponent(path))).toBe(inside(expected));
+    expect(scrubScoreUrl(encodeURIComponent(encodeURIComponent(path)))).toBe(encodeURIComponent(inside(expected)).replaceAll("%5Bsearch%5D", "[search]"));
   });
 
   it("the registrants CSV link, built by the app", () => {

@@ -6,6 +6,7 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 import { DictProvider } from "@/components/i18n/dict-provider";
 import en from "@/dictionaries/en/ui.json";
 import { ApiV1Error } from "@/lib/client-v1";
+import { scrubScoreUrl } from "@/lib/scrub-score-url";
 import { TeamSquadEditor, TeamSquadPanel, type SquadMember } from "../team-squad-editor";
 
 const api = vi.hoisted(() => vi.fn());
@@ -77,8 +78,14 @@ describe("finding a player", () => {
     expect(searches(), "still typing").toEqual([]);
     expect(squad.text()).toContain("Searching…");
     await vi.advanceTimersByTimeAsync(1000);
-    expect(searches()).toEqual([`/api/v1/orgs/${ORG}/persons/search?q=zo%C3%AB%20%26%20co`]);
+    expect(searches()).toEqual([`/api/v1/orgs/${ORG}/persons/search?q=zo%C3%AB+%26+co`]);
     expect(squad.buttons()).toEqual(["+ Zoë & Co", "Save squad"]);
+  });
+
+  it("writes the text the way the analytics address filter reads it, an apostrophe too", async () => {
+    const squad = drive([]);
+    await squad.type("Niamh O'Brien");
+    expect(searches().map(scrubScoreUrl)).toEqual([`/api/v1/orgs/${ORG}/persons/search?q=[search]`]);
   });
 
   it("an answer that a newer search overtook is not shown", async () => {
