@@ -478,6 +478,8 @@ export type DictionaryKey =
   | "alternative.challonge.sports.title"
   | "alternative.challonge.stronger.api.body"
   | "alternative.challonge.stronger.api.title"
+  | "alternative.challonge.stronger.bracket.body"
+  | "alternative.challonge.stronger.bracket.title"
   | "alternative.challonge.stronger.gaming.body"
   | "alternative.challonge.stronger.gaming.title"
   | "alternative.challonge.stronger.predictions.body"

@@ -45,7 +45,7 @@ export const ALTERNATIVES: Record<AlternativeTool, Alternative> = {
       { id: "cricket", points: 3, shots: [shot("chase", "cricket-2-during"), shot("result", "cricket-3-after")] },
     ],
     hard: ["rain", "superover", "shootout", "hockey"],
-    stronger: ["predictions", "racing", "gaming", "api"],
+    stronger: ["predictions", "racing", "gaming", "api", "bracket"],
     faq: ["free", "formats", "sports", "generator", "accounts", "move"],
   },
 };
