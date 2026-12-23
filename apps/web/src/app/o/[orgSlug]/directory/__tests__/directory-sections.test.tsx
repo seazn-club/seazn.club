@@ -1,5 +1,6 @@
-// The Directory's four sections, each at an address of its own: the bare address and the old `?tab=` ones go to a section, the four lists
-// share one heading and one strip of links, and each page keeps its section and its query through a renamed organisation.
+// The Directory's four sections, each at an address of its own: an old `?tab=` address goes to its section, the four lists share one heading
+// and one strip of links, and each page keeps its section and its query through a renamed organisation. The bare address has a page of its
+// own (directory-landing.test.tsx).
 //
 // prerender, not renderToStaticMarkup: the pages and the layout are async server components. Sport: not applicable.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -73,19 +74,15 @@ beforeEach(() => {
 describe("/directory", () => {
   const goesTo = (query: Query) => DirectoryPage(propsFor(query)).then(() => "nowhere", (e: { to: string }) => e.to);
 
-  it("an old tab address opens that section with the rest of its query, and anything else opens Players", async () => {
+  it("an old tab address opens that section with the rest of its query", async () => {
     const table: [Query, string][] = [
-      [{}, "/players"],
       [{ tab: "players", q: "ann", page: "2" }, "/players?q=ann&page=2"],
       [{ tab: "clubs" }, "/clubs"],
       [{ tab: "officials" }, "/officials"],
       [{ tab: "venues", from: "a&b", x: ["1", "2"] }, "/venues?from=a%26b&x=1&x=2"],
-      [{ q: "ann" }, "/players?q=ann"],
-      [{ tab: "streaming" }, "/players"],
-      [{ tab: ["venues", "clubs"] }, "/players"],
     ];
     for (const [query, want] of table) expect(await goesTo(query), JSON.stringify(query)).toBe(`/o/riverside/directory${want}`);
-    expect(table).toHaveLength(8);
+    expect(table).toHaveLength(4);
   });
 
   it("a renamed organisation keeps the old address whole, so it is read again under the new name", async () => {

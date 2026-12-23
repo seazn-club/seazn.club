@@ -244,8 +244,9 @@ export const routes = {
   quickMatchSetup: (locale: string) => `/${toLocale(locale)}/play`,
 } as const;
 
-/** Where an address of the Directory without a section leads: the section an old `?tab=` names, else Players. The rest of the query goes along. */
+/** Where an address of the Directory without a section leads: the section an old `?tab=` names, else the landing page. The rest of the query
+ *  goes along. */
 export function directoryHrefOf(org: Slug, query: Record<string, string | string[] | undefined>): string {
   const { tab, ...rest } = query;
-  return routes.orgDirectory(org, DIRECTORY_SECTIONS.find((section) => section === tab) ?? "players") + searchOf(rest);
+  return routes.orgDirectory(org, DIRECTORY_SECTIONS.find((section) => section === tab)) + searchOf(rest);
 }

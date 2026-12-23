@@ -1,6 +1,8 @@
 {
   "nav.dashboard": "Panel",
   "nav.directory": "Directorio",
+  "nav.directory.home": "Inicio del directorio",
+  "nav.directory.toCheck": "{count} por revisar",
   "nav.streaming": "Emisión",
   "nav.sponsors": "Patrocinadores",
   "nav.playerHome": "Inicio del jugador",

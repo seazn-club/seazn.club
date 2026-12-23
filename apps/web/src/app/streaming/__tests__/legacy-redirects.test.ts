@@ -45,17 +45,18 @@ describe("legacy /streaming", () => {
 });
 
 describe("legacy /directory", () => {
-  it("goes straight to the section its tab names, with the rest of the query, and to Players for anything else", async () => {
+  it("goes straight to the section its tab names, with the rest of the query, and to the landing page for anything else", async () => {
     const table: [Record<string, string>, string][] = [
       [{ tab: "venues" }, "/venues"],
       [{ tab: "players", q: "ann", page: "2" }, "/players?q=ann&page=2"],
-      [{ tab: "streaming" }, "/players"],
-      [{}, "/players"],
+      [{ tab: "streaming" }, ""],
+      [{ q: "ann" }, "?q=ann"],
+      [{}, ""],
     ];
     for (const [query, want] of table) {
       expect(await to(LegacyDirectory({ searchParams: Promise.resolve(query) })), JSON.stringify(query)).toBe(`/o/riverside/directory${want}`);
     }
-    expect(table).toHaveLength(4);
+    expect(table).toHaveLength(5);
   });
 });
 
