@@ -58,6 +58,7 @@ import {
   DEADLINE_AFTER_MS,
   LINE_DEADLINE_GRACE_MS,
   MINT_CLAIM_STALE_MS,
+  NO_SHOW_CLOSE_AFTER_MS,
   ROUND_WINDOW_TAIL_MS,
   boardCap,
   roomPhase,
@@ -73,6 +74,7 @@ const CAP_MIN = DL_MIN + LINE_DEADLINE_GRACE_MS / 60_000;
 import { SHIP1_TIME_CONTROLS, type TimeControl } from "@/server/external-play/time-controls";
 import { getFixtureState } from "../fixtures";
 import { stampFixtureCheckIn } from "../me";
+import { SEAT_ASK_WINDOW_S, SEAT_CLAIM_MAX_MS, takeSeatAsk } from "@/server/external-play/seat-ask-limit";
 import { scoreEvent } from "../scoring";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { patchDivision } from "../divisions";
@@ -910,13 +912,13 @@ describe.runIf(HAS_DB)("job 1 — the deadline no-show (the chess forfeit no oth
     expect(await bridgeOf(b.fixtureId)).toEqual({ status: "needs_organiser", needs_reason: "not_started" });
   });
 
-  it("BEFORE the deadline nobody is ruled absent — the minute before, and the deadline itself", async () => {
+  it("nobody is ruled absent before NO_SHOW_CLOSE_AFTER_MS past the deadline (a check-in pressed in time is saved first) — 1 ms before it, and that instant itself", async () => {
     const b = await openedBoard({ checkedIn: [] });
     const { deadline } = playableWindow(boardAnchor(b.opened, 0, false));
-    await sweep(b, { now: new Date(deadline.getTime() - 1) });
-    expect(forfeitsAttempted(b.fixtureId), "one millisecond before the deadline").toEqual([]);
-    await sweep(b, { now: deadline });
-    expect(forfeitsAttempted(b.fixtureId).length, "at the deadline exactly: the room has closed").toBe(1);
+    for (const early of [deadline.getTime(), deadline.getTime() + NO_SHOW_CLOSE_AFTER_MS - 1]) await sweep(b, { now: new Date(early) });
+    expect(forfeitsAttempted(b.fixtureId), "at the deadline, and one millisecond before the bound").toEqual([]);
+    await sweep(b, { now: new Date(deadline.getTime() + NO_SHOW_CLOSE_AFTER_MS) });
+    expect(forfeitsAttempted(b.fixtureId).length, "at the bound exactly").toBe(1);
   });
 
   it("a SECOND pass does not forfeit the same board twice", async () => {
@@ -1643,7 +1645,7 @@ describe.runIf(HAS_DB)("job 2 — retry a create that lost to Lichess's 429 wall
     expect((await bridgeStatus(both.fixtureId)).challenge_id, "and it landed").toBe(gameId);
     // The pair: one player alone owes no create past the deadline - the no-show rules instead.
     const one = await openedBoard({ checkedIn: ["home"] });
-    const t2 = new Date(playableWindow(boardAnchor(one.opened, 0, false)).deadline.getTime() + 1_000);
+    const t2 = new Date(playableWindow(boardAnchor(one.opened, 0, false)).deadline.getTime() + NO_SHOW_CLOSE_AFTER_MS);
     const second = recordingCreate();
     await sweep(one, { now: t2, createGameIfReady: second.createGame });
     expect(second.tried, "one player: no create retried past the deadline").toEqual([]);
@@ -3439,6 +3441,8 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
     | { kind: "move" }
     | { kind: "truth"; truth: Truth }
     | { kind: "withdraw" }
+    // The player pressed Check in and the camera has not answered: the ask is on file, no check-in is. Forced paths only, once per side.
+    | { kind: "ask"; side: Side }
     // Review M3: from here on the engine refuses this board's forfeit, the
     // same way every pass (injected at scoreEvent's door — a refusal the
     // sweep cannot know in advance).
@@ -3447,6 +3451,7 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
   type Model = {
     t: number; // minutes after the organiser opened the round
     came: Record<Side, boolean>;
+    asked: Record<Side, number | null>; // when that side last pressed Check in without an answer
     bridge: "pending" | "ready" | "live" | "finished" | "held";
     reason: string | null;
     heldBy: "create" | "sweep" | "reconcile" | null; // who placed a provider_error hold
@@ -3466,7 +3471,12 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
 
   // The rulebook, in minutes.
   const MIN = 60_000;
+  const START = 2; // where the model's clock starts
   const DEADLINE = DEADLINE_AFTER_MS / MIN; // window.ts: DEADLINE_AFTER_MS from the open
+  const GRACE = NO_SHOW_CLOSE_AFTER_MS / MIN; // a check-in pressed before the deadline has this long to be saved...
+  const DUE = DEADLINE + GRACE; // ...so an absent player is walked over from here, and nothing happens in between...
+  const LATEST = DEADLINE + SEAT_CLAIM_MAX_MS / MIN; // ...unless their check-in may still be running, and then from here whatever it does
+  const ASK_COUNTS = (SEAT_ASK_WINDOW_S * 1000 + SEAT_CLAIM_MAX_MS) / MIN; // how old an ask can be and still have a check-in running behind it
   const CAP = CAP_MIN; // spec §5.7.8: a board whose two players both came is owed its create until here
   const TICK = SWEEP_CADENCE_MS / MIN; // spec §4: the 5-minute cron
   const SPAN = (2 * (SEED_CLOCK.base + M13_MOVE_WEIGHT * SEED_CLOCK.increment)) / 60; // both clocks, B moves of increment
@@ -3485,11 +3495,12 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
     { arbitrary: fc.constant<Act>({ kind: "move" }), weight: 1 },
     { arbitrary: fc.constantFrom<Truth>("silent", "running", "ended", "aborted", "diverged").map((truth): Act => ({ kind: "truth", truth })), weight: 2 },
     { arbitrary: fc.constant<Act>({ kind: "withdraw" }), weight: 1 },
-    { arbitrary: fc.constantFrom(0.5, 1, 3, 5, 10, 25).map((dt): Act => ({ kind: "sweep", dt })), weight: 4 },
+    { arbitrary: fc.constantFrom(GRACE / 2, 0.5, 1, 3, 5, 10, 25).map((dt): Act => ({ kind: "sweep", dt })), weight: 4 },
   );
 
   const C = (side: Side): Act => ({ kind: "checkIn", side });
   const S = (dt: number): Act => ({ kind: "sweep", dt });
+  const ASK = (side: Side): Act => ({ kind: "ask", side });
   const CREATE: Act = { kind: "create", outcome: "ok" };
   const THROTTLED: Act = { kind: "create", outcome: "throttled" };
   // Forced paths: each ENDS with the step that makes its claim, and each
@@ -3523,6 +3534,14 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
     t11_hold_backs_off: [C("home"), C("away"), CREATE, { kind: "move" }, { kind: "truth", truth: "diverged" }, S(3), S(5), S(5), S(5)],
     // M3: the same refusal NO_SHOW_REFUSALS_BEFORE_HOLD passes running.
     noshow_refused_held: [{ kind: "refuseForfeits" }, C("home"), S(25), S(5), S(5)],
+    // The check-in is over and nobody is walked over yet; then the instant that ends the wait.
+    quiet_in_grace: [C("home"), S(DEADLINE - START), S(GRACE / 2)],
+    noshow_when_due: [C("home"), S(DEADLINE - START), S(GRACE / 2), S(GRACE / 2)],
+    // The absent player pressed Check in half a minute before the end and has no answer: waited for past DUE, and never past LATEST.
+    running_claim_waits: [C("home"), S(DEADLINE - START - 0.5), ASK("away"), S(1)],
+    running_claim_at_most: [C("home"), S(DEADLINE - START - 0.5), ASK("away"), S(1), S(LATEST - DEADLINE - 0.5)],
+    // The same press minutes earlier is long over: nobody is waited for.
+    old_claim_no_wait: [C("home"), ASK("away"), S(DEADLINE - START), S(GRACE)],
   } satisfies Record<string, readonly Act[]>;
   type PathName = keyof typeof PATHS;
   const PATH_NAMES = Object.keys(PATHS) as PathName[];
@@ -3530,7 +3549,7 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
   const claims = Object.fromEntries(PATH_NAMES.map((p) => [p, 0])) as Record<PathName, number>;
   const counters = {
     steps: 0, skipped_precondition: 0, passes: 0, reads: 0, backoff_skips: 0, empty_counted: 0, truth_reset: 0,
-    forfeit_one: 0, forfeit_both: 0, not_started_held: 0, quiet_before_deadline: 0,
+    forfeit_one: 0, forfeit_both: 0, not_started_held: 0, quiet_before_deadline: 0, quiet_in_grace: 0, waits_for_claim: 0,
     retry_landed: 0, retry_waited: 0, retry_too_late: 0, stranded_created: 0, held_by_create_unread: 0,
     aborted_held: 0, m4_held: 0, m4_held_ready: 0, held_read_again: 0, held_read_counted: 0, t11_held: 0, finished_by_truth: 0, closed_unplayable: 0, creates: 0, moves: 0, withdrawals: 0,
     refused_held: 0,
@@ -3646,11 +3665,16 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
       m.createdAt = m.t;
       counters.stranded_created++;
     }
-    // Job 1: no game on file at the deadline, someone absent.
-    if (m.bridge === "pending" && m.playable && m.t < DEADLINE && !(m.came.home && m.came.away)) {
-      counters.quiet_before_deadline++;
+    // Job 1: no game on file, someone absent. The deadline ends the check-in; the walkover waits for GRACE more, and until LATEST while
+    // an absent player's check-in may still be running.
+    if (m.bridge === "pending" && m.playable && m.t < DUE && !(m.came.home && m.came.away)) {
+      if (m.t < DEADLINE) counters.quiet_before_deadline++;
+      else counters.quiet_in_grace++;
     }
-    if (m.bridge === "pending" && m.playable && m.t >= DEADLINE && !(m.came.home && m.came.away && m.t < CAP)) {
+    const mayBeRunning = (side: Side) => !m.came[side] && m.asked[side] !== null && m.t - m.asked[side]! < ASK_COUNTS;
+    const waits = m.t < LATEST && (mayBeRunning("home") || mayBeRunning("away"));
+    if (m.bridge === "pending" && m.playable && m.t >= DUE && waits) counters.waits_for_claim++;
+    if (m.bridge === "pending" && m.playable && m.t >= DUE && !waits && !(m.came.home && m.came.away && m.t < CAP)) {
       if (m.came.home && m.came.away) {
         // Ruling C2: both came, no game, the cap passed - the organiser's, as not_started.
         m.bridge = "held";
@@ -3686,6 +3710,11 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
   function claimHolds(path: PathName, m: Model, last: PassFacts | null, b: Board): boolean {
     switch (path) {
       case "quiet_before_deadline": return last !== null && last.forfeitBy === null && m.t < DEADLINE && !m.came.away;
+      case "quiet_in_grace": return last !== null && last.forfeitBy === null && m.playable && m.t > DEADLINE && m.t < DUE && !m.came.away;
+      case "noshow_when_due": return last?.forfeitBy === b.away.entrantId && m.t === DUE;
+      case "running_claim_waits": return last !== null && last.forfeitBy === null && m.playable && m.t > DUE && m.t < LATEST && !m.came.away;
+      case "running_claim_at_most": return last?.forfeitBy === b.away.entrantId && m.t === LATEST && m.asked.away !== null;
+      case "old_claim_no_wait": return last?.forfeitBy === b.away.entrantId && m.t === DUE && m.asked.away !== null;
       case "noshow_one": return last?.forfeitBy === b.away.entrantId;
       case "noshow_both": return last?.forfeitBy === "both";
       case "noshow_refused_held": return last?.held === 1 && m.reason === "no_show_black" && last.refusedWith === null;
@@ -3731,7 +3760,7 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
         __resetCreationQueue();
         const b = await openedBoard({ checkedIn: [] });
         const m: Model = {
-          t: 2, came: { home: false, away: false }, bridge: "pending", reason: null, heldBy: null, throttledUntil: null,
+          t: START, came: { home: false, away: false }, asked: { home: null, away: null }, bridge: "pending", reason: null, heldBy: null, throttledUntil: null,
           ledger: [], startedAt: null, truth: "silent", playable: true, emptyReads: 0, lastRead: null, createdAt: null,
           refusing: false, refusals: 0,
         };
@@ -3768,6 +3797,9 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
           if (step.kind === "checkIn") {
             await stampFixtureCheckIn(b[step.side].personId, b.fixtureId, b.orgId);
             m.came[step.side] = true;
+          } else if (step.kind === "ask") {
+            await takeSeatAsk({ fixtureId: b.fixtureId, personId: b[step.side].personId, route: "seat" }, { at: b.at(m.t) });
+            m.asked[step.side] = m.t;
           } else if (step.kind === "create") {
             if (!(m.came.home && m.came.away && m.bridge === "pending" && m.throttledUntil === null && m.playable && m.t < CAP)) {
               counters.skipped_precondition++;
@@ -3877,6 +3909,7 @@ describe.runIf(HAS_DB)("the sweep's sequence property: check-ins, creates, moves
   it("holds the model on every pass — across the K rounds, every path's claim reached K times", () => {
     // Anti-vacuity: every path's claim reached K times, and the model's
     // branches all exercised.
+    expect(CAP, "premise: a board both came to is judged after the grace, never inside it").toBeGreaterThan(DUE);
     expect(claims, "claims per path").toEqual(Object.fromEntries(PATH_NAMES.map((p) => [p, K])));
     for (const [name, n] of Object.entries(counters)) {
       if (name === "skipped_precondition") continue;
@@ -6656,11 +6689,12 @@ describe.runIf(HAS_DB)("the sweep in timed batches - each board's window is its 
     expect(forfeitsAttempted(b2.fixtureId), "not even attempted").toEqual([]);
     expect((await fixtureRow(b2.fixtureId)).status).toBe("scheduled");
 
-    // The boundary pair on batch 2's own deadline.
-    const justBefore = await sweep(b2, { now: new Date(deadlineOf(b2, 2).getTime() - 1) });
-    expect(justBefore.noShows, "1 ms before the batch's deadline").toBe(0);
-    const atDeadline = await sweep(b2, { now: deadlineOf(b2, 2) });
-    expect(atDeadline.noShows, "at the batch's deadline").toBe(1);
+    // The boundary pair on batch 2's own deadline, plus the time a check-in pressed in time has to be saved in.
+    const due = deadlineOf(b2, 2).getTime() + NO_SHOW_CLOSE_AFTER_MS;
+    const justBefore = await sweep(b2, { now: new Date(due - 1) });
+    expect(justBefore.noShows, "1 ms before batch 2 is due").toBe(0);
+    const atDue = await sweep(b2, { now: new Date(due) });
+    expect(atDue.noShows, "when batch 2 is due").toBe(1);
     expect(forfeitsAttempted(b2.fixtureId).map((c) => c.input.payload)).toEqual([{ by: b2.away.entrantId, reason: WALKOVER }]);
     expect((await fixtureRow(b2.fixtureId)).status).toBe("forfeited");
   });

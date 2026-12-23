@@ -4,7 +4,7 @@ import { JOBS } from "../src/schedule";
 
 const ENV: GateEnv = { GATE: "true", SUPABASE_URL: "https://proj.supabase.co", SUPABASE_SERVICE_KEY: "sb_secret_test" };
 const NOW_MS = Date.parse("2026-12-02T10:00:30Z");
-const answer = (over: Record<string, unknown> = {}) => ({ "stream-tick": false, "external-play": false, "external-play-premint": false, "email-outbox": false, ...over });
+const answer = (over: Record<string, unknown> = {}) => ({ "stream-tick": false, "external-play-close": false, "external-play": false, "external-play-premint": false, "email-outbox": false, ...over });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 /** One fetch seam that records every call and answers with `reply`. */
@@ -68,8 +68,8 @@ describe("the one request", () => {
 // ─── The verdict: true, false, and every way the answer can fail ─────────────────────────────────────────────────────────────
 
 describe("evaluateGate", () => {
-  it("anti-vacuity: the Worker knows exactly the four gated jobs' keys", () => {
-    expect([...GATE_KEYS].sort()).toEqual(["email-outbox", "external-play", "external-play-premint", "stream-tick"]);
+  it("anti-vacuity: the Worker knows exactly the five gated jobs' keys", () => {
+    expect([...GATE_KEYS].sort()).toEqual(["email-outbox", "external-play", "external-play-close", "external-play-premint", "stream-tick"]);
   });
 
   it("each key is its own: true is OPEN, false is CLOSED, for every key in turn, with ONE call for the whole sweep", async () => {
@@ -83,7 +83,7 @@ describe("evaluateGate", () => {
         expect(v.via).toBe("cron_gate");
         checked++;
       }
-      expect(s.calls.length, `one call for four verdicts (only ${on} true)`).toBe(1);
+      expect(s.calls.length, `one call for five verdicts (only ${on} true)`).toBe(1);
     }
     expect(checked).toBe(GATE_KEYS.length * GATE_KEYS.length);
   });
@@ -150,12 +150,12 @@ describe("evaluateGate", () => {
 });
 
 describe("the gate is declared exactly where the owner named it", () => {
-  it("only stream-tick, external-play, external-play-premint and email-outbox carry a gate, each by its own id; every other row is ungated", () => {
+  it("only stream-tick, external-play-close, external-play, external-play-premint and email-outbox carry a gate, each by its own id; every other row is ungated", () => {
     const gated = JOBS.filter((j) => j.gate !== undefined);
-    expect(gated.map((j) => j.id).sort()).toEqual(["email-outbox", "external-play", "external-play-premint", "stream-tick"]);
+    expect(gated.map((j) => j.id).sort()).toEqual(["email-outbox", "external-play", "external-play-close", "external-play-premint", "stream-tick"]);
     for (const j of gated) expect(j.gate, j.id).toBe(j.id);
     const ungated = JOBS.filter((j) => j.gate === undefined);
-    expect(ungated.length, "ungated rows checked").toBe(JOBS.length - 4);
+    expect(ungated.length, "ungated rows checked").toBe(JOBS.length - 5);
     expect(ungated.length).toBeGreaterThan(0);
   });
 });

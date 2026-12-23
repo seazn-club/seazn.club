@@ -35,15 +35,16 @@ const EVERY_MINUTE = "* * * * *";
  *  sweep (T+20 no-show, mint retry, meeting teardown, reconcile, camera evidence). The email outbox's worker
  *  (owner ruling 2026-10-20) rides the same one fast trigger per env, and so does the pre-mint pass (check-in capacity
  *  plan 2 Task 5, accepted by the owner 2026-11-17: Revision notes, Resolved 1), which Task 8 moved to the END of the table so its
- *  vendor-call-a-second pass never delays the sweep or the outbox. Typed from the specs, never read from JOBS. The fast-trigger
+ *  vendor-call-a-second pass never delays the sweep or the outbox. The no-show close (owner 2026-12-22) is a fast row of its own, due on
+ *  every firing, just ahead of the sweep. Typed from the specs, never read from JOBS. The fast-trigger
  *  rows, in table order. */
-const FAST_ROWS = ["stream-tick", "external-play", "email-outbox", "external-play-premint"];
+const FAST_ROWS = ["stream-tick", "external-play-close", "external-play", "email-outbox", "external-play-premint"];
 /** The ONE row that is still a 5-minute job: on prod it hangs off the minute trigger and runs on every fifth minute. The
  *  stream tick left this list on 2026-10-28 (YouTube Connect T15, spec §6.7, D9 as amended by owner Q1 = b): it runs on EVERY
  *  fast firing, so a broadcast whose end is due is ended within a minute on prod. */
 const FIVE_MINUTE_JOBS = ["external-play"];
 /** The rows due at a prod minute that is NOT a multiple of five: the every-firing rows, in table order. */
-const EVERY_FIRING_ROWS = ["stream-tick", "email-outbox", "external-play-premint"];
+const EVERY_FIRING_ROWS = ["stream-tick", "external-play-close", "email-outbox", "external-play-premint"];
 /** A well-formed trigger no row names. */
 const UNKNOWN = "*/7 * * * *";
 
@@ -184,6 +185,26 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
         gate: "external-play",
       },
     ]);
+  });
+
+  it("the external-play-close row is in the table exactly once, on the env's fast trigger, due on EVERY firing, never retried, ahead of the 5-minute sweep (owner 2026-12-22: a board closes about 30 s after its check-in ends)", () => {
+    expect(JOBS.filter((j) => j.id === "external-play-close")).toEqual([
+      // Never retried: the next pass, half a minute later, IS the retry. `skipped` (a pass of its own still working) and `deferred` (its
+      // time ran out with boards left) are the ordinary shape of a big round and NOT failures; a board that could not be closed is.
+      {
+        id: "external-play-close",
+        path: "/api/cron/external-play-close",
+        trigger: FAST_TRIGGER,
+        due: { kind: "every" },
+        retry: false,
+        manual: true,
+        failureCounts: ["data.failed"],
+        gate: "external-play-close",
+      },
+    ]);
+    // Before the sweep: a sweep that takes its whole budget must not be what a board waits for.
+    const order = JOBS.map((j) => j.id);
+    expect(order.indexOf("external-play-close")).toBeLessThan(order.indexOf("external-play"));
   });
 
   it("the external-play-premint row is in the table exactly once, on the env's fast trigger, due on EVERY firing, never retried (check-in capacity spec §11, plan 2 Task 5)", () => {
@@ -483,8 +504,8 @@ describe("JOBS table", () => {
     expect(new Set(JOBS.map((j) => j.path)).size).toBe(JOBS.length);
   });
 
-  it("retry is off for exactly news-digest (P3/D7), relay-sweep (R1), stream-tick, external-play, email-outbox and external-play-premint (each one's next firing is the retry); every job may be run by hand (R1, R2)", () => {
-    expect(JOBS.filter((j) => !j.retry).map((j) => j.id)).toEqual(["relay-sweep", "news-digest", "stream-tick", "external-play", "email-outbox", "external-play-premint"]);
+  it("retry is off for exactly news-digest (P3/D7), relay-sweep (R1), stream-tick, external-play-close, external-play, email-outbox and external-play-premint (each one's next firing is the retry); every job may be run by hand (R1, R2)", () => {
+    expect(JOBS.filter((j) => !j.retry).map((j) => j.id)).toEqual(["relay-sweep", "news-digest", "stream-tick", "external-play-close", "external-play", "email-outbox", "external-play-premint"]);
     expect(JOBS.filter((j) => !j.manual)).toEqual([]);
   });
 
@@ -522,6 +543,9 @@ describe("JOBS table", () => {
       // Seazn-hosted T13: and the Seazn pass's SeaznPassResult.failed (a lock or listing that threw, or the whole pass), at
       // data.seazn.failed; its `locked` / `relocked` / `refused` / `deferred` are NOT failures.
       "stream-tick": ["data.failed", "data.youtube.failed", "data.seazn.failed"],
+      // The no-show close: NoShowCloseReport.failed (boards whose close threw). `skipped` (a pass of its own still working) and `deferred`
+      // (its time ran out with boards left) are NOT failures: the next pass, half a minute later, goes on.
+      "external-play-close": ["data.failed"],
       // Final review I-1: SweepReport.failed (fixtures whose action threw) and .skipped (1 when another pass held the
       // lock). `deferred` is NOT a failure (the pass budget ran out; the next firing reaches the rest).
       "external-play": ["data.failed", "data.skipped"],

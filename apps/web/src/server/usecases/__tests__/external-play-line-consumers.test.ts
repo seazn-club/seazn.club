@@ -14,6 +14,7 @@ import { sql } from "@/lib/db";
 import { boardAnchor } from "@/server/external-play/window";
 import { ADMIT_HOLD_MS, LINE_ABANDON_AFTER_MS, LINE_RELEASE_GRACE_MS, LINE_RESERVATION_MAX, boardPhase, lineActive, ownStayInLine } from "@/server/external-play/seat-line";
 import type { GateAnswer } from "@/server/external-play/seat-line";
+import { SEAT_ASK_WINDOW_S, SEAT_CLAIM_MAX_MS } from "@/server/external-play/seat-ask-limit";
 import { claimAt, holdReservation, holdWaiting, putStay, stayRow } from "./_external-play-line";
 import { DEADLINE, OPENED, SEC, claimRoom, dropWorlds, fund, seedBoard, sweepBoard, world, type Board, type World } from "./_external-play-line-route";
 
@@ -23,6 +24,9 @@ const L = LINE_RESERVATION_MAX;
 const ANCHOR = boardAnchor(OPENED, 0, false);
 /** Past the deadline and inside the cap: the instant every question is asked at. */
 const NOW = new Date(DEADLINE.getTime() + 30 * SEC);
+/** When the claim that made the board's room was asked: long enough ago that it cannot still be running at NOW. The no-show waits for one that may be
+ *  (seat-ask-limit.ts `claimMayBeRunning`), whatever the stay says, and this file asks what the STAY says. */
+const MINTED = new Date(NOW.getTime() - SEAT_ASK_WINDOW_S * SEC - SEAT_CLAIM_MAX_MS);
 /** The stay arrived in time, so it is protected while it is live. */
 const ARRIVED = new Date(DEADLINE.getTime() - 25 * SEC);
 
@@ -66,7 +70,7 @@ async function scene(state: State, kind: Kind, over: { mint?: boolean } = {}): P
   const b = await seedBoard();
   if (over.mint) {
     await fund(w.key, 300);
-    await claimRoom(w, b, "home", ARRIVED); // the mint: a meeting exists to be torn down
+    await claimRoom(w, b, "home", MINTED); // the mint: a meeting exists to be torn down
   }
   await putState(w, b, kind === "other-side" ? "away" : "home", state, kind);
   return { w, b };

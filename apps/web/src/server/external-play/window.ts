@@ -83,6 +83,21 @@ export function boardCap(anchor: BoardAnchor): Date {
   return new Date(windowFor(anchor).deadline.getTime() + LINE_DEADLINE_GRACE_MS);
 }
 
+/** How long after its deadline a board is first ruled a no-show, by either closer (sweep/no-show.ts). A check-in counts from the moment it was
+ *  pressed and is saved a little later: a press in the last second must reach the database first, or the player is walked over and then
+ *  recorded as having come in time. A press whose camera takes longer still is seen by its own trace (seat-ask-limit.ts claimMayBeRunning). */
+export const NO_SHOW_CLOSE_AFTER_MS = 15_000;
+
+/** How long after its deadline a board is still the quick no-show close's (sweep/close-pass.ts, every pass of the cron Worker, about every
+ *  30 s): from then on it is the 5-minute sweep's alone. It bounds the work gate, not the ruling: a board nobody can close (an org with no
+ *  owner, a forfeit refused every time) would otherwise wake the app twice a minute for ever. Past `LINE_DEADLINE_GRACE_MS`, so a board
+ *  the check-in line held to its cap is still closed quickly, and past the three sweeps a refused forfeit takes to reach the organiser.
+ *
+ *  THE WORK GATE COPIES THESE NUMBERS. `cron_gate()` (db/migration/deltas/V601__stream_cron_gate_close_boards.sql, or a later one of the
+ *  family) spells this bound, NO_SHOW_CLOSE_AFTER_MS, CHECKIN_BATCH_SIZE, CHECKIN_BATCH_GAP_MS, DEADLINE_AFTER_MS and ROUND_WINDOW_SCAN_LOOKBACK_MS in SQL, so
+ *  retuning any of them needs a new definition of the function; server/__tests__/cron-gate-migration.test.ts fails until there is one. */
+export const NO_SHOW_CLOSE_WITHIN_MS = 30 * 60_000;
+
 /** How long past a round's LAST batch start any of its boards can still be inside a check-in window, its grace or an extension: the
  *  deadline, the line's grace and the arbiter's most extension (`CHECKIN_EXTEND_MAX` presses of `CHECKIN_EXTEND_STEP_MS`). A bound for
  *  the whole round, never a per-board re-derivation of `windowFor`: `roundWindowBoundSql` (round-open.ts) adds it to the round's last

@@ -181,6 +181,10 @@ export async function scoreEvent(
     /** B3 re-review: false holds this write's auto-advance back - a Reinstate's reverse re-records and voids line by line
      *  and asks the stage ONCE at the end (`reinstateTableEntrant`), never part-way. */
     autoAdvance?: boolean;
+    /** One of many results written in a row: the caller folds the stage's table and tells the division and Match Day itself, ONCE,
+     *  after the last (external-play/sweep/stage-settle.ts). For an open TABLE_KINDS stage of a division without `auto_posts` only: a news
+     *  draft reads the table of its own result. Everything else a result causes happens here as ever, the stage's completion included. */
+    tableWaits?: boolean;
   } = {},
 ): Promise<ScoreOutcome> {
   // A FAST PATH, no longer the guarantee (W2, design §6). Until this wave the
@@ -437,6 +441,7 @@ export async function scoreEvent(
       // results a Reinstate re-records) is a ROSTER change, so its refold rebases the table's step; a scorer's write is a result.
       const filled = await onDecided(auth, fixtureId, {
         autoAdvance: !isDqForfeit && opts.autoAdvance !== false,
+        tableWaits: opts.tableWaits,
         standingsCause: opts.writer !== undefined ? "roster" : "result",
       });
       advanceOwed = isDqForfeit;
@@ -461,7 +466,7 @@ export async function scoreEvent(
 
     if (cacheKey) await cacheSet(cacheKey, out, IDEM_TTL_SECONDS);
   } finally {
-    await invalidateAndPush(auth, fixtureId, input, result, advanced);
+    await invalidateAndPush(auth, fixtureId, input, result, advanced, opts.tableWaits);
     // Quick match (spec C1, pre-flight D5): a score is activity, so a guest's match lives 7 days from its LAST score,
     // not from its last visit home. Here, after the append committed: a refused write (409, 422, 403) threw before the
     // `try` and touches nothing. Only the system org's writes ask (every other org pays one comparison), and the touch
@@ -545,6 +550,8 @@ async function invalidateAndPush(
   /** R10h: the fixtures this score advanced a name into (`onDecided`'s own
    *  write). Empty for every score that advances nobody. */
   advanced: readonly string[] = [],
+  /** `scoreEvent`'s `tableWaits`: the division and Match Day are told by the caller, when the table they would read is the new one. */
+  divisionLater = false,
 ): Promise<void> {
   // After commit (doc 08 §4): realtime fire-and-forget, the public cache
   // awaited. Discovery surfaces refresh on decided/void/start writes only — and
@@ -590,10 +597,10 @@ async function invalidateAndPush(
   // Realtime push-nudges T0.2: all of them go out in ONE broadcast (one POST), in this order.
   await invalidatePublicCache(auth.orgId, fixtureId, movesDiscovery, (scope) => {
     broadcastWithMatchDay(
-      scope?.matchDay,
+      divisionLater ? undefined : scope?.matchDay,
       [
         fixtureMessage(fixtureId, "event"),
-        ...(scope ? divisionMessages(scope.divisionId, "score") : []),
+        ...(scope && !divisionLater ? divisionMessages(scope.divisionId, "score") : []),
         ...advanced.map((id) => fixtureMessage(id, "schedule")),
       ],
       "score",
@@ -1181,7 +1188,7 @@ export async function onDecided(
   auth: AuthCtx,
   fixtureId: string,
   /** `standingsCause` (B5 fix wave fix round 2, m4): why the table refolds - `writeSnapshot`'s cause. Default "result": a decided match. */
-  opts: { autoAdvance?: boolean; standingsCause?: SnapshotCause } = {},
+  opts: { autoAdvance?: boolean; standingsCause?: SnapshotCause; tableWaits?: boolean } = {},
 ): Promise<string[]> {
   const advanced: string[] = [];
   const context = await withTenant(auth.orgId, async (tx) => {
@@ -1365,47 +1372,16 @@ export async function onDecided(
   // walkover (all through here), and an abandon (`refoldAmericanoTableOf`, from scoreEvent: it decides nothing). Its own gate, not
   // `TABLE_KINDS`: that set is pinned equal to REAL_TABLE_KINDS and carries a league's seed-proposal and cut-drift semantics below.
   if (context && context.kind === PAIR_ROUND_KIND) await refoldAmericanoTable(auth.orgId, context.stage_id, fixtureId, opts.standingsCause ?? "result");
-  if (context && TABLE_KINDS.has(context.kind)) {
-    // B5 fix wave fix round 2 (m4): the refold a decided write causes - a scorer's result rolls the step "Biggest climber" reads;
-    // a cascade's or a Reinstate's write (`standingsCause: "roster"`) rebases it.
-    try {
-      await recomputeStandings(auth.orgId, context.stage_id, context.pool_id ?? undefined, { cause: opts.standingsCause ?? "result" });
-    } catch (err) {
+  if (context && TABLE_KINDS.has(context.kind) && opts.tableWaits !== true) {
+    const at = { fixtureId, stageId: context.stage_id, stageKind: context.kind, stageStatus: context.stage_status, poolId: context.pool_id };
+    const { foldError, changed } = await refoldDecidedTable(auth, at, opts.standingsCause ?? "result");
+    if (foldError !== undefined) {
       log.error(
-        { err, event: "standings_recompute_failed", fixtureId, stageId: context.stage_id, poolId: context.pool_id },
+        { err: foldError, event: "standings_recompute_failed", fixtureId, stageId: at.stageId, poolId: at.poolId },
         "scoring: the stage's table did not refold after the score (score write unaffected; the stored table is stale until its next refold)",
       );
     }
-    // D4a (P5 review finding): a decided-fixture correction is a standings
-    // mutation exactly like overrideStandings' — LOCKED_FIXTURE_STATUSES
-    // doesn't cover "decided", so this fires even on a fixture inside an
-    // already-COMPLETE source stage. Same best-effort contract as the
-    // overrideStandings call site: never blocks a score write that already
-    // committed.
-    //
-    // W5 T11 (X-CUT-4 <- RB5-K6, FX-G16's table half): inside a COMPLETED league or group the proposals it seeds answer for the
-    // correction too, a confirmed one included: before the destination starts it goes stale and its seats go back (the lines they
-    // empty ride this score's push), after it the bracket stands and the desk warns (`getTableCutDrift`). Best-effort like the
-    // knockout's below: the score already committed.
-    if (TABLE_CUT_DRIFT_KINDS.has(context.kind) && context.stage_status === "complete") {
-      try {
-        advanced.push(...(await markDependentSeedProposalsStale(auth, context.stage_id, { includeConfirmed: true })));
-      } catch (err) {
-        log.error(
-          { err, event: "table_cut_drift_stale_failed", fixtureId, stageId: context.stage_id },
-          "scoring: a corrected table's proposals did not update (score write unaffected)",
-        );
-      }
-    } else {
-      try {
-        await markDependentSeedProposalsStale(auth, context.stage_id);
-      } catch (err) {
-        log.error(
-          { err, event: "seed_proposals_stale_mark_failed", fixtureId, stageId: context.stage_id },
-          "scoring: the stage's dependent seed proposals were not marked stale (score write unaffected)",
-        );
-      }
-    }
+    advanced.push(...changed);
   }
   // W4 T14 (FX-G16, FX-G18, X-QM-4, RB4-Q5): the same correction inside a COMPLETED knockout, which stored its ranks once at
   // completion. They are rewritten once it is decided again, and the proposals it seeds answer for it, a confirmed one too:
@@ -1447,6 +1423,56 @@ export async function onDecided(
   // Only ever reached once the transaction above COMMITTED: a rollback throws
   // out of `withTenant`, so the ids of a fill that was undone never leave.
   return advanced;
+}
+
+/** The table a decided line moved, folded again, and the proposals it seeds told. `onDecided` calls it for every result; a pass of no-shows calls it
+ *  once for all of a stage's boards (external-play/sweep/stage-settle.ts). Never throws: `foldError` says the stored table is still the old one, and
+ *  the caller logs it. `changed`: the fixtures whose seats a corrected COMPLETED table gave back. */
+export async function refoldDecidedTable(
+  auth: AuthCtx,
+  { fixtureId, stageId, stageKind, stageStatus, poolId }: { fixtureId: string; stageId: string; stageKind: string; stageStatus: string; poolId: string | null },
+  cause: SnapshotCause,
+): Promise<{ foldError?: unknown; changed: string[] }> {
+  const changed: string[] = [];
+  let foldError: unknown;
+  // B5 fix wave fix round 2 (m4): the refold a decided write causes - a scorer's result rolls the step "Biggest climber" reads;
+  // a cascade's or a Reinstate's write (`standingsCause: "roster"`) rebases it.
+  try {
+    await recomputeStandings(auth.orgId, stageId, poolId ?? undefined, { cause });
+  } catch (err) {
+    foldError = err;
+  }
+  // D4a (P5 review finding): a decided-fixture correction is a standings
+  // mutation exactly like overrideStandings' — LOCKED_FIXTURE_STATUSES
+  // doesn't cover "decided", so this fires even on a fixture inside an
+  // already-COMPLETE source stage. Same best-effort contract as the
+  // overrideStandings call site: never blocks a score write that already
+  // committed.
+  //
+  // W5 T11 (X-CUT-4 <- RB5-K6, FX-G16's table half): inside a COMPLETED league or group the proposals it seeds answer for the
+  // correction too, a confirmed one included: before the destination starts it goes stale and its seats go back (the lines they
+  // empty ride this score's push), after it the bracket stands and the desk warns (`getTableCutDrift`). Best-effort like the
+  // knockout's below: the score already committed.
+  if (TABLE_CUT_DRIFT_KINDS.has(stageKind) && stageStatus === "complete") {
+    try {
+      changed.push(...(await markDependentSeedProposalsStale(auth, stageId, { includeConfirmed: true })));
+    } catch (err) {
+      log.error(
+        { err, event: "table_cut_drift_stale_failed", fixtureId, stageId },
+        "scoring: a corrected table's proposals did not update (score write unaffected)",
+      );
+    }
+  } else {
+    try {
+      await markDependentSeedProposalsStale(auth, stageId);
+    } catch (err) {
+      log.error(
+        { err, event: "seed_proposals_stale_mark_failed", fixtureId, stageId },
+        "scoring: the stage's dependent seed proposals were not marked stale (score write unaffected)",
+      );
+    }
+  }
+  return { foldError, changed };
 }
 
 /** Quick match plan 5 (D2, P6): move a League + Knockout on as far as it can go now. Only the system org's writes ask; best-effort,

@@ -34,6 +34,7 @@ import {
   DEADLINE_AFTER_MS,
   LINE_DEADLINE_GRACE_MS,
   MINT_CLAIM_STALE_MS,
+  NO_SHOW_CLOSE_AFTER_MS,
   WINDOW_OPEN_LEAD_MS,
 } from "@/server/external-play/window";
 import { boardOpenFor, lockCheckinWindow } from "@/server/external-play/round-open";
@@ -817,7 +818,7 @@ describe.skipIf(!HAS_DB)("every reader of a board's window sees the extension", 
     expect(await read()).toBe(deadlineAfter(1).getTime());
   });
 
-  it("[extend-reader:no-show] a pass at P forfeits the absent player of an unextended board and leaves an extended board alone - until the extended deadline", async () => {
+  it("[extend-reader:no-show] a pass at P forfeits the absent player of an unextended board and leaves an extended board alone - until NO_SHOW_CLOSE_AFTER_MS past the extended deadline", async () => {
     const plain = await oneBoard();
     const ext = await oneBoard();
     for (const x of [plain, ext]) await stampFixtureCheckIn(x.b.home.personId, x.id, x.r.orgId, { at: at(O, MIN) });
@@ -825,8 +826,11 @@ describe.skipIf(!HAS_DB)("every reader of a board's window sees the extension", 
     const status = async (id: string) => (await sql<{ status: string }[]>`select status from fixtures where id = ${id}`)[0]!.status;
     expect((await sweepIsolated({ now: P, orgIds: [plain.r.orgId, ext.r.orgId] })).noShows, "at P: the unextended board only").toBe(1);
     expect([await status(plain.id), await status(ext.id)], "walked over / left alone").toEqual(["forfeited", "scheduled"]);
-    expect((await sweepIsolated({ now: at(deadlineAfter(1), -1), orgIds: [ext.r.orgId] })).noShows, "1 ms before the extended deadline").toBe(0);
-    expect((await sweepIsolated({ now: deadlineAfter(1), orgIds: [ext.r.orgId] })).noShows, "at the extended deadline").toBe(1);
+    const due = at(deadlineAfter(1), NO_SHOW_CLOSE_AFTER_MS);
+    expect(at(OLD, NO_SHOW_CLOSE_AFTER_MS).getTime(), "premise: P is past the unextended board's own").toBeLessThanOrEqual(P.getTime());
+    expect((await sweepIsolated({ now: at(due, -1), orgIds: [ext.r.orgId] })).noShows, "1 ms before the extended board is due").toBe(0);
+    expect(await status(ext.id)).toBe("scheduled");
+    expect((await sweepIsolated({ now: due, orgIds: [ext.r.orgId] })).noShows, "when it is due").toBe(1);
     expect(await status(ext.id)).toBe("forfeited");
   });
 

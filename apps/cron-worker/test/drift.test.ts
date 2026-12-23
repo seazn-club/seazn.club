@@ -108,7 +108,7 @@ describe("R3 failure counters ↔ the usecases' return types", () => {
         checked++;
       }
     }
-    expect(checked, "counters checked").toBe(17);   // sponsor deals T9: + sponsor-deals' data.failed; T17: + relay-sweep's data.youtube.failed; T7b: + stream-tick's data.failed; I-1: + external-play's two; outbox: + data.failed; T15: + stream-tick's data.youtube.failed; quick match plan 3 T3: + quick-match-expiry's data.failed; check-in capacity plan 2 T5: + external-play-premint's two; Seazn-hosted T13: + stream-tick's data.seazn.failed
+    expect(checked, "counters checked").toBe(18);   // sponsor deals T9: + sponsor-deals' data.failed; T17: + relay-sweep's data.youtube.failed; T7b: + stream-tick's data.failed; I-1: + external-play's two; outbox: + data.failed; T15: + stream-tick's data.youtube.failed; quick match plan 3 T3: + quick-match-expiry's data.failed; check-in capacity plan 2 T5: + external-play-premint's two; Seazn-hosted T13: + stream-tick's data.seazn.failed; the no-show close: + external-play-close's data.failed
   });
 
   it("m6: a nested counter whose parent the ROUTE types by name resolves by its FULL path — stream-tick's data.seazn.failed and data.youtube.failed", () => {

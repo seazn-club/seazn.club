@@ -3,16 +3,17 @@ import { EngineError, playRecorded } from "@seazn/engine/core";
 import { boardgame } from "@seazn/engine/sports/boardgame";
 import { sql } from "@/lib/db";
 import { anchorOfRow, boardExtraSql, boardRankSql } from "@/server/external-play/round-open";
-import { type BoardAnchor } from "@/server/external-play/window";
+import { claimMayBeRunning, SEAT_CLAIM_MAX_MS } from "@/server/external-play/seat-ask-limit";
+import { NO_SHOW_CLOSE_AFTER_MS, type BoardAnchor } from "@/server/external-play/window";
 import { boardPhase } from "@/server/external-play/seat-line";
 import { getFixtureState, listEvents } from "../../fixtures";
-import { scoreEvent } from "../../scoring";
+import { TABLE_KINDS, scoreEvent } from "../../scoring";
 import { mintOrgOwnerAuth } from "../auth";
 import { ensureBridgeRow, loadOnlinePlayFixture, loadSides, whiteSideOf, type OnlinePlayFixture } from "../guard";
 import { closeBridgeIfUnplayable } from "../bridge-close";
 import { holdForOrganiser, holdRefusedNoShow } from "../result";
 import { checkIns } from "../room";
-import { PLAYABLE_STATUSES, anchorIfClosedNow, codeOf, gameMayBeOnFile, orgScope, playableWindow, type BridgeFacts, type Pass } from "./pass";
+import { PLAYABLE_STATUSES, anchorIfClosedNow, codeOf, each, gameMayBeOnFile, orgScope, playableWindow, type BridgeFacts, type Pass } from "./pass";
 
 // ─── Job 0: a fixture no longer playable closes its bridge (T16 fix round 1, I1)
 //
@@ -51,19 +52,29 @@ export async function closeUnplayable(pass: Pass, c: { fixtureId: string }): Pro
 // is held for the organiser (I3), never ruled a no-show: a game may exist.
 
 /** The sweep's no-show forfeit's idempotency key, per fixture. */
-const NO_SHOW_KEY_PREFIX = "extplay-noshow:";
+export const NO_SHOW_KEY_PREFIX = "extplay-noshow:";
 
-type NoShowCandidate = BridgeFacts & { fixtureId: string; openedAt: Date; anchor: BoardAnchor };
+type NoShowCandidate = BridgeFacts & {
+  fixtureId: string;
+  openedAt: Date;
+  anchor: BoardAnchor;
+  /** Its stage is open and has a table that nothing reads per result, so the pass stores it once (stage-settle.ts). An `auto_posts` division's news reads it. */
+  tableWaits: boolean;
+};
 
-export async function noShowCandidates(pass: Pass): Promise<NoShowCandidate[]> {
+/** The boards job 1 may rule on; with `fixtureId`, that board alone, if it still is one. */
+export async function noShowCandidates(pass: Pass, fixtureId?: string): Promise<NoShowCandidate[]> {
   // Millisecond stamps, as a JS Date holds them, so the I3 takeover compares
   // like with like whatever precision a writer used.
   const rows = await sql<(Omit<NoShowCandidate, "anchor"> & { rank: number; extraMs: number; staggered: boolean })[]>`
     select f.id as "fixtureId", o.opened_at as "openedAt", o.staggered, ${boardRankSql(sql)} as rank, ${boardExtraSql(sql)} as "extraMs",
            ep.status as "bridgeStatus", ep.challenge_id as "challengeId",
            date_trunc('milliseconds', ep.create_sent_at) as "createSentAt",
-           date_trunc('milliseconds', ep.mint_claimed_at) as "mintClaimedAt"
+           date_trunc('milliseconds', ep.mint_claimed_at) as "mintClaimedAt",
+           (s.kind in ${sql([...TABLE_KINDS])} and s.status <> 'complete' and not d.auto_posts) as "tableWaits"
       from fixtures f
+      join stages s on s.id = f.stage_id
+      join divisions d on d.id = f.division_id
       join stage_round_opens o on o.stage_id = f.stage_id and o.round_no = f.round_no
       left join fixture_external_play ep on ep.fixture_id = f.id
      where f.status in ${sql(PLAYABLE_STATUSES as string[])}
@@ -72,18 +83,41 @@ export async function noShowCandidates(pass: Pass): Promise<NoShowCandidate[]> {
        -- organiser voided it): never asked for again.
        and not exists (select 1 from score_events se
                         where se.fixture_id = f.id and se.idempotency_key = ${NO_SHOW_KEY_PREFIX} || f.id::text)
+       ${fixtureId === undefined ? sql`` : sql`and f.id = ${fixtureId}`}
        ${orgScope(pass)}
-     order by o.opened_at, f.id`;
+     -- A board with both check-ins on file waits for its game or its cap and is looked at again by every pass: last, so that a pass with
+     -- little time spends it on the boards somebody missed.
+     order by (select count(*) from fixture_availability fa where fa.fixture_id = f.id and fa.checked_in_at is not null) >= 2, o.opened_at, f.id`;
   return rows.map((r) => ({ ...r, anchor: anchorOfRow(r) }));
 }
 
-export async function noShow(pass: Pass, cand: NoShowCandidate): Promise<void> {
-  // Cheap, lock-free first look: the candidate's own anchor. A board still inside its window needs no lock; one past it is
-  // re-read under the window lock (an extension may have landed since the candidate query).
-  if (pass.now.getTime() < playableWindow(cand.anchor).deadline.getTime()) return;
-  if (gameMayBeOnFile(pass, cand)) return;
-  const fresh = await anchorIfClosedNow(pass, cand.fixtureId);
+/** How long ago the listed board's check-in ended, by the pass's own clock and the anchor it was listed with (negative: it is still open). */
+export const lateBy = (pass: Pass, c: { anchor: BoardAnchor }): number => pass.now.getTime() - playableWindow(c.anchor).deadline.getTime();
+
+/** `noShow` over `boards`, starting none once `budgetMs` has gone since the first: the due ones left over are `deferred`, and a later pass of either
+ *  closer finds them again (a closed board has left the candidates). */
+export async function ruleNoShows(pass: Pass, boards: readonly NoShowCandidate[], budgetMs: number, opts?: { countRefusals?: boolean }): Promise<void> {
+  let from: number | null = null;
+  await each(pass, "no_show", boards, async (c) => {
+    if (lateBy(pass, c) < NO_SHOW_CLOSE_AFTER_MS) return;
+    from ??= pass.clock();
+    if (pass.clock() - from >= budgetMs) pass.report.deferred++;
+    else await noShow(pass, c, opts);
+  });
+}
+
+/** `countRefusals: false` is the 30-second close's (close-pass.ts): a refused forfeit is thrown, and only the sweep's passes count it. */
+async function noShow(pass: Pass, listed: NoShowCandidate, { countRefusals = true }: { countRefusals?: boolean } = {}): Promise<void> {
+  // `ruleNoShows` took the cheap, lock-free first look, at the candidate's own anchor; a board past that is re-read under the window lock (an
+  // extension may have landed since the candidate query).
+  if (gameMayBeOnFile(pass, listed)) return;
+  const fresh = await anchorIfClosedNow(pass, listed.fixtureId);
   if (fresh === null) return;
+  // The list was read when the pass started and a long pass reaches a board a minute later: by then the other closer (the sweep, or the
+  // 30-second close) may have closed it, an organiser settled it, or a game been made for it at the last moment. So the board is asked
+  // for again, and one that has left the candidates is left alone.
+  const [cand] = await noShowCandidates(pass, listed.fixtureId);
+  if (!cand || gameMayBeOnFile(pass, cand)) return;
   const c: NoShowCandidate = { ...cand, anchor: fresh.anchor };
   const { deadline } = playableWindow(c.anchor);
   // THE guard (spec §6): online play still on, a boardgame, both entrants.
@@ -117,9 +151,16 @@ export async function noShow(pass: Pass, cand: NoShowCandidate): Promise<void> {
     if (held.wrote === "needs_organiser") pass.report.heldForOrganiser++;
     return;
   }
+  // A player who pressed Check in before the end and whose camera is still answering has no check-in on file yet, and will have one dated in time.
+  // Until the longest such claim must have ended, a board with a claim that may still be running waits; after that nobody can be on the way.
+  const missing = [came.home ? null : home.personId, came.away ? null : away.personId].filter((p): p is string => p !== null);
+  if (fresh.now.getTime() < deadline.getTime() + SEAT_CLAIM_MAX_MS && (await claimMayBeRunning({ fixtureId: f.fixtureId, personIds: missing, at: fresh.now }))) return;
   const by = !came.home && !came.away ? "both" : !came.home ? f.homeEntrantId : f.awayEntrantId;
   const auth = await mintOrgOwnerAuth(f.orgId);
   const state = await getFixtureState(auth, f.fixtureId);
+  // Settled since the look above (an organiser's result): the forfeit would be written at the seq AFTER it and refused, a failure nobody
+  // caused. (A result that commits after this read moves the seq; the other closer's own forfeit is then answered by the key they share.)
+  if (!PLAYABLE_STATUSES.includes(state.status)) return;
   // RB3 (controller ruling 2026-10-13): never a walkover over a Start. W2b admits a chess walkover after the Start
   // (ruling 118: the Start is play), so the engine would take it — the sweep must not ask. The board is left open,
   // the arbiter's. Read AFTER the seq the forfeit is written at: a Start landing in between is seen here, and one
@@ -138,13 +179,20 @@ export async function noShow(pass: Pass, cand: NoShowCandidate): Promise<void> {
     if (held.wrote === "needs_organiser") pass.report.heldForOrganiser++;
     return;
   }
+  // The bridge row is where a table still owed is read from, so the board has one before its forfeit is written.
+  if (c.tableWaits && c.bridgeStatus === null) await ensureBridgeRow(f);
   try {
-    await scoreEvent(auth, f.fixtureId, {
-      expected_seq: state.last_seq,
-      type: "core.forfeit",
-      payload: { by, reason: "walkover" },
-      idempotency_key: `${NO_SHOW_KEY_PREFIX}${f.fixtureId}`,
-    });
+    await scoreEvent(
+      auth,
+      f.fixtureId,
+      {
+        expected_seq: state.last_seq,
+        type: "core.forfeit",
+        payload: { by, reason: "walkover" },
+        idempotency_key: `${NO_SHOW_KEY_PREFIX}${f.fixtureId}`,
+      },
+      { tableWaits: c.tableWaits },
+    );
   } catch (err) {
     // T12's hold needs a row to hold; a board the open never attached has none.
     await ensureBridgeRow(f);
@@ -159,6 +207,7 @@ export async function noShow(pass: Pass, cand: NoShowCandidate): Promise<void> {
       if (held.wrote === "needs_organiser") pass.report.heldForOrganiser++;
       return;
     }
+    if (!countRefusals) throw err;
     await refusedNoShow(pass, f, by, err);
     return;
   }

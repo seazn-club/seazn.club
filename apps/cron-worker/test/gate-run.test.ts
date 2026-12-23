@@ -84,7 +84,7 @@ function harness(o: Opts = {}) {
   };
 }
 
-const P = { stream: "/api/cron/stream-tick", ext: "/api/cron/external-play", outbox: "/api/cron/email-outbox", premint: "/api/cron/external-play-premint" };
+const P = { stream: "/api/cron/stream-tick", close: "/api/cron/external-play-close", ext: "/api/cron/external-play", outbox: "/api/cron/email-outbox", premint: "/api/cron/external-play-premint" };
 const count = (xs: string[], x: string) => xs.filter((y) => y === x).length;
 /** The rows due at a firing, from the table itself (the call budget below is derived from them, not typed). */
 const dueAt = (minute: number, env: string): Job[] => dueJobs(at(minute), FAST_TRIGGER[env as "stg" | "prod"], env);
@@ -95,7 +95,7 @@ describe("the gate in a FAST firing: a gated job calls the app only when its key
     await runDue(at(5), FAST_TRIGGER.stg, stgEnv(), h.deps);
     expect(h.rpcs.length, "the gate was queried").toBeGreaterThan(0);
     for (const r of h.rpcs) expect([r.url, r.method]).toEqual([RPC, "POST"]);
-    expect(h.posts.slice(0, 4)).toEqual([P.stream, P.ext, P.outbox, P.premint]);
+    expect(h.posts.slice(0, 5)).toEqual([P.stream, P.close, P.ext, P.outbox, P.premint]);
   });
 
   it("CLOSED: nothing is POSTed, the gate was queried, and the run line names the rows it held back", async () => {
@@ -105,13 +105,13 @@ describe("the gate in a FAST firing: a gated job calls the app only when its key
     expect(h.posts, "no call to the app").toEqual([]);
     expect(h.rpcs.length, "the gate was queried").toBeGreaterThan(0);
     expect(h.gateLines().map((l) => [l.pass, l.job, l.state, l.ran])).toEqual([
-      [1, "stream-tick", "closed", false], [1, "email-outbox", "closed", false], [1, "external-play-premint", "closed", false],
-      [2, "stream-tick", "closed", false], [2, "email-outbox", "closed", false], [2, "external-play-premint", "closed", false],
+      [1, "stream-tick", "closed", false], [1, "external-play-close", "closed", false], [1, "email-outbox", "closed", false], [1, "external-play-premint", "closed", false],
+      [2, "stream-tick", "closed", false], [2, "external-play-close", "closed", false], [2, "email-outbox", "closed", false], [2, "external-play-premint", "closed", false],
     ]);
-    expect(h.runLines().map((l) => l.gateSkipped)).toEqual([["stream-tick", "email-outbox", "external-play-premint"], ["stream-tick", "email-outbox", "external-play-premint"]]);
+    expect(h.runLines().map((l) => l.gateSkipped)).toEqual(Array(2).fill(["stream-tick", "external-play-close", "email-outbox", "external-play-premint"]));
   });
 
-  it("each job is gated on its OWN key: one key true opens that job and no other (at a fifth minute, where all four are due)", async () => {
+  it("each job is gated on its OWN key: one key true opens that job and no other (at a fifth minute, where all five are due)", async () => {
     const only = async (key: GateKey) => {
       const h = harness({ answer: open(key) });
       await runDue(at(5), FAST_TRIGGER.stg, stgEnv(), h.deps);
@@ -120,6 +120,7 @@ describe("the gate in a FAST firing: a gated job calls the app only when its key
     expect(await only("stream-tick")).toEqual([P.stream]);
     expect(await only("email-outbox")).toEqual([P.outbox]);
     expect(await only("external-play")).toEqual([P.ext]);
+    expect(await only("external-play-close"), "the close alone: the 5-minute sweep is not called with it").toEqual([P.close]);
     expect(await only("external-play-premint")).toEqual([P.premint]);
   });
 
@@ -133,7 +134,7 @@ describe("the gate in a FAST firing: a gated job calls the app only when its key
     }
     const single = harness({ answer: closed() });
     await runDue(at(3), FAST_TRIGGER.stg, stgEnv(), single.deps);
-    expect(count(single.gateLines().map((l) => String(l.pass)), "1"), "three gated jobs judged in pass 1, one call").toBe(3);
+    expect(count(single.gateLines().map((l) => String(l.pass)), "1"), "four gated jobs judged in pass 1, one call").toBe(4);
   });
 
   it("the subrequest budget: the gate costs at most two calls an invocation (one per pass), and the worst case, derived from the table, stays well under the Free plan's 50", () => {
@@ -144,7 +145,7 @@ describe("the gate in a FAST firing: a gated job calls the app only when its key
       const second = first.filter((j) => j.due.kind === "every");
       const worst = 1 + 2 * first.length + (1 + 2 * second.length);
       expect(worst, `${env} worst case`).toBeLessThanOrEqual(50);
-      expect(worst, `${env} worst case is the arithmetic of 1 + 8 + 1 + 6`).toBe(16);
+      expect(worst, `${env} worst case is the arithmetic of 1 + 10 + 1 + 8`).toBe(20);
       checked++;
     }
     expect(checked).toBe(2);
@@ -152,10 +153,10 @@ describe("the gate in a FAST firing: a gated job calls the app only when its key
 });
 
 describe("the 30 s cadence: the firing's gated every-firing rows run twice, half a minute apart", () => {
-  it("at a minute that is not a multiple of five: the stream tick, the outbox and the pre-mint pass are POSTed TWICE, with one 30 s sleep between", async () => {
+  it("at a minute that is not a multiple of five: the stream tick, the close, the outbox and the pre-mint pass are POSTed TWICE, with one 30 s sleep between", async () => {
     const h = harness({ answer: ALL_OPEN });
     await runDue(at(3), FAST_TRIGGER.stg, stgEnv(), h.deps);
-    expect(h.posts).toEqual([P.stream, P.outbox, P.premint, P.stream, P.outbox, P.premint]);
+    expect(h.posts).toEqual([P.stream, P.close, P.outbox, P.premint, P.stream, P.close, P.outbox, P.premint]);
     expect(h.sleeps).toEqual([SECOND_PASS_AT_MS]);
     expect(SECOND_PASS_AT_MS).toBe(30_000);
   });
@@ -164,7 +165,7 @@ describe("the 30 s cadence: the firing's gated every-firing rows run twice, half
     const h = harness({ answer: ALL_OPEN });
     await runDue(at(5), FAST_TRIGGER.stg, stgEnv(), h.deps);
     expect(count(h.posts, P.ext), "external-play").toBe(1);
-    for (const p of [P.stream, P.outbox, P.premint]) expect(count(h.posts, p), p).toBe(2);
+    for (const p of [P.stream, P.close, P.outbox, P.premint]) expect(count(h.posts, p), p).toBe(2);
     // The pair: it is the FIRST pass that carries it.
     expect(h.posts.indexOf(P.ext)).toBeLessThan(h.posts.indexOf(P.stream, 1));
   });
@@ -173,24 +174,24 @@ describe("the 30 s cadence: the firing's gated every-firing rows run twice, half
     // Closed at +0, open at +30 s.
     const h = harness({ answer: closed(), onSleep: () => h.setAnswer(ALL_OPEN) });
     await runDue(at(3), FAST_TRIGGER.stg, stgEnv(), h.deps);
-    expect(h.posts, "closed first pass, open second pass").toEqual([P.stream, P.outbox, P.premint]);
-    expect(h.gateLines().map((l) => [l.pass, l.state])).toEqual([[1, "closed"], [1, "closed"], [1, "closed"], [2, "open"], [2, "open"], [2, "open"]]);
+    expect(h.posts, "closed first pass, open second pass").toEqual([P.stream, P.close, P.outbox, P.premint]);
+    expect(h.gateLines().map((l) => [l.pass, l.state])).toEqual([...Array(4).fill([1, "closed"]), ...Array(4).fill([2, "open"])]);
     expect(h.rpcs.map((r) => r.at)).toEqual([at(3).getTime(), at(3).getTime() + 30_000]);
 
     const gone = harness({ answer: ALL_OPEN, onSleep: () => gone.setAnswer(closed()) });
     await runDue(at(3), FAST_TRIGGER.stg, stgEnv(), gone.deps);
-    expect(gone.posts, "open first pass, closed second pass").toEqual([P.stream, P.outbox, P.premint]);
+    expect(gone.posts, "open first pass, closed second pass").toEqual([P.stream, P.close, P.outbox, P.premint]);
   });
 
   it("a first pass that ran past the point where the second would collide with the next firing skips it, by name, and asks the gate once", async () => {
     const h = harness({ answer: ALL_OPEN, post: (_p, advance) => (advance(SECOND_PASS_LATEST_MS), new Response(HEALTHY)) });
     await runDue(at(3), FAST_TRIGGER.stg, stgEnv(), h.deps);
-    expect(h.posts, "the first pass only").toEqual([P.stream, P.outbox, P.premint]);
+    expect(h.posts, "the first pass only").toEqual([P.stream, P.close, P.outbox, P.premint]);
     expect(h.rpcs.length, "no second call for a second pass that never runs").toBe(1);
     expect(h.sleeps).toEqual([]);
     expect(h.lines).toContainEqual(expect.objectContaining({ event: "second-pass-skipped", elapsedMs: expect.any(Number) }));
     // The positive pair: a first pass that took 10 s waits only the REST of the half minute.
-    const quick = harness({ answer: ALL_OPEN, post: (_p, advance) => (advance(10_000 / 3), new Response(HEALTHY)) });
+    const quick = harness({ answer: ALL_OPEN, post: (_p, advance) => (advance(10_000 / 4), new Response(HEALTHY)) });
     await runDue(at(3), FAST_TRIGGER.stg, stgEnv(), quick.deps);
     expect(quick.sleeps.length).toBe(1);
     expect(quick.sleeps[0]).toBeGreaterThan(19_000);
@@ -218,13 +219,13 @@ describe("FAIL OPEN, at the cadence the env's fast trigger had before the gate",
     ["a timeout", () => Object.assign(new Error("t"), { name: "TimeoutError" })],
   ];
 
-  it("stg, every way a gate can fail: the four fast rows run on a fifth minute (as the old */5 did) and NOT on any other minute, and there is no second pass", async () => {
+  it("stg, every way a gate can fail: the five fast rows run on a fifth minute (as the old */5 did) and NOT on any other minute, and there is no second pass", async () => {
     expect(LEGACY_FAST_EVERY_MIN.stg).toBe(5);
     for (const [name, answer] of failures) {
       const five = harness({ answer });
       await runDue(at(5), FAST_TRIGGER.stg, stgEnv(), five.deps);
-      expect(five.posts, `${name} at :05`).toEqual([P.stream, P.ext, P.outbox, P.premint]);
-      // Pass 1 ran the four rows on the legacy cadence; pass 2 (the half-minute look) ran NONE of them: an unknown gate never runs a second pass.
+      expect(five.posts, `${name} at :05`).toEqual([P.stream, P.close, P.ext, P.outbox, P.premint]);
+      // Pass 1 ran the five rows on the legacy cadence; pass 2 (the half-minute look) ran NONE of them: an unknown gate never runs a second pass.
       expect(five.gateLines().filter((l) => l.pass === 1).every((l) => l.state === "unknown" && l.ran === true), `${name} at :05`).toBe(true);
       expect(five.gateLines().filter((l) => l.pass === 2).length, `${name} pass 2 was judged`).toBeGreaterThan(0);
       expect(five.gateLines().filter((l) => l.pass === 2).every((l) => l.state === "unknown" && l.ran === false), `${name} at :05 pass 2`).toBe(true);
@@ -240,7 +241,7 @@ describe("FAIL OPEN, at the cadence the env's fast trigger had before the gate",
     for (const secrets of [{ SUPABASE_URL: undefined }, { SUPABASE_SERVICE_KEY: undefined }, { SUPABASE_URL: undefined, SUPABASE_SERVICE_KEY: undefined }]) {
       const five = harness({});
       await runDue(at(5), FAST_TRIGGER.stg, stgEnv(secrets), five.deps);
-      expect(five.posts).toEqual([P.stream, P.ext, P.outbox, P.premint]);
+      expect(five.posts).toEqual([P.stream, P.close, P.ext, P.outbox, P.premint]);
       expect(five.rpcs, "no call without a URL and key").toEqual([]);
       const other = harness({});
       await runDue(at(4), FAST_TRIGGER.stg, stgEnv(secrets), other.deps);
@@ -252,7 +253,7 @@ describe("FAIL OPEN, at the cadence the env's fast trigger had before the gate",
     expect(LEGACY_FAST_EVERY_MIN.prod).toBe(1);
     const h = harness({ answer: () => new Response("boom", { status: 500 }) });
     await runDue(at(3), FAST_TRIGGER.prod, prodEnv(), h.deps);
-    expect(h.posts, "pass 1 only: an unknown gate never runs a row in the second pass").toEqual([P.stream, P.outbox, P.premint]);
+    expect(h.posts, "pass 1 only: an unknown gate never runs a row in the second pass").toEqual([P.stream, P.close, P.outbox, P.premint]);
     expect(h.gateLines().filter((l) => l.pass === 2).every((l) => l.state === "unknown" && l.ran === false)).toBe(true);
   });
 
@@ -277,13 +278,13 @@ describe("the hourly floor: housekeeping the gate does not see is never more tha
   it("the :00 firing's first pass runs every gated row due with NO gate call, even when every key is false; its second pass is gated as usual", async () => {
     const h = harness({ answer: closed(), start: at(0) });
     await runDue(at(0), FAST_TRIGGER.stg, stgEnv(), h.deps);
-    expect(h.posts, "floor: all four, external-play included (:00 is a fifth minute)").toEqual([P.stream, P.ext, P.outbox, P.premint]);
-    expect(h.gateLines().slice(0, 4).map((l) => [l.pass, l.job, l.state, l.ran])).toEqual([
-      [1, "stream-tick", "floor", true], [1, "external-play", "floor", true], [1, "email-outbox", "floor", true], [1, "external-play-premint", "floor", true],
+    expect(h.posts, "floor: all five, external-play included (:00 is a fifth minute)").toEqual([P.stream, P.close, P.ext, P.outbox, P.premint]);
+    expect(h.gateLines().slice(0, 5).map((l) => [l.pass, l.job, l.state, l.ran])).toEqual([
+      [1, "stream-tick", "floor", true], [1, "external-play-close", "floor", true], [1, "external-play", "floor", true], [1, "email-outbox", "floor", true], [1, "external-play-premint", "floor", true],
     ]);
     expect(h.rpcs.length, "no call for the floor pass; ONE for the second").toBe(1);
     expect(h.rpcs[0]!.at, "the call is the second pass's").toBe(at(0).getTime() + SECOND_PASS_AT_MS);
-    expect(h.gateLines().slice(4).every((l) => l.pass === 2 && l.state === "closed" && l.ran === false)).toBe(true);
+    expect(h.gateLines().slice(5).every((l) => l.pass === 2 && l.state === "closed" && l.ran === false)).toBe(true);
     // Every minute of the hour except :00 is gated: the floor is once an hour, not a loophole.
     let gated = 0;
     for (let m = 1; m < 60; m++) {
@@ -306,9 +307,9 @@ describe("what the gate must NOT touch", () => {
     expect(h.gateLines()).toEqual([]);
   });
 
-  it("a manual run is never gated: POST /run for each of the four gated jobs calls the app with every key false and no gate call", async () => {
+  it("a manual run is never gated: POST /run for each of the five gated jobs calls the app with every key false and no gate call", async () => {
     let checked = 0;
-    for (const id of ["stream-tick", "external-play", "email-outbox", "external-play-premint"]) {
+    for (const id of ["stream-tick", "external-play-close", "external-play", "email-outbox", "external-play-premint"]) {
       const h = harness({ answer: closed() });
       const req = new Request(`https://w.example/run?job=${id}`, { method: "POST", headers: { "x-cron-secret": "s" } });
       const res = await handleManual(req, stgEnv(), h.deps);
@@ -317,7 +318,7 @@ describe("what the gate must NOT touch", () => {
       expect(h.rpcs, id).toEqual([]);
       checked++;
     }
-    expect(checked).toBe(4);
+    expect(checked).toBe(5);
   });
 
   it("the kill switch is unchanged: ACTIVE != 'true' runs nothing and asks nothing, with every key true and the gate on", async () => {
@@ -334,7 +335,7 @@ describe("what the gate must NOT touch", () => {
     for (const gate of [undefined, "false", "TRUE", "1", ""]) {
       const h = harness({ answer: closed() });
       await runDue(at(3), FAST_TRIGGER.stg, stgEnv({ GATE: gate }), h.deps);
-      expect(h.posts, String(gate)).toEqual([P.stream, P.outbox, P.premint]);
+      expect(h.posts, String(gate)).toEqual([P.stream, P.close, P.outbox, P.premint]);
       expect(h.rpcs, String(gate)).toEqual([]);
       expect(h.sleeps, String(gate)).toEqual([]);
     }
@@ -398,7 +399,7 @@ describe("each guard on its own: the firing's and the run loop's refusals do not
 
 const DSN = "https://pubkey@o1.ingest.sentry.io/1";
 const BOOM = () => new Response("boom", { status: 500 });
-const FAST_IDS = ["stream-tick", "external-play", "email-outbox", "external-play-premint"];
+const FAST_IDS = ["stream-tick", "external-play-close", "external-play", "email-outbox", "external-play-premint"];
 
 // M2: R2's rule is ONE Sentry event per hour per job. The first slot of the hour runs a job in BOTH passes (they share the scheduled
 // time, so both are "the first slot"), so without a dedupe a job that fails twice raised two events.
@@ -406,13 +407,13 @@ describe("M2: one Sentry event per hour per job, even when the first slot runs t
   it("a job that fails in BOTH passes raises ONE event: the second pass's failure is throttled, by name", async () => {
     const h = harness({ answer: ALL_OPEN, start: at(0), post: BOOM });
     const results = await runDue(at(0), FAST_TRIGGER.stg, stgEnv({ SENTRY_DSN: DSN }), h.deps);
-    // Pass 1 (the floor) ran all four rows; pass 2 ran the three every-firing rows (external-play is a fifth-minute row, first pass only).
-    expect(h.posts.length, "anti-vacuity: both passes POSTed and failed").toBe(7);
-    expect(results.length).toBe(7);
+    // Pass 1 (the floor) ran all five rows; pass 2 ran the four every-firing rows (external-play is a fifth-minute row, first pass only).
+    expect(h.posts.length, "anti-vacuity: both passes POSTed and failed").toBe(9);
+    expect(results.length).toBe(9);
     for (const id of FAST_IDS) expect(h.events().filter((e) => e.job === id).length, id).toBe(1);
-    expect(h.events().length, "four jobs, one event each").toBe(4);
-    for (const r of results.slice(0, 4)) expect(r.sentryDelivered, `${r.job} pass 1`).toBe(true);
-    for (const r of results.slice(4)) {
+    expect(h.events().length, "five jobs, one event each").toBe(5);
+    for (const r of results.slice(0, 5)) expect(r.sentryDelivered, `${r.job} pass 1`).toBe(true);
+    for (const r of results.slice(5)) {
       expect(r.sentryThrottled, `${r.job} pass 2`).toBe(true);
       expect(r.sentryDelivered, `${r.job} pass 2 sent nothing`).toBeUndefined();
     }
@@ -426,21 +427,21 @@ describe("M2: one Sentry event per hour per job, even when the first slot runs t
       post: (path) => ((seen[path] = (seen[path] ?? 0) + 1) === 1 ? new Response(HEALTHY) : new Response("boom", { status: 500 })),
     });
     await runDue(at(0), FAST_TRIGGER.stg, stgEnv({ SENTRY_DSN: DSN }), h.deps);
-    // stream-tick, email-outbox and the pre-mint ran twice and failed the second time; external-play ran once and was fine.
-    expect(h.events().map((e) => e.job).sort()).toEqual(["email-outbox", "external-play-premint", "stream-tick"]);
+    // stream-tick, the no-show close, email-outbox and the pre-mint ran twice and failed the second time; external-play ran once and was fine.
+    expect(h.events().map((e) => e.job).sort()).toEqual(["email-outbox", "external-play-close", "external-play-premint", "stream-tick"]);
   });
 
   it("an event Sentry REJECTED in the first pass is not counted as reported: the second pass tries once more", async () => {
     const h = harness({ answer: ALL_OPEN, start: at(0), post: BOOM, sentryStatus: 500 });
     const results = await runDue(at(0), FAST_TRIGGER.stg, stgEnv({ SENTRY_DSN: DSN }), h.deps);
     expect(results.every((r) => r.sentryDelivered === false), "nothing was delivered").toBe(true);
-    expect(h.envelopes.length, "four tries in pass 1, three more in pass 2").toBe(7);
+    expect(h.envelopes.length, "five tries in pass 1, four more in pass 2").toBe(9);
   });
 
   it("any other minute reports nothing, in either pass (R2's throttle is unchanged), with the failure still on the result", async () => {
     const h = harness({ answer: ALL_OPEN, start: at(3), post: BOOM });
     const results = await runDue(at(3), FAST_TRIGGER.stg, stgEnv({ SENTRY_DSN: DSN }), h.deps);
-    expect(results.length, "two passes of three rows").toBe(6);
+    expect(results.length, "two passes of four rows").toBe(8);
     expect(h.envelopes).toEqual([]);
     expect(results.every((r) => r.sentryThrottled === true && r.status !== "ok")).toBe(true);
   });
@@ -569,7 +570,7 @@ describe("M4: the second pass's overrun and wait boundaries are exact", () => {
     await runDue(at(3), FAST_TRIGGER.stg, stgEnv(), h.deps);
     return h;
   }
-  const FIRST = [P.stream, P.outbox, P.premint];
+  const FIRST = [P.stream, P.close, P.outbox, P.premint];
   const BOTH = [...FIRST, ...FIRST];
 
   it("the two figures are the design's: wait until 30 s, give up at 50 s (the next firing is due at 60 s)", () => {
@@ -623,21 +624,21 @@ describe("M5: a second pass that can never run is not waited for", () => {
     // Pass 1 is as before: the rows run on the legacy cadence (a fifth minute), and only then.
     const five = harness({ start: at(5) });
     await runDue(at(5), FAST_TRIGGER.stg, stgEnv(UNCONFIGURED[2]), five.deps);
-    expect(five.posts).toEqual([P.stream, P.ext, P.outbox, P.premint]);
+    expect(five.posts).toEqual([P.stream, P.close, P.ext, P.outbox, P.premint]);
   });
 
   it("the twin: a CONFIGURED gate that is merely failing still waits for the second look (it may have recovered), and then runs the rows", async () => {
     const h = harness({ answer: BOOM, start: at(3), onSleep: () => h.setAnswer(ALL_OPEN) });
     await runDue(at(3), FAST_TRIGGER.stg, stgEnv(), h.deps);
     expect(h.sleeps).toEqual([SECOND_PASS_AT_MS]);
-    expect(h.posts, "pass 1 unknown (not a fifth minute): nothing; pass 2 open: the three every-firing rows").toEqual([P.stream, P.outbox, P.premint]);
+    expect(h.posts, "pass 1 unknown (not a fifth minute): nothing; pass 2 open: the four every-firing rows").toEqual([P.stream, P.close, P.outbox, P.premint]);
     expect(h.lines.filter((l) => l.event === "second-pass-skipped")).toEqual([]);
   });
 
   it("an env with the gate OFF is untouched: one pass, no sleep, and no 'unconfigured' line even with no secrets", async () => {
     const h = harness({ start: at(3) });
     await runDue(at(3), FAST_TRIGGER.stg, stgEnv({ GATE: "false", SUPABASE_URL: undefined, SUPABASE_SERVICE_KEY: undefined }), h.deps);
-    expect(h.posts).toEqual([P.stream, P.outbox, P.premint]);
+    expect(h.posts).toEqual([P.stream, P.close, P.outbox, P.premint]);
     expect(h.sleeps).toEqual([]);
     expect(h.lines.filter((l) => l.event === "second-pass-skipped")).toEqual([]);
   });

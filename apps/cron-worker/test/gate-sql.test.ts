@@ -41,14 +41,16 @@ const LATEST = FAMILY[FAMILY.length - 1]!;
 
 /** A migration with its comments stripped: what is left is the code (and the one `comment on` literal). */
 const codeOf = (text: string): string => text.replace(/^\s*--.*$/gm, "").replace(/comment on function[\s\S]*?;\s*$/m, "");
-/** The function's own body: everything before the grants (whose `revoke ... from public` is not a table read). */
-const bodyOf = (code: string): string => code.slice(0, code.indexOf("revoke all on function"));
+/** The function's own body: its `create` up to the grants (whose `revoke ... from public` is not a table read). */
+const bodyOf = (code: string): string => code.slice(code.indexOf("create or replace function"), code.indexOf("revoke all on function"));
 /** Every table a function body reads, as the migration names them (every schema-qualified name but the function itself). */
 const tablesOf = (body: string): string[] => [...new Set([...body.matchAll(/\$\{flyway:defaultSchema\}\.(\w+)/g)].map((m) => m[1]!))].filter((t) => t !== "cron_gate").sort();
 
 const MIGRATION = readFileSync(LATEST.file, "utf8");
 const CODE = codeOf(MIGRATION);
 const BODY = bodyOf(CODE);
+/** What stands before the function: the column V601's owed-table arm reads, or nothing. */
+const PREAMBLE = CODE.slice(0, CODE.indexOf("create or replace function"));
 /** The grants: everything from the first revoke on. */
 const GRANTS = CODE.slice(CODE.indexOf("revoke all on function"));
 const TABLES = tablesOf(BODY);
@@ -57,10 +59,13 @@ describe("cron_gate migration: the shape of the text (the database half is apps/
   it("anti-vacuity: the function body and the grants were cut out of the NEWEST definition, and it still reads every table V570's did", () => {
     expect(BODY.length, "the body").toBeGreaterThan(1000);
     expect(GRANTS.length, "the grants").toBeGreaterThan(300);
-    expect(BODY + GRANTS, "the two halves are the whole of the code").toBe(CODE);
+    expect(PREAMBLE + BODY + GRANTS, "the three parts are the whole of the code").toBe(CODE);
+    expect(PREAMBLE, "before the function: a lock limit and one column, and no other statement").toMatch(
+      /^\s*(set local lock_timeout = '5s';\s*alter table \$\{flyway:defaultSchema\}\.fixture_external_play add column if not exists table_settled_at timestamptz;\s*comment on column \S+ is\s*'[^']*(''[^']*)*';\s*)?$/,
+    );
     expect(FAMILY[0]!.name, "the family starts at the merged V570").toMatch(/^V570__stream_cron_gate\.sql$/);
     // The tables are not typed here: V570's own are read from V570's text, and a later definition may add (the pre-mint arm reads the
-    // competition, its stages, the round opens and the online package) but must not stop reading what the four jobs needed.
+    // competition, its stages, the round opens and the online package) but must not stop reading what the first four jobs needed.
     const first = tablesOf(bodyOf(codeOf(readFileSync(FAMILY[0]!.file, "utf8"))));
     expect(first.length, "V570's tables were read").toBeGreaterThan(0);
     for (const t of first) expect(TABLES, `the newest definition (${LATEST.name}) still reads ${t}`).toContain(t);
@@ -123,7 +128,7 @@ describe("cron_gate migration: the shape of the text (the database half is apps/
     const keys = [...CODE.matchAll(/^\s{4}'([a-z-]+)',/gm)].map((m) => m[1]!);
     expect(keys.sort()).toEqual([...GATE_KEYS].sort());
     const gated = JOBS.filter((j) => j.gate !== undefined);
-    expect(gated.length, "gated rows").toBe(4);
+    expect(gated.length, "gated rows").toBe(5);
     for (const j of gated) expect(j.gate, `${j.id} is gated by its own id`).toBe(j.id);
     expect(gated.map((j) => j.id).sort()).toEqual([...GATE_KEYS].sort());
   });

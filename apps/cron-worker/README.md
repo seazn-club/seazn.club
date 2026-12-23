@@ -6,14 +6,14 @@ Deploys are `wrangler deploy --env stg|prod` from `.github/workflows/{stg,prod}.
 
 ## The work gate (owner decisions 2026-12-02 and 2026-12-03)
 
-stg's Fly machine runs with `min_machines_running = 0`, so every call to the app wakes it. The four FAST jobs
-(`stream-tick`, `external-play`, `external-play-premint`, `email-outbox`) therefore carry a **gate**: before a scheduled
+stg's Fly machine runs with `min_machines_running = 0`, so every call to the app wakes it. The five FAST jobs
+(`stream-tick`, `external-play-close`, `external-play`, `external-play-premint`, `email-outbox`) therefore carry a **gate**: before a scheduled
 firing calls the app for one of them, the Worker asks the database whether that job may have work. The question is ONE call,
 `POST {SUPABASE_URL}/rest/v1/rpc/cron_gate`, answered by one read-only function, `seazn_club.cron_gate()`
-(`db/migration/deltas/V570__stream_cron_gate.sql`), with one boolean per job:
+(`db/migration/deltas/V570__stream_cron_gate.sql`, last redefined by V601), with one boolean per job:
 
 ```json
-{"stream-tick": false, "external-play": false, "external-play-premint": false, "email-outbox": false}
+{"stream-tick": false, "external-play": false, "external-play-close": false, "external-play-premint": false, "email-outbox": false}
 ```
 
 `true` = call the app; `false` = do not. One call per pass is shared by every gated job in it. The hourly, daily and weekly
@@ -66,6 +66,7 @@ looser than the route, its comment in the migration says what it leaves out. It 
 | --- | --- |
 | `stream-tick` | a session is in an active state; a YouTube broadcast is open and not backed off; the output input of a Seazn session is not yet both locked and discovered; a replay row is due |
 | `external-play` | a bridge row is not finished (or a finished one still owes its strays); a room is open or its camera evidence unread; an arbiter watch is not removed; a parked room exists; a playable fixture of an online-play boardgame division **with both entrants set** (a real pairing), whatever the division's status, whether or not it has a start time, and whether its round is open or not yet opened (V571) |
+| `external-play-close` | a board of an opened round is past its OWN check-in (its batch of a staggered round and every extension counted) and not for longer than 30 minutes, and is still the no-show job's: a playable fixture with both entrants set, of a started online-play boardgame division, with no game on file, not on hold for the organiser, and without the no-show already in its ledger (V601); or a table still owed: a closed board of a league, group or Swiss stage whose no-show is not taken back, is not older than 30 minutes, and is not in the stored table yet (`fixture_external_play.table_settled_at` is null). The numbers are `window.ts`'s, copied into the SQL and held to it by the test above |
 | `external-play-premint` | the pre-mint pass's own candidate rule (V571): a playable fixture of an online-play boardgame division that is not completed and has started (or the fixture is paired), whose camera policy is not `off` (stage, then division, then competition), that is not an unseated Swiss bye shell, whose round has never been opened, whose division has a live package that is paid or frozen, and at least one of whose two sides has no room yet |
 | `email-outbox` | a `queued` row is due or past its expiry; a `sending` row's lease lapsed |
 
@@ -106,10 +107,18 @@ Supabase URL or key skips the second pass and its sleep altogether (`second-pass
 One Sentry event per hour per job holds across the two passes: both share the firing's scheduled time, so at the first slot of the
 hour a job that fails in both reports the first failure only.
 
+**Closing boards.** `external-play-close` is what the 30 s are for: a board whose check-in ended 15 s ago or more (`NO_SHOW_CLOSE_AFTER_MS`:
+a check-in pressed in the last second is saved first) is closed by the next pass, so within about 45 s. It runs the sweep's no-show job and nothing else, for at most 25 s a pass
+(`NO_SHOW_CLOSE_BUDGET_MS`), and the next pass goes on with the boards it did not reach (`deferred` in its report, not a
+failure). It holds a lock of its own, so a pass that meets one still working answers `skipped` (not a failure either), and the
+five-minute `external-play` never does because of it. After its last board the pass stores each stage's table once, and tells the division's
+pages once. That sweep still closes no-shows too: it is the safety net, and the only
+closer of a board that has been past its check-in for more than 30 minutes.
+
 ### Subrequests (Free plan: 50 per invocation)
 
 One gate call per pass, so at most 2 per invocation. Worst case at a fifth minute, with everything open and every POST failing:
-2 gate calls + 7 POSTs + 7 Sentry events = 16 (it was 32 with eleven probes). `test/gate-run.test.ts` pins the arithmetic from the table.
+2 gate calls + 9 POSTs + 9 Sentry events = 20 (it was 32 with eleven probes). `test/gate-run.test.ts` pins the arithmetic from the table.
 
 ### Known limits
 
@@ -133,6 +142,9 @@ One gate call per pass, so at most 2 per invocation. Worst case at a fifth minut
   (`fixture_video_meetings.ended_at is null`) is its own `external-play` arm. So while such a room exists `external-play`
   stays true through the ROOM arm, not through the board arm above, even though the placeholder itself no longer counts. This
   only happens where `EXTERNAL_PLAY_PREMINT` is on, and ends when the room does.
+- `external-play-close` can be true with nothing to close yet: a board BOTH players came to while its game is still owed, or one the check-in line
+  is holding for a player, is not judged until 5 minutes after its check-in (about ten idle calls), and a board that cannot be closed at all
+  (the engine refuses the forfeit) keeps the key open for the 30 minutes and no longer (about sixty). The function cannot see the line's holds.
 - A YouTube broadcast on a revoked connection keeps `stream-tick` true until the daily pass purges it (at most a day).
 
 ### Tests

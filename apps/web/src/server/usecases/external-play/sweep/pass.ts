@@ -259,6 +259,46 @@ export type Pass = {
   retired: Set<string>;
 };
 
+export function emptyReport(skipped: 0 | 1): SweepReport {
+  return {
+    skipped,
+    bridgesClosed: 0,
+    straysCancelled: 0,
+    noShows: 0,
+    mintRetries: 0,
+    meetingsEnded: 0,
+    reconciled: 0,
+    heldForOrganiser: 0,
+    cameraSettled: 0,
+    cameraFlags: 0,
+    connectionFlags: 0,
+    deviceFlags: 0,
+    arbitersRemoved: 0,
+    windowsOpen: 0,
+    scanned: 0,
+    deferred: 0,
+    failed: 0,
+    failures: [],
+  };
+}
+
+/** A pass that has looked at nothing yet: the shared state every job of it reads, started on the caller's clocks. */
+export function startPass(deps: Pick<SweepDeps, "now" | "orgIds" | "wallClock">): Pass {
+  const clock = deps.wallClock ?? Date.now;
+  return {
+    now: deps.now ?? new Date(),
+    fixedNow: deps.now !== undefined,
+    orgIds: deps.orgIds,
+    report: emptyReport(0),
+    clock,
+    startedAt: clock(),
+    spent: false,
+    settlingReads: 0,
+    windowsOpen: false,
+    retired: new Set(),
+  };
+}
+
 /** I-1: has the pass spent its budget — for reconcile (D20), its own slice of it? Once the pass's budget is spent it
  *  stays spent, and the clock is not read again. One look per row either way. */
 function budgetSpent(pass: Pass, job: SweepJob): boolean {
