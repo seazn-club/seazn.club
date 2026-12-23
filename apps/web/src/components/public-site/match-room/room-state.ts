@@ -11,6 +11,8 @@
 //   - the board never moves backwards: a snapshot or broadcast whose ply is
 //     below the held ply leaves the held game as it is;
 //   - a game seen over stays over;
+//   - all of that is WITHIN one game of the match. A drawn online knockout goes on with an extra game (`gameNo`): a higher one
+//     wins outright, also when its game is not made yet, and a lower one is stale, whichever clock stamped it;
 //   - polling, once stopped (online chess off for the club, or the room not
 //     found), stays stopped — T20 re-review n1: with the flag off, every read
 //     re-runs token, seat and Lichess reads, so the poll must stop on it.
@@ -121,11 +123,18 @@ export type RoomState = {
    *  answer of the replacement stay (`line.left`); the card keeps saying it for as long as the line card shows, and the
    *  moment a seat answer is anything but `queued` it is gone. */
   lineLeft: LineWire["left"];
+  /** The game before the current one, as this page last saw it, and the viewer's colour in it (colours swap): what the board
+   *  shows until the next game is on file. null when this page never saw that game (a reload between two games). */
+  last: { game: RoomGame; you: Colour } | null;
+  /** The player tapped "I'm ready" on this page for game `gameNo`: `waiting` to be sent (a seat call was out), `sent`, or
+   *  `failed` when that call brought no answer. Whether it still has to go is `pressDue`'s to say. */
+  press: { gameNo: number; state: "waiting" | "sent" | "failed" } | null;
 };
 
 export type RoomEvent =
   | { type: "snapshot"; snap: RoomSnapshot; receivedAt: number }
   | { type: "broadcast"; b: RoomBroadcastWire; receivedAt: number }
+  | { type: "ready_pressed" }
   | { type: "seat_sent" }
   | { type: "seat_answered"; answer: RoomClaimAnswer; receivedAt: number }
   | { type: "seat_failed"; status: number; code?: string | null }
@@ -173,14 +182,44 @@ export function initialRoomState(snap: RoomSnapshot, receivedAt: number, grantRe
     repairing: false,
     noAccount: false,
     lineLeft: null,
+    last: null,
+    press: null,
   };
+}
+
+/** A drawn match between two of its games: the players press "I'm ready", then the server makes the game. */
+export function betweenGames(snap: RoomSnapshot): boolean {
+  return snap.result === null && (snap.extra?.state === "waiting" || snap.extra?.state === "creating");
+}
+
+/** The game this page owes the server a press for, or null. Before the game is asked for, only when the player tapped, and until
+ *  the server has it; once both are ready, from either page, because a repeated press is what asks for a game that did not come.
+ *  While it is due, every seat call the room makes goes out as the press. */
+export function pressDue(s: RoomState): number | null {
+  const { extra, gameNo } = s.snap;
+  if (extra === null || !betweenGames(s.snap)) return null;
+  if (extra.state === "creating") return gameNo;
+  return !extra.youReady && s.press?.gameNo === gameNo ? gameNo : null;
 }
 
 /** Merge a fresher snapshot, keeping the held game when the snapshot's is
  *  behind it, and keeping a game seen over, over. */
 function mergeSnapshot(s: RoomState, snap: RoomSnapshot, receivedAt: number): RoomState {
-  if (Date.parse(snap.serverNow) < Date.parse(s.snap.serverNow)) return s; // stale answer
+  if (snap.gameNo < s.snap.gameNo) return s; // an answer about a game the match is past
   const held = s.snap.game;
+  if (snap.gameNo > s.snap.gameNo) {
+    return {
+      ...s,
+      snap,
+      skewMs: Date.parse(snap.serverNow) - receivedAt,
+      polling: s.polling && !stopsPolling(snap),
+      last: held === null ? null : { game: held, you: s.snap.you.colour },
+      press: null,
+      optimistic: null,
+      error: s.error === "refused" || s.error === "invalid" ? null : s.error,
+    };
+  }
+  if (Date.parse(snap.serverNow) < Date.parse(s.snap.serverNow)) return s; // stale answer
   let game = snap.game;
   // Monotonic within ONE game: a game on file never disappears, and a
   // snapshot behind the held ply keeps the held board. A different gameId is
@@ -200,6 +239,7 @@ function mergeSnapshot(s: RoomState, snap: RoomSnapshot, receivedAt: number): Ro
 function applyBroadcast(s: RoomState, b: RoomBroadcastWire, receivedAt: number): RoomState {
   const held = s.snap.game;
   if (held === null) return s; // no game on file here yet: the next read brings it
+  if (b.gameNo !== undefined && b.gameNo !== s.snap.gameNo) return s; // another game of the match (Review Focus 4)
   const ply = plyOfFen(b.fen);
   const heldPly = plyOf(held);
   if (ply < heldPly) return s;
@@ -255,9 +295,18 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
     }
     case "broadcast":
       return endNotices(s, applyBroadcast(s, e.b, e.receivedAt), false);
-    case "seat_sent":
+    case "ready_pressed": {
+      const { extra, gameNo } = s.snap;
+      if (extra?.state !== "waiting" || extra.youReady) return s;
+      // This very press is out already: a second tap adds nothing.
+      if (s.press?.gameNo === gameNo && s.press.state === "sent" && s.pending !== null) return s;
+      return { ...s, press: { gameNo, state: "waiting" } };
+    }
+    case "seat_sent": {
       if (s.pending !== null) return s;
-      return { ...s, pending: { kind: "seat" }, error: null };
+      const press = s.press !== null && pressDue(s) !== null ? { ...s.press, state: "sent" as const } : s.press;
+      return { ...s, pending: { kind: "seat" }, error: null, press };
+    }
     case "seat_answered": {
       const merged = mergeSnapshot(s, e.answer.snapshot, e.receivedAt);
       // D21: `camera_starting` with no token is the platform's RealtimeKit call budget being spent before the server could
@@ -271,7 +320,9 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
       const a = e.answer.seat;
       const couldNotLook =
         a !== null && a.participant === null && (a.seated ? a.cameraRetry === true : a.reason === "camera_starting" || a.reason === "queued");
-      const seat = couldNotLook ? { ...a, participant: heldToken } : a;
+      // Between two games an answer can say nothing of the seat at all (a press for a game the match is past): the seat, and the
+      // camera's token with it, is the one the room holds.
+      const seat = couldNotLook ? { ...a, participant: heldToken } : a === null && e.answer.snapshot.gameNo > 1 ? s.seat : a;
       const queued = lineOf(seat);
       const lineLeft = queued === null ? null : (queued.left ?? s.lineLeft);
       const relink = seat !== null && !seat.seated && (seat.reason === "lichess_link_required" || seat.reason === "lichess_reconsent_required");
@@ -290,6 +341,7 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
       return {
         ...roomCallFailed(s, e.status, e.code ?? null),
         pending: s.pending?.kind === "seat" ? null : s.pending,
+        press: s.press?.state === "sent" ? { ...s.press, state: "failed" } : s.press,
       };
     case "act_sent":
       if (s.pending !== null) return s;
