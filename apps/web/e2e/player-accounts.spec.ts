@@ -404,7 +404,7 @@ test.describe("player accounts (PROMPT-53)", () => {
       await cta.click();
       // Cleo's record has no date of birth: the claim asks for it once, and skipping it goes straight on.
       await expect(p.getByLabel("Date of birth")).toBeVisible({ timeout: 20_000 });
-      await p.getByRole("button", { name: "Skip", exact: true }).click();
+      await p.getByRole("button", { name: "Not now", exact: true }).click();
       await p.waitForURL(/\/me\?claimed=1/, { timeout: 20_000 });
       await expect(p.getByText("Profile claimed")).toBeVisible();
 

@@ -333,7 +333,7 @@ test("a claim link is not transferable, and a withdrawn or spent one never comes
   await waitForHydration(claimButton(owner));
   await claimButton(owner).click();
   // The organiser added this player with no date of birth, so the claim (already made) asks for one. The player skips it.
-  await owner.getByRole("button", { name: "Skip", exact: true }).click();
+  await owner.getByRole("button", { name: "Not now", exact: true }).click();
   await owner.waitForURL(/\/me(\?|$)/, { timeout: 15_000 });
   await page.reload();
   await waitForHydration(control("Unlink"));

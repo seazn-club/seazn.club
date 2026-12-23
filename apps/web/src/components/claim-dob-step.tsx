@@ -9,7 +9,7 @@ import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 
 /**
  * The date of birth, asked once, in the place of the claim button the player has just tapped (the claim itself is already done: closing
- * the page here loses nothing). Shown only when the record has none (`ask_dob` in the accept answer), and Skip is a full answer. The
+ * the page here loses nothing). Shown only when the record has none (`ask_dob` in the accept answer), and "Not now" is a full answer. The
  * server fills a blank and never replaces a date an organiser entered (`saveClaimedDob`).
  *
  * A date under 16 is read back before it is saved: it locks the player's own settings, and from then on only an organiser can correct it.
