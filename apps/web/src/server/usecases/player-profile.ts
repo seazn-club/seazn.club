@@ -180,8 +180,11 @@ export interface PublicPlayerProfile extends ProfileCareer {
  *
  * NEVER CACHE IT, here or in the page that draws it: turning the link off, a club's switch, or a birthday that locks the account
  * must show on the next load (Part 2 rule 2).
+ *
+ * `asked` is the address as it was typed: capitals open the same page, whoever has it and whether or not it is on.
  */
-export async function readPublicPlayerProfile(slug: string, locale: Locale): Promise<PublicPlayerProfile | null> {
+export async function readPublicPlayerProfile(asked: string, locale: Locale): Promise<PublicPlayerProfile | null> {
+  const slug = asked.toLowerCase();
   if (!isProfileAddress(slug)) return null;
   const [row] = await sql<{ user_id: string; name: string }[]>`
     select pr.user_id, pr.name

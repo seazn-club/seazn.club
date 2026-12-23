@@ -102,15 +102,34 @@ describe.skipIf(!HAS_DB)("whose name and club a public profile shows", () => {
       expect({ sides, opponents: new Set(opponents) }).toEqual({ sides: [WITH_MO, WITH_MO], opponents: new Set([null, "Xi / Yu"]) });
     });
 
-    it("but a team is named whatever its players say: where the division takes teams alone, or it has more than two", async () => {
+    /** Somebody more in an entry of the doubles draw. */
+    const joins = async (entrant: string, name: string) => {
+      const id = await makePerson(riverside, name);
+      undo.push(() => sql`delete from entrant_members where person_id = ${id}`);
+      await sql`insert into entrant_members (entrant_id, person_id, org_id) values (${entrant}, ${id}, ${riverside.orgId})`;
+      return id;
+    };
+
+    it("goes by what each of them said with a third in it too, in a division that takes no teams", async () => {
+      const third = await joins(doubles.entrants[1]!, "Third Player");
+      await joins(doubles.entrants[0]!, "Fay Reserve");
+      const WITH_BOTH = { kind: "pair", partner: "Fay Reserve / Mo Jones" };
+      expect(await doublesMatches()).toEqual({ sides: [WITH_BOTH, WITH_BOTH], opponents: ["Ann Smith / Ben Jones", "Xi / Yu"] });
+      expect(JSON.stringify(await read())).not.toContain("Listed Name");
+      await saysNo(third);
+      await saysNo(person("Mo Jones"));
+      const { sides, opponents } = await doublesMatches();
+      const WITH_FAY = { kind: "pair", partner: "Fay Reserve" };
+      expect({ sides, opponents: new Set(opponents) }).toEqual({ sides: [WITH_FAY, WITH_FAY], opponents: new Set([null, "Xi / Yu"]) });
+    });
+
+    it("but a team is named whatever its players say: where the division takes teams alone, or beside pairs and it has more than two", async () => {
       await saysNo(person("Ben Jones"));
       undo.push(() => sql`update divisions set config = config - 'entrants' where id = ${doubles.divisionId}`);
       await sql`update divisions set config = config || '{"entrants": {"kinds": ["team"]}}' where id = ${doubles.divisionId}`;
       expect((await doublesMatches()).opponents).toEqual(["Ann Smith / Ben Jones", "Xi / Yu"]);
-      await sql`update divisions set config = config - 'entrants' where id = ${doubles.divisionId}`;
-      const third = await makePerson(riverside, "Third Player");
-      undo.push(() => sql`delete from entrant_members where person_id = ${third}`);
-      await sql`insert into entrant_members (entrant_id, person_id, org_id) values (${doubles.entrants[1]!}, ${third}, ${riverside.orgId})`;
+      await sql`update divisions set config = config || '{"entrants": {"kinds": ["team", "pair"]}}' where id = ${doubles.divisionId}`;
+      await joins(doubles.entrants[1]!, "Third Player");
       expect((await doublesMatches()).opponents).toEqual(["Ann Smith / Ben Jones", "Xi / Yu"]);
     });
   });

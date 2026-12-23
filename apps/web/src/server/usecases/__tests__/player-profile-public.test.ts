@@ -139,6 +139,26 @@ describe.skipIf(!HAS_DB)("a public profile", () => {
     expect(JSON.stringify(profile)).not.toContain("Listed Hillside");
   });
 
+  // One sport: who stood where is the match sheet's, in every team sport alike.
+  it("names both teams of a match between the player's team then and their team now", async () => {
+    const [kite, crow] = [await makePerson(hillside, "Kite"), await makePerson(hillside, "Crow")];
+    const cup = await makeLeague(hillside, "generic", "Moving Cup", [
+      { name: "Falcons", persons: [atHillside], kind: "team" }, { name: "Crows", persons: [crow], kind: "team" }, { name: "Kites", persons: [kite], kind: "team" },
+    ]);
+    undo.push(() => sql`update competitions set status = 'archived' where id = ${cup.competitionId}`);
+    const [falcons, crows] = cup.entrants as [string, string];
+    const before = await play(cup, "generic", 0, 1);
+    await sql`
+      insert into lineups (fixture_id, entrant_id, person_id, org_id, slot, position_key, order_no, roles, role)
+      values (${before}, ${falcons}, ${atHillside}, ${hillside.orgId}, 'starting', null, 1, ${sql.json([])}, 'player')`;
+    await sql`update entrant_members set entrant_id = ${crows} where entrant_id = ${falcons} and person_id = ${atHillside}`;
+    await play(cup, "generic", 1, 2);
+    const rows = (await read())!.results.filter((r) => r.competition === "Moving Cup");
+    expect(new Set(rows.map((r) => `${(r.side as { name?: string }).name} v ${r.opponent}: ${r.result}`))).toEqual(
+      new Set(["Falcons v Crows: won", "Crows v Kites: won"]),
+    );
+  });
+
   describe("a club counts while the player's name is public there", () => {
     it.each([["turned off", { public_name: false }], ["never answered", {}]])("not when it is %s", async (_, value) => {
       await consent(atHillside, value as Record<string, boolean>);
@@ -289,6 +309,16 @@ describe.skipIf(!HAS_DB)("a public profile", () => {
       const addresses = [`nobody-${tag()}`, "", "No Such", "../me", "a\u0000b", "x".repeat(500)];
       for (const address of addresses) expect(await readPublicPlayerProfile(address, "en"), JSON.stringify(address)).toBeNull();
       expect(addresses).toHaveLength(6);
+    });
+
+    it("in capitals either: they open the page while the link is on, and are answered as an unknown address is while it is off", async () => {
+      const shouted = slug.toUpperCase();
+      expect(shouted).not.toBe(slug);
+      const { name } = (await read())!;
+      expect(await readPublicPlayerProfile(shouted, "en")).toMatchObject({ name });
+      undo.push(() => turnOnMyPlayerProfile(userId, name));
+      await turnOffMyPlayerProfile(userId);
+      expect([await readPublicPlayerProfile(shouted, "en"), await readPublicPlayerProfile(`NOBODY-${tag()}`, "en")]).toEqual([null, null]);
     });
 
     it("from the next read after the link is off, and there again once it is on", async () => {

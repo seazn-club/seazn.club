@@ -32,7 +32,7 @@ export interface ProfileSport {
   headline: SportHeadline;
 }
 
-/** Who stood on the player's side. A name is null where that person turned their public name off: say "Partner". */
+/** Who stood on the player's side. `partner` is whoever of them shows their name, and null where nobody does: say "Partner". */
 export type ProfileSide = { kind: "alone" } | { kind: "pair"; partner: string | null } | { kind: "team"; name: string };
 
 export interface ProfileResult {
@@ -175,7 +175,9 @@ async function resultsOf(
 
 /** Who stood on each side, by entrant. An opponent is hidden by the one decision the club's own pages use (`maskPublicEntrantNames`:
  *  only somebody who turned their public name off, never a team), and, on this page alone, where one of them is under 16 (owner,
- *  2026-12-23): an organiser holds a child's name switch, so the child has not had the chance to say no. A partner goes by the same. */
+ *  2026-12-23): an organiser holds a child's name switch, so the child has not had the chance to say no. A partner goes by the same.
+ *
+ *  A match can be between two entries the player was in, their team then and their team now, so every entry has a name as an opponent. */
 async function namesIn(
   matches: readonly SettledMatch[],
   divisions: ReadonlyMap<string, ShownDivision>,
@@ -191,19 +193,22 @@ async function namesIn(
   const entrants = stored.map((e) => ({ id: e.id, display_name: e.display_name, kind: enteredKindOf({ ...e, ...divisions.get(e.division_id)! }) }));
   const people = await peopleIn(entrants.filter((e) => e.kind !== "team").map((e) => e.id));
 
-  const others = await maskPublicEntrantNames(entrants.filter((e) => !mine.has(e.id)), { youth: false, player_name_display: "full" });
-  const withChild = new Set(people.filter((p) => p.under_16).map((p) => p.entrant_id));
-  const opponents = new Map(others.map((e) => [e.id, e.opted_out || withChild.has(e.id) ? null : e.display_name]));
-
-  const me = new Set(shown.map((p) => p.id));
-  const partnerOf = new Map(people.filter((p) => !me.has(p.person_id)).map((p) => [p.entrant_id, p.opted_out || p.under_16 ? null : p.full_name]));
-
   // What the club calls the player is never shown: a player entered on their own as a "team" is alone, not a team of that name.
   const listed = new Set(shown.map((p) => p.full_name.trim().toLowerCase()));
+  const isTeam = (e: { kind: string; display_name: string }) => e.kind === "team" && !listed.has(e.display_name.trim().toLowerCase());
+
+  const masked = await maskPublicEntrantNames(entrants, { youth: false, player_name_display: "full" });
+  const withChild = new Set(people.filter((p) => p.under_16).map((p) => p.entrant_id));
+  const opponents = new Map(masked.map((e) => [e.id, e.opted_out || withChild.has(e.id) || (mine.has(e.id) && !isTeam(e)) ? null : e.display_name]));
+
+  const me = new Set(shown.map((p) => p.id));
+  const partnersIn = (entrantId: string) =>
+    people.filter((p) => p.entrant_id === entrantId && !me.has(p.person_id) && !p.opted_out && !p.under_16).map((p) => p.full_name);
+
   const sides = new Map(
     entrants.filter((e) => mine.has(e.id)).map((e): [string, ProfileSide] => {
-      if (e.kind === "pair") return [e.id, { kind: "pair", partner: partnerOf.get(e.id) ?? null }];
-      if (e.kind === "team" && !listed.has(e.display_name.trim().toLowerCase())) return [e.id, { kind: "team", name: e.display_name }];
+      if (e.kind === "pair") return [e.id, { kind: "pair", partner: partnersIn(e.id).join(" / ") || null }];
+      if (isTeam(e)) return [e.id, { kind: "team", name: e.display_name }];
       return [e.id, { kind: "alone" }];
     }),
   );
@@ -228,6 +233,7 @@ async function peopleIn(entrantIds: readonly string[]): Promise<Seat[]> {
                  where known.dob is not null and known.merged_into is null and (known.id = p.id or known.user_id = p.user_id)) as births
     from entrant_members em
     join persons p on p.id = em.person_id and p.merged_into is null
-    where em.entrant_id in ${sql(entrantIds as string[])}`;
+    where em.entrant_id in ${sql(entrantIds as string[])}
+    order by p.full_name, p.id`;
   return rows.map(({ births, ...seat }) => ({ ...seat, under_16: births.some((dob) => consentLocked(dob)) }));
 }
