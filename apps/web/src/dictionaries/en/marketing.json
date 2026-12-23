@@ -3344,7 +3344,7 @@
   "alternative.tournify.row.squads.us": "Each team has a squad with shirt numbers, and a line-up for the match. In football the scorer taps who scored and who got a card.",
   "alternative.tournify.row.squads.them": "Team captains can send in player lists with the sign-up form. The organiser can track goals, cards and custom statistics for each player.",
   "alternative.tournify.row.dispute.label": "When a result is questioned",
-  "alternative.tournify.row.dispute.us": "The scorer can undo the last entry with Take back while scoring. Every entry and correction stays in the match record, with who made it and when. The organiser can correct a result until the match is finalised.",
+  "alternative.tournify.row.dispute.us": "The scorer can undo the last entry with Take back while scoring. Every entry and correction stays in the match record, with who made it and when.",
   "alternative.tournify.row.dispute.them": "Either team can send in the result. A player who is logged in with their own link can dispute it, and the organiser decides the final score.",
   "alternative.tournify.row.size.label": "Tournament size",
   "alternative.tournify.row.size.us": "Counted per division, and one competition holds many divisions. For a larger division, ask us.",
@@ -3442,7 +3442,7 @@
   "alternative.tournament-software.faq.scoring.q": "Can I score badminton and tennis live on a phone?",
   "alternative.tournament-software.faq.scoring.a": "Yes. In badminton you tap once per rally, and in tennis once per point. The pad keeps the games, the sets and the server for you. The scorer opens a link or a QR code and needs no account.",
   "alternative.tournament-software.faq.questioned.q": "What happens when a player questions a result?",
-  "alternative.tournament-software.faq.questioned.a": "The scorer can undo the last entry with Take back while scoring. Every entry and correction stays in the match record, with who made it and when. The organiser can correct a result until the match is finalised.",
+  "alternative.tournament-software.faq.questioned.a": "The scorer can undo the last entry with Take back while scoring. Every entry and correction stays in the match record, with who made it and when.",
   "alternative.tournament-software.faq.move.q": "Can I bring my players over from Tournament Software?",
   "alternative.tournament-software.faq.move.a": "There is no direct import. Its online planner can export player information to Excel. Save the names and seeds as a CSV file and upload that, or type your players in.",
   "alternative.tournament-software.smallprint": "Seazn Sports is not connected with or endorsed by Tournament Software. Tournament Software is a trademark of its owner. Facts about Tournament Software come from its public websites and help centre, checked in December 2026."

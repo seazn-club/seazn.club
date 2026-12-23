@@ -3344,7 +3344,7 @@
   "alternative.tournify.row.squads.us": "Chaque équipe a un effectif avec des numéros de maillot, et une composition pour le match. Au football, le marqueur touche le nom du buteur ou du joueur qui reçoit un carton.",
   "alternative.tournify.row.squads.them": "Les capitaines peuvent envoyer la liste des joueurs avec le formulaire d'inscription. L'organisateur peut suivre les buts, les cartons et des statistiques personnalisées pour chaque joueur.",
   "alternative.tournify.row.dispute.label": "Quand un résultat est contesté",
-  "alternative.tournify.row.dispute.us": "Pendant le match, le marqueur peut annuler la dernière saisie avec Retirer. Chaque saisie et chaque correction restent dans le relevé du match, avec leur auteur et l'heure. L'organisateur peut corriger un résultat tant que le match n'est pas finalisé.",
+  "alternative.tournify.row.dispute.us": "Pendant le match, le marqueur peut annuler la dernière saisie avec Retirer. Chaque saisie et chaque correction restent dans le relevé du match, avec leur auteur et l'heure.",
   "alternative.tournify.row.dispute.them": "L'une ou l'autre équipe peut envoyer le résultat. Un joueur connecté avec son propre lien peut le contester, et l'organisateur décide du score final.",
   "alternative.tournify.row.size.label": "Taille du tournoi",
   "alternative.tournify.row.size.us": "Compté par division, et une compétition contient plusieurs divisions. Pour une division plus grande, écrivez-nous.",
@@ -3442,7 +3442,7 @@
   "alternative.tournament-software.faq.scoring.q": "Puis-je marquer le badminton et le tennis en direct sur un téléphone ?",
   "alternative.tournament-software.faq.scoring.a": "Oui. Au badminton, un geste par échange, et au tennis, un geste par point. Les jeux, les sets et le serveur sont suivis pour vous. Le marqueur ouvre un lien ou un QR code, sans compte.",
   "alternative.tournament-software.faq.questioned.q": "Que se passe-t-il quand un joueur conteste un résultat ?",
-  "alternative.tournament-software.faq.questioned.a": "Pendant le match, le marqueur peut annuler la dernière saisie avec Retirer. Chaque saisie et chaque correction restent dans le relevé du match, avec leur auteur et l'heure. L'organisateur peut corriger un résultat tant que le match n'est pas finalisé.",
+  "alternative.tournament-software.faq.questioned.a": "Pendant le match, le marqueur peut annuler la dernière saisie avec Retirer. Chaque saisie et chaque correction restent dans le relevé du match, avec leur auteur et l'heure.",
   "alternative.tournament-software.faq.move.q": "Puis-je reprendre mes joueurs depuis Tournament Software ?",
   "alternative.tournament-software.faq.move.a": "Il n'y a pas d'import direct. Son planificateur en ligne peut exporter les informations des joueurs vers Excel. Enregistrez les noms et les têtes de série dans un fichier CSV et importez-le, ou saisissez vos joueurs.",
   "alternative.tournament-software.smallprint": "Seazn Sports n'est ni lié à Tournament Software ni approuvé par Tournament Software. Tournament Software est une marque de son propriétaire. Les informations sur Tournament Software viennent de ses sites publics et de son centre d'aide, consultés en décembre 2026."

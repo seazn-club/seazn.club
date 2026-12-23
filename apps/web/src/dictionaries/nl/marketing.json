@@ -3344,7 +3344,7 @@
   "alternative.tournify.row.squads.us": "Elk team heeft een selectie met rugnummers, en een opstelling voor de wedstrijd. Bij voetbal tikt de scorer aan wie er scoorde en wie een kaart kreeg.",
   "alternative.tournify.row.squads.them": "Aanvoerders kunnen spelerslijsten insturen met het inschrijfformulier. De organisator kan doelpunten, kaarten en eigen statistieken per speler bijhouden.",
   "alternative.tournify.row.dispute.label": "Als een uitslag wordt betwist",
-  "alternative.tournify.row.dispute.us": "Tijdens de wedstrijd kan de scorer de laatste invoer ongedaan maken met Terugnemen. Elke invoer en elke correctie blijft in het wedstrijdverslag staan, met wie die deed en wanneer. De organisator kan een uitslag corrigeren tot de wedstrijd definitief is.",
+  "alternative.tournify.row.dispute.us": "Tijdens de wedstrijd kan de scorer de laatste invoer ongedaan maken met Terugnemen. Elke invoer en elke correctie blijft in het wedstrijdverslag staan, met wie die deed en wanneer.",
   "alternative.tournify.row.dispute.them": "Elk van de twee teams kan de uitslag insturen. Een speler die is ingelogd met een eigen link kan hem betwisten, en de organisator bepaalt de einduitslag.",
   "alternative.tournify.row.size.label": "Grootte van het toernooi",
   "alternative.tournify.row.size.us": "Geteld per divisie, en één competitie heeft meerdere divisies. Is je divisie groter, vraag het ons.",
@@ -3442,7 +3442,7 @@
   "alternative.tournament-software.faq.scoring.q": "Kan ik badminton en tennis live scoren op een telefoon?",
   "alternative.tournament-software.faq.scoring.a": "Ja. Bij badminton tik je één keer per rally, en bij tennis één keer per punt. De games, de sets en de serveerder worden voor je bijgehouden. De scorer opent een link of QR-code en heeft geen account nodig.",
   "alternative.tournament-software.faq.questioned.q": "Wat als een speler een uitslag betwist?",
-  "alternative.tournament-software.faq.questioned.a": "Tijdens de wedstrijd kan de scorer de laatste invoer ongedaan maken met Terugnemen. Elke invoer en elke correctie blijft in het wedstrijdverslag staan, met wie die deed en wanneer. De organisator kan een uitslag corrigeren tot de wedstrijd definitief is.",
+  "alternative.tournament-software.faq.questioned.a": "Tijdens de wedstrijd kan de scorer de laatste invoer ongedaan maken met Terugnemen. Elke invoer en elke correctie blijft in het wedstrijdverslag staan, met wie die deed en wanneer.",
   "alternative.tournament-software.faq.move.q": "Kan ik mijn spelers meenemen uit Tournament Software?",
   "alternative.tournament-software.faq.move.a": "Er is geen directe import. De online planner kan spelersgegevens naar Excel exporteren. Zet de namen en de plaatsing in een CSV-bestand en upload dat, of typ je spelers in.",
   "alternative.tournament-software.smallprint": "Seazn Sports is niet verbonden aan Tournament Software en wordt niet door Tournament Software ondersteund. Tournament Software is een merk van zijn eigenaar. De feiten over Tournament Software komen van zijn openbare websites en helpcentrum, bekeken in december 2026."
