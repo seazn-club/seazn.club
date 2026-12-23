@@ -443,6 +443,7 @@ describe("between two games of a drawn knockout", () => {
     opponentReady: false,
     state: "waiting",
     decidedBy: null,
+    undecided: null,
     games: [{ no: 1, clock: "10+5", outcome: "draw" }],
     ...over,
   });

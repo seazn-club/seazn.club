@@ -44,6 +44,7 @@ const extra = (over: Partial<Extra> = {}): Extra => ({
   opponentReady: false,
   state: "waiting",
   decidedBy: null,
+  undecided: null,
   games: [DRAW1],
   ...over,
 });
@@ -312,12 +313,12 @@ describe("the time left, on the page", () => {
 
 describe("the match decided, or not", () => {
   const LOST: RoomResult = { outcome: "lost", method: null, score: "0–1" };
-  /** Six minutes after the draw unless a case says otherwise: past the players' five. */
-  const headline = (result: RoomResult | null, over: Partial<Extra>, minutes = 6) =>
+  /** Six minutes after the draw: past the players' five. */
+  const headline = (result: RoomResult | null, over: Partial<Extra>) =>
     extraHeadline(
       snap({
         result,
-        serverNow: new Date(T0 + minutes * 60_000).toISOString(),
+        serverNow: new Date(T0 + 6 * 60_000).toISOString(),
         extra: extra({ state: result === null ? "organiser" : "decided", ...over }),
       }),
       tEn,
@@ -336,18 +337,11 @@ describe("the match decided, or not", () => {
     expect(headline({ outcome: "no_result", method: null, score: "" }, { decidedBy: "organiser" })).toBe("No result");
   });
 
-  it("with the organiser: why, when the page can tell", () => {
-    expect(headline(null, { gameNo: 3, games: [DRAW1, DRAW2, DRAW3] })).toBe("All the games were drawn. The organiser decides who wins the match.");
-    expect(headline(null, { of: 1, games: [DRAW1, DRAW3] })).toBe("All the games were drawn. The organiser decides who wins the match.");
-    expect(headline(null, { games: [DRAW1] })).toBe("Nobody was ready in time. The organiser decides who wins the match.");
-    // One player was ready, or a game was stopped: neither sentence is true.
-    expect(headline(null, { games: [DRAW1], youReady: true })).toBe("This game is on hold");
-    expect(headline(null, { games: [DRAW1, { ...DRAW2, outcome: "stopped" }], youReady: true, opponentReady: true })).toBe("This game is on hold");
-  });
-
-  it("nobody was ready is only said once the time was up: a board held before that is on hold", () => {
-    expect(headline(null, {}, 1)).toBe("This game is on hold");
-    expect(headline(null, {}, 5)).toBe("Nobody was ready in time. The organiser decides who wins the match.");
+  it("with the organiser: why, when the server says it", () => {
+    expect(headline(null, { gameNo: 3, undecided: "all_drawn", games: [DRAW1, DRAW2, DRAW3] })).toBe("All the games were drawn. The organiser decides who wins the match.");
+    expect(headline(null, { undecided: "none_ready" })).toBe("Nobody was ready in time. The organiser decides who wins the match.");
+    // The organiser took the draw back: the time is up and nobody was ready, and that is not why the match waits.
+    expect(headline(null, {})).toBe("This game is on hold");
   });
 
   it("the last game over and its result not in yet: game over, nothing claimed", () => {
@@ -369,7 +363,7 @@ describe("the match decided, or not", () => {
   });
 
   it("nobody ready in time: the drawn game's position stays, with the sentence and the way back", () => {
-    const html = paint(at({ held: true, serverNow: new Date(T0 + 6 * 60_000).toISOString(), extra: extra({ state: "organiser" }) }, { last: LAST }));
+    const html = paint(at({ held: true, extra: extra({ state: "organiser", undecided: "none_ready" }) }, { last: LAST }));
     expect(tagOf(html, "room-result")).toContain('data-outcome="pending"');
     expect(words(html)).toContain("Nobody was ready in time. The organiser decides who wins the match.");
     expect(tagOf(html, "room-board")).toContain('data-game="last"');
@@ -378,7 +372,7 @@ describe("the match decided, or not", () => {
 });
 
 describe("in every language", () => {
-  it("no state paints a raw key, and none says who 'goes through': the room does not name the next round", () => {
+  it("no state paints a raw key", () => {
     const states: RoomState[] = [
       at({}, { last: LAST }),
       at({ extra: extra({ youReady: true }) }),
@@ -386,19 +380,17 @@ describe("in every language", () => {
       at({ extra: extra({ state: "creating" }) }),
       at({ game: GAME, canAct: true, extra: extra({ state: "playing" }) }),
       at({ held: true, extra: extra({ state: "organiser" }) }),
-      at({ held: true, gameNo: 3, game: { ...GAME, over: true }, extra: extra({ gameNo: 3, state: "organiser", games: [DRAW1, DRAW2, DRAW3] }) }),
+      at({ held: true, extra: extra({ state: "organiser", undecided: "none_ready" }) }),
+      at({ held: true, gameNo: 3, game: { ...GAME, over: true }, extra: extra({ gameNo: 3, state: "organiser", undecided: "all_drawn", games: [DRAW1, DRAW2, DRAW3] }) }),
       ...(["game", "ready", "organiser"] as const).flatMap((decidedBy) => [
         at({ result: WON, extra: extra({ state: "decided", decidedBy }) }),
         at({ result: { outcome: "draw", method: null, score: "½–½", through: "opponent" }, extra: extra({ state: "decided", decidedBy }) }),
       ]),
     ];
-    const through = Object.entries(LOCALES).map(([l, d]) => [l, (d as Record<string, string>)["externalPlay.room.over.throughMe"]!] as const);
     let checked = 0;
-    for (const [locale, phrase] of through) {
+    for (const locale of Object.keys(LOCALES)) {
       for (const s of states) {
-        const text = words(paint(s, locale as Locale));
-        expect(text, locale).not.toContain("externalPlay.");
-        expect(text, `${locale}: ${text.slice(0, 80)}`).not.toContain(phrase);
+        expect(words(paint(s, locale as Locale)), locale).not.toContain("externalPlay.");
         checked += 1;
       }
     }

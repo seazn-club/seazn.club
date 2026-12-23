@@ -291,6 +291,9 @@ export type RoomSnapshot = {
     state: "waiting" | "creating" | "playing" | "organiser" | "decided";
     /** Set when `decided`: its last game, a player who was not ready in time, or the organiser. */
     decidedBy: "game" | "ready" | "organiser" | null;
+    /** Why the match waits for the organiser, when its own games are the reason: every game was drawn, or nobody was ready in time. null for
+     *  every other reason, which the room is not told. */
+    undecided: "all_drawn" | "none_ready" | null;
     /** The finished games in the order they were played, from the viewer's side. `clock` is "5+3". `stopped`: the organiser
      *  ended it before it had a result. */
     games: { no: number; clock: string; outcome: "won" | "lost" | "draw" | "stopped" }[];

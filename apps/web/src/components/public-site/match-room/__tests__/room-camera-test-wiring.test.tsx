@@ -392,9 +392,24 @@ describe("D23-fix: the cover ends when the room knows the camera is not coming (
   };
   type P = Parameters<typeof Screen>[0];
   const withCamera = (p: P, status: string): P => ({ ...p, camera: { ...p.camera, status } as never });
+  /** The match between two games, for the one screen that shows it. */
+  const BETWEEN_GAMES = {
+    gameNo: 2,
+    of: 2,
+    clock: { limitSeconds: 300, incrementSeconds: 3 },
+    yourColour: "white",
+    readyBy: new Date(T0 + 5 * 60_000).toISOString(),
+    youReady: false,
+    opponentReady: false,
+    state: "waiting",
+    decidedBy: null,
+    undecided: null,
+    games: [{ no: 1, clock: "10+5", outcome: "draw" }],
+  } satisfies NonNullable<RoomSnapshot["extra"]>;
   const withScreen = (p: P, kind: string): P => ({
     ...p,
-    screen: (kind === "creating" ? { kind, retryAt: null } : { kind }) as never,
+    ...(kind === "extraGame" ? { state: { ...p.state, snap: { ...p.state.snap, extra: BETWEEN_GAMES } } } : {}),
+    screen: (kind === "creating" ? { kind, retryAt: null } : kind === "extraGame" ? { kind, refusal: null } : { kind }) as never,
   });
   /** D23-fix-2 (the cards): what each screen means for a cover standing over the tile. The check-in is where it is born,
    *  the live board is where it follows the tile (a quick check-in beats the SDK's video), and the creating card is
@@ -425,6 +440,8 @@ describe("D23-fix: the cover ends when the room knows the camera is not coming (
     closed: "ends",
     boardClosed: "ends",
     checkin: "keeps",
+    // Between two games of a drawn knockout: a card of its own, and no camera test hands over there.
+    extraGame: "ends",
   };
   const screensWhere = (v: "ends" | "keeps") => Object.entries(SCREEN_VERDICT).filter(([, x]) => x === v).map(([k]) => k);
   /** A cover is up (the picture or the words, by `phase`); returns the island and the props it is rendered with. */

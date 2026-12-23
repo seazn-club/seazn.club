@@ -27,6 +27,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { CAMERA_FAULT_PING_LIMIT, rateLimit } from "@/lib/rate-limit";
+import { decidedBy } from "@/server/external-play/match-decision";
 import { takeSeatAsk } from "@/server/external-play/seat-ask-limit";
 import { endStay, judgePhase, ownStayArrival, ownStayInLine, settleDeferral } from "@/server/external-play/seat-line";
 import { log } from "@/server/logger";
@@ -98,7 +99,7 @@ import { currentBudgetKey } from "@/server/external-play/video/realtimekit";
 import { lichessGrantDowngraded } from "../external-accounts";
 import { RECONCILED_WHILE_HELD, reconcile } from "./reconcile";
 import type { RoomEndDeps } from "./room-end";
-import { decidedBy, extraWire } from "./room-extra";
+import { extraWire } from "./room-extra";
 import { throttledRetryAt } from "./sweep";
 
 /** The caller identifies as either a signed-in session (must be one of the

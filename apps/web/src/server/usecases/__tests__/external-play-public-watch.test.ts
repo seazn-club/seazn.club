@@ -21,7 +21,6 @@ import { getPublicDivision, getPublicFixture } from "@/server/public-site/data";
 import { stageFormatLines } from "@/server/public-site/stage-format-lines";
 import { mintOrgOwnerAuth } from "../external-play/auth";
 import { reconcile } from "../external-play/reconcile";
-import { resolveExternalPlay } from "../external-play/resolve";
 import { settleReadyTime } from "../external-play/room-ready";
 import { holdForOrganiser } from "../external-play/result";
 import { loadDivisionWatch, publicFixtureBoard, watchFromLedger } from "../external-play-read";
@@ -94,6 +93,12 @@ async function timeIsUp(g: SeededGame, gameNo: number, ready: ("home" | "away")[
      where fixture_id = ${g.fixtureId}`;
   const settled = await settleReadyTime(g.fixtureId, gameNo, { publish: async () => {}, room: { defer: () => {} } });
   expect(settled, "premise: the time limit settled the match").toBe(ready.length === 1 ? "walkover" : "organiser");
+}
+/** The organiser enters the main game's draw on the scoring pad. */
+async function drawOnThePad(g: SeededGame): Promise<void> {
+  const auth = await mintOrgOwnerAuth(g.orgId);
+  const { last_seq } = await getFixtureState(auth, g.fixtureId);
+  await scoreEvent(auth, g.fixtureId, { expected_seq: last_seq, type: "boardgame.result", payload: { winner: null } });
 }
 /** The organiser says who wins the level match, on the scoring pad. */
 async function organiserSettles(g: SeededGame, winner: "home" | "away"): Promise<void> {
@@ -322,8 +327,8 @@ const STATES: [string, () => Promise<SeededGame>, Want][] = [
     async () => {
       const g = await waiting();
       await takeBack(g, "boardgame.result");
+      await drawOnThePad(g);
       await timeIsUp(g, 2, []);
-      await resolveExternalPlay(await mintOrgOwnerAuth(g.orgId), g.fixtureId, "draw", { defer: () => {}, room: { defer: () => {} } });
       return g;
     },
     {

@@ -26,7 +26,7 @@ export function resultHeadline(result: RoomResult | null, t: RoomT, opponentName
 }
 
 /** The headline of a match that went to extra games: who won the MATCH and how, or why the organiser is asked. */
-export function extraHeadline(snap: Pick<RoomSnapshot, "result" | "extra" | "opponent" | "serverNow">, t: RoomT): string {
+export function extraHeadline(snap: Pick<RoomSnapshot, "result" | "extra" | "opponent">, t: RoomT): string {
   const { result, extra } = snap;
   const name = firstName(snap.opponent.name);
   if (extra === null) return resultHeadline(result, t, snap.opponent.name);
@@ -39,18 +39,11 @@ export function extraHeadline(snap: Pick<RoomSnapshot, "result" | "extra" | "opp
     return t(won ? "externalPlay.room.over.won" : "externalPlay.room.over.lost");
   }
   if (extra.state !== "organiser") return t("externalPlay.room.over.title");
-  const why = whyOrganiser(extra, snap.serverNow);
-  return why === null ? t("externalPlay.room.state.held.title") : t(`externalPlay.extra.${why}`);
+  return t(extra.undecided === null ? "externalPlay.room.state.held.title" : WHY_ORGANISER[extra.undecided]);
 }
 
-/** Why the match waits for the organiser, as far as the room can tell: it is not told why a board is held. Every game played and drawn
- *  is one reason; neither player ready, no game of this number, and the time gone is the other. */
-function whyOrganiser(extra: NonNullable<RoomSnapshot["extra"]>, serverNow: string): "allDrawn" | "noneReady" | null {
-  if (extra.games.length === 1 + extra.of && extra.games.every((g) => g.outcome === "draw")) return "allDrawn";
-  const played = extra.games.some((g) => g.no === extra.gameNo);
-  const timeWasUp = Date.parse(serverNow) >= Date.parse(extra.readyBy);
-  return !played && !extra.youReady && !extra.opponentReady && timeWasUp ? "noneReady" : null;
-}
+/** Why the match waits for the organiser, when the server says it. For any other reason the board is on hold, and that is all. */
+const WHY_ORGANISER = { all_drawn: "externalPlay.extra.allDrawn", none_ready: "externalPlay.extra.noneReady" } as const;
 
 /** The card's last line: where the result lives, and (M-1) that a settled game was drawn. */
 function resultNote(result: RoomResult | null, t: RoomT): string {
@@ -59,10 +52,10 @@ function resultNote(result: RoomResult | null, t: RoomT): string {
 }
 
 /** The same line for a match that went to extra games. A match with the organiser has no result on its way. */
-function extraNote(snap: Pick<RoomSnapshot, "result" | "extra" | "serverNow">, t: RoomT): string {
+function extraNote(snap: Pick<RoomSnapshot, "result" | "extra">, t: RoomT): string {
   if (snap.result !== null) return t("externalPlay.room.over.onFixture");
   if (snap.extra?.state !== "organiser") return t("externalPlay.room.over.pending");
-  return t(whyOrganiser(snap.extra, snap.serverNow) === null ? "externalPlay.room.state.held.body" : "externalPlay.room.state.closed.body");
+  return t(snap.extra.undecided === null ? "externalPlay.room.state.held.body" : "externalPlay.room.state.closed.body");
 }
 
 /** "Checkmate · 1–0"; the score alone when no (known) method was recorded. */
@@ -78,7 +71,7 @@ export function GameOver({
   board,
   t,
 }: {
-  snap: Pick<RoomSnapshot, "result" | "links" | "opponent" | "extra" | "serverNow">;
+  snap: Pick<RoomSnapshot, "result" | "links" | "opponent" | "extra">;
   clocks: React.ReactNode;
   board: React.ReactNode;
   t: RoomT;

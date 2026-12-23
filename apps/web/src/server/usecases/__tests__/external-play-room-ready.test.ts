@@ -29,6 +29,7 @@ import { createGameIfReady } from "../external-play/create-game";
 import { archiveGame } from "../external-play/extra-games";
 import { onlineChessOffered } from "../external-play/online-chess-flag";
 import { playGrantRefusal, seatPlayer, type SeatResult } from "../external-play/preflight";
+import { holdForOrganiser } from "../external-play/result";
 import { claimRoomSeat, readRoom, type RoomDeps } from "../external-play/room";
 import { pressReady, reportReadyTimeUp, settleReadyTime, type ReadySettle } from "../external-play/room-ready";
 import { stampFixtureCheckIn } from "../me";
@@ -298,7 +299,7 @@ describe.runIf(HAS_DB)("the time limit", () => {
     await timeIsUp(g);
     expect(await settle(g)).toBe("organiser");
     expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "needs_organiser", needs_reason: "tiebreak_owed", game_no: 2, challenge_id: null });
-    expect((await readRoom(as(g, "home"), g.fixtureId, deps())).extra).toMatchObject({ state: "organiser", decidedBy: null });
+    expect((await readRoom(as(g, "home"), g.fixtureId, deps())).extra).toMatchObject({ state: "organiser", decidedBy: null, undecided: "none_ready" });
   });
 
   it("both ready and the game not made yet: nobody is walked over, and pressing again makes it while the server's time lasts", async () => {
@@ -346,6 +347,34 @@ describe.runIf(HAS_DB)("the time limit", () => {
     expect(await settle(g)).toBe("organiser");
     expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "needs_organiser", needs_reason: "mismatch" });
     expect(await forfeitsOf(g.fixtureId)).toEqual([]);
+  });
+
+  it("the players are told why the match waits only when their own games are the reason: never for a draw taken back, or any other hold", async () => {
+    const says = async (g: SeededGame) => (await readRoom(as(g, "home"), g.fixtureId, deps())).extra!;
+    const back = await waiting();
+    await takeTheDrawBack(back);
+    await timeIsUp(back);
+    expect(await settle(back)).toBe("organiser");
+    expect(await says(back), "taken back: nobody was ready, and that is not why").toMatchObject({ state: "organiser", youReady: false, opponentReady: false, undecided: null });
+
+    const again = await waiting();
+    await takeTheDrawBack(again);
+    const tip = (await eventsOf(again.fixtureId)).at(-1)!.seq;
+    await scoreEvent(await mintOrgOwnerAuth(again.orgId), again.fixtureId, { expected_seq: tip, type: "boardgame.result", payload: { winner: null } });
+    await timeIsUp(again);
+    expect(await settle(again)).toBe("organiser");
+    expect(await bridgeOf(again.fixtureId), "premise: the draw stands again, and the pick is owed").toMatchObject({ needs_reason: "tiebreak_owed" });
+    expect(await says(again), "taken back and entered again: the players may have been told to stop waiting").toMatchObject({ state: "organiser", undecided: null });
+
+    const unlinked = await waiting();
+    await timeIsUp(unlinked);
+    await holdForOrganiser({ fixtureId: unlinked.fixtureId, reason: "token_revoked", seat: "white" });
+    expect(await says(unlinked)).toMatchObject({ state: "organiser", undecided: null });
+
+    const drawn = await waiting({ extraGames: "one" });
+    await putGameOnFile(drawn);
+    await drawCurrentGame(drawn);
+    expect(await says(drawn)).toMatchObject({ state: "organiser", undecided: "all_drawn", games: [{ outcome: "draw" }, { outcome: "draw" }] });
   });
 
   it("the organiser decided the match first: that stands, and the board is closed", async () => {

@@ -5,9 +5,8 @@ import "server-only";
 // Online nobody plays that list: Seazn makes the stage's own extra games (`stages.config.extraGames`), and the engine's cfg cannot say which -
 // it holds the one rung every extra game is played on. So the line reads the SETTING, and its clauses stand where the deciders' would.
 import { forbidsLevelResult } from "@seazn/engine/core";
-import { extraGameClocks, extraGamesOf } from "@/lib/extra-games";
+import { clockLabel, extraGameClocks, extraGamesOf } from "@/lib/extra-games";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
-import { clockLabel } from "@/server/external-play/public-tiebreak";
 import type { RulesLineT } from "./describe-rules";
 
 /**

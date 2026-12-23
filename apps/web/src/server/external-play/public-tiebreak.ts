@@ -5,7 +5,8 @@ import "server-only";
 // The rows hold what the public may not have: each game's id at Lichess, how Lichess said it ended ("cheat"), why the organiser has the board.
 // They stop here. An id is only compared, an ending is a method of the engine's or nothing, a hold is "the organiser's".
 import type { BoardgameMethod } from "@seazn/engine/sports/boardgame";
-import { extraGameClock, extraGamesOf, type ExtraClock } from "@/lib/extra-games";
+import { clockLabel, extraGameClock, extraGamesOf, type ExtraClock } from "@/lib/extra-games";
+import { decidedBy, undecidedOf } from "./match-decision";
 import type { PublicGameResult, PublicTiebreak, PublicTiebreakGame } from "./public-view";
 import type { LichessStatus } from "./types";
 
@@ -43,8 +44,6 @@ export type ExtraGamesRow = {
 /** The clock of the game the row is on, or null when its stage does not have that game. */
 export const clockOfGame = (extra: ExtraGamesRow, gameNo: number): ExtraClock | null => extraGameClock(extraGamesOf({ extraGames: extra.setting }), gameNo);
 
-/** A clock as chess writes it: "5+3". */
-export const clockLabel = (c: ExtraClock | null): string => (c === null ? "" : `${c.limit / 60}+${c.increment}`);
 const scoreOf = (winner: Side | null, whiteSide: Side | null): string => (winner === null ? "½–½" : winner === (whiteSide ?? "home") ? "1–0" : "0–1");
 
 /** How a finished game ended, in the engine's words: the same reading as the result door's (usecases/external-play/result.ts `dispositionOf`).
@@ -57,14 +56,6 @@ function finishedGame(g: FinishedGameRow): PublicTiebreakGame {
   const scored = g.no === 1 || g.endedBy !== "organiser";
   const method = (g.winner === null ? DRAWN_BY : WON_BY)[g.endedBy as LichessStatus] ?? null;
   return { no: g.no, clock: clockLabel(g.clock), score: scored ? scoreOf(g.winner, g.whiteSide) : null, method, winner: g.winner };
-}
-
-/** The writers' own keys: `resultIdempotencyKey` (result.ts) and `readyForfeitKey` (extra-games.ts) of usecases/external-play, which the public
- *  read must not load. external-play-public-watch.test.ts drives both writers. An event with neither key was entered by a person. */
-function decider(fixtureId: string, e: ExtraGamesRow["decidedBy"]): NonNullable<PublicTiebreak["by"]> {
-  if (e?.type === "boardgame.tiebreak" && e.key?.startsWith(`extplay:${fixtureId}:`)) return "game";
-  if (e?.type === "core.forfeit" && e.key?.startsWith(`extplay:ready:${fixtureId}:`)) return "ready";
-  return "organiser";
 }
 
 export function publicTiebreakOf(m: {
@@ -84,19 +75,17 @@ export function publicTiebreakOf(m: {
   const { extra, gameId } = m;
   const state = m.decided ? "decided" : m.stopped ? "organiser" : gameId === null ? "waiting" : "playing";
   const winner = m.decided ? (m.result?.winner ?? null) : null;
-  const by = winner === null ? null : decider(m.fixtureId, extra.decidedBy);
+  const by = winner === null ? null : decidedBy(m.fixtureId, extra.decidedBy);
 
   const games = extra.games.map(finishedGame);
   const kept = extra.games.some((g) => g.id === gameId);
   // The game on the row is not in the history while it is played, and not when the server stopped between its result and the copy.
   if (gameId !== null && !kept) {
     const won = by === "game" ? winner : null;
-    games.push({ no: m.gameNo, clock: clockLabel(clockOfGame(extra, m.gameNo)), score: won === null ? null : scoreOf(won, m.whiteSide), method: null, winner: won });
+    const clock = clockOfGame(extra, m.gameNo);
+    games.push({ no: m.gameNo, clock: clock === null ? "" : clockLabel(clock), score: won === null ? null : scoreOf(won, m.whiteSide), method: null, winner: won });
   }
 
-  const owed = state === "organiser" && m.needsReason === "tiebreak_owed";
-  // Nobody was ready IN TIME: not said of a match whose draw was taken back, since its players may have been told to stop waiting.
-  const noneReady = gameId === null && !extra.homeReady && !extra.awayReady && !extra.redrawn;
-  const undecided = owed && kept ? "all_drawn" : owed && noneReady ? "none_ready" : null;
+  const undecided = state === "organiser" ? undecidedOf({ needsReason: m.needsReason, gameId, gameKept: kept, homeReady: extra.homeReady, awayReady: extra.awayReady, redrawn: extra.redrawn }) : null;
   return { state, winner, by, undecided, games };
 }

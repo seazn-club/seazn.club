@@ -31,6 +31,7 @@ import { boardgame, type BoardgameMethod } from "@seazn/engine/sports/boardgame"
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { extraGameClocks } from "@/lib/extra-games";
+import { resultKeyPrefix } from "@/server/external-play/match-decision";
 import { SEAT_HOLD_REASONS, isSeatHold, type GameSnapshot, type NeedsReason } from "@/server/external-play/types";
 import { log } from "@/server/logger";
 import { getFixtureState } from "../fixtures";
@@ -120,15 +121,11 @@ const KEY_MAX = 200;
  *  pathological game id) hashes its tail, staying deterministic. */
 export function resultIdempotencyKey(fixtureId: string, snapshot: GameSnapshot): string {
   const status = snapshot.status === "unrecognised" ? `unrecognised=${snapshot.rawStatus}` : snapshot.status;
-  const key = `extplay:${fixtureId}:${snapshot.gameId}:${status}`;
+  const prefix = resultKeyPrefix(fixtureId);
+  const key = `${prefix}${snapshot.gameId}:${status}`;
   if (key.length <= KEY_MAX) return key;
   const digest = createHash("sha256").update(JSON.stringify([snapshot.gameId, status])).digest("hex");
-  return `extplay:${fixtureId}:sha256:${digest}`;
-}
-
-/** Did a game's own result write this event? (`resultIdempotencyKey`, in either of its forms.) */
-export function isResultKey(fixtureId: string, key: string | null): boolean {
-  return key?.startsWith(`extplay:${fixtureId}:`) === true;
+  return `${prefix}sha256:${digest}`;
 }
 
 /** What the organiser reads in `last_error`. Built from the snapshot's

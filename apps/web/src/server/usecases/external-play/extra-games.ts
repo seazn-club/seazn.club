@@ -36,11 +36,6 @@ export type EndedGame = {
  *  - `gone`: nothing was done, because the row is not on this game any more. Somebody else moved the match on: leave the board alone. */
 export type Advance = { to: "extra_game"; gameNo: number; readyBy: Date } | { to: "organiser" } | { to: "not_set" } | { to: "gone" };
 
-/** The key of the walkover a player takes who was not ready for game `gameNo` in time (room-ready.ts): one per game of a match, whoever asks. */
-const READY_KEY_PREFIX = "extplay:ready:";
-export const readyForfeitKey = (fixtureId: string, gameNo: number): string => `${READY_KEY_PREFIX}${fixtureId}:${gameNo}`;
-export const isReadyForfeitKey = (key: string | null): boolean => key?.startsWith(READY_KEY_PREFIX) === true;
-
 /** Until when the server makes extra game `gameNo`, on the database's clock: both players are ready for it, the board still waits, and the time
  *  to make it is not used up. Null when there is no game to make. It stands in for the check-ins and their window, which are the MATCH's and
  *  were over before this game was thought of. */
