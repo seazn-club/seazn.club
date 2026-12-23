@@ -101,7 +101,7 @@ async function reverseCardFee(paymentIntentId: string): Promise<CardFeeOutcome> 
   const [booked] = await sql<LedgerRow[]>`
     select charge_id, status, reversal_id, fee, amount, currency, error, attempts
     from registration_card_fee_reversals where payment_intent_id = ${paymentIntentId}`;
-  if (booked && SETTLED.has(booked.status)) return outcomeOf(booked);
+  if (booked && SETTLED.has(booked.status)) return cardFeeOutcomeFromRow(booked);
 
   const stripe = getStripe();
   const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {
@@ -189,10 +189,10 @@ async function upsert(b: Booking, attempts: number | null): Promise<LedgerRow> {
 }
 
 async function book(b: Booking): Promise<CardFeeOutcome> {
-  return outcomeOf(await upsert(b, null));
+  return cardFeeOutcomeFromRow(await upsert(b, null));
 }
 
-function outcomeOf(row: LedgerRow): CardFeeOutcome {
+function cardFeeOutcomeFromRow(row: LedgerRow): CardFeeOutcome {
   if (row.status === "succeeded") {
     return { status: "succeeded", chargeId: row.charge_id, reversalId: row.reversal_id!, fee: row.fee, amount: row.amount, currency: row.currency };
   }
