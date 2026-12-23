@@ -366,7 +366,8 @@ test.describe("on a phone", () => {
   }
 
   test("doubles on the organiser's page: who won the point, a warning, a game undone, and the last point of a match another phone scored", async ({ page, request }) => {
-    test.setTimeout(budget(34) + 2 * HOLD_MS);
+    // This phone's own entries, and the 27 another phone makes while it looks on.
+    test.setTimeout(budget(34 + 27) + 2 * HOLD_MS);
     const match = await seedMatch(request, `Phone doubles ${TAG}-${projectTag()}`, DOUBLES, "short");
     await page.goto(await fixturePath(request, match.fixtureId), { waitUntil: "load" });
     await expect(phoneDoor(page)).toHaveText("Start match", { timeout: 30_000 });
