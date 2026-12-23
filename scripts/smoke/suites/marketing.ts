@@ -269,8 +269,10 @@ export async function marketingSuite(): Promise<void> {
     "marketing: /en/compare/spreadsheets renders CompareDemo",
     compareHtml.includes('data-testid="compare-demo"') && compareHtml.includes('data-testid="compare-tab-draw"'),
   );
-  const altRes = await fetch(`${BASE}/en${ALTERNATIVE_PATH}/challonge`);
-  const altHtml = await altRes.text();
-  check("marketing: /en/alternative/challonge 200 with the comparison table", altRes.status === 200 && altHtml.includes('data-testid="alternative-table"'));
+  for (const tool of ["challonge", "tournify", "tournament-software"]) {
+    const altRes = await fetch(`${BASE}/en${ALTERNATIVE_PATH}/${tool}`);
+    const altHtml = await altRes.text();
+    check(`marketing: /en/alternative/${tool} 200 with the comparison table`, altRes.status === 200 && altHtml.includes('data-testid="alternative-table"'));
+  }
   check("marketing: /en/for/bad-role 404", (await fetch(`${BASE}/en/for/bad-role`)).status === 404);
 }

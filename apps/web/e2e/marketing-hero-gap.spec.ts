@@ -24,7 +24,7 @@ const SEGMENTS: Record<string, string[]> = {
   "[sport]": ["cricket", "football"],
   "[role]": ["club-nights"],
   "[tool]": ["bracket-generator"],
-  "[rival]": ["challonge"],
+  "[rival]": ["challonge", "tournify", "tournament-software"],
 };
 
 function nightPageFiles(dir: string): string[] {

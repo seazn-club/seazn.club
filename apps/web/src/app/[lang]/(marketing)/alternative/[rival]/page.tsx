@@ -7,12 +7,13 @@ import { AlternativeSignupLink } from "@/components/marketing/alternative/altern
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { PilotBand } from "@/components/marketing/pilot/pilot-parts";
 import { Accent, ProductPage, Questions } from "@/components/marketing/product/parts";
-import { ALTERNATIVES, alternativeBySlug, alternativePath } from "@/lib/alternatives";
+import { ALTERNATIVES, alternativeBySlug, alternativePath, alternativeShareImagePath } from "@/lib/alternatives";
 import { EVENTS } from "@/lib/analytics-events";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
+import { loadDivisionLimits } from "@/lib/marketing/division-limits";
 import { SPORT_PAGES, sportKeyOf } from "@/lib/marketing/sport-pages";
-import { marketingMeta } from "@/lib/seo-meta";
+import { marketingMeta, withShareImage } from "@/lib/seo-meta";
 import { BRAND_NAME } from "@/lib/site-config";
 
 type Params = Promise<{ lang: string; rival: string }>;
@@ -28,22 +29,35 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   if (!hasLocale(lang) || !alt) return {};
   const d = await getDictionary(lang, "marketing");
   const meta = (key: string) => t(d, `alternative.${alt.tool}.meta.${key}`);
-  return marketingMeta({ lang, path: alternativePath(alt.tool), title: meta("title"), description: meta("description"), keywords: meta("keywords") });
+  const title = meta("title");
+  // The title is also the picture's alt: it names the other tool and our brand, as the picture does.
+  return withShareImage(
+    marketingMeta({ lang, path: alternativePath(alt.tool), title, description: meta("description"), keywords: meta("keywords") }),
+    alternativeShareImagePath(lang, alt.tool),
+    title,
+  );
 }
 
 /**
  * "An alternative to <tool>": an honest side by side for an organiser who knows the other product. Both sides are stated plainly, the points
  * the other product wins have a section of their own, and there is no price for either. What may be said about the other product is ruled in
- * lib/alternatives.ts.
+ * lib/alternatives.ts. How big a division can be on each plan is read from the plan table on each request, as on the /for pages.
  */
 export default async function AlternativePage({ params }: { params: Params }) {
   const { lang, rival: slug } = await params;
   const alt = alternativeBySlug(slug);
   if (!hasLocale(lang) || !alt) notFound();
   const d = await getDictionary(lang, "marketing");
-  const s = (key: string) => t(d, `alternative.${alt.tool}.${key}`);
+  const limits = await loadDivisionLimits();
+  const s = (key: string) => {
+    if (limits === null || key !== alt.size.line) return t(d, `alternative.${alt.tool}.${key}`);
+    const { free, pro, pass } = limits;
+    const sentence = `alternative.${alt.size.withLimits}`;
+    return pass === null ? t(d, `${sentence}.noPass`, { free, pro }) : t(d, `${sentence}.pass`, { free, pro, pass });
+  };
+  // What is only about us, and so the same on every one of these pages.
+  const shared = (key: string) => t(d, `alternative.shared.${key}`);
   const cta = t(d, "pilot.shared.cta");
-  const notes = (group: "hard" | "stronger", ids: string[]) => ids.map((id) => ({ id, title: s(`${group}.${id}.title`), body: s(`${group}.${id}.body`) }));
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
@@ -73,7 +87,7 @@ export default async function AlternativePage({ params }: { params: Params }) {
 
         <PilotBand tone="cream" title={s("fits.title")}>
           <AlternativeFits
-            us={{ title: s("fits.us.title"), items: [s("fits.us.1"), s("fits.us.2"), s("fits.us.3")] }}
+            us={{ title: shared("fits.us.title"), items: [s("fits.us.1"), s("fits.us.2"), s("fits.us.3")] }}
             them={{ title: s("fits.them.title"), items: [s("fits.them.1"), s("fits.them.2"), s("fits.them.3")] }}
           />
         </PilotBand>
@@ -81,7 +95,7 @@ export default async function AlternativePage({ params }: { params: Params }) {
         <PilotBand id="compare" title={s("table.title")} sub={s("table.sub")}>
           <AlternativeTable
             caption={s("table.title")}
-            need={s("table.need")}
+            need={shared("table.need")}
             names={{ us: BRAND_NAME, them: alt.name }}
             rows={alt.rows.map((id) => ({ id, label: s(`row.${id}.label`), us: s(`row.${id}.us`), them: s(`row.${id}.them`) }))}
           />
@@ -95,15 +109,15 @@ export default async function AlternativePage({ params }: { params: Params }) {
               <AlternativeScreen
                 key={screen.id}
                 id={screen.id}
-                title={s(`screen.${screen.id}.title`)}
-                points={Array.from({ length: screen.points }, (_, i) => s(`screen.${screen.id}.point.${i + 1}`))}
-                shots={screen.shots.map((shot) => ({ ...shot, alt: s(`shot.${shot.id}.alt`), caption: s(`shot.${shot.id}.caption`) }))}
+                title={shared(`screen.${screen.id}.title`)}
+                points={Array.from({ length: screen.points }, (_, i) => shared(`screen.${screen.id}.point.${i + 1}`))}
+                shots={screen.shots.map((shot) => ({ ...shot, alt: shared(`shot.${shot.id}.alt`), caption: shared(`shot.${shot.id}.caption`) }))}
               />
             ))}
-            <h3 className="mkp-d alt-hard-title">{s("hard.title")}</h3>
-            <AlternativeNotes tone="night" items={notes("hard", alt.hard)} />
+            <h3 className="mkp-d alt-hard-title">{shared("hard.title")}</h3>
+            <AlternativeNotes tone="night" items={alt.hard.map((id) => ({ id, title: shared(`hard.${id}.title`), body: shared(`hard.${id}.body`) }))} />
             <div className="alt-sports">
-              <p>{s("sports.title")}</p>
+              <p>{shared("sports.title")}</p>
               {SPORT_PAGES.map((sport) => (
                 <Link key={sport} href={`/${lang}/sports/${sport}`}>
                   {t(d, `nav.sport.${sportKeyOf(sport)}`)}
@@ -114,12 +128,12 @@ export default async function AlternativePage({ params }: { params: Params }) {
         </section>
 
         <PilotBand tone="wash" title={s("stronger.title")} sub={s("stronger.sub")}>
-          <AlternativeNotes tone="plain" items={notes("stronger", alt.stronger)} />
+          <AlternativeNotes tone="plain" items={alt.stronger.map((id) => ({ id, title: s(`stronger.${id}.title`), body: s(`stronger.${id}.body`) }))} />
         </PilotBand>
 
         <Questions title={s("faq.title")} items={alt.faq.map((id) => ({ q: s(`faq.${id}.q`), a: s(`faq.${id}.a`) }))} />
 
-        <PilotBand tone="night" title={s("closing.title")} sub={s("closing.sub")}>
+        <PilotBand tone="night" title={shared("closing.title")} sub={shared("closing.sub")}>
           <div className="mkp-btns">
             <AlternativeSignupLink tool={alt.tool} placement="closing" className="mkp-btn mkp-btn-l">
               {cta}
