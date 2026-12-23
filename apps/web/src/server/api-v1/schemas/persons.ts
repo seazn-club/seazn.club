@@ -4,7 +4,7 @@
 import { z } from "zod";
 // The player name limit, shared with the directory's rename field (persons-panel.tsx).
 import { PERSON_NAME_MAX } from "../../../lib/person-name.ts";
-import { Uuid, CourtId, VenueId } from "./common.ts";
+import { Uuid, CourtId, EntrantKind, VenueId } from "./common.ts";
 import { PersonLane } from "./entrants.ts";
 
 // ---------------------------------------------------------------------------
@@ -141,9 +141,16 @@ export type PatchMyConsent = z.infer<typeof PatchMyConsent>;
 export const MyPerson = z.object({
   id: Uuid,
   full_name: z.string(),
+  org_id: Uuid,
   org_name: z.string(),
+  /** What the club holds this record as; one login can hold several in a club. */
+  lane: z.enum(["player", "official", "coach", "staff"]),
   consent: z.object({ public_name: z.boolean().optional(), public_photo: z.boolean().optional() }),
   consent_locked: z.boolean(),
+  /** The record is on a roster, so it can carry a photo. */
+  hasPhotoFeature: z.boolean(),
+  /** The photo's address, null without one. */
+  photo: z.string().nullable(),
 });
 
 export const MyFixture = z.object({
@@ -179,6 +186,8 @@ export const MyFixture = z.object({
    *  consumer that parses against this schema drops it. Found closing #9. */
   venue_tz: z.string().nullable(),
   status: z.string(),
+  /** In play, and nobody has scored it for 24 hours: the list has these last. */
+  live_stale: z.boolean(),
   availability: z
     .object({ status: z.enum(["in", "out", "maybe"]), note: z.string().nullable() })
     .nullable(),
@@ -212,13 +221,18 @@ export const MyResult = z.object({
   /** W3 T15 ruling 2 — the status of the outcome's LOSER (an award's), else null: /me words a disqualified opponent's
    *  walkover (reason `withdrew`, the withdrawal cascade's) as the plain walkover, never a withdrawal. */
   forfeit_loser_status: z.string().nullable(),
+  /** The match's own status: `needs_decision` is a knockout match that ended level and waits for the organiser. */
+  status: z.string(),
 });
 
 export const MyTeam = z.object({
   entrant_id: Uuid,
   entrant_name: z.string(),
+  kind: EntrantKind,
+  person_name: z.string(),
   division_name: z.string(),
   competition_name: z.string(),
+  org_id: Uuid,
   org_name: z.string(),
   sport_key: z.string(),
 });

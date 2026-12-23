@@ -133,8 +133,7 @@ describe.skipIf(!HAS_DB)("a double walkover's 0 / 0 on the hosts that read the s
     expect([figuresOf(node(woId)!.score), node(woId)!.tag ?? null], "bracket slide: the walkover keeps its score").toEqual([woFigures, null]);
   });
 
-  // Re-review N-1, the producer leg: the console finalizes a decided double walkover (`finalizeFixture`, core.finalize),
-  // and /me lists finalized results only. The real `listMyFixtures` row must carry the outcome the page's
+  // Re-review N-1, the producer leg: the console finalizes a decided double walkover (`finalizeFixture`, core.finalize). The real `listMyFixtures` row must carry the outcome the page's
   // `creditsNobody` reads — beside the stored 0 / 0 it must not print. The page's render of that row is
   // `app/me/__tests__/me-page-results-forfeit.test.tsx`. LAST in the file: it finalizes both semis.
   it("the player's /me: a finalized double walkover's row carries the outcome that credits nobody; the walkover's credits its winner", async () => {
@@ -164,9 +163,14 @@ describe.skipIf(!HAS_DB)("a double walkover's 0 / 0 on the hosts that read the s
     }
     expect(Object.keys(players).length, "a player on each semi, and one on the walkover's away side").toBe(3);
     const listed = async (id: string) => (await listMyFixtures(players[id]!)).results.find((r) => r.id === id);
-    expect([await listed(dwId), await listed(woId)], "premise: an unfinalized result is not listed").toEqual([undefined, undefined]);
+    // A result is listed from the moment it is decided (player home redesign, task 2); finalizing it changes nothing on the line.
+    const decided = [await listed(dwId), await listed(woId)];
+    expect(decided.map((r) => r?.id), "both listed before anyone finalizes them").toEqual([dwId, woId]);
     for (const id of [dwId, woId]) await finalizeFixture(auth, id, await tip(id));
     const rows = { [dwId]: await listed(dwId), [woId]: await listed(woId) };
+    const line = (r: Awaited<ReturnType<typeof listed>>) => ({ ...r!, status: "any" });
+    expect([rows[dwId], rows[woId]].map(line), "and the same lines after, but for the status").toEqual(decided.map(line));
+    expect([rows[dwId]!.status, rows[woId]!.status], "premise: they were finalized").toEqual(["finalized", "finalized"]);
     const row = (id: string) => rows[id];
     expect([row(dwId), row(woId)].map((r) => r !== undefined), "both finalized results are listed").toEqual([true, true]);
     expect(row(dwId)!.outcome, "the double walkover's row carries its outcome").toEqual({ kind: "double_walkover" });

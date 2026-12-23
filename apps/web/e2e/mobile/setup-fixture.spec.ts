@@ -448,7 +448,11 @@ test("console routes: no horizontal scroll", async ({ page, request }) => {
     // FIFTH nav item, which is the width budget this sweep exists to hold at every phone and tablet project.
     { path: "/streaming" },
     { path: "/import" },
+    // The player home shows one tab at a time, so each is its own page to measure.
     { path: "/me" },
+    { path: "/me?tab=stats", requireTestId: "me-career" },
+    { path: "/me?tab=teams", requireTestId: "me-panel-teams" },
+    { path: "/me?tab=settings", requireTestId: "lichess-link-card" },
     // P4/D1a wizard step 0 — the template gallery. A 6-card grid, which is the
     // shape most likely to force a min-width overflow at 320 (grid items
     // default to `min-width: auto`).

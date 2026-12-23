@@ -2,7 +2,7 @@
 title: Claim your player profile
 description: Open your invite, claim the profile an organiser made for you, and know what to do when the link does not work.
 order: 1
-related: players/invite-to-claim, players/rsvp-and-check-in, players/player-stats-and-photo
+related: players/invite-to-claim, players/rsvp-and-check-in, players/player-stats-and-photo, players/share-your-profile
 ---
 
 An organiser adds you to their directory as a player. Claiming links that profile to your own login. You do not need to belong to the organisation, and it costs nothing on any plan.
@@ -41,12 +41,12 @@ None of these changes your profile or its history.
 
 ## Several clubs, and officials
 
-One login can claim a profile at each organisation that has you on file. **What's public about you** on your player home lists each club on its own, so your choices are per club.
+One login can claim a profile at each organisation that has you on file. **What's public about you**, on the **Settings** tab of your player home, has a card for each club, so your choices are per club.
 
-A referee gets a different page, **Claim your officiating profile**. A pending officiating invite also shows on your player home under **Pending invites**, with **Accept**.
+A referee gets a different page, **Claim your officiating profile**. A pending officiating invite also shows at the top of your player home under **Pending invites**, with **Accept**.
 
 ## What you get
 
-Your player home shows your matches and lets you answer **In**, **Maybe** or **Out**. See [RSVP and check in](/help/players/rsvp-and-check-in). Your stats, your photo and what is public are in [your stats, photo and privacy](/help/players/player-stats-and-photo).
+Your player home shows your matches and lets you answer **In**, **Maybe** or **Out**. See [RSVP and check in](/help/players/rsvp-and-check-in). Your stats, your photo and what is public are in [your stats, photo and privacy](/help/players/player-stats-and-photo). You can also [share your player profile](/help/players/share-your-profile): one public page with your results from every club where your name is public. It stays off until you turn it on.
 
-If you are under 16 and the organiser has your date of birth on file, an organiser manages your public name and photo settings until you turn 16, and you cannot upload a photo. Everything else on your player home works the same.
+If you are under 16 and the organiser has your date of birth on file, an organiser manages your public name and photo settings until you turn 16, you cannot upload a photo, and you cannot share a public profile. Everything else on your player home works the same.

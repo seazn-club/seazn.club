@@ -33,7 +33,7 @@ const result = (id: string, entrant: string, opponent: string, playerHome: boole
   entrant_name: entrant, opponent_name: opponent, player_home: playerHome, scheduled_at: null,
   // `MyResult.summary` is typed `string | null`, but the jsonb column arrives as the object the page reads.
   summary: { headline } as unknown as MyResult["summary"], outcome,
-  home_entrant_id: null, away_entrant_id: null, abandon_reason: null, forfeit_loser_status: null,
+  home_entrant_id: null, away_entrant_id: null, abandon_reason: null, forfeit_loser_status: null, status: "decided",
 });
 const WIN = (w: string) => ({ kind: "win", winner: w });
 const WO = (w: string, l: string) => ({ kind: "award", winner: w, loser: l, reason: "walkover" });
@@ -68,6 +68,9 @@ vi.mock("@/server/usecases/me-officiating", () => ({
   listPendingOfficiatingClaims: async () => [],
 }));
 vi.mock("@/server/usecases/official-marks", () => ({ myMarksAverage: async () => null }));
+vi.mock("@/server/usecases/player-profile", () => ({
+  getMyPlayerProfile: async () => ({ blocked: "no_player_record", needs_dob: false, on: false, slug: null, name: null, suggested_name: null }),
+}));
 // /me lists the saved quick matches (quick match plan 3 T6); none here.
 vi.mock("@/server/usecases/quick-match-home", () => ({ listMyQuickMatches: async () => [] }));
 // page.tsx reads the Lichess card (chess T16) beside the lanes; nothing to link here, and no DB in CI's test job.

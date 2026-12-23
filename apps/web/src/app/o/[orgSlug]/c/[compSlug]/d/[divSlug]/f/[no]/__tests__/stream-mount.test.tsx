@@ -597,6 +597,8 @@ describe("the match page's back button to the division's fixtures", () => {
   const STATUSES = ["scheduled", "in_play", "decided", "finalized", "forfeited", "abandoned", "cancelled"];
   // The route the division page really serves (app/o/[orgSlug]/c/[compSlug]/d/[divSlug], `?tab=fixtures`), spelled out.
   const FIXTURES = "/o/org/c/comp/d/div-one?tab=fixtures";
+  // An official's own matches: the tab of the player home that lists them.
+  const MY_OFFICIATING = "/me?tab=officiating";
 
   async function render() {
     const tree = (await FixturePage({
@@ -610,7 +612,7 @@ describe("the match page's back button to the division's fixtures", () => {
       rows,
       inRow: rows[0] ? findAll(rows[0], (el) => el.type === BackLink || el.type === CheckinQr).map((el) => el.type) : [],
       checkin: findAll(tree, (el) => el.type === CheckinQr).length,
-      meLinks: findAll(tree, (el) => el.type !== BackLink && props(el).href === "/me"),
+      meLinks: findAll(tree, (el) => el.type !== BackLink && props(el).href === MY_OFFICIATING),
     };
   }
 
@@ -626,7 +628,7 @@ describe("the match page's back button to the division's fixtures", () => {
           const p = await render();
           expect(p.backs, at).toHaveLength(1);
           expect(p.rows, at).toHaveLength(1);
-          expect(props(p.backs[0]!).href, at).toBe(v.member ? FIXTURES : "/me");
+          expect(props(p.backs[0]!).href, at).toBe(v.member ? FIXTURES : MY_OFFICIATING);
           expect(props(p.backs[0]!).emphasis, at).toBe("round");
           expect(props(p.backs[0]!).label, at).toBe(v.member ? uiEn["fixture.back.fixtures"] : uiEn["fixture.back.myMatches"]);
           // Same row as the check-in QR, back button first (left). The QR keeps its own gate.
@@ -695,7 +697,7 @@ describe("the match page's back button to the division's fixtures", () => {
     Object.assign(scene, { role: null });
     const stranger = await render();
     expect(stranger.meLinks, "non-member official: no second way to /me").toHaveLength(0);
-    expect(props(stranger.backs[0]!).href).toBe("/me");
+    expect(props(stranger.backs[0]!).href).toBe(MY_OFFICIATING);
   });
 
   it("is a real link with a localised name and a 44px target, in all four locales", async () => {
@@ -703,7 +705,7 @@ describe("the match page's back button to the division's fixtures", () => {
     for (const [locale, ui] of [["en", uiEn], ["es", uiEs], ["fr", uiFr], ["nl", uiNl]] as const) {
       for (const [role, key, href] of [
         ["admin", "fixture.back.fixtures", FIXTURES],
-        [null, "fixture.back.myMatches", "/me"],
+        [null, "fixture.back.myMatches", MY_OFFICIATING],
       ] as const) {
         Object.assign(scene, { locale, role, canEdit: role !== null, canScore: true });
         const [back] = (await render()).backs;

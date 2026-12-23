@@ -8,14 +8,29 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
-import { ClientDateRange, ClientTime, Zoned } from "../client-time";
+import { DictProvider } from "@/components/i18n/dict-provider";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
+import type { Dict } from "@/lib/i18n-constants";
 import { fmtDateTime, fmtTime, fmtZoneAbbrev } from "@/lib/format";
 
+// `renderToStaticMarkup` is the server: it never hydrates. `page` below turns this on to draw what a reader sees after it.
+const hydrated = vi.hoisted(() => ({ current: false }));
+vi.mock("@/lib/use-client-snapshot", async (actual) => {
+  const real = await actual<typeof import("@/lib/use-client-snapshot")>();
+  return { ...real, useHydrated: () => real.useHydrated() || hydrated.current };
+});
+import { ClientDateRange, ClientTime, ViewerTzProvider, Zoned } from "../client-time";
+
+const UI = { en, es, fr, nl };
 const AT = "2026-08-14T13:30:00Z";
 const LATER = "2026-08-16T09:05:00Z";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  hydrated.current = false;
 });
 
 const hydrate = <P,>(C: (p: P) => React.ReactNode, props: P) =>
@@ -96,6 +111,57 @@ describe("Zoned", () => {
     });
     const main = fmtDateTime("Asia/Kolkata", AT);
     expect(hydrate(Zoned, { value: AT, tz: "Asia/Kolkata", you: "subtitle" as const }).text()).toBe(main);
+  });
+
+  /** Zoned as a page draws it once hydrated: its viewer's zone and its language given. */
+  const page = (at: string, venue: string, viewer: string, locale: "en" | "es" | "fr" | "nl" = "en") => {
+    hydrated.current = true;
+    const html = renderToStaticMarkup(
+      <DictProvider dict={UI[locale] as unknown as Dict} locale={locale}>
+        <ViewerTzProvider tz={viewer}>
+          <Zoned value={at} tz={venue} showZone you="subtitle" />
+        </ViewerTzProvider>
+      </DictProvider>,
+    );
+    const second = /<span class="tz-you" aria-label="([^"]*)">([^<]*)<\/span>/.exec(html);
+    return { main: html.replace(/<span class="tz-you"[\s\S]*?<\/span>/, "").replace(/<[^>]+>/g, ""), second: second?.[2] ?? null, spoken: second?.[1] ?? null };
+  };
+
+  it("writes the date in the page's language, and names the second time in it", () => {
+    // 13:30 UTC is 19:00 in Kolkata and 15:30 in Madrid.
+    expect(page(AT, "Asia/Kolkata", "Europe/Madrid", "en").main).toBe("14 Aug 2026, 19:00 IST");
+    const months = { es: "ago", fr: "août", nl: "aug" } as const;
+    const spoken = new Set([page(AT, "Asia/Kolkata", "Europe/Madrid", "en").spoken!.replace(/[\d:].*/, "")]);
+    for (const l of ["es", "fr", "nl"] as const) {
+      const p = page(AT, "Asia/Kolkata", "Europe/Madrid", l);
+      expect(p.main, l).toMatch(new RegExp(`^14 ${months[l]}\\.? 2026,? 19:00 `));
+      expect(p.second, l).toMatch(/^15:30 /);
+      spoken.add(p.spoken!.replace(/[\d:].*/, ""));
+    }
+    expect(spoken.size, "four languages, four spoken labels").toBe(4);
+    // A page in any language is still blank until it is hydrated: Node and a browser name zones differently.
+    hydrated.current = false;
+    expect(
+      renderToStaticMarkup(
+        <DictProvider dict={UI.fr as unknown as Dict} locale="fr">
+          <Zoned value={AT} tz="Asia/Kolkata" showZone you="subtitle" />
+        </DictProvider>,
+      ),
+    ).toBe("<span></span>");
+  });
+
+  it("no second time where the two zones read the same clock on the same day, whatever they are called", () => {
+    const winter = "2026-01-14T20:28:00Z";
+    expect([page(winter, "UTC", "Europe/London").main, page(winter, "UTC", "Europe/London").second]).toEqual(["14 Jan 2026, 20:28 UTC", null]);
+    // The same two zones in summer are an hour apart.
+    expect(page("2026-07-14T20:28:00Z", "UTC", "Europe/London").second).toBe("21:28 BST");
+  });
+
+  it("the second time says its day when that is another day", () => {
+    // 19:30 on the 14th in New York is 00:30 on the 15th in London.
+    expect(page("2026-08-14T23:30:00Z", "Europe/London", "America/New_York").second).toMatch(/^14 Aug 2026, 19:30 /);
+    // Kiritimati and Honolulu read the same clock, a day apart.
+    expect(page("2026-08-14T22:00:00Z", "Pacific/Kiritimati", "Pacific/Honolulu").second).toMatch(/^14 Aug 2026, 12:00 /);
   });
 
   it("empty case: a null value renders nothing", () => {

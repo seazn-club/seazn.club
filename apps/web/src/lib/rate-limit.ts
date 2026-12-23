@@ -286,3 +286,10 @@ export const ARBITER_RESYNC_LIMIT: RateLimitConfig = { max: 6, windowSeconds: 60
  * blip never withholds a watch.
  */
 export const ARBITER_JOIN_LIMIT: RateLimitConfig = { max: 12, windowSeconds: 60 };
+
+/**
+ * The picture a chat shows for a player's public profile (`/p/[slug]/card.png`), per client IP. It is drawn afresh each time, because a
+ * kept copy would outlive the link, so nothing else stands in front of the drawing. Far past what a person or a chat's robot asks
+ * for in a minute. Fail-open, like the public reads.
+ */
+export const PROFILE_PICTURE_LIMIT: RateLimitConfig = { max: 120, windowSeconds: 60 };

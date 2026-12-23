@@ -2,7 +2,7 @@
 title: Invite players to claim their profiles
 description: Send a claim invite from the Directory, withdraw it, and unlink an account.
 order: 2
-related: players/claim-your-profile, players/rsvp-and-check-in, scheduling/officials
+related: players/claim-your-profile, players/share-your-profile, players/rsvp-and-check-in, scheduling/officials
 ---
 
 A claimed player sees their own matches, answers **In**, **Maybe** or **Out**, and manages what is public about them. Every claimed player is one less person asking you when they play. Inviting is free on every plan.
@@ -25,7 +25,7 @@ Two links can open the claim page, on purpose:
 - **The link in the email** signs the player in. They tap **Claim and sign in** and the profile is theirs, with no password. Opening the email proves the address is theirs. It signs them in for 72 hours after you send it. After that it behaves like the link below.
 - **The link the window shows** is for you to hand over yourself. Whoever opens it signs in first, and only the invited address can accept. If they are already signed in as the invited address, it goes straight to **This is me — claim**. A link pasted into a group chat does not move the profile to someone else.
 
-Ask players to treat the email like a sign-in email and not forward it. The player's side is in [claim your player profile](/help/players/claim-your-profile). The date of birth on a profile is for eligibility, and the **Directory** says it is never shown publicly. See [your stats, photo and privacy](/help/players/player-stats-and-photo) for what claiming makes public.
+Ask players to treat the email like a sign-in email and not forward it. The player's side is in [claim your player profile](/help/players/claim-your-profile). The date of birth on a profile is never shown publicly. It is for eligibility, and it keeps players under 16 from having a public profile. See [your stats, photo and privacy](/help/players/player-stats-and-photo) for what claiming makes public.
 
 ## Change or cancel an invite
 
@@ -37,6 +37,19 @@ Ask players to treat the email like a sign-in email and not forward it. The play
 A claimed player shows **Linked** in the list and on their page. The page also has an **Unlink** button. **Unlink** opens **Unlink this player account?** It tells you the player loses access to this profile on their player home, and that matches and results stay. Choose **Unlink** to confirm. The page goes back to **Invite to claim…**, and you can invite them again later.
 
 A claimed profile has no **Invite to claim…**. **Unlink** it first.
+
+## A player's public profile
+
+A claimed player can turn on a [public profile](/help/players/share-your-profile): one page with their results from every club where their name is public. The page belongs to the player.
+
+- **You cannot** turn it on or off, change the name on it or see its address. The **Directory** does not show whether a player has one.
+- **You can** decide whether your club is on it. **Public name** on the player's page is the same setting as the player's own **Show my name publicly**. To change it, choose **Edit details** there and tick or clear **consents to public name**. While it reads **Hidden**, no match played at your club is on their profile. You and the player can both change it, so ask before you turn it on. **Public photo** works the same way.
+- **Under 16, only you can change it.** The player's own switches are locked, and they cannot have a public profile.
+- **You see the date of birth.** If a player gives one to turn on their profile, it is saved on their record at your club, if you had none. Anyone in your organisation who can open the **Directory** sees it there. A date you entered is never changed by the player.
+
+To correct a wrong date of birth, open the player's page and choose **Edit details**.
+
+A player you add yourself, or bring in from a spreadsheet, starts with **Public name** off, unless you tick **consents to public name** on the form. A player who registers for a competition starts with it on.
 
 ## Who can do this
 

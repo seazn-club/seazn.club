@@ -572,7 +572,7 @@ describe.runIf(HAS_DB)("W3 T15 ruling 2: /me reads the loser's status beside a f
       const wdOpponent = other!.home_entrant_id!;
       await patchEntrant(r.auth, dq, { status: "disqualified" });
       await withdrawEntrantCascade(r.auth, wd);
-      // /me lists finalized results only; the organiser finalizes each decided walkover from the console.
+      // The organiser finalizes each decided walkover from the console.
       for (const id of [owed.id, other!.id]) await finalizeFixture(r.auth, id, await tip(id));
 
       const BOARDS = [

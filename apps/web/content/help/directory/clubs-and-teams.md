@@ -17,6 +17,8 @@ Players, clubs, teams and officials are listed 15 to a page, and you can choose 
 
 ![Directory home on a phone: one search box, the sections with their counts, and Needs attention with what waits.](/help/directory/directory-home.webp "Directory home. One search looks through every section.")
 
+**Bulk import participants** loads clubs, teams and players from one spreadsheet. A player it creates starts with their public name off, so public pages shorten it, for example to **Dev P.** To show it in full, press the player's name in the **Players** list, choose **Edit details** and tick **consents to public name**. Or the player turns it on after they [claim their profile](/help/players/invite-to-claim).
+
 ## Pick the lightest step
 
 - **Entrant only.** Add an entrant straight into a division and keep nothing in the Directory. See [add entrants](/help/getting-started/add-entrants).

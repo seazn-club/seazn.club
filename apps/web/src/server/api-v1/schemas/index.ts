@@ -99,6 +99,7 @@ export {
   CreatedPersonClaim, PutAvailability, Availability, PatchMyConsent, MyPerson, MyFixture, MyResult, MyTeam,
   MyFixtures, CheckinLink,
 } from "./persons.ts";
+export { PlayerProfileName, TurnOnPlayerProfile, MyPlayerProfile } from "./player-profile.ts";
 export {
   TakeRuleSchema,
 } from "./stages.ts";

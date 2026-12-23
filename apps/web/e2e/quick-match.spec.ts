@@ -734,7 +734,7 @@ test("the account's Quick matches (plan 3 Task 6): /me at 320, 768 and 1280 with
   await expectNoHorizontalScroll(page);
   // The page's own read: no Quick matches left.
   await page.reload();
-  await expect(page.locator("h1.page-title")).toBeVisible();
+  await expect(page.getByTestId("me-header")).toBeVisible();
   await expect(page.getByTestId("me-quick-matches")).toHaveCount(0);
 });
 

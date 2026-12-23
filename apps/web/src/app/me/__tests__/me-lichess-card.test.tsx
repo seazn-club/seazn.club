@@ -22,6 +22,8 @@ vi.mock("next/navigation", () => ({
   },
   // The REAL Lichess card is rendered (a client island; its unlink refreshes).
   useRouter: () => ({ refresh: () => undefined }),
+  // The tab strip reads the address it opens at.
+  useSearchParams: () => new URLSearchParams(),
 }));
 const card = vi.hoisted(() => ({ myLichessLink: vi.fn() }));
 vi.mock("@/server/usecases/me-lichess", () => card);
@@ -48,6 +50,9 @@ vi.mock("@/server/usecases/me-officiating", () => ({
   listPendingOfficiatingClaims: async () => [],
 }));
 vi.mock("@/server/usecases/official-marks", () => ({ myMarksAverage: async () => null }));
+vi.mock("@/server/usecases/player-profile", () => ({
+  getMyPlayerProfile: async () => ({ blocked: "no_player_record", needs_dob: false, on: false, slug: null, name: null, suggested_name: null }),
+}));
 // /me lists the saved quick matches (quick match plan 3 T6); none here.
 vi.mock("@/server/usecases/quick-match-home", () => ({ listMyQuickMatches: async () => [] }));
 vi.mock("@/components/me/rsvp-control", () => ({ RsvpControl: () => <div /> }));
@@ -105,7 +110,7 @@ describe("/me: the Lichess card (shown to every signed-in player)", () => {
     card.myLichessLink.mockResolvedValue({ linkedUsername: null, needsReconsent: false });
     const html = await render();
     // Anti-vacuity: the page rendered, so the card's presence is the rule's doing.
-    expect(html).toContain(escaped(EN["me.title"]!));
+    expect(html).toContain(escaped(EN["me.eyebrow"]!));
     expect(html).toContain('data-testid="lichess-link-card"');
     expect(card.myLichessLink).toHaveBeenCalledWith("u1");
     expect(OWN_START).toBe(lichessLinkStartHref(null, "/me"));

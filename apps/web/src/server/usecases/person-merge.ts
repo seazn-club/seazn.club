@@ -15,6 +15,7 @@ import { withLegacyDetail } from "@/server/api-v1/conflict-detail-legacy";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { mergePresenceFields, type PresenceField } from "@/lib/americano-presence-rules";
+import { mergedDob } from "@/lib/player-profile";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { retireOrgPlayerMatches } from "@/server/public-site/player-matches-cache-keys";
@@ -291,12 +292,8 @@ export async function mergePersons(
     }
     // A typo must stay fixable, but the tool must never nudge toward merging
     // two minors: a differing dob is merge-able only by hand-picked action.
-    if (
-      survivor.dob !== null &&
-      absorbed.dob !== null &&
-      String(survivor.dob) !== String(absorbed.dob) &&
-      opts.allowDobMismatch !== true
-    ) {
+    const dob = mergedDob(survivor.dob, absorbed.dob);
+    if (dob.differ && opts.allowDobMismatch !== true) {
       throw new HttpError(422, "these two records carry different dates of birth", "MERGE_DOB_MISMATCH", {
         dob: [survivor.dob, absorbed.dob],
       });
@@ -357,6 +354,11 @@ export async function mergePersons(
     // nothing moved, so nothing is cleared either.
     const tombstoneUserId = survivor.user_id === null ? null : absorbed.user_id;
 
+    // So is a date of birth only the absorbed record had: the under-16 lock reads it, and a child must not lose the lock with the
+    // duplicate that held it. It goes into the snapshot with the one it takes the place of (a year mistyped as "0015"), so an undo
+    // takes back this one, and no date entered later.
+    snapshot.carried_dob = dob.kept === survivor.dob ? [] : [{ id: survivorId, dob: dob.kept, was: survivor.dob }];
+
     // 3. Repoint, per §4.3. The ad-hoc entrants the absorbed record is on are
     //    read first, while the names their rosters derive still hold. After the
     //    repoint, each derived name follows: the absorbed record's token becomes
@@ -403,7 +405,7 @@ export async function mergePersons(
     for (const division_id of divisions) await recomputePlayerStats(tx, division_id);
 
     const [updated] = await tx<PersonRow[]>`
-      update persons set consent = ${tx.json(consent as never)}, user_id = ${carriedUserId}
+      update persons set consent = ${tx.json(consent as never)}, user_id = ${carriedUserId}, dob = ${dob.kept}
       where id = ${survivorId} returning ${tx(RESULT_COLS)}`;
 
     // 7. The ledger row — audit trail and undo record in one.
@@ -665,10 +667,10 @@ export async function reverseMerge(
     const snapshot = merge.snapshot ?? {};
     const rowsOf = (table: string): Record<string, unknown>[] => snapshot[table] ?? [];
 
-    // 1. The persons rows. A merge writes exactly three things to a persons row
-    //    — `consent` and the carried `user_id` on the survivor, and
+    // 1. The persons rows. A merge writes four things to a persons row —
+    //    `consent`, the carried `user_id` and a carried `dob` on the survivor, and
     //    `merged_into` (plus the released `user_id`) on the absorbed row and
-    //    every tombstone it flattened — so those three are what comes back.
+    //    every tombstone it flattened — so those four are what comes back.
     //    Restoring the whole row would clobber an edit the organiser made to a
     //    live person after the merge, which the merge never touched.
     //
@@ -687,6 +689,12 @@ export async function reverseMerge(
                user_id = ${(row.user_id as string | null) ?? null},
                merged_into = ${(row.merged_into as string | null) ?? null}
          where id = ${row.id as string}`;
+    }
+
+    // The date of birth the merge gave the survivor, where it is still that one. A merge recorded before this key existed gave none,
+    // and one recorded before `was` took the place of none.
+    for (const carried of rowsOf("carried_dob")) {
+      await tx`update persons set dob = ${(carried.was as string | undefined) ?? null} where id = ${carried.id as string} and dob = ${carried.dob as string}`;
     }
 
     // 2. The dependent rows. For each table the snapshot's rows are deleted from

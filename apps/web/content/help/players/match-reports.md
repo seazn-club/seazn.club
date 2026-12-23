@@ -13,7 +13,7 @@ If you officiated a match, you can file a **match report** afterwards: what happ
 
 You need a claimed officiating profile. See [claim your player profile](/help/players/claim-your-profile) and [officials](/help/scheduling/officials).
 
-1. Open your **Player home**. The officiating section lists **Completed matches**, with the number in brackets. Open it.
+1. Open your **Player home**, then the **Officiating** tab. **Completed matches** is at the bottom, with the number in brackets. Open it.
 2. Choose the button on the match. It reads **File match report**. Once you have saved a draft it reads **Finish match report**. Once you have filed it reads **Match report filed**.
 
 **Completed matches** lists your finished matches, cancelled ones included. Only a match that is decided, finalised or abandoned, and that you **accepted**, gets the button. A match you did not accept has no button.

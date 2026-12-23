@@ -194,20 +194,20 @@ describe("players/player-stats-and-photo.md separates the player's own stats fro
     expect(sentencesOf(stats!).length, "sentences the section scans").toBeGreaterThan(5);
   });
 
-  it("says Career and My stats are on every plan BECAUSE no organisation's plan applies to them", () => {
-    const hit = sentencesOf(stats!).find((s) => /\bBoth sections are there on every plan\b/.test(s));
+  it("says the player's whole Stats tab is on every plan BECAUSE no organisation's plan applies to it", () => {
+    const hit = sentencesOf(stats!).find((s) => /\bThe whole tab is there on every plan\b/.test(s));
     expect(hit, "the every-plan sentence is gone").toBeDefined();
     expect(hit!, hit).toMatch(/\byour own numbers\b/i);
     expect(hit!, hit).toMatch(/\bno organisation's plan applies\b/i);
   });
 
-  it("scopes the plan-gated career claim to the ORGANISATION's rollup, and says it is not the Career card", () => {
+  it("scopes the plan-gated career claim to the ORGANISATION's rollup, and says it is not the player's own cards", () => {
     const planned = sentencesOf(body).filter((s) => /\bcareer\b/i.test(s) && /\b(Pro|Event Pass|Community)\b/.test(s));
     expect(planned.length, "no sentence ties career stats to a plan: the page no longer reconciles with plans.md").toBeGreaterThan(0);
     for (const s of planned) expect(s, s).toMatch(/\brollup\b|\borganisation\b/i);
     expect(
-      sentencesOf(body).some((s) => /\bCareer\b/.test(s) && /\b(not|different)\b/i.test(s) && /\borganisation/i.test(s)),
-      "no sentence says the plan's career stats are not the player's Career card",
+      sentencesOf(body).some((s) => /\bcareer stats\b/.test(s) && /\bnot the cards on your Stats tab\b/.test(s) && /\borganisation/i.test(s)),
+      "no sentence says the plan's career stats are not the cards on the player's Stats tab",
     ).toBe(true);
   });
 
@@ -220,7 +220,7 @@ describe("players/player-stats-and-photo.md separates the player's own stats fro
 
   it("does not claim the organiser's Stats tab needs a plan (it is free: stats.player)", () => {
     // The paragraph, not the sentence: "…lists every player… Members of the organisation see it… on every plan." is one claim.
-    const tab = plainProse(stats!).split(/\n\s*\n/).find((p) => /\bStats\b/.test(p) && /\btab\b/i.test(p));
+    const tab = plainProse(stats!).split(/\n\s*\n/).find((p) => /\borganiser's Stats tab\b/.test(p));
     expect(tab, "the organiser's Stats tab paragraph is gone").toBeDefined();
     expect(tab!, tab).toMatch(/\bevery plan\b/);
   });

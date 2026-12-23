@@ -154,18 +154,38 @@ test.describe("player accounts (PROMPT-53)", () => {
     await expect(playerPage.getByText(ben.full_name).first()).toBeVisible();
   });
 
-  test("player: RSVP Out with a note from the /me hero", async () => {
+  test("player: RSVP Out with a note from the /me hero", async ({ request }) => {
+    // Ada's one match (vs Ben) has no date yet: it waits in its own list, and there is nothing to answer.
     await playerPage.goto("/me");
-    // Hero = next match; Ada has exactly one fixture (vs Ben). exact: true —
-    // substring matching would hit any "Sign out" button (the header's,
+    const waiting = playerPage.getByTestId("me-undated");
+    await expect(waiting.getByRole("heading", { name: "Waiting for a date (1)" })).toBeVisible();
+    await expect(waiting.getByText(ben.full_name)).toBeVisible();
+    // exact: true — substring matching would hit any "Sign out" button (the header's,
     // before the account menu took it in 2026-11-11).
-    await playerPage.getByRole("button", { name: "Out", exact: true }).first().click();
+    const out = playerPage.getByRole("button", { name: "Out", exact: true });
+    await expect(out).toHaveCount(0);
+
+    // The organiser gives it one: it becomes the hero, the next match, with the answers on it.
+    const undated = await apiJson<{ upcoming: MyFixtureOut[] }>(playerPage.request, "/api/v1/me/fixtures");
+    const dated = await apiJson(request, `/api/v1/fixtures/${undated.data!.upcoming[0]!.id}`, "PATCH", {
+      scheduled_at: new Date(Date.now() + 2 * 24 * 3600_000).toISOString(),
+    });
+    expect(dated.status, "the organiser dates the match").toBeLessThan(300);
+    await playerPage.reload();
+    const hero = playerPage.getByTestId("me-next");
+    await expect(hero.getByText(ben.full_name)).toBeVisible();
+    await hero.getByRole("button", { name: "Out", exact: true }).click();
     await expect(playerPage.getByText("Saved").first()).toBeVisible();
     const note = playerPage
       .getByPlaceholder("Add a note for the organiser (optional)")
       .first();
     await note.fill("away that weekend");
+    // The note's own save: "Saved" from the tap on Out can still be on screen, and then proves nothing about the note.
+    const noteSaved = playerPage.waitForResponse(
+      (r) => r.request().method() === "PUT" && r.url().endsWith("/availability") && !!r.request().postData()?.includes("away that weekend"),
+    );
     await note.blur();
+    expect((await noteSaved).status(), "the note's save").toBeLessThan(300);
     await expect(playerPage.getByText("Saved").first()).toBeVisible();
 
     const mine = await apiJson<{ upcoming: MyFixtureOut[] }>(
@@ -254,8 +274,9 @@ test.describe("player accounts (PROMPT-53)", () => {
     expect((await request.get(cardUrl(ada.id))).status()).toBe(404);
     expect((await request.get(cardUrl(ben.id))).status()).toBe(404);
 
-    // Player flips public_name ON from /me.
+    // Player flips public_name ON from the player home's Settings tab.
     await playerPage.goto("/me");
+    await playerPage.getByTestId("me-tab-settings").click();
     await playerPage.getByLabel("Show my name publicly").check();
     await expect
       .poll(async () => (await request.get(cardUrl(ada.id))).status(), {
@@ -281,8 +302,8 @@ test.describe("player accounts (PROMPT-53)", () => {
 
   test("growth nudge: claimed player sees run-your-own; organiser does not", async ({ page }) => {
     // Ada is player-only (claim never hands out a default org) → the PLG
-    // night ribbon shows. The organiser session has an org → both nudges
-    // (ribbon + footer "create an organisation" line) stay hidden.
+    // night ribbon shows, as the page's last line. The organiser session has
+    // an org → no nudge to start one.
     await playerPage.goto("/me");
     await expect(playerPage.getByTestId("run-your-own")).toBeVisible();
     await page.goto("/me");

@@ -6,7 +6,7 @@
 // Why these keys are per-sport (`stat.<sportKey>.<metricKey>`) and not flat:
 // five metric keys are declared by more than one sport with DIFFERENT English
 // wording — `sanctions` is "Sanctions" in volleyball and "Cards" in badminton,
-// `points` is "Points won" in tennis, `so_*` are "GWS *" on ice and "SO *" on
+// `points` is "Points scored" in tennis, `so_*` are "GWS *" on ice and "SO *" on
 // grass. A flat `stat.sanctions` would force one sport's word on another, in
 // four languages, invisibly. `collidingMetricKeys()` below derives that set
 // from the engine and pins that the dictionary keeps them distinct — so the
@@ -200,6 +200,20 @@ describe("scoring-vocab covers every player stat the engine declares", () => {
         ).toBe(byEnglish.size);
       }
     }
+  });
+
+  it("gives no two figures of one sport the same words, in any language", () => {
+    // They stand side by side on a player's card. Tennis had two "Points won": the ones credited to the named player
+    // (`points`), and the side's as well where nobody was named (`points_won`).
+    let checked = 0;
+    for (const [sport, rows] of rowsBySport()) {
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        const labels = rows.map((r) => dict[PLAYER_STAT_KEY[`${sport}.${r.row}`]]);
+        expect(labels.filter((label, i) => labels.indexOf(label) !== i), `${locale} ${sport}`).toEqual([]);
+        checked += labels.length;
+      }
+    }
+    expect(checked, "figures read, in four languages").toBe(declaredStatRows().length * 4);
   });
 
   it("falls back to the engine's English for a metric it has no key for", () => {

@@ -31,14 +31,15 @@ export default function PrivacyPage() {
               <li><strong>Account data:</strong> email address, display name, avatar URL.</li>
               <li><strong>Organisation data:</strong> organisation name, slug, member roles.</li>
               <li><strong>Tournament data:</strong> player names, results, standings, audit logs.</li>
+              <li><strong>Date of birth:</strong> a player&apos;s date of birth, given by the player or a parent, or entered by the club. We may ask for it when players sign up, and we ask once before a public profile is turned on. We use it for age rules and for protecting players under 16. The people who manage or can view that club&apos;s player directory see it. It is never shown on public pages.</li>
               <li><strong>Billing data:</strong> subscription status, plan. Card details are held by Stripe and never stored on our servers.</li>
               <li><strong>Usage data in your browser:</strong> page views, clicks and similar product analytics collected via PostHog, only with your consent. Withdraw anytime by clearing cookies or rejecting the cookie banner.</li>
               <li><strong>Campaign tags:</strong> if you accept cookies and arrive from a link that carries campaign tags (such as utm_source), we keep them in your browser for that visit and save them with the event you set up, so we know which campaign it came from.</li>
               <li><strong>Service activity records:</strong> our servers record actions taken in the service (e.g. an account, organisation or competition created, a result entered, a subscription started) and counts of public page renders, and send them to PostHog with internal identifiers. This sets no cookie and does not depend on your cookie banner choice.</li>
               <li><strong>Communication preferences:</strong> email suppression list (bounces / complaints).</li>
               <li><strong>Consent records:</strong> when you create an account or submit a competition registration we record the time and policy version of your acceptance, so we can demonstrate it later.</li>
-              <li><strong>Sponsor proof-of-play stills:</strong> when an organisation streams a match with the score overlay added by our servers and one of its sponsors&apos; cards appears on air, we capture one still picture of the stream a moment later. The still can show players. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its stills, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at {privacyEmail} (section 15). A still whose showing was never recorded is deleted within two days after the stream ends.</li>
-              <li><strong>Sponsor proof pictures from the Seazn Sports phone app:</strong> when a match is streamed from the phone app and a sponsor&apos;s card appears on air, the app makes one small picture of the score graphics alone: the score, the sponsor&apos;s card, and the team and player names as the stream shows them. Nothing from the camera is in it, so no one at the match and no place can be seen, and nothing else from the phone is in it: not its screen, notifications, other apps or the app&apos;s own controls. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its pictures, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at {privacyEmail} (section 15). A picture whose showing was never recorded is deleted within two days after the stream ends.</li>
+              <li><strong>Sponsor proof-of-play stills:</strong> when an organisation streams a match with the score overlay added by our servers and one of its sponsors&apos; cards appears on air, we capture one still picture of the stream a moment later. The still can show players. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its stills, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at {privacyEmail} (section 16). A still whose showing was never recorded is deleted within two days after the stream ends.</li>
+              <li><strong>Sponsor proof pictures from the Seazn Sports phone app:</strong> when a match is streamed from the phone app and a sponsor&apos;s card appears on air, the app makes one small picture of the score graphics alone: the score, the sponsor&apos;s card, and the team and player names as the stream shows them. Nothing from the camera is in it, so no one at the match and no place can be seen, and nothing else from the phone is in it: not its screen, notifications, other apps or the app&apos;s own controls. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its pictures, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at {privacyEmail} (section 16). A picture whose showing was never recorded is deleted within two days after the stream ends.</li>
               <li><strong>Sponsor short links:</strong> when someone follows a sponsor&apos;s short link ({host}/s/&hellip;), we count the click. To count repeat taps from the same visitor once, we keep a one-way SHA-256 hash of the visitor&apos;s IP address for 30 seconds; for a link that does not exist, we keep the hash for one minute, to limit guessing. The IP address itself is never stored.</li>
             </ul>
           </section>
@@ -111,38 +112,51 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="mb-2 text-lg font-semibold text-slate-800">9. Sub-processors</h2>
+            <h2 className="mb-2 text-lg font-semibold text-slate-800">9. Public player profiles</h2>
+            <p>A player aged 16 or over can choose to share a public profile: a page on {host} that anyone with its address can open. It is off until the player turns it on.</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li><strong>What it shows:</strong> the name the player chose, their photo if they allow it, how many clubs they play at, their sports and figures, and results from public competitions. Only clubs where the player has made their name public are included. The picture shown when the address is shared in a chat has the player&apos;s initials, not their photo.</li>
+              <li><strong>Other people on it:</strong> opponents and partners are named as in the competition&apos;s public results. Somebody who has turned their public name off, or whom we know to be under 16, is shown as &ldquo;Opponent&rdquo; or &ldquo;Partner&rdquo;.</li>
+              <li><strong>Who can find it:</strong> we ask search engines not to list it, and it is not in our site map.</li>
+              <li><strong>Turning it off:</strong> the player can do this at any time, and the page stops working at once. A copy or preview already saved by somebody else, such as in a chat app, is outside our control.</li>
+              <li><strong>Under 16:</strong> the profile cannot be turned on, and the club manages what is public about the player.</li>
+              <li><strong>Deleting an account</strong> deletes the profile. The club keeps its own player record, including the date of birth, until the club removes it or you ask us to. <strong>Export my data</strong> includes both.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2 className="mb-2 text-lg font-semibold text-slate-800">10. Sub-processors</h2>
             <p>We share data with trusted sub-processors to operate the service. See our <Link href="/legal/sub-processors" className="text-purple-600 underline">sub-processors list</Link> for details.</p>
           </section>
 
           <section>
-            <h2 className="mb-2 text-lg font-semibold text-slate-800">10. Data retention</h2>
+            <h2 className="mb-2 text-lg font-semibold text-slate-800">11. Data retention</h2>
             <p>Account data is retained for the life of your account plus 30 days after deletion. Tournament records may be anonymised rather than deleted at your request. Billing records are retained for 7 years for tax compliance.</p>
             <p className="mt-2">Scheduling instructions you preview but do not run are deleted within the hour; a preview you did run is kept for 30 days so a disputed plan can be re-checked.</p>
           </section>
 
           <section>
-            <h2 className="mb-2 text-lg font-semibold text-slate-800">11. Your rights (GDPR)</h2>
+            <h2 className="mb-2 text-lg font-semibold text-slate-800">12. Your rights (GDPR)</h2>
             <p>You have the right to access, correct, or delete your personal data. You can export your data from Settings → Account → Export my data. To exercise other rights, email us at {privacyEmail}. We respond within 30 days.</p>
           </section>
 
           <section>
-            <h2 className="mb-2 text-lg font-semibold text-slate-800">12. Cookies</h2>
+            <h2 className="mb-2 text-lg font-semibold text-slate-800">13. Cookies</h2>
             <p>We use essential session cookies plus, with your consent, PostHog analytics cookies. No advertising cookies. See our <Link href="/legal/cookie-policy" className="text-purple-600 underline">Cookie Policy</Link>.</p>
           </section>
 
           <section>
-            <h2 className="mb-2 text-lg font-semibold text-slate-800">13. Security</h2>
+            <h2 className="mb-2 text-lg font-semibold text-slate-800">14. Security</h2>
             <p>Data is encrypted in transit (TLS) and at rest. Sign-in is by a single-use emailed link or by Google. Access is controlled by row-level security policies at the database level. Staff access is logged and audited.</p>
           </section>
 
           <section>
-            <h2 className="mb-2 text-lg font-semibold text-slate-800">14. Changes</h2>
+            <h2 className="mb-2 text-lg font-semibold text-slate-800">15. Changes</h2>
             <p>We will tell you by email or in the app before significant changes take effect.</p>
           </section>
 
           <section>
-            <h2 className="mb-2 text-lg font-semibold text-slate-800">15. Contact</h2>
+            <h2 className="mb-2 text-lg font-semibold text-slate-800">16. Contact</h2>
             <p>Privacy questions: <a href={`mailto:${privacyEmail}`} className="text-purple-600 underline">{privacyEmail}</a></p>
           </section>
         </div>

@@ -3,8 +3,9 @@
 // OWNER RULING 2026-11-01: Sponsors is an ordinary labelled link on the SAME label rung as Dashboard, Directory and Streaming.
 // OWNER PICK 2026-11-11 (Option A, the account menu): the Settings icon, the display name, Sign out and Player home left the bar
 // for one account trigger at its right end (components/account-menu.tsx; its own suite is account-menu.test.tsx and the bar-level
-// facts are nav-account-menu.test.tsx). So the bar is the same for a claimed player as for anyone else: labels at md for every
-// bar. Phones are icon-only; there Sponsors is still `hidden min-[350px]:flex`. An org with a LOGO carries 38px more in the row
+// facts are nav-account-menu.test.tsx).
+// OWNER, 2026-12-22: from md a claimed player's bar also carries Player | App, so its labels wait for lg; every other bar shows them
+// from md. Phones are icon-only for everyone; there Sponsors is still `hidden min-[350px]:flex`. An org with a LOGO carries 38px more in the row
 // (the 28px logo and its 10px gap), so the Sponsors fold moves up for it - never showing more than an org without a logo would
 // at the same width.
 //
@@ -77,8 +78,8 @@ function navLinks(html: string): NavLink[] {
 }
 const sponsorsLink = (html: string): NavLink | undefined => navLinks(html).find((l) => l.testid === "nav-sponsors");
 
-/** The org shapes the bar can take: streaming offered or not x a claimed player or not (a claimed player no longer changes the
- *  bar - Player home lives in the account menu - and the shapes keep both so that stays proven, not assumed). */
+/** The org shapes the bar can take: streaming offered or not x a claimed player or not (a claimed player has the same links, with
+ *  their labels one rung later: Player | App stands beside them from md). */
 const SHAPES = [
   { streaming: false, player: false },
   { streaming: true, player: false },
@@ -125,7 +126,7 @@ describe("Nav > Sponsors item", () => {
     expect(order).toEqual(["/o/riverside", "nav-directory", "/o/riverside/sponsors"]);
   });
 
-  it("dual-role: a claimed player's links are the SAME links - Player home is in the account menu, not the bar", async () => {
+  it("dual-role: a claimed player's links are the SAME links - the way to /me is the switch beside them, not a fifth link", async () => {
     const player = navLinks(await renderShape({ streaming: true, player: true })).map((l) => l.href);
     const plain = navLinks(await renderShape({ streaming: true, player: false })).map((l) => l.href);
     expect(player).toEqual(["/o/riverside", "nav-directory", "/o/riverside/streaming", "/o/riverside/sponsors"]);
@@ -246,50 +247,49 @@ describe("Nav > one box height for every gantry control, icon or labelled (CI e2
   });
 });
 
-describe("Nav > one label rung for every bar: md (the dual-role lg rung went with Player home, 2026-11-11)", () => {
-  // Main's rule was: a claimed player's bar waits for lg, every other bar shows its labels from md - because Player home added a
-  // link. Player home is in the account menu now, so every bar has the same links and the same rung.
-  it("each org shape: every link is labelled and takes `hidden md:inline` (four shapes, 3+4+3+4 = 14 labels counted)", async () => {
+describe("Nav > the label rung: md, or lg where Player | App shares the bar (owner, 2026-12-22)", () => {
+  // The switch is about 130px of words from md. Beside it the four links' words would leave the club's name nothing at 768.
+  it("each org shape: every link is labelled, from md - from lg on a claimed player's bar (four shapes, 3+4+3+4 = 14 labels counted)", async () => {
     let labels = 0;
     for (const shape of SHAPES) {
       for (const l of navLinks(await renderShape(shape))) {
-        expect(l.label, `${JSON.stringify(shape)} ${l.href}`).toBe("hidden md:inline");
+        expect(l.label, `${JSON.stringify(shape)} ${l.href}`).toBe(shape.player ? "hidden lg:inline" : "hidden md:inline");
         labels++;
       }
     }
     expect(labels).toBe(3 + 4 + 3 + 4);
   });
 
-  it("no link anywhere is revealed at lg or xl (no second rung survives)", async () => {
+  it("without the switch no link is revealed at lg or xl (2 shapes)", async () => {
     let checked = 0;
-    for (const shape of SHAPES) {
+    for (const shape of SHAPES.filter((s) => !s.player)) {
       const html = await renderShape(shape);
       expect(html, JSON.stringify(shape)).not.toMatch(/(?:^|[\s"])(?:lg|xl):inline(?:[\s"]|$)/);
       checked++;
     }
-    expect(checked).toBe(SHAPES.length);
+    expect(checked).toBe(2);
   });
 
   // The labelled links' spacing from md. The club name in the org chip is the row's only flexible item, so every px the links take
   // comes out of it (measured, nav-E report: the 38-character club name keeps its last characters at 1280 and 8+ characters at 768).
   //   bar with an org, labels on from md: md..lg 4px side padding and a 4px icon-to-word gap; from lg main's 12px and 6px gap.
+  //   a claimed player's bar: icons at sm's 12px until lg, then words at 8px a side.
   const spacing = (toks: string[]): string[] => toks.filter((t) => /^(md|lg|xl):(px|gap)-/.test(t)).sort();
 
-  it("from md: every labelled link of a bar with an org takes md:px-1 md:gap-1 then main's lg:px-3 lg:gap-1.5 (14 links)", async () => {
+  it("from md: every labelled link of a bar with an org takes md:px-1 md:gap-1 then main's lg:px-3 lg:gap-1.5; beside the switch, lg:px-2 alone (14 links)", async () => {
     let md = 0;
     for (const shape of SHAPES) {
       for (const l of navLinks(await renderShape(shape))) {
         const toks = tokens(l.cls);
-        expect(spacing(toks), `${JSON.stringify(shape)} ${l.href}`).toEqual(["lg:gap-1.5", "lg:px-3", "md:gap-1", "md:px-1"]);
+        expect(spacing(toks), `${JSON.stringify(shape)} ${l.href}`).toEqual(shape.player ? ["lg:px-2"] : ["lg:gap-1.5", "lg:px-3", "md:gap-1", "md:px-1"]);
         expect(toks, `${l.href}: sm's 12px everywhere it is not overridden`).toContain("sm:px-3");
-        expect(toks, `${l.href}: not the 8px of the first 2026-11-01 build`).not.toContain("lg:px-2");
         md++;
       }
     }
     expect(md).toBe(3 + 4 + 3 + 4);
   });
 
-  it("with no organisation (no chip to make room for) the bar keeps main's spacing: no md:gap-0 on the nav, no md:gap-1 on a link, B3's md:px-1 lg:px-3 - player or not (2 bars)", async () => {
+  it("with no organisation (no chip to make room for) the bar keeps main's spacing: no md:gap-0 on the nav, no md:gap-1 on a link, B3's md:px-1 lg:px-3 - lg:px-2 beside the switch (2 bars)", async () => {
     let checked = 0;
     for (const player of [false, true]) {
       m.getUserOrgs.mockResolvedValue([]);
@@ -300,7 +300,7 @@ describe("Nav > one label rung for every bar: md (the dual-role lg rung went wit
       expect(navToks, `player ${player}: the links keep sm's 2px gap`).not.toContain("md:gap-0");
       const labelled = navLinks(html);
       expect(labelled.length, `player ${player}: Dashboard, Directory`).toBe(2);
-      for (const l of labelled) expect(spacing(tokens(l.cls)), `player ${player} ${l.href}`).toEqual(["lg:px-3", "md:px-1"]);
+      for (const l of labelled) expect(spacing(tokens(l.cls)), `player ${player} ${l.href}`).toEqual(player ? ["lg:px-2"] : ["lg:px-3", "md:px-1"]);
       checked++;
     }
     expect(checked).toBe(2);
@@ -319,7 +319,7 @@ describe("Nav > one label rung for every bar: md (the dual-role lg rung went wit
 });
 
 describe("Nav > the phone budget: what is SHOWN at each width fits it", () => {
-  it("Player home is never a bar link, in any org shape, with or without a logo (it lives in the account menu) - 8 bars", async () => {
+  it("/me is never one of the nav's links, in any org shape, with or without a logo (a phone's way there is the account menu) - 8 bars", async () => {
     let checked = 0;
     for (const logo of [false, true]) {
       for (const shape of SHAPES) {

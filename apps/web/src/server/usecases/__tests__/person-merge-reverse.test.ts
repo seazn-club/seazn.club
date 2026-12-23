@@ -267,6 +267,51 @@ describe.skipIf(!HAS_DB)("#404 reverseMerge", () => {
     expect(byId.get(absorbed)).toEqual({ public_name: false, public_photo: true });
   });
 
+  // A child's date must not be lost with the duplicate that held it: the under-16 lock reads it off the record that is kept.
+  it("a date of birth only the absorbed record had goes to the survivor, and back again", async () => {
+    const { auth } = await seedOrg("pro");
+    const dated = (id: string) => sql<{ dob: string | null }[]>`select dob::text as dob from persons where id = ${id}`.then(([p]) => p!.dob);
+    const survivor = await person(auth.orgId);
+    const absorbed = await person(auth.orgId, { dob: "2013-04-05" });
+    const before = await capture([survivor, absorbed]);
+
+    const first = await mergePersons(auth, survivor, absorbed, { confirmedBy: auth.userId! });
+    expect(await dated(survivor)).toBe("2013-04-05");
+    await reverseMerge(auth, first.merge_id, { confirmedBy: auth.userId! });
+    expect(await capture([survivor, absorbed])).toEqual(before);
+
+    // A date the organiser enters after the merge is theirs, as a new name is.
+    const second = await mergePersons(auth, survivor, absorbed, { confirmedBy: auth.userId! });
+    await sql`update persons set dob = '2013-05-04' where id = ${survivor}`;
+    await reverseMerge(auth, second.merge_id, { confirmedBy: auth.userId! });
+    expect([await dated(survivor), await dated(absorbed)]).toEqual(["2013-05-04", "2013-04-05"]);
+
+    // Nor is one that was there before the merge taken away, though both records had the same.
+    const third = await mergePersons(auth, survivor, await person(auth.orgId, { dob: "2013-05-04" }), { confirmedBy: auth.userId! });
+    await reverseMerge(auth, third.merge_id, { confirmedBy: auth.userId! });
+    expect(await dated(survivor)).toBe("2013-05-04");
+  });
+
+  it("a date that cannot be right counts as none: the absorbed record's real one is kept, unasked, and each has its own again after", async () => {
+    const { auth } = await seedOrg("pro");
+    const dated = (id: string) => sql<{ dob: string | null }[]>`select dob::text as dob from persons where id = ${id}`.then(([p]) => p!.dob);
+    const merge = (keep: string, duplicate: string) => mergePersons(auth, keep, duplicate, { confirmedBy: auth.userId! });
+    // "15" typed for the year, on the record that is kept and then on the one that goes.
+    const mistyped = await person(auth.orgId, { dob: "0015-05-04" });
+    const real = await person(auth.orgId, { dob: "2013-05-04" });
+    const before = await capture([mistyped, real]);
+
+    const first = await merge(mistyped, real);
+    expect(await dated(mistyped)).toBe("2013-05-04");
+    await reverseMerge(auth, first.merge_id, { confirmedBy: auth.userId! });
+    expect(await capture([mistyped, real])).toEqual(before);
+
+    const second = await merge(real, mistyped);
+    expect(await dated(real)).toBe("2013-05-04");
+    await reverseMerge(auth, second.merge_id, { confirmedBy: auth.userId! });
+    expect(await capture([mistyped, real])).toEqual(before);
+  });
+
   it("refuses to reverse an already-reversed merge", async () => {
     const { auth } = await seedOrg("pro");
     const survivor = await person(auth.orgId);

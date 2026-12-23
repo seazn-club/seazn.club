@@ -187,14 +187,14 @@ describe("W6 the organiser's match page of a void line", () => {
     expect(checked).toBe(4);
   });
 
-  it("W6 the way back: a member's arrow is desktop only (the breadcrumb goes back on a phone) and points at the fixtures tab; a non-member's shows at every width and points at /me", async () => {
+  it("W6 the way back: a member's arrow is desktop only (the breadcrumb goes back on a phone) and points at the fixtures tab; a non-member's shows at every width and points at their officiating", async () => {
     Object.assign(scene, { status: "abandoned", homeId: null, awayId: null, outcome: null });
     const member = renderToStaticMarkup((await render()) as never);
     expect(member).toContain('href="/o/org/c/comp/d/div-one?tab=fixtures"');
     expect(member).toMatch(/max-md:hidden/);
     scene.role = null;
     const guest = renderToStaticMarkup((await render()) as never);
-    expect(guest).toContain('href="/me"');
+    expect(guest).toContain('href="/me?tab=officiating"');
     expect(guest).not.toMatch(/max-md:hidden/);
   });
 });

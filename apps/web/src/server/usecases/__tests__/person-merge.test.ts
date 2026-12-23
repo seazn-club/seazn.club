@@ -484,6 +484,8 @@ describe.skipIf(!HAS_DB)("#404 mergePersons", () => {
       [
         // W7a app PR B T7 (V580): an americano session's field by round.
         "americano_presence",
+        // Not a table: the date of birth the merge gave the survivor, for the undo to take back. Empty when it gave none.
+        "carried_dob",
         "entrant_members",
         // Not a table: the derived entrant names the merge moved, for the undo
         // to put back (review item 13). Always present, empty when none moved.

@@ -375,6 +375,8 @@ function crestBox(size: 20 | 24 | 32 | 40, className: string): string {
 export function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return "?";
-  if (words.length === 1) return words[0]!.slice(0, 2).toUpperCase();
-  return (words[0]![0]! + words[words.length - 1]![0]!).toUpperCase();
+  // By character, not by code unit: a name may start with one stored as two halves, and half of it is no character.
+  const [first, last] = [[...words[0]!], [...words[words.length - 1]!]];
+  if (words.length === 1) return first.slice(0, 2).join("").toUpperCase();
+  return (first[0]! + last[0]!).toUpperCase();
 }

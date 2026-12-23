@@ -23,7 +23,7 @@ You score a match on its **pad**, the panel of tiles on the fixture page. The pa
 Scoring opens when you **start** the division. See [why starting locks setup](/help/divisions/lifecycle).
 
 1. Set each side's [lineup](/help/scoring/lineups) before the match starts. Pick a [detail level](/help/scoring/fidelity) if you do not want the default.
-2. Open the fixture from the fixtures tab, the board, or **My matches & teams** if you are an [official](/help/scoring/scorer-role).
+2. Open the fixture from the fixtures tab, the board, or the **Officiating** tab of your player home if you are an [official](/help/scoring/scorer-role).
 3. Press **Start match**.
 4. Enter points as they happen, or only the final score at the end. You can [credit a player](/help/scoring/attribution) as you go, or skip it.
 5. Finalize the match when it is over.

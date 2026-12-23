@@ -328,7 +328,7 @@ test.describe("the org top bar (nav sign-off)", () => {
       expect(await drawn(bar), `${width}: an org without a logo keeps its wordmark - the bar's only mark`).toBeGreaterThan(crestWidth);
       const chip = bar.locator('[data-tour="org-chip"]');
       // The org chip is the name's place from `sm` (640); at 320 the bar carries no name. From 640 the chip gives up width
-      // before anything else (nav.tsx `shrink-[999]`: "a clipped club name costs nothing"), so its TEXT is the witness.
+      // before anything else (nav.tsx `shrink-[99999]`: "a clipped club name costs nothing"), so its TEXT is the witness.
       if (width === 320) await expect(chip, "320: no org chip").toBeHidden();
       else await expect(chip.locator("span.truncate"), "witness: the long name, in its chip").toHaveText(LONG_ORG);
       await bar.screenshot({ path: navShotPath(`nav-name43-${width}`), animations: "disabled" });

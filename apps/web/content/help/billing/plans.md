@@ -57,7 +57,7 @@ A pass ends {{pass:window}} after the competition's first match, and never later
 Pro lifts every competition in your organisation to {{plan:divisions.per_competition.max:pro}} divisions, with teams or players per division up to {{plan:entrants.per_division.max:pro}}. It has no limit on active competitions and allows up to {{plan:members.max:pro}} team members. It adds:
 
 - your brand colour on public pages and the slideshow
-- branded PDF and spreadsheet exports, and public player profiles
+- branded PDF and spreadsheet exports, and [public player cards](/help/players/player-stats-and-photo#your-public-player-card). A player's own [public profile](/help/players/share-your-profile) is free on every plan
 - live scores that update instantly on the public pages, and a slideshow and court screens that update the moment a score is entered
 - advanced formats, such as ladders and americano
 - sponsor tiers and online sponsor invoices

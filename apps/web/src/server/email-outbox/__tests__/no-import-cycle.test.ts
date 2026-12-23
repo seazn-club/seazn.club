@@ -123,7 +123,7 @@ function resolveLocal(spec: string, fromFile: string): string | null {
   else if (spec.startsWith("./") || spec.startsWith("../")) base = resolve(dirname(fromFile), spec);
   else return null;
   for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
-    if (existsSync(candidate) && statSync(candidate).isFile() && /\.(ts|tsx)$/.test(candidate)) return candidate;
+    if (existsSync(candidate) && statSync(candidate).isFile() && /\.(ts|tsx|mjs)$/.test(candidate)) return candidate;
   }
   return null;
 }

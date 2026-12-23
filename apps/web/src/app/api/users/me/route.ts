@@ -158,6 +158,10 @@ export async function DELETE(req: Request) {
       await tx`
         delete from org_members where user_id = ${user.id}`;
 
+      // The public profile (V604) goes now: the users row below is only marked, so no foreign key takes it along.
+      await tx`
+        delete from player_share_profiles where user_id = ${user.id}`;
+
       // The email outbox keeps a row for 90 days, with the real address as the recipient, and has no foreign key to users: left alone,
       // the address would outlive the account's own 30-day purge three times over. So the account's own rows are dealt with in THIS
       // transaction, so the address is never left behind an anonymised account (a failure here fails the deletion, which the person can

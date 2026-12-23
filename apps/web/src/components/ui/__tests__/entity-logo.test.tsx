@@ -413,6 +413,11 @@ describe("initials", () => {
     expect(initials("Riverside")).toBe("RI");
     expect(initials("Rochford Ramblers")).toBe("RR");
   });
+
+  it("takes whole characters: a name may start with one that is stored as two halves", () => {
+    expect(initials("\u{1F3C6} Lee")).toBe("\u{1F3C6}L");
+    expect(initials("\u{20BB7}\u7530")).toBe("\u{20BB7}\u7530");
+  });
 });
 
 describe("autoColour — a colour from the name, so nothing has to be stored", () => {

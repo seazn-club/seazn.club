@@ -1492,10 +1492,12 @@ test.describe("online chess — /me", () => {
     // Labelled SQL: the player unlinks (the real unlink also revokes at Lichess, a network call e2e never makes).
     await withDb((sql) => sql`delete from user_external_accounts where user_id = ${room.white.userId} and provider = 'lichess'`);
 
-    const ctx = await cold(browser);
+    // Cookie notice answered: the Settings tab ends with this card, so nothing below it can scroll the notice off its button.
+    const ctx = await cold(browser, { consented: true });
     const p = await ctx.newPage();
     await loginUi(p, room.white.email, "/me");
     await p.waitForURL((u) => u.pathname === "/me");
+    await p.getByTestId("me-tab-settings").click();
     const card = p.getByTestId("lichess-link-card");
     await expect(card).toBeVisible({ timeout: 30_000 });
     if (CONFIGURED) {
@@ -1510,10 +1512,11 @@ test.describe("online chess — /me", () => {
     await shoot(p, "me-lichess-unlinked");
     await ctx.close();
 
-    const ctx2 = await cold(browser);
+    const ctx2 = await cold(browser, { consented: true });
     const q = await ctx2.newPage();
     await loginUi(q, room.black.email, "/me");
     await q.waitForURL((u) => u.pathname === "/me");
+    await q.getByTestId("me-tab-settings").click();
     const linked = q.getByTestId("lichess-link-card");
     await expect(linked).toBeVisible({ timeout: 30_000 });
     if (CONFIGURED) {

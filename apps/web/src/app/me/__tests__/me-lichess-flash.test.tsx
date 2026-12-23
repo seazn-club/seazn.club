@@ -23,6 +23,8 @@ vi.mock("next/navigation", () => ({
   },
   // The page always mounts the quick match list island (it renders nothing with no row), which reads the router.
   useRouter: () => ({ refresh: () => undefined }),
+  // The tab strip reads the address it opens at.
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: loaders.getCurrentUser,
@@ -47,6 +49,9 @@ vi.mock("@/server/usecases/me-officiating", () => ({
   listPendingOfficiatingClaims: async () => [],
 }));
 vi.mock("@/server/usecases/official-marks", () => ({ myMarksAverage: async () => null }));
+vi.mock("@/server/usecases/player-profile", () => ({
+  getMyPlayerProfile: async () => ({ blocked: "no_player_record", needs_dob: false, on: false, slug: null, name: null, suggested_name: null }),
+}));
 // /me lists the saved quick matches (quick match plan 3 T6); none here.
 vi.mock("@/server/usecases/quick-match-home", () => ({ listMyQuickMatches: async () => [] }));
 vi.mock("@/server/usecases/me-lichess", () => ({
@@ -106,7 +111,7 @@ describe("/me: where a Lichess linking flow with no `next` lands", () => {
       expect(typeof sentence === "string" && sentence.length > 0, `${loc}: the key exists`).toBe(true);
       const html = await render({ lichess: "unavailable" });
       // Anti-vacuity: the page itself rendered (its title), so a missing flash is the page's doing.
-      expect(html, loc).toContain(escaped(DICTS[loc]["me.title"] ?? DICTS.en["me.title"]!));
+      expect(html, loc).toContain(escaped(DICTS[loc]["me.eyebrow"] ?? DICTS.en["me.eyebrow"]!));
       expect(html, loc).toMatch(/data-testid="me-lichess-flash"[^>]*data-tone="error"|data-tone="error"[^>]*data-testid="me-lichess-flash"/);
       expect(html, loc).toContain(escaped(sentence!));
       checked++;
@@ -125,7 +130,7 @@ describe("/me: where a Lichess linking flow with no `next` lands", () => {
     let checked = 0;
     for (const query of [{}, { lichess: "pwned<script>" }, { lichess: "" }]) {
       const html = await render(query);
-      expect(html, JSON.stringify(query)).toContain(escaped(DICTS.en["me.title"]!));
+      expect(html, JSON.stringify(query)).toContain(escaped(DICTS.en["me.eyebrow"]!));
       expect(html, JSON.stringify(query)).not.toContain('data-testid="me-lichess-flash"');
       checked++;
     }

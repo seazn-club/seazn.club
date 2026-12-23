@@ -11,6 +11,7 @@ import {
   overflowingIn,
   addEntrantsViaApi,
   createStageAndGenerate,
+  withDb,
   competitionPath,
   divisionPath,
   fixturePath,
@@ -28,7 +29,7 @@ import {
 } from "../helpers";
 import { HIT_TARGET_FLOOR_PX, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openConsolePanel } from "../helpers/console-panels";
-import { projectViewport, projectTag, auditRoute } from "./_shared";
+import { projectViewport, projectTag, auditRoute, hitFloor } from "./_shared";
 import { DAY, instantAt, seedExactTimesBoard } from "../board-exact-times-kit";
 import { fundOnlinePayment, seedOnlineRound } from "../match-room-kit";
 import { deDivision, newCompetition, playOut, say } from "../support/w6-double-elim-kit";
@@ -913,20 +914,50 @@ test("Directory: the active tab is scrolled into view at this width", async ({ p
     .toBe(true);
 });
 
+/** A league of five with the account's claimed player in it, no match given a date: four matches wait for one on her /me. */
+async function seedUndatedMatches(r: APIRequestContext, email: string): Promise<void> {
+  const player = await withDb(async (sql) => {
+    const rows = await sql<{ id: string; full_name: string }[]>`
+      select p.id, p.full_name from persons p join users u on u.id = p.user_id
+       where u.email = ${email} and p.lane = 'player' and p.merged_into is null`;
+    expect(rows, "one claimed player").toHaveLength(1);
+    return rows[0]!;
+  });
+  const comp = await apiJson<{ id: string }>(r, "/api/v1/competitions", "POST", {
+    name: `Undated ${TAG}-${projectTag()}`, ends_on: "2030-12-31", visibility: "private",
+  });
+  expect(comp.status, `competition: ${JSON.stringify(comp.error)}`).toBeLessThan(300);
+  const div = await apiJson<{ id: string }>(r, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+    name: "League", sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  });
+  expect(div.status, `division: ${JSON.stringify(div.error)}`).toBeLessThan(300);
+  const mine = await apiJson(r, `/api/v1/divisions/${div.data!.id}/entrants`, "POST", [
+    { kind: "individual", display_name: player.full_name, seed: 1, members: [{ person_id: player.id }] },
+  ]);
+  expect(mine.status, `her entrant: ${JSON.stringify(mine.error)}`).toBeLessThan(300);
+  await addEntrantsViaApi(r, div.data!.id, ["Bo", "Cy", "Di", "Ed"], "individual", 1);
+  expect((await createStageAndGenerate(r, div.data!.id)).fixtureIds, "a league of five").toHaveLength(10);
+}
+
 // #516: an organiser who is ALSO a claimed player (nav.tsx's `isPlayer`,
 // dual-role seam PROMPT-53) used to get a 4th "Player home" nav link, which
 // pushed the header's fixed-width budget past what the #349 min-w-0/shrink-0
 // mechanism could reclaim — the row overflowed and "Sign out" rendered
 // clipped past the right edge. Since 2026-11-11 (the account menu, owner
-// Option A) Player home and Sign out both live in the menu, so the bar's last
-// control is the menu's trigger: that is what must stay on-screen, and the
-// menu must still offer this user Player home. Own throwaway account + org: must
+// Option A) Sign out lives in the menu, so the bar's last control is the
+// menu's trigger: that is what must stay on-screen. The way to /me is the
+// bar's Player | App from `md` and the menu's Player home on a phone (owner,
+// 2026-12-22): one of the two at every width, and it is driven here, there and
+// back. While there, her matches with no date fold on a phone. Own throwaway account + org: must
 // NOT touch the shared pro.json identity other specs (and other projects
 // sharing its storageState) depend on staying a 3-link organiser.
 test("dual-role header (#516): organiser + claimed player profile holds no horizontal scroll", async ({
   browser,
 }) => {
-  const email = `delivered+e2e-dualrole-${TAG}@resend.dev`;
+  // A sign-in, a seeded division and six page loads: the default minute was already spent on a loaded machine.
+  test.setTimeout(180_000);
+  // The project in the address: two width projects on one account would count each other's matches (`projectTag`).
+  const email = `delivered+e2e-dualrole-${TAG}-${projectTag()}@resend.dev`;
   const ctx = await browser.newContext({ viewport: projectViewport() ?? undefined });
   try {
     const dual = await ctx.newPage();
@@ -935,8 +966,12 @@ test("dual-role header (#516): organiser + claimed player profile holds no horiz
     // "My organization" for a member of none — a raw API call doesn't run
     // it, so visit a page before asking activeOrg for a slug.
     await dual.goto("/dashboard", { waitUntil: "load" });
+    // A new organiser's welcome tour covers the page and takes every tap.
+    await dual.request.post("/api/onboarding/complete", { data: {} });
+    await dual.request.post("/api/tour", { data: {} });
     await claimProfileBySql(email);
     const org = await activeOrg(dual);
+    await seedUndatedMatches(dual.request, email);
 
     for (const path of ["/dashboard", `/o/${org.slug}/settings`]) {
       await auditRoute(dual, path);
@@ -945,7 +980,7 @@ test("dual-role header (#516): organiser + claimed player profile holds no horiz
     // Geometry alone (expectNoHorizontalScroll, inside auditRoute) proves the
     // PAGE doesn't overflow — it does not prove the account trigger is the
     // thing that stayed on-screen rather than something else giving way. Pin
-    // that, then open it: Player home and Sign out are one tap away.
+    // that, then open it: Sign out (and, on a phone, Player home) is one tap away.
     await dual.goto("/dashboard", { waitUntil: "load" });
     await dual.waitForTimeout(300);
     const trigger = dual.getByTestId("account-menu-trigger");
@@ -954,13 +989,44 @@ test("dual-role header (#516): organiser + claimed player profile holds no horiz
     expect(box, "the account trigger has no layout box").not.toBeNull();
     const vw = dual.viewportSize()?.width ?? 0;
     expect(box!.x + box!.width, "the account trigger's right edge must stay within the viewport").toBeLessThanOrEqual(vw);
-    await expect(dual.locator('header.app-gantry a[href="/me"]'), "Player home is no longer a bar link").toHaveCount(0);
+    const inSwitch = vw >= 768;
+    const playerSide = dual.locator("header.app-gantry").getByTestId("player-app-switch-player");
+    await expect(playerSide, `at ${vw} the bar ${inSwitch ? "shows" : "has no room for"} Player | App`).toBeVisible({ visible: inSwitch });
     await trigger.click();
-    await expect(dual.getByTestId("account-menu-player-home"), "a claimed player gets Player home in the menu").toHaveAttribute("href", "/me");
     const signOut = dual.getByTestId("account-menu-signout");
     await expect(signOut).toBeVisible();
     const sb = (await signOut.boundingBox())!;
     expect(sb.x + sb.width, "Sign out's right edge must stay within the viewport").toBeLessThanOrEqual(vw);
+    const playerHome = dual.getByTestId("account-menu-player-home");
+    await expect(playerHome, `at ${vw} the menu ${inSwitch ? "leaves Player home to the bar" : "offers Player home"}`).toBeVisible({ visible: !inSwitch });
+
+    // There, by whichever one this width has, and back by App.
+    if (inSwitch) {
+      await dual.keyboard.press("Escape");
+      await expect(dual.getByTestId("account-menu")).toHaveCount(0);
+    }
+    await (inSwitch ? playerSide : playerHome).click();
+    await dual.waitForURL((u) => u.pathname === "/me");
+    await expect(playerSide, "/me marks Player").toHaveAttribute("aria-current", "true");
+
+    // Her four matches with no date: a phone shows three and a button for the rest, a tablet all four and no button.
+    const rows = dual.locator("#me-undated-list > li");
+    const more = dual.getByTestId("me-undated-more");
+    await expect(rows).toHaveCount(4);
+    await expect(rows.filter({ visible: true })).toHaveCount(inSwitch ? 4 : 3);
+    await expect(more).toBeVisible({ visible: !inSwitch });
+    if (!inSwitch) {
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+      await hitFloor(more, "Show 1 more", HIT_TARGET_FLOOR_PX);
+      await more.click();
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      await expect(rows.filter({ visible: true })).toHaveCount(4);
+    }
+    await expectNoHorizontalScroll(dual);
+
+    await dual.getByTestId("player-app-switch-app").click();
+    await dual.waitForURL((u) => u.pathname === `/o/${org.slug}`);
+    if (inSwitch) await expect(dual.getByTestId("player-app-switch-app"), "the organisation's bar marks App").toHaveAttribute("aria-current", "true");
   } finally {
     await ctx.close();
   }

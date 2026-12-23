@@ -1411,7 +1411,7 @@ test("(D) Save: a guest who typed an address saves the league into another accou
     expect(left!.n, "the competition is gone with it").toBe(0);
     // The page's own read agrees: reloaded, the account page has no Quick matches.
     await p.reload();
-    await expect(p.locator("h1.page-title")).toHaveText(ui("me.title"), { timeout: STEP_MS });
+    await expect(p.getByRole("heading", { level: 1 })).toHaveText(ui("me.eyebrow"), { timeout: STEP_MS });
     await expect(p.getByTestId("me-quick-matches")).toHaveCount(0);
     await expect(p.getByRole("heading", { name: ui("quickMatch.me.title") })).toHaveCount(0);
 

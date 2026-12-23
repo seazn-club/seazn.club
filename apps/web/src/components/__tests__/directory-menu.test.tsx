@@ -78,7 +78,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("DirectoryMenu", () => {
   it("closed: a named button in the look of its neighbours, no links, and nothing asked for", () => {
     const menu = mount();
-    expect(propsOf(menu.trigger())).toMatchObject({ "aria-label": "Directory", "aria-haspopup": "menu", "aria-expanded": false, className: "link-look" });
+    expect(propsOf(menu.trigger())).toMatchObject({ "aria-label": "Directory", title: "Directory", "aria-haspopup": "menu", "aria-expanded": false, className: "link-look" });
     expect(menu.items()).toEqual([]);
     expect(h.api).not.toHaveBeenCalled();
   });
@@ -154,7 +154,7 @@ describe("DirectoryMenu", () => {
   it("arrows, Home and End move between the items, round the ends", () => {
     const menu = mount();
     menu.press();
-    const rows = [0, 1, 2, 3, 4].map((n) => ({ n, focus: () => ((document as { activeElement: unknown }).activeElement = rows[n]) }));
+    const rows = [0, 1, 2, 3, 4].map((n) => ({ n, getClientRects: () => [{}], focus: () => ((document as { activeElement: unknown }).activeElement = rows[n]) }));
     const panel = propsOf(menu.byId("directory-menu")!);
     (panel.ref as { current: unknown }).current = { querySelectorAll: () => rows };
     const at = (key: string) => {

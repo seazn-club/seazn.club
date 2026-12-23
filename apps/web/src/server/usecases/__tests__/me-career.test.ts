@@ -117,6 +117,9 @@ describe.skipIf(!HAS_DB)("listMyCareerStats (S9/#418)", () => {
     expect(byKey.goals).toBe(7); // 2 + 5, across two DIFFERENT orgs' persons
     expect(byKey.assists).toBe(1);
     expect(byKey.points).toBe(8); // derived AFTER the cross-org sum
+    // Each of them is named, in its own club, though no match is behind either: the figures are.
+    expect(career[0]!.by_division.map((d) => [d.division_name, d.matches])).toEqual([["Open A", 0], ["Open B", 0]]);
+    expect(new Set(career[0]!.by_division.map((d) => d.org_slug)).size).toBe(2);
   });
 
   it("isolation: a stranger user with no claimed persons gets an empty list", async () => {

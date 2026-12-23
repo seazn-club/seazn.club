@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
-import { useLocaleOrDefault } from "@/components/i18n/dict-provider";
-import { fmtDate, fmtTime, fmtDateTime, fmtZoneAbbrev } from "@/lib/format";
+import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { fmtPublicDate, fmtPublicDateTime, fmtPublicTime, fmtPublicZoneAbbrev, fmtZoneAbbrev } from "@/lib/format";
 import { useHydrated } from "@/lib/use-client-snapshot";
 
 /**
@@ -48,13 +48,8 @@ export function useViewerTz(): string {
   return pref || detected || "UTC";
 }
 
-/** Same wall-clock label in both zones → nothing to disambiguate. */
-function zonesAgree(a: string, b: string, value: string | Date): boolean {
-  return (
-    fmtTime(a, value) === fmtTime(b, value) &&
-    fmtZoneAbbrev(a, value) === fmtZoneAbbrev(b, value)
-  );
-}
+/** The day a zone's calendar shows at that moment, to compare two zones by. */
+const dayIn = (locale: string, tz: string, value: string | Date) => fmtPublicDate(locale, tz, value, { dateStyle: "medium" });
 
 /**
  * A time rendered in an explicit zone, always labelled, with the viewer's local
@@ -62,9 +57,13 @@ function zonesAgree(a: string, b: string, value: string | Date): boolean {
  *  - `tz`       the zone to render the value in (venue tz, or the viewer's).
  *  - `showZone` append the zone abbrev ("19:00 IST").
  *  - `you`      "subtitle" | "hover" | "off" — expose the viewer's local time
- *               when `tz` differs from the viewer's zone (venue lane). Rendered
- *               client-side because Node ICU emits offsets where browsers emit
- *               IST/BST; the empty-until-mount span keeps SSR + client in step.
+ *               (venue lane) when their clock or their day reads differently
+ *               there and then; a zone that only goes by another name (UTC and
+ *               GMT in winter) adds nothing. On another day it says which day.
+ *               Rendered client-side because Node ICU emits offsets where
+ *               browsers emit IST/BST; the empty-until-mount span keeps SSR +
+ *               client in step.
+ * Everything is in the page's language (`useLocaleOrDefault`).
  */
 export function Zoned({
   value,
@@ -80,20 +79,22 @@ export function Zoned({
   you?: "off" | "subtitle" | "hover";
 }) {
   const viewerTz = useViewerTz();
+  const locale = useLocaleOrDefault();
+  const msg = useMsg();
   // Empty on the server and through hydration (Node ICU and the browser spell
   // zones differently), then derived in render — never copied into state.
   const hydrated = useHydrated();
   const { main, local } = useMemo(() => {
     if (!hydrated || !value) return { main: "", local: null };
-    const fmtMain = mode === "date" ? fmtDate : mode === "time" ? fmtTime : fmtDateTime;
-    const label = fmtMain(tz, value);
-    const shown = showZone ? `${label} ${fmtZoneAbbrev(tz, value)}` : label;
-    if (you !== "off" && viewerTz && !zonesAgree(tz, viewerTz, value)) {
-      const lt = mode === "date" ? fmtDate(viewerTz, value) : fmtTime(viewerTz, value);
-      return { main: shown, local: `${lt} ${fmtZoneAbbrev(viewerTz, value)}` };
-    }
-    return { main: shown, local: null };
-  }, [hydrated, value, tz, mode, showZone, you, viewerTz]);
+    const fmtMain = mode === "date" ? fmtPublicDate : mode === "time" ? fmtPublicTime : fmtPublicDateTime;
+    const label = fmtMain(locale, tz, value);
+    const shown = showZone ? `${label} ${fmtPublicZoneAbbrev(locale, tz, value)}` : label;
+    const sameDay = dayIn(locale, tz, value) === dayIn(locale, viewerTz, value);
+    const sameClock = fmtPublicTime(locale, tz, value) === fmtPublicTime(locale, viewerTz, value);
+    if (you === "off" || (sameDay && (sameClock || mode === "date"))) return { main: shown, local: null };
+    const fmtLocal = mode === "date" ? fmtPublicDate : sameDay ? fmtPublicTime : fmtPublicDateTime;
+    return { main: shown, local: `${fmtLocal(locale, viewerTz, value)} ${fmtPublicZoneAbbrev(locale, viewerTz, value)}` };
+  }, [hydrated, value, tz, mode, showZone, you, viewerTz, locale]);
 
   if (you === "hover" && local) {
     return (
@@ -111,7 +112,7 @@ export function Zoned({
     <span suppressHydrationWarning>
       {main}
       {you === "subtitle" && local && (
-        <span className="tz-you" aria-label={`your local time ${local}`}>
+        <span className="tz-you" aria-label={msg("time.yourLocal", { time: local })}>
           {local}
         </span>
       )}

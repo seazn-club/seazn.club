@@ -1,24 +1,51 @@
 ---
 title: RSVP and check in
-description: Answer In, Maybe or Out from your player home, check in at the venue by QR, and see both on the lineup as an organiser.
+description: Find your way round your player home, answer In, Maybe or Out, check in at the venue by QR, and see both on the lineup as an organiser.
 order: 3
-related: players/claim-your-profile, players/invite-to-claim, scheduling/match-day
+related: players/claim-your-profile, players/player-stats-and-photo, players/share-your-profile, scheduling/match-day
 ---
 
 Once a player has [claimed a profile](/help/players/claim-your-profile), their player home lists their matches. The player answers whether they can play. The organiser sees the answer next to each name on the lineup. At the venue, a player scans a QR code to show they have arrived. This page covers both sides.
 
-![A player home at phone width: the Next match card with the two teams, the date and time, a Match page link, and the In, Maybe and Out buttons with a note box.](/help/players/player-home.webp "Next match on a player home. A note box opens once an answer is picked.")
+![A player home at phone width: the Next match card with the date and time, the two teams, a Match page link, and the In, Maybe and Out buttons with a note box.](/help/players/player-home.webp "Next match on a player home. A note box opens once an answer is picked.")
 
 ## Your player home
 
-Your **Player home** opens after you claim a profile, and when you sign in as a player with no organisation of your own. If you also run an organisation, choose **Player home** in the menu. It shows:
+Your **Player home** opens after you claim a profile, and when you sign in as a player with no organisation of your own. If you also belong to an organisation, a switch at the top moves you between the two: **Player** is your player home, **App** is the organisation. On a phone, an organisation's pages have no room for the switch. Tap your initials at the top right there and choose **Player home**.
 
-- **Next match** is the first match still to play, with the competition, the division, the date and time, and a **Match page** link. Later matches sit under **Coming up**.
-- **In**, **Maybe** and **Out** sit under each match to come. Tap one to answer. A note box, **Add a note for the organiser (optional)**, lets you explain. Your answer and note save when you tap and when you leave the box. Tap a different answer later to change it. The note stays.
-- **Recent results** lists your finished matches with the score. A finished match has no answer buttons.
-- **My teams** lists your teams, each with its division and organisation.
+At the top are your photo or initials, your name, and what you have played, for example **2 sports, 9 matches, 2 clubs**. Once you are on a team or in a draw, **Share profile** is there too, for [a public page with your results](/help/players/share-your-profile). A suspension, or an invite to officiate that waits for your answer, shows above the tabs.
 
-Before anything is scheduled, the page reads **You're on a team — matches will appear here once your organiser schedules them.** If you are on no team it reads **Nothing here yet. When an organiser rosters you into a team or draw, your matches land on this page.**
+The tabs are:
+
+- **Matches**: what you play next, and your latest results.
+- **Stats**: your numbers in each sport. See [your stats, photo and privacy](/help/players/player-stats-and-photo).
+- **Teams**: what you play in, club by club.
+- **Settings**: your public profile, what each club shows about you, your photo, and your Lichess account.
+- **Officiating**: only for officials. See [what an official sees](/help/scheduling/officials-my-assignments).
+
+It opens on **Matches**. If you officiate and do not play, it opens on **Officiating**.
+
+### The Matches tab
+
+- **Next match** is the next match with a date: the date and time, the two sides, the competition, the division, and a **Match page** link. Later matches with a date sit under **Coming up**. A match that is being played stays in these lists. It has no answer buttons, and if it never had a date it reads **Started**. A match nobody has scored for a day moves to the end of **Coming up**.
+- **In**, **Maybe** and **Out** sit under each match that has a date, until it starts. Tap one to answer. A note box, **Add a note for the organiser (optional)**, lets you explain. Your answer and note save when you tap and when you leave the box. Tap a different answer later to change it. The note stays.
+- **Waiting for a date** lists matches that have no date yet and have not started, with how many there are. You answer once a match has a date. If a match you answered loses its date, your answer is kept and shows again when it has a new one. On a phone the list shows the first three. Tap **Show 2 more**, or whatever number is left, for the rest.
+- **Recent results** lists your ten latest results, the newest first, each with its score from the moment it is in. A match that was called off is listed too, marked **Aband.** A knockout match that ended level reads **Needs a decision** until your organiser settles it. Results have no answer buttons.
+
+If there is nothing to lead with yet, the page reads **Your next match shows here once it has a date.** in place of the **Next match** card.
+
+### The Teams tab
+
+The **Teams** tab groups what you play in by organisation. A team or a pair has its own row, with its division and its competition. What you entered on your own is one row, **Playing as yourself**, with how many divisions that is. Tap it to see them. If it is only one division, the row names it. The pairs an Americano or Mexicano draw makes for each round are not teams of yours, so they are not listed. Their matches are on **Matches**.
+
+### Before your first match
+
+While you have no matches and no results, the **Matches** tab says so. On a team it reads **You're on a team — matches will appear here once your organiser schedules them.** Otherwise it reads **No matches to show. When an organiser adds you to a team or draw, your matches appear here.** You read that too if you left a league early and your results there were [voided](/help/entrants/withdrawals). Next comes **What you can do now**, with what is open to you:
+
+- **Events you run**, if you are an owner or an admin of an organisation. It opens that organisation.
+- **Start a quick match**. If you already saved one, your quick matches are listed on the page in place of the line above.
+- **Add your photo**, once you are on a team and have no photo.
+- **Link your Lichess account for online chess**, if you have not linked one.
 
 ## Check in at the venue
 
@@ -28,7 +55,7 @@ An organiser puts a QR code up at the venue. You scan it with your phone.
 2. Tap **I’m here — check in**.
 3. The page reads **You're checked in** and **The organiser can see you're here. Good luck!**
 
-Your player home now shows **Checked in** beside your answer. If you had answered **Maybe** or **Out**, your answer stays and the check-in is added. If you had not answered, checking in marks you **In**.
+Your player home now shows **Checked in** on the match, beside your answer. If you had answered **Maybe** or **Out**, your answer stays and the check-in is added. If you had not answered, checking in marks you **In**.
 
 Check-in works for a claimed player on one of the match's teams. Anyone else, including a claimed player who is not on this match, sees **Claim your profile first**. An unclaimed player needs the organiser to send a [claim invite](/help/players/invite-to-claim).
 

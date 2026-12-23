@@ -6,7 +6,7 @@
 //
 //   gated      `requireTurnstile(req, "<action>")`                      the Cloudflare bot check
 //   identity   a session / API key / device link / seat-token door       requireResourceAuth, requireOrgAuth, requireAuth,
-//                                                                       requireFixtureActor, requireUser, requireOrgRole, matchRoomIdentity
+//                                                                       requireFixtureActor, requireUser, requireThemselves, requireOrgRole, matchRoomIdentity
 //   staff      the staff console doors                                   requireStaff, requireSuperadmin
 //   billing    the group payer's door                                    requireBillingOwner
 //   cron       a shared-secret header                                    reads `x-cron-secret` against CRON_SECRET (cron, peer revalidate, funnel/remind)
@@ -42,7 +42,7 @@ export type RouteClass =
   | "via-usecase"
   | "anonymous";
 
-const IDENTITY = /\b(?:requireResourceAuth|requireOrgAuth|requireAuth|requireFixtureActor|requireUser|requireOrgRole|matchRoomIdentity)\(/;
+const IDENTITY = /\b(?:requireResourceAuth|requireOrgAuth|requireAuth|requireFixtureActor|requireUser|requireThemselves|requireOrgRole|matchRoomIdentity)\(/;
 const STAFF = /\b(?:requireStaff|requireSuperadmin)\(/;
 const BILLING = /\brequireBillingOwner\(/;
 const ANY_DOOR = new RegExp(`${IDENTITY.source}|${STAFF.source}|${BILLING.source}`);

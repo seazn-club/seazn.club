@@ -59,6 +59,7 @@ export function DirectoryMenu({
         type="button"
         data-testid="nav-directory"
         aria-label={labels.name}
+        title={labels.name}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}

@@ -292,6 +292,17 @@ test.describe.serial("officiating: accept, score, and access boundaries", () => 
       await page.goto("/me");
       const cardA = page.locator("li").filter({ hasText: "Court 1" });
       await expect(cardA).toBeVisible({ timeout: 20_000 });
+
+      // On a small phone the reason for declining has room to be typed; it was 28px wide beside its two buttons.
+      const before = page.viewportSize()!;
+      await page.setViewportSize({ width: 320, height: 640 });
+      await cardA.getByTestId("me-official-decline").click();
+      const reason = cardA.getByRole("textbox", { name: UI_EN["me.off.reasonPlaceholder"]! });
+      await expect(reason).toBeVisible();
+      expect((await reason.boundingBox())!.width, "the reason field at 320").toBeGreaterThanOrEqual(200);
+      await cardA.getByRole("button", { name: UI_EN["me.off.cancel"]!, exact: true }).click();
+      await page.setViewportSize(before);
+
       await cardA.getByRole("button", { name: "Accept" }).click();
       await expect(cardA.getByText("Accepted")).toBeVisible({ timeout: 20_000 });
 

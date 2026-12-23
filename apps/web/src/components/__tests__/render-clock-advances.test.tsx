@@ -148,11 +148,9 @@ describe("a clock read during render advances on its own (react-hooks/purity)", 
       report_status: null,
     };
     const lane = renderIsland(OfficiatingLane, {
-      isOfficial: true,
       assignments: [assignment],
       completed: [],
       blackouts: [],
-      pendingClaims: [],
     });
     // The LANE owns the clock (one interval for every card) and hands `now`
     // down; the card is its own stateful component, driven with the props the

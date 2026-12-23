@@ -175,6 +175,12 @@ vi.mock("@/server/usecases/org-posts", () => ({
 vi.mock("@/server/usecases/registrations", () => ({
   publicRegistrationStatusByRef: vi.fn(async () => ticketView()),
 }));
+vi.mock("@/server/usecases/player-profile", () => ({
+  readPublicPlayerProfile: vi.fn(async () => ({
+    name: "Ada Player", photo: ALLOWED_LOGO, matches: 3, clubs: 1, results: [],
+    sports: [{ key: "badminton", label: "Badminton", matches: 3, headline: { kind: "games", won: 4, lost: 2 } }],
+  })),
+}));
 // The ticket draws in the visitor's locale, which reads the request's cookies.
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 
@@ -204,6 +210,7 @@ const BlogOg = (await import("@/app/blog/[slug]/opengraph-image")).default;
 const ChessOgPng = (await import("@/app/og/chess.png/route")).GET;
 const PilotOgPng = (await import("@/app/og/pilot/[lang]/[sport]/card.png/route")).GET;
 const AlternativeOgPng = (await import("@/app/og/alternative/[lang]/[rival]/card.png/route")).GET;
+const PlayerPng = (await import("@/app/p/[slug]/card.png/route")).GET;
 const { allBlogPosts } = await import("@/server/blog-content");
 
 const slugs = {
@@ -246,6 +253,9 @@ interface Surface {
  *    org. Its only `<img>` is Seazn's own logo, a `data:` constant in the code.
  *  - `app/og/alternative/[lang]/[rival]/card.png/route.tsx` — the comparison
  *    pages' card: the same, and the other product is its name in text only.
+ *  - `app/p/[slug]/card.png/route.tsx` — a player's public profile: no org and no
+ *    organiser's logo. Its one `<img>` is our own wordmark, a `data:` URI, and the
+ *    player's photo (seeded above) is not drawn: the card has their initials.
  *
  * Every OTHER derived surface gets the logo cases by default: a new share image
  * is driven through the fetcher unless someone edits this set, whose members
@@ -264,6 +274,7 @@ const NO_LOGO_SURFACES: ReadonlySet<string> = new Set([
   "app/og/alternative/[lang]/[rival]/card.png/route.tsx",
   "app/og/chess.png/route.tsx",
   "app/og/pilot/[lang]/[sport]/card.png/route.tsx",
+  "app/p/[slug]/card.png/route.tsx",
 ]);
 
 /**
@@ -321,6 +332,9 @@ const DRIVERS: Record<string, Surface> = {
   },
   "app/og/pilot/[lang]/[sport]/card.png/route.tsx": {
     render: () => PilotOgPng(req("/og/pilot/en/badminton/card.png"), { params: Promise.resolve({ lang: "en", sport: "badminton" }) }),
+  },
+  "app/p/[slug]/card.png/route.tsx": {
+    render: () => PlayerPng(req("/p/ada-player/card.png"), { params: Promise.resolve({ slug: "ada-player" }) }),
   },
 };
 
@@ -448,6 +462,7 @@ describe("every public share image draws its logo through the guarded fetcher", 
       "app/og/chess.png/route.tsx",
       "app/og/pilot/[lang]/[sport]/card.png/route.tsx",
       "app/opengraph-image.tsx",
+      "app/p/[slug]/card.png/route.tsx",
     ]);
     expect([...NO_LOGO_SURFACES].filter((file) => !(file in DRIVERS))).toEqual([]);
   });

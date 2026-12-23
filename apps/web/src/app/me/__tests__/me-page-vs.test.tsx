@@ -1,7 +1,8 @@
 // Design review M-7 — the player's /me page joined each of its three match lines (the next match, the upcoming list,
 // the results) with a typed "vs" in every locale; every other "A vs B" the product prints is the dictionary's
 // `schedule.vs`. Only fr differs ("contre"; en, es and nl all say "vs"), so French is the case that can fail, and the
-// English render is its pair. The page is rendered whole, its reads mocked; the three lines are found by their names.
+// English render is its pair. The page is rendered whole, its reads mocked; the three lines are found by their names. A match
+// with no date names the other side alone, after the same word (player home redesign, task 2).
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
@@ -25,24 +26,28 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => locale.current }));
 
-const fixtureRow = (id: string, entrant: string, opponent: string): MyFixture =>
+const fixtureRow = (id: string, entrant: string, opponent: string, scheduledAt: string | null): MyFixture =>
   ({
     id, fixture_no: 1, person_id: "p1", person_name: "Pat", org_name: "Club", org_slug: "club",
     competition_name: "Cup", competition_slug: "cup", competition_visibility: "public",
     division_name: "Open", division_slug: "open", sport_key: "football", round_no: 1,
-    entrant_name: entrant, opponent_name: opponent, scheduled_at: null, venue_tz: null,
+    entrant_name: entrant, opponent_name: opponent, scheduled_at: scheduledAt, venue_tz: null,
     venue_name: null, court_name: null,
   }) as unknown as MyFixture;
 const resultRow: MyResult = {
   id: "r1", fixture_no: 3, competition_name: "Cup", competition_slug: "cup", competition_visibility: "public",
   division_name: "Open", division_slug: "open", org_name: "Club", org_slug: "club",
   entrant_name: "Lions", opponent_name: "Tigers", player_home: true, scheduled_at: null, summary: null, outcome: null,
-  home_entrant_id: null, away_entrant_id: null, abandon_reason: null, forfeit_loser_status: null,
+  home_entrant_id: null, away_entrant_id: null, abandon_reason: null, forfeit_loser_status: null, status: "decided",
 };
 
 vi.mock("@/server/usecases/me", () => ({
   listMyFixtures: async () => ({
-    upcoming: [fixtureRow("f1", "Falcons", "Hawks"), fixtureRow("f2", "Owls", "Ravens")],
+    upcoming: [
+      fixtureRow("f1", "Falcons", "Hawks", "2031-05-01T10:00:00Z"),
+      fixtureRow("f2", "Owls", "Ravens", "2031-05-02T10:00:00Z"),
+      fixtureRow("f3", "Kites", "Magpies", null),
+    ],
     results: [resultRow],
     teams: [],
   }),
@@ -56,6 +61,9 @@ vi.mock("@/server/usecases/me-officiating", () => ({
   listPendingOfficiatingClaims: async () => [],
 }));
 vi.mock("@/server/usecases/official-marks", () => ({ myMarksAverage: async () => null }));
+vi.mock("@/server/usecases/player-profile", () => ({
+  getMyPlayerProfile: async () => ({ blocked: "no_player_record", needs_dob: false, on: false, slug: null, name: null, suggested_name: null }),
+}));
 // /me lists the saved quick matches (quick match plan 3 T6); none here.
 vi.mock("@/server/usecases/quick-match-home", () => ({ listMyQuickMatches: async () => [] }));
 // page.tsx reads the Lichess card (chess T16) beside the lanes; nothing to link here, and no DB in CI's test job.
@@ -65,10 +73,13 @@ vi.mock("@/server/usecases/me-lichess", () => ({
 
 const { default: MePage } = await import("../page");
 
+async function page(at: "en" | "fr"): Promise<string> {
+  locale.current = at;
+  return renderToStaticMarkup((await MePage({ searchParams: Promise.resolve({}) })) as ReactElement);
+}
 /** Each match line's words, found by its two names: the text between them, tags stripped. */
 async function joins(at: "en" | "fr"): Promise<string[]> {
-  locale.current = at;
-  const html = renderToStaticMarkup((await MePage({ searchParams: Promise.resolve({}) })) as ReactElement);
+  const html = await page(at);
   return (
     [
       ["Falcons", "Hawks"],
@@ -91,5 +102,11 @@ describe("/me — each match line joins its sides with the locale's own word for
   it("en: the pair — the same three lines say the English word", async () => {
     const vs = msgFor("en", "schedule.vs");
     expect(await joins("en")).toEqual([vs, vs, vs]);
+  });
+  it("the match waiting for a date says it before the other side's name, in both", async () => {
+    for (const at of ["fr", "en"] as const) {
+      const text = (await page(at)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      expect(text, at).toContain(` ${msgFor(at, "schedule.vs")} Magpies `);
+    }
   });
 });

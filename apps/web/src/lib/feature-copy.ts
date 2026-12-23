@@ -181,7 +181,7 @@ export const FEATURE_REASONS: Record<string, string> = {
   // STAFF_GRANTED_FEATURES, or this gate would quote Contact-us for something a
   // self-serve upgrade already covers.
   "dashboard.theme": "Your own colours on public pages, the slideshow and shared cards are a Pro feature — your club logo works on every plan.",
-  "dashboard.player_profiles": "Public player profiles are on Pro and the Event Pass.",
+  "dashboard.player_profiles": "Public player cards are on Pro and the Event Pass.",
   realtime: "Live push updates are on Pro and the Event Pass.",
   // Platform
   "api.access": "API keys are a Pro feature.",

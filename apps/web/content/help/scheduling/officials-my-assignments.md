@@ -5,9 +5,9 @@ order: 6.7
 related: scheduling/officials, scheduling/officials-assign, scheduling/matchday-documents
 ---
 
-Once an official [claims their profile](/help/scheduling/officials), they find their matches on their own home page, under **Officiating**. They use the same sign-in as for any player profile they hold.
+Once an official [claims their profile](/help/scheduling/officials), they find their matches on the **Officiating** tab of their own player home. The tab opens first for an official who does not also play. They use the same sign-in as for any player profile they hold.
 
-![An official's home page. Two matches sit under My assignments, one marked Accepted with a Score this match link and one marked Declined with an Accept button. Below them are the Can't make these dates box and Download my rota.](/help/scheduling/officials-me.webp "An official's Officiating section: one accepted match, one declined, the dates they can't make, and Download my rota.")
+![An official's home page. Two matches sit under My assignments, one marked Accepted with a Score this match link and one marked Declined with an Accept button. Below them are the Can't make these dates box and Download my rota.](/help/scheduling/officials-me.webp "An official's Officiating tab: one accepted match, one declined, the dates they can't make, and Download my rota.")
 
 ## My assignments
 
@@ -47,7 +47,7 @@ Once an official has accepted, **Score this match →** opens the match's page. 
 
 ## More than one organisation
 
-Each organisation that invites an official has its own invite. When an invite is waiting for the email address the official is signed in with, **Pending invites** appears on their home page, with a line such as **Riverside Club set up an officiating profile for Marta Quinn.** and an **Accept** button. Accepting one does not touch the others.
+Each organisation that invites an official has its own invite. When an invite is waiting for the email address the official is signed in with, **Pending invites** appears on their home page, above the tabs, with a line such as **Riverside Club set up an officiating profile for Marta Quinn.** and an **Accept** button. Accepting one does not touch the others.
 
 ## Download my rota
 

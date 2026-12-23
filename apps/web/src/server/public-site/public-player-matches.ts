@@ -77,10 +77,10 @@ import {
   type PersonFigures,
 } from "@/server/appearances";
 import { pairPointsOf } from "@/server/engine-db/americano-points";
-import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
+import { activeAbandonReasonSql, hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { resolveModule } from "@/server/engine-db/registry";
 import { log } from "@/server/logger";
-import { fixturesStatsReading, STATS_MATCH_STATUSES } from "@/server/usecases/player-stats";
+import { fixturesStatsReading, STATS_MATCH_STATUSES, type PlayedFixture } from "@/server/usecases/player-stats";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import { maskPublicEntrantNames, playerCardNameMask, withCourtVenueNames } from "./data";
 import { publicRoundNamer, type NamedFixture } from "./feeder-slot-label";
@@ -264,7 +264,7 @@ export function ownSideScoreLine(r: OwnSideScoreRow): string | null {
 /** T15 F10 (review m-14; RB7-O2): a timed americano court abandoned after play began is a game on its table at the score recorded, though the
  *  fixture itself settled nobody - so the line says what the table counts. Null for every other fixture; a court that cannot be read costs
  *  that line its badge, and nothing else. */
-function abandonedCourtResult(r: MatchRow): PlayerMatchResult | null {
+function abandonedCourtResult(r: EndedRow): PlayerMatchResult | null {
   const court = r.abandoned_court;
   if (court === null || r.home_entrant_id === null || r.away_entrant_id === null) return null;
   try {
@@ -286,6 +286,27 @@ function abandonedCourtResult(r: MatchRow): PlayerMatchResult | null {
 export function cricketLineFor(card: CricketScorecard, personId: string, dict: Dict): string {
   const figures = figuresByPerson(card);
   return cricketLine(figuresFor(figures, [personId]), dict);
+}
+
+/** What says how a match ended, and by what score, for one side of it. `endedColumns` selects the two that are worked out. */
+type EndedRow = Pick<
+  MatchRow,
+  "id" | "outcome" | "home_entrant_id" | "away_entrant_id" | "summary" | "away_state" | "module_version" | "abandoned_court" | "sport_key" | "my_entrant_id"
+>;
+
+/** `EndedRow`'s two worked-out columns. The caller binds `f` and `mine` (the player's side of it), `st` its stage and `ms` its match state. */
+function endedColumns(sql: Sql) {
+  return sql`
+           case when mine.entrant_id is distinct from f.home_entrant_id then ms.state end as away_state,
+           case when f.status = 'abandoned' and st.kind = 'americano' then json_build_object(
+             'config', st.config, 'state', ms.state, 'expunged', ${hasActiveAbandonSql(sql as never, "f", { expunge: true })},
+             'began', exists (select 1 from score_events e where e.fixture_id = f.id and e.type = 'core.start'
+                                and not exists (select 1 from score_events v where v.fixture_id = e.fixture_id and v.voids_event_id = e.id))) end as abandoned_court`;
+}
+
+/** How a settled match ended for the player: `personal` is whether it gave its players a result of their own. */
+function settledResult(r: EndedRow & Pick<MatchRow, "status">, personal: boolean): PlayerMatchResult | null {
+  return abandonedCourtResult(r) ?? (personal ? playerMatchResult(r.status, r.outcome, r.my_entrant_id) : null);
 }
 
 interface MatchRow {
@@ -346,12 +367,7 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
            d.id as division_id, d.name as division_name, d.slug as division_slug, d.sport_key, dv.module_version,
            dv.youth, dv.player_name_display,
            o.timezone as org_tz,
-           mine.entrant_id as my_entrant_id, mine.slot as my_slot,
-           case when mine.entrant_id is distinct from f.home_entrant_id then ms.state end as away_state,
-           case when f.status = 'abandoned' and st.kind = 'americano' then json_build_object(
-             'config', st.config, 'state', ms.state, 'expunged', ${hasActiveAbandonSql(sql as never, "f", { expunge: true })},
-             'began', exists (select 1 from score_events e where e.fixture_id = f.id and e.type = 'core.start'
-                                and not exists (select 1 from score_events v where v.fixture_id = e.fixture_id and v.voids_event_id = e.id))) end as abandoned_court
+           mine.entrant_id as my_entrant_id, mine.slot as my_slot, ${endedColumns(sql)}
     from public_fixtures_v f
     join public_divisions_v d on d.id = f.division_id
     join divisions dv on dv.id = d.id
@@ -381,7 +397,10 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
       scheduledAt: isoDateTime(r.scheduled_at),
       tz: resolveVenueTz(r.org_tz),
       opponentName: (opponentId !== null ? opponentNames.get(opponentId) : undefined) ?? NO_FIGURES,
-      result: abandonedCourtResult(r) ?? (r.status === "in_play" || reading.get(r.id)?.result === true ? playerMatchResult(r.status, r.outcome, r.my_entrant_id, r.live_stale) : null),
+      result:
+        r.status === "in_play"
+          ? playerMatchResult(r.status, r.outcome, r.my_entrant_id, r.live_stale)
+          : settledResult(r, reading.get(r.id)?.result === true),
       sportKey: r.sport_key,
       status: r.status,
       lastSeq: r.last_seq,
@@ -390,6 +409,64 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
       scoreLine: ownSideScoreLine(r),
     };
   });
+}
+
+/** One settled match as its player's side reads it, in ids: whose names may be shown is the caller's to decide. */
+export interface SettledMatch {
+  division_id: string;
+  sport_key: string;
+  /** The player's side, and the other. */
+  entrant_id: string;
+  opponent_id: string | null;
+  result: "won" | "lost" | "drawn" | null;
+  /** Their side first. */
+  score: string | null;
+  /** ISO instant, for formatting in the venue's zone `tz`; null for a match never given a date, or whose division has not released it. */
+  scheduled_at: string | null;
+  tz: string;
+  /** What `outcomeTagWords` reads, as `MyResult` (usecases/me.ts) carries it. */
+  outcome: unknown;
+  home_entrant_id: string | null;
+  away_entrant_id: string | null;
+  abandon_reason: string | null;
+  forfeit_loser_status: string | null;
+}
+
+/** The newest `limit` of the matches a career counted (`playedFixtures`), in the order this file lists matches. Which count is settled
+ *  already: this only says how each ended, by the reading the public player page gives it. */
+export async function readSettledMatches(sql: Sql, counted: readonly PlayedFixture[], limit: number): Promise<SettledMatch[]> {
+  if (counted.length === 0) return [];
+  type Row = EndedRow & Pick<MatchRow, "status" | "scheduled_at" | "org_tz" | "division_id"> & Pick<SettledMatch, "abandon_reason" | "forfeit_loser_status">;
+  const rows = await sql<Row[]>`
+    select f.id, f.status, f.outcome, f.scheduled_at, f.home_entrant_id, f.away_entrant_id, f.summary,
+           f.division_id, d.sport_key, d.module_version, o.timezone as org_tz,
+           mine.entrant_id as my_entrant_id, ${endedColumns(sql)},
+           ${activeAbandonReasonSql(sql as never, "f")} as abandon_reason,
+           (select le.status from entrants le where le.id::text = f.outcome ->> 'loser') as forfeit_loser_status
+    from unnest(${counted.map((m) => m.id)}::uuid[], ${counted.map((m) => m.entrant_id)}::uuid[]) as mine(fixture_id, entrant_id)
+    join public_fixtures_v f on f.id = mine.fixture_id
+    join divisions d on d.id = f.division_id
+    join stages st on st.id = f.stage_id
+    join organizations o on o.id = d.org_id
+    left join match_states ms on ms.fixture_id = f.id
+    order by coalesce(f.scheduled_at, ms.updated_at) desc nulls last, f.id
+    limit ${limit}`;
+  const personal = new Map(counted.map((m) => [m.id, m.result]));
+  return rows.map((r) => ({
+    division_id: r.division_id,
+    sport_key: r.sport_key,
+    entrant_id: r.my_entrant_id,
+    opponent_id: r.my_entrant_id === r.home_entrant_id ? r.away_entrant_id : r.home_entrant_id,
+    result: settledResult(r, personal.get(r.id) === true) as SettledMatch["result"],
+    score: ownSideScoreLine(r),
+    scheduled_at: isoDateTime(r.scheduled_at),
+    tz: resolveVenueTz(r.org_tz),
+    outcome: r.outcome,
+    home_entrant_id: r.home_entrant_id,
+    away_entrant_id: r.away_entrant_id,
+    abandon_reason: r.abandon_reason,
+    forfeit_loser_status: r.forfeit_loser_status,
+  }));
 }
 
 /**

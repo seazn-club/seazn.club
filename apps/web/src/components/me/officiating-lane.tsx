@@ -20,7 +20,6 @@ import type {
   MyBlackout,
   MyOfficiatingAssignment,
   OfficiatingResponse,
-  PendingOfficiatingClaim,
 } from "@/server/usecases/me-officiating";
 
 const RAIL: Record<OfficiatingResponse, string> = {
@@ -29,32 +28,23 @@ const RAIL: Record<OfficiatingResponse, string> = {
   declined: "border-l-red-400",
 };
 
-/**
- * Officials belong to multiple orgs (v11.1 follow-up): the lane now renders
- * whenever there's EITHER a linked officials row OR a pending invite waiting
- * on this email — a brand-new official with no link yet still needs to see
- * (and accept) their very first invite. `isOfficial` gates the
- * assignments/blackouts sections; pendingClaims renders independently of it.
- */
 /** How often the lane re-reads the clock, so Accept leaves a declined card
  *  once its match has started without a reload. Kick-offs are whole minutes,
  *  so a minute is as fresh as the rule can be. Read ONCE here and handed to
  *  every card, not one interval per card. */
 const NOW_TICK_MS = 60_000;
 
+/** Mounted only for a linked official (/me's Officiating tab). An invite still waiting is not here: it sits above the tabs
+ *  (`pending-invites.tsx`), where somebody with no official record yet sees it too. */
 export function OfficiatingLane({
-  isOfficial,
   assignments,
   completed,
   blackouts,
-  pendingClaims,
   myAverage = null,
 }: {
-  isOfficial: boolean;
   assignments: MyOfficiatingAssignment[];
   completed: MyOfficiatingAssignment[];
   blackouts: MyBlackout[];
-  pendingClaims: PendingOfficiatingClaim[];
   /** The official's own GLOBAL average — cross-org, ≥3 marks only (D4). Null
    *  below the threshold; the "collecting marks" note stands in. */
   myAverage?: { average: number; count: number } | null;
@@ -65,53 +55,45 @@ export function OfficiatingLane({
     <section className="mb-8" aria-label={msg("me.off.title")}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h2 className="text-xs font-medium uppercase tracking-wide text-slate-400">
-          {msg("me.off.title")}
-          {isOfficial ? ` · ${msg("me.off.assignments")}` : ""}
+          {msg("me.off.title")} · {msg("me.off.assignments")}
         </h2>
-        {isOfficial &&
-          (myAverage ? (
-            <MarkBadge average={myAverage.average} count={myAverage.count} className="ml-auto" />
-          ) : completed.length > 0 ? (
-            <span className="ml-auto text-[11px] text-slate-400">{msg("marks.collecting")}</span>
-          ) : null)}
+        {myAverage ? (
+          <MarkBadge average={myAverage.average} count={myAverage.count} className="ml-auto" />
+        ) : completed.length > 0 ? (
+          <span className="ml-auto text-[11px] text-slate-400">{msg("marks.collecting")}</span>
+        ) : null}
       </div>
 
-      {pendingClaims.length > 0 && <PendingInvites claims={pendingClaims} />}
+      {assignments.length === 0 ? (
+        <p className="card p-4 text-sm text-slate-500">{msg("me.off.empty")}</p>
+      ) : (
+        <ul className="space-y-2">
+          {assignments.map((a) => (
+            <AssignmentCard key={`${a.fixture_id}:${a.official_id}:${a.role_key}`} a={a} now={now} />
+          ))}
+        </ul>
+      )}
+      <BlackoutEditor blackouts={blackouts} />
+      {/* v12 task 15: the rota PDF export lives at /api/v1/me/rota.pdf —
+          only meaningful once this lane is showing (i.e. the signed-in
+          person is a linked official). */}
+      <p className="mt-3 text-xs">
+        <a href="/api/v1/me/rota.pdf" className="font-medium text-purple-600 hover:underline">
+          {msg("me.off.rota")}
+        </a>
+      </p>
 
-      {isOfficial && (
-        <>
-          {assignments.length === 0 ? (
-            <p className="card p-4 text-sm text-slate-500">{msg("me.off.empty")}</p>
-          ) : (
-            <ul className="space-y-2">
-              {assignments.map((a) => (
-                <AssignmentCard key={`${a.fixture_id}:${a.official_id}:${a.role_key}`} a={a} now={now} />
-              ))}
-            </ul>
-          )}
-          <BlackoutEditor blackouts={blackouts} />
-          {/* v12 task 15: the rota PDF export lives at /api/v1/me/rota.pdf —
-              only meaningful once this lane is showing (i.e. the signed-in
-              person is a linked official). */}
-          <p className="mt-3 text-xs">
-            <a href="/api/v1/me/rota.pdf" className="font-medium text-purple-600 hover:underline">
-              {msg("me.off.rota")}
-            </a>
-          </p>
-
-          {completed.length > 0 && (
-            <details className="mt-4">
-              <summary className="cursor-pointer list-none text-xs font-medium uppercase tracking-wide text-slate-400 hover:text-slate-600">
-                {msg("me.off.completed", { count: completed.length })}
-              </summary>
-              <ul className="mt-2 space-y-2">
-                {completed.map((a) => (
-                  <CompletedCard key={`${a.fixture_id}:${a.official_id}:${a.role_key}`} a={a} />
-                ))}
-              </ul>
-            </details>
-          )}
-        </>
+      {completed.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer list-none text-xs font-medium uppercase tracking-wide text-slate-400 hover:text-slate-600">
+            {msg("me.off.completed", { count: completed.length })}
+          </summary>
+          <ul className="mt-2 space-y-2">
+            {completed.map((a) => (
+              <CompletedCard key={`${a.fixture_id}:${a.official_id}:${a.role_key}`} a={a} />
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );
@@ -225,62 +207,6 @@ function CompletedCard({ a }: { a: MyOfficiatingAssignment }) {
         </>
       )}
     </li>
-  );
-}
-
-/** "Pending invites" card (v11.1): one row per open officiating invite, each
- *  accepted independently by id — no token in this URL, the session's
- *  verified login email is what proves it. */
-function PendingInvites({ claims }: { claims: PendingOfficiatingClaim[] }) {
-  const msg = useMsg();
-  const router = useRouter();
-  const [items, setItems] = useState(claims);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function accept(id: string) {
-    setBusyId(id);
-    setError(null);
-    try {
-      await apiV1(`/api/v1/me/officiating-claims/${id}/accept`, { method: "POST" });
-      setItems((prev) => prev.filter((c) => c.id !== id));
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : msg("me.off.failed"));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  if (items.length === 0) return null;
-
-  return (
-    <div className="mb-3 space-y-2">
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-        {msg("me.off.pendingInvites")}
-      </p>
-      <ul className="space-y-2">
-        {items.map((c) => (
-          <li
-            key={c.id}
-            className="card flex flex-wrap items-center justify-between gap-3 border-l-4 border-l-purple-400 p-4"
-          >
-            <p className="min-w-0 text-sm text-slate-700">
-              {msg("me.off.pendingInvite", { org: c.org_name, name: c.official_name })}
-            </p>
-            <button
-              type="button"
-              className="btn btn-primary py-1.5 text-sm"
-              disabled={busyId === c.id}
-              onClick={() => void accept(c.id)}
-            >
-              {msg("me.off.accept")}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {error && <p className="text-xs text-red-500">{error}</p>}
-    </div>
   );
 }
 
@@ -411,7 +337,9 @@ function AssignmentCard({ a, now }: { a: MyOfficiatingAssignment; now: number })
             // `.input` sets its own padding; `py-1.5 text-sm` beside it wins
             // under Tailwind's utilities layer and drops this under the
             // repo's 44px touch floor (S13/#422 W11). `min-h-11` survives it.
-            className="input min-h-11 min-w-0 flex-1 py-1.5 text-sm"
+            // `basis-52`, not `flex-1`: from a zero basis the two buttons beside
+            // it left 28px to type in at 320; now it takes its own line there.
+            className="input min-h-11 min-w-0 grow basis-52 py-1.5 text-sm"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder={msg("me.off.reasonPlaceholder")}

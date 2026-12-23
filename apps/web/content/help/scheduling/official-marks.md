@@ -25,7 +25,7 @@ Open **Directory**, then **Officials**, open the ⋯ menu on a row and select **
 
 ## What the official sees
 
-The official sees only their own average, across every organisation that has marked them, on their home page under **Officiating**. They see it once they have three marks. Until then, if they have a completed match, the same spot reads **Collecting marks…**. They see the average only, not the individual marks.
+The official sees only their own average, across every organisation that has marked them, on the **Officiating** tab of their player home. They see it once they have three marks. Until then, if they have a completed match, the same spot reads **Collecting marks…**. They see the average only, not the individual marks.
 
 ## A mark stays when a result is voided
 

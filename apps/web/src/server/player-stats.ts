@@ -219,9 +219,9 @@ export function groupCareerStatsBySport(
       // routinely disagree, which on screen read as "1 division · 1 variant ·
       // 0 matches" directly above a tile saying "MATCHES 1" — the same word,
       // two numbers, on one card. Dropping the tile rather than the meta
-      // keeps the count that every sport has. The per-division "My stats"
-      // block is untouched: it has no meta line, so its `matches` tile is
-      // that block's only match count and still means what it always did.
+      // keeps the count that every sport has. A division's own figures
+      // (`listMyPlayerStats`) are untouched: they have no meta line, so its
+      // `matches` is its only match count and still means what it always did.
       const metrics = labelFromModel(sportKey, model, stats, m).filter((x) => x.key !== "matches");
 
       return {

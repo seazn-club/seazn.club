@@ -28,6 +28,7 @@ import Link from "@/components/ui/console-link";
 import { MergePicker, type MergePick } from "@/components/v2/merge-picker";
 import { mergeHref, type ListBehind } from "@/lib/merge-address";
 import type { MessageKey } from "@/lib/messages";
+import { mergedDob } from "@/lib/player-profile";
 import { americanoErrorText } from "@/lib/americano-error";
 import { birthDate, genderWord, recordLine } from "@/lib/person-words";
 import { routes } from "@/lib/routes";
@@ -597,7 +598,8 @@ export function MergeConfirmDialog({
   const absorbed = keepFirst ? b : a;
   // The queue never suggests this pair (§6). A hand-picked one is allowed, and
   // it buys its own affirmation with both dates on screen.
-  const dobDiffer = !!a.dob && !!b.dob && a.dob !== b.dob;
+  const dob = mergedDob(survivor.dob, absorbed.dob);
+  const dobDiffer = dob.differ;
   const resolved = useMemo(
     () => resolveConsentFlags(survivor.consent, absorbed.consent),
     [survivor.consent, absorbed.consent],
@@ -729,8 +731,10 @@ export function MergeConfirmDialog({
           </p>
 
           {fields.map(({ label, of }) => {
-            const kept = of(survivor);
             const gone = of(absorbed);
+            // The date of birth `mergePersons` keeps can be the other record's:
+            // then the kept side shows it and nothing is struck through.
+            const kept = label === "persons.dupes.field.dob" ? birthDate(dob.kept, locale) : of(survivor);
             const differs = kept !== gone;
             const shown = (value: string) =>
               value || <span className="text-slate-300">{msg("persons.dupes.value.none")}</span>;

@@ -32,7 +32,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { TAG, loginUi, expectNoHorizontalScroll } from "./helpers";
+import { TAG, claimProfileBySql, loginUi, expectNoHorizontalScroll } from "./helpers";
 
 async function withDb<T>(fn: (sql: import("postgres").Sql) => Promise<T>): Promise<T> {
   const dbUrl = process.env.DATABASE_URL;
@@ -92,6 +92,33 @@ const MENU_WIDTHS = [320, 360, 375, 390, 430, 768, 834, 1280] as const;
 const LOCALES = ["en", "es", "fr", "nl"] as const;
 /** An org crest from a host that never answers: the gantry reserves its 28px box either way, which is what the budget is about. */
 const LOGO_URL = "https://crest.nav-chip.example/crest.png";
+
+/**
+ * How much of the club name the chip shows, beside what eight characters of it need.
+ *
+ * The floor is DERIVED from the chip's own rendered font, not typed in as
+ * a pixel count. Two reasons. A literal would freeze today's measurement
+ * and stop tracking the thing it exists to protect (how much NAME a
+ * person can read); and CI renders wider than this machine, so a local
+ * pixel constant is a latent red there
+ * ([[reference_e2e_pixel_geometry_calibrated_to_local_font_metrics]]).
+ * Eight characters is the bar: enough to tell two clubs apart, which is
+ * the chip's entire job. `N\u2026` (the pre-option-B state, 55px) fails it.
+ */
+async function chipText(page: Page): Promise<{ visibleTextPx: number; eightCharsPx: number; chipPx: number } | null> {
+  return page.locator('[data-tour="org-chip"]').evaluate((el) => {
+    const text = el.querySelector("span.truncate") as HTMLElement | null;
+    if (!text) return null;
+    const cs = getComputedStyle(text);
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    return {
+      visibleTextPx: text.clientWidth,
+      eightCharsPx: ctx.measureText("Northampt").width,
+      chipPx: el.getBoundingClientRect().width,
+    };
+  });
+}
 
 test.describe("gantry org chip does not push the page sideways", () => {
   test("a 38-character club name leaves the gantry row un-overflowed at every width", async ({
@@ -225,26 +252,7 @@ test.describe("gantry org chip does not push the page sideways", () => {
     // tour still get it) even where the pixels are clipped.
     await expect(chip).toContainText("Northamptonshire");
 
-    // The floor is DERIVED from the chip's own rendered font, not typed in as
-    // a pixel count. Two reasons. A literal would freeze today's measurement
-    // and stop tracking the thing it exists to protect (how much NAME a
-    // person can read); and CI renders wider than this machine, so a local
-    // pixel constant is a latent red there
-    // ([[reference_e2e_pixel_geometry_calibrated_to_local_font_metrics]]).
-    // Eight characters is the bar: enough to tell two clubs apart, which is
-    // the chip's entire job. `N\u2026` (the pre-option-B state, 55px) fails it.
-    const m = await chip.evaluate((el) => {
-      const text = el.querySelector("span.truncate") as HTMLElement | null;
-      if (!text) return null;
-      const cs = getComputedStyle(text);
-      const ctx = document.createElement("canvas").getContext("2d")!;
-      ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      return {
-        visibleTextPx: text.clientWidth,
-        eightCharsPx: ctx.measureText("Northampt").width,
-        chipPx: el.getBoundingClientRect().width,
-      };
-    });
+    const m = await chipText(page);
     expect(m, "the chip has a truncating text span").not.toBeNull();
     expect(
       m!.visibleTextPx,
@@ -252,6 +260,39 @@ test.describe("gantry org chip does not push the page sideways", () => {
     ).toBeGreaterThanOrEqual(m!.eightCharsPx);
     // ...and it cannot be so wide that it owns the row it shares.
     expect(m!.chipPx, "the chip does not monopolise the gantry").toBeLessThan(768 * 0.6);
+  });
+
+  test("a claimed player's bar, with Player | App in it, still shows the club name and holds its row - 768, 1024 and 1280 in every locale, with a logo", async ({
+    page,
+  }) => {
+    // The fullest bar there is (owner, 2026-12-22: the switch, from `md`): a crest, a 38-character club, and the switch's words. Each width
+    // is the first one at which something more comes on: the switch, the links' labels, the viewer's own name.
+    const widths = [768, 1024, 1280] as const;
+    test.setTimeout(120_000);
+    const org = await seedNamedOrg(LONG_NAME, LOGO_URL);
+    await claimProfileBySql(org.email);
+    await signIn(page, org.email);
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const words = consoleDict(locale);
+      await page.context().addCookies([{ name: "seazn_locale", value: locale, url: new URL(page.url()).origin }]);
+      await page.goto(`/o/${org.slug}/settings/connect`);
+      for (const width of widths) {
+        const where = `${locale} @${width}`;
+        await page.setViewportSize({ width, height: 800 });
+        // The premise, in this locale's words: a bar without the switch would pass everything below.
+        await expect(page.locator("header.app-gantry").getByTestId("player-app-switch-player"), `${where}: the switch is in the bar`).toHaveText(words["nav.switch.player"] ?? "");
+        await expect(page.locator("header.app-gantry").getByTestId("player-app-switch"), where).toBeVisible();
+        await expectNoHorizontalScroll(page);
+        const overflow = await page.locator("header.app-gantry > div").evaluate((r) => r.scrollWidth - r.clientWidth);
+        expect(overflow, `${where}: the gantry row does not overflow`).toBe(0);
+        const m = await chipText(page);
+        expect(m, `${where}: the chip has a truncating text span`).not.toBeNull();
+        expect(m!.visibleTextPx, `${where}: the chip shows >=8 characters of the club name`).toBeGreaterThanOrEqual(m!.eightCharsPx);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: every width x locale cell ran").toBe(widths.length * LOCALES.length);
   });
 
   test("a short club name is unchanged — the fix costs nothing at the low end", async ({ page }) => {

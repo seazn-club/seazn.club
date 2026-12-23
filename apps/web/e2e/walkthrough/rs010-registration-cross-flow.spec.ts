@@ -396,6 +396,7 @@ test("configure, register, join, waitlist, approve, opt-out — every screen agr
     await claimButton.click();
     await mate2Page.waitForURL(/\/me(\?|$)/, { timeout: 20_000 });
 
+    await mate2Page.getByTestId("me-tab-settings").click();
     const nameConsent = mate2Page.getByLabel(/show my name publicly/i);
     await expect(nameConsent, "could not find the /me public-name opt-out toggle").toBeVisible();
     await expect(nameConsent).toBeChecked(); // RS007 default: consent, not silence
