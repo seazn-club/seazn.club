@@ -159,6 +159,8 @@ interface Rig {
   over?: Partial<PadHostV3Props>;
   /** Asked for each entry, with what it is. */
   refuse?: (payload: Record<string, unknown>) => boolean;
+  /** What it says when it refuses one. */
+  code?: string;
   /** The server answers an entry only after this. */
   answer?: () => Promise<void>;
 }
@@ -169,7 +171,7 @@ function slowServer() {
   return { answer: () => wait, hold: () => void (wait = new Promise<void>((r) => (release = r))), release: () => release() };
 }
 /** The host of one match. Every match is a new one unless `over.fixtureId` says otherwise. */
-function mount({ sport = "generic", cfg, over = {}, refuse = () => false, answer = async () => {} }: Rig = {}) {
+function mount({ sport = "generic", cfg, over = {}, refuse = () => false, code = "ILLEGAL_EVENT", answer = async () => {} }: Rig = {}) {
   const sent: string[] = [];
   const ledger = (over.initialEvents ?? [env(1, "core.start", {})]).map(({ id, seq, type, payload, recordedAt }) => ({ id, fixture_id: "fx", seq, type, payload, recorded_at: recordedAt, recorded_by: null, device_link_id: null as string | null, voids_event_id: null as string | null }));
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -178,7 +180,7 @@ function mount({ sport = "generic", cfg, over = {}, refuse = () => false, answer
       const { type, payload } = JSON.parse(String(init.body));
       sent.push(type);
       await answer();
-      if (refuse(payload)) return new Response(JSON.stringify({ ok: false, error: { code: "ILLEGAL_EVENT", message: "raw" } }), { status: 422 });
+      if (refuse(payload)) return new Response(JSON.stringify({ ok: false, error: { code, message: "raw" } }), { status: 422 });
       const row = { ...ledger[0]!, id: `s-${ledger.length + 1}`, seq: ledger.length + 1, type, payload, device_link_id: "dl-1", voids_event_id: type === "core.void" ? payload.event_id : null };
       ledger.push(row);
       return reply({ event_id: row.id, seq: row.seq, state_summary: null, outcome: null, status: "in_play" });
@@ -670,5 +672,35 @@ describe("a tracker that throws", () => {
     expect(pad.props().refusal).toBeNull();
     pad.key("more");
     expect(pad.props().openSheet).toEqual({ kind: "action" });
+  });
+});
+
+// Not analytics: here because this is the rig that has the whole pad on a phone.
+describe("a match that already has a result refuses a tap", () => {
+  const says = (control: string) => en("scorepad.refusal.alreadyDecidedDevice", { control });
+  const decided = () => {
+    let refuse = false;
+    return { pad: mountPhone({ code: "ALREADY_DECIDED", refuse: () => refuse }), over: () => void (refuse = true) };
+  };
+
+  it("after this phone's own entry the sentence names the pad's Undo, which is there to press", async () => {
+    const { pad, over } = decided();
+    pad.key("one");
+    await settle();
+    over();
+    pad.key("two");
+    await settle();
+    expect(pad.sent, "premise: one taken, one refused").toHaveLength(2);
+    expect(propsOf(by(pad.tree(), "data-key", "undo")!).disabled, "Undo has the first one to take back").toBe(false);
+    expect(pad.props().refusal!.text).toBe(says(en("history.undo")));
+  });
+
+  it("with nothing for Undo to take back it names the button of the Match menu", async () => {
+    const { pad, over } = decided();
+    over();
+    pad.key("one");
+    await settle();
+    expect(propsOf(by(pad.tree(), "data-key", "undo")!).disabled, "Undo is greyed").toBe(true);
+    expect(pad.props().refusal!.text).toBe(says(`⟲ ${en("device.undoMine")}`));
   });
 });

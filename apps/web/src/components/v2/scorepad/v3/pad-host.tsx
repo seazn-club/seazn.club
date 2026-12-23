@@ -746,8 +746,8 @@ export function resolveSheet(sheetKey: string, sheets: Record<string, GuidedShee
  * itself is untouched: the fixture console and the device pad still want its
  * raw-message behaviour, and neither is the pad chassis.
  */
-export function rejectionText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console"): string | null {
-  return refusalText(rejection, m, surface);
+export function rejectionText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console", control?: string): string | null {
+  return refusalText(rejection, m, surface, control);
 }
 
 /** Which surface this pad is read on, for the one refusal that names a control (`alreadyDecidedText`): a device link's
@@ -3038,7 +3038,8 @@ export function PadHostV3(props: PadHostV3Props) {
   const choiceSpec = choosing !== null && softCommitPlanOrNull(choiceDock, choosing.payload) === "choose" ? choiceDock : null;
 
   // Blocker 1 — see rejectionText's own doc above.
-  const rejectionMsg = rejectionText(pipeline.lastRejection, msg, refusalSurfaceOf(props.auth, props.quickMatch));
+  const refusalSurface = refusalSurfaceOf(props.auth, props.quickMatch);
+  const rejectionMsg = rejectionText(pipeline.lastRejection, msg, refusalSurface);
   // See queueStatusText's own doc above — the durable queue's status, ported
   // from the legacy renderer and never rendered on v3 until now.
   const queueLabel = queueStatusText(pipeline, msg);
@@ -3468,6 +3469,8 @@ export function PadHostV3(props: PadHostV3Props) {
     };
     // Not `ribbonUndoTarget`'s question, and only of entries this scorer recorded: never `voidableIds`, which has a court screen's too.
     const undoId = phoneUndoTarget(activityEvents, held?.id ?? null, ownEntries, props.identity.deviceLinkId);
+    // The refusal that says which button scores again names this pad's own, whenever there is something for it to take back.
+    const said = (undoId === null ? rejectionMsg : rejectionText(pipeline.lastRejection, msg, refusalSurface, t("history.undo"))) ?? dispatchRefusal;
     return (
       <div className="contents" style={sportThemeStyle(props.skin.key)} data-sport-theme={sportThemeAttr(props.skin.key)}>
         <PhonePad
@@ -3479,7 +3482,7 @@ export function PadHostV3(props: PadHostV3Props) {
           t={t}
           sync={{ label: queueLabel, short: queueStatusShort(pipeline, msg), attention: queueAttention }}
           last={ribbon?.text ?? null}
-          refusal={refusal ? { text: refusal, onDismiss: dismissRefusal } : null}
+          refusal={said ? { text: said, onDismiss: dismissRefusal } : null}
           onUndo={undoId === null || voidingId !== null ? null : () => void handleUndo(undoId)}
           onAction={handleTileAction}
           onOpenSheet={handleOpenSheet}

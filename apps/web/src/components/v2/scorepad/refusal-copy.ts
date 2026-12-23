@@ -107,14 +107,14 @@ export const REFUSAL_FALLBACK: MessageKey = "scorepad.rejection.fallback";
  * own string. `null` in means "nothing was refused", which is the only case
  * that renders nothing at all.
  */
-export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console"): string | null {
+export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console", control?: string): string | null {
   if (!rejection) return null;
   if (isDoublePress(rejection)) return m("scorepad.rejection.doublePress");
   // G9 #201: a game score no game can end on says the rule it broke ("Play to 15, win by 2, up to 21"), not the code's generic copy.
   if (rejection.code === "INVALID_EVENT" && rejection.reason === SET_SCORE_UNREACHABLE && rejection.setRule) {
     return setScoreRefusalText(rejection.setRule, m);
   }
-  const engine = engineErrorLabel(rejection.code, m, rejection.reason, surface);
+  const engine = engineErrorLabel(rejection.code, m, rejection.reason, surface, control);
   if (engine !== null) return engine;
   // App PR B Task 2 (RB7-T5, R4): a Time this fixture does not offer, said by its reason - never the server's English.
   if (rejection.code === TIME_CALLED_NOT_OFFERED) {

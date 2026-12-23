@@ -1425,15 +1425,16 @@ export const ALREADY_DECIDED_CONTROL_KEY: Readonly<Record<RefusalSurface, Messag
 };
 /** The device pad draws its glyph beside the label (`device-score-pad.tsx`), where the console's label carries it. */
 const ALREADY_DECIDED_CONTROL_GLYPH: Readonly<Record<RefusalSurface, string>> = { console: "", device: "⟲ ", quickMatch: "⟲ " };
-export const alreadyDecidedText = (m: MsgFn, surface: RefusalSurface): string =>
-  m(ALREADY_DECIDED_KEY[surface], { control: ALREADY_DECIDED_CONTROL_GLYPH[surface] + m(ALREADY_DECIDED_CONTROL_KEY[surface]) });
+/** `control`: what the button is called where the reader is, when that is not the surface's own (the phone pad's Undo). */
+export const alreadyDecidedText = (m: MsgFn, surface: RefusalSurface, control?: string): string =>
+  m(ALREADY_DECIDED_KEY[surface], { control: control ?? ALREADY_DECIDED_CONTROL_GLYPH[surface] + m(ALREADY_DECIDED_CONTROL_KEY[surface]) });
 
 /** Localized copy for an engine refusal; null when the code isn't an engine one. */
-export const engineErrorLabel = (code: string, m: MsgFn, reason?: unknown, surface: RefusalSurface = "console"): string | null => {
+export const engineErrorLabel = (code: string, m: MsgFn, reason?: unknown, surface: RefusalSurface = "console", control?: string): string | null => {
   if (!(code in ENGINE_ERROR_KEY)) return null;
   const byReason = ENGINE_ERROR_REASON_KEY[code as EngineErrorCode];
   if (byReason && typeof reason === "string" && Object.hasOwn(byReason, reason)) return m(byReason[reason]!);
-  if (code === "ALREADY_DECIDED") return alreadyDecidedText(m, surface);
+  if (code === "ALREADY_DECIDED") return alreadyDecidedText(m, surface, control);
   return m(ENGINE_ERROR_KEY[code as EngineErrorCode]);
 };
 
