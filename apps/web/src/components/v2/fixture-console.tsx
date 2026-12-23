@@ -1595,8 +1595,11 @@ export function FixtureConsole({
   useEffect(() => {
     if (wasInFrame.current === inFrame) return;
     wasInFrame.current = inFrame;
-    if (inFrame) scoringRef.current?.focus({ preventScroll: true });
-    else if (lineupNext.current) openLineupFromPad();
+    if (inFrame) {
+      // Not from a question that came up with the pad (Match Day's Start match): the toss, or the division's own dialog over the pad.
+      const at = scoringRef.current?.ownerDocument.activeElement;
+      if (!at?.closest('[data-role="console-scoring"], [aria-modal="true"]')) scoringRef.current?.focus({ preventScroll: true });
+    } else if (lineupNext.current) openLineupFromPad();
     else doorRef.current?.focus({ preventScroll: true });
     lineupNext.current = false;
   }, [inFrame, openLineupFromPad]);

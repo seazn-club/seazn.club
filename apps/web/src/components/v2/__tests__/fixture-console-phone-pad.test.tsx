@@ -307,6 +307,20 @@ describe("open, on a phone", () => {
     expect(lineupOpen()).toBe(true);
   });
 
+  it("opening moves the focus to the section, unless a question that came up with the pad already has it", () => {
+    const moves = ["the page", '[data-role="console-scoring"]', '[aria-modal="true"]'].map((around) => {
+      view.open = false;
+      const page = open();
+      const focus = vi.fn();
+      const activeElement = { closest: (wanted: string) => (wanted.split(", ").includes(around) ? {} : null) };
+      (propsOf(page.section()!).ref as { current: unknown }).current = { focus, ownerDocument: { activeElement } };
+      view.open = true;
+      page.again();
+      return focus.mock.calls.length;
+    });
+    expect(moves).toEqual([1, 0, 0]);
+  });
+
   it("the section around the frame is never hidden, whatever the match's state", () => {
     let checked = 0;
     for (const [started, decided] of [[false, false], [true, false], [true, true]] as const) {
