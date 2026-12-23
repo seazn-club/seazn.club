@@ -4,7 +4,9 @@ import { OfficialsDirectoryPanel } from "@/components/v2/officials-directory-pan
 import { hasFeature, orgPlanKey } from "@/lib/entitlements";
 import { officialsQueryOf } from "@/lib/officials-list";
 import { searchOf } from "@/lib/routes";
+import { resolveVenueTz } from "@/lib/tz";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
+import { zonedDateInput } from "@/lib/zoned-datetime";
 import { requireOrgPage } from "@/server/page-auth";
 import { listOfficialRolesInUse, listOfficialsPage, officialsUpNext } from "@/server/usecases/officials-console";
 
@@ -17,18 +19,18 @@ export default async function DirectoryOfficialsPage({
 }) {
   const { orgSlug } = await params;
   const sp = await searchParams;
-  const { auth, canEdit } = await requireOrgPage(orgSlug, { tail: "/directory/officials", search: searchOf(sp) });
+  const { auth, canEdit, org } = await requireOrgPage(orgSlug, { tail: "/directory/officials", search: searchOf(sp) });
   const viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
   const query = officialsQueryOf(sp);
-  const { q, role, notInvited, free, page: asked, per } = query;
+  const { q, role, invited, free, page: asked, per } = query;
   const [{ items, total, page, pages }, uninvited, rolesInUse, rolesMultiAllowed] = await Promise.all([
-    listOfficialsPage(auth, { q, page: asked, per, role: role || null, notInvited, freeOn: free || null }),
-    listOfficialsPage(auth, { q: "", page: 1, per: 1, role: null, notInvited: true, freeOn: null }),
+    listOfficialsPage(auth, { q, page: asked, per, role: role || null, invited: invited || null, freeOn: free || null }),
+    listOfficialsPage(auth, { q: "", page: 1, per: 1, role: null, invited: "no", freeOn: null }),
     listOfficialRolesInUse(auth),
     hasFeature(auth.orgId, "officials.roles_multi"),
   ]);
   const upNext = await officialsUpNext(auth, items.map((o) => o.id));
-  const nothingYet = total === 0 && q === "" && role === "" && !notInvited && free === "";
+  const nothingYet = total === 0 && q === "" && role === "" && invited === "" && free === "";
   return (
     <OfficialsDirectoryPanel
       officials={items.map((o) => {
@@ -51,6 +53,7 @@ export default async function DirectoryOfficialsPage({
       rolesMultiAllowed={rolesMultiAllowed}
       rolesInUse={rolesInUse}
       viewerPlan={viewerPlan}
+      today={zonedDateInput(new Date(), resolveVenueTz(org.timezone))}
       list={{ orgSlug, orgId: auth.orgId, query: { ...query, page }, total, pages, notInvited: uninvited.total, nothingYet }}
     />
   );

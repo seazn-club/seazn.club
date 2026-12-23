@@ -1,8 +1,8 @@
 "use client";
 
 // The Officials list's search box and filters. The address holds the state (lib/officials-list.ts); this bar only asks for a new one.
-import { useState } from "react";
-import { Check, LoaderCircle, Search } from "lucide-react";
+import { useRef, useState } from "react";
+import { Check, LoaderCircle, Search, X } from "lucide-react";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { useListFilters, type ListAddress } from "@/components/v2/use-list-filters";
 import { officialRoleLabel } from "@/lib/official-roles";
@@ -10,7 +10,7 @@ import { dayOf, officialsHref, officialsQueryOf, type OfficialsFilters, type Off
 import { LIST_SEARCH_MAX } from "@/lib/paged-list";
 
 const OFFICIALS_LIST: ListAddress<OfficialsFilters> = {
-  filtersOf: ({ q, role, notInvited, free }) => ({ q, role, notInvited, free }),
+  filtersOf: ({ q, role, invited, free }) => ({ q, role, invited, free }),
   href: officialsHref,
   queryOf: officialsQueryOf,
 };
@@ -38,9 +38,12 @@ export function OfficialsFilterBar({
     setDayAsked(draft.free);
     setDay(draft.free);
   }
+  const none = useRef<HTMLButtonElement>(null);
+  const uninvited = draft.invited === "no";
   const Mark = loading ? LoaderCircle : Search;
   return (
-    // One line from `md`. On a phone: the search, then the role beside "Not invited", then the day.
+    // One line from `md`. On a phone: the search, then the role beside "Not invited", then the day. The filter for open invites has no control
+    // of its own here: the Directory's landing page and menu link to it, and while it is on there is a button to take it off.
     <form
       role="search"
       aria-busy={loading}
@@ -97,12 +100,13 @@ export function OfficialsFilterBar({
         />
       </label>
       <button
+        ref={none}
         type="button"
         data-testid="officials-not-invited"
-        aria-pressed={draft.notInvited}
-        onClick={() => pick({ notInvited: !draft.notInvited })}
+        aria-pressed={uninvited}
+        onClick={() => pick({ invited: uninvited ? "" : "no" })}
         className={`inline-flex h-11 items-center gap-2 rounded-lg border px-3 text-sm transition ${
-          draft.notInvited
+          uninvited
             ? "border-purple-300 bg-purple-50 font-medium text-purple-700"
             : "border-purple-200 bg-white text-slate-700 hover:bg-purple-50"
         }`}
@@ -110,7 +114,7 @@ export function OfficialsFilterBar({
         <span
           aria-hidden="true"
           className={`grid h-4 w-4 shrink-0 place-items-center rounded border-[1.5px] ${
-            draft.notInvited ? "border-purple-600 bg-purple-600 text-white" : "border-slate-300 bg-white text-transparent"
+            uninvited ? "border-purple-600 bg-purple-600 text-white" : "border-slate-300 bg-white text-transparent"
           }`}
         >
           <Check className="h-3 w-3" strokeWidth={3} />
@@ -120,6 +124,22 @@ export function OfficialsFilterBar({
           <span className="rounded-full bg-amber-100 px-1.5 text-xs font-semibold tabular-nums text-amber-900">{notInvited.toLocaleString(locale)}</span>
         )}
       </button>
+      {draft.invited === "open" && (
+        <button
+          type="button"
+          data-testid="officials-invite-open"
+          aria-pressed={true}
+          onClick={() => {
+            pick({ invited: "" });
+            // The button goes, and the keyboard's place in the bar with it.
+            none.current?.focus();
+          }}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-purple-300 bg-purple-50 px-3 text-sm font-medium text-purple-700 transition hover:bg-purple-100"
+        >
+          {msg("officials.list.filter.inviteOpen")}
+          <X aria-hidden="true" className="h-4 w-4" />
+        </button>
+      )}
     </form>
   );
 }

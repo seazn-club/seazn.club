@@ -7,13 +7,15 @@ export interface OfficialsFilters {
   q: string;
   /** A role key; "" is any role. */
   role: string;
-  /** Only officials with no login and no open invite. */
-  notInvited: boolean;
+  /** Of the officials with no login: "no" is the ones without an open invite, "open" the ones who have one. "" is no filter. */
+  invited: "" | "no" | "open";
   /** A calendar day of the organisation's, YYYY-MM-DD: only officials who can still take a match on it. "" is no filter. */
   free: string;
 }
 
 export type OfficialsQuery = OfficialsFilters & ListPaging;
+
+const INVITED = ["no", "open"] as const;
 
 /** `value` when it is a day of the calendar, else "". */
 export function dayOf(value: string): string {
@@ -28,13 +30,13 @@ export function officialsQueryOf(sp: SearchParams): OfficialsQuery {
   return {
     ...listSearchOf(sp),
     role: firstOf(sp, "role").replaceAll("\0", ""),
-    notInvited: firstOf(sp, "invited") === "no",
+    invited: INVITED.find((state) => state === firstOf(sp, "invited")) ?? "",
     free: dayOf(firstOf(sp, "free")),
   };
 }
 
 const queryStringOf = (state: Partial<OfficialsQuery>): string =>
-  listQueryString(state, { role: state.role ?? "", invited: state.notInvited ? "no" : "", free: state.free ?? "" });
+  listQueryString(state, { role: state.role ?? "", invited: state.invited ?? "", free: state.free ?? "" });
 
 /** The list's address for a state. */
 export function officialsHref(orgSlug: string, state: Partial<OfficialsQuery>): string {

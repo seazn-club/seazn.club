@@ -5,7 +5,7 @@ import { prerender } from "react-dom/static";
 
 const m = vi.hoisted(() => ({ list: vi.fn(), roles: vi.fn(), upNext: vi.fn(), panel: vi.fn(), canEdit: true }));
 vi.mock("@/server/page-auth", () => ({
-  requireOrgPage: async () => ({ auth: { orgId: "org-1" }, org: { id: "org-1", name: "Riverside CC", slug: "riverside" }, canEdit: m.canEdit }),
+  requireOrgPage: async () => ({ auth: { orgId: "org-1" }, org: { id: "org-1", name: "Riverside CC", slug: "riverside", timezone: "Asia/Kolkata" }, canEdit: m.canEdit }),
 }));
 vi.mock("@/lib/entitlements", () => ({ orgPlanKey: async () => "pro", hasFeature: async () => true }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
@@ -36,22 +36,28 @@ beforeEach(() => {
 describe("Directory, Officials", () => {
   it("asks for the page the address names, and shows the page the usecase gave", async () => {
     const shown = await open({ q: "ana", role: "judge", invited: "no", free: "2027-05-10", page: "99", per: String(PER) });
-    expect(m.list).toHaveBeenCalledWith({ orgId: "org-1" }, { q: "ana", role: "judge", notInvited: true, freeOn: "2027-05-10", page: 99, per: PER });
+    expect(m.list).toHaveBeenCalledWith({ orgId: "org-1" }, { q: "ana", role: "judge", invited: "no", freeOn: "2027-05-10", page: 99, per: PER });
     expect(shown.list).toEqual({
       orgSlug: "riverside", orgId: "org-1", total: 60, pages: 3, notInvited: 60, nothingYet: false,
-      query: { q: "ana", role: "judge", notInvited: true, free: "2027-05-10", page: 3, per: PER },
+      query: { q: "ana", role: "judge", invited: "no", free: "2027-05-10", page: 3, per: PER },
     });
     expect(shown.rolesInUse).toEqual(["judge"]);
     m.list.mockClear();
     await open({ free: "someday" });
     expect(m.list.mock.calls.map((call) => call[1]), "a bare address, and a day that is none, filter nothing").toContainEqual({
-      q: "", role: null, notInvited: false, freeOn: null, page: 1, per: LIST_PER_PAGE[0],
+      q: "", role: null, invited: null, freeOn: null, page: 1, per: LIST_PER_PAGE[0],
     });
   });
 
   it("counts everybody not invited, whatever the list is filtered by", async () => {
-    m.list.mockImplementation(async (_auth, asked) => ({ ...NONE, total: asked.q === "" && asked.role === null && asked.freeOn === null && asked.notInvited ? 7 : 2 }));
+    m.list.mockImplementation(async (_auth, asked) => ({ ...NONE, total: asked.q === "" && asked.role === null && asked.freeOn === null && asked.invited === "no" ? 7 : 2 }));
     expect((await open({ q: "ana", role: "judge", free: "2027-05-10" })).list).toMatchObject({ total: 2, notInvited: 7 });
+  });
+
+  it("tells the list what day it is where the organisation is, for the days that need their year", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T20:00:00Z") });
+    expect((await open({})).today).toBe("2027-01-01");
+    vi.useRealTimers();
   });
 
   it("asks once for what is next of the whole page", async () => {
@@ -67,9 +73,9 @@ describe("Directory, Officials", () => {
 
   it("tells an organisation without officials from a search or a filter that found nobody", async () => {
     m.list.mockResolvedValue(NONE);
-    const addresses = [{}, { q: "zz" }, { role: "judge" }, { invited: "no" }, { free: "2027-05-10" }];
+    const addresses = [{}, { q: "zz" }, { role: "judge" }, { invited: "no" }, { invited: "open" }, { free: "2027-05-10" }];
     const nothing: boolean[] = [];
     for (const sp of addresses) nothing.push((await open(sp as Record<string, string>)).list.nothingYet);
-    expect(nothing).toEqual([true, false, false, false, false]);
+    expect(nothing).toEqual([true, false, false, false, false, false]);
   });
 });

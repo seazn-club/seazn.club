@@ -5491,6 +5491,7 @@
   "officials.list.filter.anyRole": "All roles",
   "officials.list.filter.free": "Free on",
   "officials.list.filter.notInvited": "Not invited",
+  "officials.list.filter.inviteOpen": "Invited, not accepted",
   "officials.list.count.one": "{count} official",
   "officials.list.count.other": "{count} officials",
   "officials.list.noMatch.search": "No officials match \"{q}\"",

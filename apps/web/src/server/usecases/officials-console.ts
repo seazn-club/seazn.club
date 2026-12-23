@@ -53,17 +53,25 @@ const freeOn = (tx: Tx, day: string, tz: string) => tx`
        and f.scheduled_at >= (${day}::date::timestamp at time zone ${tz})
        and f.scheduled_at < ((${day}::date + 1)::timestamp at time zone ${tz})))`;
 
-export async function listOfficialsPage(
+/** Who is on the Officials list. */
+export interface OfficialsWanted {
+  /** Part of a name, any capitalisation, matched literally. Blank is no filter. */
+  q: string;
+  /** A role key they have, whichever others they have too. */
+  role: string | null;
+  /** Only officials with no login: "no" is the ones without an open invite, whether or not an email is saved for them, "open" the ones who
+   *  have one. */
+  invited: "no" | "open" | null;
+  /** YYYY-MM-DD, a day of the calendar (`officialsQueryOf` lets nothing else through). */
+  freeOn: string | null;
+}
+
+/** Counts them, and hands `read` the total with the condition they are picked by: over `officials o left join persons p`. */
+function amongOfficials<T>(
   auth: AuthCtx,
-  query: ConsoleListQuery & {
-    /** A role key they have, whichever others they have too. */
-    role: string | null;
-    /** Only officials with no login and no open invite, whether or not an email is saved for them. */
-    notInvited: boolean;
-    /** YYYY-MM-DD, a day of the calendar (`officialsQueryOf` lets nothing else through). */
-    freeOn: string | null;
-  },
-): Promise<ConsoleListPage<OfficialConsoleRow>> {
+  query: OfficialsWanted,
+  read: (tx: Tx, total: number, matching: postgres.PendingQuery<postgres.Row[]>) => Promise<T>,
+): Promise<T> {
   const text = query.q.trim();
   return withTenant(auth.orgId, async (tx) => {
     const free = query.freeOn === null ? tx`` : tx`and ${freeOn(tx, query.freeOn, await timeZoneOf(tx, auth.orgId))}`;
@@ -71,11 +79,20 @@ export async function listOfficialsPage(
       o.org_id = ${auth.orgId}
       ${text ? tx`and o.display_name ilike ${likePattern(text)} escape '\\'` : tx``}
       ${query.role === null ? tx`` : tx`and o.role_keys ? ${query.role}`}
-      ${query.notInvited ? tx`and p.user_id is null and not ${openInvite(tx)}` : tx``}
+      ${query.invited === null ? tx`` : tx`and p.user_id is null and ${query.invited === "no" ? tx`not` : tx``} ${openInvite(tx)}`}
       ${free}`;
-    // Counted first, so that a page past the end can show the last one.
     const [{ total }] = await tx<[{ total: number }]>`
       select count(*)::int as total from officials o left join persons p on p.id = o.person_id where ${matching}`;
+    return read(tx, total, matching);
+  });
+}
+
+/** How many the list has. */
+export const officialsTotal = (auth: AuthCtx, query: OfficialsWanted): Promise<number> => amongOfficials(auth, query, async (_tx, total) => total);
+
+export function listOfficialsPage(auth: AuthCtx, query: ConsoleListQuery & OfficialsWanted): Promise<ConsoleListPage<OfficialConsoleRow>> {
+  // Counted first, so that a page past the end can show the last one.
+  return amongOfficials(auth, query, async (tx, total, matching) => {
     const pages = Math.max(1, Math.ceil(total / query.per));
     const page = Math.min(query.page, pages);
     const items = await tx<OfficialConsoleRow[]>`

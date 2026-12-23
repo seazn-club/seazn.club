@@ -6,6 +6,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addYmdDays, zonedDateInput } from "../src/lib/zoned-datetime";
 import { LIST_PER_PAGE } from "../src/lib/paged-list";
+import { dateRangeInWords } from "../src/lib/venue-dates";
 import { directoryPath, expectNoHorizontalScroll, failOnNativeDialog, withDb } from "./helpers";
 import { dismissConsent, expectPressedToTheEdges, freshOrg, officialRow, openAddOfficial, openOfficial, waitForHydration } from "./directory-kit";
 import { uiEn } from "./entrant-rename-kit";
@@ -111,6 +112,49 @@ test("officials by page, by search and by filter, and Back, a reload and an old 
   await expect(range(page)).toHaveText(`${2 * PER + 1}–${MANY} of ${MANY}`);
 });
 
+test("officials with an open invite: an address shows them, a page at a time and with a search, and the filter comes off in the bar", async ({ page }) => {
+  const { orgId, list } = await openOrg(page, "officials-open", MANY);
+  const invited = PER + 2;
+  await withDb((sql) => sql`
+    with who as (select id, gen_random_uuid() as person, display_name from officials where org_id = ${orgId} and display_name <= ${nameAt(invited)}),
+         p as (insert into persons (id, org_id, full_name, lane) select person, ${orgId}, display_name, 'official' from who returning id),
+         c as (insert into person_claims (org_id, person_id, email, token_hash, expires_at)
+               select ${orgId}, id, 'delivered+' || id || '@resend.dev', 'open-' || id, now() + interval '7 days' from p returning person_id)
+    update officials o set person_id = c.person_id from who join c on c.person_id = who.person where o.id = who.id`);
+  const on = page.getByTestId("officials-invite-open");
+  const none = page.getByTestId("officials-not-invited");
+  await page.goto(`${list}?invited=open`);
+  await waitForHydration(box(page));
+  await expect(count(page)).toHaveText(`${invited} officials`);
+  await expect(on).toHaveText(uiEn["officials.list.filter.inviteOpen"]!);
+  await expect(none).toHaveAttribute("aria-pressed", "false");
+  await next(page).click();
+  await expect.poll(() => listed(page)).toEqual(run(PER + 1, invited));
+  expect(inAddress(page)).toEqual({ invited: "open", page: "2" });
+  await box(page).fill(nameAt(3));
+  await expect.poll(() => listed(page)).toEqual([nameAt(3)]);
+  expect(inAddress(page)).toEqual({ q: nameAt(3), invited: "open" });
+  await box(page).fill("");
+  await expect(count(page)).toHaveText(`${invited} officials`);
+
+  // The two halves of the people without a login: never both at once.
+  await none.click();
+  await expect(count(page)).toHaveText(`${MANY - invited} officials`);
+  await expect(on).toHaveCount(0);
+  expect(inAddress(page)).toEqual({ invited: "no" });
+  await page.goBack();
+  await expect(count(page)).toHaveText(`${invited} officials`);
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expectNoHorizontalScroll(page);
+  expect((await on.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await on.click();
+  await expect(count(page)).toHaveText(`${MANY} officials`);
+  await expect(on).toHaveCount(0);
+  await expect(none, "the keyboard's place in the bar").toBeFocused();
+  expect(inAddress(page)).toEqual({});
+});
+
 test("a row says when they cannot come and what is next, and leads to the official's own page and back", async ({ page }) => {
   const { orgId, list } = await openOrg(page, "officials-next", 2);
   const soon = addYmdDays(zonedDateInput(new Date(), "UTC"), 3);
@@ -120,8 +164,9 @@ test("a row says when they cannot come and what is next, and leads to the offici
   const league = await seedOfficiatedLeague(page.request, orgId, nameAt(1));
   await page.goto(`${list}?role=referee`);
   const [one, two] = [officialRow(page, nameAt(1)), officialRow(page, nameAt(2))];
-  const day = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${soon}T12:00:00Z`));
-  await expect(one).toContainText(`Unavailable ${day.replace(",", "")}`);
+  // In the last days of December it is a day of the next year, and says so.
+  const day = dateRangeInWords(soon, soon, zonedDateInput(new Date(), "UTC"), "en");
+  await expect(one).toContainText(`Unavailable ${day}`);
   await expect(two).toContainText(uiEn["officials.list.notBlocked"]!);
   await expect(two).toContainText(uiEn["officials.list.next.none"]!);
   // What is next opens the page that has every match; so does the name.

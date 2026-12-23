@@ -19,6 +19,7 @@ import { apiV1 } from "@/lib/client-v1";
 import { fmtPublicDate } from "@/lib/format";
 import { ALL_OFFICIAL_ROLES, usableOfficialRoles } from "@/lib/official-roles";
 import { officialHref, officialsHref, type OfficialsQuery } from "@/lib/officials-list";
+import { dateRangeInWords } from "@/lib/venue-dates";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 
 export interface DirectoryOfficial {
@@ -68,6 +69,7 @@ export function OfficialsDirectoryPanel({
   rolesMultiAllowed,
   rolesInUse,
   viewerPlan,
+  today,
   list,
 }: {
   officials: DirectoryOfficial[];
@@ -77,6 +79,8 @@ export function OfficialsDirectoryPanel({
   /** Every role at least one of the organisation's officials has. */
   rolesInUse: string[];
   viewerPlan: ViewerPlan;
+  /** YYYY-MM-DD, on the organisation's clock. */
+  today: string;
   list: OfficialsListPosition;
 }) {
   const msg = useMsg();
@@ -202,6 +206,7 @@ export function OfficialsDirectoryPanel({
                   key={o.id}
                   official={o}
                   page={officialHref(orgSlug, o.id, query)}
+                  today={today}
                   ticked={ticks.includes(o.id)}
                   busy={busy}
                   editor={canEdit ? { tick: () => tick(o.id), ask: (ask) => show({ ask, official: o }), remove: () => remove(o) } : null}
@@ -254,7 +259,7 @@ export function OfficialsDirectoryPanel({
 
 function NobodyListed({ orgSlug, query, nothingYet }: { orgSlug: string; query: OfficialsQuery; nothingYet: boolean }) {
   const msg = useMsg();
-  const filtered = query.role !== "" || query.notInvited || query.free !== "";
+  const filtered = query.role !== "" || query.invited !== "" || query.free !== "";
   const clear = (label: "persons.clearSearch" | "persons.clearFilters", part: Partial<OfficialsQuery>) => (
     <Link href={officialsHref(orgSlug, { ...query, page: 1, ...part })} scroll={false} className="btn btn-ghost min-h-11">
       {msg(label)}
@@ -270,7 +275,7 @@ function NobodyListed({ orgSlug, query, nothingYet }: { orgSlug: string; query: 
       {!nothingYet && (
         <div className="flex flex-wrap justify-center gap-2">
           {query.q !== "" && clear("persons.clearSearch", { q: "" })}
-          {filtered && clear("persons.clearFilters", { role: "", notInvited: false, free: "" })}
+          {filtered && clear("persons.clearFilters", { role: "", invited: "", free: "" })}
         </div>
       )}
     </div>
@@ -280,6 +285,7 @@ function NobodyListed({ orgSlug, query, nothingYet }: { orgSlug: string; query: 
 function OfficialRow({
   official: o,
   page,
+  today,
   ticked,
   busy,
   editor,
@@ -287,6 +293,7 @@ function OfficialRow({
   official: DirectoryOfficial;
   /** The address of their own page. */
   page: string;
+  today: string;
   ticked: boolean;
   busy: boolean;
   /** Null for a viewer, whose rows neither tick nor do anything. */
@@ -295,8 +302,6 @@ function OfficialRow({
   const msg = useMsg();
   const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
-  /** A day of the calendar, which is the same day whatever the reader's clock says. */
-  const day = (ymd: string, options?: Intl.DateTimeFormatOptions) => fmtPublicDate(locale, "UTC", `${ymd}T12:00:00Z`, options);
   const limit = o.max_per_day?.toLocaleString(locale) ?? null;
   // The row's own button; everybody else who can be invited has it in the menu.
   const inviteHere = editor !== null && !o.claimed && o.invitedOn === null && o.email !== null;
@@ -359,7 +364,7 @@ function OfficialRow({
       </td>
       <td className={`${LINE} max-md:row-start-4 ${o.blockedOn ? "" : "max-md:hidden"}`}>
         {o.blockedOn ? (
-          <Chip tone="amber">{msg("officials.list.blocked", { day: day(o.blockedOn) })}</Chip>
+          <Chip tone="amber">{msg("officials.list.blocked", { day: dateRangeInWords(o.blockedOn, o.blockedOn, today, locale) })}</Chip>
         ) : (
           <span className="text-slate-500">{msg("officials.list.notBlocked")}</span>
         )}
@@ -385,7 +390,7 @@ function OfficialRow({
           <Chip tone="emerald">{msg("officials.linked")}</Chip>
         ) : o.invitedOn ? (
           <Chip tone="amber">
-            {msg("officials.list.login.invited", { day: day(o.invitedOn, { day: "numeric", month: "short" }) })}
+            {msg("officials.list.login.invited", { day: fmtPublicDate(locale, "UTC", `${o.invitedOn}T12:00:00Z`, { day: "numeric", month: "short" }) })}
           </Chip>
         ) : (
           // Only an editor's page knows whether an email is saved.

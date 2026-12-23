@@ -13,10 +13,11 @@ import { LIST_PER_PAGE } from "@/lib/paged-list";
 const BASE = "/o/riverside/directory/officials";
 /** A page size that is not the default, so that it is written. */
 const PER = LIST_PER_PAGE[1];
+const [NONE, OPEN] = ["officials-not-invited", "officials-invite-open"];
 const PAUSE = 1_000; // longer than the bar waits
 
 function mount(over: Partial<OfficialsQuery> = {}, { notInvited = 7, roles = ["judge", "table_lead"] } = {}) {
-  const query: OfficialsQuery = { q: "", role: "", notInvited: false, free: "", page: 1, per: LIST_PER_PAGE[0], ...over };
+  const query: OfficialsQuery = { q: "", role: "", invited: "", free: "", page: 1, per: LIST_PER_PAGE[0], ...over };
   const island = renderIsland(OfficialsFilterBar, { orgSlug: "riverside", query, notInvited, roles });
   const find = (type: string, inputType?: string) => island.tree().find((el) => el.type === type && (!inputType || propsOf(el).type === inputType));
   const change = (type: string, inputType?: string) => (value: string) =>
@@ -28,8 +29,11 @@ function mount(over: Partial<OfficialsQuery> = {}, { notInvited = 7, roles = ["j
     day: change("input", "date"),
     dayShown: () => propsOf(find("input", "date")!).value,
     options: () => island.tree().filter((el) => el.type === "option").map((el) => [propsOf(el).value, textOf(el)]),
-    notInvited: () => propsOf(island.tree().find((el) => "aria-pressed" in propsOf(el))!),
-    notInvitedSays: () => textOf(island.tree().find((el) => "aria-pressed" in propsOf(el))!),
+    /** The button with this test id: what it says, whether it is pressed, and pressing it. Nothing when it is not there. */
+    button: (id: string) => {
+      const el = island.tree().find((node) => propsOf(node)["data-testid"] === id);
+      return el && { says: textOf(el), pressed: propsOf(el)["aria-pressed"], press: propsOf(el).onClick as () => void };
+    },
   };
 }
 const went = () => [...router.push.mock.calls, ...router.replace.mock.calls].map((call) => call[0]);
@@ -47,11 +51,11 @@ afterEach(() => {
 
 describe("OfficialsFilterBar", () => {
   it("each filter keeps the others and the page size, and goes back to page 1", () => {
-    const on = { q: "ana", role: "judge", free: "2027-05-10", notInvited: true, page: 3, per: PER };
+    const on = { q: "ana", role: "judge", free: "2027-05-10", invited: "no" as const, page: 3, per: PER };
     const asked: [string, (bar: ReturnType<typeof mount>) => void, string][] = [
       ["role", (bar) => bar.role("table_lead"), `${BASE}?q=ana&role=table_lead&invited=no&free=2027-05-10&per=${PER}`],
       ["day", (bar) => bar.day("2027-06-01"), `${BASE}?q=ana&role=judge&invited=no&free=2027-06-01&per=${PER}`],
-      ["not invited", (bar) => (bar.notInvited().onClick as () => void)(), `${BASE}?q=ana&role=judge&free=2027-05-10&per=${PER}`],
+      ["not invited", (bar) => bar.button(NONE)!.press(), `${BASE}?q=ana&role=judge&free=2027-05-10&per=${PER}`],
       ["search", (bar) => (bar.search("ben"), vi.advanceTimersByTime(PAUSE)), `${BASE}?q=ben&role=judge&invited=no&free=2027-05-10&per=${PER}`],
     ];
     for (const [name, act, address] of asked) {
@@ -78,6 +82,18 @@ describe("OfficialsFilterBar", () => {
   });
 
   it("says how many officials are not invited, and nothing when everybody is", () => {
-    expect([mount({}, { notInvited: 1240 }).notInvitedSays(), mount({}, { notInvited: 0 }).notInvitedSays()]).toEqual(["Not invited 1,240", "Not invited"]);
+    expect([1240, 0].map((notInvited) => mount({}, { notInvited }).button(NONE)!.says)).toEqual(["Not invited 1,240", "Not invited"]);
+  });
+
+  it("shows the filter for open invites only while it is on: pressed it goes, and Not invited takes its place", () => {
+    for (const invited of ["", "no"] as const) expect(mount({ invited }).button(OPEN), invited).toBeUndefined();
+    const on = { q: "ana", role: "judge", invited: "open" as const, page: 2, per: PER };
+    const bar = mount(on);
+    expect([bar.button(OPEN), bar.button(NONE)]).toMatchObject([{ says: "Invited, not accepted", pressed: true }, { pressed: false }]);
+    bar.button(OPEN)!.press();
+    expect([went(), bar.button(OPEN)]).toEqual([[`${BASE}?q=ana&role=judge&per=${PER}`], undefined]);
+    router.push.mockReset();
+    mount(on).button(NONE)!.press();
+    expect(went()).toEqual([`${BASE}?q=ana&role=judge&invited=no&per=${PER}`]);
   });
 });

@@ -5437,6 +5437,7 @@
   "officials.list.filter.anyRole": "Alle rollen",
   "officials.list.filter.free": "Vrij op",
   "officials.list.filter.notInvited": "Niet uitgenodigd",
+  "officials.list.filter.inviteOpen": "Uitgenodigd, niet geaccepteerd",
   "officials.list.count.one": "{count} official",
   "officials.list.count.other": "{count} officials",
   "officials.list.noMatch.search": "Geen officials gevonden voor \"{q}\"",

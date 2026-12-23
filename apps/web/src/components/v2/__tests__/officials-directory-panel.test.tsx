@@ -43,6 +43,7 @@ const CAT = official("o-3", "Cat Diaz", {
 });
 const DEV = official("o-4", "Dev Shah");
 
+const ANYONE: OfficialsQuery = { q: "", role: "", invited: "", free: "", page: 1, per: PER };
 interface Shown { officials?: DirectoryOfficial[]; canEdit?: boolean; query?: Partial<OfficialsQuery>; total?: number; pages?: number; nothingYet?: boolean }
 const propsFor = ({ officials = [ANA, BEN, CAT, DEV], canEdit = true, query, total, pages = 1, nothingYet = false }: Shown = {}) => ({
   officials,
@@ -50,8 +51,9 @@ const propsFor = ({ officials = [ANA, BEN, CAT, DEV], canEdit = true, query, tot
   rolesMultiAllowed: true,
   rolesInUse: ["chair_umpire", "referee", "table_lead"],
   viewerPlan: "pro" as const,
+  today: "2026-10-30",
   list: {
-    orgSlug: "riverside", orgId: "org-1", query: { q: "", role: "", notInvited: false, free: "", page: 1, per: PER, ...query },
+    orgSlug: "riverside", orgId: "org-1", query: { ...ANYONE, ...query },
     total: total ?? officials.length, pages, notInvited: 1, nothingYet,
   },
 });
@@ -125,6 +127,11 @@ describe("the rows", () => {
     ]);
   });
 
+  it("a blocked day in another year says which", () => {
+    const html = render({ officials: [official("o-1", "Ana Ruiz", { blockedOn: "2027-01-02" })] });
+    expect(cellsOf(html)[1]).toContain("Unavailable Sat, 2 Jan 2027");
+  });
+
   it("an email the column cuts short is whole behind the name and itself, and nobody else has a box of that kind", () => {
     const long = "wilhelmina.featherstonehaugh@resend.dev";
     const html = render({ officials: [official("o-1", "Ana Ruiz", { email: long }), official("o-4", "Dev Shah")] });
@@ -188,9 +195,9 @@ describe("what one official's row does", () => {
   });
 
   it("an invite's dialog stays when the refresh takes the official out of the list", () => {
-    const list = drive({ officials: [ANA], query: { notInvited: true } });
+    const list = drive({ officials: [ANA], query: { invited: "no" } });
     list.press("Invite");
-    list.answer({ officials: [], query: { notInvited: true } });
+    list.answer({ officials: [], query: { invited: "no" } });
     expect([list.dialog(), list.part(OfficialInviteForm)!.officialId]).toEqual(["Invite Ana Ruiz", "o-1"]);
   });
 
@@ -250,7 +257,7 @@ describe("ticking", () => {
   });
 
   it("nobody left on the page still has the result of what was just done", () => {
-    expect(drive({ officials: [], query: { notInvited: true } }).bulk()).toBeDefined();
+    expect(drive({ officials: [], query: { invited: "no" } }).bulk()).toBeDefined();
     expect(drive({ canEdit: false }).bulk()).toBeUndefined();
   });
 });
@@ -269,7 +276,9 @@ describe("an empty list says why", () => {
       return [textIn(html).match(/No officials match[^.]*?(?=\s{2})/)?.[0], ...linksOf(html).filter(([name]) => name!.startsWith("Clear"))];
     };
     expect(said({ q: "zz" })).toEqual(['No officials match "zz"', ["Clear search", `${BASE}?per=${MORE}`]]);
-    expect(said({ notInvited: true })).toEqual(["No officials match these filters", ["Clear filters", `${BASE}?per=${MORE}`]]);
+    for (const invited of ["no", "open"] as const) {
+      expect(said({ invited }), invited).toEqual(["No officials match these filters", ["Clear filters", `${BASE}?per=${MORE}`]]);
+    }
     expect(said({ q: "zz", role: "judge", free: "2027-05-10" })).toEqual([
       'No officials match "zz" with these filters', ["Clear search", `${BASE}?role=judge&free=2027-05-10&per=${MORE}`], ["Clear filters", `${BASE}?q=zz&per=${MORE}`],
     ]);
@@ -278,7 +287,7 @@ describe("an empty list says why", () => {
 
 describe("the pager", () => {
   it("keeps the search and the filters, and names what it pages", () => {
-    const html = render({ query: { q: "a", role: "judge", notInvited: true, free: "2027-05-10", page: 2 }, total: 3 * PER, pages: 3 });
+    const html = render({ query: { q: "a", role: "judge", invited: "no", free: "2027-05-10", page: 2 }, total: 3 * PER, pages: 3 });
     const pager = html.match(/<nav[^>]*data-testid="list-pager"[\s\S]*?<\/nav>/)![0];
     expect(pager).toContain('aria-label="Pages of officials"');
     const kept = `${BASE}?q=a&role=judge&invited=no&free=2027-05-10`;

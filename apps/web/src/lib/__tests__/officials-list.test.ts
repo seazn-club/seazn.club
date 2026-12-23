@@ -1,28 +1,29 @@
 // The Officials list's state lives in its address: the search, the three filters, the page. A broken link still opens a list.
 import { describe, expect, it } from "vitest";
-import { officialsHref, officialsQueryOf } from "@/lib/officials-list";
+import { officialsHref, officialsQueryOf, type OfficialsQuery } from "@/lib/officials-list";
 import { LIST_PER_PAGE } from "@/lib/paged-list";
 
-const DEFAULTS = { q: "", role: "", notInvited: false, free: "", page: 1, per: LIST_PER_PAGE[0] as number };
+const DEFAULTS: OfficialsQuery = { q: "", role: "", invited: "", free: "", page: 1, per: LIST_PER_PAGE[0] };
 const BASE = "/o/riverside/directory/officials";
 
 describe("the Officials address", () => {
-  it("names a search, a role, not invited, a day and a page, and is read back as it was written", () => {
-    const table: [state: typeof DEFAULTS, address: string][] = [
+  it("names a search, a role, who has an invite, a day and a page, and is read back as it was written", () => {
+    const table: [state: OfficialsQuery, address: string][] = [
       [DEFAULTS, BASE],
       [{ ...DEFAULTS, role: "chair_umpire" }, `${BASE}?role=chair_umpire`],
-      [{ ...DEFAULTS, notInvited: true }, `${BASE}?invited=no`],
+      [{ ...DEFAULTS, invited: "no" }, `${BASE}?invited=no`],
+      [{ ...DEFAULTS, invited: "open" }, `${BASE}?invited=open`],
       [{ ...DEFAULTS, free: "2028-02-29" }, `${BASE}?free=2028-02-29`],
       [
-        { q: "50% & co", role: "table lead", notInvited: true, free: "2027-01-02", page: 3, per: LIST_PER_PAGE[1] },
-        `${BASE}?q=50%25+%26+co&role=table+lead&invited=no&free=2027-01-02&page=3&per=${LIST_PER_PAGE[1]}`,
+        { q: "50% & co", role: "table lead", invited: "open", free: "2027-01-02", page: 3, per: LIST_PER_PAGE[1] },
+        `${BASE}?q=50%25+%26+co&role=table+lead&invited=open&free=2027-01-02&page=3&per=${LIST_PER_PAGE[1]}`,
       ],
     ];
     for (const [state, address] of table) {
       expect(officialsHref("riverside", state)).toBe(address);
       expect(officialsQueryOf(Object.fromEntries(new URL(address, "http://x").searchParams)), address).toEqual(state);
     }
-    expect(table).toHaveLength(5);
+    expect(table).toHaveLength(6);
   });
 
   it("gives the default for anything missing or malformed, and never throws", () => {

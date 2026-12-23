@@ -21,7 +21,7 @@ import { makeUser, seedFutureDivision, seedOrg } from "./_seed";
 const HAS_DB = !!process.env.DATABASE_URL;
 const ORIGIN = "https://console.test";
 const PER = LIST_PER_PAGE[0];
-const ALL = { q: "", page: 1, per: PER, role: null, notInvited: false, freeOn: null };
+const ALL = { q: "", page: 1, per: PER as number, role: null, invited: null, freeOn: null };
 const NOBODY = "11111111-1111-4111-8111-111111111111";
 
 const names = (page: { items: { display_name: string }[] }) => page.items.map((o) => o.display_name);
@@ -91,7 +91,7 @@ describe.skipIf(!HAS_DB)("listOfficialsPage", () => {
     expect(await listOfficialRolesInUse(auth)).toEqual(["judge", "referee", "table lead"]);
   });
 
-  it("not invited: no login and no open invite, with an email or without, and an invite that ran out counts as none", async () => {
+  it("by invite: none (with an email or without, one that ran out counting as none), or an open one", async () => {
     stubOutboxEnv();
     transport.deliver.mockImplementation(async () => ({ ok: true, providerId: `re_test_${randomUUID()}` }));
     const { auth } = await seedOrg();
@@ -101,11 +101,19 @@ describe.skipIf(!HAS_DB)("listOfficialsPage", () => {
     await inviteOfficial(auth, await official(auth, "Open invite"), address("open"), ORIGIN);
     const ran = await inviteOfficial(auth, await official(auth, "Ran out"), address("ran"), ORIGIN);
     await sql`update person_claims set expires_at = now() - interval '1 day' where id = ${ran.claim.id}`;
-    const res = await listOfficialsPage(auth, { ...ALL, notInvited: true });
+    const res = await listOfficialsPage(auth, { ...ALL, invited: "no" });
     expect(names(res)).toEqual(["Email only", "No email", "Ran out"]);
+    // The other half of the people without a login: the ones the list calls Invited.
+    const open = async (more: Partial<typeof ALL>) => {
+      const { total, pages, ...page } = await listOfficialsPage(auth, { ...ALL, ...more, invited: "open" });
+      return [total, pages, names(page)];
+    };
+    expect([await open({}), await open({ q: "email" })]).toEqual([[1, 1, ["Open invite"]], [0, 1, []]]);
+    await inviteOfficial(auth, await official(auth, "Open too"), address("too"), ORIGIN);
+    expect([await open({ per: 1, page: 2 }), await open({ q: "TOO" })], "a page of them, and a search among them").toEqual([[2, 2, ["Open too"]], [1, 1, ["Open too"]]]);
     const everyone = await listOfficialsPage(auth, ALL);
     expect(everyone.items.map((o) => [o.display_name, o.claimed, o.invite_pending])).toEqual([
-      ["Email only", false, false], ["Linked", true, false], ["No email", false, false], ["Open invite", false, true], ["Ran out", false, false],
+      ["Email only", false, false], ["Linked", true, false], ["No email", false, false], ["Open invite", false, true], ["Open too", false, true], ["Ran out", false, false],
     ]);
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
