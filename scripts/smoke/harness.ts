@@ -579,11 +579,11 @@ export async function postPaidRegistrationWebhook(args: {
 }
 
 /**
- * A configured smoke Stripe client for the two real-money legs below
- * (registrationDuplicatePaymentSuite, registrationRefundReversalSuite) —
- * unlike every other Connect check in this file, which only ever signs a
- * SYNTHETIC webhook, these two actually confirm real PaymentIntents and
- * refund them, so this refuses a live key outright rather than merely
+ * A configured smoke Stripe client for the real-money legs
+ * (registrationPaidLoopSuite, registrationDuplicatePaymentSuite,
+ * registrationRefundReversalSuite) — unlike every other Connect check in this
+ * file, which only ever signs a SYNTHETIC webhook, these actually confirm real
+ * PaymentIntents and move their money, so this refuses a live key outright rather than merely
  * preferring a test one (registration-currency.live.test.ts's own
  * `expect(key.startsWith("sk_test"))` guard, same idea). Accepts a
  * *restricted* test key too (`rk_test_…`) — this env's own STRIPE_SECRET_KEY
@@ -624,13 +624,17 @@ export async function smokeStripe() {
  * pay the cart through this INDEPENDENT PaymentIntent instead — the webhook
  * that fulfils it (postPaidRegistrationWebhook) already fully synthesizes
  * its own event body regardless of what a real session would have sent, so
- * a real, succeeded, correctly-shaped payment_intent id is all fulfilment
- * ever reads.
+ * a real, succeeded, correctly-shaped payment is all fulfilment ever reads:
+ * the intent id, and behind it the charge's balance transaction and transfer,
+ * which the organiser's card fee is read off and taken back from
+ * (usecases/registrations/card-fee.ts). A made-up intent id answers 500 there,
+ * so every suite that fulfils a paid registration pays through this.
  *
  * Also probed by hand: the resulting Charge's `application_fee`/`transfer`
  * fields are still `null` for a moment after the PaymentIntent's `status`
  * is already "succeeded" — Stripe creates the Transfer/ApplicationFee
- * objects asynchronously (~2s against this fixture account when probed).
+ * objects asynchronously (~2s against this fixture account when probed) unless
+ * the capture is synchronous, which is what this asks for.
  * This polls until both exist — up to 15s — before returning, so neither
  * caller can race a refund (`reverse_transfer`/`refund_application_fee`
  * against a transfer that does not exist yet is exactly the kind of
@@ -657,6 +661,9 @@ export async function payRealDestinationCharge(
     // cart's registration_groups.fee_bps, never from the Stripe side).
     application_fee_amount: Math.max(1, Math.round(amountCents * 0.02)),
     transfer_data: { destination: account },
+    // As the product's own checkout asks (usecases/registrations/checkout.ts), so the balance transaction and transfer the
+    // card fee needs are written with the payment.
+    capture_method: "automatic",
     payment_method: "pm_card_visa",
     confirm: true,
     return_url: "https://smoke.example.com/return",

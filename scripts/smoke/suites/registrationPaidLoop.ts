@@ -2,7 +2,7 @@ import postgres from "postgres";
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
   CONNECT_TEST_ACCOUNT, newSession, call, check, signIn, tag, setConnect, postPaidRegistrationWebhook, v1, v1data,
-  setPlan,
+  setPlan, smokeStripe, payRealDestinationCharge,
 } from "../harness.ts";
 
 /**
@@ -18,6 +18,11 @@ import {
  * same reason postPaidPassWebhook exists for the pass-purchase flow, and
  * exactly the gap seedPaidRegistration's own doc comment names ("the Stripe
  * checkout can't run headless") for the unrelated delete-guard seed below.
+ *
+ * The payment behind that event is REAL (payRealDestinationCharge, as the
+ * duplicate and refund suites pay): after confirming the entry the webhook
+ * reads Stripe's card fee off the charge and takes it back from the organiser
+ * (usecases/registrations/card-fee.ts), which no made-up intent id can answer.
  *
  * `organizations.stripe_account_id` carries a partial UNIQUE index — at most
  * one org may hold the real account at a time. The sponsor-orders Connect
@@ -120,10 +125,11 @@ export async function registrationPaidLoopSuite(): Promise<void> {
       config: genericConfig,
     }),
   );
+  const feeCents = 1500;
   const settingsRes = await v1(owner, `/api/v1/divisions/${div.id}/registration-settings`, "PUT", {
     enabled: true,
     entrant_kind: "individual",
-    fee_cents: 1500,
+    fee_cents: feeCents,
     payment_method: "stripe",
     approval: "auto",
   });
@@ -172,15 +178,26 @@ export async function registrationPaidLoopSuite(): Promise<void> {
     const [group] = await db2<{ fee_bps: number | null }[]>`
       select fee_bps from registration_groups where id = ${out.group_id}`;
     check("reg checkout: the mint stamped a card fee rate in basis points on the cart", (group?.fee_bps ?? 0) > 0);
+    const stripe = await smokeStripe();
+    const paid = await payRealDestinationCharge(stripe, feeCents, out.currency);
     const webhookStatus = await postPaidRegistrationWebhook({
       groupId: out.group_id,
       registrationIds: out.entries.map((e) => e.registration_id),
       orgId,
       currency: out.currency,
       feeBps: group?.fee_bps ?? 0,
-      paymentIntent: `pi_smoke_${tag}_reg`,
+      paymentIntent: paid.paymentIntentId,
     });
     check("reg checkout: webhook fulfilment accepted (200)", webhookStatus === 200);
+
+    // The organiser pays Stripe's card fee, exactly: what left their transfer is what Stripe says it charged for this payment.
+    const charge = await stripe.charges.retrieve(paid.chargeId, { expand: ["balance_transaction", "transfer"] });
+    const cardFee = typeof charge.balance_transaction === "object" ? (charge.balance_transaction?.fee ?? 0) : 0;
+    const takenBack = typeof charge.transfer === "object" ? (charge.transfer?.amount_reversed ?? 0) : 0;
+    check(
+      "reg checkout: exactly Stripe's card fee came back off the organiser's transfer",
+      cardFee > 0 && takenBack === cardFee,
+    );
 
     const [reg] = await db2<{ status: string; entrant_id: string | null }[]>`
       select status, entrant_id from registrations where group_id = ${out.group_id}`;

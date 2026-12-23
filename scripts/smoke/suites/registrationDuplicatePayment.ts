@@ -91,8 +91,7 @@ export async function registrationDuplicatePaymentSuite(): Promise<void> {
     // an independent PaymentIntent rather than either Checkout session
     // above. Each is fulfilled the same way registrationPaidLoopSuite's own
     // single session is: a synthetic, correctly-signed
-    // checkout.session.completed, just carrying a REAL payment_intent id
-    // instead of a fake string.
+    // checkout.session.completed carrying a REAL payment_intent id.
     const { paymentIntentId: paymentIntentA } = await payRealDestinationCharge(
       stripe,
       feeCents,
