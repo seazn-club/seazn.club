@@ -7457,6 +7457,7 @@
   "scorepad.queue.resyncing": "Updating…",
   "scorepad.queue.throttled": "Catching up — too many taps at once",
   "scorepad.rejection.fallback": "That action couldn't be recorded.",
+  "scorepad.rejection.doublePress": "Pressed twice. Counted once.",
   "scorepad.rejection.dismiss": "Dismiss",
   "scorepad.refusal.invalid": "Not recorded — that action isn't valid here.",
   "scorepad.refusal.setScoreUnreachable": "Not recorded — that isn't a possible final score. Play to {target}, win by {winBy}, up to {cap}.",

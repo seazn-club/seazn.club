@@ -58,7 +58,7 @@ import { useReloadMatch, useReportPlayersChanged } from "@/components/v2/players
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { deepEqual } from "../pipeline";
-import { refusalText } from "../refusal-copy";
+import { isDoublePress, refusalText } from "../refusal-copy";
 import { terminalRefusalOf, type PadAuthMode, type PadTransport } from "../transport";
 import type { OwnIdentity, PendingEvent } from "../types";
 import { usePadPipeline } from "../use-pad-pipeline";
@@ -3012,6 +3012,7 @@ export function PadHostV3(props: PadHostV3Props) {
   // No memo, matching the legacy reader's own reasoning: a cheap read, and
   // `pipeline.summary` already changes identity on every fold advance.
   const headline = summaryHeadline(pipeline.summary);
+  const doublePress = isDoublePress(pipeline.lastRejection);
 
   const events = pipeline.events;
 
@@ -3367,7 +3368,10 @@ export function PadHostV3(props: PadHostV3Props) {
         // P0 (2026-12): a refused tap stays reported until the scorer dismisses it - a later tap does not erase it (`usePadPipeline`'s
         // `lastRejection`), which is how a ball lost among rapid taps went unnoticed. The dismiss sits BESIDE the live region, not inside
         // it: the alert reads the sentence, and the button is its own control (own row's column, so it never wraps under the text at 320).
-        <div className="flex min-w-0 items-center gap-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        // A double press lost nothing, so its line has the look of a notice (`RulesChangedBanner`'s), not of an error.
+        <div
+          className={`flex min-w-0 items-center gap-3 rounded-md border px-3 py-2 text-sm ${doublePress ? "border-amber-300 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-700"}`}
+        >
           <p
             data-role="v3-rejection"
             // R6 fix pass 3, gap 1: this banner appears AFTER a tap, and it is
@@ -3389,7 +3393,7 @@ export function PadHostV3(props: PadHostV3Props) {
               setDispatchRefusal(null);
             }}
             style={{ minHeight: 44 }}
-            className="shrink-0 rounded-md border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+            className={`shrink-0 rounded-md border bg-white px-3 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${doublePress ? "border-amber-300 text-amber-900 hover:bg-amber-100 focus-visible:outline-amber-700" : "border-red-200 text-red-700 hover:bg-red-100 focus-visible:outline-red-700"}`}
           >
             {msg("scorepad.rejection.dismiss")}
           </button>

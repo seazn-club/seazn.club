@@ -7457,6 +7457,7 @@
   "scorepad.queue.resyncing": "Mise à jour…",
   "scorepad.queue.throttled": "Rattrapage en cours — trop de saisies à la fois",
   "scorepad.rejection.fallback": "Cette action n'a pas pu être enregistrée.",
+  "scorepad.rejection.doublePress": "Appuyé deux fois. Compté une fois.",
   "scorepad.rejection.dismiss": "Ignorer",
   "scorepad.refusal.invalid": "Non enregistré : cette action n'est pas valide ici.",
   "scorepad.refusal.setScoreUnreachable": "Non enregistré : ce score final n'est pas possible. On joue en {target}, avec {winBy} d'écart, jusqu'à {cap}.",

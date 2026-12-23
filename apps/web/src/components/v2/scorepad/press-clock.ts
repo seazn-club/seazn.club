@@ -29,8 +29,8 @@ export interface PressClock {
   watch(): () => void;
 }
 
-/** How long a finger waits for its click before it is taken for one that has none: a long press, a tap beside the tiles. */
-const CLICK_LOST_MS = 10_000;
+/** How long a finger waits for its click before it is taken for one that has none: a right click, a drag off a button, a long press. */
+const CLICK_LOST_MS = 2_000;
 /** The most fingers kept waiting. A click whose finger is gone is judged by when it is handled. */
 const MOST_WAITING = 16;
 
@@ -44,7 +44,8 @@ export function createPressClock(): PressClock {
   // A tap's time is its finger's: that Safari stamps the click itself when the page gets to it.
   function madeAt(click: PointerEvent, now: number): number | null {
     if (click.detail === 0) return onClock(click.timeStamp, now); // a keyboard's, which has no pointer
-    // The click names its pointer, except in Safari before 18.2. There any waiting finger may be the one, so only a lone one is.
+    // The click names its pointer, except in Safari before 18.2, and a mouse's name is always the same. Where several waiting fingers may be
+    // the one, none is. The oldest goes, which can leave this click's own waiting for the next click to be unsure of: `CLICK_LOST_MS` ends that.
     const own = waiting.filter((finger) => click.pointerId === undefined || finger.id === click.pointerId);
     waiting = waiting.filter((finger) => finger !== own[0]);
     return own.length === 1 ? onClock(own[0]!.at, now) : null;

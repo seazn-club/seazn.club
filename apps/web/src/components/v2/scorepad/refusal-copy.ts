@@ -25,6 +25,7 @@
 // it was a scorer believing two penalties were on the sheet and that their
 // side was short. So every string below leads with "Not recorded", then says
 // what to do about it. No apology, no system vocabulary, no status number.
+// One line is not about a lost entry, and says so: a double press (`isDoublePress`).
 //
 // The codes are `http.ts`'s own `statusCode()` map — the single place a
 // non-engine HTTP status becomes a stable machine code — restated here rather
@@ -92,6 +93,12 @@ export const REFUSAL_KEY: Readonly<Record<string, MessageKey>> = {
   FINAL_JOINT_WINNERS_DECLARED: "scorepad.refusal.jointWinnersDeclared",
 };
 
+/** The pad left out the second half of a double press. The first half is recorded, so this is a notice and not an error: a scorer told the action
+ *  "couldn't be recorded" presses again, and after Take back that loses a good entry. */
+export function isDoublePress(rejection: RejectionInfo | null): boolean {
+  return rejection?.code === "DOUBLE_SUBMIT";
+}
+
 /** The one sentence that is true of every refusal, known code or not. */
 export const REFUSAL_FALLBACK: MessageKey = "scorepad.rejection.fallback";
 
@@ -102,6 +109,7 @@ export const REFUSAL_FALLBACK: MessageKey = "scorepad.rejection.fallback";
  */
 export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console"): string | null {
   if (!rejection) return null;
+  if (isDoublePress(rejection)) return m("scorepad.rejection.doublePress");
   // G9 #201: a game score no game can end on says the rule it broke ("Play to 15, win by 2, up to 21"), not the code's generic copy.
   if (rejection.code === "INVALID_EVENT" && rejection.reason === SET_SCORE_UNREACHABLE && rejection.setRule) {
     return setScoreRefusalText(rejection.setRule, m);

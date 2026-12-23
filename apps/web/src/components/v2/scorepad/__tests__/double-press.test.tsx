@@ -97,6 +97,8 @@ function browser() {
       return pointerId;
     },
     click: (handler: () => void, opts: Fire = {}) => fire("click", opts, handler),
+    /** Anything else the page handles. */
+    other: (type: string, handler: () => void, opts: Fire = {}) => fire(type, opts, handler),
   };
 }
 
@@ -114,11 +116,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
-  if (init?.method === "POST") throw new TypeError("offline"); // every entry stays in the queue, so what was recorded can be counted
+/** Every entry stays in the queue unless told otherwise, so what was recorded can be counted. */
+const offline = (): Response => {
+  throw new TypeError("offline");
+};
+const answering = (post: () => Response) => (async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (init?.method === "POST") return post();
   const data = String(input).endsWith("/state") ? { status: "in_play", last_seq: 1, state: null, summary: null, outcome: null } : [];
   return new Response(JSON.stringify({ ok: true, data }), { status: 200 });
 }) as typeof fetch;
+const fetchFn = answering(offline);
 
 /** The pipeline alone, on the generic module unless told otherwise. */
 async function mountPipeline(on: Partial<UsePadPipelineParams> = {}) {
@@ -277,6 +284,51 @@ describe("the clock a press is judged on", () => {
     expect(seen.putRight, "the late press the guard was changed for").toBeGreaterThan(0);
   });
 
+  // A right click, a drag off a button, a long press: the pointer comes up and no click follows.
+  it.each([
+    ["every press has the same id, as a mouse's", { pointerId: 1 }],
+    ["the click has no id, as in Safari before 18.2", {}],
+  ])("a press that made no click spoils none of the presses 3 s and more after it: %s", async (_name, id) => {
+    const pad = await mountPipeline();
+    const press = (madeAt: number) => {
+      page.finger(madeAt, 1);
+      page.click(pad.by.submitHeld, { detail: 1, ...id });
+    };
+    page.finger(now(), 1);
+    for (const entries of [1, 2, 3]) {
+      await pass(3_000);
+      const first = now();
+      press(first);
+      await pass(400);
+      press(first + 80);
+      expect([pad.scores(), pad.refusal()]).toEqual([entries, "DOUBLE_SUBMIT"]);
+    }
+  });
+
+  it("a click that records nothing has its own finger too: a double press right after it is still one entry", async () => {
+    const pad = await mountPipeline();
+    const press = (madeAt: number, handler: () => void) => {
+      page.finger(madeAt, 1);
+      page.click(handler, { detail: 1, pointerId: 1 });
+    };
+    press(now(), () => {}); // it opens a sheet
+    await pass(500);
+    const first = now();
+    press(first, pad.by.submitHeld);
+    await pass(400);
+    press(first + 80, pad.by.submitHeld);
+    expect([pad.scores(), pad.refusal()]).toEqual([1, "DOUBLE_SUBMIT"]);
+  });
+
+  it("an entry made while the page handles something that is no click is judged by when it is made, not by that event's time", async () => {
+    const pad = await mountPipeline();
+    const first = now();
+    page.press(first, pad.by.submitHeld);
+    await pass(400);
+    page.other("message", pad.by.submitHeld, { stamp: first + 80 });
+    expect([pad.scores(), pad.refusal()]).toEqual([2, null]);
+  });
+
   it("a keyboard's click is judged by its own time, not by the last finger's", async () => {
     const pad = await mountPipeline();
     page.press(now(), pad.by.submitHeld);
@@ -322,11 +374,13 @@ interface PadRig {
   lineups?: LineupPair;
   /** What the match already holds after its start. */
   played?: Played;
+  /** The server's answer to an entry. */
+  answer?: () => Response;
 }
-const REFUSED = en("scorepad.rejection.fallback");
+const TWICE = en("scorepad.rejection.doublePress");
 
 /** The whole pad, each control pressed the way its own button is: `onClick` as the pad draws it at that moment. */
-async function mountPad({ sport: key, cfg, lineups, played = [] }: PadRig) {
+async function mountPad({ sport: key, cfg, lineups, played = [], answer = offline }: PadRig) {
   const sport = resolveModuleClient(key, builtinModules.find((m) => m.key === key)!.version);
   const opened = played.map(([type, payload], i): EventEnvelope => ({ ...START, id: `e-${i + 2}`, seq: i + 2, type, payload }));
   let shown: readonly EventEnvelope[] = [];
@@ -340,7 +394,7 @@ async function mountPad({ sport: key, cfg, lineups, played = [] }: PadRig) {
     fixtureId: "fx-1",
     lineups: lineups ?? lineupPairFrom(side(HOME), side(AWAY)),
     identity: { recordedBy: null, deviceLinkId: "dl-1" },
-    transport: deviceLinkTransport("dl_secret", { fetchFn }),
+    transport: deviceLinkTransport("dl_secret", { fetchFn: answering(answer) }),
     entitlements: {},
     initialEvents: [START, ...opened],
     queueDbName: `double-press-${++n}`,
@@ -373,7 +427,15 @@ async function mountPad({ sport: key, cfg, lineups, played = [] }: PadRig) {
   return {
     /** What this pad added to the match. */
     made: () => shown.slice(1 + played.length).map((e) => ({ type: e.type, payload: e.payload as Record<string, unknown> })),
-    refused: () => island.text().includes(REFUSED),
+    /** The pad says the second press of a double one was left out. */
+    refused: () => island.text().includes(TWICE),
+    /** The line under the score that answers a tap, and whether it looks like an error. Null when there is none. */
+    line() {
+      const box = island.tree().find((e) => [propsOf(e).children].flat().some((c) => c && propsOf(c as ReactElement)?.["data-role"] === "v3-rejection"));
+      if (box === undefined) return null;
+      const said = walk(box).find((e) => propsOf(e)["data-role"] === "v3-rejection")!;
+      return { says: propsOf(said).children, red: /\bred-/.test(walk(box).map((e) => propsOf(e).className).join(" ")) };
+    },
     tile: (id: string) => () => clickOf(tileButton(id), id)(),
     tileIsOff: (id: string) => propsOf(tileButton(id)).disabled === true,
     half: (which: "home" | "away") => () =>
@@ -420,6 +482,39 @@ describe("through the whole pad", () => {
     page.press(first + 400, pad.tile("goal-home"));
     await pass(0);
     expect([pad.made().length, pad.refused()]).toEqual([2, false]);
+  });
+});
+
+describe("what the pad says of a double press", () => {
+  // The first press worked. "Couldn't be recorded" sent the scorer to press again, which after Take back or Start undoes something else.
+  it.each([
+    ["a goal", (pad: Pad) => pad.tile("goal-home")],
+    ["Take back", (pad: Pad) => pad.takeBack()],
+    ["Start", (pad: Pad) => () => pad.clock().onToggle()],
+  ])("%s: it counted once, said calmly, and the next tap takes the line down", async (_name, control) => {
+    const pad = await mountPad(football);
+    for (const goal of ["goal-home", "goal-away"]) {
+      page.press(now(), pad.tile(goal));
+      await pass(400);
+    }
+    page.press(now(), control(pad));
+    await pass(80);
+    expect(pad.line(), "rig: the first press is not answered with a line").toBeNull();
+    page.press(now(), control(pad));
+    await pass(0);
+    expect(pad.line()).toEqual({ says: TWICE, red: false });
+    await pass(400);
+    page.press(now(), pad.tile("goal-away"));
+    await pass(0);
+    expect(pad.line()).toBeNull();
+  });
+
+  it("an entry the server refused is still said in red", async () => {
+    const refusal = () => new Response(JSON.stringify({ ok: false, error: { code: "VALIDATION", message: "raw" } }), { status: 422 });
+    const pad = await mountPad({ ...football, answer: refusal });
+    page.press(now(), pad.tile("goal-home"));
+    await pass(HOLD_MS + 1_000);
+    expect(pad.line()).toEqual({ says: en("scorepad.refusal.invalid"), red: true });
   });
 });
 

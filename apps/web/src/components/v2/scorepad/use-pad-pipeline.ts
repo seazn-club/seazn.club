@@ -2636,11 +2636,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       if (!admitAction(lastAccepted, type, pressedFields(type, payload), presses.read())) {
         // R7-42/R7-30 — still refused, but no longer SILENTLY: "the pad
         // silently records less than the scorer did" was the exact defect
-        // this guard shipped as. Client-only code, no ENGINE_ERROR_KEY/
-        // REFUSAL_KEY entry (same posture as VOID_TARGET_UNKNOWN below) —
-        // `refusalText` (refusal-copy.ts) falls through to the localized
-        // generic fallback rather than showing raw English, and the scorer
-        // sees SOMETHING rather than a tap that silently did nothing.
+        // this guard shipped as. Client-only code with a line of its own:
+        // `isDoublePress` (refusal-copy.ts).
         setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
         return; // identical action accepted too recently — likely one physical tap read twice
       }
