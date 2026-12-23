@@ -14,6 +14,7 @@
 // One DOM, mobile-first: `min-w-0` down every name.
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import type { ArbiterBoard } from "@/lib/arbiter-view";
+import type { InviteProgress } from "@/lib/invite-progress";
 import { SEAT_WORD_KEYS, seatWords } from "@/lib/invite-status";
 import type { MessageKey } from "@/lib/messages";
 import { ONLINE_CHESS_DISABLED_CODE } from "@/lib/online-chess";
@@ -188,16 +189,23 @@ export function openFailureWords(code: string, msg: Msg): string | null {
   return null;
 }
 
-export function openNoticeText(n: OpenRoundNotice, round: OpenRoundView, msg: Msg, plural: Plural): string[] {
+/** The answer to the round's Open, a line each. `live` is the progress of the round's invites when the panel reads it: the answer counted its
+ *  emails after the first seconds of sending, so while some are left that count is stale and the panel's progress line speaks for it, and once
+ *  they are all out the line counts what was sent. */
+export function openNoticeText(n: OpenRoundNotice, round: OpenRoundView, msg: Msg, plural: Plural, live: Pick<InviteProgress, "sent" | "left"> | null = null): string[] {
   if (n.kind === "failed") return [openFailureWords(n.code, msg) ?? msg("runsheet.round.err.failed")];
   const r = n.result;
   if (r.opened === false && r.reason !== "already_open") return [msg(OPEN_ROUND_REFUSAL_KEYS[r.reason] as MessageKey)];
   // An invite still sending is not "0 invited": when the open reached nobody yet but queued some, the count of the invited is left
   // out (it would read as a failure) and the sending line stands alone. With nothing queued the old count stays, however small.
-  const sending = r.opened ? r.retrying : 0;
-  const head = r.opened
-    ? [...(r.invited > 0 || sending <= 0 ? [plural(OPEN_ROUND_INVITED_KEY, r.invited)] : []), ...(sending > 0 ? [plural("runsheet.round.sending", sending)] : [])]
-    : [msg(OPEN_ROUND_ALREADY_OPEN_KEY as MessageKey)];
+  const progress = r.opened && r.invited + r.retrying > 0 ? live : null;
+  const sending = r.opened && progress === null ? r.retrying : 0;
+  const invited = progress !== null ? progress.sent : r.opened ? r.invited : 0;
+  const head = !r.opened
+    ? [msg(OPEN_ROUND_ALREADY_OPEN_KEY as MessageKey)]
+    : progress !== null && progress.left > 0
+      ? []
+      : [...(invited > 0 || sending <= 0 ? [plural(OPEN_ROUND_INVITED_KEY, invited)] : []), ...(sending > 0 ? [plural("runsheet.round.sending", sending)] : [])];
   const boardOf = (fixtureId: string) => {
     const p = round.pairings.find((x) => x.fixtureId === fixtureId);
     return p ? boardLabel(p, msg) : fixtureId;

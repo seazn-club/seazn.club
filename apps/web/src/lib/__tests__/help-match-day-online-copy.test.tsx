@@ -20,6 +20,7 @@ import publicEn from "@/dictionaries/en/public.json";
 import type { ArbiterBoard, ArbiterFlag } from "@/lib/arbiter-view";
 import type { Dict } from "@/lib/i18n-constants";
 import type { Reader } from "@/lib/match-day/online";
+import type { InviteProgress } from "@/lib/invite-progress";
 import type { MatchDayBoard, MatchDayOnlineRound } from "@/lib/match-day/types";
 import { NO_FROZEN_NAMES } from "@/lib/match-day/frozen-names";
 import type { CompetitionDesk } from "@/server/usecases/competition-desk";
@@ -32,6 +33,7 @@ import { MatchDayShell } from "@/components/v2/match-day/match-day-shell";
 import { OnlineList } from "@/components/v2/match-day/online-list";
 import type { JoinViews } from "@/components/v2/match-day/online/arbiter-joins";
 import type { ArbiterVideoView } from "@/components/v2/match-day/online/arbiter-video";
+import { InviteProgressDialog, InviteProgressLine } from "@/components/v2/match-day/invite-progress";
 import { RoundFocus, type RoundFocusProps } from "@/components/v2/match-day/round-focus";
 import { arbiterRound, board, held, iso, live, NOW, onlineView, openWindow, overRound, pairedRound, playingRound, present, round, withState } from "@/components/v2/match-day/__tests__/_online-fixtures";
 import { emptyExtendTally } from "@/lib/checkin-extend";
@@ -206,6 +208,16 @@ function night(): MatchDayOnlineRound[] {
   ];
 }
 
+/** A round of 64 boards part way through its emails: two groups, the first with a player whose email bounced. */
+const SENDING: InviteProgress = {
+  pressedAt: iso(NOW - MIN), ageMs: MIN, opening: true, total: 128, sent: 56, failed: 1, left: 71, msLeft: 2 * MIN, dailyLimit: false, delayed: false,
+  groups: [
+    { fromBoard: 1, toBoard: 20, total: 40, sent: 39, state: "problem", opensAt: iso(NOW - MIN), closesAt: iso(NOW + 9 * MIN), here: 12, players: 40 },
+    { fromBoard: 21, toBoard: 40, total: 40, sent: 17, state: "sending", opensAt: iso(NOW + MIN), closesAt: iso(NOW + 11 * MIN), here: 0, players: 40 },
+  ],
+  problems: [{ kind: "bounced", fixtureId: "n-1", boardNo: 7, player: "Ben C." }],
+};
+
 const shell = (rounds: MatchDayOnlineRound[]) =>
   underEnglish(
     createElement(MatchDayShell, {
@@ -236,6 +248,11 @@ describe("help: Match Day's online rounds and boards", () => {
       "the online list, check-in over, the no-shows not settled yet": underEnglish(createElement(OnlineList, { rounds: night(), selected: null, dict, locale: "en", nowMs: NOW + 60 * 60_000, onOpenRound: noop, onOpenBoard: noop })),
       "the round panel, paired": roundHtml(paired),
       "the round panel, checking in": roundHtml(checkingIn),
+      "an open round's progress, and its line in the round panel": underEnglish([
+        createElement(InviteProgressDialog, { key: "popup", progress: SENDING, round: 3, onClose: noop }),
+        createElement(InviteProgressLine, { key: "line", progress: SENDING, onShow: noop }),
+      ]),
+      "the round panel, checking in, two players with no invite": roundHtml({ ...checkingIn, view: { ...checkingIn.view!, press: "reinvite", pairings: checkingIn.view!.pairings.map((p, i) => ({ ...p, owedSeats: i === 0 ? 2 : 0 })) } }),
       "the round panel, every board over, the next round paired": roundHtml(overRound("stage-1:3", { pair_next_round: 4 }), { next: pairedRound("stage-1:4") }),
       "the board panel, held, with its decisions and cameras": boardView(deciding, { joins: joins(deciding), cameraMode: "cameras" }),
       "the board panel, cameras folded": boardView(deciding, { joins: joins(deciding), cameraMode: "cameras", camerasFolded: true }),

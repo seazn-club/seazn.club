@@ -84,6 +84,7 @@ import {
 import {
   backdateOpenSql,
   budgetFor,
+  closeInviteProgress,
   expectSeatWord,
   focus,
   inviteRowCount,
@@ -123,8 +124,8 @@ async function passCameraTest(p: Page): Promise<void> {
   await expect(p.getByTestId("room-checkin-cta"), "the tested camera opens Check in").toBeEnabled({ timeout: 15_000 });
 }
 
-/** Opens `roundNo` from Match Day's round panel (the page is on that round's panel): the press, its confirmation, and the open-round
- *  route's answer. The block that shows the answer's words is unmounted by the refresh that follows (the open moves the panel to its next
+/** Opens `roundNo` from Match Day's round panel (the page is on that round's panel): the press, its confirmation, the open-round
+ *  route's answer, and the progress pop-up it becomes, closed so that the panel can be pressed again. The block that shows the answer's words is unmounted by the refresh that follows (the open moves the panel to its next
  *  phase), so the sync is the route's own answer, read off the wire, not a notice that may already be gone. */
 async function openFromPanel(page: Page, r: { stageId: string }, roundNo: number): Promise<void> {
   const block = focus(page).locator(`[data-testid="arbiter-column-open"][data-round-no="${roundNo}"]`);
@@ -134,6 +135,7 @@ async function openFromPanel(page: Page, r: { stageId: string }, roundNo: number
   await page.getByTestId("md-round-confirm-confirm").click();
   const res = await answered;
   expect(res.status(), `opening round ${roundNo}: ${(await res.text()).slice(0, 200)}`).toBeLessThan(300);
+  await closeInviteProgress(page);
 }
 
 async function sharedPath(
@@ -1443,6 +1445,7 @@ test.describe("online chess on our page — the venue, end to end (Task 17)", ()
     await reopen.click();
     await page.getByTestId("arbiter-column-reinvite-dialog-confirm").click();
     await expect(page.getByTestId("arbiter-column-reinvite-notice")).toBeVisible({ timeout: 20_000 });
+    await closeInviteProgress(page);
     expect((await roundOpenedAtSql(r.stageId, 1))!.getTime(), "the re-open stamped a new window").toBeGreaterThan(stampBefore!.getTime());
     let gone = 0;
     for (const [fixtureId, meetingId] of old) {

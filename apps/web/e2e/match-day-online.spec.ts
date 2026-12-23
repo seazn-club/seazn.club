@@ -27,8 +27,10 @@ import { putArrival } from "./match-day-kit";
 import {
   boardPanelUrl,
   budgetFor,
+  closeInviteProgress,
   expectSeatWord,
   focus,
+  inviteProgress,
   inviteRowCount,
   openRoundPanel,
   openRoundSent,
@@ -1189,6 +1191,7 @@ test.describe("Match Day online - the round panel's sequences", () => {
     await confirm.click();
     await expect(notice, "round 2's re-open answered under round 2").toBeVisible({ timeout: 30_000 });
     expect(posts.roundNos(), "the press asked for round 2").toEqual([2]);
+    await closeInviteProgress(page);
 
     // B: round 2's answer is held on its way BACK (the server does the work at once, only the ANSWER waits at the gate), the organiser moves to
     // round 3 and confirms THERE: one request, for round 3, goes at once (the panels are separate, so no old request stands in its way), and the
@@ -1228,13 +1231,16 @@ test.describe("Match Day online - the round panel's sequences", () => {
     expect(seen, "the route held exactly one request: the press for round 2 made after it was set").toBe(1);
     await expect.poll(() => round2Done, { message: "the server has done round 2's press; only its answer is held" }).toBe(true);
     expect(answered, "the held request has not been answered").toBe(false);
-    // Round 2's confirmation is a modal that stays busy until its answer, so the organiser cannot click away: what happens is another organiser
-    // opening round 3 (through the route) while the answer is held. The stage then lists round 3 and round 2 no longer; round 2's panel, busy
-    // confirmation and all, goes with it.
+    // A press on file has nothing left to confirm: round 2's confirmation makes way for its progress without waiting for the answer. The pop-up is
+    // a modal too, and it is left up: what happens is another organiser opening round 3 (through the route) while the answer is held. The stage
+    // then lists round 3 and round 2 no longer; round 2's panel, its pop-up and all, goes with it.
+    await expect(inviteProgress(page), "round 2's press is on file, its answer still held").toBeVisible({ timeout: 30_000 });
+    expect(answered, "and the held request has still not been answered").toBe(false);
     const opened3 = await apiJson(request, `/api/v1/stages/${r.stageId}/open-round`, "POST", { roundNo: 3 });
     expect(opened3.status, `open round 3: ${JSON.stringify(opened3.error)}`).toBeLessThan(300);
     await refreshNow(page);
-    await expect(dialog, "round 2's confirmation (busy) is gone with its panel").toHaveCount(0, { timeout: 30_000 });
+    await expect(dialog).toHaveCount(0);
+    await expect(inviteProgress(page), "round 2's progress is gone with its panel").toHaveCount(0, { timeout: 30_000 });
     await goTo(3);
     await expect(focus(page), "round 3 is open").toHaveAttribute("data-state", "checkin", { timeout: 30_000 });
     await expect(heading(3).first(), "round 3 is the round on screen").toBeVisible();

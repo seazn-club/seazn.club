@@ -31,7 +31,7 @@ export function bandPollMs(live: boolean): number {
   return live ? LIVE_POLL_MS : QUIET_POLL_MS;
 }
 
-/** Everything `startBandPolling` touches outside itself. Injected rather than
+/** Everything `startPolling` touches outside itself. Injected rather than
  *  reached for so the node-environment suite can drive it. */
 export interface BandPollDeps {
   setInterval: (fn: () => void, ms: number) => number;
@@ -53,7 +53,11 @@ export function startBandPolling(
   refresh: () => void,
   deps: BandPollDeps,
 ): () => void {
-  const period = bandPollMs(live);
+  return startPolling(bandPollMs(live), refresh, deps);
+}
+
+/** The schedule itself, at any period (the band's above; Match Day's invite progress, which has its own). */
+export function startPolling(period: number, refresh: () => void, deps: BandPollDeps): () => void {
   let timer: number | undefined;
   const stop = () => {
     if (timer !== undefined) {
@@ -83,7 +87,7 @@ export function startBandPolling(
   };
 }
 
-/** The browser wiring. Separated so `startBandPolling` never mentions a
+/** The browser wiring. Separated so `startPolling` never mentions a
  *  global, and so this — the only untestable part in a node suite — is three
  *  lines with no decisions in them. */
 export function browserBandPollDeps(): BandPollDeps {

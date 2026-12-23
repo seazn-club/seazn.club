@@ -2,7 +2,7 @@
 
 // The Open / Resend press of ONE round, lifted out of the Open round control (since deleted; Match Day's round panel, round-focus.tsx,
 // is its only home). It owns the reducer (open-round-state.ts,
-// rules R1-R5: one request at a time, the open only from its confirmation) and the runner that puts each request on the network
+// rules R1-R9: one request at a time, the open only from its confirmation) and the runner that puts each request on the network
 // with an `apiV1` POST and the caller's own refresh after the answer. The round's "+5 min" is not here: it is the panel's own
 // `RoundExtend` (checkin-extend-ui.ts), one control for the round on screen.
 //
@@ -38,6 +38,8 @@ export type OpenRoundHandle = {
   pay(body: PayBody): Promise<void>;
   /** Closes the receipt an unpaid open stood up. Sends nothing. */
   closePay(): void;
+  /** The open in flight is on file already (R9): its confirmation or its receipt closes, the request goes on. Sends nothing. */
+  seen(): void;
 };
 
 type Presses = Omit<OpenRoundHandle, "state">;
@@ -50,6 +52,7 @@ const NO_PRESSES: Presses = {
   resend: () => {},
   pay: () => Promise.reject(new Error("NO_ROUND")),
   closePay: () => {},
+  seen: () => {},
 };
 
 /** The handle for one round (a null view gives a no-op handle: initial state, every call does nothing), with the caller's own refresh after
@@ -85,6 +88,7 @@ export function useOpenRoundWith(view: OpenRoundView | null, refresh: () => void
             resend: (fixtureId) => void runner.resend(fixtureId),
             pay: (body) => runner.payOpen(stageId, roundNo, body),
             closePay: () => dispatch({ type: "closePay" }),
+            seen: () => dispatch({ type: "seen" }),
           },
     [runner, stageId, roundNo],
   );

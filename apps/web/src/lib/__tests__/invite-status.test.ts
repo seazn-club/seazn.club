@@ -32,8 +32,9 @@ const SPEC_6_1: Readonly<Record<Exclude<OutboxStatus, "replaced">, InviteWord>> 
   complained: "delivered",
   sent: "sent",
   delayed: "delayed",
-  queued: "delayed",
-  sending: "delayed",
+  // Owner-approved 2026-12-23 (the open round's progress): an email still to go is not a late one. Spec 6.1 read both as "delayed".
+  queued: "waiting",
+  sending: "waiting",
   bounced: "bounced",
   failed: "not_delivered",
   suppressed: "not_delivered",
@@ -69,12 +70,12 @@ describe("inviteWordOf", () => {
     expect(() => inviteWordOf("thirteenth" as OutboxStatus)).toThrow(/thirteenth/);
   });
 
-  it("the five words, as spec 6.1 rules", () => {
-    // The word list is closed at five (spec 6.1); typed here, not read back from INVITE_WORDS.
-    expect([...INVITE_WORDS]).toEqual(["sent", "delivered", "delayed", "bounced", "not_delivered"]);
+  it("the six words, as spec 6.1 rules, with the word for an email still to go", () => {
+    // The word list is closed at six; typed here, not read back from INVITE_WORDS.
+    expect([...INVITE_WORDS]).toEqual(["waiting", "sent", "delivered", "delayed", "bounced", "not_delivered"]);
     // The table is complete: it names every status except `replaced`, and nothing else.
     expect(Object.keys(SPEC_6_1).sort()).toEqual(OUTBOX_STATUSES.filter((s) => s !== "replaced").sort());
-    // ... and it uses all five words, so a missing word cannot hide behind a short table.
+    // ... and it uses all six words, so a missing word cannot hide behind a short table.
     expect([...new Set(Object.values(SPEC_6_1))].sort()).toEqual([...INVITE_WORDS].sort());
 
     let checked = 0;
@@ -382,7 +383,7 @@ describe("seatWords: the one answer for what a seat shows (Task 16 D2)", () => {
       expect(seatWords({ here: false, invites: [word] }), word).toEqual([word]);
       checked += 1;
     }
-    expect(checked, "anti-vacuity: six words").toBe(6);
+    expect(checked, "anti-vacuity: seven words").toBe(7);
     expect(seatWords({ here: false, invites: ["sent", "bounced"] })).toEqual(["sent", "bounced"]);
     expect(seatWords({ here: false, invites: ["bounced", "sent"] }), "order is kept, not sorted").toEqual(["bounced", "sent"]);
   });
@@ -406,6 +407,6 @@ describe("SEAT_WORD_KEYS", () => {
         checked += 1;
       }
     }
-    expect(checked, "anti-vacuity: 7 words x 4 locales").toBe(28);
+    expect(checked, "anti-vacuity: 8 words x 4 locales").toBe(32);
   });
 });

@@ -95,6 +95,16 @@ export async function openAnswerOf(res: Response): Promise<OpenAnswer> {
   return body.data!;
 }
 
+/** The pop-up an open turns into: how far its invites have got (components/v2/match-day/invite-progress.tsx). */
+export const inviteProgress = (page: Page) => page.getByTestId("md-invite-progress");
+
+/** Waits for the pop-up an open has just turned into and closes it: it is a modal, so the panel behind it cannot be pressed until it has gone. */
+export async function closeInviteProgress(page: Page): Promise<void> {
+  await expect(inviteProgress(page), "the open became its progress").toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("md-invite-progress-close").click();
+  await expect(inviteProgress(page)).toHaveCount(0);
+}
+
 /** "{count} player(s) invited." - the dictionary's one/other pair, picked by the count the way `plural()` picks it. */
 export const invitedLine = (count: number) => fill(count === 1 ? "externalPlay.openRound.invited.one" : "externalPlay.openRound.invited.other", { count });
 

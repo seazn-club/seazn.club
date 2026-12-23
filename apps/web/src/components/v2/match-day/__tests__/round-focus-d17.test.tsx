@@ -49,10 +49,15 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
   return {
     ...actual,
+    // The invites' progress is a read of its own with its own suite (invite-progress.test.tsx): left unanswered, and not one of these requests.
     apiV1: (url: string, options?: { json?: unknown }) =>
-      new Promise((resolve, reject) => net.calls.push({ url, json: options?.json, resolve, reject })),
+      new Promise((resolve, reject) => void (url.includes("/open-round?roundNo=") || net.calls.push({ url, json: options?.json, resolve, reject }))),
   };
 });
+vi.mock("../../desk/band-poll", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../desk/band-poll")>()),
+  browserBandPollDeps: () => ({ setInterval: () => 0, clearInterval: () => undefined, addVisibilityListener: () => undefined, removeVisibilityListener: () => undefined, isVisible: () => true }),
+}));
 
 import { RoundFocus, type RoundFocusProps } from "../round-focus";
 import { ConfirmDialog } from "../../confirm-dialog";

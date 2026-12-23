@@ -55,7 +55,8 @@ type Call = { url: string; resolve: (v: unknown) => void };
 const net = vi.hoisted(() => ({ calls: [] as Call[] }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
-  return { ...actual, apiV1: (url: string) => new Promise((resolve) => net.calls.push({ url, resolve })) };
+  // The invites' progress read is not a press of this section: left unanswered, and not counted.
+  return { ...actual, apiV1: (url: string) => new Promise((resolve) => void (url.includes("/open-round?roundNo=") || net.calls.push({ url, resolve }))) };
 });
 
 const WORDS: Record<number, string> = { 1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten" };

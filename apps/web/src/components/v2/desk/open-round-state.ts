@@ -11,6 +11,10 @@
 //   R7 the receipt's confirm is a request in flight too (one at a time, R1), only from a standing receipt; a refusal of it frees the press and
 //      leaves the receipt standing (the receipt words it); ITS answer is the round's notice (R5) and closes the receipt;
 //   R8 the receipt closes only while nothing is in flight (R4), and while it stands no confirmation or resend is raised.
+//
+//   R9 the open answers only once its first emails are out, but the round is open, on file, from the moment it commits. When a read has shown the
+//      press (`seen`; Match Day's invite progress), its confirmation or its receipt has nothing left to hold and closes, while the request stays the
+//      one in flight (R1). Its answer is the round's notice as ever; losing that answer is no failure of the open, so it says nothing.
 import type { OpenRoundResult } from "@/lib/open-round";
 import { unpaidOf, type PayBody, type ReceiptQuote } from "@/lib/online-receipt";
 import { codeOf } from "../checkin-extend-ui";
@@ -33,7 +37,7 @@ export type OpenRoundUiState = {
   /** The confirmation is up. */
   confirming: boolean;
   /** The one request in flight. */
-  busy: null | { kind: "open" } | { kind: "resend"; fixtureId: string };
+  busy: null | { kind: "open"; seen?: true } | { kind: "resend"; fixtureId: string };
   /** The answer to the round's last Open. */
   notice: OpenRoundNotice | null;
   /** The answer to the last Resend, on the pairing it was sent for. */
@@ -53,6 +57,7 @@ export type OpenRoundUiAction =
   | { type: "pay" }
   | { type: "payFailed" }
   | { type: "closePay" }
+  | { type: "seen" }
   | { type: "resend"; fixtureId: string }
   | { type: "openDone"; outcome: { ok: true; result: OpenRoundResult } | Failed }
   | { type: "resendDone"; fixtureId: string; outcome: { ok: true; emailed: number; retrying: number } | Failed };
@@ -83,11 +88,14 @@ export function openRoundUi(s: OpenRoundUiState, a: OpenRoundUiAction): OpenRoun
       if (s.busy !== null || s.pay === null) return s; // R1, R7
       return { ...s, busy: { kind: "open" } };
     case "payFailed":
-      if (s.busy?.kind !== "open" || s.pay === null) return s; // R3
-      return { ...s, busy: null }; // R7
+      if (s.busy?.kind !== "open" || (s.pay === null && s.busy.seen !== true)) return s; // R3
+      return { ...s, busy: null }; // R7, R9
     case "closePay":
       if (s.busy !== null || s.pay === null) return s; // R8
       return { ...s, pay: null };
+    case "seen":
+      if (s.busy?.kind !== "open" || s.busy.seen === true) return s; // R3
+      return { ...s, busy: { kind: "open", seen: true }, confirming: false, pay: null }; // R9
     case "resend":
       if (s.busy !== null || s.confirming || s.pay !== null) return s; // R1 (the dialog is modal), R8
       return { ...s, busy: { kind: "resend", fixtureId: a.fixtureId }, rowNotice: null };
@@ -98,7 +106,7 @@ export function openRoundUi(s: OpenRoundUiState, a: OpenRoundUiAction): OpenRoun
         busy: null,
         confirming: false,
         pay: null, // R7: the pay's answer closes the receipt
-        notice: a.outcome.ok ? { kind: "answered", result: a.outcome.result } : { kind: "failed", code: a.outcome.code },
+        notice: a.outcome.ok ? { kind: "answered", result: a.outcome.result } : s.busy.seen === true ? null : { kind: "failed", code: a.outcome.code }, // R9
       };
     case "resendDone":
       if (s.busy?.kind !== "resend" || s.busy.fixtureId !== a.fixtureId) return s; // R3

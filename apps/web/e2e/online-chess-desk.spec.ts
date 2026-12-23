@@ -48,15 +48,15 @@ import { CHECKIN_BATCH_GAP_MS, CHECKIN_BATCH_SIZE, DEADLINE_AFTER_MS } from "../
 import { TAG, apiJson, loginUi, withDb } from "./helpers";
 import {
   boardPanelUrl,
+  closeInviteProgress,
   expectConfirmSeatWord,
   focus,
   expectSeatWord,
+  inviteProgress,
   openAnswerOf,
   openNoticeLines,
   openRoundPanel,
   openRoundSent,
-  recordedOpenNotices,
-  recordOpenNotices,
   waitingSeat,
 } from "./match-day-online-kit";
 import {
@@ -303,9 +303,9 @@ async function flagBoard(r: SeededRound, board: RoundBoard): Promise<void> {
 // Open round, the invites and the round's +5 are Match Day's round panel (`?round=`); a board that needs a decision is decided on its
 // board panel (`?board=`), and the Fixtures tab keeps the Held | Flagged queue with an "Open in Match Day" link on each row (owner O2).
 // The panel's locators and the open-round route's answer live in match-day-online-kit.ts (match-day-online.spec.ts and the mobile area
-// drive the same panels, and a spec cannot import a spec). A press from the BEFORE block cannot be read off the screen: the open flips
-// the panel to its check-in phase and the block (with its answer) unmounts, so the answer is read from the wire AND recorded as it is
-// drawn (`recordOpenNotices`, a MutationObserver), and the same press's reopen from the check-in hero keeps its notice on screen.
+// drive the same panels, and a spec cannot import a spec). A press from the BEFORE block has no lasting notice: the open flips the panel to
+// its check-in phase and the block (with its answer) unmounts, so the answer is read from the wire and off the progress pop-up the open
+// becomes. The same press's reopen from the check-in hero keeps its notice on screen.
 
 /** The board panel's decision area (Match Day's `?board=`). */
 const decision = (page: Page) => page.getByTestId("arbiter-decision");
@@ -417,19 +417,15 @@ test.describe("online chess — the organiser's desk", () => {
 
     await block.getByTestId("md-round-open-cta").click();
     await expect(page.getByTestId("md-round-confirm-confirm")).toHaveText(fill("runsheet.round.confirmCta.other", { count: 4 }));
-    // The open answers into the BEFORE block, and the refresh that follows flips the column to its check-in phase, which takes the
-    // block (and the answer it was showing) away: the notice is recorded as it is drawn, and read once the flip has happened.
-    await recordOpenNotices(page);
     const sentOpen = openRoundSent(page, r.stageId);
     await page.getByTestId("md-round-confirm-confirm").click();
     const answer = await openAnswerOf(await sentOpen);
+    // The open turns into its progress: the pop-up counts the players the route reached, and names each one it did not.
+    await expect(inviteProgress(page), "the open became its progress").toHaveAttribute("data-sent", String(answer.invited), { timeout: 30_000 });
+    await expect(inviteProgress(page)).toHaveAttribute("data-total", "4");
+    await expect(page.getByTestId("md-invite-problem"), "one line per player with no email").toHaveCount(4 - answer.invited);
+    await closeInviteProgress(page);
     await expect(col).toHaveAttribute("data-state", "checkin", { timeout: 30_000 });
-    const drawn = await recordedOpenNotices(page);
-    expect(drawn, "the observer was installed and survived the flip (the page did not navigate)").not.toBeNull();
-    expect(drawn!.length, "the open's answer was drawn in the Before block before the refresh took it away").toBeGreaterThan(0);
-    expect(drawn!.at(-1), "the Before block's notice says what the route answered: the count, then a line per board nobody was reached on").toEqual(
-      openNoticeLines(answer, r.boards),
-    );
     expect(posts, "one press, one request").toHaveLength(1);
     expect(await opens(), "one open, stamped by the route").toBe(1);
     // What the open sent, read from the ledger it stamps (a seat's emailed_at). The e2e
@@ -580,10 +576,10 @@ test.describe("online chess — the organiser's desk", () => {
   });
 
   // Spec 2026-10-24-arbiter-round-column-design.md §6 (now Match Day's round panel): the waiting list names what became of each seat's mail, in the outbox's own
-  // five words plus "Not invited" for a seat with no mail, and a seat the mail still holds stops being offered a re-invite. The e2e
+  // six words plus "Not invited" for a seat with no mail, and a seat the mail still holds stops being offered a re-invite. The e2e
   // servers send no mail, so the worker and the provider's webhook never run; `seedSeatInvite` writes the row the way they leave
-  // it, with the seat's stamp to match, and `seedSeatUninvited` takes a seat's rows away. All six words are read in the browser.
-  test("Invite words (§6): every word a waiting seat can show is the outbox's - Not invited, Not delivered, Sent, Delayed, Delivered, Bounced - and the round's re-invite follows the seats the mail still holds", async ({
+  // it, with the seat's stamp to match, and `seedSeatUninvited` takes a seat's rows away. All seven words are read in the browser.
+  test("Invite words (§6): every word a waiting seat can show is the outbox's - Not invited, Not sent yet, Not delivered, Sent, Delayed, Delivered, Bounced - and the round's re-invite follows the seats the mail still holds", async ({
     page,
     request,
   }) => {
@@ -592,7 +588,7 @@ test.describe("online chess — the organiser's desk", () => {
     const [b1, b2] = [r.boards[0]!, r.boards[1]!];
     const col = focus(page);
     const reinvite = col.getByTestId("arbiter-column-reinvite");
-    // Every word a seat is read as, so the six are accounted for at the end against the engine's own list (INVITE_WORD_KEYS).
+    // Every word a seat is read as, so the seven are accounted for at the end against the engine's own list (INVITE_WORD_KEYS).
     const seen = new Set<SeatInviteWord>();
     const read = async (board: RoundBoard, colour: "white" | "black", word: SeatInviteWord) => {
       await expectSeatWord(page, board, colour, word);
@@ -629,12 +625,14 @@ test.describe("online chess — the organiser's desk", () => {
     await page.reload();
     await read(b1, "white", "sent");
     await read(b1, "black", "delivered");
-    await read(b2, "white", "delayed");
+    await read(b2, "white", "waiting");
     await read(b2, "black", "delivered");
     await expect(reinvite, "all four seats are held by their mail: nobody is owed").toHaveCount(0);
 
-    // And back out: a held seat whose mail then fails is released, and the press returns for that one seat.
+    // And back out: a held seat whose mail then fails is released, and the press returns for that one seat. The other seat's mail left, and the
+    // provider says it is late: that is Delayed, and it holds the seat.
     await seedSeatInvite(b2.fixtureId, "black", "failed");
+    await seedSeatInvite(b2.fixtureId, "white", "delayed");
     await page.reload();
     await read(b2, "black", "not_delivered");
     await read(b2, "white", "delayed");
@@ -654,9 +652,9 @@ test.describe("online chess — the organiser's desk", () => {
     await read(b1, "black", "delivered");
     await expect(reinvite).toHaveText(fill("runsheet.round.inviteCta.one", { count: 1 }));
 
-    // All six words, accounted for against the engine's own list: a word added to INVITE_WORD_KEYS without a witness here fails.
+    // All seven words, accounted for against the engine's own list: a word added to INVITE_WORD_KEYS without a witness here fails.
     const declared = Object.keys(INVITE_WORD_KEYS).sort();
-    expect(declared.length, "anti-vacuity: the engine declares the six words").toBe(6);
+    expect(declared.length, "anti-vacuity: the engine declares the seven words").toBe(7);
     expect([...seen].sort(), "every word a seat can show was read in the browser").toEqual(declared);
   });
 

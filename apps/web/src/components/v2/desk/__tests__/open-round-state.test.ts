@@ -10,6 +10,7 @@
 //      nor dismissed (its buttons are busy);
 //   R5 the open's answer closes the confirmation and is the round's notice;
 //      a resend's answer is its pairing's notice.
+//   (R6-R9, the receipt and the press seen before it answers, are stated in open-round-state.ts.)
 // The round's "+5 min" was a third request under R1, R3 and R4 until phase 2 moved it to the panel's own `RoundExtend`
 // (checkin-extend-ui.ts); the state here has no part in it, and `extend` is not an action of this reducer.
 import { describe, expect, it, vi } from "vitest";
@@ -140,6 +141,7 @@ const actionArb: fc.Arbitrary<OpenRoundUiAction> = fc.oneof(
   fc.constant<OpenRoundUiAction>({ type: "pay" }),
   fc.constant<OpenRoundUiAction>({ type: "payFailed" }),
   fc.constant<OpenRoundUiAction>({ type: "closePay" }),
+  fc.constant<OpenRoundUiAction>({ type: "seen" }),
   fc.constant<OpenRoundUiAction>({ type: "ask" }),
   fc.constant<OpenRoundUiAction>({ type: "cancel" }),
   fc.constant<OpenRoundUiAction>({ type: "open" }),
@@ -163,7 +165,9 @@ function step(m: Model, a: OpenRoundUiAction): Model {
     case "pay":
       return m.busy === null && m.pay ? { ...m, busy: { kind: "open" } } : m;
     case "payFailed":
-      return m.busy?.kind === "open" && m.pay ? { ...m, busy: null } : m;
+      return m.busy?.kind === "open" && (m.pay || m.busy.seen === true) ? { ...m, busy: null } : m;
+    case "seen":
+      return m.busy?.kind === "open" ? { confirming: false, busy: { kind: "open", seen: true }, pay: false } : m;
     case "closePay":
       return m.busy === null && m.pay ? { ...m, pay: false } : m;
     case "resend":
@@ -175,9 +179,27 @@ function step(m: Model, a: OpenRoundUiAction): Model {
   }
 }
 
+describe("open-round reducer - the press seen on file before it answers (R9)", () => {
+  const sending = run({ type: "ask" }, { type: "open" });
+  const seen = openRoundUi(sending, { type: "seen" });
+
+  it("its dialog closes while it stays the one request in flight, and its answer is the round's notice as ever", () => {
+    expect(seen).toEqual({ ...s0, busy: { kind: "open", seen: true } });
+    expect(openRoundUi(seen, { type: "ask" }), "R1").toBe(seen);
+    expect(openRoundUi(seen, { type: "openDone", outcome: { ok: true, result: OPENED } })).toEqual({ ...s0, notice: { kind: "answered", result: OPENED } });
+    expect(openRoundUi(s0, { type: "seen" }), "nothing in flight").toBe(s0);
+  });
+
+  it("an answer lost on the way is not a failed open: no notice, and the press is free again, by Open and by Pay and open", () => {
+    expect(openRoundUi(seen, { type: "openDone", outcome: { ok: false, code: "UNKNOWN" } })).toEqual(s0);
+    const paid = [{ type: "unpaid", quote: quoteOf({ size: 16 }), next: null, invitable: 2 }, { type: "pay" }, { type: "seen" }, { type: "payFailed" }] as const satisfies readonly OpenRoundUiAction[];
+    expect(paid.reduce(openRoundUi, sending)).toEqual(s0);
+  });
+});
+
 describe("open-round reducer — random sequences hold R1–R5", () => {
   it("over random sequences the reducer agrees with the rules' model at every step (anti-vacuity: each rule's case reached)", () => {
-    const reached = { opens: 0, refusedSecond: 0, resends: 0, strayDone: 0, cancelBusy: 0, unpaid: 0, pays: 0, payRefused: 0, receiptClosed: 0 };
+    const reached = { opens: 0, refusedSecond: 0, resends: 0, strayDone: 0, cancelBusy: 0, unpaid: 0, pays: 0, payRefused: 0, receiptClosed: 0, seen: 0, lostAnswers: 0 };
     fc.assert(
       fc.property(
         // A random tail after a random prefix: the receipt's path (ask, open, unpaid, pay) is five coordinated presses, which a purely random
@@ -201,8 +223,12 @@ describe("open-round reducer — random sequences hold R1–R5", () => {
           if (a.type === "pay" && before.busy === null && before.pay !== null) reached.pays += 1;
           if (a.type === "payFailed" && before.busy?.kind === "open" && before.pay !== null) reached.payRefused += 1;
           if (a.type === "closePay" && before.busy === null && before.pay !== null) reached.receiptClosed += 1;
-          // R5: an open's answer is the round's notice, and only it sets one.
-          if (a.type === "openDone" && before.busy?.kind === "open") {
+          if (a.type === "seen" && before.busy?.kind === "open" && before.busy.seen !== true) reached.seen += 1;
+          // R5: an open's answer is the round's notice, and only it sets one. R9: a failure after the press was seen is no answer.
+          if (a.type === "openDone" && before.busy?.kind === "open" && before.busy.seen === true && !a.outcome.ok) {
+            expect(s.notice).toBeNull();
+            reached.lostAnswers += 1;
+          } else if (a.type === "openDone" && before.busy?.kind === "open") {
             expect(s.notice).toEqual(a.outcome.ok ? { kind: "answered", result: a.outcome.result } : { kind: "failed", code: a.outcome.code });
           } else if (a.type === "unpaid" && before.busy?.kind === "open") {
             expect(s.notice, "R6: an unpaid answer sets no notice").toBeNull();

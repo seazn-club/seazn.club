@@ -268,7 +268,7 @@ describe("the column's copy: premises", () => {
     expect(ROUND_COLUMN_HELPER_KEYS.length).toBeGreaterThan(0);
     for (const [name, keys] of Object.entries(MAPS)) expect(keys.length, name).toBeGreaterThan(0);
     expect(SWEPT.length).toBeGreaterThanOrEqual(LISTED.size);
-    expect(Object.keys(INVITE_WORD_KEYS).length, "the six invite words").toBe(6);
+    expect(Object.keys(INVITE_WORD_KEYS).length, "the seven invite words").toBe(7);
   });
 
   it("the column's files are the two Match Day panels, each exists, and each has its non-literal calls pinned", () => {
@@ -498,7 +498,7 @@ describe("the invite words never read as opened (A3)", () => {
         checked += 1;
       }
     }
-    expect(checked, "anti-vacuity: 4 locales x (6 words + the help line)").toBe(LOCALES.length * 7);
+    expect(checked, "anti-vacuity: 4 locales x (7 words + the help line)").toBe(LOCALES.length * 8);
   });
 });
 

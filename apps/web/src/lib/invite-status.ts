@@ -1,4 +1,4 @@
-// The invite words the arbiter sees for a seat: what the chess invite's email outbox rows say, in five words, plus
+// The invite words the arbiter sees for a seat: what the chess invite's email outbox rows say, in six words, plus
 // "Not invited" for a seat nobody has written to (spec docs/superpowers/specs/2026-10-24-arbiter-round-column-design.md,
 // 6.1 and 6.2).
 //
@@ -9,20 +9,21 @@
 import type { DictionaryKey } from "@/lib/i18n-keys";
 import type { OutboxStatus } from "@/server/email-outbox/constants";
 
-export const INVITE_WORDS = ["sent", "delivered", "delayed", "bounced", "not_delivered"] as const;
+export const INVITE_WORDS = ["waiting", "sent", "delivered", "delayed", "bounced", "not_delivered"] as const;
 export type InviteWord = (typeof INVITE_WORDS)[number];
 
-/** A seat shows one of the five words per recipient, or `not_invited` when no mail was ever queued for it. */
+/** A seat shows one of the six words per recipient, or `not_invited` when no mail was ever queued for it. */
 export type SeatInviteWord = InviteWord | "not_invited";
 
-/** The words that mean the seat's stamp is still held: the mail is on its way or has arrived. The other two
+/** The words that mean the seat's stamp is still held: the mail is to go, on its way or has arrived. The other two
  *  (`bounced`, `not_delivered`) mean the stamp is released. The test cross-checks this against `seatOutcome` and the
  *  hook's `SEAT_HOLDING_STATUSES`, which are what actually hold and release a seat. */
-export const HOLDING_WORDS: readonly InviteWord[] = ["sent", "delivered", "delayed"];
+export const HOLDING_WORDS: readonly InviteWord[] = ["waiting", "sent", "delivered", "delayed"];
 
 /** `not_invited` is the run sheet's existing key, on purpose (pre-flight C2): one string per locale, so the arbiter
  *  column and the run sheet cannot drift apart. */
 export const INVITE_WORD_KEYS: Readonly<Record<SeatInviteWord, DictionaryKey>> = {
+  waiting: "arbiter.invite.waiting",
   sent: "arbiter.invite.sent",
   delivered: "arbiter.invite.delivered",
   delayed: "arbiter.invite.delayed",
@@ -69,11 +70,14 @@ export function inviteWordOf(status: OutboxStatus): InviteWord | null {
     // Resend accepted it; no delivery event yet.
     case "sent":
       return "sent";
-    // `queued` and `sending` have not been accepted by Resend yet. "Sent" would claim a send that has not happened (the
-    // outbox's anti-goal), and "Delayed" is true and holds the seat, as `seatOutcome` does (`retrying`).
-    case "delayed":
+    // `queued` and `sending` have not been accepted by Resend yet. "Sent" would claim a send that has not happened (the outbox's
+    // anti-goal), and "Delayed" a fault there is not: a big round's emails take minutes to go out, and the round's progress says "Waiting"
+    // of the same rows (invite-progress.ts). The seat is held, as `seatOutcome` holds it (`retrying`).
     case "queued":
     case "sending":
+      return "waiting";
+    // Resend's own word: the recipient's server has put the mail off.
+    case "delayed":
       return "delayed";
     // Named apart from "Not delivered" because the fix is different: the address is wrong.
     case "bounced":
