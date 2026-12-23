@@ -11,11 +11,11 @@ import { routes } from "@/lib/routes";
 
 export function OfficialPersonActions({
   orgSlug,
-  officialId,
+  official,
   person,
 }: {
   orgSlug: string;
-  officialId: string;
+  official: { id: string; display_name: string };
   person: StoredPerson & { id: string };
 }) {
   const msg = useMsg();
@@ -33,7 +33,9 @@ export function OfficialPersonActions({
           person={person}
           // The Officials list and the schedules show the official's own name, not the record's.
           alsoNamed={{
-            rename: (display_name) => apiV1(`/api/v1/officials/${officialId}`, { method: "PATCH", json: { display_name } }),
+            name: official.display_name,
+            differs: msg("officials.page.details.listedAs", { name: official.display_name }),
+            rename: (display_name) => apiV1(`/api/v1/officials/${official.id}`, { method: "PATCH", json: { display_name } }),
             failed: msg("officials.page.details.renameFailed"),
           }}
           onClose={() => setEditing(false)}

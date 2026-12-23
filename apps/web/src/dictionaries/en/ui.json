@@ -5591,6 +5591,7 @@
   "officials.page.details.title": "Personal details",
   "officials.page.details.merge": "Merge with another record",
   "officials.page.details.renameFailed": "The details are saved, but the Officials list still has the old name. Save again to change it there.",
+  "officials.page.details.listedAs": "The Officials list has them as {name}. Saving gives them the name below there too.",
   "card.next.upcoming": "Next:",
   "card.next.live": "Now:",
   "comp.new.title": "New competition",

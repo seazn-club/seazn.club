@@ -5537,6 +5537,7 @@
   "officials.page.details.title": "Datos personales",
   "officials.page.details.merge": "Fusionar con otra ficha",
   "officials.page.details.renameFailed": "Los datos se han guardado, pero la lista de oficiales sigue con el nombre anterior. Guarda de nuevo para cambiarlo allí.",
+  "officials.page.details.listedAs": "En la lista de oficiales aparece como {name}. Al guardar, también tendrá allí el nombre de abajo.",
   "card.next.upcoming": "Próximo:",
   "card.next.live": "En curso:",
   "comp.new.title": "Nueva competición",

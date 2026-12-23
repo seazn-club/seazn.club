@@ -5591,6 +5591,7 @@
   "officials.page.details.title": "Informations personnelles",
   "officials.page.details.merge": "Fusionner avec une autre fiche",
   "officials.page.details.renameFailed": "Les informations sont enregistrées, mais la liste des officiels garde l'ancien nom. Enregistrez de nouveau pour l'y changer.",
+  "officials.page.details.listedAs": "La liste des officiels indique {name}. L'enregistrement y mettra aussi le nom ci-dessous.",
   "card.next.upcoming": "Prochain :",
   "card.next.live": "En cours :",
   "comp.new.title": "Nouvelle compétition",

@@ -5537,6 +5537,7 @@
   "officials.page.details.title": "Persoonlijke gegevens",
   "officials.page.details.merge": "Samenvoegen met een ander record",
   "officials.page.details.renameFailed": "De gegevens zijn opgeslagen, maar de lijst met officials heeft nog de oude naam. Sla opnieuw op om die daar te wijzigen.",
+  "officials.page.details.listedAs": "In de lijst met officials staat {name}. Bij opslaan komt daar ook de naam hieronder te staan.",
   "card.next.upcoming": "Volgende:",
   "card.next.live": "Nu bezig:",
   "comp.new.title": "Nieuwe competitie",

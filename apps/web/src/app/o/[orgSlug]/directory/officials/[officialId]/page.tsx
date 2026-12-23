@@ -109,7 +109,7 @@ export default async function DirectoryOfficialPage({
               {canEdit && (
                 <OfficialPersonActions
                   orgSlug={orgSlug}
-                  officialId={id}
+                  official={{ id, display_name: official.display_name }}
                   person={{
                     id: person.id,
                     full_name: person.full_name,

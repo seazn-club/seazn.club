@@ -6355,6 +6355,7 @@ export type DictionaryKey =
   | "officials.page.days.remove"
   | "officials.page.days.removeDay"
   | "officials.page.days.title"
+  | "officials.page.details.listedAs"
   | "officials.page.details.merge"
   | "officials.page.details.renameFailed"
   | "officials.page.details.title"

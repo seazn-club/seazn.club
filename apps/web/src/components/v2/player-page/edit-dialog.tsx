@@ -28,9 +28,9 @@ export function EditPlayerDialog({
   onClose,
 }: {
   person: StoredPerson & { id: string };
-  /** Somewhere else that keeps their name: a new one is sent there after the record has it. `failed` is what the dialog says when only that
-   *  was refused; it stays open, and saving again sends the name there again. */
-  alsoNamed?: { rename: (name: string) => Promise<unknown>; failed: string };
+  /** Somewhere else that keeps their name, `name` there now. A save leaves the form's name there too, after the record has it: `differs` says
+   *  so beforehand when the two are not the same, and `failed` when only that was refused. */
+  alsoNamed?: { name: string; differs: string; rename: (name: string) => Promise<unknown>; failed: string };
   onClose: () => void;
 }) {
   const msg = useMsg();
@@ -39,13 +39,16 @@ export function EditPlayerDialog({
   const [error, setError] = useState<string | null>(null);
   /** What is stored now: what the dialog opened on, and what it has saved since. */
   const stored = useRef<StoredPerson>(person);
-  /** The record has a new name that `alsoNamed` does not have yet. */
-  const nameOwed = useRef(false);
+  /** The name `alsoNamed` has now. */
+  const named = useRef(alsoNamed?.name);
+  const saying = (err: unknown) => (err instanceof Error && err.message ? err.message : msg("persons.page.saveFailed"));
 
   async function save(draft: PersonDraft, photo: File | null) {
     const changes = changesOf(stored.current, draft);
     const patch = Object.keys(changes).length > 0;
-    if (!patch && !photo && !nameOwed.current) return onClose();
+    const name = draft.full_name.trim();
+    const rename = alsoNamed !== undefined && name !== named.current;
+    if (!patch && !photo && !rename) return onClose();
     setBusy(true);
     setError(null);
     let saved = false;
@@ -54,24 +57,40 @@ export function EditPlayerDialog({
         await apiV1(`/api/v1/persons/${person.id}`, { method: "PATCH", json: changes });
         saved = true;
         stored.current = { ...stored.current, ...changes };
-        if (alsoNamed && changes.full_name !== undefined) nameOwed.current = true;
       }
-      if (alsoNamed && nameOwed.current) {
-        await alsoNamed.rename(stored.current.full_name).catch(() => {
-          throw new Error(alsoNamed.failed);
-        });
-        nameOwed.current = false;
+      // The name there and the photo do not wait for each other: whichever is refused is said, and the other is saved.
+      const refused: string[] = [];
+      if (rename) {
+        await alsoNamed.rename(name).then(
+          () => {
+            named.current = name;
+            saved = true;
+          },
+          () => {
+            refused.push(alsoNamed.failed);
+          },
+        );
       }
-      if (photo) await uploadPersonPhoto(person.id, photo);
+      if (photo) {
+        await uploadPersonPhoto(person.id, photo).then(
+          () => {
+            saved = true;
+          },
+          (err: unknown) => {
+            refused.push(saying(err));
+          },
+        );
+      }
+      if (refused.length > 0) throw new Error(refused.join(" "));
       // One transition: the dialog stays, saving, until the page behind it has the new details.
       startTransition(() => {
         router.refresh();
         onClose();
       });
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : msg("persons.page.saveFailed"));
+      setError(saying(err));
       setBusy(false);
-      // Something after the details was refused: the page behind must not show the old ones.
+      // Something was saved before the refusal: the page behind must not show what it was.
       if (saved) router.refresh();
     }
   }
@@ -87,10 +106,13 @@ export function EditPlayerDialog({
       }}
     >
       <div className="space-y-3">
-        {error && (
+        {error ? (
           <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
             {error}
           </p>
+        ) : (
+          alsoNamed &&
+          alsoNamed.name !== person.full_name && <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{alsoNamed.differs}</p>
         )}
         <PersonForm
           busy={busy}

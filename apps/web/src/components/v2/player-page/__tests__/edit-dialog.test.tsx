@@ -22,6 +22,8 @@ const STORED = {
   external_ref: "RSH-0412",
 };
 const PERSON = { id: "p-1", ...STORED };
+/** Somewhere else that keeps the same name. */
+const LISTED = { name: STORED.full_name, differs: "The list has another name.", failed: "The list still has the old name." };
 const PHOTO = { name: "aisha.png" } as unknown as File;
 
 function open(over: object = {}) {
@@ -91,7 +93,8 @@ describe("EditPlayerDialog", () => {
 
   it("a name kept somewhere else too is changed there after the record; refused there, the dialog stays and says so, and saving again finishes it", async () => {
     const rename = vi.fn<(name: string) => Promise<unknown>>(async () => ({}));
-    const f = open({ alsoNamed: { rename, failed: "The list still has the old name." } });
+    const f = open({ alsoNamed: { ...LISTED, rename } });
+    expect(f.island.text(), "one name, so nothing to say about it").not.toContain(LISTED.differs);
     await f.save({ dob: "2001-03-05" });
     expect(rename, "the name did not change").not.toHaveBeenCalled();
     expect(f.onClose).toHaveBeenCalledTimes(1);
@@ -108,6 +111,28 @@ describe("EditPlayerDialog", () => {
     expect(m.api, "the record has it already").not.toHaveBeenCalled();
     expect(rename.mock.calls).toEqual([["Aisha Bello"], ["Aisha Bello"]]);
     expect(f.onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("opened again after that, the two names differ: it says so, and saving with nothing changed sends the name", async () => {
+    const rename = vi.fn<(name: string) => Promise<unknown>>(async () => ({}));
+    const f = open({ alsoNamed: { ...LISTED, name: "Aisha O.", rename } });
+    expect(f.island.text()).toContain(LISTED.differs);
+    await f.save({});
+    expect(m.api).not.toHaveBeenCalled();
+    expect(rename.mock.calls).toEqual([["Aisha Okafor"]]);
+    expect([f.error(), f.onClose.mock.calls.length, m.refresh.mock.calls.length]).toEqual([[], 1, 1]);
+  });
+
+  it("a photo in the same save goes up although the name was refused, and what else was refused is said too", async () => {
+    const rename = vi.fn<(name: string) => Promise<unknown>>().mockRejectedValue(new Error("official not found"));
+    const f = open({ alsoNamed: { ...LISTED, rename } });
+    await f.save({ full_name: "Aisha Bello" }, PHOTO);
+    expect(m.photo.mock.calls).toEqual([["p-1", PHOTO]]);
+    expect(f.error()).toEqual([LISTED.failed]);
+    m.photo.mockRejectedValueOnce(new Error("Image is too large"));
+    await f.save({ full_name: "Aisha Bello" }, PHOTO);
+    expect(f.error()).toEqual([`${LISTED.failed} Image is too large`]);
+    expect(f.onClose).not.toHaveBeenCalled();
   });
 
   it("no way of closing works while a save is on its way: a refusal still has a dialog to say it in", async () => {

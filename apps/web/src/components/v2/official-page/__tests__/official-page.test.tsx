@@ -230,11 +230,15 @@ describe("a long list of matches", () => {
 describe("the record behind them", () => {
   it("a new name in Edit details is sent to the official as well, who is listed under it", async () => {
     const person = { id: "p-1", full_name: "Ana Ruiz", dob: null, gender: null, external_ref: null, consent: { public_name: false, public_photo: false } };
-    const page = drive(OfficialPersonActions, { orgSlug: "riverside", officialId: "o-1", person });
+    const page = drive(OfficialPersonActions, { orgSlug: "riverside", official: { id: "o-1", display_name: "Ana R." }, person });
     page.press("Edit details");
-    const { alsoNamed } = propsOf(page.find(EditPlayerDialog)!) as { alsoNamed: { rename: (name: string) => Promise<unknown>; failed: string } };
+    const { alsoNamed } = propsOf(page.find(EditPlayerDialog)!) as { alsoNamed: { name: string; differs: string; rename: (name: string) => Promise<unknown>; failed: string } };
     await alsoNamed.rename("Ana Bello");
     expect(api.mock.calls).toEqual([["/api/v1/officials/o-1", { method: "PATCH", json: { display_name: "Ana Bello" } }]]);
-    expect(alsoNamed.failed).toContain("the Officials list still has the old name");
+    expect(alsoNamed).toMatchObject({
+      name: "Ana R.",
+      differs: expect.stringContaining("Ana R."),
+      failed: expect.stringContaining("the Officials list still has the old name"),
+    });
   });
 });
