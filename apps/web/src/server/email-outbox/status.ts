@@ -35,7 +35,8 @@ const current = () =>
   sql`status <> 'replaced' and not (status = 'expired' and coalesce(last_error = any(${CANCELLED_REASONS as string[]}::text[]), false))`;
 const newestFirst = () => sql`created_at desc, id desc`;
 
-/** One recipient's latest email about one thing. `at` is when its status last changed (`status_at`). `recipientUserId` is the account
+/** One recipient's latest email about one thing. `at` is when its status last changed (`status_at`), `queuedAt` when it was written
+ *  (`created_at`): the start of the transaction that wrote it, so a row made in the same one can be told apart from an older. `recipientUserId` is the account
  *  an account kind's row is for (`recipient_user_id`), null for a row with none (a literal-address kind, or a phase-1 invite): the
  *  address on the row is the one it was queued with, which the account may since have left, so a reader that wants "this person's
  *  mail" matches by the id first (lib/invite-status.ts `seatInviteWords`). */
@@ -46,6 +47,7 @@ export type EmailStatusRow = {
   kind: OutboxKind;
   status: OutboxStatus;
   at: Date;
+  queuedAt: Date;
 };
 
 /**
@@ -70,7 +72,7 @@ export async function latestEmailStatus(
   if (refIds.length === 0) return [];
   const rows = await sql<EmailStatusRow[]>`
     select distinct on (ref_id, lower(recipient))
-           ref_id as "refId", recipient, recipient_user_id as "recipientUserId", kind, status, status_at as "at"
+           ref_id as "refId", recipient, recipient_user_id as "recipientUserId", kind, status, status_at as "at", created_at as "queuedAt"
       from email_outbox
      where org_id = ${orgId} and ref_type = ${refType} and ref_id = any(${refIds as string[]}::text[])
        ${kind === undefined ? sql`` : sql`and kind = ${kind}`}
@@ -83,6 +85,7 @@ export async function latestEmailStatus(
     kind: r.kind,
     status: r.status,
     at: r.at,
+    queuedAt: r.queuedAt,
   }));
 }
 
