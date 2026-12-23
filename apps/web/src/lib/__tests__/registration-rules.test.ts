@@ -34,6 +34,7 @@ describe("isPlausibleDob", () => {
     ["2012-02-29", true, "a leap day"],
     ["2013-02-29", false, "a leap day in a year without one"],
     ["1994-3-8", false, "not the date box's own format"],
+    ["not a date", false, "words"],
     ["", false, "nothing"],
   ])("%s is %s (%s)", (dob, plausible) => {
     expect(isPlausibleDob(dob, TODAY)).toBe(plausible);

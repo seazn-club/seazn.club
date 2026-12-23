@@ -73,7 +73,8 @@ export function isMinor(dobIso: string, now: Date): boolean {
 const PLAUSIBLE_AGE = { from: 4, to: 110 };
 
 /** Whether a date can be a player's date of birth: a day that exists, at an age from 4 to 110. THE rule for every date a player gives
- *  (sign-up, join, claim), in the form and on the server. Dates an organiser types are not held to it. */
+ *  (sign-up, join, claim, public profile), in the form and on the server. An organiser may save a date that fails it, but a merge
+ *  (`mergedDob`) and a public profile take such a stored date for none. */
 export function isPlausibleDob(dob: string, now: Date = new Date()): boolean {
   const day = new Date(`${dob}T00:00:00Z`);
   // `Date` rolls a day that does not exist into the next month, so it must read back as it was written.
