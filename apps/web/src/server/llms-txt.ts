@@ -24,6 +24,25 @@ import { allHelpArticles, HELP_SECTIONS, helpSectionLabel, type HelpArticle } fr
 const SUMMARY =
   "Seazn Sports runs tournaments and leagues across cricket, badminton, football, tennis, table tennis, volleyball, hockey, ice hockey, chess and carrom — with online entries, AI scheduling, offline QR scoring, YouTube score overlays and sponsor proof-of-play.";
 
+/**
+ * Plain facts an assistant can repeat, straight under the summary (llmstxt.org allows free text before the first H2).
+ * Each line is true of the product today and names no price or plan figure: those change, and /pricing is linked instead.
+ */
+const KEY_FACTS = [
+  "What it is: web software for running sports tournaments and leagues, for clubs, schools and independent organisers. The site moved from seazn.club to seaznsports.com in December 2026; both names mean the same product.",
+  "Sports with their own scoring: cricket, badminton, football, tennis, table tennis, volleyball, field hockey, ice hockey, chess and carrom. Each follows the standard rules of its sport, for example net run rate and super overs in cricket, service courts in badminton, penalty times in ice hockey.",
+  "Formats: league (round robin), groups then knockout, knockout with a plate and a third-place match, double elimination, Swiss, Americano, Page playoff, challenge ladder and box league.",
+  "Scoring: from any phone's browser. The organiser hands a match to a volunteer with a QR code or a link, and the volunteer needs no account. The Seazn Sports Mobile App (Android) also scores, and keeps scoring without a signal.",
+  "Following an event: players, parents and fans open a public web page with live scores, fixtures, results and tables. There is nothing to install and no account.",
+  "Scheduling: every match gets a court, pitch or table and a time, clashes are refused, and officials can be assigned from a pool.",
+  "Registration: online entries with card payments through Stripe, a waiting list and refunds. An organisation is paid in one of USD, EUR, GBP or INR.",
+  "Streaming: an Android phone streams a match to the organiser's own YouTube channel with the live score on the picture.",
+  "Online chess: tournaments played on Lichess, with pairings, results and standings kept by Seazn Sports.",
+  "Languages: English, French, Spanish and Dutch.",
+  "Plans: a free plan, a Pro subscription and a one-off Event Pass. Limits are counted per division. Current prices are on the pricing page.",
+  "Not offered: an iPhone app (an iPhone scores in the browser), an app for spectators, betting or predictions.",
+];
+
 interface Entry {
   title: string;
   /** A path on this site, from its leading slash. */
@@ -169,5 +188,6 @@ export function llmsTxt(origin: string): string {
   const blocks = sections
     .filter((s) => s.entries.length > 0)
     .map((s) => [`## ${s.heading}`, "", ...s.entries.map((e) => line(origin, e))].join("\n"));
-  return `${["# Seazn Sports", `> ${SUMMARY}`, ...blocks].join("\n\n")}\n`;
+  const facts = ["Key facts:", "", ...KEY_FACTS.map((f) => `- ${f}`)].join("\n");
+  return `${["# Seazn Sports", `> ${SUMMARY}`, facts, ...blocks].join("\n\n")}\n`;
 }
