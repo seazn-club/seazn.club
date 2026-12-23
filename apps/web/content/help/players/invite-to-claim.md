@@ -25,7 +25,7 @@ Two links can open the claim page, on purpose:
 - **The link in the email** signs the player in. They tap **Claim and sign in** and the profile is theirs, with no password. Opening the email proves the address is theirs. It signs them in for 72 hours after you send it. After that it behaves like the link below.
 - **The link the window shows** is for you to hand over yourself. Whoever opens it signs in first, and only the invited address can accept. If they are already signed in as the invited address, it goes straight to **This is me — claim**. A link pasted into a group chat does not move the profile to someone else.
 
-Ask players to treat the email like a sign-in email and not forward it. The player's side is in [claim your player profile](/help/players/claim-your-profile). If the profile has no date of birth, the player is asked for it once, right after claiming, and can skip it. A date you entered is never replaced. It is used to check eligibility and to tell players apart, it keeps players under 16 from having a public profile, and it is never shown publicly. See [your stats, photo and privacy](/help/players/player-stats-and-photo) for what claiming makes public.
+Ask players to treat the email like a sign-in email and not forward it. The player's side is in [claim your player profile](/help/players/claim-your-profile). If the profile has no date of birth, the player is asked for it once, right after claiming. They can choose **Not now**, and are asked again when they next sign up to play. A date you entered is never replaced. It is used to check eligibility and to tell players apart, it keeps players under 16 from having a public profile, and it is never shown publicly. See [your stats, photo and privacy](/help/players/player-stats-and-photo) for what claiming makes public.
 
 ## Change or cancel an invite
 
@@ -45,7 +45,7 @@ A claimed player can turn on a [public profile](/help/players/share-your-profile
 - **You cannot** turn it on or off, change the name on it or see its address. The **Directory** does not show whether a player has one.
 - **You can** decide whether your club is on it. **Public name** on the player's page is the same setting as the player's own **Show my name publicly**. To change it, choose **Edit details** there and tick or clear **consents to public name**. While it reads **Hidden**, no match played at your club is on their profile. You and the player can both change it, so ask before you turn it on. **Public photo** works the same way.
 - **Under 16, only you can change it.** The player's own switches are locked, and they cannot have a public profile.
-- **You see the date of birth.** If a player gives one to turn on their profile, it is saved on their record at your club, if you had none. Anyone in your organisation who can open the **Directory** sees it there. A date you entered is never changed by the player.
+- **You see the date of birth.** If a player gives one after claiming, or to turn on their public profile, it is saved on their record at your club, if you had none. Anyone in your organisation who can open the **Directory** sees it there. A date you entered is never changed by the player.
 
 To correct a wrong date of birth, open the player's page and choose **Edit details**.
 
