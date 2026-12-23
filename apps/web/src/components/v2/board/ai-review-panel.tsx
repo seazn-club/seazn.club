@@ -16,7 +16,7 @@
 // rather than white so an interpretive note never reads with the weight of a
 // solver finding.
 import { useMemo } from "react";
-import { useMsg, usePlural } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg, usePlural } from "@/components/i18n/dict-provider";
 import { blockingConflictCode, blockingConflictKey, type AiConsoleFixture } from "./ai-diff";
 import { DivisionChip } from "./ai-division-chip";
 import { Marker } from "./ai-marker";
@@ -49,6 +49,7 @@ export function AiReviewPanel({
 }) {
   const msg = useMsg();
   const plural = usePlural();
+  const locale = useLocaleOrDefault();
   const byId = useMemo(() => new Map(fixtures.map((f) => [f.id, f])), [fixtures]);
   // Fixture id -> matchup, for a warning row's `details.otherFixtureId` (C3,
   // 2026-08-13 design amendment) — same reasoning as the diff panel's own
@@ -178,7 +179,7 @@ export function AiReviewPanel({
                     </p>
                     {row.details && (
                       <p className="mt-0.5 text-[10px] text-slate-500">
-                        {formatConflictDetail(row.details, { msg, entrantNames, fixtureTitles })}
+                        {formatConflictDetail(row.details, { msg, entrantNames, fixtureTitles, locale })}
                       </p>
                     )}
                   </>

@@ -12,6 +12,8 @@ vi.mock("@/components/i18n/dict-provider", () => ({
       (en as Record<string, string>)[key] ?? key,
     ),
   usePlural: () => (key: string) => key,
+  // The list reads the reader's locale for the dates its round-order sentences name.
+  useLocaleOrDefault: () => "en",
 }));
 
 const { ConflictList } = await import("../conflict-list");

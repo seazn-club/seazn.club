@@ -1493,9 +1493,10 @@ export function ScheduleStep({
   tz: string;
 }) {
   const plan = state.schedulePlan;
+  const locale = useLocaleOrDefault();
   const { events, flaggedIds } = useMemo(
-    () => (plan ? buildScheduleTrace(plan, courts, msg) : { events: [], flaggedIds: [] }),
-    [plan, courts, msg],
+    () => (plan ? buildScheduleTrace(plan, courts, msg, locale) : { events: [], flaggedIds: [] }),
+    [plan, courts, msg, locale],
   );
   // One array for the review card and its count — built here so the panel and
   // the number above it are the same list (#388). Before the early return: this

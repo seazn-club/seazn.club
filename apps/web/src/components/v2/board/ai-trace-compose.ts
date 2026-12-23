@@ -36,6 +36,8 @@ export function buildScheduleTrace(
   plan: TraceSource,
   courts: number,
   msg: TraceMsgFn,
+  /** The reader's locale, for a flagged conflict's dates ("Sat 5 Dec"). Absent: English. */
+  locale?: string,
 ): { events: TraceEvent[]; flaggedIds: string[] } {
   const events: TraceEvent[] = [];
   const node = (k: MessageKey) => events.push({ t: "step", text: msg(k) });
@@ -63,7 +65,7 @@ export function buildScheduleTrace(
         // never a full UUID — same documented fallback the formatter always
         // uses when a name map is empty or absent.
         const what = c.details
-          ? formatConflictDetail(c.details, { msg, entrantNames: {}, fixtureTitles: {} })
+          ? formatConflictDetail(c.details, { msg, entrantNames: {}, fixtureTitles: {}, locale })
           : c.reason;
         events.push({ t: "flag", text: msg("board.ai.trace.line.flag", { what }) });
       }

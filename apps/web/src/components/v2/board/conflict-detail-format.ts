@@ -14,8 +14,10 @@
 // this situation: `ai-instruction-describe.ts` (`HardConstraint`,
 // `FixtureSelector`) and `lib/schedule-board.ts` (`Conflict`, for its
 // isomorphic REASON_CODE table) both already do it.
-import type { ConflictDetail, ConflictDetailKind } from "@seazn/engine/scheduling";
+import type { ConflictDetail, ConflictDetailKind, Weekday } from "@seazn/engine/scheduling";
 import type { MessageKey } from "@/lib/messages";
+import { dayLabel } from "@/lib/day-label";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 import type { BoardConflictDetail } from "./types";
 
 export type FormatMsg = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -52,6 +54,42 @@ export interface ConflictDetailCtx {
    *  unfed optional field. Absent (or a miss) falls back to `personLabel`'s
    *  id handling below — never a raw UUID. */
   personNames?: Readonly<Record<string, string>>;
+  /** The reader's app locale ("en", "fr", …), for the dates, weekdays and round lists a sentence names: "Tue 22 Dec",
+   *  never the engine's "2026-12-22". Absent: English, day before month. */
+  locale?: string;
+}
+
+/** The engine's day keys ("YYYY-MM-DD", its `Ymd`). */
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A day key as the reader's short date ("Tue 22 Dec" in English, "mar. 22 déc." in French). Through `intlLocaleFor`, so
+ *  English reads day before month like every other date on the board. A value that is not a day key, or not a real day, is
+ *  passed through as it came: a sentence is never blank or "Invalid Date" because a field was. */
+function dayText(day: string | undefined, locale: string | undefined): string {
+  if (day === undefined || day === "") return "";
+  if (!DAY_KEY.test(day) || Number.isNaN(new Date(`${day}T12:00`).getTime())) return day;
+  return dayLabel(day, intlLocaleFor(locale ?? "en"));
+}
+
+/** The engine's weekday tokens (its `Weekday`, Sunday first, the order `weekdayOfYmd` reads). Typed by the engine's own
+ *  union, so a token it adds or renames is a compile error here, not a raw "FRI" in a sentence. */
+const WEEKDAY_INDEX: Record<Weekday, number> = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 };
+
+/** A weekday token as the reader's weekday name ("Saturday"). 1 January 2023 was a Sunday: the token's offset from it is
+ *  a day of that weekday. An unknown token passes through as it came. */
+function weekdayText(token: string | undefined, locale: string | undefined): string {
+  if (token === undefined || token === "") return "";
+  const index = (WEEKDAY_INDEX as Readonly<Record<string, number>>)[token];
+  if (index === undefined) return token;
+  return new Date(Date.UTC(2023, 0, 1 + index)).toLocaleDateString(intlLocaleFor(locale ?? "en"), {
+    weekday: "long",
+    timeZone: "UTC",
+  });
+}
+
+/** Round numbers as the reader's list: "1, 2 and 3" in English, "1, 2 et 3" in French. */
+function roundsText(rounds: readonly number[], locale: string | undefined): string {
+  return new Intl.ListFormat(intlLocaleFor(locale ?? "en"), { style: "long", type: "conjunction" }).format(rounds.map(String));
 }
 
 /** A synthetic collapsed-person key minted by `personKeyResolver`
@@ -123,7 +161,7 @@ function courtLabel(courtName: string | undefined, msg: FormatMsg): string {
  * never a silently blank string.
  */
 export function formatConflictDetail(d: ConflictDetail, ctx: ConflictDetailCtx): string {
-  const { msg, entrantNames, fixtureTitles, personNames } = ctx;
+  const { msg, entrantNames, fixtureTitles, personNames, locale } = ctx;
   switch (d.kind) {
     case "person_double_booking":
       return msg("board.conflict.detail.person_double_booking", {
@@ -149,19 +187,20 @@ export function formatConflictDetail(d: ConflictDetail, ctx: ConflictDetailCtx):
     case "instruction_day_cap":
       return msg("board.conflict.detail.instruction_day_cap", {
         count: d.count ?? 0,
-        day: d.day ?? "",
+        day: dayText(d.day, locale),
         required: d.requiredCount ?? 0,
       });
     case "instruction_weekday":
+      // The short date already names the day it falls on ("Fri 4 Dec"), so the sentence names only the weekday the
+      // instruction asked for — in the reader's words, never the engine's "SAT".
       return msg("board.conflict.detail.instruction_weekday", {
-        weekday: d.weekday ?? "",
-        day: d.day ?? "",
-        required: d.requiredWeekday ?? "",
+        day: dayText(d.day, locale),
+        required: weekdayText(d.requiredWeekday, locale),
       });
     case "instruction_date":
       return msg("board.conflict.detail.instruction_date", {
-        day: d.day ?? "",
-        required: d.requiredDate ?? "",
+        day: dayText(d.day, locale),
+        required: dayText(d.requiredDate, locale),
       });
     case "instruction_time":
       // Two rule types share this one kind (calendar.ts: `h.type === "not_before"
@@ -247,15 +286,15 @@ export function formatConflictDetail(d: ConflictDetail, ctx: ConflictDetailCtx):
     case "round_order_day":
       return msg("board.conflict.detail.round_order_day", {
         round: d.roundNo ?? 0,
-        day: d.day ?? "",
+        day: dayText(d.day, locale),
         otherRound: d.otherRoundNo ?? 0,
-        otherDay: d.otherDay ?? "",
+        otherDay: dayText(d.otherDay, locale),
       });
     case "round_order_same_day":
       return msg("board.conflict.detail.round_order_same_day", {
         round: d.roundNo ?? 0,
         otherRound: d.otherRoundNo ?? 0,
-        day: d.day ?? "",
+        day: dayText(d.day, locale),
       });
     case "round_order_end":
       // W3 app-B T1 (X-SW-31). How far the board starts too early is MEASURED and rides outside the
@@ -272,7 +311,7 @@ export function formatConflictDetail(d: ConflictDetail, ctx: ConflictDetailCtx):
       });
     case "rounds_per_day":
       // The day's count is MEASURED (`Conflict.measuredCount`); the detail carries the day and the cap.
-      return msg("board.conflict.detail.rounds_per_day", { cap: d.requiredCount ?? 0, day: d.day ?? "" });
+      return msg("board.conflict.detail.rounds_per_day", { cap: d.requiredCount ?? 0, day: dayText(d.day, locale) });
     case "no_slot_rounds_per_day":
       return msg("board.conflict.detail.no_slot_rounds_per_day", { round: d.roundNo ?? 0, cap: d.requiredCount ?? 0 });
     case "no_slot_lattice":
@@ -360,4 +399,56 @@ export function roundOrderText(
   ctx: ConflictDetailCtx,
 ): { label: string; help: string } | null {
   return roundOrderDetailText(details && fromBoardConflictDetail(details), ctx);
+}
+
+/** The round-order kinds whose sentence differs from one row to the next only in the OTHER round, and the sentence
+ *  that names several of those rounds at once. The engine sends one row per earlier MATCH, so a round-4 card dragged
+ *  before rounds 1-3 arrives as six rows; said one by one they were the owner's 2026-12-22 screenshot. */
+const SEVERAL_ROUNDS_KEY = {
+  round_order_day: "board.conflict.detail.round_order_day.several",
+  round_order_same_day: "board.conflict.detail.round_order_same_day.several",
+  round_order_end: "board.conflict.detail.round_order_end.several",
+} as const satisfies Partial<Record<ConflictDetailKind, MessageKey>>;
+
+/** Which rows say the same thing but for the other round: same kind, same round, same day(s). Null for every other
+ *  conflict, which is said as it is. */
+export function roundOrderGroupKey(d: BoardConflictDetail | undefined): string | null {
+  if (d === undefined || !Object.hasOwn(SEVERAL_ROUNDS_KEY, d.kind)) return null;
+  return JSON.stringify([d.kind, d.round_no ?? null, d.day ?? null, d.other_day ?? null]);
+}
+
+/**
+ * One sentence per {@link roundOrderGroupKey} among `details`, keyed by it: "Round 4 starts before rounds 1, 2 and 3 on
+ * Tue 22 Dec". A group with a single other round (however many rows repeat it) is the ordinary one-round sentence.
+ * The other rounds are listed in order, each once, in the reader's own list form.
+ */
+export function roundOrderGroups(
+  details: readonly (BoardConflictDetail | undefined)[],
+  ctx: ConflictDetailCtx,
+): Map<string, string> {
+  const groups = new Map<string, { first: BoardConflictDetail; others: Set<number> }>();
+  for (const d of details) {
+    const key = roundOrderGroupKey(d);
+    if (key === null || d === undefined) continue;
+    const group = groups.get(key) ?? { first: d, others: new Set<number>() };
+    groups.set(key, group);
+    if (d.other_round_no !== undefined) group.others.add(d.other_round_no);
+  }
+  const out = new Map<string, string>();
+  for (const [key, { first, others }] of groups) {
+    const rounds = [...others].sort((a, b) => a - b);
+    const severalKey = SEVERAL_ROUNDS_KEY[first.kind as keyof typeof SEVERAL_ROUNDS_KEY];
+    out.set(
+      key,
+      rounds.length < 2
+        ? formatBoardConflictDetail(first, ctx)
+        : ctx.msg(severalKey, {
+            round: first.round_no ?? 0,
+            rounds: roundsText(rounds, ctx.locale),
+            day: dayText(first.day, ctx.locale),
+            otherDay: dayText(first.other_day, ctx.locale),
+          }),
+    );
+  }
+  return out;
 }

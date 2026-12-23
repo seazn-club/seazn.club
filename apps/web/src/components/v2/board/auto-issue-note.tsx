@@ -22,7 +22,8 @@ export function AutoIssueNote({
       title=""
       className="min-w-0 basis-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
     >
-      <p className="break-words">{said.text}</p>
+      {/* pre-line: the matches a run left out can carry several reasons, one per line (board/reason-lines.ts). */}
+      <p className="whitespace-pre-line break-words">{said.text}</p>
       {said.courtsLink !== null && (
         <Link
           href={courtsHref}

@@ -24,7 +24,7 @@
 //     (`isBlockingConflict`, since #399) — `crossPersonClash: hard` no longer
 //     decides that; it only steers the AI solver's own placement choices.
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useMsg, usePlural } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg, usePlural } from "@/components/i18n/dict-provider";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { PlanBadge } from "@/components/plan-badge";
@@ -540,6 +540,7 @@ export function JointReviewStep({
   msg: ReturnType<typeof useMsg>;
 }) {
   const plural = usePlural();
+  const locale = useLocaleOrDefault();
   const nameOf = new Map(divisions.map((d) => [d.id, d.name]));
   const meta = new Map(fixtures.map((f) => [f.id, f]));
   // Fixture id -> matchup, for a blocking row's `details.otherFixtureId`
@@ -904,7 +905,7 @@ export function JointReviewStep({
                     <span className="min-w-0 truncate">
                       {msg(blockingConflictKey(c.reason))}
                       {c.details
-                        ? ` — ${formatConflictDetail(c.details, { msg, entrantNames, fixtureTitles })}`
+                        ? ` — ${formatConflictDetail(c.details, { msg, entrantNames, fixtureTitles, locale })}`
                         : ""}
                     </span>
                   </p>

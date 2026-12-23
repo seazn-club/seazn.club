@@ -1990,7 +1990,8 @@ export function ScheduleBoard({
         <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{actions.notice}</p>
       )}
       {actions.error && (
-        <p data-testid="board-error" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
+        // pre-line: a refusal with several reasons puts each on its own line (board/reason-lines.ts).
+        <p data-testid="board-error" className="whitespace-pre-line rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
       )}
       {actions.error && actions.updateDraw && (
         <UpdateDrawAction stageId={actions.updateDraw.stageId} disabled={actions.busy} onBusyChange={actions.updateDrawBusy} onDone={actions.updateDrawDone} />

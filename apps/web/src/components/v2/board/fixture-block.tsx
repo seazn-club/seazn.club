@@ -11,7 +11,7 @@ import { cardLook, winnerSide } from "./card-look";
 import { formatBoardConflictDetail, roundOrderText } from "./conflict-detail-format";
 import { plainRoundCode, type BoardRoundCode } from "./round-codes";
 import { RoundCodeChip } from "./round-code-chip";
-import { useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import { AlertTriangle, Lock, Pin } from "lucide-react";
 
@@ -95,6 +95,7 @@ export function FixtureBlock({
   fill?: boolean;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   // `boardMovable`, not the status alone (review 4 of #857): a `held` card —
   // a start taken back, a walkover recorded in play — is still `scheduled`,
   // and the server refuses every drag and pin on it.
@@ -258,7 +259,7 @@ export function FixtureBlock({
           // (an older cache, or a producer that genuinely set none) drops
           // out of the join rather than crashing or printing nothing useful.
           const detail = group
-            .map((c) => (c.details ? formatBoardConflictDetail(c.details, { msg, entrantNames, fixtureTitles }) : undefined))
+            .map((c) => (c.details ? formatBoardConflictDetail(c.details, { msg, entrantNames, fixtureTitles, locale }) : undefined))
             .filter(Boolean)
             .join("; ");
           return (
