@@ -38,6 +38,8 @@ export type PublicFixtureRow = PublicBridgeRow & {
   /** The match's extra games (public-tiebreak.ts); null while it is on its main game. */
   extra: ExtraGamesRow | null;
   needs_reason: string | null;
+  /** When Lichess was read as having ended the game on the row (reconcile.ts, before anything is decided about it). Null while it is played. */
+  game_over_at: Date | null;
   fixture_status: string;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
@@ -143,7 +145,7 @@ export function publicResultOf(
 export async function loadPublicExternalPlay(fixtureId: string): Promise<PublicExternalPlay | null> {
   const [row] = await sql<PublicFixtureRow[]>`
     select ep.fixture_id, ep.status, ep.challenge_id, ep.white_side, ep.moves_uci, ep.move_count, ep.white_ms, ep.black_ms,
-           ep.last_move_at, ep.needs_reason, ep.game_no, f.status as fixture_status, f.home_entrant_id, f.away_entrant_id,
+           ep.last_move_at, ep.needs_reason, ep.game_over_at, ep.game_no, f.status as fixture_status, f.home_entrant_id, f.away_entrant_id,
            f.outcome, v.summary, f.finished_at,
            case when ep.game_no > 1 then jsonb_build_object(
              'setting', (select s.config->'extraGames' from stages s where s.id = f.stage_id),
@@ -159,7 +161,10 @@ export async function loadPublicExternalPlay(fixtureId: string): Promise<PublicE
                (select jsonb_build_object('type', e.type, 'key', e.idempotency_key) from score_events e
                  where e.fixture_id = ep.fixture_id and e.type in ('boardgame.result', 'boardgame.tiebreak', 'core.forfeit')
                    and not exists (select 1 from score_events u where u.voids_event_id = e.id)
-                 order by e.seq desc limit 1)
+                 order by e.seq desc limit 1),
+             'redrawn', exists(
+               select 1 from score_events e join score_events u on u.voids_event_id = e.id
+                where e.fixture_id = ep.fixture_id and e.type = 'boardgame.result')
            ) end as extra
       from fixture_external_play ep
       join fixtures f on f.id = ep.fixture_id
@@ -185,8 +190,9 @@ export function publicPlayOf(row: PublicFixtureRow): PublicExternalPlay {
   return {
     status: row.status,
     gameNo: row.game_no,
-    // A drawn game that waits for its winner is over, though its fixture is open: no clock runs on under the hold.
-    watch: boardOf(row, !open || hold === "tiebreak"),
+    // Over, though its fixture is open: a game Lichess ended, whatever the organiser has still to say about it, and the organiser's own draw
+    // that waits for its winner. No clock runs on under the hold.
+    watch: boardOf(row, !open || hold === "tiebreak" || row.game_over_at !== null),
     decided,
     hold,
     result,
@@ -226,7 +232,7 @@ function boardOf(row: PublicFixtureRow, over: boolean): PublicGameBoard | null {
 }
 
 /** A fixture row as the division Fixtures list reads it: the bridge's columns are null with no bridge row. */
-export type WatchLinkRow = Omit<PublicFixtureRow, "status" | "moves_uci" | "white_ms" | "black_ms" | "last_move_at" | "fixture_id" | "extra"> & {
+export type WatchLinkRow = Omit<PublicFixtureRow, "status" | "moves_uci" | "white_ms" | "black_ms" | "last_move_at" | "game_over_at" | "fixture_id" | "extra"> & {
   status: PublicExternalPlay["status"] | null;
   round_opened: boolean;
 };

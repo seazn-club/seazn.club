@@ -388,7 +388,7 @@ describe("WatchPanel - a match on its extra games", () => {
     playing: docOf(ep("live", game2(3), { gameNo: 2, tiebreak: tb({ state: "playing", games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] }) })),
     allDrawn: docOf(ep("needs_organiser", game2(5, { over: true }), { gameNo: 2, hold: "tiebreak", tiebreak: tb({ state: "organiser", undecided: "all_drawn", games: [GAME_1, { ...GAME_1, no: 2, clock: "3+2", method: "stalemate" }] }) })),
     noneReady: docOf(ep("needs_organiser", drawnBoard, { gameNo: 2, hold: "tiebreak", tiebreak: tb({ state: "organiser", undecided: "none_ready" }) })),
-    toConfirm: docOf(ep("needs_organiser", game2(5), { gameNo: 2, hold: "confirm", tiebreak: tb({ state: "organiser", games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] }) })),
+    toConfirm: docOf(ep("needs_organiser", game2(5, { over: true }), { gameNo: 2, hold: "confirm", tiebreak: tb({ state: "organiser", games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] }) })),
     wonGame: docOf(ep("finished", game2(9, { over: true }), {
       gameNo: 2, decided: true, result: DREW, tiebreak: tb({ state: "decided", winner: "home", by: "game", games: [GAME_1, { no: 2, clock: "5+3", score: "0–1", method: "time", winner: "home" }] }),
     })),

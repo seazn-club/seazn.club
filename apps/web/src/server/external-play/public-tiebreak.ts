@@ -36,6 +36,8 @@ export type ExtraGamesRow = {
   games: FinishedGameRow[];
   /** The latest event on the ledger that nothing voided and that can decide a match. */
   decidedBy: { type: string; key: string | null } | null;
+  /** A result of the main game was taken back: the draw that stands now may be younger than the wait for the extra game. */
+  redrawn: boolean;
 };
 
 /** The clock of the game the row is on, or null when its stage does not have that game. */
@@ -93,6 +95,8 @@ export function publicTiebreakOf(m: {
   }
 
   const owed = state === "organiser" && m.needsReason === "tiebreak_owed";
-  const undecided = owed && kept ? "all_drawn" : owed && gameId === null && !extra.homeReady && !extra.awayReady ? "none_ready" : null;
+  // Nobody was ready IN TIME: not said of a match whose draw was taken back, since its players may have been told to stop waiting.
+  const noneReady = gameId === null && !extra.homeReady && !extra.awayReady && !extra.redrawn;
+  const undecided = owed && kept ? "all_drawn" : owed && noneReady ? "none_ready" : null;
   return { state, winner, by, undecided, games };
 }

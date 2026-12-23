@@ -20,8 +20,10 @@ import { resolveLatestModule } from "@/server/engine-db";
 import { getPublicDivision, getPublicFixture } from "@/server/public-site/data";
 import { stageFormatLines } from "@/server/public-site/stage-format-lines";
 import { mintOrgOwnerAuth } from "../external-play/auth";
+import { reconcile } from "../external-play/reconcile";
+import { resolveExternalPlay } from "../external-play/resolve";
 import { settleReadyTime } from "../external-play/room-ready";
-import { holdForOrganiser, writeResultFrom } from "../external-play/result";
+import { holdForOrganiser } from "../external-play/result";
 import { loadDivisionWatch, publicFixtureBoard, watchFromLedger } from "../external-play-read";
 import { getFixtureState } from "../fixtures";
 import { scoreEvent } from "../scoring";
@@ -98,6 +100,26 @@ async function organiserSettles(g: SeededGame, winner: "home" | "away"): Promise
   const auth = await mintOrgOwnerAuth(g.orgId);
   const { last_seq } = await getFixtureState(auth, g.fixtureId);
   await scoreEvent(auth, g.fixtureId, { expected_seq: last_seq, type: "core.settle", payload: { winner: g[winner].entrantId, method: "organiser" } });
+}
+/** Lichess says the game on the row is over: the sweep reads it, with no player's stream open, exactly as in production. */
+async function lichessEnds(g: SeededGame, over: Parameters<typeof endedSnapshot>[1]): Promise<void> {
+  const read = await reconcile(g.fixtureId, "sweep", {
+    readStream: async () => ({ ok: false, code: "unavailable" }),
+    exportGame: async (gameId) => endedSnapshot(gameId, over),
+    publish: async () => {},
+    room: { defer: () => {} },
+  });
+  expect(read?.source, "premise: the end was read").toBe("export");
+}
+/** The organiser takes back, on the scoring pad, the event of `type` that stands. */
+async function takeBack(g: SeededGame, type: "boardgame.result" | "boardgame.tiebreak" | "core.forfeit"): Promise<void> {
+  const auth = await mintOrgOwnerAuth(g.orgId);
+  const [e] = await sql<{ id: string }[]>`
+    select id from score_events e where fixture_id = ${g.fixtureId} and type = ${type}
+       and not exists (select 1 from score_events u where u.voids_event_id = e.id) order by seq desc limit 1`;
+  expect(e, `premise: a ${type} stands`).toBeDefined();
+  const { last_seq } = await getFixtureState(auth, g.fixtureId);
+  await scoreEvent(auth, g.fixtureId, { expected_seq: last_seq, type: "core.void", payload: { event_id: e!.id } });
 }
 /** A drawn knockout game: the match waits for game 2. */
 async function waiting(extraGames: "two" | "one" = "two"): Promise<SeededGame> {
@@ -239,17 +261,75 @@ const STATES: [string, () => Promise<SeededGame>, Want][] = [
     },
   ],
   [
-    "Lichess ended game 2 for cheating: the public reads that a result is to be confirmed, and nothing of why",
+    "Lichess ended game 2 for cheating: the public reads that a result is to be confirmed, over a board whose clocks stand, and nothing of why",
     async () => {
       const g = await onGame2();
-      const [row] = await sql<{ id: string }[]>`select challenge_id as id from fixture_external_play where fixture_id = ${g.fixtureId}`;
-      await writeResultFrom(endedSnapshot(row!.id, { status: "cheat", winner: "white" }), g.fixtureId);
+      await lichessEnds(g, { status: "cheat", winner: "white" });
       return g;
     },
     {
       play: { status: "needs_organiser", hold: "confirm", tiebreak: { state: "organiser", winner: null, by: null, undecided: null, games: [GAME_1, { no: 2, clock: "5+3", ...NO_SCORE }] } },
-      board: { gameNo: 2, ply: 4 },
+      board: { gameNo: 2, ply: 4, over: true, clockRunning: false },
       link: null,
+    },
+  ],
+  [
+    "Lichess ended the MAIN game for cheating: the same, and no extra game is spoken of",
+    async () => {
+      const g = await seedKnockoutGame({ extraGames: "two" });
+      await lichessEnds(g, { status: "cheat", winner: "white" });
+      return g;
+    },
+    { play: { status: "needs_organiser", hold: "confirm", tiebreak: null }, board: { gameNo: 1, ply: 4, over: true, clockRunning: false }, link: null },
+  ],
+  [
+    "home won because away was not ready, and the organiser took that back and gave the match to away: it is the organiser's decision",
+    async () => {
+      const g = await waiting();
+      await timeIsUp(g, 2, ["home"]);
+      await takeBack(g, "core.forfeit");
+      const { externalPlay } = await publicFixtureBoard(g.fixtureId);
+      expect(externalPlay, "in between, nobody has won").toMatchObject({ decided: false, result: null, watch: { over: true }, tiebreak: { state: "organiser", winner: null, by: null } });
+      await organiserSettles(g, "away");
+      return g;
+    },
+    {
+      play: { decided: true, hold: null, result: { kind: "win", winner: "away" }, tiebreak: { state: "decided", winner: "away", by: "organiser", undecided: null, games: [GAME_1] } },
+      board: { gameNo: 1, ply: 4, over: true },
+      link: FINAL("½–½"),
+    },
+  ],
+  [
+    "home won game 2, and the organiser took that back: the game keeps its result, its clocks stand, and nobody has won the match",
+    async () => {
+      const g = await onGame2();
+      await lichessEnds(g, { status: "mate", winner: "black" });
+      expect((await publicFixtureBoard(g.fixtureId)).externalPlay!.tiebreak, "premise: home had won").toMatchObject({ winner: "home", by: "game" });
+      await takeBack(g, "boardgame.tiebreak");
+      return g;
+    },
+    {
+      play: {
+        status: "finished", decided: false, hold: null, result: null,
+        tiebreak: { state: "organiser", winner: null, by: null, undecided: null, games: [GAME_1, { no: 2, clock: "5+3", score: "0–1", method: "checkmate", winner: "home" }] },
+      },
+      board: { gameNo: 2, over: true, clockRunning: false },
+      link: FINAL(""),
+    },
+  ],
+  [
+    "the draw was taken back while game 2 waited, and recorded again later: the organiser decides, and no player is said to have been late",
+    async () => {
+      const g = await waiting();
+      await takeBack(g, "boardgame.result");
+      await timeIsUp(g, 2, []);
+      await resolveExternalPlay(await mintOrgOwnerAuth(g.orgId), g.fixtureId, "draw", { defer: () => {}, room: { defer: () => {} } });
+      return g;
+    },
+    {
+      play: { status: "needs_organiser", gameNo: 2, hold: "tiebreak", tiebreak: { state: "organiser", winner: null, by: null, undecided: null, games: [GAME_1] } },
+      board: { gameNo: 1, ply: 4, over: true },
+      link: FINAL(""),
     },
   ],
   [
@@ -303,7 +383,11 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
       const wire = JSON.stringify(answer);
       for (const secret of secrets) expect(wire, `${door}: ${secret}`).not.toContain(secret);
     }
-    expect(JSON.stringify(doc)).not.toMatch(PRIVATE_WORDS);
+    expect(JSON.stringify(doc), "the poll").not.toMatch(PRIVATE_WORDS);
+    // The page also carries the division's own settings, and where it is played online is one of them. That is no secret, and is all it may say.
+    const setting = '"onlinePlay":"lichess"';
+    expect(JSON.stringify(page).split(setting).length - 1, "premise: the page carries the setting").toBeGreaterThan(0);
+    expect(JSON.stringify(page).replaceAll(setting, ""), "the page").not.toMatch(PRIVATE_WORDS);
   });
 
   it("the division page and the match page both say the stage's extra games, not the rungs a board would play", { timeout: 60_000 }, async () => {
@@ -353,7 +437,27 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
       expect(Object.values(links), `${boards} boards, every one waiting`).toEqual(r.boards.map(() => LIVE));
     }
     expect(costs).toEqual({ 1: 1, 4: 1 });
-    const g = await onGame2();
-    expect(await cost(() => publicFixtureBoard(g.fixtureId)), "measured on the main game before the extra games were read").toBe(4);
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    const polls: Record<string, number> = {};
+    const poll = async (when: string) => {
+      // What the scoring door still does after its answer (it tells the pages of the change) is not the poll's: let it finish first.
+      for (let was = -1; was !== statementCount(); ) {
+        was = statementCount();
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      polls[when] = await cost(() => publicFixtureBoard(g.fixtureId));
+    };
+    await poll("the main game");
+    await drawCurrentGame(g);
+    await poll("the wait");
+    await putGameOnFile(g);
+    await poll("game 2");
+    await lichessEnds(g, { status: "mate", winner: "black" });
+    await poll("won");
+    await takeBack(g, "boardgame.tiebreak");
+    await poll("the win taken back");
+    expect(polls, "four before the extra games were read, and four in every state of them").toEqual({
+      "the main game": 4, "the wait": 4, "game 2": 4, won: 4, "the win taken back": 4,
+    });
   });
 });
