@@ -15,7 +15,7 @@ You get an email from the organisation with a link. Open it.
 
 1. The page reads **Claim your profile** and names the club and your profile.
 2. Tap **Claim and sign in**. You are signed in as the invited address, and the profile is yours. If the address has no account, one is made. There is no password and no second email.
-3. If your player profile has no date of birth, the page asks for it once. Add it and choose **Save**, or choose **Skip**. The profile is yours either way. A date the organiser entered is kept, and you are not asked.
+3. If your player profile has no date of birth, the page asks for it once. Add it and choose **Save**, or choose **Skip**. The profile is yours either way. If the date makes you under 16, the page asks you to check it first, because only an organiser can correct it once it is saved. A date the organiser entered is kept, and you are not asked.
 4. You land on your player home with **Profile claimed — this is your player home now.**
 
 Nothing happens until you tap, so a mail scanner that opens the link cannot use it up. The notice under the button says that continuing means you accept the [Terms of Service](/legal/terms) and the [Privacy Policy](/legal/privacy).

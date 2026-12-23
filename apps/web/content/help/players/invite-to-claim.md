@@ -34,7 +34,7 @@ Ask players to treat the email like a sign-in email and not forward it. The play
 
 ## Unlink a claimed player
 
-A claimed player shows **Linked** in the list and on their page. The page also has an **Unlink** button. **Unlink** opens **Unlink this player account?** It tells you the player loses access to this profile on their player home, and that matches and results stay. Choose **Unlink** to confirm. The page goes back to **Invite to claim…**, and you can invite them again later.
+A claimed player shows **Linked** in the list and on their page. The page also has an **Unlink** button. **Unlink** opens **Unlink this player account?** It tells you the player loses access to this profile on their player home, and that matches and results stay. Choose **Unlink** to confirm. The page goes back to **Invite to claim…**, and you can invite them again later. If the record held that account's email address, the address comes off too, so the next entry sent from it does not land on this player.
 
 A claimed profile has no **Invite to claim…**. **Unlink** it first.
 

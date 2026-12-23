@@ -24,7 +24,7 @@ A division that is full offers **Join waiting list**. Nothing is charged for a w
 
 ## Joining a teammate's entry
 
-If someone else started your team's entry, they can send you a personal join link. Opening it shows the entry you are joining and asks **Which one are you?** You pick your place on the team, or choose **I'm someone else**. Confirm your own details and consent, and you take your place. Your details include your date of birth, which is used to check age rules and to keep all your matches on one profile. If you are under 18, the page also asks for a parent or guardian's name and consent.
+If someone else started your team's entry, they can send you a personal join link. Opening it shows the entry you are joining and asks **Which one are you?** You pick your place on the team, or choose **I'm someone else**. Confirm your own details and consent, and you take your place. Your details include your date of birth, which is used to check age rules and to keep all your matches on one profile. If your captain typed a different date, yours replaces it on the entry. If you are under 18, the page also asks for a parent or guardian's name and consent.
 
 A join link says "This join link isn't valid" if it was mistyped, or if the entry it belongs to has been withdrawn, rejected or has expired. A join link does not time out on its own. If you see the message, check with whoever sent it.
 
