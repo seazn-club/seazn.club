@@ -215,7 +215,7 @@ const SENDING: InviteProgress = {
     { fromBoard: 1, toBoard: 20, total: 40, sent: 39, state: "problem", opensAt: iso(NOW - MIN), closesAt: iso(NOW + 9 * MIN), here: 12, players: 40 },
     { fromBoard: 21, toBoard: 40, total: 40, sent: 17, state: "sending", opensAt: iso(NOW + MIN), closesAt: iso(NOW + 11 * MIN), here: 0, players: 40 },
   ],
-  problems: [{ kind: "bounced", fixtureId: "n-1", boardNo: 7, player: "Ben C." }],
+  problems: [{ kind: "bounced", fixtureId: "n-1", boardNo: 7, player: "Ben C.", closesAt: iso(NOW + 9 * MIN) }],
 };
 
 const shell = (rounds: MatchDayOnlineRound[]) =>
@@ -249,8 +249,8 @@ describe("help: Match Day's online rounds and boards", () => {
       "the round panel, paired": roundHtml(paired),
       "the round panel, checking in": roundHtml(checkingIn),
       "an open round's progress, and its line in the round panel": underEnglish([
-        createElement(InviteProgressDialog, { key: "popup", progress: SENDING, round: 3, onClose: noop }),
-        createElement(InviteProgressLine, { key: "line", progress: SENDING, onShow: noop }),
+        createElement(InviteProgressDialog, { key: "popup", progress: SENDING, stale: false, round: 3, onClose: noop }),
+        createElement(InviteProgressLine, { key: "line", progress: SENDING, stale: false, onShow: noop }),
       ]),
       "the round panel, checking in, two players with no invite": roundHtml({ ...checkingIn, view: { ...checkingIn.view!, press: "reinvite", pairings: checkingIn.view!.pairings.map((p, i) => ({ ...p, owedSeats: i === 0 ? 2 : 0 })) } }),
       "the round panel, every board over, the next round paired": roundHtml(overRound("stage-1:3", { pair_next_round: 4 }), { next: pairedRound("stage-1:4") }),
