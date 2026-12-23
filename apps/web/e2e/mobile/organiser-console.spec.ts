@@ -954,6 +954,8 @@ async function seedUndatedMatches(r: APIRequestContext, email: string): Promise<
 test("dual-role header (#516): organiser + claimed player profile holds no horizontal scroll", async ({
   browser,
 }) => {
+  // A sign-in, a seeded division and six page loads: the default minute was already spent on a loaded machine.
+  test.setTimeout(180_000);
   // The project in the address: two width projects on one account would count each other's matches (`projectTag`).
   const email = `delivered+e2e-dualrole-${TAG}-${projectTag()}@resend.dev`;
   const ctx = await browser.newContext({ viewport: projectViewport() ?? undefined });
