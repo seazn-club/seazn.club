@@ -42,7 +42,7 @@ A decline is a flag for you. Nothing is reassigned for you. Pick someone else yo
 **Auto-assign** fills the officials in for you. You need Pro or an [Event Pass](/help/billing/event-pass) on the competition. On Community, **Propose** shows **Auto-assigning officials (solver, phased sourcing) is on Pro and the Event Pass — manual assignment still works.**
 
 1. Choose the settings: **Stay on one court per block**, **Keep officials in their pool**, and **Fairness** by **whole tournament** or **per day**.
-2. Select **Propose**. It places officials on matches that have a kick-off time. If none do, it says **Nothing to assign yet. Officials are placed onto fixtures that have a kick-off time — publish the schedule (Board tab) and add at least one official above, then Propose again.**
+2. Select **Propose**. It places officials on matches that have a kick-off time. If none do, it says **Nothing to assign yet. Officials are placed onto fixtures that have a kick-off time — publish the schedule (Board tab) and add at least one official in the Directory, then Propose again.**
 3. Select **Apply** and the number, for example **Apply 4 assignments**.
 
 ### What Apply does

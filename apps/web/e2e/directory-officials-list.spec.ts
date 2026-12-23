@@ -289,6 +289,10 @@ test("the list holds at three widths, with 44px to press on a phone, and the bar
   await withDb((sql) => sql`
     update officials set display_name = ${`${nameAt(PER)} Wilhelmina Featherstonehaugh-Cholmondeley`}, max_per_day = 2, email = ${LONG_EMAIL},
       role_keys = '["referee","chair_umpire","technical_officer"]' where org_id = ${orgId} and display_name = ${nameAt(PER)}`);
+  // Next year, so the chip carries the year: the longest it gets.
+  await withDb((sql) => sql`
+    insert into official_availability (org_id, official_id, date)
+    select org_id, id, ${`${new Date().getFullYear() + 1}-06-15`}::date from officials where org_id = ${orgId} and display_name = ${nameAt(6)}`);
   let targets = 0;
   // 700: still the phone's list, and wider than the first breakpoint.
   for (const width of [320, 700, 768, 1280]) {
@@ -317,6 +321,12 @@ test("the list holds at three widths, with 44px to press on a phone, and the bar
       expect(parts, `${width}: lines each part of the name is on`).toEqual(["Official: 1", `${nameAt(PER).slice(-3)}: 1`, "Wilhelmina: 1", "Featherstonehaugh: 1", "Cholmondeley: 1"]);
       expect((await email.boundingBox())!.height, `${width}: the email is one line`).toBeLessThan(20);
       await expect(longest.getByTitle(LONG_EMAIL, { exact: true })).toBeVisible();
+      if (width === 768) {
+        const day = officialRow(page, nameAt(6)).getByText(uiEn["officials.list.blocked"]!.replace(" {day}", ""));
+        const [height, corner] = await day.evaluate((el) => [el.getBoundingClientRect().height, parseFloat(getComputedStyle(el).borderTopLeftRadius)]);
+        expect(height, "premise: more than one line of words").toBeGreaterThan(30);
+        expect(corner, "its corners do not reach the words").toBeLessThan(height! / 3);
+      }
       continue;
     }
     // A phone: in reach from the top of the list, and below its last row at the end.

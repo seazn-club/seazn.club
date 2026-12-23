@@ -49,7 +49,7 @@ const CHIP_TONES = {
   plain: "border-slate-200 bg-white text-slate-600",
 };
 export const Chip = ({ tone, className = "", children }: { tone: keyof typeof CHIP_TONES; className?: string; children: ReactNode }) => (
-  <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${CHIP_TONES[tone]} ${className}`}>{children}</span>
+  <span className={`inline-block rounded-xl border px-2 py-0.5 text-xs ${CHIP_TONES[tone]} ${className}`}>{children}</span>
 );
 
 /** A role key the way the console spells it. */
