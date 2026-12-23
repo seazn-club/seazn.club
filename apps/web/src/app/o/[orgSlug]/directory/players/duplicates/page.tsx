@@ -73,6 +73,7 @@ async function pickFor(
   const shown = shownAmong(officials);
   return {
     pick: {
+      title: kept.lane === "official" ? "persons.page.mergeOfficial" : "persons.page.merge",
       kept: shown(kept),
       q,
       found: matches.items.map(shown),
@@ -114,11 +115,10 @@ export default async function DirectoryDuplicatesPage({
   const back = official
     ? { href: routes.directoryOfficial(orgSlug, official.id), label: official.display_name }
     : { href: playersHref(orgSlug, {}), label: t(ui, "directory.tab.players") };
-  const title = !picking ? "persons.dupes.title" : official ? "persons.page.mergeOfficial" : "persons.page.merge";
   return (
     <main className="mx-auto max-w-4xl px-4 py-6">
       <BackLink {...back} className="min-h-11 max-w-full [overflow-wrap:anywhere]" />
-      <h1 className="page-title mt-2">{t(ui, title)}</h1>
+      <h1 className="page-title mt-2">{t(ui, picking?.pick.title ?? "persons.dupes.title")}</h1>
       <p className="mt-1 max-w-2xl text-sm text-slate-500">{t(ui, picking ? "persons.page.mergePick" : "persons.dupes.desc")}</p>
       <HelpNote id="persons.merge" className="mb-4 mt-1" />
       <DuplicatesPanel

@@ -382,7 +382,7 @@ describe("DuplicatesPanel — answering a pair", () => {
 
 describe("DuplicatesPanel — one player picked, the other still to find", () => {
   const FOUND = person({ id: "p3", full_name: "A. Lovelace", dob: "1990-01-02", gender: "f", external_ref: "REF-3" });
-  const picking = (over: object = {}) => ({ kept: SURVIVOR, q: "a. l", found: [FOUND], total: 1, other: null, toldApart: null, ...over });
+  const picking = (over: object = {}) => ({ title: "persons.page.merge" as const, kept: SURVIVOR, q: "a. l", found: [FOUND], total: 1, other: null, toldApart: null, ...over });
   const links = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>/g)].map((m) => m[1]!.replaceAll("&amp;", "&"));
   beforeEach(() => {
     for (const fn of Object.values(router)) fn.mockClear();

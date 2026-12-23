@@ -14,6 +14,8 @@ import { recordLine } from "@/lib/person-words";
 import { routes } from "@/lib/routes";
 
 export interface MergePick {
+  /** What the page and the search on it are called: whose record is kept. */
+  title: "persons.page.merge" | "persons.page.mergeOfficial";
   kept: DupPerson;
   /** The search in force. */
   q: string;
@@ -33,7 +35,7 @@ export function MergePicker({ orgSlug, pick, keptHref }: { orgSlug: string; pick
   const [searching, startSearch] = useTransition();
   const { kept, q, found, total } = pick;
   return (
-    <section aria-label={msg(kept.official_id ? "persons.page.mergeOfficial" : "persons.page.merge")} className="space-y-5">
+    <section aria-label={msg(pick.title)} className="space-y-5">
       <div className="card border-l-4 border-l-purple-600 p-4 sm:p-5">
         <p className="text-xs text-slate-500">{msg("persons.dupes.dialog.keepCol")}</p>
         <Link

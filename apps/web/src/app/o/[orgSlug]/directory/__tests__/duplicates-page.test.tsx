@@ -95,10 +95,11 @@ describe("Directory, the duplicates page", () => {
     expect(html.match(/<a[^>]*data-testid="merge-kept"[^>]*>/)![0]).toContain(`href="${theirs}"`);
     expect(html).not.toContain('href="/o/riverside/directory/players"');
     expect(m.pages).toHaveBeenCalledWith({ orgId: "org-1" }, ["p8", "p9"]);
-    // One whose official was deleted has no such page.
+    // One whose official was deleted has no such page, and is an official's record all the same.
     m.pages.mockResolvedValue(new Map());
     const left = await open({ keep: "p8" });
-    expect([heading(left), left.includes('href="/o/riverside/directory/players"'), left.includes('href="/o/riverside/directory/players/p8"')]).toEqual(["Merge with another player", true, true]);
+    expect([heading(left), left.includes('href="/o/riverside/directory/players"'), left.includes('href="/o/riverside/directory/players/p8"')]).toEqual(["Merge with another official", true, true]);
+    expect(left).toContain('aria-label="Merge with another official"');
   });
 
   it("&with opens the comparison; a merged record's address compares with nobody twice", async () => {
