@@ -6,7 +6,7 @@ import { Modal } from "@/components/modal";
 import { EditPlayerDialog } from "@/components/v2/player-page/edit-dialog";
 import { PersonForm } from "@/components/v2/person-form";
 import { sql } from "@/lib/db";
-import { PatchPerson } from "@/server/api-v1/schemas";
+import { CreatePerson, PatchPerson } from "@/server/api-v1/schemas";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { createPerson, patchPerson } from "@/server/usecases/persons";
 
@@ -158,7 +158,7 @@ describe("EditPlayerDialog", () => {
 describe.skipIf(!process.env.DATABASE_URL)("the number an import or the API stored for a player", () => {
   it("is still there after their details are saved, from the form to the database", async () => {
     const { auth } = await seedOrg();
-    const { id } = await createPerson(auth, { ...STORED, external_ref: "RSH-0412" });
+    const { id } = await createPerson(auth, CreatePerson.parse({ ...STORED, external_ref: "RSH-0412" }));
     m.api.mockImplementation((_url: string, init: { json: object }) => patchPerson(auth, id, PatchPerson.parse(init.json)));
     const [row] = await sql`select id, full_name, dob::text as dob, gender, consent, external_ref from persons where id = ${id}`;
 
