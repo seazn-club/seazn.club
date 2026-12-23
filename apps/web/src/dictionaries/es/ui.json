@@ -2458,6 +2458,7 @@
   "venues.outside.total.other": "En total, {count} partidos en las pistas que has guardado están fuera del horario. Algunos ya lo estaban antes de este cambio, o los dejan fuera los horarios de sesión de su división.",
   "venues.hours.shared.who.one": "{courts} usa este horario.",
   "venues.hours.shared.who.other": "{courts} comparten este horario.",
+  "venues.hours.shared.dropped": "Ninguna pista tiene ya la semana que estabas cambiando, así que tus cambios no se han guardado.",
   "venues.closures.when": "Cuándo",
   "venues.closures.today": "Hoy",
   "venues.closures.tomorrow": "Mañana",

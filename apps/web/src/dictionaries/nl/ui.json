@@ -2458,6 +2458,7 @@
   "venues.outside.total.other": "In totaal vallen {count} wedstrijden op de opgeslagen velden buiten de tijden. Sommige al vóór deze wijziging, of de sessietijden van de divisie sluiten ze uit.",
   "venues.hours.shared.who.one": "{courts} gebruikt deze tijden.",
   "venues.hours.shared.who.other": "{courts} delen deze tijden.",
+  "venues.hours.shared.dropped": "Geen enkel veld heeft de week die je aan het wijzigen was nog, dus je wijzigingen zijn niet opgeslagen.",
   "venues.closures.when": "Wanneer",
   "venues.closures.today": "Vandaag",
   "venues.closures.tomorrow": "Morgen",

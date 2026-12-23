@@ -2458,6 +2458,7 @@
   "venues.outside.total.other": "In all, {count} matches on the courts you saved are outside the hours. Some were before this change, or a division's own session times leave them out.",
   "venues.hours.shared.who.one": "{courts} uses these hours.",
   "venues.hours.shared.who.other": "{courts} share these hours.",
+  "venues.hours.shared.dropped": "No court has the week you were changing any more, so your changes were not saved.",
   "venues.closures.when": "When",
   "venues.closures.today": "Today",
   "venues.closures.tomorrow": "Tomorrow",

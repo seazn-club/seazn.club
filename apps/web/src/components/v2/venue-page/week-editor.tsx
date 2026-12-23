@@ -26,11 +26,14 @@ const longWeekday = (day: number, locale: string): string =>
 export function WeekEditor({
   hours,
   busy,
+  onChange,
   onSave,
   onCancel,
 }: {
   hours: CourtHoursRange[];
   busy: boolean;
+  /** Something in the week was changed, and is not saved yet. */
+  onChange?: () => void;
   onSave: (hours: CourtHoursRange[]) => Promise<unknown>;
   onCancel?: () => void;
 }) {
@@ -41,9 +44,13 @@ export function WeekEditor({
   const [open, setOpen] = useState<{ day: number; range: number } | null>(null);
   const draft = asHours(days);
 
-  const setDay = (day: number, ranges: OpenRange[]) => setChanged(days.map((d, i) => (i === day ? ranges : d)));
+  const hold = (next: OpenRange[][]) => {
+    setChanged(next);
+    onChange?.();
+  };
+  const setDay = (day: number, ranges: OpenRange[]) => hold(days.map((d, i) => (i === day ? ranges : d)));
   const copy = (day: number, to: readonly number[]) => {
-    setChanged(days.map((d, i) => (to.includes(i) ? days[day]!.map((r) => ({ ...r })) : d)));
+    hold(days.map((d, i) => (to.includes(i) ? days[day]!.map((r) => ({ ...r })) : d)));
     setOpen(null);
   };
 

@@ -15569,6 +15569,7 @@ export type DictionaryKey =
   | "venues.hours.saved"
   | "venues.hours.setOwn"
   | "venues.hours.setOwnFor"
+  | "venues.hours.shared.dropped"
   | "venues.hours.shared.none"
   | "venues.hours.shared.title"
   | "venues.hours.shared.who.one"

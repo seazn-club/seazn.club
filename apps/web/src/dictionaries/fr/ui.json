@@ -2458,6 +2458,7 @@
   "venues.outside.total.other": "En tout, {count} matchs sur les terrains enregistrés sont hors des horaires. Certains l'étaient avant ce changement, ou les horaires de session de leur division les excluent.",
   "venues.hours.shared.who.one": "{courts} utilise ces horaires.",
   "venues.hours.shared.who.other": "{courts} partagent ces horaires.",
+  "venues.hours.shared.dropped": "Plus aucun terrain n'a la semaine que vous modifiiez : vos modifications n'ont pas été enregistrées.",
   "venues.closures.when": "Quand",
   "venues.closures.today": "Aujourd'hui",
   "venues.closures.tomorrow": "Demain",

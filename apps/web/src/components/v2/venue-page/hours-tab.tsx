@@ -8,7 +8,7 @@ import { courtsInWords, weekLines } from "@/components/v2/venue-page/hours-words
 import { OutsideHours, useVenueWrites, WriteNotice, type SavedCourts } from "@/components/v2/venue-page/use-venue-writes";
 import { WeekEditor } from "@/components/v2/venue-page/week-editor";
 import { apiV1 } from "@/lib/client-v1";
-import { sharedWeek } from "@/lib/venue-hours";
+import { sharedWeek, weekKey } from "@/lib/venue-hours";
 import type { Court } from "@/lib/venue-list";
 import type { CourtHoursRange } from "@/server/usecases/venues";
 
@@ -33,13 +33,17 @@ export function HoursTab({
   const [saved, setSaved] = useState<SavedCourts | null>(null);
   const active = courts.filter((c) => !c.archived_at);
   const [editing, setEditing] = useState(active.length > 1 && active.some((c) => c.id === opened) ? opened! : null);
-  // The shared week's editor holds what is changed in it and not saved yet. A refresh can make another week the shared one, so the week
-  // cannot tell the editors apart: a new one starts when the page brings the week that this one saved.
+  // What is changed in the shared week and not saved yet is for the courts that had that week when the change began. Until they have it,
+  // their week stays the shared one on this page, whichever week most courts get meanwhile.
+  const [change, setChange] = useState<{ week: CourtHoursRange[]; savedTo: string[] | null } | null>(null);
   const [edition, setEdition] = useState(0);
-  const [savedOver, setSavedOver] = useState<Court[] | null>(null);
-  if (savedOver && savedOver !== courts) {
-    setSavedOver(null);
+  const [dropped, setDropped] = useState(false);
+  const having = (week: CourtHoursRange[]) => active.filter((c) => weekKey(c.hours) === weekKey(week)).map((c) => c.id);
+  // None of them has that week any more: the page brings what was saved, or they were given other hours. A new editor starts.
+  if (change && !having(change.week).some((id) => !change.savedTo || change.savedTo.includes(id))) {
+    setChange(null);
     setEdition(edition + 1);
+    setDropped(!change.savedTo);
   }
   const editor = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -47,12 +51,15 @@ export function HoursTab({
     editor.current?.scrollIntoView({ block: "center" });
   }, []);
 
-  const shared = sharedWeek(active);
-  const none = shared.hours.length === 0;
-  const all = active.map((c) => c.id);
+  const week = change ? change.week : sharedWeek(active).hours;
+  const none = week.length === 0;
+  /** The courts named above the shared week, and the ones it is saved to. Without any hours yet, that is every court. */
+  const sharing = having(week);
+  const named = courtsInWords(sharing, active, msg, locale);
 
   const save = (courtIds: string[], hours: CourtHoursRange[]) => {
     setSaved(null);
+    setDropped(false);
     return run(
       async () =>
         setSaved(await apiV1<SavedCourts>(`/api/v1/orgs/${orgId}/venues/${venueId}/hours`, { method: "PUT", json: { court_ids: courtIds, hours } })),
@@ -70,21 +77,30 @@ export function HoursTab({
       <section className="card p-4 sm:p-5">
         <h2 className="font-semibold text-slate-900">{msg("venues.hours.shared.title")}</h2>
         <p className="text-sm text-slate-500">
-          {none
-            ? msg("venues.hours.shared.none")
-            : plural("venues.hours.shared.who", shared.followers.length, { courts: courtsInWords(shared.followers, active, msg, locale) })}
+          {!none
+            ? plural("venues.hours.shared.who", sharing.length, { courts: named })
+            : sharing.length === active.length
+              ? msg("venues.hours.shared.none")
+              : msg("venues.hours.noneFor", { names: named })}
         </p>
+        <div role="alert">
+          {dropped && <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">{msg("venues.hours.shared.dropped")}</p>}
+        </div>
         {canEdit ? (
           <WeekEditor
             key={edition}
-            hours={shared.hours}
+            hours={week}
             busy={busy}
+            onChange={() => {
+              setDropped(false);
+              setChange({ week, savedTo: null });
+            }}
             onSave={async (hours) => {
-              if (await save(none ? all : shared.followers, hours)) setSavedOver(courts);
+              if (await save(sharing, hours)) setChange({ week, savedTo: sharing });
             }}
           />
         ) : (
-          <Lines hours={shared.hours} />
+          <Lines hours={week} />
         )}
       </section>
 
@@ -93,7 +109,7 @@ export function HoursTab({
           <h2 className="font-semibold text-slate-900">{msg("venues.hours.courts.title")}</h2>
           <ul className="card divide-y divide-slate-100">
             {active.map((court) => {
-              const follows = shared.followers.includes(court.id);
+              const follows = !none && sharing.includes(court.id);
               return (
                 <li
                   key={court.id}
@@ -114,7 +130,7 @@ export function HoursTab({
                             type="button"
                             disabled={busy}
                             aria-label={msg("venues.hours.useSharedFor", { court: court.name })}
-                            onClick={() => save([court.id], shared.hours)}
+                            onClick={() => save([court.id], week)}
                             className="btn btn-ghost min-h-11 px-3 text-xs"
                           >
                             {msg("venues.hours.useShared")}
