@@ -83,10 +83,10 @@ import { Chess, type Square } from "chess.js";
  *  e2e-ci-wiring.test.ts imports this constant to pin that. */
 export const LICHESS_FIXTURE_PORT = 4321;
 export const LICHESS_FIXTURE_URL = `http://127.0.0.1:${LICHESS_FIXTURE_PORT}`;
-/** How long a walkthrough waits for the port. Two of them start this server on the one port the app was booted with, and CI runs a leg's
- *  files side by side, so the second waits for the first to close. The longest holder is chess-external-play.spec.ts's serial group
- *  (262 s in CI, e2e.yml's shard notes); this is about twice that. */
-export const LICHESS_PORT_WAIT_MS = 9 * 60_000;
+/** How long a walkthrough waits for the port. Three of them start this server on the one port the app was booted with, and CI runs a leg's
+ *  files side by side, so the last of three waits for both of the others to close: chess-external-play.spec.ts's serial group (262 s in CI,
+ *  e2e.yml's shard notes) and online-knockout-tiebreak-outcomes.spec.ts's seven matches (under nine minutes on a loaded laptop). */
+export const LICHESS_PORT_WAIT_MS = 15 * 60_000;
 
 export type Colour = "white" | "black";
 
