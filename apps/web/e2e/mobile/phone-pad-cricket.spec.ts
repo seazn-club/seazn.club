@@ -532,7 +532,7 @@ test.describe("on a phone", () => {
     const page = await courtside(browser, request, match.fixtureId, { width, height: 844 });
     const part = (role: string) => board(page).locator(`[data-role="${role}"]`);
     await expect(part("phone-previous").locator("p > span")).toHaveText([`Over 1, ${names.away[0]}`, "13 runs"], { timeout: 30_000 });
-    await expect(part("phone-ball-before")).toHaveText(["4", "wd2", "·", "1", "b2", "W", "4"]);
+    await expect(part("phone-ball-before")).toHaveText(["4", "wd+1", "·", "1", "b2", "W", "4"]);
     await expect(part("phone-ball")).toHaveText(["1"]);
     await expect(part("phone-fact")).toHaveText(["Partnership5 (2)", `Last wicket${names.home[0]}9/1`, "Extras4"]);
 
@@ -593,6 +593,10 @@ test.describe("on a phone", () => {
       expect(seen, `${locale} at ${width}`).toEqual({ shown: [CHANGE, PREVIOUS, FACTS], scrolls: 0, outside: [], cut: [], keysUnderTheEdge: 0 });
       looked += texts;
     }
+    await phoneGuardGone(page);
+    await phoneKey(page, "extra-noball").tap();
+    await phoneOption(page, "ran:2").tap();
+    await expect(part("phone-ball"), "the two they ran, beside the no-ball's own run").toHaveText(["1", "nb+2"]);
     console.log(`[phone-pad ${projectTag()}] match detail at ${LADDER.length} heights and in 3 more languages, ${looked} texts whole`);
     expect(looked).toBeGreaterThan(100);
   });
@@ -616,7 +620,7 @@ test.describe("on a phone", () => {
     for (const role of ["phone-previous", "phone-facts"]) await expect(board(page).locator(`[data-role="${role}"]`), "premise: the board has no room").toHaveCount(0);
 
     await expect(detail("phone-previous").locator("p > span")).toHaveText([`Over 1, ${names.away[0]}`, "13 runs"]);
-    await expect(detail("phone-ball-before")).toHaveText(["4", "wd2", "·", "1", "b2", "W", "4"]);
+    await expect(detail("phone-ball-before")).toHaveText(["4", "wd+1", "·", "1", "b2", "W", "4"]);
     await expect(detail("phone-fact")).toHaveText(["Partnership5 (2)", `Last wicket${names.home[0]}9/1`, "Extras4"]);
     expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.role), "the sheet has the focus, as ever").toBe("phone-sheet");
 

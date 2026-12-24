@@ -285,6 +285,26 @@ describe("overDots", () => {
     expect(overDots([events[3]!], 6)).toEqual(["lb1"]);
   });
 
+  it("runs run on a no-ball or a wide are shown beside its own run, and runs off the bat of a no-ball are not", () => {
+    const { wideDefaultRuns: wide, noBallDefaultRuns: noBall } = cricketPadRules;
+    const symbol = (bat: number, kind: string, runs: number) => overDots([ballEvent("e1", { ballInOver: 1, runs: { bat, extras: { kind, runs } } })], 6)[0];
+    expect({
+      "no-ball, nothing run": symbol(0, "noball", noBall),
+      "no-ball, ran 2": symbol(0, "noball", noBall + 2),
+      "no-ball, 1 off the bat": symbol(1, "noball", noBall),
+      "no-ball, 6 off the bat": symbol(6, "noball", noBall),
+      "wide, nothing run": symbol(0, "wide", wide),
+      "wide, ran 2": symbol(0, "wide", wide + 2),
+    }).toEqual({
+      "no-ball, nothing run": "nb",
+      "no-ball, ran 2": "nb+2",
+      "no-ball, 1 off the bat": "nb1",
+      "no-ball, 6 off the bat": "nb6",
+      "wide, nothing run": "wd",
+      "wide, ran 2": "wd+2",
+    });
+  });
+
   it("ignores non-ball event types entirely", () => {
     const events = [
       ballEvent("e0", {}, "cricket.toss"),

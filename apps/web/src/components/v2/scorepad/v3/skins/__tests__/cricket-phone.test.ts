@@ -130,6 +130,14 @@ describe("the board", () => {
     expect(chips(ONE_OVER, [START, ...dots(6, H), ...dots(1, A)]), "both innings are in their first over").toEqual(["·"]);
   });
 
+  it("the answers of the no-ball and the wide sheets, on the board as they were given", () => {
+    const { wideDefaultRuns: wide, noBallDefaultRuns: noBall } = cricketPadRules;
+    const ball = ballSeq();
+    const extra = (kind: "wide" | "noball", runs: number, bat = 0) => ball("cricket.ball", { ...H, ...(bat > 0 ? { bat } : {}), extras: { kind, runs } });
+    const drawn = board(viewOf(T20, [START, extra("noball", noBall), extra("noball", noBall + 2), extra("noball", noBall, 1), extra("noball", noBall, 6), extra("wide", wide), extra("wide", wide + 2)]));
+    expect(drawn.strip!.chips).toEqual(["nb", "nb+2", "nb1", "nb6", "wd", "wd+2"].map((text) => ({ text, tone: "extra" })));
+  });
+
   it("a penalty is not a dot: its runs, in the tone of the other extras", () => {
     const ball = ballSeq();
     const penalty = (runs: number) => ball("cricket.ball", { ...H, extras: { kind: "penalty", runs } });

@@ -882,11 +882,10 @@ function ballOutcomeSymbol(payload: Record<string, unknown>): string {
   if (payload.wicket) return "W";
   const runs = payload.runs as { bat?: number; extras?: { kind?: string; runs?: number } } | undefined;
   const extras = runs?.extras;
-  if (extras?.kind === "wide") return extras.runs && extras.runs > 1 ? `wd${extras.runs}` : "wd";
-  if (extras?.kind === "noball") {
-    const bat = runs?.bat ?? 0;
-    return bat > 0 ? `nb${bat}` : "nb";
-  }
+  // The runs of a wide or a no-ball are its own (the engine's) and the ones run. "+2" is two run; "nb2" is two off the bat.
+  const run = (own: number) => ((extras?.runs ?? own) > own ? `+${extras!.runs! - own}` : "");
+  if (extras?.kind === "wide") return `wd${run(cricketPadRules.wideDefaultRuns)}`;
+  if (extras?.kind === "noball") return `nb${runs?.bat || ""}${run(cricketPadRules.noBallDefaultRuns)}`;
   if (extras?.kind === "bye") return `b${extras.runs ?? 1}`;
   if (extras?.kind === "legbye") return `lb${extras.runs ?? 1}`;
   const boundary = payload.boundary;

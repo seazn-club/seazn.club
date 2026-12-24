@@ -85,7 +85,7 @@ function Balls({ chips, as, on = "board" }: { chips: readonly PhoneChip[]; as: k
         <span
           key={index}
           data-role={as === "before" ? "phone-ball-before" : "phone-ball"}
-          className={`flex min-w-0 items-center justify-center whitespace-nowrap rounded-sm font-phone font-semibold ${as === "before" ? "text-sm" : "text-[17px]"} ${size} ${chip.tone === "wicket" ? "" : `${BALL_GROUND[on]} `}${CHIP_CLASS[chip.tone]}`}
+          className={`flex min-w-0 items-center justify-center whitespace-nowrap rounded-sm font-phone font-semibold ${as === "before" ? "text-sm" : as === "row" && chip.text.length > 3 ? "text-[15px]" : "text-[17px]"} ${size} ${chip.tone === "wicket" ? "" : `${BALL_GROUND[on]} `}${CHIP_CLASS[chip.tone]}`}
           style={FIGURES}
         >
           {chip.text}
