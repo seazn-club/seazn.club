@@ -2621,7 +2621,7 @@ export async function seedRosteredFixture(
      *  club scorer starts a match off two entrant names and never opens the
      *  lineup editor. `PadHostView.squads` is `initSquads(lineups)`
      *  (`v3/types.ts`), so no lineup means no on-field players, which is the
-     *  precondition of tennis's own `rosterlessServerSide` fallback. Nothing
+     *  precondition of tennis's own `servedSide` fallback. Nothing
      *  else in the seeded fixture changes. */
     skipLineups?: boolean;
     /** Leave the division in setup (Draft): scoring is closed until it starts (S2-4 Task 2, the division gate's refusal).

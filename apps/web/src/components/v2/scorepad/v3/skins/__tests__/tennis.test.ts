@@ -16,7 +16,7 @@
 //     drift between this mirror and the real kernel would actually surface.
 import { describe, expect, it } from "vitest";
 import uiEn from "@/dictionaries/en/ui.json";
-import type { EventEnvelope, LineupPair, SquadState } from "@seazn/engine/core";
+import type { EventEnvelope, LineupPair, LineupSlot, SquadState } from "@seazn/engine/core";
 import { initSquads } from "@seazn/engine/core";
 import type { ModuleEvent } from "@seazn/engine/sport";
 import { defaultLineupPair, makeEnvelope } from "@seazn/engine/testkit";
@@ -24,7 +24,7 @@ import { tennis } from "@seazn/engine/sports/tennis";
 import { serveContext } from "@seazn/engine/sports/nested";
 import { tennisPadRules } from "@seazn/engine/pad";
 import { foldClient } from "../../../module-client";
-import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
+import { answerStep, currentStep, initialSheetState, resolveInitial } from "../../guided-sheet";
 import type { GuidedSheetSpec, PadHostView, TileSpec } from "../../types";
 import type { MessageKey } from "@/lib/messages";
 import {
@@ -39,7 +39,7 @@ import {
   tennisDetail,
   tennisSkinV3,
 } from "../tennis";
-import type { TFn } from "../tennis";
+import type { Side, TFn } from "../tennis";
 import { dedicatedEventTypes } from "../../pad-host";
 
 // ---------------------------------------------------------------------------
@@ -338,7 +338,8 @@ describe("servingInfo (via buildScorebug's strip + WhoLine dot) — real folds",
     const squads = doublesSquads(true);
     const to66 = [start, ...gamesFor("H", 5), ...gamesFor("A", 5), ...game("H"), ...game("A")];
     const atTb = foldReal(doublesLineups(), cfgDoubles, to66);
-    expect(stripValue(view({ state: atTb, squads }), "server")).toBe(NAMES["H-first"]);
+    // Inside the tie-break the strip names the side that serves, never a partner (the engine holds one for all of it).
+    expect(stripValue(view({ state: atTb, squads }), "server")).toBe(t("scorepad.attribution.home"));
     const done = foldReal(doublesLineups(), cfgDoubles, [...to66, ...straight("H", 7)]);
     expect(stripValue(view({ state: done, squads }), "server")).toBe(NAMES["A-first"]);
   });
@@ -361,19 +362,19 @@ describe("servingInfo (via buildScorebug's strip + WhoLine dot) — real folds",
     expect(stripValue(view({ state: setTwoGameTwo, squads }), "server")).toBe(NAMES["H-first"]);
   });
 
-  it("keeps naming the server ONE point into a tie-break, where the fold's `serving` has rotated", () => {
+  it("keeps naming the serving SIDE one point into a tie-break, where the fold's `serving` has rotated", () => {
     // ITF gives the breaker's second point to the other side, so one point
     // in, `state.serving` is no longer the side that OPENED the breaker.
     // The engine reconciles that against `tbFirstServer`; a pad that never
     // passes it along reads its own match as desynced and drops the server
-    // name for half of every tie-break — the shape of loss a scorer notices
-    // exactly when the match is tightest.
+    // from the strip for half of every tie-break — the shape of loss a scorer
+    // notices exactly when the match is tightest.
     const cfgDoubles = cfgFor("doubles-noad-mtb10");
     const squads = doublesSquads(true);
     const to66 = [start, ...gamesFor("H", 5), ...gamesFor("A", 5), ...game("H"), ...game("A")];
     const afterP1 = foldReal(doublesLineups(), cfgDoubles, [...to66, point("H")]);
     expect(afterP1.serving).toBe("away"); // sanity — point 2 is away's
-    expect(stripValue(view({ state: afterP1, squads }), "server")).toBe(NAMES["A-first"]);
+    expect(stripValue(view({ state: afterP1, squads }), "server")).toBe(t("scorepad.attribution.away"));
   });
 
   it("does not inflate completed games by a banked match-tie-break's raw point score", () => {
@@ -1076,6 +1077,25 @@ describe("interruption sheet — R4-2, one generic tile, side is genuinely optio
     });
   });
 
+  it("seconds nobody touched leave NO duration on the record; 90 typed seconds are kept — both folded by the engine", () => {
+    const spec = buildSheets(view(), t).interruption!;
+    // What the step shows when it opens is what Confirm sends if the scorer leaves it alone (`String(numberEditValue)`).
+    const seconds = spec.steps.find((step) => step.id === "duration");
+    if (seconds?.kind !== "number") throw new Error("premise: the interruption sheet asks for the seconds on a number step");
+    const untouched = String(resolveInitial(seconds, {}));
+
+    const nobodyTimed = driveSheet(spec, ["medical", "none", untouched]);
+    expect(Object.keys(nobodyTimed.payload as object)).toEqual(["kind"]);
+    const timed = driveSheet(spec, ["medical", "none", "90"]);
+    expect(timed.payload).toEqual({ kind: "medical", duration: 90 });
+
+    const folded = foldReal(SINGLES_LINEUPS, cfgFor(), [start, nobodyTimed, timed]);
+    expect(folded.interruptions).toEqual([
+      { kind: "medical", set: 1 },
+      { kind: "medical", set: 1, duration: 90 },
+    ]);
+  });
+
   it("the interruption kinds are the engine's own closed vocabulary", () => {
     expect(tennisPadRules.interruptionKinds).toEqual(["medical", "toilet", "heat", "other"]);
   });
@@ -1332,6 +1352,210 @@ describe("buildDock — defect 1 fix: lineup-less fixture still gates ace/double
     });
     const spec = buildDock("tennis.point", v, t, { by: "H" })!;
     expect(spec.chips.map((c) => c.id)).toEqual(["winner", "ue"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A pair inside a tie-break. The engine keeps ONE partner as server for the whole of it (`serveContext`'s own doc: "pinned to
+// the game the breaker opened"), so its side is right and its person is wrong on about half the points. The pad then names
+// nobody, saves no `server`, and still offers Ace to the side that served and Double fault to the other.
+//
+// Every payload below is the real half's own `tapEvent`, folded by the real engine, and read back by the dock over the state
+// AFTER the point, which is what the pad host does. Who served comes from ITF Rule 5(b), written out in `itfServingSides`.
+// Tennis only: no other sport has this skin.
+// ---------------------------------------------------------------------------
+
+const ENTRANT: Record<Side, string> = { home: "H", away: "A" };
+const otherSide = (side: Side): Side => (side === "home" ? "away" : "home");
+
+/** ITF Rule 5(b): the side due to serve serves the first point, then each side serves two in turn. */
+function itfServingSides(first: Side, points: number): Side[] {
+  const sides: Side[] = [];
+  let side = first;
+  for (let run = 1; sides.length < points; run = 2) {
+    for (let i = 0; i < run; i += 1) sides.push(side);
+    side = otherSide(side);
+  }
+  return sides.slice(0, points);
+}
+
+/** Who wins each point of a breaker that `winner` takes `won`-`lost`: turn about to `lost`-all, then the winner in a row. */
+function pointWinners(winner: Side, won: number, lost: number): Side[] {
+  const turnAbout = Array.from({ length: lost }, () => [winner, otherSide(winner)]).flat();
+  return [...turnAbout, ...Array<Side>(won - lost).fill(winner)];
+}
+
+type SlotDraft = Pick<LineupSlot, "personId" | "pairOrder">;
+const lineupsOf = (home: SlotDraft[], away: SlotDraft[]): LineupPair => ({
+  home: { entrantId: "H", slots: home.map((slot, i) => ({ slot: "starting" as const, orderNo: i + 1, ...slot })) },
+  away: { entrantId: "A", slots: away.map((slot, i) => ({ slot: "starting" as const, orderNo: i + 1, ...slot })) },
+});
+const UNDECLARED_PAIRS = lineupsOf(
+  [{ personId: "H-first" }, { personId: "H-second" }],
+  [{ personId: "A-first" }, { personId: "A-second" }],
+);
+const ONE_EACH = lineupsOf([{ personId: "H" }], [{ personId: "A" }]);
+const NO_LINEUPS = lineupsOf([], []);
+
+const PAIRS_CFG = cfgFor("doubles-noad-mtb10");
+/** The match up to the first point of each kind of breaker. An even number of games comes before both, so the side that opened
+ *  the match opens the breaker too. The scores are the variant's own: a set tie-break to 7, a match tie-break to 10. */
+const BREAKERS: { kind: "tiebreak" | "matchTiebreak"; before: ModuleEvent[]; scores: [number, number][] }[] = [
+  {
+    kind: "tiebreak",
+    before: [...gamesFor("H", 5), ...gamesFor("A", 5), ...game("H"), ...game("A")],
+    scores: [[7, 0], [7, 2], [7, 5], [8, 6]],
+  },
+  {
+    kind: "matchTiebreak",
+    before: [
+      { type: "tennis.set_summary", payload: { home: 6, away: 4 } },
+      { type: "tennis.set_summary", payload: { home: 2, away: 6 } },
+    ],
+    scores: [[10, 0], [10, 3], [10, 8], [12, 10]],
+  },
+];
+
+interface PlayedPoint {
+  /** The side that served it (ITF Rule 5(b)) and the side that won it. */
+  served: Side;
+  winner: Side;
+  isLast: boolean;
+  /** The strip's Serving field and the names carrying the serving mark, read BEFORE the tap. */
+  strip: string | undefined;
+  marked: string[];
+  /** What the tapped half sent, and what the dock offered once the engine had folded it. */
+  payload: Record<string, unknown>;
+  offered: string[];
+  where: string;
+}
+
+/** Plays every breaker of `BREAKERS` to every score, won by either side and opened by either side, and hands over each point. */
+function everyBreakerPoint(lineups: LineupPair, check: (point: PlayedPoint) => void): number {
+  const squads = initSquads(lineups);
+  let checked = 0;
+  for (const { kind, before, scores } of BREAKERS) {
+    for (const opener of ["home", "away"] as const) {
+      for (const winner of ["home", "away"] as const) {
+        for (const [won, lost] of scores) {
+          const events: ModuleEvent[] = [{ type: "tennis.toss", payload: { serving: ENTRANT[opener] } }, start, ...before];
+          const now = () => view({ cfg: PAIRS_CFG, state: foldReal(lineups, PAIRS_CFG, events), squads });
+          const winners = pointWinners(winner, won, lost);
+          const servers = itfServingSides(opener, winners.length);
+          let v = now();
+          winners.forEach((pointWinner, i) => {
+            const where = `${kind} ${won}-${lost} to ${winner}, ${opener} opened, point ${i + 1}`;
+            const st = v.state as { points: { kind: string; home: number; away: number } };
+            expect([st.points.kind, st.points.home + st.points.away], `premise: ${where}`).toEqual([kind, i]);
+            const bug = buildScorebug(v, t);
+            const payload = bug.halves.find((half) => half.side === pointWinner)!.tapEvent!.payload;
+            const strip = stripValue(v, "server");
+            const marked = bug.halves.flatMap((half) => half.who.filter((who) => who.serving === true).map((who) => who.name));
+            events.push({ type: "tennis.point", payload });
+            v = now();
+            const offered = buildDock("tennis.point", v, t, payload)!.chips.map((chip) => chip.id);
+            check({ served: servers[i]!, winner: pointWinner, isLast: i === winners.length - 1, strip, marked, payload, offered, where });
+            checked += 1;
+          });
+          const { sets } = v.state as { sets: { home: number; away: number; tb?: object; mtb?: boolean }[] };
+          const score = winner === "home" ? { home: won, away: lost } : { home: lost, away: won };
+          const closed = sets.at(-1)!;
+          expect(kind === "tiebreak" ? closed.tb : { home: closed.home, away: closed.away }, "premise: the breaker is over").toEqual(score);
+        }
+      }
+    }
+  }
+  return checked;
+}
+
+/** The points `BREAKERS` holds: both openers, both winners, every score. */
+const BREAKER_POINTS = BREAKERS.flatMap((b) => b.scores).reduce((sum, [won, lost]) => sum + won + lost, 0) * 4;
+const offeredTo = (served: Side, winner: Side): string[] => [winner === served ? "ace" : "double_fault", "winner", "ue"];
+
+describe("a pair in a tie-break: no partner is named or saved as server, and Ace / Double fault still follow the side", () => {
+  it("declared order: at EVERY point of a tie-break and of a match tie-break, the last one included", () => {
+    const checked = everyBreakerPoint(doublesLineups(), (p) => {
+      expect(p.payload, p.where).toEqual({ by: ENTRANT[p.winner] });
+      expect(Object.keys(p.payload), p.where).toEqual(["by"]);
+      expect(p.strip, p.where).toBe(t(`scorepad.attribution.${p.served}`));
+      expect(p.marked, p.where).toEqual([]);
+      expect(p.offered, p.where).toEqual(offeredTo(p.served, p.winner));
+    });
+    expect(checked).toBe(BREAKER_POINTS);
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("an undeclared order: no server and neither chip, as before", () => {
+    const checked = everyBreakerPoint(UNDECLARED_PAIRS, (p) => {
+      expect(Object.keys(p.payload), p.where).toEqual(["by"]);
+      expect(p.offered, p.where).toEqual(["winner", "ue"]);
+    });
+    expect(checked).toBe(BREAKER_POINTS);
+  });
+
+  it("singles: the one player on the serving side is named and saved at every point, as before", () => {
+    const checked = everyBreakerPoint(ONE_EACH, (p) => {
+      const server = ENTRANT[p.served]; // one player a side, whose id is the side's own here
+      expect(p.payload, p.where).toEqual({ by: ENTRANT[p.winner], server, scorer: ENTRANT[p.winner] });
+      expect(p.marked, p.where).toEqual([NAMES[server]]);
+      expect(p.offered, p.where).toEqual(offeredTo(p.served, p.winner));
+    });
+    expect(checked).toBe(BREAKER_POINTS);
+  });
+
+  it("a side without a line-up: offered by side at every point but the last, where the pad cannot tell, as before", () => {
+    const checked = everyBreakerPoint(NO_LINEUPS, (p) => {
+      expect(Object.keys(p.payload), p.where).toEqual(["by"]);
+      expect(p.offered, p.where).toEqual(p.isLast ? ["winner", "ue"] : offeredTo(p.served, p.winner));
+    });
+    expect(checked).toBe(BREAKER_POINTS);
+  });
+
+  it("the first point after a 7-5 tie-break names a server again, the partner due, who is credited with the ace", () => {
+    // Serving order: H-first, A-first, H-second, A-second. Twelve games are three rounds of it, so H-first opens the
+    // tie-break. Its 12 points are the turns 1, 2, 2, 2, 2, 2, 1, the last of them H-second's; A-second serves next.
+    const lineups = doublesLineups();
+    const squads = initSquads(lineups);
+    const events: ModuleEvent[] = [start, ...BREAKERS[0]!.before];
+    const tap = (side: Side, kind: string) => {
+      const before = view({ cfg: PAIRS_CFG, state: foldReal(lineups, PAIRS_CFG, events), squads });
+      const payload = buildScorebug(before, t).halves.find((half) => half.side === side)!.tapEvent!.payload;
+      const after = view({ cfg: PAIRS_CFG, state: foldReal(lineups, PAIRS_CFG, [...events, { type: "tennis.point", payload }]), squads });
+      const chip = buildDock("tennis.point", after, t, payload)!.chips.find((c) => c.id === kind)!;
+      events.push({ type: "tennis.point", payload: chip.mutate(payload) });
+      return payload;
+    };
+    // The whole tie-break is aces and double faults, each taken from the dock and folded by the engine.
+    const winners = pointWinners("home", 7, 5);
+    itfServingSides("home", winners.length).forEach((served, i) => tap(winners[i]!, winners[i] === served ? "ace" : "double_fault"));
+    const closed = foldReal(lineups, PAIRS_CFG, events);
+    expect(closed.sets).toEqual([{ home: 7, away: 6, tb: { home: 7, away: 5 } }]);
+    expect(closed.persons, "no figure for anybody, rather than one for the wrong partner").toBeUndefined();
+
+    expect(tap("away", "ace")).toEqual({ by: "A", server: "A-second" });
+    expect(foldReal(lineups, PAIRS_CFG, events).persons).toEqual({ "A-second": { points: 0, serves: 1, aces: 1, doubleFaults: 0 } });
+  });
+
+  it("the last point of a tie-break taken back and tapped again: the same answer both times", () => {
+    const lineups = doublesLineups();
+    const squads = initSquads(lineups);
+    const envelopes: EventEnvelope[] = [start, ...BREAKERS[0]!.before, ...straight("H", 6)].map((event, i) => makeEnvelope(i, event));
+    const now = () => view({ cfg: PAIRS_CFG, state: foldClient(tennis, PAIRS_CFG, lineups, envelopes, STRICT_ALL), squads });
+    const tapHome = () => {
+      const payload = buildScorebug(now(), t).halves[0]!.tapEvent!.payload;
+      const envelope = makeEnvelope(envelopes.length, { type: "tennis.point", payload });
+      envelopes.push(envelope);
+      return { id: envelope.id, payload, offered: buildDock("tennis.point", now(), t, payload)!.chips.map((chip) => chip.id) };
+    };
+    // Home opened, so points 1, 2-3, 4-5, 6-7 are home's, away's, home's, away's: away serves point 7, and home wins it.
+    expect(itfServingSides("home", 7).at(-1)).toBe("away");
+    const first = tapHome();
+    envelopes.push(makeEnvelope(envelopes.length, { type: "core.void", payload: {} }, first.id));
+    const second = tapHome();
+    for (const { payload, offered } of [first, second]) {
+      expect(payload).toEqual({ by: "H" });
+      expect(offered).toEqual(["double_fault", "winner", "ue"]);
+    }
   });
 });
 
