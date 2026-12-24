@@ -142,7 +142,7 @@ export function clockFaces(a: {
   nowMs: number | null;
 }): Record<Colour, number> {
   const g = a.game;
-  const running = g.clockRunning && !g.over && a.nowMs !== null;
+  const running = g.clockRunning && !g.over && !a.resultWritten && a.nowMs !== null;
   const asOf = g.clockAsOf ? Date.parse(g.clockAsOf) : 0;
   const own = optimisticOwnMs({ optimistic: a.optimistic, game: g, resultWritten: a.resultWritten, nowMs: a.nowMs });
   const face = (c: Colour): number => {

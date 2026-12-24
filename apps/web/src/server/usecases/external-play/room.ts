@@ -404,7 +404,9 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
         blackMs: bridge.black_ms,
         lastMoveAt: bridge.last_move_at,
         moveCount: bridge.move_count,
-        over,
+        // The organiser's own draw, held for its winner, stops the clocks and nothing else: nothing reads that game again (reconcile.ts
+        // RECONCILED_WHILE_HELD), but the room stays on its held screen, cameras on, so nobody is flagged for leaving.
+        over: over || bridge.needs_reason === "tiebreak_owed",
       }),
       drawOfferBy: bridge.draw_offer_by,
       over,

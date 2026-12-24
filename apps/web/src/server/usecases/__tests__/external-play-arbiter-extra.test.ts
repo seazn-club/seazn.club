@@ -16,6 +16,7 @@ import { closeBridgeIfUnplayable } from "../external-play/bridge-close";
 import { listNeedsOrganiserExternalPlay } from "../external-play/queue";
 import { resolveExternalPlay } from "../external-play/resolve";
 import { holdForOrganiser } from "../external-play/result";
+import { readRoom } from "../external-play/room";
 import { settleReadyTime } from "../external-play/room-ready";
 import { getFixtureState } from "../fixtures";
 import { getMatchDay } from "../match-day";
@@ -124,6 +125,44 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
       expect(b.extra, who).toMatchObject({ gameNo: 2, running: true, games: [{ no: 1 }, { no: 2, clock: "5+3", score: null }] });
       expect(b.tiebreakOwed, `${who}: a winner only`).toBe(true);
     }
+  });
+
+  it("decided on the scoring pad while the game's row still reads as being played: the clocks stop; held or not, they ran until then", async () => {
+    let checked = 0;
+    for (const held of [false, true]) {
+      const g = await waiting();
+      const gameId = await putGameOnFile(g);
+      if (held) await holdForOrganiser({ fixtureId: g.fixtureId, reason: "token_revoked", seat: "white", gameId });
+      const auth = await ownerOf(g);
+      const running = async () => [(await boardIn(g)).clock?.running, (await loadMatchDayBoard(auth, g.fixtureId, { now: NOW })).clock?.running];
+      expect(await running(), `held ${held}: the extra game is being played`).toEqual([true, true]);
+
+      await onThePad(g, "core.settle", { winner: g.home.entrantId, method: "organiser" });
+
+      const [row] = await sql<{ status: string; overAt: Date | null }[]>`
+        select status, game_over_at as "overAt" from fixture_external_play where fixture_id = ${g.fixtureId}`;
+      expect(row, "premise: nothing has read the game since").toEqual({ status: held ? "needs_organiser" : "live", overAt: null });
+      expect((await boardIn(g)).state, `held ${held}`).toMatchObject({ kind: "result", decidedBy: "organiser" });
+      expect(await running(), `held ${held}: decided`).toEqual([false, false]);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the organiser's own draw of a live game, held for its winner: Match Day's clocks and the players' stop", async () => {
+    const g = await seedKnockoutGame({ extraGames: "none" });
+    const auth = await organiserOf(g);
+    const room = () => readRoom({ kind: "session", userId: g.home.userId }, g.fixtureId, { now: NOW, grantDowngraded: async () => false });
+    const running = async () => [(await loadMatchDayBoard(auth, g.fixtureId, { now: NOW })).clock?.running, (await room()).game?.clockRunning];
+    expect(await running(), "the game is being played").toEqual([true, true]);
+
+    expect(await resolveExternalPlay(auth, g.fixtureId, "draw", { defer: () => {} })).toMatchObject({ status: "tiebreak_owed" });
+
+    const [row] = await sql<{ overAt: Date | null }[]>`select game_over_at as "overAt" from fixture_external_play where fixture_id = ${g.fixtureId}`;
+    expect(row, "premise: nothing has read the game's end").toEqual({ overAt: null });
+    expect(await running(), "held").toEqual([false, false]);
+    // A room that read the game as over would take the players out of the camera, and flag them for it.
+    expect(await room(), "still the held screen").toMatchObject({ held: true, game: { over: false } });
   });
 
   it("won: the match keeps its drawn score, as on the public page, and the board names who won the tie-break", async () => {
