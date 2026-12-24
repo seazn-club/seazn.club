@@ -16,6 +16,7 @@ import { closeBridgeIfUnplayable } from "../external-play/bridge-close";
 import { listNeedsOrganiserExternalPlay } from "../external-play/queue";
 import { resolveExternalPlay } from "../external-play/resolve";
 import { holdForOrganiser } from "../external-play/result";
+import { readRoom } from "../external-play/room";
 import { settleReadyTime } from "../external-play/room-ready";
 import { getFixtureState } from "../fixtures";
 import { getMatchDay } from "../match-day";
@@ -146,6 +147,22 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
       checked += 1;
     }
     expect(checked).toBe(2);
+  });
+
+  it("the organiser's own draw of a live game, held for its winner: Match Day's clocks and the players' stop", async () => {
+    const g = await seedKnockoutGame({ extraGames: "none" });
+    const auth = await organiserOf(g);
+    const running = async () => [
+      (await loadMatchDayBoard(auth, g.fixtureId, { now: NOW })).clock?.running,
+      (await readRoom({ kind: "session", userId: g.home.userId }, g.fixtureId, { now: NOW, grantDowngraded: async () => false })).game?.clockRunning,
+    ];
+    expect(await running(), "the game is being played").toEqual([true, true]);
+
+    expect(await resolveExternalPlay(auth, g.fixtureId, "draw", { defer: () => {} })).toMatchObject({ status: "tiebreak_owed" });
+
+    const [row] = await sql<{ overAt: Date | null }[]>`select game_over_at as "overAt" from fixture_external_play where fixture_id = ${g.fixtureId}`;
+    expect(row, "premise: nothing has read the game's end").toEqual({ overAt: null });
+    expect(await running(), "held").toEqual([false, false]);
   });
 
   it("won: the match keeps its drawn score, as on the public page, and the board names who won the tie-break", async () => {

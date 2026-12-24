@@ -387,7 +387,8 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
   const theirs: Colour = mine === "white" ? "black" : "white";
 
   const gameOnFile = bridge !== null && bridge.challenge_id !== null;
-  const over = bridge !== null && (bridge.status === "finished" || facts.gameOverAt !== null);
+  // The organiser's own draw, held for its winner, ends the game too: nothing reads it again (reconcile.ts RECONCILED_WHILE_HELD).
+  const over = bridge !== null && (bridge.status === "finished" || facts.gameOverAt !== null || bridge.needs_reason === "tiebreak_owed");
   let game: RoomGame | null = null;
   if (bridge !== null && bridge.challenge_id !== null) {
     const moves = bridge.moves_uci;
