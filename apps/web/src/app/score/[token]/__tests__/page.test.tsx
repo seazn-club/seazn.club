@@ -534,6 +534,8 @@ describe.skipIf(!HAS_DB)("ScorePadPage screens (scorer sheets §4.5)", () => {
     // …and its scorebug keeps the round number, as the board does.
     expect(leagueBoard.label(fixtureId), "precondition: the board codes no league round").toBeUndefined();
     expect((p.fixture as { round_label?: string }).round_label).toBe(leagueBoard.roundN(fixtureId));
+    // The phone pad's start screen says it in words.
+    expect((p.fixture as { place?: string[] }).place!.join("\n")).toContain(leagueBoard.roundN(fixtureId));
     expect(p.fixture.scheduled_label).toContain("22:30");
   });
 

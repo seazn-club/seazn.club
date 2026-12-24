@@ -62,6 +62,7 @@ import { doubleWalkoverRefused } from "@/lib/double-walkover-next-match";
 import { routes, searchOf } from "@/lib/routes";
 import { fixtureRoundLabelOf } from "@/server/usecases/fixture-round-label";
 import { meTabHref } from "@/components/me/me-tabs-model";
+import { matchPlaceOf } from "@/server/usecases/match-place";
 
 /** A search param as `URLSearchParams.get` reads it: the first value of a repeated key. */
 const first = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
@@ -212,7 +213,7 @@ export default async function FixturePage({
   const locale = await resolveLocale();
   const ui = await getDictionary(locale, "ui");
   const organiserRules = offersMatchRules({ canEdit, frozen });
-  const [streamContext, openStreams, matchRules, formatLine, roundLabel] = await Promise.all([
+  const [streamContext, openStreams, matchRules, formatLine, roundLabel, place] = await Promise.all([
     loadStreamPanelContext({
       auth,
       competitionId: competition.id,
@@ -238,6 +239,10 @@ export default async function FixturePage({
     // P2 #8/#210: a bracket match's header says its round as the stage card's bar does ("Final"); null = "Round N". Like
     // the format line above, a failing read costs only the label (the header falls back to "Round N"), never the page.
     fixtureRoundLabelOf(auth, id, stageKind, (key, vars) => t(ui, key, vars)).catch(() => null),
+    // And where the match belongs, for the phone pad's start screen.
+    getDictionary(locale, "public")
+      .then((dict) => matchPlaceOf(auth.orgId, id, (key, vars) => t(ui, key, vars), dict))
+      .catch(() => []),
   ]);
   const streamMode = fixtureStreamMode({
     canEdit,
@@ -374,6 +379,7 @@ export default async function FixturePage({
             court_name: fixture.court_name,
             round_no: fixture.round_no,
             ...(roundLabel === null ? {} : { round_label: roundLabel }),
+            place,
             division_name: division.name,
             home_slot_label: fixture.home_slot_label,
             away_slot_label: fixture.away_slot_label,

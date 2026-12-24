@@ -2,7 +2,7 @@
 // it is comes from the start hook, so tennis's one and cricket's two are both driven here through the same screen.
 import { createElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import en from "@/dictionaries/en/ui.json";
 import type { MessageKey } from "@/lib/messages";
 import type { StartWithToss } from "../../start-match-control";
@@ -20,7 +20,7 @@ function draw(over: Partial<PhoneStartProps> = {}) {
   const props: PhoneStartProps = {
     exit: null,
     sportKey: "cricket",
-    title: "Open · R1·1",
+    place: ["Autumn Cup", "Open", "Group A · Round 1 · Match 3"],
     card: createElement("dl", null, "Court 2"),
     notice: null,
     home: { id: "H", name: LONG },
@@ -41,6 +41,8 @@ describe("before the question", () => {
     const page = draw({ notice: createElement("p", { role: "alert" }, "Not saved") });
     const words = page.island.tree().map(textOf).join("\n");
     for (const text of [LONG, "Summit", "Court 2", "Not saved"]) expect(words).toContain(text);
+    const place = page.by("phone-place")[0]!;
+    expect(walk(place).filter((el) => el.type === "p").map(textOf), "a line each, over the names").toEqual(page.props.place);
     expect(page.buttons().map(textOf)).toEqual([en["score.startMatch"]]);
     press(page.buttons()[0]);
     expect(page.props.start.press).toHaveBeenCalledTimes(1);

@@ -44,7 +44,7 @@ import { StartTossQuestion, useStartWithToss, type CatchUp } from "@/components/
 import { isVoidableEventType } from "@/components/v2/scorepad/v3/activity";
 import { ownEntriesKey, useRememberedEntries } from "@/components/v2/scorepad/v3/phone/own-entries";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
-import { rulesFact, useRulesLine } from "@/components/v2/scorepad/v3/phone/rules-fact";
+import { matchFacts, matchPlace, useRulesLine } from "@/components/v2/scorepad/v3/phone/match-facts";
 import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
 import { hasPhoneBoard } from "@/components/v2/scorepad/v3/registry";
 import { useQuickMatchExit } from "@/components/v2/quick-match-back-link";
@@ -119,6 +119,8 @@ interface Props {
      *  Swiss) — resolved server-side by `scanMatchNames`. The page always sends
      *  it; "Round n" below is only for a caller that has no board to ask. */
     round_label?: string | null;
+    /** Where the match belongs, in words, a line each (`matchPlaceOf`): what the phone pad calls it. */
+    place?: readonly string[];
   };
   sport: SportInfo;
   home: PadSideInfo | null;
@@ -809,8 +811,20 @@ export function DeviceScorePad({
         {msg(voidsScreenEntry ? "device.undoScreen" : "device.undoMine")}
       </button>
     );
-  // `rules`: for the phone pad only. The card a wide screen has before the Start is as it was.
-  const matchFacts = (label: string, ink: string, rules: string | null = null) => (
+  /** On the phone pad, under the place. The code is the one on the printed sheet, which a quick match has none of. */
+  const phoneFacts = (day: boolean) =>
+    matchFacts(
+      [
+        ["device.scan.court", fixture.court_label],
+        ["device.scan.time", fixture.scheduled_label],
+        ["device.scan.match", quickMatch ? null : fixture.match_ref],
+      ],
+      rulesLine,
+      msg,
+      day,
+    );
+  /** On a wide screen, on the card before the Start. */
+  const wideFacts = (label: string, ink: string) => (
     <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       {fixture.court_label && (
         <>
@@ -839,7 +853,6 @@ export function DeviceScorePad({
           </span>
         ) : null}
       </dd>
-      {rulesFact(rules, label, ink, msg)}
     </dl>
   );
 
@@ -875,10 +888,10 @@ export function DeviceScorePad({
         <PhoneStart
           exit={phoneExit}
           sportKey={sport.key}
-          title={[fixture.competition_name, fixture.match_ref].filter(Boolean).join(" · ")}
+          place={fixture.place ?? []}
           card={
             <div className="flex min-w-0 flex-col gap-4">
-              {matchFacts("pad-ink-70", "pad-ink", rulesLine)}
+              {phoneFacts(false)}
               <p className="pad-ink-80 text-sm">{msg("device.scan.confirmHint")}</p>
               {phoneVoid("border-amber-500/40 bg-amber-500/10 text-amber-300 active:bg-amber-500/20")}
               {openInApp}
@@ -1072,7 +1085,7 @@ export function DeviceScorePad({
       {!inFrame && confirming && (
         <section data-testid="scan-confirm" className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
           <h2 className="text-sm font-semibold text-slate-100">{msg("device.scan.confirmTitle")}</h2>
-          {matchFacts("text-slate-400", "text-slate-100")}
+          {wideFacts("text-slate-400", "text-slate-100")}
           <p className="mt-3 break-words text-base font-semibold text-slate-100">
             {entrantDisplayName(home!)}{" "}
             <span className="text-[10px] uppercase tracking-widest text-slate-400">{msg("schedule.vs")}</span>{" "}
@@ -1170,8 +1183,9 @@ export function DeviceScorePad({
                       exit: phoneExit,
                       menu: (
                         <div className="flex min-w-0 flex-col gap-3 text-slate-700">
-                          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 pb-3">
-                            {matchFacts("text-slate-600", "text-slate-900", rulesLine)}
+                          <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                            {matchPlace(fixture.place ?? [], true)}
+                            {phoneFacts(true)}
                           </div>
                           {phoneNotice}
                           {timeCall}

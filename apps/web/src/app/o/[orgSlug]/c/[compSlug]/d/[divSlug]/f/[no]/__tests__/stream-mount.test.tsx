@@ -118,6 +118,7 @@ vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: vi.fn(async () => scene.
 vi.mock("@/components/v2/checkin-qr", () => ({ CheckinQr: () => null }));
 vi.mock("@/components/v2/fixture-officials-strip", () => ({ FixtureOfficialsStrip: () => null }));
 vi.mock("@/components/v2/fixture-console", () => ({ FixtureConsole: () => null }));
+vi.mock("@/server/usecases/match-place", () => ({ matchPlaceOf: async (orgId: string, fixtureId: string) => [orgId, fixtureId] }));
 vi.mock("@/server/stream-panel-context", () => ({ loadStreamPanelContext: spies.loader }));
 vi.mock("@/server/usecases/stream-sessions", () => ({ openStreamStates: spies.openStreams }));
 vi.mock("@/server/video/organiser-replays", () => ({ fixtureSeaznReplays: spies.replays }));
@@ -218,6 +219,11 @@ describe("the organiser fixture page mounts Stream (spec 2026-09-30 §2)", () =>
     expect(props.streamReturn, "an ordinary visit opens nothing").toBe(false);
     expect(spies.loader).toHaveBeenCalledTimes(1);
     expect(spies.loader.mock.calls[0][0]).toMatchObject({ competitionId: "comp-1", sportKey: "football", fixtureIds: ["fx-7"], locale: "en", offered: true });
+  });
+
+  it("the console gets where the match belongs, for the phone pad's start screen", async () => {
+    const { fixture } = (await consoleProps()) as { fixture: { place: string[] } };
+    expect(fixture.place).toEqual([expect.any(String), "fx-7"]);
   });
 
   it("organisers only: a scorer without canEdit gets NO mount, offers the loader nothing, and reads no sessions — even with one on air", async () => {

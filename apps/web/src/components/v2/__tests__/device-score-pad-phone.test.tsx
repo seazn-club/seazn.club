@@ -89,13 +89,14 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 
 const side = (id: string, name: string): SideInfo => ({ id, name, members: [], lineup: [] });
 type PadProps = Parameters<typeof DeviceScorePad>[0];
+const PLACE = ["Cup", "Open", "Group A · Round 1 · Match 4"];
 function props(over: Partial<PadProps> = {}): PadProps {
   const sportKey = over.sport?.key ?? "cricket";
   const events = server.ledger.map((e) => ({ ...e, recorded_at: "2026-12-22T10:00:00.000Z" })) as PadEventIn[];
   return {
     token: "dl_test",
     deviceLinkId: ME,
-    fixture: { id: "f1", round_no: 1, venue: null, court_label: "Court 2", competition_name: "Cup", division_name: "Open", match_ref: "R1·1", scheduled_label: "10:00" },
+    fixture: { id: "f1", round_no: 1, venue: null, court_label: "Court 2", competition_name: "Cup", division_name: "Open", match_ref: "R1·1", scheduled_label: "10:00", place: PLACE },
     sport: { key: sportKey, config: {}, scorerLabel: "Scorer", positionGroups: [], roles: [], lineupSize: 11, benchMax: 4 },
     home: side("H", "Riverside"),
     away: side("A", "Summit"),
@@ -176,11 +177,12 @@ describe("shouldMountPad", () => {
 describe("before the start", () => {
   it("one frame and nothing of today's page: the match, Start, and the way out only where there is one", () => {
     const page = open();
-    expect(page.startScreen()).toMatchObject({ exit: null, title: "Cup · R1·1", home: { id: "H", name: "Riverside" }, away: { id: "A", name: "Summit" }, busy: false, notice: null });
+    expect(page.startScreen()).toMatchObject({ exit: null, place: PLACE, home: { id: "H", name: "Riverside" }, away: { id: "A", name: "Summit" }, busy: false, notice: null });
     expect(page.pad()).toBeUndefined();
     expect(page.today()).toMatchObject({ header: false, confirm: false, start: undefined, voidMine: false });
     const card = within(page.startScreen()!.card).map(textOf).join("\n");
-    for (const fact of ["Court 2", "10:00", "Open", "R1·1"]) expect(card).toContain(fact);
+    for (const fact of ["Court 2", "10:00", "R1·1"]) expect(card).toContain(fact);
+    expect(within(open({ quickMatch: true }).startScreen()!.card).map(textOf).join("\n"), "no printed sheet to check it against").not.toContain("R1·1");
   });
 
   it("the toss is accepted first, then the Start; the pad then takes the frame over from the start screen", async () => {
@@ -340,7 +342,7 @@ describe("scoring and the result", () => {
     accept("core.start");
     const first = open();
     const menu = first.phone()!.menu;
-    expect(within(menu).map(textOf).join("\n")).toContain("Court 2");
+    for (const words of [...PLACE, "Court 2"]) expect(within(menu).map(textOf)).toContain(words);
     expect(within(menu).some((el) => el.type === OpenInAppRow)).toBe(true);
     expect(rowIn(menu, "device-void-mine")).toBeDefined();
     expect(within(menu).some((el) => el.type === TimeCallControl), "no time call in cricket").toBe(false);

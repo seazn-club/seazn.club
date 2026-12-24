@@ -239,8 +239,7 @@ describe("open, on a phone", () => {
     expect(page.start()!.exit!.label).toBe(en["pad.recording.close"]);
     page.start()!.exit!.onExit();
     expect(view.closePad).toHaveBeenCalledTimes(1);
-    const card = walk(page.start()!.card).map(textOf).join("\n");
-    for (const fact of ["Court 2", "Open"]) expect(card).toContain(fact);
+    expect(walk(page.start()!.card).map(textOf).join("\n")).toContain("Court 2");
 
     page.start()!.start.press();
     page.answer("away");
@@ -362,10 +361,13 @@ describe("open, on a phone", () => {
 });
 
 describe("the start screen, with what the page knows", () => {
-  it("names the round as the page's header does", () => {
+  it("says where the match belongs, as the page has it; the Match menu too", () => {
     view.open = true;
-    expect(open().start()!.title).toBe("Round 3");
-    expect(open({ fixture: { ...props().fixture, round_label: "Final" } }).start()!.title).toBe("Final");
+    const place = ["Cup", "Open", "Knockout · Final · Match 7"];
+    const fixture = { ...props().fixture, place };
+    expect(open({ fixture }).start()!.place).toEqual(place);
+    accept("core.start");
+    expect(walk(open({ fixture }).phone()!.menu).filter((el) => el.type === "p").map(textOf)).toEqual(place);
   });
 
   it("the pad gets the division, so it opens at the level last picked in it", () => {

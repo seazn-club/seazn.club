@@ -37,6 +37,7 @@ import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { askFreshLinkKey, deadLinkKey, fixtureTimeLabel, scanScreen } from "@/lib/scan-screen";
 import { resultCarriedForward } from "@/server/usecases/carried-forward";
 import { scanMatchNames } from "@/server/usecases/scan-match-names";
+import { matchPlaceOf } from "@/server/usecases/match-place";
 import { resolveVenueTz } from "@/lib/tz";
 import { entrantDisplayName, type EntrantNameSource } from "@/lib/entrant-name";
 import { intlLocaleFor } from "@/lib/public-date-locale";
@@ -254,7 +255,7 @@ export default async function ScorePadPage({
   const lineupCatalog = lineupCatalogFor(sportModule, fixture.config);
   // FR4 m2: a quick match's Not played match also says whether its league has finished (`/state`'s own addition), so
   // the pad's first paint already knows no Put back can come.
-  const [state, events, formatLine] = await Promise.all([
+  const [state, events, formatLine, place] = await Promise.all([
     getFixtureState(read, fixture.id).then((s) => withQuickMatchFinished(link.org_id, s)),
     // As the link itself, not `read`: the ledger read marks the entries this link may void besides its own (link-void.ts).
     listEvents(deviceLinkActor(link), fixture.id, 0),
@@ -264,6 +265,10 @@ export default async function ScorePadPage({
       .then((dict) => fixtureFormatLines(read, [fixture.id], dict))
       .then((lines) => lines.get(fixture.id) ?? null)
       .catch(() => null),
+    // Where the match belongs, for the phone pad's start screen. Like the rules above: a read that fails costs the words alone.
+    getDictionary(locale, "public")
+      .then((dict) => matchPlaceOf(link.org_id, fixture.id, t, dict))
+      .catch(() => []),
   ]);
 
   const fixtureId = fixture.id; // a closure does not keep `fixture`'s null check
@@ -350,6 +355,7 @@ export default async function ScorePadPage({
           match_ref: ref,
           scheduled_label: scheduledLabel,
           round_label: names.roundLabel,
+          place,
         }}
         sport={{
           key: fixture.sport_key,

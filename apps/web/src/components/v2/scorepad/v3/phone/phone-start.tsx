@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MessageKey } from "@/lib/messages";
 import { sportThemeAttr, sportThemeStyle } from "../sport-theme";
 import { tossQuestion, type StartWithToss, type TossSide } from "../start-match-control";
+import { matchPlace } from "./match-facts";
 import { PhoneShell, type PhoneHostProps } from "./phone-shell";
 import { TapGuard } from "./tap-guard";
 
@@ -14,8 +15,8 @@ export interface PhoneStartProps {
   exit: PhoneHostProps["exit"];
   /** Whose board colours to wear. */
   sportKey: string;
-  /** In the bar: which match this is, in a few words. */
-  title: string;
+  /** Where the match belongs, a line each (`matchPlaceOf`), over the two names. */
+  place: readonly string[];
   /** What the page knows of the match, under the two names. Drawn on the board, so in its ink. */
   card: ReactNode;
   /** What went wrong with the last write, and corrected match rules. */
@@ -31,7 +32,7 @@ const FOOT_CLASS = "flex shrink-0 gap-2 px-3 pb-[max(0.625rem,env(safe-area-inse
 const FOOT_BUTTON_CLASS =
   "min-h-12 min-w-0 flex-1 break-words rounded-xl border-[1.5px] border-phone-line px-2 font-phone text-lg font-semibold leading-tight transition-colors active:enabled:bg-phone-press disabled:opacity-40";
 
-export function PhoneStart({ exit, sportKey, title, card, notice, home, away, start, busy, msg }: PhoneStartProps): ReactNode {
+export function PhoneStart({ exit, sportKey, place, card, notice, home, away, start, busy, msg }: PhoneStartProps): ReactNode {
   const t = (key: string, vars?: Record<string, string | number>) => msg(key as MessageKey, vars);
   const question = start.asking ? tossQuestion(start, home, away, t) : null;
   const step = question?.step ?? "match";
@@ -67,13 +68,14 @@ export function PhoneStart({ exit, sportKey, title, card, notice, home, away, st
 
   return (
     <div className="contents" style={sportThemeStyle(sportKey)} data-sport-theme={sportThemeAttr(sportKey)}>
-      <PhoneShell exit={exit} status={<p className="truncate font-phone text-base font-semibold text-phone-ink-2">{title}</p>}>
+      <PhoneShell exit={exit} status={null}>
         <div className="phone-night contents">
           {question === null ? (
             <>
-              <div role="group" aria-label={title} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phone-led">
+              <div role="group" aria-label={msg("device.scan.match")} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phone-led">
                 {/* `my-auto`, not `justify-center`: a card taller than the screen would lose its top. */}
-                <div className="my-auto flex min-w-0 flex-col gap-5">
+                <div className="my-auto flex min-w-0 flex-col gap-5 [@media(max-height:600px)]:gap-4">
+                  {matchPlace(place)}
                   <h1 className="flex min-w-0 flex-col gap-1 font-phone text-[clamp(28px,9vw,36px)] font-bold leading-[1.2]">
                     <span className="wrap-anywhere">{home.name}</span>
                     <span className="font-sans text-base font-normal text-phone-line">{msg("schedule.vs")}</span>

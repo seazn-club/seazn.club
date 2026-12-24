@@ -218,6 +218,8 @@ describe.skipIf(!HAS_DB)("the pad's way back to the quick match (C12)", () => {
     expect(find(tree, DeviceScorePad), "precondition: the pad itself renders").not.toBeNull();
     // Review Q1/Q2: the pad is told it is a quick match's, so its decided and locked lines name no organiser.
     expect((find(tree, DeviceScorePad)!.props as { quickMatch?: boolean }).quickMatch, "the copy seam: a guest's pad").toBe(true);
+    const { fixture } = find(tree, DeviceScorePad)!.props as { fixture: { place?: string[] } };
+    expect(fixture.place).toEqual([en["quickMatch.home.title"], `${en["sport.badminton"]} · ${en["quickMatch.format.league"]}`]);
     expect(out.token.startsWith("qm_"), "precondition: the creator was handed a home token").toBe(true);
     const a = backAnchor(html);
     expect(a, "the back link is painted").not.toBeNull();

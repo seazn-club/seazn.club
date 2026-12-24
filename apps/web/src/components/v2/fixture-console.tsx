@@ -4,7 +4,7 @@
 // POST /api/v1/fixtures/{id}/events with optimistic concurrency: every event
 // carries expected_seq + an idempotency key (doc 08 §4); a 409 resyncs from
 // the ledger and replays the UI.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { PadSpec } from "@seazn/engine/sport";
 import type { EventEnvelope } from "@seazn/engine/core";
@@ -93,7 +93,7 @@ import { hasPhoneBoard, resolvePad } from "@/components/v2/scorepad/v3/registry"
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
-import { rulesFact, useRulesLine } from "@/components/v2/scorepad/v3/phone/rules-fact";
+import { matchFacts, matchPlace, useRulesLine } from "@/components/v2/scorepad/v3/phone/match-facts";
 import { oweRefresh, refreshIsDone, refreshIsOwed } from "@/components/v2/scorepad/v3/phone/held-refresh";
 import { padIsOpen, usePadOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
 import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
@@ -417,6 +417,8 @@ interface Props {
     round_no: number;
     /** P2 #8/#210: a bracket match's round as its stage card's bar says it ("Final"), read by the page; absent = "Round N". */
     round_label?: string;
+    /** Where the match belongs, in words, a line each (`matchPlaceOf`): what the phone pad calls it. */
+    place?: readonly string[];
     division_name?: string;
     /** D4b (P6) — {key, params} i18n pattern ref while `home`/`away` (below)
      *  is null (V360's fixtures.home/away_slot_label). */
@@ -1715,26 +1717,10 @@ export function FixtureConsole({
   // What the phone pad says of the match besides its score: before the Start on the board, then in its Match menu.
   const place = [fixture.venue_name, fixture.court_name].filter(Boolean).join(" · ");
   const { rulesLine, onCorrected } = useRulesLine(loadedRulesLine, scorePadV2?.rulesVersion);
-  const matchFacts = (label: string, ink: string) => (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
-      {(
-        [
-          ["device.scan.court", place],
-          ["device.scan.time", fixture.scheduled_at && <ClientTime value={fixture.scheduled_at} mode="datetime" tz={fixture.scheduled_tz} showZone />],
-          ["device.scan.match", fixture.division_name],
-        ] as const
-      ).map(
-        ([key, fact]) =>
-          fact && (
-            <Fragment key={key}>
-              <dt className={label}>{msg(key)}</dt>
-              <dd className={`min-w-0 break-words ${ink}`}>{fact}</dd>
-            </Fragment>
-          ),
-      )}
-      {rulesFact(rulesLine, label, ink, msg)}
-    </dl>
-  );
+  const facts = [
+    ["device.scan.court", place],
+    ["device.scan.time", fixture.scheduled_at && <ClientTime value={fixture.scheduled_at} mode="datetime" tz={fixture.scheduled_tz} showZone />],
+  ] as const;
   const padExit = { label: msg("pad.recording.close"), onExit: pad.closePad };
   // An inline Update draw may have drawn this match again, so the gate reads the page afresh and says what happened to it.
   const divisionRefusal =
@@ -2426,8 +2412,8 @@ export function FixtureConsole({
             <PhoneStart
               exit={padExit}
               sportKey={sport.key}
-              title={fixture.round_label ?? msg("schedule.round", { n: fixture.round_no })}
-              card={matchFacts("pad-ink-70", "pad-ink")}
+              place={fixture.place ?? []}
+              card={matchFacts(facts, rulesLine, msg)}
               notice={
                 divisionRefused ? (
                   <div className="flex flex-col gap-2">
@@ -2496,7 +2482,12 @@ export function FixtureConsole({
                       ? {
                           open: inFrame && started,
                           exit: padExit,
-                          menu: <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">{matchFacts("text-slate-600", "text-slate-900")}</div>,
+                          menu: (
+                            <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                              {matchPlace(fixture.place ?? [], true)}
+                              {matchFacts(facts, rulesLine, msg, true)}
+                            </div>
+                          ),
                         }
                       : undefined
                   }
