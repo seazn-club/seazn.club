@@ -239,10 +239,10 @@ export default async function FixturePage({
     // P2 #8/#210: a bracket match's header says its round as the stage card's bar does ("Final"); null = "Round N". Like
     // the format line above, a failing read costs only the label (the header falls back to "Round N"), never the page.
     fixtureRoundLabelOf(auth, id, stageKind, (key, vars) => t(ui, key, vars)).catch(() => null),
-    // And where the match belongs, for the phone pad's start screen.
+    // And where the match belongs, for the phone pad's start screen: a failing read leaves the two names this page has.
     getDictionary(locale, "public")
       .then((dict) => matchPlaceOf(auth.orgId, id, (key, vars) => t(ui, key, vars), dict))
-      .catch(() => []),
+      .catch(() => [competition.name, division.name]),
   ]);
   const streamMode = fixtureStreamMode({
     canEdit,

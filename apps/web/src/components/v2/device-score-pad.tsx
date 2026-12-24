@@ -678,6 +678,19 @@ export function DeviceScorePad({
   });
 
   useEnterOnStart(live.status !== "scheduled", phoneSport && phoneMode === "phone" && pad.place === "start", pad.toPad);
+  // Between the start screen and the pad the button that was tapped is gone, and the focus would start again at the top of the page. The
+  // frame keeps it, as the match page's does. What a page that loads comes up with is no step: neither the width nor the address was
+  // known on the server.
+  const frameRef = useRef<HTMLDivElement>(null);
+  const screen = phoneMode !== "phone" ? null : live.status === "scheduled" || pad.place === "start" ? "start" : "pad";
+  const lastScreen = useRef(screen);
+  useEffect(() => {
+    const from = lastScreen.current;
+    lastScreen.current = screen;
+    const frame = frameRef.current;
+    if (from === null || from === screen || frame === null) return;
+    if (!frame.contains(frame.ownerDocument.activeElement)) frame.focus({ preventScroll: true });
+  }, [screen]);
 
   // Doc 13 §7: the pad's dead-end when the link dies mid-day.
   if (dead) {
@@ -781,7 +794,7 @@ export function DeviceScorePad({
 
   // The phone's full-screen frame, from Start to the result. Not for a court screen's scan once the match is decided: that link dies
   // with the result, so there is no Undo to keep a pad for.
-  // Nor once the pad has crashed: the frame's bar and menu went with it, so today's page is back, with the way to reload in it.
+  // Nor once the pad has crashed: the frame's bar went with it, so today's page is back, with the way to reload in it.
   const framed = phoneSport && canAct && scoring && home !== null && away !== null && !(tvScan && decided) && !padCrashed;
   const inFrame = framed && phoneMode === "phone";
   const over = decided || live.status === "abandoned";
@@ -926,7 +939,7 @@ export function DeviceScorePad({
   );
 
   return (
-    <div className={`space-y-4${sizing ? " max-md:invisible" : ""}`}>
+    <div ref={frameRef} {...(inFrame ? { tabIndex: -1 } : {})} className={`space-y-4${sizing ? " max-md:invisible" : ""}${inFrame ? " outline-none" : ""}`}>
       {inFrame && !started && startScreen(null)}
       {/* LED-scoreboard header: the one glowing thing on the dark court.
           Accent keel + org logo carry the club branding (--ps-* chain). */}

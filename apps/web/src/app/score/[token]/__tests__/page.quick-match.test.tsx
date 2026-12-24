@@ -29,6 +29,7 @@ import { createQuickMatch, type CreatedQuickMatch } from "@/server/usecases/quic
 import { hardDeleteQuickMatchCompetition } from "@/server/usecases/quick-match-delete";
 import { findQuickMatchByCompetition } from "@/server/usecases/quick-match-home";
 import { skipQuickMatchFixture } from "@/server/usecases/quick-match-skip";
+import { matchPlaceOf } from "@/server/usecases/match-place";
 import { readScanFixture } from "@/server/usecases/scan-fixture";
 import { hashVisitorKey, mintVisitorKey } from "@/server/usecases/quick-match-tokens";
 import { ensureQuickMatchTv, setQuickMatchTvScoringQr } from "@/server/usecases/quick-match-tv";
@@ -65,6 +66,10 @@ vi.mock("@/server/usecases/quick-match-home", async (orig) => {
 });
 // The resolver and the dead link's org lookup: the real ones, switchable, for a refusal that carries no code (the
 // database failing, not the link).
+vi.mock("@/server/usecases/match-place", async (orig) => {
+  const real = await orig<typeof import("@/server/usecases/match-place")>();
+  return { ...real, matchPlaceOf: vi.fn(real.matchPlaceOf) };
+});
 vi.mock("@/server/usecases/device-links", async (orig) => {
   const real = await orig<typeof import("@/server/usecases/device-links")>();
   return {
@@ -237,6 +242,9 @@ describe.skipIf(!HAS_DB)("the pad's way back to the quick match (C12)", () => {
     expect(html.split(out.token).length - 1).toBe(1);
     expect(lookup(), "one lookup, by the fixture's own competition").toHaveBeenCalledTimes(1);
     expect(lookup()).toHaveBeenCalledWith(out.competitionId);
+    vi.mocked(matchPlaceOf).mockRejectedValueOnce(new Error("no answer"));
+    const unread = find((await render(secret)).tree, DeviceScorePad)!.props as { fixture: { place?: string[] } };
+    expect(unread.fixture.place, "not the names the system keeps it under").toEqual([en["quickMatch.home.title"]]);
   });
 
   it("the link's accessible name is the label alone: the arrow is hidden from assistive tech", async () => {

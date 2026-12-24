@@ -16,6 +16,7 @@ import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants, getEntrant } from "@/server/usecases/entrants";
 import { getFixtureRules, getFixtureState, getLineup, listEvents, loadFixturePadCfg, putLineup } from "@/server/usecases/fixtures";
+import { matchPlaceOf } from "@/server/usecases/match-place";
 import { createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { startDivision } from "@/server/usecases/schedule";
 import { createDeviceLink, ensureDeviceLink } from "@/server/usecases/device-links";
@@ -119,6 +120,11 @@ vi.mock("@/server/usecases/fixtures", async (importOriginal) => {
 vi.mock("@/server/usecases/entrants", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/server/usecases/entrants")>();
   return { ...real, getEntrant: vi.fn(real.getEntrant) };
+});
+
+vi.mock("@/server/usecases/match-place", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/server/usecases/match-place")>();
+  return { ...real, matchPlaceOf: vi.fn(real.matchPlaceOf) };
 });
 
 // Every mint seals now (scorer sheets §4.1). A throwaway key of this file's own,
@@ -538,6 +544,10 @@ describe.skipIf(!HAS_DB)("ScorePadPage screens (scorer sheets §4.5)", () => {
     // The phone pad's start screen says it in words.
     expect((p.fixture as { place?: string[] }).place!.join("\n")).toContain(leagueBoard.roundN(fixtureId));
     expect(p.fixture.scheduled_label).toContain("22:30");
+    // Its words cannot be read: the two names the page has anyway.
+    vi.mocked(matchPlaceOf).mockRejectedValueOnce(new Error("no answer"));
+    const { fixture } = find(await ScorePadPage({ params: Promise.resolve({ token: secret }) }), DeviceScorePad)!.props as { fixture: { place: string[]; competition_name: string; division_name: string } };
+    expect(fixture.place).toEqual([fixture.competition_name, fixture.division_name]);
   });
 
   it("the phone's start screen is given the match's public page, but not of a private competition", async () => {

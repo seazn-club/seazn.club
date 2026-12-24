@@ -11,6 +11,7 @@ import { fixtureRoundLabel, type RoundRoleFixture } from "@/lib/round-role-label
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 interface Place extends RoundRoleFixture {
+  division_id: string;
   stage_id: string | null;
   pool_id: string | null;
   fixture_no: number;
@@ -19,7 +20,6 @@ interface Place extends RoundRoleFixture {
   division: string;
   sport_key: string;
   competition: string;
-  matches: number;
   /** A quick match's. Null for every other match. */
   quick_format: string | null;
 }
@@ -27,9 +27,8 @@ interface Place extends RoundRoleFixture {
 export async function matchPlaceOf(orgId: string, fixtureId: string, msg: Msg, dict: Dict): Promise<string[]> {
   return withTenant(orgId, async (tx) => {
     const [at] = await tx<Place[]>`
-      select f.round_no, f.lane, f.is_final, f.third_place, f.conditional, f.ext_key, f.stage_id, f.pool_id, f.fixture_no,
+      select f.division_id, f.round_no, f.lane, f.is_final, f.third_place, f.conditional, f.ext_key, f.stage_id, f.pool_id, f.fixture_no,
              s.name as stage, s.kind as stage_kind, d.name as division, d.sport_key, c.name as competition,
-             (select count(*)::int from fixtures o where o.division_id = d.id) as matches,
              (select q.format from quick_matches q where q.competition_id = c.id) as quick_format
         from fixtures f
         left join stages s on s.id = f.stage_id
@@ -46,7 +45,8 @@ export async function matchPlaceOf(orgId: string, fixtureId: string, msg: Msg, d
     // A quick match has no competition and no division worth naming, and with one match no round either.
     if (at.quick_format !== null) {
       const what = [`sport.${at.sport_key}`, `quickMatch.format.${at.quick_format}`].map((key) => msg(key as MessageKey)).join(" · ");
-      return [msg("quickMatch.home.title"), what, ...(at.matches > 1 ? [round] : [])];
+      const more = await tx`select 1 from fixtures where division_id = ${at.division_id} limit 2`;
+      return [msg("quickMatch.home.title"), what, ...(more.length > 1 ? [round] : [])];
     }
     const pools = at.pool_id === null ? [] : await tx<{ id: string; key: string }[]>`select id, key from pools where stage_id = ${at.stage_id}`;
     const key = at.pool_id === null ? null : poolNaming(pools).get(at.pool_id);

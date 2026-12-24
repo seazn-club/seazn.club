@@ -19,18 +19,19 @@ import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hoo
 import en from "@/dictionaries/en/ui.json";
 import { decidedKey } from "@/lib/scan-screen";
 
-const view = vi.hoisted(() => ({ mode: "phone" as "phone" | "wide" | "unknown", remembered: [] as string[], exit: null as (() => void) | null }));
+const view = vi.hoisted(() => ({ mode: "phone" as "phone" | "wide" | "unknown", remembered: [] as string[], exit: null as (() => void) | null, said: null as string | null }));
 vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad: () => view.mode }));
 vi.mock("@/components/v2/scorepad/v3/phone/own-entries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/own-entries")>()),
   useRememberedEntries: () => view.remembered,
 }));
-// Where the pad stands, without an address: the hook's own tests have the address (use-pad-place.test.ts).
+// Where the pad stands, without an address: the hook's own tests have the address (use-pad-place.test.ts). `view.said` is what one would
+// say, which like the width is not known in the first render.
 vi.mock("@/components/v2/scorepad/v3/phone/use-pad-place", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-pad-place")>()),
   usePadPlace: (unsaid: string) => {
-    const [place, go] = useState(unsaid);
-    return { place, toPad: () => go("pad"), toStart: () => go("start"), toPage: () => go("page") };
+    const [gone, go] = useState<string | null>(null);
+    return { place: gone ?? (view.mode === "unknown" ? null : view.said) ?? unsaid, toPad: () => go("pad"), toStart: () => go("start"), toPage: () => go("page") };
   },
 }));
 vi.mock("@/components/v2/quick-match-back-link", () => ({ useQuickMatchExit: () => view.exit }));
@@ -172,6 +173,7 @@ beforeEach(() => {
   server.outcome = null;
   server.rules = null;
   view.exit = null;
+  view.said = null;
   vi.useRealTimers();
 });
 
@@ -363,6 +365,33 @@ describe("the way back", () => {
     expect(page.phone()).toMatchObject({ open: true });
     await settle();
     expect(server.asked).toEqual([]);
+  });
+
+  it("a step between the pad and the start screen keeps the focus in the frame, unless something there has it; a page that loads moves nothing", () => {
+    accept("core.start");
+    view.mode = "unknown";
+    view.said = "start";
+    const page = open();
+    const frame = () => propsOf(page.island.tree()[0]!);
+    const focus = vi.fn();
+    let taken = false;
+    (frame().ref as { current: unknown }).current = { focus, contains: () => taken, ownerDocument: { activeElement: null } };
+    view.mode = "phone";
+    page.island.rerender(props());
+    expect(page.phone(), "loaded on the start screen").toMatchObject({ open: false });
+    expect(focus, "and nothing was tapped yet").not.toHaveBeenCalled();
+    page.startScreen()!.onEnter();
+    page.island.rerender(props());
+    expect(page.phone()).toMatchObject({ open: true });
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(frame().tabIndex, "a script can focus it, Tab cannot").toBe(-1);
+    page.phone()!.onBack();
+    page.island.rerender(props());
+    expect(focus).toHaveBeenCalledTimes(2);
+    taken = true;
+    page.startScreen()!.onEnter();
+    page.island.rerender(props());
+    expect(focus, "a question of the pad took it").toHaveBeenCalledTimes(2);
   });
 
   it.each([

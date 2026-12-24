@@ -35,6 +35,8 @@ const spies = vi.hoisted(() => ({
   formatLines: vi.fn(async (_auth: unknown, ids: readonly string[]) => new Map(ids.map((i) => [i, `line of ${i}`]))),
   // Task 31b: the fixture's Seazn replays, read for an organiser the Stream panel is not mounted for.
   replays: vi.fn(),
+  /** Where the match belongs, in words. */
+  place: vi.fn(async (orgId: string, fixtureId: string) => [orgId, fixtureId]),
   // Task 33d: the member-seat freeze (entitlement-freeze.ts `frozenMemberIds`) — WHO it is read for, and what the page does with it.
   frozen: vi.fn(),
 }));
@@ -118,7 +120,7 @@ vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: vi.fn(async () => scene.
 vi.mock("@/components/v2/checkin-qr", () => ({ CheckinQr: () => null }));
 vi.mock("@/components/v2/fixture-officials-strip", () => ({ FixtureOfficialsStrip: () => null }));
 vi.mock("@/components/v2/fixture-console", () => ({ FixtureConsole: () => null }));
-vi.mock("@/server/usecases/match-place", () => ({ matchPlaceOf: async (orgId: string, fixtureId: string) => [orgId, fixtureId] }));
+vi.mock("@/server/usecases/match-place", () => ({ matchPlaceOf: spies.place }));
 vi.mock("@/server/stream-panel-context", () => ({ loadStreamPanelContext: spies.loader }));
 vi.mock("@/server/usecases/stream-sessions", () => ({ openStreamStates: spies.openStreams }));
 vi.mock("@/server/video/organiser-replays", () => ({ fixtureSeaznReplays: spies.replays }));
@@ -224,6 +226,12 @@ describe("the organiser fixture page mounts Stream (spec 2026-09-30 §2)", () =>
   it("the console gets where the match belongs, for the phone pad's start screen", async () => {
     const { fixture } = (await consoleProps()) as { fixture: { place: string[] } };
     expect(fixture.place).toEqual([expect.any(String), "fx-7"]);
+  });
+
+  it("when that cannot be read, the console gets the competition and the division, whose names the page has", async () => {
+    spies.place.mockRejectedValueOnce(new Error("no answer"));
+    const { fixture } = (await consoleProps()) as { fixture: { place: string[]; division_name: string } };
+    expect(fixture.place).toEqual([expect.stringMatching(/./), fixture.division_name]);
   });
 
   it("organisers only: a scorer without canEdit gets NO mount, offers the loader nothing, and reads no sessions — even with one on air", async () => {

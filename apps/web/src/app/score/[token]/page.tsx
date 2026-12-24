@@ -265,10 +265,11 @@ export default async function ScorePadPage({
       .then((dict) => fixtureFormatLines(read, [fixture.id], dict))
       .then((lines) => lines.get(fixture.id) ?? null)
       .catch(() => null),
-    // Where the match belongs, for the phone pad's start screen. Like the rules above: a read that fails costs the words alone.
+    // Where the match belongs, for the phone pad's start screen. A read that fails leaves the names this page has: the
+    // ones behind a quick match are not for its players.
     getDictionary(locale, "public")
       .then((dict) => matchPlaceOf(link.org_id, fixture.id, t, dict))
-      .catch(() => []),
+      .catch(() => (link.org_id === QUICK_MATCH_SYSTEM_ORG_ID ? [t("quickMatch.home.title")] : [fixture.competition_name, fixture.division_name])),
   ]);
 
   const fixtureId = fixture.id; // a closure does not keep `fixture`'s null check
