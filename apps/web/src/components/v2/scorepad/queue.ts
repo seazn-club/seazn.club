@@ -433,6 +433,17 @@ function cancelTick(store: QueueStore, id: string): HeldTick | undefined {
   return tick;
 }
 
+/** Release `id` in `holdMs`, then call `onDue`. */
+function armTick(store: QueueStore, id: string, holdMs: number, onDue: () => void): void {
+  const timer = setTimeout(() => {
+    ticksFor(store).delete(id);
+    void exclusive(store, () => clearHeldFlag(store, id)).then((cleared) => {
+      if (cleared) onDue();
+    });
+  }, holdMs);
+  ticksFor(store).set(id, { timer, onDue });
+}
+
 /**
  * Is `entry` still held at `now` — its window not yet run out? THE one answer
  * (review rr5), and the drain's: `use-pad-pipeline`'s drain sends an entry from
@@ -487,13 +498,7 @@ export function enqueueHeld(
   // its place in the queue now, and its window runs from now — the `heldUntil`
   // it is stamped with, which is when the tick fires.
   const written = store.put({ ...event, heldUntil: Date.now() + holdMs });
-  const timer = setTimeout(() => {
-    ticksFor(store).delete(id);
-    void exclusive(store, () => clearHeldFlag(store, id)).then((cleared) => {
-      if (cleared) onDue();
-    });
-  }, holdMs);
-  ticksFor(store).set(id, { timer, onDue });
+  armTick(store, id, holdMs, onDue);
   // Releasing the taps held before it reads and writes them, so that waits its
   // turn. By then a held tap made AFTER this one can be in the queue too: only
   // the ones ahead of this tap are released, never a later one.
@@ -501,24 +506,44 @@ export function enqueueHeld(
   return Promise.all([written, released]).then(() => id);
 }
 
-/** Apply `fn` to a STILL-HELD entry in place — e.g. a future Dock UI
- *  letting a scorer correct a tap before it ever sends. Returns false, a
- *  no-op, if `id` names no currently-held entry (already released, dropped,
- *  or never held) — mutating it then would silently vanish. `fn` should
- *  change `type`/`payload` only: this does not re-arm or extend the
- *  release tick, so a `fn` that itself clears `heldUntil` bypasses the
- *  `onDue` notification entirely (use `releaseHeld` to change the
- *  lifecycle, `mutateHeld` only to correct what will be sent).
- *  TODO(task 4 fix round 1, Minor 2 — R2+ Dock): if a `fn` ever needs to
- *  touch `heldUntil` itself, route through `releaseHeld` first instead —
- *  today that silently drops the `onDue` call, not merely a stale value. */
-export function mutateHeld(store: QueueStore, id: string, fn: (event: PendingEvent) => PendingEvent): Promise<boolean> {
+/**
+ * Change a STILL-HELD entry in place, and hold it for `holdMs` from now (`null`: until it would have been released anyway). Returns the
+ * entry as it was written, or null, with nothing changed, when its hold is over: it is gone, released, or about to be. `fn` changes
+ * `type`/`payload` only; `releaseHeld` is what ends a hold.
+ *
+ * One `exclusive` section, so the hold cannot end between the look, the change and the longer hold.
+ */
+export function rewriteHeld(
+  store: QueueStore,
+  id: string,
+  fn: (event: PendingEvent) => PendingEvent,
+  holdMs: number | null,
+): Promise<PendingEvent | null> {
   return exclusive(store, async () => {
     const found = (await store.list()).find((e) => e.idempotencyKey === id);
-    if (found === undefined || !stillHeld(found, Date.now())) return false;
-    await store.put(fn(found));
-    return true;
+    if (found === undefined || !stillHeld(found, Date.now())) return null;
+    let written = fn(found);
+    if (holdMs !== null) {
+      // The old tick goes before the write, which can outlast it. No tick to cancel: it has just fired and its release waits behind this
+      // section, or the entry was left by a reload and is released by the pad that found it. Either way the hold ends when it was going to.
+      const tick = cancelTick(store, id);
+      if (tick === undefined) return null;
+      written = { ...written, heldUntil: Date.now() + holdMs };
+      armTick(store, id, holdMs, tick.onDue);
+    }
+    await store.put(written);
+    return written;
   });
+}
+
+/** Correct what a STILL-HELD entry will send. False when its hold is over: nothing changed. The hold runs on as it was. */
+export function mutateHeld(store: QueueStore, id: string, fn: (event: PendingEvent) => PendingEvent): Promise<boolean> {
+  return rewriteHeld(store, id, fn, null).then((written) => written !== null);
+}
+
+/** Hold an entry for `holdMs` from now. False when the entry is gone or its hold is over: nothing changed. */
+export function extendHeld(store: QueueStore, id: string, holdMs: number): Promise<boolean> {
+  return rewriteHeld(store, id, (event) => event, holdMs).then((written) => written !== null);
 }
 
 /** Release a held entry's window immediately — "send now": cancels its

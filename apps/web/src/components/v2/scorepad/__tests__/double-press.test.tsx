@@ -7,9 +7,10 @@
 // out of the comparison does differ by sport, and is proven here through each pad that has such a field; pressed-fields.test.ts walks them all.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
-import type { EventEnvelope, LineupPair } from "@seazn/engine/core";
+import { EngineError, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
+import type { AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
-import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
@@ -20,19 +21,29 @@ import { lineupPairFrom } from "../registry";
 import { deviceLinkTransport } from "../transport";
 import { usePadPipeline, type UsePadPipelineParams, type UsePadPipelineResult } from "../use-pad-pipeline";
 import { GuidedSheet, type GuidedSheetProps } from "../v3/guided-sheet";
-import { ChoiceDock } from "../v3/detail-dock";
+import { ChoiceDock, DetailDock, type ChoiceDockProps, type DetailDockProps } from "../v3/detail-dock";
 import { PadClockBar, PadHostV3, type PadHostV3Props } from "../v3/pad-host";
 import { resolvePad } from "../v3/registry";
 import { Scorebug, type ScorebugProps } from "../v3/scorebug";
 import { TileGrid, type TileGridProps } from "../v3/tile-grid";
 import { ballSeq, cricketLineups, tiedWithSuperOver } from "../v3/__tests__/_cricket-fold";
 import { footballCfg, lineupsFor } from "../v3/__tests__/_football-fold";
+import { hockey, icehockey, lineupsFor as periodLineups, periodCfg } from "../v3/__tests__/_period-fold";
 
+/** How long the phone's storage takes to write an entry. */
+const storage = vi.hoisted(() => ({ writeMs: 0 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("../queue-store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../queue-store")>();
   const stores = new Map<string, QueueStore>();
-  return { ...actual, indexedDbQueueStore: (name: string) => stores.get(name) ?? (stores.set(name, actual.memoryQueueStore()), stores.get(name)!) };
+  const slow = (store: QueueStore): QueueStore => ({
+    ...store,
+    put: async (e) => {
+      if (storage.writeMs > 0) await new Promise((resolve) => setTimeout(resolve, storage.writeMs));
+      return store.put(e);
+    },
+  });
+  return { ...actual, indexedDbQueueStore: (name: string) => stores.get(name) ?? (stores.set(name, slow(actual.memoryQueueStore())), stores.get(name)!) };
 });
 vi.mock("@/lib/supabase-browser", () => ({
   realtimeClient: () => ({
@@ -112,6 +123,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   for (const f of undo.splice(0)) f();
+  storage.writeMs = 0;
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -391,18 +403,21 @@ describe("the clock a press is judged on", () => {
 type Played = readonly (readonly [type: string, payload: unknown])[];
 interface PadRig {
   sport: string;
+  /** The sport with rules of the test's own. */
+  rules?: (sport: AnySportModule) => AnySportModule;
   cfg?: unknown;
   lineups?: LineupPair;
   /** What the match already holds after its start. */
   played?: Played;
   /** The server's answer to an entry. */
   answer?: () => Response;
+  personNames?: Record<string, string>;
 }
 const TWICE = en("scorepad.rejection.doublePress");
 
 /** The whole pad, each control pressed the way its own button is: `onClick` as the pad draws it at that moment. */
-async function mountPad({ sport: key, cfg, lineups, played = [], answer = offline }: PadRig) {
-  const sport = resolveModuleClient(key, builtinModules.find((m) => m.key === key)!.version);
+async function mountPad({ sport: key, rules = (m) => m, cfg, lineups, played = [], answer = offline, personNames }: PadRig) {
+  const sport = rules(resolveModuleClient(key, builtinModules.find((m) => m.key === key)!.version));
   const opened = played.map(([type, payload], i): EventEnvelope => ({ ...START, id: `e-${i + 2}`, seq: i + 2, type, payload }));
   let shown: readonly EventEnvelope[] = [];
   const props: PadHostV3Props = {
@@ -417,6 +432,7 @@ async function mountPad({ sport: key, cfg, lineups, played = [], answer = offlin
     identity: { recordedBy: null, deviceLinkId: "dl-1" },
     transport: deviceLinkTransport("dl_secret", { fetchFn: answering(answer) }),
     entitlements: {},
+    personNames,
     initialEvents: [START, ...opened],
     queueDbName: `double-press-${++n}`,
     skin: resolvePad(key, (k, vars) => en(k as MessageKey, vars)),
@@ -432,6 +448,7 @@ async function mountPad({ sport: key, cfg, lineups, played = [], answer = offlin
     expect(el?.type, `rig: ${what} is a button on the pad`).toBe("button");
     return propsOf(el!).onClick as () => void;
   };
+  const answerOf = (tree: ReactElement[], chip: string) => clickOf(tree.find((e) => propsOf(e)["data-testid"] === `pad-dock-chip-${chip}`), `the answer ${chip}`);
   const tileButton = (id: string) => {
     const tile = walk(TileGrid(propsOf(drawn(TileGrid)!) as unknown as TileGridProps)).find((e) => (propsOf(e).tile as { id: string } | undefined)?.id === id)!;
     expect(tile, `rig: tile ${id} is on the pad`).toBeDefined();
@@ -464,7 +481,30 @@ async function mountPad({ sport: key, cfg, lineups, played = [], answer = offlin
     takeBack: () => () => clickOf(island.tree().find((e) => propsOf(e)["data-role"] === "v3-ribbon-undo"), "Take back")(),
     asks: () => island.tree().some((e) => e.type === ChoiceDock),
     cancel: () => () => (propsOf(drawn(ChoiceDock)!).onCancel as () => void)(),
+    /** Answer the question the pad asks before it records anything. */
+    choose: (chip: string) => () => answerOf(child<ChoiceDockProps>(ChoiceDock).tree(), chip)(),
+    /** What the pad says it recorded last. */
+    ribbon: () => textOf(island.tree().find((e) => propsOf(e)["data-role"] === "v3-ribbon")),
+    /** The panel that asks for more about the entry on hold: one panel for as long as that entry is on hold, as on the page. */
+    panel() {
+      const panel = child<DetailDockProps>(DetailDock);
+      const chips = () => panel.tree().filter((e) => String(propsOf(e)["data-testid"]).startsWith("pad-dock-chip-"));
+      return {
+        asks: () => textOf(panel.tree().find((e) => e.type === "p")),
+        answer: (chip: string) => () => answerOf(panel.tree(), chip)(),
+        /** Every answer it offers, in order, `*` before one that is ticked. */
+        offers: () => chips().map((e) => `${propsOf(e)["aria-pressed"] === true ? "*" : ""}${String(propsOf(e)["data-testid"]).slice("pad-dock-chip-".length)}`),
+        /** The page draws it again with what the pad has for it now. Until then the old answers are on the screen. */
+        redraw: () => panel.rerender(drawn(DetailDock)!.props as DetailDockProps),
+      };
+    },
     clock: () => propsOf(drawn(PadClockBar)!) as unknown as { onToggle(): void; onAdjust(seconds: number): void },
+    /** Answer the whole of a guided sheet: what its last button records. */
+    completeSheet(sheetTile: string, payload: object) {
+      page.press(now(), this.tile(sheetTile));
+      const { onComplete, spec } = propsOf(drawn(GuidedSheet)!) as unknown as GuidedSheetProps;
+      return () => onComplete({ type: spec.event, payload: { ...payload } });
+    },
     /** Open a guided sheet and answer it up to its last button, which is returned unpressed. */
     async lastButton(sheetTile: string, answers: readonly string[]) {
       page.press(now(), this.tile(sheetTile));
@@ -904,5 +944,142 @@ describe("with the match clock running", () => {
     await pass(0);
     const at = made().map((e) => (e.payload.at as { elapsed: number }).elapsed);
     expect([at, pad.refused()]).toEqual([[61, 121], false]);
+  });
+});
+
+// The panel that asks who scored. An answer changes the entry on hold, and with it what the panel asks next, under the same thumb.
+describe("answers about an entry on hold", () => {
+  beforeEach(() => {
+    vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 0));
+    vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+  });
+  const ice: PadRig = { sport: "icehockey", cfg: periodCfg(icehockey as AnySportModule), lineups: periodLineups(icehockey as AnySportModule, periodCfg(icehockey as AnySportModule)) };
+  const field: PadRig = { sport: "hockey", cfg: periodCfg(hockey as AnySportModule), lineups: periodLineups(hockey as AnySportModule, periodCfg(hockey as AnySportModule)) };
+  const last = (pad: Pad) => pad.made().at(-1)!.payload;
+
+  /** A goal for the home side, on hold, and its panel. */
+  async function goalOnHold(rig: PadRig) {
+    const pad = await mountPad(rig);
+    page.press(now(), pad.tile("goal-home"));
+    await pass(400);
+    return { pad, panel: pad.panel() };
+  }
+
+  it("the last line names the scorer as soon as he is picked, with nothing sent", async () => {
+    const posted = vi.fn(offline);
+    const { pad, panel } = await goalOnHold({ ...football, personNames: { "H-p9": "J. Silva" }, answer: posted });
+    const before = pad.ribbon();
+    page.press(now(), panel.answer("scorer:H-p9"));
+    await pass(0);
+    expect(before, "rig: nobody is named yet").not.toContain("J. Silva");
+    expect([pad.ribbon().includes("J. Silva"), last(pad), posted.mock.calls.length]).toEqual([true, { by: "H", scorer: "H-p9" }, 0]);
+    await pass(HOLD_MS - 401);
+    expect(posted, "on hold to the end").not.toHaveBeenCalled();
+    await pass(1);
+    expect(posted, "and it goes out when it would have").toHaveBeenCalledTimes(1);
+  });
+
+  // One press, two answers: the panel had moved on under the thumb, and the second half of the press named somebody who did nothing.
+  it.each([
+    ["football, the scorer and then an assist", football, "scorer:H-p9", "assist:H-p10", { by: "H", scorer: "H-p9" }, { by: "H", scorer: "H-p9", assist: "H-p10" }],
+    ["football, Own goal and then a scorer", football, "ownGoal", "scorer:A-p1", { by: "A", ownGoal: true }, { by: "A", ownGoal: true, scorer: "A-p1" }],
+    ["ice hockey, Own goal and then a name", ice, "ownGoal", "person:A-p1", { by: "A", kind: "og" }, { by: "A", kind: "og", person: "A-p1" }],
+  ] as [string, PadRig, string, string, object, object][])("a double press on an answer is one answer, and the scorer is told: %s", async (_name, rig, first, next, once, both) => {
+    const { pad, panel } = await goalOnHold(rig);
+    page.press(now(), panel.answer(first));
+    await pass(80);
+    panel.redraw();
+    page.press(now(), panel.answer(next));
+    await pass(0);
+    expect([last(pad), pad.refused()]).toEqual([once, true]);
+    await pass(400);
+    panel.redraw();
+    expect(panel.offers(), "it is not ticked").toContain(next);
+    page.press(now(), panel.answer(next));
+    await pass(0);
+    expect(last(pad), "pressed on purpose, it counts").toEqual(both);
+  });
+
+  // Hockey asks for a goal's type before it records the goal, and for the player after.
+  it("a double press on a goal's type is one answer too", async () => {
+    const pad = await mountPad(field);
+    page.press(now(), pad.tile("goal-home"));
+    await pass(400);
+    page.press(now(), pad.choose("kind:fg"));
+    await pass(80);
+    const panel = pad.panel();
+    page.press(now(), panel.answer("person:H-p1"));
+    await pass(0);
+    expect([last(pad), pad.refused()]).toEqual([{ by: "H", kind: "fg" }, true]);
+    await pass(400);
+    page.press(now(), panel.answer("person:H-p1"));
+    await pass(0);
+    expect(last(pad)).toEqual({ by: "H", kind: "fg", person: "H-p1" });
+  });
+
+  // The phone is slow to write the first answer, so the old ones are still on the screen. They belong to the entry as it was: Own goal has turned the
+  // goal to the other team, and a Power play pressed then gave that team the goal, with no word to the scorer.
+  it.each([
+    ["ice hockey, Power play after Own goal", ice, "ownGoal", "kind:pp", { by: "A", kind: "og" }],
+    ["football, a scorer of the team tapped after Own goal", football, "ownGoal", "scorer:H-p9", { by: "A", ownGoal: true }],
+    ["football, another scorer", football, "scorer:H-p9", "scorer:H-p10", { by: "H", scorer: "H-p9" }],
+  ] as [string, PadRig, string, string, object][])("an answer pressed while the one before it is being written does nothing: %s", async (_name, rig, first, stale, once) => {
+    const { pad, panel } = await goalOnHold(rig);
+    storage.writeMs = 600;
+    page.press(now(), panel.answer(first));
+    await pass(400);
+    page.press(now(), panel.answer(stale));
+    await pass(1_600);
+    expect(last(pad)).toEqual(once);
+    // The panel works again once it is drawn for the entry as it is now.
+    storage.writeMs = 0;
+    panel.redraw();
+    const next = panel.offers().find((id) => /^(scorer|assist|person):/.test(id))!;
+    page.press(now(), panel.answer(next));
+    await pass(0);
+    const [field, who] = next.split(":");
+    expect(last(pad)).toEqual({ ...once, [field!]: who });
+  });
+
+  // The answer is in the match at once, and the match is what the list is made of: a man just sent off is no longer on the pitch, and one just shown a
+  // card has one already.
+  it.each([
+    ["football, a yellow card", football, "card-home", { by: "H", color: "yellow" }],
+    ["football, a red card", football, "card-home", { by: "H", color: "red" }],
+    ["hockey, a green card", field, "suspension-home", { by: "H", class: "green" }],
+    ["ice hockey, a minor penalty", ice, "suspension-home", { by: "H", class: "minor" }],
+  ] as [string, PadRig, string, object][])("the player picked stays in the list he was picked from, ticked, under the same question: %s", async (_name, rig, tile, card) => {
+    const pad = await mountPad(rig);
+    page.press(now(), pad.completeSheet(tile, card));
+    await pass(400);
+    const panel = pad.panel();
+    const [asks, offered] = [panel.asks(), panel.offers()];
+    expect(offered, "rig: he can be picked").toContain("person:H-p3");
+    page.press(now(), panel.answer("person:H-p3"));
+    await pass(0);
+    panel.redraw();
+    expect(last(pad)).toMatchObject({ ...card, person: "H-p3" });
+    expect([panel.asks(), panel.offers()]).toEqual([asks, offered.map((id) => (id === "person:H-p3" ? `*${id}` : id))]);
+  });
+
+  // No sport does this today: they ask first (hockey's type). The panel must not take the pad down with it.
+  it("an entry the rules take only with its answer: the panel stays, and asks the next question", async () => {
+    const strict: PadRig = {
+      ...football,
+      rules: (m) => ({
+        ...m,
+        apply: (state, event, ctx) => {
+          const goal = event.type === "football.goal" ? (event.payload as { scorer?: string }) : null;
+          if (goal !== null && goal.scorer === undefined) throw new EngineError("INVALID_EVENT", "who scored?");
+          return m.apply(state, event, ctx);
+        },
+      }),
+    };
+    const { pad, panel } = await goalOnHold(strict);
+    page.press(now(), panel.answer("scorer:H-p9"));
+    await pass(0);
+    panel.redraw();
+    expect(last(pad)).toEqual({ by: "H", scorer: "H-p9" });
+    expect(panel.offers()).toContain("assist:H-p10");
   });
 });

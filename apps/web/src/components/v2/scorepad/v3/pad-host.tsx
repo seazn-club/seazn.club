@@ -38,7 +38,7 @@
 // header). The React shell is covered by e2e in a later task; this file's
 // own suite proves every DECISION, not the DOM.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { EventEnvelope, FoldedOutcomeFacts, LineupPair, PendingEndingSanction, SanctionEndingDecl, SquadState } from "@seazn/engine/core";
+import { summaryOf, type EventEnvelope, type FoldedOutcomeFacts, type LineupPair, type PendingEndingSanction, type SanctionEndingDecl, type SquadState } from "@seazn/engine/core";
 import { foldedFactsOf } from "@/lib/folded-facts";
 import {
   CORE_EVENT_SCHEMAS,
@@ -57,6 +57,7 @@ import { FIXTURE_PLAYERS_CHANGED, refusedEntry } from "@/lib/players-changed";
 import { useReloadMatch, useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
+import { foldClientFacts } from "../module-client";
 import { deepEqual } from "../pipeline";
 import { isDoublePress, refusalText } from "../refusal-copy";
 import { terminalRefusalOf, type PadAuthMode, type PadTransport } from "../transport";
@@ -2150,7 +2151,9 @@ interface HeldTap {
   id: string;
   until: number;
   eventType: string;
-  /** R2b/task 4: the tap's own payload, captured at hold time — what
+  /** The tap's own payload, captured at hold time. Never changed. */
+  tapped: unknown;
+  /** R2b/task 4: the same payload with every answer given since — what
    *  `resolveDockSpec` forwards to `skin.dock()`'s optional 3rd argument
    *  (see that function's own doc, above). */
   payload: unknown;
@@ -2600,7 +2603,7 @@ export function PadHostV3(props: PadHostV3Props) {
           setHeld(null);
           void pipeline.retryDrain();
         });
-        if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
+        if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, tapped: payload, payload });
         return result;
       } finally {
         taken(); // also when it could not be stored: a tap left waiting there would hide every later one of its type
@@ -2615,7 +2618,7 @@ export function PadHostV3(props: PadHostV3Props) {
         setHeld(null);
         void pipeline.retryDrain();
       });
-      if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
+      if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, tapped: payload, payload });
       return result;
     },
     [pipeline],
@@ -2868,7 +2871,8 @@ export function PadHostV3(props: PadHostV3Props) {
   // moment the chip was picked. Same refusal handling as `send`.
   const chooseDockChip = useCallback(
     (chip: DockChip): void => {
-      if (choosing === null) return;
+      // The first of two answers, as far as a double press goes: the panel that opens next has a player's name in this place.
+      if (choosing === null || !claimPress("answer")) return;
       const { eventType, payload } = choosing;
       setDispatchRefusal(null);
       void dispatch(eventType, chip.mutate(payload)).catch((err: unknown) => {
@@ -2876,7 +2880,7 @@ export function PadHostV3(props: PadHostV3Props) {
         setDispatchRefusal(msg("scorepad.rejection.fallback"));
       });
     },
-    [choosing, dispatch, msg],
+    [choosing, claimPress, dispatch, msg],
   );
 
   // ONE interval, and only while the clock is actually running: a paused clock
@@ -3025,24 +3029,38 @@ export function PadHostV3(props: PadHostV3Props) {
   // `fn` is applied a second time here rather than read back from the store: a
   // chip's `mutate` is a pure `(payload) => payload` (types.ts), the store has
   // no read-one API, and re-reading would race the very drain that sends it.
-  const dockStore = useMemo<DockStore>(() => {
-    const base = makeDockStore(pipeline.queueStore);
-    return {
-      releaseHeld: (id) => base.releaseHeld(id),
+  //
+  // `claimPress` first, in the press itself: an answer changes what the panel asks next, so the second half of a double press lands on another
+  // answer, and named a player who had nothing to do with it.
+  const { changeHeld, queueStore } = pipeline;
+  const dockStore = useMemo<DockStore>(
+    () => ({
+      releaseHeld: makeDockStore(queueStore).releaseHeld,
       mutateHeld: async (id, fn) => {
-        const applied = await base.mutateHeld(id, fn);
-        if (applied) {
-          setHeld((prev) =>
-            prev && prev.id === id
-              ? { ...prev, payload: fn((prev.payload ?? {}) as Record<string, unknown>) }
-              : prev,
-          );
-        }
-        return applied;
+        if (!claimPress("answer")) return false;
+        // The hold runs on as it was: an answer here corrects the entry, it does not keep it.
+        if ((await changeHeld(id, fn, null)) === null) return false;
+        setHeld((prev) =>
+          prev && prev.id === id ? { ...prev, payload: fn((prev.payload ?? {}) as Record<string, unknown>) } : prev,
+        );
+        return true;
       },
-    };
-  }, [pipeline.queueStore]);
-  const dockSpec = resolveDockSpec(props.skin, held, view);
+    }),
+    [changeHeld, claimPress, queueStore],
+  );
+  // The match as it was when the held entry was tapped, for the panel that asks about it. An answer is in the match at once, and a list made from
+  // the match would drop the very player it was just given: shown a card, sent off. Null: no answer yet, and `view` is that match.
+  const askedAbout = useMemo(() => {
+    if (held === null || held.payload === held.tapped) return null;
+    const tapped = pipeline.foldedEvents.map((event) => (event.id === held.id ? { ...event, payload: held.tapped } : event));
+    try {
+      const facts = foldClientFacts(props.module, cfg, props.lineups, tapped);
+      return { state: facts.state, summary: summaryOf(props.module, facts), squads: squadStateOf(facts.state, props.lineups) };
+    } catch {
+      return null; // an entry has gone from under it: the match as it is now is the best there is
+    }
+  }, [held, pipeline.foldedEvents, props.module, cfg, props.lineups]);
+  const dockSpec = resolveDockSpec(props.skin, held, askedAbout === null ? view : { ...view, ...askedAbout });
   // W2d T18 — the open question's dock, re-read against the live view like `dockSpec` (an organiser-only chip is still
   // filtered by `dockFor`). Rendered as a choice only while it still REQUIRES an answer the payload lacks.
   const choiceDock = choosing === null ? null : dockFor(props.skin, choosing.eventType, view, choosing.payload);

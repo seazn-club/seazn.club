@@ -337,6 +337,7 @@ import {
   recordAttempt,
   releaseHeld,
   restampBehindDropped,
+  rewriteHeld,
   settleCorrectionsOf,
   stillHeld,
   takeBackHeld,
@@ -644,6 +645,16 @@ export interface UsePadPipelineResult {
    *  job in that case is `submit("core.void", {event_id: id})`, exactly as
    *  today (this function makes no attempt at that fallback itself). */
   dropHeldSubmission: (id: string) => Promise<boolean>;
+  /**
+   * Change what a held tap will send, as the answer to a question about it. The queue's entry and the pad's own copy change together, so
+   * the score and the last line show it at once. `holdMs`: hold it for that long from now; `null`, the hold runs on as it was. Null: it
+   * is no longer held, and nothing changed. No new entry is made, so the double-submit guard does not look at it.
+   */
+  changeHeld: (
+    heldId: string,
+    fn: (payload: Record<string, unknown>) => Record<string, unknown>,
+    holdMs: number | null,
+  ) => Promise<{ heldUntil: number } | null>;
   /**
    * Whether the press being handled may work `control`, a button that does something else the second time (Take back, the clock's Start). The
    * second half of a double press may not, and is refused where the scorer sees it, as a double tap on a score is. Two presses with a press of
@@ -2860,6 +2871,25 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides, presses],
   );
 
+  const changeHeld = useCallback(
+    async (
+      heldId: string,
+      fn: (payload: Record<string, unknown>) => Record<string, unknown>,
+      holdMs: number | null,
+    ): Promise<{ heldUntil: number } | null> => {
+      const answered = (entry: PendingEvent): PendingEvent => ({ ...entry, payload: fn((entry.payload ?? {}) as Record<string, unknown>) });
+      const written = await rewriteHeld(store, heldId, answered, holdMs);
+      if (written?.heldUntil === undefined) return null;
+      // Taken back or answered by the server while the queue wrote: its row is gone, and does not come back.
+      const row = pendingEnvelopesRef.current.get(heldId);
+      if (row !== undefined) {
+        commitPendingEnvelopes(new Map(pendingEnvelopesRef.current).set(heldId, { ...row, ...toEnvelopeFields(written.type, written.payload) }));
+      }
+      return { heldUntil: written.heldUntil };
+    },
+    [store, commitPendingEnvelopes],
+  );
+
   // See UsePadPipelineResult.claimPress. Its own last press, not `lastAccepted`: a Take back right after a tap is not that tap's double.
   const lastClaimed = useRef<AcceptedAction | null>(null);
   const claimPress = useCallback(
@@ -2926,7 +2956,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           const current = now.get(key);
           const entry = queued.get(key);
           if (current !== undefined) rows.set(key, current);
-          else if (gone.has(key) && entry !== undefined) rows.set(key, { ...row, seq: entry.expectedSeq + 1 });
+          // What the queue will send, not the row as it was: an answer can have been written meanwhile (`changeHeld`).
+          else if (gone.has(key) && entry !== undefined) {
+            rows.set(key, { ...row, ...toEnvelopeFields(entry.type, entry.payload), seq: entry.expectedSeq + 1 });
+          }
         }
         for (const [key, row] of now) if (!rows.has(key)) rows.set(key, row); // tapped since, in tap order
         commitPendingEnvelopes(rows);
@@ -2971,6 +3004,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     queueStore: store,
     submitHeld,
     submitCorrection,
+    changeHeld,
     dropHeldSubmission,
     claimPress,
   };

@@ -487,7 +487,13 @@ export function DetailDock({ spec, heldId, store, heldUntil, t, now = Date.now }
   // inside a single hold window.
   if (controller !== null && spec !== null) controller.setSpec(spec);
 
-  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const [answers, bump] = useReducer((n: number) => n + 1, 0);
+  // One answer at a time. The chips on the screen ask about the entry as it was when they were drawn, so until an answer is written and they are
+  // drawn again a second one would go on an entry it was not meant for: a Power play after Own goal gave the goal to the other side.
+  const answeringRef = useRef(false);
+  useEffect(() => {
+    answeringRef.current = false;
+  }, [answers]);
   const mountedRef = useRef(true);
   const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(
@@ -534,7 +540,9 @@ export function DetailDock({ spec, heldId, store, heldUntil, t, now = Date.now }
   if (controller === null) return null;
 
   const handleTap = (chipId: string) => {
-    void controller.tapChip(chipId).then(() => {
+    if (answeringRef.current) return;
+    answeringRef.current = true;
+    void controller.tapChip(chipId).finally(() => {
       if (mountedRef.current) bump();
     });
   };

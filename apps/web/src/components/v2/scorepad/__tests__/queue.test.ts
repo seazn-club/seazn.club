@@ -3,7 +3,7 @@
 // talks to a transport; these tests use memoryQueueStore() as the store,
 // since queue.ts's behaviour must not depend on which QueueStore backs it
 // (that contract is queue-store.test.ts's job).
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PendingEvent } from "../types";
 import { memoryQueueStore, type QueueStore } from "../queue-store";
 import {
@@ -11,6 +11,7 @@ import {
   dropHeld,
   enqueue,
   enqueueHeld,
+  extendHeld,
   flushHeldBefore,
   markAcked,
   markDropped,
@@ -624,6 +625,100 @@ describe("a held tap whose window has run out, its release not yet written, is n
       expect(checked, "moments checked").toBe(3);
     });
   }
+});
+
+// A question answered late in the hold: the next one needs its time too, so the hold starts again. Times are ms from the tap.
+describe("a held tap held for longer (extendHeld)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const HOLD = 10_000;
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const heldUntil = async (store: QueueStore, key: string) => (await peekInOrder(store)).find((e) => e.idempotencyKey === key)?.heldUntil;
+
+  it("at 8 s of 10 s it is let go at 18 s, once, and not at 10 s; another tap's hold is untouched", async () => {
+    const [store, elsewhere] = [memoryQueueStore(), memoryQueueStore()];
+    const [due, otherDue] = [vi.fn(), vi.fn()];
+    const tapped = Date.now();
+    await enqueueHeld(store, event("a"), HOLD, due);
+    await enqueueHeld(elsewhere, event("a"), HOLD, otherDue);
+    await enqueue(store, event("b", { heldUntil: tapped + 15_000 })); // held too, in the same queue
+    await pass(8_000);
+    expect(await extendHeld(store, "a", HOLD)).toBe(true);
+    expect([await heldUntil(store, "a"), await heldUntil(store, "b")]).toEqual([tapped + 18_000, tapped + 15_000]);
+
+    await pass(2_000);
+    expect([due.mock.calls.length, otherDue.mock.calls.length], "10 s: only the other pad's tap").toEqual([0, 1]);
+    await pass(7_999);
+    expect([due.mock.calls.length, await heldUntil(store, "a")], "one ms short of 18 s").toEqual([0, tapped + 18_000]);
+    await pass(1);
+    expect([due.mock.calls.length, await heldUntil(store, "a")], "18 s").toEqual([1, undefined]);
+    await pass(60_000);
+    expect([due.mock.calls.length, otherDue.mock.calls.length], "never again").toEqual([1, 1]);
+  });
+
+  it("two in a row leave one timer: the last one counts, and it lets go once", async () => {
+    const store = memoryQueueStore();
+    const due = vi.fn();
+    await enqueueHeld(store, event("a"), HOLD, due);
+    expect(await Promise.all([extendHeld(store, "a", 20_000), extendHeld(store, "a", 5_000)])).toEqual([true, true]);
+    expect(vi.getTimerCount()).toBe(1);
+    await pass(5_000);
+    expect(due).toHaveBeenCalledTimes(1);
+    await pass(60_000);
+    expect(due).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["it ran out", () => pass(HOLD)],
+    ["it was sent early", (store) => releaseHeld(store, "a")],
+    ["it was taken back", (store) => dropHeld(store, "a")],
+  ] as [string, (store: QueueStore) => Promise<unknown>][])("refused once the hold is over, and nothing changes: %s", async (_name, end) => {
+    const store = memoryQueueStore();
+    const due = vi.fn();
+    await enqueueHeld(store, event("a"), HOLD, due);
+    await end(store);
+    const [before, calls] = [await peekInOrder(store), due.mock.calls.length];
+    expect(await extendHeld(store, "a", HOLD)).toBe(false);
+    expect([await peekInOrder(store), vi.getTimerCount()]).toEqual([before, 0]);
+    await pass(60_000);
+    expect(due).toHaveBeenCalledTimes(calls);
+  });
+
+  it("refused for an entry nobody holds, and on an empty queue", async () => {
+    const store = memoryQueueStore();
+    expect(await extendHeld(store, "a", HOLD)).toBe(false);
+    await enqueue(store, event("a"));
+    expect([await extendHeld(store, "a", HOLD), await heldUntil(store, "a")]).toEqual([false, undefined]);
+  });
+
+  // IndexedDB takes its time. The old hold ends while the new one is being written.
+  it("a slow write does not let the old hold end it", async () => {
+    const inner = memoryQueueStore();
+    const slow: QueueStore = { ...inner, put: async (e) => (await new Promise((r) => setTimeout(r, 50)), inner.put(e)) };
+    const due = vi.fn();
+    const tap = enqueueHeld(slow, event("a"), HOLD, due);
+    await pass(9_980);
+    await tap;
+    const longer = extendHeld(slow, "a", HOLD);
+    await pass(50); // past the old end, at 10 s
+    expect(await longer).toBe(true);
+    await pass(9_900);
+    expect([due.mock.calls.length, await heldUntil(slow, "a") !== undefined], "19.93 s").toEqual([0, true]);
+    await pass(200);
+    expect(due).toHaveBeenCalledTimes(1);
+  });
+
+  // A tap a reload left behind is let go by the pad that found it, on a timer this file does not have: it would end at its old time all the same.
+  it("refused for a tap whose timer is not here, so nobody is promised time it does not get", async () => {
+    const store = memoryQueueStore();
+    const until = Date.now() + HOLD;
+    await enqueue(store, event("a", { heldUntil: until }));
+    expect([await extendHeld(store, "a", HOLD), await heldUntil(store, "a"), vi.getTimerCount()]).toEqual([false, until, 0]);
+  });
 });
 
 describe("queueStatus", () => {

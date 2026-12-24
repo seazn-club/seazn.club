@@ -10,6 +10,7 @@ import {
   TAG,
   type RosteredFixture,
 } from "./helpers";
+import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import { consolePanel, openConsolePanel } from "./helpers/console-panels";
 import { ledger, openLiveConsole, pad, postEvent } from "./scorepad-v3-football-kit";
 
@@ -103,6 +104,13 @@ async function sendHeldNow(page: Page): Promise<void> {
   await v3Dock(page).getByRole("button", { name: "Send now", exact: true }).click();
 }
 
+/** Answers a question in the dock, then waits as long as a person needs before the next one: two answers any closer are one double press, and the
+ *  pad counts one. */
+async function answer(page: Page, name: string): Promise<void> {
+  await v3Dock(page).getByRole("button", { name, exact: true }).click();
+  await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
+}
+
 // ---------------------------------------------------------------------------
 // The Lineup panel (header panel bar, owner 2026-11-11) locks the moment the match starts, LIVE — no reload. The lineup
 // cards used to be per-side disclosures that folded themselves on Start match; they are now one Lineup panel opened from the
@@ -182,9 +190,9 @@ test("football v3: the goal dock narrows to the scoring side, and every chip rea
   // `ownGoal` and `penalty` are booleans on the SAME payload, so they are dock
   // TOGGLES rather than tiles of their own — six goal tiles for four flag
   // combinations is exactly the fan-out the design caps.
-  await dock.getByRole("button", { name: "Penalty", exact: true }).click();
-  await dock.getByRole("button", { name: `V3 FBD Scorer ${TAG}`, exact: true }).click();
-  await dock.getByRole("button", { name: `Assist V3 FBD Assister ${TAG}`, exact: true }).click();
+  await answer(page, "Penalty");
+  await answer(page, `V3 FBD Scorer ${TAG}`);
+  await answer(page, `Assist V3 FBD Assister ${TAG}`);
   await sendHeldNow(page);
 
   await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.goal"), { timeout: 20_000 }).toBe(1);
@@ -218,9 +226,9 @@ test("football v3: an own goal stays with the team tapped, and the dock then ask
   const dock = v3Dock(page);
   await expect(dock).toBeVisible({ timeout: 10_000 });
   // A home player named first: the own goal has to drop the name, or the server refuses the goal.
-  await dock.getByRole("button", { name: `V3 FBO Home ${TAG}`, exact: true }).click();
-  await dock.getByRole("button", { name: "Own goal", exact: true }).click();
-  await dock.getByRole("button", { name: `V3 FBO Away ${TAG}`, exact: true }).click();
+  await answer(page, `V3 FBO Home ${TAG}`);
+  await answer(page, "Own goal");
+  await answer(page, `V3 FBO Away ${TAG}`);
   await sendHeldNow(page);
 
   await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.goal"), { timeout: 20_000 }).toBe(1);

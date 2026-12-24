@@ -1,6 +1,7 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, fixturePath, seedRosteredFixture, TAG, type RosteredFixture } from "./helpers";
 import { answerStartToss } from "./helpers/start-toss";
+import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 
 // ScoringPad v3, wave R4/task G — the coverage tennis's conversion OWES
 // beyond re-pointing the pre-existing skin/cutover tests at the v3 DOM
@@ -402,6 +403,7 @@ test("tennis v3 doubles: the dock's second question narrows to the winning PAIR,
 
   // Deliberately the NON-serving partner — proves `scorer` can be EITHER
   // pair member, not merely whichever one `servingInfo` already knew about.
+  await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS); // two answers any closer are one double press
   await home2Chip.click();
   // One-way collapse again, one step deeper: back to a single "Winner" chip,
   // the scorer step gone.
