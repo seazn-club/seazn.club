@@ -51,30 +51,34 @@ const { queries } = vi.hoisted(() => ({ queries: [] as string[] }));
 
 vi.mock("@/lib/db", () => ({
   sql: Object.assign(
-    async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const text = strings.join("?");
-      queries.push(text.replace(/\s+/g, " ").trim());
-      if (text.includes("public_fixtures_v")) {
-        const r = (await row(...values)) as unknown;
-        return r ? [r] : [];
-      }
-      if (text.includes("division_tz") || text.includes("org_tz")) {
-        return [{ division_tz: null, org_tz: "Europe/London" }];
-      }
-      if (text.includes("player_name_display")) {
-        return [{ youth: false, player_name_display: "full" }];
-      }
-      if (text.includes("from lineups")) {
-        return [
-          { entrant_id: "E-home", person_id: "E-home-p1", full_name: "Ada Lovelace", consent: null },
-          { entrant_id: "E-away", person_id: "E-away-p1", full_name: "Grace Hopper", consent: { public_name: false } },
-        ];
-      }
-      return [];
-    },
+    // `sql("public_fixtures_v")` names a table inside a query and is no query of its own: the name comes back as it is. Rejecting there would
+    // pass every test and still end the run with exit code 1, since nobody awaits a fragment.
+    (strings: TemplateStringsArray | string, ...values: unknown[]) => (typeof strings === "string" ? strings : answer(strings, values)),
     { begin: async (fn: (tx: unknown) => Promise<unknown>) => fn({}) },
   ),
 }));
+
+async function answer(strings: TemplateStringsArray, values: unknown[]): Promise<unknown[]> {
+  const text = strings.join("?");
+  queries.push(text.replace(/\s+/g, " ").trim());
+  if (text.includes("public_fixtures_v")) {
+    const r = (await row(...values)) as unknown;
+    return r ? [r] : [];
+  }
+  if (text.includes("division_tz") || text.includes("org_tz")) {
+    return [{ division_tz: null, org_tz: "Europe/London" }];
+  }
+  if (text.includes("player_name_display")) {
+    return [{ youth: false, player_name_display: "full" }];
+  }
+  if (text.includes("from lineups")) {
+    return [
+      { entrant_id: "E-home", person_id: "E-home-p1", full_name: "Ada Lovelace", consent: null },
+      { entrant_id: "E-away", person_id: "E-away-p1", full_name: "Grace Hopper", consent: { public_name: false } },
+    ];
+  }
+  return [];
+}
 
 import { makeEnvelope, lineupFromCatalog, SIM_CONFIGS } from "@seazn/engine/testkit";
 import { builtinModules } from "@seazn/engine/sports";
