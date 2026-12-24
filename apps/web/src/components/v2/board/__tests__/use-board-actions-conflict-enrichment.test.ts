@@ -36,6 +36,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { renderIsland } from "@/components/__tests__/_hook-harness";
+import uiEn from "@/dictionaries/en/ui.json";
 import { useBoardActions, type BoardActions } from "../use-board-actions";
 import type { BoardDivision, BoardFixture } from "../types";
 
@@ -158,5 +159,23 @@ describe("moveCard's SCHEDULE_CONFLICT enrichment reads details.other_fixture_id
 
     expect(actions().error).toBeTruthy();
     expect(actions().error).not.toContain("another match");
+  });
+
+  it("a semi dragged past its final names the final, not the semi that was dragged", async () => {
+    // The engine blames the dependent match (the final) and calls its feeder, the card being moved, the other one.
+    net.conflictsToThrow = [
+      {
+        fixture_id: OTHER_FIXTURE_ID,
+        code: "warn.order",
+        blocking: true,
+        details: { kind: "order_before_feeder", other_fixture_id: "f1" },
+      },
+    ];
+    const actions = driveWith([MOVER, OTHER]);
+
+    await actions().moveCard("f1", "2026-08-05T10:00:00.000Z", "2");
+
+    const reason = (uiEn as Record<string, string>)["board.conflictHelp.warn.order"]!.replace(/\.$/, "");
+    expect(actions().error).toBe(`Can't schedule here. ${reason} (with Alpha vs Bravo).`);
   });
 });
