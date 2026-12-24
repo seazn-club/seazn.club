@@ -23,6 +23,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
+import { ddlOnSharedTable } from "@/lib/__tests__/_shared-table-ddl";
 import { sql } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
@@ -387,9 +388,9 @@ describe.skipIf(!HAS_DB)("publishCompetitionSchedule", () => {
         end if;
         return NEW;
       end $$`);
-    await sql.unsafe(`create trigger ${tag} after update on divisions
-      for each row execute function ${tag}()`);
     try {
+      await ddlOnSharedTable(`create trigger ${tag} after update on divisions
+        for each row execute function ${tag}()`);
       let outcome: unknown;
       await publishCompetitionSchedule(comp.auth, comp.competitionId).then(
         (resolved) => {
@@ -413,7 +414,7 @@ describe.skipIf(!HAS_DB)("publishCompetitionSchedule", () => {
       expect(await divisionStatus(first)).toBe("scheduled");
       expect(await divisionStatus(second)).toBe("completed");
     } finally {
-      await sql.unsafe(`drop trigger if exists ${tag} on divisions`);
+      await ddlOnSharedTable(`drop trigger if exists ${tag} on divisions`);
       await sql.unsafe(`drop function if exists ${tag}()`);
     }
   }, 180_000);

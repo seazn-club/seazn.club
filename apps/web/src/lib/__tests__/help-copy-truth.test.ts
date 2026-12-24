@@ -2431,7 +2431,7 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
   // CLAIM: "An extra seat freezes members … An extra organisation does not
   // freeze anything." Round 1 said the excess freezes for BOTH.
   // TIMEOUT, deliberately, and THE TIMEOUT IS WHAT KEEPS THIS GREEN — not the
-  // memoisation. This walks and TypeScript-parses ~1,400 files. It passed alone
+  // memoisation. This walks and TypeScript-parses every product file. It passed alone
   // and TIMED OUT at 8.4s against the 5s default in the full parallel run; a
   // guard that fails only under contention is worse than a slow one, because it
   // reads as flake and gets retried rather than read.
@@ -2448,6 +2448,10 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
   // inside a full `vitest run` of all 532 files: 41.8s, and it failed on the
   // 30s config default. Allowlisted in inline-timeout-truth.test.ts, which is
   // what that allowlist is for.
+  //
+  // 2026-12-24: seven CI runs had it at 20-36s of the 60s, growing with the tree.
+  // The limit was not raised: `allSourceFiles()` stopped reading `__tests__`
+  // folders (70% of the bytes), which no scan in this file looks at.
   it("freezes exactly the two axes the article says, and orgs.max_owned is not one", { timeout: 60_000 }, () => {
     const source = webSource("server/usecases/entitlement-freeze.ts");
     const frozen = [...source.matchAll(/getLimit\(orgId,\s*"([^"]+)"\)/g)].map((m) => m[1]!);
@@ -2556,7 +2560,7 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
     // "re-checked on every write". It is not: `assertMemberNotFrozen` has ONE
     // production call site, and it is gated three ways.
     const apiAuth = codeOnly(webSource("server/api-v1/auth.ts"), "auth.ts");
-    // PER-FILE KNOWN-POSITIVE, not one global fixture. A walk over ~1,400
+    // PER-FILE KNOWN-POSITIVE, not one global fixture. A walk over ~3,600
     // files with a single count assertion cannot notice that ONE file was
     // silently skipped — and one was: `codeOnly`'s first implementation ate
     // 198 lines of `components/v2/division-settings.tsx` because

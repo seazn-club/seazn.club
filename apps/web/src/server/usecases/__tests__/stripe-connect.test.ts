@@ -55,6 +55,7 @@ import {
 } from "../stripe-connect";
 
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { ddlOnSharedTable } from "@/lib/__tests__/_shared-table-ddl";
 const HAS_DB = !!process.env.DATABASE_URL;
 
 /** The params the Accounts v2 create call was actually made with, typed off
@@ -381,9 +382,9 @@ describe.skipIf(!HAS_DB)("Onboarding masks Stripe's raw failures", () => {
     const tag = "connect_claim_sink_" + orgId.replace(/-/g, "").slice(0, 12);
     await sql.unsafe(`create function ${tag}() returns trigger language plpgsql as $$
       begin if OLD.id = '${orgId}'::uuid then return null; end if; return NEW; end $$`);
-    await sql.unsafe(`create trigger ${tag} before update on organizations
-      for each row execute function ${tag}()`);
     try {
+      await ddlOnSharedTable(`create trigger ${tag} before update on organizations
+        for each row execute function ${tag}()`);
       const err = (await createConnectOnboardingLink(
         owner,
         orgId,
@@ -401,7 +402,7 @@ describe.skipIf(!HAS_DB)("Onboarding masks Stripe's raw failures", () => {
         select stripe_account_id from organizations where id = ${orgId}`;
       expect(org.stripe_account_id).toBeNull();
     } finally {
-      await sql.unsafe(`drop trigger if exists ${tag} on organizations`);
+      await ddlOnSharedTable(`drop trigger if exists ${tag} on organizations`);
       await sql.unsafe(`drop function if exists ${tag}()`);
     }
   });
