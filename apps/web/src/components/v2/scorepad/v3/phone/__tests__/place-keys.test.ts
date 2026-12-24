@@ -5,8 +5,8 @@
 import { describe, expect, it } from "vitest";
 import type { MessageKey } from "@/lib/messages";
 import { MORE_SHEET_KEY, type TileSpec } from "../../types";
-import { placeKeys } from "../place-keys";
-import type { PhoneRow } from "../types";
+import { coveredBy, placeKeys } from "../place-keys";
+import type { PhoneBoardKey, PhoneBoardSpec, PhoneRow } from "../types";
 
 const K = (key: string): MessageKey => key as MessageKey;
 
@@ -89,5 +89,43 @@ describe("placeKeys", () => {
       ],
       more: [],
     });
+  });
+
+  it("a covered tile is neither a key nor in More, whoever names it; one that nothing covers and no row places is in More, once", () => {
+    const { rows, more } = placeKeys(ROWS, TILES, new Set([FOUR.id, REVIEW.id, "no.such.tile"]));
+    expect(rows[0]!.keys).toEqual([{ kind: "tile", tile: ONE, look: "run" }]);
+    expect(more).toEqual([SWAP]);
+    expect(placeKeys(ROWS, TILES, new Set())).toEqual(placeKeys(ROWS, TILES));
+  });
+
+  it("a key that is not a tile keeps its place in the row, with the rest of it", () => {
+    const board: PhoneBoardKey = { id: "end", label: "End", says: "End the act", press: { sheet: "end" } };
+    const { rows, more } = placeKeys([{ height: "action", keys: [{ board }, { tile: "one", look: "plain" }, { control: "more" }] }], TILES);
+    expect(rows[0]!.keys).toEqual([{ kind: "board", key: board }, { kind: "tile", tile: ONE, look: "plain" }, { kind: "control", control: "more" }]);
+    expect(more).toEqual([FOUR, REVIEW, SWAP]);
+  });
+});
+
+describe("coveredBy", () => {
+  const key = (id: string, over: Partial<PhoneBoardKey> = {}): PhoneBoardKey => ({ id, label: id, says: id, press: null, ...over });
+  const INNINGS = { kind: "innings" } as PhoneBoardSpec["board"];
+  const spec = (over: Partial<PhoneBoardSpec>): PhoneBoardSpec => ({ board: INNINGS, rows: [], undo: "line", question: null, result: null, extraActions: [], players: null, ...over });
+
+  it("what the columns, the bottom row and More's own rows stand for, what they press, and what is hidden", () => {
+    const board: PhoneBoardSpec["board"] = {
+      kind: "clock",
+      clock: { face: String, shown: null, words: "", started: false, button: null, atFloor: String },
+      columns: [
+        { side: "home", name: "", score: "", marks: [], main: key("m", { press: { tile: "main" } }), small: [key("s", { covers: ["small", "a.type"] }), null], note: null },
+        { side: "away", name: "", score: "", marks: [], main: null, small: [], note: null },
+      ],
+    };
+    const covered = coveredBy(spec({ board, rows: [{ height: "action", keys: [{ board: key("end", { covers: ["whistle"] }) }, { control: "more" }] }], more: [key("row", { press: { tile: "row" }, covers: ["b.type"] })], hidden: ["gone", "c.type"] }));
+    expect([...covered].sort()).toEqual(["a.type", "b.type", "c.type", "gone", "main", "row", "small", "whistle"]);
+  });
+
+  it("a board without any of them covers nothing", () => {
+    expect(coveredBy(spec({ rows: ROWS })).size).toBe(0);
+    expect(coveredBy(null).size).toBe(0);
   });
 });

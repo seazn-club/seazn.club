@@ -5413,6 +5413,8 @@
   "pad.dock.dismiss": "Send now",
   "pad.dock.title": "Add detail — optional",
   "pad.phone.addDetail": "Add detail",
+  "pad.phone.clock.done": "Done",
+  "pad.phone.clock.paused": "Paused",
   "pad.phone.start.skipToss": "Start without the toss",
   "pad.phone.details": "Match details",
   "pad.phone.sync.offline": "Offline",

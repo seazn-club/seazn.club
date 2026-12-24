@@ -8071,6 +8071,8 @@ export type DictionaryKey =
   | "pad.matchGone.body"
   | "pad.matchGone.title"
   | "pad.phone.addDetail"
+  | "pad.phone.clock.done"
+  | "pad.phone.clock.paused"
   | "pad.phone.details"
   | "pad.phone.start.skipToss"
   | "pad.phone.sync.offline"

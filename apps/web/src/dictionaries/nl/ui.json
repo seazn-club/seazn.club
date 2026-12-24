@@ -5359,6 +5359,8 @@
   "pad.dock.dismiss": "Nu verzenden",
   "pad.dock.title": "Detail toevoegen — optioneel",
   "pad.phone.addDetail": "Detail toevoegen",
+  "pad.phone.clock.done": "Klaar",
+  "pad.phone.clock.paused": "Gepauzeerd",
   "pad.phone.start.skipToss": "Starten zonder toss",
   "pad.phone.details": "Wedstrijddetails",
   "pad.phone.sync.offline": "Offline",

@@ -96,6 +96,7 @@ import {
   reconcileClock,
   stampOf,
   stampPayload,
+  stampStillGood,
   toggleClock,
   type GameTimeStamp,
   type PadClock,
@@ -116,6 +117,7 @@ import { lateAnswerTarget } from "./phone/follow-up";
 import { ownEntriesKey, useOwnEntries } from "./phone/own-entries";
 import { PhonePad } from "./phone/phone-pad";
 import type { PhoneHostProps } from "./phone/phone-shell";
+import { coveredBy } from "./phone/place-keys";
 import { FreshPanel } from "./phone/tap-guard";
 import type { PhoneAnswer, PhoneFollowUp } from "./phone/types";
 import { phoneUndoTarget } from "./phone/undo-target";
@@ -697,11 +699,12 @@ export type SheetResolution = { kind: "guided"; spec: GuidedSheetSpec } | { kind
  * spec kept in state therefore went on saying so after the period changed under it (a held entry landing, another device's write), and
  * had to be cancelled and opened again. Kept as a reference, the spec is rebuilt from the fixture as it is on every render
  * (`openSheetSpec`).
- *  - `guided`: a tile's `{ sheet: key }`, resolved against the skin's `sheets(view)`;
+ *  - `guided`: a tile's `{ sheet: key }`, resolved against the skin's `sheets(view)`, or on a phone against its board's own. `at`: the clock when the
+ *    key was pressed, for those (`PhoneBoardSpec.sheets`);
  *  - `more`: an entry of the More list the skin answers with its own sheet (`SkinDefV3.moreSheet`), by its event type;
  *  - `action`: the More list itself.
  */
-export type OpenSheetRef = { kind: "guided"; key: string } | { kind: "more"; eventType: string } | { kind: "action" };
+export type OpenSheetRef = { kind: "guided"; key: string; at?: GameTimeStamp } | { kind: "more"; eventType: string } | { kind: "action" };
 
 /** The guided spec an open sheet reads NOW, or null when it is the More list (no spec) or its sheet no longer resolves (the caller closes it). */
 export function openSheetSpec(
@@ -2445,9 +2448,17 @@ export function PadHostV3(props: PadHostV3Props) {
   // a skin's sheet closes over live view state and a memo would let it go
   // stale the moment the match moves.
   const sheets = padSkin.sheets?.(view);
+  const phone = padSkin.phoneBoard === undefined ? undefined : props.phone;
+  const phoneMode = usePhonePad();
+  /** The phone pad is on the screen. The question about an entry is only there (a wider pad has the dock), and so are its board's own sheets. */
+  const phoneAsks = phone?.open === true && phoneMode === "phone";
+  const phoneSpec = useMemo(() => (phoneAsks ? (padSkin.phoneBoard?.(view, t) ?? null) : null), [phoneAsks, padSkin, view, t]);
+  // Beside `sheets`, never in it: `dedicatedEventTypes` below takes what a skin's sheet records out of More, on the desktop too.
+  const openedAt = openSheet?.kind === "guided" ? openSheet.at : undefined;
+  const phoneSheets = useMemo(() => phoneSpec?.sheets?.(stampStillGood(openedAt, props.skin.clock?.(view) ?? null)), [phoneSpec, openedAt, props.skin, view]);
   // G4 #192: the open sheet's spec, read from THIS render's view (see `OpenSheetRef`). A sheet that no longer resolves - its key gone from the skin,
   // or a More entry the skin stopped answering - closes in the same render rather than showing the spec it had.
-  const openSpec = openSheetSpec(openSheet, sheets, (eventType) => props.skin.moreSheet?.(eventType, view) ?? null);
+  const openSpec = openSheetSpec(openSheet, phoneSheets === undefined ? sheets : { ...sheets, ...phoneSheets }, (eventType) => props.skin.moreSheet?.(eventType, view) ?? null);
   if (openSheet !== null && openSheet.kind !== "action" && openSpec === null) setOpenSheet(null);
   // Kept here, beside `openSpec`, not down by its effect: a method call on a value derived from `sheets` AFTER the `useMemo`s that list `sheets`
   // reads as a mutation of it, and React Compiler then refuses to preserve those memos (react-hooks/preserve-manual-memoization).
@@ -2645,10 +2656,6 @@ export function PadHostV3(props: PadHostV3Props) {
     },
     [pipeline],
   );
-  const phone = padSkin.phoneBoard === undefined ? undefined : props.phone;
-  const phoneMode = usePhonePad();
-  /** The question about an entry is the phone pad's only: a wider one has the dock. */
-  const phoneAsks = phone?.open === true && phoneMode === "phone";
   // Adapted rather than passed raw: `SkinDispatch` promises `Promise<void>`, and
   // a skin has no business seeing a held id.
   const dispatch = useMemo(
@@ -3039,11 +3046,11 @@ export function PadHostV3(props: PadHostV3Props) {
         setDispatchRefusal(msg("pad.ending.blocked"));
         return;
       }
-      const resolution = resolveSheet(sheetKey, sheets);
-      if (resolution.kind === "guided") setOpenSheet({ kind: "guided", key: sheetKey });
+      const resolution = resolveSheet(sheetKey, { ...sheets, ...phoneSheets });
+      if (resolution.kind === "guided") setOpenSheet({ kind: "guided", key: sheetKey, at: stampOf(clock, Date.now()) });
       else if (resolution.kind === "action") setOpenSheet({ kind: "action" });
     },
-    [sheets, endingPrompt, msg],
+    [sheets, phoneSheets, clock, endingPrompt, msg],
   );
 
   // R3 review round 4 — the held PAYLOAD has to advance with the dock.
@@ -3509,9 +3516,12 @@ export function PadHostV3(props: PadHostV3Props) {
     if (spec !== null) setOpenSheet({ kind: "more", eventType: type });
     return spec !== null;
   };
+  // On a phone some of them are keys, or rows of the board's own, or cannot be used now.
+  const covered = coveredBy(phoneSpec);
+  const listedActions = moreActionsList.filter(({ type }) => !covered.has(type));
   const moreList = (onStep: () => void) => (
     <ActionFormList
-      actions={moreActionsList}
+      actions={listedActions}
       t={t}
       submittingType={null}
       onSubmit={(type, payload) => {
@@ -3586,6 +3596,8 @@ export function PadHostV3(props: PadHostV3Props) {
       pipeline.dismissRejection();
       setDispatchRefusal(null);
     };
+    // A board with a clock draws it itself.
+    const barAbove = phoneSpec?.board.kind === "clock" ? null : clockBar;
     // Not `ribbonUndoTarget`'s question, and only of entries this scorer recorded: never `voidableIds`, which has a court screen's too.
     const undoId = phoneUndoTarget(activityEvents, held?.id ?? null, ownEntries, props.identity.deviceLinkId);
     // The refusal that says which button scores again names this pad's own, whenever there is something for it to take back. Not the
@@ -3600,7 +3612,7 @@ export function PadHostV3(props: PadHostV3Props) {
           onBack={phone.onBack}
           details={phone.details}
           activityTop={phone.activityTop}
-          spec={padSkin.phoneBoard?.(view, t) ?? null}
+          spec={phoneSpec}
           tiles={visibleTiles}
           phase={phase}
           t={t}
@@ -3613,7 +3625,8 @@ export function PadHostV3(props: PadHostV3Props) {
           onSelect={selectContext}
           context={contextSpec === null ? null : { spec: contextSpec, pool: combinedPool(squads) }}
           personNames={personNames}
-          above={rulesBanner || clockBar ? <>{rulesBanner}{clockBar}</> : null}
+          above={rulesBanner || barAbove ? <>{rulesBanner}{barAbove}</> : null}
+          clock={clock === null ? null : { running: clock.runningSince !== null, onToggle: toggleClockNow, read: () => ({ elapsed: elapsedOf(clock, nowMs), floor: clockSpec?.seed ?? 0 }), onCorrect: adjustClockNow }}
           ending={endingPrompt === null ? null : { title: t("pad.ending.title", { side: sideNameOf(props.entrantNames, endingPrompt.side, t) }), body: endingBody, answerable: endingPrompt.canRecord || endingPrompt.canVoid }}
           choice={choiceSpec === null || !choiceBody ? null : { title: choiceSpec.title, body: choiceBody }}
           openSwapId={openSwapId}
@@ -3622,7 +3635,7 @@ export function PadHostV3(props: PadHostV3Props) {
           openSheet={openSheet}
           guided={openSpec === null ? null : guidedBody}
           onCloseSheet={() => setOpenSheet(null)}
-          moreActions={moreActionsList}
+          moreActions={listedActions}
           moreList={moreList}
           held={held}
           detail={dockSpec === null ? null : detailBody}

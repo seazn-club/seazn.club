@@ -5359,6 +5359,8 @@
   "pad.dock.dismiss": "Enviar ahora",
   "pad.dock.title": "Añadir detalle — opcional",
   "pad.phone.addDetail": "Añadir detalle",
+  "pad.phone.clock.done": "Listo",
+  "pad.phone.clock.paused": "En pausa",
   "pad.phone.start.skipToss": "Iniciar sin sorteo",
   "pad.phone.details": "Detalles del partido",
   "pad.phone.sync.offline": "Sin conexión",

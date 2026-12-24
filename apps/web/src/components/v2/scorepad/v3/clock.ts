@@ -613,6 +613,15 @@ export function stampOf(clock: PadClock | null, nowMs: number, floor?: GameTimeS
   return { period: clock.period, elapsed: Math.max(elapsed, least) };
 }
 
+/**
+ * A stamp taken some seconds ago, for an entry sent now: the server refuses one below the last stamped entry, whoever made that, and one of a period
+ * that is over. So it is raised to `spec.seed`, and undefined once the period is another one or play has stopped.
+ */
+export function stampStillGood(at: GameTimeStamp | undefined, spec: Pick<PadClockSpec, "period" | "seed"> | null): GameTimeStamp | undefined {
+  if (at === undefined || spec === null || spec.period !== at.period) return undefined;
+  return { period: at.period, elapsed: Math.max(at.elapsed, sanitiseSeconds(spec.seed ?? 0)) };
+}
+
 /** M:SS within the period. Minutes are NOT capped at 60 and not zero-padded:
  *  every sport but football counts minutes within a period rather than clock
  *  time of day. Football reads MATCH time instead (S2-5 ruling 108): its

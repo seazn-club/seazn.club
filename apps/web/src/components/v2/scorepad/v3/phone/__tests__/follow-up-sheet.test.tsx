@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { foldMatch, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
-import type { AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { messages, type MessageKey } from "@/lib/messages";
@@ -28,6 +27,7 @@ import { PhonePad, type PhonePadProps } from "../phone-pad";
 import { PhoneSheet } from "../phone-sheet";
 import { TapGuard } from "../tap-guard";
 import type { PhoneBoardSpec, PhoneFollowUp } from "../types";
+import { envelopeOf, ledger, type Payload, type Spec } from "./_ledger";
 
 /** `writeMs`: how long the phone's storage takes to write an entry. `full`: it cannot. `mode`: which pad the screen has room for. */
 const storage = vi.hoisted(() => ({ writeMs: 0, full: false, stores: new Map<string, unknown>(), mode: "phone" as "phone" | null }));
@@ -70,75 +70,6 @@ vi.mock("../../../module-client", async (importOriginal) => {
 });
 
 const en = (key: MessageKey, params?: Record<string, string | number>) => tRuntime(messages, key, params);
-type Payload = Record<string, unknown>;
-type Spec = readonly [type: string, payload?: Payload];
-
-// ---------------------------------------------------------------------------------------------------------------------------------------------------
-// The server: a ledger, one entry a request, each folded by the engine before it is taken.
-
-interface Row {
-  id: string;
-  seq: number;
-  type: string;
-  payload: Payload;
-  recorded_at: string;
-  recorded_by: null;
-  device_link_id: string;
-  voids_event_id: string | null;
-  idempotency_key: string | null;
-}
-type Post = { type: string; payload: Payload; expected_seq: number; idempotency_key: string; replaces_event_id?: string };
-const envelopeOf = (row: Row): EventEnvelope => ({
-  id: row.id, fixtureId: "fx-1", seq: row.seq, type: row.type, payload: row.payload, recordedAt: row.recorded_at, recordedBy: null,
-  ...(row.voids_event_id === null ? {} : { voids: row.voids_event_id }),
-});
-
-function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair, opened: readonly Spec[]) {
-  const rows: Row[] = [];
-  const add = (type: string, payload: Payload, more: Partial<Row> = {}): Row => {
-    const seq = rows.length + 1;
-    const row: Row = { id: `srv-${seq}`, seq, type, payload, recorded_at: "2026-12-24T10:00:00.000Z", recorded_by: null, device_link_id: "dl-1", voids_event_id: null, idempotency_key: null, ...more };
-    foldMatch(sport, cfg, lineups, [...rows, row].map(envelopeOf)); // throws what the server would refuse
-    rows.push(row);
-    return row;
-  };
-  for (const [type, payload] of opened) add(type, payload ?? {});
-  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-  const server = {
-    rows,
-    /** What the pad asked for, in order. A request that never arrived is not in it. */
-    posts: [] as Post[],
-    offline: false,
-    refusing: false,
-    /** An entry by another scorer. */
-    theirs: (type: string, payload: Payload) => add(type, payload, { device_link_id: "dl-2" }),
-    takeBack: (id: string) => add("core.void", { event_id: id }, { voids_event_id: id, device_link_id: "dl-2" }),
-    /** The entries that count, less those the match opened with. */
-    standing: () => rows.slice(opened.length).filter((row) => row.type !== "core.void" && !rows.some((v) => v.voids_event_id === row.id)).map(({ type, payload }) => ({ type, payload })),
-    fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (server.offline) throw new TypeError("offline");
-      const url = new URL(String(input), "http://pad.test");
-      if (init?.method !== "POST") {
-        if (url.pathname.endsWith("/state")) return json(200, { ok: true, data: { status: "in_play", last_seq: rows.length, state: null, summary: null, outcome: null } });
-        return json(200, { ok: true, data: rows.filter((row) => row.seq > Number(url.searchParams.get("since_seq") ?? 0)) });
-      }
-      const body = JSON.parse(String(init.body)) as Post;
-      server.posts.push(body);
-      if (server.refusing) return json(422, { ok: false, error: { code: "VALIDATION", message: "raw" } });
-      if (body.expected_seq !== rows.length) return json(409, { ok: false, error: { code: "SEQ_CONFLICT", message: "raw", current_seq: rows.length } });
-      const target = body.type === "core.void" ? String(body.payload.event_id) : body.replaces_event_id;
-      if (target !== undefined && !rows.some((row) => row.id === target)) return json(409, { ok: false, error: { code: "UNDO_TARGET_MISSING", message: target } });
-      const struck = target === undefined ? null : add("core.void", { event_id: target }, { voids_event_id: target });
-      const row = body.type === "core.void" ? struck! : add(body.type, body.payload, { idempotency_key: body.idempotency_key });
-      return json(201, {
-        ok: true,
-        data: { seq: row.seq, state_summary: null, outcome: null, status: "in_play", event_id: row.id, ...(struck === null || struck === row ? {} : { void_event: { seq: struck.seq, event_id: struck.id } }) },
-      });
-    }) as typeof fetch,
-  };
-  return server;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
 // The page.
 

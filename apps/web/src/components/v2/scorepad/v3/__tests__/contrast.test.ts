@@ -9,6 +9,7 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
 
 /**
  * Every v3 source file — the ten chassis primitives and every skin — as paths
@@ -27,6 +28,7 @@ function v3SourceFiles(): string[] {
       .sort();
   return [...namesIn(root), ...namesIn(join(root, "skins")).map((name) => `skins/${name}`)];
 }
+import { PhoneCard } from "../phone/phone-card";
 import {
   NIGHT_TILE_PAIRS,
   NIGHT_TILE_CLASSES,
@@ -1205,6 +1207,7 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
     ["ink", "press", "raised", TEXT],
     ["led", "press", "ground", SHAPE], // 4 and 6 while a finger is on them
     ["caution", "press", "ground", SHAPE], // an extra or Wicket; held to more below
+    ...["home", "away"].flatMap((team) => ["ground", "surface"].map((on): Pair => [team, on, "ground", SHAPE])), // the edge of a team's column
   ];
   /** What a sport owes only once it has a phone board. An extra or Wicket under a finger is 18px semi-bold, which WCAG does not
    *  count as large; and the platform's colours as the desktop pad's sheets pair them (guided-sheet, swap-sheet, action-form,
@@ -1256,5 +1259,22 @@ describe("the phone pad's dark colours meet WCAG AA", () => {
     expect(WITH_A_BOARD.size, "cricket has a phone board").toBeGreaterThan(0);
     expect(checked).toBe(PALETTES.length * DRAWN.length + WITH_A_BOARD.size * DRAWN_WITH_A_BOARD.length);
     expect(checked).toBeGreaterThan(100);
+  });
+
+  it("the little card's edge, on the ground of a key and of a half, in every sport; and without it a red card would be too faint", () => {
+    const edges = (["caution", "dismissal"] as const).map((look) => / border-phone-([\w-]+) /.exec(renderToStaticMarkup(PhoneCard({ look })))?.[1]);
+    expect(new Set(edges).size, "one edge for both").toBe(1);
+    let checked = 0;
+    const faint: string[] = [];
+    for (const [name, palette] of PALETTES) {
+      const sport = Object.fromEntries(Object.entries(palette).map(([token, value]) => [`--sport-${token}`, value]));
+      const vars = { ...ROOT, ...NIGHT, ...(name in SPORT_PALETTES ? THEMED : {}), ...sport };
+      const ground = work("var(--phone-surface)", vars).hex;
+      expect(contrastRatio(work(`var(--phone-${edges[0]})`, vars).hex, ground), name).toBeGreaterThanOrEqual(SHAPE);
+      if (contrastRatio(work("var(--sport-dismissal)", vars).hex, ground) < SHAPE) faint.push(name);
+      checked++;
+    }
+    expect(checked).toBe(PALETTES.length);
+    expect(faint).toContain("football");
   });
 });

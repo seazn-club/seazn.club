@@ -25,7 +25,7 @@ export interface BoardFit {
 }
 
 /** Height in px of each part, as the classes in innings-board.tsx, phone-pad.tsx and phone-shell.tsx draw them. */
-const BAR = 48;
+export const BAR = 48;
 const BOARD_TOP = 4;
 const SCORE = { full: 22 + 67, compact: 20 + 48 };
 const LINE = 20;

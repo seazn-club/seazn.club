@@ -1,0 +1,797 @@
+// The board with a clock and two columns. First what it draws from plain data, in words no sport uses. Then the whole of it through the REAL host: a
+// real football match, folded by the real engine on the pad and again on the server below, under a small board of this file's own. No skin has this
+// board yet, so the test skin is the football skin with a `phoneBoard` that reads the folded state.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { LineupPair } from "@seazn/engine/core";
+import { builtinModules } from "@seazn/engine/sports";
+import type { FootballState } from "@seazn/engine/sports/football";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
+import { messages, type MessageKey } from "@/lib/messages";
+import { t as tRuntime } from "@/lib/i18n-runtime";
+import { resolveModuleClient } from "../../../module-client";
+import type { QueueStore } from "../../../queue-store";
+import { deviceLinkTransport } from "../../../transport";
+import { footballCfg, lineupsFor } from "../../__tests__/_football-fold";
+import { icehockey, lineupsFor as periodLineups, periodCfg } from "../../__tests__/_period-fold";
+import { ActionFormList } from "../../action-form";
+import type { GameTimeStamp } from "../../clock";
+import type { TFn } from "../../context-strip";
+import { GuidedSheet } from "../../guided-sheet";
+import { PadClockBar, PadHostV3, type PadHostV3Props } from "../../pad-host";
+import { resolvePad } from "../../registry";
+import { matchClock } from "../../skins/football-match-time";
+import { legalPeriodMarkers } from "../../skins/football";
+import { TileGrid } from "../../tile-grid";
+import { MORE_SHEET_KEY, type GuidedSheetSpec, type PadHostView, type SkinDefV3, type TileSpec } from "../../types";
+import { ClockBoard } from "../clock-board";
+import { ClockSheet } from "../clock-sheet";
+import { fitClockBoard, roomForGoal } from "../fit-clock-board";
+import { HalvesBoard } from "../halves-board";
+import { PhonePad, type PhonePadProps } from "../phone-pad";
+import { PhoneSheet } from "../phone-sheet";
+import { TapGuard } from "../tap-guard";
+import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn } from "../types";
+import { envelopeOf, ledger, type Payload, type Spec } from "./_ledger";
+
+/** The height the screen has. `mode`: which pad it has room for. `takesOffTheResult`: the pad asked for a height less the line that says who won. */
+const screen = vi.hoisted(() => ({ height: 664, mode: "phone" as "phone" | "wide", takesOffTheResult: false }));
+vi.mock("../use-phone-pad", () => ({ usePhonePad: () => screen.mode }));
+vi.mock("../fit-board", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../fit-board")>()),
+  useUsableHeight: ({ result }: { result: boolean }) => ((screen.takesOffTheResult = result), { height: screen.height, beyond: 0, probe: { current: null }, above: { current: null }, result: { current: null }, last: { current: null } }),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+vi.mock("../../../queue-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../queue-store")>();
+  const stores = new Map<string, QueueStore>();
+  return { ...actual, indexedDbQueueStore: (name: string) => stores.get(name) ?? (stores.set(name, actual.memoryQueueStore()), stores.get(name)!) };
+});
+vi.mock("@/lib/supabase-browser", () => ({
+  realtimeClient: () => ({
+    realtime: { setAuth: async () => {} },
+    channel: () => {
+      const channel = { on: () => channel, subscribe: (status: (s: string) => void) => (status("SUBSCRIBED"), channel), unsubscribe: () => {} };
+      return channel;
+    },
+  }),
+}));
+// The real fold, answered with the same object for the same events (pad-host-open-sheet.test.tsx says why).
+vi.mock("../../../module-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../module-client")>();
+  const seen = new Map<string, ReturnType<typeof actual.foldClientFacts>>();
+  return {
+    ...actual,
+    foldClientFacts: (...args: Parameters<typeof actual.foldClientFacts>) => {
+      const key = JSON.stringify([(args[0] as { key?: string }).key, args[1], args[2], args[3]]);
+      if (!seen.has(key)) seen.set(key, actual.foldClientFacts(...args));
+      return seen.get(key)!;
+    },
+  };
+});
+
+const en: TFn = (key, params) => tRuntime(messages, key as MessageKey, params);
+const undo: (() => void)[] = [];
+afterEach(() => {
+  for (const f of undo.splice(0).reverse()) f();
+  screen.height = 664;
+  screen.mode = "phone";
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+// ------------------------------------------------------------------------------------------------------------------------------- reading the markup
+
+const plain = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+/** Every element with this attribute: its opening tag, and its text. Elements of one name do not nest here. */
+const all = (html: string, attribute: string, value: string) =>
+  [...html.matchAll(new RegExp(`<(\\w+)([^>]*\\s${attribute}="${value}"[^>]*)>([\\s\\S]*?)</\\1>`, "g"))].map((m) => ({ tag: m[2]!, inside: m[3]!, text: plain(m[3]!) }));
+const one = (html: string, attribute: string, value: string) => {
+  const found = all(html, attribute, value);
+  expect(found, `one ${value}`).toHaveLength(1);
+  return found[0]!;
+};
+const keyIn = (html: string, id: string) => {
+  const { tag, text, inside } = one(html, "data-key", id);
+  return { text, inside, off: tag.includes('disabled=""') };
+};
+const classes = (tag: string) => tag.match(/class="([^"]*)"/)![1]!.split(" ");
+
+// ------------------------------------------------------------------------------------------------------------------------------- the board, alone
+
+const key = (id: string, over: Partial<PhoneBoardKey> = {}): PhoneBoardKey => ({ id, label: `L-${id}`, says: `S-${id}`, press: { event: { type: "x", payload: {} } }, ...over });
+const FACE: PhoneClockFace = { face: (s) => `<${s}>`, shown: null, words: "Third act", started: true, button: { stopped: "Go", running: "Hold" }, atFloor: (s) => `not before ${s}` };
+const column = (side: "home" | "away", over: Partial<PhoneColumn> = {}): PhoneColumn => ({
+  side, name: `N-${side}`, score: side === "home" ? "7" : "11", marks: [], main: key(`main-${side}`), small: [key(`a-${side}`), key(`b-${side}`)], note: null, ...over,
+});
+const boardOf = (clock: Partial<PhoneClockFace> = {}, home: Partial<PhoneColumn> = {}, away: Partial<PhoneColumn> = {}): PhoneClockBoard => ({ kind: "clock", clock: { ...FACE, ...clock }, columns: [column("home", home), column("away", away)] });
+const controls = (running: boolean, elapsed = 65) => ({ running, onToggle: () => {}, read: () => ({ elapsed, floor: 0 }), onCorrect: () => {} });
+const draw = (board: PhoneClockBoard, over: Partial<Parameters<typeof ClockBoard>[0]> = {}) =>
+  renderToStaticMarkup(<ClockBoard board={board} fit={fitClockBoard(664)} clock={controls(true)} covered={false} result={null} off={({ press }) => press === null} onPress={() => {}} t={en} {...over} />);
+
+describe("the clock", () => {
+  const digits = (html: string) => one(html, "data-role", "phone-clock-digits");
+
+  it("draws what it is given, letter for letter: the seconds played as the board says them, its words, its key's label in either state", () => {
+    const running = draw(boardOf());
+    expect(digits(running).text).toBe("<65>");
+    expect(one(running, "data-role", "phone-clock-words").text).toBe("Third act");
+    expect(one(running, "data-role", "phone-clock-toggle").text).toBe("Hold");
+    expect(one(draw(boardOf(), { clock: controls(false) }), "data-role", "phone-clock-toggle").text).toBe("Go");
+  });
+
+  it("stopped after it was started it says Paused, in grey digits; before its first start, and while it runs, neither", () => {
+    const state = (html: string) => ({ paused: html.includes(">Paused<"), grey: classes(digits(html).tag).includes("text-phone-ink-2"), lit: classes(digits(html).tag).includes("text-phone-led") });
+    expect(state(draw(boardOf(), { clock: controls(false) }))).toEqual({ paused: true, grey: true, lit: false });
+    expect(state(draw(boardOf({ started: false }), { clock: controls(false) }))).toEqual({ paused: false, grey: false, lit: true });
+    expect(state(draw(boardOf()))).toEqual({ paused: false, grey: false, lit: true });
+  });
+
+  it("at a break and at the end other words stand in for the digits, with nothing paused; without a button there is no key", () => {
+    const rest = draw(boardOf({ shown: "Three-quarter-time", started: false }), { clock: controls(false) });
+    expect(digits(rest).text).toBe("Three-quarter-time");
+    const over = draw(boardOf({ shown: "zz:zz", button: null }), { clock: null });
+    expect(digits(over).text).toBe("zz:zz");
+    expect(over).not.toContain("phone-clock-toggle");
+    for (const html of [rest, over, draw(boardOf({ shown: "zz:zz" }), { clock: controls(false) }), draw(boardOf({ button: null }), { clock: controls(false) })]) expect(html).not.toContain("Paused");
+  });
+
+  it("a pad without a clock has the key in its place, and off", () => expect(keyIn(draw(boardOf(), { clock: null }), "clock").off).toBe(true));
+
+  it("its key calls the pad's own toggle; a sheet over the board turns it off", () => {
+    const heard: string[] = [];
+    const board = (covered: boolean) => ClockBoard({ board: boardOf(), fit: fitClockBoard(664), clock: { ...controls(true), onToggle: () => heard.push("toggle") }, covered, result: null, off: () => false, onPress: () => {}, t: en });
+    const toggle = (covered: boolean) => deep(board(covered)).find((e) => propsOf(e)["data-key"] === "clock")!;
+    (propsOf(toggle(false)).onClick as () => void)();
+    expect(heard).toEqual(["toggle"]);
+    expect([propsOf(toggle(false)).disabled, propsOf(toggle(true)).disabled]).toEqual([false, true]);
+  });
+
+  it("is a size container, so any text is made to fit it, and its lines never change height", () => {
+    const parts = (text: string, height: number) => {
+      const html = draw(boardOf({ shown: text }), { fit: fitClockBoard(height) });
+      return { style: digits(html).tag.match(/style="([^"]*)"/)![1]!, place: html.slice(0, html.indexOf('data-role="phone-clock-digits"')).match(/<div class="([^"]*)">[^<]*<p $/)![1]!.split(" ") };
+    };
+    for (const [height, px] of [[844, 132], [664, 88], [568, 58]] as const) {
+      for (const text of ["23:41", "120+10:00", "Three-quarter-time"]) {
+        expect(parts(text, height).style, `${text} at ${height}`).toContain(`line-height:${px}px`);
+        expect(parts(text, height).style).toMatch(/font-size:min\([\d.]+px, [\d.]+cqw\)/);
+        expect(parts(text, height).place).toContain("[container-type:inline-size]");
+      }
+    }
+  });
+});
+
+describe("the columns", () => {
+  it("home first: the name, the marks, the tall key with the score, the small keys; each key says the whole of it to a screen reader", () => {
+    const marks = (["caution", "dismissal", "plain"] as const).map((look) => ({ look, text: "zz", says: `${look}-zz` }));
+    const html = draw(boardOf({}, { marks }, { marks: [] }));
+    expect([...html.matchAll(/data-role="phone-column"[^>]*data-side="(\w+)"/g)].map((m) => m[1])).toEqual(["home", "away"]);
+    expect([...html.matchAll(/data-key="([^"]+)"/g)].map((m) => m[1])).toEqual(["clock", "main-home", "a-home", "b-home", "main-away", "a-away", "b-away"]);
+    expect(all(html, "data-role", "phone-column-name").map(({ text }) => text)).toEqual(["N-home", "N-away"]);
+    const [line, empty] = all(html, "data-role", "phone-marks");
+    expect(line!.inside.match(/>zz</g)).toHaveLength(3);
+    for (const look of ["caution", "dismissal", "plain"]) expect(line!.text).toContain(`${look}-zz`);
+    expect(line!.inside.match(/data-role="phone-card"/g), "plain words have no card").toHaveLength(2);
+    expect(empty!.text, "no marks, and the line is still there").toBe("");
+    expect(keyIn(html, "main-home").text).toBe("7 L-main-home S-main-home");
+    expect(keyIn(html, "a-away").text).toBe("L-a-away S-a-away");
+  });
+
+  it("a long name is in smaller letters, on one line sooner than on two", () => {
+    const small = (name: string, height: number) => classes(all(draw(boardOf({}, { name }), { fit: fitClockBoard(height) }), "data-role", "phone-column-name")[0]!.tag).includes("text-base");
+    const [short, middle, long] = ["Riverside", "Westbrook and District", "Westbrook and District Community Football C"] as const;
+    expect([short, middle, long].map((name) => small(name, 664))).toEqual([false, false, true]);
+    expect([short, middle, long].map((name) => small(name, 568))).toEqual([false, true, true]);
+  });
+
+  it("a key with a card is the card alone; with a glyph, the arrows over its label", () => {
+    const html = draw(boardOf({}, { small: [key("y", { mark: "caution" }), key("s", { glyph: "swap" })] }));
+    expect(keyIn(html, "y").text).toBe("S-y");
+    expect(keyIn(html, "y").inside).toContain('data-role="phone-card"');
+    expect(keyIn(html, "s").inside).toMatch(/<svg[\s\S]*L-s/);
+  });
+
+  it("a key says which one it is when it is pressed; one that is off is in its place and does nothing", () => {
+    const pressed: string[] = [];
+    const board = boardOf({}, { small: [key("a"), key("off", { press: null })] });
+    const html = draw(board);
+    expect([keyIn(html, "a").off, keyIn(html, "off").off]).toEqual([false, true]);
+    const tree = renderIsland(ClockBoard, { board, fit: fitClockBoard(664), clock: null, covered: false, result: null, off: ({ press }: PhoneBoardKey) => press === null, onPress: (k: PhoneBoardKey) => void pressed.push(k.id), t: en }, deep);
+    undo.push(() => tree.unmount());
+    for (const id of ["main-home", "a", "main-away"]) (propsOf(tree.tree().find((e) => propsOf(e)["data-key"] === id)!).onClick as () => void)();
+    expect(pressed).toEqual(["main-home", "a", "main-away"]);
+    const covered = draw(board, { covered: true });
+    expect([...covered.matchAll(/<button[^>]*>/g)].filter((m) => !m[0].includes('disabled=""'))).toEqual([]);
+  });
+
+  /** The small keys of one side: how many places share the row, and what stands in each. */
+  const places = (html: string, side: "home" | "away") => {
+    const from = html.indexOf(`data-side="${side}"`);
+    const row = html.slice(from).match(/data-role="phone-small"[^>]*style="([^"]*)"[^>]*>([\s\S]*?)<\/div>/);
+    return row === null ? null : { shares: Number(row[1]!.match(/repeat\((\d+), ?minmax\(0, ?1fr\)\)/)![1]), keys: (row[2]!.match(/<button/g) ?? []).length };
+  };
+  it("a place kept empty keeps the others as wide as they were, and is no button; two keys without one share the row", () => {
+    const html = draw(boardOf({}, { small: [key("a"), key("b"), null] }, { small: [key("c"), key("d")] }));
+    expect(places(html, "home")).toEqual({ shares: 3, keys: 2 });
+    expect(places(html, "away")).toEqual({ shares: 2, keys: 2 });
+  });
+
+  it("no small keys on both sides, and the row is gone; on one side only, and the other keeps the room for it. The note likewise", () => {
+    expect([places(draw(boardOf({}, { small: [] }, { small: [] })), "home"), places(draw(boardOf({}, { small: [] })), "home")?.keys]).toEqual([null, 0]);
+    expect(draw(boardOf())).not.toContain('data-role="phone-note"');
+    expect(all(draw(boardOf({}, {}, { note: "Nothing left" })), "data-role", "phone-note").map(({ text }) => text)).toEqual(["", "Nothing left"]);
+  });
+
+  it("once it is over: the score alone, with nothing to press, and the result over the clock", () => {
+    const html = draw(boardOf({ shown: "9:99", button: null }, { main: null, small: [] }, { main: null, small: [] }), { clock: null, result: <p data-role="phone-result">N-home won</p> });
+    expect(html).not.toContain("<button");
+    expect(all(html, "data-role", "phone-score").map(({ text }) => text)).toEqual(["7", "11"]);
+    expect(html.indexOf("phone-result")).toBeLessThan(html.indexOf('data-role="phone-clock"'));
+  });
+});
+
+// ------------------------------------------------------------------------------------------------------------------------------- the correction, alone
+
+const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneCard"];
+const deep = (node: ReactNode): ReactElement[] => walk(node).flatMap((e) => (typeof e.type === "function" && DEEP.includes(e.type.name) && e.type !== ClockSheet ? [e, ...deep((e.type as (props: unknown) => ReactNode)(e.props))] : [e]));
+
+describe("correct the clock", () => {
+  function mount({ elapsed = 100, floor = 0 }: { elapsed?: number; floor?: number } = {}) {
+    const clock = { elapsed, floor };
+    const sent: number[] = [];
+    let closed = 0;
+    const props = () => ({ face: FACE, clock: { running: true, onToggle: () => {}, read: () => ({ ...clock }), onCorrect: (delta: number) => void sent.push(delta) }, onClose: () => void closed++, t: en });
+    const island = renderIsland(ClockSheet, props());
+    undo.push(() => island.unmount());
+    const button = (step: string) => island.tree().find((e) => String(propsOf(e)["data-step"]) === step || propsOf(e)["data-role"] === step)!;
+    return {
+      sent,
+      closed: () => closed,
+      off: (step: string) => propsOf(button(step)).disabled === true,
+      tap: (step: string) => (propsOf(button(step)).onClick as () => void)(),
+      text: () => plain(renderToStaticMarkup(island.tree()[0]!)),
+      at: (now: Partial<typeof clock>) => (Object.assign(clock, now), island.rerender(props())),
+    };
+  }
+
+  it("four steps, and Done sends their sum, once; the time shown is the board's own, with the sum in it, and runs on", () => {
+    const sheet = mount();
+    expect(sheet.text()).toContain("<100>");
+    sheet.tap("-60");
+    sheet.tap("10");
+    expect(sheet.text()).toContain("<50>");
+    sheet.at({ elapsed: 104 });
+    expect(sheet.text()).toContain("<54>");
+    expect(sheet.sent, "not before Done").toEqual([]);
+    sheet.tap("phone-clock-done");
+    expect([sheet.sent, sheet.closed()]).toEqual([[-50], 1]);
+  });
+
+  it("Cancel sends nothing, and neither does Done with nothing to correct", () => {
+    const left = mount();
+    left.tap("60");
+    left.tap("phone-clock-cancel");
+    const same = mount();
+    same.tap("10");
+    same.tap("-10");
+    same.tap("phone-clock-done");
+    expect([left.sent, left.closed(), same.sent, same.closed()]).toEqual([[], 1, [], 1]);
+  });
+
+  it("a step that would pass the floor is off, and the sheet says why; the floor is where the last entry is by now", () => {
+    const sheet = mount({ elapsed: 100, floor: 40 });
+    const why = "not before 40";
+    expect([sheet.off("-60"), sheet.off("-10"), sheet.text().includes(why)]).toEqual([false, false, false]);
+    sheet.tap("-10");
+    expect([sheet.off("-60"), sheet.off("-10"), sheet.off("10"), sheet.off("60"), sheet.text().includes(why)]).toEqual([true, false, false, false, true]);
+    sheet.at({ floor: 85 });
+    expect([sheet.off("-10"), sheet.text().includes("not before 85")], "another scorer has recorded something").toEqual([true, true]);
+    sheet.at({ floor: 95 });
+    expect(sheet.text(), "never a time that would not be taken").toContain("<95>");
+    sheet.tap("10");
+    expect(sheet.text()).toContain("<100>");
+    sheet.at({ floor: 130 });
+    expect([sheet.off("10"), sheet.off("60"), sheet.off("-10")], "later than this clock: only forwards").toEqual([false, false, true]);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------------------------------------- the whole pad
+
+const NAMES = { home: "Westbrook and District Community Football C", away: "Westbrook and District Community Football D" };
+const CFG = footballCfg();
+const START = "Kick it off";
+const confirm = (event: string, payload: Payload, at: GameTimeStamp | undefined): GuidedSheetSpec => ({
+  event, steps: [{ id: "ok", kind: "confirm", title: "history.undo", summary: () => "Sure" }], buildPayload: () => ({ ...payload, ...(at === undefined ? {} : { at }) }),
+});
+
+/** A clock board over what the football engine has folded. Its words are its own; the times are the football skin's. */
+const boardFor = (view: PadHostView): PhoneBoardSpec => {
+  const state = view.state as FootballState;
+  const over = state.outcome !== null;
+  const [marker] = legalPeriodMarkers(state.phase, view.cfg);
+  const started = view.clockAt !== undefined;
+  const time = (elapsed: number) => matchClock({ period: state.phase, elapsed }, CFG);
+  const side = (at: "home" | "away"): PhoneColumn => ({
+    side: at, name: NAMES[at], score: String(state.goals[at]), note: null,
+    marks: state.cards.filter((card) => card.side === at).map(() => ({ look: "caution", text: "1", says: "1 card" })),
+    main: over ? null : { id: `goal-${at}`, label: "Goal", says: `Goal, ${NAMES[at]}`, press: { tile: `goal-${at}` } },
+    small: over ? [] : [
+      { id: `yellow-${at}`, label: "Yellow", says: `Yellow card, ${NAMES[at]}`, press: { sheet: `card:${at}` }, mark: "caution", covers: [`card-${at}`, "football.card"] },
+      { id: `sub-${at}`, label: "Sub", says: `Substitution, ${NAMES[at]}`, press: null, glyph: "swap", covers: [`sub-${at}`, "football.sub"] },
+      null,
+    ],
+  });
+  return {
+    board: {
+      kind: "clock",
+      clock: {
+        face: time, started, words: over ? "Over" : `Act ${state.phase}`, atFloor: (s) => `Something was recorded at ${time(s)}`,
+        shown: over ? "The end" : started || state.periods.length === 0 ? null : time(0), button: over ? null : { stopped: started ? "Go on" : START, running: "Hold it" },
+      },
+      columns: [side("home"), side("away")],
+    },
+    rows: over ? [] : [{ height: "action", keys: [{ board: { id: "end", label: "End the act", says: "End the act", press: { sheet: `end:${marker}` }, covers: ["period", "football.period"] } }, { control: "more" }] }],
+    undo: "line", question: null, extraActions: [], players: null, result: over ? "Nobody won" : null,
+    more: over ? [] : [
+      { id: "shot", label: "Shot", note: NAMES.away, says: `Shot, ${NAMES.away}`, press: { event: { type: "football.shot", payload: { by: "A", outcome: "missed" } } }, covers: ["football.shot"] },
+      { id: "armband", label: "Armband", says: "Armband", press: { select: { slotId: "armband", value: "A-1" } } },
+      { id: "late", label: "Late card", note: NAMES.away, says: `Late card, ${NAMES.away}`, press: { sheet: "late" } },
+      { id: "later", label: "Later", says: "Later", press: null },
+    ],
+    hidden: ["retire-home", "retire-away", "football.sinbin.start"],
+    sheets: (at): Record<string, GuidedSheetSpec> => (over ? {} : {
+      "card:home": confirm("football.card", { by: "H", color: "yellow" }, at),
+      "card:away": confirm("football.card", { by: "A", color: "yellow" }, at),
+      late: confirm("football.card", { by: "A", color: "red" }, at),
+      [`end:${marker}`]: confirm("football.period", { phase: marker }, at),
+    }),
+  };
+};
+const football = (over: Partial<SkinDefV3> = {}): SkinDefV3 =>
+  ({ ...resolvePad("football", en), dock: () => null, phoneFollowUp: undefined, phoneBoard: boardFor, contextSelect: (slotId: string, id: string) => ({ type: "football.goal", payload: { by: `${slotId}/${id}` === "armband/A-1" ? "A" : "?" } }), ...over }) as SkinDefV3;
+
+const redraw = new Set<() => void>();
+const pass = async (ms: number) => {
+  for (const step of [0, ms]) {
+    await vi.advanceTimersByTimeAsync(step);
+    redraw.forEach((f) => f());
+  }
+};
+let mounts = 0;
+beforeEach(() => redraw.clear());
+
+interface Match {
+  sport?: string;
+  skin?: SkinDefV3;
+  cfg?: unknown;
+  lineups?: LineupPair;
+  opened?: readonly Spec[];
+}
+/** The host over a real match, with the server that folds what it sends. */
+async function mountHost({ sport = "football", skin = football(), cfg = CFG, lineups = lineupsFor(CFG), opened = [["core.start"]] }: Match = {}) {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { event: undefined }));
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { activeElement: null, visibilityState: "visible", querySelectorAll: () => [] }));
+  await vi.advanceTimersByTimeAsync(10_000);
+  const engine = resolveModuleClient(sport, builtinModules.find((m) => m.key === sport)!.version);
+  const server = ledger(engine, cfg, lineups, opened);
+  const props: PadHostV3Props = {
+    module: engine, cfg, stageKind: null, canOrganise: false, entrantNames: NAMES, sideWords: {}, fixtureId: "fx-1", lineups,
+    identity: { recordedBy: null, deviceLinkId: "dl-1" }, transport: deviceLinkTransport("dl_secret", { fetchFn: server.fetchFn }), entitlements: {},
+    initialEvents: server.rows.map(envelopeOf), queueDbName: `clock-${++mounts}`, skin, auth: { kind: "device_link", token: "dl_secret" },
+    phone: { open: true, onBack: () => {} },
+  };
+  const host = renderIsland(PadHostV3, props);
+  undo.push(() => host.unmount());
+  /** The page hands the pad the server's list again, as it does when another scorer has recorded something. */
+  const refresh = async () => {
+    host.rerender({ ...props, initialEvents: server.rows.map(envelopeOf) });
+    await pass(0);
+  };
+  return { host, server, refresh };
+}
+
+/** The phone pad of that host. A press goes through the glass first, and the sheets that hold something between presses are drawn as the page does. */
+async function mount(match: Match = {}) {
+  const { host, server, refresh } = await mountHost(match);
+  const fromHost = () => propsOf(host.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
+  const pad = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, fromHost());
+  const found = (type: unknown) => pad.tree().find((e) => e.type === type);
+  const pane = () => renderIsland(TapGuard as (p: object) => ReactNode, {});
+  let glass = { key: found(TapGuard)!.key, over: pane() };
+  let inner: { key: string | null; island: ReturnType<typeof renderIsland<Record<string, unknown>>> } | null = null;
+  const cover = () => {
+    pad.rerender(fromHost());
+    const { key } = found(TapGuard)!;
+    if (glass.key !== key) {
+      glass.over.unmount();
+      glass = { key, over: pane() };
+    }
+    const el = found(ClockSheet) ?? found(GuidedSheet);
+    if (el !== undefined && inner?.key === key) return inner.island.rerender(propsOf(el));
+    inner?.island.unmount();
+    inner = el === undefined ? null : { key, island: renderIsland(el.type as (p: Record<string, unknown>) => ReactNode, propsOf(el)) };
+  };
+  cover();
+  redraw.add(cover);
+  undo.push(() => (redraw.delete(cover), pad.unmount(), glass.over.unmount(), inner?.island.unmount()));
+  await pass(400);
+  const elements = () => [...deep(pad.tree()[0]), ...(inner?.island.tree() ?? [])];
+  const button = (attribute: string, value: string) => elements().find((e) => e.type === "button" && String(propsOf(e)[attribute]) === value);
+  /** A finger on this button. */
+  const tap = async (attribute: string, value: string) => {
+    if (glass.over.tree().length === 0) {
+      const el = button(attribute, value);
+      expect(el, `${value} is on the screen`).toBeDefined();
+      if (propsOf(el!).disabled !== true) (propsOf(el!).onClick as () => void)();
+    }
+    await pass(0);
+  };
+  const html = () => renderToStaticMarkup(pad.tree()[0]!);
+  return {
+    server, refresh, tap, html, fromHost,
+    key: (id: string) => tap("data-key", id),
+    /** The clock key, and then so many seconds. */
+    async clock(seconds: number) {
+      await tap("data-key", "clock");
+      await pass(seconds * 1000);
+    },
+    async confirm() {
+      await pass(400);
+      await tap("data-role", "sheet-confirm");
+    },
+    has: (attribute: string, value: string) => button(attribute, value) !== undefined,
+    off: (attribute: string, value: string) => propsOf(button(attribute, value)!).disabled === true,
+    /** The open sheet's title, and whose it is. */
+    sheet: () => {
+      const open = found(PhoneSheet);
+      return open === undefined ? null : [propsOf(open).title, propsOf(open).of].filter((part) => part !== undefined).join(" / ");
+    },
+    face: () => one(html(), "data-role", "phone-clock-digits").text,
+    corrected: () => one(renderToStaticMarkup(inner!.island.tree()[0]!), "data-role", "phone-clock-corrected").text,
+    /** More's own rows in their order, and the types its forms are for. */
+    more: () => ({ rows: elements().flatMap((e) => (typeof propsOf(e)["data-more"] === "string" ? [propsOf(e)["data-more"] as string] : [])), forms: fromHost().moreActions.map(({ type }) => type) }),
+    sent: () => server.posts.map(({ type, payload }) => ({ type, payload })),
+  };
+}
+const clockEntry = (period: string, elapsed: number, running: boolean) => ({ type: "football.clock", payload: { at: { period, elapsed }, running } });
+
+describe("the clock on the pad: a whole match", () => {
+  it("before the kick-off, running, paused, in the break, in the second period, and after the end", async () => {
+    const pad = await mount();
+    const state = () => ({ face: pad.face(), words: one(pad.html(), "data-role", "phone-clock-words").text, key: keyIn(pad.html(), "clock").text, paused: pad.html().includes(">Paused<") });
+    expect(state()).toEqual({ face: "0:00", words: "Act H1", key: START, paused: false });
+    await pad.clock(65);
+    expect(state()).toEqual({ face: "1:05", words: "Act H1", key: "Hold it", paused: false });
+    await pad.clock(30);
+    expect(state(), "it stands still").toEqual({ face: "1:05", words: "Act H1", key: "Go on", paused: true });
+    await pad.clock(5);
+    expect(state()).toEqual({ face: "1:10", words: "Act H1", key: "Hold it", paused: false });
+
+    await pass(400);
+    await pad.key("end");
+    expect(pad.sheet()).toBe("End the act");
+    await pad.confirm();
+    await pass(20_000);
+    expect(state(), "a break: what the clock will start from, and nothing paused").toEqual({ face: "45:00", words: "Act H2", key: START, paused: false });
+    await pad.clock(10);
+    expect(state()).toEqual({ face: "45:10", words: "Act H2", key: "Hold it", paused: false });
+
+    await pad.key("goal-home");
+    await pass(400);
+    await pad.key("end");
+    await pad.confirm();
+    await pass(1_000);
+    const over = pad.html();
+    expect([pad.face(), over.includes("data-key="), all(over, "data-role", "phone-score").map(({ text }) => text)]).toEqual(["The end", true, ["1", "0"]]);
+    expect([...over.matchAll(/data-key="([^"]+)"/g)].map((m) => m[1]), "only Undo is left").toEqual(["undo"]);
+    expect(over.match(/data-role="phone-result"/g), "said once").toHaveLength(1);
+    expect(screen.takesOffTheResult, "it is where the small keys were, and the digits keep their size").toBe(false);
+
+    expect(pad.sent().filter(({ type }) => type === "football.clock")).toEqual([
+      clockEntry("H1", 0, true), clockEntry("H1", 65, false), clockEntry("H1", 65, true), clockEntry("H2", 0, true),
+    ]);
+  });
+
+  it("the second half of a double tap on its key does not stop it again", async () => {
+    const pad = await mount();
+    await pad.key("clock");
+    await pad.key("clock");
+    await pass(3_000);
+    expect([pad.face(), pad.sent()]).toEqual(["0:03", [clockEntry("H1", 0, true)]]);
+  });
+
+  it("the desktop's clock bar is not over this board, and still is over the other two", async () => {
+    const pad = await mount();
+    expect(pad.fromHost().above).toBeNull();
+    const bars: number[] = [];
+    for (const kind of ["innings", "halves"] as const) {
+      const board = kind === "innings"
+        ? { kind, title: "", big: "0", bigNote: "", lines: [], people: [], strip: null, previous: null, facts: [], notice: null }
+        : { kind, left: "", right: null, periodsLabel: "", tally: null, halves: [] };
+      const other = await mount({ skin: football({ phoneBoard: () => ({ board, rows: [], undo: "line", question: null, result: null, extraActions: [], players: null }) as unknown as PhoneBoardSpec }) });
+      bars.push(walk(other.fromHost().above).filter((e) => e.type === PadClockBar).length);
+    }
+    expect(bars).toEqual([1, 1]);
+  });
+});
+
+describe("the little card", () => {
+  it("is one part, on a key, on a team's line and on a half, each time with its light edge", () => {
+    const board = draw(boardOf({}, { marks: [{ look: "dismissal", text: "1", says: "1 red card" }], small: [key("y", { mark: "caution" })] }));
+    const half = { side: "home", names: ["A"], big: "1", won: 1, serving: null, lit: false, periods: [], card: { tone: "caution", label: "Warning" }, tap: null, hint: null } as const;
+    const halves = renderToStaticMarkup(<HalvesBoard board={{ kind: "halves", tally: "", periodsLabel: "", left: "", right: null, halves: [half, { ...half, side: "away", card: null }] }} result={null} covered={false} onTap={() => {}} />);
+    const cards = [one(board, "data-key", "y").inside, all(board, "data-role", "phone-marks")[0]!.inside, halves].map((html) => html.match(/<span data-role="phone-card" class="([^"]*)">/)![1]!.split(" "));
+    for (const card of cards) expect(card).toEqual(expect.arrayContaining(["border", "border-phone-line", "bg-[var(--pad-tone)]"]));
+    expect(cards.map((card) => card[0])).toEqual(["pad-tone-caution", "pad-tone-dismissal", "pad-tone-caution"]);
+  });
+});
+
+describe("the heights", () => {
+  /** What is drawn over, in and under a column, but for its tall key: read off the markup, with the bar, the Undo beside the last tap (`h-12`, 48) and
+   *  the 8 px under the bottom row. */
+  const px = (tag: string, name: string) => Number(tag.match(new RegExp(`(?:"|;)${name}:([\\d.]+)px`))?.[1] ?? NaN);
+  const inColumn = (html: string): number => {
+    const tagOf = (role: string) => html.match(new RegExp(`<[^>]*data-role="${role}"[^>]*>`))![0];
+    const column = tagOf("phone-column");
+    const parts = ["phone-column-name", "phone-marks", "phone-small", "phone-note"].map((role) => px(tagOf(role), "height"));
+    return px(column, "border-top-width") + px(column, "padding-top") + px(column, "padding-bottom") + parts.reduce((a, b) => a + b, 0) + parts.length * px(column, "gap");
+  };
+  const drawn = (html: string): number => {
+    const tagOf = (role: string) => html.match(new RegExp(`<[^>]*data-role="${role}"[^>]*>`))![0];
+    const clock = tagOf("phone-clock");
+    const words = html.slice(0, html.indexOf('data-role="phone-clock-words"')).match(/<div [^>]*>(?=<span $)/)![0];
+    const [face, key] = [px(tagOf("phone-clock-digits"), "line-height") + px(words, "height"), px(tagOf("phone-clock-toggle"), "height")];
+    const beside = !classes(clock).includes("flex-col");
+    const keys = tagOf("phone-keys");
+    expect([html.includes('class="flex h-12'), keyIn(html, "undo").off, tagOf("phone-last").includes("min-h-11")], "rig: the bar and the last line").toEqual([true, true, true]);
+    return (
+      48 + px(clock, "padding-top") + (beside ? Math.max(face, key) : face + px(clock, "gap") + key) + px(clock, "gap") + inColumn(html) +
+      px(tagOf("phone-last"), "margin-top") + 48 + px(keys, "padding-top") + px(keys, "--phone-key-action") + 8
+    );
+  };
+  it.each([460, 568, 600, 601, 664, 740, 844])("at %i px what is counted is what is drawn, and the tall key has the rest", async (height) => {
+    screen.height = height;
+    const skin = football({ phoneBoard: (view: PadHostView) => {
+      const spec = boardFor(view);
+      const { clock, columns: [home, away] } = spec.board as PhoneClockBoard;
+      return { ...spec, board: { kind: "clock", clock, columns: [{ ...home, note: "Nothing left" }, away] } };
+    } });
+    const html = (await mount({ skin })).html();
+    expect(height - drawn(html)).toBe(roomForGoal(height));
+    expect(Number(html.match(/min-height:(\d+)px"><div role="group"/)![1]), "a screen too short scrolls, and cuts nothing off").toBe(inColumn(html) + 56);
+  });
+});
+
+describe("what a key does", () => {
+  it("a tile, a sheet, an entry and a pick each go their own way, and a key without a press is off", async () => {
+    const pad = await mount();
+    await pad.key("goal-away");
+    await pass(400);
+    expect(pad.sent()).toEqual([{ type: "football.goal", payload: { by: "A" } }]);
+    expect(pad.off("data-key", "sub-home")).toBe(true);
+
+    await pad.key("more");
+    await pass(400);
+    await pad.tap("data-more", "shot");
+    expect(pad.sheet(), "More closes on it").toBeNull();
+    await pass(400);
+    await pad.key("more");
+    await pass(400);
+    expect(pad.off("data-more", "later"), "a row that is off for now is there, and off").toBe(true);
+    await pad.tap("data-more", "armband");
+    await pass(400);
+    expect(pad.sent().slice(1)).toEqual([{ type: "football.shot", payload: { by: "A", outcome: "missed" } }, { type: "football.goal", payload: { by: "A" } }]);
+
+    await pad.key("yellow-home");
+    expect(pad.sheet(), "the whole of it, with the team").toBe(`Yellow card, ${NAMES.home}`);
+    await pad.confirm();
+    await pass(400);
+    expect(pad.sent().slice(3)).toEqual([{ type: "football.card", payload: { by: "H", color: "yellow" } }]);
+    expect(all(pad.html(), "data-role", "phone-marks").map(({ text }) => text)).toEqual(["1 1 card", ""]);
+  });
+
+  it("a tile that is off for now is a key that is off, and one the skin has taken away too", async () => {
+    const tiles = (change: (tile: TileSpec) => TileSpec[]) => ({ tiles: (view: PadHostView) => football().tiles(view).flatMap((tile) => (tile.id === "goal-home" ? change(tile) : [tile])) });
+    const off = async (skin: SkinDefV3) => (await mount({ skin })).off("data-key", "goal-home");
+    expect(await off(football())).toBe(false);
+    for (const change of [{ disabled: true }, { offForLong: true }]) expect(await off(football(tiles((tile) => [{ ...tile, ...change } as TileSpec]))), JSON.stringify(change)).toBe(true);
+    expect(await off(football(tiles(() => [])))).toBe(true);
+  });
+
+  it("a key of the bottom row that is off for now is in its place, and off", async () => {
+    const { fromHost } = await mount();
+    const spec = fromHost().spec!;
+    const bottom = (press: PhoneBoardKey["press"]) => keyIn(renderToStaticMarkup(<PhonePad {...fromHost()} spec={{ ...spec, rows: [{ height: "action", keys: [{ board: key("end", { press }) }, { control: "more" }] }] }} />), "end").off;
+    expect([bottom({ sheet: "late" }), bottom(null)]).toEqual([false, true]);
+  });
+
+  it("More: the board's rows in their order, then what nothing covers; what is covered or hidden is in neither, not even greyed", async () => {
+    const pad = await mount();
+    const bare = await mount({ skin: football({ phoneBoard: (view: PadHostView) => ({ ...boardFor(view), more: [], hidden: [], board: { ...(boardFor(view).board as PhoneClockBoard), columns: [column("home", { main: null, small: [] }), column("away", { main: null, small: [] })] }, rows: [] }) }) });
+    await bare.key("more");
+    const everything = bare.more();
+    for (const id of ["goal-home", "goal-away", "card-home", "card-away", "sub-home", "sub-away", "retire-home", "retire-away", "period", "penalty"]) expect(everything.rows, `rig: ${id} is a tile now`).toContain(id);
+    for (const type of ["football.shot", "football.sinbin.start"]) expect(everything.forms, `rig: ${type} is offered now`).toContain(type);
+
+    await pad.key("more");
+    const { rows, forms } = pad.more();
+    expect(rows).toEqual(["shot", "armband", "late", "later", "penalty"]);
+    expect(forms, "and the rest is still there").toEqual(["football.sinbin.end"]);
+    expect(walk(pad.fromHost().moreList(() => {})).find((e) => e.type === ActionFormList)?.props).toMatchObject({ actions: pad.fromHost().moreActions });
+
+    await pass(400);
+    await pad.tap("data-more", "late");
+    expect(pad.sheet(), "a row's sheet is called after the row, with its second line").toBe(`Late card / ${NAMES.away}`);
+  });
+
+  it("with nothing but the board's own rows there is still a way to them; without those, none", async () => {
+    const { fromHost } = await mount();
+    const key = (more: PhoneBoardSpec["more"]) => keyIn(renderToStaticMarkup(<PhonePad {...fromHost()} tiles={[]} moreActions={[]} spec={{ ...fromHost().spec!, more }} />), "more").off;
+    expect([key(fromHost().spec!.more), key([])]).toEqual([false, true]);
+  });
+});
+
+describe("a sheet only the phone has", () => {
+  it("its entry has the time of the press on the key, however long the sheet is open", async () => {
+    const pad = await mount();
+    await pad.clock(65);
+    await pad.key("yellow-away");
+    await pass(5_000);
+    expect(pad.face(), "rig: the clock ran on").toBe("1:10");
+    await pad.confirm();
+    await pass(400);
+    expect(pad.sent().at(-1)).toEqual({ type: "football.card", payload: { by: "A", color: "yellow", at: { period: "H1", elapsed: 65 } } });
+  });
+
+  it("another scorer's later entry comes first: the time is raised to it, or the entry would be refused", async () => {
+    const pad = await mount();
+    await pad.clock(65);
+    await pad.key("yellow-away");
+    pad.server.theirs("football.goal", { by: "H", at: { period: "H1", elapsed: 90 } });
+    await pad.refresh();
+    await pad.confirm();
+    await pass(400);
+    expect(pad.server.standing().at(-1)).toEqual({ type: "football.card", payload: { by: "A", color: "yellow", at: { period: "H1", elapsed: 90 } } });
+  });
+
+  it("the period ends on another phone meanwhile: the question about its end closes, and a card is not put back into it", async () => {
+    const pad = await mount();
+    await pad.clock(65);
+    await pad.key("end");
+    expect(pad.sheet()).toBe("End the act");
+    pad.server.theirs("football.period", { phase: "HT", at: { period: "H1", elapsed: 90 } });
+    await pad.refresh();
+    expect(pad.sheet(), "never the question about the next one").toBeNull();
+    expect(pad.server.standing().filter(({ type }) => type === "football.period")).toHaveLength(1);
+
+    const other = await mount();
+    await other.clock(65);
+    await other.key("yellow-away");
+    other.server.theirs("football.period", { phase: "HT", at: { period: "H1", elapsed: 90 } });
+    await other.refresh();
+    await other.confirm();
+    await pass(400);
+    expect(other.server.standing().at(-1)).toEqual({ type: "football.card", payload: { by: "A", color: "yellow" } });
+  });
+
+  it("before the clock was ever started there is no time to give", async () => {
+    const pad = await mount();
+    await pad.key("yellow-home");
+    await pass(5_000);
+    await pad.confirm();
+    await pass(400);
+    expect(pad.sent()).toEqual([{ type: "football.card", payload: { by: "H", color: "yellow" } }]);
+  });
+
+  it("the wide pad does not know of it: its More offers the same entries with and without the phone's board", async () => {
+    screen.mode = "wide";
+    const offered = async (skin: SkinDefV3) => {
+      const { host } = await mountHost({ skin });
+      (propsOf(host.tree().find((e) => e.type === TileGrid)!).onOpenSheet as (key: string) => void)(MORE_SHEET_KEY);
+      return (propsOf(host.tree().find((e) => e.type === ActionFormList)!).actions as { type: string }[]).map(({ type }) => type);
+    };
+    const shot = football({ phoneBoard: (view: PadHostView) => ({ ...boardFor(view), sheets: () => ({ shot: confirm("football.shot", { by: "A", outcome: "missed" }, undefined) }) }) });
+    const without = await offered(football({ phoneBoard: undefined }));
+    expect(without).toContain("football.shot");
+    expect(await offered(shot)).toEqual(without);
+  });
+});
+
+describe("correct the clock, on the pad", () => {
+  const open = async (pad: Awaited<ReturnType<typeof mount>>) => {
+    await pad.key("more");
+    await pass(400);
+    await pad.tap("data-more", "clock");
+    await pass(400);
+  };
+
+  it("one entry with the sum, sent on Done; the time in the sheet is the board's and runs on; Cancel sends none", async () => {
+    const pad = await mount();
+    await pad.clock(100);
+    await open(pad);
+    expect([pad.sheet(), pad.face()]).toEqual([en("scorepad.clock.adjust"), pad.corrected()]);
+    const from = pad.fromHost().clock!.read().elapsed;
+    await pad.tap("data-step", "-60");
+    await pad.tap("data-step", "10");
+    await pass(5_000);
+    expect(pad.corrected()).toBe(`0:${from - 50 + 5}`);
+    expect(pad.sent(), "not before Done").toHaveLength(1);
+    await pad.tap("data-role", "phone-clock-done");
+    await pass(0);
+    expect([pad.sheet(), pad.face(), pad.sent().slice(1)]).toEqual([null, `0:${from - 45}`, [clockEntry("H1", from - 45, true)]]);
+
+    await pass(400);
+    await open(pad);
+    await pad.tap("data-step", "60");
+    await pad.tap("data-role", "phone-clock-cancel");
+    await pass(400);
+    expect([pad.sheet(), pad.sent().length]).toEqual([null, 2]);
+  });
+
+  it("never past the last entry, whoever made it: the steps are off, the sheet says why, and Done keeps to it", async () => {
+    const pad = await mount();
+    await pad.clock(100);
+    pad.server.theirs("football.goal", { by: "H", at: { period: "H1", elapsed: 95 } });
+    await pad.refresh();
+    await open(pad);
+    expect([pad.off("data-step", "-60"), pad.off("data-step", "-10"), pad.off("data-step", "10")]).toEqual([true, true, false]);
+    expect(pad.fromHost().clock!.read().floor).toBe(95);
+  });
+
+  it("not offered before this period's clock was started, nor once it is over; the period's end closes it", async () => {
+    const pad = await mount();
+    const offered = async () => {
+      await pad.key("more");
+      await pass(400);
+      const there = pad.has("data-more", "clock");
+      await pad.key("clock"); // under the sheet, so nothing
+      pad.fromHost().onCloseSheet();
+      await pass(400);
+      return there;
+    };
+    expect(await offered()).toBe(false);
+    await pad.clock(65);
+    expect(await offered()).toBe(true);
+    await open(pad);
+    expect(pad.sheet()).toBe(en("scorepad.clock.adjust"));
+    pad.server.theirs("football.period", { phase: "HT", at: { period: "H1", elapsed: 90 } });
+    await pad.refresh();
+    expect(pad.sheet(), "it was for the period that is over").toBeNull();
+    await pass(400);
+    expect(await offered()).toBe(false);
+    await pad.clock(5);
+    expect(pad.sheet(), "and does not come back by itself").toBeNull();
+  });
+
+  it("a phone that hears of the end of the period and of the next one's start together closes it too", async () => {
+    const pad = await mount();
+    await pad.clock(65);
+    await open(pad);
+    pad.server.theirs("football.period", { phase: "HT", at: { period: "H1", elapsed: 90 } });
+    pad.server.theirs("football.clock", { at: { period: "H2", elapsed: 0 }, running: true });
+    await pad.refresh();
+    expect(one(pad.html(), "data-role", "phone-clock-toggle").text, "rig: the next period's clock runs").toBe("Hold it");
+    expect(pad.sheet()).toBeNull();
+  });
+
+  it("another sport's clock is put right the same way, under that sport's own entry", async () => {
+    const cfg = periodCfg(icehockey);
+    const board = (view: PadHostView): PhoneBoardSpec => ({
+      board: boardOf({ started: view.clockAt !== undefined }, { main: null, small: [] }, { main: null, small: [] }),
+      rows: [{ height: "action", keys: [{ control: "more" }] }], undo: "line", question: null, extraActions: [], players: null, result: null,
+    });
+    const skin = { ...resolvePad("icehockey", en), phoneBoard: board } as SkinDefV3;
+    const pad = await mount({ sport: "icehockey", skin, cfg, lineups: periodLineups(icehockey, cfg) });
+    await pad.clock(100);
+    await open(pad);
+    await pad.tap("data-step", "-10");
+    await pad.tap("data-role", "phone-clock-done");
+    await pass(0);
+    const { elapsed } = pad.fromHost().clock!.read();
+    expect(elapsed, "rig: some time has passed").toBeGreaterThan(80);
+    expect(pad.sent().slice(1)).toEqual([{ type: "icehockey.clock", payload: { at: { period: expect.any(String), elapsed }, running: true } }]);
+  });
+});
