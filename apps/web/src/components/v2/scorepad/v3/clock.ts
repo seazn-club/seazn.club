@@ -152,11 +152,12 @@ export interface PadClockSpec {
    */
   readonly period: string;
   /**
-   * Seconds already elapsed in THAT period according to the fold — i.e.
-   * `state.asOf.elapsed` when the fold's own stamp names this period, and 0
-   * (or omitted) otherwise. The skin applies its own staleness guard because
-   * only the skin knows its state's shape; `readClock`/`stampOf` in
-   * `skins/football.tsx` are that guard, already written.
+   * Seconds already elapsed in THAT period according to the match: the newest
+   * time any standing entry has in it, omitted when none has one. Also the
+   * FLOOR of every stamp and correction, so it must be the time the engine
+   * refuses an earlier one by (`NON_MONOTONIC_TIME`), and `state.asOf` is not
+   * that: a `core.lineup.*` entry counts for the refusal and does not move it
+   * (`newestStamp` in `skins/football.tsx`).
    */
   readonly seed?: number;
   /**
@@ -614,8 +615,9 @@ export function stampOf(clock: PadClock | null, nowMs: number, floor?: GameTimeS
 }
 
 /**
- * A stamp taken some seconds ago, for an entry sent now: the server refuses one below the last stamped entry, whoever made that, and one of a period
- * that is over. So it is raised to `spec.seed`, and undefined once the period is another one or play has stopped.
+ * A stamp taken some seconds ago, for an entry sent now: the server refuses one below the newest time of any standing entry, and one of a period
+ * that is over. So it is raised to `spec.seed`, which is the skin's word for that time, and undefined once the period is another one or play has
+ * stopped.
  */
 export function stampStillGood(at: GameTimeStamp | undefined, spec: Pick<PadClockSpec, "period" | "seed"> | null): GameTimeStamp | undefined {
   if (at === undefined || spec === null || spec.period !== at.period) return undefined;

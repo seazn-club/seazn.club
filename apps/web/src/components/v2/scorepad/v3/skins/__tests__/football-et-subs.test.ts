@@ -289,7 +289,7 @@ describe("ruling 154: a substitution joins the stoppage of the sub before it, fo
     expect(subStampOf(events, "H2", H2(30), undefined)).toEqual(H2(30));
   });
 
-  it("its own reading is floored at the fold's asOf in the same period, never at another period's", () => {
+  it("its own reading is floored at the newest time in the same period, never at another period's", () => {
     expect(subStampOf([], "H2", H2(990), H2(1000))).toEqual(H2(1000));
     expect(subStampOf([], "H2", H2(990), { period: "H1", elapsed: 2700 })).toEqual(H2(990));
   });
@@ -297,6 +297,16 @@ describe("ruling 154: a substitution joins the stoppage of the sub before it, fo
   it("no live reading, or one of another period (a break, a clock nobody started), stamps nothing", () => {
     expect(subStampOf([row("football.sub", H2(1000))], "H2", undefined, H2(1000))).toBeUndefined();
     expect(subStampOf([], "H2", { period: "H1", elapsed: 2760 }, H2(0))).toBeUndefined();
+  });
+
+  it("through the pad: raised to another scorer's \"Injured, no sub\", which the fold's own asOf does not have", () => {
+    const { cfg, events: before } = play(cfgOf({}), [], "H1");
+    const at = { period: "H1", elapsed: 1600 };
+    const events = [...before, makeEnvelope(before.length + 1, { type: "core.lineup.retirement", payload: { side: "H", personId: lineups(cfg).home.slots[4]!.personId, at } } as never)];
+    const played: Played = { cfg, events, state: foldMatch(football, cfg, lineups(cfg), events, { strictFromSeq: 1 }) };
+    expect(played.state.asOf, "premise").toBeUndefined();
+    const { payload } = buildSwap(viewOf(played, { period: "H1", elapsed: 1590 }), t)[0]!.buildEvent(lineups(cfg).home.slots[5]!.personId, "H-b1");
+    expect([(payload as { at: unknown }).at, accepts(played, payload)]).toEqual([at, true]);
   });
 
   it("through the pad: a joining sub carries the stoppage's stamp, a late one the live reading, a clockless one `at: undefined`", () => {

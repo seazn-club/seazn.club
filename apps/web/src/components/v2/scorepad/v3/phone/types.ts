@@ -153,7 +153,8 @@ export interface PhoneClockControls {
   running: boolean;
   /** Starts or stops it, with one entry. */
   onToggle: () => void;
-  /** Seconds played now in this period, and the earliest the clock may be put back to: the last stamped entry, whoever made it. */
+  /** Seconds played now in this period, and the earliest the clock may be put back to: the `seed` of the skin's `clock(view)`. The skin has to count
+   *  every standing entry with a time for it, the engine's own `core.lineup.*` too, or a correction it allows is refused. */
   read: () => { elapsed: number; floor: number };
   /** Puts it right by so many seconds, with one entry. */
   onCorrect: (deltaSeconds: number) => void;
@@ -230,7 +231,7 @@ export interface PhoneBoardSpec {
   /**
    * Sheets only the phone opens, by key. An open one closes when its key is no longer here.
    *
-   * `at` is the clock when the key was pressed, raised to the last stamped entry as every stamp is; undefined without a clock, before its first start,
+   * `at` is the clock when the key was pressed, raised to the `seed` of the skin's `clock(view)` as every stamp is; undefined without a clock, before its first start,
    * and once that period is over. Put it in the payload: without one the entry is stamped when it is confirmed.
    *
    * Never put these in the skin's `sheets()`: a sheet there takes its entry out of the desktop's More (`dedicatedEventTypes`).

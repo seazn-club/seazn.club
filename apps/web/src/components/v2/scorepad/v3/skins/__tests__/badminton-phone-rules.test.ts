@@ -187,7 +187,7 @@ function drawn({ format, play, events: entries }: Ledger): ReturnType<typeof byT
     left,
     right,
     halves: halves.map(({ big, won, serving, lit, periods, tap }) => ({ big, won, serving, lit, boxes: periods.map((period) => `${period.value}${period.won ? " won" : ""}`), tap: tap as never })),
-    keys: [...rows.flatMap(({ keys }) => keys.map((key) => (key.kind === "tile" ? key.tile.id : key.control))), ...more.map(({ id }) => `${id} in More`)],
+    keys: [...rows.flatMap(({ keys }) => keys.map((key) => (key.kind === "tile" ? key.tile.id : key.kind === "board" ? key.key.id : key.control))), ...more.map(({ id }) => `${id} in More`)],
   };
 }
 

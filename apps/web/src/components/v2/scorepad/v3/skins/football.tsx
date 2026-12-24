@@ -64,12 +64,12 @@ import type { FidelityBand } from "@seazn/engine/sport";
 // cricket's or tennis's own directories. Mirrors the cricket skin's
 // `import { eligibleBowlers, nextBattingSide, reviewsRemaining } from
 // "@seazn/engine/sports/cricket"`.
-import type { SquadState } from "@seazn/engine/core";
-import { footballNextKicker, shootoutTally, type ShootoutKick } from "@seazn/engine/sports/football";
+import { compareGameTime, type SquadState } from "@seazn/engine/core";
+import { football as footballModule, footballNextKicker, shootoutTally, type ShootoutKick } from "@seazn/engine/sports/football";
 import type { MessageKey } from "@/lib/messages";
 import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import type { SportTone } from "../sport-theme";
-import type { PadClockSpec } from "../clock";
+import { gameTimeOf, type PadClockSpec } from "../clock";
 import { matchClock } from "./football-match-time";
 import { subCapsOf, subStampOf } from "./football-subs";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
@@ -251,7 +251,7 @@ const SIDES: readonly Side[] = ["home", "away"];
  *
  * The guard mirrors football's own (unexported) `footballPosition`: a stamp
  * left over from a phase the match has since left must never read as "now".
- * `currentAsOf` below makes the same decision for the floor of a substitution's stamp.
+ * The floor of an entry's stamp is another reading: `newestStamp` below.
  *
  * With `clock()` on the skin, Pause/Start/Correct publish `football.clock`
  * and seed `asOf`; the strip still prefers the fold's reading when present.
@@ -266,8 +266,36 @@ export function readClock(state: unknown, phase: string, cfg: unknown): string |
 }
 
 /**
+ * The newest time any standing entry has, read as the engine reads it: it refuses an entry before that one (`NON_MONOTONIC_TIME`; its
+ * core/events.ts, guarantee 6). `state.asOf` alone is not it: a time on a `core.*` entry, "Injured, no sub" for one, counts for that
+ * refusal and does not move `asOf`. `late`: it is in a period the match is not in yet, because a whistle was taken back and an entry
+ * after it was not. The engine then takes no time in this period at all.
+ *
+ * Not the engine's `resolveVoids`: that throws on a void whose entry this pad has not received yet, and this runs while the pad draws.
+ */
+function newestStamp(view: PadHostView): { at: GameTimeShape | undefined; late: boolean } {
+  const state = asState(view.state);
+  const phase = readPhase(state);
+  const order = [...(footballModule.playPhases?.(matchTimeCfgOf(view.cfg)) ?? [])];
+  // A period this cfg does not have (it was changed since) comes after the others, as in the engine.
+  if (!order.includes(phase)) order.push(phase);
+  const events = view.foldedEvents ?? view.events;
+  const takenBack = new Set(events.map(({ voids }) => voids));
+  const standing = events.filter(({ id }) => !takenBack.has(id)).map(({ payload }) => (payload as { at?: unknown } | null | undefined)?.at);
+  let newest: GameTimeShape | undefined;
+  for (const at of [state.asOf, ...standing].map(gameTimeOf)) {
+    if (at === null) continue;
+    if (!order.includes(at.period)) order.push(at.period);
+    if (newest === undefined || compareGameTime(at, newest, order) > 0) newest = at;
+  }
+  return newest?.period === phase ? { at: newest, late: false } : { at: undefined, late: newest !== undefined && order.indexOf(newest.period) > order.indexOf(phase) };
+}
+
+/**
  * Declares `PadClockBar` for regulation / ET play phases — same contract as
- * period-shared `buildClock`. Absent in pre / post / SHOOTOUT.
+ * period-shared `buildClock`. Absent in pre / post / SHOOTOUT, and while an
+ * entry of a later period stands (`newestStamp`), so an entry is recorded
+ * without a time and not refused for the one it has.
  *
  * `shared` makes it the match's clock rather than this pad's (S2-5 ruling
  * 107): it follows the newest `football.clock` event from any screen.
@@ -279,36 +307,13 @@ export function buildFootballClock(view: PadHostView): PadClockSpec | null {
   const state = asState(view.state);
   const phase = readPhase(state);
   if (!inPlay(phase)) return null;
-  const asOf = state.asOf;
-  const fresh =
-    asOf !== undefined &&
-    asOf.period === phase &&
-    typeof asOf.elapsed === "number" &&
-    Number.isFinite(asOf.elapsed) &&
-    asOf.elapsed >= 0;
+  const { at: newest, late } = newestStamp(view);
+  if (late) return null;
   const timeCfg = matchTimeCfgOf(view.cfg);
   const display = (elapsed: number) => matchClock({ period: phase, elapsed }, timeCfg);
   // `shared` (S2-5 ruling 107): every screen scoring this match follows the
   // ledger's newest `football.clock` event (clock.ts property 7).
-  return fresh ? { period: phase, seed: asOf.elapsed, shared: true, display } : { period: phase, shared: true, display };
-}
-
-/**
- * The fold's `asOf` when it names the CURRENT phase, or `undefined`: the floor a substitution's own reading is raised to
- * (`subStampOf`, ./football-subs.ts), as the host floors a goal or a card (S2-5 ruling 107).
- *
- * The staleness guard is R3-2's and stays: an `asOf` left over from a phase the match has since left is no floor. What R3-2
- * no longer decides is the stamp itself. It stamped a substitution with this `asOf`, the time of the last thing anybody
- * RECORDED, and the phone's replay of the 2022 World Cup final showed what that costs: a 64' substitution read 55', and the
- * window counts went wrong in both directions. The controller's
- * ruling 154 replaces it (owner approval 2026-11-11): a sub joins the stoppage of the substitution before it for 120 s,
- * else takes the live clock's reading, else is unstamped. `buildSwap` reads it from `subStampOf`.
- */
-function currentAsOf(state: FootballStateShape): GameTimeShape | undefined {
-  const asOf = state.asOf;
-  if (!asOf || asOf.period !== readPhase(state)) return undefined;
-  if (typeof asOf.elapsed !== "number" || !Number.isFinite(asOf.elapsed) || asOf.elapsed < 0) return undefined;
-  return { period: asOf.period, elapsed: asOf.elapsed };
+  return newest === undefined ? { period: phase, shared: true, display } : { period: phase, seed: newest.elapsed, shared: true, display };
 }
 
 /**
@@ -1294,8 +1299,9 @@ export function buildSwap(view: PadHostView, t: TFn): SwapSlot[] {
   // legal-but-refused, which is a returned slot with `policyOk: false`).
   if (!inPlay(readPhase(state))) return [];
 
-  // Ruling 154: one stamp for both sides, the one `buildEvent` sends and `subPolicy` judges the window cap by.
-  const stamp = subStampOf(view.events, readPhase(state), view.clockAt, currentAsOf(state));
+  // Ruling 154: one stamp for both sides, the one `buildEvent` sends and `subPolicy` judges the window cap by. It is the live clock's, raised
+  // to the newest time in this period as the host raises a goal's (S2-5 ruling 107), and never that time itself: a 64' substitution read 55'.
+  const stamp = subStampOf(view.events, readPhase(state), view.clockAt, newestStamp(view).at);
   return SIDES.map((side) => {
     const by = entrantOf(state, side);
     const policy = subPolicy(state, cfg, side, stamp, t);

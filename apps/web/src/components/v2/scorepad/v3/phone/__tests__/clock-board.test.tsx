@@ -455,11 +455,15 @@ async function mount(match: Match = {}) {
     },
     face: () => one(html(), "data-role", "phone-clock-digits").text,
     corrected: () => one(renderToStaticMarkup(inner!.island.tree()[0]!), "data-role", "phone-clock-corrected").text,
+    /** What the correction says about the steps that are off. */
+    saysWhy: () => plain(renderToStaticMarkup(inner!.island.tree()[0]!).match(/<p aria-live="polite"[^>]*>([\s\S]*?)<\/p>/)![1]!),
     /** More's own rows in their order, and the types its forms are for. */
     more: () => ({ rows: elements().flatMap((e) => (typeof propsOf(e)["data-more"] === "string" ? [propsOf(e)["data-more"] as string] : [])), forms: fromHost().moreActions.map(({ type }) => type) }),
     sent: () => server.posts.map(({ type, payload }) => ({ type, payload })),
   };
 }
+/** What another scorer can record: a goal moves the state's own time (`asOf`), "Injured, no sub" does not, and the engine counts both. */
+const THEIRS: [type: string, payload: Payload][] = [["football.goal", { by: "H" }], ["core.lineup.retirement", { side: "H", personId: "H-p5" }]];
 const clockEntry = (period: string, elapsed: number, running: boolean) => ({ type: "football.clock", payload: { at: { period, elapsed }, running } });
 
 describe("the clock on the pad: a whole match", () => {
@@ -723,15 +727,64 @@ describe("a sheet only the phone has", () => {
     expect(pad.sent().at(-1)).toEqual({ type: "football.card", payload: { by: "A", color: "yellow", at: { period: "H1", elapsed: 65 } } });
   });
 
-  it("another scorer's later entry comes first: the time is raised to it, or the entry would be refused", async () => {
+  it.each(THEIRS)("another scorer's later %s comes first: the time is raised to it, or the entry would be refused", async (type, payload) => {
     const pad = await mount();
     await pad.clock(65);
     await pad.key("yellow-away");
-    pad.server.theirs("football.goal", { by: "H", at: { period: "H1", elapsed: 90 } });
+    pad.server.theirs(type, { ...payload, at: { period: "H1", elapsed: 90 } });
     await pad.refresh();
     await pad.confirm();
     await pass(400);
     expect(pad.server.standing().at(-1)).toEqual({ type: "football.card", payload: { by: "A", color: "yellow", at: { period: "H1", elapsed: 90 } } });
+  });
+
+  it.each(THEIRS)("once their %s is taken back, its time counts for nothing", async (type, payload) => {
+    const pad = await mount();
+    await pad.clock(65);
+    await pad.key("yellow-away");
+    const { id } = pad.server.theirs(type, { ...payload, at: { period: "H1", elapsed: 90 } });
+    pad.server.takeBack(id);
+    await pad.refresh();
+    await pad.confirm();
+    await pass(400);
+    expect(pad.server.standing().at(-1)).toEqual({ type: "football.card", payload: { by: "A", color: "yellow", at: { period: "H1", elapsed: 65 } } });
+  });
+
+  it.each(THEIRS)("a whistle is taken back and their %s after it is not: no time in this period would be taken, so none is given and the clock is off", async (type, payload) => {
+    const pad = await mount();
+    await pad.clock(65);
+    const whistle = pad.server.theirs("football.period", { phase: "HT", at: { period: "H1", elapsed: 90 } });
+    const after = pad.server.theirs(type, { ...payload, at: { period: "H2", elapsed: 30 } });
+    pad.server.takeBack(whistle.id);
+    await pad.refresh();
+    expect(pad.off("data-key", "clock")).toBe(true);
+    await pad.key("yellow-away");
+    await pad.confirm();
+    await pass(400);
+    await pad.key("goal-home");
+    await pass(5_000);
+    expect(pad.server.standing().slice(-2)).toEqual([{ type: "football.card", payload: { by: "A", color: "yellow" } }, { type: "football.goal", payload: { by: "H" } }]);
+    expect(pad.server.standing(), "nothing was refused").toHaveLength(pad.sent().length + 1);
+
+    pad.server.takeBack(after.id);
+    await pad.refresh();
+    expect(pad.off("data-key", "clock"), "and it is back with the last of them").toBe(false);
+  });
+
+  it.each(THEIRS)("the wide pad keeps to their %s as well: a tap is raised to it, and a correction stops there", async (type, payload) => {
+    screen.mode = "wide";
+    const { host, server, refresh } = await mountHost({ skin: football({ phoneBoard: undefined }) });
+    const bar = () => propsOf(host.tree().find((e) => e.type === PadClockBar)!) as unknown as Parameters<typeof PadClockBar>[0];
+    bar().onToggle();
+    await pass(65_000);
+    server.theirs(type, { ...payload, at: { period: "H1", elapsed: 90 } });
+    await refresh();
+    bar().onAdjust(-60);
+    await pass(400);
+    (propsOf(host.tree().find((e) => e.type === TileGrid)!).onAction as (action: TileSpec["action"]) => void)({ event: { type: "football.goal", payload: { by: "A" } } });
+    await pass(5_000);
+    expect(server.standing().slice(2)).toEqual([clockEntry("H1", 90, true), { type: "football.goal", payload: { by: "A", at: { period: "H1", elapsed: 90 } } }]);
+    expect(server.posts, "each was taken").toHaveLength(3);
   });
 
   it("the period ends on another phone meanwhile: the question about its end closes, and a card is not put back into it", async () => {
@@ -808,14 +861,21 @@ describe("correct the clock, on the pad", () => {
     expect([pad.sheet(), pad.sent().length]).toEqual([null, 2]);
   });
 
-  it("never past the last entry, whoever made it: the steps are off, the sheet says why, and Done keeps to it", async () => {
+  it.each(THEIRS)("never past another scorer's %s: a step back that would be refused is not offered, the sheet says why, and what it does offer is taken", async (type, payload) => {
     const pad = await mount();
     await pad.clock(100);
-    pad.server.theirs("football.goal", { by: "H", at: { period: "H1", elapsed: 95 } });
+    pad.server.theirs(type, { ...payload, at: { period: "H1", elapsed: 95 } });
     await pad.refresh();
     await open(pad);
     expect([pad.off("data-step", "-60"), pad.off("data-step", "-10"), pad.off("data-step", "10")]).toEqual([true, true, false]);
-    expect(pad.fromHost().clock!.read().floor).toBe(95);
+    expect(pad.saysWhy()).toBe("Something was recorded at 1:35");
+    await pass(9_000);
+    await pad.tap("data-step", "-10");
+    await pad.tap("data-role", "phone-clock-done");
+    await pass(400);
+    const last = pad.sent().at(-1)!.payload as { at: GameTimeStamp };
+    expect(last.at.elapsed, "rig: the step was one that counts").toBeLessThan(105);
+    expect(pad.server.standing().at(-1)).toEqual(clockEntry("H1", last.at.elapsed, true));
   });
 
   it("not offered before this period's clock was started, nor once it is over; the period's end closes it", async () => {

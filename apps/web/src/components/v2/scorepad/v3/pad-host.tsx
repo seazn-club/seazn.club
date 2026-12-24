@@ -2548,7 +2548,7 @@ export function PadHostV3(props: PadHostV3Props) {
     if (adjusting && !correctionSurvives(clock, nextClock, sharedClock)) setAdjusting(false);
   }
   // S2-5 ruling 107 — the lowest `at` a SHARED clock may stamp or publish in
-  // its own period: the fold's `asOf`, which is `clockSpec.seed` (the same
+  // its own period: the newest time in it, `clockSpec.seed` (the same
   // source `adjustClockNow` uses for its floor). Split into primitives so the
   // floor's identity moves only when its value does, not on every render.
   const floorPeriod = clockSpec?.period;

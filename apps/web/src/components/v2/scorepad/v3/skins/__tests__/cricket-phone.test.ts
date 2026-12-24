@@ -246,7 +246,7 @@ function keysOf(view: PadHostView) {
   );
   const { rows, more } = placeKeys(cricketPhoneBoard(view, t)?.rows ?? [], offered);
   const keys = rows.flatMap((row) =>
-    row.keys.map((key) => (key.kind === "tile" ? { id: key.tile.id, disabled: key.tile.disabled === true } : { id: key.control, disabled: false })),
+    row.keys.map((key) => (key.kind === "tile" ? { id: key.tile.id, disabled: key.tile.disabled === true } : { id: key.kind === "board" ? key.key.id : key.control, disabled: false })),
   );
   return { phase, offered, keys, more };
 }
@@ -294,7 +294,7 @@ describe("the keys", () => {
 
   it("ball by ball: the runs, the extras, then Out, Undo and More", () => {
     const { rows } = spec(viewOf(T20, [START, ...dotOneFour()]));
-    expect(rows.map((row) => [row.height, ...row.keys.map((key) => ("control" in key ? key.control : key.tile))])).toEqual([
+    expect(rows.map((row) => [row.height, ...row.keys.map((key) => ("control" in key ? key.control : "board" in key ? key.board.id : key.tile))])).toEqual([
       ["run", "run0", "run1", "run2"],
       ["run", "run3", "run4", "run6"],
       ["extra", "wide", "extra-noball", "extra-bye", "extra-legbye"],
