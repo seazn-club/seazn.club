@@ -10,7 +10,6 @@
 // FOR WHOEVER DRAWS FROM THIS. Never use `RunningCard.id` as the id of a tile or a row, or in the DOM: the phone pad writes a
 // tile's id into the page, where analytics can read it, and this one holds a player's id. And a result screen has to leave the
 // cards and the strength out itself: after the match a card for good is still here, and its team still one short.
-import { gameTimeOf } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { GameTimeShape } from "@/lib/period-clock";
 import type { PadHostView } from "../types";
@@ -21,6 +20,7 @@ import {
   asSummary,
   isPlayPhaseToken,
   readPhase,
+  showsTimeLeft,
   standingOf,
   whistleAt,
   type PeriodEventTypes,
@@ -44,25 +44,28 @@ export interface RunningCard {
 }
 
 /**
- * The moment everything is judged at: the clock's time, never before the newest entry of the period. In a period whose clock
- * nobody has read yet, so in a break too, the newest time in it, or its 0:00 (O2). The shoot-out has no clock: always its own
- * 0:00, where a card that leaves the team short is over as it is given.
+ * The moment everything is judged at: the clock's time, never before the newest entry of the period. In a break the newest time in
+ * the period that comes, or its 0:00 (O2). The shoot-out has no clock: always its own 0:00, where a card that leaves the team short
+ * is over as it is given.
  *
- * Null while no clock entry with a time stands in the match (R1): a card's own 0:00 says nothing about the time then. Null
- * outside play too, and after a whistle is taken back while a card of that break still stands: the engine then refuses every
- * time of this period, so the pad has no clock (`whistleAt`, `buildClock`).
+ * Null where a card's time left can not be shown, by the rule the strip of the pad from 768 up asks too (`showsTimeLeft`): no clock
+ * entry with a time stands in the match (R1), play is on in a period nobody has read a clock in, outside play, and after a whistle
+ * is taken back while an entry of that break still stands.
  */
-export function nowOf(view: PadHostView, clockType: string): GameTimeShape | null {
+export function nowOf(view: PadHostView): GameTimeShape | null {
   if (readPhase(view.state) === SHOOTOUT_PHASE) return { period: SHOOTOUT_PHASE, elapsed: 0 };
-  const clockRead = standingOf(view).some(({ type, payload }) => type === clockType && gameTimeOf(payload) !== null);
   // The time a whistle blown now would get is this moment exactly.
-  return clockRead ? (whistleAt(view) ?? null) : null;
+  return showsTimeLeft(view) ? (whistleAt(view) ?? null) : null;
 }
 
 /**
  * The phase just ended, while the break after it lasts; else null. The engine has no phase for a break. It lasts from the newest
  * standing whistle until the clock is started or a goal is scored, whichever comes first: the goal is for the scorer who never
  * uses the clock. A card, a set piece, a substitution and a corrected clock happen in a break and do not end it.
+ *
+ * NOT WHERE A NEW CARD GETS ITS TIME. In a match without a clock, a corner, a shot or a card's end recorded first in the break leaves
+ * this at "break", and the next card is saved without a time. And after a Start is taken back this says break while the pad's clock
+ * counts on. A sentence such as "Its time starts with the next period" has to ask `suspensionStamp`.
  */
 export function breakAfter(view: PadHostView, types: PeriodEventTypes, order: readonly string[]): string | null {
   const phase = readPhase(view.state);

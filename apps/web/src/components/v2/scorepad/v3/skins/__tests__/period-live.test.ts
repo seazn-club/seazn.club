@@ -14,7 +14,7 @@ import { hockey, icehockey, lineupsFor, nextAdvanceOf, shippedVariantCfgs, shoot
 import { hockeySpec } from "../hockey";
 import { icehockeySpec } from "../icehockey";
 import { awardedMinutes, breakAfter, endRows, nowOf, runningCards, strengthNow, type RunningCard } from "../period-live";
-import { eventTypesOf, type PeriodSkinSpec, type Side } from "../period-shared";
+import { boxOf, buildClock, eventTypesOf, phaseAllows, pressStamp, suspensionStamp, whistleAt, type PeriodSkinSpec, type Side } from "../period-shared";
 
 interface Sport {
   readonly key: "hockey" | "icehockey";
@@ -81,12 +81,12 @@ type Entry = readonly [type: string, payload?: unknown, takesBack?: number];
 const at = (period: string, elapsed: number): GameTimeShape => ({ period, elapsed });
 const timed = (time: GameTimeShape | null) => (time === null ? {} : { at: time });
 
-function padOf(s: Sport, entries: readonly Entry[], clockAt?: GameTimeShape): PadHostView {
+function padOf(s: Sport, entries: readonly Entry[], clockAt?: GameTimeShape, strictFrom = 0): PadHostView {
   const lineups = lineupsFor(s.module, s.cfg);
   const events: EventEnvelope[] = entries.map(([type, payload, takesBack], seq) =>
     makeEnvelope(seq, { type, payload: payload ?? {} }, takesBack === undefined ? undefined : `e-${takesBack}`),
   );
-  const state = foldMatch(s.module as never, s.cfg as never, lineups, events, { strictFromSeq: 0 }) as PeriodStateLike;
+  const state = foldMatch(s.module as never, s.cfg as never, lineups, events, { strictFromSeq: strictFrom }) as PeriodStateLike;
   return {
     cfg: s.cfg,
     state,
@@ -155,10 +155,9 @@ type EngineCard = { classKey: string; person?: string; expiresAt?: GameTimeShape
 const heldBy = (view: PadHostView) => (view.summary as { detail: { suspensions: readonly EngineCard[] } }).detail.suspensions;
 const chipOf = (view: PadHostView) => (view.summary as { detail: { strength: string | null } }).detail.strength;
 
-const nowIn = (s: Sport, view: PadHostView) => nowOf(view, eventTypesOf(s.spec).clock);
-const cardsIn = (s: Sport, view: PadHostView) => runningCards(view, s.module, nowIn(s, view));
-const strengthIn = (s: Sport, view: PadHostView) => strengthNow(view, s.module, nowIn(s, view));
-const rowsIn = (s: Sport, view: PadHostView, side: Side = "home") => endRows(view, side, s.module, nowIn(s, view));
+const cardsIn = (s: Sport, view: PadHostView) => runningCards(view, s.module, nowOf(view));
+const strengthIn = (s: Sport, view: PadHostView) => strengthNow(view, s.module, nowOf(view));
+const rowsIn = (s: Sport, view: PadHostView, side: Side = "home") => endRows(view, side, s.module, nowOf(view));
 const breakIn = (s: Sport, view: PadHostView) => breakAfter(view, eventTypesOf(s.spec), s.module.playPhases!(s.cfg as never));
 /** Class, player and time left, in the order shown. */
 const shown = (cards: readonly RunningCard[]) => cards.map(({ classKey, person, left }) => [classKey, person, left]);
@@ -172,15 +171,15 @@ const nothingFolded = (s: Sport): PadHostView => ({ ...padOf(s, []), state: {}, 
 
 describe.each(SPORTS)("$key: nowOf", (s) => {
   it("is what the clock reads, and never before the newest entry of the period", () => {
-    expect(nowIn(s, padOf(s, running(s), at(s.first, 65)))).toEqual(at(s.first, 65));
+    expect(nowOf(padOf(s, running(s), at(s.first, 65)))).toEqual(at(s.first, 65));
     const paused = [...running(s), clock(s, false, at(s.first, 300)), goal(s, at(s.first, 310))];
-    expect(nowIn(s, padOf(s, paused, at(s.first, 300)))).toEqual(at(s.first, 310));
+    expect(nowOf(padOf(s, paused, at(s.first, 300)))).toEqual(at(s.first, 310));
   });
 
   it("is a substitution's time too, which the state's own newest time leaves out", () => {
     const view = padOf(s, [...running(s), card(s, s.short, at(s.first, 60)), swap(s, at(s.first, 200))], at(s.first, 150));
     expect((view.state as { asOf: GameTimeShape }).asOf).toEqual(at(s.first, 60));
-    expect(nowIn(s, view)).toEqual(at(s.first, 200));
+    expect(nowOf(view)).toEqual(at(s.first, 200));
     // Two minutes from 1:00: over by then, though at the clock's own 2:30 it was not.
     expect(cardsIn(s, view)).toEqual([]);
   });
@@ -197,7 +196,7 @@ describe.each(SPORTS)("$key: nowOf", (s) => {
     ];
     const view = padOf(s, ledger, at(first, length - 20));
     expect((view.state as PeriodStateLike).phase).toBe(first);
-    expect(nowIn(s, view)).toBeNull();
+    expect(nowOf(view)).toBeNull();
     expect(shown(cardsIn(s, view))).toEqual([
       [short, "H-p5", null],
       [long, "H-p4", null],
@@ -206,17 +205,28 @@ describe.each(SPORTS)("$key: nowOf", (s) => {
     expect(breakIn(s, view)).toBeNull();
 
     const cardGone = padOf(s, [...ledger, undo(4)], at(first, length - 20));
-    expect(nowIn(s, cardGone)).toEqual(at(first, length - 20));
+    expect(nowOf(cardGone)).toEqual(at(first, length - 20));
     expect(shown(cardsIn(s, cardGone))).toEqual([[long, "H-p4", 220]]);
   });
 
+  it("is nothing after a whistle is taken back with the next period's clock still standing: the pad has no clock then", () => {
+    const ledger = [...firstPeriod(s), clock(s, true, at(s.second, 0)), undo(3)];
+    const view = padOf(s, ledger, at(s.first, s.length));
+    expect((view.state as PeriodStateLike).phase).toBe(s.first);
+    expect([nowOf(view), buildClock(view)]).toEqual([null, null]);
+    const clockGone = padOf(s, [...ledger, undo(4)], at(s.first, s.length));
+    expect(nowOf(clockGone)).toEqual(at(s.first, s.length));
+    expect(buildClock(clockGone)).not.toBeNull();
+  });
+
   it("O2: is 0:00 of the next period in a break, whatever the clock still says of the last one", () => {
-    expect(nowIn(s, padOf(s, firstPeriod(s)))).toEqual(at(s.second, 0));
-    expect(nowIn(s, padOf(s, firstPeriod(s), at(s.first, s.length + 8)))).toEqual(at(s.second, 0));
+    expect(nowOf(padOf(s, firstPeriod(s)))).toEqual(at(s.second, 0));
+    expect(nowOf(padOf(s, firstPeriod(s), at(s.first, s.length + 8)))).toEqual(at(s.second, 0));
   });
 
   it("is the newest entry's time while this pad has no reading of the period's clock", () => {
-    expect(nowIn(s, padOf(s, [...firstPeriod(s), goal(s, at(s.second, 20))]))).toEqual(at(s.second, 20));
+    const started = [...firstPeriod(s), clock(s, true, at(s.second, 0)), goal(s, at(s.second, 20))];
+    expect(nowOf(padOf(s, started))).toEqual(at(s.second, 20));
   });
 
   it("R1: is nothing while no clock entry stands in the match", () => {
@@ -226,21 +236,162 @@ describe.each(SPORTS)("$key: nowOf", (s) => {
       ["a clock entry without a time", [START, clock(s, true, null)]],
       ["the only clock entry taken back", [START, clock(s, true, at(s.first, 0)), undo(1)]],
     ];
-    for (const [name, ledger] of noClock) expect(nowIn(s, padOf(s, ledger, at(s.first, 90))), name).toBeNull();
+    for (const [name, ledger] of noClock) expect(nowOf(padOf(s, ledger, at(s.first, 90))), name).toBeNull();
     // The pair: with one that stands, the same pad has a time.
-    expect(nowIn(s, padOf(s, running(s), at(s.first, 90)))).toEqual(at(s.first, 90));
+    expect(nowOf(padOf(s, running(s), at(s.first, 90)))).toEqual(at(s.first, 90));
   });
 
   it("is the shoot-out's own 0:00 there, with a clock in the match and without one", () => {
-    expect(nowIn(s, padOf(s, onTo(s, "SHOOTOUT", firstPeriod(s)), at(s.second, 30)))).toEqual(at("SHOOTOUT", 0));
-    expect(nowIn(s, padOf(s, onTo(s, "SHOOTOUT", [START])))).toEqual(at("SHOOTOUT", 0));
+    expect(nowOf(padOf(s, onTo(s, "SHOOTOUT", firstPeriod(s)), at(s.second, 30)))).toEqual(at("SHOOTOUT", 0));
+    expect(nowOf(padOf(s, onTo(s, "SHOOTOUT", [START])))).toEqual(at("SHOOTOUT", 0));
   });
 
   it("is nothing before the start, after the match and before anything is folded", () => {
-    expect(nowIn(s, padOf(s, []))).toBeNull();
+    expect(nowOf(padOf(s, []))).toBeNull();
     const over = padOf(s, onTo(s, "done", [...running(s), goal(s, at(s.first, 60))]), at(s.first, 60));
-    expect(nowIn(s, over)).toBeNull();
-    expect(nowIn(s, nothingFolded(s))).toBeNull();
+    expect(nowOf(over)).toBeNull();
+    expect(nowOf(nothingFolded(s))).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The time left: the board's cards and the strip of the pad from 768 up (`boxOf`) say the same
+// ---------------------------------------------------------------------------
+
+describe.each(SPORTS)("$key: a card's time left, where the clock was used in the first period and then not", (s) => {
+  const { second, short } = s;
+  const third = nextAdvanceOf(s.module, padOf(s, firstPeriod(s)).state as PeriodStateLike)!;
+  /** The first period with its clock, its whistle, and a card of two minutes in that break. Five entries: the card is entry 4. */
+  const inBreak = [...firstPeriod(s), card(s, short, at(second, 0), { person: "H-p5" })];
+  const setPiece: Entry = [`${s.key}.set_piece`, { by: "H", kind: s.setPiece }];
+  const shot: Entry = [`${s.key}.shot`, { by: "H", outcome: "saved" }];
+  const rows: readonly (readonly [name: string, ledger: readonly Entry[], clockAt: GameTimeShape | undefined, left: number | null])[] = [
+    ["the card, in the break", inBreak, undefined, 120],
+    ["then a goal: play is on, and nobody reads a clock", [...inBreak, goal(s)], undefined, null],
+    ["then an own goal", [...inBreak, goal(s, null, { kind: "og" })], undefined, null],
+    ["that goal taken back", [...inBreak, goal(s), undo(5)], undefined, 120],
+    ["that goal taken back, and another one", [...inBreak, goal(s), undo(5), goal(s)], undefined, null],
+    ["then a set piece, a shot and a substitution: they do not end a break", [...inBreak, setPiece, shot, swap(s)], undefined, 120],
+    ["a goal, then the clock started at 0:40", [...inBreak, goal(s), clock(s, true, at(second, 40))], at(second, 50), 70],
+    ["then Start", [...inBreak, clock(s, true, at(second, 0))], at(second, 30), 90],
+    ["then Start, taken back", [...inBreak, clock(s, true, at(second, 0)), undo(5)], undefined, 120],
+    // The short team's own goal: the other team's would end a minor (IIHF 16.2).
+    ["then Start and a goal at 0:20, and Start taken back", [...inBreak, clock(s, true, at(second, 0)), goal(s, at(second, 20), { by: "H" }), undo(5)], undefined, null],
+    ["then Start and a shot at 0:20, and Start taken back", [...inBreak, clock(s, true, at(second, 0)), [shot[0], { ...(shot[1] as object), at: at(second, 20) }], undo(5)], undefined, null],
+    ["then Start, and another scorer's substitution at 0:50, ahead of this pad's clock", [...inBreak, clock(s, true, at(second, 0)), swap(s, at(second, 50))], at(second, 30), 70],
+    ["then the clock set to 1:00, not started", [...inBreak, clock(s, false, at(second, 60))], at(second, 60), 60],
+    ["the only clock of the match taken back", [START, clock(s, true, at(s.first, 0)), whistle(s, second, at(s.first, 0)), card(s, short, at(second, 0), { person: "H-p5" }), undo(1)], undefined, null],
+    ["no clock in the match", [...withoutClock(s), card(s, short, at(second, 0), { person: "H-p5" })], undefined, null],
+    ["a card in the next break", [...firstPeriod(s), whistle(s, third, at(second, 0)), card(s, short, at(third, 0), { person: "H-p5" })], undefined, 120],
+    ["a goal in the period before does not count", [...firstPeriod(s), goal(s), whistle(s, third, at(second, 0)), card(s, short, at(third, 0), { person: "H-p5" })], undefined, 120],
+  ];
+
+  it.each(rows)("%s", (_, ledger, clockAt, left) => {
+    const view = padOf(s, ledger, clockAt);
+    expect(boxOf(view).map(({ remaining }) => remaining), "the strip").toEqual([left]);
+    expect(shown(cardsIn(s, view)), "the board").toEqual([[short, "H-p5", left]]);
+  });
+});
+
+describe("the strip and the board never disagree on a card's time left", () => {
+  /** What a scorer can do next. Each entry gets the time the pad gives it. Null: the pad does not offer it here. */
+  type Step = (s: Sport, view: PadHostView, entries: readonly Entry[]) => Entry | null;
+  const phaseOf = (view: PadHostView) => (view.state as PeriodStateLike).phase as string;
+  const standing = (entries: readonly Entry[], type: string) => {
+    const gone = new Set(entries.map(([, , takesBack]) => takesBack));
+    return entries.findLastIndex(([one], place) => one === type && !gone.has(place));
+  };
+  const back = (place: number): Entry | null => (place < 0 ? null : undo(place));
+  const STEPS: Readonly<Record<string, Step>> = {
+    card: (s, view, entries) => card(s, s.short, suspensionStamp(view, view.clockAt) ?? null, { person: `H-p${2 + entries.length}` }),
+    goal: (s, view) => goal(s, pressStamp(view, view.clockAt) ?? null),
+    start: (s, view) => {
+      const spec = buildClock(view);
+      return spec === null ? null : clock(s, true, at(spec.period, view.clockAt?.elapsed ?? spec.seed ?? 0));
+    },
+    whistle: (s, view) => {
+      const to = nextAdvanceOf(s.module, view.state as PeriodStateLike);
+      const time = whistleAt(view, view.clockAt);
+      return to === null ? null : [`${s.key}.period.advance`, { to, ...timed(time ?? null) }];
+    },
+    "goal back": (s, _, entries) => back(standing(entries, `${s.key}.goal`)),
+    "start back": (s, _, entries) => back(standing(entries, `${s.key}.clock`)),
+    "whistle back": (s, _, entries) => back(standing(entries, `${s.key}.period.advance`)),
+  };
+
+  /** The pad after these entries, 40 seconds of its clock later. It has a clock where one was read in the period that is on. */
+  function later(s: Sport, entries: readonly Entry[]): PadHostView {
+    const view = padOf(s, entries, undefined, entries.length);
+    const gone = new Set(entries.map(([, , takesBack]) => takesBack));
+    const read = entries.some(
+      ([type, payload], place) => type === `${s.key}.clock` && !gone.has(place) && (payload as { at: GameTimeShape }).at.period === phaseOf(view),
+    );
+    const seed = buildClock(view)?.seed;
+    return !read || seed === undefined ? view : { ...view, clockAt: at(phaseOf(view), seed + 40) };
+  }
+
+  it("after every four things a scorer can do, from the first Start and from the first break", () => {
+    const counted = { ledgers: 0, refused: 0, "one number in both": 0, "over in both": 0, "a number in neither": 0, "carried over, so a word on the strip": 0, "the shoot-out, a word on the strip": 0 };
+    const perSport: Record<string, number> = {};
+    const check = (s: Sport, view: PadHostView, name: string) => {
+      const now = nowOf(view);
+      const board = new Map(runningCards(view, s.module, now).map((one) => [one.person, one.left]));
+      const stampedHere = view.clockAt !== undefined || view.foldedEvents!.some(({ payload }) => (payload as { at?: GameTimeShape }).at?.period === phaseOf(view));
+      const held = (view.state as { suspensions: readonly { person: string; expiresAt?: GameTimeShape }[] }).suspensions;
+      expect(boxOf(view).length, name).toBe(held.length);
+      boxOf(view).forEach(({ remaining }, index) => {
+        const { person, expiresAt } = held[index]!;
+        const left = board.get(person);
+        if (phaseOf(view) === "SHOOTOUT") {
+          // No clock there: the board takes a card of two minutes as over when it is given, and the strip has its name.
+          expect(remaining, name).toBeNull();
+          counted["the shoot-out, a word on the strip"] += 1;
+        } else if (remaining !== null) {
+          expect(now, `${name}: a number on the strip, and the board has no time`).not.toBeNull();
+          expect(left, `${name}: ${person}`).toBe(remaining === 0 ? undefined : remaining);
+          counted[remaining === 0 ? "over in both" : "one number in both"] += 1;
+          perSport[s.key] = (perSport[s.key] ?? 0) + 1;
+        } else if (left === null) counted["a number in neither"] += 1;
+        else {
+          // The one difference: the strip does not count over a whistle, so a card that came from the last period is a word there until
+          // something has a time in this one, or for as long as it ends in a later one.
+          expect(!stampedHere || expiresAt?.period !== phaseOf(view), `${name}: ${person} has ${left} on the board and no number on the strip`).toBe(true);
+          counted["carried over, so a word on the strip"] += 1;
+        }
+      });
+      counted.ledgers += 1;
+    };
+    const walk = (s: Sport, entries: readonly Entry[], name: string, steps: number) => {
+      const view = later(s, entries);
+      check(s, view, name);
+      if (steps === 0) return;
+      for (const [step, next] of Object.entries(STEPS)) {
+        const entry = next(s, view, entries);
+        if (entry === null || (entry[2] === undefined && !phaseAllows(s.spec, entry[0], view))) continue;
+        const added = [...entries, entry];
+        if (entry[2] === undefined && refuses(s, entries, entry)) {
+          // Only the end of a period, while a clock of a later one stands: the scorer takes that one back first.
+          expect(step, `${name}: the engine refuses what the pad sends`).toBe("whistle");
+          counted.refused += 1;
+        } else walk(s, added, `${name}, ${step}`, steps - 1);
+      }
+    };
+    const refuses = (s: Sport, entries: readonly Entry[], entry: Entry) => {
+      try {
+        padOf(s, [...entries, entry], undefined, entries.length);
+        return false;
+      } catch (error) {
+        expect((error as { code?: string }).code).toBe("NON_MONOTONIC_TIME");
+        return true;
+      }
+    };
+    for (const s of SPORTS) {
+      walk(s, running(s), `${s.key}: Start`, 4);
+      walk(s, firstPeriod(s), `${s.key}: first break`, 4);
+    }
+    console.log(`the strip and the board: ${JSON.stringify({ ...counted, ...perSport })}`);
+    expect(counted.ledgers).toBeGreaterThan(2000);
+    for (const [what, count] of [...Object.entries(counted), ...SPORTS.map(({ key }) => [key, perSport[key] ?? 0] as const)]) expect(count, what).toBeGreaterThan(0);
   });
 });
 

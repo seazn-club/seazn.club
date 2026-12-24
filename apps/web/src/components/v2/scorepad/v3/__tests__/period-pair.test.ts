@@ -2462,9 +2462,11 @@ describe("the last line names the team and says what was recorded", () => {
         { after: shootout, entry: ["hockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
         // The period that ended, not the one that comes.
         { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3", ...at("Q2", 900) }], reads: "Period ended" + D + "Q2" },
-        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3" }], reads: "Period ended" + D + "Q3" },
+        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3" }], reads: "Period ended" + D + "Q2" },
+        { entry: ["hockey.period.advance", { to: "Q2" }], reads: "Period ended" + D + "Q1" },
         // The end of the last one, with the word of the key that ends it (B34).
         { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT", ...at("Q4", 900) }], reads: "Period ended" + D + "Q4 · Full time" },
+        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT" }], reads: "Period ended" + D + "Q4 · Full time" },
       ];
     }
     return [
@@ -2487,10 +2489,13 @@ describe("the last line names the team and says what was recorded", () => {
       { after: shootout, entry: ["icehockey.shootout.attempt", { by: "A", scored: false }], reads: "Attempt recorded" + D + "Eastfield · Missed" },
       { after: shootout, entry: ["icehockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
       { entry: ["icehockey.period.advance", { to: "P2", ...at("P1", 1200) }], reads: "Period ended" + D + "P1" },
-      { entry: ["icehockey.period.advance", { to: "P2" }], reads: "Period ended" + D + "P2" },
+      { entry: ["icehockey.period.advance", { to: "P2" }], reads: "Period ended" + D + "P1" },
+      { after: upTo(sport, "P2"), entry: ["icehockey.period.advance", { to: "P3" }], reads: "Period ended" + D + "P2" },
       // Level: the third period and overtime end with the same key, and each line says which one it was.
       { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT", ...at("P3", 1200) }], reads: "Period ended" + D + "P3 · Full time" },
+      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "Period ended" + D + "P3 · Full time" },
       { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT", ...at("OT", 300) }], reads: "Period ended" + D + "OT · Full time" },
+      { after: upTo(sport, "P2", "P3", "FT"), entry: ["icehockey.period.advance", { to: "FT" }], reads: "Period ended" + D + "OT · Full time" },
     ];
   }
 
@@ -2510,7 +2515,7 @@ describe("the last line names the team and says what was recorded", () => {
       expect([...seen].sort(), sport.key).toEqual(Object.keys(bandsOf(sport.spec)).filter((type) => type !== `${sport.key}.clock`).sort());
     }
     console.info(`[period-pair] last lines read: ${JSON.stringify(checked)}`);
-    expect(checked).toEqual({ hockey: 17, icehockey: 17 });
+    expect(checked).toEqual({ hockey: 19, icehockey: 20 });
   });
 
   it("the end of a card and the end of the match, in the four languages", () => {
@@ -2528,7 +2533,7 @@ describe("the last line names the team and says what was recorded", () => {
         const [cardEnded, matchEnded] = EXPECTED[locale][sport.key as "hockey" | "icehockey"];
         const ended: Spec[] = [...STARTED, [`${sport.key}.suspension.start`, { by: "A", class: card }], [`${sport.key}.suspension.end`, { by: "A", class: card }]];
         expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ended), ended, locale).split(D)[0], `${locale} ${sport.key}`).toBe(cardEnded);
-        const over: Spec[] = [...upTo(sport, ...before), [`${sport.key}.period.advance`, { to: "FT", ...at(last, 60) }]];
+        const over: Spec[] = [...upTo(sport, ...before), [`${sport.key}.period.advance`, { to: "FT" }]];
         expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, over), over, locale).split(D)[1], `${locale} ${sport.key}`).toBe(`${last} · ${matchEnded}`);
         checked += 1;
       }
@@ -2551,7 +2556,7 @@ describe("the last line names the team and says what was recorded", () => {
         }
       }
     }
-    expect(checked).toBe((17 + 17) * 4);
+    expect(checked).toBe((19 + 20) * 4);
   });
 
   it("the empty case: an entry whose side is not known, and one with nothing to add, name no team and no raw id", () => {

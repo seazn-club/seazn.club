@@ -476,18 +476,39 @@ export function pressStamp(view: PadHostView, pressedAt: GameTimeShape | undefin
   return clockReadInPhase(view) ? newestStamp(view) : undefined;
 }
 
+/** The sport's own entries that stand since the whistle that opened this phase. */
+function sinceOpened(view: PadHostView): readonly EventEnvelope[] {
+  const standing = standingOf(view);
+  const opened = standing.findLastIndex(({ type }) => type === "core.start" || type.endsWith(".period.advance"));
+  return standing.slice(opened + 1).filter(({ type }) => !type.startsWith("core."));
+}
+
 /** Whether nothing in this phase says that time has passed: of the sport's own entries since the whistle that opened it, none is
  *  stamped above 0:00, and one without a time says so only where nobody reads a clock in this match. */
 function untouched(view: PadHostView): boolean {
   const phase = readPhase(view.state);
-  const standing = standingOf(view);
-  const clockRead = standing.some(isClockEntry);
-  const opened = standing.findLastIndex(({ type }) => type === "core.start" || type.endsWith(".period.advance"));
-  return standing.slice(opened + 1).every(({ type, payload }) => {
-    if (type.startsWith("core.")) return true;
+  const clockRead = standingOf(view).some(isClockEntry);
+  return sinceOpened(view).every(({ payload }) => {
     const at = gameTimeOf(payload);
     return at === null ? clockRead : (stampIn(at, phase)?.elapsed ?? 0) === 0;
   });
+}
+
+/**
+ * Whether a card's time left can be shown: the strip here (`boxOf`) and the
+ * board's cards (`period-live.ts`) both ask this, so they never disagree.
+ *
+ * It can once somebody has read a clock in this phase. It can too in the break
+ * before it (O2), in a match with a clock: nothing has been played, so all of
+ * the time is left. The first goal ends that break (`breakAfter`): play is on
+ * then, nobody reads a clock, and the number would stand still beside a player
+ * who is off. Never outside play, nor while an entry of a later phase stands:
+ * the pad has no clock then (`buildClock`).
+ */
+export function showsTimeLeft(view: PadHostView): boolean {
+  if (!isPlayPhaseToken(readPhase(view.state)) || laterPhaseStands(view)) return false;
+  if (clockReadInPhase(view)) return true;
+  return standingOf(view).some(isClockEntry) && untouched(view) && !sinceOpened(view).some(({ type }) => type.endsWith(".goal"));
 }
 
 /**
@@ -598,9 +619,14 @@ export function nextAdvanceOf(view: PadHostView): string | null {
  * 0}` — a stop-clock whistle with no running pad clock is still "the end of
  * this period at its origin", not an unstamped event.
  *
- * Undefined outside play, and while an entry of a later phase stands: a period
- * ended by mistake, a card in that break, the whistle taken back. The engine
- * then takes this period's end only without a time.
+ * Undefined outside play, and while a card or another entry of a later phase
+ * stands: a period ended by mistake, a card in that break, the whistle taken
+ * back. The engine then takes this period's end only without a time.
+ *
+ * A clock of a later phase is the exception: it keeps the time, and the engine
+ * refuses the end of the period until that clock is taken back. Without a time
+ * it would be taken, and the next period would open with a clock that has been
+ * running since the mistake, and save wrong times.
  *
  * `pressedAt` left out is the host's live `clockAt`, as from 768 up. Handed in
  * as `undefined` it says the clock was unknown at the tap, and the live one,
@@ -608,7 +634,9 @@ export function nextAdvanceOf(view: PadHostView): string | null {
  */
 export function whistleAt(view: PadHostView, ...press: [pressedAt?: GameTimeShape | undefined]): GameTimeShape | undefined {
   const phase = readPhase(view.state);
-  if (!isPlayPhaseToken(phase) || laterPhaseStands(view)) return undefined;
+  if (!isPlayPhaseToken(phase)) return undefined;
+  const later = ofLaterPhase(view.state, standingOf(view));
+  if (later.length > 0 && !later.some(isClockEntry)) return undefined;
   const pressed = stampIn(press.length === 0 ? view.clockAt : press[0], phase);
   return laterAsOf(pressed, newestStamp(view)) ?? { period: phase, elapsed: 0 };
 }
@@ -633,7 +661,8 @@ export interface BoxEntry {
   /** Whole game seconds still to run at the moment the pad is displaying —
    *  `view.clockAt` where the host has a live clock, the fold's own `asOf`
    *  otherwise — or `null` when this suspension has no countdown to show, as
-   *  in a match nobody reads a clock in, and in the shoot-out. */
+   *  in a period nobody reads a clock in (`showsTimeLeft`), and in the
+   *  shoot-out. */
   readonly remaining: number | null;
 }
 
@@ -650,22 +679,25 @@ export interface BoxEntry {
  * (`PadHostView.clockAt`, R6 fix pass 2 gap 2) AND NOT AGAINST `state.asOf`.
  * `asOf` is the last moment anybody RECORDED, so a countdown against it stands
  * still through every second of play in which nothing happened — which is most
- * of them, and all of the ones a scorer is watching the box for. The fold's own
- * stamp remains the fallback for a pad with no clock, or one nobody has started.
+ * of them, and all of the ones a scorer is watching the box for. The newest
+ * stamp of this phase is the fallback, for a break and for a pad that has not
+ * read the clock yet.
  *
  * A suspension whose expiry names a DIFFERENT phase is reported with no
  * countdown rather than a wrong one: minutes across a whistle are the kernel's
  * arithmetic (`sweepThroughPhase`), not the pad's. That is why `clockAt` carries
  * its period — the live clock is only comparable within the period it counts in.
  *
- * NO NUMBER THAT CAN NOT MOVE. While no clock entry stands in the match, and in
- * the shoot-out, "now" would be the card's own 0:00 (`suspensionStamp`) until
+ * NO NUMBER BESIDE PLAY THAT NOBODY TIMES. Without a clock in this period, and
+ * in the shoot-out, "now" would be the card's own 0:00 (`suspensionStamp`) until
  * the next whistle, and the number would stand still beside a player who is off.
+ * In the break before the period it does stand still, and is true
+ * (`showsTimeLeft`).
  */
 export function boxOf(view: PadHostView): BoxEntry[] {
   const state = asState(view.state);
   // NOW, as the scorer is watching it — the host clock's live reading when it
-  // has one it trusts, and the fold's last stamp otherwise.
+  // has one it trusts, and the newest stamp of this phase otherwise.
   //
   // R6 fix pass 2, gap 2. Measured against `state.asOf` alone, the box was a
   // countdown that never counted: `asOf` moves only when an event is stamped,
@@ -675,10 +707,9 @@ export function boxOf(view: PadHostView): BoxEntry[] {
   // nowMs)` — the same value the `send` gateway stamps with — and it advances a
   // second at a time, so this re-derives to a smaller number on every tick.
   //
-  // THE FALLBACK IS NOT DEAD. `clockAt` is absent for a pad whose clock nobody
-  // has started and whose fold left no stamp in this period (`PadClock.known`
-  // is false, so the host refuses to speak), and for any skin that declares no
-  // clock at all. `asOf` is then the only honest source there is.
+  // THE FALLBACK IS NOT DEAD. `clockAt` is absent in a break, where nobody has
+  // read a clock yet (`PadClock.known` is false, so the host refuses to speak).
+  // The newest stamp is then the card's own 0:00, and all of its time is left.
   //
   // THE ENGINE'S LAZINESS STAYS. This is a DISPLAY, and the kernel says itself
   // (kernel.ts:842-843) that its lazily-swept state and a ticking display
@@ -688,9 +719,7 @@ export function boxOf(view: PadHostView): BoxEntry[] {
   // unconditionally. See `laterAsOf`'s own doc, immediately above this
   // function, for why a PAUSED pad clock can be stale and a fold stamp never
   // can.
-  const phase = readPhase(state);
-  const counts = isPlayPhaseToken(phase) && standingOf(view).some(isClockEntry);
-  const now = counts ? stampIn(laterAsOf(view.clockAt, state.asOf), phase) : undefined;
+  const now = showsTimeLeft(view) ? stampIn(laterAsOf(view.clockAt, newestStamp(view)), readPhase(state)) : undefined;
   const out: BoxEntry[] = [];
   (state.suspensions ?? []).forEach((susp, index) => {
     const side = susp.side === "home" || susp.side === "away" ? susp.side : null;
@@ -860,8 +889,8 @@ export function buildScorebug(spec: PeriodSkinSpec, view: PadHostView, t: TFn): 
     // was off. That is not an edge case twice over: a card late in a period
     // carries its remainder into the next one (`expiryOf`, and `expiresAt.period`
     // then differs from `state.asOf.period` until something is stamped there),
-    // and in a match nobody reads a clock in, or in the shoot-out, no card can be
-    // counted down at all (`boxOf`).
+    // and in a period nobody reads a clock in, or in the shoot-out, no card can
+    // be counted down at all (`showsTimeLeft`).
     //
     // A WORD, NEVER A NUMBER. Subtracting across a whistle is arithmetic on two
     // clocks — `sweepThroughPhase` is the kernel's, not the pad's — and without a
@@ -993,7 +1022,7 @@ export function buildTiles(spec: PeriodSkinSpec, view: PadHostView, t: TFn): Til
   // scorer open a picker to find out.
   //
   // `at` is on the payload (`whistleAt`: the live time of this phase, the newest
-  // stamp in it, or 0) unless an entry of a later phase stands, so two whistles
+  // stamp in it, or 0) unless a card of a later phase stands, so two whistles
   // that both target "FT" — P3→OT then OT→SHOOTOUT — each say which period they
   // closed. `stampFor` leaves a skin-supplied `at` untouched, so this is the
   // stamp the ledger sees. Neither field tells two whistles apart for the
@@ -1639,7 +1668,8 @@ export function buildDock(
               id: "ownGoal",
               label: `pad.${spec.key}.dock.ownGoal`,
               kind: "flag",
-              // Whoever was named is of the side tapped, and an own goal is not a shot at an empty net.
+              // Whoever was named is of the side tapped, and an own goal is not a shot at an empty net. Only ice hockey can have
+              // those by now: field hockey asks for the type before it offers a name or Empty net.
               mutate: (p) => ownGoalPayload(p, sides, { kind: "og" }, ["person", "assists", "emptyNet"]),
             },
           ];
@@ -1671,12 +1701,14 @@ export function buildDock(
       });
     }
     if (!required) chips.push(...ownGoalChips);
-    chips.push({
-      id: "emptyNet",
-      label: `pad.${spec.key}.action.goal.field.emptyNet`,
-      kind: "flag",
-      mutate: (p) => ({ ...p, emptyNet: true }),
-    });
+    if (!ownGoal) {
+      chips.push({
+        id: "emptyNet",
+        label: `pad.${spec.key}.action.goal.field.emptyNet`,
+        kind: "flag",
+        mutate: (p) => ({ ...p, emptyNet: true }),
+      });
+    }
 
     if (side !== null && view.band >= 2) {
       const scorer = typeof payload?.person === "string" ? payload.person : undefined;
@@ -1774,6 +1806,14 @@ function join(parts: (string | undefined)[]): string | undefined {
 /** The set piece a sport's own line already says ("Penalty shot recorded"), so the words after it do not say it again. */
 const SET_PIECE_IN_LINE: Readonly<Partial<Record<PeriodSkinSpec["key"], string>>> = { icehockey: "ps" };
 
+/** The period a whistle ended. Its time names it. One without a time was sent after a whistle was taken back, or by an older pad: the
+ *  engine lists the periods in the order they were played, and each older whistle that stands ended one of them. */
+function endedPeriod(ctx: ActivityDetailContext, advance: string): string | undefined {
+  const period = gameTimeOf(ctx.payload)?.period;
+  if (period !== undefined || ctx.history === undefined) return period;
+  return asState(ctx.state).periods?.[ctx.history.filter(({ type }) => type === advance).length]?.phase;
+}
+
 /** Whether the pad has no clock because an entry of a later phase stands (`buildClock`), as this row knows it: the newest one, whose
  *  `history` is every other entry that stands. It counts itself, so another scorer's late card says it too.
  *
@@ -1832,10 +1872,9 @@ function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | und
   }
   if (eventType === e.advance) {
     if (typeof payload.to !== "string") return undefined;
-    // The period that ended is the one its time is in. An entry without a time says only which one comes. The end of play, or of
-    // overtime, says that as well.
-    const ended = gameTimeOf(payload)?.period ?? payload.to;
-    return join([phaseLabel(spec, ended, t), payload.to === FULL_TIME && ended !== FULL_TIME ? phaseLabel(spec, FULL_TIME, t) : undefined]);
+    // The period that ended, never the one that comes. The end of play, or of overtime, says that as well.
+    const ended = endedPeriod(ctx, e.advance);
+    return join([ended === undefined ? undefined : phaseLabel(spec, ended, t), payload.to === FULL_TIME ? phaseLabel(spec, FULL_TIME, t) : undefined]);
   }
   if (eventType === e.attempt) {
     // A retake goes out as not scored, and is no miss.
