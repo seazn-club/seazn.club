@@ -11,6 +11,7 @@ import { hasLocale } from "@/lib/i18n-constants";
 import {
   PILOT_CHESS_OFFER,
   PILOT_OFFER,
+  PILOT_SIGNUP_HREF,
   livePilotSlugs,
   pilotBySlug,
   pilotCreditsUntil,
@@ -81,7 +82,7 @@ export default async function PilotPage({ params }: { params: Promise<{ lang: st
   const ask = (["story", "approve", "answers", "noreview"] as const).map((k) => ({ line: shared(`deal.ask.${k}.line`), note: shared(`deal.ask.${k}.note`) }));
 
   return (
-    <MarketingShell variant="night-scroll" lang={lang}>
+    <MarketingShell variant="night-scroll" lang={lang} signupHref={`${PILOT_SIGNUP_HREF}-${sport.key}`}>
       <ProductPage
         breadcrumbs={[
           { name: BRAND_NAME, path: `/${lang}` },

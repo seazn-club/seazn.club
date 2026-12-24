@@ -18,6 +18,7 @@ export function MarketingShell({
   lang = "en",
   hideBackButton = false,
   auth = "server",
+  signupHref,
   children,
 }: {
   variant?: "night-scroll" | "light";
@@ -35,11 +36,13 @@ export function MarketingShell({
   hideBackButton?: boolean;
   /** `"client"` keeps the shell free of any session read, so the page stays cacheable (MarketingNav). Default `"server"`. */
   auth?: "server" | "client";
+  /** The bar's "Start free" link, when the page tags its sign-ups with a campaign (MarketingNav). */
+  signupHref?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className={`${displayFont.variable} flex min-h-screen flex-col`}>
-      <MarketingNav variant={variant} lang={lang} auth={auth} />
+      <MarketingNav variant={variant} lang={lang} auth={auth} signupHref={signupHref} />
       {showBackButton(variant, hideBackButton) ? (
         <div className="mx-auto w-full max-w-6xl px-4 pt-4">
           <BackButton />

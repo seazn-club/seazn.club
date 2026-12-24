@@ -24,9 +24,13 @@ export async function MarketingNav({
   variant = "light",
   lang = "en",
   auth = "server",
+  signupHref = "/login?tab=signup",
 }: {
   variant?: "night-scroll" | "light";
   lang?: string;
+  /** Where "Start free" leads. A campaign page (pilot, alternative) passes its own tagged link, so a sign-up from the bar
+   *  names the page it came from, as the page's own buttons do. */
+  signupHref?: string;
   /**
    * Who the bar is drawn for. `"server"` (the default) asks the session and draws the visitor's own actions.
    * `"client"` never reads the session: the server draws the signed-out actions and a client island swaps in
@@ -40,6 +44,10 @@ export async function MarketingNav({
     getDictionary(toLocale(lang), "marketing"),
   ]);
   const night = variant === "night-scroll";
+  // A tagged link is a plain <a>, as the page's own buttons are: PostHog reads campaign tags once per page LOAD, so a
+  // client-side navigation to /login would lose them.
+  const tagged = signupHref.includes("utm_");
+  const SignupLink = tagged ? "a" : Link;
   // Spanish, French and Dutch are too long for the whole bar below `lg` (at 768 the logo was squeezed out: fr to 0px), so their
   // plain links fold into the menu there. English fits from `md`. The wordmark itself never shrinks.
   const fold = lang === "en" ? ({ link: "md:inline-flex", menu: "md:hidden" } as const) : ({ link: "lg:inline-flex", menu: "lg:hidden" } as const);
@@ -59,15 +67,15 @@ export async function MarketingNav({
       <Link href="/login" className="mk-nav-link btn btn-ghost max-sm:hidden text-sm whitespace-nowrap">
         {t(d, "nav.login")}
       </Link>
-      <Link href="/login?tab=signup" className="mk-nav-cta btn max-sm:hidden text-sm font-semibold whitespace-nowrap">
+      <SignupLink href={signupHref} className="mk-nav-cta btn max-sm:hidden text-sm font-semibold whitespace-nowrap">
         {t(d, "nav.startFree")}
-      </Link>
+      </SignupLink>
     </>
   );
   const mobileSignedIn = [{ href: "/dashboard", label: dashboardLabel, primary: true }];
   const mobileSignedOut = [
     { href: "/login", label: t(d, "nav.login"), primary: false },
-    { href: "/login?tab=signup", label: t(d, "nav.startFree"), primary: true },
+    { href: signupHref, label: t(d, "nav.startFree"), primary: true, fullLoad: tagged },
   ];
   return (
     <header

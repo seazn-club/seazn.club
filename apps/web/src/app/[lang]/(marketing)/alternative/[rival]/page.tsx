@@ -7,7 +7,7 @@ import { AlternativeSignupLink } from "@/components/marketing/alternative/altern
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { PilotBand } from "@/components/marketing/pilot/pilot-parts";
 import { Accent, ProductPage, Questions } from "@/components/marketing/product/parts";
-import { ALTERNATIVES, alternativeBySlug, alternativePath, alternativeShareImagePath } from "@/lib/alternatives";
+import { ALTERNATIVES, alternativeBySlug, alternativePath, alternativeShareImagePath, alternativeSignupHref } from "@/lib/alternatives";
 import { EVENTS } from "@/lib/analytics-events";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
@@ -60,7 +60,7 @@ export default async function AlternativePage({ params }: { params: Params }) {
   const cta = t(d, "pilot.shared.cta");
 
   return (
-    <MarketingShell variant="night-scroll" lang={lang}>
+    <MarketingShell variant="night-scroll" lang={lang} signupHref={alternativeSignupHref(alt.tool)}>
       <TrackOnMount event={EVENTS.ALTERNATIVE_VIEWED} properties={{ tool: alt.tool }} />
       <ProductPage
         breadcrumbs={[

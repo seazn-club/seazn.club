@@ -5,7 +5,7 @@ import { Accent, ProductPage } from "@/components/marketing/product/parts";
 import "@/components/marketing/pilot/pilot.css";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
-import { PILOT_OFFER, livePilotSlugs, pilotBySlug, pilotKey, pilotMediaSrc, pilotStreamingUntil } from "@/lib/pilot";
+import { PILOT_OFFER, PILOT_SIGNUP_HREF, livePilotSlugs, pilotBySlug, pilotKey, pilotMediaSrc, pilotStreamingUntil } from "@/lib/pilot";
 import { marketingMeta } from "@/lib/seo-meta";
 import { BRAND_NAME } from "@/lib/site-config";
 
@@ -29,7 +29,7 @@ export default async function PilotIndexPage({ params }: { params: Promise<{ lan
   const s = (key: string) => t(d, `pilot.index.${key}`, { months: PILOT_OFFER.proMonths, until: pilotStreamingUntil(lang) });
 
   return (
-    <MarketingShell variant="night-scroll" lang={lang}>
+    <MarketingShell variant="night-scroll" lang={lang} signupHref={PILOT_SIGNUP_HREF}>
       <ProductPage breadcrumbs={[{ name: BRAND_NAME, path: `/${lang}` }, { name: s("eyebrow"), path: `/${lang}${PATH}` }]}>
         <section className="mkp-hero plt-hero">
           {/* NavScrollFlip (nav-scroll.tsx) keeps the nav in its night colours while this is on screen. */}
