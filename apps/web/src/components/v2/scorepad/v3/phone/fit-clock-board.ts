@@ -30,11 +30,6 @@ export const CLOCK_WORDS = 28;
 /** What phone-pad.tsx draws under the board: the last-tap line as high as the Undo beside it, and the space under the bottom row. */
 const LAST = 48;
 const KEYS_BOTTOM = 8;
-/**
- * How many characters of a notice the last-tap line holds without growing, so no key moves for it: three lines of 13/15 px between the edge and the
- * cross on a screen of 320 px, where the shortest text we have that needs a fourth is 65 long. A longer one lies over the time.
- */
-export const NOTICE_ON_LINE = 60;
 /** The tall key is never smaller. */
 export const GOAL_MIN = 56;
 

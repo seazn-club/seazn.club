@@ -343,13 +343,16 @@ describe("a notice", () => {
 
   it("the border between the halves and every key stay where they are, with none, a short one and a long one, in the match and after it", async () => {
     const checked: string[] = [];
-    for (const [match, played] of [["live", [GAME, ["badminton.rally", { wonBy: HOME }]]], ["over", [GAME, GAME]]] as const) {
+    for (const [match, played] of [["live", [GAME, ["badminton.rally", { wonBy: HOME }]]], ["over", [GAME, GAME]], ["over, with a More key", [GAME, GAME]]] as const) {
+      const over = match !== "live";
       const pad = mountPhone(SINGLES, played);
       await settle();
-      const drawn = (text: string | null) => renderToStaticMarkup(<PhonePad {...pad.props()} refusal={text === null ? null : { text, onDismiss: () => {} }} />);
+      const more = match.endsWith("More key") ? { moreActions: [{ type: "core.note", labelKey: { key: "scorepad.skin.more", label: "More" }, fields: [], attribution: "none" }] as unknown as PhonePadProps["moreActions"] } : {};
+      const drawn = (text: string | null) => renderToStaticMarkup(<PhonePad {...pad.props()} {...more} refusal={text === null ? null : { text, onDismiss: () => {} }} />);
       const none = drawn(null);
+      expect(none.includes('data-key="more"'), "rig: which of them has the key").toBe("moreActions" in more);
       const halves = buttons(none).filter(({ attributes }) => attributes.includes("data-half"));
-      expect(halves.map(({ attributes }) => /\sdisabled=/.test(attributes)), "rig: only a match that is over has halves that take no tap").toEqual(match === "live" ? [false, false] : [true, true]);
+      expect(halves.map(({ attributes }) => /\sdisabled=/.test(attributes)), "rig: only a match that is over has halves that take no tap").toEqual([over, over]);
       for (const key of ["doublePress", "undoMissing", "queueStalled", "alreadyDecidedDevice"]) {
         const text = en(key === "doublePress" ? "scorepad.rejection.doublePress" : `scorepad.refusal.${key}`);
         const html = drawn(text);
@@ -358,13 +361,13 @@ describe("a notice", () => {
         expect(classes(html, "v3-rejection").filter((name) => /clamp|truncate|overflow/.test(name)), "and nothing cuts it").toEqual([]);
         // A long one lies under the halves, over the line and the keys. After the match it lies over the halves, which take no tap then.
         const place = html.includes('data-role="phone-notice"') ? classes(html, "phone-notice").filter((name) => /^(absolute|top-0|bottom-full)$/.test(name)) : ["in the line"];
-        expect(place).toEqual(match === "over" ? ["absolute", "bottom-full"] : key === "doublePress" ? ["in the line"] : ["absolute", "top-0"]);
+        expect(place).toEqual(over ? ["absolute", "bottom-full"] : key === "doublePress" ? ["in the line"] : ["absolute", "top-0"]);
         checked.push(`${match} ${key}`);
       }
       // The line is as high as its Undo key and no words can make it higher: the halves share what it leaves.
       expect(classes(none, "phone-last")).toEqual(expect.arrayContaining(["h-12", "[@media(max-height:500px)]:h-11"]));
     }
-    expect(checked).toHaveLength(8);
+    expect(checked).toHaveLength(12);
 
     // A real one: the same half twice in one moment. The cross takes it away and gives nobody a point.
     const pad = mountPhone();

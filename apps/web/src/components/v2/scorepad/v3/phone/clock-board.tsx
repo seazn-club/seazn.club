@@ -4,7 +4,7 @@
 // keys in it. It draws plain data and knows no rule and no sport's words. Every height here is in fit-clock-board.ts, which also says what is left for
 // the tall key, the one part that gives way on a short screen.
 import type { CSSProperties, ReactNode } from "react";
-import { ArrowLeftRight, Pause, Play, X } from "lucide-react";
+import { ArrowLeftRight, Pause, Play } from "lucide-react";
 import type { TFn } from "../context-strip";
 import { CLOCK_TOP, CLOCK_WORDS, columnMin, columnParts, faceFontSize, GOAL_MIN, nameLetters, type ClockBoardFit, type ColumnParts } from "./fit-clock-board";
 import { PhoneCard } from "./phone-card";
@@ -29,27 +29,6 @@ function Said({ text, says, className }: { text: ReactNode; says: string; classN
       <span aria-hidden className={className}>{text}</span>
       <span className="sr-only">{says}</span>
     </>
-  );
-}
-
-/**
- * What the pad has to say to the scorer, a refusal most of the time, with the cross that takes it away. It never takes room of its own, or every key
- * under it would move: a short one is in the last-tap line in place of the last tap, and `over` lies over the time until it is read. It may reach over
- * the names under that on the lowest screens, never down to a key.
- */
-export function ClockNotice({ text, onDismiss, over, t }: { text: string; onDismiss: () => void; over: boolean; t: TFn }): ReactNode {
-  const words = <p data-role="v3-rejection" role="alert" className={`break-words text-[13px] leading-[15px] ${over ? "" : "min-w-0 flex-1"}`}>{text}</p>;
-  const cross = (
-    <button type="button" data-testid="pad-rejection-dismiss" aria-label={t("scorepad.rejection.dismiss")} onClick={onDismiss} className={`flex size-11 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-phone-caution text-phone-caution active:bg-phone-press ${over ? "float-right ml-2" : ""}`}>
-      <X aria-hidden size={20} strokeWidth={2.5} />
-    </button>
-  );
-  if (!over) return <>{words}{cross}</>;
-  return (
-    <div data-role="phone-clock-notice" className="absolute inset-x-0 top-0 z-10 min-h-full rounded-xl border-[1.5px] border-phone-caution bg-phone-surface p-1.5 text-left text-phone-ink">
-      {cross}
-      {words}
-    </div>
   );
 }
 
@@ -194,7 +173,7 @@ export function ClockBoard({
   clock: PhoneClockControls | null;
   /** The line that says how the match ended, once it has. */
   result: ReactNode;
-  /** What lies over the time (`ClockNotice`). */
+  /** What lies over the time (`PhoneNotice`). It may reach over the names under that on the lowest screens, never down to a key. */
   notice?: ReactNode;
   t: TFn;
 }): ReactNode {

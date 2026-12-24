@@ -251,7 +251,7 @@ describe("the columns", () => {
 
 // ------------------------------------------------------------------------------------------------------------------------------- the correction, alone
 
-const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "ClockNotice", "PhoneCard"];
+const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneNotice", "PhoneCard"];
 const deep = (node: ReactNode): ReactElement[] => walk(node).flatMap((e) => (typeof e.type === "function" && DEEP.includes(e.type.name) && e.type !== ClockSheet ? [e, ...deep((e.type as (props: unknown) => ReactNode)(e.props))] : [e]));
 
 describe("correct the clock", () => {
@@ -594,7 +594,7 @@ describe("a notice", () => {
     const [before, line, after] = html.split(/(<div data-role="phone-last"[\s\S]*?)(?=<button[^>]*data-key="undo")/) as [string, string, string];
     expect(line, "rig: the line is cut out").toContain("phone-last");
     const { tag } = { tag: line.slice(0, line.indexOf(">")).replace(/ (bg-phone-warn|text-phone-ink-2)\b/, "") };
-    return before.replace(/<div data-role="phone-clock-notice"[\s\S]*?<\/div>/, "") + tag + after;
+    return before.replace(/<div data-role="phone-notice"[\s\S]*?<\/div>/, "") + tag + after;
   };
 
   it("no key moves and none changes its size: with none, with one line, with a refusal of two and more, on every screen", async () => {
@@ -625,12 +625,12 @@ describe("a notice", () => {
     // Three lines of 15 px beside an Undo of 48, and never one more: see NOTICE_ON_LINE.
     expect(line(short)).toContain(TWICE);
     expect(words(short)).toEqual(expect.arrayContaining(["text-[13px]", "leading-[15px]"]));
-    expect(short).not.toContain("phone-clock-notice");
+    expect(short).not.toContain("phone-notice");
 
     expect(line(long)).not.toContain('role="alert"');
-    const places = ['data-role="phone-clock-digits"', 'data-role="phone-clock-notice"', 'data-role="phone-clock-toggle"'].map((part) => long.indexOf(part));
+    const places = ['data-role="phone-clock-digits"', 'data-role="phone-notice"', 'data-role="phone-clock-toggle"'].map((part) => long.indexOf(part));
     expect(places).toEqual([...places].sort((a, b) => a - b));
-    expect(classes(long.match(/<div data-role="phone-clock-notice"[^>]*>/)![0])).toEqual(expect.arrayContaining(["absolute", "top-0", "min-h-full"]));
+    expect(classes(long.match(/<div data-role="phone-notice"[^>]*>/)![0])).toEqual(expect.arrayContaining(["absolute", "top-0", "min-h-full"]));
     for (const html of [short, long]) {
       expect(words(html).filter((name) => /clamp|truncate|overflow/.test(name)), "nothing cuts it").toEqual([]);
       const cross = one(html, "data-testid", "pad-rejection-dismiss").tag;
