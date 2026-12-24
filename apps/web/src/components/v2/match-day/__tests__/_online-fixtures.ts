@@ -1,7 +1,7 @@
 // Match Day online rows: the seeds the Task 6 suites share (online-list, the shell's static and driven suites). Not a test file. The
 // shapes are the wire's own (`MatchDayOnlineRound`, `MatchDayBoardRow`, `ArbiterBoard`); every value a test asserts is typed at the call
 // site, never read back from here.
-import type { ArbiterBoard, ArbiterBoardState, ArbiterRound, ArbiterSideMeeting } from "@/lib/arbiter-view";
+import type { ArbiterBoard, ArbiterBoardState, ArbiterRound, ArbiterSideMeeting, BoardExtra } from "@/lib/arbiter-view";
 import type { CheckinExtendState } from "@/lib/checkin-extend";
 import type { MatchDayBoardRow, MatchDayOnlineRound, MatchDayView, OnlineRoundPhase } from "@/lib/match-day/types";
 
@@ -49,6 +49,8 @@ export function board(over: Partial<ArbiterBoard> = {}): ArbiterBoard {
     canSettle: false,
     whiteSide: "home",
     tiebreakOwed: false,
+    drawGoesOn: false,
+    extra: null,
     noResultOffer: { kind: "void" },
     checkin: openWindow(),
     seats: { white: { here: false, invites: [] }, black: { here: false, invites: [] } },
@@ -61,6 +63,39 @@ export const withState = (state: ArbiterBoardState, over: Partial<ArbiterBoard> 
 export const live = (moveNo = 23, over: Partial<ArbiterBoard> = {}) => withState({ kind: "live", moveNo }, over);
 export const held = (flagCount = 0, over: Partial<ArbiterBoard> = {}) => withState({ kind: "on_hold" }, { flagCount, ...over });
 export const done = (score: string | null = "1-0", over: Partial<ArbiterBoard> = {}) => withState({ kind: "result", score, noResult: false }, over);
+
+/** The extra games of a drawn knockout that plays at most two: the main game drawn (Home had White), the first extra game waiting with 3:05
+ *  left, and Home ready for it. */
+export const extraGames = (over: Partial<BoardExtra> = {}): BoardExtra => ({
+  gameNo: 2,
+  of: 2,
+  readyBy: iso(NOW + 185_000),
+  homeReady: true,
+  awayReady: false,
+  owed: null,
+  running: false,
+  games: [
+    { no: 1, clock: "10+5", whiteSide: "home", score: "½–½" },
+    { no: 2, clock: "5+3", whiteSide: "away", score: null },
+  ],
+  ...over,
+});
+/** A board between two games: Ravi (away) has White in the next one. */
+export const waitingExtra = (extra: Partial<BoardExtra> = {}, over: Partial<ArbiterBoard> = {}): ArbiterBoard =>
+  withState(
+    { kind: "tie_break" },
+    {
+      white: { name: "Ravi Kumar", personId: null },
+      black: { name: "Meena Iyer", personId: null },
+      cameraPolicy: "off",
+      whiteSide: "away",
+      tiebreakOwed: true,
+      canSettle: true,
+      noResultOffer: { kind: "refused", why: "knockout" },
+      extra: extraGames(extra),
+      ...over,
+    },
+  );
 
 /** A board as the list carries it when it is NOT in its round's list: with the round it belongs to. */
 export const earlier = (roundNo: number, over: Partial<MatchDayBoardRow> = {}): MatchDayBoardRow => ({ ...held(1), stage_id: "stage-1", round_no: roundNo, ...over });

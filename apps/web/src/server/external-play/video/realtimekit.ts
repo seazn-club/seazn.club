@@ -383,10 +383,11 @@ function unpaired(fixtureId: string): HttpError {
 
 /** A board whose meeting is a GAME's camera evidence: a game IS or MAY BE on file behind the bridge row `ep` at
  *  `now` — a recorded challenge, a sent create (T9's marker), or a LIVE mint claim (T9 in flight, before its
- *  marker; R2-3, the bound is the sweep's: liveMintClaimSince). The one rule for a meeting a re-pair left behind:
+ *  marker; R2-3, the bound is the sweep's: liveMintClaimSince), or the board is on an extra game of a drawn knockout,
+ *  so its main game was played in this room. The one rule for a meeting a re-pair left behind:
  *  the re-open spares it (N-2), and ensureMeeting never replaces it (R2-2). Reads the alias `ep`. */
 export function gameEvidenceOn(now: Date) {
-  return sql`(ep.challenge_id is not null or ep.create_sent_at is not null
+  return sql`(ep.challenge_id is not null or ep.create_sent_at is not null or ep.game_no > 1
               or (ep.status = 'pending' and ep.mint_claimed_at >= ${liveMintClaimSince(now)}))`;
 }
 

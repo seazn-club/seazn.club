@@ -106,7 +106,7 @@ describe.skipIf(!HAS_DB)("loadFixtureMatchRules", () => {
     expect(other, "the sport offers a best-of the stage does not play").not.toBe(stageBestOf);
 
     const divisionCfg = await divisionConfigOf(b.divisionId);
-    const lineOf = (cfg: unknown): string | null => formatLineOf("badminton", mod("badminton"), cfg, "league", divisionCfg, dict);
+    const lineOf = (cfg: unknown): string | null => formatLineOf("badminton", mod("badminton"), cfg, { kind: "league", config: null }, divisionCfg, dict);
 
     await writeFixtureRulesOverride(b.auth, [id], { bestOf: other });
     let r = await loadFixtureMatchRules(b.auth, id, dict);
@@ -190,8 +190,8 @@ describe.skipIf(!HAS_DB)("loadFixtureMatchRules", () => {
       const dict = await getDictionary(locale, "public");
       const r = await loadFixtureMatchRules(b.auth, id, dict);
       // Both lines are the describer's own, in THIS locale's dictionary.
-      expect(r.stageLine, `${locale} stage line`).toBe(formatLineOf("badminton", mod("badminton"), r.stageResolved, "league", divisionCfg, dict));
-      expect(r.effectiveLine, `${locale} played line`).toBe(formatLineOf("badminton", mod("badminton"), r.effective, "league", divisionCfg, dict));
+      expect(r.stageLine, `${locale} stage line`).toBe(formatLineOf("badminton", mod("badminton"), r.stageResolved, { kind: "league", config: null }, divisionCfg, dict));
+      expect(r.effectiveLine, `${locale} played line`).toBe(formatLineOf("badminton", mod("badminton"), r.effective, { kind: "league", config: null }, divisionCfg, dict));
       if (locale !== "en") {
         expect(r.stageLine, `${locale} is not the English stage line`).not.toBe(en.stageLine);
         expect(r.effectiveLine, `${locale} is not the English played line`).not.toBe(en.effectiveLine);

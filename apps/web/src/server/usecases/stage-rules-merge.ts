@@ -13,7 +13,7 @@ import "server-only";
 //  4. (W2c Task 13, ST-G8) the one validation of a stage's own POINTS (`config.points`, the engine's PointsRule), for every
 //     door that writes them. (W2c's Q1 — a division whose points a rule cannot express — retired with W2d's rule, which
 //     can say every split: spec §5.3, Task 10.)
-import { DRAW_KINDS, EngineError, type StageKind } from "@seazn/engine/core";
+import { DRAW_KINDS, EngineError, forbidsLevelResult, type StageKind } from "@seazn/engine/core";
 import { pointsRuleAwardReachesTable, validatePointsRule, type PointsRule } from "@seazn/engine/competition";
 import { sportTopKeys, stageTopKeysFor, writeConfigIssues, type AnySportModule } from "@seazn/engine/sport";
 import type { Tx } from "@/lib/db";
@@ -25,6 +25,8 @@ import { RULE_ERROR_STATUS, notSettableReasonEn, ruleErrorMessage } from "@/lib/
 import { divisionOnlyStageKeys } from "@/lib/online-time-control";
 import { isPairRoundStageKind } from "@/lib/pair-round-settle";
 import { PAIR_ROUND_SHARE_REFUSED } from "@/lib/americano-error";
+import { canonicalJson } from "@/lib/canonical-json";
+import { divisionPlaysOnline } from "@/server/external-play/online-play";
 
 /**
  * The allowlist, over the keys AS SENT (null-valued ones included): checked BEFORE any null strip, because the other
@@ -80,15 +82,37 @@ export function refusePairRoundShare(kind: string, sentRules: Record<string, unk
 function refuseDivisionOnlyKeys(sportKey: string, divisionConfig: unknown, sent: Iterable<string>): void {
   const kept = divisionOnlyStageKeys(sportKey, divisionConfig);
   if (kept.size === 0) return;
-  for (const key of sent) {
-    if (kept.has(key))
-      throw new HttpError(
-        RULE_ERROR_STATUS.RULE_NOT_SETTABLE,
-        ruleErrorMessage("RULE_NOT_SETTABLE", { field: key, reason: notSettableReasonEn("online_division") }),
-        "RULE_NOT_SETTABLE",
-        { field: key, reason: "online_division" },
-      );
-  }
+  for (const key of sent) if (kept.has(key)) throw onlineDivisionRefusal(key);
+}
+
+const onlineDivisionRefusal = (field: string): HttpError =>
+  new HttpError(
+    RULE_ERROR_STATUS.RULE_NOT_SETTABLE,
+    ruleErrorMessage("RULE_NOT_SETTABLE", { field, reason: notSettableReasonEn("online_division") }),
+    "RULE_NOT_SETTABLE",
+    { field, reason: "online_division" },
+  );
+
+/** Whether a stage has the extra-games setting (`config.extraGames`; owner, 2026-12-22): its division plays online, where Seazn makes the
+ *  games, and it may not end level, so a draw needs them. */
+export function takesExtraGames(sportKey: string, kind: StageKind, divisionConfig: unknown): boolean {
+  return divisionPlaysOnline({ sport_key: sportKey, config: divisionConfig }) && forbidsLevelResult(kind);
+}
+
+/** The setting sent to a stage that does not have it, refused by name. Asked by the create door (`stage-defaults.ts`) and the stage PUT. */
+export function refuseExtraGames(sportKey: string, kind: StageKind, divisionConfig: unknown): void {
+  if (!takesExtraGames(sportKey, kind, divisionConfig)) throw notSettable("extraGames", "only a knockout stage of an online division has extra games");
+}
+
+/** `rules.tiebreakRungs` sent for an online stage: refused, unless it is the list the stage already holds. The games after a draw are the
+ *  stage's `extraGames` there, which wins over the list (`stageScopedCfgOf`), so a new list would never be played. `held` is the rules the
+ *  stage stores (the stage PUT) or carries across a replace (the create door), null for a new stage: a client that sends back what it read
+ *  changes nothing. A null is "no list", so it is a change only where one is held. NOT a member of `divisionOnlyStageKeys`: that list is asked
+ *  again over the rules a stage already stores, and would refuse one that holds a rung list from before the setting. */
+export function refuseOnlineTiebreakRungs(sportKey: string, divisionConfig: unknown, sent: Record<string, unknown>, held: unknown): void {
+  if (!Object.hasOwn(sent, "tiebreakRungs") || !divisionPlaysOnline({ sport_key: sportKey, config: divisionConfig })) return;
+  const standing = isObj(held) ? held.tiebreakRungs : undefined;
+  if (canonicalJson(sent.tiebreakRungs ?? null) !== canonicalJson(standing ?? null)) throw onlineDivisionRefusal("tiebreakRungs");
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);

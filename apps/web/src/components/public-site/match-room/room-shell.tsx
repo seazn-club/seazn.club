@@ -27,6 +27,7 @@ import { OwnTile } from "./own-tile";
 import { PresencePill, type PresenceState } from "./presence-pill";
 import { CameraNotice } from "./camera-notice";
 import { Checkin } from "./checkin";
+import { ExtraGameCard, ExtraGamePlaying } from "./extra-game-card";
 import { GameOver } from "./game-over";
 import { RoomHeader } from "./room-header";
 import { useRoomSounds, useSoundSwitch } from "./use-room-sounds";
@@ -58,10 +59,10 @@ import {
 } from "./room-cards";
 import { HeldSeam } from "./room-seams";
 import { cameraEnds, roomScreen } from "./room-screen";
-import { canMove, cameraRetryDue, moveNotice, ownMeetingRetired, plyOf, type RoomState } from "./room-state";
+import { betweenGames, canMove, cameraRetryDue, moveNotice, ownMeetingRetired, plyOf, type RoomState } from "./room-state";
 import { lineOf } from "./line-view";
 import { formatCountdown, formatPromisedTime, formatTimeOfDay, useFlagFallen, useServerNow } from "./room-time";
-import { useRoom } from "./use-room";
+import { READY_RETRY_MS, useRoom } from "./use-room";
 import { joinOwnCamera, type JoinOwnCamera } from "./camera-loader";
 import { deliverCameraFault, deliverCameraReport } from "./room-api";
 import { useOwnCamera } from "./use-own-camera";
@@ -167,6 +168,24 @@ function boardLabel(game: RoomGame, over: boolean, t: RoomT): string {
   return t(game.turn === "white" ? "externalPlay.room.board.whiteToMove" : "externalPlay.room.board.blackToMove");
 }
 
+/** The last position of the game before the one the match waits for, from the side the player had in it. Nothing on it moves. */
+function LastBoard({ last, syncKey, className = "", t }: { last: NonNullable<RoomState["last"]>; syncKey: number; className?: string; t: RoomT }) {
+  return (
+    <div data-testid="room-board" data-game="last" data-ply={plyOf(last.game)} className={`mx-auto w-full min-w-0 max-w-[560px] ${className}`}>
+      <Board
+        fen={last.game.fen}
+        orientation={last.you}
+        lastMove={last.game.lastMove}
+        movable={false}
+        syncKey={syncKey}
+        onMove={() => {}}
+        label={boardLabel(last.game, true, t)}
+        t={t}
+      />
+    </div>
+  );
+}
+
 export function RoomShell({
   initial,
   token,
@@ -239,6 +258,7 @@ export function RoomShell({
   useEffect(() => {
     if (reentered.current) return;
     reentered.current = true;
+    if (betweenGames(snap)) return; // that seat call is its own, below
     if (cameraOn && snap.you.checkedIn && snap.result === null && snap.game?.over !== true && !snap.onlineChessOff && !snap.boardClosed) void room.claim();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
@@ -310,11 +330,49 @@ export function RoomShell({
   if (nextHeld !== held) setHeld(nextHeld);
   const flash = phase === "card" ? nextHeld.code : null;
 
-  const tryAgain = useCallback(() => {
+  const freshBudgets = useCallback(() => {
     setRetry({ for: participantId, n: 0 });
     setStartPolls({ for: participantId, n: 0 });
+  }, [participantId]);
+  const tryAgain = useCallback(() => {
+    freshBudgets();
     void claim();
-  }, [participantId, claim]);
+  }, [freshBudgets, claim]);
+
+  // Knockout extra games: "I'm ready" is only taken from a player whose camera is on, so between two games the camera comes up by
+  // itself, before anybody presses. A room open since the last game joins again with the token it holds (cameraEnds is false there); one
+  // that holds none (a reload), or whose token no longer joins, takes the seat again for a new one. One ANSWER a game: a camera that will
+  // not start is the player's to turn on, from the banner or with the press. A call that brought none is made again after a pause.
+  const { ready } = room;
+  const cameraAsked = useRef<{ gameNo: number; answered: boolean } | null>(null);
+  const cameraOwed = cameraOn && screen.kind === "extraGame" && (participantToken === null || camera.status === "failed") && !cameraRetryDue(state);
+  const gameNo = snap.gameNo;
+  const seatWaiting = room.seatWaitS !== null;
+  useEffect(() => {
+    if (!cameraOwed || state.pending !== null) return;
+    const before = cameraAsked.current?.gameNo === gameNo ? cameraAsked.current : null;
+    if (before?.answered === true) return;
+    const ask = () => {
+      const call: NonNullable<typeof cameraAsked.current> = { gameNo, answered: false };
+      cameraAsked.current = call;
+      void claim().then((answer) => {
+        call.answered = answer !== null;
+      });
+    };
+    if (before === null) {
+      ask();
+      return;
+    }
+    const id = setTimeout(() => {
+      if (!before.answered) ask();
+    }, READY_RETRY_MS);
+    return () => clearTimeout(id);
+    // `seatWaiting`: the end of a 429 wait runs this again. While it lasts, `claim` itself sends nothing.
+  }, [cameraOwed, seatWaiting, state.pending, gameNo, claim]);
+  const pressReady = useCallback(() => {
+    freshBudgets();
+    ready();
+  }, [freshBudgets, ready]);
 
   const relinkHref = lichessLinkStartHref(snap.orgSlug, selfPath);
   const busy = state.pending !== null;
@@ -331,6 +389,7 @@ export function RoomShell({
           presence={presence}
           busy={busy}
           tryAgain={tryAgain}
+          onReady={pressReady}
           checkingCamera={checkingCamera}
           startBudgetSpent={cameraStarting && !checkingCamera}
           relinkHref={relinkHref}
@@ -405,6 +464,7 @@ export function Screen({
   presence = null,
   busy,
   tryAgain,
+  onReady = room.ready,
   checkingCamera = false,
   startBudgetSpent = false,
   relinkHref,
@@ -424,6 +484,8 @@ export function Screen({
   presence?: PresenceState | null;
   busy: boolean;
   tryAgain: () => void;
+  /** "I'm ready" for the next extra game. */
+  onReady?: () => void;
   /** T17B fix 2 (D2): the room is re-asking a seat answered `camera_starting`. */
   checkingCamera?: boolean;
   /** D23-fix: the seat answered `camera_starting` and the room's own poll budget on it is spent — nothing left to wait for. */
@@ -636,8 +698,63 @@ export function Screen({
           />
         </>
       );
+    case "extraGame": {
+      // Between two games of a drawn knockout: on a phone the card comes first (order-2), so the button needs no scrolling, and the
+      // drawn game's last position under it; from md the board is the wide column and the card the side one. A page opened between the
+      // games has seen no board: the card alone.
+      const extra = snap.extra!;
+      const drawn = state.last;
+      const pressed = !extra.youReady && state.press?.gameNo === snap.gameNo;
+      const leftMs = now === null ? null : Date.parse(extra.readyBy) - now;
+      const failed = pressed && (state.press?.state === "failed" || state.press?.state === "limited");
+      // The player is told, never left with a button that did nothing: the camera's report never came and the room has stopped asking,
+      // or the seat was taken and the player is not ready (its check took too long), while another press can still be in time.
+      const tookTooLong = pressed && state.press?.state === "answered" && state.seat?.seated === true && (leftMs === null || leftMs > 0);
+      const refusal = screen.refusal ?? (tookTooLong || (pressed && startBudgetSpent) ? "other" : null);
+      const checking = policyOn && pressed && !failed && (busy || checkingCamera || (state.seat?.seated === false && cameraComing));
+      return (
+        <div
+          data-testid="room-extra"
+          className={`flex min-w-0 flex-col gap-3 ${drawn !== null ? "md:grid md:grid-cols-[minmax(0,1fr)_288px] md:items-start md:gap-6" : "md:mx-auto md:w-full md:max-w-md"}`}
+        >
+          {cameraBanners}
+          {drawn !== null ? <LastBoard last={drawn} syncKey={state.syncKey} className="order-3" t={t} /> : null}
+          <aside data-testid="room-aside" className="flex min-w-0 flex-col gap-3 max-md:contents md:order-4">
+            {extra.state === "creating" ? (
+              <div className="order-2 min-w-0">
+                <CreatingCard busyIn={null} t={t} />
+              </div>
+            ) : (
+              <ExtraGameCard
+                extra={extra}
+                you={snap.you.name}
+                opponent={snap.opponent.name}
+                leftMs={leftMs}
+                pressed={pressed}
+                refusal={refusal}
+                checking={checking}
+                failed={failed}
+                seatWaitS={room.seatWaitS ?? null}
+                onReady={onReady}
+                onReload={reload}
+                className="order-2"
+                t={t}
+              />
+            )}
+            {policyOn ? <TileStrip snap={snap} camera={camera} presence={presence} handover={handover} cameraPending={cameraRetryDue(state)} t={t} /> : null}
+            {cameraDuty ? (
+              <div className="order-8">
+                <CameraNotice t={t} />
+              </div>
+            ) : null}
+          </aside>
+        </div>
+      );
+    }
     case "over": {
       const g = snap.game;
+      // A match decided, or handed to the organiser, before its next game was on file: the last position the page saw stays.
+      const drawn = g === null && snap.extra !== null ? state.last : null;
       return (
         <GameOver
           snap={snap}
@@ -656,6 +773,8 @@ export function Screen({
                   t={t}
                 />
               </div>
+            ) : drawn !== null ? (
+              <LastBoard last={drawn} syncKey={state.syncKey} t={t} />
             ) : null
           }
           t={t}
@@ -703,6 +822,7 @@ export function Screen({
       return (
         <div className="flex min-w-0 flex-col gap-3 md:grid md:grid-cols-[minmax(0,1fr)_288px] md:items-start md:gap-6">
           {cameraBanners}
+          {snap.extra !== null ? <ExtraGamePlaying extra={snap.extra} className="order-0 md:col-span-2" t={t} /> : null}
           <PlayColumn
             game={g}
             snap={snap}

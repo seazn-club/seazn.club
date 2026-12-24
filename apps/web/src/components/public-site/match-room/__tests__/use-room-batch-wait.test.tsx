@@ -15,6 +15,8 @@ const T0 = Date.parse("2026-10-15T10:00:00.000Z");
 function snap(over: Partial<RoomSnapshot> & { now?: number } = {}): RoomSnapshot {
   const { now = T0, ...rest } = over;
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: new Date(now).toISOString(),
     phase: "before",

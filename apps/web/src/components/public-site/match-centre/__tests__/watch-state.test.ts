@@ -20,12 +20,13 @@
 import { Chess } from "chess.js";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { PublicBoardPush, PublicExternalPlay, PublicWatch, PublicWatchDoc } from "@/server/external-play/public-view";
-import { START_FEN, holdOf, initialWatch, movesBehind, nextWatch, pollsAgain, startBoard, watchView, type WatchModel } from "../watch-state";
+import type { PublicBoardPush, PublicExternalPlay, PublicGameBoard, PublicTiebreak, PublicWatchDoc } from "@/server/external-play/public-view";
+import { START_FEN, asksAfterPush, holdOf, initialWatch, movesBehind, nextWatch, pollsAgain, startBoard, watchView, type WatchModel } from "../watch-state";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const AT = "2026-10-13T10:00:00.000Z";
-const board = (ply: number, o: Partial<PublicWatch> = {}): PublicWatch => ({
+const board = (ply: number, o: Partial<PublicGameBoard> = {}): PublicGameBoard => ({
+  gameNo: 1,
   fen: `${START}#${ply}`,
   lastMove: ply === 0 ? null : "e2e4",
   turn: ply % 2 === 0 ? "white" : "black",
@@ -45,15 +46,17 @@ const doc = (play: PublicExternalPlay | null, roundOpened = true): PublicWatchDo
   roundOpenedAt: roundOpened ? OPENED_AT : null,
   externalPlay: play,
 });
-const ep = (status: PublicExternalPlay["status"], watch: PublicWatch | null, o: Partial<PublicExternalPlay> = {}): PublicExternalPlay => ({
+const ep = (status: PublicExternalPlay["status"], watch: PublicGameBoard | null, o: Partial<PublicExternalPlay> = {}): PublicExternalPlay => ({
   status,
+  gameNo: 1,
   watch,
   decided: false,
   hold: null,
   result: null,
+  tiebreak: null,
   ...o,
 });
-const live = (w: PublicWatch): PublicExternalPlay => ep("live", w);
+const live = (w: PublicGameBoard): PublicExternalPlay => ep("live", w);
 const push = (ply: number, o: Partial<PublicBoardPush> = {}): PublicBoardPush => ({
   fen: `${START}#${ply}`,
   lastMove: ply === 0 ? null : "e2e4",
@@ -140,7 +143,9 @@ describe("nextWatch — transitions", () => {
     const p = pushed(m, push(7), "2026-10-13T10:00:05.000Z");
     expect(p.play).toEqual({
       status: "live",
+      gameNo: 1,
       watch: {
+        gameNo: 1,
         fen: `${START}#7`, lastMove: "e2e4", turn: "black", ply: 7, whiteMs: 1_000, blackMs: 2_000,
         asOf: "2026-10-13T10:00:05.000Z", clockRunning: true, over: false, whiteSide: "away",
         moves: ["e4", "e5", "e4", "e5", "e4", "e5"],
@@ -148,6 +153,7 @@ describe("nextWatch — transitions", () => {
       decided: false,
       hold: null,
       result: null,
+      tiebreak: null,
     });
     // The list is behind the pushed board: the panel asks for a poll; the poll brings it level.
     expect(movesBehind(p)).toBe(true);
@@ -312,6 +318,166 @@ describe("nextWatch — any interleaving of pushes and stale polls", () => {
       });
     }
   }
+});
+
+// ── from one game of a match to the next (plan 2026-12-22 Task 11) ───────
+// A drawn knockout game is followed by extra games: the board on screen is one GAME's, and a game's plies are counted from its own start. So
+// "older" is read across games first: nothing of an earlier game, a push or a poll, takes the spectators back from a later one.
+describe("nextWatch - from one game of a match to the next", () => {
+  const GAME_1 = { no: 1, clock: "10+5", score: "½–½", method: null, winner: null };
+  const GAME_2 = { no: 2, clock: "5+3", score: null, method: null, winner: null };
+  const tb = (state: PublicTiebreak["state"], o: Partial<PublicTiebreak> = {}): PublicTiebreak => ({
+    state, winner: null, by: null, undecided: null, games: state === "waiting" ? [GAME_1] : [GAME_1, GAME_2], ...o,
+  });
+  const drawn = board(40, { over: true, clockRunning: false });
+  const game1Over = initialWatch(doc(live(drawn)));
+  const waitingDoc = doc(ep("pending", drawn, { gameNo: 2, tiebreak: tb("waiting") }));
+  const game2Doc = (ply: number, o: Partial<PublicGameBoard> = {}) =>
+    doc(ep(ply === 0 ? "ready" : "live", board(ply, { gameNo: 2, whiteSide: "away", ...o }), { gameNo: 2, tiebreak: tb("playing") }));
+  const onGame2 = initialWatch(game2Doc(3));
+
+  it("the poll that says the match is on game 2 is taken whole, its board or its lack of one", () => {
+    expect(poll(game1Over, doc(ep("pending", null, { gameNo: 2, tiebreak: tb("waiting") }))).play!.watch).toBeNull();
+    const m = poll(game1Over, waitingDoc);
+    expect(m.play).toEqual(waitingDoc.externalPlay);
+    // The match goes on, so the page keeps asking: that is how it hears of game 2.
+    expect([watchView(m), pollsAgain(m)]).toEqual(["waiting", true]);
+  });
+
+  it("game 2 lands with fewer plies than the drawn game had, at its start and after its first moves", () => {
+    const waiting = initialWatch(waitingDoc);
+    let checked = 0;
+    for (const [ply, view] of [[0, "not_started"], [1, "live"]] as const) {
+      const m = poll(waiting, game2Doc(ply));
+      expect(m.play?.watch, `ply ${ply}`).toMatchObject({ gameNo: 2, ply, whiteSide: "away" });
+      expect(watchView(m), `ply ${ply}`).toBe(view);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("a push of an earlier game changes NOTHING, on game 2's board and while it is awaited - nor does one that names no game", () => {
+    const noGame = push(41);
+    expect(noGame).not.toHaveProperty("gameNo");
+    let checked = 0;
+    for (const m of [onGame2, initialWatch(waitingDoc)]) {
+      for (const late of [push(41, { gameNo: 1, over: true }), noGame]) {
+        expect(pushed(m, late)).toBe(m);
+        expect(asksAfterPush(m, late), "and it is no reason to ask the server").toBe(false);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(4);
+    // The positive pair: game 2's own move lands, on the colours and the list the board has.
+    expect(pushed(onGame2, push(4, { gameNo: 2 })).play?.watch).toMatchObject({ gameNo: 2, ply: 4, whiteSide: "away", moves: ["e4", "e5", "e4"] });
+  });
+
+  it("game 2's first push before any poll says so: its board, with nothing of game 1's on it, and the poll is asked", () => {
+    let checked = 0;
+    for (const [label, m] of [
+      ["the page still shows game 1 over", game1Over],
+      ["the page waits for game 2", initialWatch(waitingDoc)],
+      ["the page has no board yet", initialWatch(doc(null))],
+    ] as const) {
+      const p = push(1, { gameNo: 2 });
+      const after = pushed(m, p);
+      expect(after.play, label).toMatchObject({ status: "live", gameNo: 2, hold: null, tiebreak: { state: "playing" } });
+      // White of game 1 is not White of game 2, and its moves are not game 2's.
+      expect(after.play?.watch, label).toMatchObject({ gameNo: 2, ply: 1, whiteSide: null, moves: [], over: false });
+      expect(watchView(after), label).toBe("live");
+      expect(asksAfterPush(m, p), label).toBe(true);
+      expect(poll(after, game2Doc(1)).play?.watch, `${label}: the poll names White`).toMatchObject({ gameNo: 2, whiteSide: "away", moves: ["e4"] });
+      checked += 1;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("a stale poll never takes game 2 back: one still on game 1, and one that still waits for game 2", () => {
+    const at3 = pushed(onGame2, push(4, { gameNo: 2 }));
+    let checked = 0;
+    for (const [label, stale] of [["on game 1", doc(live(board(41)))], ["waiting for game 2", waitingDoc]] as const) {
+      expect(poll(at3, stale).play, label).toEqual(at3.play);
+      checked += 1;
+    }
+    // Nor the wait: an answer from before the draw does not put game 1 back into play.
+    const waiting = initialWatch(waitingDoc);
+    expect(poll(waiting, doc(live(board(39)))).play).toEqual(waiting.play);
+    expect(checked).toBe(2);
+  });
+
+  it("asksAfterPush: White unknown, the list behind, or another game's board - and not when the board can place the move", () => {
+    const cells: [string, WatchModel, PublicBoardPush, boolean][] = [
+      ["no board yet", initialWatch(doc(null)), push(1), true],
+      ["White unknown", initialWatch(doc(live(board(3, { whiteSide: null })))), push(3), true],
+      ["past the list", initialWatch(doc(live(board(3)))), push(4), true],
+      ["a correction the list already holds", initialWatch(doc(live(board(3)))), push(2), false],
+      ["the next game", game1Over, push(0, { gameNo: 2 }), true],
+      ["game 2, past the list", onGame2, push(4, { gameNo: 2 }), true],
+      ["game 2, on the list", onGame2, push(3, { gameNo: 2 }), false],
+    ];
+    let checked = 0;
+    for (const [label, m, p, asks] of cells) {
+      expect(asksAfterPush(m, p), label).toBe(asks);
+      checked += 1;
+    }
+    expect(checked).toBe(7);
+  });
+
+  // The whole match as the server lives it, delivered in every order a network can: pushes lost or not, polls up to three steps old.
+  it("any interleaving over a whole match: game and ply never go back, and a fresh poll always lands the server's last word", () => {
+    const decided = ep("finished", board(3, { gameNo: 2, whiteSide: "away", over: true, clockRunning: false }), {
+      gameNo: 2, decided: true, tiebreak: tb("decided", { winner: "away", by: "game" }),
+    });
+    // [what a poll answers then, the push that step sends, if any]
+    const TIMELINE: [PublicWatchDoc, PublicBoardPush | null][] = [
+      [doc(live(board(1))), push(1, { gameNo: 1 })],
+      [doc(live(board(5))), push(5, { gameNo: 1 })],
+      [doc(live(board(6, { over: true, clockRunning: false }))), push(6, { gameNo: 1, over: true })],
+      [doc(ep("pending", board(6, { over: true, clockRunning: false }), { gameNo: 2, tiebreak: tb("waiting") })), null],
+      [game2Doc(0), null],
+      [game2Doc(1), push(1, { gameNo: 2 })],
+      [game2Doc(3), push(3, { gameNo: 2 })],
+      [doc(decided), push(3, { gameNo: 2, over: true })],
+    ];
+    const at = (m: WatchModel) => (m.play?.watch ? m.play.watch.gameNo * 1000 + m.play.watch.ply : -1);
+    const seen = { runs: 0, stale: 0, latePush: 0 };
+    fc.assert(
+      fc.property(
+        fc.array(fc.record({ lost: fc.boolean(), late: fc.boolean(), polls: fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 2 }) }), {
+          minLength: TIMELINE.length, maxLength: TIMELINE.length,
+        }),
+        (steps) => {
+          let m = initialWatch(doc(null));
+          let shown = -1;
+          steps.forEach((step, i) => {
+            const [, sent] = TIMELINE[i]!;
+            if (sent !== null && !step.lost) m = pushed(m, sent);
+            for (const lag of step.polls) {
+              m = poll(m, TIMELINE[Math.max(0, i - lag)]![0]);
+              if (lag > 0) seen.stale += 1;
+            }
+            // A push of game 1 that comes late, once the page knows of game 2.
+            if (step.late && i > 3 && (m.play?.gameNo ?? 1) === 2) {
+              const before = m;
+              m = pushed(m, TIMELINE[2]![1]!);
+              expect(m).toBe(before);
+              seen.latePush += 1;
+            }
+            expect(at(m), `step ${i}: went back`).toBeGreaterThanOrEqual(shown);
+            shown = at(m);
+          });
+          m = poll(m, TIMELINE.at(-1)![0]);
+          expect(m.play).toEqual(decided);
+          expect([watchView(m), pollsAgain(m)]).toEqual(["finished", false]);
+          seen.runs += 1;
+        },
+      ),
+      { numRuns: 150 },
+    );
+    expect(seen.runs, "anti-vacuity: runs").toBeGreaterThanOrEqual(150);
+    expect(seen.stale, "stale polls offered").toBeGreaterThan(100);
+    expect(seen.latePush, "late pushes of game 1 offered").toBeGreaterThan(20);
+  });
 });
 
 // Owner ruling 2026-10-13 (option B): from the round's open the spectators see the real board — the start position,

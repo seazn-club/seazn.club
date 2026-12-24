@@ -3,7 +3,7 @@
 // COMPILATION (tsc, not vitest) when a mirror drifts from its source. The
 // runtime block pins the envelope reading against v1's real envelope shape.
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { RoomAct, RoomActOut, RoomCameraAnswer, RoomCameraFault } from "@/server/api-v1/schemas";
+import type { RoomAct, RoomActOut, RoomCameraAnswer, RoomCameraFault, RoomReady } from "@/server/api-v1/schemas";
 import type { SeatWire, RoomClaim, CameraFaultReport, CameraWire } from "@/server/usecases/external-play/room";
 import type { ParticipantToken } from "@/server/external-play/video/realtimekit";
 import {
@@ -15,12 +15,14 @@ import {
   sendAct,
   sendCameraFault,
   sendClockZero,
+  sendReady,
   type CameraAnswer,
   type CameraFaultBody,
   type ParticipantWire,
   type RoomActAnswer,
   type RoomActBody,
   type RoomClaimAnswer,
+  type RoomReadyBody,
   type SeatAnswer,
 } from "../room-api";
 
@@ -41,6 +43,9 @@ describe("the wire mirrors match their server sources (type level)", () => {
   it("D21-fix-3: the camera door's answer IS the route's schema type and the usecase's wire - the retry flag included", () => {
     expectTypeOf<CameraAnswer>().toEqualTypeOf<RoomCameraAnswer>();
     expectTypeOf<CameraAnswer>().toEqualTypeOf<CameraWire>();
+  });
+  it("the ready body IS the route's schema type", () => {
+    expectTypeOf<RoomReadyBody>().toEqualTypeOf<RoomReady>();
   });
   it("the camera-fault body IS the route's schema type and the usecase's report (I-1)", () => {
     expectTypeOf<CameraFaultBody>().toEqualTypeOf<RoomCameraFault>();
@@ -101,6 +106,16 @@ describe("the calls", () => {
     expect(seen.map((s) => [s.init.method, s.url, s.init.body ?? null])).toEqual([["POST", "/api/v1/fixtures/f-1/external-play/room/camera?t=tok", null]]);
     expect([seen[0]!.init.credentials, seen[0]!.init.cache]).toEqual(["same-origin", "no-store"]);
     expect(roomApiPath("f-1", "/camera", null), "no link, no query").toBe("/api/v1/fixtures/f-1/external-play/room/camera");
+  });
+
+  it("ready and time_up post the game's number, and the camera token this browser holds; the answer is a seat claim's", async () => {
+    const { f, seen } = fakeFetch(() => envelope({ any: 1 }));
+    expect(await sendReady("f-1", "tok", { game_no: 2, kind: "ready", heldParticipantId: "pt-1" }, f)).toEqual({ ok: true, data: { any: 1 } });
+    await sendReady("f-1", null, { game_no: 3, kind: "time_up" }, f);
+    expect(seen.map((s) => [s.init.method, s.url, JSON.parse(String(s.init.body))])).toEqual([
+      ["POST", "/api/v1/fixtures/f-1/external-play/room/ready?t=tok", { game_no: 2, kind: "ready", heldParticipantId: "pt-1" }],
+      ["POST", "/api/v1/fixtures/f-1/external-play/room/ready", { game_no: 3, kind: "time_up" }],
+    ]);
   });
 
   it("camera-fault posts {state, participantId} as JSON, kept alive past an unload (the page closing mid-recovery still ends our stamp)", async () => {

@@ -38,6 +38,8 @@
 //     made-for-kids (fails closed, a link instead of a player) for a whole REVALIDATE_FAST window.
 //     → Redis `pub:v1:fixture:v4:{id}`, Next `["pub-fixture-v11", id]` (per-sport overlay groups 1-2 G2, 2026-12-02): every
 //     `Side` gained `masked` (R37); a `-v10` / `v3` entry has none, which the public overlay door would read as unmasked.
+//     → Next `["pub-fixture-v12", id]` (online knockout extra games, 2026-12-23): `externalPlay` gained `gameNo` and `tiebreak`,
+//     and `watch` its `gameNo`; a `-v11` entry has none. The Redis document carries no `externalPlay`, so its name stays.
 //
 // The Redis READER's key is pinned here as a literal — the same literal the
 // invalidator suites (`hub-cache-invalidation`, `score-revalidate-in-request`,
@@ -95,10 +97,10 @@ describe("the public fixture document's cache names (v3/v4, W2b T13 M-1)", () =>
     for (const old of [`pub:v1:fixture:${FIXTURE_ID}`, `pub:v1:fixture:v2:${FIXTURE_ID}`]) expect(probe.gets).not.toContain(old);
   });
 
-  it("getPublicFixture caches the page's document under [pub-fixture-v11, id]", async () => {
+  it("getPublicFixture caches the page's document under [pub-fixture-v12, id]", async () => {
     const out = await getPublicFixture("org", "comp", "div", FIXTURE_ID);
     expect(out?.fixture).toEqual({ id: FIXTURE_ID });
     const fixtureEntries = probe.keyParts.filter((parts) => parts[0]?.startsWith("pub-fixture"));
-    expect(fixtureEntries).toEqual([["pub-fixture-v11", FIXTURE_ID]]);
+    expect(fixtureEntries).toEqual([["pub-fixture-v12", FIXTURE_ID]]);
   });
 });

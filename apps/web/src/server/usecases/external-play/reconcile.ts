@@ -158,7 +158,8 @@ const DRAW_MIN_PLY = 2;
  *  (decided / draw / forfeit), or nothing owed (`none` — controller carry: a
  *  final status T12 answers `none` for still finishes the bridge). A hold
  *  (`needs_organiser`, `aborted`) keeps the row held — never finished, so a
- *  tie-break owed is never closed over. */
+ *  tie-break owed is never closed over. Nor is `next_game`: the row is the
+ *  match's next game's by then. */
 function closesTheBridge(r: ResultWrite): boolean {
   return r.wrote === "decided" || r.wrote === "draw" || r.wrote === "forfeit" || r.wrote === "none";
 }
@@ -458,6 +459,7 @@ async function holdRevoked(g: Game, revoked: readonly Colour[]): Promise<ResultW
   // M7: the hold records the seat, and freezes only that seat (T10).
   return holdForOrganiser({
     fixtureId: g.fixture.fixtureId,
+    gameId: g.gameId,
     reason: "token_revoked",
     seat: revokedSeatOf(revoked),
     detail: `lichess game ${g.gameId}: the board stream refused ${revoked.join(" and ")}'s token`,
@@ -651,6 +653,7 @@ async function applyStream(
     return out({
       result: await holdForOrganiser({
         fixtureId,
+        gameId: g.gameId,
         reason: "provider_error",
         detail: `lichess game ${g.gameId}: its players are not the ones on file — nothing written`,
       }),
@@ -675,6 +678,7 @@ async function applyStream(
     return out({
       result: await holdForOrganiser({
         fixtureId,
+        gameId: g.gameId,
         reason: "provider_error",
         detail: `lichess game ${g.gameId}: Lichess's move list (${theirs.length} plies) does not extend ours (${ours.length}) — first difference at ply ${at}`,
       }),
@@ -756,7 +760,7 @@ async function applyStream(
     // D11 (b): never give up on a flag silently — past the bound, the organiser decides, with the evidence.
     if (settling === "made") {
       const unsettled = unsettledFlagEvidence(g, lichess, adopted, t.at, deps.flagUnsettledAfterMs ?? FLAG_UNSETTLED_HOLD_MS);
-      const held = unsettled === null ? null : await holdForOrganiser({ fixtureId, reason: "clock_flag_unsettled", detail: unsettled });
+      const held = unsettled === null ? null : await holdForOrganiser({ fixtureId, gameId: g.gameId, reason: "clock_flag_unsettled", detail: unsettled });
       return out({ result: held, adopted: applied });
     }
     // D20 re-review n1: tried and could not be made, for long enough — the organiser hears of it (and the read that
@@ -768,7 +772,7 @@ async function applyStream(
     // predicate, for a hold that lands during the ~9 s settling read, after this row was read (D20-fix-3b).
     const unasked =
       settling === "unasked" && g.bridge.status !== "needs_organiser" ? unaskedFlagEvidence(g, lichess, adopted, t.at) : null;
-    const heldUnasked = unasked === null ? null : await holdForOrganiser({ fixtureId, reason: "provider_error", detail: unasked, ifNotHeld: true });
+    const heldUnasked = unasked === null ? null : await holdForOrganiser({ fixtureId, gameId: g.gameId, reason: "provider_error", detail: unasked, ifNotHeld: true });
     return out({ result: heldUnasked, adopted: applied });
   }
   return settle(g, snapshot, t.at, deps, applied, "stream");
@@ -825,7 +829,9 @@ async function applyExport(
   // (c): the running side's counted down to this read, as every renderer
   // counts it (V454: each clock is as at `last_move_at`), never sent as at the
   // move. A read that adopted plies has no row clock for them: as stored.
-  if (t.snapshot.status !== "unrecognised") {
+  // A board with no clock (guard.ts currentClock) has no room to tell: its
+  // result is written above all the same, from Lichess's answer.
+  if (t.snapshot.status !== "unrecognised" && g.fixture.clock !== null) {
     const limitMs = g.fixture.clock.limit * 1000;
     const b = g.bridge;
     const stored = { white: b.white_ms ?? limitMs, black: b.black_ms ?? limitMs };
@@ -903,5 +909,6 @@ async function broadcast(
     blackMs: s.blackMs,
     status: s.status,
     drawOfferBy: s.drawOfferBy,
+    gameNo: g.bridge.game_no,
   });
 }

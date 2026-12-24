@@ -1,0 +1,49 @@
+// The extra games of an online chess knockout (spec docs/superpowers/specs/2026-12-22-online-knockout-tiebreak-games-design.md): what an
+// organiser can set for a stage, the clock of each game, and the time limits around one. Pure on purpose - no DB, no React, nothing
+// server-only - so the server, the rules form and the match room read ONE answer.
+
+/** `stages.config.extraGames`: two games (5+3, then 3+2), one game (3+2), or none (the organiser decides). In the order they are offered. */
+export const EXTRA_GAMES_SETTINGS = ["two", "one", "none"] as const;
+export type ExtraGamesSetting = (typeof EXTRA_GAMES_SETTINGS)[number];
+
+/** A game's clock in seconds, the shape a Lichess challenge takes. */
+export type ExtraClock = { limit: number; increment: number };
+
+/** "5+3": minutes and the seconds added on each move, as chess players write a clock. */
+export const clockLabel = (c: ExtraClock): string => `${c.limit / 60}+${c.increment}`;
+
+/** The public result line of an online knockout match the organiser gave to a player: they win the match. Over the board they "advanced". */
+export const ONLINE_SETTLED_KEY = "matchCentre.result.settled_organiser.online";
+
+/** How long the players have to press "I'm ready", from the draw. */
+export const EXTRA_GAME_READY_MS = 5 * 60_000;
+/** How long after that limit the server still tries to make a game both players are ready for, before the organiser is asked. */
+export const EXTRA_GAME_CREATE_GIVE_UP_MS = 5 * 60_000;
+
+const CLOCKS: Record<ExtraGamesSetting, readonly ExtraClock[]> = {
+  two: [{ limit: 300, increment: 3 }, { limit: 180, increment: 2 }],
+  one: [{ limit: 180, increment: 2 }],
+  none: [],
+};
+
+/** The number of a match's game as a realtime message carries it (`gameNo`: 1 the main game, above it an extra one), or nothing at all from a
+ *  server that does not send it. Anything else is not a message of ours. */
+export const isGameNo = (x: unknown): x is number | undefined => x === undefined || (typeof x === "number" && Number.isInteger(x) && x >= 1);
+
+/** The setting a stage's config carries, or null: a stage from before the setting (and one it does not apply to) has no such key, and
+ *  plays no extra game. */
+export function extraGamesOf(stageConfig: unknown): ExtraGamesSetting | null {
+  const value = (stageConfig as { extraGames?: unknown } | null | undefined)?.extraGames;
+  return EXTRA_GAMES_SETTINGS.find((s) => s === value) ?? null;
+}
+
+/** The clocks of the extra games, in playing order. */
+export function extraGameClocks(s: ExtraGamesSetting | null): readonly ExtraClock[] {
+  return s === null ? [] : CLOCKS[s];
+}
+
+/** The clock of game `gameNo` of the match. The main game is 1, so 2 is the first extra game; null when that number is no extra game of
+ *  this setting: the main game itself, or one past the last. */
+export function extraGameClock(s: ExtraGamesSetting | null, gameNo: number): ExtraClock | null {
+  return extraGameClocks(s)[gameNo - 2] ?? null;
+}

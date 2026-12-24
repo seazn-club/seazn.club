@@ -500,6 +500,8 @@ export async function seedGameSql(
 /** What the bridge row says now — the specs' proof that nothing reached for a game. */
 export type BridgeRowView = {
   status: string;
+  /** Which game of the match the row stands for: 1, then each extra game after a draw. */
+  game_no: number;
   challenge_id: string | null;
   create_sent_at: Date | null;
   last_error: string | null;
@@ -513,7 +515,7 @@ export type BridgeRowView = {
 export async function bridgeRow(fixtureId: string): Promise<BridgeRowView | null> {
   return withDb(async (sql) => {
     const [row] = await sql<BridgeRowView[]>`
-      select status, challenge_id, create_sent_at, last_error, needs_reason, move_count,
+      select status, game_no, challenge_id, create_sent_at, last_error, needs_reason, move_count,
              white_ms, black_ms
         from fixture_external_play where fixture_id = ${fixtureId}`;
     return row ?? null;

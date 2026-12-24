@@ -41,6 +41,7 @@ import { useExtendClock } from "../use-extend-clock";
 import { BoardDecision, OutageCard, outageOffered, type DecisionOn } from "./board-decision";
 import { Mark } from "./board-row";
 import { BoardPosition } from "./board-position";
+import { BoardTiebreak } from "./board-tiebreak";
 import type { MatchDayCtx } from "./court-focus";
 import { OnlineFocusFrame } from "./online-focus";
 import { WORD_TONE } from "./online-tone";
@@ -176,9 +177,10 @@ export function BoardFocus(p: BoardFocusProps) {
   }, [onChanged]);
   const runner = useMemo(() => decisionRunner({ dispatch, post, refresh, overrideNote: MATCH_DAY_OVERRIDE_NOTE }), [refresh]);
 
-  // The chess clocks and the check-in window need a finer clock than the shell's minute: the panel's own, only while one is running.
+  // The chess clocks, the check-in window and the time left to press Ready need a finer clock than the shell's minute: the panel's own, only
+  // while one is running.
   const edges = extendEdgesOf(watchedWindows([board.checkin]));
-  const ticking = useExtendClock(board.clock?.running === true || edges.length > 0, edges, true);
+  const ticking = useExtendClock(board.clock?.running === true || edges.length > 0 || board.state.kind === "tie_break", edges, true);
   const nowMs = ticking ?? p.nowMs;
 
   // MD-R30: the freeze's own answer, from the one START press this panel has. The finishing decisions are scoring: a 402 on one of them is
@@ -282,6 +284,12 @@ export function BoardPanelView(p: BoardPanelViewProps) {
   const may = { start: mayPress(reader, "start"), finish: mayPress(reader, "finish") };
   const word = boardWord(ctx.dict, ctx.locale, boardRowWord(board, nowMs));
   const position = answer?.position ?? null;
+  // The extra games of a drawn knockout. `?? null`: a page open across a release can still hold an answer from before the field existed.
+  const extra = board.extra ?? null;
+  // Between two games the block below names both players with their marks, in place of the seat cards.
+  const betweenGames = extra !== null && board.state.kind === "tie_break";
+  // A match on an extra game plays at that game's clock, not at the division's.
+  const timeControl = extra?.games.at(-1)?.clock ?? round.round?.timeControl ?? null;
 
   // The marks follow the SEAT (`home`/`away`); a board row names White first, so the colour maps through `whiteSide`.
   const blackSide = board.whiteSide === "home" ? "away" : "home";
@@ -295,11 +303,13 @@ export function BoardPanelView(p: BoardPanelViewProps) {
     const label = f.t(boardIsOver(board.state) ? "externalPlay.room.board.final" : position.turn === "white" ? "externalPlay.room.board.whiteToMove" : "externalPlay.room.board.blackToMove");
     top = <BoardPosition position={position} white={board.white.name} black={board.black.name} clock={board.clock} nowMs={nowMs} label={label} />;
   } else if (answer !== null) {
-    top = (
-      <p data-testid="md-board-nogame" className={`${NOTE} ${CARD_BOX}`}>
-        {f.t("matchDay.board.noGame")}
-      </p>
-    );
+    // A match on its extra games has its own block, which says which game is still to start.
+    top =
+      extra !== null ? null : (
+        <p data-testid="md-board-nogame" className={`${NOTE} ${CARD_BOX}`}>
+          {f.t("matchDay.board.noGame")}
+        </p>
+      );
   } else if (p.readFailed) {
     top = null;
   } else {
@@ -317,7 +327,7 @@ export function BoardPanelView(p: BoardPanelViewProps) {
   const hideBoardBelowLg = hasSwitch && p.cameraMode === "cameras";
   const hideCamerasBelowLg = hasSwitch && p.cameraMode === "board";
   // The seats: always while there is no board to name them (the check-in's words belong here), else only to carry a presence mark.
-  const showSeats = !showsPosition || marks.white !== null || marks.black !== null;
+  const showSeats = !betweenGames && (!showsPosition || marks.white !== null || marks.black !== null);
   // The tiles carry each player's name, colour and presence mark, so the seat cards say nothing the tiles do not - except in a board's check-in,
   // where the seat is also its check-in and invite words. Redundant where the tiles show: from lg always, below lg when the cameras are.
   const seatsRedundant = cameras !== null && board.seats === null;
@@ -328,7 +338,17 @@ export function BoardPanelView(p: BoardPanelViewProps) {
   const holdReason = answer !== null ? answer.hold_reason : (row.hold_reason ?? null);
   // Why it is held, in the held queue's own words: an editor's fact (MD-R21 - the server sends null to anyone else, and the view asks too).
   // The seat a hold froze (`revokedSeat`) is not on the board's wire, so a seat hold reads in its general words.
-  const holdBody = editor && holdReason !== null ? heldBody({ reason: holdReason, revokedSeat: null, whiteName: board.white.name, blackName: board.black.name }) : null;
+  const holdBody =
+    editor && holdReason !== null
+      ? heldBody({
+          reason: holdReason,
+          revokedSeat: null,
+          whiteName: board.white.name,
+          blackName: board.black.name,
+          owed: extra?.owed ?? null,
+          beforeExtraGame: extra !== null && !board.canResync,
+        })
+      : null;
   // The match's own page: the "Open match" link, and where a board with no online game on file is settled.
   const matchHref = board.fixtureNo !== null ? routes.fixture(ctx.orgSlug, ctx.compSlug, round.division_slug, board.fixtureNo) : null;
 
@@ -344,7 +364,7 @@ export function BoardPanelView(p: BoardPanelViewProps) {
           <span>{round.division_name}</span>
           <MatchRoundChip round={earlierRoundChip(ctx.dict, row.round_no)} />
           {round.stage_name !== "" && <span>{round.stage_name}</span>}
-          {round.round?.timeControl != null && <span>{round.round.timeControl}</span>}
+          {timeControl !== null && <span>{timeControl}</span>}
         </>
       }
     >
@@ -480,6 +500,10 @@ export function BoardPanelView(p: BoardPanelViewProps) {
                   from lg up (2dc8bd9b58: CI's fonts wrap this reason ~24px taller at 1280, so the headroom is kept there too). */}
               <p className="m-0 text-[13px] leading-[1.45] lg:max-xl:leading-[1.35] xl:text-sm">{f.t(holdBody.key, holdBody.vars)}</p>
             </section>
+          )}
+
+          {extra !== null && (
+            <BoardTiebreak board={board} extra={extra} word={word.text} nowMs={nowMs} f={f} dict={ctx.dict} className={`${CARD_BOX} lg:order-1 lg:p-2.5`} />
           )}
 
           {(board.flags.length > 0 || board.cameraReport === "pending") && (

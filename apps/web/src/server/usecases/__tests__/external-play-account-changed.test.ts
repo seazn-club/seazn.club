@@ -40,6 +40,7 @@ import { holdBoardsOnAccountChange } from "../external-play/account-changed";
 import { readRoom } from "../external-play/room";
 import { listNeedsOrganiserExternalPlay } from "../external-play";
 import { seedOnlineChessRound, type SeedOnlineChessRoundResult, type SeedRoundBoard, type SeedSide } from "./_external-play-seed";
+import { drawCurrentGame, seedKnockoutGame } from "./_extra-games-seed";
 import { roomScreen } from "@/components/public-site/match-room/room-screen";
 import { initialRoomState } from "@/components/public-site/match-room/room-state";
 import { mintOrgOwnerAuth } from "../external-play/auth";
@@ -421,6 +422,28 @@ describe.runIf(HAS_DB)("an unlink holds the player's live boards as token_revoke
     expect(logged[0]![0]).toMatchObject({ userId: b.home.userId, fixtureId: b.fixtureId });
     expect(revoked()).toEqual([`Bearer lio_seed_${b.home.lichessId}`]);
     expect(await getLichessAccessToken(b.home.userId), "the link is gone").toBeNull();
+  });
+});
+
+describe.runIf(HAS_DB)("the game ends drawn while the account changes, and the match goes on to its next extra game", () => {
+  it("the board that waits for the next game is not held for the last one, on an unlink and on a re-link (counted)", async () => {
+    let checked = 0;
+    for (const to of [null, freshAccount()]) {
+      const g = await seedKnockoutGame({ extraGames: "two" });
+      // The draw lands after the player's boards are listed and before this one is held.
+      vi.mocked(holdForOrganiser).mockImplementationOnce(async (a) => {
+        expect(await drawCurrentGame(g), "premise: the board moved on").toEqual({ wrote: "next_game" });
+        return (real.hold as typeof holdForOrganiser)(a);
+      });
+      await holdBoardsOnAccountChange(g.home.userId, { from: g.home.lichessId, to });
+      const [row] = await sql<Record<string, unknown>[]>`
+        select status, needs_reason, game_no from fixture_external_play where fixture_id = ${g.fixtureId}`;
+      expect({ ...row }, to === null ? "unlink" : "re-link").toEqual({ status: "pending", needs_reason: null, game_no: 2 });
+      checked++;
+    }
+    expect(checked).toBe(2);
+    expect(vi.mocked(holdForOrganiser), "premise: each board was listed").toHaveBeenCalledTimes(2);
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 });
 

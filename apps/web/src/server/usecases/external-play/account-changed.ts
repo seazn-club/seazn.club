@@ -32,16 +32,18 @@ function seatOf(b: { whiteSide: "home" | "away" | null; home: boolean; away: boo
 /** Hold `userId`'s live and mid-create boards for the organiser — the boards M-10's lock refuses to clear (stages/swiss-boards.ts
  *  `lockBoardsRefusingOnlineGames`): a create sent (T9's `create_sent_at` marker: a game MAY exist), or a recorded
  *  game no read has seen end on a bridge our side has not closed. A board whose fixture is no longer playable is
- *  refused by the hold itself, and a board already held keeps its first diagnosis (holdForOrganiser). */
+ *  refused by the hold itself, and a board already held keeps its first diagnosis (holdForOrganiser). The hold names the
+ *  game it is about: one that ends drawn meanwhile may have sent the board on to the match's next extra game, which was
+ *  not made for the old account (a changed link is met there by the press and the create). */
 export async function holdBoardsOnAccountChange(userId: string, change: { from: string; to: string | null }): Promise<void> {
   const act = change.to === null ? "unlink" : "re-link to a different account";
-  type Board = { fixtureId: string; orgId: string; whiteSide: "home" | "away" | null; home: boolean; away: boolean };
+  type Board = { fixtureId: string; orgId: string; gameId: string | null; whiteSide: "home" | "away" | null; home: boolean; away: boolean };
   let boards: Board[];
   try {
     boards = await sql<Board[]>`
       with mine as (
         select em.entrant_id from entrant_members em join persons p on p.id = em.person_id where p.user_id = ${userId})
-      select ep.fixture_id as "fixtureId", ep.org_id as "orgId", ep.white_side as "whiteSide",
+      select ep.fixture_id as "fixtureId", ep.org_id as "orgId", ep.challenge_id as "gameId", ep.white_side as "whiteSide",
              f.home_entrant_id in (select entrant_id from mine) as home,
              f.away_entrant_id in (select entrant_id from mine) as away
         from fixture_external_play ep
@@ -61,7 +63,7 @@ export async function holdBoardsOnAccountChange(userId: string, change: { from: 
   const detail = change.to === null ? `lichess account unlinked: ${change.from}` : `lichess account changed: ${change.from} → ${change.to}`;
   const held: string[] = [];
   for (const board of boards) {
-    const { fixtureId } = board;
+    const { fixtureId, gameId } = board;
     let whiteSide = board.whiteSide;
     if (whiteSide === null) {
       try {
@@ -76,7 +78,8 @@ export async function holdBoardsOnAccountChange(userId: string, change: { from: 
     }
     const seat = seatOf({ ...board, whiteSide });
     try {
-      const r = await holdForOrganiser({ fixtureId, reason, detail, ...(seat === null ? {} : { seat }) });
+      // A board mid-create has no game to name.
+      const r = await holdForOrganiser({ fixtureId, reason, detail, ...(gameId === null ? {} : { gameId }), ...(seat === null ? {} : { seat }) });
       if (r.wrote === "needs_organiser" && r.reason === reason) held.push(fixtureId);
     } catch (err) {
       log.error(

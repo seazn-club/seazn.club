@@ -8,6 +8,7 @@ import {
   ROOM_REALTIME_TTL_MS,
   cameraEvidenceDelayMs,
   checkinClosesAt,
+  decisiveResultFor,
   forfeitResultFor,
   frozenFor,
   gameClocks,
@@ -180,6 +181,29 @@ describe("resultFor (review I7: the outcome and score are the ENGINE's — T12's
 
   it("a winner who is neither seat is not a result this room can state: null (the screen says it is on its way)", () => {
     expect(resultFor({ ...seats, winnerEntrantId: "someone-else", method: "resign", myColour: "white" })).toBeNull();
+  });
+});
+
+describe("decisiveResultFor: a tie-break decides a drawn knockout match", () => {
+  const seats = { myEntrantId: "me", opponentEntrantId: "them" };
+  it("every rung the engine has, from both seats: the winner of the match won, as 1–0 (counted)", () => {
+    // Rapid and blitz name the winner; an armageddon game is its colours and its result, and a draw there wins for Black (FIDE).
+    const cases = [
+      { payload: { rung: "rapid", winner: "me" }, iWin: true },
+      { payload: { rung: "blitz", winner: "them" }, iWin: false },
+      { payload: { rung: "armageddon", black: "me", result: "draw" }, iWin: true },
+      { payload: { rung: "armageddon", black: "me", result: "white" }, iWin: false },
+    ] as const;
+    let checked = 0;
+    for (const { payload, iWin } of cases) {
+      for (const myColour of ["white", "black"] as const) {
+        const got = decisiveResultFor({ type: "boardgame.tiebreak", payload }, { ...seats, myColour });
+        const winnerIsWhite = iWin === (myColour === "white");
+        expect(got, `${JSON.stringify(payload)} as ${myColour}`).toEqual({ outcome: iWin ? "won" : "lost", method: null, score: winnerIsWhite ? "1–0" : "0–1" });
+        checked++;
+      }
+    }
+    expect(checked).toBe(8);
   });
 });
 

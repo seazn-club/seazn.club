@@ -80,10 +80,9 @@ const SITES: readonly Site[] = [
   { file: "server/usecases/external-play/sweep/no-show.ts", owner: "noShow", fn: "boardPhase", times: 1, bothOnly: false, consumer: "inLine 5: noShow's skip" },
   { file: "server/usecases/external-play/sweep/teardown.ts", owner: "meetingIsDone", fn: "boardPhase", times: 1, bothOnly: false, consumer: "inLine 8: teardown" },
   // Consumer 6, the create's allowance, asks the SAME phase reader but with `bothOnly`: it rests on both check-ins counting and
-  // does not read the line (the deviation recorded in the build report). Four call sites in three declarations of two files.
+  // does not read the line (the deviation recorded in the build report). Two call sites, in two files.
   { file: "server/usecases/external-play/sweep/mint-retry.ts", owner: "mintRetry", fn: "boardPhase", times: 1, bothOnly: true, consumer: "inLine 6: the create's allowance (mint retry)" },
-  { file: "server/usecases/external-play/create-game.ts", owner: "createGameIfReady", fn: "boardPhase", times: 1, bothOnly: true, consumer: "inLine 6: the create's allowance" },
-  { file: "server/usecases/external-play/create-game.ts", owner: "createAtDequeue", fn: "boardPhase", times: 1, bothOnly: true, consumer: "inLine 6: the create's allowance (dequeue)" },
+  { file: "server/usecases/external-play/create-game.ts", owner: "checkedInAndOpen", fn: "boardPhase", times: 1, bothOnly: true, consumer: "inLine 6: the create's allowance, asked at the start and again at the dequeue" },
 ];
 /** The seat-line functions whose callers are pinned above, and the two price producers the gate's asks are built with (preflight's
  *  `stayMintOf` and `seatReadCalls`: they are not seat-line's, but a GateAsk is priced by nobody without them). */
@@ -427,7 +426,7 @@ describe("one predicate: the check-in line's ledger has one reader (test 33)", (
       expect(callBadness(file, scanFile(src)), "premise: the real file passes").toEqual([]);
       const lost = src.replace(/bothOnly:\s*true/, "bothOnly: false");
       expect(lost, "the mutation changed the source").not.toBe(src);
-      expect(callBadness(file, scanFile(lost)).join("\n")).toMatch(/boardPhase\(bothOnly\) in (createGameIfReady|createAtDequeue): 0x, expected 1/);
+      expect(callBadness(file, scanFile(lost)).join("\n")).toMatch(/boardPhase\(bothOnly\) in checkedInAndOpen: 0x, expected 1/);
       const extra = src + "\nasync function newReader() { return boardPhase(new Date(), { fixtureId: 'f', anchor: null as never }, { personId: null, facts: { own: false, both: false } }); }\n";
       expect(callBadness(file, scanFile(extra)).join("\n")).toMatch(/boardPhase\( in newReader of .* is not a pinned consumer/);
     });

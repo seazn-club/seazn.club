@@ -352,6 +352,80 @@ describe.skipIf(!HAS_DB)("openRound — idempotent per seat, in BOTH directions"
       "external_play.round_reinvited",
     ]);
   });
+
+  it("a board on an extra game its stage does not have holds itself, not the round: the re-open still invites, and no other board changes", async () => {
+    const r = await seedOnlineChessRound({ roundNo: 1, fixtures: 2, spares: 1 });
+    expect(await open(r)).toMatchObject({ opened: true, invited: 4 });
+    const [bad, good] = [r.boards[0]!, r.boards[1]!];
+    // No product path writes this: the stage has no extra games, and a row only moves on to a game the setting has.
+    await sql`
+      update fixture_external_play set game_no = 2, ready_by = now() + interval '5 minutes' where fixture_id = ${bad.fixtureId}`;
+    const late = r.spares[0]!;
+    const { fixture_id } = await addFixture(r.owner, r.stageId, {
+      home_entrant_id: late.home.entrantId,
+      away_entrant_id: late.away.entrantId,
+      round_no: 1,
+      scheduled_at: "2026-10-01T12:10:00.000Z",
+    });
+    const rows = () => sql`select * from fixture_external_play where fixture_id in ${sql([bad.fixtureId, good.fixtureId])} order by fixture_id`;
+    const before = [...(await rows())];
+    expect(before, "premise: both boards have a row").toHaveLength(2);
+
+    expect(await open(r)).toEqual({ opened: true, invited: 2, retrying: 0, skipped: [], payment: null });
+    expect(mail.sent.slice(4).map((m) => m.to).sort(), "only the new board is mailed").toEqual([late.home.email, late.away.email].sort());
+    expect((await bridgeOf(fixture_id))?.white_emailed_at).not.toBeNull();
+    expect([...(await rows())]).toEqual(before);
+
+    // Every door refuses that board and serves the one beside it. (The create asks first whether an extra game is owed: here none is.)
+    const quiet = { publish: async () => undefined };
+    expect(await createGameIfReady(bad.fixtureId, quiet)).toEqual({ created: false, reason: "not_ready" });
+    expect(await createGameIfReady(good.fixtureId, quiet)).toMatchObject({ created: true });
+    await expect(readRoom({ kind: "session", userId: bad.home.userId }, bad.fixtureId)).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect((await readRoom({ kind: "session", userId: good.home.userId }, good.fixtureId)).meta).toMatchObject({ limitSeconds: 900, incrementSeconds: 10 });
+  });
+});
+
+describe.skipIf(!HAS_DB)("openRound — a board that waits for its extra game (a drawn online knockout)", () => {
+  /** A round of two boards, opened; the first one's main game was drawn and its row waits for the players of game 2 (labelled SQL: the row as
+   *  extra-games.ts resetForNextGame leaves it). White's stamp is taken off, so that an open which still invites would show. */
+  async function waiting() {
+    const r = await seedOnlineChessRound({ roundNo: 1, fixtures: 2 });
+    expect(await open(r)).toMatchObject({ opened: true, invited: 4 });
+    const f = r.boards[0]!.fixtureId;
+    await sql`
+      update fixture_external_play set game_no = 2, ready_by = now() + interval '5 minutes', white_emailed_at = null where fixture_id = ${f}`;
+    mail.sent.length = 0;
+    const row = async () => (await sql`select * from fixture_external_play where fixture_id = ${f}`)[0];
+    return { r, f, row };
+  }
+  const NOBODY = { opened: false, reason: "already_open", skipped: [] };
+
+  it("the round opened again: the row is not touched and nobody is mailed", async () => {
+    const { r, row } = await waiting();
+    const before = await row();
+    expect(await open(r)).toEqual(NOBODY);
+    expect(mail.sent).toHaveLength(0);
+    expect(await row()).toEqual(before);
+  });
+
+  it("its player unlinks Lichess, the round is opened, the player links again, the round is opened: the match keeps its place at game 2", async () => {
+    const { r, f, row } = await waiting();
+    const before = await row();
+    const [link] = await sql`delete from user_external_accounts where user_id = ${r.boards[0]!.away.userId} returning *`;
+    expect(link, "premise: the player was linked").toBeDefined();
+    await open(r);
+    expect(await row(), "no hold for a missing link: the main game was played, and the room asks the player").toEqual(before);
+    await sql`insert into user_external_accounts ${sql(link!)}`;
+    await open(r);
+    expect(await row()).toEqual(before);
+
+    // An older hold of that kind on an extra game is not cleared by an open either: clearing it deletes the row, and the match would start again.
+    await sql`update fixture_external_play set status = 'needs_organiser', needs_reason = 'lichess_unlinked' where fixture_id = ${f}`;
+    const held = await row();
+    await open(r);
+    expect(await row()).toEqual(held);
+    expect(mail.sent).toHaveLength(0);
+  });
 });
 
 describe.skipIf(!HAS_DB)("openRound — the window (Q2)", () => {
@@ -1049,7 +1123,7 @@ describe.skipIf(!HAS_DB)("openRound — the real producer feeds the real consume
 
 describe("bridgeTakesInvites — which bridge rows an open may invite into", () => {
   // A table, so each clause of the predicate is pinned on its own.
-  const pending = { status: "pending", challenge_id: null, create_sent_at: null };
+  const pending = { status: "pending", challenge_id: null, create_sent_at: null, game_no: 1 };
   const cases: [string, Parameters<typeof bridgeTakesInvites>[0], boolean][] = [
     ["no row", null, true],
     ["plain pending row", pending, true],
@@ -1059,6 +1133,7 @@ describe("bridgeTakesInvites — which bridge rows an open may invite into", () 
     ["live", { ...pending, status: "live" }, false],
     ["finished", { ...pending, status: "finished" }, false],
     ["held for the organiser", { ...pending, status: "needs_organiser" }, false],
+    ["waiting for an extra game", { ...pending, game_no: 2 }, false],
   ];
   it.each(cases)("%s ⇒ %s", (_name, row, want) => {
     expect(bridgeTakesInvites(row)).toBe(want);
@@ -2100,11 +2175,12 @@ describe.skipIf(!HAS_DB)("openRound — a re-paired board gets a FRESH meeting (
     // Typed from the states T9 leaves (create-game.ts): it claims (mint_claimed_at), marks the send (create_sent_at),
     // then records the challenge. Between the claim and the marker only the live claim says a create is in flight —
     // the sweep's own authority counts it (sweep.ts gameMayBeOnFile); a claim older than MINT_CLAIM_STALE_MS is nobody's.
-    type Row = { status: "pending" | "live"; challenge: boolean; sentAgoMs: number | null; claimAgoMs: number | null };
+    type Row = { status: "pending" | "live"; challenge: boolean; sentAgoMs: number | null; claimAgoMs: number | null; gameNo?: number };
     const CASES: { label: string; row: Row; kept: boolean }[] = [
       { label: "a recorded challenge", row: { status: "live", challenge: true, sentAgoMs: null, claimAgoMs: null }, kept: true },
       { label: "a create sent, no challenge yet", row: { status: "pending", challenge: false, sentAgoMs: 5_000, claimAgoMs: null }, kept: true },
       { label: "a LIVE mint claim, nothing sent yet", row: { status: "pending", challenge: false, sentAgoMs: null, claimAgoMs: MINT_CLAIM_STALE_MS / 3 }, kept: true },
+      { label: "a wait for an extra game", row: { status: "pending", challenge: false, sentAgoMs: null, claimAgoMs: null, gameNo: 2 }, kept: true },
       { label: "a STALE mint claim", row: { status: "pending", challenge: false, sentAgoMs: null, claimAgoMs: MINT_CLAIM_STALE_MS + MIN }, kept: false },
       { label: "a bare pending row", row: { status: "pending", challenge: false, sentAgoMs: null, claimAgoMs: null }, kept: false },
     ];
@@ -2130,10 +2206,10 @@ describe.skipIf(!HAS_DB)("openRound — a re-paired board gets a FRESH meeting (
       const meeting = `r23-${randomUUID().slice(0, 8)}`;
       await sql`
         insert into fixture_external_play (fixture_id, org_id, status, scheduled_at_basis, challenge_id, white_side, white_lichess_id, black_lichess_id,
-                                           create_sent_at, mint_claimed_at)
+                                           create_sent_at, mint_claimed_at, game_no, ready_by)
         values (${board!.fixtureId}, ${s.orgId}, ${c.row.status}, now(), ${c.row.challenge ? `g${randomUUID().slice(0, 7)}` : null},
                 ${c.row.challenge ? "home" : null}, ${c.row.challenge ? "w-r23" : null}, ${c.row.challenge ? "b-r23" : null},
-                ${ago(c.row.sentAgoMs)}, ${ago(c.row.claimAgoMs)})`;
+                ${ago(c.row.sentAgoMs)}, ${ago(c.row.claimAgoMs)}, ${c.row.gameNo ?? 1}, ${c.row.gameNo ? reopenAt : null})`;
       await insertRoomStamped(board!.fixtureId, meeting, "home", first!);
       const mark = rtk.http.length;
       expect(await reopen(s, reopenAt, rtk.end), c.label).toMatchObject({ opened: true });

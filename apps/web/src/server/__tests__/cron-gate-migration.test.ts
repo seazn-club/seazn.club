@@ -5,7 +5,8 @@
  *
  * The function was defined by V570 and tightened by V571 (a placeholder fixture, TBD vs TBD, no longer holds the external-play gate
  * open, and the pre-mint arm is the pre-mint pass's own candidate rule); V601 added the fifth key, the no-show close's. Every case judges the LATEST definition (`MIGRATION_FILE`, found
- * by name and ordered by version); V570's text is kept as a witness (`V570_FILE`) that the placeholder defect was real and is not live.
+ * by name and ordered by version); V606 keeps the close away from a board that waits for an extra game and opens the same key for that game's
+ * own time limit. V570's text is kept as a witness (`V570_FILE`) that the placeholder defect was real and is not live.
  *
  * Two layers, one file:
  *  1. STATIC (no database): the migration's text is held to the app's own declarations (state lists, output-input roles, playable
@@ -26,6 +27,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CAMERA_POLICIES } from "@/lib/camera-policy";
 import { connectionOptions } from "@/lib/db";
+import { EXTRA_GAME_CREATE_GIVE_UP_MS } from "@/lib/extra-games";
 import { SWISS_BYE_SHELL_EXT_KEY_SQL_PATTERN, isSwissByeShellExtKey } from "@/lib/swiss-shell";
 import {
   CHECKIN_BATCH_GAP_MS, CHECKIN_BATCH_SIZE, CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MS, DEADLINE_AFTER_MS, LINE_DEADLINE_GRACE_MS, NO_SHOW_CLOSE_AFTER_MS, NO_SHOW_CLOSE_WITHIN_MS,
@@ -132,7 +134,15 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     "bridge-reconcile": ["usecases/external-play/sweep/reconcile.ts", [/where ep\.challenge_id is not null and \(ep\.status in \('ready', 'live'\) or \(ep\.status = 'needs_organiser'/]],
     "no-show-candidates": [
       "usecases/external-play/sweep/no-show.ts",
-      [/where f\.status in \$\{sql\(PLAYABLE_STATUSES as string\[\]\)\} and \(ep\.fixture_id is null or \(ep\.status = 'pending' and ep\.challenge_id is null\)\)/],
+      [/where f\.status in \$\{sql\(PLAYABLE_STATUSES as string\[\]\)\} and \(ep\.fixture_id is null or \(ep\.status = 'pending' and ep\.challenge_id is null and ep\.game_no = 1\)\)/],
+    ],
+    // the time limit of an extra game: the candidates' own rule, and the moment each is due
+    "extra-game-time": [
+      "usecases/external-play/sweep/extra-game-time.ts",
+      [
+        /ep\.ready_by \+ case when ep\.home_ready_at is not null and ep\.away_ready_at is not null then \$\{EXTRA_GAME_CREATE_GIVE_UP_MS\}::int else 0 end \* interval '1 millisecond' as due_at/,
+        /where ep\.game_no > 1 and ep\.status = 'pending' and ep\.challenge_id is null \$\{orgScope\(pass\)\}\) waiting where due_at <= clock_timestamp\(\)/,
+      ],
     ],
     // ...and the no-show close (sweep/close-pass.ts) asks the very same select, then the board's own window, then the guard
     "close-boards": [
@@ -149,7 +159,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     ],
     "mint-retry-candidates": [
       "usecases/external-play/sweep/mint-retry.ts",
-      [/where f\.status in \$\{sql\(PLAYABLE_STATUSES as string\[\]\)\} and \(ep\.fixture_id is null or \(ep\.status = 'pending' and ep\.challenge_id is null and ep\.create_sent_at is null\)\)/],
+      [/where f\.status in \$\{sql\(PLAYABLE_STATUSES as string\[\]\)\} and \(ep\.fixture_id is null or \(ep\.status = 'pending' and ep\.challenge_id is null and ep\.game_no = 1 and ep\.create_sent_at is null\)\)/],
     ],
     "bridge-strays": ["usecases/external-play/sweep/close-strays.ts", [/ep\.status = 'finished' and ep\.challenge_id is null and ep\.create_sent_at is not null and ep\.strays_closed_at is null/]],
     "teardown-open": ["usecases/external-play/sweep/teardown.ts", [/where m\.ended_at is null \$\{orgScope\(pass\)\} order by m\.created_at/]],
@@ -195,6 +205,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     "bridge-reconcile": BRIDGE_PENDING,
     "no-show-candidates": BRIDGE_PENDING,
     "mint-retry-candidates": BRIDGE_PENDING,
+    "extra-game-time": BRIDGE_PENDING,
     "close-boards": /not exists \(select 1 from \$\{flyway:defaultSchema\}\.score_events se where se\.fixture_id = f\.id and se\.idempotency_key = 'extplay-noshow:' \|\| f\.id::text\)/,
     "close-boards-guard": /and coalesce\(d\.config->>'onlinePlay', 'off'\) = 'lichess' and d\.status not in \('setup', 'scheduled'\) and f\.status in/,
     "close-boards-rank": /select count\(\*\)::int from \$\{flyway:defaultSchema\}\.fixtures rk where rk\.stage_id = f\.stage_id and rk\.round_no = f\.round_no and \(rk\.seq_in_round, rk\.id\) < \(f\.seq_in_round, f\.id\)/,
@@ -248,7 +259,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(armOf("premint_boards")).toMatch(/d\.status <> 'completed'/);
     expect(armOf("online_boards"), "the external-play arm asks no division status").not.toMatch(/d\.status/);
     expect(FLAT).toMatch(/'external-play-premint', premint_boards,/);
-    expect(FLAT).toMatch(/or online_boards, 'external-play-close', close_boards or close_tables, 'external-play-premint'/);
+    expect(FLAT).toMatch(/or online_boards, 'external-play-close', close_boards or close_tables or extra_games, 'external-play-premint'/);
   });
 
   // V571, the external-play arm. The per-select finding that licenses dropping a placeholder from it (and nothing else):
@@ -331,7 +342,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     for (const c of ONLINE_DIVISION_CONJUNCTS) expect(arm, `the app's division rule: ${c}`).toContain(c);
     expect(arm).toContain(`f.status in (${PLAYABLE_FIXTURE_STATUSES.map((s) => `'${s}'`).join(", ")})`);
     expect(arm).toContain("f.home_entrant_id is not null and f.away_entrant_id is not null");
-    expect(arm, "no game on file: the candidate select's own bridge rule").toContain("(ep.fixture_id is null or (ep.status = 'pending' and ep.challenge_id is null))");
+    expect(arm, "no game on file, and not a wait for an extra game: the candidate select's own bridge rule").toContain("(ep.fixture_id is null or (ep.status = 'pending' and ep.challenge_id is null and ep.game_no = 1))");
     // the numbers, each where it is used, and no other number of any size (0 and 1 are the case's arms and the interval's unit)
     expect(arm, "DEADLINE_AFTER_MS, plus the board's extension").toContain(`(${DEADLINE_AFTER_MS} + coalesce(ep.checkin_extra_ms, 0) + case when o.staggered then ${CHECKIN_BATCH_GAP_MS} * (`);
     expect(arm, "CHECKIN_BATCH_SIZE").toContain(`(f.seq_in_round, f.id)) / ${CHECKIN_BATCH_SIZE}) else 0 end)`);
@@ -373,6 +384,36 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(rest).toBe(code(GATE_MIGRATIONS[i - 1]!.file));
   });
 
+  it("the extra-game arm: a waiting extra game, due at its players' limit or at the server's, for the close's own half an hour, and no other number", () => {
+    const arm = armOf("extra_games");
+    expect(arm).toContain("where ep.game_no > 1 and ep.status = 'pending' and ep.challenge_id is null and now() - (ep.ready_by + case");
+    expect(arm, "both ready: the server's time to make their game").toContain(
+      `when ep.home_ready_at is not null and ep.away_ready_at is not null then interval '${EXTRA_GAME_CREATE_GIVE_UP_MS} milliseconds' else interval '0 milliseconds' end)`,
+    );
+    expect(arm, "for the half hour the close pass itself looks").toContain(`between interval '0 milliseconds' and interval '${NO_SHOW_CLOSE_WITHIN_MS} milliseconds'`);
+    expect(app("usecases/external-play/sweep/close-pass.ts"), "the pass's own bound").toContain("(await dueExtraGames(pass)).filter((c) => c.overForMs <= NO_SHOW_CLOSE_WITHIN_MS)");
+    const numbers = [...arm.matchAll(/\b\d+\b/g)].map((m) => Number(m[0])).filter((n) => n > 1);
+    expect(numbers.sort((a, b) => a - b)).toEqual([EXTRA_GAME_CREATE_GIVE_UP_MS, NO_SHOW_CLOSE_WITHIN_MS].sort((a, b) => a - b));
+  });
+
+  it("V606 changes ONLY that: without its variable, its statement, its half of the key and the main-game conjunct the function is the one before it, byte for byte (comments aside)", () => {
+    const code = (file: string): string =>
+      readFileSync(file, "utf8").replace(/^\s*--.*$/gm, "").replace(/comment on function[\s\S]*?;\s*$/m, "").replace(/\s+/g, " ").trim();
+    const i = GATE_MIGRATIONS.findIndex((m) => m.file.endsWith("__stream_cron_gate_extra_games.sql"));
+    expect(i, "a later member of the family than the close").toBeGreaterThan(2);
+    // What V601 did before its function, once: the column.
+    const before = code(GATE_MIGRATIONS[i - 1]!.file);
+    let rest = code(GATE_MIGRATIONS[i]!.file);
+    for (const [own, was] of [
+      [/ extra_games boolean;/, ""], [/ extra_games := exists \(.*?\);/, ""], [/ or extra_games,/, ","],
+      [/ep\.challenge_id is null and ep\.game_no = 1\)/, "ep.challenge_id is null)"],
+    ] as const) {
+      expect([...rest.matchAll(new RegExp(own.source, "g"))].length, `${own} is in V606, once`).toBe(1);
+      rest = rest.replace(own, was);
+    }
+    expect(rest).toBe(before.slice(before.indexOf("create or replace function")));
+  });
+
   // I3 (review): every job of the external-play sweep has an arm in the gate that covers its candidates, so a job added to the sweep
   // without one reds HERE instead of stranding its work behind a closed gate. SWEEP_JOBS is the app's own list (read out of pass.ts); the
   // table is held equal to it in BOTH directions, so a new job with no row and a row for a removed job both red. Several jobs share an
@@ -382,6 +423,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     arbiter_revocation: ["arbiter-watches"],
     close_unplayable: ["bridge-unplayable"],
     no_show: ["no-show-candidates", "online-boards"],
+    extra_game_time: ["extra-game-time"],
     mint_retry: ["mint-retry-candidates", "online-boards"],
     teardown: ["teardown-open", "rooms-to-end"],
     reconcile: ["bridge-reconcile"],
@@ -390,7 +432,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     close_strays: ["bridge-strays"],
   };
   it("every job of the external-play sweep (SWEEP_JOBS) is covered by at least one arm whose app statement and SQL are both still there; the table is exhaustive and has no extra row", () => {
-    expect(SWEEP_JOBS.length, "anti-vacuity: the app's sweep declares jobs (9 at the time of writing)").toBeGreaterThan(0);
+    expect(SWEEP_JOBS.length, "anti-vacuity: the app's sweep declares jobs (10 at the time of writing)").toBeGreaterThan(0);
     expect(Object.keys(SWEEP_ARMS).sort(), "one row per job, no more, no fewer").toEqual([...SWEEP_JOBS].sort());
     let arms = 0;
     for (const job of SWEEP_JOBS) {
@@ -405,7 +447,7 @@ describe("cron_gate migration: the text against the app's declarations", () => {
     expect(arms, `job -> arm pairs checked (${SWEEP_JOBS.length} jobs)`).toBeGreaterThanOrEqual(SWEEP_JOBS.length);
     // Every arm the table names is an arm of the sweep and no marker the sweep owns is orphaned: the arms used are exactly these.
     expect([...new Set(SWEEP_JOBS.flatMap((j) => SWEEP_ARMS[j]))].sort()).toEqual(
-      ["arbiter-watches", "bridge-reconcile", "bridge-strays", "bridge-unplayable", "meetings-open", "mint-retry-candidates", "no-show-candidates", "online-boards", "rooms-to-end", "teardown-open"],
+      ["arbiter-watches", "bridge-reconcile", "bridge-strays", "bridge-unplayable", "extra-game-time", "meetings-open", "mint-retry-candidates", "no-show-candidates", "online-boards", "rooms-to-end", "teardown-open"],
     );
   });
 });
@@ -877,6 +919,8 @@ interface CloseOpts extends DivisionOpts, FixtureOpts {
   extraMs?: number;
   /** The board's bridge row: its status, and a game on file. A row is also made whenever the check-in was extended. Default none. */
   bridge?: { status: string; challenge?: boolean };
+  /** The board is on extra game 2 of a drawn knockout: its players' limit was this long ago (negative: still to come), and who was ready. */
+  extra?: { limitAgo: number; ready?: "both" | "home" };
   /** An event of the board's ledger, by its idempotency key's prefix. */
   ledger?: "extplay-noshow:" | "pad:";
   /** How long ago that event was written. Default: just now. */
@@ -927,6 +971,14 @@ async function seedCloseBoard(tx: Tx, o: CloseOpts = {}): Promise<{ openedAt: Da
       insert into score_events (fixture_id, org_id, seq, type, payload, voids_event_id)
       select fixture_id, org_id, 2, 'core.void', '{}'::jsonb, id from score_events where fixture_id = ${f!.id} and seq = 1`;
   }
+  if (o.extra !== undefined) {
+    const readyAt = tx`now() - ${o.extra.limitAgo + 60_000} * interval '1 millisecond'`;
+    await tx`
+      update fixture_external_play
+         set game_no = 2, ready_by = now() - ${o.extra.limitAgo} * interval '1 millisecond',
+             home_ready_at = ${o.extra.ready ? readyAt : null}, away_ready_at = ${o.extra.ready === "both" ? readyAt : null}
+       where fixture_id = ${f!.id}`;
+  }
   if (o.settled) await tx`update fixture_external_play set table_settled_at = now() where fixture_id = ${f!.id}`;
   return { openedAt, now };
 }
@@ -961,6 +1013,27 @@ const CLOSE: Case[] = [
   closeCase("owed for longer: the sweep's alone", { ...CLOSED, ledgerAgo: NO_SHOW_CLOSE_WITHIN_MS + 1 }, []),
 ];
 
+// ─── V606: the time limit of an extra game ──────────────────────────────────────────────────────────────────────────────────
+//
+// The board of CLOSE's first case (its check-in ended a minute ago, so the main-game arm would want it), on extra game 2.
+const WAITING = { status: "pending" };
+const extraCase = (name: string, extra: NonNullable<CloseOpts["extra"]>, open: GateKey[], o: CloseOpts = {}): Case =>
+  closeCase(name, { stageKind: "knockout", bridge: WAITING, ...o, extra }, open);
+const EXTRA: Case[] = [
+  extraCase("the players have time left: the 5-minute sweep only, however long ago the check-in ended", { limitAgo: -1 }, [EP]),
+  extraCase("...with one of them ready", { limitAgo: -1, ready: "home" }, [EP]),
+  extraCase("their limit, to the millisecond: nobody ready", { limitAgo: 0 }, [EP, CL]),
+  extraCase("...or one of them", { limitAgo: 0, ready: "home" }, [EP, CL]),
+  extraCase("both ready: the server still has time to make their game", { limitAgo: EXTRA_GAME_CREATE_GIVE_UP_MS - 1, ready: "both" }, [EP]),
+  extraCase("both ready, and that time is over", { limitAgo: EXTRA_GAME_CREATE_GIVE_UP_MS, ready: "both" }, [EP, CL]),
+  extraCase("still not settled at the end of the half hour", { limitAgo: NO_SHOW_CLOSE_WITHIN_MS }, [EP, CL]),
+  extraCase("a millisecond later: the sweep's alone", { limitAgo: NO_SHOW_CLOSE_WITHIN_MS + 1 }, [EP]),
+  extraCase("the match is decided and its board still waits (the server stopped between the two): the pass finishes it", { limitAgo: 0, ready: "home" }, [EP, CL], { fixture: NOT_PLAYABLE }),
+  extraCase("the game was made", { limitAgo: 0, ready: "both" }, [EP], { bridge: { status: "ready", challenge: true } }),
+  extraCase("the organiser was asked", { limitAgo: 0 }, [EP], { bridge: { status: "needs_organiser" } }),
+  extraCase("settled: the board is closed", { limitAgo: 0, ready: "home" }, [], { fixture: NOT_PLAYABLE, bridge: { status: "finished" } }),
+];
+
 /** A read-only look at the schema, in its own rolled-back transaction (no case state). */
 async function peekSchema<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   let out: { v: T } | undefined;
@@ -992,8 +1065,8 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
   });
 
   it("the same cases from a caller whose search_path is full of empty look-alike tables: the function names every table it reads", async () => {
-    const r = await runCases([...ALONE, ...PAIRING, ...CLOSE], true);
-    expect(r.checked).toBe(ALONE.length + PAIRING.length + CLOSE.length);
+    const r = await runCases([...ALONE, ...PAIRING, ...CLOSE, ...EXTRA], true);
+    expect(r.checked).toBe(ALONE.length + PAIRING.length + CLOSE.length + EXTRA.length);
   });
 
   it("V571: a placeholder is not a board for external-play; the pre-mint arm is the pre-mint's own rule (paired or not, round open or not, package, rooms, bye shell)", async () => {
@@ -1017,6 +1090,12 @@ describe.skipIf(!HAS_DB)("cron_gate(): against a real database", () => {
     expect(CLOSE.filter((c) => c.open.includes(CL)).length, "cases that open the close").toBeGreaterThanOrEqual(6);
     expect(CLOSE.filter((c) => !c.open.includes(CL)).length, "cases that do not").toBeGreaterThanOrEqual(10);
     expect(r.checked).toBe(CLOSE.length);
+  });
+
+  it("V606, an extra game: a waiting board opens the close from its own time limit, and never because its check-in is over", async () => {
+    const r = await runCases(EXTRA);
+    expect(r.checked).toBe(EXTRA.length);
+    expect(EXTRA.filter((c) => c.open.includes(CL)).length, "cases that open the close").toBe(5);
   });
 
   it("V601 against window.ts: the key opens NO_SHOW_CLOSE_AFTER_MS after the board's own check-in ends, to the millisecond, over ranks, stagger and extensions", async () => {

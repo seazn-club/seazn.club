@@ -7863,6 +7863,15 @@
                               "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                               "type": "boolean"
                             },
+                            "extraGames": {
+                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
+                              "type": "string",
+                              "enum": [
+                                "two",
+                                "one",
+                                "none"
+                              ]
+                            },
                             "countrySeparation": {
                               "not": {}
                             },
@@ -10118,7 +10127,7 @@
                           "enum": [
                             "online_division"
                           ],
-                          "description": "On RULE_NOT_SETTABLE (400): why, as a code - `online_division` when the key (clock, clock family) is the division's own once it plays online (Lichess)"
+                          "description": "On RULE_NOT_SETTABLE (400): why, as a code - `online_division` when a stage of an online (Lichess) division cannot set the key: the clock and its clock family are the division's own, and `extraGames` replaces the tie-break games (`tiebreakRungs`)"
                         },
                         "stage_id": {
                           "type": "string",
@@ -30282,6 +30291,15 @@
                             "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                             "type": "boolean"
                           },
+                          "extraGames": {
+                            "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
+                            "type": "string",
+                            "enum": [
+                              "two",
+                              "one",
+                              "none"
+                            ]
+                          },
                           "countrySeparation": {
                             "not": {}
                           },
@@ -30798,6 +30816,15 @@
                             "bracketReset": {
                               "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                               "type": "boolean"
+                            },
+                            "extraGames": {
+                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
+                              "type": "string",
+                              "enum": [
+                                "two",
+                                "one",
+                                "none"
+                              ]
                             },
                             "countrySeparation": {
                               "not": {}
@@ -31852,6 +31879,15 @@
                             "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                             "type": "boolean"
                           },
+                          "extraGames": {
+                            "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
+                            "type": "string",
+                            "enum": [
+                              "two",
+                              "one",
+                              "none"
+                            ]
+                          },
                           "countrySeparation": {
                             "not": {}
                           },
@@ -32368,6 +32404,15 @@
                             "bracketReset": {
                               "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                               "type": "boolean"
+                            },
+                            "extraGames": {
+                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that).",
+                              "type": "string",
+                              "enum": [
+                                "two",
+                                "one",
+                                "none"
+                              ]
                             },
                             "countrySeparation": {
                               "not": {}
@@ -43088,7 +43133,7 @@
     },
     "/api/v1/stages/{id}/rules": {
       "put": {
-        "summary": "Per-stage match-format override (design 2026-09-17; every sport since W2c) — Best-of-1 in the league/Swiss stage and Best-of-3 in the playoff of the same division, an extra-time length on a knockout. What a stage can set is the SPORT'S declaration for the stage's kind and variant, not a list kept here: a key the sport never declares is 400 UNKNOWN_RULE_KEY, a declared key this stage cannot set (a league-only key on a knockout, a knockout-only decider on a table stage) or any points key is 400 RULE_NOT_SETTABLE (`field` names it). On an online (Lichess) division the clock and its clock family (`clock`, `variant`) are the division's own, never a stage's: either key is 400 RULE_NOT_SETTABLE (`field`, `reason: online_division`), and the Lichess challenge plays the division's clock in every stage. Keys are the CONFIG keys, not the editor's form keys: tennis takes `set`, `game` and `tiebreak`, NOT `setType`, `noAd` or `tiebreakWinBy`. The body is a FRAGMENT that MERGES into the stage's stored rules: a key it omits is kept, a key it names is replaced, a null VALUE removes that key (\"inherit\" is key ABSENCE — a stored null would be copied over the division's value by the overlay), `false` switches OFF a decider the sport turns off with no value at all (ice-hockey `overtime` and `shootout`, the hockey `shootout`; football's `shootout` and cricket's `superOver` take `false` as themselves; anywhere else it is 422 CONFIG_INVALID), an empty list is a value (chess `tiebreakRungs: []`, held for the organiser), and `rules: null` or `{}` clears every key back to the division format. The merged `{division config + rules}` is validated through the sport module's own configSchema (422 CONFIG_INVALID) while only the merged rules are stored. A save whose merged format (a `bestOf` in the body, say) would let the stage end in an outcome its points do not pay (the division's `pointsMap`, looked up by the exact \"W-L\" score else \"*\", or the stage's own `points`) is refused 422 POINTS_OUTCOME_UNCOVERED, `uncovered` naming the outcomes (`set:2-1`, `tie`). A save that would leave an unstarted match's OWN format (`PUT /fixtures/{id}/rules`) unable to fit the stage is 409 FIXTURE_OWN_FORMAT_NO_LONGER_FITS, naming the match (`fixture_id`, `fixture_no`, `field`) — never a silent drop; the same refusal comes from a division config save. Walkovers no event records are re-scored under the new format in the same transaction (409 FORMAT_DOES_NOT_FIT_PLAY if one cannot hold). The stage's own POINTS and ORDERS ride the same PUT (W2c ST-G8, W2d): the body is `{rules?, points?, tiebreakers?, crossGroupTiebreakers?}`, at least one sent, each arm left as stored when omitted, any other key 400 (an old-shape `points: {base: …}` too: no alias). `tiebreakers` is the stage's own tie-break order (`null` clears it back to the division's, else the sport's), validated on the stage's kind before anything is written: 422 TIEBREAK_KEY_INVALID, `refusals` naming each (`index`, `key`, `reason` — `sport`: the sport records no such ledger, e.g. `nrr` outside cricket); `crossGroupTiebreakers` is its order across groups (§5.9; `null` derives it from the order again). `points` is the engine's PointsRule (the outcome-keyed `win` and `loss` — regulation, overtime, shoot-out — the `draw`, `bonuses`, a `forfeit` row with an optional walkover `awardScore`) written WHOLE to the stage's `config.points` — a second save replaces it — and `points: null` removes it, back to the division's points. Refused by name: a bracket stage (no table) 400 RULE_NOT_SETTABLE (`field` `points`); a rule that does not pay an outcome the stage can end in 422 POINTS_OUTCOME_UNCOVERED (`uncovered`); a walkover `awardScore` on a sport whose table never reads it (the set sports, carrom, the board games) 400 RULE_NOT_SETTABLE (`field` `points.forfeit.awardScore`); a bonus reading a score the sport does not emit 422 CONFIG_INVALID; a FLAT rule (one amount per win and per loss: no overtime, shoot-out or not-played split, no set-score table, a shoot-out booked as a result) on a stage whose sport pays one of those apart (IIHF's overtime 2/1, a 3-2 volleyball result, a table-tennis loss not played, FIH's shoot-out bonus) 422 POINTS_SPLIT_FLATTENED (`splits` naming each: `otWin`, `otLoss`, `shootoutWin`, `shootoutLoss`, `soBonus`, `unplayed`, `pointsMap`) — no flat rule pays such a stage as its sport does (a `forfeit` row reaches only the walkover: a retirement after play pays a flat rule's loss, where ITTF pays the retired loser 0), so state the split in the rule to set it. No plan feature is asked: bonuses and a forfeit row are free on every plan; the one 402 PAYMENT_REQUIRED is a frozen competition's (`competitions.max_active`, over its plan's active-competition limit). A decider at the body's TOP level (any whole decider a sport declares, e.g. `shootout`, `superOver`, `tiebreakRungs`) is 400 VALIDATION, naming the key (`field`) and where it goes (`rules.<key>`). Editable until the first fixture in THAT stage has a frozen config snapshot or a score event, then 409 STAGE_FORMAT_LOCKED — a monotonic pair, deliberately not `fixtures.status`, which moves backwards when a start is voided. W2d: a stage generated but not yet scored is PINNED to its table rules; a points or order save then re-pins only the arm it saved (the others keep their pin and source). The answer is the stage's `rules`, `points`, `tiebreakers` and `crossGroupTiebreakers` as stored. 422 PAIR_FORMAT_NEEDS_SCORE when the save switches an americano or mexicano stage to `resultMode: win_loss` (a winner-only result it cannot rank by)",
+        "summary": "Per-stage match-format override (design 2026-09-17; every sport since W2c) — Best-of-1 in the league/Swiss stage and Best-of-3 in the playoff of the same division, an extra-time length on a knockout. What a stage can set is the SPORT'S declaration for the stage's kind and variant, not a list kept here: a key the sport never declares is 400 UNKNOWN_RULE_KEY, a declared key this stage cannot set (a league-only key on a knockout, a knockout-only decider on a table stage) or any points key is 400 RULE_NOT_SETTABLE (`field` names it). On an online (Lichess) division the clock and its clock family (`clock`, `variant`) are the division's own, never a stage's: either key is 400 RULE_NOT_SETTABLE (`field`, `reason: online_division`), and a match's main game plays the division's clock on Lichess in every stage. A new or changed `tiebreakRungs` on an online stage is refused the same way: the stage's `extraGames` decides the games after a draw there (the stored list sent back unchanged is accepted). Keys are the CONFIG keys, not the editor's form keys: tennis takes `set`, `game` and `tiebreak`, NOT `setType`, `noAd` or `tiebreakWinBy`. The body is a FRAGMENT that MERGES into the stage's stored rules: a key it omits is kept, a key it names is replaced, a null VALUE removes that key (\"inherit\" is key ABSENCE — a stored null would be copied over the division's value by the overlay), `false` switches OFF a decider the sport turns off with no value at all (ice-hockey `overtime` and `shootout`, the hockey `shootout`; football's `shootout` and cricket's `superOver` take `false` as themselves; anywhere else it is 422 CONFIG_INVALID), an empty list is a value (over-the-board chess `tiebreakRungs: []`, held for the organiser), and `rules: null` or `{}` clears every key back to the division format. The merged `{division config + rules}` is validated through the sport module's own configSchema (422 CONFIG_INVALID) while only the merged rules are stored. A save whose merged format (a `bestOf` in the body, say) would let the stage end in an outcome its points do not pay (the division's `pointsMap`, looked up by the exact \"W-L\" score else \"*\", or the stage's own `points`) is refused 422 POINTS_OUTCOME_UNCOVERED, `uncovered` naming the outcomes (`set:2-1`, `tie`). A save that would leave an unstarted match's OWN format (`PUT /fixtures/{id}/rules`) unable to fit the stage is 409 FIXTURE_OWN_FORMAT_NO_LONGER_FITS, naming the match (`fixture_id`, `fixture_no`, `field`) — never a silent drop; the same refusal comes from a division config save. Walkovers no event records are re-scored under the new format in the same transaction (409 FORMAT_DOES_NOT_FIT_PLAY if one cannot hold). The stage's own POINTS and ORDERS ride the same PUT (W2c ST-G8, W2d): the body is `{rules?, points?, tiebreakers?, crossGroupTiebreakers?, extraGames?}`, at least one sent, each arm left as stored when omitted, any other key 400 (an old-shape `points: {base: …}` too: no alias). `tiebreakers` is the stage's own tie-break order (`null` clears it back to the division's, else the sport's), validated on the stage's kind before anything is written: 422 TIEBREAK_KEY_INVALID, `refusals` naming each (`index`, `key`, `reason` — `sport`: the sport records no such ledger, e.g. `nrr` outside cricket); `crossGroupTiebreakers` is its order across groups (§5.9; `null` derives it from the order again). `extraGames` (`two`, `one` or `none`) is the games an online chess knockout plays on Lichess after a draw; on any other stage it is 400 RULE_NOT_SETTABLE (`field`). `points` is the engine's PointsRule (the outcome-keyed `win` and `loss` — regulation, overtime, shoot-out — the `draw`, `bonuses`, a `forfeit` row with an optional walkover `awardScore`) written WHOLE to the stage's `config.points` — a second save replaces it — and `points: null` removes it, back to the division's points. Refused by name: a bracket stage (no table) 400 RULE_NOT_SETTABLE (`field` `points`); a rule that does not pay an outcome the stage can end in 422 POINTS_OUTCOME_UNCOVERED (`uncovered`); a walkover `awardScore` on a sport whose table never reads it (the set sports, carrom, the board games) 400 RULE_NOT_SETTABLE (`field` `points.forfeit.awardScore`); a bonus reading a score the sport does not emit 422 CONFIG_INVALID; a FLAT rule (one amount per win and per loss: no overtime, shoot-out or not-played split, no set-score table, a shoot-out booked as a result) on a stage whose sport pays one of those apart (IIHF's overtime 2/1, a 3-2 volleyball result, a table-tennis loss not played, FIH's shoot-out bonus) 422 POINTS_SPLIT_FLATTENED (`splits` naming each: `otWin`, `otLoss`, `shootoutWin`, `shootoutLoss`, `soBonus`, `unplayed`, `pointsMap`) — no flat rule pays such a stage as its sport does (a `forfeit` row reaches only the walkover: a retirement after play pays a flat rule's loss, where ITTF pays the retired loser 0), so state the split in the rule to set it. No plan feature is asked: bonuses and a forfeit row are free on every plan; the one 402 PAYMENT_REQUIRED is a frozen competition's (`competitions.max_active`, over its plan's active-competition limit). A decider at the body's TOP level (any whole decider a sport declares, e.g. `shootout`, `superOver`, `tiebreakRungs`) is 400 VALIDATION, naming the key (`field`) and where it goes (`rules.<key>`). Editable until the first fixture in THAT stage has a frozen config snapshot or a score event, or until a round of an online stage is opened, whichever comes first, then 409 STAGE_FORMAT_LOCKED — a monotonic pair, deliberately not `fixtures.status`, which moves backwards when a start is voided. W2d: a stage generated but not yet scored is PINNED to its table rules; a points or order save then re-pins only the arm it saved (the others keep their pin and source). The answer is the stage's `rules`, `points`, `tiebreakers`, `crossGroupTiebreakers` and `extraGames` as stored. 422 PAIR_FORMAT_NEEDS_SCORE when the save switches an americano or mexicano stage to `resultMode: win_loss` (a winner-only result it cannot rank by)",
         "tags": [
           "stages"
         ],
@@ -43435,6 +43480,15 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "extraGames": {
+                    "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). On an online stage a changed or new `rules.tiebreakRungs` is refused (400 RULE_NOT_SETTABLE, `reason: online_division`): this setting decides the games there.",
+                    "type": "string",
+                    "enum": [
+                      "two",
+                      "one",
+                      "none"
                     ]
                   }
                 },
@@ -43785,13 +43839,29 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "extraGames": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "two",
+                                "one",
+                                "none"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "rules",
                         "points",
                         "tiebreakers",
-                        "crossGroupTiebreakers"
+                        "crossGroupTiebreakers",
+                        "extraGames"
                       ],
                       "additionalProperties": false
                     },
@@ -43827,7 +43897,8 @@
                     ],
                     "crossGroupTiebreakers": [
                       "points"
-                    ]
+                    ],
+                    "extraGames": "two"
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -85177,7 +85248,7 @@
     },
     "/api/v1/fixtures/{id}/match-day-board": {
       "get": {
-        "summary": "Match Day: the board in focus, as the arbiter's round view paints it - `state`, `clock`, each side's presence, camera and `joinable`, the seats of a board in check-in, `checkin`, every open flag (`flags`, with `flagCount`) - plus `position` (the game's replayed position: `fen`, the last replayed ply's two squares as `lastMove`, `turn`; null while no game is on file), `stage_id`, `round_no` and `hold_reason` (why a board in `on_hold` is held; null otherwise). Reads only: any member who may read the competition, or a read-scope key; a caller of another club is refused at the door (401), as on every resource. The flags are evidence about a named player: an owner or an admin gets each flag whole, a view-only member or an API key gets its `id`, `kind` and `at` with every other field null (`flagCount` unchanged). `hold_reason` is the same kind of fact: an owner or an admin gets why the board is held, a view-only member or an API key gets null (the board is still `on_hold`). 404 NOT_FOUND for a fixture that is not an online board of this club - another sport's, a division that does not play online, an unpaired seat, a board of a round nobody has opened - and for a cancelled board with no open flag (it has left every list); 403 ARBITER_PLAYS_THIS_BOARD for a board the signed-in caller plays on",
+        "summary": "Match Day: the board in focus, as the arbiter's round view paints it - `state`, `clock`, each side's presence, camera and `joinable`, the seats of a board in check-in, `checkin`, every open flag (`flags`, with `flagCount`; `game` is the game a flag is about when the match has several, null otherwise), and, for a drawn knockout played on with extra games, `extra` (the game number, how many extra games there are, who is ready and until when, each game's clock, White and score, and why a held match waits for a winner; null for a match with one game) - plus `position` (the game's replayed position: `fen`, the last replayed ply's two squares as `lastMove`, `turn`; null while no game is on file), `stage_id`, `round_no` and `hold_reason` (why a board in `on_hold` is held; null otherwise). A board between two games of such a match has the state `tie_break`: it is neither checking in nor being played, and nothing is asked of the organiser. Reads only: any member who may read the competition, or a read-scope key; a caller of another club is refused at the door (401), as on every resource. The flags are evidence about a named player: an owner or an admin gets each flag whole, a view-only member or an API key gets its `id`, `kind` and `at` with every other field null (`flagCount` unchanged). `hold_reason` is the same kind of fact: an owner or an admin gets why the board is held, a view-only member or an API key gets null (the board is still `on_hold`). 404 NOT_FOUND for a fixture that is not an online board of this club - another sport's, a division that does not play online, an unpaired seat, a board of a round nobody has opened - and for a cancelled board with no open flag (it has left every list); 403 ARBITER_PLAYS_THIS_BOARD for a board the signed-in caller plays on",
         "tags": [
           "fixtures"
         ],
@@ -85313,7 +85384,7 @@
                         "hold_reason"
                       ],
                       "additionalProperties": {},
-                      "description": "An ArbiterBoard as the round view paints it (`state`, `clock`, `sides` - presence, camera, `joinable` - `seats`, `checkin`, `flags` - whole for an owner or an admin, kind and time only for a view-only member or a key - `flagCount`, ...) with `position`, `stage_id`, `round_no` and `hold_reason` (why the board is held: whole for an owner or an admin, null for a view-only member or a key)."
+                      "description": "An ArbiterBoard as the round view paints it (`state`, `clock`, `sides` - presence, camera, `joinable` - `seats`, `checkin`, `flags` - whole for an owner or an admin, kind and time only for a view-only member or a key - `flagCount`, `extra` - the games of a drawn knockout played on with extra games, null for any other board - ...) with `position`, `stage_id`, `round_no` and `hold_reason` (why the board is held: whole for an owner or an admin, null for a view-only member or a key)."
                     },
                     "requestId": {
                       "type": "string",
@@ -86149,7 +86220,7 @@
     },
     "/api/v1/fixtures/{id}/external-play/resolve": {
       "post": {
-        "summary": "The organiser settles an online board — held for a decision, or still being played — through the normal scoring path, under their own authority (the ledger records who). `home_wins` / `away_wins` is a forfeit when the loser was recorded as a no-show and an adjudication otherwise; `draw` is a draw by adjudication, which in a knockout opens the tie-break and answers `tiebreak_owed` (the board stays held for the winner); `no_result` voids the game — an abandon, no points to either player, its reason the hold's in the club's language — only in a league or a group's round-robin, and is refused in any knockout and in a Swiss; `double_walkover` is offered instead where both players were recorded as no-shows, in any stage that takes one (a knockout line that feeds a next match included, a final not). Each is accepted only where it is the one offered. A board whose tie-break is owed takes a winner only. Session only, never an API key. 403 ARBITER_PLAYS_THIS_BOARD when the caller plays on this board; 404 for a board that is not this club's online board; 409 ALREADY_RESOLVED for a board that already has its result, BOARD_CHANGED when another writer changed the board while this settle was on its way (nothing written; reload to see it), NO_RESULT_CHANGED when the board now offers the other of `no_result` and `double_walkover` — who turned up changed (nothing written), ONLINE_GAME_OVER when the board's online game is over but its fixture is open again (a result voided on the scoring pad — decided there, nothing written), ONLINE_GAME_NEVER_STARTED for the same on a board closed before its online game started (no move on file — a no-show walkover or a pre-start settle, voided on the pad; nothing written), TIEBREAK_NEEDS_WINNER for a draw, no result or double walkover on a board whose tie-break is owed, KNOCKOUT_NEEDS_WINNER for no result in any knockout (a double walkover on a final included) and SWISS_NEEDS_RESULT for no result in a Swiss, whose next round waits on every game decided (nothing written)",
+        "summary": "The organiser settles an online board — held for a decision, or still being played — through the normal scoring path, under their own authority (the ledger records who). `home_wins` / `away_wins` is a forfeit when the loser was recorded as a no-show and an adjudication otherwise; `draw` is a draw by adjudication, which in a knockout opens the tie-break and answers `tiebreak_owed` (the board stays held for the winner), or `next_game` in a stage that plays extra games (the board goes on with the next one); a match on its extra games, waiting for one or playing it, takes a winner only, and that pick also ends the extra games; `no_result` voids the game — an abandon, no points to either player, its reason the hold's in the club's language — only in a league or a group's round-robin, and is refused in any knockout and in a Swiss; `double_walkover` is offered instead where both players were recorded as no-shows, in any stage that takes one (a knockout line that feeds a next match included, a final not). Each is accepted only where it is the one offered. A board whose tie-break is owed takes a winner only. Session only, never an API key. 403 ARBITER_PLAYS_THIS_BOARD when the caller plays on this board; 404 for a board that is not this club's online board; 409 ALREADY_RESOLVED for a board that already has its result, BOARD_CHANGED when another writer changed the board while this settle was on its way (nothing written; reload to see it), NO_RESULT_CHANGED when the board now offers the other of `no_result` and `double_walkover` — who turned up changed (nothing written), ONLINE_GAME_OVER when the board's online game is over but its fixture is open again (a result voided on the scoring pad — decided there, nothing written), ONLINE_GAME_NEVER_STARTED for the same on a board closed before its online game started (no move on file — a no-show walkover or a pre-start settle, voided on the pad; nothing written), TIEBREAK_NEEDS_WINNER for a draw, no result or double walkover on a board whose tie-break is owed, KNOCKOUT_NEEDS_WINNER for no result in any knockout (a double walkover on a final included) and SWISS_NEEDS_RESULT for no result in a Swiss, whose next round waits on every game decided (nothing written)",
         "tags": [
           "fixtures"
         ],
@@ -86217,7 +86288,8 @@
                           "type": "string",
                           "enum": [
                             "finished",
-                            "tiebreak_owed"
+                            "tiebreak_owed",
+                            "next_game"
                           ]
                         }
                       },
@@ -89548,7 +89620,7 @@
     },
     "/api/v1/fixtures/{id}/external-play/room": {
       "get": {
-        "summary": "Match-room snapshot for one of the fixture's two players (session, or the personal link token in `?t=`, which wins when present). Never writes. Never key-reachable. The snapshot's `deadline` is the board's own check-in deadline; `heldUntil` is, while the check-in line holds the board open for this viewer past it, the instant that hold ends (the board's cap, or for a player already admitted the earlier of the cap and the end of their admission hold) and null otherwise. The answer is `Cache-Control: private, no-store` (it varies by the session cookie and carries the viewer's own email on a mismatch). `account` says whose seat this is and who is looking: `{ state: \"ok\" }`, or `{ state: \"wrong_account\", viewerEmail }` when the personal link is opened while signed in as a different account (the VIEWER's own email; the seat's is never sent). Every identity failure is the same 404 NOT_FOUND; 409 ROOM_BEING_REPAIRED while the organiser re-pairs the board's round (it seats nobody), to the board's own link or a player of its division; 409 ROOM_SEAT_NO_ACCOUNT to a personal link that verified for this board whose seat is tied to no Seazn account",
+        "summary": "Match-room snapshot for one of the fixture's two players (session, or the personal link token in `?t=`, which wins when present). Never writes. Never key-reachable. The snapshot's `deadline` is the board's own check-in deadline; `heldUntil` is, while the check-in line holds the board open for this viewer past it, the instant that hold ends (the board's cap, or for a player already admitted the earlier of the cap and the end of their admission hold) and null otherwise. `extra` is null until a knockout game is drawn and the match goes on with an extra game; then it says which game the match is on, until when the players can press \"I'm ready\" (`readyBy`) and who has. The answer is `Cache-Control: private, no-store` (it varies by the session cookie and carries the viewer's own email on a mismatch). `account` says whose seat this is and who is looking: `{ state: \"ok\" }`, or `{ state: \"wrong_account\", viewerEmail }` when the personal link is opened while signed in as a different account (the VIEWER's own email; the seat's is never sent). Every identity failure is the same 404 NOT_FOUND; 409 ROOM_BEING_REPAIRED while the organiser re-pairs the board's round (it seats nobody), to the board's own link or a player of its division; 409 ROOM_SEAT_NO_ACCOUNT to a personal link that verified for this board whose seat is tied to no Seazn account",
         "tags": [
           "fixtures"
         ],
@@ -90090,7 +90162,7 @@
     },
     "/api/v1/fixtures/{id}/external-play/room/act": {
       "post": {
-        "summary": "Submit a move (UCI; a promotion must carry its piece), a draw offer or answer, a resignation or an abort. Our server forwards it to Lichess with the player's own token; a move that ends the game, a resignation, an accepted draw or an abort closes the board through reconcile. 400 INVALID_UCI for a malformed move; 503 LICHESS_TOKEN_UNAVAILABLE when the player's token cannot be opened",
+        "summary": "Submit a move (UCI; a promotion must carry its piece), a draw offer or answer, a resignation or an abort. Our server forwards it to Lichess with the player's own token; a move that ends the game, a resignation, an accepted draw or an abort closes the board through reconcile, except that a drawn knockout game with an extra game left to play goes on with that one (see the ready route). 400 INVALID_UCI for a malformed move; 503 LICHESS_TOKEN_UNAVAILABLE when the player's token cannot be opened",
         "tags": [
           "fixtures"
         ],
@@ -90436,6 +90508,332 @@
           },
           "503": {
             "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/fixtures/{id}/external-play/room/ready": {
+      "post": {
+        "summary": "A drawn online knockout match goes on with an extra game (`game_no`, the main game is 1). `ready`: the player presses \"I'm ready\" within the snapshot's `extra.readyBy`; the seat is taken exactly as by the seat claim (a refused seat stamps nothing), the first press counts, and when both players have pressed the server makes the game. `time_up`: the player's countdown is over; the server's own clock decides, and past the limit a player who pressed wins the match against one who did not, while a match nobody pressed for goes to the organiser. A `game_no` the match does not wait for changes nothing. Answers the seat claim's envelope (`snapshot`, `seat`, `create`; `seat` is null when no seat was asked for), `Cache-Control: private, no-store`. Never key-reachable. Identity as the room's other routes",
+        "tags": [
+          "fixtures"
+        ],
+        "x-required-scope": "none",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "game_no": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 99
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "time_up"
+                    ]
+                  },
+                  "heldParticipantId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "game_no",
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "game_no": 2,
+                "kind": "ready",
+                "heldParticipantId": "example"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "data": {},
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {},
+                  "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
             "content": {
               "application/json": {
                 "schema": {
@@ -125096,7 +125494,7 @@
     },
     "/api/v1/public/fixtures/{id}/board": {
       "get": {
-        "summary": "An online chess board's view-only state, polled by the public fixture page: whether the fixture's round is open, and the board's public snapshot (status; the position the move ledger stands at, the last move, whose turn, the ply, the clocks as of the last move and whether they run, whether the game is over, and which entrant plays White), or null before the board has one. Never a Lichess id, link or draw offer. 404 for a fixture the public cannot see. Spends the 300-a-minute poll bucket",
+        "summary": "An online chess board's view-only state, polled by the public fixture page: whether the fixture's round is open, and the board's public snapshot (status; the position the move ledger stands at, the last move, whose turn, the ply, the clocks as of the last move and whether they run, whether the game is over, which entrant plays White, and which game of the match the board is of), or null before the board has one. For a knockout match drawn online it also says where the tie-break stands (waiting for the players, being played, with the organiser, or decided), each game with its clock and result, and who won it and how. Never a Lichess id, link or draw offer. 404 for a fixture the public cannot see. Spends the 300-a-minute poll bucket",
         "tags": [
           "public"
         ],

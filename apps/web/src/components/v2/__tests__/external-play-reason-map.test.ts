@@ -80,7 +80,8 @@ describe("held copy: every reason, every locale", () => {
       no_show_both: "Nobody checked in",
       not_started: "Game never started",
       aborted: "Game aborted",
-      mismatch: "Accounts don't match",
+      // Only a match on its extra games is held for it: the draw they follow was taken off the record.
+      mismatch: "Draw no longer on record",
       provider_error: "Lichess couldn't be read",
       token_revoked: "Lichess link revoked",
       double_walkover_blocked: "Double no-show",
@@ -224,13 +225,11 @@ describe("held copy: every reason, every locale", () => {
   });
 });
 
-describe("FINDING (T16): `mismatch` has no producer", () => {
-  // The vocabulary carries `mismatch` (V451) and the queue has its copy, but
-  // no writer in the server holds a board for it: every other reason is read
-  // back through its real producer in the sweep/result suites (T16
-  // `expectQueued`); this one cannot be. Pinned so the day a producer lands,
-  // this fails and its real-producer read-back is written.
-  it("the literal appears only in the vocabulary's declaration — across every non-test server source of online play, counted", () => {
+describe("`mismatch` means one thing: the draw behind the extra games was taken off the record", () => {
+  // Its sentence says so in words, so a writer that holds a board for anything else would tell the organiser something false. Both of its
+  // writers do hold for this: an extra game that ended with no draw on file (external-play-extra-games.test.ts), and a board waiting for one
+  // (external-play-room-ready.test.ts). A third writer fails here until its meaning is read.
+  it("is written by those two places and no other - across every non-test server source of online play, counted", () => {
     const root = join(__dirname, "..", "..", "..");
     const dirs = [join(root, "server", "external-play"), join(root, "server", "usecases", "external-play")];
     const files: string[] = [];
@@ -244,7 +243,9 @@ describe("FINDING (T16): `mismatch` has no producer", () => {
     dirs.forEach(visit);
     expect(files.length, "anti-vacuity: sources scanned").toBeGreaterThan(10);
     const writers = files.filter((f) => /["'`]mismatch["'`]/.test(readFileSync(f, "utf8"))).map((f) => relative(root, f));
-    expect(writers).toEqual([join("server", "external-play", "types.ts")]);
+    expect(writers.sort()).toEqual(
+      [join("server", "external-play", "types.ts"), join("server", "usecases", "external-play", "result.ts"), join("server", "usecases", "external-play", "room-ready.ts")].sort(),
+    );
   });
 });
 

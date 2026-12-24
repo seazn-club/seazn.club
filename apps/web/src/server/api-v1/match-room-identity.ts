@@ -10,7 +10,7 @@ import "server-only";
 // the room compares the viewer's account with the seat's to tell the seat's own account from another (owner staging test
 // 2026-10-19) - it never decides whose seat this is. Best effort and fail-open: a failed session read is a signed-out
 // viewer, the room as it was, never a 500 on a player's poll. Only the routes that BUILD a snapshot ask for it
-// (`{ viewer: true }`: GET and POST room, whose snapshot carries `account`) - act, camera, camera-report, camera-fault and
+// (`{ viewer: true }`: GET and POST room and POST ready, whose snapshot carries `account`) - act, camera, camera-report, camera-fault and
 // clock-zero answer none, so they never pay the session lookup (review m1, PR #986).
 import { requireUser } from "@/lib/auth";
 import { roomViewer } from "@/server/usecases/external-play/room-viewer";

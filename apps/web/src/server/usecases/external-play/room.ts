@@ -27,6 +27,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { CAMERA_FAULT_PING_LIMIT, rateLimit } from "@/lib/rate-limit";
+import { decidedBy } from "@/server/external-play/match-decision";
 import { takeSeatAsk } from "@/server/external-play/seat-ask-limit";
 import { endStay, judgePhase, ownStayArrival, ownStayInLine, settleDeferral } from "@/server/external-play/seat-line";
 import { log } from "@/server/logger";
@@ -38,7 +39,7 @@ import { windowFor, type BoardAnchor } from "@/server/external-play/window";
 import { countedCheckIns as checkIns } from "./check-ins";
 // T13's no-show sweep judges "who came" by exactly this reading.
 export { checkIns };
-import { isSeatHold } from "@/server/external-play/types";
+import { isSeatHold, type LichessClock } from "@/server/external-play/types";
 import type { ParticipantToken } from "@/server/external-play/video/realtimekit";
 import { closeGuardFault, GUARD_FAULT_MAX_STAMPS, hasOpenGuardFault, openGuardFault } from "@/server/external-play/video/guard-faults";
 import { verifyMatchRoomToken } from "@/server/usecases/match-room-token";
@@ -65,12 +66,14 @@ import {
   type SeatRefusal,
 } from "@/components/public-site/match-room/room-snapshot";
 import {
+  accountOnRow,
   effectiveBridge,
   loadOnlinePlayFixture,
   loadSides,
   onlinePlayBoardWhere,
   onlinePlayClock,
   resetStaleBridge,
+  waitsForExtraGame,
   whiteSideOf,
   type OnlinePlayFixture,
   type Side,
@@ -95,6 +98,8 @@ import {
 import { currentBudgetKey } from "@/server/external-play/video/realtimekit";
 import { lichessGrantDowngraded } from "../external-accounts";
 import { RECONCILED_WHILE_HELD, reconcile } from "./reconcile";
+import type { RoomEndDeps } from "./room-end";
+import { extraWire } from "./room-extra";
 import { throttledRetryAt } from "./sweep";
 
 /** The caller identifies as either a signed-in session (must be one of the
@@ -136,6 +141,8 @@ export type RoomDeps = {
   grantDowngraded?: (userId: string | null) => Promise<boolean>;
   /** The check-in line's two test seams (seat-line.ts): the clock of its decisions, and a hook inside the gate's transaction. */
   line?: PreflightDeps["line"];
+  /** How the camera rooms of a match that is decided here are ended (room-end.ts). */
+  room?: RoomEndDeps;
 };
 
 /** A seat answer as the CLIENT receives it: the caller's own participant
@@ -185,7 +192,8 @@ function seatTiedToNoAccount(sides: readonly SidePlayer[], personId: string): bo
 }
 
 export type Resolved = {
-  f: OnlinePlayFixture;
+  /** With its clock: `resolveRoom` refuses a board that has none. */
+  f: OnlinePlayFixture & { clock: LichessClock };
   player: SidePlayer & { personId: string };
   home: SidePlayer;
   away: SidePlayer;
@@ -200,7 +208,8 @@ export type Resolved = {
  * schedule — a NULL-time board resolves; a token for another round never
  * does). Every failure — no such fixture, not an online fixture, a bad or
  * expired token, another fixture or round, a person on neither side —
- * collapses to the same 404 so a probe learns nothing — save two (GET and POST room): a board being re-paired, to a
+ * collapses to the same 404 so a probe learns nothing (a board whose clock is not known is one: it is not playable
+ * online, as a division clock Lichess has no game for is not) — save two (GET and POST room): a board being re-paired, to a
  * caller tied to it (boardBeingRepaired, fix round 4b `tellRepairing`), is the 409 the open room reads on through; and a
  * VERIFIED link for a seat tied to no Seazn account (`tellNoAccount`) is the 409 ROOM_SEAT_NO_ACCOUNT.
  */
@@ -211,6 +220,8 @@ export async function resolveRoom(
 ): Promise<Resolved> {
   const f = await loadOnlinePlayFixture(fixtureId);
   if (!f) throw opts.tellRepairing === true && (await boardBeingRepaired(identity, fixtureId)) ? ROOM_REPAIRING() : ROOM_NOT_FOUND();
+  const { clock } = f;
+  if (clock === null) throw ROOM_NOT_FOUND(); // a broken row the guard has logged
   const [{ home, away }, open] = await Promise.all([loadSides(f), boardOpenFor(sql, fixtureId)]);
   let player: SidePlayer | undefined;
   if (identity.kind === "session") {
@@ -226,7 +237,7 @@ export async function resolveRoom(
   }
   // An empty side has personId null; it can never be the caller.
   if (!player || player.personId === null) throw ROOM_NOT_FOUND();
-  return { f, player: player as SidePlayer & { personId: string }, home, away, open };
+  return { f: { ...f, clock }, player: player as SidePlayer & { personId: string }, home, away, open };
 }
 
 /**
@@ -298,13 +309,13 @@ async function roomFacts(fixtureId: string): Promise<RoomFacts> {
   return row;
 }
 
-/** The latest event on the ledger that nothing voided and that decided the game: a boardgame.result, or — W2b spec
+/** The latest event on the ledger that nothing voided and that decided the match: a boardgame.result, or — W2b spec
  *  §5.2 records every chess forfeit this way — a core.forfeit (a no-show's walkover, the organiser's default win or
- *  No result). */
-async function recordedResult(fixtureId: string): Promise<(DecisiveEvent & { seq: number }) | null> {
-  const [row] = await sql<(DecisiveEvent & { seq: number })[]>`
-    select e.type, e.payload, e.seq from score_events e
-     where e.fixture_id = ${fixtureId} and e.type in ('boardgame.result', 'core.forfeit')
+ *  No result), or the tie-break of a drawn knockout game (an extra game's winner, or one entered by hand). `key` says who wrote it. */
+async function recordedResult(fixtureId: string): Promise<(DecisiveEvent & { seq: number; key: string | null }) | null> {
+  const [row] = await sql<(DecisiveEvent & { seq: number; key: string | null })[]>`
+    select e.type, e.payload, e.seq, e.idempotency_key as key from score_events e
+     where e.fixture_id = ${fixtureId} and e.type in ('boardgame.result', 'boardgame.tiebreak', 'core.forfeit')
        and not exists (select 1 from score_events v where v.voids_event_id = e.id)
      order by e.seq desc limit 1`;
   return row ?? null;
@@ -435,7 +446,10 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
   // remedy, so the room shows A with the account's own line, NAMING the
   // account T9 recorded (re-review 6, N-2) — Lichess links whichever account
   // the browser is signed in to, so the player must know which to sign in as.
-  const otherAccount = seat?.refused === "account" ? seat.recorded : null;
+  // Between two games of a knockout the same holds: the next game is made on the match's own two accounts, or not at all.
+  const matchAccount = bridge !== null && result === null && waitsForExtraGame(bridge) ? accountOnRow(bridge, player.side) : null;
+  const otherAccount =
+    seat?.refused === "account" ? seat.recorded : matchAccount !== null && matchAccount !== player.lichess?.id ? matchAccount : null;
   // A hold the game is not still playing through (T12's mid-game diagnoses
   // are reconcile's RECONCILED_WHILE_HELD — token_revoked, provider_error
   // and, final re-review P11 (1), account_changed; anything else, or any
@@ -445,7 +459,9 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
 
   // T20: online play STARTS only for a club offered it; a board with a game
   // (or a create already sent) is never gated.
-  const startPending = !gameOnFile && facts.createSentAt === null;
+  // An extra game finishes a match that has started, so it is never gated either.
+  const gameNo = bridge?.game_no ?? 1;
+  const startPending = gameNo === 1 && !gameOnFile && facts.createSentAt === null;
   const onlineChessOff = startPending && !(await (deps.offered ?? onlineChessOffered)({ orgId: f.orgId, userId: player.userId }));
 
   // T17B fix 2 (D10): a bridge our side closed with no game on file never gets one — T9 claims only a pending
@@ -456,7 +472,7 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
 
   const bothIn = ci.home && ci.away;
   let creation: RoomSnapshot["creation"] = null;
-  if (!gameOnFile && phase === "open" && bothIn && !onlineChessOff && !held && !closedWithoutGame) {
+  if (gameNo === 1 && !gameOnFile && phase === "open" && bothIn && !onlineChessOff && !held && !closedWithoutGame) {
     const throttled = facts.lastError?.startsWith("create:rate_limited") === true;
     creation = throttled
       ? { state: "busy", retryAt: throttledRetryAt(facts.lastError ?? "")?.toISOString() ?? null }
@@ -495,6 +511,14 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
     // No realtime key in this environment: the client polls.
     realtime = null;
   }
+
+  const extra = await extraWire({
+    f,
+    bridge,
+    you: { side: player.side, colour: mine },
+    decided: result === null ? null : { by: recorded === null ? "organiser" : decidedBy(f.fixtureId, recorded), result },
+    stopped: held || (bridge?.status === "finished" && result === null),
+  });
 
   const youIn = player.side === "home" ? ci.home : ci.away;
   const theyIn = player.side === "home" ? ci.away : ci.home;
@@ -536,7 +560,9 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
     onlineChessOff,
     boardClosed,
     creation,
+    gameNo,
     game,
+    extra,
     held,
     result,
     watchUrl,
@@ -583,7 +609,9 @@ function seatWire(seat: SeatResult): SeatWire {
  * the lobby → with BOTH in, ask T9 for the game. A re-entering player (a
  * reload mid-game) is seated by seatPlayer's own re-entry rule and gets their
  * camera token back; their check-in is never re-stamped, because a stamp
- * outside the window would read as never having come.
+ * outside the window would read as never having come. A match in its extra
+ * games is the same: its check-in and its start are behind it, so this only
+ * seats, and the next game is asked for by "I'm ready" (room-ready.ts).
  */
 export async function claimRoomSeat(
   identity: RoomIdentity,
@@ -607,9 +635,10 @@ export async function claimRoomSeat(
   r = await resolveRoom(identity, fixtureId, { tellRepairing: true, tellNoAccount: true });
   const bridge = effectiveBridge(r.f);
   const gameOnFile = bridge !== null && bridge.challenge_id !== null;
+  const mainGameOwed = !gameOnFile && (bridge?.game_no ?? 1) === 1;
   const facts = await roomFacts(fixtureId);
 
-  if (!gameOnFile && facts.createSentAt === null) {
+  if (mainGameOwed && facts.createSentAt === null) {
     const offered = await (deps.offered ?? onlineChessOffered)({ orgId: r.f.orgId, userId: r.player.userId });
     if (!offered) return { snapshot: await compose(r, now, deps, identity), seat: null, create: null };
   }
@@ -631,7 +660,7 @@ export async function claimRoomSeat(
   }
   let create: CreateOutcome | null = null;
   const anchor = r.open?.anchor ?? null;
-  if (seat.seated && !gameOnFile && anchor !== null) {
+  if (seat.seated && mainGameOwed && anchor !== null) {
     // Spec §5.7.8: inside the window, or - for a player the check-in line was holding - past the deadline and before the
     // board's cap. The stamp is dated at the ARRIVAL for the second (inside the window by the protection's own condition) and
     // never moves a COUNTED check-in out of it (the window is handed to the stamp, which keeps one that lies inside).

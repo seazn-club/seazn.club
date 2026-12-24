@@ -31,6 +31,8 @@ import { POST as clockZeroPost } from "@/app/api/v1/fixtures/[id]/external-play/
 import { POST as cameraFaultPost } from "@/app/api/v1/fixtures/[id]/external-play/room/camera-fault/route";
 import { POST as cameraPost } from "@/app/api/v1/fixtures/[id]/external-play/room/camera/route";
 import { POST as cameraReportPost } from "@/app/api/v1/fixtures/[id]/external-play/room/camera-report/route";
+import { POST as readyPost } from "@/app/api/v1/fixtures/[id]/external-play/room/ready/route";
+import { drawCurrentGame, seedKnockoutGame } from "@/server/usecases/__tests__/_extra-games-seed";
 import { CAMERA_REPORT_LIMIT, __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { putVideoMeeting, putVideoParticipant, seedOnlineChessFixture } from "@/server/usecases/__tests__/_external-play-seed";
 
@@ -371,5 +373,43 @@ describe.skipIf(!HAS_DB)("POST /fixtures/{id}/external-play/room/camera (D21-fix
     // The SAME link on the same door twice: a second call is the same final answer, not an error.
     const again = await read(await cameraPost(post(url(s.fixtureId, "/camera", t)), ctx(s.fixtureId)));
     expect(again.body.data).toEqual({ participant: null, retry: false });
+  });
+});
+
+describe.skipIf(!HAS_DB)("POST /fixtures/{id}/external-play/room/ready", () => {
+  it("ready stamps the caller's seat and answers the seat claim's envelope, private; time_up before the limit changes nothing", async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    await drawCurrentGame(g);
+    authState.userId = g.home.userId;
+    const res = await readyPost(post(url(g.fixtureId, "/ready"), { game_no: 2, kind: "ready" }), ctx(g.fixtureId));
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    const ready = await read(res);
+    expect(ready.status).toBe(200);
+    expect(ready.body.data).toMatchObject({ seat: { seated: true }, create: null, snapshot: { gameNo: 2, extra: { youReady: true, opponentReady: false } } });
+
+    authState.userId = g.away.userId;
+    const early = await read(await readyPost(post(url(g.fixtureId, "/ready"), { game_no: 2, kind: "time_up" }), ctx(g.fixtureId)));
+    expect(early.body.data).toMatchObject({ seat: null, create: null, snapshot: { extra: { state: "waiting", youReady: false, opponentReady: true } } });
+  });
+
+  it("a caller who is not one of the players is the room's 401 and 404; a body that is not a press is 400 (counted)", async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    await drawCurrentGame(g);
+    const body = { game_no: 2, kind: "ready" };
+    expect((await readyPost(post(url(g.fixtureId, "/ready"), body), ctx(g.fixtureId))).status).toBe(401);
+    authState.userId = randomUUID();
+    expect((await readyPost(post(url(g.fixtureId, "/ready"), body), ctx(g.fixtureId))).status).toBe(404);
+    authState.userId = g.home.userId;
+    let checked = 0;
+    for (const bad of [undefined, {}, { kind: "ready" }, { ...body, game_no: 1 }, { ...body, game_no: 2.5 }, { ...body, kind: "play" }, { ...body, at: "now" }]) {
+      expect((await readyPost(post(url(g.fixtureId, "/ready"), bad), ctx(g.fixtureId))).status, JSON.stringify(bad)).toBe(400);
+      checked++;
+    }
+    expect(checked).toBe(7);
+  });
+
+  it("the published document lists the route with the answers it can give", () => {
+    const op = (buildOpenApiDocument().paths as Record<string, { post?: { responses: Record<string, unknown> } }>)["/api/v1/fixtures/{id}/external-play/room/ready"]?.post;
+    expect(Object.keys(op!.responses)).toEqual(expect.arrayContaining(["200", "400", "401", "404", "409", "429"]));
   });
 });

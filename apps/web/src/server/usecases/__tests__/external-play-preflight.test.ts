@@ -43,6 +43,7 @@ import { mintOrgOwnerAuth } from "../external-play/auth";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { PLAY_SCOPES, unlinkLichess } from "../external-accounts";
 import { seedOnlineChessFixture } from "./_external-play-seed";
+import { drawCurrentGame, seedKnockoutGame, type SeededGame } from "./_extra-games-seed";
 import { RUN, RTK_ENV, configureRealtimeKit, fakeRealtimeKit, json, type FailRule } from "./_external-play-rtk-fake";
 import { clearBucket, putStay, stubBucket } from "./_external-play-line";
 
@@ -1025,6 +1026,29 @@ describe.skipIf(!process.env.DATABASE_URL)("re-entry after the deadline (ruling 
       checked += 1;
     }
     expect(checked, "anti-vacuity: seven ways not to re-enter").toBe(7);
+  });
+
+  it("an extra game waits for its players: both are seated long after the check-in closed, on the account the match is on (counted)", async () => {
+    const seat = (g: SeededGame, side: Side, now: Date) => seatPlayer({ fixtureId: g.fixtureId, personId: g[side].personId }, { now });
+    const seated = { seated: true, participant: null };
+    const BEFORE = new Date(OPENED.getTime() - WINDOW_OPEN_LEAD_MS - 60_000);
+    const main = await seedOnlineChessFixture({ onlinePlay: "lichess", divisionStarted: true, scheduledAt: OPENED, linked: true, roundOpenedAt: OPENED });
+    expect(await seatPlayer({ fixtureId: main.fixtureId, personId: main.home.personId }, { now: BEFORE }), "premise: a main game waits for its check-in").toEqual({ seated: false, reason: "checkin_not_open" });
+    let checked = 0;
+    for (const side of ["home", "away"] as const) {
+      const g = await seedKnockoutGame({ extraGames: "one" });
+      await drawCurrentGame(g);
+      expect(await seat(g, side, LATE), `${side}: the colours swapped, the account is found under the new one`).toEqual(seated);
+      // The organiser opened the round again: its check-in has not begun, and this match is past it.
+      expect(await seat(g, side, BEFORE), `${side}: before the window`).toEqual(seated);
+
+      await sql`update user_external_accounts set external_user_id = ${`other-${randomUUID().slice(0, 8)}`} where user_id = ${g[side].userId}`;
+      expect(await seat(g, side, LATE), `${side}: another account`).toEqual({ seated: false, reason: "window_closed" });
+      await sql`delete from user_external_accounts where user_id = ${g[side].userId}`;
+      expect(await seat(g, side, LATE), `${side}: no account, so the player is told what to do`).toEqual({ seated: false, reason: "lichess_link_required" });
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 
   it("a game recorded for an OLDER timetable is still this fixture's game: the seated player re-enters (fix round 1)", async () => {

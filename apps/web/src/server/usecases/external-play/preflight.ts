@@ -54,10 +54,12 @@ import { CAMERA_EVIDENCE_BACKOFF_MS, CAMERA_EVIDENCE_DEADLINE_MS, type LineWire 
 import { reportedCamera } from "./camera-reported";
 import { countedCheckIns } from "./check-ins";
 import {
+  accountOnRow,
   effectiveBridge,
   ensureBridgeRow,
   loadOnlinePlayFixture,
   loadSides,
+  waitsForExtraGame,
   type OnlinePlayFixture,
   type Side,
   type SidePlayer,
@@ -237,11 +239,15 @@ export async function seatPlayer(a: SeatAsk, deps: PreflightDeps = {}): Promise<
   // "before" with no stamp at all was answered above: round_not_open. A round that IS stamped but whose BOARD's window has
   // not opened (its batch is later, spec §3.2.1; or, in a test, a stamp in the future) is `checkin_not_open`: the room
   // says WHEN. It is refused before any vendor call, check-in or stay, so an early claim costs nothing. Never "closed".
-  if (phase === "before") return { seated: false, reason: "checkin_not_open" };
+  // A match in its extra games checked in long ago, so a round the organiser opens again asks nothing more of it.
+  const board = effectiveBridge(f);
+  if (phase === "before" && (board === null || board.game_no === 1)) return { seated: false, reason: "checkin_not_open" };
   // DEADLINE_AFTER_MS is the deadline to be seated and have the game created, not a cap on
   // the game (spec §3.6): a seated player reloading mid-game comes back in. `boardPhase` (spec §5.7.8) also holds the window
   // open, until the board's cap, for a player the call budget is holding in the check-in line - they came in time.
-  if (phase === "closed" && !isReentry(f, player)) return { seated: false, reason: "window_closed" };
+  // The next extra game is made on the match's own two accounts, in the window or out of it.
+  const betweenGames = board !== null && waitsForExtraGame(board);
+  if ((phase !== "open" || betweenGames) && !isReentry(f, player)) return { seated: false, reason: "window_closed" };
 
   // T2's play gate (fix round 2, controller ruling): AFTER the checks above —
   // a board that cannot be played, a round not open or a window closed are
@@ -430,9 +436,14 @@ export async function cameraTokenForSeat(a: SeatAsk, deps: PreflightDeps = {}): 
  *      `finished` and `needs_organiser` refuse. NOT `fixtures.status`: an
  *      online board stays `scheduled` for the whole game — `in_play` comes
  *      only from `core.start`, which T12 emits as it writes the result — and
- *      a board settled since is refused earlier as fixture_not_playable. */
+ *      a board settled since is refused earlier as fixture_not_playable.
+ *
+ *  BETWEEN two games of a drawn knockout there is no game to be on, and the players' next step is "I'm ready". The row names the two accounts
+ *  for the game to come, so (a) alone answers. A player who has unlinked theirs passes HERE, so that the play gate after this tells them to
+ *  link it: "the check-in is closed" would leave them nothing to do. */
 function isReentry(f: OnlinePlayFixture, player: SidePlayer): boolean {
   const game = effectiveBridge(f);
+  if (game !== null && waitsForExtraGame(game)) return player.lichess === null || accountOnRow(game, player.side) === player.lichess.id;
   if (game === null || game.challenge_id === null) return false; // (b)
   if (game.status !== "ready" && game.status !== "live") return false; // (c)
   if (game.white_side === null || player.lichess === null) return false; // (a)

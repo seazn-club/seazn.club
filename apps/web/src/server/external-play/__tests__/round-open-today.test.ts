@@ -90,6 +90,12 @@ describe.skipIf(!DB)("roundOpensToday", () => {
 
     await sql`update fixture_external_play set status = 'finished' where fixture_id = ${live}`;
     expect(await read(r), "its last game is over: the round goes").toEqual([]);
+
+    // A drawn knockout game is over and the next one is not made yet: the match goes on.
+    await sql`update fixture_external_play set game_no = 2, ready_by = now() + interval '5 minutes' where fixture_id = ${pending}`;
+    expect((await read(r)).map((x) => x.key), "a board that waits for its extra game keeps its round").toEqual([keyOf(r)]);
+    await sql`update fixture_external_play set status = 'finished' where fixture_id = ${pending}`;
+    expect(await read(r), "won by the player who was ready: closed on that game with no challenge").toEqual([]);
   });
 
   it("windowLive is the round's bound against now: live one second before it, over at it (3 boards, one batch: the open is the last batch start)", async () => {

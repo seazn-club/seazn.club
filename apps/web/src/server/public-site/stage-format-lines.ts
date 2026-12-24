@@ -18,6 +18,7 @@ import { forbidsLevelResult } from "@seazn/engine/core";
 import { pointsLine } from "@/lib/points-line";
 import { resolveFixtureCfg } from "@/server/engine-db/fixture-cfg";
 import { describeDeciders, effectiveRulesLine, type RulesLineT } from "./describe-rules";
+import { extraGamesLine } from "./extra-games-line";
 
 export interface StageFormatLine {
   stageId: string;
@@ -41,7 +42,7 @@ export interface StageFormatLine {
  *    is part of its rules whether or not the stage changed anything
  *    (`describeDeciders`; "level matches wait for the organiser" when every
  *    decider is off). A table stage never says so: a drawn league match is a
- *    result;
+ *    result. Online chess says its extra games there (`extraGamesLine`);
  *  - its OWN points rule (`points_rule`, X-PT-1), after the format; its walkover SCORE is part of it where the award
  *    reaches the sport's table (X-WO-1 B: the headline reads the same number).
  *
@@ -55,7 +56,7 @@ export function stageFormatLines(
   sportKey: string,
   module_: AnySportModule | null | undefined,
   divisionCfg: unknown,
-  stages: readonly { id: string; name: string; seq: number; kind?: string | null; rules?: unknown; points_rule?: unknown }[],
+  stages: readonly { id: string; name: string; seq: number; kind?: string | null; rules?: unknown; extra_games?: unknown; points_rule?: unknown }[],
 ): StageFormatLine[] {
   const out: StageFormatLine[] = [];
   for (const stage of [...stages].sort((a, b) => a.seq - b.seq)) {
@@ -69,7 +70,10 @@ export function stageFormatLines(
         { kind, config: { rules: stage.rules } },
         module_,
       );
-      line = effectiveRulesLine(sportKey, module_, effective, divisionCfg, kind) ?? (forbidsLevelResult(kind) ? describeDeciders(module_, kind, effective) : []);
+      const extra = extraGamesLine(sportKey, divisionCfg, kind, { extraGames: stage.extra_games });
+      line =
+        effectiveRulesLine(sportKey, module_, effective, divisionCfg, kind, extra) ??
+        (forbidsLevelResult(kind) ? (extra ?? describeDeciders(module_, kind, effective)) : []);
     }
     // X-WO-1 B: the rule's walkover score is said where the walkover headline reads it (the award reaches the sport's table);
     // a retired module (none to ask) says nothing of it.

@@ -115,6 +115,8 @@ describe("BatchWaitCard in the four locales", () => {
 describe("the screen: a stamped round whose batch has not opened is the batch wait; an unopened round is not", () => {
   function snap(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
     return {
+      gameNo: 1,
+      extra: null,
       fixtureId: "f1",
       serverNow: new Date(T0).toISOString(),
       phase: "before",

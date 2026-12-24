@@ -19,6 +19,8 @@ import { COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE } from "../../../lib/knockout-re
 // so the standalone generator loads it like the files above.
 import { FORMAT_BOUNDS, POOL_COUNT_MAX } from "../../../lib/format-bounds.ts";
 import { ADJUST_DELTA_MAX } from "../../../lib/points-adjustment-offer.ts";
+// Online knockout extra games: the setting's own values. Import-free, so it loads bare like the files above.
+import { EXTRA_GAMES_SETTINGS } from "../../../lib/extra-games.ts";
 import { DEPARTED_STATUS_KEYS } from "../../../lib/departed-status-keys.ts";
 // W7a app PR B Task 7 (RB7-E3, E8): an americano's court count and rounds refused by name at create - import-free, so it loads bare.
 import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
@@ -271,6 +273,8 @@ export const StageConfig = z
     // W6 app PR B Task 9 (X-DE-9, ruling 293): a double elimination's grand-final reset. A NEW stage created with no `bracketReset` is stored
     // `true` ("Reset if needed"); `false` is "Single match". Stages stored before that default carry no key and stay a single match.
     bracketReset: z.boolean().optional().meta({ description: "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result." }),
+    // Online knockout extra games (owner, 2026-12-22): written `two` at create (`usecases/stage-defaults.ts`), changed by the stage's rules PUT.
+    extraGames: z.enum(EXTRA_GAMES_SETTINGS).optional().meta({ description: "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first round is opened or its first match starts (409 STAGE_FORMAT_LOCKED after that)." }),
     // W4 T7 (RB4-D9, X-SD-10): country separation is not offered — Seazn holds no country for a player or a team — so the
     // one key a client would reach for refuses by NAME (`http.ts` answers 400 COUNTRY_SEPARATION_NOT_OFFERED). Any value
     // fails: the key accepts nothing. Club separation (RB4-D7/D8) is deferred (ruling 272) and has no key at all.
@@ -451,9 +455,10 @@ export const StageCourtTags = z.object({
  *  unstarted match's own format still fitting (409
  *  FIXTURE_OWN_FORMAT_NO_LONGER_FITS).
  *
- *  W2c Task 13 (ST-G8) and W2d Task 13: four arms, `rules`, `points`,
- *  `tiebreakers` and `crossGroupTiebreakers`, each left as stored when
- *  omitted, at least one sent. `points` is the stage's own PointsRule (the
+ *  W2c Task 13 (ST-G8) and W2d Task 13: five arms, `rules`, `points`,
+ *  `tiebreakers`, `crossGroupTiebreakers` and `extraGames` (an online
+ *  knockout's, never null), each left as stored when omitted, at least one
+ *  sent. `points` is the stage's own PointsRule (the
  *  engine's shape), written whole; `null` removes it. The key set is CLOSED: a
  *  misspelled arm was silently stripped before (and answered 200 having saved
  *  nothing), and a top-level decider is refused saying where it goes, as on
@@ -468,10 +473,12 @@ export const PutStageRules = z
     tiebreakers: z.array(TiebreakerKeyS).meta({ examples: [["points", "h2h_points", "diff", "for", "lots"]] }).nullable().optional(),
     /** W2d (spec §5.9): the stage's own cross-group order (entrants from different groups); `null` derives it again. */
     crossGroupTiebreakers: z.array(TiebreakerKeyS).meta({ examples: [["points", "diff", "for", "lots"]] }).nullable().optional(),
+    /** The stage's extra games. Not nullable: "I decide" is the value `none`, and no save takes a stage back to before the setting. */
+    extraGames: z.enum(EXTRA_GAMES_SETTINGS).optional().meta({ description: "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). On an online stage a changed or new `rules.tiebreakRungs` is refused (400 RULE_NOT_SETTABLE, `reason: online_division`): this setting decides the games there." }),
   })
   .refine(
-    (b) => b.rules !== undefined || b.points !== undefined || b.tiebreakers !== undefined || b.crossGroupTiebreakers !== undefined,
-    "send `rules`, `points`, `tiebreakers`, `crossGroupTiebreakers` or any of them together",
+    (b) => b.rules !== undefined || b.points !== undefined || b.tiebreakers !== undefined || b.crossGroupTiebreakers !== undefined || b.extraGames !== undefined,
+    "send `rules`, `points`, `tiebreakers`, `crossGroupTiebreakers`, `extraGames` or any of them together",
   );
 export type PutStageRules = z.infer<typeof PutStageRules>;
 
@@ -483,6 +490,8 @@ export const StageRules = z.object({
   tiebreakers: z.array(TiebreakerKeyS).nullable(),
   /** W2d: the stage's own cross-group order as stored, or null when it is derived from the order (§5.9). */
   crossGroupTiebreakers: z.array(TiebreakerKeyS).nullable(),
+  /** The stage's extra games as stored, or null: a stage that has no such setting, or one stored before it. */
+  extraGames: z.enum(EXTRA_GAMES_SETTINGS).nullable(),
 });
 
 /** W2c (X-SR-2, X-SR-5) — one match's own format over its stage's. Values unconstrained HERE for the same openapi-gen

@@ -9,10 +9,10 @@ import { stageScopedCfgOf, type DeciderOffSource } from "@/lib/stage-decider-off
 //
 // Merge order is `{...divisionCfg, ...rules}` (W2c D3, Task 13b). A stage's deciders (`shootout`, `extraTime`,
 // `overtime`, `superOver`, …) are ordinary `rules` keys: the write paths' per-sport allowlist (`stageTopKeysFor`, Tasks 11
-// and 12) gates which keys `rules` may carry, and keeps `points` out of it. Nothing at the stage config's TOP level is
-// read: the old top-level `shootout` / `extraTime` overlay is retired, and the create door refuses a top-level decider
-// by name (`usecases/stage-defaults.ts`). A stored null is "inherit" (dropped), and a `false` on a decider whose engine
-// off is null is that null (W2c Task 12, R-T12-1).
+// and 12) gates which keys `rules` may carry, and keeps `points` out of it. ONE key at the stage config's TOP level is
+// read: an online knockout's `extraGames`, which decides chess's tie-break games. The old top-level `shootout` / `extraTime`
+// overlay is retired, and the create door refuses a top-level decider by name (`usecases/stage-defaults.ts`). A stored
+// null is "inherit" (dropped), and a `false` on a decider whose engine off is null is that null (W2c Task 12, R-T12-1).
 export function stageScopedCfg(
   divisionCfg: unknown,
   stageCfg: Record<string, unknown> | null | undefined,

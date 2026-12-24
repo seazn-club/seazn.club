@@ -8,7 +8,7 @@
 //   - once it has been on a card and the screen leaves the cards, it is gone for the page's life: a LATER card is a new
 //     event, and the old sentence does not belong to it;
 //   - and an UNSEEN one is spent the moment the room shows the link works - the seat taken, or the creating / live / held /
-//     over screens (N1): a revoke card that comes later must not show an old failure as if it were fresh.
+//     extra game / over screens (N1): a revoke card that comes later must not show an old failure as if it were fresh.
 // room-lichess-flash-sequence.test.tsx drives the same rule through the real shell.
 import { describe, expect, it } from "vitest";
 import { LICHESS_FLASH_CODES } from "@/lib/lichess-link";
@@ -30,6 +30,7 @@ const KINDS: Record<RoomScreen["kind"], true> = {
   over: true,
   held: true,
   live: true,
+  extraGame: true,
   notOpened: true,
   batchWait: true,
   cameraRequired: true,
@@ -61,17 +62,17 @@ describe("heldFlashFrom - what the room holds when it is landed", () => {
 });
 
 describe("flashPhase - where in the sequence a screen puts the held outcome", () => {
-  it("the two screens that offer the link are the CARD; creating / live / held / over are SETTLED; every other screen is BEFORE", () => {
+  it("the two screens that offer the link are the CARD; creating / live / held / extraGame / over are SETTLED; every other screen is BEFORE", () => {
     expect([...flashScreenKinds].sort()).toEqual(["relink", "revoked"]);
-    expect([...settledScreenKinds].sort()).toEqual(["creating", "held", "live", "over"]);
+    expect([...settledScreenKinds].sort()).toEqual(["creating", "extraGame", "held", "live", "over"]);
     const seen: Record<FlashPhase, number> = { card: 0, settled: 0, before: 0 };
     for (const kind of ALL) {
-      const want: FlashPhase = kind === "relink" || kind === "revoked" ? "card" : ["creating", "live", "held", "over"].includes(kind) ? "settled" : "before";
+      const want: FlashPhase = kind === "relink" || kind === "revoked" ? "card" : ["creating", "live", "held", "extraGame", "over"].includes(kind) ? "settled" : "before";
       expect(flashPhase(kind, false), kind).toBe(want);
       seen[want]++;
     }
-    expect(ALL.length, "anti-vacuity: every screen kind swept").toBe(21);
-    expect(seen).toEqual({ card: 2, settled: 4, before: 15 });
+    expect(ALL.length, "anti-vacuity: every screen kind swept").toBe(22);
+    expect(seen).toEqual({ card: 2, settled: 5, before: 15 });
   });
 
   it("a seated answer settles every screen the room can show beside it - except a card, which keeps its place", () => {
@@ -81,7 +82,7 @@ describe("flashPhase - where in the sequence a screen puts the held outcome", ()
       expect(flashPhase(kind, true), `${kind}, seated`).toBe(expected);
       checked++;
     }
-    expect(checked).toBe(21);
+    expect(checked).toBe(22);
   });
 });
 

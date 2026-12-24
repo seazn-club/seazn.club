@@ -11,12 +11,14 @@ import type { MatchDayBoardRow, MatchDayRound } from "@/lib/match-day/types";
 import { MatchRoundChip } from "./round-chip";
 import { WORD_TONE } from "./online-tone";
 
-/** The state dot, by the board's state: green live, an amber ring while checking in, amber once the game exists, red while it waits for
+/** The state dot, by the board's state: green live, an amber ring while checking in or between two games
+ *  of a tie-break, amber once the game exists, red while it waits for
  *  the organiser (and for a cancelled board's flags), grey once decided. */
 const DOT: Record<MatchDayBoardRow["state"]["kind"], string> = {
   checking_in: "border-2 border-amber-500 bg-white",
   starting: "bg-amber-500",
   live: "bg-emerald-500",
+  tie_break: "border-2 border-amber-500 bg-white",
   on_hold: "bg-red-600",
   result: "bg-slate-300",
   cancelled: "bg-red-600",

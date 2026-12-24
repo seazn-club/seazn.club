@@ -40,6 +40,7 @@ import { resolveExternalPlay } from "../external-play/resolve";
 import { writeResultFrom, type ResultWrite } from "../external-play/result";
 import { scoreEvent } from "../scoring";
 import { seedOnlineChessFixture } from "./_external-play-seed";
+import { drawCurrentGame, endedSnapshot, putGameOnFile, seedKnockoutGame, winCurrentGame, type SeededGame } from "./_extra-games-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -195,6 +196,22 @@ async function handResult(g: Game, winner: string | null): Promise<void> {
 }
 
 const TIEBREAK_HELD: ResultWrite = { wrote: "needs_organiser", reason: "tiebreak_owed" };
+const NEXT_GAME: ResultWrite = { wrote: "next_game" };
+
+/** A live knockout game whose stage plays extra games after a draw. */
+async function liveGameWithExtraGames(): Promise<Game> {
+  const g = await liveGame("knockout");
+  await sql`update stages set config = config || '{"extraGames":"two"}'::jsonb where id = ${g.stageId}`;
+  return g;
+}
+/** Where the match stands: the row's game, and the games kept. */
+async function matchOf(fixtureId: string) {
+  const [r] = await sql<{ status: string; game_no: number; challenge_id: string | null; kept: number[] }[]>`
+    select status, game_no, challenge_id,
+           array(select h.game_no from fixture_external_games h where h.fixture_id = ep.fixture_id order by 1) as kept
+      from fixture_external_play ep where fixture_id = ${fixtureId}`;
+  return { ...r! };
+}
 
 describe.runIf(HAS_DB)("writeResultFrom — the winner commits inside the loser's reads (staged, one per window)", () => {
   it("between the replay check and the fixture read: a decided game answers `decided`, never `none`", async () => {
@@ -235,6 +252,64 @@ describe.runIf(HAS_DB)("writeResultFrom — the winner commits inside the loser'
     expect(await bridgeOf(g.fixtureId)).toMatchObject({ status: "needs_organiser", needs_reason: "tiebreak_owed" });
     expect(await fixtureStatus(g.fixtureId), "the tie-break is still owed").toBe("in_play");
     expect(await results(g.fixtureId)).toHaveLength(1);
+  });
+
+  it("a draw that starts an extra game, in either window: both callers answer `next_game`, and the board moves on once (counted)", async () => {
+    let checked = 0;
+    for (const point of ["load", "state"] as const) {
+      const g = await liveGameWithExtraGames();
+      const s = drawn(g);
+      let first: ResultWrite | undefined;
+      const probe = stage(point, "loser", 1, async () => { first = await inLane("winner", () => writeResultFrom(s, g.fixtureId)); });
+      const loser = await inLane("loser", () => writeResultFrom(s, g.fixtureId));
+      expect(probe.fired, `${point}: premise, staged`).toBe(true);
+      // `draw` or `none` would tell reconcile to close the board that waits for game 2.
+      expect([first, loser], point).toEqual([NEXT_GAME, NEXT_GAME]);
+      expect(await matchOf(g.fixtureId), point).toEqual({ status: "pending", game_no: 2, challenge_id: null, kept: [1] });
+      expect(await results(g.fixtureId), point).toHaveLength(1);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the organiser picks the winner between the two reads of an extra game's end: the pick stands, whatever the game says, and nothing is raised (counted)", async () => {
+    // A settle leaves the fold in its tie-break, so the fold alone still looks as if the match waited for one.
+    let checked = 0;
+    for (const over of [{ status: "mate", winner: "white" }, { status: "draw", winner: null }] as const) {
+      const g = await liveGameWithExtraGames();
+      expect(await writeResultFrom(drawn(g), g.fixtureId), "premise").toEqual(NEXT_GAME);
+      const game2 = await putGameOnFile(g);
+      const [st] = await sql<{ n: number }[]>`select count(*)::int as n from score_events where fixture_id = ${g.fixtureId}`;
+      const probe = stage("state", "loser", 1, () =>
+        inLane("organiser", async () =>
+          scoreEvent(await mintOrgOwnerAuth(g.orgId), g.fixtureId, { expected_seq: st!.n, type: "core.settle", payload: { winner: g.home.entrantId, method: "organiser" } }),
+        ),
+      );
+      const late = await inLane("loser", () => writeResultFrom(endedSnapshot(game2, over), g.fixtureId));
+      expect(probe.fired, `${over.status}: premise, staged`).toBe(true);
+      // Either word closes the board, which is right: the match is decided.
+      expect(late.wrote, over.status).toBe(over.winner === null ? "draw" : "none");
+      expect(await fixtureStatus(g.fixtureId), over.status).toBe("decided");
+      const rows = await sql<{ type: string }[]>`select type from score_events where fixture_id = ${g.fixtureId} order by seq`;
+      expect(rows.map((r) => r.type), over.status).toEqual(["core.start", "boardgame.result", "core.settle"]);
+      expect(await matchOf(g.fixtureId), over.status).toMatchObject({ game_no: 2, challenge_id: game2 });
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("two readers of a WON extra game, the first writing it between the second's fold read and its last look at the fixture: both answer `decided`", async () => {
+    const g = await liveGameWithExtraGames();
+    expect(await writeResultFrom(drawn(g), g.fixtureId), "premise").toEqual(NEXT_GAME);
+    const won = endedSnapshot(await putGameOnFile(g), { status: "mate", winner: "white" });
+    let first: ResultWrite | undefined;
+    const probe = stage("load", "loser", 2, async () => { first = await inLane("winner", () => writeResultFrom(won, g.fixtureId)); });
+    const loser = await inLane("loser", () => writeResultFrom(won, g.fixtureId));
+    expect(probe.fired, "premise: the loser paused at its second fixture read").toBe(true);
+    expect([first, loser]).toEqual([{ wrote: "decided" }, { wrote: "decided" }]);
+    const rows = await sql<{ type: string }[]>`select type from score_events where fixture_id = ${g.fixtureId} order by seq`;
+    expect(rows.map((r) => r.type)).toEqual(["core.start", "boardgame.result", "boardgame.tiebreak"]);
+    expect(await matchOf(g.fixtureId)).toMatchObject({ game_no: 2, kept: [1, 2] });
   });
 
   it("an organiser's keyless hand result between the fixture read and the fold read: nothing written, nothing raised", async () => {
@@ -383,6 +458,23 @@ describe.runIf(HAS_DB)("the staggered concurrent sweep — counted", () => {
   });
 });
 
+describe.runIf(HAS_DB)("the staggered concurrent sweep, extra games — counted", () => {
+  it("three staggered reconciles of one drawn game: the board waits for game 2 on every run, reset once, never finished", async () => {
+    let runs = 0;
+    for (const s of STAGGERS_MS) {
+      const g = await liveGameWithExtraGames();
+      const deps = reconcileDeps(g);
+      const settled = await staggered(s, () => reconcile(g.fixtureId, "game_end", deps));
+      const label = `stagger ${s} ms`;
+      expect(settled.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason)), label).toEqual([]);
+      expect(await matchOf(g.fixtureId), label).toEqual({ status: "pending", game_no: 2, challenge_id: null, kept: [1] });
+      expect(await results(g.fixtureId), label).toHaveLength(1);
+      runs++;
+    }
+    expect(runs, "anti-vacuity: every stagger ran").toBe(STAGGERS_MS.length);
+  });
+});
+
 // T16 fix round 2, N2: the organiser's settle (resolve.ts) has the same window — its board read, then its fold read.
 // Another writer settling the board in between leaves a fold past play beside a status read as playable: the board
 // changed under the organiser. Told BOARD_CHANGED ("reload to see it"), nothing of the late settle written — while a
@@ -410,5 +502,93 @@ describe.runIf(HAS_DB)("resolveExternalPlay — another organiser settles betwee
     // The next press reads the board settled: that is "already has its result", not a change mid-settle.
     expect(await refusalOf(resolveExternalPlay(organiser, g.fixtureId, "draw"))).toEqual({ refused: [409, "ALREADY_RESOLVED"] });
     expect(await results(g.fixtureId)).toHaveLength(1);
+  });
+});
+
+// The pick that decides a drawn knockout (`core.settle`), and an extra game that may be played while it is made. Each case pauses the late
+// answer at its read of the ledger, after it has read the board's row, and lets the other one land first.
+describe.runIf(HAS_DB)("a tie-break the organiser decides, and someone else at the same moment", () => {
+  const organiserOf = (g: SeededGame) => ({ orgId: g.orgId, via: "session", userId: g.ownerUserId, role: "owner", keyId: null }) as AuthCtx;
+  /** The pick with its tail run to the end, as its answer or its refusal. */
+  const pick = async (g: SeededGame, kind: "home_wins" | "away_wins" | "draw"): Promise<unknown> => {
+    const tail: Promise<unknown>[] = [];
+    const answer = await resolveExternalPlay(organiserOf(g), g.fixtureId, kind, { defer: (fn) => void tail.push(fn()), publish: async () => {} }).catch(
+      (err: unknown) => (err instanceof HttpError ? { refused: [err.status, err.code] } : Promise.reject(err)),
+    );
+    await Promise.all(tail);
+    return answer;
+  };
+  const picksOf = (fixtureId: string) =>
+    sql<{ winner: string }[]>`
+      select payload->>'winner' as winner from score_events where fixture_id = ${fixtureId} and type in ('core.settle', 'boardgame.tiebreak') order by seq`;
+  const winnerOf = async (fixtureId: string) =>
+    (await sql<{ outcome: { winner?: string } | null }[]>`select outcome from fixtures where id = ${fixtureId}`)[0]!.outcome?.winner ?? null;
+  const gamesOf = (fixtureId: string) =>
+    sql<{ no: number; endedBy: string }[]>`select game_no as no, ended_by as "endedBy" from fixture_external_games where fixture_id = ${fixtureId} order by game_no`;
+  /** The main game drawn; the match plays its first extra game. */
+  async function onExtraGame(): Promise<SeededGame> {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    expect(await drawCurrentGame(g), "premise: the match goes on").toEqual({ wrote: "next_game" });
+    await putGameOnFile(g);
+    return g;
+  }
+
+  it("the same winner pressed twice, and two organisers with different winners: one pick is recorded, the second is refused", async () => {
+    let checked = 0;
+    for (const [label, second] of [["the same press twice", "home_wins"], ["another organiser, the other player", "away_wins"]] as const) {
+      const g = await onExtraGame();
+      let first: unknown;
+      const probe = stage("state", "late", 1, async () => { first = await inLane("first", () => pick(g, "home_wins")); });
+      const late = await inLane("late", () => pick(g, second));
+      expect(probe.fired, `${label}: premise, the late pick waited while the first was written`).toBe(true);
+      expect(first, label).toEqual({ status: "finished" });
+      expect(late, label).toEqual({ refused: [409, "BOARD_CHANGED"] });
+      expect(await picksOf(g.fixtureId), `${label}: one pick on the ledger`).toEqual([{ winner: g.home.entrantId }]);
+      expect(await winnerOf(g.fixtureId), label).toBe(g.home.entrantId);
+      expect(await gamesOf(g.fixtureId), `${label}: the game they were playing is kept once`).toEqual([{ no: 1, endedBy: "draw" }, { no: 2, endedBy: "organiser" }]);
+      // A press after that reads the board settled.
+      expect(await pick(g, second), label).toEqual({ refused: [409, "ALREADY_RESOLVED"] });
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the extra game is won at Lichess as the organiser picks the other player: the win stands, the pick is refused", async () => {
+    const g = await onExtraGame();
+    // After the draw the colours swapped: Black is home.
+    const probe = stage("state", "late", 1, async () => { await inLane("game", () => winCurrentGame(g, "black")); });
+    expect(await inLane("late", () => pick(g, "away_wins"))).toEqual({ refused: [409, "BOARD_CHANGED"] });
+    expect(probe.fired).toBe(true);
+    expect(await picksOf(g.fixtureId)).toEqual([{ winner: g.home.entrantId }]);
+    expect(await winnerOf(g.fixtureId)).toBe(g.home.entrantId);
+  });
+
+  it("the organiser's Draw, and a read of the same game that moves the match on first: one extra game, and the organiser is told of it", async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    // The second read of the ledger comes after the organiser's draw is written, before the board moves on.
+    let read: unknown;
+    const probe = stage("state", "late", 2, async () => { read = await inLane("game", () => drawCurrentGame(g)); });
+    expect(await inLane("late", () => pick(g, "draw"))).toEqual({ status: "next_game" });
+    expect(probe.fired).toBe(true);
+    expect(read, "premise: the read moved the match on").toEqual({ wrote: "next_game" });
+    const [row] = await sql<{ no: number; status: string }[]>`select game_no as no, status from fixture_external_play where fixture_id = ${g.fixtureId}`;
+    expect(row).toEqual({ no: 2, status: "pending" });
+    expect((await gamesOf(g.fixtureId)).map((x) => x.no)).toEqual([1]);
+  });
+
+  it("the main game is drawn and the next one starts as the organiser picks: the pick stands, and the game just started is stopped", async () => {
+    const g = await seedKnockoutGame({ extraGames: "two" });
+    const probe = stage("state", "late", 1, async () => {
+      await inLane("game", async () => {
+        await drawCurrentGame(g);
+        await putGameOnFile(g);
+      });
+    });
+    expect(await inLane("late", () => pick(g, "home_wins"))).toEqual({ status: "finished" });
+    expect(probe.fired).toBe(true);
+    expect(await winnerOf(g.fixtureId)).toBe(g.home.entrantId);
+    expect(await gamesOf(g.fixtureId)).toEqual([{ no: 1, endedBy: "draw" }, { no: 2, endedBy: "organiser" }]);
+    // The colours swapped after the draw: away has White, and resigns.
+    expect(board.resignGame).toHaveBeenCalledTimes(1);
   });
 });

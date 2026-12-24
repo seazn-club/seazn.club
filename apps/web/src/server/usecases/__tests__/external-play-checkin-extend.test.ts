@@ -341,22 +341,23 @@ describe.skipIf(!HAS_DB)("extendCheckin - the rule", () => {
     });
   });
 
-  it("is refused CHECKIN_GAME_STARTED once a game is - or may be - on file: a challenge, a sent create or a LIVE mint claim; a STALE claim is no game", async () => {
-    const r = await openedRound(5);
-    const [challenge, marker, claim, stale, none] = r.boards.map((b) => b.fixtureId) as [string, string, string, string, string];
+  it("is refused CHECKIN_GAME_STARTED once a game is - or may be - on file: a challenge, a sent create, a LIVE mint claim or a wait for an extra game; a STALE claim is no game", async () => {
+    const r = await openedRound(6);
+    const [challenge, marker, claim, extra, stale, none] = r.boards.map((b) => b.fixtureId) as [string, string, string, string, string, string];
+    await sql`update fixture_external_play set game_no = 2, ready_by = ${at(EXT_AT, 5 * MIN)} where fixture_id = ${extra}`;
     await sql`update fixture_external_play set challenge_id = ${`gm-${randomUUID().slice(0, 8)}`}, status = 'ready', white_side = 'home' where fixture_id = ${challenge}`;
     await sql`update fixture_external_play set create_sent_at = ${EXT_AT} where fixture_id = ${marker}`;
     await sql`update fixture_external_play set mint_claimed_at = ${EXT_AT} where fixture_id = ${claim}`;
     await sql`update fixture_external_play set mint_claimed_at = ${at(EXT_AT, -MINT_CLAIM_STALE_MS - 1)} where fixture_id = ${stale}`;
     let checked = 0;
-    for (const id of [challenge, marker, claim]) {
+    for (const id of [challenge, marker, claim, extra]) {
       expect(await refusal(press(r.owner, id)), id).toEqual({ status: 409, code: "CHECKIN_GAME_STARTED" });
       expect(await rowOf(id), "nothing written").toMatchObject({ checkin_extra_ms: 0, checkin_extensions: 0 });
       checked += 1;
     }
     expect(await press(r.owner, stale), "a claim older than MINT_CLAIM_STALE_MS is T9's own takeover, not a game").toMatchObject({ extensions: 1 });
     expect(await press(r.owner, none), "the control: no game, extended").toMatchObject({ extensions: 1 });
-    expect(checked, "anti-vacuity").toBe(3);
+    expect(checked, "anti-vacuity").toBe(4);
   });
 
   it("is refused on every fixture status but the two a board is played in (FIXTURE_NOT_PLAYABLE; a locked board is not an online board at all: 404), and on a board whose bridge row is finished", async () => {

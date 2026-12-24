@@ -112,6 +112,15 @@ describe("createChallengeToUser — White's token challenges Black's username", 
     expect(body.get("keepAliveStream")).toBeNull(); // no long-lived connection, anywhere
   });
 
+  it("noRematch asks Lichess to offer no rematch of the game (`rules`)", async () => {
+    const f = vi.fn(async () => res('{"id":"ch123"}', 200));
+    await api(f as unknown as typeof fetch).createChallengeToUser({
+      whiteToken: "lio_white", blackUsername: "Ada", limitSeconds: 180, incrementSeconds: 2, noRematch: true,
+    });
+    const [, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URLSearchParams(String(init.body)).get("rules")).toBe("noRematch");
+  });
+
   // M14: 170+0 and 140+1 were refused AT CREATION with this exact body. T5's
   // catalogue is what stops it reaching here; this is the backstop.
   it("a refused clock.limit is unavailable with the raw body kept for the organiser", async () => {
@@ -568,6 +577,11 @@ describe("recovery lookups — White's outgoing challenges and ongoing games (T9
     expect(await api(f as unknown as typeof fetch).listOutgoingChallenges("t")).toEqual({
       ok: true, challenges: [{ id: "C8fNpisS", challengerId: "bobby", destUserId: null, status: "created", rated: false, variantKey: "standard", timeControl: { type: "clock", limit: 300, increment: 3 }, color: "white" }],
     });
+  });
+
+  it("listOutgoingChallenges: the rules a challenge was made with are read when Lichess lists them", async () => {
+    const f = vi.fn(async () => res(JSON.stringify({ out: [{ ...OUT_CHALLENGE, rules: ["noRematch"] }] }), 200));
+    expect(await api(f as unknown as typeof fetch).listOutgoingChallenges("t")).toMatchObject({ ok: true, challenges: [{ rules: ["noRematch"] }] });
   });
 
   it("listOutgoingChallenges: a match field it cannot read is NULL — never guessed, never a list failure — swept and counted", async () => {

@@ -991,13 +991,14 @@ describe.skipIf(!HAS_DB)("the chess hook releases a seat only when every row for
     expect(stampOf(await bridgeOf(without.fixtureId), await colourOf(without.fixtureId, without.home.email))).toBeNull();
   });
 
-  it("a held board (the organiser's decision) is left alone too; a finished one likewise", async () => {
-    const r = await seedOnlineChessRound({ roundNo: 1, fixtures: 2 });
-    const [held, finished] = r.boards as [(typeof r.boards)[0], (typeof r.boards)[0]];
+  it("a held board (the organiser's decision) is left alone too; a finished one likewise, and one that waits for its extra game", async () => {
+    const r = await seedOnlineChessRound({ roundNo: 1, fixtures: 3 });
+    const [held, finished, extra] = r.boards as [(typeof r.boards)[0], (typeof r.boards)[0], (typeof r.boards)[0]];
     await open(r, OPENED);
     await sql`update fixture_external_play set status = 'needs_organiser', needs_reason = 'provider_error' where fixture_id = ${held.fixtureId}`;
     await sql`update fixture_external_play set status = 'finished' where fixture_id = ${finished.fixtureId}`;
-    for (const b of [held, finished]) {
+    await sql`update fixture_external_play set game_no = 2, ready_by = now() + interval '5 minutes' where fixture_id = ${extra.fixtureId}`;
+    for (const b of [held, finished, extra]) {
       const before = await bridgeOf(b.fixtureId);
       const [row] = await rowsForSeat(b.fixtureId, await colourOf(b.fixtureId, b.home.email));
       await providerEvent(row!, "email.bounced");
@@ -1478,12 +1479,12 @@ describe.skipIf(!HAS_DB)("R9 - a crash between the terminal write and the hook i
   });
 
   describe("the finder reports exactly the endings whose effect is not applied", () => {
-    it("a seat with a live sibling, a complaint, a game on file, or a newer stamp is NOT reported; an applied (released) one is not either", async () => {
-      const r = await seedOnlineChessRound({ roundNo: 1, fixtures: 5 });
-      const [liveSibling, complaint, game, newer, applied] = r.boards as [
-        (typeof r.boards)[0], (typeof r.boards)[0], (typeof r.boards)[0], (typeof r.boards)[0], (typeof r.boards)[0],
+    it("a seat with a live sibling, a complaint, a game on file, a wait for an extra game, or a newer stamp is NOT reported; an applied (released) one is not either", async () => {
+      const r = await seedOnlineChessRound({ roundNo: 1, fixtures: 6 });
+      const [liveSibling, complaint, game, newer, applied, extra] = r.boards as [
+        (typeof r.boards)[0], (typeof r.boards)[0], (typeof r.boards)[0], (typeof r.boards)[0], (typeof r.boards)[0], (typeof r.boards)[0],
       ];
-      for (const b of [liveSibling, complaint, game, newer, applied]) await addMember(r, b.home.entrantId, `${RUN}-m-${randomUUID().slice(0, 6)}@t.local`);
+      for (const b of [liveSibling, complaint, game, newer, applied, extra]) await addMember(r, b.home.entrantId, `${RUN}-m-${randomUUID().slice(0, 6)}@t.local`);
       await open(r, OPENED);
       const home = async (b: (typeof r.boards)[0]) => rowsForSeat(b.fixtureId, await colourOf(b.fixtureId, b.home.email));
 
@@ -1498,6 +1499,10 @@ describe.skipIf(!HAS_DB)("R9 - a crash between the terminal write and the hook i
       await providerEvent(gA!, "email.bounced");
       await providerEvent(gB!, "email.bounced");
       await sql`update fixture_external_play set challenge_id = ${`gm-${randomUUID().slice(0, 12)}`} where fixture_id = ${game.fixtureId}`;
+      const [eA, eB] = await home(extra);
+      await providerEvent(eA!, "email.bounced");
+      await providerEvent(eB!, "email.bounced");
+      await sql`update fixture_external_play set game_no = 2, ready_by = now() + interval '5 minutes' where fixture_id = ${extra.fixtureId}`;
       const [nA, nB] = await home(newer);
       await providerEvent(nA!, "email.bounced");
       await providerEvent(nB!, "email.bounced");
@@ -1510,9 +1515,9 @@ describe.skipIf(!HAS_DB)("R9 - a crash between the terminal write and the hook i
       await realChessHook.onEndedBadly!({ id: aB!.id, kind: "chess_invite", refType: aB!.ref_type, refId: aB!.ref_id, status: "bounced", meta: aB!.meta });
       expect(stampOf(await bridgeOf(applied.fixtureId), await colourOf(applied.fixtureId, applied.home.email)), "premise: applied").toBeNull();
 
-      const ours = new Set([lsA, lsB, cA, cB, gA, gB, nA, nB, aA, aB].map((x) => x!.id));
+      const ours = new Set([lsA, lsB, cA, cB, gA, gB, eA, eB, nA, nB, aA, aB].map((x) => x!.id));
       const reported = (await findUnappliedEndings(500)).filter((x) => ours.has(x.id));
-      expect(reported, "none of these five seats has an unapplied ending").toEqual([]);
+      expect(reported, "none of these six seats has an unapplied ending").toEqual([]);
 
       // Positive pair: the SAME shape with the one fact that matters removed IS reported (so the finder is not just empty).
       const lone = await seedOnlineChessRound({ roundNo: 1, fixtures: 1 });

@@ -140,12 +140,14 @@ export function boardWord(dict: Dict, locale: Locale, word: BoardRowWord): { tex
       return { text: t(dict, "matchDay.online.word.starting"), sub: null, tone: "wait" };
     case "live":
       return { text: t(dict, "matchDay.online.word.live", { n: word.moveNo }), sub: null, tone: "live" };
+    case "tie_break":
+      return { text: t(dict, "matchDay.extra.word"), sub: flags(word.flags), tone: "wait" };
     case "on_hold":
       return { text: t(dict, "matchDay.online.word.onHold"), sub: flags(word.flags), tone: "hold" };
-    case "result":
-      return word.score === null
-        ? { text: t(dict, "matchDay.online.word.finished"), sub: null, tone: "quiet" }
-        : { text: word.score, sub: null, tone: "done" };
+    case "result": {
+      const sub = word.winner === undefined ? null : t(dict, "externalPlay.settle.wins", { name: word.winner });
+      return word.score === null ? { text: t(dict, "matchDay.online.word.finished"), sub, tone: "quiet" } : { text: word.score, sub, tone: "done" };
+    }
     case "no_result":
       return { text: t(dict, "matchDay.online.word.noResult"), sub: null, tone: "quiet" };
     case "cancelled":
@@ -173,8 +175,8 @@ export function earlierRoundChip(dict: Dict, roundNo: number): MatchDayRound {
   return { code: `R${roundNo}`, label: t(dict, "matchDay.online.roundN", { n: roundNo }), coded: false };
 }
 
-/** The header's "N boards playing": the boards of the rounds on the list that are starting or live. A board still checking in has no game; a held board waits for
- *  the organiser and a decided one is over, so neither counts; a board of an earlier round (the "Needs a decision" group) is never
+/** The header's "N boards playing": the boards of the rounds on the list that are starting or live. A board still checking in has no game, nor
+ *  has one between two games of a tie-break; a held board waits for the organiser and a decided one is over, so neither counts; a board of an earlier round (the "Needs a decision" group) is never
  *  playing. */
 export function boardsPlaying(rounds: readonly Pick<MatchDayOnlineRound, "round">[]): number {
   let n = 0;

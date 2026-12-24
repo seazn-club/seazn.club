@@ -62,6 +62,7 @@ import {
 } from "@/lib/matches-hub";
 import { resolveModule } from "@/server/engine-db";
 import { tableOrderOf } from "@/server/engine-db/table-rules";
+import { ONLINE_SETTLED_KEY } from "@/lib/extra-games";
 import { playModeOf } from "@/server/external-play/play-mode";
 import { publicRegistrationInfo } from "@/server/usecases/registrations";
 import { fixturesStatsReading } from "@/server/usecases/player-stats";
@@ -69,6 +70,7 @@ import { activePublicSuspensionEntries } from "@/server/usecases/discipline";
 import { readSessionPairs } from "@/server/usecases/americano";
 import { log } from "@/server/logger";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
+import { forbidsLevelResult } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 // The LEAF, not the `@seazn/engine/scheduling` barrel: `bracket-layout.ts` has
 // zero imports, and the barrel is the whole solver (it used to reach the gRPC
@@ -987,6 +989,18 @@ export async function loadCompetitionHub(
       const { bucket } = hubLiveness(f.status, f.live_stale);
       const winner = f.outcome?.winner ?? null;
       const roundLabel = namer.roundLabel(f.id);
+      // The match page's own words (match-centre.ts `resultMsg`): the organiser's pick in an online knockout wins the match.
+      const outcomeLine = () =>
+        f.outcome?.method === "settled_organiser" && winner !== null && playMode === "online" && forbidsLevelResult(stage?.kind)
+          ? msg(ONLINE_SETTLED_KEY, { winner: names[winner] ?? "" })
+          : decidedOutcomeText(
+              f.outcome,
+              names,
+              ui,
+              shootoutScoreFromDetail(f.summary?.detail),
+              d.sport_key,
+              tiebreakScoreFromDetail(f.summary?.detail),
+            );
       matches.push({
         fixtureId: f.id,
         divisionId: d.id,
@@ -1026,31 +1040,14 @@ export async function loadCompetitionHub(
         // strings. `sportKey` is passed so a hockey shoot-out reads "in the
         // shootout" rather than football's "on penalties".
         resultLine:
-          hubLiveness(f.status).status === "decided"
-            ? decidedOutcomeText(
-                f.outcome,
-                names,
-                ui,
-                shootoutScoreFromDetail(f.summary?.detail),
-                d.sport_key,
-                tiebreakScoreFromDetail(f.summary?.detail),
-              )
-            : null,
+          hubLiveness(f.status).status === "decided" ? outcomeLine() : null,
         forfeit: hubForfeit(f, {
           byId: fixtureById,
           names,
           statuses,
           msg,
           played: forfeitPlayed,
-          resultSentence: () =>
-            decidedOutcomeText(
-              f.outcome,
-              names,
-              ui,
-              shootoutScoreFromDetail(f.summary?.detail),
-              d.sport_key,
-              tiebreakScoreFromDetail(f.summary?.detail),
-            ),
+          resultSentence: outcomeLine,
         }),
       });
     }

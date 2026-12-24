@@ -17,7 +17,7 @@ A chess division is **Classical**, **Rapid** or **Blitz**, and players see the t
 - **Over the board:** choose it under **Type of chess**. The time per side, the increment and the move delay are separate boxes, and changing the type leaves them as you typed them.
 - **Online:** choose a **Time control**, and it sets the type too. **3+0**, **3+2**, **5+0** and **5+3** are Blitz. **10+0**, **10+5**, **15+0** and **15+10** are Rapid. A new online division starts on **5+0 · Blitz**.
 
-For a knockout stage you set the tie-break games, in order: **Rapid**, **Blitz** or **Armageddon**. See [knockout deciders](/help/scoring/knockout-deciders).
+For a knockout stage played over the board you set the tie-break games, in order: **Rapid**, **Blitz** or **Armageddon**. See [knockout deciders](/help/scoring/knockout-deciders). Online, the players play [extra games](#online-chess-a-drawn-knockout-game) instead.
 
 ## The board
 
@@ -114,6 +114,33 @@ On a division that plays its chess online, players check in before each game. If
 - Only organisers who can run the day get these buttons. A Viewer sees the round and its boards but no button, and a competition that went read-only after a [downgrade](/help/billing/downgrade) shows none either.
 - Players don't need to do anything: the check-in countdown on their board updates to the new deadline.
 - Every use is logged. Each board extended gets a row in the online-chess audit log, the same log that records a video override, with who pressed it, which board and the new deadline.
+
+## Online chess: a drawn knockout game
+
+A knockout match needs a winner. When an online knockout game is drawn, the two players stay in the room and play an extra game. In a Swiss a draw stays a draw, half a point each.
+
+You choose the games in the stage's **Match rules**, under **Extra games after a draw**:
+
+- **Two games: 5+3, then 3+2** is what a new stage starts with. The 3+2 game is played only if the 5+3 game is drawn too.
+- **One game: 3+2** plays one extra game.
+- **None: I decide who wins** plays no extra game. The board waits for you on [Match Day](/help/scheduling/match-day).
+
+The setting is fixed from the moment you open the stage's first round, even if no game has finished yet.
+
+### What the players do
+
+1. After the draw the room says **It's a draw. You both play an extra game.** It shows the clock and each player's colour. The colours swap, so the player who had White now has Black.
+2. Each player presses **I'm ready** within five minutes. The room counts down and shows whether the other player is ready. There is no new check-in.
+3. The game starts as soon as both are ready. Whoever wins it wins the match.
+
+- If the extra game is drawn and there is another one to play, the players get a new five minutes and the colours swap again.
+- If only one player is ready in time, that player wins the match. If nobody is ready, you decide.
+- If the division requires the camera, it must be on to press **I'm ready**. A press that arrives in time counts, even if the camera check ends a little later.
+- Play the extra game in the match room. A **Rematch** started on Lichess does not count.
+
+You have nothing to do unless every extra game is drawn or nobody is ready. The board then asks you to pick who wins. The public match page lists each game with its result and says who won the tie-break.
+
+If you take back the result of a match after its online game is over, record the new result on the match's scoring pad. The online game does not open again.
 
 ## The league table
 

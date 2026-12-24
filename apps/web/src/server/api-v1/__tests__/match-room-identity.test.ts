@@ -79,7 +79,7 @@ describe("m1: who asks for the viewer", () => {
   const routes = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? routes(join(dir, e.name)) : e.name === "route.ts" ? [join(dir, e.name)] : []));
 
-  it("exactly GET and POST in room/route.ts pass { viewer: true }; every other match-room route calls it bare", () => {
+  it("exactly the routes that answer a snapshot (GET and POST room, and ready) pass { viewer: true }; every other match-room route calls it bare", () => {
     const files = routes(ROOT);
     const askers: Record<string, number> = {};
     const bare: Record<string, number> = {};
@@ -92,7 +92,7 @@ describe("m1: who asks for the viewer", () => {
       if (all - withViewer > 0) bare[rel] = all - withViewer;
     }
     expect(Object.keys({ ...askers, ...bare }).length, "anti-vacuity: every route that resolves an identity was scanned").toBeGreaterThanOrEqual(6);
-    expect(askers).toEqual({ "route.ts": 2 });
+    expect(askers).toEqual({ "route.ts": 2, "ready/route.ts": 1 });
     expect(Object.keys(bare).sort(), "the five that build no snapshot").toEqual(
       ["act/route.ts", "camera-fault/route.ts", "camera-report/route.ts", "camera/route.ts", "clock-zero/route.ts"],
     );

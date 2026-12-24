@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "@/lib/db";
+import { EXTRA_GAME_CREATE_GIVE_UP_MS } from "@/lib/extra-games";
 import { anchorOfRow, boardExtraSql, boardRankSql } from "@/server/external-play/round-open";
 import { liveMintClaimSince, type BoardAnchor } from "@/server/external-play/window";
 import { boardPhase } from "@/server/external-play/seat-line";
@@ -9,7 +10,8 @@ import { PLAYABLE_STATUSES, bothCameFor, orgScope, type Pass, type SweepDeps } f
 
 // ─── Job 2: the mint retry (M3; D21-fix-3 F2b) ─────────────────────────────
 //
-// TWO kinds of board come back here, both `pending` with no game, no sent create and no create in flight.
+// TWO kinds of board come back here, both `pending` with no game, no sent create and no create in flight. Both are about the match's MAIN game;
+// an extra game of a drawn knockout has its own candidates and its own time (`extraGameRetryCandidates`, below).
 //
 // 1. A create that met Lichess's 429 wall: it leaves the board with no claim and T9's marker in `last_error`:
 //      create:rate_limited (<reason>) retry_at=<ISO | unknown>
@@ -55,7 +57,7 @@ export async function retryCandidates(pass: Pick<Pass, "now" | "orgIds">): Promi
       join stage_round_opens o on o.stage_id = f.stage_id and o.round_no = f.round_no
       left join fixture_external_play ep on ep.fixture_id = f.id
      where f.status in ${sql(PLAYABLE_STATUSES as string[])}
-       and (ep.fixture_id is null or (ep.status = 'pending' and ep.challenge_id is null and ep.create_sent_at is null))
+       and (ep.fixture_id is null or (ep.status = 'pending' and ep.challenge_id is null and ep.game_no = 1 and ep.create_sent_at is null))
        and (
          -- 1. Lichess's 429 wall: the marker T9 wrote, no claim.
          (ep.last_error like ${THROTTLED_MARKER + "%"} and ep.mint_claimed_at is null)
@@ -117,6 +119,44 @@ export async function mintRetry(pass: Pass, c: RetryCandidate, create: NonNullab
     const came = await checkIns(f, home, away, c.anchor);
     if (!(came.home && came.away)) return;
   }
+  pass.report.mintRetries++;
+  await create(c.fixtureId, { now: pass.now });
+}
+
+// ─── The mint retry of an extra game ───────────────────────────────────────
+//
+// Both players of a drawn knockout game pressed ready and their next game is not there: the server that should have made it stopped, a token
+// could not be opened, Lichess was busy. Nobody has to press again. The check-ins and their window say nothing here, they were the match's: the
+// game is owed until EXTRA_GAME_CREATE_GIVE_UP_MS after the players' limit (extra-games.ts `extraGameDueUntil`), and then the board is the
+// organiser's (extra-game-time.ts). The limit is at least that long after the later press, so a 5-minute sweep almost
+// always falls inside it. Not always: a create counts as stranded only after STRANDED_CREATE_AFTER_MS, and a press may be checked for up to a
+// minute. When none does, the organiser is asked, and nobody has lost.
+//
+// Unlike a main game's, a create that was SENT and never recorded is asked for again as well: the create itself looks for its game at Lichess
+// before it sends another (create-game.ts `findSentGame`), and holds the board when it cannot tell. Without that, two players would sit in their
+// rooms beside a game that is already there. A create still on its way is left alone: its claim is live.
+
+type ExtraGameRetry = { fixtureId: string; lastError: string | null };
+
+export async function extraGameRetryCandidates(pass: Pass): Promise<ExtraGameRetry[]> {
+  return sql<ExtraGameRetry[]>`
+    select ep.fixture_id as "fixtureId", ep.last_error as "lastError"
+      from fixture_external_play ep
+      join fixtures f on f.id = ep.fixture_id
+     where ep.game_no > 1 and ep.status = 'pending' and ep.challenge_id is null
+       and f.status in ${sql(PLAYABLE_STATUSES as string[])}
+       and greatest(ep.home_ready_at, ep.away_ready_at) <= clock_timestamp() - ${STRANDED_CREATE_AFTER_MS}::int * interval '1 millisecond'
+       and ep.home_ready_at is not null and ep.away_ready_at is not null
+       and clock_timestamp() < ep.ready_by + ${EXTRA_GAME_CREATE_GIVE_UP_MS}::int * interval '1 millisecond'
+       and (ep.mint_claimed_at is null or ep.mint_claimed_at < ${liveMintClaimSince(pass.now)})
+       ${orgScope(pass)}
+     order by ep.ready_by, ep.fixture_id`;
+}
+
+export async function extraGameRetry(pass: Pass, c: ExtraGameRetry, create: NonNullable<SweepDeps["createGameIfReady"]>): Promise<void> {
+  // Lichess's own wait is kept, as for a main game. Any other word in `last_error` (a token that could not be opened) is a reason to try again.
+  const retryAt = c.lastError?.startsWith(THROTTLED_MARKER) ? throttledRetryAt(c.lastError) : null;
+  if (retryAt !== null && pass.now.getTime() < retryAt.getTime()) return;
   pass.report.mintRetries++;
   await create(c.fixtureId, { now: pass.now });
 }

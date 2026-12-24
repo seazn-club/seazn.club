@@ -131,8 +131,8 @@ async function extendInTx(
     const [fx] = await tx<{ status: string; roundNo: number }[]>`select status, round_no as "roundNo" from fixtures where id = ${fixtureId} for share`;
     const readRow = async () =>
       (
-        await tx<{ status: string; challengeId: string | null; createSentAt: Date | null; mintClaimedAt: Date | null }[]>`
-          select status, challenge_id as "challengeId", create_sent_at as "createSentAt", mint_claimed_at as "mintClaimedAt"
+        await tx<{ status: string; gameNo: number; challengeId: string | null; createSentAt: Date | null; mintClaimedAt: Date | null }[]>`
+          select status, game_no as "gameNo", challenge_id as "challengeId", create_sent_at as "createSentAt", mint_claimed_at as "mintClaimedAt"
             from fixture_external_play where fixture_id = ${fixtureId} for update`
       )[0];
     const open = await boardOpenFor(tx, fixtureId);

@@ -1,10 +1,9 @@
 import "server-only";
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
-import type { CameraPolicy } from "@/lib/camera-policy";
 import { fixtureCameraPolicyAt } from "@/server/external-play/camera-policy";
 import { concurrentConnections, matchCameraOff, type CompleteCoverage } from "@/server/external-play/video/match-camera-off";
-import { cameraMatchWindow, matchGuardFaults } from "@/server/external-play/video/match-window";
+import { gameWindowsOf, matchGuardFaults, type FinishedGame } from "@/server/external-play/video/match-window";
 import {
   RealtimeKitDeferred,
   fetchVideoOffCoverage,
@@ -39,6 +38,13 @@ import { codeOf, orgScope, type Pass } from "./pass";
 // evidence. The window is match-window.ts's cameraMatchWindow — the arbiter
 // panel reads the same one.
 //
+// ONE WINDOW FOR EACH GAME. A drawn knockout goes on with extra games in the same
+// room, and the players wait between them: judged from the first move of the
+// first game to the end of the last, every such wait would read as a camera that
+// was off, and judged from the row alone (it holds the last game) nothing before
+// it would be judged. So each game has its own window (gameWindowsOf), its own
+// policy and its own flags; the vendor is read once for the room.
+//
 // Under Required only — the policy in force when the match began (review M4;
 // D9 lets it be relaxed later, audited): Off and Optional store nothing and
 // ask RealtimeKit nothing. Evidence for the organiser, NEVER a
@@ -53,9 +59,12 @@ import { codeOf, orgScope, type Pass } from "./pass";
 //
 // One settle per room: `camera_evidence_at` is stamped, conditionally on
 // null, in the SAME transaction as the flags — a re-run, or a pass racing
-// this one, writes no second flag (V454). A room whose reports never become
-// readable is settled after a day with no flag and REPORTED, never re-read
-// forever.
+// this one, writes no second flag (V454). A room that is not readable for
+// every game waits; after a day it is settled and REPORTED, never re-read
+// forever. A game the list shows nothing of does not take the other games'
+// flags with it. A session still live, or a report that is not final, does:
+// the players stay in one session from game to game, so which game it belongs
+// to is not known, and the room is settled with no flag.
 
 export const CAMERA_EVIDENCE_AFTER_MS = 2 * 60_000;
 export const CAMERA_EVIDENCE_GIVE_UP_MS = 24 * 60 * 60_000;
@@ -69,6 +78,8 @@ type CameraCandidate = {
   awayEntrantId: string;
   meetingId: string;
   endedAt: Date;
+  /** The game on the board's row; the match's earlier ones are in the history. */
+  gameId: string | null;
   startedAt: Date | null;
   finishedAt: Date | null;
   gameOverAt: Date | null;
@@ -84,7 +95,7 @@ export async function cameraCandidates(pass: Pass): Promise<CameraCandidate[]> {
   return sql<CameraCandidate[]>`
     select m.fixture_id as "fixtureId", m.side, m.org_id as "orgId", m.meeting_id as "meetingId",
            f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId",
-           m.ended_at as "endedAt", ep.started_at as "startedAt", ep.finished_at as "finishedAt",
+           m.ended_at as "endedAt", ep.challenge_id as "gameId", ep.started_at as "startedAt", ep.finished_at as "finishedAt",
            ep.game_over_at as "gameOverAt", ep.last_move_at as "lastMoveAt", ep.move_count as "moveCount",
            ep.white_ms as "whiteMs", ep.black_ms as "blackMs",
            ep.video_override_at as "overrideAt"
@@ -100,13 +111,14 @@ export async function cameraCandidates(pass: Pass): Promise<CameraCandidate[]> {
 
 type CameraFlag = { kind: "camera_lost" | "camera_connection_problems" | "multiple_devices"; personId: string; note: string };
 
-/** The camera of the player whose meeting this is (D16: one player per meeting), over the window, or `not_ready` while
- *  any session is live or any report is not final. A RealtimeKit failure THROWS. */
-async function readCameraEvidence(
-  c: CameraCandidate,
-  window: { from: Date; to: Date },
-  rtk: RealtimeKitDeps,
-): Promise<CameraFlag[] | "not_ready"> {
+type Span = { from: Date; to: Date };
+/** What one room's reports say: the flags of every game that could be judged, and whether one could not be yet. */
+type CameraRead = { flags: CameraFlag[]; unread: boolean };
+const NOTHING_READ: CameraRead = { flags: [], unread: true };
+
+/** The camera of the player whose meeting this is (D16: one player per meeting), over each window. Nothing is read, for any game,
+ *  while a session of the games is live or a report is not final. A RealtimeKit failure THROWS. */
+async function readCameraEvidence(c: CameraCandidate, windows: readonly Span[], rtk: RealtimeKitDeps): Promise<CameraRead> {
   // The players are the guard's (review M2): each side's ONE member with a
   // user account (loadSides) — never every entrant member, so a club
   // volunteer on the roster is never "off camera all match". A side the guard
@@ -130,83 +142,100 @@ async function readCameraEvidence(
     players.set(side.personId, parts.map((r) => r.participantId));
   }
 
-  const from = window.from.getTime();
-  const to = window.to.getTime();
-  const sessions = (await listMeetingSessions(c.meetingId, rtk)).filter(
-    (s) => Date.parse(s.startedAt) < to && (s.endedAt === null || Date.parse(s.endedAt) > from),
-  );
-  if (sessions.some((s) => s.status === "LIVE")) return "not_ready";
-  // Ruling I2: an unreadable answer is never the negative one. A match was
-  // played — both players seated on a LIVE publisher (T8) — so a list with
-  // no session over it is a list not ready (lag, a filter, a time range),
-  // never "both cameras off all match".
-  if (sessions.length === 0) return "not_ready";
+  const during = <T extends { startedAt: string; endedAt: string | null }>(sessions: readonly T[], w: Span): T[] =>
+    sessions.filter((s) => Date.parse(s.startedAt) < w.to.getTime() && (s.endedAt === null || Date.parse(s.endedAt) > w.from.getTime()));
+  const listed = await listMeetingSessions(c.meetingId, rtk);
+  const sessions = listed.filter((s) => windows.some((w) => during([s], w).length > 0));
+  if (sessions.some((s) => s.status === "LIVE")) return NOTHING_READ;
 
-  const flags: CameraFlag[] = [];
+  // Every report of the games' sessions, once for the room.
+  const reports = new Map<string, Map<string, CompleteCoverage[]>>();
   for (const [personId, participantIds] of players) {
-    const reports: CompleteCoverage[] = [];
-    let peers = 0;
+    const ofPlayer = new Map<string, CompleteCoverage[]>(sessions.map((s) => [s.id, []]));
+    reports.set(personId, ofPlayer);
     for (const participantId of participantIds) {
       for (const s of sessions) {
         for (const peer of await listPeerIds(s.id, participantId, rtk)) {
-          peers++;
           const coverage = await fetchVideoOffCoverage(peer, rtk);
-          if (coverage.incomplete) return "not_ready";
-          reports.push(coverage);
+          if (coverage.incomplete) return NOTHING_READ;
+          ofPlayer.get(s.id)!.push(coverage);
         }
       }
     }
-    // …and a SEATED player (a camera participant) whom no session shows
-    // contradicts our own record the same way. A player with no camera
-    // participant at all, absent from sessions that WERE read, is evidence.
-    if (participantIds.length > 0 && peers === 0) return "not_ready";
-    // OUR safeguard's gaps are never the player's (T14 re-review 3, I-1): a
-    // stamped interval counts as covered; one still open runs to the
-    // window's end — the re-join never landed, and that is ours too. One
-    // opened after the window (the room outlives the game) covers nothing.
-    // …but a stamp is the player's browser's own claim, so it excuses and
-    // never HIDES (fix round 5, ruling 1): many or long stamps in one match
-    // are TOLD to the organiser — a neutral flag, never camera_lost. Its note
-    // leads with the stamped total in whole seconds (T16's {duration}). The
-    // Match Day's board panel shows the same total from the same function (I1).
-    const { faults, stamped } = await matchGuardFaults(sql, { fixtureId: c.fixtureId, side: c.side, personId, window });
-    if (stamped.flag) {
-      flags.push({
-        kind: "camera_connection_problems",
-        personId,
-        note:
-          `${Math.round(stamped.seconds)} s stamped as our side's camera connection problems, ` +
-          `${stamped.stamps} stamp${stamped.stamps === 1 ? "" : "s"} in the match: ` +
-          `${stamped.intervals.map((iv) => `${iv.from} to ${iv.to}`).join("; ") || "no time inside it"}; camera required`,
-      });
+  }
+
+  const read: CameraRead = { flags: [], unread: false };
+  for (const window of windows) {
+    const inWindow = during(sessions, window);
+    // Ruling I2: an unreadable answer is never the negative one. A game was
+    // played — both players seated on a LIVE publisher (T8) — so a list with
+    // no session over it is a list not ready (lag, a filter, a time range),
+    // never "both cameras off all game".
+    if (inWindow.length === 0) {
+      read.unread = true;
+      continue;
     }
-    // D9: more than one connection at once is told, whatever the union says.
-    // Its note leads with the count and the overlap's total (arbiter-view.ts
-    // parseMultipleDevicesNote reads it back).
-    const together = concurrentConnections(window, reports);
-    if (together.intervals.length > 0) {
-      flags.push({
-        kind: "multiple_devices",
-        personId,
-        note:
-          `${together.devices} camera connections at once for ${Math.round(together.seconds)} s in the match: ` +
-          `${together.intervals.map((iv) => `${iv.from} to ${iv.to}`).join("; ")}; camera required`,
-      });
+    for (const [personId, participantIds] of players) {
+      const connections = inWindow.flatMap((s) => reports.get(personId)!.get(s.id)!);
+      // …and a SEATED player (a camera participant) whom no session shows
+      // contradicts our own record the same way. A player with no camera
+      // participant at all, absent from sessions that WERE read, is evidence.
+      if (participantIds.length > 0 && connections.length === 0) read.unread = true;
+      else read.flags.push(...(await judgeCamera(c, personId, window, connections, inWindow.length)));
     }
-    const off = matchCameraOff(window, reports, faults);
-    if (off.offIntervals.length === 0) continue;
-    const intervals = off.offIntervals
-      .map((iv) => `${iv.from} to ${iv.to}${iv.confirmedByEvents ? " (its own off/on events agree)" : ""}`)
-      .join("; ");
-    const connections = `${off.connections} camera connection${off.connections === 1 ? "" : "s"}`;
+  }
+  return read;
+}
+
+/** What one player's connections say of one game. */
+async function judgeCamera(c: CameraCandidate, personId: string, window: Span, reports: CompleteCoverage[], sessions: number): Promise<CameraFlag[]> {
+  const flags: CameraFlag[] = [];
+  // OUR safeguard's gaps are never the player's (T14 re-review 3, I-1): a
+  // stamped interval counts as covered; one still open runs to the
+  // window's end — the re-join never landed, and that is ours too. One
+  // opened after the window (the room outlives the game) covers nothing.
+  // …but a stamp is the player's browser's own claim, so it excuses and
+  // never HIDES (fix round 5, ruling 1): many or long stamps in one game
+  // are TOLD to the organiser — a neutral flag, never camera_lost. Its note
+  // leads with the stamped total in whole seconds (T16's {duration}). The
+  // Match Day's board panel shows the same total from the same function (I1).
+  const { faults, stamped } = await matchGuardFaults(sql, { fixtureId: c.fixtureId, side: c.side, personId, window });
+  if (stamped.flag) {
     flags.push({
-      kind: "camera_lost",
+      kind: "camera_connection_problems",
       personId,
       note:
-        `camera off ${Math.round(off.offSeconds)} s of ${Math.round(off.windowSeconds)} s in the match: ${intervals}; ` +
-        `from ${connections} over ${sessions.length} session${sessions.length === 1 ? "" : "s"}; camera required`,
+        `${Math.round(stamped.seconds)} s stamped as our side's camera connection problems, ` +
+        `${stamped.stamps} stamp${stamped.stamps === 1 ? "" : "s"} in the match: ` +
+        `${stamped.intervals.map((iv) => `${iv.from} to ${iv.to}`).join("; ") || "no time inside it"}; camera required`,
     });
   }
+  // D9: more than one connection at once is told, whatever the union says.
+  // Its note leads with the count and the overlap's total (arbiter-view.ts
+  // parseMultipleDevicesNote reads it back).
+  const together = concurrentConnections(window, reports);
+  if (together.intervals.length > 0) {
+    flags.push({
+      kind: "multiple_devices",
+      personId,
+      note:
+        `${together.devices} camera connections at once for ${Math.round(together.seconds)} s in the match: ` +
+        `${together.intervals.map((iv) => `${iv.from} to ${iv.to}`).join("; ")}; camera required`,
+    });
+  }
+  const off = matchCameraOff(window, reports, faults);
+  if (off.offIntervals.length === 0) return flags;
+  const intervals = off.offIntervals
+    .map((iv) => `${iv.from} to ${iv.to}${iv.confirmedByEvents ? " (its own off/on events agree)" : ""}`)
+    .join("; ");
+  const connections = `${off.connections} camera connection${off.connections === 1 ? "" : "s"}`;
+  flags.push({
+    kind: "camera_lost",
+    personId,
+    note:
+      `camera off ${Math.round(off.offSeconds)} s of ${Math.round(off.windowSeconds)} s in the match: ${intervals}; ` +
+      `from ${connections} over ${sessions} session${sessions === 1 ? "" : "s"}; camera required`,
+  });
   return flags;
 }
 
@@ -231,68 +260,66 @@ async function settleCamera(pass: Pass, c: CameraCandidate, flags: readonly Came
   pass.report.deviceFlags += written.filter((f) => f.kind === "multiple_devices").length;
 }
 
+/** The match's finished games (extra-games.ts): none for a match that had one game. */
+const finishedGames = (fixtureId: string) => sql<FinishedGame[]>`
+  select game_id as "gameId", started_at as "startedAt", ended_at as "endedAt" from fixture_external_games where fixture_id = ${fixtureId}`;
+
 export async function cameraEvidence(pass: Pass, c: CameraCandidate, rtk: RealtimeKitDeps): Promise<void> {
-  // No first move, or an override pressed before it: no match to evidence.
-  const window = cameraMatchWindow({ ...c, meetingEndedAt: c.endedAt });
-  if (c.startedAt === null || window.kind === "no_match") {
-    await settleCamera(pass, c, []);
-    return;
-  }
+  // No first move, or an override pressed before it: no game to evidence.
+  const games = gameWindowsOf({ ...c, meetingEndedAt: c.endedAt }, await finishedGames(c.fixtureId));
   const givenUp = pass.now.getTime() - c.endedAt.getTime() > CAMERA_EVIDENCE_GIVE_UP_MS;
-  // The policy IN FORCE when the match began (review M4), never the current
+  // The policy IN FORCE when each game began (review M4), never the current
   // one. An audit row nobody can read (CAMERA_POLICY_AUDIT_UNREADABLE) is
   // one more answer not ready (re-review N2): a failure, read again, until
   // the same day's give-up — then settled with no flag, never failed for ever.
-  let policy: CameraPolicy;
+  const required: typeof games = [];
   try {
-    policy = await fixtureCameraPolicyAt(c.fixtureId, c.startedAt);
+    for (const g of games) if ((await fixtureCameraPolicyAt(c.fixtureId, g.startedAt)) === "required") required.push(g);
   } catch (err) {
     if (!givenUp) throw err; // reported by `each`; read again next pass
-    await giveUpUnread(pass, c, err);
+    await giveUpUnread(pass, c, [], err);
     return;
   }
-  if (policy !== "required") {
+  if (required.length === 0) {
     await settleCamera(pass, c, []);
     return;
   }
-  let read: CameraFlag[] | "not_ready";
-  if (window.kind === "no_end") {
-    // No end on file: no window to judge, so nothing is read.
-    read = "not_ready";
-  } else {
+  // A game with no end on file has no window to judge yet, so nothing is read for it.
+  const windows = required.flatMap(({ window }) => (window.kind === "window" ? [window] : []));
+  let read = NOTHING_READ;
+  // Before the day is over a game that cannot be judged keeps the whole room waiting, so there is nothing to ask the vendor yet either.
+  if (windows.length > 0 && (givenUp || windows.length === required.length)) {
     try {
-      read = await readCameraEvidence(c, window, rtk);
+      read = await readCameraEvidence(c, windows, rtk);
     } catch (err) {
       // A day on, an unreadable answer gives up (below) — but a read the call budget REFUSED was never made, and says
       // nothing about the match (D21): it is `each`'s deferral, whatever the day. Only the PLATFORM's bucket can refuse
       // here: the pass's cap gates a room's start and never refuses a started one (run.ts, PR-2 whole review I1), so a
       // room that costs more than the cap is read to the end, not deferred for ever.
       if (!givenUp || err instanceof RealtimeKitDeferred) throw err; // reported by `each`; read again next pass
-      read = "not_ready";
     }
   }
-  if (read !== "not_ready") {
-    await settleCamera(pass, c, read);
-    return;
-  }
-  if (!givenUp) return;
-  await giveUpUnread(pass, c);
+  const unread = read.unread || windows.length < required.length;
+  if (!unread) await settleCamera(pass, c, read.flags);
+  else if (givenUp) await giveUpUnread(pass, c, read.flags);
 }
 
-/** A day on and still nothing readable: settled with NO flag, and said so —
- *  the report's code, the log's cause when one is known. */
-async function giveUpUnread(pass: Pass, c: CameraCandidate, cause?: unknown): Promise<void> {
-  await settleCamera(pass, c, []);
+/** A day on and a game still cannot be read: settled with the flags that were read
+ *  (none, when the room or its policy could not be), and said so — the report's
+ *  code, the log's cause when one is known. */
+async function giveUpUnread(pass: Pass, c: CameraCandidate, flags: readonly CameraFlag[], cause?: unknown): Promise<void> {
+  await settleCamera(pass, c, flags);
   const code = "CAMERA_EVIDENCE_UNREAD";
   pass.report.failures.push({ job: "camera_evidence", fixtureId: c.fixtureId, code });
   log.error(
     {
       fixtureId: c.fixtureId,
       code,
+      flags: flags.length,
       ...(cause === undefined
         ? {}
         : { cause: codeOf(cause), message: cause instanceof Error ? cause.message : String(cause) }),
     },
-    "external-play sweep: camera evidence never became readable; settled with no flag",
+    "external-play sweep: camera evidence never became readable for every game; settled with what was",
   );
 }

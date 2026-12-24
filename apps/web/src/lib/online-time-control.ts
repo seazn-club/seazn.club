@@ -39,18 +39,27 @@ export const LICHESS_CLOCK_CONFIG_KEYS: ReadonlySet<string> = new Set(
 );
 const NO_KEYS: ReadonlySet<string> = new Set();
 
+/** The chess rule fields no form of an online division draws: the clock's (the picker stands in for them) and "Tie-break games, in order".
+ *  Online, Seazn makes the games after a drawn knockout game itself, by the stage's "Extra games after a draw" (`lib/extra-games.ts`; owner,
+ *  2026-12-22), so a list would never be played. A list already stored stays stored: a form sends back what it holds. */
+export const ONLINE_OMITTED_FIELD_KEYS: readonly string[] = [...LICHESS_CLOCK_FIELD_KEYS, "tiebreakRungs"];
+
+/** Whether a division plays online: chess, with Online play = Lichess. Client-safe, so it restates the server's `divisionPlaysOnline`
+ *  (server-only); stage-rules.test.ts (through `divisionOnlyStageKeys`) and stage-row-model.test.ts sweep the two against each other. */
+export function chessPlaysOnline(sportKey: string, divisionConfig: unknown): boolean {
+  return sportKey === "boardgame" && (divisionConfig as { onlinePlay?: unknown } | null | undefined)?.onlinePlay === "lichess";
+}
+
 /**
  * Rebase ruling D1 (2026-10-23): on a division that plays online (chess, Online play = Lichess) the clock is the
  * DIVISION's alone. The challenge is built from `divisions.config.clock` only (`guard.ts` `onlinePlayClock`), so a stage's
  * own clock - or the clock family the picker writes beside it - would be an inert seam: saved, shown, never played.
  * The keys a stage of THIS division may not set; none for any other division (over-the-board chess keeps its stage
  * clock). The ONE answer both halves read: the stage save's allowlist refuses them (`refuseUnsettableKeys`,
- * RULE_NOT_SETTABLE) and the stage editor does not draw them (`StageRuleFields`). Client-safe, so it restates the
- * server's `divisionPlaysOnline` (server-only); stage-rules.test.ts sweeps the two against each other.
+ * RULE_NOT_SETTABLE) and the stage editor does not draw them (`StageRuleFields`).
  */
 export function divisionOnlyStageKeys(sportKey: string, divisionConfig: unknown): ReadonlySet<string> {
-  const onlinePlay = (divisionConfig as { onlinePlay?: unknown } | null | undefined)?.onlinePlay;
-  return sportKey === "boardgame" && onlinePlay === "lichess" ? LICHESS_CLOCK_CONFIG_KEYS : NO_KEYS;
+  return chessPlaysOnline(sportKey, divisionConfig) ? LICHESS_CLOCK_CONFIG_KEYS : NO_KEYS;
 }
 
 /** The clock a save of these form values would leave in the config: what the fields build, else the stored clock.

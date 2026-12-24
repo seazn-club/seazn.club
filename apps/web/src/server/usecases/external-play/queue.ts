@@ -4,11 +4,12 @@ import "server-only";
 // pre-redesign reader was deleted in 340dce7ed together with the schema it
 // read. Same shape the page already consumes, plus `reason` — V451 moved the
 // why out of free-text `last_error` into the `needs_reason` vocabulary.
-import type { NoResultOffer } from "@/lib/arbiter-view";
+import type { ExtraOwed, NoResultOffer } from "@/lib/arbiter-view";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { NEEDS_REASONS, type NeedsReason } from "@/server/external-play/types";
+import { drawGoesOn, extraGameRuns, extraOwedAmong, winnerOnly } from "./arbiter-extra";
 import { loadSideNames, whiteSideOf, type Side } from "./guard";
 import { noResultOffer } from "./no-result";
 import { isPlayableFixtureStatus } from "./preflight";
@@ -39,6 +40,14 @@ export type NeedsOrganiserExternalPlayRow = {
   seated: boolean;
   /** I-3: what the settle offers in place of a winner — the settle's own reading (`noResultOffer`, no-result.ts). */
   noResultOffer: NoResultOffer;
+  /** The settle takes a winner only: a drawn knockout's tie-break is owed, or the match is on an extra game, whatever holds it. */
+  tiebreakOwed: boolean;
+  /** Why a match on an extra game waits for the pick; null on its main game, and when another reason holds it. */
+  owed: ExtraOwed | null;
+  /** An extra game is on file and nobody has seen it over: the pick ends it. */
+  gameRuns: boolean;
+  /** A Draw is not the match's end: the players go on with its first extra game. */
+  drawGoesOn: boolean;
 };
 
 const REVOKED_SEATS = ["white", "black", "both"] as const;
@@ -90,6 +99,11 @@ export async function listNeedsOrganiserExternalPlay(
         white_side: Side | null;
         revoked_seat: unknown;
         challenge_id: string | null;
+        game_no: number;
+        home_ready_at: Date | null;
+        away_ready_at: Date | null;
+        game_over_at: Date | null;
+        stage_config: unknown;
         round_no: number | null;
         seq_in_round: number | null;
         stage_id: string;
@@ -102,7 +116,7 @@ export async function listNeedsOrganiserExternalPlay(
       select f.id as fixture_id, f.fixture_no, f.status as fixture_status,
              f.home_entrant_id, f.away_entrant_id,
              f.scheduled_at, ep.needs_reason, ep.last_error,
-             ep.white_side, ep.revoked_seat, ep.challenge_id,
+             ep.white_side, ep.revoked_seat, ep.challenge_id, ep.game_no, ep.home_ready_at, ep.away_ready_at, ep.game_over_at, s.config as stage_config,
              f.round_no, f.seq_in_round, f.stage_id, s.name as stage_name,
              s.kind as stage_kind, f.winner_to_fixture, f.loser_to_fixture
         from fixture_external_play ep
@@ -121,9 +135,19 @@ export async function listNeedsOrganiserExternalPlay(
     rows.flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((id): id is string => id !== null),
   );
   const nameOf = (id: string | null) => (id === null ? "" : (names.get(id) ?? ""));
+  const owed = await extraOwedAmong(
+    rows.map((r) => ({
+      fixtureId: r.fixture_id, gameNo: r.game_no, challengeId: r.challenge_id, bridgeStatus: "needs_organiser", needsReason: readNeedsReason(r.needs_reason),
+      homeReadyAt: r.home_ready_at, awayReadyAt: r.away_ready_at,
+    })),
+  );
   return Promise.all(
     rows.map(async (r): Promise<NeedsOrganiserExternalPlayRow> => {
       const reason = readNeedsReason(r.needs_reason);
+      const match = {
+        gameNo: r.game_no, challengeId: r.challenge_id, bridgeStatus: "needs_organiser", needsReason: reason,
+        gameOverAt: r.game_over_at, stageConfig: r.stage_config,
+      };
       return {
         fixtureId: r.fixture_id,
         fixtureNo: r.fixture_no,
@@ -142,6 +166,10 @@ export async function listNeedsOrganiserExternalPlay(
         canResync: r.challenge_id !== null,
         seated: seated.has(r.fixture_id),
         noResultOffer: noResultOffer({ stageKind: r.stage_kind, reason, edges: r }),
+        tiebreakOwed: winnerOnly(match),
+        owed: owed.get(r.fixture_id) ?? null,
+        gameRuns: extraGameRuns(match),
+        drawGoesOn: drawGoesOn(match),
       };
     }),
   );

@@ -82,7 +82,7 @@ import { OnlineList } from "../online-list";
 import { BoardFocus } from "../board-focus";
 import { RoundFocus } from "../round-focus";
 import { RefreshLine } from "../refresh-line";
-import { arbiterRound, checkinRound, earlier, held, live, onlineView, pairedRound, present, round, withState } from "./_online-fixtures";
+import { arbiterRound, checkinRound, earlier, held, live, onlineView, pairedRound, present, round, waitingExtra, withState } from "./_online-fixtures";
 
 const court = (id: string, name: string): MatchDayCourt => ({
   court_id: id,
@@ -791,6 +791,11 @@ describe("the poll cadence: an online night polls as a live one", () => {
     poll.live = null;
     renderIsland(MatchDayShell, props(onlineView([]), {}));
     expect(poll.live, "a day of nothing is quiet").toBe(false);
+  });
+
+  it("a board waiting for an extra game polls at the live cadence: the players press Ready, and the game starts on its own", () => {
+    renderIsland(MatchDayShell, props(onlineView([round("s:3", "playing", arbiterRound([waitingExtra(), held(1)]))])));
+    expect(poll.live).toBe(true);
   });
 
   it("a board that starts on the next poll moves the cadence from quiet to live", async () => {

@@ -8,7 +8,7 @@
 // T16: "Let the game go on" and the settle disclosure's four buttons are
 // requests like the others (they used to write nothing). The go-on closes
 // exactly the flags on screen when it was pressed (controller ruling A); a
-// settle that finishes the board closes the disclosure.
+// settle that finishes the board, or starts the next extra game, closes the disclosure.
 //
 // Spec §3.2.2: "+5 min" on a board's check-in is a request like the others (kind `extend`), one at a time, and its answer is the
 // board's notice. The round-wide press is not a board's: it has its own tiny reducer (checkin-extend-ui.ts) beside this one.
@@ -24,6 +24,10 @@ export type ArbiterRequestKind = "resync" | "override" | "goOn" | "settle" | "ex
  *  button, so a stale screen is refused rather than given the other (M-7). */
 export type SettleChoice = "home_wins" | "away_wins" | "draw" | "no_result" | "double_walkover";
 
+/** What a settle did (resolve.ts `ResolveOutcome`, restated like the choices): the board is over; the draw is recorded and the organiser still
+ *  owes the winner; the draw is recorded and the players go on with an extra game. */
+export type SettleStatus = "finished" | "tiebreak_owed" | "next_game";
+
 export type ArbiterNotice =
   | { boardId: string; kind: "resynced"; adopted: number }
   | { boardId: string; kind: "resync_nothing" }
@@ -31,7 +35,7 @@ export type ArbiterNotice =
   /** The flags closed; `stillOpen` raised since the screen loaded. */
   | { boardId: string; kind: "went_on"; stillOpen: number }
   | { boardId: string; kind: "go_on_failed"; code: string }
-  | { boardId: string; kind: "settled"; status: "finished" | "tiebreak_owed" }
+  | { boardId: string; kind: "settled"; status: SettleStatus }
   | { boardId: string; kind: "settle_failed"; code: string }
   | { boardId: string; kind: "overridden" }
   | { boardId: string; kind: "override_failed"; code: string }
@@ -64,7 +68,7 @@ export type ArbiterDecisionAction =
   | { type: "resyncDone"; boardId: string; outcome: { ok: true; read: boolean; adopted: number } | Failed }
   | { type: "overrideDone"; boardId: string; outcome: { ok: true } | Failed }
   | { type: "goOnDone"; boardId: string; outcome: { ok: true; closed: number; stillOpen: number } | Failed }
-  | { type: "settleDone"; boardId: string; outcome: { ok: true; status: "finished" | "tiebreak_owed" } | Failed }
+  | { type: "settleDone"; boardId: string; outcome: { ok: true; status: SettleStatus } | Failed }
   | { type: "extendDone"; boardId: string; boardNo: number; outcome: { ok: true; result: CheckinExtendBoardResult } | Failed };
 
 type Done = Extract<ArbiterDecisionAction, { type: "resyncDone" | "overrideDone" | "goOnDone" | "settleDone" | "extendDone" }>;
@@ -107,9 +111,9 @@ export function arbiterDecision(s: ArbiterDecisionState, a: ArbiterDecisionActio
       const kind = KIND_OF_DONE[a.type];
       if (s.busy === null || s.busy.kind !== kind || s.busy.boardId !== a.boardId) return s;
       if (a.boardId !== s.boardId) return { ...s, busy: null };
-      // A finished board has nothing left to settle: the disclosure closes.
-      const finished = a.type === "settleDone" && a.outcome.ok && a.outcome.status === "finished";
-      return { ...s, busy: null, notice: noticeFor(a), settleOpen: finished ? false : s.settleOpen };
+      // The game is settled and nothing more is asked: the disclosure closes. A tie-break owed keeps it open, for the pick.
+      const settled = a.type === "settleDone" && a.outcome.ok && a.outcome.status !== "tiebreak_owed";
+      return { ...s, busy: null, notice: noticeFor(a), settleOpen: settled ? false : s.settleOpen };
     }
   }
 }
@@ -212,7 +216,7 @@ export function decisionRunner(deps: {
         "settle",
         boardId,
         async () => {
-          const r = (await deps.post(path(boardId, "resolve"), { kind })) as { status: "finished" | "tiebreak_owed" };
+          const r = (await deps.post(path(boardId, "resolve"), { kind })) as { status: SettleStatus };
           return { type: "settleDone", boardId, outcome: { ok: true, status: r.status } };
         },
         (code) => ({ type: "settleDone", boardId, outcome: { ok: false, code } }),

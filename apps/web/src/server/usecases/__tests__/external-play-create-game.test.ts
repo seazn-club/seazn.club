@@ -508,6 +508,30 @@ async function waitUntilQueued(fixtureId: string): Promise<void> {
 }
 
 describe.skipIf(!process.env.DATABASE_URL)("creation", () => {
+  it("the main game of a knockout is made with no rematch when its clock is also an extra game's, and only then (counted)", async () => {
+    // Extra games: "two" are 5+3 then 3+2, "one" is 3+2 (the spec's table).
+    const cases = [
+      { extraGames: "two", clock: { base: 300, increment: 3 }, noRematch: true },
+      { extraGames: "one", clock: { base: 180, increment: 2 }, noRematch: true },
+      { extraGames: "one", clock: { base: 300, increment: 3 }, noRematch: false },
+      { extraGames: "none", clock: { base: 180, increment: 2 }, noRematch: false },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      __resetCreationQueue();
+      board.createChallengeToUser.mockReset().mockResolvedValue({ ok: true, challengeId: freshGameId() });
+      const s = await seed({ clock: c.clock });
+      await sql`update stages set kind = 'knockout', config = config || ${sql.json({ extraGames: c.extraGames })} where id = ${s.stageId}`;
+      expect(await createGameIfReady(s.fixtureId, { now: NOW }), JSON.stringify(c)).toMatchObject({ created: true });
+      expect(board.createChallengeToUser.mock.calls[0]?.[0], JSON.stringify(c)).toEqual({
+        whiteToken: `lio_seed_${s.home.lichessId}`, blackUsername: s.away.lichessId,
+        limitSeconds: c.clock.base, incrementSeconds: c.clock.increment, ...(c.noRematch ? { noRematch: true } : {}),
+      });
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
   it("White's token challenges Black's username, and Black's token accepts", async () => {
     const s = await seed();
     expect(await createGameIfReady(s.fixtureId, { now: NOW })).toEqual({ created: true, gameId: GM });
@@ -2278,10 +2302,10 @@ describe.skipIf(!process.env.DATABASE_URL)("I2 — a create that may have reache
         f.inFlight += 1;
         f.max = Math.max(f.max, f.inFlight);
         try {
-          const [row] = await sql<{ status: string; challenge_id: string | null; create_sent_at: Date | null; mint_claimed_at: Date | null }[]>`
-            select status, challenge_id, create_sent_at, mint_claimed_at from fixture_external_play where fixture_id = ${fixtureId}`;
+          const [row] = await sql<{ status: string; challenge_id: string | null; game_no: number; create_sent_at: Date | null; mint_claimed_at: Date | null }[]>`
+            select status, challenge_id, game_no, create_sent_at, mint_claimed_at from fixture_external_play where fixture_id = ${fixtureId}`;
           const live = gameMayBeOnFile({ now: new Date() } as Pass, {
-            bridgeStatus: row!.status, challengeId: row!.challenge_id, createSentAt: row!.create_sent_at, mintClaimedAt: row!.mint_claimed_at,
+            bridgeStatus: row!.status, challengeId: row!.challenge_id, gameNo: row!.game_no, createSentAt: row!.create_sent_at, mintClaimedAt: row!.mint_claimed_at,
           });
           f.calls.push({ name, stamp: row!.mint_claimed_at?.toISOString() ?? "none", live });
           await new Promise((r) => setTimeout(r, 15));
@@ -2337,7 +2361,7 @@ describe.skipIf(!process.env.DATABASE_URL)("I2 — a create that may have reache
     // This test passes `now: NOW` and NO clock: NOW is weeks before the wall clock - exactly a caller whose clock was read long before the
     // create left the queue. The claim is a liveness stamp, so it is the wall clock's; a sweep pass reading it at the moment
     // of each call must see a create in flight (pass.ts gameMayBeOnFile), or it would treat the board as having no game.
-    const premise = gameMayBeOnFile({ now: new Date() } as Pass, { bridgeStatus: "pending", challengeId: null, createSentAt: null, mintClaimedAt: NOW });
+    const premise = gameMayBeOnFile({ now: new Date() } as Pass, { bridgeStatus: "pending", challengeId: null, gameNo: 1, createSentAt: null, mintClaimedAt: NOW });
     expect(premise, "premise: a claim stamped on the caller's past clock reads stale to a pass now").toBe(false);
     let checked = 0;
     // The recovery (claim, renewals) and a fresh create (claim, the marker write before the create, the accept).
@@ -2599,6 +2623,22 @@ describe.skipIf(!process.env.DATABASE_URL)("Minor b — a stray game is cancelle
     expect(await createGameIfReady(s.fixtureId, { now: NOW })).toEqual({ created: false, reason: "not_ready" });
     expect(board.cancelChallenge, "never close a recorded game").not.toHaveBeenCalled();
     expect((await bridge(s.fixtureId))?.challenge_id).toBe(stray);
+  });
+
+  it("nor is one that is already among a match's finished games", async () => {
+    const s = await seed();
+    const played = freshGameId();
+    board.createChallengeToUser.mockImplementation(async () => {
+      // The takeover claimant recorded this very game, it was drawn, and the match went on to its next one.
+      await sql`
+        insert into fixture_external_games (fixture_id, org_id, game_no, game_id, clock_limit_s, clock_increment_s, white_side, white_lichess_id, black_lichess_id, ended_by, ended_at)
+        values (${s.fixtureId}, ${s.orgId}, 1, ${played}, 300, 3, 'home', ${s.home.lichessId}, ${s.away.lichessId}, 'draw', now())`;
+      await sql`update fixture_external_play set mint_claimed_at = null where fixture_id = ${s.fixtureId}`;
+      return { ok: true, challengeId: played };
+    });
+    expect(await createGameIfReady(s.fixtureId, { now: NOW })).toEqual({ created: false, reason: "not_ready" });
+    expect(board.createChallengeToUser).toHaveBeenCalledTimes(1);
+    expect(board.cancelChallenge).not.toHaveBeenCalled();
   });
 });
 

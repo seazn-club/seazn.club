@@ -10,7 +10,7 @@
 //   - once it has been on a card and the screen leaves the cards it is gone for the page's life: a LATER card is a new
 //     event, and the old sentence does not belong to it;
 //   - an UNSEEN one is SPENT the moment the room shows the link works - the seat taken, or the creating / live / held /
-//     over screens (N1): the player never met the failure's card, and a revoke card that comes later must not show an old
+//     extra game / over screens (N1): the player never met the failure's card, and a revoke card that comes later must not show an old
 //     failure as if it were fresh.
 // The shell adjusts the held value in render with `nextHeldFlash` (the sanctioned adjust-state-on-change pattern).
 import { lichessFailureCode, type LichessFailureCode } from "@/lib/lichess-link";
@@ -24,8 +24,8 @@ export type HeldFlash = {
 
 /** The screens that carry the outcome: the two that offer the Lichess link (card 8 and seam A's notice). */
 export const flashScreenKinds = ["relink", "revoked"] as const satisfies readonly RoomScreen["kind"][];
-/** The screens that show the player's link works: a game being created, played, held on file, or over. */
-export const settledScreenKinds = ["creating", "live", "held", "over"] as const satisfies readonly RoomScreen["kind"][];
+/** The screens that show the player's link works: a game being created, played, held on file, or over - or drawn, with an extra game next. */
+export const settledScreenKinds = ["creating", "live", "held", "extraGame", "over"] as const satisfies readonly RoomScreen["kind"][];
 
 /** Where in the sequence a screen puts the held outcome: on a `card` that carries it, `settled` (the link works), or
  *  `before` the card. `seated`: the seat answer took the seat - the link works whatever screen it leaves the room on

@@ -20,6 +20,8 @@ const face = (minutes: number) => `${minutes}:00`;
 
 function snap(over: Partial<RoomSnapshot>): RoomSnapshot {
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: new Date(DEADLINE).toISOString(),
     phase: "open",

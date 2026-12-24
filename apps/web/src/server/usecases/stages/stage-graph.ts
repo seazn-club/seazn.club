@@ -20,6 +20,7 @@ import { roundRobinRefusal } from "../roundrobin-refusal";
 import { americanoFieldSize } from "../americano";
 import { deleteUnseatedSessionPairs } from "../americano-session-pairs";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
+import { extraGamesOf, type ExtraGamesSetting } from "@/lib/extra-games";
 import { POOL_COUNT_MAX } from "@/lib/format-bounds";
 import { standaloneStageRefusal } from "@/lib/stage-standalone";
 import { validateFeedGraph } from "@seazn/engine/scheduling";
@@ -179,6 +180,9 @@ export interface StageCarry {
   /** W6 app B Task 9 (review M2): a double-elimination slot's grand-final reset setting - the organiser's choice, so a PUT that names none keeps it
    *  (a "Single match" stage re-sent with no key stays a single match, instead of taking the create default). The body's own value replaces it. */
   bracketReset?: boolean;
+  /** An online knockout slot's extra games (`PUT /stages/{id}/rules`): the organiser's choice, so a re-Apply of the Format dialog, whose body
+   *  names none, keeps it instead of taking the create default. The body's own value replaces it. */
+  extraGames?: ExtraGamesSetting;
   /** W7a app PR A Task 6 (RB7-B4, T1): an americano or mexicano slot's session settings (`PATCH /stages/{id}`) - the organiser's choices, so a
    *  re-Apply of the Format dialog (whose body names none) keeps them instead of re-seeding the defaults. The body's own value replaces each. */
   byeCredit?: unknown;
@@ -207,7 +211,7 @@ function stageConfigsAtCreate(
     const sent = (s.config ?? {}) as Record<string, unknown>;
     // Each own table value the body does not send is the slot's carry (a body's own replaces it whole; null drops it).
     const config: Record<string, unknown> = { ...sent };
-    for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess", "bracketReset", "byeCredit", "matchLength", "roundMinutes"] as const) {
+    for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess", "bracketReset", "extraGames", "byeCredit", "matchLength", "roundMinutes"] as const) {
       if (carry?.[key] !== undefined && sent[key] === undefined) config[key] = carry[key];
     }
     // UI5 fix round 1 (ruling Q2): the old desk switch's off is not carried onto a chess Swiss. The door below refuses
@@ -828,6 +832,8 @@ async function runReplaceStages(
         // W6 app B Task 9 (review M2): and a double elimination's reset setting. Only a stored boolean rides (a stage stored before the setting has no key
         // and takes the create default when it is recreated, as a new stage does).
         const bracketReset = r.config?.bracketReset;
+        // And an online knockout's extra games, by the same rule (no key: the create default when it is recreated).
+        const extraGames = extraGamesOf(r.config);
         // W7a app PR A Task 6 (RB7-B4): and an americano or mexicano slot's session settings, each stored key alone (a stage stored before
         // Task 6 has none, and takes the create defaults when it is recreated, which are the defaults it read).
         const americano = r.kind === "americano";
@@ -838,6 +844,7 @@ async function runReplaceStages(
           ...(crossGroupTiebreakers !== undefined && crossGroupTiebreakers !== null ? { crossGroupTiebreakers } : {}),
           ...(typeof chess === "boolean" ? { chess } : {}),
           ...(r.kind === "double_elim" && typeof bracketReset === "boolean" ? { bracketReset } : {}),
+          ...(extraGames !== null ? { extraGames } : {}),
           ...(americano && r.config?.byeCredit !== undefined ? { byeCredit: r.config.byeCredit } : {}),
           ...(americano && r.config?.matchLength !== undefined ? { matchLength: r.config.matchLength } : {}),
           ...(americano && r.config?.roundMinutes !== undefined ? { roundMinutes: r.config.roundMinutes } : {}),

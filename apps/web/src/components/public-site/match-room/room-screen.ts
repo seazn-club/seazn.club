@@ -8,7 +8,7 @@
 // approved drawing yet — `revoked` (A), `offForClub` (B) and `held` (a game
 // on file the server takes no move on, review I2): their logic is final,
 // their presentation a minimal seam (room-seams.tsx).
-import type { RoomState } from "./room-state";
+import { betweenGames, type RoomState } from "./room-state";
 import type { SeatRefusal } from "./room-snapshot";
 
 export type RoomScreen =
@@ -21,6 +21,7 @@ export type RoomScreen =
   | { kind: "relink" } // card 8
   | { kind: "wrongAccount"; viewerEmail: string } // the viewer is signed in as ANOTHER account: stands where card 8 / seam A's Lichess link prompt would
   | { kind: "over" }
+  | { kind: "extraGame"; refusal: PressRefusal | null } // a drawn knockout between two of its games
   | { kind: "held" } // seam: a game on file nobody may act on
   | { kind: "live" }
   | { kind: "notOpened" } // card 1
@@ -34,9 +35,12 @@ export type RoomScreen =
   | { kind: "boardClosed" } // T17B fix 2 (D10): the organiser closed the board before any game
   | { kind: "checkin" };
 
+/** Why the server has not taken the player's "I'm ready", as the extra game's card says it. */
+export type PressRefusal = "camera" | "cameraBlocked" | "videoDown" | "other";
+
 /** A seat refusal's card. Total over SeatRefusal: a new reason fails
  *  compilation here rather than falling through to a default. */
-type CardKind = Exclude<RoomScreen, { kind: "creating" } | { kind: "wrongAccount" }>["kind"];
+type CardKind = Exclude<RoomScreen, { kind: "creating" } | { kind: "wrongAccount" } | { kind: "extraGame" }>["kind"];
 const REFUSAL_SCREEN: Record<SeatRefusal, CardKind> = {
   camera_required: "cameraRequired",
   camera_lost: "cameraLost",
@@ -59,6 +63,28 @@ const REFUSAL_SCREEN: Record<SeatRefusal, CardKind> = {
 
 export function seatRefusalScreen(reason: SeatRefusal): CardKind {
   return REFUSAL_SCREEN[reason];
+}
+
+/** Between two games the refusal is a line on the card, never a card of its own: the player keeps the button and the time left.
+ *  Nobody is told off for a camera the page is only just turning on, so a missing one is said once the player has pressed. What
+ *  waiting cannot cure (the browser blocks the camera, video is down) is said at once, while there is time to do something. */
+function pressRefusal(s: RoomState, ctx: ScreenContext): PressRefusal | null {
+  if (s.seat === null || s.seat.seated || s.snap.extra?.youReady === true) return null;
+  const pressed = s.press?.gameNo === s.snap.gameNo;
+  switch (s.seat.reason) {
+    case "camera_blocked":
+      return "cameraBlocked";
+    case "video_unavailable":
+      return "videoDown";
+    case "camera_required":
+    case "camera_lost":
+      return pressed && ctx.cameraSettling !== true ? "camera" : null;
+    case "camera_starting":
+    case "queued":
+      return null;
+    default:
+      return pressed ? "other" : null;
+  }
 }
 
 export type ScreenContext = {
@@ -104,7 +130,9 @@ function baseScreen(s: RoomState, ctx: ScreenContext): RoomScreen {
   const game = snap.game;
   // A written result outranks every hold on the board (review I1): the
   // frozen player sees how the game ended, never A again.
-  if (snap.result !== null || game?.over === true) return { kind: "over" };
+  // Between two games of a drawn knockout nothing is over yet, whatever game is still in hand.
+  const between = betweenGames(snap);
+  if (!between && (snap.result !== null || game?.over === true)) return { kind: "over" };
   // A seat hold froze the VIEWER's seat — their token was refused, or they
   // unlinked or re-linked another account: they cannot move until they
   // re-link (A). The game on ANOTHER Lichess account than the viewer's
@@ -121,6 +149,7 @@ function baseScreen(s: RoomState, ctx: ScreenContext): RoomScreen {
   // landed while the create was in flight) leaves nothing to play on: the
   // board is with the organiser — never "check-in has closed".
   if (snap.frozen === "both" || (snap.frozen === "opponent" && game === null)) return { kind: "seatHeld" };
+  if (between) return { kind: "extraGame", refusal: pressRefusal(s, ctx) };
   // The opponent's freeze on a game on file: this board plays on.
   // A game on file the server will not take an act on (play.ts refuses it:
   // a provider_error hold, T13's deadline hold, a withdrawn board) is shown
@@ -131,6 +160,8 @@ function baseScreen(s: RoomState, ctx: ScreenContext): RoomScreen {
   // no game will ever be created, so neither the window's cards nor "setting up" may show. A re-pair (above) and a
   // result (over) still outrank it; a re-paired board's fresh bridge reads open again.
   if (snap.boardClosed) return { kind: "boardClosed" };
+  // The match waits for the organiser with no game on file (nobody was ready in time): how it stands, never "check-in has closed".
+  if (snap.extra?.state === "organiser") return { kind: "over" };
   // Spec §6.1 (1): `before` splits on whether the round is stamped. No stamp: the organiser has not opened it (card 1,
   // unchanged). Stamped, board's batch not yet open: the batch-wait card, whose copy would be false on card 1.
   if (snap.phase === "not_opened") return { kind: "notOpened" };

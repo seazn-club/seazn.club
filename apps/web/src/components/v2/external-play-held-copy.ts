@@ -9,6 +9,7 @@
 // outside the vocabulary (`readNeedsReason`, 500), so a fallback could only
 // ever paint over a drift.
 import type { DictionaryKey } from "@/lib/i18n-keys";
+import type { ExtraOwed } from "@/lib/arbiter-view";
 import type { NeedsReason } from "@/server/external-play/types";
 import type { Fmt } from "./arbiter-flag-cards";
 
@@ -38,6 +39,10 @@ export type HeldCopyInput = {
   revokedSeat: "white" | "black" | "both" | null;
   whiteName: string;
   blackName: string;
+  /** A match on its extra games that waits for a winner: why. */
+  owed?: ExtraOwed | null;
+  /** A match held while it waited for an extra game: Lichess has no game of it that could still be running. */
+  beforeExtraGame?: boolean;
 };
 
 /** The sentence's key and the name it carries, if any. A no-show names the
@@ -45,6 +50,13 @@ export type HeldCopyInput = {
  *  seat V454 recorded — never a no-show (design §3.6) — and both seats or an
  *  unknown seat names nobody. */
 export function heldBody(row: HeldCopyInput): { key: DictionaryKey; vars?: { name: string } } {
+  if (row.owed === "all_drawn") return { key: "matchDay.extra.allDrawn" };
+  if (row.owed === "none_ready") return { key: "matchDay.extra.noneReady" };
+  if (row.beforeExtraGame === true && (row.reason === "token_revoked" || row.reason === "account_changed")) {
+    const name = row.revokedSeat === "white" ? row.whiteName : row.revokedSeat === "black" ? row.blackName : null;
+    const key = row.reason === "token_revoked" ? "externalPlay.reason.tokenRevokedExtra" : "externalPlay.reason.accountChangedExtra";
+    return name === null ? { key } : { key: `${key}Named`, vars: { name } };
+  }
   switch (row.reason) {
     case "no_show_white":
       return { key: "externalPlay.reason.noShowWhite", vars: { name: row.whiteName } };
@@ -57,7 +69,7 @@ export function heldBody(row: HeldCopyInput): { key: DictionaryKey; vars?: { nam
     case "aborted":
       return { key: "externalPlay.reason.abort" };
     case "mismatch":
-      return { key: "externalPlay.reason.accountMismatch" };
+      return { key: "externalPlay.reason.drawGone" };
     case "provider_error":
       return { key: "externalPlay.reason.providerError" };
     case "token_revoked":

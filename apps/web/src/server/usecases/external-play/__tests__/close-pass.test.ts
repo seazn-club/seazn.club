@@ -165,7 +165,7 @@ describe.skipIf(!HAS_DB)("closeNoShows: which boards a pass closes", () => {
     for (const side of ["home", "away"] as const) await stampFixtureCheckIn(r.boards[3]![side].personId, bothCame, r.orgId, { at: at(r.opened, MIN) });
 
     const first = await close(r);
-    expect(first).toEqual({ skipped: 0, scanned: 3, noShows: 2, heldForOrganiser: 0, deferred: 0, failed: 0, failures: [] });
+    expect(first).toEqual({ skipped: 0, scanned: 3, noShows: 2, extraGameSettled: 0, heldForOrganiser: 0, deferred: 0, failed: 0, failures: [] });
     expect(await forfeits(nobody)).toEqual(["both"]);
     expect(await forfeits(homeOnly), "the absent player's walkover").toEqual([r.boards[1]!.away.entrantId]);
     expect([await status(extended), await status(bothCame)], "left open").toEqual(["scheduled", "scheduled"]);
@@ -226,7 +226,7 @@ describe.skipIf(!HAS_DB)("closeNoShows: two closers at once", () => {
     const running = closeNoShows({ orgIds: [r.orgId] });
     try {
       await Promise.race([stop.reached, running]);
-      expect(await closeNoShows({ orgIds: [r.orgId] })).toEqual({ skipped: 1, scanned: 0, noShows: 0, heldForOrganiser: 0, deferred: 0, failed: 0, failures: [] });
+      expect(await closeNoShows({ orgIds: [r.orgId] })).toEqual({ skipped: 1, scanned: 0, noShows: 0, extraGameSettled: 0, heldForOrganiser: 0, deferred: 0, failed: 0, failures: [] });
       // The lock table, read and never touched: the sweep's own lock belongs to another file's tests.
       const held = await sql<{ close: boolean; sweep: boolean }[]>`
         select bool_or(l.objid = (hashtext('external-play-close')::bigint & 4294967295)::oid) as close,

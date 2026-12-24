@@ -165,13 +165,13 @@ describe("an online division: the clock is a picker of the supported controls", 
     for (const label of [TIME_LABEL, INCREMENT_LABEL, DELAY_LABEL, FAMILY_LABEL]) {
       expect(free, `${label} is replaced by the picker`).not.toContain(label);
     }
-    // Every boardgame rule field is one the picker replaces, except W2c's tie-break rungs (BG-KO-3): not a clock, so the
-    // grid still draws it under Lichess (rebase ruling D1, 2026-10-23: the rungs stay the organiser's). A field added later
-    // must be a deliberate choice.
+    // Every boardgame rule field is one the picker replaces, except W2c's tie-break rungs (BG-KO-3), and those are not drawn either
+    // (owner, 2026-12-22): online the games after a draw are Seazn's own, set on a knockout stage's card as "Extra games after a draw".
+    // A field added later must be a deliberate choice.
     expect(SPORT_RULES.boardgame!.map((f) => f.key).sort()).toEqual(
       ["clockBaseMinutes", "clockDelaySeconds", "clockIncrementSeconds", "tiebreakRungs", "variant"],
     );
-    expect(free, "the one field the picker does not stand in for").toEqual([RUNGS_LABEL]);
+    expect(free, "nothing is left for the grid to draw").toEqual([]);
   });
 
   it("over the board: the free fields and no picker", () => {

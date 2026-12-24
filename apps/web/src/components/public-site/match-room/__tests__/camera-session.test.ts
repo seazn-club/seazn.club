@@ -894,3 +894,52 @@ describe("cameraSession — the seat moved to another meeting (R3-1)", () => {
     expect(r2.statuses(), "and nothing is emitted after the stop — no 'joining', no new 'live'").toEqual(before);
   });
 });
+
+// Knockout extra games, Task 1: `useOwnCamera` stops its session when the room turns `ended` (the drawn game is over) and builds a
+// NEW one, with the token the browser still holds, when `ended` turns false (the extra game starts). Over the real loader and the
+// fake SDK, so what is proven is ours: nothing a session leaves behind stops the next one from joining and publishing. Whether the
+// real vendor lets one token join a second time is NOT proven here (e2e/probes/extra-game-camera.spec.ts and the real-account run).
+describe("cameraSession: a second game in the same room, the same token (knockout extra games)", () => {
+  const TOKEN = "own-token";
+
+  it("the game ends (stop), the next one starts (a NEW session): it joins again with the token in hand and is live", async () => {
+    const rtk = fakeRealtimeKit();
+    const joinOwn = makeJoinOwnCamera(rtk.load, () => {});
+    const joinedWith: string[] = [];
+    const reports: [string, boolean][] = [];
+    const r = record();
+    const lastView = () => r.views.at(-1)!;
+    /** One `ended: false` spell of the hook: a new session over the same join. */
+    const spell = () =>
+      cameraSession(
+        (token) => {
+          joinedWith.push(token);
+          return joinOwn(token);
+        },
+        r.emit,
+        { report: async (state, heartbeat) => void reports.push([state, heartbeat]), heartbeatEvery: () => () => {} },
+      );
+    const game1 = spell();
+    await game1.start(TOKEN, "p-own");
+    expect(lastView().status, "premise: game 1's camera is live").toBe("live");
+    const firstTrack = lastView().track;
+    await game1.stop();
+    const m1 = rtk.meetings[0]!;
+    expect(m1.socketJoined, "premise: the end of game 1 left the meeting").toBe(false);
+
+    const game2 = spell();
+    await game2.start(TOKEN, "p-own");
+    expect(joinedWith).toEqual([TOKEN, TOKEN]);
+    expect(lastView().status).toBe("live");
+    expect(rtk.meetings.map((m) => m.authToken), "two clients, one token").toEqual([TOKEN, TOKEN]);
+    const m2 = rtk.meetings[1]!;
+    expect([m1.socketJoined, m2.socketJoined], "in the meeting once, through the new client").toEqual([false, true]);
+    expect(lastView().track, "a track of its own, not the one game 1's leave stopped").not.toBe(firstTrack);
+    // Each spell opens with its own CHANGE report: what the e2e probe counts as one camera attempt.
+    expect(reports).toEqual([
+      ["live", false],
+      ["live", false],
+    ]);
+    await game2.stop();
+  });
+});

@@ -96,7 +96,6 @@ import { DecidersNotice } from "@/components/v2/stage-rules/deciders-off-notice"
 import { MatchFormatEditor } from "@/components/v2/rules/match-format-editor";
 import { PointsEditor, stagePointsHeadline } from "@/components/v2/rules/points-editor";
 import { LockLine } from "@/components/v2/rules/lock-line";
-import { describeDeciders, describeMatchRules } from "@/server/public-site/describe-rules";
 import { rulesLineText } from "@/lib/rules-line";
 import { showKindPill, tiesSummary } from "@/lib/stage-card/layout";
 import { stageKindLabel, stageLabelKind } from "@/lib/stage-kind-label";
@@ -105,6 +104,8 @@ import { pointsDiffer, stagePaysResultPoints, stageTakesPoints } from "@/compone
 import { TiebreaksEditor, stageLikeOf } from "@/components/v2/rules/tiebreaks-editor";
 import { DivisionRulesStrip, TOGGLE_OFF, TOGGLE_ON, type DivisionRulesStripProps, type RulesPanel } from "@/components/v2/rules/division-rules-strip";
 import { thirdPlaceModeOf } from "@/lib/third-place";
+import type { ExtraGamesSetting } from "@/lib/extra-games";
+import { chessPlaysOnline } from "@/lib/online-time-control";
 import { BracketPanel } from "@/components/v2/bracket-panel";
 import { FinalPlacesCard } from "@/components/final-places-card";
 import type { FinalPlacesView } from "@/lib/final-places-view";
@@ -114,7 +115,7 @@ import { BYE_REASON_KEYS, byeReason, placedByQualifying, roundOneByes } from "@/
 import { isReconcilingBracketKind } from "@/lib/reconciling-bracket-kinds";
 import { inheritedOrder as inheritedOrderOf, stagePooled, takesBestNthFrom, tiebreaksDiffer } from "@/components/v2/stage-rules/stage-tiebreaks-model";
 import type { StageTableRules } from "@/server/api-v1/schemas";
-import { isStagePreset, resolvedStageCfg, stageFormatSaveFragment } from "@/components/v2/stage-rules/stage-row-model";
+import { extraGamesText, isStagePreset, resolvedStageCfg, stageExtraGames, stageFormatClauses, stageFormatSaveFragment, stageRulesSaveBody } from "@/components/v2/stage-rules/stage-row-model";
 import { Modal } from "@/components/modal";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import { DocumentsMenu } from "@/components/v2/board/documents-menu";
@@ -3695,8 +3696,19 @@ function StageRulesArea({
 }) {
   const sportModule = useMemo(() => moduleFor(sportKey), [sportKey]);
   const readOnly = locked || !canEdit;
-  /** The fragment a stage opens its editor with - the fragment IN FORCE (see the header), never the merge. */
-  const hydrateFrom = (inForce: Record<string, unknown>) => stageFormatEditorValues(sportKey, { ...stageConfig, rules: inForce }, divisionConfig);
+  /** What the last Save answered for the setting below, while `stageConfig` is still the object it was saved over (every re-read of the page
+   *  brings a new one). */
+  const [savedExtraGames, setSavedExtraGames] = useState<{ over: Record<string, unknown>; value: ExtraGamesSetting } | null>(null);
+  /** The `stageConfig` a Save failed over: until the page is read again that one may have landed with its answer lost, so the next is sent
+   *  whatever it holds (`stageRulesSaveBody`). */
+  const [failedOver, setFailedOver] = useState<Record<string, unknown> | null>(null);
+  /** An online knockout's "Extra games after a draw" as stored; null for every other stage, which has no such setting. */
+  const extraGames = stageExtraGames(sportKey, kind, divisionConfig, savedExtraGames?.over === stageConfig ? { extraGames: savedExtraGames.value } : stageConfig);
+  /** The fragment a stage opens its editor with - the fragment IN FORCE (see the header), never the merge - and the setting beside it. */
+  const hydrateFrom = (inForce: Record<string, unknown>) => ({
+    ...stageFormatEditorValues(sportKey, { ...stageConfig, rules: inForce }, divisionConfig),
+    ...(extraGames === null ? {} : { extraGames }),
+  });
   const [values, setValues] = useState<Record<string, string>>(() =>
     formatOpen && !readOnly ? hydrateFrom(stageRulesInForce(null, stageConfig.rules)) : {},
   );
@@ -3712,23 +3724,28 @@ function StageRulesArea({
   /** The props' `rules` as of the last commit, for `save()` to read AFTER its await (the closure's own copy may be older
    *  than a refresh that landed while the PUT was in flight). Written in an effect, read in handlers - never in render. */
   const propRules = useRef<unknown>(stageConfig.rules);
+  const propConfig = useRef(stageConfig);
   useEffect(() => {
     propRules.current = stageConfig.rules;
-  }, [stageConfig.rules]);
+    propConfig.current = stageConfig;
+  }, [stageConfig]);
 
   const rules = useMemo(() => stageRulesInForce(saved, stageConfig.rules), [saved, stageConfig.rules]);
-  const overridden = Object.keys(rules).length > 0;
+  // Online, a rung list stored before "Extra games after a draw" is not played and not drawn, so it is no difference from the division.
+  const online = chessPlaysOnline(sportKey, divisionConfig);
+  const overridden = Object.keys(rules).some((key) => !(online && key === "tiebreakRungs"));
 
   // The Match format panel opening hydrates the editor from the fragment in force (the render-phase transition: no effect sets
   // state). Closing it discards the draft, so a reopened panel always starts from what is stored.
   const [wasOpen, setWasOpen] = useState(formatOpen);
   if (formatOpen !== wasOpen) {
     setWasOpen(formatOpen);
+    // Also on a stage a refused Save found locked: the refusal is not said for ever.
+    if (formatOpen) setError(null);
     if (formatOpen && !readOnly) {
       const hydrated = hydrateFrom(rules);
       setValues(hydrated);
       setOpened(hydrated);
-      setError(null);
     }
   }
 
@@ -3748,13 +3765,13 @@ function StageRulesArea({
     [formatOpen, rules, sportKey, opened, values, divisionConfig],
   );
   const resolved = useMemo(
-    () => (sportModule === null ? null : resolvedStageCfg(sportModule, divisionConfig, kind, noticeRules)),
-    [sportModule, divisionConfig, kind, noticeRules],
+    () => (sportModule === null ? null : resolvedStageCfg(sportModule, divisionConfig, kind, noticeRules, stageConfig)),
+    [sportModule, divisionConfig, kind, noticeRules, stageConfig],
   );
   // The stage as it is SAVED (not the draft): what the summary line states.
   const resolvedSaved = useMemo(
-    () => (sportModule === null ? null : resolvedStageCfg(sportModule, divisionConfig, kind, rules)),
-    [sportModule, divisionConfig, kind, rules],
+    () => (sportModule === null ? null : resolvedStageCfg(sportModule, divisionConfig, kind, rules, stageConfig)),
+    [sportModule, divisionConfig, kind, rules, stageConfig],
   );
 
   if (sportModule === null) return null;
@@ -3769,11 +3786,9 @@ function StageRulesArea({
   // THE ONE-LINE SUMMARY (spec §12 items 5, 6, 12): format · points · ties, each said once, in the words of the public line and
   // the sport's own unit ("game", not "set", for badminton). The panels below say the rest.
   // The format's clauses, and how a level match ends where the kind has a way to (a knockout's extra time and penalties ARE its
-  // format; a league has none, so its line stays short). The abandon policy is the panel's to say, not the line's.
-  const formatClauses =
-    ruleDict === undefined || resolvedSaved === null
-      ? null
-      : [...(describeMatchRules(sportKey, sportModule, resolvedSaved) ?? []), ...describeDeciders(sportModule, kind, resolvedSaved)];
+  // format; a league has none, so its line stays short). The abandon policy is the panel's to say, not the line's. An online knockout says
+  // its extra games in the setting's own words instead (`extraGamesText`): it plays no list of tie-break games.
+  const formatClauses = ruleDict === undefined || resolvedSaved === null ? null : stageFormatClauses(sportKey, sportModule, kind, resolvedSaved, extraGames);
   const formatText =
     formatClauses !== null && formatClauses.length > 0 && ruleDict !== undefined
       ? rulesLineText(ruleDict, formatClauses)
@@ -3789,7 +3804,8 @@ function StageRulesArea({
   // dropped that match (the card says so instead).
   const playoffText =
     kind === "knockout" && !thirdPlaceDropped && thirdPlaceModeOf(stageConfig) === "playoff" ? msg("thirdPlace.summaryPlayoff") : null;
-  const parts = [formatText, playoffText, personalPoints, pointsText, tiesSteps === null ? null : msg("stageCard.summary.ties", { steps: tiesSteps })].filter(
+  const extraGamesPart = extraGames === null ? null : extraGamesText(extraGames, msg);
+  const parts = [formatText, extraGamesPart, playoffText, personalPoints, pointsText, tiesSteps === null ? null : msg("stageCard.summary.ties", { steps: tiesSteps })].filter(
     (x): x is string => x !== null && x !== "",
   );
   // "A stage that differs says so" (item 12): which of the three sections no longer follow the division.
@@ -3800,22 +3816,33 @@ function StageRulesArea({
   ].filter((x): x is string => x !== null);
 
   async function save() {
-    setSaving(true);
+    // The rules are always a non-empty fragment object, NEVER `null` or `{}`: either clears the override and is reserved for the
+    // explicit "Use division rules" control below. A Save that reached it would turn "I changed one field" into "I
+    // cleared everything" (`stageFormatSaveFragment` falls back to the stored fragment rather than send an empty one).
+    // An online knockout sends its extra games alone, and nothing when nothing was picked (`stageRulesSaveBody`).
+    const body = stageRulesSaveBody(sportKey, rules, opened, values, divisionConfig, failedOver === stageConfig);
     setError(null);
+    if (body === null) {
+      onClose("format");
+      return;
+    }
+    setSaving(true);
     try {
-      // Always a non-empty fragment object, NEVER `null` or `{}`: either clears the override and is reserved for the
-      // explicit "Use division rules" control below. A Save that reached it would turn "I changed one field" into "I
-      // cleared everything" (`stageFormatSaveFragment` falls back to the stored fragment rather than send an empty one).
-      const out = await apiV1<{ rules: Record<string, unknown> | null }>(`/api/v1/stages/${stageId}/rules`, {
+      const out = await apiV1<{ rules: Record<string, unknown> | null; extraGames?: ExtraGamesSetting | null }>(`/api/v1/stages/${stageId}/rules`, {
         method: "PUT",
-        json: { rules: stageFormatSaveFragment(sportKey, rules, opened, values, divisionConfig) },
+        json: body,
       });
+      setFailedOver(null);
       setSaved({ against: propRules.current, rules: out.rules ?? {} });
+      if (out.extraGames != null) setSavedExtraGames({ over: propConfig.current, value: out.extraGames });
       onClose("format");
       onSaved();
     } catch (err) {
       // W2c P-5: a refused fragment names its problem (CONFIG_INVALID `issues`), localized where this app owns it.
       setError(rulesWriteErrorText(err, msg));
+      setFailedOver(propConfig.current);
+      // The stage started while this panel was open: read the page again, so the fields go read-only and the card says its lock.
+      if (err instanceof ApiV1Error && err.code === "STAGE_FORMAT_LOCKED") onSaved();
     } finally {
       setSaving(false);
     }
@@ -3865,8 +3892,9 @@ function StageRulesArea({
         )}
         {error !== null && !formatOpen && <p className="text-xs text-red-600">{error}</p>}
         {/* Closed, the card still says a stage that holds level matches (every decider off) does so - the notice is the panel's
-            while it is open (live to the draft) and the summary's otherwise, never both. */}
-        {!formatOpen && <DecidersNotice module={sportModule} kind={kind} resolved={resolved} />}
+            while it is open (live to the draft) and the summary's otherwise, never both. An online knockout's setting says who decides
+            in its own words, so it has none. */}
+        {!formatOpen && extraGames === null && <DecidersNotice module={sportModule} kind={kind} resolved={resolved} />}
       </div>
 
       {formatOpen && (
@@ -3891,14 +3919,15 @@ function StageRulesArea({
             module={sportModule}
             kind={kind}
             variant={variantKey}
-            values={values}
+            // A read-only card never hydrates its editor: it is handed the stored setting, the one value its panel reads.
+            values={readOnly && extraGames !== null ? { extraGames } : values}
             onChange={setValues}
             disabled={saving}
             divisionConfig={divisionConfig}
             resolved={resolved}
             ruleDict={ruleDict}
           />
-          <DecidersNotice module={sportModule} kind={kind} resolved={resolved} />
+          {extraGames === null && <DecidersNotice module={sportModule} kind={kind} resolved={resolved} />}
           {/* A stage that plays its own format may take longer or shorter: its match length is set with the schedule settings. */}
           {overridden && (
             <p className="text-xs text-slate-500" data-testid="stage-match-length-review">
@@ -3938,7 +3967,8 @@ function StageRulesArea({
               )}
             </div>
           )}
-          {!readOnly && <p className="text-xs text-slate-500">{msg("schedule.stageFormat.hint")}</p>}
+          {/* The setting has no blank to explain: it is the stage's own, never the division's. */}
+          {!readOnly && extraGames === null && <p className="text-xs text-slate-500">{msg("schedule.stageFormat.hint")}</p>}
           {error !== null && <p className="text-xs text-red-600">{error}</p>}
           {formatExtra}
         </div>

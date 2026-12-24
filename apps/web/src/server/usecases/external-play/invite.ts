@@ -53,7 +53,7 @@ import {
 import { assertCompetitionNotFrozen } from "../entitlement-freeze";
 import { assertOnlineChessOffered } from "./online-chess-flag";
 import { isPlayableFixtureStatus } from "./preflight";
-import { CHESS_SEAT_REF_TYPE, chessSeatRef, claimSeat, releaseSeat, type Colour } from "./seat-stamp";
+import { CHESS_SEAT_REF_TYPE, chessSeatRef, claimSeat, releaseSeat, type Colour, type InviteBridgeFacts } from "./seat-stamp";
 
 // The stamp helpers live in the leaf seat-stamp.ts (ruling R1: the outbox hook shares them without importing this file); they are
 // re-exported so every existing import from "./invite" is unchanged.
@@ -106,7 +106,8 @@ export async function attachToOpen(
            updated_at = now()
      where fixture_external_play.status = 'pending'
        and fixture_external_play.challenge_id is null
-       and fixture_external_play.create_sent_at is null`;
+       and fixture_external_play.create_sent_at is null
+       and fixture_external_play.game_no = 1`;
 }
 
 /** The mailbox an address names, as the invite compares addresses: trimmed and case-folded (the outbox's replace rule folds case). */
@@ -505,10 +506,10 @@ export async function resendExternalPlayNotice(
     if (roomPhase(now, open.anchor) === "closed") {
       throw new HttpError(409, "This round's window has closed. Open the round again to invite its players.", RESEND_WINDOW_CLOSED_CODE);
     }
-    const [b] = await tx<{ status: string; challenge_id: string | null; create_sent_at: Date | null }[]>`
-      select status, challenge_id, create_sent_at from fixture_external_play
+    const [b] = await tx<InviteBridgeFacts[]>`
+      select status, challenge_id, create_sent_at, game_no from fixture_external_play
        where fixture_id = ${fixtureId} for update`;
-    if (b && (b.challenge_id !== null || b.create_sent_at !== null)) {
+    if (b && (b.challenge_id !== null || b.create_sent_at !== null || b.game_no > 1)) {
       throw new HttpError(409, "An online game exists on this board, so it takes no invite.", ONLINE_GAME_EXISTS_CODE);
     }
     if (b && b.status !== "pending") {

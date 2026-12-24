@@ -38,7 +38,7 @@ import { OnlineSizeSelect } from "../online-chess/size-select";
 import type { MessageKey } from "@/lib/messages";
 import { CHESS_INDIVIDUAL_ONLY, isChessSport } from "@/lib/chess-individual-only";
 import { CHESS_TYPE_FIELD_KEYS, chessTypeInStep, chessTypeOf, isChessType, valuesWithChessType, withTypedClock } from "@/lib/chess-type";
-import { LICHESS_CLOCK_CONFIG_KEYS, LICHESS_CLOCK_FIELD_KEYS, selectedTimeControlKey, timeControlOptions, timeControlRuleValues } from "@/lib/online-time-control";
+import { LICHESS_CLOCK_CONFIG_KEYS, ONLINE_OMITTED_FIELD_KEYS, selectedTimeControlKey, timeControlOptions, timeControlRuleValues } from "@/lib/online-time-control";
 import { hasLinkGaps, linkGapSentence, type LinkGapsSummary } from "@/lib/online-link-gaps";
 import { keptPinnedOf, refusedFieldsOf, type KeptPinnedStage, type RefusedField } from "@/lib/rule-errors";
 import { hydrateRuleValues, rulesFor, visibleRuleFields } from "@/lib/match-rules";
@@ -308,7 +308,8 @@ export function DivisionRulesStrip({
   const pkg: OnlinePackageFacts | undefined = draft ? draft.onlinePackage : onlinePackage;
   const stored = draft ? null : (onlinePackage?.stored ?? null);
   const sizeShown = online && pkg !== undefined;
-  const omitted = lichessClock ? LICHESS_CLOCK_FIELD_KEYS : typeFields.length > 0 ? typeFields : undefined;
+  // Online the clock picker stands in for the clock's fields, and the rung list is not a rule there (`ONLINE_OMITTED_FIELD_KEYS`).
+  const omitted = lichessClock ? ONLINE_OMITTED_FIELD_KEYS : typeFields.length > 0 ? typeFields : undefined;
   const formatControls: (RefusedField | undefined)[] = [
     ...(sizeShown && stored?.frozen !== true ? [undefined] : []),
     ...(variantShown ? [variantLock] : []),

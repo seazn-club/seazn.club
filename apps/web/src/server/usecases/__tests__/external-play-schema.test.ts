@@ -1,7 +1,7 @@
 // apps/web/src/server/usecases/__tests__/external-play-schema.test.ts
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { sql, type Tx } from "@/lib/db";
+import { sql, withTenant, type Tx } from "@/lib/db";
 import { NEEDS_REASONS } from "@/server/external-play/types";
 import { seedFutureDivision, seedOrg } from "./_seed";
 
@@ -182,7 +182,7 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
     })).toEqual({ accepted: true, row: { status: "accepted", needs_reason: null } });
   });
 
-  it("fixture_external_play has exactly the design §3 + D12 columns (V451, V453, V454, V465, V601)", async () => {
+  it("fixture_external_play has exactly the design §3 + D12 columns (V451, V453, V454, V465, V601, V605)", async () => {
     // D12 adds round_open_id ONLY: the invite stamps are the pre-existing
     // per-seat white_emailed_at / black_emailed_at — no second invite column.
     // V453 drops url_white / url_black: under D3 there is no per-colour
@@ -196,13 +196,15 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
     // is submitting (I4). V465 adds the arbiter's check-in extension (spec §3.2.2): the milliseconds
     // added to the board's deadline and the number of presses that made them. V601 adds when the board's no-show got into the
     // stage's stored table (sweep/stage-settle.ts).
+    // V605 adds the extra games of a knockout: which game the row holds, the time limit to press ready, and for each side
+    // when its press arrived and when it counted.
     expect(await columns("fixture_external_play")).toEqual([
-      "black_draw_offer_ply", "black_emailed_at", "black_lichess_id", "black_ms",
+      "away_pressed_at", "away_ready_at", "black_draw_offer_ply", "black_emailed_at", "black_lichess_id", "black_ms",
       "challenge_id", "checkin_extensions", "checkin_extra_ms", "clock_increment_s", "create_sent_at", "created_at",
-      "draw_offer_by", "expires_at", "finished_at", "fixture_id", "game_over_at", "last_error",
+      "draw_offer_by", "expires_at", "finished_at", "fixture_id", "game_no", "game_over_at", "home_pressed_at", "home_ready_at", "last_error",
       "last_move_at", "last_polled_at", "mint_claimed_at", "move_count", "moves_uci",
       "needs_reason", "org_id", "pending_move_at", "pending_move_ply", "pending_move_uci",
-      "provider", "revoked_seat", "round_open_id",
+      "provider", "ready_by", "revoked_seat", "round_open_id",
       "scheduled_at_basis", "started_at", "status", "strays_attempts", "strays_closed_at", "strays_closed_reason", "sweep_no_truth_reads", "table_settled_at", "updated_at",
       "video_override_at", "white_draw_offer_ply", "white_emailed_at", "white_lichess_id",
       "white_ms", "white_side",
@@ -766,5 +768,94 @@ describe.skipIf(!process.env.DATABASE_URL)("external play schema (V451/V452)", (
       checked++;
     }
     expect(checked).toBe(7);
+  });
+
+  // ---------------------------------------------------------------------------
+  // V605: the extra games of an online knockout. The bridge row holds the CURRENT game; a finished one is a row of
+  // fixture_external_games.
+  const EXTRA_GAME = ["game_no", "ready_by", "home_pressed_at", "away_pressed_at", "home_ready_at", "away_ready_at"] as const;
+  const NO_PRESS = { home_pressed_at: null, away_pressed_at: null, home_ready_at: null, away_ready_at: null };
+  const EXTRA_GAME_CHECK = "fixture_external_play_extra_game";
+  const GAME_NO_CHECK = "fixture_external_play_game_no_check";
+
+  it("V605: a new row is on game 1, with no time limit and nobody's press", async () => {
+    expect(await tryBridge({}, EXTRA_GAME)).toEqual({
+      accepted: true, row: { game_no: 1, ready_by: null, ...NO_PRESS },
+    });
+  });
+
+  it("V605: a game above 1 carries its time limit, and game 1 carries neither a limit nor a press", async () => {
+    const waiting = { status: "pending", challenge_id: null, game_no: 2, ready_by: AT };
+    expect(await tryBridge(waiting, EXTRA_GAME), "nobody pressed yet").toEqual({
+      accepted: true, row: { game_no: 2, ready_by: AT, ...NO_PRESS },
+    });
+    expect(await tryBridge({ ...waiting, home_pressed_at: AT, away_pressed_at: AT }, EXTRA_GAME), "both pressed").toMatchObject({ accepted: true });
+    expect(await tryBridge({ ...waiting, home_ready_at: AT, away_ready_at: AT }, EXTRA_GAME), "both ready").toMatchObject({ accepted: true });
+    let checked = 0;
+    for (const [cols, constraint] of [
+      [{ ...waiting, ready_by: null }, EXTRA_GAME_CHECK],
+      [{ ready_by: AT }, EXTRA_GAME_CHECK],
+      [{ home_pressed_at: AT }, EXTRA_GAME_CHECK],
+      [{ away_pressed_at: AT }, EXTRA_GAME_CHECK],
+      [{ home_ready_at: AT }, EXTRA_GAME_CHECK],
+      [{ away_ready_at: AT }, EXTRA_GAME_CHECK],
+      [{ ...waiting, game_no: 0 }, GAME_NO_CHECK],
+    ] as const) {
+      expect(await tryBridge(cols, EXTRA_GAME), JSON.stringify(cols)).toEqual({ accepted: false, code: CHECK_VIOLATION, constraint });
+      checked++;
+    }
+    expect(checked, "anti-vacuity: refused rows").toBe(7);
+  });
+
+  /** One finished game of the shared fixture, as the archive will write it: game 1, drawn after two moves. */
+  const drawnGame = (over: Record<string, unknown> = {}) => ({
+    fixture_id: fixtureId, org_id: orgId, game_no: 1, game_id: `g-${randomUUID().slice(0, 12)}`,
+    clock_limit_s: 600, clock_increment_s: 5, white_side: "home", white_lichess_id: "ada", black_lichess_id: "bo",
+    moves_uci: sql.json(["e2e4", "e7e5"]), move_count: 2, white_ms: 590_000, black_ms: 580_000,
+    ended_by: "draw", winner_side: null, started_at: AT, ended_at: AT, ...over,
+  });
+
+  it("V605: a game is on file once: a second history row for the same game id is refused, one for the next game is not", async () => {
+    const rollback = new Error("rollback");
+    let games: { game_no: number; winner_side: string | null }[] = [];
+    let refusal: { code?: string; constraint_name?: string } | null = null;
+    const first = drawnGame();
+    await sql.begin(async (tx) => {
+      await tx`insert into fixture_external_games ${tx(first as never)}`;
+      await tx`insert into fixture_external_games ${tx(drawnGame({ game_no: 2, white_side: "away", winner_side: "home" }) as never)}`;
+      games = await tx<{ game_no: number; winner_side: string | null }[]>`
+        select game_no, winner_side from fixture_external_games where fixture_id = ${fixtureId} order by game_no`;
+      try {
+        await tx.savepoint((sp) => sp`insert into fixture_external_games ${sp(drawnGame({ game_no: 3, game_id: first.game_id }) as never)}`);
+      } catch (err) {
+        refusal = err as { code?: string; constraint_name?: string };
+      }
+      throw rollback;
+    }).catch((err: unknown) => {
+      if (err !== rollback) throw err;
+    });
+    expect(games, "both games are kept, a draw with no winner").toEqual([
+      { game_no: 1, winner_side: null },
+      { game_no: 2, winner_side: "home" },
+    ]);
+    expect(refusal).toMatchObject({ code: "23505", constraint_name: "fixture_external_games_game_id_key" });
+  });
+
+  it("V605: a club reads and writes its own history; another club sees none of it", async () => {
+    const [rls] = await sql<{ enabled: boolean; forced: boolean }[]>`
+      select relrowsecurity as enabled, relforcerowsecurity as forced from pg_class where oid = 'fixture_external_games'::regclass`;
+    expect(rls).toEqual({ enabled: true, forced: true });
+    const read = (tx: Tx) => tx<{ game_no: number }[]>`select game_no from fixture_external_games where fixture_id = ${fixtureId}`;
+    try {
+      await withTenant(orgId, (tx) => tx`insert into fixture_external_games ${tx(drawnGame() as never)}`);
+      expect(await withTenant(orgId, read), "its own club").toEqual([{ game_no: 1 }]);
+      expect(await withTenant(foreignOrgId, read), "another club").toEqual([]);
+      await expect(
+        withTenant(foreignOrgId, (tx) => tx`insert into fixture_external_games ${tx(drawnGame({ game_no: 2 }) as never)}`),
+        "another club cannot write into it",
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await sql`delete from fixture_external_games where fixture_id = ${fixtureId}`;
+    }
   });
 });

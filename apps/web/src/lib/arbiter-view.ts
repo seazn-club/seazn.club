@@ -37,11 +37,15 @@ export type ArbiterBoardState =
   /** A game exists at Lichess, nobody has moved. */
   | { kind: "starting" }
   | { kind: "live"; moveNo: number }
+  /** A drawn knockout between two games: it waits for the players, or for the next game to be made (`extra` says for whom, and until
+   *  when). Nothing is asked of the organiser. */
+  | { kind: "tie_break" }
   /** Held for the organiser (fixture_external_play.status = needs_organiser). */
   | { kind: "on_hold" }
   /** Over: a result written (score White first, "1–0"), or settled without one. `noResult` (I-3): the board was
-   *  abandoned — VOID, nobody's result — and has no score. */
-  | { kind: "result"; score: string | null; noResult: boolean }
+   *  abandoned — VOID, nobody's result — and has no score. `wonBy`: the score is a draw's and somebody won the match all the same
+   *  (a drawn knockout the organiser decided); left out on every other result, whose score says who won. */
+  | { kind: "result"; score: string | null; noResult: boolean; wonBy?: "white" | "black" }
   /** T16 fix round 1, R4 — the fixture was cancelled: no result will come, but its OPEN flags are still the organiser's
    *  to review. Only the Flagged list carries one; the round panel lists no cancelled board. */
   | { kind: "cancelled" };
@@ -86,11 +90,14 @@ export type CameraOffReport = {
   sessions: number;
 };
 
+/** `game`: which game of the match a flag is about, once a drawn knockout went on with extra games (1 the main game). Null for a match of one
+ *  game, and for a flag that cannot be placed. */
 export type ArbiterFlag =
   | {
       id: string;
       kind: "out_of_band_play";
       at: string;
+      game: number | null;
       /** 1-based plies; null when the note could not be read. */
       plies: { from: number; to: number } | null;
     }
@@ -98,15 +105,17 @@ export type ArbiterFlag =
       id: string;
       kind: "camera_lost";
       at: string;
+      game: number | null;
       personName: string | null;
       report: CameraOffReport | null;
-      /** The match window's start (the first move), for the timeline. */
+      /** The window's start (the first move of that game), for the timeline. */
       windowFrom: string | null;
     }
   | {
       id: string;
       kind: "camera_connection_problems";
       at: string;
+      game: number | null;
       personName: string | null;
       /** From fixture_video_guard_faults over job 5's window, never from the
        *  note. Both null when there is no match window to read them over. */
@@ -119,6 +128,7 @@ export type ArbiterFlag =
        *  at the same time in the match. Evidence, never a block. */
       kind: "multiple_devices";
       at: string;
+      game: number | null;
       personName: string | null;
       /** From the sweep's note; null when it could not be read. */
       report: MultipleDevicesReport | null;
@@ -132,13 +142,13 @@ export type ArbiterFlag =
 function flagSummary(f: ArbiterFlag): ArbiterFlag {
   switch (f.kind) {
     case "out_of_band_play":
-      return { id: f.id, kind: f.kind, at: f.at, plies: null };
+      return { id: f.id, kind: f.kind, at: f.at, game: null, plies: null };
     case "camera_lost":
-      return { id: f.id, kind: f.kind, at: f.at, personName: null, report: null, windowFrom: null };
+      return { id: f.id, kind: f.kind, at: f.at, game: null, personName: null, report: null, windowFrom: null };
     case "camera_connection_problems":
-      return { id: f.id, kind: f.kind, at: f.at, personName: null, seconds: null, stamps: null };
+      return { id: f.id, kind: f.kind, at: f.at, game: null, personName: null, seconds: null, stamps: null };
     case "multiple_devices":
-      return { id: f.id, kind: f.kind, at: f.at, personName: null, report: null };
+      return { id: f.id, kind: f.kind, at: f.at, game: null, personName: null, report: null };
   }
 }
 
@@ -163,6 +173,28 @@ export type MultipleDevicesReport = {
   seconds: number;
   /** Where they overlapped, in order. */
   intervals: { from: string; to: string }[];
+};
+
+/** Why the organiser must pick a winner after extra games: they were all drawn, or neither player was ready for the next one. */
+export type ExtraOwed = "all_drawn" | "none_ready";
+
+/** A match on an extra game, as the organiser's pages show it. */
+export type BoardExtra = {
+  /** The game on the board: 2 is the first extra game. */
+  gameNo: number;
+  /** How many extra games the stage plays at most. */
+  of: number;
+  /** Until when both players may say they are ready for this game (ISO). */
+  readyBy: string | null;
+  homeReady: boolean;
+  awayReady: boolean;
+  /** Set on a held board only, and only for a reader who may decide it (it says who was not there). Null on any other hold: its reason says why. */
+  owed: ExtraOwed | null;
+  /** The game on the board is made and nobody has seen it over: the organiser's pick ends it. */
+  running: boolean;
+  /** The games in the order they were played, the current one last. `score` is White first, and null for a game with no result: not started,
+   *  being played, or stopped by the organiser. */
+  games: { no: number; clock: string; whiteSide: "home" | "away"; score: string | null }[];
 };
 
 export type ArbiterBoard = {
@@ -193,9 +225,13 @@ export type ArbiterBoard = {
   /** T16: which side plays White. The settle buttons name the players by
    *  colour; the server settles by side. */
   whiteSide: "home" | "away";
-  /** T16: a drawn knockout game waits for the organiser to pick who goes
-   *  through (held `tiebreak_owed`): the settle offers a winner only. */
+  /** The settle offers a winner only: a drawn knockout game waits for the organiser's pick (held `tiebreak_owed`), or the match is on an
+   *  extra game, whatever state that is in. */
   tiebreakOwed: boolean;
+  /** The organiser's Draw is not this match's end: the players go on with its first extra game. */
+  drawGoesOn: boolean;
+  /** The extra games of a drawn knockout, from the first one on. Null for a match on its main game. */
+  extra: BoardExtra | null;
   /** I-3: what the settle offers in place of a winner — No result, a double walkover, or neither (and why). */
   noResultOffer: NoResultOffer;
   /** Spec §3.2.2: this board's check-in - the deadline it is on, the presses it has left and whether a press would be accepted

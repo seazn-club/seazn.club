@@ -50,6 +50,14 @@
 //        unaccepted challenge leaves both lists ~30 s after creation (listed
 //        at +2 s, gone by +36 s, `offline` at +32 s), yet stays acceptable and
 //        cancellable. Modelled at CHALLENGE_LISTED_MS, inside that bracket.
+//   R    A rematch (`rematch`) is MODELLED from lila's source, still not measured
+//        live: modules/round/src/main/Rematcher.scala (master, read 2026-12-22).
+//        `couldRematch` takes a finished or aborted game unless it carries the
+//        `noRematch` rule; `returnGame` starts a new game at once with the same
+//        clock, variant and rated flag and none of the old game's rules, and
+//        `returnPlayer` swaps the colours (`rematchAlternatesColor` decides;
+//        always swapped here). Knockout extra games, Task 1 step 5 owes the
+//        reading of a real one's export on lichess.org.
 //
 // What is NOT measured, and is modelled from lila's source or left plain:
 // illegal moves (refused before any clock or lastMoveAt is touched), aborts
@@ -75,6 +83,10 @@ import { Chess, type Square } from "chess.js";
  *  e2e-ci-wiring.test.ts imports this constant to pin that. */
 export const LICHESS_FIXTURE_PORT = 4321;
 export const LICHESS_FIXTURE_URL = `http://127.0.0.1:${LICHESS_FIXTURE_PORT}`;
+/** How long a walkthrough waits for the port. Two of them start this server on the one port the app was booted with, and CI runs a leg's
+ *  files side by side, so the second waits for the first to close. The longest holder is chess-external-play.spec.ts's serial group
+ *  (262 s in CI, e2e.yml's shard notes); this is about twice that. */
+export const LICHESS_PORT_WAIT_MS = 9 * 60_000;
 
 export type Colour = "white" | "black";
 
@@ -128,6 +140,10 @@ export interface LichessFixtureServer {
    *  that stream (T11 as replaced — lila, cited above). Throws before ply 2 —
    *  Lichess's clock is not running yet. */
   expireClock(gameId: string): void;
+  /** The two players pressed Rematch on lichess.org (R in the header): a new game in play, same players and clock, colours
+   *  swapped, that our server never asked for. Returns its id. Throws unless `gameId` is a game that is over and was not created
+   *  with the `noRematch` rule. */
+  rematch(gameId: string): string;
   /** Serve a recorded export body verbatim for GET /game/export/{id}. */
   serveRawExport(gameId: string, body: unknown): void;
   /** Serve a recorded NDJSON body verbatim for GET /api/board/game/stream/{id}. */
@@ -188,6 +204,8 @@ type Game = {
   challengedAt: number;
   status: string; // created | canceled | started | <terminal>
   winner: Colour | null;
+  /** The create's `rules` (comma-separated on the wire: noAbort, noRematch, ...). Only `noRematch` changes anything here. */
+  rules: string[];
   chess: Chess;
   uci: string[];
   san: string[];
@@ -251,7 +269,11 @@ function parseBody(contentType: string | undefined, raw: string): Record<string,
   return Object.fromEntries(new URLSearchParams(raw));
 }
 
-export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_PORT): Promise<LichessFixtureServer> {
+/** `waitForPortMs`: keep trying a port another server holds, for so long. Without it a held port is refused at once, as before. */
+export async function startLichessFixtureServer(
+  port: number = LICHESS_FIXTURE_PORT,
+  opts: { waitForPortMs?: number } = {},
+): Promise<LichessFixtureServer> {
   const calls: LichessFixtureCall[] = [];
   const tokens = new Map<string, string>();
   const revoked = new Set<string>();
@@ -353,6 +375,8 @@ export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_P
       finalColor: "white",
       perf: { icon: "\ue002", name: sp.charAt(0).toUpperCase() + sp.slice(1) },
       direction,
+      // Read, not measured (lila JsonView.scala, 2026-12-22): written only for a challenge that has rules.
+      ...(g.rules.length > 0 ? { rules: g.rules } : {}),
     };
   }
 
@@ -474,7 +498,7 @@ export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_P
         if (![...tokens.values()].includes(dest)) return send({ error: `fixture: no Lichess account ${dest}` }, 404);
         const g: Game = {
           id: gameId(), white: me, black: dest, limit, increment, createdAt: now, challengedAt: now, status: "created", winner: null,
-          chess: new Chess(), uci: [], san: [], remaining: { white: limit * 1000, black: limit * 1000 },
+          rules: (body.rules ?? "").split(",").filter((r) => r !== ""), chess: new Chess(), uci: [], san: [], remaining: { white: limit * 1000, black: limit * 1000 },
           plyClocksCs: [], lastMoveAt: now, drawOffer: null, lastOfferPly: { white: null, black: null },
         };
         games.set(g.id, g);
@@ -599,10 +623,38 @@ export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_P
     });
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve());
-  });
+  const listen = () =>
+    new Promise<void>((resolve, reject) => {
+      const onError = (err: Error) => {
+        server.off("listening", onListening);
+        reject(err);
+      };
+      const onListening = () => {
+        server.off("error", onError);
+        resolve();
+      };
+      server.once("error", onError);
+      server.once("listening", onListening);
+      server.listen(port, "127.0.0.1");
+    });
+  const waitForPortMs = opts.waitForPortMs ?? 0;
+  const giveUpAt = Date.now() + waitForPortMs;
+  for (let tries = 1; ; tries++) {
+    try {
+      await listen();
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE" || waitForPortMs === 0) throw err;
+      if (Date.now() >= giveUpAt) {
+        throw new Error(
+          `the Lichess fixture's port ${port} was still taken after ${Math.round(waitForPortMs / 1000)} s: another spec's fixture never closed, or a stopped run left one behind (lsof -i :${port})`,
+          { cause: err },
+        );
+      }
+      if (tries === 1) console.log(`[lichess-fixture] port ${port} is taken by another spec's fixture; waiting for it to close`);
+      await new Promise<void>((r) => setTimeout(r, 1_000));
+    }
+  }
   const address = server.address();
   const boundPort = typeof address === "object" && address !== null ? address.port : port;
 
@@ -637,6 +689,22 @@ export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_P
       // stream held open settles it (above) — nothing here finishes the game.
       g.remaining[turnOf(g)] = 0;
       g.lastMoveAt = Date.now();
+    },
+    rematch(id) {
+      const over = games.get(id);
+      if (!over || ["created", "started", "canceled"].includes(over.status)) {
+        throw new Error(`rematch: ${id} is not a finished game`);
+      }
+      if (over.rules.includes("noRematch")) throw new Error(`rematch: ${id} was created with noRematch`);
+      const now = Date.now();
+      const g: Game = {
+        id: gameId(), white: over.black, black: over.white, limit: over.limit, increment: over.increment,
+        createdAt: now, challengedAt: now, status: "started", winner: null, rules: [],
+        chess: new Chess(), uci: [], san: [], remaining: { white: over.limit * 1000, black: over.limit * 1000 },
+        plyClocksCs: [], lastMoveAt: now, drawOffer: null, lastOfferPly: { white: null, black: null },
+      };
+      games.set(g.id, g);
+      return g.id;
     },
     serveRawExport(id, b) {
       rawExports.set(id, JSON.stringify(b));

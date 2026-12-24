@@ -506,6 +506,9 @@ export type RoomBroadcast = {
   blackMs: number;
   status: LichessStatus;
   drawOfferBy: "white" | "black" | null;
+  /** Which game of the match this board is: 1 the main game, above it an extra game of a drawn knockout. Never Lichess's
+   *  id: spectators get a copy. Optional for the reader's sake, because a server from before the extra games sends none. */
+  gameNo?: number;
 };
 
 /** Push the room state to both players, and the board to spectators. Same

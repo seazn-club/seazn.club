@@ -419,7 +419,7 @@ export async function openRound(
 
     const existing = await roundOpenAt(tx, a.stageId, a.roundNo);
     const bridges = await tx<BridgeFactsRow[]>`
-      select fixture_id, status, challenge_id, create_sent_at, round_open_id, needs_reason,
+      select fixture_id, status, challenge_id, create_sent_at, game_no, round_open_id, needs_reason,
              white_emailed_at, black_emailed_at
         from fixture_external_play where fixture_id in ${tx(ids)}`;
     const bridgeOf = new Map(bridges.map((b) => [b.fixture_id, b]));
@@ -441,7 +441,7 @@ export async function openRound(
     // organiser's void — is re-armed HERE, by the organiser's re-open, never by the void. Deleting it at the void
     // handed the board to the sweep, whose no-show wrote a double walkover over it on the next pass (measured): the
     // closed row is the only thing keeping it out. Game-less is the one evidence rule a re-pair spares a meeting by
-    // (gameEvidenceOn: a recorded challenge, a create marker) plus no move on file; a row with any of it is a game,
+    // (gameEvidenceOn: a recorded challenge, a create marker, an extra game) plus no move on file; a row with any of it is a game,
     // and stays the organiser's. Read under the division lock and locked FOR UPDATE, so the decision below and the
     // reset after it see the same row. Only `ids` (the round's PLAYABLE boards) are looked at.
     const rearmed = new Set(
@@ -458,13 +458,14 @@ export async function openRound(
     /** The bridge facts this open reads for a board: none at all for one it re-arms (it is reset before any invite). */
     // A link hold of an EARLIER open (V536) whose player has linked since is cleared here: its row goes, so the board is a board with
     // no row again and takes this open's invite. One still unlinked keeps its row - and is reported again below.
+    // Of the main game only: a match on an extra game has its drawn main game behind it, and without its row it would be played from the start.
     const linkHeldRows = new Set(
-      bridges.filter((b) => b.status === "needs_organiser" && LINK_HOLDS.includes(b.needs_reason as LinkHold)).map((b) => b.fixture_id),
+      bridges.filter((b) => b.status === "needs_organiser" && b.game_no === 1 && LINK_HOLDS.includes(b.needs_reason as LinkHold)).map((b) => b.fixture_id),
     );
     const cleared = [...linkHeldRows].filter((id) => !heldBoards.has(id));
     if (cleared.length > 0) {
       await tx`delete from fixture_external_play where fixture_id in ${tx(cleared)} and status = 'needs_organiser'
-                  and needs_reason in ${tx([...LINK_HOLDS])} and challenge_id is null and create_sent_at is null`;
+                  and needs_reason in ${tx([...LINK_HOLDS])} and challenge_id is null and create_sent_at is null and game_no = 1`;
     }
     const clearedSet = new Set(cleared);
     const factsOf = (fixtureId: string): BridgeFactsRow | null =>
@@ -492,7 +493,7 @@ export async function openRound(
         insert into fixture_external_play (fixture_id, org_id, scheduled_at_basis, status, needs_reason)
         values (${b.f.fixtureId}, ${b.f.orgId}, ${b.f.scheduledAt ?? now}, 'needs_organiser', ${heldBoards.get(b.f.fixtureId)!})
         on conflict (fixture_id) do update set status = 'needs_organiser', needs_reason = excluded.needs_reason, updated_at = now()
-         where fixture_external_play.challenge_id is null and fixture_external_play.create_sent_at is null
+         where fixture_external_play.challenge_id is null and fixture_external_play.create_sent_at is null and fixture_external_play.game_no = 1
            and (fixture_external_play.status = 'pending' or fixture_external_play.needs_reason in ${tx([...LINK_HOLDS])})`;
     }
     const pending: { board: Board; seats: InviteSeat[] }[] = [];

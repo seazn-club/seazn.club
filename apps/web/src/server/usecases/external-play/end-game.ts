@@ -19,6 +19,7 @@ import {
 import type { BoardCall } from "@/server/external-play/types";
 import { log } from "@/server/logger";
 import { getLichessAccessToken } from "../external-accounts";
+import { archiveGame, gameIsKept } from "./extra-games";
 import type { Side } from "./guard";
 import { DRAW_REOFFER_PLIES } from "./play";
 
@@ -74,6 +75,22 @@ export async function gameToEnd(fixtureId: string): Promise<GameToEnd | null> {
     drawOfferBy: row.drawOfferBy,
     offerPly: { white: row.whiteOfferPly, black: row.blackOfferPly },
   };
+}
+
+/** The organiser picked the winner of a match that was in its extra games: keep the game on the row as theirs, and answer it when it may still
+ *  be on at Lichess. Asked once the board is closed, so no game can land on the row after this look at it. Null when there is nothing to end:
+ *  the match waited for its next game, or this one is over (drawn and kept, or `game_over_at`). */
+export async function stopExtraGame(fixtureId: string): Promise<GameToEnd | null> {
+  const stopped = await sql.begin(async (tx) => {
+    const [row] = await tx<{ gameId: string }[]>`
+      select challenge_id as "gameId" from fixture_external_play
+       where fixture_id = ${fixtureId} and game_no > 1 and challenge_id is not null
+         for update`;
+    if (!row || (await gameIsKept(fixtureId, row.gameId, tx))) return false;
+    await archiveGame(tx, { fixtureId, gameId: row.gameId, endedBy: "organiser", winnerSide: null });
+    return true;
+  });
+  return stopped ? gameToEnd(fixtureId) : null;
 }
 
 /** The token of whoever holds the Lichess account the game was recorded for — null when no Seazn user holds it now

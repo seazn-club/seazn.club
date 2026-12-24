@@ -2848,7 +2848,7 @@ describe.runIf(HAS_DB)("M8 — one pass at a time", () => {
     await inside;
     const second = await lockedSweep(b, { now: b.at(8), reconcile: async () => { reads++; return null; } });
     expect(second).toEqual({
-      skipped: 1, bridgesClosed: 0, straysCancelled: 0, noShows: 0, mintRetries: 0, meetingsEnded: 0, reconciled: 0, heldForOrganiser: 0,
+      skipped: 1, bridgesClosed: 0, straysCancelled: 0, noShows: 0, extraGameSettled: 0, mintRetries: 0, meetingsEnded: 0, reconciled: 0, heldForOrganiser: 0,
       cameraSettled: 0, cameraFlags: 0, connectionFlags: 0, deviceFlags: 0, arbitersRemoved: 0, windowsOpen: 0, scanned: 0, deferred: 0, failed: 0, failures: [],
     });
     release();
@@ -4193,6 +4193,74 @@ describe.runIf(HAS_DB)("job 5 — the camera evidence after the match (C1)", () 
       checked++;
     }
     expect(checked).toBe(4);
+  });
+
+  describe("a match of several games (extra games of a drawn knockout): each game is judged over its own time, the breaks between them are nobody's", () => {
+    const MINUTE = 60_000;
+    /** The match as two games: game 1 in the history, from the first move for three minutes; a break of three; game 2 on the row to the match's end,
+     *  won, so the history has it as well (labelled SQL over playedMatch's one game, T+6 to T+16: the rows as extra-games.ts leaves them). */
+    async function asTwoGames(m: Match) {
+      const one = { from: m.startedAt, to: m.startedAt + 3 * MINUTE };
+      const two = { from: m.startedAt + 6 * MINUTE, to: m.overAt };
+      expect(two.to - two.from, "premise: game 2 has room for a camera to be off in it").toBeGreaterThanOrEqual(3 * MINUTE);
+      const keep = (gameNo: number, endedAt: number, endedBy: string, winner: Side | null) => sql`
+        insert into fixture_external_games
+          (fixture_id, org_id, game_no, game_id, clock_limit_s, clock_increment_s, white_side, white_lichess_id, black_lichess_id,
+           moves_uci, move_count, ended_by, winner_side, started_at, ended_at)
+        select fixture_id, org_id, ${gameNo}, challenge_id, 600, 5, white_side, white_lichess_id, black_lichess_id,
+               moves_uci, move_count, ${endedBy}, ${winner}, started_at, ${new Date(endedAt)}
+          from fixture_external_play where fixture_id = ${m.b.fixtureId}`;
+      await keep(1, one.to, "draw", null);
+      await sql`
+        update fixture_external_play
+           set game_no = 2, ready_by = ${new Date(one.to + 5 * MINUTE)}, challenge_id = ${`gm-${randomUUID().slice(0, 8)}`}, started_at = ${new Date(two.from)}
+         where fixture_id = ${m.b.fixtureId}`;
+      await keep(2, two.to, "mate", "home");
+      return { one, two };
+    }
+    /** The camera_lost flags in the order of what they tell (they are written at one instant), each with its stretches. */
+    const lostBy = async (m: Match) =>
+      (await flagsOf(m.b.fixtureId))
+        .filter((f) => f.kind === "camera_lost")
+        .map((f) => ({ ...f, spans: [...f.note!.matchAll(/(\S+Z) to (\S+Z)/g)].map((s) => [Date.parse(s[1]!), Date.parse(s[2]!)] as const) }))
+        .sort((a, b) => a.spans[0]![0] - b.spans[0]![0]);
+
+    it("off for a minute in each game and all through the break: one flag for each game, and none for the break", async () => {
+      const m = await playedMatch();
+      const { one, two } = await asTwoGames(m);
+      const x = session(m, m.startedAt - 2 * MINUTE, m.endedAt);
+      connect(m, x, "away", { joined: m.startedAt - 90_000, left: m.endedAt });
+      const off: [number, number][] = [[one.from + MINUTE, one.from + 2 * MINUTE], [two.from + MINUTE, two.from + 2 * MINUTE]];
+      connect(m, x, "home", { joined: m.startedAt - 90_000, left: m.endedAt, gaps: [off[0]!, [one.to + 10_000, two.from - 10_000], off[1]!] });
+      const r = await pass(m, after(m, CAMERA_EVIDENCE_AFTER_MS));
+      expect(cameraFailures(r)).toEqual([]);
+      expect([r.cameraSettled, r.cameraFlags]).toEqual([ROOMS, 2]);
+      const lost = await lostBy(m);
+      expect(lost.map((f) => f.person_id)).toEqual([m.b.home.personId, m.b.home.personId]);
+      for (const [i, game] of [one, two].entries()) {
+        const { spans } = lost[i]!;
+        expect(spans, `game ${i + 1}: one stretch`).toHaveLength(1);
+        // Read off samples 7 s apart, so each end is within one of them.
+        for (const end of [0, 1]) expect(Math.abs(spans[0]![end]! - off[i]![end]!), `game ${i + 1}`).toBeLessThanOrEqual(SAMPLE_MS);
+        expect(lost[i]!.note).toContain(` s of ${(game.to - game.from) / 1000} s in the match`);
+      }
+      expect(rtkReads().filter((c) => c.path.startsWith("/sessions/peer-report/")).length, "each camera is read once, not once for each game").toBe(2);
+      expect((await pass(m, after(m, CAMERA_EVIDENCE_AFTER_MS + MINUTE))).cameraSettled, "settled").toBe(0);
+    });
+
+    it("one game's time is in no session: read again until the day is over, then the other game's flag is kept and the gap is reported", async () => {
+      const m = await playedMatch();
+      const { one } = await asTwoGames(m);
+      const x = session(m, m.startedAt - 2 * MINUTE, one.to + 10_000);
+      connect(m, x, "away", { joined: m.startedAt - 90_000, left: one.to + 10_000 });
+      connect(m, x, "home", { joined: m.startedAt - 90_000, left: one.to + 10_000, gaps: [[one.from + MINUTE, one.from + 2 * MINUTE]] });
+      const early = await pass(m, after(m, CAMERA_EVIDENCE_AFTER_MS));
+      expect([early.cameraSettled, early.cameraFlags, cameraFailures(early).length]).toEqual([0, 0, 0]);
+      const late = await pass(m, after(m, CAMERA_EVIDENCE_GIVE_UP_MS + MINUTE));
+      expect([late.cameraSettled, late.cameraFlags]).toEqual([ROOMS, 1]);
+      expect(cameraFailures(late).map((f) => f.code)).toEqual(perRoom("CAMERA_EVIDENCE_UNREAD"));
+      expect((await lostBy(m)).map((f) => f.person_id)).toEqual([m.b.home.personId]);
+    });
   });
 
   it("…and the camera off in the game's LAST minute is still the match's: flagged up to the game's end, not beyond", async () => {
@@ -6639,6 +6707,23 @@ describe.runIf(HAS_DB)("close_strays — a cleanup that THROWS is listed and cou
   });
 });
 
+// The time limit of an extra game: its own behaviour is external-play-extra-game-sweep.test.ts's; here, only that its failure is listed AND counted.
+describe.runIf(HAS_DB)("extra_game_time — a board that cannot be settled is listed and counted", () => {
+  it("one player was ready, and the club has no owner to sign the walkover: one failure, and the board still waits", async () => {
+    const b = await openedBoard({ checkedIn: ["home", "away"], kind: "knockout" });
+    // LABELLED SQL: the board as a drawn main game leaves it (extra-games.ts), its players' time over; one of them was ready.
+    const rows = await sql`
+      update fixture_external_play
+         set game_no = 2, ready_by = now() - interval '1 minute', home_pressed_at = now() - interval '2 minutes', home_ready_at = now() - interval '2 minutes'
+       where fixture_id = ${b.fixtureId} returning fixture_id`;
+    expect(rows, "premise: the board has its row").toHaveLength(1);
+    await sql`delete from org_members where org_id = ${b.orgId}`;
+    const r = await checkedPass({ now: b.at(1), orgIds: [b.orgId] });
+    expect(r.failures.filter((f) => f.job === "extra_game_time")).toHaveLength(1);
+    expect((await bridgeOf(b.fixtureId))?.status).toBe("pending");
+  });
+});
+
 describe.runIf(HAS_DB)("N-1 — `failed` equals the listed failures, over every failure kind", () => {
   it("every pass in this file held failed = failures.length, and those passes reported every job's failure and the give-up", () => {
     const kinds: readonly string[] = [...SWEEP_JOBS, GIVE_UP];
@@ -6646,7 +6731,7 @@ describe.runIf(HAS_DB)("N-1 — `failed` equals the listed failures, over every 
     const missing = kinds.filter((k) => !failureKindsSeen.has(k));
     expect(missing, `kinds seen: ${JSON.stringify(Object.fromEntries(failureKindsSeen))}`).toEqual([]);
     expect([...failureKindsSeen.keys()].filter((k) => !kinds.includes(k)), "no kind outside the vocabulary").toEqual([]);
-    expect(kinds.length, "9 jobs and the give-up").toBe(10);
+    expect(kinds.length, "10 jobs and the give-up").toBe(11);
   });
 });
 

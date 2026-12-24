@@ -194,7 +194,7 @@ async function countTodayByCompetition(
   const days = await divisionDays(tx, orgTz, now, tx`${where} and d.archived_at is null`);
   if (days.length === 0) return new Map();
   // The online arm, beside the in-play arm: a board of a round that has an open row (`opens`, the sealed read) that was opened in
-  // the division's day, or whose window is live, or that has a game on file. Half-open like the day itself: an open at the very
+  // the division's day, or whose window is live, or that has a game on file (or waits for its next one: an extra game). Half-open like the day itself: an open at the very
   // midnight that ends one day is the next day's. The bridge table is the tenant's own (RLS), so arm (c) reads it here.
   const onlineBoard = tx`(
     f.home_entrant_id is not null and f.away_entrant_id is not null
@@ -204,7 +204,7 @@ async function countTodayByCompetition(
          and (ro.live = 1
               or (ro.opened_at >= w.day_from and ro.opened_at < w.day_to)
               or exists (select 1 from fixture_external_play ep
-                          where ep.fixture_id = f.id and ep.challenge_id is not null and ep.status <> 'finished'))))`;
+                          where ep.fixture_id = f.id and (ep.challenge_id is not null or ep.game_no > 1) and ep.status <> 'finished'))))`;
   const rows = await tx<
     {
       competition_id: string;

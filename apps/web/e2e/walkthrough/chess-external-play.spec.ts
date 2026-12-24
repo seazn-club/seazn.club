@@ -93,7 +93,7 @@ import {
   refreshNow,
   watchOpenRoundPosts,
 } from "../match-day-online-kit";
-import { LICHESS_FIXTURE_PORT, startLichessFixtureServer, type LichessFixtureServer } from "../lichess-fixture-server";
+import { LICHESS_FIXTURE_PORT, LICHESS_PORT_WAIT_MS, startLichessFixtureServer, type LichessFixtureServer } from "../lichess-fixture-server";
 import {
   httpWebhookDeliver,
   REALTIMEKIT_FIXTURE_ENV,
@@ -478,7 +478,9 @@ test.describe("online chess on our page — the venue, end to end (Task 17)", ()
   const blocked = new Set<string>();
 
   test.beforeAll(async () => {
-    lichess = await startLichessFixtureServer();
+    // online-knockout-extra-games.spec.ts starts the same fixture on the same port: whichever comes second waits.
+    test.setTimeout(LICHESS_PORT_WAIT_MS + 60_000);
+    lichess = await startLichessFixtureServer(LICHESS_FIXTURE_PORT, { waitForPortMs: LICHESS_PORT_WAIT_MS });
     // Presence webhooks travel over REAL HTTP to the server under test (check-in capacity plan 1, Task 10): the fixture signs
     // each one with its in-memory key and the receiver verifies it against the key the fixture serves.
     video = await startRealtimeKitFixtureServer(REALTIMEKIT_FIXTURE_PORT, {

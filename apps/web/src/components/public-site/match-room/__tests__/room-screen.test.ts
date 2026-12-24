@@ -23,6 +23,8 @@ const GAME: RoomGame = {
 };
 function snap(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: new Date(T0).toISOString(),
     phase: "open",
@@ -424,5 +426,74 @@ describe("the wrong-account card stands where the Lichess link prompt would", ()
   it("a result outranks the prompt for a mismatched viewer too: the frozen seat that finished reads how it ended, not the card", () => {
     const over = st({ ...WRONG, game: GAME, frozen: "you", canAct: false, result: { outcome: "lost", method: "time", score: "0-1" } });
     expect(roomScreen(over).kind).toBe("over");
+  });
+});
+
+// Online knockout extra games (spec 2026-12-22): between two games of a match nobody checks in again, and the camera has to be on
+// BEFORE "I'm ready" can be answered with yes.
+describe("between two games of a drawn knockout", () => {
+  type Extra = NonNullable<RoomSnapshot["extra"]>;
+  const extra = (over: Partial<Extra> = {}): Extra => ({
+    gameNo: 2,
+    of: 2,
+    clock: { limitSeconds: 300, incrementSeconds: 3 },
+    yourColour: "black",
+    readyBy: new Date(T0 + 5 * 60_000).toISOString(),
+    youReady: false,
+    opponentReady: false,
+    state: "waiting",
+    decidedBy: null,
+    undecided: null,
+    games: [{ no: 1, clock: "10+5", outcome: "draw" }],
+    ...over,
+  });
+  /** As the server answers it: the check-in window ran out long ago, no game is on file, and nobody can act. */
+  const between = (over: Partial<RoomSnapshot> = {}, patch: Partial<RoomState> = {}) =>
+    st({ gameNo: 2, phase: "closed", canAct: false, extra: extra(), ...over }, patch);
+  const pressed = { gameNo: 2, state: "sent" as const };
+
+  it("waiting for the players, and then for their game: its own screen, never the closed check-in, and the camera stays", () => {
+    for (const state of ["waiting", "creating"] as const) {
+      const s = between({ extra: extra({ state }) });
+      expect(roomScreen(s), state).toEqual({ kind: "extraGame", refusal: null });
+      expect(cameraEnds(s), state).toBe(false);
+    }
+    const over = between({ game: { ...GAME, over: true } });
+    expect([roomScreen(over).kind, cameraEnds(over)], "chosen before the result screen").toEqual(["extraGame", false]);
+  });
+
+  it("the extra game itself is an ordinary live board", () => {
+    expect(roomScreen(between({ game: GAME, canAct: true, extra: extra({ state: "playing" }) })).kind).toBe("live");
+  });
+
+  it("the match over, or with the organiser: the result screen, and the camera ends", () => {
+    const result = { outcome: "won" as const, method: null, score: "1-0" };
+    const won = between({ result, extra: extra({ state: "decided", decidedBy: "ready" }) });
+    const asked = between({ held: true, extra: extra({ state: "organiser" }) });
+    expect([roomScreen(won).kind, cameraEnds(won)]).toEqual(["over", true]);
+    expect([roomScreen(asked).kind, cameraEnds(asked)], "not 'Check-in has closed'").toEqual(["over", true]);
+    expect(roomScreen(between({ boardClosed: true, extra: extra({ state: "organiser" }) })).kind, "a board the organiser closed says so").toBe("boardClosed");
+  });
+
+  it("what stops the player comes first: another Lichess account, a link that is owed", () => {
+    expect(roomScreen(between({ otherAccount: "ada_recorded" })).kind).toBe("revoked");
+    expect(roomScreen(between({}, { error: "relink" })).kind).toBe("relink");
+  });
+
+  it("why a press was refused: the camera only once the player has pressed and it is not still coming up", () => {
+    const lost = { seat: refused("camera_lost") };
+    expect(roomScreen(between({}, lost)), "nobody pressed: the page is only turning the camera on").toEqual({ kind: "extraGame", refusal: null });
+    expect(roomScreen(between({}, { ...lost, press: pressed }), { cameraSettling: true })).toEqual({ kind: "extraGame", refusal: null });
+    expect(roomScreen(between({}, { ...lost, press: pressed }))).toEqual({ kind: "extraGame", refusal: "camera" });
+    expect(roomScreen(between({}, { seat: refused("camera_required"), press: pressed }))).toEqual({ kind: "extraGame", refusal: "camera" });
+    expect(roomScreen(between({}, { seat: refused("camera_starting"), press: pressed })), "still being looked at").toEqual({ kind: "extraGame", refusal: null });
+    expect(roomScreen(between({}, { seat: refused("window_closed"), press: pressed }))).toEqual({ kind: "extraGame", refusal: "other" });
+    const ready = between({ extra: extra({ youReady: true }) }, { ...lost, press: pressed });
+    expect(roomScreen(ready), "ready is ready: a later seat call's refusal takes nothing back").toEqual({ kind: "extraGame", refusal: null });
+  });
+
+  it("a camera the browser blocks, and video that is down, are said before the press too: waiting cures neither", () => {
+    expect(roomScreen(between({}, { seat: refused("camera_blocked") }))).toEqual({ kind: "extraGame", refusal: "cameraBlocked" });
+    expect(roomScreen(between({}, { seat: refused("video_unavailable") }))).toEqual({ kind: "extraGame", refusal: "videoDown" });
   });
 });

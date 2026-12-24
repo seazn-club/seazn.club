@@ -31,7 +31,7 @@ import { OpenPayReceipt } from "../../online-chess/open-pay-receipt";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
 import { quoteOf } from "@/lib/__tests__/_receipt-quote";
 import { openNoticeText } from "../../desk/open-round-control";
-import { arbiterRound, board, done, held, iso, live, NOW, openWindow, overRound, playingRound, round, withState } from "./_online-fixtures";
+import { arbiterRound, board, done, held, iso, live, NOW, openWindow, overRound, playingRound, round, waitingExtra, withState } from "./_online-fixtures";
 import type { ArbiterBoard } from "@/lib/arbiter-view";
 
 type Call = { url: string; json?: unknown; resolve: (v: unknown) => void; reject: (e: unknown) => void };
@@ -297,6 +297,15 @@ describe("RoundFocus: playing", () => {
     expect(textIn(h, "arbiter-column-playing")).toBe(pl("arbiter.column.playing", 3, { count: 2, total: 3 }));
     expect(textIn(h, "arbiter-column-finished")).toBe(pl("arbiter.column.finished", 1));
     expect(tagOf(h, "md-focus")).toContain('data-state="playing"');
+  });
+
+  it("a board between two games of a tie-break has its own line, playing or checking in, and a round with none has no such line", () => {
+    const some = html(round("stage-1:3", "playing", arbiterRound([live(), waitingExtra(), waitingExtra()])));
+    expect(textIn(some, "arbiter-column-playing")).toBe(pl("arbiter.column.playing", 3, { count: 1, total: 3 }));
+    expect(textIn(some, "arbiter-column-tiebreak")).toBe("2 boards in a tie-break");
+    // A later group still checks in while an early board is already on its extra games.
+    expect(textIn(html(round("stage-1:3", "checkin", arbiterRound([board(), waitingExtra()]))), "arbiter-checkin-tiebreak")).toBe("1 board in a tie-break");
+    expect(count(html(round("stage-1:3", "playing", arbiterRound([live()]))), "arbiter-column-tiebreak")).toBe(0);
   });
 
   it("'Round N+1 is ready to open' is ONE line with a go-to press, and the playing panel never draws the next round's open press", () => {

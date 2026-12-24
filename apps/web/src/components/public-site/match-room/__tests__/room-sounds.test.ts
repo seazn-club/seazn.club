@@ -275,6 +275,8 @@ describe("through the REAL reducer: the room's own events in, sounds out", () =>
   }
   function snap(g: RoomGame | null, at = T0): RoomSnapshot {
     return {
+      gameNo: 1,
+      extra: null,
       fixtureId: "f1",
       serverNow: new Date(at).toISOString(),
       phase: "open",

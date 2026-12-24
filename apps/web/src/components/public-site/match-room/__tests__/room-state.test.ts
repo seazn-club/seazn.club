@@ -14,6 +14,8 @@ import {
   ownMeetingRetired,
   parseRoomBroadcast,
   plyOfFen,
+  pressDue,
+  readyTimeOver,
   roomReducer,
   type RoomBroadcastWire,
   type RoomEvent,
@@ -22,7 +24,8 @@ import {
 import type { RoomActBody } from "../room-api";
 import { RoomAct, RoomActOut } from "@/server/api-v1/schemas";
 import { ROUTES } from "@/server/api-v1/openapi";
-import { ROOM_BEING_REPAIRED, ROOM_SEAT_NO_ACCOUNT, type RoomGame, type RoomSnapshot } from "../room-snapshot";
+import { SEAT_CLAIM_MAX_MS } from "@/server/external-play/seat-ask-limit";
+import { PRESS_CHECK_MS, ROOM_BEING_REPAIRED, ROOM_SEAT_NO_ACCOUNT, type RoomGame, type RoomSnapshot } from "../room-snapshot";
 
 // A fixed opening, played by chess.js: FENS[i] is the board after i plies.
 const SCRIPT = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5"];
@@ -56,6 +59,8 @@ function game(ply: number, over = false, gameId = "g1"): RoomGame {
 
 function snap(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: iso(T0),
     phase: "open",
@@ -1174,6 +1179,8 @@ describe("parseRoomBroadcast (a realtime payload is untrusted)", () => {
     expect(parseRoomBroadcast(good)).toEqual(good);
     expect(parseRoomBroadcast({ ...bc(0), lastMove: null })).toEqual({ ...bc(0), lastMove: null });
     expect(parseRoomBroadcast({ ...bc(1), lastMove: "e7e8q" })?.lastMove).toBe("e7e8q");
+    // The number of the game, which a server from before the extra games does not send.
+    expect(parseRoomBroadcast(bc(1, { gameNo: 2 }))).toEqual(bc(1, { gameNo: 2 }));
   });
 
   it("every malformed field is refused (the empty case first)", () => {
@@ -1190,12 +1197,153 @@ describe("parseRoomBroadcast (a realtime payload is untrusted)", () => {
       { ...bc(1), blackMs: Number.NaN },
       { ...bc(1), status: 3 },
       { ...bc(1), drawOfferBy: "both" },
+      { ...bc(1), gameNo: 0 },
+      { ...bc(1), gameNo: "2" },
     ];
     let checked = 0;
     for (const raw of bad) {
       expect(parseRoomBroadcast(raw), JSON.stringify(raw) ?? String(raw)).toBeNull();
       checked += 1;
     }
-    expect(checked, "anti-vacuity: malformed payloads").toBe(12);
+    expect(checked, "anti-vacuity: malformed payloads").toBe(14);
+  });
+});
+
+// Online knockout extra games (spec 2026-12-22). A drawn game brings the next one: the snapshot's `gameNo` goes up, and until
+// both players are ready it carries no game at all.
+describe("a match that goes on with an extra game", () => {
+  type Extra = NonNullable<RoomSnapshot["extra"]>;
+  const waiting: Extra = {
+    gameNo: 2,
+    of: 2,
+    clock: { limitSeconds: 300, incrementSeconds: 3 },
+    yourColour: "black",
+    readyBy: iso(T0 + 5 * 60_000),
+    youReady: false,
+    opponentReady: false,
+    state: "waiting",
+    decidedBy: null,
+    undecided: null,
+    games: [{ no: 1, clock: "10+5", outcome: "draw" }],
+  };
+  const black = { colour: "black" as const, name: "Ada Okonkwo", checkedIn: true };
+  const between = (over: Partial<RoomSnapshot> = {}) => snap({ gameNo: 2, game: null, extra: waiting, you: black, canAct: false, ...over });
+  const read = (s: RoomState, next: RoomSnapshot) => roomReducer(s, { type: "snapshot", snap: next, receivedAt: T0 });
+  const overGame1 = initialRoomState(snap({ serverNow: iso(T0 + 9_000), game: game(6, true) }), T0);
+  const onGame2 = initialRoomState(
+    snap({ gameNo: 2, game: game(0, false, "g2"), extra: { ...waiting, youReady: true, opponentReady: true, state: "playing" }, you: black }),
+    T0,
+  );
+
+  it("a higher gameNo wins outright: no game yet, and even from an answer an earlier clock stamped", () => {
+    const s = read(overGame1, between({ serverNow: iso(T0) }));
+    expect(s.snap.game).toBeNull();
+    expect([s.snap.gameNo, s.snap.extra?.state, s.snap.you.colour]).toEqual([2, "waiting", "black"]);
+  });
+
+  it("the drawn game's last position is kept beside it, seen from the side the player had in THAT game", () => {
+    const s = read(overGame1, between());
+    expect(s.last).toEqual({ game: overGame1.snap.game, you: "white" });
+    // Straight past a game this page never saw: nothing to show, rather than the board of the game before it.
+    expect(read(s, between({ gameNo: 3, extra: { ...waiting, gameNo: 3 } })).last).toBeNull();
+    // A page opened between the games has seen no board.
+    expect(initialRoomState(between(), T0).last).toBeNull();
+  });
+
+  it("a lower gameNo is stale, however late the server stamped it: the drawn game never comes back on the next one's board", () => {
+    expect(read(onGame2, snap({ serverNow: iso(T0 + 60_000), game: game(6, true) }))).toBe(onGame2);
+  });
+
+  it("a slow read from before the game was made never takes the board back to the waiting card: a game number never loses its game", () => {
+    const slow = snap({ serverNow: iso(T0 + 60_000), gameNo: 2, game: null, canAct: false, extra: { ...waiting, youReady: true, opponentReady: true, state: "creating" }, you: black });
+    expect(read(onGame2, slow)).toBe(onGame2);
+    // Decided, or handed to the organiser, is news whatever game it carries.
+    const decided = read(onGame2, { ...slow, extra: { ...slow.extra!, state: "decided", decidedBy: "organiser" }, result: { outcome: "won", method: null, score: "1–0" } });
+    expect([decided.snap.extra?.state, decided.snap.game?.gameId]).toEqual(["decided", "g2"]);
+  });
+
+  it("ready is never taken back within one game: a read from before the press, stamped after it, is stale - for either player", () => {
+    const held = initialRoomState(between({ extra: { ...waiting, youReady: true } }), T0);
+    expect(read(held, between({ serverNow: iso(T0 + 60_000) }))).toBe(held);
+    const other = initialRoomState(between({ extra: { ...waiting, opponentReady: true } }), T0);
+    expect(read(other, between({ serverNow: iso(T0 + 60_000) }))).toBe(other);
+    // Only a read that still WAITS can be from before a press: the organiser's hold and a result are news, whatever they say of who was ready.
+    for (const state of ["organiser", "decided", "playing"] as const) {
+      expect(read(held, between({ serverNow: iso(T0 + 60_000), extra: { ...waiting, state } })).snap.extra?.state).toBe(state);
+    }
+    // The next game starts with nobody ready.
+    expect(read(held, between({ gameNo: 3, extra: { ...waiting, gameNo: 3 } })).snap.extra?.youReady).toBe(false);
+  });
+
+  it("the drawn game's leftovers end with it: its move notice and its guessed clock", () => {
+    const s = read({ ...overGame1, error: "refused", failedAct: "move", optimistic: { gameId: "g1", ply: 7, atMs: T0, ownMs: 1 } as never }, between());
+    expect([s.error, s.optimistic]).toEqual([null, null]);
+    expect(read({ ...overGame1, error: "relink" }, between()).error, "a link that is owed is still owed").toBe("relink");
+  });
+
+  it("a late move of game 1 is never drawn on game 2's board; game 2's own is, and so is one that names no game (Review Focus 4)", () => {
+    const late = roomReducer(onGame2, { type: "broadcast", b: bc(6, { gameNo: 1 }), receivedAt: T0 });
+    expect(late).toBe(onGame2);
+    expect(ply(roomReducer(onGame2, { type: "broadcast", b: bc(1, { gameNo: 2 }), receivedAt: T0 }))).toBe(1);
+    expect(ply(roomReducer(onGame2, { type: "broadcast", b: bc(1), receivedAt: T0 }))).toBe(1);
+  });
+
+  describe("the press", () => {
+    const start = initialRoomState(between(), T0);
+    const pressed = roomReducer(start, { type: "ready_pressed" });
+    const seat = (snapshot: RoomSnapshot, a: unknown): RoomEvent => ({ type: "seat_answered", answer: { snapshot, seat: a, create: null } as never, receivedAt: T0 });
+    const HELD = { participantId: "p1", authToken: "tok-1" };
+
+    it("nothing is due before the player presses; then the current game's press is, until the server has it", () => {
+      expect(pressDue(start)).toBeNull();
+      expect(pressDue(pressed)).toBe(2);
+      expect(pressDue(read(pressed, between({ extra: { ...waiting, youReady: true } })))).toBeNull();
+    });
+
+    it("the time to press is over when the server can take none any more: its own 60 seconds for a check, past the limit", () => {
+      const limit = Date.parse(waiting.readyBy);
+      expect([limit, limit + PRESS_CHECK_MS - 1, limit + PRESS_CHECK_MS].map((at) => readyTimeOver(start.snap, at))).toEqual([false, false, true]);
+      expect(PRESS_CHECK_MS, "the server's own number").toBe(SEAT_CLAIM_MAX_MS);
+      // The five minutes are for pressing: a game being made, and any other match, has no such end.
+      const creating = between({ extra: { ...waiting, youReady: true, opponentReady: true, state: "creating" } });
+      expect([creating, onGame2.snap, snap()].map((other) => readyTimeOver(other, limit + PRESS_CHECK_MS))).toEqual([false, false, false]);
+    });
+
+    it("both ready and no game yet: the press is due again from either page, also one that has just loaded", () => {
+      expect(pressDue(initialRoomState(between({ extra: { ...waiting, youReady: true, opponentReady: true, state: "creating" } }), T0))).toBe(2);
+    });
+
+    it("a press is for ONE game: after another draw the player has to press again", () => {
+      const s = read(pressed, between({ gameNo: 3, extra: { ...waiting, gameNo: 3 } }));
+      expect([s.press, pressDue(s)]).toEqual([null, null]);
+    });
+
+    it("the press goes out beside an open seat call: each answer is its own, and the room is busy until the last one", () => {
+      const tapped = roomReducer(roomReducer(roomReducer(start, { type: "seat_sent" }), { type: "ready_pressed" }), { type: "seat_sent", press: true });
+      expect(tapped.press).toEqual({ gameNo: 2, state: "sent" });
+      // The older call is lost: that says nothing of the press.
+      const older = roomReducer(tapped, { type: "seat_failed", status: 0, more: true });
+      expect([older.press?.state, older.pending]).toEqual(["sent", { kind: "seat" }]);
+      const answered = roomReducer(older, { ...seat(between({ serverNow: iso(T0 + 1) }), { seated: true, participant: HELD }), press: true } as RoomEvent);
+      expect([answered.press?.state, answered.pending]).toEqual(["answered", null]);
+      // An older call's answer that comes in last is read for the board, never for the seat.
+      const late = roomReducer(answered, {
+        ...seat(between({ serverNow: iso(T0 + 2), extra: { ...waiting, opponentReady: true } }), { seated: false, reason: "camera_required", participant: null }),
+        late: true,
+      } as RoomEvent);
+      expect([late.seat, late.snap.extra?.opponentReady]).toEqual([{ seated: true, participant: HELD }, true]);
+    });
+
+    it("a press that never got through is marked, and one the server had no time for apart, so the page can send it again; a refused seat is an answer", () => {
+      const sent = roomReducer(pressed, { type: "seat_sent", press: true });
+      expect(roomReducer(sent, { type: "seat_failed", status: 0, press: true }).press).toEqual({ gameNo: 2, state: "failed" });
+      expect(roomReducer(sent, { type: "seat_failed", status: 429, press: true }).press).toEqual({ gameNo: 2, state: "limited" });
+      expect(roomReducer(sent, { ...seat(between(), { seated: false, reason: "camera_lost", participant: HELD }), press: true } as RoomEvent).press).toEqual({ gameNo: 2, state: "answered" });
+    });
+
+    it("an answer that says nothing of the seat (a press for a game the match is past) leaves the camera's token where it was", () => {
+      const seated = { ...pressed, seat: { seated: true as const, participant: HELD } };
+      expect(roomReducer(seated, seat(between(), null)).seat).toEqual({ seated: true, participant: HELD });
+    });
   });
 });

@@ -221,6 +221,7 @@ function args(over: Partial<TimelineArgs> & { sportKey?: string }): TimelineArgs
     sides: over.sides ?? SIDES,
     personOf: over.personOf ?? personOf,
     ...(over.sideStatuses === undefined ? {} : { sideStatuses: over.sideStatuses }),
+    ...(over.onlineKnockout === undefined ? {} : { onlineKnockout: over.onlineKnockout }),
   };
 }
 
@@ -1030,9 +1031,16 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
         if (TIMELINE_OVERRIDE_KEYS.includes(line.text.key)) overridden++;
       }
     }
+    // The same organiser's settle in a knockout played online.
+    const online = linesOf(args({ sportKey: "boardgame", onlineKnockout: true, events: [env(0, "core.settle", { winner: "H", method: "organiser" })] }));
+    expect(online.map((l) => l.text.key)).toEqual(["timeline.core.settle.organiser.online"]);
+    for (const line of online) {
+      emitted.add(line.text.key);
+      if (TIMELINE_OVERRIDE_KEYS.includes(line.text.key)) overridden++;
+    }
     // The gate says what it saw: both no-side branches, both goal flags, every
-    // settle method, every forfeit kind and both plain (disqualified) lines fired — each override key exactly once.
-    expect(overridden).toBe(4 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length);
+    // settle method, every forfeit kind, both plain (disqualified) lines and the online settle fired — each override key exactly once.
+    expect(overridden).toBe(4 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 1);
     expect(overridden).toBe(TIMELINE_OVERRIDE_KEYS.length);
     const overrides = [...emitted].filter((k) => !Object.values(TIMELINE_KEY_FOR).includes(k));
     expect(overrides.sort()).toEqual([...TIMELINE_OVERRIDE_KEYS].sort());

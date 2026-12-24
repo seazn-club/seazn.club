@@ -36,6 +36,8 @@ const GAME: RoomGame = {
 function snap(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   tick += 1;
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: new Date(T0 + tick).toISOString(),
     phase: "open",

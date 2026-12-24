@@ -11,12 +11,15 @@
 //   - the board never moves backwards: a snapshot or broadcast whose ply is
 //     below the held ply leaves the held game as it is;
 //   - a game seen over stays over;
+//   - all of that is WITHIN one game of the match. A drawn online knockout goes on with an extra game (`gameNo`): a higher one
+//     wins outright, also when its game is not made yet, and a lower one is stale, whichever clock stamped it;
 //   - polling, once stopped (online chess off for the club, or the room not
 //     found), stays stopped — T20 re-review n1: with the flag off, every read
 //     re-runs token, seat and Lichess reads, so the poll must stop on it.
+import { isGameNo } from "@/lib/extra-games";
 import type { CameraAnswer, RoomActAnswer, RoomActBody, RoomClaimAnswer, SeatAnswer } from "./room-api";
 import { optimisticAfterDrop, type OptimisticClock } from "./clock-math";
-import { ROOM_BEING_REPAIRED, ROOM_SEAT_NO_ACCOUNT, type Colour, type LineWire, type RoomGame, type RoomSnapshot } from "./room-snapshot";
+import { PRESS_CHECK_MS, ROOM_BEING_REPAIRED, ROOM_SEAT_NO_ACCOUNT, type Colour, type LineWire, type RoomGame, type RoomSnapshot } from "./room-snapshot";
 import { lineOf } from "./line-view";
 
 /** Lichess statuses past which the game is over (LICHESS_STATUSES minus the
@@ -31,6 +34,8 @@ export type RoomBroadcastWire = {
   blackMs: number;
   status: string;
   drawOfferBy: Colour | null;
+  /** Which game of the match; absent from a server that does not send it. */
+  gameNo?: number;
 };
 
 const COLOURS = new Set(["white", "black"]);
@@ -47,6 +52,7 @@ export function parseRoomBroadcast(raw: unknown): RoomBroadcastWire | null {
   if (!ms(r.whiteMs) || !ms(r.blackMs)) return null;
   if (typeof r.status !== "string") return null;
   if (!(r.drawOfferBy === null || (typeof r.drawOfferBy === "string" && COLOURS.has(r.drawOfferBy)))) return null;
+  if (!isGameNo(r.gameNo)) return null;
   return {
     fen: r.fen,
     lastMove: r.lastMove as string | null,
@@ -55,6 +61,7 @@ export function parseRoomBroadcast(raw: unknown): RoomBroadcastWire | null {
     blackMs: r.blackMs as number,
     status: r.status,
     drawOfferBy: r.drawOfferBy as Colour | null,
+    ...(r.gameNo === undefined ? {} : { gameNo: r.gameNo }),
   };
 }
 
@@ -116,14 +123,26 @@ export type RoomState = {
    *  answer of the replacement stay (`line.left`); the card keeps saying it for as long as the line card shows, and the
    *  moment a seat answer is anything but `queued` it is gone. */
   lineLeft: LineWire["left"];
+  /** The game before the current one, as this page last saw it, and the viewer's colour in it (colours swap): what the board
+   *  shows until the next game is on file. null when this page never saw that game (a reload between two games). */
+  last: { game: RoomGame; you: Colour } | null;
+  /** The player tapped "I'm ready" in time for game `gameNo`, on this page or before it was reloaded (press-memory.ts): the press is
+   *  `sent`, `answered`, or it brought no answer (`failed`, and `limited` when the server said "too many asks"). Whether it still has
+   *  to go is `pressDue`'s to say. */
+  press: { gameNo: number; state: "sent" | "answered" | "failed" | "limited" } | null;
 };
 
 export type RoomEvent =
   | { type: "snapshot"; snap: RoomSnapshot; receivedAt: number }
   | { type: "broadcast"; b: RoomBroadcastWire; receivedAt: number }
-  | { type: "seat_sent" }
-  | { type: "seat_answered"; answer: RoomClaimAnswer; receivedAt: number }
-  | { type: "seat_failed"; status: number; code?: string | null }
+  | { type: "ready_pressed" }
+  // `press`: the call is the player's "I'm ready", which may go out beside an open seat call. `more`: another call is still open.
+  // `late`: a call that went out after this one has been answered already.
+  | { type: "seat_sent"; press?: boolean }
+  | { type: "seat_answered"; answer: RoomClaimAnswer; receivedAt: number; press?: boolean; more?: boolean; late?: boolean }
+  | { type: "seat_failed"; status: number; code?: string | null; press?: boolean; more?: boolean }
+  // The room gave the call up for a newer one, or its game is past: nothing failed.
+  | { type: "seat_dropped"; more: boolean }
   /** D21-fix-3: the camera route's answer for an optional seat that was seated with no token (the budget was spent). */
   | { type: "camera_answered"; answer: CameraAnswer }
   /** `at` is the sender's wall clock (Date.now()) when the act was sent: the reducer stays pure, so the instant arrives
@@ -168,14 +187,60 @@ export function initialRoomState(snap: RoomSnapshot, receivedAt: number, grantRe
     repairing: false,
     noAccount: false,
     lineLeft: null,
+    last: null,
+    press: null,
   };
+}
+
+/** A drawn match between two of its games: the players press "I'm ready", then the server makes the game. */
+export function betweenGames(snap: RoomSnapshot): boolean {
+  return snap.result === null && (snap.extra?.state === "waiting" || snap.extra?.state === "creating");
+}
+
+/** The game this page owes the server a press for, or null. Before the game is asked for, only when the player tapped in time, until the
+ *  server has it; once both are ready, from either page, because a repeated press is what asks for a game that did not come. While it is
+ *  due, every seat call the room makes goes out as the press. */
+export function pressDue(s: RoomState): number | null {
+  const { extra, gameNo } = s.snap;
+  if (extra === null || !betweenGames(s.snap)) return null;
+  if (extra.state === "creating") return gameNo;
+  return !extra.youReady && s.press?.gameNo === gameNo ? gameNo : null;
+}
+
+/** The players' time is over and so is the server's own for a check (PRESS_CHECK_MS): no press can count at `serverMs`, and a seat has
+ *  nothing to be taken for. From here the room only asks how the match was settled. */
+export function readyTimeOver(snap: RoomSnapshot, serverMs: number): boolean {
+  return snap.result === null && snap.extra?.state === "waiting" && serverMs >= Date.parse(snap.extra.readyBy) + PRESS_CHECK_MS;
+}
+
+/** Does `next`, still waiting for the players, take back a "ready" of the same game? Only the write that moves on to the next number clears one
+ *  (extra-games.ts). A match that waits no more is news, whatever it says of who was ready. */
+function takesReadyBack(held: RoomSnapshot["extra"], next: RoomSnapshot["extra"]): boolean {
+  return held !== null && next?.state === "waiting" && ((held.youReady && !next.youReady) || (held.opponentReady && !next.opponentReady));
 }
 
 /** Merge a fresher snapshot, keeping the held game when the snapshot's is
  *  behind it, and keeping a game seen over, over. */
 function mergeSnapshot(s: RoomState, snap: RoomSnapshot, receivedAt: number): RoomState {
-  if (Date.parse(snap.serverNow) < Date.parse(s.snap.serverNow)) return s; // stale answer
+  if (snap.gameNo < s.snap.gameNo) return s; // an answer about a game the match is past
   const held = s.snap.game;
+  if (snap.gameNo > s.snap.gameNo) {
+    return {
+      ...s,
+      snap,
+      skewMs: Date.parse(snap.serverNow) - receivedAt,
+      polling: s.polling && !stopsPolling(snap),
+      last: held === null ? null : { game: held, you: s.snap.you.colour },
+      press: null,
+      optimistic: null,
+      error: s.error === "refused" || s.error === "invalid" ? null : s.error,
+    };
+  }
+  if (Date.parse(snap.serverNow) < Date.parse(s.snap.serverNow)) return s; // stale answer
+  // A game number never loses its game: the write that clears a game moves on to the next number (extra-games.ts). An answer that still
+  // waits for the game on this board was read before it was made, however late it was stamped.
+  if (held !== null && snap.game === null && betweenGames(snap)) return s;
+  if (takesReadyBack(s.snap.extra, snap.extra)) return s; // the same, for a read from before a press
   let game = snap.game;
   // Monotonic within ONE game: a game on file never disappears, and a
   // snapshot behind the held ply keeps the held board. A different gameId is
@@ -195,6 +260,7 @@ function mergeSnapshot(s: RoomState, snap: RoomSnapshot, receivedAt: number): Ro
 function applyBroadcast(s: RoomState, b: RoomBroadcastWire, receivedAt: number): RoomState {
   const held = s.snap.game;
   if (held === null) return s; // no game on file here yet: the next read brings it
+  if (b.gameNo !== undefined && b.gameNo !== s.snap.gameNo) return s; // another game of the match (Review Focus 4)
   const ply = plyOfFen(b.fen);
   const heldPly = plyOf(held);
   if (ply < heldPly) return s;
@@ -250,11 +316,20 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
     }
     case "broadcast":
       return endNotices(s, applyBroadcast(s, e.b, e.receivedAt), false);
-    case "seat_sent":
-      if (s.pending !== null) return s;
-      return { ...s, pending: { kind: "seat" }, error: null };
+    case "ready_pressed":
+      return { ...s, press: { gameNo: s.snap.gameNo, state: "sent" } };
+    case "seat_sent": {
+      const press = e.press === true && s.press !== null ? { ...s.press, state: "sent" as const } : s.press;
+      // A press does not wait for the call that is out: the room is busy with both.
+      if (s.pending !== null) return press === s.press ? s : { ...s, press };
+      return { ...s, pending: { kind: "seat" }, error: null, press };
+    }
     case "seat_answered": {
       const merged = mergeSnapshot(s, e.answer.snapshot, e.receivedAt);
+      const pending = s.pending?.kind === "seat" && e.more !== true ? null : s.pending;
+      // The seat has a newer answer already: this one is a read of the board and no more.
+      if (e.late === true) return { ...merged, pending };
+      const press = e.press === true && merged.press !== null ? { ...merged.press, state: "answered" as const } : merged.press;
       // D21: `camera_starting` with no token is the platform's RealtimeKit call budget being spent before the server could
       // refresh one — "not yet", never "no camera". The camera has already joined with the token the room holds, so the
       // answer keeps it (and ONLY this answer does: every other tokenless answer means there is none).
@@ -266,11 +341,13 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
       const a = e.answer.seat;
       const couldNotLook =
         a !== null && a.participant === null && (a.seated ? a.cameraRetry === true : a.reason === "camera_starting" || a.reason === "queued");
-      const seat = couldNotLook ? { ...a, participant: heldToken } : a;
+      // Between two games an answer can say nothing of the seat at all (a press for a game the match is past): the seat, and the
+      // camera's token with it, is the one the room holds.
+      const seat = couldNotLook ? { ...a, participant: heldToken } : a === null && e.answer.snapshot.gameNo > 1 ? s.seat : a;
       const queued = lineOf(seat);
       const lineLeft = queued === null ? null : (queued.left ?? s.lineLeft);
       const relink = seat !== null && !seat.seated && (seat.reason === "lichess_link_required" || seat.reason === "lichess_reconsent_required");
-      return { ...merged, seat, lineLeft, pending: s.pending?.kind === "seat" ? null : s.pending, error: relink ? "relink" : null, repairing: false, noAccount: false };
+      return { ...merged, seat, lineLeft, pending, press, error: relink ? "relink" : null, repairing: false, noAccount: false };
     }
     case "camera_answered": {
       // Only the seat that asked is changed: a seat that has since been refused, or replaced by a claim that carried its
@@ -284,8 +361,11 @@ export function roomReducer(s: RoomState, e: RoomEvent): RoomState {
     case "seat_failed":
       return {
         ...roomCallFailed(s, e.status, e.code ?? null),
-        pending: s.pending?.kind === "seat" ? null : s.pending,
+        pending: s.pending?.kind === "seat" && e.more !== true ? null : s.pending,
+        press: e.press === true && s.press !== null ? { ...s.press, state: e.status === 429 ? "limited" : "failed" } : s.press,
       };
+    case "seat_dropped":
+      return s.pending?.kind === "seat" && !e.more ? { ...s, pending: null } : s;
     case "act_sent":
       if (s.pending !== null) return s;
       return {

@@ -109,7 +109,9 @@ describe.skipIf(!HAS_DB)("getPublicFixture reads the online-play bridge from the
     // the start position (the rulebook's), no clocks read, nothing over.
     expect(data!.externalPlay).toEqual({
       status: "ready",
+      gameNo: 1,
       watch: {
+        gameNo: 1,
         fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
         lastMove: null,
         turn: "white",
@@ -126,6 +128,8 @@ describe.skipIf(!HAS_DB)("getPublicFixture reads the online-play bridge from the
       decided: false,
       hold: null,
       result: null,
+      // On its main game: no extra games to speak of.
+      tiebreak: null,
     });
   });
 
@@ -144,7 +148,9 @@ describe.skipIf(!HAS_DB)("getPublicFixture reads the online-play bridge from the
     // The FEN after 1.Nf3 Nf6, from the rules (FEN: halfmove clock 2, fullmove 2), not from our replay.
     expect(data!.externalPlay).toEqual({
       status: "live",
+      gameNo: 1,
       watch: {
+        gameNo: 1,
         fen: "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2",
         lastMove: "g8f6",
         turn: "white",
@@ -162,6 +168,8 @@ describe.skipIf(!HAS_DB)("getPublicFixture reads the online-play bridge from the
       decided: false,
       hold: null,
       result: null,
+      // On its main game: no extra games to speak of.
+      tiebreak: null,
     });
   });
 
@@ -182,7 +190,7 @@ describe.skipIf(!HAS_DB)("getPublicFixture reads the online-play bridge from the
       values (${held.fixtureId}, ${held.orgId}, now(), 'needs_organiser', 'not_started')`;
     const data = await getPublicFixture(held.orgSlug, held.compSlug, held.divSlug, held.fixtureId);
     // A game that never started waits on the organiser: "to be confirmed" is its public reading (PUBLIC_HOLD).
-    expect(data!.externalPlay).toEqual({ status: "needs_organiser", watch: null, decided: false, hold: "confirm", result: null });
+    expect(data!.externalPlay).toEqual({ status: "needs_organiser", gameNo: 1, watch: null, decided: false, hold: "confirm", result: null, tiebreak: null });
   });
 
   it("an organiser's hold never shows its operator text publicly", async () => {
@@ -196,7 +204,7 @@ describe.skipIf(!HAS_DB)("getPublicFixture reads the online-play bridge from the
       values (${s.fixtureId}, ${s.orgId}, now(), 'needs_organiser', 'provider_error',
               'create:outcome_unknown: operator-only detail')`;
     const data = await getPublicFixture(s.orgSlug, s.compSlug, s.divSlug, s.fixtureId);
-    expect(data!.externalPlay).toEqual({ status: "needs_organiser", watch: null, decided: false, hold: "confirm", result: null });
+    expect(data!.externalPlay).toEqual({ status: "needs_organiser", gameNo: 1, watch: null, decided: false, hold: "confirm", result: null, tiebreak: null });
     expect(JSON.stringify(data)).not.toContain("operator-only detail");
     expect(JSON.stringify(data), "the hold's reason itself is never published").not.toContain("provider_error");
   });

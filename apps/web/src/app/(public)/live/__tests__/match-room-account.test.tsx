@@ -39,6 +39,8 @@ const FIXTURE = "/live/org/comp/div/fixtures/f1";
 const VIEWER = { id: "u-bob", email: "bob@example.test" };
 
 const SNAP: RoomSnapshot = {
+  gameNo: 1,
+  extra: null,
   fixtureId: "f1",
   serverNow: "2026-10-14T10:00:00.000Z",
   phase: "open",

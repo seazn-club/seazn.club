@@ -3,6 +3,7 @@
 // game), never `last_error` (operator text), never a participant, token or
 // draw offer. Isomorphic: the public page's server read, the spectator
 // broadcast (lib/realtime) and the watch island all speak this one shape.
+import { isGameNo } from "@/lib/extra-games";
 import { LICHESS_STATUSES, type LichessStatus, type NeedsReason } from "./types";
 
 export type PublicExternalPlayStatus = "pending" | "ready" | "live" | "finished" | "needs_organiser";
@@ -28,6 +29,10 @@ export type PublicWatch = {
    *  list). A push moves the board ahead of it; the next poll brings the list level. */
   moves: string[];
 };
+
+/** A match's board: the position and the game of the match it is of (1 the main game, above it an extra one). It is not always the game the
+ *  match is on: while the next game waits for its players, the board on screen is the drawn one's. */
+export type PublicGameBoard = PublicWatch & { gameNo: number };
 
 /** Why a held board waits, in the public's words (T16 fix round 1, I4). A knockout draw waits for the organiser to
  *  say who goes through; any other hold waits for a result to be confirmed. Never the hold's own reason or its
@@ -84,10 +89,39 @@ export type PublicWatchLink =
   | { kind: "not_opened" }
   | { kind: "starting" };
 
+/** One game of a match that went to extra games, as anybody may read it. */
+export type PublicTiebreakGame = {
+  /** 1 the main game, 2 the first extra one. */
+  no: number;
+  /** As chess players write it: "10+5". "" when it cannot be said. */
+  clock: string;
+  /** White's score first: "½–½", "1–0". Null for the game being played, and for one that ended without a result. */
+  score: string | null;
+  /** The engine's method, when the game's own ending says one. */
+  method: string | null;
+  winner: "home" | "away" | null;
+};
+
+/** A drawn online knockout that went to extra games (docs/superpowers/specs/2026-12-22-online-knockout-tiebreak-games-design.md). The match's
+ *  score stays drawn: this is who won it, how, and its games. Never a game's id at Lichess, nor why the organiser has the board. */
+export type PublicTiebreak = {
+  /** `waiting`: the next game starts when both players are ready. `playing`: a game is on. `organiser`: the board waits for the organiser. */
+  state: "waiting" | "playing" | "organiser" | "decided";
+  winner: "home" | "away" | null;
+  /** What decided it: an extra game, the other player not being ready in time, or the organiser. Null until it is, and with no winner. */
+  by: "game" | "ready" | "organiser" | null;
+  /** Why it is the organiser's to decide, when that is the match's own story: every game was drawn, or nobody was ready. */
+  undecided: "all_drawn" | "none_ready" | null;
+  /** In playing order: the finished ones, and the one being played. */
+  games: PublicTiebreakGame[];
+};
+
 export type PublicExternalPlay = {
   status: PublicExternalPlayStatus;
+  /** The game the match is on: 1 the main game. */
+  gameNo: number;
   /** Null until a game exists at Lichess. */
-  watch: PublicWatch | null;
+  watch: PublicGameBoard | null;
   /** The FIXTURE is no longer playable — decided on the pad, settled, walked over, voided or cancelled (T16 fix
    *  round 1, I1). Its game is over for the spectators whatever the bridge row still reads, and nothing is polled
    *  for it any more. */
@@ -96,6 +130,8 @@ export type PublicExternalPlay = {
   hold: PublicHold | null;
   /** The fixture's result once it has one. */
   result: PublicGameResult | null;
+  /** Null while the match is on its main game, and for one that never left it. */
+  tiebreak: PublicTiebreak | null;
 };
 
 /** What the watch island polls (GET /public/fixtures/{id}/board), and what the
@@ -139,6 +175,8 @@ export type PublicBoardPush = {
   whiteMs: number;
   blackMs: number;
   over: boolean;
+  /** Which game of the match (`RoomBroadcast.gameNo`); absent from a server that does not send it. */
+  gameNo?: number;
 };
 
 export function spectatorBoard(b: {
@@ -148,6 +186,7 @@ export function spectatorBoard(b: {
   whiteMs: number;
   blackMs: number;
   status: LichessStatus;
+  gameNo?: number;
 }): PublicBoardPush {
   return {
     fen: b.fen,
@@ -157,6 +196,7 @@ export function spectatorBoard(b: {
     whiteMs: b.whiteMs,
     blackMs: b.blackMs,
     over: overFromStatus(b.status),
+    ...(b.gameNo === undefined ? {} : { gameNo: b.gameNo }),
   };
 }
 
@@ -176,5 +216,9 @@ export function readBoardPush(x: unknown): PublicBoardPush | null {
   if (typeof p.ply !== "number" || !Number.isInteger(p.ply) || p.ply < 0) return null;
   if (!isClock(p.whiteMs) || !isClock(p.blackMs)) return null;
   if (typeof p.over !== "boolean") return null;
-  return { fen: p.fen, lastMove: p.lastMove, turn: p.turn, ply: p.ply, whiteMs: p.whiteMs, blackMs: p.blackMs, over: p.over };
+  if (!isGameNo(p.gameNo)) return null;
+  return {
+    fen: p.fen, lastMove: p.lastMove, turn: p.turn, ply: p.ply, whiteMs: p.whiteMs, blackMs: p.blackMs, over: p.over,
+    ...(p.gameNo === undefined ? {} : { gameNo: p.gameNo }),
+  };
 }

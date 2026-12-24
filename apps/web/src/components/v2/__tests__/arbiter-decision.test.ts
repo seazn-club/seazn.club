@@ -34,6 +34,7 @@ import {
   initialArbiterDecision,
   type ArbiterDecisionAction,
   type ArbiterDecisionState,
+  type SettleStatus,
 } from "../arbiter-decision";
 
 const EXTENDED: CheckinExtendBoardResult = { fixtureId: "b1", extensions: 1, extensionsLeft: 2, addedMinutes: 5, deadlineAt: "2026-10-19T19:55:00.000Z" };
@@ -141,6 +142,9 @@ describe("transitions", () => {
     expect([finished.settleOpen, finished.notice]).toEqual([false, { boardId: "b1", kind: "settled", status: "finished" }]);
     const owed = run(open, { type: "settleDone", boardId: "b1", outcome: { ok: true, status: "tiebreak_owed" } });
     expect([owed.settleOpen, owed.notice]).toEqual([true, { boardId: "b1", kind: "settled", status: "tiebreak_owed" }]);
+    // The organiser's Draw brought an extra game: this game is settled, and the board has moved on to the next.
+    const next = run(open, { type: "settleDone", boardId: "b1", outcome: { ok: true, status: "next_game" } });
+    expect([next.settleOpen, next.notice]).toEqual([false, { boardId: "b1", kind: "settled", status: "next_game" }]);
     const refused = run(open, { type: "settleDone", boardId: "b1", outcome: { ok: false, code: "ALREADY_RESOLVED" } });
     expect([refused.settleOpen, refused.notice]).toEqual([true, { boardId: "b1", kind: "settle_failed", code: "ALREADY_RESOLVED" }]);
     // A settle answered after a switch frees the panel and touches neither
@@ -249,10 +253,10 @@ const action: fc.Arbitrary<ArbiterDecisionAction> = fc.oneof(
     weight: 3,
   },
   {
-    arbitrary: fc.tuple(board, fc.constantFrom("finished", "tiebreak_owed", "refused")).map(([boardId, r]) => ({
+    arbitrary: fc.tuple(board, fc.constantFrom("finished", "tiebreak_owed", "next_game", "refused")).map(([boardId, r]) => ({
       type: "settleDone" as const,
       boardId,
-      outcome: r === "refused" ? { ok: false as const, code: "ALREADY_RESOLVED" } : { ok: true as const, status: r as "finished" | "tiebreak_owed" },
+      outcome: r === "refused" ? { ok: false as const, code: "ALREADY_RESOLVED" } : { ok: true as const, status: r as SettleStatus },
     })),
     weight: 3,
   },
@@ -264,7 +268,7 @@ const action: fc.Arbitrary<ArbiterDecisionAction> = fc.oneof(
 const chunk: fc.Arbitrary<ArbiterDecisionAction[]> = fc.oneof(
   { arbitrary: action.map((a) => [a]), weight: 12 },
   {
-    arbitrary: fc.tuple(board, fc.constantFrom("finished" as const, "tiebreak_owed" as const)).map(([boardId, status]): ArbiterDecisionAction[] => [
+    arbitrary: fc.tuple(board, fc.constantFrom<SettleStatus>("finished", "tiebreak_owed", "next_game")).map(([boardId, status]): ArbiterDecisionAction[] => [
       { type: "settle", boardId },
       { type: "settleDone", boardId, outcome: { ok: true, status } },
     ]),
@@ -344,7 +348,7 @@ describe("the sequence sweep: the rules hold after every step", () => {
                 if (a.boardId === m.selected) {
                   expect(s.notice?.boardId).toBe(a.boardId);
                   // R6: only a FINISHED board closes the disclosure.
-                  const finishes = a.type === "settleDone" && a.outcome.ok && a.outcome.status === "finished";
+                  const finishes = a.type === "settleDone" && a.outcome.ok && (a.outcome.status === "finished" || a.outcome.status === "next_game");
                   expect(s.settleOpen, "R6").toBe(finishes ? false : before.settleOpen);
                   if (finishes) seen.settledClosed++;
                   seen.landedHere++;

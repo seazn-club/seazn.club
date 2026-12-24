@@ -525,7 +525,8 @@ describe("BrowserDriver — creation, from the product's answers (ruling B)", ()
   it("RB3-10: the create door applies that default to a Swiss stage only, by the product's own defaultSwissChess", () => {
     const door = src("apps/web/src/server/usecases/stage-defaults.ts");
     expect(door).toMatch(/if \(kind !== "swiss" \|\| !defaultSwissChess\(sportKey\)\) return config;[^}]*config\.chess === undefined \? \{ \.\.\.config, chess: true \}/s);
-    expect(door).toMatch(/return withAmericanoSettingsDefault\([^;]*withSwissChessDefault\(sportKey, kind,/);
+    // What the default answered is what the door returns, whatever other defaults are laid over it.
+    expect(door).toMatch(/const seeded = withSwissChessDefault\(sportKey, kind, withRngSeed\(out\)\);\s*return with[^;]*\bseeded\)+;/);
   });
 
   it("T35: a door-owned key is still judged — a preset rule the door would not store, a rule it stores differently, an rngSeed that is no seed, and any other extra key all fail, each named", async () => {

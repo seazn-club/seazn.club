@@ -33,9 +33,10 @@ import { RETIRED_EXTEND_WORDS } from "@/lib/__tests__/_retired-extend-reasons";
 import type { MatchDayCtx } from "../court-focus";
 import { BoardFocus, BoardPanelView, isMatchDayBoard, type BoardFocusProps, type BoardPanelViewProps } from "../board-focus";
 import { BoardPosition } from "../board-position";
+import { useExtendClock } from "../../use-extend-clock";
 import type { JoinViews } from "../online/arbiter-joins";
 import type { ArbiterVideoView } from "../online/arbiter-video";
-import { arbiterRound, held, iso, live, meeting, NOW, openWindow, present, round, withState } from "./_online-fixtures";
+import { arbiterRound, extraGames, held, iso, live, meeting, NOW, openWindow, present, round, waitingExtra, withState } from "./_online-fixtures";
 
 const MIN = 60_000;
 
@@ -100,14 +101,15 @@ const camera = (over: Partial<Extract<ArbiterFlag, { kind: "camera_lost" }>> = {
   id: "flag-cam",
   kind: "camera_lost",
   at: iso(NOW - 30 * MIN),
+  game: null,
   personName: "Ben C.",
   report: { offSeconds: 90, windowSeconds: 600, intervals: [{ from: iso(NOW - 20 * MIN), to: iso(NOW - 18 * MIN), confirmedByEvents: true }], connections: 2, sessions: 1 },
   windowFrom: iso(NOW - 40 * MIN),
   ...over,
 });
-const outOfBand: ArbiterFlag = { id: "flag-oob", kind: "out_of_band_play", at: iso(NOW - 10 * MIN), plies: { from: 7, to: 8 } };
-const connection: ArbiterFlag = { id: "flag-conn", kind: "camera_connection_problems", at: iso(NOW - 9 * MIN), personName: "Ada L.", seconds: 40, stamps: 2 };
-const devices: ArbiterFlag = { id: "flag-dev", kind: "multiple_devices", at: iso(NOW - 8 * MIN), personName: "Ben C.", report: { devices: 2, seconds: 60, intervals: [{ from: iso(NOW - 12 * MIN), to: iso(NOW - 11 * MIN) }] } };
+const outOfBand: ArbiterFlag = { id: "flag-oob", kind: "out_of_band_play", at: iso(NOW - 10 * MIN), game: null, plies: { from: 7, to: 8 } };
+const connection: ArbiterFlag = { id: "flag-conn", kind: "camera_connection_problems", at: iso(NOW - 9 * MIN), game: null, personName: "Ada L.", seconds: 40, stamps: 2 };
+const devices: ArbiterFlag = { id: "flag-dev", kind: "multiple_devices", at: iso(NOW - 8 * MIN), game: null, personName: "Ben C.", report: { devices: 2, seconds: 60, intervals: [{ from: iso(NOW - 12 * MIN), to: iso(NOW - 11 * MIN) }] } };
 const ALL_FLAGS = [camera(), outOfBand, connection, devices];
 
 const noop = () => {};
@@ -470,6 +472,118 @@ describe("BoardPanelView: flags", () => {
     expect(has(h, t("arbiter.decide.settle"))).toBe(false);
     const liveFlagged = flagged([camera()], { canSettle: true });
     expect(has(html(liveFlagged, { answer: answerOf(liveFlagged) }), t("arbiter.decide.settle"))).toBe(true);
+  });
+});
+
+// ---- the extra games of a drawn knockout ----------------------------------------------------------------------------------------------
+
+describe("BoardPanelView: a drawn knockout on its extra games", () => {
+  const settles = (h: string) => [...h.matchAll(/data-settle="([a-z_]+)"/g)].map((m) => m[1]);
+  const opened = (b: ArbiterBoard) => ({ ...initialArbiterDecision(b.fixtureId), settleOpen: true });
+  const toggle = (h: string) => /<button[^>]*aria-expanded="[a-z]+"[^>]*>([^<]*)<\/button>/.exec(h);
+  const RAVI = { name: "Ravi Kumar", personId: null };
+  const MEENA = { name: "Meena Iyer", personId: null };
+  const playing = live(9, { fixtureId: "b-x", white: RAVI, black: MEENA, whiteSide: "away", clock: CLOCK, canSettle: true, tiebreakOwed: true, extra: extraGames({ awayReady: true, running: true }) });
+  const heldOn = (over: Partial<ArbiterBoard>) => held(0, { fixtureId: "b-h", white: RAVI, black: MEENA, whiteSide: "away", canSettle: true, tiebreakOwed: true, extra: extraGames(), ...over });
+
+  it("between two games: the block names both players once, nothing is asked, and the way to step in is one quiet press", () => {
+    const h = html(waitingExtra());
+    expect(textIn(h, "md-online-state")).toBe("Tie-break");
+    expect(count(h, "md-board-tiebreak")).toBe(1);
+    expect(count(h, "md-board-seat"), "the block has the players and their marks").toBe(0);
+    expect(count(h, "md-board-nogame"), "a game is coming").toBe(0);
+    expect(count(h, "md-board-hold")).toBe(0);
+    expect(toggle(h)![1]).toBe("Stop and pick who wins");
+    expect(toggle(h)![0], "44px high").toContain("min-h-11");
+    expect(has(h, "Nothing to do unless you want to step in.")).toBe(true);
+    expect(settles(h), "nothing is written by the first press").toEqual([]);
+  });
+
+  it("the press opens the two names and nothing else; with a game being played it says that game will be ended (the pair: between games it does not)", () => {
+    const wait = waitingExtra();
+    const between = html(wait, { decision: opened(wait) });
+    expect(settles(between), "White first: Ravi is the away side").toEqual(["away_wins", "home_wins"]);
+    expect(has(between, "Ravi Kumar wins") && has(between, "Meena Iyer wins")).toBe(true);
+    expect(has(between, "The game being played will be ended.")).toBe(false);
+    const during = html(playing, { answer: answerOf(playing, { position: POSITION }), decision: opened(playing) });
+    expect(settles(during)).toEqual(["away_wins", "home_wins"]);
+    expect(has(during, "The game being played will be ended.")).toBe(true);
+    expect(count(during, "board-stub"), "the game on the board is drawn as any other").toBe(1);
+  });
+
+  it("the panel names the clock of the game on the board, not the division's", () => {
+    const rnd = round("stage-1:3", "playing", arbiterRound([], { timeControl: "10+5" }));
+    const own = live(3, { fixtureId: "b-main", clock: CLOCK });
+    expect(/<span>10\+5<\/span>/.test(html(own, { round: rnd })), "the pair: a match of one game").toBe(true);
+    const h = html(playing, { round: rnd });
+    expect(/<span>5\+3<\/span>/.test(h)).toBe(true);
+    expect(/<span>10\+5<\/span>/.test(h)).toBe(false);
+  });
+
+  it("held with no game being played: why, the games, and one button per player at once, whatever holds it", () => {
+    const cases: [string, ArbiterBoard, MatchDayBoard["hold_reason"], string][] = [
+      ["all drawn", heldOn({ canResync: true, clock: CLOCK, extra: extraGames({ owed: "all_drawn" }) }), "tiebreak_owed", "All the games were drawn. Pick who wins."],
+      ["nobody ready", heldOn({ extra: extraGames({ owed: "none_ready", homeReady: false }) }), "tiebreak_owed", "Nobody was ready in time. Pick who wins."],
+      ["a Lichess link lost while it waited", heldOn({}), "token_revoked", "A player revoked Seazn's access to their Lichess account, so the extra game can't start. Pick who wins the match."],
+      ["the draw taken back, and the extra game over", heldOn({ canResync: true, clock: CLOCK }), "mismatch", "Pick who wins the match."],
+    ];
+    let checked = 0;
+    for (const [label, b, reason, says] of cases) {
+      const h = html(b, { answer: answerOf(b, { hold_reason: reason }) });
+      expect(textIn(h, "md-board-hold"), label).toContain(esc(says));
+      expect(count(h, "md-board-tiebreak"), label).toBe(1);
+      expect(settles(h), label).toEqual(["away_wins", "home_wins"]);
+      expect(toggle(h), `${label}: nothing to open first`).toBeNull();
+      for (const button of h.match(/<button[^>]*data-settle[^>]*>/g)!) expect(button, `${label}: 44px high`).toContain("min-h-11");
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("held while its game may still be played: the first press ends nothing, the second names the player, and the text between them says the game ends", () => {
+    const b = heldOn({ canResync: true, clock: CLOCK, extra: extraGames({ running: true }) });
+    const answer = answerOf(b, { hold_reason: "token_revoked" });
+    const h = html(b, { answer });
+    expect(textIn(h, "md-board-hold")).toContain("The game may still be running on Lichess.");
+    expect(settles(h), "no winner is one press away").toEqual([]);
+    expect(toggle(h)![1]).toBe("Stop and pick who wins");
+    expect(toggle(h)![0], "44px high").toContain("min-h-11");
+    expect(has(h, "Nothing to do unless you want to step in."), "the organiser IS asked").toBe(false);
+    const open = html(b, { answer, decision: opened(b) });
+    expect(settles(open)).toEqual(["away_wins", "home_wins"]);
+    expect(has(open, "The game being played will be ended.")).toBe(true);
+  });
+
+  it("the settle of a main game says what a draw brings: an extra game where the stage plays them, else a result", () => {
+    const main = live(12, { fixtureId: "b-m", white: RAVI, black: MEENA, clock: CLOCK, canSettle: true, noResultOffer: { kind: "refused", why: "knockout" } });
+    const says = "Pick a draw and the players play an extra game.";
+    const goesOn = html({ ...main, drawGoesOn: true }, { decision: opened(main) });
+    expect(settles(goesOn)).toEqual(["home_wins", "away_wins", "draw"]);
+    expect(has(goesOn, says)).toBe(true);
+    expect(has(goesOn, "Your choice becomes this board's result")).toBe(false);
+    const ends = html(main, { decision: opened(main) });
+    expect(has(ends, says)).toBe(false);
+    expect(has(ends, "Your choice becomes this board's result")).toBe(true);
+  });
+
+  it("a drawn match that somebody won names them beside the score (the pair: a decisive game says it by its score)", () => {
+    const over = (wonBy?: "white" | "black") => withState({ kind: "result", score: "½–½", noResult: false, ...(wonBy ? { wonBy } : {}) }, { white: RAVI, black: MEENA, extra: extraGames() });
+    expect(textIn(html(over("black")), "md-online-state")).toBe("½–½Meena Iyer wins");
+    expect(textIn(html(over("white")), "md-online-state")).toBe("½–½Ravi Kumar wins");
+    expect(textIn(html(over()), "md-online-state")).toBe("½–½");
+  });
+
+  it("a reader who cannot press sees the games and who is ready, and no way to stop them", () => {
+    const h = html(waitingExtra(), { reader: VIEWER });
+    expect(count(h, "md-tiebreak-player")).toBe(2);
+    expect(count(h, "arbiter-decision")).toBe(0);
+  });
+
+  it("a flag says which game it is about (the pair: a match of one game says nothing)", () => {
+    const b = { ...playing, flags: [camera({ game: 1 }), { ...outOfBand, game: 2 }, { ...devices, game: 2 }, { ...connection, game: 1 }], flagCount: 4 };
+    const cards = [...html(b).matchAll(/data-testid="md-board-flag"[\s\S]*?<\/article>/g)].map((m) => m[0]);
+    expect(cards.map((c) => /data-testid="md-flag-game"[^>]*>([^<]*)</.exec(c)?.[1])).toEqual(["Game 1", "Extra game 1", "Extra game 1", "Game 1"]);
+    expect(count(html({ ...b, flags: ALL_FLAGS }), "md-flag-game")).toBe(0);
   });
 });
 
@@ -957,6 +1071,16 @@ describe("BoardFocus: the read rides the poll, the decisions are the runner's", 
     expect(net.calls.map((c) => [c.url, c.json])).toEqual([[READ, undefined]]);
     expect(viewOf(ui).answer).toBeNull();
     expect(viewOf(ui).readFailed).toBe(false);
+  });
+
+  it("a board waiting for an extra game keeps the panel's clock running: the time left to press Ready counts down (the pair: a board that is over does not)", () => {
+    const active = (b: ArbiterBoard) => {
+      vi.mocked(useExtendClock).mockClear();
+      renderIsland(BoardFocus, focusProps(b));
+      return vi.mocked(useExtendClock).mock.lastCall![0];
+    };
+    expect(active(waitingExtra())).toBe(true);
+    expect(active(withState({ kind: "result", score: "1-0", noResult: false }, { extra: extraGames() }))).toBe(false);
   });
 
   it("the shell's joins reach the view whole, and the camera mode opens on the cameras while there is something to watch (the board otherwise)", () => {

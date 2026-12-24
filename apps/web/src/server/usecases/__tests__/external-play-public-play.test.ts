@@ -23,6 +23,9 @@ const HOME = "11111111-1111-4111-8111-111111111111";
 const AWAY = "22222222-2222-4222-8222-222222222222";
 
 const row = (o: Partial<PublicFixtureRow>): PublicFixtureRow => ({
+  fixture_id: "33333333-3333-4333-8333-333333333333",
+  game_no: 1,
+  extra: null,
   status: "live",
   challenge_id: "gm-abc",
   white_side: "home",
@@ -32,6 +35,7 @@ const row = (o: Partial<PublicFixtureRow>): PublicFixtureRow => ({
   black_ms: 500_000,
   last_move_at: new Date("2026-10-13T10:00:00Z"),
   needs_reason: null,
+  game_over_at: null,
   fixture_status: "in_play",
   home_entrant_id: HOME,
   away_entrant_id: AWAY,
@@ -41,13 +45,19 @@ const row = (o: Partial<PublicFixtureRow>): PublicFixtureRow => ({
   ...o,
 });
 
-// Each bridge state a spectator meets: [label, bridge columns, the bridge's own public hold while the fixture is open].
-const BRIDGES: [string, Partial<PublicFixtureRow>, "tiebreak" | "confirm" | null][] = [
-  ["live", { status: "live" }, null],
-  ["finished", { status: "finished" }, null],
-  ["held for fair play", { status: "needs_organiser", needs_reason: "fair_play" }, "confirm"],
-  ["held for a knockout draw", { status: "needs_organiser", needs_reason: "tiebreak_owed" }, "tiebreak"],
-  ["held: a seat's token revoked (the game goes on)", { status: "needs_organiser", needs_reason: "token_revoked", }, null],
+const ENDED = new Date("2026-10-13T10:01:00Z");
+// Each bridge state a spectator meets: [label, bridge columns, the bridge's own public hold while the fixture is open, is its game being played].
+const BRIDGES: [string, Partial<PublicFixtureRow>, "tiebreak" | "confirm" | null, boolean][] = [
+  ["live", { status: "live" }, null, true],
+  ["finished", { status: "finished" }, null, false],
+  // Lichess ended the game: the reconcile stamps its end, and then holds the board for one of these reasons.
+  ["held for fair play", { status: "needs_organiser", needs_reason: "fair_play", game_over_at: ENDED }, "confirm", false],
+  ["held: an extra game with no draw before it", { status: "needs_organiser", needs_reason: "mismatch", game_over_at: ENDED }, "confirm", false],
+  ["held: an end Lichess gave no result for", { status: "needs_organiser", needs_reason: "provider_error", game_over_at: ENDED }, "confirm", false],
+  // The organiser's own draw: nobody has read the game's end at Lichess.
+  ["held for a knockout draw", { status: "needs_organiser", needs_reason: "tiebreak_owed" }, "tiebreak", false],
+  ["held: Lichess does not answer (the game may go on)", { status: "needs_organiser", needs_reason: "provider_error" }, "confirm", true],
+  ["held: a seat's token revoked (the game goes on)", { status: "needs_organiser", needs_reason: "token_revoked" }, null, true],
 ];
 const OUTCOMES: [string, PublicFixtureRow["outcome"], "tiebreak" | "confirm"][] = [
   ["a draw", { kind: "draw" }, "tiebreak"],
@@ -60,13 +70,14 @@ describe("publicPlayOf — every fixture status × every bridge state", () => {
     let checked = 0;
     const seen = { open: 0, awaiting: 0, settled: 0 };
     for (const fixtureStatus of FIXTURE_STATUSES) {
-      for (const [label, bridge, bridgeHold] of BRIDGES) {
+      for (const [label, bridge, bridgeHold, playing] of BRIDGES) {
         for (const [oLabel, outcome, levelHold] of OUTCOMES) {
           const at = `${fixtureStatus} / ${label} / ${oLabel}`;
           const p = publicPlayOf(row({ ...bridge, fixture_status: fixtureStatus, outcome }));
           if (OPEN.has(fixtureStatus)) {
             expect([p.decided, p.hold], at).toEqual([false, bridgeHold]);
-            expect(p.watch?.over, at).toBe(bridge.status === "finished");
+            // A game that has been PLAYED is over whoever has the board: its clocks do not run on under a hold.
+            expect(p.watch, at).toMatchObject({ over: !playing, clockRunning: playing });
             seen.open += 1;
           } else if (fixtureStatus === AWAITING_DECISION) {
             expect([p.decided, p.hold], at).toEqual([false, levelHold]);
@@ -220,3 +231,76 @@ describe("watchLinkOf — what the Fixtures list offers for an online board", ()
   });
 });
 
+
+// Extra games of an online knockout (plan 2026-12-22 Task 11): a drawn game leaves the row waiting for the next one, with no game on it, and
+// the match goes on. The list offers it as it offers any match being played. The row's columns are `resetForNextGame`'s (extra-games.ts).
+describe("watchLinkOf - a match on its extra games", () => {
+  const link = (o: Partial<WatchLinkRow>): WatchLinkRow => ({ ...row({}), round_opened: true, game_no: 2, ...o });
+  const GAME: Partial<WatchLinkRow> = { challenge_id: "gm-two" };
+  const NONE: Partial<WatchLinkRow> = { challenge_id: null, move_count: 0 };
+  const LIVE = { kind: "live" } as const;
+  const FINAL = { kind: "final", score: "", noResult: false } as const;
+
+  it("waiting for the players, made, moving or finished: live until the match is decided or the organiser has it - and the same row on the MAIN game is not", () => {
+    const cells: [string, Partial<WatchLinkRow>, ReturnType<typeof watchLinkOf>, ReturnType<typeof watchLinkOf>][] = [
+      ["waiting for both players to be ready", { ...NONE, status: "pending" }, LIVE, null],
+      ["made, no move yet", { ...GAME, status: "ready", move_count: 0 }, LIVE, null],
+      ["being played", { ...GAME, status: "live", move_count: 3 }, LIVE, LIVE],
+      ["every game drawn: the organiser decides", { ...GAME, status: "needs_organiser", needs_reason: "tiebreak_owed" }, FINAL, FINAL],
+      // No game was ever made for it, but the match has a final position: the game before it.
+      ["nobody was ready: the organiser decides", { ...NONE, status: "needs_organiser", needs_reason: "tiebreak_owed" }, FINAL, null],
+      ["held for a result to be confirmed", { ...NONE, status: "needs_organiser", needs_reason: "create_outcome_unknown" }, null, null],
+      // A seat's link while NO game is on: nothing goes on, so the organiser has it.
+      ["a token revoked while the board waits", { ...NONE, status: "needs_organiser", needs_reason: "token_revoked" }, null, null],
+    ];
+    let checked = 0;
+    for (const [label, o, extra, main] of cells) {
+      expect(watchLinkOf(link(o)), label).toEqual(extra);
+      expect(watchLinkOf(link({ ...o, game_no: 1 })), `${label}, on the main game`).toEqual(main);
+      checked += 1;
+    }
+    expect(checked).toBe(7);
+  });
+
+  it("decided by a walkover, with no game on the row: its final position, the drawn score kept", () => {
+    const decided = link({
+      ...NONE,
+      status: "finished",
+      fixture_status: "forfeited",
+      outcome: { kind: "award", winner: HOME },
+      summary: { perSide: [{ entrantId: HOME, line: "½" }, { entrantId: AWAY, line: "½" }] },
+    });
+    expect(watchLinkOf(decided)).toEqual({ kind: "final", score: "½–½", noResult: false });
+  });
+});
+
+// The finished header reads White first, and "White" is White of the board ON SCREEN. A row that waits for a game has the NEXT game's colours
+// already, so it is the other side that had White on the board shown.
+describe("publicResultOf - White first on a row that waits for its next game", () => {
+  it("the organiser enters a win over the drawn game: the score is read by the drawn board's colours", () => {
+    const won = { outcome: { kind: "win", winner: HOME }, fixture_status: "decided", summary: { perSide: [{ entrantId: HOME, line: "1" }, { entrantId: AWAY, line: "0" }] } };
+    // Home had White in game 1, so the waiting row says away.
+    expect(publicResultOf(row({ ...won, game_no: 2, challenge_id: null, white_side: "away" }))?.score).toBe("1–0");
+    // Game 2 is on the row: its own White.
+    expect(publicResultOf(row({ ...won, game_no: 2, challenge_id: "gm-two", white_side: "away" }))?.score).toBe("0–1");
+  });
+});
+
+// "Neither player was ready in time" is said of two people: only when the row shows that neither pressed.
+describe("publicPlayOf - why a board that waited for its next game is with the organiser", () => {
+  it("nobody was ready, or no more is said than that a result is to be decided", () => {
+    const heldWith = (homeReady: boolean, awayReady: boolean) =>
+      publicPlayOf(
+        row({
+          status: "needs_organiser", needs_reason: "tiebreak_owed", game_no: 2, challenge_id: null, white_side: "away",
+          extra: { setting: "two", homeReady, awayReady, games: [], decidedBy: null, redrawn: false },
+        }),
+      ).tiebreak;
+    let checked = 0;
+    for (const [home, away, undecided] of [[false, false, "none_ready"], [true, false, null], [false, true, null], [true, true, null]] as const) {
+      expect(heldWith(home, away), `home ${home}, away ${away}`).toMatchObject({ state: "organiser", undecided });
+      checked += 1;
+    }
+    expect(checked).toBe(4);
+  });
+});

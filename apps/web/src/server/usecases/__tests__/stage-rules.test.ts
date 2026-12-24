@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { buildRuleOverride, setRuleValue } from "@/lib/match-rules";
+import { EXTRA_GAMES_SETTINGS } from "@/lib/extra-games";
 import { divisionOnlyStageKeys } from "@/lib/online-time-control";
 import { msg as msgEn } from "@/lib/messages";
 import { RULE_NOT_SETTABLE_REASON_KEYS, ruleRefusalText } from "@/lib/rule-errors";
@@ -23,13 +24,14 @@ import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import { stageTopKeysFor } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { PutStageRules } from "@/server/api-v1/schemas";
 import { appendEvent } from "@/server/engine-db";
 import { resolveModule } from "@/server/engine-db";
 import { recomputeStandings } from "@/server/engine-db/competition";
 import { createCompetition } from "../competitions";
-import { createDivision } from "../divisions";
+import { createDivision, patchDivision } from "../divisions";
 import { createEntrants } from "../entrants";
-import { createStages, generateStageFixtures, replaceStages } from "../stages";
+import { createStages, generateStageFixtures, getStageWithTableRules, replaceStages } from "../stages";
 import { formatLockedStageIds, putStageRules } from "../stage-rules";
 import { frozenCompetitionIds } from "../entitlement-freeze";
 
@@ -172,7 +174,7 @@ describe.skipIf(!HAS_DB)("putStageRules (design §T3)", () => {
   // (Lichess) division the Match rules clock is the DIVISION's alone. The challenge is built from divisions.config.clock
   // only (guard.ts onlinePlayClock), so a stage-level clock there would be an inert seam - saved, shown, never played.
   // The stage save refuses it with the allowlist's own refusal (RULE_NOT_SETTABLE, naming the key), the stage editor does
-  // not draw it (stages-panel-stage-format.test.tsx), and the tie-break rungs stay the stage's. The consumer's half is
+  // not draw it (stages-panel-stage-format.test.tsx). The rungs are refused by the stage save alone (below). The consumer's half is
   // external-play-guard.test.ts ("a stage's rules never reach the Lichess clock").
   const LICHESS_CLOCK = { base: 600, increment: 5 }; // 10+5, a control on the Lichess list
   const lichessConfig = { variant: "classical", clock: LICHESS_CLOCK, onlinePlay: "lichess" };
@@ -201,7 +203,7 @@ describe.skipIf(!HAS_DB)("putStageRules (design §T3)", () => {
       // The division's own value too: the KEY is the division's, whatever it holds.
       { rules: { clock: LICHESS_CLOCK }, field: "clock" },
       { rules: { variant: "blitz" }, field: "variant" },
-      // A rung the stage may keep does not carry a clock through: one refused key refuses the whole save.
+      // Beside a rung list the clock is still the key named: one refused key refuses the whole save.
       { rules: { tiebreakRungs: ["blitz"], clock: { base: 300, increment: 3 } }, field: "clock" },
     ];
     let refused = 0;
@@ -227,26 +229,113 @@ describe.skipIf(!HAS_DB)("putStageRules (design §T3)", () => {
     expect((await divisionRow(divisionId)).clock, "and the division's clock is as it was").toEqual(LICHESS_CLOCK);
   }, 30_000);
 
-  it("chess (D1): the rungs still save on a Lichess knockout - a second save replaces them, the clock is still refused after, and {} clears", async () => {
+  // Online knockout extra games (owner, 2026-12-22) - rewrites "the rungs still save on a Lichess knockout": online, the games after a draw are the
+  // stage's `extraGames`, which Seazn plays itself, so a list sent here would be saved and never played. `divisionOnlyStageKeys` does not name the
+  // rungs: that list is asked again over stored rules by a division save, and would refuse a stage that already holds a list.
+  it("chess: a Lichess knockout refuses a new rung list by name, a null included; the one it holds may be sent back, and {} clears it; over the board the list saves", async () => {
     const auth = await seedOrg();
     const { divisionId } = await seedDivision(auth, "boardgame", "classical", 2, lichessConfig);
     const stageId = await seedStage(auth, divisionId, 1, "knockout");
-    await putStageRules(auth, stageId, { rules: { tiebreakRungs: ["blitz", "armageddon"] } });
-    expect((await stageConfig(stageId)).rules).toEqual({ tiebreakRungs: ["blitz", "armageddon"] });
-    // The second call: the fragment merges, so the list is replaced whole.
-    await putStageRules(auth, stageId, { rules: { tiebreakRungs: ["rapid"] } });
+    // A stage stored before the setting: the list, and no `extraGames`.
+    await sql`update stages set config = (config - 'extraGames') || ${sql.json({ rules: { tiebreakRungs: ["rapid"] } })} where id = ${stageId}`;
+    let refused = 0;
+    for (const tiebreakRungs of [["blitz", "armageddon"], ["blitz"], [], null]) {
+      const err = await refusalOf(putStageRules(auth, stageId, { rules: { tiebreakRungs } }));
+      expect(err, JSON.stringify(tiebreakRungs)).toMatchObject({ status: 400, code: "RULE_NOT_SETTABLE", extra: { field: "tiebreakRungs", reason: "online_division" } });
+      refused += 1;
+    }
+    expect(refused, "anti-vacuity").toBe(4);
+    // A client that reads the stage's rules and sends them back whole changes nothing, so nothing is refused.
+    expect(await putStageRules(auth, stageId, { rules: { tiebreakRungs: ["rapid"] } })).toMatchObject({ rules: { tiebreakRungs: ["rapid"] } });
+    expect((await stageConfig(stageId)).rules, "the refused saves left the stored list as it was").toEqual({ tiebreakRungs: ["rapid"] });
+    // The division's own save asks every stage's stored rules again, and still takes the list the stage holds.
+    await expect(patchDivision(auth, divisionId, { variant_key: "rapid", config: { ...lichessConfig, variant: "rapid" } })).resolves.toBeDefined();
     expect((await stageConfig(stageId)).rules).toEqual({ tiebreakRungs: ["rapid"] });
-    await expect(putStageRules(auth, stageId, { rules: { clock: { base: 300, increment: 3 } } })).rejects.toMatchObject({
-      status: 400,
-      code: "RULE_NOT_SETTABLE",
-      extra: { field: "clock" },
-    });
-    expect((await stageConfig(stageId)).rules, "the refused save left the rungs as they were").toEqual({ tiebreakRungs: ["rapid"] });
-    // The empty case: a fragment naming no key the division keeps is never refused for it.
     await putStageRules(auth, stageId, { rules: {} });
     expect(await stageConfig(stageId), "{} cleared the rules").not.toHaveProperty("rules");
-    expect((await divisionRow(divisionId)).clock, "the division's clock never moved").toEqual(LICHESS_CLOCK);
-  }, 30_000);
+
+    const otb = (await seedDivision(auth, "boardgame", "classical", 2, { variant: "classical", clock: LICHESS_CLOCK })).divisionId;
+    const otbStage = await seedStage(auth, otb, 1, "knockout");
+    await putStageRules(auth, otbStage, { rules: { tiebreakRungs: ["blitz", "armageddon"] } });
+    await putStageRules(auth, otbStage, { rules: { tiebreakRungs: ["rapid"] } });
+    expect((await stageConfig(otbStage)).rules, "over the board the list is the stage's own").toEqual({ tiebreakRungs: ["rapid"] });
+  }, 60_000);
+
+  const readStage = async (auth: AuthCtx, stageId: string) => (await getStageWithTableRules(auth, stageId)).config as Record<string, unknown>;
+
+  it("extra games: the PUT stores the setting and answers with it, the stage's GET returns it, and a rules clear leaves it", async () => {
+    const auth = await seedOrg();
+    const { divisionId } = await seedDivision(auth, "boardgame", "classical", 2, lichessConfig);
+    const stageId = await seedStage(auth, divisionId, 1, "knockout");
+    expect((await readStage(auth, stageId)).extraGames, "premise: a new stage opens at two games").toBe("two");
+    let saved = 0;
+    for (const extraGames of ["none", "one", "two"] as const) {
+      expect(await putStageRules(auth, stageId, PutStageRules.parse({ extraGames }))).toEqual({ rules: null, points: null, tiebreakers: null, crossGroupTiebreakers: null, extraGames });
+      expect((await readStage(auth, stageId)).extraGames, "GET").toBe(extraGames);
+      saved++;
+    }
+    expect(saved, "anti-vacuity: every setting").toBe(EXTRA_GAMES_SETTINGS.length);
+    await putStageRules(auth, stageId, PutStageRules.parse({ extraGames: "one" }));
+    expect(await putStageRules(auth, stageId, { rules: {} }), "an arm not sent is kept").toMatchObject({ rules: null, extraGames: "one" });
+    for (const extraGames of [null, "three", ""]) expect(PutStageRules.safeParse({ extraGames }).success, JSON.stringify(extraGames)).toBe(false);
+  }, 60_000);
+
+  it("extra games: a stage from before the setting takes one, and a pad open on its unstarted match is asked to reload", async () => {
+    const auth = await seedOrg();
+    const { divisionId } = await seedDivision(auth, "boardgame", "classical", 2, lichessConfig);
+    const stageId = await seedStage(auth, divisionId, 1, "knockout");
+    await sql`update stages set config = config - 'extraGames' where id = ${stageId}`;
+    await generateStageFixtures(auth, stageId);
+    const version = async () => (await sql<{ v: number }[]>`select rules_version as v from fixtures where stage_id = ${stageId}`)[0]!.v;
+    const before = await version();
+    expect(await putStageRules(auth, stageId, { extraGames: "two" })).toMatchObject({ extraGames: "two" });
+    expect(await version(), "the match plays another tie-break now").toBe(before + 1);
+    await putStageRules(auth, stageId, { extraGames: "one" });
+    expect(await version(), "two games or one: the engine's tie-break is the same").toBe(before + 1);
+  }, 60_000);
+
+  it("extra games: locked from the stage's first result, a voided one included", async () => {
+    const auth = await seedOrg();
+    const { divisionId } = await seedDivision(auth, "boardgame", "classical", 2, lichessConfig);
+    const stageId = await seedStage(auth, divisionId, 1, "knockout");
+    await generateStageFixtures(auth, stageId);
+    const [f] = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${stageId}`;
+    await appendEvent(auth.orgId, f!.id, 0, { type: "core.start", payload: {} });
+    const drawn = await appendEvent(auth.orgId, f!.id, 1, { type: "boardgame.result", payload: { winner: null, method: "agreement" } });
+    const locked = { status: 409, code: "STAGE_FORMAT_LOCKED" };
+    await expect(putStageRules(auth, stageId, { extraGames: "one" })).rejects.toMatchObject(locked);
+    await appendEvent(auth.orgId, f!.id, 2, { type: "core.void", payload: {}, voids: drawn.event.id });
+    await expect(putStageRules(auth, stageId, { extraGames: "one" })).rejects.toMatchObject(locked);
+    expect((await stageConfig(stageId)).extraGames, "the refused saves wrote nothing").toBe("two");
+  }, 60_000);
+
+  it("extra games: locked from the moment the stage's first round is opened, before any game has a result", async () => {
+    const auth = await seedOrg();
+    const { divisionId } = await seedDivision(auth, "boardgame", "classical", 2, lichessConfig);
+    const stageId = await seedStage(auth, divisionId, 1, "knockout");
+    await generateStageFixtures(auth, stageId);
+    await putStageRules(auth, stageId, { extraGames: "one" });
+    const [opener] = await sql<{ id: string }[]>`
+      insert into users (email, display_name, email_verified) values (${"sr-open-" + randomUUID().slice(0, 8) + "@test.local"}, ${"Opener"}, true) returning id`;
+    await sql`insert into stage_round_opens (stage_id, org_id, round_no, opened_at, opened_by) values (${stageId}, ${auth.orgId}, 1, now(), ${opener!.id})`;
+    await expect(putStageRules(auth, stageId, { extraGames: "none" })).rejects.toMatchObject({ status: 409, code: "STAGE_FORMAT_LOCKED" });
+    expect((await stageConfig(stageId)).extraGames, "the setting the players were invited under").toBe("one");
+  }, 60_000);
+
+  it("extra games: refused by name on a stage over the board and on an online stage that may end level, writing nothing", async () => {
+    const auth = await seedOrg();
+    const otb = (await seedDivision(auth, "boardgame", "classical", 2, { variant: "classical", clock: LICHESS_CLOCK })).divisionId;
+    const online = (await seedDivision(auth, "boardgame", "classical", 2, lichessConfig)).divisionId;
+    const [swiss] = await createStages(auth, online, { seq: 1, kind: "swiss", name: "Swiss", config: { rounds: 3 }, progression: null });
+    let refused = 0;
+    for (const [why, stageId] of [["over the board", await seedStage(auth, otb, 1, "knockout")], ["an online Swiss", swiss!.id]] as const) {
+      const err = await refusalOf(putStageRules(auth, stageId, { extraGames: "one" }));
+      expect(err, why).toMatchObject({ status: 400, code: "RULE_NOT_SETTABLE", extra: { field: "extraGames" } });
+      expect(await stageConfig(stageId), why).not.toHaveProperty("extraGames");
+      refused += 1;
+    }
+    expect(refused).toBe(2);
+  }, 60_000);
 
   it("chess (D1), the positive pair: over the board (online play off) the stage's clock and clock family are the stage's own", async () => {
     const auth = await seedOrg();
@@ -956,7 +1045,7 @@ describe("D1: the keys a Lichess division keeps from its stages", () => {
       }
     }
     expect(checked, "anti-vacuity").toBe(4);
-    expect(kept.has("tiebreakRungs"), "the rungs stay the stage's").toBe(false);
+    expect(kept.has("tiebreakRungs"), "the rungs are the stage save's refusal, never this list's: it is asked again over stored rules").toBe(false);
   });
 
   it("only a division that plays online keeps any - the same answer as divisionPlaysOnline, swept over every sport (counted)", () => {

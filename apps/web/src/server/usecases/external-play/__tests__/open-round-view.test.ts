@@ -313,6 +313,19 @@ describe.skipIf(!HAS_DB)("listOpenRounds — what the Open round control reads",
     await expectPressAgrees(r, v, at(MIN));
   });
 
+  it("a board that waits for its extra game owes no invite and cannot be resent, whatever its stamps say", async () => {
+    const r = await seedOnlineChessRound({ fixtures: 2 });
+    await press(r, 1, T0);
+    const two = r.boards[1]!;
+    await sql`
+      update fixture_external_play set game_no = 2, ready_by = now() + interval '5 minutes', white_emailed_at = null
+       where fixture_id = ${two.fixtureId}`;
+    const v = roundOf(await view(r, at(MIN)), 1);
+    expect(v.pairings.find((p) => p.fixtureId === two.fixtureId)).toMatchObject({ owedSeats: 0, canResend: false });
+    expect(v.press, "everyone who can be invited was").toBe("none");
+    await expectPressAgrees(r, v, at(MIN));
+  });
+
   it("a stamp counts only for the open it was written under (labelled SQL move: no product path moves a fixture between rounds)", async () => {
     const r = await seedOnlineChessRound({ fixtures: 1, spares: 1 });
     const { fixture_id: b2 } = await addFixture(r.owner, r.stageId, {

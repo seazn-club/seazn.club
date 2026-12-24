@@ -68,11 +68,20 @@ import "server-only";
 // MINT_CLAIM_STALE_MS). A renewal that finds the claim gone ends the recovery
 // there: the new claimant makes the rest of the calls.
 //
+// AN EXTRA GAME of a drawn knockout (`game_no` above 1, extra-games.ts) is made here too, and differs in four ways. What makes it due is both
+// players' "I'm ready" and the time the server has to make it (`extraGameDueUntil`), asked at the start and again at the dequeue; the round's
+// window, the check-ins, the club's offer and the cameras were the main game's, and each press has just asked the player's camera again. Its
+// colours and its two accounts are the ROW's, swapped when the last game was kept, never the pairing's. A player who can no longer play is
+// held for the organiser at once, with their seat: nobody is coming back to a check-in. And after a lost create NOTHING is adopted that the
+// players could have made themselves: a rematch has the same two players with the colours swapped, exactly as our next game has, and an ongoing
+// game says nowhere who made it. Hence `noRematch` on every extra game, and on a main game whose clock an extra one shares.
+//
 // A GAME THIS CALL MADE BUT COULD NOT RECORD (its claim lost mid-flight) is
 // cancelled at Lichess, best-effort, with White's token — unless another
 // claimant has since recorded it as its own (fix round 1, Minor b).
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { extraGameClocks, extraGamesOf, type ExtraGamesSetting } from "@/lib/extra-games";
 import { publishExternalPlayLobby } from "@/lib/realtime";
 import { CreationRateLimited, enqueueCreation } from "@/server/external-play/creation-queue";
 import {
@@ -88,12 +97,17 @@ import {
 import { boardOpenFor } from "@/server/external-play/round-open";
 import { assertTimeControl, type TimeControl } from "@/server/external-play/time-controls";
 import type { BoardErrorCode, NeedsReason } from "@/server/external-play/types";
-import { LICHESS_TIMEOUT_MS, MINT_CLAIM_STALE_MS, boardCap, windowFor } from "@/server/external-play/window";
+import { LICHESS_TIMEOUT_MS, MINT_CLAIM_STALE_MS, boardCap, windowFor, type BoardAnchor } from "@/server/external-play/window";
 import { boardPhase } from "@/server/external-play/seat-line";
 import { countedCheckIns } from "./check-ins";
 import { log } from "@/server/logger";
 import { getLichessAccessToken } from "../external-accounts";
+import { getFixtureState } from "../fixtures";
+import { mintOrgOwnerAuth } from "./auth";
+import { extraGameDueUntil } from "./extra-games";
 import {
+  accountOnRow,
+  currentClock,
   effectiveBridge,
   ensureBridgeRow,
   loadOnlinePlayFixture,
@@ -101,11 +115,15 @@ import {
   onlinePlayClock,
   resetStaleBridge,
   whiteSideOf,
+  type BridgeRow,
+  type OnlinePlayFixture,
   type Side,
+  type SidePlayer,
 } from "./guard";
 import { PLAYABLE_FIXTURE_STATUSES } from "./bridge-close";
 import { onlineChessOffered } from "./online-chess-flag";
 import { isPlayableFixtureStatus, playGrantRefusal, seatPlayer, type GrantRefusal } from "./preflight";
+import { holdForOrganiser as holdSeat, tiebreakIsPending, type RevokedSeat } from "./result";
 
 export type CreateOutcome =
   | { created: true; gameId: string }
@@ -188,22 +206,9 @@ export async function createGameIfReady(
   // `abandoned`). T8's predicate is the one authority for "still playable".
   if (!isPlayableFixtureStatus(f.fixtureStatus)) return { created: false, reason: "not_ready" };
 
-  // D12: the window hangs off the organiser's open, never off the timetable.
-  // A paired-but-unopened round has fixtures and no invitation; creating a
-  // game for it would start a clock against people who were never called.
-  const open = await boardOpenFor(sql, fixtureId);
-  if (!open) return { created: false, reason: "not_ready" };
-  // Spec §5.7.8: past the deadline and before the board's cap the create is still owed iff BOTH players' check-ins count (a
-  // player the call budget was holding in the check-in line was seated and stamped at their arrival, in the window).
-  const phase = await boardPhase(now, { fixtureId, anchor: open.anchor }, {
-    personId: null,
-    bothOnly: true,
-    facts: async () => {
-      const ci = await countedCheckIns(f, home, away, open.anchor);
-      return { own: false, both: ci.home && ci.away };
-    },
-  });
-  if (phase !== "open") return { created: false, reason: "not_ready" };
+  const extra = known !== null && known.game_no > 1 ? known : null;
+  if (extra !== null && (await extraGameOwedUntil(f, extra.game_no)) === null) return { created: false, reason: "not_ready" };
+  if (extra === null && !(await checkedInAndOpen(now, f, home, away))) return { created: false, reason: "not_ready" };
 
   // T20: a new game STARTS online play, so the club must be offered it (the PostHog flag `online-chess`). Asked only
   // of a board otherwise ready to create — after `already` (a recorded game is never refused) and before any token
@@ -213,7 +218,7 @@ export async function createGameIfReady(
   // have made a game at Lichess. Looking it up and adopting it FINISHES play, and finishing is never gated — so such a
   // board goes on, adopt-only, and the refusal lands at the dequeue, after the recovery, only if a NEW send is all
   // that is left. A board with no send on file is refused here, before anything is read.
-  const startOffered = await onlineChessOffered({ orgId: f.orgId, userId: null });
+  const startOffered = extra !== null || (await onlineChessOffered({ orgId: f.orgId, userId: null }));
   if (!startOffered && !(await createAlreadySent(fixtureId))) {
     return { created: false, reason: "online_chess_disabled" };
   }
@@ -225,10 +230,15 @@ export async function createGameIfReady(
   // created and then not played. The seat asks the same gate first (fix round
   // 2); this stays as defence, and answers by NAME, never a bare not_ready —
   // T14's re-link screen is drawn on these two reasons.
-  for (const userId of [homeUserId, awayUserId]) {
+  let refusal: GrantRefusal | null = null;
+  for (const { side, userId } of [{ side: "home", userId: homeUserId }, { side: "away", userId: awayUserId }] as const) {
     const refused = await playGrantRefusal(userId);
-    if (refused) return { created: false, reason: refused };
+    if (!refused) continue;
+    if (extra === null) return { created: false, reason: refused };
+    await holdSeat({ fixtureId, gameId: null, reason: "token_revoked", seat: seatOnRow(extra, side), detail: `the next extra game cannot be made: ${refused}` });
+    refusal ??= refused;
   }
+  if (refusal !== null) return { created: false, reason: refusal };
 
   // M12: creation succeeding proves nothing about playability, so the clock
   // is validated through T5's catalogue — the same gate the division save
@@ -248,7 +258,7 @@ export async function createGameIfReady(
   // SEAT_RECHECK_TRUST_MS stands (preflight.ts states the cost). A re-verify the budget could not afford is
   // `camera_starting` -> "not ready" below, which writes NOTHING (a deferral is not a failure of the board and must not
   // look like one: no last_error, no claim) - the sweep's mint retry (sweep.ts) creates the game on its next pass.
-  const seats = await Promise.all([
+  const seats = extra !== null ? [] : await Promise.all([
     seatPlayer({ fixtureId, personId: homePersonId, recheck: true }, { now }),
     seatPlayer({ fixtureId, personId: awayPersonId, recheck: true }, { now }),
   ]);
@@ -264,7 +274,8 @@ export async function createGameIfReady(
   // Colour is READ from the pairing. White's token creates, so White's
   // Lichess account is the queue's challenger: lila's per-challenger budget
   // is White's (creation-queue.ts).
-  const whiteSide = await whiteSideOf(f);
+  const whiteSide = await whiteSideNow(f);
+  if (whiteSide === null) return { created: false, reason: "not_ready" };
   const white = whiteSide === "home" ? home : away;
   const black = whiteSide === "home" ? away : home;
   const whiteLichess = white.lichess;
@@ -275,8 +286,20 @@ export async function createGameIfReady(
     return { created: false, reason: "not_ready" };
   }
 
+  if (extra !== null) {
+    // The match is on the two accounts its games were played on (the row's). A player who linked another one meanwhile does not bring it in.
+    const changed = ([home, away] as const).filter((s) => s.lichess?.id !== accountOnRow(extra, s.side));
+    for (const s of changed) {
+      await holdSeat({ fixtureId, gameId: null, reason: "account_changed", seat: seatOnRow(extra, s.side), detail: "the next extra game cannot be made: the player linked another Lichess account" });
+    }
+    if (changed.length > 0) return { created: false, reason: "provider_error" };
+  }
+
+  const gameNo = extra?.game_no ?? 1;
   const plan: CreationPlan = {
     fixtureId,
+    gameNo,
+    noRematch: playsAnExtraClock(tc, f.extraGames),
     homeEntrantId: f.homeEntrantId,
     awayEntrantId: f.awayEntrantId,
     scheduledAt: f.scheduledAt,
@@ -337,8 +360,66 @@ async function createAlreadySent(fixtureId: string): Promise<boolean> {
   return row?.sent === true;
 }
 
+/** Until when extra game `gameNo` is to be made; null when it is not. Both players are ready, the server's time is not used up, and the engine
+ *  still waits in the match's tie-break: the organiser may have taken the draw back since the presses, or while the create was queued. */
+async function extraGameOwedUntil(f: OnlinePlayFixture, gameNo: number): Promise<Date | null> {
+  const until = await extraGameDueUntil(f.fixtureId, gameNo);
+  if (until === null) return null;
+  return tiebreakIsPending(await getFixtureState(await mintOrgOwnerAuth(f.orgId), f.fixtureId)) ? until : null;
+}
+
+/** Is the main game to be made now, judged at `now`?
+ *
+ *  D12: the window hangs off the organiser's open, never off the timetable. A paired-but-unopened round has fixtures and no invitation;
+ *  creating a game for it would start a clock against people who were never called.
+ *
+ *  Spec §5.7.8: past the deadline and before the board's cap the create is still owed iff BOTH players' check-ins count (a player the call
+ *  budget was holding in the check-in line was seated and stamped at their arrival, in the window).
+ *
+ *  Answers the board's anchor, so that the dequeue sizes the row's expiry from the window it judged. */
+async function checkedInAndOpen(
+  now: Date,
+  f: OnlinePlayFixture,
+  home: SidePlayer,
+  away: SidePlayer,
+): Promise<{ anchor: BoardAnchor } | null> {
+  const open = await boardOpenFor(sql, f.fixtureId);
+  if (!open) return null;
+  const { anchor } = open;
+  const phase = await boardPhase(now, { fixtureId: f.fixtureId, anchor }, {
+    personId: null,
+    bothOnly: true,
+    facts: async () => {
+      const ci = await countedCheckIns(f, home, away, anchor);
+      return { own: false, both: ci.home && ci.away };
+    },
+  });
+  return phase === "open" ? { anchor } : null;
+}
+
+/** Who has White in the board's current game: an extra game's is on the row, the main game's is READ from the pairing, never assigned here.
+ *  Null for an extra game whose row has no colours: a damaged row, which gets no game. */
+async function whiteSideNow(f: OnlinePlayFixture): Promise<Side | null> {
+  const b = effectiveBridge(f);
+  if (b === null || b.game_no === 1) return whiteSideOf(f);
+  if (b.white_side === null) log.error({ fixtureId: f.fixtureId, gameNo: b.game_no }, "extra games: the row has no colours; no game can be made on it");
+  return b.white_side;
+}
+
+/** A side's seat in the row's game, as a seat hold records it. */
+const seatOnRow = (b: BridgeRow, side: Side): RevokedSeat => (b.white_side === side ? "white" : "black");
+
+/** Is this one of the clocks the stage's extra games are played on? Every extra game's is; a main game's can be, and then its rematch would look
+ *  like the next extra game (header). */
+const playsAnExtraClock = (tc: TimeControl, setting: ExtraGamesSetting | null): boolean =>
+  extraGameClocks(setting).some((c) => c.limit === tc.limitSeconds && c.increment === tc.incrementSeconds);
+
 type CreationPlan = {
   fixtureId: string;
+  /** Which game of the match this is: 1 the main game, above it an extra one. */
+  gameNo: number;
+  /** Lichess is asked to offer no rematch of it. */
+  noRematch: boolean;
   homeEntrantId: string;
   awayEntrantId: string;
   /** The board's start time as planned; `null` ⇒ none (ruling 2026-10-10). */
@@ -385,7 +466,9 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
   // nothing to release.
   const g = await loadOnlinePlayFixture(fixtureId);
   if (!g) return { stage: "refused" };
-  if (effectiveBridge(g)?.challenge_id) return { stage: "already" };
+  const board = effectiveBridge(g);
+  if ((board?.game_no ?? 1) !== plan.gameNo) return { stage: "refused" }; // the match went on while queued
+  if (board?.challenge_id) return { stage: "already" };
   if (!isPlayableFixtureStatus(g.fixtureStatus)) return { stage: "refused" }; // withdrawn while queued
   if (
     g.homeEntrantId !== plan.homeEntrantId ||
@@ -400,21 +483,10 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
   // not carried over from the plan (spec §3.2.2): an arbiter's +5 minutes that landed while the create waited in the queue has moved
   // the deadline, and judging the plan's snapshot would refuse a create the board is still owed - or, past it, size the row's expiry
   // from a deadline the players are no longer on. A round that was un-opened while the create waited has no window: refused.
-  const open = await boardOpenFor(sql, fixtureId);
-  if (!open) return { stage: "refused" };
-  const anchor = open.anchor;
-  const dequeuePhase = await boardPhase(judgedAt, { fixtureId, anchor }, {
-    personId: null,
-    bothOnly: true,
-    facts: async () => {
-      const both = await loadSides(g);
-      const ci = await countedCheckIns(g, both.home, both.away, anchor);
-      return { own: false, both: ci.home && ci.away };
-    },
-  });
-  if (dequeuePhase !== "open") return { stage: "refused" };
-  if ((await whiteSideOf(g)) !== plan.whiteSide) return { stage: "refused" }; // colours re-allocated
   const sides = await loadSides(g);
+  const dueUntil = plan.gameNo > 1 ? await extraGameOwedUntil(g, plan.gameNo) : await mainGameDueUntil(judgedAt, g, sides);
+  if (dueUntil === null) return { stage: "refused" };
+  if ((await whiteSideNow(g)) !== plan.whiteSide) return { stage: "refused" }; // colours re-allocated
   const whiteNow = plan.whiteSide === "home" ? sides.home : sides.away;
   const blackNow = plan.whiteSide === "home" ? sides.away : sides.home;
   if (whiteNow.lichess?.id !== plan.white.lichessId || blackNow.lichess?.id !== plan.black.lichessId) {
@@ -431,7 +503,7 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
   const claimAt = clock();
   const claimed = await sql<{ create_sent_at: Date | null }[]>`
     update fixture_external_play set mint_claimed_at = ${claimAt}, updated_at = now()
-     where fixture_id = ${fixtureId} and status = 'pending' and challenge_id is null
+     where fixture_id = ${fixtureId} and status = 'pending' and challenge_id is null and game_no = ${plan.gameNo}
        and (mint_claimed_at is null or mint_claimed_at < ${new Date(claimAt.getTime() - MINT_CLAIM_STALE_MS)})
      returning create_sent_at`;
   const [claimRow] = claimed;
@@ -534,6 +606,7 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
       blackUsername: plan.black.username,
       limitSeconds: plan.tc.limitSeconds,
       incrementSeconds: plan.tc.incrementSeconds,
+      ...(plan.noRematch ? { noRematch: true } : {}),
     });
     if (!made.ok) {
       if (made.code === "rate_limited") {
@@ -548,6 +621,7 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
       await holdForOrganiser(fixtureId, claim, {
         needsReason: needsReasonFor(made.code),
         lastError: `create:${made.code}: ${made.raw}`,
+        ...refusedWhite(plan, made.code),
       });
       return { stage: "held" };
     }
@@ -560,7 +634,9 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
     if (!acc.ok) {
       // The challenge EXISTS at Lichess. Record it, so the unique index makes
       // a second create impossible and reconcile can still find the game, and
-      // hand the fixture to an organiser.
+      // hand the fixture to an organiser. No seat is named: with a game on
+      // the row, one frozen seat means that the other plays on (play.ts
+      // `frozenSeats`), and this game never started.
       let recorded: boolean;
       try {
         recorded = await holdForOrganiser(fixtureId, claim, {
@@ -578,13 +654,6 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
     }
   }
 
-  // A game created PAST the deadline (spec §5.7.8: both players' check-ins count and the board's cap has not passed) is expected
-  // to run from its creation; the row's expiry is the deadline for a create inside the window, the board's cap for one past it.
-  // Sized from the anchor read at the dequeue, BEFORE the claim above: an extension that landed before that read is in it. One that
-  // lands between that read and the claim is not (it is the claim that makes a game on file, `bridgeGameOnFile`, and an extension
-  // is refused from then on), so the expiry stays on the deadline the board had a moment earlier - never later than the board's own.
-  const readyExpiresAt = judgedAt.getTime() < windowFor(anchor).deadline.getTime() ? windowFor(anchor).deadline : boardCap(anchor);
-
   // Ready: create + accept. T10's first accepted move flips it to `live`;
   // nothing here writes 'live'. white_side and BOTH Lichess ids are what T8's
   // re-entry after the deadline reads to recognise a seated player.
@@ -594,7 +663,7 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
     update fixture_external_play
        set status = 'ready', challenge_id = ${gameId}, white_side = ${plan.whiteSide},
            white_lichess_id = ${plan.white.lichessId}, black_lichess_id = ${plan.black.lichessId},
-           expires_at = ${readyExpiresAt},
+           expires_at = ${dueUntil},
            ${resetLedger()},
            mint_claimed_at = null, create_sent_at = null, last_error = null,
            -- The game's creation time, on the dequeue's clock: the sweep's expected end for a board that never started takes
@@ -614,6 +683,26 @@ async function createAtDequeue(plan: CreationPlan, fixedNow: Date | undefined, c
     return { stage: "lost" };
   }
   return { stage: "created", gameId };
+}
+
+/** Until when the MAIN game is due, judged at the dequeue; null when it is not to be made. It becomes the row's expiry.
+ *
+ *  A game created PAST the deadline (spec §5.7.8: both players' check-ins count and the board's cap has not passed) is expected to run from its
+ *  creation; the row's expiry is the deadline for a create inside the window, the board's cap for one past it. Sized from the anchor read at
+ *  the dequeue, BEFORE the claim: an extension that landed before that read is in it. One that lands between that read and the claim is not (it
+ *  is the claim that makes a game on file, `bridgeGameOnFile`, and an extension is refused from then on), so the expiry stays on the deadline
+ *  the board had a moment earlier - never later than the board's own. */
+async function mainGameDueUntil(judgedAt: Date, g: OnlinePlayFixture, sides: { home: SidePlayer; away: SidePlayer }): Promise<Date | null> {
+  const open = await checkedInAndOpen(judgedAt, g, sides.home, sides.away);
+  if (open === null) return null;
+  const { deadline } = windowFor(open.anchor);
+  return judgedAt.getTime() < deadline.getTime() ? deadline : boardCap(open.anchor);
+}
+
+/** White's seat, recorded with the hold of an EXTRA game whose create Lichess refused for White's token: the match is half played, and the
+ *  organiser must know whose token it was. (A main game's hold has never named one.) */
+function refusedWhite(plan: CreationPlan, code: BoardErrorCode): { seat?: RevokedSeat } {
+  return plan.gameNo > 1 && needsReasonFor(code) === "token_revoked" ? { seat: "white" } : {};
 }
 
 /** N2 (T17 re-review; controller ruling 2026-10-13): fixture_external_play_challenge_idx is UNIQUE — a write of a game
@@ -696,6 +785,8 @@ function gameVerdict(m: GameMeta, plan: CreationPlan, sentAt: Date, now: Date): 
     fact(m.createdAtMs, (t) => t >= sentAt.getTime() - SENT_SKEW_MS),
     // Beyond now + skew: unverifiable (null ⇒ hold), never "not ours".
     m.createdAtMs === null ? null : m.createdAtMs <= now.getTime() + SENT_SKEW_MS ? true : null,
+    // An extra game: nothing in an export says who made the game, and the players can make this very one (header). Held, never adopted.
+    plan.gameNo > 1 ? null : true,
   ]);
 }
 
@@ -706,7 +797,7 @@ function gameVerdict(m: GameMeta, plan: CreationPlan, sentAt: Date, now: Date): 
  *  N3 (T17 re-review): so a challenge a player sent BY HAND with every one of these fields cannot be told from ours —
  *  adopted inside the window when ours never landed, and cancelled with White's token as a stray past it; that
  *  follows from the controller's ruling (L1, 2026-10-13) and is accepted, not an oversight. */
-function challengeVerdict(c: OutgoingChallenge, plan: Pick<CreationPlan, "white" | "tc">): Verdict {
+function challengeVerdict(c: OutgoingChallenge, plan: Pick<CreationPlan, "white" | "tc" | "gameNo">): Verdict {
   const tc = c.timeControl;
   // A declared non-clock type (correspondence, unlimited) is not ours.
   const isClock = tc === null ? null : tc.type === "clock";
@@ -717,6 +808,8 @@ function challengeVerdict(c: OutgoingChallenge, plan: Pick<CreationPlan, "white"
     tc !== null && tc.type === "clock" ? fact(tc.limit, (x) => x === plan.tc.limitSeconds) : isClock,
     tc !== null && tc.type === "clock" ? fact(tc.increment, (x) => x === plan.tc.incrementSeconds) : isClock,
     fact(c.color, (x) => x === "white"),
+    // An extra game: ours carries `noRematch`, which nothing on lichess.org's own forms sets. One listed with no rules at all is not told apart.
+    plan.gameNo > 1 ? fact(c.rules ?? null, (r) => r.includes("noRematch")) : true,
   ]);
 }
 
@@ -864,7 +957,7 @@ async function cancelStray(fixtureId: string, challengeId: string, whiteToken: s
 }
 
 /** N2's one read — ONE statement, one snapshot — for the recovery (findSentGame) and the closed-board cleanup alike: of
- *  `ids`, those already RECORDED on any bridge row (another fixture's game: never a candidate, never a stray), and the
+ *  `ids`, those already RECORDED on any bridge row or among a match's finished games (another game: never a candidate, never a stray), and the
  *  other fixtures of the same two players with a create IN FLIGHT (N5: the bridge `pending`, the marker set, nothing
  *  recorded, the fixture still playable) — a peer whose challenge cannot be told from this fixture's. Conservative on
  *  purpose (findSentGame's N2 note): any member of either entrant, colours and age unchecked. A HELD peer
@@ -877,6 +970,8 @@ async function knownElsewhere(
 ): Promise<{ recorded: string[]; peers: string[] }> {
   const seen = await sql<{ kind: string; id: string }[]>`
     select 'recorded' as kind, challenge_id as id from fixture_external_play where challenge_id = any(${[...ids]})
+    union all
+    select 'recorded' as kind, game_id as id from fixture_external_games where game_id = any(${[...ids]})
     union all
     select 'peer' as kind, b.fixture_id::text as id
       from fixture_external_play b
@@ -954,6 +1049,10 @@ export type ClosedBoardStrays =
  * does not repeat that fence or the sweep's org scope: both only move one way (no writer re-opens a finished bridge or
  * renews a claim on one, and a fixture never changes org), so a row the candidate read let through stays let through.
  *
+ * A board closed while an EXTRA game was being made: that game's colours and accounts are on the row, its clock is the stage's, and its create
+ * carried `noRematch`, which nothing a player sends by hand does (`challengeVerdict`). A player who linked another account since cannot cancel
+ * for the one that sent it, so such a board is `unidentifiable`.
+ *
  * `clock` is the wall clock (the sweep passes its own); the marker is the wall clock at its write (createAtDequeue).
  */
 export async function cancelClosedBoardStrays(
@@ -961,13 +1060,18 @@ export async function cancelClosedBoardStrays(
   { clock = () => new Date() }: { clock?: () => Date } = {},
 ): Promise<ClosedBoardStrays> {
   const [row] = await sql<
-    { orgId: string; homeEntrantId: string | null; awayEntrantId: string | null; config: unknown; sentAt: Date }[]
+    {
+      orgId: string; homeEntrantId: string | null; awayEntrantId: string | null; config: unknown; stageConfig: unknown; sentAt: Date;
+      gameNo: number; whiteSide: Side | null; whiteId: string | null; blackId: string | null;
+    }[]
   >`
-    select f.org_id as "orgId", f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId", d.config,
-           ep.create_sent_at as "sentAt"
+    select f.org_id as "orgId", f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId", d.config, s.config as "stageConfig",
+           ep.create_sent_at as "sentAt", ep.game_no as "gameNo", ep.white_side as "whiteSide",
+           ep.white_lichess_id as "whiteId", ep.black_lichess_id as "blackId"
       from fixture_external_play ep
       join fixtures f on f.id = ep.fixture_id
       join divisions d on d.id = f.division_id
+      join stages s on s.id = f.stage_id
      where ep.fixture_id = ${fixtureId}
        and ep.status = 'finished' and ep.challenge_id is null and ep.create_sent_at is not null
        and ep.strays_closed_at is null
@@ -995,13 +1099,15 @@ export async function cancelClosedBoardStrays(
 
   // A board with a create sent had both seats; one emptied since leaves no pair to match a challenge against.
   if (row.homeEntrantId === null || row.awayEntrantId === null) return done(0, "unidentifiable");
-  const whiteSide = await whiteSideOf({ orgId: row.orgId, fixtureId });
+  const extra = row.gameNo > 1;
+  const whiteSide = extra ? row.whiteSide : await whiteSideOf({ orgId: row.orgId, fixtureId });
   const { home, away } = await loadSides({ homeEntrantId: row.homeEntrantId, awayEntrantId: row.awayEntrantId });
   const white = whiteSide === "home" ? home : away;
   const black = whiteSide === "home" ? away : home;
   const mapped = onlinePlayClock(row.config);
-  const tc = mapped.ok ? playableTimeControl(mapped.clock) : null;
-  if (white.userId === null || white.lichess === null || black.lichess === null || tc === null) {
+  const tc = mapped.ok ? playableTimeControl(currentClock(fixtureId, mapped.clock, extraGamesOf(row.stageConfig), row.gameNo)) : null;
+  const sameAccounts = !extra || (white.lichess?.id === row.whiteId && black.lichess?.id === row.blackId);
+  if (whiteSide === null || !sameAccounts || white.userId === null || white.lichess === null || black.lichess === null || tc === null) {
     // Nothing to match ours by (an unlink, a clock no create could have sent): never a guess at whose challenge is whose.
     log.warn({ fixtureId, white: white.lichess !== null, black: black.lichess !== null, clock: tc !== null }, "lichess: a closed board's strays cannot be identified; left");
     return done(0, "unidentifiable");
@@ -1019,7 +1125,7 @@ export async function cancelClosedBoardStrays(
   // elsewhere: nothing is cancelled. The price, I1's direction: a slow answer can skip our own challenge.
   const answeredAt = clock();
   if (answeredAt.getTime() > challengeWindowEnd(row.sentAt)) return notListed(answeredAt, true);
-  const plan = { white: { userId: white.userId, lichessId: white.lichess.id }, tc };
+  const plan = { white: { userId: white.userId, lichessId: white.lichess.id }, tc, gameNo: row.gameNo };
   const blackId = black.lichess.id.toLowerCase();
   const matches = listed.challenges
     .filter((c) => c.destUserId?.toLowerCase() === blackId && !CLOSED_CHALLENGE.has(c.status) && challengeVerdict(c, plan) === "ours")
@@ -1064,7 +1170,9 @@ export async function cancelClosedBoardStrays(
  *  throws; logs the ids, never a token. */
 async function closeStray(fixtureId: string, challengeId: string, whiteToken: string, why: string): Promise<void> {
   const [owner] = await sql<{ fixture_id: string }[]>`
-    select fixture_id from fixture_external_play where challenge_id = ${challengeId}`;
+    select fixture_id from fixture_external_play where challenge_id = ${challengeId}
+    union all
+    select fixture_id from fixture_external_games where game_id = ${challengeId}`;
   if (owner) {
     log.warn({ fixtureId, challengeId, why, recordedBy: owner.fixture_id }, "lichess: lost the claim; the game is recorded by its new claimant");
     return;
@@ -1119,16 +1227,18 @@ const resetLedger = () => sql`
 async function holdForOrganiser(
   fixtureId: string,
   claimAt: Date,
-  a: { needsReason: NeedsReason; lastError: string; game?: { challengeId: string; plan: CreationPlan } },
+  a: { needsReason: NeedsReason; lastError: string; game?: { challengeId: string; plan: CreationPlan }; seat?: RevokedSeat },
 ): Promise<boolean> {
   const g = a.game;
   const rows = await sql<{ fixture_id: string }[]>`
     update fixture_external_play
        set status = 'needs_organiser', needs_reason = ${a.needsReason},
            challenge_id = ${g ? g.challengeId : null},
-           white_side = ${g ? g.plan.whiteSide : null},
-           white_lichess_id = ${g ? g.plan.white.lichessId : null},
-           black_lichess_id = ${g ? g.plan.black.lichessId : null},
+           -- An extra game's colours and accounts are the match's, there before any game was sent: they stay.
+           white_side = case when game_no > 1 then white_side else ${g ? g.plan.whiteSide : null}::text end,
+           white_lichess_id = case when game_no > 1 then white_lichess_id else ${g ? g.plan.white.lichessId : null}::text end,
+           black_lichess_id = case when game_no > 1 then black_lichess_id else ${g ? g.plan.black.lichessId : null}::text end,
+           revoked_seat = ${a.seat ?? null},
            -- a recorded game is a known outcome; an unrecorded one stays marked
            create_sent_at = case when ${g !== undefined}::boolean then null else create_sent_at end,
            ${resetLedger()},
@@ -1159,7 +1269,8 @@ function reportUnrecorded(fixtureId: string, challengeId: string, why: string): 
 
 /** T5's setup gate, read as a nullable. Only INVALID_TIME_CONTROL means
  *  "unplayable"; anything else propagates. */
-function playableTimeControl(clock: { limit: number; increment: number }): TimeControl | null {
+function playableTimeControl(clock: { limit: number; increment: number } | null): TimeControl | null {
+  if (clock === null) return null; // a broken row (guard.ts currentClock): no clock to make a game on
   try {
     return assertTimeControl({ base: clock.limit, increment: clock.increment });
   } catch (err) {

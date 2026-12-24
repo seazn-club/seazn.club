@@ -53,6 +53,8 @@ function game(ply: number, o: Partial<RoomGame> & { asOf?: number } = {}): RoomG
 function snap(g: RoomGame | null, o: { at?: number; incrementSeconds?: number; you?: "white" | "black"; result?: RoomSnapshot["result"] } = {}): RoomSnapshot {
   const you = o.you ?? "white";
   return {
+    gameNo: 1,
+    extra: null,
     fixtureId: "f1",
     serverNow: iso(o.at ?? T0),
     phase: "open",

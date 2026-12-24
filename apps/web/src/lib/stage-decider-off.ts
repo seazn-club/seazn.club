@@ -24,6 +24,7 @@
 // tools/matrix/__tests__/boundary.test.ts), and the e2e rig helper (`e2e/stage-deciders.ts`) asks the same questions.
 import { forbidsLevelResult, type StageKind } from "@seazn/engine/core";
 import { deciderKeysFor, stageDefaultsFor, type AnySportModule, type RuleKeys } from "@seazn/engine/sport";
+import type { TiebreakRung } from "@seazn/engine/sports/boardgame";
 
 /** The two members of a sport module the question needs; every SportModule satisfies it. */
 export interface DeciderOffSource {
@@ -135,18 +136,31 @@ export interface BracketDeciderSource extends DeciderOffSource {
   bracketDeciders(cfg: never): Record<string, unknown>;
 }
 
+/** Online knockout extra games (owner, 2026-12-22): the tie-break games the ENGINE plays on a stage that carries the setting
+ *  (`stages.config.extraGames`). Every extra game is a blitz game. "none" keeps the rung too: the engine then waits in its tie-break after a
+ *  draw, and the organiser picks on Match Day. The settings are `lib/extra-games.ts`'s, spelled again because this file names nothing outside
+ *  the engine; stage-cfg-composition.test.ts sweeps that list through here. */
+const EXTRA_GAMES_RUNGS: Readonly<Record<string, readonly TiebreakRung[]>> = { two: ["blitz"], one: ["blitz"], none: ["blitz"] };
+
+/** What a stage's extra-games setting lays over the cfg: chess's rung list, or nothing for a stage without the setting. */
+function extraGamesOverlay(stageCfg: Record<string, unknown>): Record<string, unknown> {
+  const setting = stageCfg.extraGames;
+  return typeof setting === "string" && Object.hasOwn(EXTRA_GAMES_RUNGS, setting) ? { tiebreakRungs: [...EXTRA_GAMES_RUNGS[setting]!] } : {};
+}
+
 /** PROMPT-61 §2 and design 2026-09-17 §T1 — the stage-scoped cfg: `{...division, ...rules}`, the stage's stored `rules`
  *  laid over its division through the one mapping (`stageRulesOverlay`). W2c D3 (Task 13b): a stage's deciders are
- *  ordinary `rules` keys, gated on the way in by the write paths' `stageTopKeysFor` (Tasks 11, 12); nothing at the stage
- *  config's TOP level is read (the retired `shootout` / `extraTime` overlay). Identity when the stage overlays nothing,
- *  so callers pass the result on unconditionally. */
+ *  ordinary `rules` keys, gated on the way in by the write paths' `stageTopKeysFor` (Tasks 11, 12). ONE key at the stage
+ *  config's TOP level is read: `extraGames`, the setting of an online knockout, laid last so it wins over a rung list the
+ *  stage stores or its division holds (the old `shootout` / `extraTime` overlay stays retired). Identity when the stage
+ *  overlays nothing, so callers pass the result on unconditionally. */
 export function stageScopedCfgOf(
   divisionCfg: unknown,
   stageCfg: Record<string, unknown> | null | undefined,
   module: DeciderOffSource | null,
 ): unknown {
   if (stageCfg == null) return divisionCfg;
-  const overlay = stageRulesOverlay(module, divisionCfg, stageCfg.rules);
+  const overlay = { ...stageRulesOverlay(module, divisionCfg, stageCfg.rules), ...extraGamesOverlay(stageCfg) };
   if (Object.keys(overlay).length === 0) return divisionCfg;
   return { ...(divisionCfg as Record<string, unknown>), ...overlay };
 }

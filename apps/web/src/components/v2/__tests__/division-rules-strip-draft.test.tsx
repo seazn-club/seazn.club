@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import type { AnySportModule, TiebreakerKey } from "@seazn/engine/sport";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
-import { MatchFormatEditor } from "@/components/v2/rules/match-format-editor";
+import { MatchFormatEditor, divisionGridFields } from "@/components/v2/rules/match-format-editor";
 import { PointsEditor } from "@/components/v2/rules/points-editor";
 import { TiebreaksEditor } from "@/components/v2/rules/tiebreaks-editor";
 import type { DivisionRulesDraft } from "@/components/v2/rules/division-rules-strip";
@@ -195,6 +195,12 @@ describe("chess: what online play brings comes before the time control (owner 20
     expect(byTestId(tree, "division-settings-variant"), "premise: the format panel is drawn").toBeDefined();
     expect(byTestId(tree, "division-time-control"), "over the board: no Lichess clock").toBeUndefined();
     const on = mountDraft("boardgame", draftOn(chess[0]!.key, { onlinePlay: "lichess" })).tree();
+    // The rung list belongs to over-the-board chess (owner, 2026-12-22): online its games after a draw are set on the knockout stage.
+    const rungsDrawn = (t: ReactElement[]) => {
+      const grid = t.find((e) => e.type === MatchFormatEditor && propsOf(e).mode === "edit")!;
+      return divisionGridFields("boardgame", {}, {}, propsOf(grid).omit as readonly string[] | undefined, undefined).some((f) => f.key === "tiebreakRungs");
+    };
+    expect([rungsDrawn(tree), rungsDrawn(on)], "the rung list: over the board, online").toEqual([true, false]);
     const clock = byTestId(on, "division-time-control");
     expect(clock, "on: the Lichess clock").toBeDefined();
     // Lichess plays eight controls (online-time-control.ts); the select lists them, plus "Choose" while none is picked.

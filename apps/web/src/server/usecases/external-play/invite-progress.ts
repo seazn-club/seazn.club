@@ -43,6 +43,8 @@ type BoardRow = {
   bridgeStatus: string | null;
   needsReason: string | null;
   challengeId: string | null;
+  /** Which game of the match the row holds; null with no row. */
+  gameNo: number | null;
   createSentAt: Date | null;
   roundOpenId: string | null;
   whiteEmailedAt: Date | null;
@@ -82,7 +84,7 @@ export async function inviteProgress(
   const boards = await sql<BoardRow[]>`
     select f.id as "fixtureId", f.seq_in_round as "seq", ${boardRankSql(sql)} as "rank", f.status,
            f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId",
-           ep.status as "bridgeStatus", ep.needs_reason as "needsReason", ep.challenge_id as "challengeId", ep.create_sent_at as "createSentAt",
+           ep.status as "bridgeStatus", ep.needs_reason as "needsReason", ep.challenge_id as "challengeId", ep.game_no as "gameNo", ep.create_sent_at as "createSentAt",
            ep.round_open_id as "roundOpenId", ep.white_emailed_at as "whiteEmailedAt", ep.black_emailed_at as "blackEmailedAt",
            ep.white_side as "whiteSide", ms.state->>'colorOfHome' as "colorOfHome", ${boardExtraSql(sql)} as "extraMs"
       from fixtures f
@@ -185,7 +187,11 @@ function problemsOf(b: Seated, mail: ReadonlyMap<string, SeatMail>, open: RoundO
   if (players === null) return [];
   const at = { fixtureId: row.fixtureId, boardNo: row.seq, closesAt: b.deadline.toISOString() };
   // The board still takes an invite: no game is, or may be, behind it.
-  const invitable = bridgeTakesInvites(row.bridgeStatus === null ? null : { status: row.bridgeStatus, challenge_id: row.challengeId, create_sent_at: row.createSentAt });
+  const invitable = bridgeTakesInvites(
+    row.bridgeStatus === null
+      ? null
+      : { status: row.bridgeStatus, challenge_id: row.challengeId, create_sent_at: row.createSentAt, game_no: row.gameNo ?? 1 },
+  );
   if (row.bridgeStatus === "needs_organiser") return isLinkHold(row.needsReason) ? [{ kind: row.needsReason, ...at, player: null }] : [];
   return COLOURS.flatMap((c): InviteProgressProblem[] => {
     if (b.here[c]) return [];

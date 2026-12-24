@@ -197,8 +197,8 @@ describe("extensionsLeft", () => {
   });
 });
 
-describe("bridgeGameOnFile - the three facts that mean a game is, or may be, behind the board", () => {
-  const none = { status: "pending", challengeId: null, createSentAt: null, mintClaimedAt: null };
+describe("bridgeGameOnFile - the facts that mean a game is, or may be, behind the board", () => {
+  const none = { status: "pending", gameNo: 1, challengeId: null, createSentAt: null, mintClaimedAt: null };
   const now = at(0);
   it("an empty bridge (nothing minted, nothing sent, no claim) has no game on file", () => {
     expect(bridgeGameOnFile(none, now)).toBe(false);
@@ -207,6 +207,10 @@ describe("bridgeGameOnFile - the three facts that mean a game is, or may be, beh
     expect(bridgeGameOnFile({ ...none, status: "ready", challengeId: "abc" }, now)).toBe(true);
     expect(bridgeGameOnFile({ ...none, createSentAt: at(-1) }, now)).toBe(true);
     expect(bridgeGameOnFile({ ...none, mintClaimedAt: at(-1) }, now)).toBe(true);
+  });
+  it("a board on an extra game has its main game behind it, whatever the next one's facts say", () => {
+    expect(bridgeGameOnFile({ ...none, gameNo: 2 }, now)).toBe(true);
+    expect(bridgeGameOnFile({ ...none, status: "needs_organiser", gameNo: 3 }, now)).toBe(true);
   });
   it("a mint claim is live for MINT_CLAIM_STALE_MS: one ms inside counts, the stale edge does not count past it", () => {
     expect(bridgeGameOnFile({ ...none, mintClaimedAt: at(-MINT_CLAIM_STALE_MS) }, now), "exactly at the bound: still live").toBe(true);

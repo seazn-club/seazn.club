@@ -131,10 +131,22 @@ describe("the match centre's subscription relays the board to the watch island",
       { ...PUSH, blackMs: Number.NaN },
       { ...PUSH, over: "no" },
       { ...PUSH, lastMove: "e2-e4" },
+      { ...PUSH, gameNo: 0 },
+      { ...PUSH, gameNo: "2" },
     ];
     for (const b of bad) emit("board_state", b);
     expect(got, "anti-vacuity: none of the malformed payloads relayed").toHaveLength(1);
-    expect(bad.length).toBe(10);
+    expect(bad.length).toBe(12);
+    off();
+  });
+
+  it("the number of an extra game travels with its board", async () => {
+    const got: PublicBoardPush[] = [];
+    const off = subscribeBoardPush("fx-1", (p) => got.push(p));
+    mount("fx-1");
+    await vi.advanceTimersByTimeAsync(0);
+    emit("board_state", { ...PUSH, gameNo: 2 });
+    expect(got).toEqual([{ ...PUSH, gameNo: 2 }]);
     off();
   });
 

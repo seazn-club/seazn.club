@@ -336,6 +336,10 @@ describe.skipIf(!HAS_DB)("an online night: what makes an opened round a match da
     await sql`update fixture_external_play set status = 'finished' where fixture_id = ${ready}`;
     await setFixtureStatus(ready, "decided");
     expect(await nightCount(r, now)).toBe(0);
+
+    // Between two games of a drawn knockout there is no challenge, and the match is not over.
+    await sql`update fixture_external_play set game_no = 2, ready_by = now() + interval '5 minutes' where fixture_id = ${plain}`;
+    expect(await nightCount(r, now), "a board that waits for its extra game").toBe(1);
   });
 
   it("(c) on a forfeited board: a live game still on file counts in an old round, one with no game does not, and closing the game takes it off", async () => {

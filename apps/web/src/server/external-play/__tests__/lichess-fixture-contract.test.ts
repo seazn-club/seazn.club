@@ -84,6 +84,20 @@ describe("lichess fixture server — the measured facts", () => {
     expect(fx.port, "this suite asked for port 0").not.toBe(LICHESS_FIXTURE_PORT);
   });
 
+  it("a port another fixture holds: refused at once, or waited for when asked, until that one closes", async () => {
+    const holder = await startLichessFixtureServer(0);
+    await expect(startLichessFixtureServer(holder.port)).rejects.toMatchObject({ code: "EADDRINUSE" });
+    const waiting = startLichessFixtureServer(holder.port, { waitForPortMs: 20_000 });
+    await holder.close();
+    const second = await waiting;
+    try {
+      expect(second.port).toBe(holder.port);
+      expect(second.games(), "a server of its own").toEqual([]);
+    } finally {
+      await second.close();
+    }
+  });
+
   it("creation answers the challenge at the TOP level (T9 measured `id`, not {challenge:{id}}) and records the form", async () => {
     const made = await api.createChallengeToUser({ whiteToken: W.token, blackUsername: B.id, limitSeconds: 300, incrementSeconds: 3 });
     expect(made.ok, JSON.stringify(made)).toBe(true);
@@ -362,6 +376,56 @@ describe("lichess fixture server — the measured facts", () => {
     const snap = await api.exportGame(id);
     expect(snap).toMatchObject({ status: "outoftime", winner: "black" });
     expect(snap?.movesSan).toHaveLength(8);
+  });
+
+  // Knockout extra games: modelled on lila's Rematcher.scala (couldRematch, returnGame; read 2026-12-22), NOT measured live.
+  it("a rematch: a new game in play for the same two, colours swapped, unknown to our create; refused before the game is over", async () => {
+    const id = await startGame(300, 3);
+    expect(() => fx.rematch(id), "in play").toThrow("is not a finished game");
+    expect(() => fx.rematch("nosuchid"), "unknown").toThrow("is not a finished game");
+    await play(id, "e2e4", "e7e5");
+    expect((await rawPost(`/api/board/game/${id}/resign`, B.token)).status).toBe(200);
+    const sent = fx.calls.length;
+    const next = fx.rematch(id);
+    expect(next).not.toBe(id);
+    expect(fx.calls.length, "no request of ours made it").toBe(sent);
+    expect(fx.game(next)).toMatchObject({ white: B.id, black: W.id, limitSeconds: 300, incrementSeconds: 3, status: "started", movesUci: [] });
+    // Read the way the create's recovery reads it: the new White's ongoing game, unrated and standard on its export.
+    const ongoing = await api.listOngoingGames(B.token);
+    expect(ongoing.ok && ongoing.games.map((g) => [g.gameId, g.color, g.opponentId])).toEqual([[next, "white", W.id]]);
+    expect(await api.exportGameMeta(next)).toMatchObject({
+      ok: true,
+      meta: { rated: false, variant: "standard", clockInitialSeconds: 300, clockIncrementSeconds: 3 },
+    });
+  });
+
+  it("a game created with the noRematch rule, alone or among others, has no rematch; any other rule leaves it one", async () => {
+    const finishedWith = async (rules: string): Promise<string> => {
+      const res = await fetch(`${fx.url}/api/challenge/${B.id}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${W.token}` },
+        body: new URLSearchParams({ "clock.limit": "300", "clock.increment": "3", color: "white", rules }),
+      });
+      const { id } = (await res.json()) as { id: string };
+      expect(await api.acceptChallenge({ blackToken: B.token, challengeId: id })).toEqual({ ok: true });
+      await play(id, "e2e4", "e7e5");
+      expect((await rawPost(`/api/board/game/${id}/resign`, B.token)).status).toBe(200);
+      return id;
+    };
+    let checked = 0;
+    for (const rules of ["noRematch", "noAbort,noRematch", "noRematch,noGiveTime"]) {
+      const id = await finishedWith(rules);
+      const games = fx.games().length;
+      expect(() => fx.rematch(id), rules).toThrow("was created with noRematch");
+      expect(fx.games().length, `${rules}: no game was made`).toBe(games);
+      checked++;
+    }
+    for (const rules of ["", "noAbort"]) {
+      const id = await finishedWith(rules);
+      expect(fx.game(fx.rematch(id))?.status, `rules "${rules}"`).toBe("started");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: rule sets").toBe(5);
   });
 
   it("a held stream on a clock NOT at zero settles nothing: the hold runs out on `started`", async () => {

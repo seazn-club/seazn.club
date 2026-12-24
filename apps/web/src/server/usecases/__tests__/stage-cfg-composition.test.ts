@@ -22,7 +22,9 @@ import { describe, expect, it } from "vitest";
 import { forbidsLevelResult, StageKind } from "@seazn/engine/core";
 import { stageDefaultsFor, type AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
-import { decidersOffRules, postedStageCfg } from "@/lib/stage-decider-off";
+import { TIEBREAK_RUNGS } from "@seazn/engine/sports/boardgame";
+import { EXTRA_GAMES_SETTINGS } from "@/lib/extra-games";
+import { decidersOffRules, liveStageCfg, postedStageCfg } from "@/lib/stage-decider-off";
 import { liveCfg } from "@/server/engine-db/fixture-cfg";
 import { validatedStageConfig } from "../stage-defaults";
 
@@ -78,5 +80,55 @@ describe("M-3 the matrix harness's stageCfg (postedStageCfg) composes the stage 
     expect(removed).toEqual(productCfg(m, "11-a-side", "knockout", division, { [first]: null }));
     expect(removed[first], "the key falls back to the division's value").toEqual(division[first]);
     expect(postedStageCfg(m, division, "knockout", "11-a-side")).not.toEqual(removed);
+  });
+});
+
+// Online knockout extra games (owner, 2026-12-22): a stage that carries `extraGames` plays its tie-break as blitz games and nothing else, for all
+// three settings, `none` included (the pick after a draw stays on Match Day). Single-sport: `tiebreakRungs` is chess's own key.
+describe("extra games: the stage's setting decides the tie-break games the engine plays", () => {
+  const chess = MODULES.find((m) => m.key === "boardgame")!;
+  const overTheBoard = chess.configSchema.parse(chess.variants["classical"]) as Record<string, unknown>;
+  const online = { ...overTheBoard, onlinePlay: "lichess" };
+  /** The stage kinds that need a winner, the engine's own declaration. */
+  const BRACKETS = StageKind.options.filter((k) => forbidsLevelResult(k));
+  /** Every list a stage could already hold: none, one game, "no tie-break games", the sport's whole list. */
+  const LISTS: (readonly string[] | undefined)[] = [undefined, ["rapid"], [], [...TIEBREAK_RUNGS]];
+
+  it("wins over the stage's stored list and the division's, for every setting, kind and list (counted)", () => {
+    expect(liveStageCfg(online, { kind: "knockout", config: { extraGames: "one", rules: { tiebreakRungs: ["rapid"] } } }, chess)).toMatchObject({ tiebreakRungs: ["blitz"] });
+    let checked = 0;
+    for (const extraGames of EXTRA_GAMES_SETTINGS) {
+      for (const kind of BRACKETS) {
+        for (const list of LISTS) {
+          const rules = list === undefined ? undefined : { tiebreakRungs: list };
+          const where = `${extraGames}/${kind}/${JSON.stringify(list)}`;
+          expect(liveStageCfg(online, { kind, config: { extraGames, ...(rules ? { rules } : {}) } }, chess), `${where}: the stage's list`).toMatchObject({ tiebreakRungs: ["blitz"] });
+          expect(liveStageCfg({ ...online, ...rules }, { kind, config: { extraGames } }, chess), `${where}: the division's list`).toMatchObject({ tiebreakRungs: ["blitz"] });
+          checked++;
+        }
+      }
+    }
+    expect(BRACKETS.length, "anti-vacuity: the engine names kinds that need a winner").toBeGreaterThan(3);
+    expect(checked).toBe(3 * BRACKETS.length * 4);
+  });
+
+  it("over the board nothing moves: a stage's list, or the division's, is played as stored, from the create door to the match (counted)", () => {
+    expect(liveStageCfg(overTheBoard, { kind: "knockout", config: { rules: { tiebreakRungs: ["rapid"] } } }, chess)).toMatchObject({ tiebreakRungs: ["rapid"] });
+    let checked = 0;
+    for (const kind of BRACKETS) {
+      for (const list of LISTS) {
+        const rules = list === undefined ? undefined : { tiebreakRungs: list };
+        expect((productCfg(chess, "classical", kind, overTheBoard, rules) as { tiebreakRungs?: unknown }).tiebreakRungs, `${kind}/${JSON.stringify(list)}: the stage's`).toEqual(list);
+        expect((productCfg(chess, "classical", kind, { ...overTheBoard, ...rules }, undefined) as { tiebreakRungs?: unknown }).tiebreakRungs, `${kind}/${JSON.stringify(list)}: the division's`).toEqual(list);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity").toBe(BRACKETS.length * 4);
+  });
+
+  it("an online stage from before the setting (no key) keeps the list it plays today", () => {
+    for (const list of [["rapid"], []]) {
+      expect(liveStageCfg(online, { kind: "knockout", config: { rules: { tiebreakRungs: list } } }, chess)).toMatchObject({ tiebreakRungs: list });
+    }
   });
 });

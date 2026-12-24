@@ -453,7 +453,7 @@ export interface PublicStage {
    *  `config.rules` FRAGMENT — `{bestOf: 1, setTo: 15}`, never a materialised
    *  config; null/absent means the stage plays the division's format. Read off
    *  `stages` by the VIEW row's id (the view keeps the rest of `config`
-   *  private), and ONLY this key, so progression and cross-feeds stay
+   *  private), and only the keys named there, so progression and cross-feeds stay
    *  unpublished. The hub's `stageFormatLines` and the division page's stage
    *  chips describe it through `stage-format-lines.ts`. Optional so a
    *  hand-built `PublicStage` in an existing test still type-checks. */
@@ -470,6 +470,9 @@ export interface PublicStage {
   /** #293: a mexicano (a round at a time) or a ladder (a challenge at a time): its matches never say whether another is coming.
    *  Optional for `feeds_from`'s reason; absent reads as no. */
   draws_as_it_goes?: boolean | null;
+  /** `stages.config.extraGames` (lib/extra-games.ts), or null when the stage has no such setting. Optional: an entry cached before the
+   *  deploy has none, and its online knockout says "waits for the organiser" until REVALIDATE_FAST expires it - so no key bump. */
+  extra_games?: unknown;
 }
 
 export interface PublicStandings {
@@ -1029,7 +1032,9 @@ export async function readPublicDivisionDetail(
              -- view still decides which rows exist and the rest of config
              -- (progression, cross-feeds) stays private.
              (select x.config->'rules' from stages x where x.id = public_stages_v.id) as rules,
-             -- W5 T3 (X-SF-4): who sits out which round, for the fixtures list's "Sits out" line - the one other key of config read here.
+             -- What an online chess knockout plays after a draw, for the same line (extra-games-line.ts).
+             (select x.config->'extraGames' from stages x where x.id = public_stages_v.id) as extra_games,
+             -- W5 T3 (X-SF-4): who sits out which round, for the fixtures list's "Sits out" line.
              (select x.config->'round_byes' from stages x where x.id = public_stages_v.id) as round_byes,
              -- C16: the stored progression, for the champion rule graph ONLY (see stageFeedsOf); never published.
              (select x.progression from stages x where x.id = public_stages_v.id) as progression,
@@ -1452,7 +1457,10 @@ export async function getPublicFixture(
     // v11 (per-sport overlay groups 1-2 G2, 2026-12-02): every `Side` of `matchCentre.header.sides` gained `masked` (R37, REQUIRED).
     // The public overlay door reads it, so a `-v10` entry — which has none — would read as "unmasked" for a revalidate window and
     // re-initial a masked "Arun K." to "A. K." on every card.
-    ["pub-fixture-v11", fixtureId],
+    //
+    // v12 (online knockout extra games, 2026-12-23): `externalPlay` gained `gameNo` and `tiebreak`, and `watch` its `gameNo` (all REQUIRED).
+    // A `-v11` entry has none: its match would read as one whose board is of no game, so the first poll could not be compared with it.
+    ["pub-fixture-v12", fixtureId],
     { tags: [divisionTag(division.id)], revalidate: REVALIDATE_FAST },
   );
   if (!detail) return null;

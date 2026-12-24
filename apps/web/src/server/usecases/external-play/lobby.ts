@@ -48,7 +48,8 @@ export async function readExternalPlayLobby(userId: string, fixtureId: string, d
 function stateOf(s: Awaited<ReturnType<typeof readRoom>>): Exclude<LobbyState, "online_chess_off"> {
   if (s.result !== null || s.game?.over === true) return "over";
   if (s.held) return "held";
-  if (s.game !== null) return "playing";
+  // Between two games of a drawn knockout: the match is on, and the player is wanted in the room, though the check-in closed long ago.
+  if (s.game !== null || s.extra?.state === "waiting" || s.extra?.state === "creating") return "playing";
   switch (s.phase) {
     case "not_opened":
       return "not_opened";

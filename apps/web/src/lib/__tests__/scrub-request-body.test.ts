@@ -190,6 +190,7 @@ const BODY_VERDICTS: Record<string, true | string> = {
   "api/v1/fixtures/[id]/external-play/arbiter/[participantId]": "the DELETE's body is the fixed word { intent: \"revoke\" }; the participant id is a path segment and no token is received",
   "api/v1/fixtures/[id]/external-play/room/act": "the body is the move; the player's token stays server-side",
   "api/v1/fixtures/[id]/external-play/room": "the body is the held participant's id; `token` is a comment about the seat's token",
+  "api/v1/fixtures/[id]/external-play/room/ready": "the body is the game's number, a fixed word and the held participant's id; the camera token is answered, never received",
   "api/webhooks/realtimekit": "the body is Cloudflare RealtimeKit's webhook event, read as raw bytes (`arrayBuffer`) for its signature; `token` is prose (\"no CSRF token\"): the credential is the `rtk-signature` HEADER, which the Sentry scrub redacts (SIGNATURE_HEADERS)",
   "api/webhooks/bunny-stream": "the body is Bunny Stream's video status event (library, video id, status, event id, time); `token` is a comment (no CSRF token): the credential is the signature HEADER, which the Sentry scrub redacts (SIGNATURE_HEADERS)",
   "api/internal/youtube/fake": "control ops for the FAKE YouTube: handles, stream and video ids, OAuth states. The one op that takes a token, `seedGrant`, takes a `1//` refresh token the calling test minted itself for the fake and never echoes it; the route is 404 unless YOUTUBE_DRIVER=fake and ENV_NAME is local or ci, where no real credential exists",

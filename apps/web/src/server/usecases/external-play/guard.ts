@@ -5,8 +5,10 @@ import "server-only";
 import type postgres from "postgres";
 import { sql } from "@/lib/db";
 import { entrantDisplayName } from "@/lib/entrant-name";
+import { extraGameClock, extraGamesOf, type ExtraGamesSetting } from "@/lib/extra-games";
 import { mapBoardgameClockToLichess, type BoardgameClockInput } from "@/server/external-play/clock";
 import type { ExternalPlayStatus, LichessClock, NeedsReason } from "@/server/external-play/types";
+import { log } from "@/server/logger";
 import { getFixtureState } from "@/server/usecases/fixtures";
 import { roundOpenFor } from "@/server/external-play/round-open";
 import { whiteSideOfFold } from "@/server/external-play/colours";
@@ -70,7 +72,24 @@ export type BridgeRow = {
   pending_move_ply: number | null;
   pending_move_uci: string | null;
   pending_move_at: Date | null;
+  /** V605: which game of the match this row holds. 1 is the main game; above it, an extra game of a drawn knockout. */
+  game_no: number;
+  /** V605: by when both players must press ready for an extra game. Null on game 1, set on every later one (a CHECK). */
+  ready_by: Date | null;
+  home_ready_at: Date | null;
+  away_ready_at: Date | null;
 };
+
+/** The board waits for an extra game of its match: the last game was drawn, and both players must press ready (extra-games.ts). */
+export function waitsForExtraGame(b: BridgeRow): boolean {
+  return b.game_no > 1 && b.status === "pending" && b.challenge_id === null;
+}
+
+/** The Lichess account the row records for one side of the board. Null on a row that has no colours yet. */
+export function accountOnRow(b: BridgeRow, side: Side): string | null {
+  if (b.white_side === null) return null;
+  return b.white_side === side ? b.white_lichess_id : b.black_lichess_id;
+}
 
 export type OnlinePlayFixture = {
   fixtureId: string;
@@ -90,7 +109,11 @@ export type OnlinePlayFixture = {
   homeEntrantId: string;
   awayEntrantId: string;
   fixtureStatus: string;
-  clock: LichessClock;
+  /** The stage's extra games after a draw; null when its config has no such setting. */
+  extraGames: ExtraGamesSetting | null;
+  /** The clock of the CURRENT game: the division's for the main game, the stage's for an extra one. Null on a broken row (`currentClock`):
+   *  its readers refuse that board, and only that board. */
+  clock: LichessClock | null;
   bridge: BridgeRow | null;
 };
 
@@ -126,6 +149,10 @@ type RawBridge = {
   pending_move_ply: number | null;
   pending_move_uci: string | null;
   pending_move_at: string | null;
+  game_no: number;
+  ready_by: string | null;
+  home_ready_at: string | null;
+  away_ready_at: string | null;
 };
 
 function reviveBridge(raw: RawBridge): BridgeRow {
@@ -158,11 +185,16 @@ function reviveBridge(raw: RawBridge): BridgeRow {
     pending_move_ply: raw.pending_move_ply,
     pending_move_uci: raw.pending_move_uci,
     pending_move_at: raw.pending_move_at === null ? null : new Date(raw.pending_move_at),
+    game_no: raw.game_no,
+    ready_by: raw.ready_by === null ? null : new Date(raw.ready_by),
+    home_ready_at: raw.home_ready_at === null ? null : new Date(raw.home_ready_at),
+    away_ready_at: raw.away_ready_at === null ? null : new Date(raw.away_ready_at),
   };
 }
 
-type LoadedRow = Omit<OnlinePlayFixture, "clock" | "bridge"> & {
+type LoadedRow = Omit<OnlinePlayFixture, "clock" | "bridge" | "extraGames"> & {
   divisionConfig: unknown;
+  stageConfig: unknown;
   bridge: RawBridge | null;
 };
 
@@ -197,6 +229,19 @@ export function onlinePlayClock(divisionConfig: unknown) {
   return mapBoardgameClockToLichess(cfg?.clock);
 }
 
+/** The clock of game `gameNo`, the one the row holds: the division's for the main game (and for a board with no row yet), the stage's setting
+ *  for an extra one. Null, and logged, for an extra game the setting does not have: a broken row, since a row only moves on to a game the setting
+ *  has and the setting locks at the stage's first result. Never the division's clock, which would make the wrong game; never a throw,
+ *  because an Open round loads every board of the round and one broken row must not fail the others. */
+export function currentClock(fixtureId: string, main: LichessClock, extraGames: ExtraGamesSetting | null, gameNo: number): LichessClock | null {
+  if (gameNo === 1) return main;
+  const clock = extraGameClock(extraGames, gameNo);
+  if (clock === null) {
+    log.error({ fixtureId, gameNo, extraGames }, "external play: a board is on an extra game its stage does not have; it has no clock and is refused");
+  }
+  return clock;
+}
+
 /**
  * THE guard. Every online-play entry point (lobby, resolve, resend, cron
  * sync/sweep, webhook, match room) loads through this — spec §6. Returns
@@ -209,15 +254,17 @@ export function onlinePlayClock(divisionConfig: unknown) {
  * clock (a legacy Bronstein/delay config is simply not online — Task 11's
  * settings save refuses saving one for an `onlinePlay: 'lichess'` division,
  * so this guard only ever sees it on an already-existing row).
+ * The stage is joined for its config alone: which extra games follow a draw.
  */
 export async function loadOnlinePlayFixture(fixtureId: string): Promise<OnlinePlayFixture | null> {
   const [row] = await sql<LoadedRow[]>`
     select f.id as "fixtureId", o.id as "orgId", o.slug as "orgSlug", o.name as "orgName",
            c.id as "competitionId", c.slug as "competitionSlug", d.slug as "divisionSlug", f.scheduled_at as "scheduledAt",
            f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId",
-           f.status as "fixtureStatus", d.config as "divisionConfig",
+           f.status as "fixtureStatus", d.config as "divisionConfig", s.config as "stageConfig",
            case when ep.fixture_id is null then null else to_jsonb(ep) end as bridge
       from fixtures f
+      join stages s on s.id = f.stage_id
       join divisions d on d.id = f.division_id
       join competitions c on c.id = d.competition_id
       join organizations o on o.id = c.org_id
@@ -229,6 +276,8 @@ export async function loadOnlinePlayFixture(fixtureId: string): Promise<OnlinePl
   if (!row) return null;
   const clockMap = onlinePlayClock(row.divisionConfig);
   if (!clockMap.ok) return null; // settings save refuses this (Task 11); a legacy row is simply not online
+  const extraGames = extraGamesOf(row.stageConfig);
+  const bridge = row.bridge ? reviveBridge(row.bridge) : null;
   return {
     fixtureId: row.fixtureId,
     orgId: row.orgId,
@@ -241,8 +290,9 @@ export async function loadOnlinePlayFixture(fixtureId: string): Promise<OnlinePl
     homeEntrantId: row.homeEntrantId,
     awayEntrantId: row.awayEntrantId,
     fixtureStatus: row.fixtureStatus,
-    clock: clockMap.clock,
-    bridge: row.bridge ? reviveBridge(row.bridge) : null,
+    extraGames,
+    clock: currentClock(row.fixtureId, clockMap.clock, extraGames, bridge?.game_no ?? 1),
+    bridge,
   };
 }
 
@@ -253,13 +303,16 @@ export async function loadOnlinePlayFixture(fixtureId: string): Promise<OnlinePl
  *  exists at Lichess, and a moved timetable cannot un-create it (D12 anchors
  *  the window on the round's open, not on `scheduled_at`). A
  *  `needs_organiser` row is not stale either — the organiser's void/resolve
- *  (T16) handles a late reschedule, never a silent reset. */
+ *  (T16) handles a late reschedule, never a silent reset. Nor is a row that
+ *  waits for an EXTRA game (V605): it is `pending` with no challenge too, but
+ *  its match has been played to a draw and its time limit is `ready_by`. */
 export function isStale(f: OnlinePlayFixture): boolean {
   const b = f.bridge;
   return (
     !!b &&
     b.status === "pending" &&
     b.challenge_id === null &&
+    b.game_no === 1 &&
     // A board with NO start time is never "rescheduled": its basis is the
     // round's open (ruling 2026-10-10). Only a move to a real time that
     // differs from the basis is a reschedule.
@@ -276,7 +329,7 @@ export function effectiveBridge(f: OnlinePlayFixture): BridgeRow | null {
 
 /**
  * Writes only when `f`'s OWN snapshot judges the bridge stale. The SQL repeats
- * `isStale`'s `pending and challenge_id is null` — belt and suspenders against
+ * `isStale`'s `pending and challenge_id is null and game_no = 1` — belt and suspenders against
  * a race: `f` is a snapshot, so if a game was recorded in the database after
  * `f` was read (T9 committed a create between the read and this call), the
  * UPDATE still refuses to touch it even though the stale caller's copy of `f`
@@ -298,7 +351,7 @@ export async function resetStaleBridge(f: OnlinePlayFixture): Promise<void> {
            started_at = null, finished_at = null,
            last_error = null, updated_at = now()
      where fixture_id = ${f.fixtureId}
-       and status = 'pending' and challenge_id is null
+       and status = 'pending' and challenge_id is null and game_no = 1
        and scheduled_at_basis <> ${at}`;
 }
 

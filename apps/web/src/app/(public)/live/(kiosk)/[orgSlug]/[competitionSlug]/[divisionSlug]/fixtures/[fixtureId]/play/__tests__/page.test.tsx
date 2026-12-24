@@ -195,6 +195,8 @@ describe("match-room page", () => {
   it("P10: a grant Lichess says no longer plays opens the room on the re-link screen; an intact grant opens it on check-in", async () => {
     // A check-in snapshot (window open, no game), complete enough for the shell to paint.
     const full: RoomSnapshot = {
+      gameNo: 1,
+      extra: null,
       fixtureId: "f1",
       serverNow: "2026-10-14T10:00:00.000Z",
       phase: "open",

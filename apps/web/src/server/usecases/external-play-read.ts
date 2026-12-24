@@ -5,11 +5,13 @@ import { isStoredVoidLine } from "@/lib/bye-line";
 import {
   PUBLIC_HOLD,
   type PublicExternalPlay,
+  type PublicGameBoard,
   type PublicGameResult,
   type PublicWatch,
   type PublicWatchDoc,
   type PublicWatchLink,
 } from "@/server/external-play/public-view";
+import { clockOfGame, publicTiebreakOf, type ExtraGamesRow } from "@/server/external-play/public-tiebreak";
 import { roundOpenFor } from "@/server/external-play/round-open";
 import { whiteSideOfFold } from "@/server/external-play/colours";
 import { NEEDS_REASONS, type NeedsReason } from "@/server/external-play/types";
@@ -30,7 +32,14 @@ type PublicBridgeRow = {
 /** The fixture's own facts the board reads (T16 fix round 1, I1/I4): whether it is still playable, its recorded
  *  result, and the hold's reason (read here, never published — only its public reading is). */
 export type PublicFixtureRow = PublicBridgeRow & {
+  fixture_id: string;
+  /** The game the row is on: 1 the main game. */
+  game_no: number;
+  /** The match's extra games (public-tiebreak.ts); null while it is on its main game. */
+  extra: ExtraGamesRow | null;
   needs_reason: string | null;
+  /** When Lichess was read as having ended the game on the row (reconcile.ts, before anything is decided about it). Null while it is played. */
+  game_over_at: Date | null;
   fixture_status: string;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
@@ -72,11 +81,28 @@ export function publicHoldOf(reason: string | null): PublicExternalPlay["hold"] 
   return PUBLIC_HOLD[reason as NeedsReason];
 }
 
+/** The hold of a board's row, as the public reads it. A seat's problem leaves the game going on, so it is no hold (PUBLIC_HOLD) - except while
+ *  the match waits for its next game: then no game goes on, and the board waits for the organiser. */
+function rowHoldOf(row: Pick<PublicFixtureRow, "needs_reason" | "game_no" | "challenge_id"> & { status: string | null }): PublicExternalPlay["hold"] {
+  if (row.status !== "needs_organiser") return null;
+  return publicHoldOf(row.needs_reason) ?? (row.game_no > 1 && row.challenge_id === null ? "confirm" : null);
+}
+
+/** Who has White on the board the public sees. A row that waits for the match's next game has that game's colours already, and the board is
+ *  still the drawn game's: the other side's. */
+function whiteOnBoard(row: Pick<PublicFixtureRow, "white_side" | "game_no" | "challenge_id">): "home" | "away" | null {
+  if (row.game_no === 1 || row.challenge_id !== null || row.white_side === null) return row.white_side;
+  return row.white_side === "home" ? "away" : "home";
+}
+
 /** The fixture's result as the finished board's header states it — from the fixture's engine outcome and its
  *  public summary, White's score first. Null while the fixture has none (or one this header cannot word). An
  *  ABANDONED fixture (I-3: VOID — the engine folds an abandon to no outcome) is No result, with no method or score. */
 export function publicResultOf(
-  row: Pick<PublicFixtureRow, "fixture_status" | "outcome" | "summary" | "home_entrant_id" | "away_entrant_id" | "white_side" | "finished_at">,
+  row: Pick<
+    PublicFixtureRow,
+    "fixture_status" | "outcome" | "summary" | "home_entrant_id" | "away_entrant_id" | "white_side" | "game_no" | "challenge_id" | "finished_at"
+  >,
 ): PublicGameResult | null {
   if (row.fixture_status === "abandoned") {
     return { kind: "no_result", winner: null, method: null, score: "", recordedAt: row.finished_at?.toISOString() ?? null };
@@ -98,7 +124,7 @@ export function publicResultOf(
   else if (o.kind === "no_result" || o.kind === "double_walkover") kind = "no_result";
   else return null;
   const lineOf = (entrant: string | null) => row.summary?.perSide?.find((p) => p.entrantId === entrant)?.line ?? null;
-  const whiteFirst = row.white_side === "away" ? [row.away_entrant_id, row.home_entrant_id] : [row.home_entrant_id, row.away_entrant_id];
+  const whiteFirst = whiteOnBoard(row) === "away" ? [row.away_entrant_id, row.home_entrant_id] : [row.home_entrant_id, row.away_entrant_id];
   const [a, b] = whiteFirst.map(lineOf);
   return {
     kind,
@@ -110,15 +136,36 @@ export function publicResultOf(
 }
 
 /** Privileged read of the public-safe bridge snapshot for a fixture (or null):
- *  the status and the view-only board. Never `last_error` (operator text),
- *  the players' Lichess ids, the draw offer or the challenge id. Runs for
+ *  the status, the view-only board and the match's extra games. Never `last_error`
+ *  (operator text), the players' Lichess ids or the draw offer; a game's id at
+ *  Lichess is compared and goes no further (public-tiebreak.ts). Runs for
  *  every public fixture page, so a column named here that the table lacks
- *  errors every one of them. */
+ *  errors every one of them. One statement; the history and the ledger are
+ *  read only for a match past its main game. */
 export async function loadPublicExternalPlay(fixtureId: string): Promise<PublicExternalPlay | null> {
   const [row] = await sql<PublicFixtureRow[]>`
-    select ep.status, ep.challenge_id, ep.white_side, ep.moves_uci, ep.move_count, ep.white_ms, ep.black_ms,
-           ep.last_move_at, ep.needs_reason, f.status as fixture_status, f.home_entrant_id, f.away_entrant_id,
-           f.outcome, v.summary, f.finished_at
+    select ep.fixture_id, ep.status, ep.challenge_id, ep.white_side, ep.moves_uci, ep.move_count, ep.white_ms, ep.black_ms,
+           ep.last_move_at, ep.needs_reason, ep.game_over_at, ep.game_no, f.status as fixture_status, f.home_entrant_id, f.away_entrant_id,
+           f.outcome, v.summary, f.finished_at,
+           case when ep.game_no > 1 then jsonb_build_object(
+             'setting', (select s.config->'extraGames' from stages s where s.id = f.stage_id),
+             'homeReady', ep.home_ready_at is not null,
+             'awayReady', ep.away_ready_at is not null,
+             'games', coalesce(
+               (select jsonb_agg(jsonb_build_object(
+                         'no', g.game_no, 'id', g.game_id, 'clock', jsonb_build_object('limit', g.clock_limit_s, 'increment', g.clock_increment_s),
+                         'whiteSide', g.white_side, 'endedBy', g.ended_by, 'winner', g.winner_side, 'moves', g.moves_uci,
+                         'whiteMs', g.white_ms, 'blackMs', g.black_ms) order by g.game_no)
+                  from fixture_external_games g where g.fixture_id = ep.fixture_id), '[]'::jsonb),
+             'decidedBy',
+               (select jsonb_build_object('type', e.type, 'key', e.idempotency_key) from score_events e
+                 where e.fixture_id = ep.fixture_id and e.type in ('boardgame.result', 'boardgame.tiebreak', 'core.forfeit')
+                   and not exists (select 1 from score_events u where u.voids_event_id = e.id)
+                 order by e.seq desc limit 1),
+             'redrawn', exists(
+               select 1 from score_events e join score_events u on u.voids_event_id = e.id
+                where e.fixture_id = ep.fixture_id and e.type = 'boardgame.result')
+           ) end as extra
       from fixture_external_play ep
       join fixtures f on f.id = ep.fixture_id
       left join public_fixtures_v v on v.id = ep.fixture_id
@@ -138,26 +185,54 @@ export function publicPlayOf(row: PublicFixtureRow): PublicExternalPlay {
   const awaitingDecision = row.fixture_status === "needs_decision";
   const decided = !open && !awaitingDecision;
   const level = row.outcome?.kind === "draw" || row.outcome?.kind === "tie";
-  const hold: PublicExternalPlay["hold"] = decided
-    ? null
-    : awaitingDecision
-      ? level
-        ? "tiebreak"
-        : "confirm"
-      : row.status === "needs_organiser"
-        ? publicHoldOf(row.needs_reason)
-        : null;
+  const hold: PublicExternalPlay["hold"] = decided ? null : awaitingDecision ? (level ? "tiebreak" : "confirm") : rowHoldOf(row);
+  const result = publicResultOf(row);
   return {
     status: row.status,
-    watch: watchFromLedger(row, !open),
+    gameNo: row.game_no,
+    // Over, though its fixture is open: a game Lichess ended, whatever the organiser has still to say about it, and the organiser's own draw
+    // that waits for its winner. No clock runs on under the hold.
+    watch: boardOf(row, !open || hold === "tiebreak" || row.game_over_at !== null),
     decided,
     hold,
-    result: publicResultOf(row),
+    result,
+    tiebreak:
+      row.extra === null
+        ? null
+        : publicTiebreakOf({
+            fixtureId: row.fixture_id,
+            gameNo: row.game_no,
+            gameId: row.challenge_id,
+            whiteSide: row.white_side,
+            needsReason: row.needs_reason,
+            extra: row.extra,
+            decided,
+            stopped: hold !== null || row.status === "finished",
+            result,
+          }),
   };
 }
 
+/** The board on screen: the row's game, or - while the match has no game on, before its next one or after its last - the last one played. */
+function boardOf(row: PublicFixtureRow, over: boolean): PublicGameBoard | null {
+  const current = watchFromLedger(row, over);
+  if (current !== null) {
+    // An extra game nobody has moved in: both clocks at the time THIS game starts with, which is not the division's.
+    const start = row.extra !== null && current.ply === 0 ? clockOfGame(row.extra, row.game_no) : null;
+    const ms = start === null ? null : start.limit * 1000;
+    return { ...current, whiteMs: current.whiteMs ?? ms, blackMs: current.blackMs ?? ms, gameNo: row.game_no };
+  }
+  const last = row.extra?.games.at(-1);
+  if (last === undefined) return null;
+  const drawn = watchFromLedger({
+    status: "finished", challenge_id: last.id, white_side: last.whiteSide, moves_uci: last.moves, move_count: last.moves.length,
+    white_ms: last.whiteMs, black_ms: last.blackMs, last_move_at: null,
+  });
+  return drawn === null ? null : { ...drawn, gameNo: last.no };
+}
+
 /** A fixture row as the division Fixtures list reads it: the bridge's columns are null with no bridge row. */
-export type WatchLinkRow = Omit<PublicFixtureRow, "status" | "moves_uci" | "white_ms" | "black_ms" | "last_move_at"> & {
+export type WatchLinkRow = Omit<PublicFixtureRow, "status" | "moves_uci" | "white_ms" | "black_ms" | "last_move_at" | "game_over_at" | "fixture_id" | "extra"> & {
   status: PublicExternalPlay["status"] | null;
   round_opened: boolean;
 };
@@ -167,12 +242,16 @@ export type WatchLinkRow = Omit<PublicFixtureRow, "status" | "moves_uci" | "whit
  *  until the first move, a board a game can still start on is "Starting" (T17 owner change, 2026-10-13). A game being
  *  played — a held seat whose game goes on (a revoked token) included — is "Watch live". A game over — the fixture
  *  out of play, the bridge closed, or a knockout draw held for its winner — is its final position, with the score.
- *  A board held for the organiser mid-question offers nothing: the fixture page says why. */
+ *  A board held for the organiser mid-question offers nothing: the fixture page says why.
+ *
+ *  A match on its extra games is being played from the drawn game to its winner: while it waits for the next game, and
+ *  before that game's first move, it is "Watch live" too, and it always has a board to show (the game before). */
 export function watchLinkOf(row: WatchLinkRow): PublicWatchLink | null {
   const open = isPlayableFixtureStatus(row.fixture_status);
   if (open && !row.round_opened) return { kind: "not_opened" };
-  const hasGame = row.status !== null && row.challenge_id !== null && row.move_count > 0;
-  const hold = row.status === "needs_organiser" ? publicHoldOf(row.needs_reason) : null;
+  const onExtraGames = row.game_no > 1;
+  const hasGame = onExtraGames || (row.status !== null && row.challenge_id !== null && row.move_count > 0);
+  const hold = rowHoldOf(row);
   if (!hasGame) {
     // Starting: the watch panel's "not started" — the round open, no move on file — for a fixture still to be played
     // (an in-play one reads Live on its own row), both players paired (a bye has no game to start), no hold the
@@ -188,7 +267,7 @@ export function watchLinkOf(row: WatchLinkRow): PublicWatchLink | null {
   if (!open || row.status === "finished" || hold === "tiebreak") {
     return { kind: "final", score: publicResultOf(row)?.score ?? "", noResult: row.fixture_status === "abandoned" };
   }
-  if ((row.status === "live" || row.status === "needs_organiser") && hold === null) return { kind: "live" };
+  if ((onExtraGames || row.status === "live" || row.status === "needs_organiser") && hold === null) return { kind: "live" };
   return null;
 }
 
@@ -240,7 +319,7 @@ function watchLinkRows(of: { divisionId: string } | { fixtureId: string }) {
   return sql<(WatchLinkRow & { fixture_id: string; round_opened_at: Date | null })[]>`
     select v.id as fixture_id, f.status as fixture_status, f.home_entrant_id, f.away_entrant_id, f.outcome, v.summary,
            f.finished_at, ep.status, ep.challenge_id, ep.white_side, coalesce(ep.move_count, 0)::int as move_count,
-           ep.needs_reason,
+           ep.needs_reason, coalesce(ep.game_no, 1)::int as game_no,
            exists(select 1 from stage_round_opens o where o.stage_id = f.stage_id and o.round_no = f.round_no) as round_opened,
            (select o.opened_at from stage_round_opens o where o.stage_id = f.stage_id and o.round_no = f.round_no) as round_opened_at
       from public_fixtures_v v

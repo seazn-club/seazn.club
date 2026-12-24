@@ -39,6 +39,11 @@ function held(over: Partial<HeldRow> & Pick<HeldRow, "fixtureId" | "reason">): H
     canResync: false,
     seated: false,
     noResultOffer: { kind: "void" },
+    // The server's own reading: a drawn main game asks for a winner by its reason alone.
+    tiebreakOwed: over.reason === "tiebreak_owed",
+    owed: null,
+    gameRuns: false,
+    drawGoesOn: false,
     ...over,
   };
 }
@@ -59,7 +64,9 @@ function flaggedBoard(over: Partial<FlaggedBoard> & Pick<FlaggedBoard, "fixtureI
     canSettle: true,
     whiteSide: "home",
     tiebreakOwed: false,
-    flags: [{ id: "fl-1", kind: "out_of_band_play", at: "2026-10-12T19:38:00.000Z", plies: { from: 51, to: 53 } }],
+    drawGoesOn: false,
+    extra: null,
+    flags: [{ id: "fl-1", kind: "out_of_band_play", at: "2026-10-12T19:38:00.000Z", game: null, plies: { from: 51, to: 53 } }],
     roundNo: 3,
     stageName: "Open Swiss",
     ...over,
@@ -199,6 +206,47 @@ describe("a held card", () => {
     expect(checked).toBe(2 * 4);
   });
 
+  // A drawn knockout that went on with extra games, held above its main game.
+  it("a board held on an extra game: its two players and nothing else, whatever holds it, and the sentence says why the organiser must pick", () => {
+    const settles = (h: string) => [...h.matchAll(/data-settle="([a-z_]+)"/g)].map((m) => m[1]);
+    const cases: [Partial<HeldRow> & Pick<HeldRow, "reason">, string][] = [
+      [{ reason: "tiebreak_owed", owed: "all_drawn", canResync: true }, "All the games were drawn. Pick who wins."],
+      [{ reason: "tiebreak_owed", owed: "none_ready" }, "Nobody was ready in time. Pick who wins."],
+      // No game is on file, so none "may still be running on Lichess".
+      [{ reason: "token_revoked", revokedSeat: "black" }, "Mei Lin Chu revoked Seazn's access to their Lichess account, so the extra game can't start. Pick who wins the match."],
+      [{ reason: "account_changed", revokedSeat: null }, "A player linked a different Lichess account, so the extra game can't start. Pick who wins the match."],
+    ];
+    let checked = 0;
+    for (const [over, says] of cases) {
+      const h = render({ held: [held({ fixtureId: "f1", tiebreakOwed: true, ...over })] });
+      expect(settles(h), `${says}: one card, among the knockouts`).toHaveLength(2);
+      const c = card(h, "f1");
+      expect(settles(c), says).toEqual(["home_wins", "away_wins"]);
+      expect(c, `${says}: the names stand there at once`).not.toContain("external-play-settle-toggle");
+      expect(text(c)).toContain(says);
+      expect(text(c)).toContain("Rafael Quintero wins");
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("an extra game that may still be played: the names are behind a press that says the game ends", () => {
+    const c = card(render({ held: [held({ fixtureId: "f1", tiebreakOwed: true, reason: "token_revoked", revokedSeat: "black", canResync: true, gameRuns: true })] }), "f1");
+    expect(text(c)).toContain("The game may still be running on Lichess.");
+    const [before, inside] = c.split("</summary>");
+    expect(text(before!)).toContain("Stop and pick who wins");
+    expect(before, "no winner is one press away").not.toContain("data-settle=");
+    expect(text(inside!)).toContain("The game being played will be ended.");
+    expect([...inside!.matchAll(/data-settle="([a-z_]+)"/g)].map((m) => m[1])).toEqual(["home_wins", "away_wins"]);
+  });
+
+  it("a held main game: the settle says that a draw brings an extra game, where the stage plays them (the pair: elsewhere it does not)", () => {
+    const says = "Pick a draw and the players play an extra game.";
+    const one = (over: Partial<HeldRow>) => text(card(render({ held: [held({ fixtureId: "f1", reason: "token_revoked", revokedSeat: "black", canResync: true, ...over })] }), "f1"));
+    expect(one({ drawGoesOn: true })).toContain(says);
+    expect(one({})).not.toContain(says);
+  });
+
   // I-3, fix round 3: both players absent where W2b takes a double walkover — the queue offers it by its own name.
   it("both players absent: the settle offers W2b's double walkover by its own name, on its own row — every locale, counted; the void keeps \"No result\"", () => {
     // M-7 (fix round 4): each sends its OWN kind — the server refuses the other one as a stale screen's.
@@ -232,14 +280,14 @@ describe("a held card", () => {
     }
   });
 
-  it("a drawn knockout: grouped under its stage, the pick is OPEN with two 'goes through' buttons, no draw and no 'no result'", () => {
+  it("a drawn knockout: grouped under its stage, the pick is OPEN with a button for each player, no draw and no 'no result'", () => {
     const h = render({ held: [held({ fixtureId: "k1", reason: "tiebreak_owed", stageName: "Junior Cup" })] });
     expect(text(h)).toContain("Knockout draw · Junior Cup");
     const one = card(h, "k1");
     expect(testIds(one, "external-play-settle-toggle"), "no toggle: the pick is the whole card").toBe(0);
     expect(text(one)).toContain("Pick the winner");
     expect([...one.matchAll(/data-settle="([a-z_]+)"/g)].map((m) => m[1])).toEqual(["home_wins", "away_wins"]);
-    expect(text(one)).toContain("Rafael Quintero goes through");
+    expect(text(one)).toContain("Rafael Quintero wins");
     expect(text(one)).toContain("Drawn in a knockout. A knockout needs a winner, and this draw is not recorded as a result.");
   });
 

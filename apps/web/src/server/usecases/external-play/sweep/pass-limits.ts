@@ -14,12 +14,12 @@
  *  SWEEP_RECONCILE_BUDGET_MS (pass.ts). */
 export const SWEEP_PASS_BUDGET_MS = 45_000;
 
-/** The no-show close (close-pass.ts) stops STARTING boards once this much wall-clock time has gone. A board takes one to two seconds on a
+/** The no-show close (close-pass.ts), extra games and no-shows together, stops STARTING boards once this much wall-clock time has gone. A board takes one to two seconds on a
  *  busy database, so a pass ends well inside the Worker's 60 s, and before its second pass of the minute (30 s after the first), which goes on
  *  with the rest: two passes a minute, most of the minute spent closing. */
 export const NO_SHOW_CLOSE_BUDGET_MS = 25_000;
 
-/** The same for the sweep's own no-show, from the moment that job starts: it runs after the network jobs, whose budget it must not wait on (a
+/** The same for the sweep's own extra games and no-shows, from the first board that is due: they run after the network jobs, whose budget they must not wait on (a
  *  slow Lichess would then hold up every walkover), and the two together have to end inside the Worker's 60 s (external-play/route.test.ts).
  *  What it leaves is `deferred`: the close goes on with it within half a minute. */
 export const SWEEP_NO_SHOW_BUDGET_MS = 10_000;

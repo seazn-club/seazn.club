@@ -18,6 +18,9 @@ import nlPublic from "@/dictionaries/nl/public.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { rulesChipText, rulesLineDict } from "@/lib/rules-line";
 import { decidersOffRules, mergedStageRules } from "@/lib/stage-decider-off";
+import { EXTRA_GAMES_SETTINGS } from "@/lib/extra-games";
+import { msg } from "@/lib/messages";
+import { takesExtraGames } from "@/server/usecases/stage-rules-merge";
 import {
   abandonOptionStates,
   decidersAllOff,
@@ -25,9 +28,13 @@ import {
   deciderNotice,
   deciderOfDetail,
   detailIsInert,
+  extraGamesText,
   resolvedStageCfg,
+  stageExtraGames,
   stageFieldsShown,
+  stageFormatClauses,
   stageFormatSaveFragment,
+  stageRulesSaveBody,
   stageSections,
   stageSummaryClauses,
 } from "../stage-row-model";
@@ -672,5 +679,68 @@ describe("the stage sections: every shown field is in exactly one section (count
     expect(tops("abandon")).toEqual(["abandonPolicy"]);
     expect(tops("format")).toContain("halfMinutes");
     expect(tops("format")).not.toContain("shootoutAttempts");
+  });
+});
+
+// Online knockout extra games (owner, 2026-12-22): an online knockout plays the stage's "Extra games after a draw", never chess's rung list.
+// The words are the Text table of the plan, typed here; which stages have the setting is the server's own predicate.
+describe("an online chess knockout says its extra games, not the tie-break games", () => {
+  const online = { variant: "rapid", clock: { base: 600, increment: 5 }, onlinePlay: "lichess" };
+  const overTheBoard = { variant: "rapid", clock: { base: 600, increment: 5 } };
+  const SAID = {
+    two: "Extra games after a draw (Two games: 5+3, then 3+2)",
+    one: "Extra games after a draw (One game: 3+2)",
+    none: "Extra games after a draw (None: I decide who wins)",
+  } as const;
+  const CLOCK = [{ key: "format.rules.board.rapid" }, { key: "format.rules.board.clockIncrement", params: { minutes: 10, increment: 5 } }];
+
+  it("the card offers the setting on exactly the stages the server takes it on: every sport and stage kind, online and not (counted)", () => {
+    let cells = 0;
+    let offered = 0;
+    for (const m of builtinModules)
+      for (const kind of StageKind.options)
+        for (const division of [online, overTheBoard]) {
+          const shown = stageExtraGames(m.key, kind, division, {});
+          expect(shown !== null, `${m.key}/${kind}/${JSON.stringify(division)}`).toBe(takesExtraGames(m.key, kind, division));
+          cells++;
+          if (shown !== null) offered++;
+        }
+    expect(cells).toBe(builtinModules.length * StageKind.options.length * 2);
+    expect(offered, "chess online, once per bracket kind").toBe(BRACKET_KINDS.size);
+  });
+
+  it("each setting is said in its own words beside the clock, with no tie-break game named; a stage from before the setting reads as None", () => {
+    let checked = 0;
+    for (const setting of EXTRA_GAMES_SETTINGS) {
+      const config = { extraGames: setting };
+      const shown = stageExtraGames("boardgame", "knockout", online, config);
+      expect(shown).toBe(setting);
+      expect(extraGamesText(shown!, msg)).toBe(SAID[setting]);
+      const resolved = resolvedStageCfg(chess, online, "knockout", {}, config);
+      // What the engine plays for each of them (Task 3): one blitz rung, never the default list of three.
+      expect(resolved?.tiebreakRungs, setting).toEqual(["blitz"]);
+      expect(stageFormatClauses("boardgame", chess, "knockout", resolved, shown), setting).toEqual(CLOCK);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    expect(stageExtraGames("boardgame", "knockout", online, {}), "no key: the organiser decides").toBe("none");
+  });
+
+  it("over the board the rung list is still said, in the stage's order", () => {
+    const resolved = resolvedStageCfg(chess, overTheBoard, "knockout", { tiebreakRungs: ["blitz", "armageddon"] });
+    expect(stageFormatClauses("boardgame", chess, "knockout", resolved, null)).toEqual([...CLOCK, { key: "format.rules.decider.blitz" }, { key: "format.rules.decider.armageddon" }]);
+  });
+
+  it("a save sends the setting alone: never the stage's stored rules with it; an untouched form sends nothing", () => {
+    // A stage from before the setting that stores its own list: sending that list changed would be refused.
+    const stored = { tiebreakRungs: ["rapid", "armageddon"] };
+    const opened = { ...hydrateRuleValues("boardgame", stored), extraGames: "none" };
+    const body = (values: Record<string, string>) => stageRulesSaveBody("boardgame", stored, opened, values, online);
+    expect(body({ ...opened, extraGames: "one" })).toEqual({ extraGames: "one" });
+    expect(body(opened)).toBeNull();
+    // After a failed save what the stage stores is not known: the setting is sent as picked.
+    expect(stageRulesSaveBody("boardgame", stored, opened, opened, online, true)).toEqual({ extraGames: "none" });
+    // A stage without the setting saves its rules as before.
+    expect(stageRulesSaveBody("football", {}, {}, { bestOf: "" }, {})).toEqual({ rules: {} });
   });
 });

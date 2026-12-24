@@ -8,7 +8,7 @@ import { fullMoveOf, timelineSegments, type ArbiterBoard, type ArbiterFlag, type
 import { formatTimeOfDay } from "@/components/public-site/match-room/room-time";
 import { useBrowserZone } from "@/lib/use-client-snapshot";
 import { DEFAULT_TZ, isValidIana } from "@/lib/tz";
-import type { ArbiterNotice, SettleChoice } from "./arbiter-decision";
+import type { ArbiterNotice, SettleChoice, SettleStatus } from "./arbiter-decision";
 import { extendBoardSentence, extendedNoticeTime, extendFailureText } from "./checkin-extend-ui";
 import { withVenueName } from "./venue-clock";
 
@@ -78,6 +78,23 @@ export function useFmt(nowMs: number | null, venueTz: string | null): Fmt {
   }, [t, plural, locale, mounted, zone, viewerTz]);
 }
 
+/** A game of a match that has several, by its number: "Game 1", then "Extra game 1". */
+export const gameName = (no: number, f: Pick<Fmt, "t">): string => (no === 1 ? f.t("externalPlay.extra.mainGame", { n: 1 }) : f.t("externalPlay.extra.gameN", { n: no - 1 }));
+
+/** A flag's chip, and beside it the game the flag is about when the match has several. */
+function FlagChip({ flag, f, className, children }: { flag: ArbiterFlag; f: Fmt; className: string; children: string }) {
+  const chip = <span className={className}>{children}</span>;
+  if (typeof flag.game !== "number") return chip;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {chip}
+      <span data-testid="md-flag-game" className={`text-xs font-semibold ${SOFT}`}>
+        {gameName(flag.game, f)}
+      </span>
+    </span>
+  );
+}
+
 export function FlagCard({ flag, f }: { flag: ArbiterFlag; f: Fmt }) {
   const someone = (n: string | null) => n ?? f.t("arbiter.flag.aPlayer");
   switch (flag.kind) {
@@ -96,7 +113,9 @@ export function FlagCard({ flag, f }: { flag: ArbiterFlag; f: Fmt }) {
       }
       return (
         <article className={`${CARD} border-[#f5d27a]`}>
-          <span className={CHIP_AMBER}>{f.t("arbiter.flag.outOfBand.chip")}</span>
+          <FlagChip flag={flag} f={f} className={CHIP_AMBER}>
+            {f.t("arbiter.flag.outOfBand.chip")}
+          </FlagChip>
           <p className="m-0 text-[13px] leading-[1.45] lg:text-sm">{sentence}</p>
           {found && <span className={`text-xs ${MUTED}`}>{f.t("arbiter.flag.foundAt", { time: found })}</span>}
         </article>
@@ -107,11 +126,11 @@ export function FlagCard({ flag, f }: { flag: ArbiterFlag; f: Fmt }) {
     case "camera_connection_problems":
       return (
         <article className={`${CARD} border-[#e7e3f3]`}>
-          <span className={CHIP_NEUTRAL}>
+          <FlagChip flag={flag} f={f} className={CHIP_NEUTRAL}>
             {flag.seconds === null
               ? f.t("arbiter.flag.connection.chipPlain")
               : f.t("externalPlay.flag.cameraConnectionProblems", { duration: f.duration(flag.seconds) })}
-          </span>
+          </FlagChip>
           <p className="m-0 text-[13px] leading-[1.45] lg:text-sm">
             {flag.stamps === null
               ? f.t("arbiter.flag.connection.unread", { name: someone(flag.personName) })
@@ -132,7 +151,9 @@ function DevicesCard({ flag, f }: { flag: Extract<ArbiterFlag, { kind: "multiple
   if (r === null) {
     return (
       <article className={`${CARD} border-[#f5d27a]`}>
-        <span className={CHIP_AMBER}>{f.t("arbiter.flag.devices.chipPlain")}</span>
+        <FlagChip flag={flag} f={f} className={CHIP_AMBER}>
+          {f.t("arbiter.flag.devices.chipPlain")}
+        </FlagChip>
         <p className="m-0 text-[13px] leading-[1.45] lg:text-sm">{f.t("arbiter.flag.devices.unread", { name })}</p>
       </article>
     );
@@ -145,7 +166,9 @@ function DevicesCard({ flag, f }: { flag: Extract<ArbiterFlag, { kind: "multiple
   const allTimed = spans.length > 0 && spans.every((x): x is string => x !== null);
   return (
     <article className={`${CARD} border-[#f5d27a]`}>
-      <span className={CHIP_AMBER}>{f.t("arbiter.flag.devices.chip", { count: r.devices })}</span>
+      <FlagChip flag={flag} f={f} className={CHIP_AMBER}>
+        {f.t("arbiter.flag.devices.chip", { count: r.devices })}
+      </FlagChip>
       <p className="m-0 text-[13px] leading-[1.45] lg:text-sm">
         {allTimed
           ? f.t("arbiter.flag.devices.spans", { name, count: r.devices, spans: f.list(spans as string[]) })
@@ -162,7 +185,9 @@ export function CameraReportCard({ flag, f }: { flag: Extract<ArbiterFlag, { kin
   if (r === null) {
     return (
       <article className={`${CARD} border-[#f5d27a]`}>
-        <span className={CHIP_AMBER}>{f.t("arbiter.flag.cameraOff.chipPlain")}</span>
+        <FlagChip flag={flag} f={f} className={CHIP_AMBER}>
+          {f.t("arbiter.flag.cameraOff.chipPlain")}
+        </FlagChip>
         <p className="m-0 text-[13px] leading-[1.45] lg:text-sm">{f.t("arbiter.flag.cameraOff.unread", { name })}</p>
       </article>
     );
@@ -180,7 +205,9 @@ export function CameraReportCard({ flag, f }: { flag: Extract<ArbiterFlag, { kin
   const sessions = f.plural("arbiter.flag.cameraOff.sessions", r.sessions);
   return (
     <article className={`${CARD} gap-2 border-[#f5d27a] p-3 lg:p-3.5`}>
-      <span className={CHIP_AMBER}>{f.t("arbiter.flag.cameraOff.chip", { off: f.duration(r.offSeconds), window: f.duration(r.windowSeconds) })}</span>
+      <FlagChip flag={flag} f={f} className={CHIP_AMBER}>
+        {f.t("arbiter.flag.cameraOff.chip", { off: f.duration(r.offSeconds), window: f.duration(r.windowSeconds) })}
+      </FlagChip>
       <p className="m-0 text-[13px] leading-[1.5] lg:text-sm">
         {allTimed && <>{f.t("arbiter.flag.cameraOff.spans", { name, spans: f.list(spans as string[]) })} </>}
         {agree && <>{f.t("arbiter.flag.cameraOff.agree")} </>}
@@ -217,6 +244,8 @@ export function boardStateWord(state: ArbiterBoard["state"], f: Fmt): string {
       return f.t("arbiter.state.checkingIn");
     case "starting":
       return f.t("arbiter.state.starting");
+    case "tie_break":
+      return f.t("arbiter.state.tieBreak");
     case "on_hold":
       return f.t("arbiter.state.onHold");
     case "result":
@@ -225,6 +254,12 @@ export function boardStateWord(state: ArbiterBoard["state"], f: Fmt): string {
       return f.t("arbiter.state.cancelled");
   }
 }
+
+const SETTLED_KEY = {
+  finished: "arbiter.notice.settled",
+  tiebreak_owed: "arbiter.notice.settledTiebreak",
+  next_game: "arbiter.notice.nextGame",
+} as const satisfies Record<SettleStatus, string>;
 
 /** What an answered decision request says, by its notice (arbiter-decision.ts). */
 /** `over`: the board's game is over, so a close was a REVIEW, never a go-on (R4, T16 fix round 1) — the panel and the
@@ -246,7 +281,7 @@ export function noticeSentence(n: ArbiterNotice, f: Fmt, over = false, liveDeadl
     case "go_on_failed":
       return n.code === "ARBITER_PLAYS_THIS_BOARD" ? f.t("arbiter.notice.goOnOwnBoard") : f.t("arbiter.notice.failed");
     case "settled":
-      return n.status === "tiebreak_owed" ? f.t("arbiter.notice.settledTiebreak") : f.t("arbiter.notice.settled");
+      return f.t(SETTLED_KEY[n.status]);
     case "settle_failed":
       return n.code === "ALREADY_RESOLVED"
         ? f.t("arbiter.notice.alreadyResolved")
@@ -297,8 +332,8 @@ export function noticeLapsed(n: ArbiterNotice, liveDeadlineAt: string | null, no
 }
 
 /** The settle buttons, by colour as the panel and the queue name the
- *  players; the server settles by side. A drawn knockout game takes a winner
- *  only (spec §3.6). The choice in place of a winner is the server's own
+ *  players; the server settles by side. A drawn knockout game, and a match on
+ *  its extra games, take a winner only (spec §3.6). The choice in place of a winner is the server's own
  *  reading, carried on the row (`noResultOffer`, I-3): "No result" where the
  *  void is offered; where both players stayed away, W2b's double walkover by
  *  its own name and its own kind (`double_walkover`, fix round 4 M-7: the
@@ -310,15 +345,13 @@ export function settleChoices(
 ): { choice: SettleChoice; label: string; wide?: true }[] {
   const white: SettleChoice = board.whiteSide === "home" ? "home_wins" : "away_wins";
   const black: SettleChoice = board.whiteSide === "home" ? "away_wins" : "home_wins";
-  if (board.tiebreakOwed) {
-    return [
-      { choice: white, label: f.t("externalPlay.settle.goesThrough", { name: board.whiteName }) },
-      { choice: black, label: f.t("externalPlay.settle.goesThrough", { name: board.blackName }) },
-    ];
-  }
-  return [
+  const winners = [
     { choice: white, label: f.t("externalPlay.settle.wins", { name: board.whiteName }) },
     { choice: black, label: f.t("externalPlay.settle.wins", { name: board.blackName }) },
+  ];
+  if (board.tiebreakOwed) return winners;
+  return [
+    ...winners,
     { choice: "draw", label: f.t("externalPlay.resolve.draw") },
     ...(board.noResultOffer.kind === "void"
       ? [{ choice: "no_result" as const, label: f.t("externalPlay.resolve.noResult") }]

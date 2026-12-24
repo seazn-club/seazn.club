@@ -321,6 +321,10 @@ describe.skipIf(!HAS_DB)("inviteProgress - emails that will never go", () => {
     await sql`update fixture_external_play set challenge_id = ${`gm-${randomUUID().slice(0, 8)}`}, status = 'ready', white_side = 'home' where fixture_id = ${board2}`;
     expect((await read(r)).problems).toEqual([]);
     await sql`update fixture_external_play set challenge_id = null, status = 'pending', white_side = null where fixture_id = ${board2}`;
+    // Nor into a match that waits for its extra game: its main game was drawn, so its players have been here.
+    await sql`update fixture_external_play set game_no = 2, ready_by = now() + interval '3 minutes' where fixture_id = ${board2}`;
+    expect((await read(r)).problems).toEqual([]);
+    await sql`update fixture_external_play set game_no = 1, ready_by = null where fixture_id = ${board2}`;
 
     mail.unbuilt.clear();
     await press(r);

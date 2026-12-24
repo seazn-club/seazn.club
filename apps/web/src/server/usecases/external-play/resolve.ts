@@ -22,7 +22,9 @@ import "server-only";
 //   - "Draw"    — `boardgame.result {winner: null, method: adjudication}`. In
 //                 a bracket the engine opens the tie-break, and the board is
 //                 held `tiebreak_owed` by the same rule as a game's draw (R2):
-//                 a knockout draw is never decided;
+//                 a knockout draw is never decided. Where the stage plays
+//                 extra games and the game was on Lichess, the players go on
+//                 to the next one instead, as after a draw of their own;
 //   - "No result" — VOID (I-3, controller ruling, fix round 2): an abandon,
 //                 `core.abandon {reason}` with the hold's reason in plain words
 //                 in the club's language — no points to either player, no
@@ -39,10 +41,13 @@ import "server-only";
 //                 whose next round waits on every game decided; nothing is
 //                 written. no-result.ts holds every one of these rules;
 //   - a board whose tie-break is owed takes a winner only, written as the
-//     organiser's settle (`core.settle {method: organiser}`, W2a).
+//     organiser's settle (`core.settle {method: organiser}`, W2a). That is
+//     also how they stop the extra games, at any time: the pick is written
+//     first, then the game being played is ended.
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { sql } from "@/lib/db";
 import { deferred } from "@/lib/deferred";
+import { publishExternalPlayLobby } from "@/lib/realtime";
 import { endRoomAtResult, type RoomEndDeps } from "./room-end";
 import { HttpError } from "@/lib/errors";
 import { toLocale } from "@/lib/i18n-constants";
@@ -50,7 +55,8 @@ import { NEEDS_REASONS, type NeedsReason } from "@/server/external-play/types";
 import { getFixtureState } from "../fixtures";
 import { EngineError } from "@seazn/engine/core";
 import { scoreEvent } from "../scoring";
-import { endLichessGame, gameToEnd, type EndDecision, type EndGameDeps } from "./end-game";
+import { endLichessGame, gameToEnd, stopExtraGame, type EndDecision, type EndGameDeps, type GameToEnd } from "./end-game";
+import { advanceAfterDraw } from "./extra-games";
 import { whiteSideOf, type Side } from "./guard";
 import { NO_RESULT_CHANGED, NO_RESULT_REFUSAL, noResultEvent, noResultOffer } from "./no-result";
 import { isPlayableFixtureStatus } from "./preflight";
@@ -65,8 +71,9 @@ export const RESOLVE_KINDS = ["home_wins", "away_wins", "draw", "no_result", "do
 export type ResolveKind = (typeof RESOLVE_KINDS)[number];
 
 /** `finished`: the board has its result. `tiebreak_owed`: the organiser's
- *  draw opened a bracket tie-break — the board stays held for the winner. */
-export type ResolveOutcome = { status: "finished" | "tiebreak_owed" };
+ *  draw opened a bracket tie-break — the board stays held for the winner.
+ *  `next_game`: it opened one the players go on in, with an extra game. */
+export type ResolveOutcome = { status: "finished" | "tiebreak_owed" | "next_game" };
 
 export type ResolveDeps = {
   /** Where the Lichess game's ending runs: `deferred` (after the response) by default. */
@@ -74,6 +81,8 @@ export type ResolveDeps = {
   lichess?: EndGameDeps;
   /** T17B fix 2 (D8b): the camera room's end at the settle (room-end.ts) — after the answer by default. */
   room?: RoomEndDeps;
+  /** Tells the two players' pages that a match in its extra games moved on: they may be waiting for the next one. */
+  publish?: (fixtureId: string) => Promise<void>;
 };
 
 /** The holds whose colour stayed away (sweep.ts, result.ts NO_SHOW_REASONS):
@@ -93,6 +102,9 @@ type Board = {
   bridgeStatus: string;
   /** M-5: the online game ever started — a move on file, or the start stamp the first move writes. */
   bridgeStarted: boolean;
+  /** Lichess's id of the game on the row, and which game of the match the row is on (above 1: an extra game of a drawn knockout). */
+  gameId: string | null;
+  gameNo: number;
   needsReason: string | null;
   whiteSide: Side | null;
   stageKind: string | null;
@@ -119,6 +131,7 @@ async function loadBoard(auth: AuthCtx, fixtureId: string): Promise<Board> {
            f.home_entrant_id as "homeEntrantId", f.away_entrant_id as "awayEntrantId",
            ep.status as "bridgeStatus", ep.needs_reason as "needsReason", ep.white_side as "whiteSide",
            (ep.move_count > 0 or ep.started_at is not null) as "bridgeStarted",
+           ep.challenge_id as "gameId", ep.game_no as "gameNo",
            s.kind as "stageKind", o.default_locale as "orgLocale", f.winner_to_fixture, f.loser_to_fixture
       from fixtures f
       join divisions d on d.id = f.division_id
@@ -166,6 +179,10 @@ function boardChanged(): HttpError {
   return new HttpError(409, "This board changed while you were deciding — reload to see it", "BOARD_CHANGED");
 }
 
+function tiebreakNeedsWinner(): HttpError {
+  return new HttpError(409, "A drawn knockout needs a winner", "TIEBREAK_NEEDS_WINNER");
+}
+
 /** A settle's ledger write. A ledger conflict is the board changing under the organiser (`boardChanged`), never a
  *  bare engine error. */
 async function settleWrite(
@@ -197,7 +214,7 @@ async function settleWrite(
  *    for — `no_result` asked of a board that now offers the double walkover, or the reverse: who turned up changed
  *    under a stale screen. The board stays held;
  *  - 409 TIEBREAK_NEEDS_WINNER: a draw, no result or double walkover for a board whose
- *    tie-break is owed;
+ *    tie-break is owed, or whose match is on an extra game;
  *  - 409 KNOCKOUT_NEEDS_WINNER (I-3): No result in any knockout — every stage kind where a level result is forbidden,
  *    a line that feeds a next match as much as a final. The board stays held;
  *  - 409 SWISS_NEEDS_RESULT (I-3, fix round 3): No result where a void would hold the next round up — a Swiss (and
@@ -245,30 +262,43 @@ export async function resolveExternalPlay(
   const reason = readReason(b.needsReason);
 
   // M-9 (final review): the Lichess game, read BEFORE the settle closes the bridge, and ended after the result is
-  // written — best effort, after the response, never blocking or failing the settle (end-game.ts). Not on a
-  // tie-break's settle below: that board's game already ended in the draw on file.
-  const toEnd = await gameToEnd(fixtureId);
-  const endTheGame = (decision: EndDecision) => {
-    if (toEnd !== null) (deps.defer ?? deferred)(() => endLichessGame(toEnd, decision, deps.lichess));
+  // written — best effort, after the response, never blocking or failing the settle (end-game.ts).
+  const toEnd = b.gameNo === 1 ? await gameToEnd(fixtureId) : null;
+  const later = deps.defer ?? deferred;
+  const endTheGame = (game: GameToEnd | null, decision: EndDecision) => {
+    if (game !== null) later(() => endLichessGame(game, decision, deps.lichess));
+  };
+  const tellThePlayers = () => later(() => (deps.publish ?? publishExternalPlayLobby)(fixtureId));
+  /** The winner is written: the board closes, and the game still on at Lichess ends for the player who lost. The extra game is asked for on
+   *  every board and only now: the match can go on to one after this settle read its row, and the closed board takes no more. */
+  const closeWithWinner = async (loser: Side, running: GameToEnd | null) => {
+    await close();
+    endTheGame((await stopExtraGame(fixtureId)) ?? running, { kind: "win", loser });
   };
 
+  const winner = kind === "home_wins" ? b.homeEntrantId : kind === "away_wins" ? b.awayEntrantId : null;
+  // A match on an extra game takes a winner only, as every screen offers it (arbiter-extra.ts `winnerOnly`): also when the draw that brought the
+  // game was taken back on the pad, where the engine alone would take another one and start the next game over the one being played.
+  if (winner === null && b.gameNo > 1) throw tiebreakNeedsWinner();
   const fs = await getFixtureState(auth, fixtureId);
-  const winnerOf = (k: ResolveKind) => (k === "home_wins" ? b.homeEntrantId : k === "away_wins" ? b.awayEntrantId : null);
 
-  // A tie-break owed (a bracket draw on file): the organiser picks who goes
-  // through — W2a's settle, never a second game result.
+  // A tie-break owed (a bracket draw on file): the organiser picks who wins
+  // the match — W2a's settle, never a second game result. The players may be
+  // in its extra games: the pick ends them.
   if (tiebreakIsPending(fs)) {
-    const winner = winnerOf(kind);
-    if (winner === null) {
-      throw new HttpError(409, "A drawn knockout game needs a winner to go through", "TIEBREAK_NEEDS_WINNER");
-    }
+    if (winner === null) throw tiebreakNeedsWinner();
+    // A pick leaves the engine in its tie-break, so the fold cannot tell a match that waits from one decided since the row was read. The fixture,
+    // read after the fold, can; whatever lands later moves the ledger on, and `settleWrite` answers for that.
+    if (!isPlayableFixtureStatus((await loadBoard(auth, fixtureId)).fixtureStatus)) throw boardChanged();
     await settleWrite(auth, fixtureId, {
       expected_seq: fs.last_seq,
       type: "core.settle",
       payload: { winner, method: "organiser" },
       idempotency_key: decisionKey(fixtureId, fs.last_seq, kind),
     });
-    await close();
+    // The main game has its draw on the ledger and is left alone at Lichess (a draw entered on the pad may leave it running there).
+    await closeWithWinner(kind === "home_wins" ? "away" : "home", null);
+    tellThePlayers();
     return { status: "finished" };
   }
 
@@ -294,7 +324,7 @@ export async function resolveExternalPlay(
       idempotency_key: decisionKey(fixtureId, fs.last_seq, kind),
     }, event.type === "core.abandon" ? { writer: "organiser_no_result" } : {});
     await close();
-    endTheGame({ kind: "void" });
+    endTheGame(toEnd, { kind: "void" });
     return { status: "finished" };
   }
 
@@ -315,12 +345,12 @@ export async function resolveExternalPlay(
         payload: { by: loserSide === "home" ? b.homeEntrantId : b.awayEntrantId, reason: "walkover" },
         idempotency_key: decisionKey(fixtureId, fs.last_seq, kind),
       });
-      await close();
-      endTheGame({ kind: "win", loser: loserSide });
+      await closeWithWinner(loserSide, toEnd);
+      if (b.gameNo > 1) tellThePlayers();
       return { status: "finished" };
     }
   }
-  const payload = { winner: winnerOf(kind), method: "adjudication" as const };
+  const payload = { winner, method: "adjudication" as const };
 
   // boardgame refuses a result before the game starts (decideResult): start
   // the fold first, as T12's writer does.
@@ -341,12 +371,26 @@ export async function resolveExternalPlay(
     idempotency_key: decisionKey(fixtureId, seq, kind),
   });
 
-  const decision: EndDecision = kind === "draw" ? { kind: "draw" } : { kind: "win", loser: kind === "home_wins" ? "away" : "home" };
-  if (kind === "draw" && (await holdOwedTiebreak(fixtureId, auth, "the organiser recorded a draw in a bracket: the tie-break is owed"))) {
-    endTheGame(decision);
-    return { status: "tiebreak_owed" };
+  if (kind !== "draw") {
+    await closeWithWinner(kind === "home_wins" ? "away" : "home", toEnd);
+    if (b.gameNo > 1) tellThePlayers();
+    return { status: "finished" };
   }
-  await close();
-  endTheGame(decision);
-  return { status: "finished" };
+  const drawn = await afterOrganisersDraw(auth, fixtureId, b.gameId);
+  if (drawn === "finished") await close();
+  endTheGame(toEnd, { kind: "draw" });
+  if (drawn === "next_game") tellThePlayers();
+  return { status: drawn };
+}
+
+/** Where the organiser's draw leaves the match. A knockout goes on to the stage's next extra game when this one was on Lichess (`gameId`), as
+ *  after the players' own draw; else its board is held for the organiser to pick who wins. `finished`: a draw is a result here. */
+async function afterOrganisersDraw(auth: AuthCtx, fixtureId: string, gameId: string | null): Promise<ResolveOutcome["status"]> {
+  if (gameId !== null && tiebreakIsPending(await getFixtureState(auth, fixtureId))) {
+    const went = await advanceAfterDraw({ fixtureId, gameId, endedBy: "organiser" });
+    // `gone`: a read of the same game moved the match on first.
+    if (went.to === "extra_game" || went.to === "gone") return "next_game";
+    if (went.to === "organiser") return "tiebreak_owed";
+  }
+  return (await holdOwedTiebreak(fixtureId, auth, "the organiser recorded a draw in a bracket: the tie-break is owed")) ? "tiebreak_owed" : "finished";
 }

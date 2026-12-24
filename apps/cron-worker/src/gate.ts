@@ -5,7 +5,7 @@
  * stays asleep through an idle night.
  *
  * The database side is `seazn_club.cron_gate()` (db/migration/deltas/V570__stream_cron_gate.sql, redefined by every later
- * `V<n>__stream_cron_gate*.sql`, e.g. V601__stream_cron_gate_close_boards.sql; the NEWEST is the live definition): one read-only function that answers a
+ * `V<n>__stream_cron_gate*.sql`, e.g. V606__stream_cron_gate_extra_games.sql; the NEWEST is the live definition): one read-only function that answers a
  * jsonb object with one boolean per gated job, `{"stream-tick": bool, "external-play-close": bool, "external-play": bool,
  * "external-play-premint": bool, "email-outbox": bool}`. A key is TRUE when ANY of that job's candidate queries could return a row. The function's predicates are a
  * SUPERSET of the route's own (a key may say "maybe work", never "no work" when there is some): the route re-judges every

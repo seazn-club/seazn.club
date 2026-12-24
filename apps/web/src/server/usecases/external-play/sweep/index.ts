@@ -8,7 +8,8 @@
 //                       pass.ts re-exports both; and the no-show ones (NO_SHOW_CLOSE_BUDGET_MS, SWEEP_NO_SHOW_BUDGET_MS)
 //   pass-lock.ts        underPassLock: one pass of a job at a time (the sweep's lock and the close's, by name)
 //   no-show.ts          job 0 (a fixture no longer playable closes its bridge) and job 1 (the deadline no-show)
-//   mint-retry.ts       job 2: the mint retry (a 429-throttled create, a stranded board with both players in)
+//   extra-game-time.ts  the time limit of an extra game of a drawn knockout: a board that waits for its players, or for its game
+//   mint-retry.ts       job 2: the mint retry (a 429-throttled create, a stranded board with both players in, an extra game not made)
 //   teardown.ts         job 3 (meeting teardown) and job 3b (parked rooms, V460)
 //   reconcile.ts        job 4: the reconcile sweep (back-off, the no-truth hold, expectedEndAt)
 //   camera-evidence.ts  job 5: the camera evidence after the match
@@ -17,7 +18,7 @@
 //   close-strays.ts     job 7: what a closed board's (withdrawn, voided) create may have left open at Lichess, while it could
 //                       still be ours (the recovery's window) - the last network job; its give-up bound
 //   run.ts             the pass: the one-pass-at-a-time lock, runPass, sweepExternalPlay
-//   close-pass.ts       the no-show close: job 1 alone, about every 30 s (its own cron route, lock and budget), closeNoShows
+//   close-pass.ts       the no-show close: job 1 and the extra games' time limit, about every 30 s (its own cron route, lock and budget), closeNoShows
 //   stage-settle.ts     after job 1, in both passes: the table of each stage whose boards it closed, stored and announced once
 export {
   SWEEP_JOBS,

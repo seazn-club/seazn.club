@@ -21,8 +21,9 @@ import { STAGE_DECIDER_MOVED } from "@/server/api-v1/schemas";
 import { storedStageRules } from "@/lib/stage-decider-off";
 import { defaultSwissChess } from "@/lib/swiss-draw";
 import { AMERICANO_SETTINGS_DEFAULT } from "@/lib/americano-settings";
+import type { ExtraGamesSetting } from "@/lib/extra-games";
 import { randomInt } from "node:crypto";
-import { refusePairRoundShare, refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal } from "./stage-rules-merge";
+import { refuseExtraGames, refuseOnlineTiebreakRungs, refusePairRoundShare, refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal, takesExtraGames } from "./stage-rules-merge";
 import { swissRefusal } from "./swiss-refusal";
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -88,6 +89,21 @@ const withAmericanoSettingsDefault = (kind: StageKind, config: Record<string, un
       }
     : config;
 
+/** What a new online knockout stage opens at (owner, 2026-12-22): "Two games: 5+3, then 3+2". */
+const EXTRA_GAMES_DEFAULT: ExtraGamesSetting = "two";
+
+/** Online knockout extra games (spec 2026-12-22-online-knockout-tiebreak-games): a NEW stage of an online division that may not end level is
+ *  stored with `extraGames: "two"` when the create sends none; a value sent, or carried by `replaceStages`, is kept, and one sent to a stage that
+ *  has no such setting is refused by name. Beside `withDoubleElimResetDefault` and by its rule: written HERE, at create, never applied when a stage
+ *  is read, so a stage stored before the setting has no key and keeps the tie-break it plays today (no backfill). */
+const withExtraGamesDefault = (sportKey: string, kind: StageKind, divisionConfig: unknown, config: Record<string, unknown>): Record<string, unknown> => {
+  if (config.extraGames !== undefined) {
+    refuseExtraGames(sportKey, kind, divisionConfig);
+    return config;
+  }
+  return takesExtraGames(sportKey, kind, divisionConfig) ? { ...config, extraGames: EXTRA_GAMES_DEFAULT } : config;
+};
+
 /** W2c Task 13b (R-13b-1; D3) — every whole decider any sport declares, refused at a stage config's TOP level. The
  *  engine-derived set lives in `lib/top-level-stage-deciders.ts`, shared with the API schema's named refusals, so the
  *  door and the zod layer refuse the same keys. */
@@ -133,7 +149,9 @@ export function withStageDefaults(
  * on a bracket kind or for a walkover score the sport's table never reads, CONFIG_INVALID for metrics the sport does not
  * emit. Stored as sent, as before. W2d Task 10: a config with no `rngSeed` is given one (`withRngSeed`). W3 Task 8: a
  * Swiss stage on a chess division with no `chess` is given `chess: true`, and one sent `chess: false` is 422
- * SWISS_CHESS_ALWAYS_ON (`withSwissChessDefault`; UI5 fix round 1, ruling Q2).
+ * SWISS_CHESS_ALWAYS_ON (`withSwissChessDefault`; UI5 fix round 1, ruling Q2). A stage that may not end level in a
+ * division that plays online is given its extra games; any other stage sent them is RULE_NOT_SETTABLE (`withExtraGamesDefault`).
+ * A rung list sent to an online stage is RULE_NOT_SETTABLE too, unless it is the one carried (`refuseOnlineTiebreakRungs`).
  */
 export function validatedStageConfig(
   module: AnySportModule,
@@ -156,6 +174,7 @@ export function validatedStageConfig(
   const sent = isObj(config.rules) ? config.rules : {};
   refuseUnsettableKeys(module, sportKey, kind, variant, divisionConfig, Object.keys(sent));
   refusePairRoundShare(kind, sent);
+  refuseOnlineTiebreakRungs(sportKey, divisionConfig, sent, carried);
   const out = withStageDefaults(module, kind, variant, config, carried);
   if (isObj(out.rules)) {
     const problem = stageRulesProblem(module, divisionConfig, out.rules);
@@ -163,5 +182,6 @@ export function validatedStageConfig(
   }
   const points = sentPoints(config);
   if (points !== undefined) refuseStagePoints(module, kind, PointsRule.parse(points));
-  return withAmericanoSettingsDefault(kind, withDoubleElimResetDefault(kind, withSwissChessDefault(sportKey, kind, withRngSeed(out))));
+  const seeded = withSwissChessDefault(sportKey, kind, withRngSeed(out));
+  return withExtraGamesDefault(sportKey, kind, divisionConfig, withAmericanoSettingsDefault(kind, withDoubleElimResetDefault(kind, seeded)));
 }
