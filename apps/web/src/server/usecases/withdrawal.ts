@@ -14,6 +14,8 @@ import "server-only";
 //     scorer-abandoned line (D-G2 corner 1, its abandon voided first) all
 //     walk over with retirement credit; a TBD opponent gets a dead seat
 //     (X-WD-3, plan D17); both sides gone is a double walkover (X-WD-4).
+//     Not on a ladder: a match that ended level there is a draw (RB7-D31),
+//     so it stands like any played result (RB7-D24, RB7-D26).
 //   - americano (and mexicano): an americano's fixtures name per-round PAIR entrants minted from the individuals
 //     (`pairEntrantsFor`, stages/generators.ts), so the withdrawn player is on a fixture only through the pairs that
 //     hold their person (`americanoPairsHolding`). W7a app PR B Task 8 (RB7-O8, designer's call 314) replaced the
@@ -33,7 +35,7 @@ import "server-only";
 // expunge abandon, so ruling 105's auto-advance reads it as closed. A `cancelled` fixture is still left as it is, and
 // reported. A league or group settled here leaves one `table_withdrawal` row in the division ledger (the footnote's count,
 // RB5-W7), and Reinstate reverses the cascade's own events there (`reinstateTableEntrant`, RB5-W6).
-import { EngineError, deciderPending, playRecorded } from "@seazn/engine/core";
+import { EngineError, deciderPending, isLevelOutcome, playRecorded, type MatchOutcome } from "@seazn/engine/core";
 import { foldedFactsOf, storedTimeCall } from "@/lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import {
@@ -43,6 +45,7 @@ import {
   type FixtureUpdate,
 } from "@seazn/engine/competition";
 import { feedsNextMatch } from "@/lib/bracket-next-match";
+import { needsAWinner } from "@/lib/level-result-rule";
 import { FIELD_ENTRANT_STATUSES as FIELD_STATUSES, inTheField } from "@/lib/entrant-field";
 import { randomUUID } from "node:crypto";
 import { sql, withTenant, type Tx } from "@/lib/db";
@@ -172,15 +175,20 @@ export function bracketWithdrawalStatus(status: string, activeAbandon: boolean):
   }
 }
 /** One of her bracket lines as the engine's withdrawal planner reads it. The cascade and the Withdraw dialog's preview (`withdrawal-preview.ts`)
- *  build the planner's input here, so the two cannot read a line differently. */
+ *  build the planner's input here, so the two cannot read a line differently.
+ *
+ *  RB7-D24, RB7-D26, RB7-D31: a LADDER match that ended level is a draw, over like any other result, so a withdrawal never turns it into
+ *  a walkover (which would be a leapfrog nobody played for). Such a match is stored `decided`; one held for the organiser before the rule
+ *  (`needs_decision`, or an abandon at a level score) is read the same way, off its outcome. */
 export function bracketLineFor(
-  f: { id: string; round_no: number; status: string; home_entrant_id: string | null; away_entrant_id: string | null },
+  stageKind: string,
+  f: { id: string; round_no: number; status: string; outcome: unknown; home_entrant_id: string | null; away_entrant_id: string | null },
   activeAbandon: boolean,
 ): BracketFixture {
   return {
     id: f.id,
     round: f.round_no,
-    status: bracketWithdrawalStatus(f.status, activeAbandon),
+    status: !needsAWinner(stageKind) && isLevelOutcome(f.outcome as MatchOutcome | null) ? "decided" : bracketWithdrawalStatus(f.status, activeAbandon),
     home: f.home_entrant_id ?? undefined,
     away: f.away_entrant_id ?? undefined,
   };
@@ -797,7 +805,7 @@ async function runWithdrawEntrantCascade(
           const abandoned = f.status === "abandoned" && activeAbandons(await listEvents(auth, f.id, 0)).length > 0;
           const owed = f.status === "in_play" && (await deciderOwed(auth, sportModule, f));
           if (f.status === "needs_decision" || owed || abandoned) held.add(f.id);
-          bracketFixtures.push(bracketLineFor(f, abandoned));
+          bracketFixtures.push(bracketLineFor(stage.kind, f, abandoned));
         }
         // The planner is kind-blind (it walks every unsettled line of the entrant over to its opponent).
         const result = decideBracketWithdrawal({ id: stage.id, kind: stage.kind as "knockout" | "double_elim" | "stepladder" }, entrantId, bracketFixtures);

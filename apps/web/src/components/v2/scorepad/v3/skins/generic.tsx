@@ -59,7 +59,8 @@
 //     chassis cannot already compute. Declaring an empty set here would be a
 //     mirror of the engine with nothing to say.
 "use client";
-import { forbidsLevelResult, type SquadState } from "@seazn/engine/core";
+import type { SquadState } from "@seazn/engine/core";
+import { needsAWinner } from "@/lib/level-result-rule";
 import { genericPadRules, POST_PHASES } from "@seazn/engine/pad";
 import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
@@ -167,11 +168,12 @@ export function resultModeOf(cfg: GenericCfgShape): ResultMode {
  *  affordance the fold refuses is a dead-end tap, and this pad's audience has
  *  no sport vocabulary to explain it with.
  *
- *  W2a (spec §5.5; X-DR-1, GN-KO-1) — and never in a bracket kind, whatever the cfg says: the kernel refuses a level
- *  result there (LEVEL_RESULT_IN_BRACKET), so a Draw tile or a level "Finish from tally" would be the same dead-end
- *  tap. The stage kind is the engine's own predicate (`forbidsLevelResult`), read off the view, never re-derived. */
+ *  W2a (spec §5.5; X-DR-1, GN-KO-1) — and never in a bracket that needs a winner, whatever the cfg says: the
+ *  kernel refuses a level result there (LEVEL_RESULT_IN_BRACKET), so a Draw tile or a level "Finish from tally" would be
+ *  the same dead-end tap. The stage kind is read off the view through the server's own predicate (`needsAWinner`: a
+ *  ladder may end level, RB7-D31), never re-derived. */
 function allowsDraws(cfg: GenericCfgShape, stageKind: string | null): boolean {
-  return cfg.allowDraws === true && !forbidsLevelResult(stageKind);
+  return cfg.allowDraws === true && !needsAWinner(stageKind);
 }
 
 function readPhase(state: GenericStateShape): string {

@@ -20,9 +20,10 @@
 //    product's own mapping (fix round 1, R-T12-3): a stage the harness posts
 //    with rules (a hold-path cell's every-decider-off, `decidersOffRulesFor`)
 //    passes them, or the in-process fold diverges from the product's.
-import { forbidsLevelResult, type StageKind } from "@seazn/engine/core";
+import type { StageKind } from "@seazn/engine/core";
 import { effectiveEntrantModel, writeConfigIssues, type AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
+import { needsWinner } from "./needs-winner.ts";
 import { decidersOffRules, postedStageCfg, storedStageRules } from "../../../apps/web/src/lib/stage-decider-off.ts";
 
 export class UnknownSport extends Error {
@@ -155,9 +156,9 @@ export function storedRulesFor(sportKey: string, stageKind: StageKind, variantKe
 
 /** The `config.rules` a HOLD-PATH cell posts on a stage of `stageKind` (a cell whose scenario is "a level knockout is
  *  held"): every decider off, X-SR-6's held arm and a state an organiser reaches on purpose, from the product's own
- *  builder (`decidersOffRules`, the e2e rigs' too). A table stage posts none: no decider plays there. */
+ *  builder (`decidersOffRules`, the e2e rigs' too). A table stage and a ladder post none: no decider plays there. */
 export function decidersOffRulesFor(sportKey: string, variantKey: string, stageKind: StageKind): Record<string, unknown> | undefined {
-  return forbidsLevelResult(stageKind) ? decidersOffRules(sportModule(sportKey), variantKey, stageKind) : undefined;
+  return needsWinner(stageKind) ? decidersOffRules(sportModule(sportKey), variantKey, stageKind) : undefined;
 }
 
 export function entrantKindFor(sportKey: string, cfg: unknown): "individual" | "pair" | "team" {

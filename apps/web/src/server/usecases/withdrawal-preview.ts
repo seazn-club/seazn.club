@@ -125,7 +125,7 @@ export async function previewWithdrawal(
       const lines: BracketFixture[] = [];
       for (const f of rows) {
         const abandoned = f.status === "abandoned" && activeAbandons(await listEvents(auth, f.id, 0)).length > 0;
-        lines.push(bracketLineFor(f, abandoned));
+        lines.push(bracketLineFor(stage.kind, f, abandoned));
       }
       const planned = new Set(
         decideBracketWithdrawal({ id: stage.id, kind: stage.kind as "knockout" | "double_elim" | "stepladder" }, entrantId, lines).updates.map((u) => u.fixtureId),

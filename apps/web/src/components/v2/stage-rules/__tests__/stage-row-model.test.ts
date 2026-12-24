@@ -30,6 +30,7 @@ import {
   detailIsInert,
   extraGamesText,
   resolvedStageCfg,
+  sequenceInheritsFrom,
   stageExtraGames,
   stageFieldsShown,
   stageFormatClauses,
@@ -49,14 +50,24 @@ const chess = sport("boardgame");
 // The chips read `rulesLineDict(public)` - the slice the page hands the panel - so "has words" means: in the slice, in every locale.
 const CHIP_DICTS: Readonly<Record<string, Dict>> = { en: rulesLineDict(enPublic as Dict), es: rulesLineDict(esPublic as Dict), fr: rulesLineDict(frPublic as Dict), nl: rulesLineDict(nlPublic as Dict) };
 const SRC = join(import.meta.dirname, "..", "..", "..", "..");
-const BRACKETS = [...BRACKET_KINDS] as StageKind[];
-const NOT_BRACKET = StageKind.options.filter((k) => !BRACKET_KINDS.has(k));
+// RB7-D31 (W7b): a level match stands on a ladder, so there it reads as in a table stage.
+const BRACKETS = [...BRACKET_KINDS].filter((k) => k !== "ladder") as StageKind[];
+const NOT_BRACKET = StageKind.options.filter((k) => !BRACKETS.includes(k));
 
 describe("stage row model (I9 killers for t17)", () => {
   it("football KO with both deciders off holds; one on does not; a league never shows the notice (empty case)", () => {
     expect(decidersAllOff(football, "knockout", { extraTime: { enabled: false, halfMinutes: 15 }, shootout: false })).toBe(true);
     expect(decidersAllOff(football, "knockout", { extraTime: { enabled: true, halfMinutes: 15 }, shootout: false })).toBe(false);
     expect(decidersAllOff(football, "league", { extraTime: { enabled: false, halfMinutes: 15 }, shootout: false })).toBe(false);
+  });
+
+  it("RB7-D31 on a ladder a blank tie-break list is no game, whatever the division's knockouts play; a knockout's blank is the division's list", () => {
+    const rungs = SPORT_RULES.boardgame!.find((f) => f.kind === "sequence")!;
+    const division = { tiebreakRungs: ["rapid", "blitz"] };
+    expect(sequenceInheritsFrom(chess, "knockout", rungs, division)).toEqual(division);
+    expect(sequenceInheritsFrom(chess, "ladder", rungs, division)).toEqual({ tiebreakRungs: [] });
+    // A division that plays its tie-breaks everywhere plays them on a ladder too, as in a league.
+    expect(sequenceInheritsFrom(chess, "ladder", rungs, { ...division, tiebreak: true })).toEqual({ ...division, tiebreak: true });
   });
 
   it("P-5: generic share is unavailable, with the reason, while draws are off; available when on; carrom only under the drawn-game house rule", () => {
@@ -539,7 +550,7 @@ describe("the notice and the public line agree, and the engine's declaration say
     expect(notice({ extraTime: { enabled: false, halfMinutes: 15 }, shootout: false })).toBe("off");
   });
 
-  it("a table stage and a sport with no decider say nothing, whatever the cfg (empty case)", () => {
+  it("a table stage, a ladder (RB7-D31) and a sport with no decider say nothing, whatever the cfg (empty case)", () => {
     let checked = 0;
     for (const m of builtinModules)
       for (const { cfg } of declaredCfgs(m))
@@ -563,7 +574,9 @@ describe("deciderIsOn - the one on/off table the notice and the public line shar
     expect(deciderIsOn(football, "shootout", parsed(football, { shootout: false }))).toBe(false);
     expect(deciderIsOn(football, "shootout", parsed(football, { shootout: true }))).toBe(true);
     expect(deciderIsOn(chess, "tiebreakRungs", parsed(chess, { tiebreakRungs: [] }))).toBe(false);
-    expect(deciderIsOn(chess, "tiebreakRungs", parsed(chess, { tiebreakRungs: ["blitz"] }))).toBe(true);
+    expect(deciderIsOn(chess, "tiebreakRungs", parsed(chess, { tiebreak: true, tiebreakRungs: ["blitz"] }))).toBe(true);
+    // The list is played only where the config plays tie-breaks at all (`tiebreak`: every knockout, by the sport's own overlay).
+    expect(deciderIsOn(chess, "tiebreakRungs", parsed(chess, { tiebreakRungs: ["blitz"] }))).toBe(false);
     expect(DECIDER_DESCRIBED_KEYS.length, "the table has entries to be asked about").toBeGreaterThan(0);
   });
 });
@@ -706,7 +719,7 @@ describe("an online chess knockout says its extra games, not the tie-break games
           if (shown !== null) offered++;
         }
     expect(cells).toBe(builtinModules.length * StageKind.options.length * 2);
-    expect(offered, "chess online, once per bracket kind").toBe(BRACKET_KINDS.size);
+    expect(offered, "chess online, once per bracket kind but the ladder").toBe(BRACKET_KINDS.size - 1);
   });
 
   it("each setting is said in its own words beside the clock, with no tie-break game named; a stage from before the setting reads as None", () => {

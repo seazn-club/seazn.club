@@ -122,11 +122,11 @@ function generatorClosure(): string[] {
 // --- an independent generate-and-fold of one variant case ---------------------
 type VariantClass = "scorable" | "engine" | "generator";
 const STAGE_KINDS = StageKind.options;
-/** W2a: the cfg a fixture folds under in `stageKind` - in a bracket the module's own overlay (boardgame's tie-break,
+/** W2a: the cfg a fixture folds under in `stageKind` - in a bracket that needs a winner (not a ladder: RB7-D31) the module's own overlay (boardgame's tie-break,
  *  carrom's extra board) over the variant's cfg, read straight from the engine's declaration and not through the
  *  harness's stageCfg (which scorable() uses); a table stage keeps its cfg. Pinned on witnessed values below. */
 function foldCfgOf(sport: string, cfg: unknown, stageKind: StageKind): unknown {
-  return forbidsLevelResult(stageKind) ? { ...(cfg as object), ...(sportModule(sport).bracketDeciders(cfg as never) as object) } : cfg;
+  return stageKind !== "ladder" && forbidsLevelResult(stageKind) ? { ...(cfg as object), ...(sportModule(sport).bracketDeciders(cfg as never) as object) } : cfg;
 }
 /** Win for each side on the row's first stage kind, generated then folded by
  *  the REAL engine: the engine's refusal (its configSchema, or an EngineError
@@ -372,10 +372,10 @@ describe("committed catalogue files (R11, Review Focus 1)", () => {
     // A sport with no overlay folds a bracket under its own cfg.
     const football = resolveSportCfg("football", offlineBuilderDefault("football"));
     expect(foldCfgOf("football", football, "knockout")).toEqual(football);
-    // Every bracket kind takes the overlay, every table kind does not (the engine's own split, counted).
+    // Every bracket kind but the ladder takes the overlay, every table kind does not (the engine's own split, counted).
     let judged = 0;
     for (const kind of STAGE_KINDS) {
-      const isBracket = forbidsLevelResult(kind);
+      const isBracket = kind !== "ladder" && forbidsLevelResult(kind);
       expect((foldCfgOf("carrom", carrom, kind) as { tieBoard?: string }).tieBoard, kind).toBe(isBracket ? "extra" : "draw");
       judged++;
     }

@@ -163,7 +163,7 @@ describe.skipIf(!HAS_DB)("R14 (supersedes D-R1): a withdrawal walks over a fixtu
     expect(await seq(sf!.id), "one forfeit on the knockout line").toBe(koSeq + 1);
   });
 
-  it("I-1 sweep: every sport × every engine bracket kind — a live fixture is walked over, and so is a pending decider (R14; X-WD-2 adds page_playoff and ladder)", async () => {
+  it("I-1 sweep: every sport × every engine bracket kind — a live fixture is walked over, and so is a pending decider (R14; X-WD-2 adds page_playoff and ladder; a ladder owes no decider, RB7-D31)", async () => {
     // The decider sports, from the engine's declarations — never a typed list.
     const deciderSports = builtinModules.filter((m) => typeof m.awaitingDecider === "function").map((m) => m.key);
     expect(deciderSports.length, "the engine declares at least one decider sport").toBeGreaterThan(0);
@@ -174,7 +174,7 @@ describe.skipIf(!HAS_DB)("R14 (supersedes D-R1): a withdrawal walks over a fixtu
     for (const kind of kinds)
       for (const m of builtinModules) {
         for (const drive of [false, true]) {
-          if (drive && !deciderSports.includes(m.key)) continue;
+          if (drive && (!deciderSports.includes(m.key) || kind === "ladder")) continue;
           const label = `${m.key} ${kind}${drive ? " (decider pending)" : " (live)"}`;
           const t = await started(m.key, kind);
           if (drive) {
@@ -200,7 +200,7 @@ describe.skipIf(!HAS_DB)("R14 (supersedes D-R1): a withdrawal walks over a fixtu
         }
       }
     expect(live).toBe(kinds.length * builtinModules.length);
-    expect(held).toBe(kinds.length * deciderSports.length);
+    expect(held, "every bracket kind but the ladder").toBe((kinds.length - 1) * deciderSports.length);
     expect(held).toBeGreaterThan(0);
   }, 600_000);
 });

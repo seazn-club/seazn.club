@@ -42,7 +42,7 @@ const inDictProvider = (locale: Locale, dict: Record<string, string>, node: Reac
   renderToStaticMarkup(<DictProvider dict={dict as unknown as Dict} locale={locale}>{node}</DictProvider>);
 
 /** What a screen must draw for one field in a language, and what it must not: the label span, the help line, each option's text. */
-function expectations(field: RuleField, locale: Locale, dict: Record<string, string>): { present: string[]; absent: string[] } {
+function expectations(field: RuleField, locale: Locale, dict: Record<string, string>, kind: StageKind | null = null): { present: string[]; absent: string[] } {
   const present: string[] = [];
   const absent: string[] = [];
   const add = (key: string, english: string, wrap: (s: string) => string) => {
@@ -51,7 +51,10 @@ function expectations(field: RuleField, locale: Locale, dict: Record<string, str
   };
   add(field.labelKey, field.label, (s) => `>${s}<`);
   // Only a dictionary-keyed help is drawn from the dictionary; every curated field has one when it has help at all.
-  if (field.help !== undefined) add(field.helpKey!, field.help, (s) => `>${s}<`);
+  // An ordered list on a ladder has its own help: a level game stands there (RB7-D31).
+  const ladderList = kind === "ladder" && field.kind === "sequence";
+  if (ladderList) add("stageRules.sequence.helpLevelStands", EN["stageRules.sequence.helpLevelStands"]!, (s) => `>${s}<`);
+  else if (field.help !== undefined) add(field.helpKey!, field.help, (s) => `>${s}<`);
   if (field.kind === "select" || field.kind === "sequence") {
     for (const o of field.options ?? []) add(o.labelKey!, o.label, (s) => `>${s}<`);
   }
@@ -73,7 +76,7 @@ describe("the stage editor draws every field's label, help and options in the pa
           );
           cells++;
           for (const f of fields) {
-            const { present, absent } = expectations(f, locale, dict);
+            const { present, absent } = expectations(f, locale, dict, kind);
             for (const text of present) if (!markup.includes(text)) problems.push(`${locale} ${m.key}/${kind} ${f.key}: missing ${text}`);
             for (const text of absent) if (markup.includes(text)) problems.push(`${locale} ${m.key}/${kind} ${f.key}: English left ${text}`);
             fieldsJudged++;
@@ -99,6 +102,23 @@ describe("the stage editor draws every field's label, help and options in the pa
       // Two games listed (rapid, blitz); the third (armageddon) is still to add, so it is a menu option.
       for (const value of ["rapid", "blitz"]) expect(markup, `${locale}: ${value} is listed`).toContain(`>${esc(dict[rungs.options!.find((o) => o.value === value)!.labelKey!]!)}<`);
       expect(markup, `${locale}: armageddon is offered`).toContain(`>${esc(dict[rungs.options!.find((o) => o.value === "armageddon")!.labelKey!]!)}<`);
+      judged++;
+    }
+    expect(judged).toBe(LOCALES.length);
+  });
+
+  it("RB7-D31 a ladder's empty tie-break list says a draw stands, not that the organiser decides, in the page's language", () => {
+    const boardgame = builtinModules.find((m) => m.key === "boardgame")!;
+    let judged = 0;
+    for (const [locale, dict] of LOCALES) {
+      const draw = (kind: string, values: Record<string, string>) =>
+        inDictProvider(locale, dict, <StageRuleFields sportKey="boardgame" module={boardgame} kind={kind as StageKind} variant={null} values={values} onChange={() => undefined} disabled={false} divisionConfig={{}} resolved={null} />);
+      const stands = esc(dict["stageRules.sequence.emptyLevelStands"]!);
+      const held = esc(dict["stageRules.sequence.empty"]!);
+      expect(draw("ladder", {}), `${locale}: ladder`).toContain(stands);
+      expect(draw("ladder", {}), `${locale}: ladder`).not.toContain(held);
+      const rungs = SPORT_RULES.boardgame!.find((f) => f.kind === "sequence")!;
+      expect(draw("knockout", { [rungs.key]: rungs.emptyValue! }), `${locale}: knockout`).toContain(held);
       judged++;
     }
     expect(judged).toBe(LOCALES.length);

@@ -125,8 +125,8 @@ const EXPECT: Record<ShapeName, { draw: number; levelForbidden: number | "throws
   no_result: { draw: 0, levelForbidden: 1 }, // the organiser's No result IS the table's settle; a bracket still owes a winner
   expunge: { draw: 0, levelForbidden: "throws" }, // the match left the table; a bracket never holds one
 };
-/** The ladder is level-forbidden but not bracket-shaped (no expunge guard), and the engine's level-forbidden arm does not read `expunged`: an
- *  expunge in a ladder reads owed, exactly as Complete's own guard reads it (a finding, recorded in the Task 6 report). */
+/** What the ENGINE answers for each kind. The ladder is level-forbidden there but not bracket-shaped (no expunge guard), and the engine's
+ *  level-forbidden arm does not read `expunged`, so it reads an expunge in a ladder as owed. The product does not ask it that way (`wantOf`). */
 const engineWantOf = (kind: string, name: ShapeName): number | "throws" => {
   const half = LEVEL_FORBIDDEN.includes(kind) ? "levelForbidden" : "draw";
   const want = EXPECT[name][half];
@@ -135,7 +135,13 @@ const engineWantOf = (kind: string, name: ShapeName): number | "throws" => {
 /** W7a Task 9 (G1, RB7-O3): a pair round (americano/mexicano, the kinds that mint pairs) owes nothing on any abandoned shape - its abandon is
  *  terminal with a credit for each of the four (`stageSettleOffered`) - though the engine's table arm offers a settle there. */
 const PAIR_ROUND: readonly string[] = PAIR_MINTING_STAGE_KINDS;
-const wantOf = (kind: string, name: ShapeName): number | "throws" => (PAIR_ROUND.includes(kind) ? 0 : engineWantOf(kind, name));
+/** RB7-D31: a ladder reads as a table. A level result there is a draw and owes nothing, and so do a No result and an expunge; only an
+ *  abandon that decided nobody is still the organiser's to settle. */
+const LADDER_WANT: Record<ShapeName, number> = { generator_void: 0, recorded_abandon: 1, level_abandon: 0, no_result: 0, expunge: 0 };
+const wantOf = (kind: string, name: ShapeName): number | "throws" => {
+  if (PAIR_ROUND.includes(kind)) return 0;
+  return kind === "ladder" ? LADDER_WANT[name] : engineWantOf(kind, name);
+};
 const OPEN_STATUSES = ["scheduled", "in_play", "needs_decision"] as const;
 const SETTLED_STATUSES = ["decided", "forfeited", "finalized", "cancelled"] as const;
 

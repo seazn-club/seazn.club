@@ -18,8 +18,10 @@ const WIN = { kind: "win", winner: "a", loser: "b", method: "normal" };
 // W7a Task 9 (G1, RB7-O3): a pair-round stage (americano/mexicano: the kinds that mint pairs) is owed NO settle - its abandon is terminal
 // with a credit for each of the four - so it holds no row at all, whatever the engine's table arm offers.
 const PAIR_ROUND: ReadonlySet<string> = new Set(PAIR_MINTING_STAGE_KINDS);
+// RB7-D31 (W7b): a level match stands on a ladder, so there it reads as in a table stage.
+const HOLDS_LEVEL: ReadonlySet<string> = new Set([...BRACKET_KINDS].filter((k) => k !== "ladder"));
 const wantOf = (kind: string, inBracket: boolean | null, inTable: boolean) =>
-  PAIR_ROUND.has(kind) ? false : BRACKET_KINDS.has(kind as never) ? inBracket : inTable;
+  PAIR_ROUND.has(kind) ? false : HOLDS_LEVEL.has(kind) ? inBracket : inTable;
 
 // [name, row, held in a bracket, held in a table]. `null`: unreachable and so not asserted - a bracket's withdrawal
 // WALKS OVER (withdrawal.ts), it never expunges, so the kernel's own settle precondition is the only authority there.
@@ -62,7 +64,7 @@ describe("rowAwaitsSettle: the stored-row reading agrees with the engine's settl
         checked++;
         if (want) held++;
       }
-    expect(checked).toBe(StageKind.options.length * ROWS.length - BRACKET_KINDS.size);
+    expect(checked).toBe(StageKind.options.length * ROWS.length - HOLDS_LEVEL.size);
     expect(held, "some rows are held").toBeGreaterThan(0);
     expect(checked - held, "some rows are not").toBeGreaterThan(0);
   });
@@ -82,7 +84,7 @@ describe("rowAwaitsSettle: the stored-row reading agrees with the engine's settl
           !PAIR_ROUND.has(kind) &&
           row.status === "abandoned" &&
           row.has_active_abandon &&
-          settleOffered({}, kind, { outcome: row.outcome as never, abandoned: true, expunged: row.expunged === true, noResult: row.no_result, state: null });
+          settleOffered({}, kind === "ladder" ? "league" : kind, { outcome: row.outcome as never, abandoned: true, expunged: row.expunged === true, noResult: row.no_result, state: null });
         expect(rowAwaitsSettle(kind, row), `${kind}: ${why}`).toBe(offered);
         checked++;
       }
@@ -102,7 +104,7 @@ describe("rowAwaitsSettle: the stored-row reading agrees with the engine's settl
         if (want) held++;
         checked++;
       }
-    expect(checked).toBe(StageKind.options.length * ROWS.length - BRACKET_KINDS.size);
+    expect(checked).toBe(StageKind.options.length * ROWS.length - HOLDS_LEVEL.size);
     expect(held, "some rows are held").toBeGreaterThan(0);
     // The two rows a table stage must read DIFFERENTLY though they are stored alike (abandoned, no outcome): a scorer's
     // abandon is held (in play), a withdrawal's expunge is a void (settled) - this is the completion hole of N2.

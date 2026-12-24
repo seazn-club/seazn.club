@@ -3298,6 +3298,8 @@
   "stageRules.sequence.moveUp": "Move up: {item}",
   "stageRules.sequence.moveDown": "Move down: {item}",
   "stageRules.sequence.empty": "No tie-breaks: a level match waits for you",
+  "stageRules.sequence.emptyLevelStands": "No tie-breaks: a level match is a draw",
+  "stageRules.sequence.helpLevelStands": "Played in this order after a drawn game, until one side wins. With no game listed, the draw stands and nobody changes places.",
   "stageRules.sequence.default": "Default order: every game listed is played, in this order, until one side wins.",
   "stageRules.sequence.reset": "Use the default order",
   "stageRules.sequence.inherited": "Division order: every game listed is played, in this order, until one side wins.",

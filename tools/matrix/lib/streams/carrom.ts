@@ -8,8 +8,8 @@
 // boards with the points equal — then ONE extra board that decides it; a table stage keeps the
 // straight nine-coin win. With `tieBoard: 'draw'` (a table stage's house rule) the same level game
 // stands as a drawn game, and a match of bestOf drawn games is the drawn match.
-import { forbidsLevelResult } from "@seazn/engine/core";
 import { CarromBoardSummary } from "@seazn/engine/sports/carrom";
+import { needsWinner } from "../needs-winner.ts";
 import { OutcomeUnreachable, START, idOf, outcomeLabel, type Side, type SportStreamGenerator, type StreamEvent, type StreamRequest } from "./types.ts";
 
 interface CarromCfg { gameTo: number; maxBoards: number; bestOf: number; pointsPerCoin: number; tieBoard?: "extra" | "draw" }
@@ -50,7 +50,7 @@ export const carromGenerator: SportStreamGenerator = {
       return [START, ...Array.from({ length: cfg.bestOf }, () => levelGame(req, cfg)).flat()];
     }
     const winner = req.outcome.winner;
-    if (forbidsLevelResult(req.stageKind)) {
+    if (needsWinner(req.stageKind)) {
       // CA-KO-1 holds only under the bracket overlay: without it a level game is DRAWN (tieBoard 'draw') and the
       // stream below would not fold to this winner. The caller owes stageCfg(); refuse by name rather than emit it.
       if (cfg.tieBoard !== "extra") throw new OutcomeUnreachable(req.sportKey, outcomeLabel(req.outcome), `a '${req.stageKind}' stage plays the extra board (CA-KO-1) but this cfg has tieBoard '${String(cfg.tieBoard)}' — apply stageCfg() first`);

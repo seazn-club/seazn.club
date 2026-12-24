@@ -16,6 +16,9 @@ import { liveView } from "./_views";
 // pending (boardgame-tiebreak.test.ts). Each sweep walks the engine's own `StageKind.options`, counts what it checked,
 // and requires BOTH answers to be reached.
 
+/** RB7-D31 (W7b): a level match stands on a ladder, so there it reads as in a table stage. */
+const NO_LEVEL: ReadonlySet<string> = new Set([...BRACKET_KINDS].filter((k) => k !== "ladder"));
+
 const echo = (k: string) => k;
 const WIN_LOSS_DRAWS = { ...generic.variants.win_loss, allowDraws: true };
 const SCORE_DRAWS = { ...generic.variants.score, allowDraws: true };
@@ -40,17 +43,17 @@ describe("the pad hides a level result in bracket kinds (spec §5.5; X-DR-1, GN-
     expect(checked).toBe(StageKind.options.length);
   });
 
-  it("generic win_loss (allowDraws true): the Draw tile is absent in every bracket kind and present everywhere else", () => {
+  it("generic win_loss (allowDraws true): the Draw tile is absent in every bracket kind and present everywhere else, a ladder too (RB7-D31)", () => {
     let checked = 0;
     let shown = 0;
     for (const k of StageKind.options) {
       const has = genericTiles(liveView("generic", { stageKind: k, cfg: WIN_LOSS_DRAWS }), echo).some((t) => t.id === GENERIC_DRAW);
-      expect(has, k).toBe(!BRACKET_KINDS.has(k));
+      expect(has, k).toBe(!NO_LEVEL.has(k));
       checked++;
       if (has) shown++;
     }
     expect(checked).toBe(StageKind.options.length);
-    expect(shown, "both answers reached").toBe(StageKind.options.length - BRACKET_KINDS.size);
+    expect(shown, "both answers reached").toBe(StageKind.options.length - (BRACKET_KINDS.size - 1));
     expect(shown).toBeGreaterThan(0);
   });
 
@@ -59,12 +62,12 @@ describe("the pad hides a level result in bracket kinds (spec §5.5; X-DR-1, GN-
     let shown = 0;
     for (const k of StageKind.options) {
       const has = genericTiles(liveView("generic", { stageKind: k, cfg: SCORE_DRAWS, events: LEVEL_TALLY }), echo).some((t) => t.id === SETTLE_TILE_ID);
-      expect(has, k).toBe(!BRACKET_KINDS.has(k));
+      expect(has, k).toBe(!NO_LEVEL.has(k));
       checked++;
       if (has) shown++;
     }
     expect(checked).toBe(StageKind.options.length);
-    expect(shown).toBe(StageKind.options.length - BRACKET_KINDS.size);
+    expect(shown).toBe(StageKind.options.length - (BRACKET_KINDS.size - 1));
     // The positive pair for "absent": an UNLEVEL tally finishes in a bracket too.
     const unlevel = [...LEVEL_TALLY, { type: "generic.score", payload: { by: "H", points: 1 } }];
     expect(genericTiles(liveView("generic", { stageKind: "knockout", cfg: SCORE_DRAWS, events: unlevel }), echo).some((t) => t.id === SETTLE_TILE_ID)).toBe(true);
@@ -74,7 +77,7 @@ describe("the pad hides a level result in bracket kinds (spec §5.5; X-DR-1, GN-
     let checked = 0;
     for (const k of StageKind.options) {
       const context = genericScorebug(liveView("generic", { stageKind: k, cfg: SCORE_DRAWS }), echo).context;
-      expect(context, k).toContain(BRACKET_KINDS.has(k) ? "pad.generic.context.noDraws" : "pad.generic.context.draws");
+      expect(context, k).toContain(NO_LEVEL.has(k) ? "pad.generic.context.noDraws" : "pad.generic.context.draws");
       checked++;
     }
     expect(checked).toBe(StageKind.options.length);

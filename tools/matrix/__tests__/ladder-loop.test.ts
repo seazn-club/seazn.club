@@ -13,7 +13,6 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SETTLE_METHODS, StageKind } from "@seazn/engine/core";
-import { TIEBREAK_RUNGS } from "@seazn/engine/sports/boardgame";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { SPORT_KEYS } from "../lib/catalogue.ts";
@@ -236,7 +235,7 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
     });
   });
 
-  it("a second sport, the registry swept: every sport plays the same sweep to the same rule order; a ladder is a bracket kind (X-DR-1) so NO sport posts a draw, and the hard path (a settle, a chess tie-break) is posted on the first climb and the first non-climbing step", async () => {
+  it("a second sport, the registry swept: every sport plays the same sweep to the same rule order; the loop posts NO draw, and the organiser's settle of an abandoned match is posted on the first climb and the first non-climbing step", async () => {
     let judged = 0;
     let deciders = 0;
     for (const sport of SPORT_KEYS) {
@@ -246,7 +245,8 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
       expect(failing, sport).toEqual([]);
       expect(state, sport).toBe("works");
       expect(driver.ladderOrder(), sport).toEqual(swapRule(driver.entrantsBySeed()));
-      // X-DR-1, from the engine's own declaration (supportsDraws, called directly): a ladder declares no draw, in any sport.
+      // X-DR-1, from the engine's own declaration (supportsDraws, called directly): the engine still declares no draw on a ladder, in any
+      // sport. The product asks it as a league does (RB7-D31, apps/web lib/level-result-rule.ts).
       const cfg = resolveSportCfg(sport, variantFor(sport));
       expect(sportModule(sport).supportsDraws(cfg, "ladder"), `${sport}: supportsDraws on a ladder`).toBe(false);
       expect(drawsAllowed(sport, cfg, "ladder"), `${sport}: drawsAllowed on a ladder`).toBe(false);
@@ -260,10 +260,10 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
         expect(o?.kind, `${sport} step ${step}`).toBe("win"); // every step ends in a WIN: never a draw, never undecided
         const method = o?.method ?? "";
         if (hardSteps.includes(step)) {
-          // The hard path leaves its method on the outcome: a settle's (SETTLE_METHODS) or a chess tie-break's rung (TIEBREAK_RUNGS).
-          const prefix = sport === "boardgame" ? "tiebreak_" : "settled_";
+          // The settle leaves its method on the outcome, in every sport: chess too owes no tie-break on a ladder.
+          const prefix = "settled_";
           const rest = method.slice(prefix.length);
-          expect(method.startsWith(prefix) && (sport === "boardgame" ? TIEBREAK_RUNGS : SETTLE_METHODS).includes(rest as never), `${sport} step ${step}: method ${method}`).toBe(true);
+          expect(method.startsWith(prefix) && SETTLE_METHODS.includes(rest as never), `${sport} step ${step}: method ${method}`).toBe(true);
           deciders++;
         } else {
           expect(method.startsWith("settled_") || method.startsWith("tiebreak_"), `${sport} step ${step}: a plain step is a plain win`).toBe(false);
@@ -330,8 +330,7 @@ describe("FakeLadderDriver's swap (usecases/scoring.ts:774-786)", () => {
     await decideFixture(ctx, rec, setup, walkover, { kind: "forfeit", by: "away", reason: "walkover", at: "before_start" });
     expect([d.decidedChallenges().at(-1)!.kind, d.decidedChallenges().at(-1)!.winner]).toEqual(["award", s3]);
     expect(d.ladderOrder()).toEqual([s1, s2, s3]);
-    // A settled loss for the challenger (a ladder is a bracket kind, X-DR-1: no draw exists here; the hard path is a settle).
-    expect(drawsAllowed("generic", ctx.cfg, "ladder")).toBe(false);
+    // A settled loss for the challenger: the organiser settles an abandoned match.
     await decideFixture(ctx, rec, setup, await issue(), { kind: "settle", then: "away", method: "lot", after: "abandon" });
     const settledLoss = d.decidedChallenges().at(-1)!;
     expect([settledLoss.kind, settledLoss.winner, d.ladderOrder()]).toEqual(["win", s2, [s1, s2, s3]]);
@@ -797,7 +796,7 @@ describe("W2a: a scenario's bracketPick decides every ladder step (playLadder)",
     expect(driver.ladderOrder()).toEqual(swapRule(driver.entrantsBySeed()));
     expect(rec.exit).toBe("drained");
   });
-  it("no pick: the ladder asks its own hardPath on the first step and the first non-climb and a plain win elsewhere, and counts no bracket ordinal", async () => {
+  it("no pick: the ladder asks its own settle on the first step and the first non-climb and a plain win elsewhere, and counts no bracket ordinal", async () => {
     const { rec } = await playWith(undefined);
     expect(rec.bracketDrives.length).toBe(7);
     const hard = rec.bracketDrives.map((d, i) => [i + 1, d.asked.kind] as const).filter(([, k]) => k !== "win").map(([s]) => s);

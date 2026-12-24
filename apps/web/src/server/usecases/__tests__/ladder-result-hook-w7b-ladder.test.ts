@@ -144,10 +144,10 @@ describe("W7b T4: a ladder result moves the ladder by the rulebook", () => {
     expect((await logOf(r, fx)).map((e) => e.payload.outcome), "the result is on the log").toEqual(["defender"]);
   });
 
-  // Football with the stage's extra time and penalties off, so a match can end level. The engine counts a ladder as a bracket and
-  // holds a level match for the organiser (`needs_decision`), so the draw reaches the log from the held match.
+  // T4b: the match is decided as a draw, not held for the organiser, so there is no winner to settle: a wrong score is taken back and
+  // the right one entered. Every sport that can end level: ladder-level-result-w7b-ladder.test.ts.
   it.skipIf(!HAS_DB)("RB7-D31: a level result in a sport that allows one is a draw on the log, and nobody moves", async () => {
-    const s = await seedBracket({ sport: "football", variant: "11-a-side", stageKind: "ladder", entrants: 6, stageRules: {} });
+    const s = await seedBracket({ sport: "football", variant: "11-a-side", stageKind: "ladder", entrants: 6 });
     const ids = await sql<{ id: string }[]>`select id from entrants where division_id = ${s.divisionId} order by seed`;
     const r: Rig = { auth: s.auth, divisionId: s.divisionId, stageId: s.stageId, ids: ids.map((e) => e.id) };
     const fx = await challenge(r, 5, 2);
@@ -158,8 +158,10 @@ describe("W7b T4: a ladder result moves the ladder by the rulebook", () => {
     expect(drawn.map((e) => e.payload.outcome)).toEqual(["draw"]);
     expect(await stored(r)).toBe("123456");
 
-    // The organiser names a winner after all: the same row says so.
-    await post(r, fx, "core.settle", { winner: r.ids[4]!, method: "organiser" });
+    // The challenger's goal had been left out: the same row says so.
+    await undo(r, fx);
+    await post(r, fx, "football.goal", { by: r.ids[4]! });
+    await post(r, fx, "football.period", { phase: "FT" });
     expect((await logOf(r, fx)).map((e) => [e.seq, e.payload.outcome])).toEqual([[drawn[0]!.seq, "challenger"]]);
     expect(await stored(r)).toBe("152346");
   });

@@ -3298,6 +3298,8 @@
   "stageRules.sequence.moveUp": "Omhoog: {item}",
   "stageRules.sequence.moveDown": "Omlaag: {item}",
   "stageRules.sequence.empty": "Geen beslissers: een gelijke wedstrijd wacht op jou",
+  "stageRules.sequence.emptyLevelStands": "Geen beslissers: een gelijke wedstrijd is een gelijkspel",
+  "stageRules.sequence.helpLevelStands": "In deze volgorde gespeeld na een remise, tot één kant wint. Staat er geen partij in de lijst, dan telt de remise en wisselt niemand van plaats.",
   "stageRules.sequence.default": "Standaardvolgorde: elke partij in de lijst wordt in deze volgorde gespeeld tot één kant wint.",
   "stageRules.sequence.reset": "Standaardvolgorde gebruiken",
   "stageRules.sequence.inherited": "Volgorde van de divisie: elke partij in de lijst wordt in deze volgorde gespeeld tot één kant wint.",

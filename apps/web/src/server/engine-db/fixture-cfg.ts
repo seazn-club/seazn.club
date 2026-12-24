@@ -65,7 +65,7 @@ export interface FixtureCfgSource {
  * moved, which is the same drift one layer down.
  *
  * W2a (ruling 76, spec §5.4.1): a fixture in a BRACKET stage kind
- * (`forbidsLevelResult`) also gets the sport's `bracketDeciders(cfg)` on top of
+ * (but a ladder: `playsBracketDeciders`) also gets the sport's `bracketDeciders(cfg)` on top of
  * the stage-scoped cfg — chess's tie-break, carrom's extra board — and the
  * overlay wins over the division and the stage (CA-KO-1: a bracket always plays
  * the extra board, whatever the division's `tieBoard`). The V347 freeze then

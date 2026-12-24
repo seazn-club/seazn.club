@@ -33,6 +33,7 @@ Capping reach stops bottom players leaping to 1st off one upset and ensures top 
 | Outcome | What changes on the ladder |
 | --- | --- |
 | **Defender wins** (e.g. {{fact:ladder-challenge.lossTarget}} vs {{fact:ladder-challenge.lossChallenger}}) | No change — defending simply holds your rung |
+| **Level match** (in a sport that allows a draw) | No change — the defender holds and nobody moves |
 | **Defender no-show** (e.g. {{fact:ladder-challenge.walkoverTarget}} vs {{fact:ladder-challenge.walkoverChallenger}}) | Challenger wins by walkover and takes the higher rung (stops leaders camping at #1 by refusing matches) |
 | **Neither shows up** (e.g. {{fact:ladder-challenge.bothChallenger}} vs {{fact:ladder-challenge.bothTarget}}) | Double walkover — both hold their rungs |
 

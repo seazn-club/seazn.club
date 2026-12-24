@@ -434,7 +434,8 @@ export async function scoreEvent(
   let advanceOwed = false;
   try {
     // A decision (or a void that may have erased one) moves brackets/standings.
-    // W2a (spec §5.4.4): a HELD fixture (needs_decision) seats nobody, so onDecided is not called for it.
+    // W2a (spec §5.4.4): a HELD fixture (needs_decision) seats nobody, so onDecided is not called for it. A level match on a ladder is
+    // not held: it is decided as a draw (RB7-D31), and reaches the ladder's log through onDecided like any other result.
     if ((result.outcome !== null && result.status !== "needs_decision") || input.type === "core.void" || result.void !== undefined) {
       // B3 fix wave (I-3; RB5-W5, ruling 289): a disqualifying forfeit's auto-advance waits for the DQ hook below. Run here, it
       // completed a league whose last open line this was BEFORE the cascade ranked her last, and the cascade then skipped the
@@ -462,8 +463,6 @@ export async function scoreEvent(
       await refreshNews(auth, fixtureId);
     } else {
       const cause: SnapshotCause = opts.writer !== undefined ? "roster" : "result";
-      // W7b (RB7-D31): a HELD match seats nobody, but on a ladder a level match is a result: a draw, on the log.
-      if (result.outcome !== null) await recordHeldLadderDraw(auth, fixtureId, cause);
       // W7a T15 round 2: an americano abandon decides nothing (no outcome, so no `onDecided`), yet credits each of the four seated -
       // the panel moves, so the stored table refolds. Every other kind: a no-op read.
       if (input.type === "core.abandon") await refoldAmericanoTableOf(auth, fixtureId, cause);
@@ -520,31 +519,6 @@ async function putOnLadder(tx: Tx, auth: AuthCtx, fixtureId: string): Promise<vo
   } catch (err) {
     if (!(err instanceof LadderReplayError)) throw err;
     log.error({ err, event: "ladder_log_unreadable", fixtureId }, "scoring: the ladder's log cannot be replayed (the score stands; the ladder's order did not move)");
-  }
-}
-
-/**
- * W7b (RB7-D31): a ladder match that ended level. The engine counts a ladder as a bracket, so it HOLDS a level match
- * (`needs_decision`) for the organiser and `onDecided` is not called for it; the ladder's rule is that it is a draw and nobody moves.
- * If the organiser settles it after all, the settle is a correction of the same row. Any other stage kind: one read and nothing.
- *
- * Never rejects: the match is held whatever happens here, and a draw it could not put on the log moved nobody.
- * Exported for the batch importer, which has the same held arm.
- */
-export async function recordHeldLadderDraw(auth: AuthCtx, fixtureId: string, cause: SnapshotCause): Promise<void> {
-  try {
-    const stageId = await withTenant(auth.orgId, async (tx) => {
-      const [stage] = await tx<{ id: string }[]>`
-        select s.id from fixtures f join stages s on s.id = f.stage_id where f.id = ${fixtureId} and s.kind = 'ladder'`;
-      if (!stage) return null;
-      // Read again under the match's own lock, as `onDecided` does: an undo may have committed since the append.
-      await tx`select pg_advisory_xact_lock(hashtext(${"fixture:" + fixtureId}))`;
-      await recordLadderMatch(tx, fixtureId, auth.userId);
-      return stage.id;
-    });
-    if (stageId !== null) await refoldOwnTable(auth.orgId, stageId, fixtureId, cause);
-  } catch (err) {
-    log.error({ err, event: "ladder_draw_not_recorded", fixtureId }, "scoring: a level ladder match did not reach the ladder's log (the match is held; nobody moves)");
   }
 }
 

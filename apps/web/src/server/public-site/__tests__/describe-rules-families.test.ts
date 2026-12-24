@@ -38,8 +38,9 @@ const divisionCfg = (m: AnySportModule, v: string): Record<string, unknown> => m
 const text = (l: RulesLineT | null): string => rulesLineText(enPublic as never, l ?? []);
 const wordNumber = (n: number): RegExp => new RegExp(`(?<![\\w.])${String(n).replace(".", "\\.")}(?![\\w.])`);
 const DICTS = { en: enPublic, es: esPublic, fr: frPublic, nl: nlPublic } as const;
-const BRACKETS = [...BRACKET_KINDS] as StageKind[];
-const TABLES = [...DRAW_KINDS] as StageKind[];
+// RB7-D31 (W7b): a level match stands on a ladder, so there it reads as in a table stage.
+const BRACKETS = [...BRACKET_KINDS].filter((k) => k !== "ladder") as StageKind[];
+const TABLES = [...DRAW_KINDS, "ladder"] as StageKind[];
 const valueAt = (o: unknown, path: string): unknown => path.split(".").reduce<unknown>((a, k) => (a !== null && typeof a === "object" ? (a as Record<string, unknown>)[k] : undefined), o);
 
 describe("ruleFamilyOf - the family comes from the module's rule-key DECLARATIONS, never from its sport key", () => {

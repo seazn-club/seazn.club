@@ -13874,6 +13874,8 @@ export type DictionaryKey =
   | "stageRules.sequence.add"
   | "stageRules.sequence.default"
   | "stageRules.sequence.empty"
+  | "stageRules.sequence.emptyLevelStands"
+  | "stageRules.sequence.helpLevelStands"
   | "stageRules.sequence.inherited"
   | "stageRules.sequence.moveDown"
   | "stageRules.sequence.moveUp"

@@ -11,7 +11,8 @@
 // decided nobody. The server's settle guard (append-event.ts) calls the SAME function, so the block can never offer a
 // settle the server would refuse for a reason the block could have known - nor withhold one it would take.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { SETTLE_METHODS, forbidsLevelResult, type MatchOutcome, type SettleMethod } from "@seazn/engine/core";
+import { SETTLE_METHODS, type MatchOutcome, type SettleMethod } from "@seazn/engine/core";
+import { needsAWinner } from "@/lib/level-result-rule";
 import type { MessageKey } from "@/lib/messages";
 import { stageSettleOffered } from "@/lib/pair-round-settle";
 
@@ -89,12 +90,13 @@ const WAITING_KEY: Record<HeldCause, MessageKey> = {
 
 /** X-AB-5 - a TABLE stage's abandoned match has nobody to ADVANCE: the settle names the winner of a match the table
  *  does not count yet. Only the abandoned cause reaches a table (a level result there is a result, and chess's
- *  tie-break is a knockout's), so it is the one sentence each key map overrides. */
+ *  tie-break is a knockout's, or a ladder's whose organiser asked for one), so it is the one sentence each key map overrides. */
 const TABLE_BODY_KEY: Partial<Record<HeldCause, MessageKey>> = { abandoned: "score.needsDecision.body.abandoned.table" };
 const TABLE_WAITING_KEY: Partial<Record<HeldCause, MessageKey>> = { abandoned: "score.needsDecision.waiting.table" };
 
-/** Is the fixture's stage a TABLE kind (or no stage at all) - the vocabulary the held sentences speak in. */
-export const inTableStage = (stageKind: string | null): boolean => !forbidsLevelResult(stageKind);
+/** Is the fixture's stage a TABLE kind (a ladder with them, or no stage at all) - the vocabulary the held sentences speak in: nobody
+ *  advances there, the settle names the winner of a match nothing counts yet. */
+export const inTableStage = (stageKind: string | null): boolean => !needsAWinner(stageKind);
 
 /** The block's sentence for a cause, in the stage's own vocabulary (`table`: the stage is not a bracket kind). */
 export function heldBodyKey(cause: HeldCause, table: boolean): MessageKey {

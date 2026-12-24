@@ -336,9 +336,9 @@ describe("M5's tie arm — a level result supportsDraws does not declare (I-1)",
     expect(checked).toBe(nonBracket.length);
     expect(nonBracket.filter((k) => !TABLE_KINDS.includes(k))).toContain("ladder");
     // The ladder premise, text-pinned: the product reorders a ladder only when the match has a winner.
-    const scoring = readFileSync(resolve(REPO, "apps/web/src/server/usecases/scoring.ts"), "utf8");
-    // W2b X-WD-2 renamed the loser to `ladderLoser` (an award's named loser counts); the premise — no winner, no move — is unchanged.
-    expect(scoring).toContain('if (fixture.kind === "ladder" && winner !== undefined && ladderLoser !== undefined) {');
+    // W7b T4 moved the rule into the log's replay; the premise - no winner, no move - is unchanged (a level match is a draw, RB7-D31).
+    const replay = readFileSync(resolve(REPO, "apps/web/src/lib/ladder/replay.ts"), "utf8");
+    expect(replay).toContain('if (event.outcome !== "challenger") return order;');
     // And it reaches the drops: the ladder row's M5 drops carry it.
     const ladder = base.drops.filter((d) => d.row === "ladder" && d.scenario === "M5");
     expect(ladder.length).toBeGreaterThan(0);

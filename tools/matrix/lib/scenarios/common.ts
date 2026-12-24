@@ -562,8 +562,8 @@ export function tiebreakAt(n: number, winner: Side): RequestedOutcome {
 /** The `n`th (0-based) HARD-path request a bracket stage makes, ending in a win by `winner`: chess takes its tie-break
  *  (BG-KO-1), and everything else a settle — after a level result where the sport's generator can build one under this
  *  (stage-overlaid) cfg, alternating with an abandon at score, and after an abandon alone where it cannot (generic,
- *  GN-KO-1). The method and rung rotate through the engine's own lists. Shared by the fixture policy and the ladder loop,
- *  so a ladder (a bracket kind played through challenges) owes its deciders by the same rule. */
+ *  GN-KO-1). The method and rung rotate through the engine's own lists. A ladder does not ask this: a level match stands there
+ *  (ladder-loop.ts, RB7-D31). */
 export function hardPath(sport: string, cfg: unknown, n: number, winner: Side): RequestedOutcome {
   if (sport === "boardgame") return tiebreakAt(n, winner);
   const level = levelReachable(sport, cfg, "knockout") && n % 2 === 0;

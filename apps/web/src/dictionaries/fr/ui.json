@@ -3298,6 +3298,8 @@
   "stageRules.sequence.moveUp": "Monter : {item}",
   "stageRules.sequence.moveDown": "Descendre : {item}",
   "stageRules.sequence.empty": "Aucun départage : un match à égalité attend votre décision",
+  "stageRules.sequence.emptyLevelStands": "Aucun départage : un match à égalité reste un match nul",
+  "stageRules.sequence.helpLevelStands": "Jouées dans cet ordre après une partie nulle, jusqu'à ce qu'un camp gagne. Sans partie dans la liste, le nul compte et personne ne change de place.",
   "stageRules.sequence.default": "Ordre par défaut : chaque partie de la liste est jouée, dans cet ordre, jusqu'à ce qu'un camp gagne.",
   "stageRules.sequence.reset": "Utiliser l'ordre par défaut",
   "stageRules.sequence.inherited": "Ordre de la division : chaque partie de la liste est jouée, dans cet ordre, jusqu'à ce qu'un camp gagne.",

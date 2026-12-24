@@ -34,6 +34,8 @@ function statusOf(m: Mod, cfg: Record<string, unknown>, steps: Step[], kind: str
 /** The registry's award-policy sports — swept, never typed. */
 const AWARD_SPORTS = builtinModules.filter((m) => cfgWith(m, "award") !== null);
 const KINDS = [...BRACKET_KINDS, ...DRAW_KINDS];
+/** RB7-D31 (W7b): a level match stands on a ladder, so there it reads as in a table stage. */
+const HOLDS_LEVEL: ReadonlySet<string> = new Set([...BRACKET_KINDS].filter((k) => k !== "ladder"));
 
 describe("award-policy abandon status through the server fold (spec §5.4 rule 2; FB-AB-1, HK-AB-1, IH-AB-1)", () => {
   it("the registry's award-policy sports are exactly the three the rows name, and both stage-kind halves are non-empty", () => {
@@ -60,7 +62,7 @@ describe("award-policy abandon status through the server fold (spec §5.4 rule 2
   // one (`supportsDraws` false: ice hockey's default configures overtime and a shootout), the level abandon folds to no
   // result and is `abandoned` in every kind - out of the table, as X-AB-1 has it. Which half a sport's default lands in
   // is its own declaration, never typed here.
-  it("FB-AB-1 / HK-AB-1 / IH-AB-1: a level award-policy abandon is abandoned in every bracket kind (not needs_decision); in every draw kind a decided draw where the cfg takes one, abandoned with no result where it refuses one (R16-3)", () => {
+  it("FB-AB-1 / HK-AB-1 / IH-AB-1: a level award-policy abandon is abandoned in every bracket kind (not needs_decision); in every draw kind, and on a ladder (RB7-D31), a decided draw where the cfg takes one, abandoned with no result where it refuses one (R16-3)", () => {
     let abandoned = 0;
     let decided = 0;
     let refused = 0;
@@ -78,7 +80,7 @@ describe("award-policy abandon status through the server fold (spec §5.4 rule 2
         // Where the cfg takes a draw the fold DID reach a level result — rule 2's level half, not its null half, is what
         // is under test; where it refuses one, the fold has no result (R16-3) and rule 2's null half holds it.
         expect(r.outcome, `${m.key} ${kind} outcome`).toEqual(stands ? { kind: "draw" } : null);
-        expect(r.status, `${m.key} ${kind}`).toBe(BRACKET_KINDS.has(kind) || !stands ? "abandoned" : "decided");
+        expect(r.status, `${m.key} ${kind}`).toBe(HOLDS_LEVEL.has(kind) || !stands ? "abandoned" : "decided");
         expect(r.status, `${m.key} ${kind}`).not.toBe("needs_decision");
         if (!stands) refused++;
         if (r.status === "abandoned") abandoned++;
@@ -87,7 +89,7 @@ describe("award-policy abandon status through the server fold (spec §5.4 rule 2
     }
     expect(abandoned * decided * refused).toBeGreaterThan(0); // both halves of rule 2 vs rule 5 reached, and R16-3's
     const standing = AWARD_SPORTS.filter((m) => m.supportsDraws(cfgWith(m, "award")! as never, "league")).length;
-    expect([abandoned, decided]).toEqual([AWARD_SPORTS.length * BRACKET_KINDS.size + (AWARD_SPORTS.length - standing) * DRAW_KINDS.size, standing * DRAW_KINDS.size]);
+    expect([abandoned, decided]).toEqual([AWARD_SPORTS.length * HOLDS_LEVEL.size + (AWARD_SPORTS.length - standing) * (DRAW_KINDS.size + 1), standing * (DRAW_KINDS.size + 1)]);
   });
 
   it("FB-AB-1 / HK-AB-1 / IH-AB-1: a leader's award-policy abandon is decided in every kind, bracket and draw alike", () => {

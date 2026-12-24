@@ -12,7 +12,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EngineError, deciderPending, forbidsLevelResult, type MatchOutcome, type StageKind } from "@seazn/engine/core";
+import { EngineError, deciderPending, type MatchOutcome, type StageKind } from "@seazn/engine/core";
 import { generateDoubleElim, generatePagePlayoff, generateSingleElim, generateStepladder, type GeneratedBracket } from "@seazn/engine/scheduling";
 import { resolvePositions, validateLineup } from "@seazn/engine/sport";
 import type { StagePostBody } from "../lib/catalogue.ts";
@@ -22,6 +22,7 @@ import { lineupRowsOf, lineupSaveRefusal, sameLineupRows } from "../../../apps/w
 import { engineHttpStatus } from "../lib/driver/engine-http.ts";
 import { declaredPoints, foldStream, lineupsFor } from "../lib/fold.ts";
 import { liveEvents } from "../lib/scenarios/common.ts";
+import { needsWinner } from "../lib/needs-winner.ts";
 import { entrantKindsFor, resolveSportCfg, sportModule, stageCfg } from "../lib/sport-cfg.ts";
 
 /** A stage config's posted `rules` object, or undefined (R-T12-3: what `stageCfg` layers over the preset). */
@@ -399,8 +400,8 @@ export class FakeLeagueDriver implements OrganiserDriver {
       throw new RefusedCall("POST", `/api/v1/fixtures/${f.id}/events`, engineHttpStatus(e.code), e.code, e.message);
     }
     // W2a (GN-KO-1, spec §5.4 item 3): a WRITE guard of the product (append-event.ts), not a fold refusal — a generic
-    // draw in a bracket kind is refused and nothing is written. Every other level result is accepted and held.
-    if (this.sport === "generic" && kind !== null && forbidsLevelResult(kind) && folded.outcome?.kind === "draw") {
+    // draw in a bracket kind that needs a winner is refused and nothing is written. Every other level result is accepted and held.
+    if (this.sport === "generic" && kind !== null && needsWinner(kind) && folded.outcome?.kind === "draw") {
       throw new RefusedCall("POST", `/api/v1/fixtures/${f.id}/events`, 409, "LEVEL_RESULT_IN_BRACKET", "A knockout match can't end level — enter the winner.");
     }
     f.events = next;

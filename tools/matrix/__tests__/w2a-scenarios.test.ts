@@ -86,10 +86,10 @@ describe("the five keys: frozen names, registered, opt-in", () => {
 });
 
 describe("the cells: bracket-root rows × the sports whose rule the scenario is, derived", () => {
-  it("the rows are exactly the catalogue's whose root stage forbids a level result, and there are some", () => {
+  it("the rows are exactly the catalogue's whose root stage forbids a level result (not a ladder: RB7-D31), and there are some", () => {
     const rows = bracketRootRows();
     expect(rows.length).toBeGreaterThan(0);
-    for (const r of ROW_KEYS) expect(rows.includes(r), r).toBe(forbidsLevelResult(stagesForRow(r)[0]!.kind as StageKind));
+    for (const r of ROW_KEYS) expect(rows.includes(r), r).toBe(r !== "ladder" && forbidsLevelResult(stagesForRow(r)[0]!.kind as StageKind));
     expect(rows).toContain("knockout");
   });
 

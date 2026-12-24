@@ -3,7 +3,7 @@
 //
 // W2a (GN-KO-1): a generic BRACKET fixture refuses a draw — the scorer enters the winner — so no level stream
 // exists there, whatever the cfg's allowDraws says.
-import { forbidsLevelResult } from "@seazn/engine/core";
+import { needsWinner } from "../needs-winner.ts";
 import { GeneratorUnsupported, OutcomeUnreachable, START, idOf, outcomeLabel, type SportStreamGenerator } from "./types.ts";
 
 export const genericGenerator: SportStreamGenerator = {
@@ -13,7 +13,7 @@ export const genericGenerator: SportStreamGenerator = {
     if (mode !== "score" && mode !== "win_loss") {
       throw new GeneratorUnsupported(req.sportKey, outcomeLabel(req.outcome), `resultMode '${String(mode)}'`);
     }
-    if (req.outcome.kind === "draw" && forbidsLevelResult(req.stageKind)) {
+    if (req.outcome.kind === "draw" && needsWinner(req.stageKind)) {
       throw new OutcomeUnreachable(req.sportKey, "draw", `GN-KO-1: a generic '${req.stageKind}' fixture refuses a draw — the scorer enters the winner`);
     }
     if (req.outcome.kind === "draw") {

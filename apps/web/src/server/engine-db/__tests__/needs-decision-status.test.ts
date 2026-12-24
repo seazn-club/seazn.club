@@ -7,6 +7,8 @@ import { fixtureStatusFromFold, nextStatus } from "../append-event";
 
 const ev = (type: string, i = 1): EventEnvelope =>
   ({ id: `e-${i}`, seq: i, type, payload: {}, recordedAt: "2026-10-08T00:00:00Z", recordedBy: null }) as EventEnvelope;
+/** RB7-D31 (W7b): a level match stands on a ladder, so there it reads as in a table stage. */
+const HOLDS_LEVEL: ReadonlySet<string> = new Set([...BRACKET_KINDS].filter((k) => k !== "ladder"));
 /** The three level outcome kinds of ruling 72, each a full MatchOutcome. */
 const LEVEL: readonly MatchOutcome[] = [{ kind: "draw" }, { kind: "tie" }, { kind: "no_result" }];
 const WIN: MatchOutcome = { kind: "win", winner: "H", loser: "A" };
@@ -21,18 +23,18 @@ describe("X-BR-2: the status rule (spec §5.4.2, D3)", () => {
     expect(checked).toBe(StageKind.options.length + 1);
   });
 
-  it("X-BR-2: every level outcome kind in every bracket kind is needs_decision; outside brackets it is decided", () => {
+  it("X-BR-2: every level outcome kind in every bracket kind is needs_decision; outside brackets, and on a ladder (RB7-D31), it is decided", () => {
     let checked = 0;
     let held = 0;
     for (const outcome of LEVEL)
       for (const k of StageKind.options) {
         const status = fixtureStatusFromFold(outcome, [ev("core.start")], k);
-        expect(status, `${outcome.kind} ${k}`).toBe(BRACKET_KINDS.has(k) ? "needs_decision" : "decided");
+        expect(status, `${outcome.kind} ${k}`).toBe(HOLDS_LEVEL.has(k) ? "needs_decision" : "decided");
         if (status === "needs_decision") held++;
         checked++;
       }
     expect(checked).toBe(LEVEL.length * StageKind.options.length);
-    expect(held).toBe(LEVEL.length * BRACKET_KINDS.size); // both halves were reached, not one
+    expect(held).toBe(LEVEL.length * (BRACKET_KINDS.size - 1)); // both halves were reached, not one
   });
 
   it("a win in a bracket is decided (right answer differs from needs_decision's constant)", () => {

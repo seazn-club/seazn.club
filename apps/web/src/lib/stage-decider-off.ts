@@ -20,11 +20,13 @@
 // - `mergedStageRules`: how a save merges (`usecases/stage-rules-merge.ts` re-exports it);
 // - `stageScopedCfgOf` / `liveStageCfg`: the resolver's stage overlay and bracket deciders (`engine-db/stage-cfg.ts`
 //   `stageScopedCfg` and `engine-db/fixture-cfg.ts` `liveCfg` call them).
-// The module imports nothing but the engine's barrels (bare packages), so the harness loads it under plain node (pinned in
-// tools/matrix/__tests__/boundary.test.ts), and the e2e rig helper (`e2e/stage-deciders.ts`) asks the same questions.
-import { forbidsLevelResult, type StageKind } from "@seazn/engine/core";
+// The module loads the engine's barrels (bare packages) and one leaf of its own (`level-result-rule.ts`, by a relative `.ts`
+// path), so the harness loads it under plain node (pinned in tools/matrix/__tests__/boundary.test.ts), and the e2e rig helper
+// (`e2e/stage-deciders.ts`) asks the same questions.
+import type { StageKind } from "@seazn/engine/core";
 import { deciderKeysFor, stageDefaultsFor, type AnySportModule, type RuleKeys } from "@seazn/engine/sport";
 import type { TiebreakRung } from "@seazn/engine/sports/boardgame";
+import { levelResultKind, needsAWinner } from "./level-result-rule.ts";
 
 /** The two members of a sport module the question needs; every SportModule satisfies it. */
 export interface DeciderOffSource {
@@ -102,6 +104,12 @@ export function mergedStageRules(
   return Object.keys(out).length === 0 ? null : out;
 }
 
+/** The preset a NEW stage of `kind` starts with: the sport's own for the kind (`stageDefaultsFor`: a knockout's extra time and
+ *  shoot-out, a super over). A ladder starts with none (RB7-D31): a level match there is a draw, so nothing has to break it. */
+export function stagePresetFor(module: AnySportModule, kind: StageKind, variant: string | null): Record<string, unknown> {
+  return stageDefaultsFor(module, levelResultKind(kind), variant);
+}
+
 /**
  * W2c Task 12 — the rules a NEW stage stores, or null for none: a BASE, then the rules `sent` with the create, merged as
  * a save merges (`mergedStageRules`). Absent, null or `{}` rules keep the base whole: a create has nothing stored to
@@ -119,7 +127,7 @@ export function storedStageRules(
   carried: Record<string, unknown> | null = null,
 ): Record<string, unknown> | null {
   // A stored null is inherit, the same as the key's absence (the PUT never stores one; a legacy row might).
-  const base = carried !== null ? withoutNulls(carried) : stageDefaultsFor(module, kind, variant);
+  const base = carried !== null ? withoutNulls(carried) : stagePresetFor(module, kind, variant);
   const provided = isObj(sent) ? sent : {};
   const rules = Object.keys(provided).length === 0 ? base : mergedStageRules(base, provided);
   return rules;
@@ -181,8 +189,21 @@ function pairRoundAbandonCfg(scoped: unknown): unknown {
   return (scoped as Record<string, unknown>).abandonPolicy === "share" ? { ...(scoped as Record<string, unknown>), abandonPolicy: "replay" } : scoped;
 }
 
+/** Whether a stage plays the sport's `bracketDeciders` on top of its rules (chess's tie-break switched on, carrom's extra board).
+ *  Every bracket that needs a winner does. A ladder does not (RB7-D31: a level match stands), with one exception, and it is the
+ *  ORGANISER'S CHOICE: a ladder whose own rules name a decider plays it after a level match, as a knockout does - chess keeps its
+ *  tie-break behind a switch only the overlay turns on, so without this an organiser's list of games would never be played. A match
+ *  still level after it is a draw. Clearing the rule in the stage's match format puts the ladder back to "a level match stands". */
+export function playsBracketDeciders(stage: StageCfgSource | null | undefined, module: DeciderOffSource): boolean {
+  if (needsAWinner(stage?.kind)) return true;
+  const rules = stage?.kind === "ladder" ? stage.config?.rules : undefined;
+  if (!isObj(rules)) return false;
+  const keys = module.ruleKeys ?? {};
+  return Object.keys(withoutNulls(rules)).some((k) => Object.hasOwn(keys, k) && keys[k]!.decider === true);
+}
+
 /** `division ⊕ stage.rules ⊕ bracketDeciders(kind)`: the cfg a fixture with no snapshot and no override folds (its
- *  STAGE's format; `engine-db/fixture-cfg.ts` `liveCfg`). A bracket stage kind (`forbidsLevelResult`) gets the sport's
+ *  STAGE's format; `engine-db/fixture-cfg.ts` `liveCfg`). A stage that plays them (`playsBracketDeciders`) gets the sport's
  *  `bracketDeciders` over the safe-parse of the scoped cfg (W2a ruling 76): a throwing parse would make the read path
  *  stricter than the fold. A JSON-null division config stays as it is. */
 export function liveStageCfg(
@@ -192,7 +213,7 @@ export function liveStageCfg(
 ): unknown {
   const scoped = stageScopedCfgOf(divisionCfg, stage?.config, module);
   if (stage?.kind === PAIR_ROUND_KIND) return pairRoundAbandonCfg(scoped);
-  if (!forbidsLevelResult(stage?.kind)) return scoped;
+  if (!playsBracketDeciders(stage, module)) return scoped;
   if (scoped === null || typeof scoped !== "object" || Array.isArray(scoped)) return scoped; // a JSON-null division config stays as it is
   const parsed = module.configSchema.safeParse(scoped);
   const overlay = module.bracketDeciders((parsed.success ? parsed.data : scoped) as never);

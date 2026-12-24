@@ -8,8 +8,9 @@ import "server-only";
 // changing".
 import { withTenant, type Tx } from "@/lib/db";
 import type { RefusedField } from "@/lib/rule-errors";
-import { DRAW_KINDS, forbidsLevelResult, type StageKind } from "@seazn/engine/core";
+import { DRAW_KINDS, type StageKind } from "@seazn/engine/core";
 import { pointsKeysFor, sportTopKeys, type AnySportModule } from "@seazn/engine/sport";
+import { playsBracketDeciders } from "@/lib/stage-decider-off";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { resolveModule } from "@/server/engine-db";
 import { playedSql } from "@/server/engine-db/format-standing";
@@ -140,7 +141,7 @@ export async function divisionRefusals(
   // The keys a bracket stage forces on itself for the tie it must break (carrom's tie board, a board game's tiebreak):
   // that stage never reads the division's value for them. Asked the way the fixture resolver asks it (`liveCfg`,
   // fixture-cfg.ts): with the cfg the sport's schema parsed, defaults applied, or the stored one if the schema refuses it.
-  const forced = live.some((s) => forbidsLevelResult(s.kind)) ? forcedKeys(module, scope.divisionConfig) : new Set<string>();
+  const forced = live.some((s) => playsBracketDeciders(s, module)) ? forcedKeys(module, scope.divisionConfig) : new Set<string>();
   if (change.variant) {
     const s = first(() => true);
     if (s) out.push({ field: "variant_key", code: "DIVISION_FORMAT_LOCKED", stageId: s.id, stageName: s.name });
@@ -159,7 +160,7 @@ export async function divisionRefusals(
       // NOT `appliesTo`: that says where the engine OFFERS a key, and the fold reads cfg whatever the stage kind (boardgame
       // `tiebreak` is listed for bracket kinds, yet a league game folds to the tie-break phase when the division says so).
       // What a stage truly ignores is a key it FORCES.
-      if (forbidsLevelResult(st.kind) && forced.has(key)) return false;
+      if (forced.has(key) && playsBracketDeciders(st, module)) return false;
       // W2c D3 (Task 13b): a stage's own value for any key, a decider included, lives in its `rules`, the only place the
       // resolver reads one (stage-cfg.ts). A key at the stage config's TOP level is read by nothing, so the stage plays the
       // division's value: inherited.

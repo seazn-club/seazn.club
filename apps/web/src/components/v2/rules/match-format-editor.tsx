@@ -21,6 +21,7 @@
 import { useId, useMemo } from "react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { buildRuleOverride, fieldOptionText, rulePairProblems, setRuleValue, visibleRuleFields, type RuleField } from "@/lib/match-rules";
+import { needsAWinner } from "@/lib/level-result-rule";
 import { ONLINE_OMITTED_FIELD_KEYS, chessPlaysOnline, divisionOnlyStageKeys } from "@/lib/online-time-control";
 import type { StageKind } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
@@ -39,6 +40,7 @@ import {
   deciderOfDetail,
   detailIsInert,
   divisionSummaryClauses,
+  sequenceInheritsFrom,
   stageExtraGames,
   stageSections,
   stageSummaryClauses,
@@ -156,7 +158,8 @@ export function StageRuleFields({
                       onEdit={(raw) => edit(field.key, raw)}
                       disabled={disabled || inert}
                       inherited={divisionConfig}
-                      sequenceInherits={divisionConfig}
+                      sequenceInherits={field.kind === "sequence" ? sequenceInheritsFrom(module, kind, field, divisionConfig) : undefined}
+                      sequenceLevelStands={!needsAWinner(kind)}
                       optionStates={s.id === "abandon" ? optionStates : undefined}
                       describedBy={s.id === "abandon" && reasons.length > 0 ? reasonId : undefined}
                       problem={fieldProblem(pairs.get(field.key), problems?.get(field.key), msg, reasonId)}

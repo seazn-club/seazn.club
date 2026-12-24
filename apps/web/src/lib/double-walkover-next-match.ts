@@ -4,12 +4,12 @@
 // offer a double walkover the server refuses, or hide one it accepts. The feed half is `feedsNextMatch`
 // (lib/bracket-next-match.ts, loop-F I-5: a reset grand final feeds only its own rematch); that file stays import-free
 // for tools/matrix, which is why the stage-kind half lives here.
-import { forbidsLevelResult } from "@seazn/engine/core";
+import { needsAWinner } from "@/lib/level-result-rule";
 
-/** The kinds whose double walkover must send nobody somewhere: every kind that forbids a level result except a ladder,
- *  which wires no feed edge by design (W2a loop G) and keeps its positions on a double walkover. */
+/** The kinds whose double walkover must send nobody somewhere: every bracket that needs a winner (`needsAWinner`). A ladder is not
+ *  one: it wires no feed edge by design (W2a loop G) and keeps its positions on a double walkover. */
 export function doubleWalkoverNeedsNextMatch(stageKind: string | null): boolean {
-  return forbidsLevelResult(stageKind) && stageKind !== "ladder";
+  return needsAWinner(stageKind);
 }
 
 /** D19: a double walkover on this fixture is refused — its stage kind needs a next match and the line feeds none.

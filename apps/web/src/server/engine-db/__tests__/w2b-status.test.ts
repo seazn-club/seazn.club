@@ -82,17 +82,17 @@ describe("D7: fixtureStatusFromFold keyed as spec §5.4 (+ plan finding 5)", () 
     expect(checked).toBe(rows.length);
   });
 
-  it("D7 rule 2 vs 5: the same level abandon is abandoned in every bracket kind and decided in every draw kind (both halves reached)", () => {
+  it("D7 rule 2 vs 5: the same level abandon is abandoned in every bracket kind and decided in every draw kind, and on a ladder (RB7-D31) (both halves reached)", () => {
     // The engine's own two halves of StageKind (BRACKET_KINDS / DRAW_KINDS), never a typed list.
     let abandoned = 0;
     let decided = 0;
     for (const kind of [...BRACKET_KINDS, ...DRAW_KINDS]) {
       const got = fixtureStatusFromFold({ kind: "no_result" }, [ev("core.start"), ev("core.abandon", { reason: "rain" })] as never, kind);
-      expect(got, kind).toBe(BRACKET_KINDS.has(kind) ? "abandoned" : "decided");
+      expect(got, kind).toBe(BRACKET_KINDS.has(kind) && kind !== "ladder" ? "abandoned" : "decided");
       if (got === "abandoned") abandoned++;
       else decided++;
     }
-    expect([abandoned, decided]).toEqual([BRACKET_KINDS.size, DRAW_KINDS.size]);
+    expect([abandoned, decided]).toEqual([BRACKET_KINDS.size - 1, DRAW_KINDS.size + 1]);
   });
 });
 

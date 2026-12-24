@@ -17,7 +17,7 @@ const SHARING = builtinModules.flatMap((m) => {
 });
 
 describe("G1: a pair round is owed no settle", () => {
-  it("RB7-O3 stageSettleOffered is false in every pair-round kind and the engine's settleOffered in every other kind (counted)", () => {
+  it("RB7-O3 stageSettleOffered is false in every pair-round kind and the engine's settleOffered in every other kind - a ladder's as a league's (RB7-D31) (counted)", () => {
     let pair = 0;
     let other = 0;
     for (const kind of StageKind.options) {
@@ -29,13 +29,18 @@ describe("G1: a pair round is owed no settle", () => {
         pair++;
       } else {
         for (const f of [PLAIN, { ...PLAIN, outcome: { kind: "draw" } }, { ...PLAIN, noResult: true }, { ...PLAIN, expunged: true }]) {
-          expect(stageSettleOffered({}, kind, f as never), `${kind} ${JSON.stringify(f)}`).toBe(settleOffered({}, kind, f as never));
+          expect(stageSettleOffered({}, kind, f as never), `${kind} ${JSON.stringify(f)}`).toBe(settleOffered({}, kind === "ladder" ? "league" : kind, f as never));
         }
         expect(isPairRoundStageKind(kind)).toBe(false);
         other++;
       }
     }
     expect([pair, other].every((n) => n > 0), `pair ${pair}, other ${other}`).toBe(true);
+    // The one offer a ladder keeps of a bracket: a decider the sport says is still to play (chess's tie-break games). A league has none.
+    const pending = { ...PLAIN, abandoned: false, state: {} };
+    const awaiting = { awaitingDecider: () => true };
+    expect([stageSettleOffered(awaiting, "ladder", pending), stageSettleOffered(awaiting, "league", pending)], "a decider still to play").toEqual([true, false]);
+    expect(stageSettleOffered({}, "ladder", pending), "a ladder match in play").toBe(false);
     expect(stageSettleOffered({}, null, PLAIN), "no stage reads as a table").toBe(settleOffered({}, null, PLAIN));
     expect(isPairRoundStageKind(null)).toBe(false);
   });

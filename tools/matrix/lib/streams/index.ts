@@ -5,8 +5,9 @@
 // W2b (finding 10, D3): a walkover goes in BEFORE core.start — the phase guard refuses one after it — and a
 // retirement or disqualification AFTER core.start and some play (the sport's `partial`). forfeitPosting is the one
 // composition the stream builder and every driver share, so the two cannot drift.
-import { forbidsLevelResult, isLevelOutcome, type MatchOutcome } from "@seazn/engine/core";
+import { isLevelOutcome, type MatchOutcome } from "@seazn/engine/core";
 import { foldStream } from "../fold.ts";
+import { needsWinner } from "../needs-winner.ts";
 import { drawsAllowed, sportModule } from "../sport-cfg.ts";
 import { boardgameGenerator } from "./boardgame.ts";
 import { carromGenerator } from "./carrom.ts";
@@ -147,8 +148,8 @@ export function settleableOutcome(outcome: MatchOutcome | null): boolean {
  *  game that opens a tie-break, a football match that plays on to extra time) is not a level result there. */
 function levelStream(req: StreamRequest, gen: SportStreamGenerator): StreamEvent[] {
   const label = outcomeLabel(req.outcome);
-  if (!forbidsLevelResult(req.stageKind)) {
-    throw new OutcomeUnreachable(req.sportKey, label, `'${req.stageKind}' is not a bracket kind: a level result there is a draw or a tie — request that`);
+  if (!needsWinner(req.stageKind)) {
+    throw new OutcomeUnreachable(req.sportKey, label, `'${req.stageKind}' needs no winner: a level result there is a draw or a tie — request that`);
   }
   const refusal = gen.levelRefusal?.(req.cfg) ?? null;
   if (refusal !== null) throw new OutcomeUnreachable(req.sportKey, label, refusal);

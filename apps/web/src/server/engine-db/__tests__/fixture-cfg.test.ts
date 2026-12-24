@@ -95,17 +95,18 @@ describe("resolveFixtureCfg — the bracket overlay (ruling 76, spec §5.4.1)", 
     expect(resolveFixtureCfg(row(null), live, undefined, boardgame)).toEqual(live);
     expect(resolveFixtureCfg(row(null), live, { kind: null, config: null }, boardgame)).toEqual(live);
   });
-  it("BG-KO-1: every bracket kind gets the sport's declared overlay; every other kind gets none", () => {
+  it("BG-KO-1: every bracket kind that needs a winner gets the sport's declared overlay; every other kind, and a ladder (RB7-D31), gets none", () => {
+    const NEEDS_WINNER: ReadonlySet<string> = new Set([...BRACKET_KINDS].filter((k) => k !== "ladder"));
     let checked = 0;
     let overlaid = 0;
     for (const kind of StageKind.options) {
       const out = resolveFixtureCfg(row(null), live, { kind, config: null }, boardgame) as Record<string, unknown>;
-      expect(out, kind).toEqual(BRACKET_KINDS.has(kind) ? { ...live, ...boardgame.bracketDeciders(live) } : live);
+      expect(out, kind).toEqual(NEEDS_WINNER.has(kind) ? { ...live, ...boardgame.bracketDeciders(live) } : live);
       if (out.tiebreak === true) overlaid++;
       checked++;
     }
     expect(checked).toBe(StageKind.options.length);
-    expect(overlaid).toBe(BRACKET_KINDS.size); // the sweep saw the overlay land, not only its absence
+    expect(overlaid).toBe(BRACKET_KINDS.size - 1); // the sweep saw the overlay land, not only its absence
   });
   it("CA-KO-1: the overlay wins over the division and the stage overlay (right answer differs from the division's 'draw')", () => {
     const division = carrom.configSchema.parse({ tieBoard: "draw" });

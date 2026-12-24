@@ -5,24 +5,27 @@ import { BRACKET_KINDS, StageKind } from "@seazn/engine/core";
 import { describe, expect, it } from "vitest";
 import { fixtureStatusFromFold } from "./w2a-status.ts";
 
+/** RB7-D31: the bracket kinds that hold a level result - not a ladder, where it is a draw. */
+const HOLDS_LEVEL: ReadonlySet<string> = new Set([...BRACKET_KINDS].filter((k) => k !== "ladder"));
+
 const ev = (...types: string[]) => types.map((type) => ({ type }));
 const LEVEL = [{ kind: "draw" }, { kind: "tie" }, { kind: "no_result" }];
 const WIN = { kind: "win", winner: "a", loser: "b" };
 
 describe("fixtureStatusFromFold — D3, in the product's order", () => {
-  it("a level outcome is HELD (needs_decision) in exactly the bracket kinds and decided in every other kind — swept over StageKind.options", () => {
+  it("a level outcome is HELD (needs_decision) in exactly the bracket kinds that need a winner and decided in every other kind, a ladder too (RB7-D31) — swept over StageKind.options", () => {
     let checked = 0;
     for (const kind of StageKind.options) {
       for (const outcome of LEVEL) {
-        expect(fixtureStatusFromFold(outcome, ev("core.start"), kind), `${kind} ${outcome.kind}`).toBe(BRACKET_KINDS.has(kind) ? "needs_decision" : "decided");
+        expect(fixtureStatusFromFold(outcome, ev("core.start"), kind), `${kind} ${outcome.kind}`).toBe(HOLDS_LEVEL.has(kind) ? "needs_decision" : "decided");
         checked++;
       }
     }
     expect(checked).toBe(StageKind.options.length * LEVEL.length);
     expect(checked).toBeGreaterThan(0); // anti-vacuity
     // Both sides of the differing case exist.
-    expect(StageKind.options.some((k) => BRACKET_KINDS.has(k))).toBe(true);
-    expect(StageKind.options.some((k) => !BRACKET_KINDS.has(k))).toBe(true);
+    expect(StageKind.options.some((k) => HOLDS_LEVEL.has(k))).toBe(true);
+    expect(StageKind.options.some((k) => !HOLDS_LEVEL.has(k))).toBe(true);
   });
 
   it("a win is decided in every kind (X-BR-1 holds a LEVEL result only), an award is forfeited, an empty ledger is scheduled, a started one in_play", () => {

@@ -7,7 +7,6 @@ import {
   advancesNobody,
   EngineError,
   foldMatchWithStoppage,
-  forbidsLevelResult,
   isLevelOutcome,
   outcomeOf,
   resolveVoids,
@@ -22,6 +21,7 @@ import {
 import { EXPUNGED_BEFORE_PLAY_KINDS } from "@/lib/expunged-before-play-kinds";
 import { LOCKED_FIXTURE_REFUSAL_CODE, LOCKED_FIXTURE_STATUSES } from "@/lib/fixture-status";
 import { LEVEL_RESULT_REASON } from "@/lib/level-result-reason";
+import { levelResultKind, needsAWinner } from "@/lib/level-result-rule";
 import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
 import { isPairRoundStageKind, stageSettleOffered } from "@/lib/pair-round-settle";
 import { resolveModule } from "./registry";
@@ -227,17 +227,18 @@ export function fixtureStatusFromFold(
   stageKind: string | null,
 ): string {
   const has = (type: string) => active.some((event) => event.type === type);
-  const levelInBracket = outcome !== null && forbidsLevelResult(stageKind) && isLevelOutcome(outcome);
+  const levelInBracket = outcome !== null && needsAWinner(stageKind) && isLevelOutcome(outcome);
   // W2b D7 (spec §5.4, plan finding 5), in this order; the first rule that matches decides.
   // 1: the organiser's settle decides, even an abandoned match (X-ST-1).
   if (has("core.settle")) return "decided";
   // 2: an abandon that decided nobody stays "abandoned" — the 2026-09-21 "stuck and visible" ruling, and what W2a's
   // recorded-abandon readers, the desk's awaits-settle path and `needs-decision.tsx` key on: no outcome at all, or a
-  // level one where a level result is forbidden (a bracket). An abandon WITH a result — a DLS win, a football
+  // level one where a winner is needed (a bracket, `needsAWinner`). An abandon WITH a result — a DLS win, a football
   // award-policy leader, or any result in a draw kind (a cricket no-result is 1 point each, CK-AB-2) — falls through
   // and is decided like any other result (ST-G1).
   if (has("core.abandon") && (outcome === null || levelInBracket)) return "abandoned";
-  // 3: a level result in a bracket is HELD (ruling 79, X-BR-2): not decided, nobody seated, closed by a settle.
+  // 3: a level result in a bracket is HELD (ruling 79, X-BR-2): not decided, nobody seated, closed by a settle. Not on a ladder,
+  // where it is a result and falls through to rule 5 (RB7-D31).
   if (levelInBracket) return "needs_decision";
   // 4: keyed on the EVENT, as before (an award-policy abandon is no forfeit), plus a double walkover, whose legacy
   // chess shape (`boardgame.result{double_forfeit}`) carries no core.forfeit (finding 5).
@@ -646,7 +647,8 @@ export async function appendEventInTx(
   // would otherwise answer first for an abandon with no outcome and for a pending chess tie-break.
   if (candidate.type === "core.settle") {
     // Loop-F addendum 3: the engine's settle precondition is not stage-aware (spec §5.1), and a league, group,
-    // swiss or americano draw is a RESULT that standings credit — a settle there would turn it into a win.
+    // swiss or americano draw is a RESULT that standings credit — a settle there would turn it into a win. So is a ladder's
+    // (RB7-D31: the defender holds); an organiser who recorded the wrong score takes it back and enters the right one.
     //
     // W2c P-7 / X-AB-5 is the one exception: an ABANDONED match that decided nobody has no result to turn into a win -
     // it stays out of the table and, in a Swiss stage, holds the next round - so the organiser's settle is how it is
@@ -654,7 +656,7 @@ export async function appendEventInTx(
     // reads, fed from the ledger and the fold (an active core.abandon, no effective outcome, not a withdrawal's expunge),
     // never from the status column or a source: an abandon written by any path qualifies, one that recorded a result
     // (shared points, a leader's win) does not.
-    if (!forbidsLevelResult(stageKind)) {
+    if (!needsAWinner(stageKind)) {
       const before = foldMatchWithStoppage(sportModule, cfg, lineups, prior, { strictFromSeq: candidate.seq });
       // App PR B Task 9 (X-AM-11, RB7-T2; design §10 call 26): Time is final - a settle after it is the engine's `time_called_final`,
       // said as the app's `time_called`, never this guard's "a draw here is a result" (the settle never reaches the fold to be refused).
@@ -722,7 +724,7 @@ export async function appendEventInTx(
   // open). Refused whenever `settleApplies` holds — a level outcome, an abandon with no outcome, a pending chess
   // tie-break — the same predicate as the console's block (§5.5). A finalize changes no module state, so the ledger
   // without the candidate is exactly the fixture the finalize would lock. Settled ⇒ outcomeOf is a win ⇒ false.
-  if (candidate.type === "core.finalize" && forbidsLevelResult(stageKind)) {
+  if (candidate.type === "core.finalize" && needsAWinner(stageKind)) {
     const before = foldMatchWithStoppage(sportModule, cfg, lineups, prior, { strictFromSeq: candidate.seq });
     const facts = {
       outcome: outcomeOf(sportModule, before),
@@ -803,9 +805,10 @@ export async function appendEventInTx(
   // W2a (spec §5.4.3, ruling 79). In a bracket: a GENERIC draw is refused — generic has no decider, so the scorer
   // enters the winner (GN-KO-1); every other level result is ACCEPTED and held as needs_decision (X-BR-2), closed
   // by the organiser's core.settle. Outside a bracket: a draw the sport refuses is DRAW_NOT_ALLOWED, as before
-  // (PROMPT-61) — the throw aborts the tx before insert.
+  // (PROMPT-61) — the throw aborts the tx before insert. A ladder is outside it (RB7-D31), and its sport is asked as in a
+  // league (`levelResultKind`): asked by its own kind, every sport would answer a bracket's "no draws".
   if (outcome !== null && (outcome as { kind?: string }).kind === "draw") {
-    if (forbidsLevelResult(stageKind)) {
+    if (needsAWinner(stageKind)) {
       // Controller ruling D-F1: a core.void is exempt, on every generic row. Two ways a void leaves a draw in the
       // fold: it uncovers one stored before W2a (V432 holds that row; voiding its settle returns it to needs_decision),
       // or it MAKES a new one in score mode — a result card with no scores settles from the running tally, so voiding
@@ -819,7 +822,14 @@ export async function appendEventInTx(
           reason: LEVEL_RESULT_REASON.genericDraw,
         });
       }
-    } else if (stage !== undefined && folded.timeCall === null && !sportModule.supportsDraws(cfg as never, stage.kind as StageKind)) {
+    } else if (
+      stage !== undefined &&
+      folded.timeCall === null &&
+      !sportModule.supportsDraws(cfg as never, levelResultKind(stage.kind as StageKind)) &&
+      // A ladder also takes the draw a sport's rules can still end in behind a decider (ice hockey with overtime and no shoot-out, level
+      // after overtime): nothing is left to play, so the match stands level (RB7-D31). A league keeps the sport's own refusal.
+      !(stage.kind === "ladder" && sportModule.canEndLevel?.(cfg as never) === true)
+    ) {
       // App PR B Task 9 (X-AM-11, X-DR-1; RB7-T3): a level score at Time is a draw in every sport that can hold a Time, never
       // DRAW_NOT_ALLOWED - exempted by the FOLD's active Time (`timeCall`), never by the event type: a note, the finalize or any later
       // write over a time-called draw is the same draw. A level result without a Time is still the sport's `supportsDraws` to refuse.

@@ -1657,7 +1657,7 @@ export interface PadHostView {
   /**
    * W2a Task 12 (spec §5.5; addendum 4) — the fixture's stage kind, or null for a fixture with no stage (a pre-W2a
    * bootstrap). Loaded by `loadFixturePadCfg` and threaded through `ScorePadBootstrap`; a skin reads it through
-   * `forbidsLevelResult` (a bracket kind) and never re-derives it. Required: a forgotten producer must not read as
+   * `needsAWinner` (a bracket kind but a ladder) and never re-derives it. Required: a forgotten producer must not read as
    * "not a bracket" by accident.
    */
   readonly stageKind: string | null;

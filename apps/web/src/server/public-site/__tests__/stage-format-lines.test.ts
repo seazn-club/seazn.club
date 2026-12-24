@@ -75,12 +75,12 @@ describe("stage format line - an online chess knockout names its extra games", (
     expect(checked).toBe(4);
   });
 
-  it("every bracket kind says them; a table stage, where a draw is a result, says nothing", () => {
+  it("every bracket kind says them; a table stage and a ladder (RB7-D31), where a draw is a result, say nothing", () => {
     let said = 0;
     let silent = 0;
     for (const kind of StageKind.options) {
       const lines = lineOf("one", { kind });
-      if (forbidsLevelResult(kind)) {
+      if (forbidsLevelResult(kind) && kind !== "ladder") {
         expect(lines.map(words).join(), kind).toMatch(/^One extra game after a draw/);
         said += 1;
       } else {

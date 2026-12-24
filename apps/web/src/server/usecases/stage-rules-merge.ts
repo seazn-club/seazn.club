@@ -13,11 +13,12 @@ import "server-only";
 //  4. (W2c Task 13, ST-G8) the one validation of a stage's own POINTS (`config.points`, the engine's PointsRule), for every
 //     door that writes them. (W2c's Q1 — a division whose points a rule cannot express — retired with W2d's rule, which
 //     can say every split: spec §5.3, Task 10.)
-import { DRAW_KINDS, EngineError, forbidsLevelResult, type StageKind } from "@seazn/engine/core";
+import { DRAW_KINDS, EngineError, type StageKind } from "@seazn/engine/core";
 import { pointsRuleAwardReachesTable, validatePointsRule, type PointsRule } from "@seazn/engine/competition";
 import { sportTopKeys, stageTopKeysFor, writeConfigIssues, type AnySportModule } from "@seazn/engine/sport";
 import type { Tx } from "@/lib/db";
 import { stageScopedCfg } from "@/server/engine-db/stage-cfg";
+import { needsAWinner } from "@/lib/level-result-rule";
 import { withoutNulls } from "@/lib/stage-decider-off";
 import { configIssuesOf } from "@/lib/config-issue-copy";
 import { HttpError } from "@/lib/errors";
@@ -96,7 +97,7 @@ const onlineDivisionRefusal = (field: string): HttpError =>
 /** Whether a stage has the extra-games setting (`config.extraGames`; owner, 2026-12-22): its division plays online, where Seazn makes the
  *  games, and it may not end level, so a draw needs them. */
 export function takesExtraGames(sportKey: string, kind: StageKind, divisionConfig: unknown): boolean {
-  return divisionPlaysOnline({ sport_key: sportKey, config: divisionConfig }) && forbidsLevelResult(kind);
+  return divisionPlaysOnline({ sport_key: sportKey, config: divisionConfig }) && needsAWinner(kind);
 }
 
 /** The setting sent to a stage that does not have it, refused by name. Asked by the create door (`stage-defaults.ts`) and the stage PUT. */
