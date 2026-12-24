@@ -6,7 +6,7 @@ import { cricketPadRules } from "@seazn/engine/pad";
 import { deriveCricketScorecard, soEligibleBatters, type CricketCfg, type CricketScorecard } from "@seazn/engine/sports/cricket";
 import { summaryHeadline } from "../../view-model";
 import { outcomeLine } from "../phone/outcome-line";
-import type { PhoneAction, PhoneBoardSpec, PhoneChip, PhoneFact, PhoneInningsBoard, PhoneKeyLook, PhonePerson, PhoneQuestion, PhoneRow } from "../phone/types";
+import type { PhoneBoardSpec, PhoneChip, PhoneFact, PhoneInningsBoard, PhoneKeyLook, PhonePerson, PhoneQuestion, PhoneRow } from "../phone/types";
 import type { ContextSlot, PadHostView } from "../types";
 import {
   asCfg,
@@ -14,9 +14,7 @@ import {
   BALL_EVENT_TYPES,
   ballEventType,
   ballsPerOverOf,
-  BOWLER_CHANGE,
   bowlerBlockReason,
-  bowlerChangeOpen,
   bowlerIsReadOnly,
   buildContext,
   buildTiles,
@@ -224,12 +222,10 @@ function batters(view: PadHostView, seen: Read): PhonePerson[] {
   return [...(striker === "" ? [] : [{ ...batter(striker), mark: "on" as const }]), ...(nonStriker === "" ? [] : [batter(nonStriker)])];
 }
 
-function peopleIn(view: PadHostView, seen: Read, t: TFn): PhonePerson[] {
+function peopleIn(view: PadHostView, seen: Read): PhonePerson[] {
   if (inningsFidelity(seen.scoring) === "coarse") return [];
   const { bowler } = seen.people;
-  if (bowler === "") return batters(view, seen);
-  const action = changeBowler(view, seen, t);
-  return [...batters(view, seen), { ...linesOf(view, seen).bowler(bowler), quiet: true, ...(action === null ? {} : { action }) }];
+  return [...batters(view, seen), ...(bowler === "" ? [] : [{ ...linesOf(view, seen).bowler(bowler), quiet: true as const }])];
 }
 
 /** The Players sheet: both sides of the innings under way, read from the fold. An empty group is left out. */
@@ -285,17 +281,15 @@ function bowlerQuestion(seen: Read, t: TFn): PhoneQuestion {
 }
 
 /**
- * The button beside the bowler. Until he has bowled in this over he is only this pad's pick, so it asks for him again; from his
- * first ball on it is the change the engine records (MCC Law 17.8), exactly while More offers it, which is never in a super over.
- * Null when nobody else may bowl.
+ * More's way to another bowler until this one has bowled in the over: he is only this pad's pick, so it asks for him again. From his
+ * first ball on More lists the change the engine records instead (MCC Law 17.8), by the same name, and in a super over there is none.
+ * Not there when nobody else may bowl.
  */
-function changeBowler(view: PadHostView, seen: Read, t: TFn): PhoneAction | null {
-  const { state, cfg, scoring, people, byBall } = seen;
-  if (!byBall) return null;
-  const words = { label: t("pad.cricket.phone.change"), name: t("pad.cricket.phone.changeBowler", { name: linesOf(view, seen).name(people.bowler) }) };
-  if (bowlerChangeOpen(state, cfg)) return { ...words, open: { event: BOWLER_CHANGE } };
-  if (bowlerIsReadOnly(scoring) || !freeFor(buildContext(view, t)?.slots ?? [], "bowler").some((id) => id !== people.bowler)) return null;
-  return { ...words, open: { question: bowlerQuestion(seen, t) } };
+function changeBowler(view: PadHostView, seen: Read, t: TFn): PhoneBoardSpec["extraActions"] {
+  const { scoring, people, byBall } = seen;
+  if (!byBall || people.bowler === "" || bowlerIsReadOnly(scoring)) return [];
+  if (!freeFor(buildContext(view, t)?.slots ?? [], "bowler").some((id) => id !== people.bowler)) return [];
+  return [{ id: "changeBowler", label: t("pad.cricket.action.bowlerChange"), question: bowlerQuestion(seen, t) }];
 }
 
 /**
@@ -399,7 +393,7 @@ function board(view: PadHostView, seen: Read, t: TFn): PhoneInningsBoard {
     bigNote: t("pad.cricket.phone.overs", { overs: oversText(legalBalls, bpo) }),
     lines,
     ...(joined === undefined ? {} : { joined }),
-    people: between ? [] : peopleIn(view, seen, t),
+    people: between ? [] : peopleIn(view, seen),
     strip: between || (live ? !seen.byBall : scoring?.fine == null) ? null : { label: overLabel(overs.now, t), chips: overs.chips(overs.now) },
     ...detail(view, seen, overs, t),
     notice: notice(view, seen, t),
@@ -418,7 +412,7 @@ export function cricketPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | n
     ...(seen.empty === null ? {} : { candidates: { [seen.empty.slot]: seen.empty.free } }),
     ...(seen.picks === view.contextOverrides ? {} : { waiting: buildTiles({ ...view, contextOverrides: seen.picks }, t).flatMap(({ id, disabled }) => (disabled === true ? [id] : [])) }),
     result: result(view, seen, t),
-    extraActions: swapStrike(view, seen, t),
+    extraActions: [...changeBowler(view, seen, t), ...swapStrike(view, seen, t)],
     players: players(view, seen, t),
   };
 }

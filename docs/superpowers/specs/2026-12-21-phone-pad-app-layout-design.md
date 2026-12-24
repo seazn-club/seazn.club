@@ -108,11 +108,11 @@ Top to bottom, filling the visible height (`100dvh`, with safe-area padding):
 **Board:** batting team; score and overs; chase or innings line; striker (marked), non-striker, bowler with figures; this
 over's balls. Tapping the score or the players opens the Players sheet.
 
-**Change, beside the bowler** (owner, 2026-12-22): one button for both moments. Until he has bowled a ball of this over he is
-only this pad's pick, so it opens the pad's own question again ("Who bowls next?"), with who it is now marked and *Close* in the
-place of Undo; it records nothing. From his first ball on it opens the *Change bowler* sheet of More: who completes the over,
-then why, one entry. It is there only when somebody else may bowl, and never in a super over under way, where the engine takes no
-change. It is 36 to look at and 44 to tap, in a row of 36. More and the Players sheet keep their ways to the same two things.
+**Change bowler, in More** (owner, 2026-12-23; the button beside the bowler is gone): one row for both moments. Until he has bowled
+a ball of this over he is only this pad's pick, so it opens the pad's own question again ("Who bowls next?"), with who it is now
+marked and *Close* in the place of Undo; it records nothing. From his first ball on it is the engine's own change: who completes the
+over, then why, one entry. It is there only when somebody else may bowl, and never in a super over under way, where the engine takes
+no change. The Players sheet keeps its bowler pick.
 
 **Match detail, under this over's balls** (owner, 2026-12-22): the over before, with its bowler, what it cost and its balls,
 smaller than this over's; then three boxes.
@@ -139,8 +139,8 @@ either: they are read from the entries the score was folded from.
 
 **Heights:** run keys, extras, and Out/Undo/More are 80, 54 and 62 with run numbers of 50 from a height of 740; 64, 48 and 56
 with 42 below it; 54, 44 and 48 with 38 at 540 and less. Gaps 8. When height is short, give way in this order: the three boxes
-(shown from 821); the over before (from 759, and not under the keys of 64, where it would come back at 739 after leaving at 758);
-the Change button (from 655); gaps; the
+(shown from 810); the over before (from 748, and not under the keys of 64, where it would come back at 739 after leaving at 747);
+gaps; the
 chase joins the innings line, which then leaves the run rate out ("Need 6 from 118 balls · Innings 2"; beside a DLS par the innings goes too, it is always the second); the over strip loses its heading and its balls get smaller; the score gets smaller; the strip
 hides; the last-tap line hides (a refusal always shows); only then the keys, never below 44. The strip still shows at
 320 x 568. Checked down to 320 x 460.

@@ -233,7 +233,9 @@ function mountPhone(rig: Rig = {}) {
     return own.tree();
   };
   const key = (id: string) => press(by(tree(), "data-key", id));
-  return { ...pad, phone, props, tree, find, inside, key };
+  /** The row of an engine action in More's own list, which the host draws. */
+  const openMore = (type: string) => (propsOf(props().moreList as ReactElement).onOpenSheet as (type: string) => boolean)(type);
+  return { ...pad, phone, props, tree, find, inside, key, openMore };
 }
 /** One press read as two, before the pad is drawn again and with no time between them. */
 const pressTwice = (pad: Pick<ReturnType<typeof mount>, "host">, tile: TileSpec) => {
@@ -275,14 +277,14 @@ describe("scoring_pad_opened", () => {
     for (const { key } of sports) {
       posthog.heard.length = 0;
       mountPhone({ sport: key });
-      expect(posthog.heard, key).toEqual([{ event: "scoring_pad_opened", properties: { sport_key: key, layout: "phone", surface: "courtside", height: "821_up" } }]);
+      expect(posthog.heard, key).toEqual([{ event: "scoring_pad_opened", properties: { sport_key: key, layout: "phone", surface: "courtside", height: "810_up" } }]);
     }
   });
 
   it("the bands of height are the board's own: each name holds exactly the heights with the same detail", () => {
     accepted();
-    const bands = [["under_655", 0, 654], ["655_758", 655, 758], ["759_820", 759, 820], ["821_up", 821, 1200]] as const;
-    const detail = (height: number) => JSON.stringify([fitBoard(height).action, fitBoard(height).previous, fitBoard(height).facts]);
+    const bands = [["under_748", 0, 747], ["748_809", 748, 809], ["810_up", 810, 1200]] as const;
+    const detail = (height: number) => JSON.stringify([fitBoard(height).previous, fitBoard(height).facts]);
     const steps = Array.from({ length: 801 }, (_, i) => 400 + i).filter((height) => detail(height) !== detail(height - 1));
     expect(steps, "where the board gains a part").toEqual(bands.slice(1).map(([, from]) => from));
     let checked = 0;
@@ -295,7 +297,7 @@ describe("scoring_pad_opened", () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(8);
+    expect(checked).toBe(6);
   });
 
   it("not again on a re-render, on a phone turned on its side and back, or when the pad is mounted again; another match is its own", () => {
@@ -314,7 +316,7 @@ describe("scoring_pad_opened", () => {
     mountPhone({ over: { fixtureId } });
     screen.mode = "wide";
     mount({ over: { fixtureId } });
-    expect(heard("opened")).toEqual([{ ...PHONE, height: "821_up" }]);
+    expect(heard("opened")).toEqual([{ ...PHONE, height: "810_up" }]);
     mount();
     expect(heard("opened")).toHaveLength(2);
   });
@@ -331,9 +333,9 @@ describe("scoring_pad_opened", () => {
     screen.height = null;
     const phone = mountPhone();
     expect(posthog.heard).toEqual([]);
-    screen.height = 654;
+    screen.height = 747;
     phone.tree();
-    expect(heard("opened")).toEqual([{ ...PHONE, height: "under_655" }]);
+    expect(heard("opened")).toEqual([{ ...PHONE, height: "under_748" }]);
   });
 });
 
@@ -550,7 +552,15 @@ describe("scoring_pad_action", () => {
   describe("the bowler, in real cricket", () => {
     // Cricket only: the one skin that names actions of its own.
     const CRICKET = { sport_key: "cricket", layout: "phone", surface: "courtside" };
-    const change = (pad: ReturnType<typeof mountPhone>) => press(by(pad.inside(InningsBoard), "data-role", "phone-person-action"));
+    /** Before the bowler's first ball of an over; after it the change is an engine action, in More's own list. */
+    const change = (pad: ReturnType<typeof mountPhone>) => {
+      pad.key("more");
+      press(by(pad.tree(), "data-more", "changeBowler"));
+    };
+    const changeMidOver = (pad: ReturnType<typeof mountPhone>) => {
+      pad.key("more");
+      pad.openMore("cricket.bowler.change");
+    };
     const answer = (pad: ReturnType<typeof mountPhone>, attr: string, value: string) => press(by(pad.inside(QuestionSheet), attr, value));
     /** The sheet of the change that counts as an entry: who, and why. */
     const confirm = (pad: ReturnType<typeof mountPhone>, who: string) => {
@@ -569,40 +579,39 @@ describe("scoring_pad_action", () => {
       return pad;
     }
 
-    it("before the first ball: picked from the board, and from Players", async () => {
+    it("before the first ball: picked from More, and from Players", async () => {
       const pad = await openersAndBowler();
       change(pad);
-      expect(actions(), "opened is not picked").toEqual([]);
+      expect(actions(), "opened is not picked").toEqual(["more_opened"]);
       answer(pad, "data-candidate-id", A(10));
-      expect(heard("action")).toEqual([{ ...CRICKET, action: "bowler_picked", from: "board" }]);
+      expect(heard("action").at(-1)).toEqual({ ...CRICKET, action: "bowler_picked", from: "more" });
 
       press(by(pad.inside(InningsBoard), "data-role", "phone-open-players"));
       const { picks } = propsOf(pad.find(PlayersSheet)!) as unknown as Parameters<typeof PlayersSheet>[0];
       const pick = propsOf(picks as ReactElement).onSelect as PhonePadProps["onSelect"];
       pick("bowler", A(9));
       pick("striker", player(HOME, 2));
-      expect(actions(), "the striker is no bowler").toEqual(["bowler_picked from board", "players_opened", "bowler_picked from players"]);
+      expect(actions(), "the striker is no bowler").toEqual(["more_opened", "bowler_picked from more", "players_opened", "bowler_picked from players"]);
       expect(pad.props().context!.spec.slots.find(({ id }) => id === "bowler")!.personId, "and the pick is the pad's").toBe(A(9));
     });
 
-    it("mid-over: changed from the board and from More, when it is confirmed and not when it is opened", async () => {
+    it("mid-over: changed from More, when it is confirmed and not when it is opened", async () => {
       const pad = await openersAndBowler();
       pad.key("run1");
       await settle();
-      change(pad);
+      changeMidOver(pad);
       (propsOf(pad.find(GuidedSheet)!).onCancel as () => void)();
-      expect(actions(), "left without a change").toEqual([]);
-      pad.key("more");
-      pad.props().onOpenAction("cricket.bowler.change");
+      expect(actions(), "left without a change").toEqual(["more_opened"]);
+      changeMidOver(pad);
       confirm(pad, A(9));
       await settle();
-      expect(actions(), "from More, though the board's button was used before it").toEqual(["more_opened", "bowler_changed from more"]);
+      expect(actions().slice(1)).toEqual(["more_opened", "bowler_changed from more"]);
       pad.key("run0");
       await settle();
-      change(pad);
+      changeMidOver(pad);
       confirm(pad, A(8));
       await settle();
-      expect(actions().slice(2)).toEqual(["bowler_changed from board"]);
+      expect(actions().slice(3)).toEqual(["more_opened", "bowler_changed from more"]);
       expect(pad.sent).toEqual(["cricket.ball", "cricket.bowler.change", "cricket.ball", "cricket.bowler.change"]);
       expect(heard("first_entry")).toEqual([CRICKET]);
     });
@@ -613,15 +622,15 @@ describe("scoring_pad_action", () => {
       pad.key("run1");
       await settle();
       server.hold();
-      change(pad);
+      changeMidOver(pad);
       confirm(pad, A(9));
       await settle();
-      expect(actions(), "not answered yet").toEqual([]);
+      expect(actions(), "not answered yet").toEqual(["more_opened"]);
       pad.key("more");
       server.release();
       await settle();
       expect(pad.sent).toEqual(["cricket.ball", "cricket.bowler.change"]);
-      expect(actions()).toEqual(["more_opened", "bowler_changed from board"]);
+      expect(actions()).toEqual(["more_opened", "more_opened", "bowler_changed from more"]);
     });
 
     it("in the standard layout it is an entry like any other", async () => {
@@ -647,11 +656,11 @@ describe("scoring_pad_action", () => {
       pad.key("run1");
       await settle();
       refuse = true;
-      change(pad);
+      changeMidOver(pad);
       confirm(pad, A(9));
       await settle();
       expect(pad.sent).toEqual(["cricket.ball", "cricket.bowler.change"]);
-      expect(actions()).toEqual([]);
+      expect(actions()).toEqual(["more_opened"]);
     });
   });
 });

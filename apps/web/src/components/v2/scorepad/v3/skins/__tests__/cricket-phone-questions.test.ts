@@ -184,7 +184,7 @@ describe("the question", () => {
 });
 
 describe("swap strike in More", () => {
-  const extra = (view: PadHostView) => spec(view).extraActions;
+  const extra = (view: PadHostView) => spec(view).extraActions.flatMap((row) => ("select" in row ? [row] : []));
 
   it("one row between balls: it puts the non-striker on strike, and a second tap puts him back", () => {
     const view = viewOf(T20, [START, ...dots(1, H)]);

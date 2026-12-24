@@ -452,10 +452,9 @@ test.describe("on a phone", () => {
     expect(checks).toBe(13 * sizes.length);
   });
 
-  test("Change, beside the bowler: before a ball it is a new pick, after one it is an entry with its reason", async ({ browser, request }) => {
+  test("Change bowler, in More: before a ball it is a new pick, after one it is an entry with its reason", async ({ browser, request }) => {
     test.setTimeout(budget(14));
-    // The smallest phone of the seven is too short for the button; its width is still checked, on a taller screen.
-    const size = { width: viewport().width, height: Math.max(viewport().height, MEDIUM_SHORT.height) };
+    const size = viewport();
     const match = await seedMatch(request, `Phone change ${TAG}-${projectTag()}`);
     const [f, g, h] = match.away as [string, string, string];
     await post(request, match.fixtureId, "core.start", {});
@@ -467,34 +466,27 @@ test.describe("on a phone", () => {
     const stay = keysThatStay(page);
     await stay.look("with a bowler picked");
 
-    const change = (name: string) => board(page).getByRole("button", { name: `Change bowler, ${name}`, exact: true });
-    /** Every part of its 44px meets the button, and his name beside it still meets the one that opens Players. */
-    const expectOnTop = async (name: string) => {
-      const met = await change(name).evaluate((button) => {
-        const { left, right, top, bottom } = button.getBoundingClientRect();
-        const at = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button");
-        const corners = [left + 1, (left + right) / 2, right - 1].flatMap((x) => [top + 1, (top + bottom) / 2, bottom - 1].map((y) => at(x, y) === button));
-        const beside = button.previousElementSibling!.getBoundingClientRect();
-        return { small: right - left < 44 || bottom - top < 44, corners, name: at((beside.left + beside.right) / 2, (beside.top + beside.bottom) / 2)?.getAttribute("data-role") };
-      });
-      expect(met).toEqual({ small: false, corners: Array(9).fill(true), name: "phone-open-players" });
+    const change = async () => {
+      await openPhoneMore(page);
+      await phoneSheet(page).getByRole("button", { name: "Change bowler", exact: true }).tap();
     };
+    const bowling = (name: string) => expect(board(page).locator("li").last()).toContainText(name);
 
     // Nobody has bowled: the pad's own question again, which can be left without an answer.
-    await expectOnTop(AWAY[0]!);
-    await change(AWAY[0]!).tap();
+    await bowling(AWAY[0]!);
+    await change();
     await expect(phoneSheet(page)).toHaveAttribute("aria-label", "Innings 1: who bowls first?");
     await expect(phonePerson(page, f), "who it is now is marked").toHaveAttribute("aria-current", "true");
     await stay.look("under the question");
     await phoneGuardGone(page);
     await phoneSheet(page).locator('[data-role="phone-question-close"]').tap();
     await expect(phoneSheet(page)).toHaveCount(0);
-    await expect(change(AWAY[0]!)).toBeVisible();
+    await bowling(AWAY[0]!);
     await phoneGuardGone(page);
-    await change(AWAY[0]!).tap();
+    await change();
     await phonePerson(page, g).tap();
     await expect(phoneSheet(page)).toHaveCount(0);
-    await expect(change(AWAY[1]!)).toBeVisible();
+    await bowling(AWAY[1]!);
     await stay.look("with another bowler picked");
     expect((await rows()).map(({ type }) => type), "a pick is not an entry").toEqual(["core.start"]);
     await phoneKey(page, "run1").tap();
@@ -503,24 +495,19 @@ test.describe("on a phone", () => {
     await stay.look("after a ball");
 
     // One ball bowled: who completes the over, and why. One entry at the end of it.
-    await expectOnTop(AWAY[1]!);
-    await change(AWAY[1]!).tap();
+    await change();
     await expect(phoneSheet(page)).toHaveAttribute("aria-label", "Change bowler");
     await phonePerson(page, h).tap();
     expect(await rows(), "nothing is sent until the last answer").toHaveLength(2);
     await phoneOption(page, "incapacitated").tap();
     await expect.poll(async () => (await rows()).length, { timeout: LANDS_MS }).toBe(3);
     expect((await rows())[2]).toMatchObject({ type: "cricket.bowler.change", payload: { bowler: h, reason: "incapacitated" } });
-    await expect(change(AWAY[2]!)).toBeVisible();
+    await bowling(AWAY[2]!);
     await phoneGuardGone(page);
     await stay.look("after the change");
     await phoneKey(page, "run0").tap();
     await expect.poll(async () => (await rows()).length, { timeout: LANDS_MS }).toBe(4);
     expect((await rows())[3]).toMatchObject({ type: "cricket.ball", payload: { over: 0, ballInOver: 2, bowler: h } });
-
-    await board(page).getByText(AWAY[2]!, { exact: true }).tap({ force: true });
-    await expect(phonePad(page).locator('[data-role="phone-players"]'), "a tap on his name is still Players").toBeVisible();
-    await stay.look("under Players");
     stay.verdict(`${size.width}x${size.height} change`);
   });
 
@@ -540,9 +527,9 @@ test.describe("on a phone", () => {
       board(page).evaluate((el) => {
         const box = el.parentElement!.getBoundingClientRect();
         const keys = document.querySelector('[data-role="phone-keys"]')!.getBoundingClientRect();
-        const parts = ["phone-person-action", "phone-previous", "phone-facts"].flatMap((role) => [...el.querySelectorAll<HTMLElement>(`[data-role="${role}"]`)]);
+        const parts = ["phone-previous", "phone-facts"].flatMap((role) => [...el.querySelectorAll<HTMLElement>(`[data-role="${role}"]`)]);
         // Names may be cut short, with an ellipsis. No label and no figure may.
-        const whole = [...el.querySelectorAll<HTMLElement>('[data-role="phone-person-action"] > span, [data-role="phone-previous"] p > span:last-child, [data-role="phone-fact"] dt, [data-role="phone-fact"] dd > span:last-child, li > span:last-child')];
+        const whole = [...el.querySelectorAll<HTMLElement>('[data-role="phone-previous"] p > span:last-child, [data-role="phone-fact"] dt, [data-role="phone-fact"] dd > span:last-child, li > span:last-child')];
         const seen = {
           shown: parts.map((it) => it.dataset.role!.replace("phone-", "")),
           scrolls: el.parentElement!.scrollHeight - el.parentElement!.clientHeight,
@@ -558,19 +545,15 @@ test.describe("on a phone", () => {
         };
         return { seen, texts: whole.length };
       });
-    const [CHANGE, PREVIOUS, FACTS] = ["person-action", "previous", "facts"];
+    const [PREVIOUS, FACTS] = ["previous", "facts"];
     const LADDER: [height: number, shown: string[]][] = [
-      [932, [CHANGE!, PREVIOUS!, FACTS!]],
-      [844, [CHANGE!, PREVIOUS!, FACTS!]],
-      [821, [CHANGE!, PREVIOUS!, FACTS!]],
-      [820, [CHANGE!, PREVIOUS!]],
-      [759, [CHANGE!, PREVIOUS!]],
-      [758, [CHANGE!]],
-      [740, [CHANGE!]],
-      [739, [CHANGE!]],
-      [664, [CHANGE!]],
-      [655, [CHANGE!]],
-      [654, []],
+      [932, [PREVIOUS!, FACTS!]],
+      [844, [PREVIOUS!, FACTS!]],
+      [810, [PREVIOUS!, FACTS!]],
+      [809, [PREVIOUS!]],
+      [748, [PREVIOUS!]],
+      [747, []],
+      [664, []],
       [568, []],
     ];
     let looked = 0;
@@ -585,12 +568,12 @@ test.describe("on a phone", () => {
 
     // The longest words the four languages have for it.
     await page.setViewportSize({ width, height: 844 });
-    for (const [locale, word] of [["es", "Cambiar"], ["fr", "Changer"], ["nl", "Wisselen"]] as const) {
+    for (const [locale, word] of [["es", "Último wicket"], ["fr", "Dernier wicket"], ["nl", "Laatste wicket"]] as const) {
       await page.context().addCookies([{ name: "seazn_locale", value: locale, url: page.url() }]);
       await page.reload({ waitUntil: "load" });
-      await expect(part("phone-person-action"), locale).toHaveText(word, { timeout: 30_000 });
+      await expect(part("phone-facts"), locale).toContainText(word, { timeout: 30_000 });
       const { seen, texts } = await look();
-      expect(seen, `${locale} at ${width}`).toEqual({ shown: [CHANGE, PREVIOUS, FACTS], scrolls: 0, outside: [], cut: [], keysUnderTheEdge: 0 });
+      expect(seen, `${locale} at ${width}`).toEqual({ shown: [PREVIOUS, FACTS], scrolls: 0, outside: [], cut: [], keysUnderTheEdge: 0 });
       looked += texts;
     }
     await phoneGuardGone(page);
@@ -598,7 +581,7 @@ test.describe("on a phone", () => {
     await phoneOption(page, "ran:2").tap();
     await expect(part("phone-ball"), "the two they ran, beside the no-ball's own run").toHaveText(["1", "nb+2"]);
     console.log(`[phone-pad ${projectTag()}] match detail at ${LADDER.length} heights and in 3 more languages, ${looked} texts whole`);
-    expect(looked).toBeGreaterThan(100);
+    expect(looked).toBeGreaterThan(70);
   });
 
   test("Players starts with the match detail where the board has no room for it, with the three picks in sight under it", async ({ browser, request }) => {

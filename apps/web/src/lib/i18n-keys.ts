@@ -7542,8 +7542,6 @@ export type DictionaryKey =
   | "pad.cricket.panel.reviews"
   | "pad.cricket.panel.superOver"
   | "pad.cricket.panel.wicket"
-  | "pad.cricket.phone.change"
-  | "pad.cricket.phone.changeBowler"
   | "pad.cricket.phone.innings"
   | "pad.cricket.phone.lastWicket"
   | "pad.cricket.phone.need"

@@ -3490,7 +3490,6 @@ export function PadHostV3(props: PadHostV3Props) {
           onUndo={undoId === null || voidingId !== null ? null : () => void handleUndo(undoId)}
           onAction={handleTileAction}
           onOpenSheet={handleOpenSheet}
-          onOpenAction={openActionSheet}
           onSelect={selectContext}
           context={contextSpec === null ? null : { spec: contextSpec, pool: combinedPool(squads) }}
           personNames={personNames}

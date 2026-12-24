@@ -280,10 +280,9 @@ describe("nothing is shown that is not known, and nothing half empty", () => {
   });
 });
 
-describe("Change, beside the bowler", () => {
-  const bowlerRow = (view: PadHostView) => board(view).people.find(({ quiet }) => quiet === true);
-  const change = (view: PadHostView) => bowlerRow(view)?.action;
-  const WORDS = (name: string) => ({ label: "Change", name: `Change bowler, ${name}` });
+describe("Change bowler, in More", () => {
+  const change = (view: PadHostView) => cricketSkinV3(t).phoneBoard!(view, t)!.extraActions.find(({ id }) => id === "changeBowler");
+  const LABEL = "Change bowler";
   /** Sides of this many, so that the bowlers can run out. */
   const few = (n: number): LineupPair => {
     const { home, away } = cricketLineups();
@@ -291,16 +290,17 @@ describe("Change, beside the bowler", () => {
   };
 
   it("before the first ball of an over it asks the pad's own question again", () => {
-    const cases: [string, PadHostView, string, string][] = [
-      ["the first over", picking(viewOf(T20, [START]), H), "Grace Holt", "Innings 1: who bowls first?"],
-      ["the second over", picking(viewOf(T20, [START, ...dots(6, H)]), { bowler: "A-10" }), "Hugo Marsh", "Over 1 done. Who bowls next?"],
-      ["a second innings", picking(viewOf(T20, [START, TOTAL(150, 120)]), A), "Jay Boyd", "Innings 2: who bowls first?"],
-      ["a super over", picking(viewOf(ONE_OVER, TIED), A), "Jay Boyd", "Super over: who bowls first?"],
-      ["a second super over", picking(viewOf(ONE_OVER, [...TIED, ...dots(6, A, SO), ...dots(6, H, SO)]), { ...H, bowler: "A-10" }), "Hugo Marsh", "Super over 2: who bowls first?"],
+    const cases: [string, PadHostView, string][] = [
+      ["the first over", picking(viewOf(T20, [START]), H), "Innings 1: who bowls first?"],
+      ["the second over", picking(viewOf(T20, [START, ...dots(6, H)]), { bowler: "A-10" }), "Over 1 done. Who bowls next?"],
+      ["a second innings", picking(viewOf(T20, [START, TOTAL(150, 120)]), A), "Innings 2: who bowls first?"],
+      ["a super over", picking(viewOf(ONE_OVER, TIED), A), "Super over: who bowls first?"],
+      ["a second super over", picking(viewOf(ONE_OVER, [...TIED, ...dots(6, A, SO), ...dots(6, H, SO)]), { ...H, bowler: "A-10" }), "Super over 2: who bowls first?"],
     ];
     let checked = 0;
-    for (const [name, view, bowler, title] of cases) {
-      expect(change(view), name).toEqual({ ...WORDS(bowler), open: { question: expect.objectContaining({ title, slots: ["bowler"], preselect: {} }) } });
+    for (const [name, view, title] of cases) {
+      expect(change(view), name).toEqual({ id: "changeBowler", label: LABEL, question: expect.objectContaining({ title, slots: ["bowler"], preselect: {} }) });
+      expect(refusedEventTypes(view), `${name}: and the engine's own change is not in More beside it`).toContain("cricket.bowler.change");
       checked++;
     }
     expect(checked).toBe(5);
@@ -310,42 +310,37 @@ describe("Change, beside the bowler", () => {
     const due = viewOf(T20, [START, ...dots(6, H)]);
     const asked = cricketSkinV3(t).phoneBoard!(due, t)!.question;
     expect(asked, "premise: it is asked by itself").not.toBeNull();
-    expect(change(picking(due, { bowler: "A-10" }))!.open).toEqual({ question: asked });
+    expect(change(picking(due, { bowler: "A-10" }))).toMatchObject({ question: asked });
+    expect(change(due), "and while the pad is asking it, More has no second way to it").toBeUndefined();
   });
 
-  it("from the first ball of the over it is the bowler change the engine records, wide or not", () => {
+  it("from the first ball of the over More has the change the engine records, wide or not, and no other", () => {
     const wide = balls(H, [{ extras: { kind: "wide", runs: 1 } }]);
     for (const specs of [dots(1, H), wide, dots(5, H)]) {
       const view = viewOf(T20, [START, ...specs]);
-      expect(change(view)).toEqual({ ...WORDS("Grace Holt"), open: { event: "cricket.bowler.change" } });
-      expect(refusedEventTypes(view), "and More offers it").not.toContain("cricket.bowler.change");
+      expect(refusedEventTypes(view)).not.toContain("cricket.bowler.change");
+      expect(change(view)).toBeUndefined();
     }
     const again = viewOf(T20, [START, ...dots(3, H), CHANGE("A-10")]);
-    expect(change(again), "a second change in the same over").toEqual({ ...WORDS("Hugo Marsh"), open: { event: "cricket.bowler.change" } });
+    expect(refusedEventTypes(again), "a second change in the same over").not.toContain("cricket.bowler.change");
   });
 
   it("is not there when nobody else may bowl, in a super over under way, or with no over to bowl", () => {
     const pairOf = { striker: "H-10", nonStriker: "H-11", bowler: "A-11" };
-    const cases: [string, PadHostView, bowlerIsNamed: boolean][] = [
-      ["one other bowler, who bowled the last over", picking(viewOf(T20, [START, ...dots(6, pairOf)], {}, few(2)), { bowler: "A-10" }), true],
-      ["the only other bowler has bowled in this over", viewOf(T20, [START, ...dots(3, pairOf), CHANGE("A-10")], {}, few(2)), true],
-      ["a super over under way", viewOf(ONE_OVER, [...TIED, ...dots(1, A, SO)]), true],
-      ["nobody named yet", viewOf(T20, [START, ...dots(6, H)]), false],
-      ["scored by the over", viewOf(T20, [START, PART]), false],
-      ["a recording level without balls", viewOf(T20, [START, ...dots(3, H)], { band: 1 }), true],
-      ["the match is over", viewOf(ONE_OVER, [START, ...balls(H, [{}, {}, {}, {}, {}, { bat: 1 }]), ...balls(A, [{ bat: 2 }])]), true],
+    const cases: [string, PadHostView][] = [
+      ["one other bowler, who bowled the last over", picking(viewOf(T20, [START, ...dots(6, pairOf)], {}, few(2)), { bowler: "A-10" })],
+      ["the only other bowler has bowled in this over", viewOf(T20, [START, ...dots(3, pairOf), CHANGE("A-10")], {}, few(2))],
+      ["a super over under way", viewOf(ONE_OVER, [...TIED, ...dots(1, A, SO)])],
+      ["nobody named yet", viewOf(T20, [START, ...dots(6, H)])],
+      ["scored by the over", viewOf(T20, [START, PART])],
+      ["a recording level without balls", viewOf(T20, [START, ...dots(3, H)], { band: 1 })],
+      ["the match is over", viewOf(ONE_OVER, [START, ...balls(H, [{}, {}, {}, {}, {}, { bat: 1 }]), ...balls(A, [{ bat: 2 }])])],
     ];
     let checked = 0;
-    for (const [name, view, named] of cases) {
-      expect(bowlerRow(view) !== undefined, `${name}: is a bowler on the board`).toBe(named);
+    for (const [name, view] of cases) {
       expect(change(view), name).toBeUndefined();
       checked++;
     }
     expect(checked).toBe(7);
-  });
-
-  it("is the bowler's alone", () => {
-    const view = viewOf(T20, [START, ...dots(1, H)]);
-    expect(board(view).people.map(({ action }) => action !== undefined)).toEqual([false, false, true]);
   });
 });

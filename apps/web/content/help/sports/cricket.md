@@ -19,10 +19,10 @@ On a phone, cricket has a pad of its own that fills the screen. A [scoring link]
 3. Tap each ball. The runs, **Wide**, **No-ball**, **Bye**, **Leg bye** and **Wicket** have a key each. When an over ends, the pad asks **Who bowls next?** and greys anyone who cannot, with the reason.
 
 - **Undo** takes back your latest entry. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.
-- **More** has everything else, such as **Penalty**, **Review**, **Retire**, **Close innings** and **Swap strike**.
+- **More** has everything else, such as **Change bowler**, **Penalty**, **Review**, **Retire**, **Close innings** and **Swap strike**.
 - **Match**, at the top, has the **Activity** feed with **Void**, the recording level and the match details.
 - Tap the score or a player for the **Players** list: who is batting, who is out and who is yet to bat.
-- **Change**, beside the bowler, puts somebody else on. Before the first ball of an over you pick again and nothing is recorded. Once the over is under way the pad asks who completes it and why, and records the change. It is not there when nobody else may bowl, in a super over under way, or on a very short screen. **Change bowler** in **More** does the same during an over.
+- **Change bowler**, in **More**, puts somebody else on. Before the first ball of an over you pick again and nothing is recorded. Once the over is under way the pad asks who completes it and why, and records the change. It is not there when nobody else may bowl, or in a super over under way.
 - The over before, with its bowler and its runs, and the **Partnership**, the **Last wicket** and the **Extras** of the innings are at the top of the **Players** list, on every phone. A tall screen has room for them under the balls as well.
 
 On a tablet, a computer or a phone turned on its side you get the pad described in the rest of this page. The rules and the entries are the same on both.

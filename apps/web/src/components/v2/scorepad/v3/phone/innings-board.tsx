@@ -5,7 +5,7 @@
 // is counted in fit-board.ts, which decides what is left out on a short screen: change one and change the other.
 import type { ReactNode } from "react";
 import type { BoardFit } from "./fit-board";
-import type { PhoneAction, PhoneChip, PhoneFact, PhoneInningsBoard, PhonePerson } from "./types";
+import type { PhoneChip, PhoneFact, PhoneInningsBoard, PhonePerson } from "./types";
 
 const FIGURES = { fontVariantNumeric: "tabular-nums" } as const;
 
@@ -29,42 +29,22 @@ const CHIP_CLASS: Record<PhoneChip["tone"], string> = {
   wicket: "bg-phone-ink text-phone-ground",
 };
 
-/** `roomy`: as tall as a row with a button, whether it has one now or not, so the name stays where it is. */
-function personRow(person: PhonePerson, { compact, roomy, button }: { compact: boolean; roomy: boolean; button: ReactNode }): ReactNode {
+function personRow(person: PhonePerson, compact: boolean): ReactNode {
   const on = person.mark === "on";
   return (
     <li
       key={person.id}
       aria-current={on ? "true" : undefined}
-      className={`flex min-w-0 items-center gap-1.5 font-phone text-lg font-semibold ${roomy ? "h-9 leading-9" : compact ? "h-6 leading-6" : "h-[25px] leading-[25px]"}`}
+      className={`flex min-w-0 items-center gap-1.5 font-phone text-lg font-semibold ${compact ? "h-6 leading-6" : "h-[25px] leading-[25px]"}`}
     >
       <span className="flex w-3 shrink-0">
         <span aria-hidden className={`h-[7px] w-[7px] rounded-full ${on ? "bg-phone-led" : ""}`} />
       </span>
       <span className={`min-w-0 truncate ${person.quiet === true ? "text-phone-ink-2" : ""}`}>{person.name}</span>
-      {button}
       <span className="ml-auto shrink-0" style={FIGURES}>
         {person.figures}
       </span>
     </li>
-  );
-}
-
-/** In a row with somebody. Over the button that lies on the whole list (`openPlayers`), so a tap here is this one's. 36px to look at
- *  and 44px to tap: the rest is over the row above and the gap below. */
-function personAction(action: PhoneAction, press: () => void, covered: boolean): ReactNode {
-  return (
-    <button
-      type="button"
-      data-role="phone-person-action"
-      aria-label={action.name}
-      aria-haspopup="dialog"
-      disabled={covered}
-      onClick={press}
-      className="group relative z-10 -my-1 ml-1 flex h-11 shrink-0 items-center"
-    >
-      <span className="flex h-9 items-center rounded-[10px] border-[1.5px] border-phone-line px-3 text-base text-phone-ink transition-colors group-active:bg-phone-press">{action.label}</span>
-    </button>
   );
 }
 
@@ -155,18 +135,12 @@ interface BoardProps {
   players: { label: string; open: () => void } | null;
   /** A sheet is open, so nothing here may act. */
   covered: boolean;
-  /** What a tap on somebody's button does. Null when the pad cannot do it now: there is no button then. */
-  act: (action: PhoneAction) => (() => void) | null;
 }
 
-export function InningsBoard({ board, fit, players, covered, act }: BoardProps): ReactNode {
+export function InningsBoard({ board, fit, players, covered }: BoardProps): ReactNode {
   const lines = fit.linesJoined && board.joined !== undefined ? [board.joined] : board.lines;
   const strip = fit.strip === "off" ? null : board.strip;
   const beside = fit.strip !== "full";
-  const buttonOf = ({ action }: PhonePerson): ReactNode => {
-    const press = fit.action && action !== undefined ? act(action) : null;
-    return action === undefined || press === null ? null : personAction(action, press, covered);
-  };
   return (
     <div className="flex min-w-0 flex-1 flex-col px-3 pt-1" style={{ gap: fit.gap }}>
       <div className="relative min-w-0">
@@ -184,9 +158,9 @@ export function InningsBoard({ board, fit, players, covered, act }: BoardProps):
       </div>
       {/* Room for three even while one is missing, so the strip under them stays where it is. */}
       {board.people.length > 0 && (
-        <div className="relative isolate min-w-0">
-          <ul className={`min-w-0 ${fit.action ? "min-h-[86px]" : fit.compact ? "min-h-[72px]" : "min-h-[75px]"}`}>
-            {board.people.map((person) => personRow(person, { compact: fit.compact, roomy: fit.action && person.quiet === true, button: buttonOf(person) }))}
+        <div className="relative min-w-0">
+          <ul className={`min-w-0 ${fit.compact ? "min-h-[72px]" : "min-h-[75px]"}`}>
+            {board.people.map((person) => personRow(person, fit.compact))}
           </ul>
           {openPlayers({ players, covered })}
         </div>

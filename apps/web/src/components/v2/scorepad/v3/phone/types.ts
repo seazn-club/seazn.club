@@ -18,17 +18,6 @@ export interface PhonePerson {
   mark?: "on" | null;
   /** Of the other side: drawn quieter than the ones the board is about. */
   quiet?: true;
-  /** A button in the row, where the screen has room for it. Only a `quiet` row keeps that room. */
-  action?: PhoneAction;
-}
-
-/** What a button on the board opens: a question of the pad's own, which records nothing and can be closed without an answer, or the
- *  sheet of an engine action that More lists too. The frame draws the button only while it can open it. */
-export interface PhoneAction {
-  label: string;
-  /** The accessible name: what it does, and to whom. */
-  name: string;
-  open: { question: PhoneQuestion } | { event: string };
 }
 
 export interface PhoneChip {
@@ -118,7 +107,8 @@ export interface PhoneBoardSpec {
   /** Ids of tiles that wait for the question's answer although the desktop pad lets them through. */
   waiting?: readonly string[];
   result: string | null;
-  /** Rows More shows beside tiles and engine actions, e.g. a pending pick that is not a tile. */
-  extraActions: readonly { id: string; label: string; select: { slotId: string; personId: string } }[];
+  /** Rows More shows beside tiles and engine actions: a pick that is not a tile, or a question of the pad's own to answer again. That
+   *  one records nothing and can be closed without an answer. The skin gives it only while an answer still counts. */
+  extraActions: readonly ({ id: string; label: string } & ({ select: { slotId: string; personId: string } } | { question: PhoneQuestion }))[];
   players: readonly { heading: string; people: readonly PhonePerson[] }[] | null;
 }

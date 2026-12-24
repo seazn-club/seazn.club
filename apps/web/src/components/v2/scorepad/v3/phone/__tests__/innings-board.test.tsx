@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { fitBoard, type BoardFit } from "../fit-board";
 import { InningsBoard } from "../innings-board";
-import type { PhoneAction, PhoneInningsBoard } from "../types";
+import type { PhoneInningsBoard } from "../types";
 
 const LONG = "Venkataraghavan Subramaniam Ramakrishnan XI"; // 43 characters
 const BOARD: PhoneInningsBoard = {
@@ -25,7 +25,7 @@ const BOARD: PhoneInningsBoard = {
 };
 const FULL = fitBoard(844);
 const html = (board: Partial<PhoneInningsBoard> = {}, fit: Partial<BoardFit> = {}, more: Partial<Parameters<typeof InningsBoard>[0]> = {}) =>
-  renderToStaticMarkup(<InningsBoard board={{ ...BOARD, ...board }} fit={{ ...FULL, ...fit }} players={null} covered={false} act={() => () => {}} {...more} />);
+  renderToStaticMarkup(<InningsBoard board={{ ...BOARD, ...board }} fit={{ ...FULL, ...fit }} players={null} covered={false} {...more} />);
 const count = (markup: string, needle: string) => markup.split(needle).length - 1;
 
 describe("InningsBoard", () => {
@@ -112,34 +112,7 @@ describe("the match detail", () => {
   });
 });
 
-describe("a button beside somebody", () => {
-  const CHANGE: PhoneAction = { label: "Change", name: "Change bowler, Third", open: { event: "some.event" } };
-  const people = BOARD.people.map((person, index) => (index === 2 ? { ...person, quiet: true as const, action: CHANGE } : person));
-  const button = (drawn: string) => /<button[^>]*data-role="phone-person-action"[^>]*>/.exec(drawn)?.[0];
-
-  it("is in his row, after his name and before his figures, and is not inside the button over the board", () => {
-    const drawn = html({ people }, {}, { players: { label: "Players", open: () => {} } });
-    expect(button(drawn)).toContain('aria-label="Change bowler, Third"');
-    expect(drawn).toMatch(/>Third<\/span><button[^>]*phone-person-action[^>]*>.*?Change<\/span><\/button><span[^>]*>2\.3-18-1</);
-    const over = [...drawn.matchAll(/<button[^>]*data-role="phone-open-players"[^>]*>(.*?)<\/button>/g)];
-    expect(over).toHaveLength(2);
-    for (const [, inside] of over) expect(inside, "the Players button holds nothing").toBe("");
-  });
-
-  it("is not there without room, or when the pad cannot do it now; under a sheet it cannot be tapped", () => {
-    expect(button(html({ people }, { action: false }))).toBeUndefined();
-    expect(button(html({ people }, {}, { act: () => null }))).toBeUndefined();
-    expect(button(html({ people }))).not.toContain("disabled");
-    expect(button(html({ people }, {}, { covered: true }))).toContain('disabled=""');
-  });
-
-  it("his row and the list are as tall without the button as with it, so nothing under them moves", () => {
-    const sizes = (drawn: string) => [/<ul class="[^"]*"/.exec(drawn)![0], ...[...drawn.matchAll(/<li[^>]*class="([^"]*)"/g)].map(([, list]) => list!)];
-    const without = BOARD.people.map((person, index) => (index === 2 ? { ...person, quiet: true as const } : person));
-    expect(sizes(html({ people }))).toHaveLength(4);
-    expect(sizes(html({ people: without }))).toEqual(sizes(html({ people })));
-  });
-
+describe("the people", () => {
   it("between overs the list has the two batters only, and is as tall as with the bowler in it, so the strip stays", () => {
     const px = (list: string, name: "h" | "min-h") => {
       const [, exact, step] = new RegExp(`(?:^|\\s)${name}-(?:\\[(\\d+)px\\]|(\\d+))(?=\\s|$)`).exec(list) ?? [];
@@ -149,8 +122,8 @@ describe("a button beside somebody", () => {
       const rows = [...drawn.matchAll(/<li[^>]*class="([^"]*)"/g)].map(([, list]) => px(list!, "h"));
       return { rows, list: Math.max(px(/<ul class="([^"]*)"/.exec(drawn)![1]!, "min-h"), rows.reduce((sum, row) => sum + row, 0)) };
     };
-    // Two rows of 25, and one of 36 for the button, whether the bowler is there or not.
-    expect(tall(html({ people }))).toEqual({ rows: [25, 25, 36], list: 86 });
-    expect(tall(html({ people: people.slice(0, 2) }))).toEqual({ rows: [25, 25], list: 86 });
+    const { people } = BOARD;
+    expect(tall(html({ people }))).toEqual({ rows: [25, 25, 25], list: 75 });
+    expect(tall(html({ people: people.slice(0, 2) }))).toEqual({ rows: [25, 25], list: 75 });
   });
 });

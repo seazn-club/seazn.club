@@ -20,7 +20,7 @@ import { placeKeys, type PlacedKey } from "./place-keys";
 import { PlayersSheet } from "./players-sheet";
 import { QuestionSheet } from "./question-sheet";
 import { TapGuard } from "./tap-guard";
-import type { PhoneAction, PhoneBoardSpec, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
+import type { PhoneBoardSpec, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
 
 /** A sheet the host has already built, with the name it is announced by. */
 export interface PhoneSheetContent {
@@ -48,8 +48,6 @@ export interface PhonePadProps {
   onUndo: (() => void) | null;
   onAction: (action: TileSpec["action"]) => void;
   onOpenSheet: (sheetKey: string) => void;
-  /** Opens the sheet of an engine action, as its row in More does. */
-  onOpenAction: (eventType: string) => void;
   onSelect: (slotId: string, personId: string) => void;
   /** Today's context strip: who the next entry names, who else may be picked, and the squads its open pools draw on. */
   context: { spec: ContextStripSpec; pool: PoolView } | null;
@@ -130,17 +128,16 @@ interface BoardFrame {
   covered: boolean;
   fit: BoardFit;
   players: { label: string; open: () => void } | null;
-  act: (action: PhoneAction) => (() => void) | null;
   onAction: PhonePadProps["onAction"];
   /** How the match ended, for a board that says so itself. */
   result: ReactNode;
 }
 
 /** The seam for the two boards. */
-function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, act, onAction, result }: BoardFrame): ReactNode {
+function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAction, result }: BoardFrame): ReactNode {
   switch (board.kind) {
     case "innings":
-      return <InningsBoard board={board} fit={fit} players={players} covered={covered} act={act} />;
+      return <InningsBoard board={board} fit={fit} players={players} covered={covered} />;
     case "halves":
       return <HalvesBoard board={board} result={result} covered={covered} onTap={(event) => onAction({ event })} />;
     default: {
@@ -169,15 +166,13 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const [detailFor, setDetailFor] = useState<string | null>(null);
   /** Counts the steps of guided sheets. Every step is under the same title, so the title cannot tell the guard of a new one. */
   const [steps, setSteps] = useState(0);
-  /** The question a button on the board opened, by its id. The skin offers it for as long as an answer still counts. */
+  /** The question a row of More opened, by its id. The skin offers it for as long as an answer still counts. */
   const [askingFor, setAskingFor] = useState<string | null>(null);
 
   const tiles = props.tiles.map((tile) => (spec?.waiting?.includes(tile.id) === true ? { ...tile, disabled: true } : tile));
   const placed = placeKeys(spec?.rows ?? [], tilesForPhase(tiles, props.phase));
   const rows = placed.rows.filter((row) => row.keys.length > 0 || row.stays === true);
   const hasControl = (control: "undo" | "more") => rows.some((row) => row.keys.some((key) => key.kind === "control" && key.control === control));
-  const extraActions = spec?.extraActions ?? [];
-  const hasMore = placed.more.length + moreActions.length + extraActions.length > 0;
   const undoOnLine = spec !== null && (spec.undo === "line" || !hasControl("undo"));
   const hasResult = spec !== null && spec.result !== null;
   const { height, beyond, probe, above, result, last } = useUsableHeight({ above: props.above !== null, result: hasResult, refusal: props.refusal?.text ?? null });
@@ -202,19 +197,12 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   };
   /** The question the skin asks. A tap still held here can take its detail first. */
   const asked = spec === null || spec.question === null || (held !== null && props.detail !== null) ? null : answerable(spec.question);
-  /** The one the scorer opened from the board. Another device can bowl meanwhile, and then it is gone for good. */
-  const offered = (spec?.board.kind === "innings" ? spec.board.people : []).flatMap(({ action }) => (action !== undefined && "question" in action.open ? [action.open.question] : []));
-  const asking = offered.find(({ id }) => id === askingFor);
+  const extraActions = (spec?.extraActions ?? []).filter((extra) => !("question" in extra) || answerable(extra.question) !== null);
+  const hasMore = placed.more.length + moreActions.length + extraActions.length > 0;
+  /** The one the scorer opened from More. Another device can bowl meanwhile, and then it is gone for good. */
+  const asking = extraActions.flatMap((extra) => ("question" in extra ? [extra.question] : [])).find(({ id }) => id === askingFor);
   if (askingFor !== null && asking === undefined) setAskingFor(null);
   const changing = asking === undefined ? null : answerable(asking);
-  const act = ({ open }: PhoneAction): (() => void) | null => {
-    if ("question" in open) return answerable(open.question) === null ? null : () => setAskingFor(open.question.id);
-    if (!moreActions.some(({ type }) => type === open.event)) return null;
-    return () => {
-      props.onOpenAction(open.event);
-      props.events.openedOnBoard();
-    };
-  };
 
   /** Routed by the action's shape, as the desktop grid does (tile-grid.tsx). */
   const tapTile = ({ action }: TileSpec) => ("sheet" in action ? props.onOpenSheet(action.sheet) : props.onAction(action));
@@ -266,7 +254,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           data-more={extra.id}
           onClick={() => {
             props.onCloseSheet();
-            props.onSelect(extra.select.slotId, extra.select.personId);
+            if ("question" in extra) setAskingFor(extra.question.id);
+            else props.onSelect(extra.select.slotId, extra.select.personId);
           }}
           className={ROW_CLASS}
         >
@@ -342,7 +331,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       const answer = (slotId: string, personId: string) => {
         close();
         props.onSelect(slotId, personId);
-        props.events.picked(slotId, "board");
+        props.events.picked(slotId, "more");
       };
       return questionSheet(changing, answer, close);
     }
@@ -442,7 +431,6 @@ export function PhonePad(props: PhonePadProps): ReactNode {
               {drawBoard(spec.board, {
                 covered,
                 fit,
-                act,
                 onAction: props.onAction,
                 players: players === null ? null : { label: t("persons.tableLabel"), open: openPlayers },
                 result: resultLine("rounded-xl bg-phone-led px-3.5 py-2.5 font-phone text-[21px] font-bold leading-[1.15] text-phone-ground [@media(max-height:500px)]:px-3 [@media(max-height:500px)]:py-1.5 [@media(max-height:500px)]:text-[17px]"),

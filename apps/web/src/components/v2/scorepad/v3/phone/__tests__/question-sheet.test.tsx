@@ -6,7 +6,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
-import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
@@ -254,6 +254,8 @@ function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3P
     return { title: (propsOf(el).question as { title: string }).title, row: (id: string) => by(own.tree(), "data-candidate-id", id), tap: (attr: string, value: string) => press(by(own.tree(), attr, value)) };
   };
   const key = (id: string) => press(by(tree(), "data-key", id));
+  /** The row of an engine action in More's own list, which the host draws. */
+  const openMore = (type: string) => (propsOf(pad().moreList as ReactElement).onOpenSheet as (type: string) => boolean)(type);
   /** Answers the open guided sheet step by step: each answer is a choice's or a person's id. `seen` runs after each. */
   const guided = (answers: readonly string[], seen: () => void = () => {}) => {
     const own = renderIsland(GuidedSheet as (p: never) => ReactNode, propsOf(find(GuidedSheet)!) as never);
@@ -263,7 +265,7 @@ function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3P
       seen();
     }
   };
-  return { sent, pad, tree, find, question, key, guided, html: () => (tree(), renderToStaticMarkup(createElement(PhonePad, pad()))) };
+  return { sent, pad, tree, find, question, key, openMore, guided, html: () => (tree(), renderToStaticMarkup(createElement(PhonePad, pad()))) };
 }
 
 describe("cricket's questions through the real pad", () => {
@@ -444,8 +446,14 @@ const boardButtons = (pad: ReturnType<typeof mountCricket>, height = 568) => {
   return own.tree().filter((e) => e.type === "button");
 };
 
-describe("Change, beside the bowler, through the real pad", () => {
-  const change = (pad: ReturnType<typeof mountCricket>) => boardButtons(pad, 844).find((e) => propsOf(e)["data-role"] === "phone-person-action");
+describe("Change bowler, in More, through the real pad", () => {
+  /** The rows of More that are not today's own list: the frame draws these itself. */
+  const row = (pad: ReturnType<typeof mountCricket>) => by(pad.tree(), "data-more", "changeBowler");
+  const change = (pad: ReturnType<typeof mountCricket>) => {
+    pad.key("more");
+    press(row(pad));
+  };
+  const bowler = (pad: ReturnType<typeof mountCricket>) => pad.pad().context!.spec.slots.find(({ id }) => id === "bowler")!.personId;
   const sheet = (pad: ReturnType<typeof mountCricket>) => pad.find(PhoneSheet);
   async function openersAndBowler() {
     const pad = mountCricket();
@@ -457,18 +465,18 @@ describe("Change, beside the bowler, through the real pad", () => {
 
   it("before the first ball: asks again, records nothing, and the next ball is the new bowler's", async () => {
     const pad = await openersAndBowler();
-    expect(propsOf(change(pad)!)["aria-label"]).toBe("Change bowler, Away 11");
-    press(change(pad));
+    pad.key("more");
+    expect(textOf(row(pad)!)).toBe(en("pad.cricket.action.bowlerChange"));
+    press(row(pad));
     expect(pad.question()!.title).toBe("Innings 1: who bowls first?");
     expect(propsOf(sheet(pad)!).title, "the sheet has the title, so the question does not draw it again").toBe("Innings 1: who bowls first?");
     expect(pad.html()).not.toContain('data-role="phone-question-undo"');
-    expect(propsOf(change(pad)!).disabled, "covered by its own sheet").toBe(true);
     expect(propsOf(pad.question()!.row(A(11))!)["aria-current"], "who it is now").toBe(true);
     expect(propsOf(pad.question()!.row(A(10))!)["aria-current"]).toBeUndefined();
 
     pad.question()!.tap("data-candidate-id", A(10));
     expect(sheet(pad), "one tap answers it").toBeUndefined();
-    expect(propsOf(change(pad)!)["aria-label"]).toBe("Change bowler, Away 10");
+    expect(bowler(pad)).toBe(A(10));
     await settle();
     expect(pad.sent, "a pick is not an entry").toEqual([]);
     pad.key("run1");
@@ -482,7 +490,7 @@ describe("Change, beside the bowler, through the real pad", () => {
     const pad = await openersAndBowler();
     const ways = [() => pad.question()!.tap("data-role", "phone-question-close"), () => (propsOf(sheet(pad)!).onDismiss as () => void)()];
     for (const leave of ways) {
-      press(change(pad));
+      change(pad);
       expect(sheet(pad)).toBeDefined();
       leave();
       expect(sheet(pad)).toBeUndefined();
@@ -494,7 +502,7 @@ describe("Change, beside the bowler, through the real pad", () => {
 
   it("a ball bowled meanwhile takes the question away, and Undo of that ball does not bring it back", async () => {
     const pad = await openersAndBowler();
-    press(change(pad));
+    change(pad);
     // Not a tap on this phone, whose keys are covered: as if from the other device.
     const run = pad.pad().tiles.find(({ id }) => id === "run0")!;
     pad.pad().onAction(run.action);
@@ -509,39 +517,54 @@ describe("Change, beside the bowler, through the real pad", () => {
     expect(sheet(pad), "the one the scorer had open is not").toBeUndefined();
   });
 
-  it("after a ball of the over: More's own sheet, who and then why, and one entry", async () => {
+  it("after an over: who is on may be changed until he has bowled, and nobody who may not bowl can be picked", async () => {
+    const pad = await openersAndBowler();
+    for (let ball = 0; ball < 6; ball++) {
+      pad.key("run0");
+      await settle();
+    }
+    expect(pad.question()!.title, "premise: the pad asks by itself first").toBe("Over 1 done. Who bowls next?");
+    pad.question()!.tap("data-candidate-id", A(10));
+    change(pad);
+    expect(pad.question()!.title).toBe("Over 1 done. Who bowls next?");
+    expect(propsOf(pad.question()!.row(A(11))!).disabled, "he bowled the last one").toBe(true);
+    pad.question()!.tap("data-candidate-id", A(9));
+    expect(bowler(pad)).toBe(A(9));
+  });
+
+  it("after a ball of the over: the engine's own change in its place, who and then why, and one entry", async () => {
     const pad = await openersAndBowler();
     pad.key("run1");
     await settle();
-    press(change(pad));
+    pad.key("more");
+    expect(row(pad), "the pad's own row is gone").toBeUndefined();
+    const { labelKey, type } = pad.pad().moreActions.find((action) => action.type === "cricket.bowler.change")!;
+    expect(labelKey.key, "and the list has one by the same name").toBe("pad.cricket.action.bowlerChange");
+    pad.openMore(type);
     expect(propsOf(sheet(pad)!).title).toBe(en("pad.cricket.action.bowlerChange"));
-    expect(pad.pad().openSheet).toEqual({ kind: "more", eventType: "cricket.bowler.change" });
     pad.guided([A(9), "incapacitated"]);
     await settle();
     expect(pad.sent.map(({ type }) => type)).toEqual(["cricket.ball", "cricket.bowler.change"]);
     expect(pad.sent[1]!.payload).toEqual({ bowler: A(9), reason: "incapacitated" });
     expect(sheet(pad)).toBeUndefined();
-    expect(propsOf(change(pad)!)["aria-label"]).toBe("Change bowler, Away 9");
+    expect(bowler(pad)).toBe(A(9));
     pad.key("run0");
     await settle();
     expect(pad.sent[2]!.payload).toMatchObject({ bowler: A(9), over: 0, ballInOver: 2 });
     expect(pad.pad().refusal).toBeNull();
   });
 
-  it("is not drawn while the pad does not offer the change, nor while nobody can be picked", async () => {
+  it("is not in More while nobody can be picked for", async () => {
     const pad = await openersAndBowler();
-    const drawn = (over: Partial<PhonePadProps>) => {
+    pad.key("more");
+    const listed = (over: Partial<PhonePadProps>) => {
       const own = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...pad.pad(), ...over });
-      const { act, board } = propsOf(own.tree().find((e) => e.type === InningsBoard)!) as unknown as Parameters<typeof InningsBoard>[0];
+      const found = by(own.tree(), "data-more", "changeBowler");
       own.unmount();
-      return act(board.people.at(-1)!.action!) !== null;
+      return found !== undefined;
     };
-    expect(drawn({})).toBe(true);
-    expect(drawn({ context: null })).toBe(false);
-    pad.key("run1");
-    await settle();
-    expect(drawn({})).toBe(true);
-    expect(drawn({ moreActions: pad.pad().moreActions.filter(({ type }) => type !== "cricket.bowler.change") })).toBe(false);
+    expect(listed({})).toBe(true);
+    expect(listed({ context: null })).toBe(false);
   });
 });
 
@@ -617,7 +640,7 @@ describe("the Players sheet", () => {
     const onStrike = () => (pad.pad().spec!.board as PhoneInningsBoard).people.find(({ mark }) => mark === "on")!.id;
     const striker = onStrike();
     const { picks } = propsOf(pad.find(PlayersSheet)!) as unknown as Parameters<typeof PlayersSheet>[0];
-    const swap = pad.pad().spec!.extraActions[0]!.select;
+    const { select: swap } = pad.pad().spec!.extraActions.find(({ id }) => id === "swapStrike") as { select: { slotId: string; personId: string } };
     expect(swap.personId, "the pick is the other batter").not.toBe(striker);
     (propsOf(picks as ReactElement).onSelect as PhonePadProps["onSelect"])(swap.slotId, swap.personId);
     expect(onStrike(), "the pick arrived").toBe(swap.personId);

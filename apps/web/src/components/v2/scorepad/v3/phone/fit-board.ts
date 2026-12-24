@@ -2,9 +2,8 @@
 
 // What the innings board and the keys under it look like at each screen height. A phone in a browser is short: 664px for a 390
 // wide one, 460 for the smallest. The keys come in three sizes, by height alone. A board that does not fit over its keys gives
-// things up in a fixed order, and only as far as it must: the boxes, the previous over, the button in the bowler's row, then the
-// gaps, the lines joined, the strip's label, the large score, the strip, the last-tap line. Each step takes away less of what the
-// scorer needs than the next.
+// things up in a fixed order, and only as far as it must: the boxes, the previous over, then the gaps, the lines joined, the strip's
+// label, the large score, the strip, the last-tap line. Each step takes away less of what the scorer needs than the next.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { PhoneRow } from "./types";
 
@@ -13,8 +12,6 @@ export interface BoardFit {
   facts: boolean;
   /** The over before this one. */
   previous: boolean;
-  /** A row tall enough for its button. */
-  action: boolean;
   gap: 4 | 6 | 8;
   linesJoined: boolean;
   /** `row`: smaller balls and no label, with a notice beside them. */
@@ -33,8 +30,6 @@ const BOARD_TOP = 4;
 const SCORE = { full: 22 + 67, compact: 20 + 48 };
 const LINE = 20;
 const PEOPLE = { full: 3 * 25, compact: 3 * 24 };
-/** What a row with a button is taller than one without. */
-const ACTION = 36 - 25;
 /** `full` holds a notice of two lines as well: it takes the second from the balls. Off, the strip leaves the height of a line of
  *  notice, which can still come. */
 const STRIP: Record<BoardFit["strip"], number> = { full: 20 + 40, row: 32, off: 16 };
@@ -54,16 +49,14 @@ const FULL_ROWS: readonly PhoneRow["height"][] = ["run", "run", "extra", "action
 const keysHeight = (keys: Keys, rows: readonly PhoneRow["height"][], gap: number) => rows.reduce((sum, row) => sum + keys[row], 0) + Math.max(0, rows.length - 1) * gap;
 
 type Rung = Omit<BoardFit, "keys" | "keyGap">;
-const AS_DESIGNED: Rung = { facts: false, previous: false, action: false, gap: 8, linesJoined: false, strip: "full", compact: false, last: true };
-const WITH_ACTION: Rung = { ...AS_DESIGNED, action: true };
-const WITH_PREVIOUS: Rung = { ...WITH_ACTION, previous: true };
+const AS_DESIGNED: Rung = { facts: false, previous: false, gap: 8, linesJoined: false, strip: "full", compact: false, last: true };
+const WITH_PREVIOUS: Rung = { ...AS_DESIGNED, previous: true };
 const JOINED: Rung = { ...AS_DESIGNED, gap: 6, linesJoined: true };
 const NO_STRIP: Rung = { ...AS_DESIGNED, gap: 4, linesJoined: true, strip: "off", compact: true };
 const SMALLEST: Rung = { ...NO_STRIP, last: false };
 const RUNGS: readonly Rung[] = [
   { ...WITH_PREVIOUS, facts: true },
   WITH_PREVIOUS,
-  WITH_ACTION,
   AS_DESIGNED,
   { ...AS_DESIGNED, gap: 6 },
   JOINED,
@@ -73,10 +66,10 @@ const RUNGS: readonly Rung[] = [
   SMALLEST,
 ];
 
-function needs({ facts, previous, action, gap, linesJoined, strip, compact, last }: Rung, keys: Keys, keyGap = gap): number {
+function needs({ facts, previous, gap, linesJoined, strip, compact, last }: Rung, keys: Keys, keyGap = gap): number {
   const size = compact ? "compact" : "full";
   const detail = (previous ? gap + PREVIOUS : 0) + (facts ? gap + FACTS : 0);
-  const board = BOARD_TOP + SCORE[size] + (linesJoined ? 1 : 2) * LINE + gap + PEOPLE[size] + (action ? ACTION : 0) + gap + STRIP[strip] + detail;
+  const board = BOARD_TOP + SCORE[size] + (linesJoined ? 1 : 2) * LINE + gap + PEOPLE[size] + gap + STRIP[strip] + detail;
   return BAR + board + (last ? LAST : 0) + keysHeight(keys, FULL_ROWS, keyGap) + KEYS_PADDING;
 }
 
