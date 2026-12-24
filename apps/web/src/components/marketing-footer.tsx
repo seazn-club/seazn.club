@@ -6,6 +6,7 @@ import { PlayBadge } from "@/components/marketing/play-badge";
 import { PoweredByStripe } from "@/components/powered-by-stripe";
 import { getDictionary, t } from "@/lib/i18n";
 import { toLocale } from "@/lib/i18n-constants";
+import { alternativePath } from "@/lib/alternatives";
 import { COMPANY } from "@/lib/company";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import { CONTACT_PATH } from "@/lib/contact";
@@ -26,7 +27,7 @@ const COLS: Array<{ headKey: string; links: FooterLink[] }> = [
   },
   {
     // Where to go next that is not a feature page: Help centre & Blog live in the top nav menu already,
-    // so Explore stays at <= 6 (7 with affiliates).
+    // so Explore stays at <= 8 (9 with affiliates).
     headKey: "footer.col.explore",
     links: [
       { key: "nav.sports", href: "/sports" },
@@ -35,6 +36,9 @@ const COLS: Array<{ headKey: string; links: FooterLink[] }> = [
       { key: "footer.link.liveNow", href: "/live" },
       { key: "footer.link.games", href: "/games" },
       { key: "footer.link.tools", href: "/tools" },
+      { key: "pilot.index.eyebrow", href: "/pilot" },
+      // One comparison page stands for them all: /alternative itself has no index page.
+      { key: "alternative.challonge.eyebrow", href: alternativePath("challonge") },
       // Only while the Revshare program is live (NEXT_PUBLIC_REVSHARE_ENABLED=1) —
       // see footerCols(); the /affiliates page 404s otherwise.
       { key: "footer.link.affiliates", href: "/affiliates", requiresRevshare: true },

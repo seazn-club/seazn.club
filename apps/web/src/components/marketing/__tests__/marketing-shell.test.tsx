@@ -72,15 +72,18 @@ describe("marketing shell pieces", () => {
     expect(html).toContain(">Contact us<");
     expect(html).toContain("ANY SPORT · LIVE IN MINUTES");
   });
-  it("footer is three headed columns (all <= 6, Explore <= 7 while Revshare is on), in every locale", async () => {
+  it("footer is three headed columns (all <= 6, Explore <= 8, or 9 while Revshare is on), in every locale", async () => {
     const { footerCols } = await import("@/components/marketing-footer");
     const cols = footerCols(true);
     expect(cols).toHaveLength(3);
     // Help centre and Blog live in the top nav menu already; Use cases (/for) joined Explore.
-    for (const c of footerCols(false)) expect(c.links.length, c.headKey).toBeLessThanOrEqual(6);
-    for (const c of cols) expect(c.links.length, c.headKey).toBeLessThanOrEqual(7);
+    const cap = (headKey: string) => (headKey === "footer.col.explore" ? 8 : 6);
+    for (const c of footerCols(false)) expect(c.links.length, c.headKey).toBeLessThanOrEqual(cap(c.headKey));
+    for (const c of cols) expect(c.links.length, c.headKey).toBeLessThanOrEqual(cap(c.headKey) + 1);
     const hrefs = cols.flatMap((c) => c.links.map((l) => l.href));
     expect(hrefs).toContain("/for");
+    expect(hrefs).toContain("/pilot");
+    expect(hrefs).toContain("/alternative/challonge");
     expect(hrefs).not.toContain("/help");
     expect(hrefs).not.toContain("/blog");
     const legal = cols.find((c) => c.headKey === "footer.col.legal")!;
