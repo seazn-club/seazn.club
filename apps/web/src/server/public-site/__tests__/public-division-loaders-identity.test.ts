@@ -156,7 +156,12 @@ async function readPublicDivisionDetailBefore(division: PublicDivision) {
     select id, division_id, stage_id, pool_id, round_no, seq_in_round,
            home_entrant_id, away_entrant_id, home_slot_label, away_slot_label,
            scheduled_at, venue, court_label,
-           status, outcome, summary, last_seq,
+           -- A drawn online knockout that waits for the organiser reads as a held match: carried the same way, written out by hand.
+           (case when public_fixtures_v.status = 'in_play' and not coalesce(public_fixtures_v.live_stale, false) and exists (
+             select 1 from fixture_external_play p join divisions pd on pd.id = public_fixtures_v.division_id
+              where p.fixture_id = public_fixtures_v.id and p.status = 'needs_organiser' and p.needs_reason = 'tiebreak_owed'
+                and pd.config ->> 'onlinePlay' = 'lichess') then 'needs_decision' else public_fixtures_v.status end) as status,
+           outcome, summary, last_seq,
            lane, is_final, third_place, conditional, joint_winners_at,
            -- #240 (V585), mirrored after the freeze: the loaders now carry the view's stale-live flag.
            live_stale,
@@ -267,7 +272,12 @@ async function embedDivisionDataBefore(divisionId: string) {
       select id, division_id, stage_id, pool_id, round_no, seq_in_round,
              home_entrant_id, away_entrant_id, home_slot_label, away_slot_label,
              scheduled_at, venue, court_label,
-             status, outcome, summary, last_seq,
+             -- A drawn online knockout that waits for the organiser reads as a held match: carried the same way, written out by hand.
+             (case when public_fixtures_v.status = 'in_play' and not coalesce(public_fixtures_v.live_stale, false) and exists (
+               select 1 from fixture_external_play p join divisions pd on pd.id = public_fixtures_v.division_id
+                where p.fixture_id = public_fixtures_v.id and p.status = 'needs_organiser' and p.needs_reason = 'tiebreak_owed'
+                  and pd.config ->> 'onlinePlay' = 'lichess') then 'needs_decision' else public_fixtures_v.status end) as status,
+             outcome, summary, last_seq,
              lane, is_final, third_place, conditional,
              -- #240 (V585): the same carry as readPublicDivisionDetailBefore.
              live_stale,

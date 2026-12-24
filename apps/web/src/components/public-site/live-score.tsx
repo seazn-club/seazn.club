@@ -230,9 +230,12 @@ export function LiveScoreBody({
   // inside the will-start arm, a live header can only be that fold (R3 lifts only `scheduled`).
   const willStart = data.status === "scheduled" || data.status === "postponed";
   const onlineInPlay = data.match_centre?.header.status === "in_play";
+  // A drawn online knockout that waits for the organiser: the row is still in play, and nothing is being played (match-centre.ts,
+  // `onlineTiebreakOwed`). A held match, so `noDetail`.
+  const waitsForOrganiser = data.match_centre?.header.statusLine?.key === "matchCentre.status.needs_decision";
   const emptyStateKey = hasSecondaryContent
     ? null
-    : inPlay
+    : inPlay && !waitsForOrganiser
       ? "matchCentre.empty.inPlay"
       : willStart
         ? onlineInPlay

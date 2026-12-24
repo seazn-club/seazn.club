@@ -7,7 +7,7 @@ import "server-only";
 // plain Postgres. The outcome enum keeps failure modes explicit.
 import { sql } from "@/lib/db";
 import { reportsRankOverrides } from "@/lib/rank-override";
-import { hasActiveAbandonSql, notReadyWalkoverSql } from "@/server/engine-db/recorded-abandon";
+import { hasActiveAbandonSql, notReadyWalkoverSql, publicListStatusSql } from "@/server/engine-db/recorded-abandon";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
 import { hasFeature } from "@/lib/entitlements";
 import { resolveSponsors, type ResolvedSponsor } from "@/server/usecases/sponsors";
@@ -117,7 +117,7 @@ export async function embedDivisionData(divisionId: string): Promise<EmbedResolu
       select v.id, v.division_id, v.stage_id, v.pool_id, v.round_no, v.seq_in_round,
              v.home_entrant_id, v.away_entrant_id, v.home_slot_label, v.away_slot_label,
              v.scheduled_at, v.venue, v.court_label,
-             v.status, v.outcome, v.summary, v.last_seq,
+             ${publicListStatusSql(sql)} as status, v.outcome, v.summary, v.last_seq,
              v.lane, v.is_final, v.third_place, v.conditional, v.live_stale,
              -- N1 fix round 1, M8: the generator's stable id, which alone tells a
              -- page playoff's rounds apart for the widget's round namer. The view

@@ -11,7 +11,7 @@ import { playerCardRevalidateSeconds } from "@/lib/player-card-window";
 // `revalidateTag('division:{id}')` for instant refresh (see usecases/scoring.ts).
 import { unstable_cache } from "next/cache";
 import { sql } from "@/lib/db";
-import { activeAbandonReasonSql, hasActiveAbandonSql, notReadyWalkoverSql } from "@/server/engine-db/recorded-abandon";
+import { activeAbandonReasonSql, hasActiveAbandonSql, notReadyWalkoverSql, publicListStatusSql } from "@/server/engine-db/recorded-abandon";
 import { stageTableRulesDocs, type StageTableRulesDoc } from "@/server/engine-db/table-rules";
 import { log } from "@/server/logger";
 import { hasFeature } from "@/lib/entitlements";
@@ -1100,7 +1100,7 @@ export async function readPublicDivisionDetail(
           select v.id, v.division_id, v.stage_id, v.pool_id, v.round_no, v.seq_in_round,
                  v.home_entrant_id, v.away_entrant_id, v.home_slot_label, v.away_slot_label,
                  v.scheduled_at, v.venue, v.court_label,
-                 v.status, v.outcome, v.summary, v.last_seq,
+                 ${publicListStatusSql(sql)} as status, v.outcome, v.summary, v.last_seq,
                  v.lane, v.is_final, v.third_place, v.conditional, v.joint_winners_at, v.live_stale,
                  e.ext_key, e.winner_to_fixture, e.winner_to_slot, e.loser_to_fixture, e.loser_to_slot, e.expunged,
                  e.abandon_reason, e.has_active_abandon, e.no_result, e.not_ready

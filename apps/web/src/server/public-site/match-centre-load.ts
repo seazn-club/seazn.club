@@ -693,7 +693,8 @@ export async function loadMatchCentre(
     // `stage_round_opens` row, and Starting needs no game at all, so without this every unplayed board of it read
     // Starting. (R3's Live needs a real game with moves; it is left as it was.)
     onlineGameStarting: onlineHeader.onlineGameStarting && readOnlinePlay(configRows.division?.config) === "lichess",
-    onlineTiebreakOwed: onlineHeader.onlineTiebreakOwed,
+    // Gated the same: switched to over the board, a held match is played on there, and waits for nobody.
+    onlineTiebreakOwed: onlineHeader.onlineTiebreakOwed && readOnlinePlay(configRows.division?.config) === "lichess",
   };
   return buildMatchCentre(input);
 }

@@ -25,6 +25,7 @@ import { loadCompetitionHub } from "@/server/public-site/competition-hub";
 import { getPublicDivision, getPublicFixture } from "@/server/public-site/data";
 import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
 import { stageFormatLines } from "@/server/public-site/stage-format-lines";
+import { loadOverlayLiveData } from "@/server/overlay/load";
 import { mintOrgOwnerAuth } from "../external-play/auth";
 import { reconcile } from "../external-play/reconcile";
 import { settleReadyTime } from "../external-play/room-ready";
@@ -456,27 +457,52 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     };
   };
 
-  it("while the match waits for its next game the page's card is live, and once it waits for the organiser it says the winner is to be decided", async () => {
-    const said = async (g: SeededGame) => {
-      const { live, statusLine } = (await pageOf(g))!.matchCentre.header;
-      return { live, line: statusLine === null ? null : translate(enPublic as never, statusLine.key, statusLine.params) };
+  it("while the match waits for its next game the page's card and the hub's are live, and once it waits for the organiser both say the winner is to be decided", async () => {
+    const header = ({ live, statusLine }: MatchCentreDocT["header"]) => ({
+      live, line: statusLine === null ? null : translate(enPublic as never, statusLine.key, statusLine.params),
+    });
+    const hubCard = async (g: SeededGame) => {
+      const [orgSlug, compSlug] = await slugsOf(g);
+      return (await loadCompetitionHub(orgSlug, compSlug, new Date()))!.matches.find((m) => m.fixtureId === g.fixtureId)!;
     };
+    /** The match page's card, the hub's with the list it is filed under, and the status the division page and the embed read. */
+    const said = async (g: SeededGame) => {
+      const card = await hubCard(g);
+      const embed = await embedDivisionData(g.divisionId);
+      const statusIn = (fixtures: readonly { id: string; status: string }[]) => fixtures.find((f) => f.id === g.fixtureId)!.status;
+      return {
+        page: header((await pageOf(g))!.matchCentre.header),
+        hub: { ...header(card.header), bucket: card.bucket },
+        division: statusIn((await getPublicDivision(...(await slugsOf(g))))!.fixtures),
+        embed: embed.ok ? statusIn(embed.data.fixtures) : embed.reason,
+      };
+    };
+    const live = { page: { live: true, line: null }, hub: { live: true, line: null, bucket: "live" }, division: "in_play", embed: "in_play" };
+    const owed = { live: false, line: "Level — winner to be decided" };
     const g = await waiting();
-    expect(await said(g)).toEqual({ live: true, line: null });
+    expect(await said(g)).toEqual(live);
     await timeIsUp(g, 2, []);
-    expect(await said(g)).toEqual({ live: false, line: "Level — winner to be decided" });
+    expect(await said(g)).toEqual({ page: owed, hub: { ...owed, bucket: "completed" }, division: "needs_decision", embed: "needs_decision" });
+    // Switched to over the board, the match is played on there: it waits for nobody.
+    const plays = (where: "lichess" | "off") => sql`update divisions set config = config || ${sql.json({ onlinePlay: where })} where id = ${g.divisionId}`;
+    await plays("off");
+    expect(await said(g)).toEqual(live);
+    await plays("lichess");
     await organiserSettles(g, "home");
-    expect((await said(g)).line).toContain("wins the match, by the organiser's decision");
+    expect((await said(g)).page.line).toContain("wins the match, by the organiser's decision");
+    expect((await hubCard(g)).resultLine).toContain("wins the match, by the organiser's decision");
   });
 
   it("one player was not ready for the extra game in time: every public place says so, and a walkover given any other way still says who did not turn up", async () => {
     const g = await waiting();
     await timeIsUp(g, 2, ["home"]);
     const said = "W wins the match: L was not ready for the extra game in time";
+    expect(await loadOverlayLiveData(g.fixtureId), "the stream overlay's own read").toMatchObject({ outcome: { reason: "walkover" }, not_ready: true });
     expect(await publicWords(g)).toMatchObject({ page: said, card: said, tile: said, widget: said, timeline: expect.arrayContaining(["L was not ready for the extra game in time"]) });
     // The same walkover, entered by a person: what the server wrote carries a key of its own, and this one does not.
     await sql`update score_events set idempotency_key = 'entered-by-hand' where fixture_id = ${g.fixtureId} and type = 'core.forfeit'`;
     const absent = "L didn't turn up — walkover";
+    expect((await loadOverlayLiveData(g.fixtureId)).not_ready).toBeUndefined();
     expect(await publicWords(g)).toMatchObject({ page: absent, card: absent, tile: absent, widget: absent, timeline: expect.arrayContaining(["Walkover — L didn't turn up"]) });
   });
 
