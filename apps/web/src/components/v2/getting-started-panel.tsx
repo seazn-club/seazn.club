@@ -20,6 +20,7 @@ import { publishWouldList } from "@/lib/competition-listing";
 import { GETTING_STARTED_STEPS, landingSteps, scheduleHint, type GettingStartedStep } from "@/lib/getting-started-steps";
 import { plural, t } from "@/lib/i18n";
 import type { Dict, Locale } from "@/lib/i18n-constants";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 import { routes } from "@/lib/routes";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
@@ -78,7 +79,7 @@ export async function GettingStartedPanel({
   if (setup === null) return null;
 
   const day = (iso: string) =>
-    new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(
+    new Intl.DateTimeFormat(intlLocaleFor(locale), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(
       new Date(`${iso}T00:00:00Z`),
     );
   const schedule = scheduleHint(courts, competition.starts_on);

@@ -368,9 +368,10 @@ export function useBoardActions(
   /** One sentence per different reason in `list`, in the order first met: a refused write (`fail`) and the matches an
    *  auto run left out say it the same way. Owner, 2026-12-22: never the same sentence twice. Rows that say the same
    *  thing about several rounds are one sentence listing the rounds (`roundOrderGroups`); one sentence against several
-   *  matches names them all once: "… (with Charlie vs Delta and Echo vs Foxtrot)". */
+   *  matches names them all once: "… (with Charlie vs Delta and Echo vs Foxtrot)". `movedId` is the card whose move was
+   *  refused, if one was. */
   const conflictReasons = useCallback(
-    (list: readonly BoardConflict[]): string[] => {
+    (list: readonly BoardConflict[], movedId?: string): string[] => {
       const intlLocale = intlLocaleFor(locale);
       const titleOf = (id: string) => {
         const f = board.find((x) => x.id === id);
@@ -410,6 +411,9 @@ export function useBoardActions(
           });
         } else {
           otherId = c.details?.other_fixture_id;
+          // A feeder-order conflict is blamed on the DEPENDENT match, so a feeder dragged past it is the "other" one: the
+          // match to name is then the blamed one, never the card that was dragged.
+          if (otherId !== undefined && otherId === movedId) otherId = c.fixture_id;
           const group = roundOrderGroupKey(c.details);
           sentence =
             (group === null ? undefined : rounds.get(group)) ??
@@ -439,7 +443,7 @@ export function useBoardActions(
   );
 
   const fail = useCallback(
-    (err: unknown): boolean => {
+    (err: unknown, movedId?: string): boolean => {
       // Every failure replaces the last one's remedy: an Update draw beside an unrelated red line would answer nothing.
       setUpdateDraw(null);
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
@@ -468,7 +472,7 @@ export function useBoardActions(
         // `moveFixture`). The server's sentence is English.
         setError(msg("schedule.error.played"));
       } else if (err instanceof ApiV1Error && err.code === "SCHEDULE_CONFLICT") {
-        const reasons = conflictReasons((err.extra.conflicts as BoardConflict[] | undefined) ?? []);
+        const reasons = conflictReasons((err.extra.conflicts as BoardConflict[] | undefined) ?? [], movedId);
         // One reason on the line itself; several as a list, one per line (the board renders `error` pre-line).
         setError(
           reasons.length > 0
@@ -559,7 +563,7 @@ export function useBoardActions(
           delete rest[fixtureId];
           return rest;
         });
-        fail(err);
+        fail(err, fixtureId);
         return false;
       }
     },
@@ -738,8 +742,10 @@ export function useBoardActions(
         setConflicts(applied.conflicts);
         setNotice(
           applied.conflicts.length > 0
-            ? msg("board.action.placedWarn", { n: applied.applied, w: applied.conflicts.length })
-            : msg("board.action.placed", { n: applied.applied }),
+            ? plural("board.action.placedWarn", applied.applied, {
+                warnings: plural("board.ai.warnings", applied.conflicts.length),
+              })
+            : plural("board.action.placed", applied.applied),
         );
         setError(leftOut(proposed));
         router.refresh();
@@ -888,6 +894,7 @@ export function useBoardActions(
       setLastRun(null);
       setPublishAllOutcome(null);
       let kept = 0;
+      let movingId: string | undefined;
       try {
         for (const f of board) {
           if (f.scheduled_at === null || f.status !== "scheduled") continue;
@@ -897,6 +904,7 @@ export function useBoardActions(
             kept += 1;
             continue;
           }
+          movingId = f.id;
           try {
             await apiV1(`/api/v1/fixtures/${f.id}`, {
               method: "PATCH",
@@ -912,7 +920,7 @@ export function useBoardActions(
         if (kept > 0) setNotice(plural("history.danger.keptPlayed", kept));
         queueValidate();
       } catch (err) {
-        fail(err);
+        fail(err, movingId);
       } finally {
         router.refresh();
         setBusy(false);

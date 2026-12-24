@@ -40,6 +40,7 @@
 // kind means picking a token that survives the same reading.
 import type { ConstraintScope, HardConstraint, FixtureSelector } from "@seazn/engine/scheduling";
 import type { MessageKey } from "@/lib/messages";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 
 export type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 export type Plural = (key: string, count: number, vars?: Record<string, string | number>) => string;
@@ -61,11 +62,11 @@ export interface DescribeCtx {
   msg: Msg;
   plural: Plural;
   names: NameLookup;
-  /** BCP-47. Defaults to en-GB — plain "en" formats US-style ("Aug 7, 2026"). */
+  /** The app locale. Dates go through `intlLocaleFor`: plain "en" formats US-style ("Aug 7, 2026"). Defaults to English. */
   locale?: string;
 }
 
-const DEFAULT_LOCALE = "en-GB";
+const DEFAULT_LOCALE = "en";
 
 /** A stable, locale-independent code for the ledger spine. See the file header
  *  for why this one string is not translated. */
@@ -181,7 +182,7 @@ function constraintScopeClause(
  *  rule, scope clause included. */
 export function describeHardConstraint(c: HardConstraint, ctx: DescribeCtx): string {
   const { msg, plural, names } = ctx;
-  const locale = ctx.locale ?? DEFAULT_LOCALE;
+  const locale = intlLocaleFor(ctx.locale ?? DEFAULT_LOCALE);
 
   let rule: string;
   switch (c.type) {

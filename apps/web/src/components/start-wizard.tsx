@@ -20,6 +20,7 @@ import { api, ApiError } from "@/lib/client";
 import { FUNNEL_MORE_FORMATS, funnelFormatMin, type FunnelFormat } from "@/lib/funnel-formats";
 import { bestFitSlug, type RankedFormat } from "@/lib/format-recommend";
 import { clearToolHandoff, readToolHandoff } from "@/lib/marketing/tool-handoff";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 import { routes } from "@/lib/routes";
 import { isTurnstileRefusal } from "@/lib/turnstile";
 import { withTurnstile } from "@/lib/turnstile-client";
@@ -177,7 +178,7 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
   const hours = (h: number) => t("start.wizard.estHours", { hours: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(h) });
   const formatLine = (c: RankedFormat) => `${t(FORMAT_NAME_KEY[c.slug])} · ${plural("start.wizard.matchesCount", c.matches)}`;
   const dayLabel = (iso: string, withYear = false) =>
-    new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" }).format(
+    new Intl.DateTimeFormat(intlLocaleFor(locale), { weekday: "short", day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" }).format(
       new Date(`${iso}T00:00:00Z`),
     );
   const players = (n: number) => plural("start.wizard.playersCount", n);

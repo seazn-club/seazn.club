@@ -99,7 +99,7 @@ describe("autoRun reports a run that cannot happen as autoIssue", () => {
     const actions = driveHook();
     await actions().autoRun("s1", "d1", false);
     expect(actions().autoIssue).toBeNull();
-    expect(actions().notice).toBe("Placed 1 fixture(s).");
+    expect(actions().notice).toBe("Placed 1 fixture.");
   });
 
   it("a second run that succeeds clears the first run's issue", async () => {

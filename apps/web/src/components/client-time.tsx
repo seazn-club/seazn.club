@@ -3,6 +3,7 @@
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { fmtPublicDate, fmtPublicDateTime, fmtPublicTime, fmtPublicZoneAbbrev, fmtZoneAbbrev } from "@/lib/format";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 import { useHydrated } from "@/lib/use-client-snapshot";
 
 /**
@@ -162,7 +163,8 @@ export function ClientTime({
   // day header, finding 13) was already fixed for the identical defect;
   // `useLocaleOrDefault` degrades to English outside a `DictProvider` (this
   // component renders bare in several component tests) rather than throwing.
-  const locale = useLocaleOrDefault();
+  // English is written en-GB (`intlLocaleFor`): bare "en" is a US format.
+  const locale = intlLocaleFor(useLocaleOrDefault());
   const hydrated = useHydrated();
   const text = useMemo(() => {
     if (!hydrated || !value) return "";

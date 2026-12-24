@@ -1,19 +1,19 @@
 /**
- * The `Intl` locale tag a PUBLIC page writes dates and times in, for an org
- * whose locale is `locale`.
+ * The `Intl` locale tag a page writes dates and times in, for a reader or an
+ * org whose locale is `locale`. Public pages and staff screens alike (the file
+ * name is from when only the public ones used it).
  *
  * English is day-month (owner ruling, 2026-09-16): "1 Sept 2026", never the
  * US "Sep 1, 2026" that bare "en" gives `Intl`. `lib/format.ts` pins en-GB as
  * this repo's display locale for the same reason. Every other org locale is
  * used as given; only bare "en" is ambiguous.
  *
- * ONE rule, in one place: the org home (`app/(public)/live/[orgSlug]`), the
- * public schedule (`components/public-site/schedule.tsx`), the match centre's
- * start time (`server/public-site/match-centre.ts`), and the player card's
- * Matches (`components/public-site/player-matches.tsx`) and Upcoming
- * (`components/public-site/player-upcoming.tsx`) lists all read it — the last
- * two through `formatPublicInstant` below. No imports, so a client island can
- * use it.
+ * ONE rule, in one place. Most callers reach it through a helper that already
+ * applies it, and pass the app locale as it is: `lib/day-label.ts` (the board
+ * and the run sheet), `ClientTime` (`components/client-time.tsx`), the
+ * `fmtPublic*` functions of `lib/format.ts`, and `formatPublicInstant` below.
+ * A screen that calls `Intl` itself wraps its locale here. No imports, so a
+ * client island can use it.
  */
 export function intlLocaleFor(locale: string): string {
   return locale === "en" ? "en-GB" : locale;

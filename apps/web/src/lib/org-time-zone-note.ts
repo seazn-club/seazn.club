@@ -1,5 +1,6 @@
 // The pure half of the time zone note (`components/org-time-zone-note.tsx`): which zone the browser may offer, and what one real
 // match reads before and after the organisation's zone is set. Isomorphic and DOM-free, so both halves are testable in node.
+import { intlLocaleFor } from "@/lib/public-date-locale";
 import { isValidIana } from "@/lib/tz";
 
 /** The zones that mean "UTC" - the clock every time is already read on, so offering one as an answer would change nothing. */
@@ -25,7 +26,7 @@ export function offerableBrowserZone(reported: string | null | undefined): strin
 
 /** One moment as a person reads it on a clock: "Sat 16 Jan, 09:00", in `locale`, on `tz`. */
 export function momentOnClock(iso: string, tz: string, locale: string): string {
-  return new Date(iso).toLocaleString(locale, {
+  return new Date(iso).toLocaleString(intlLocaleFor(locale), {
     weekday: "short",
     day: "numeric",
     month: "short",

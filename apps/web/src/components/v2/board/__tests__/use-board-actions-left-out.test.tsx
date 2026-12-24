@@ -163,9 +163,22 @@ describe("autoRun says why matches were left out", () => {
     net.applyQueue = [applied(n)];
     const actions = driveHook();
     await actions().autoRun("s1", "d1", false);
-    expect(actions().notice).toBe(`Placed ${n} fixture(s).`);
+    expect(actions().notice).toBe(`Placed ${n} fixtures.`);
     // The listed row's own warning is not a left-out match.
     expect(actions().error).toBe(`1 match was left out of this run. ${ORDER_SENTENCE}`);
+  });
+
+  it.each([
+    [1, 1, "Placed 1 fixture — 1 warning."],
+    [2, 3, "Placed 2 fixtures — 3 warnings."],
+  ])("the notice counts in the singular and the plural: %i placed, %i warnings", async (placed, warnings, said) => {
+    net.autoQueue = [proposal(["f1"], [])];
+    net.applyQueue = [
+      () => Promise.resolve({ applied: placed, conflicts: Array.from({ length: warnings }, () => clash("f1")), seq: 4 }),
+    ];
+    const actions = driveHook();
+    await actions().autoRun("s1", "d1", false);
+    expect(actions().notice).toBe(said);
   });
 
   it("a proposal that lists every match it speaks of raises no error", async () => {

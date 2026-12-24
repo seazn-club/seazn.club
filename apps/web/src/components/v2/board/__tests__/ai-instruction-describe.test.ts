@@ -29,9 +29,7 @@ function ctxFor(dict: Dict, locale: Locale, names: DescribeCtx["names"] = () => 
     msg: (key, vars) => tRuntime(dict, key as string, vars),
     plural: (key, count, vars) => pluralRuntime(dict, key, count, locale, vars),
     names,
-    // "en" formats US-style ("Aug 7, 2026"); the board's own day labels already
-    // pin en-GB for the same reason (lib/day-label.ts).
-    locale: locale === "en" ? "en-GB" : locale,
+    locale,
   };
 }
 
