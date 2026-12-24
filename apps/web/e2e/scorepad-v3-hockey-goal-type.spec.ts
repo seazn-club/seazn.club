@@ -226,8 +226,8 @@ test("hockey (FIH): a goal tap asks its type, nothing is written until it is cho
   );
   expect((await typesNow()).filter((t) => t === "hockey.period.advance"), "the refused advance never reached the ledger").toEqual([]);
 
-  // 7. Own goal (the existing control): struck by away, credited to home (FIH Rule 9.12).
-  await tile(page, "goal-away").click();
+  // 7. Own goal (the existing control): home is tapped and keeps the goal, away put it in (FIH Rule 9.12).
+  await tile(page, "goal-home").click();
   await expect(choice(page)).toBeVisible({ timeout: 10_000 });
   await choice(page).getByTestId("pad-dock-chip-ownGoal").click();
   await expect(dock(page).getByTestId("pad-send-now")).toBeVisible({ timeout: 5_000 });

@@ -225,8 +225,8 @@ export function dockController(spec: DockSpec | null, heldId: string, store: Doc
  * already tiles the 2-up grid cleanly with nothing left over.
  *
  * `generic.tsx`'s `DOCK_AMOUNTS` ([2, 3, 5] — three flag chips, one run,
- * odd) is the one skin that reaches this today; football's goal dock
- * (`ownGoal`/`penalty`, always exactly two) never does. Derived from the
+ * odd) reaches this, and so does football's goal dock once an own goal is
+ * said (`penalty` is offered with `ownGoal` only until then). Derived from the
  * chip list itself, not a per-skin flag, so a skin that changes its own
  * flag-chip count is covered automatically.
  */

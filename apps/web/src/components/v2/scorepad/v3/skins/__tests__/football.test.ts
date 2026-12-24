@@ -1499,7 +1499,12 @@ describe("buildDock", () => {
   });
 
   it("offers NO assist at all on an own goal — the fold credits it to the opponent", () => {
-    const dock = buildDock("football.goal", view(), t, { by: "home-1", scorer: "h2", ownGoal: true })!;
+    // The away side is tapped, so the own goal is by a home player: `h2` is one the panel offers for it.
+    const tapped = { by: "away-1" };
+    const own = buildDock("football.goal", view(), t, tapped)!.chips.find((chip) => chip.id === "ownGoal")!.mutate(tapped);
+    const named = buildDock("football.goal", view(), t, own)!.chips.find((chip) => chip.id === "scorer:h2")!.mutate(own);
+    expect(named).toEqual({ by: "home-1", scorer: "h2", ownGoal: true });
+    const dock = buildDock("football.goal", view(), t, named)!;
     expect(dock.chips.filter((chip) => chip.id.startsWith("assist:"))).toEqual([]);
     expect(dock.title).toBe("pad.football.dock.goal.title");
   });
@@ -1523,7 +1528,7 @@ describe("buildDock", () => {
     expect(assistStep.chips.find((chip) => chip.id === "assist:h1")!.labelText).toContain("Home One");
   });
 
-  it("chips mutate only their own field, leaving the rest of the payload alone", () => {
+  it("chips mutate only their own field, leaving the rest of the payload alone; Own goal turns `by` with its flag", () => {
     const dock = buildDock("football.goal", view(), t, { by: "home-1" })!;
     const withScorer = dock.chips.find((chip) => chip.id === "scorer:h2")!.mutate({ by: "home-1" });
     expect(withScorer).toEqual({ by: "home-1", scorer: "h2" });
@@ -1536,7 +1541,7 @@ describe("buildDock", () => {
       assist: "h3",
     });
     expect(dock.chips.find((chip) => chip.id === "ownGoal")!.mutate({ by: "home-1" })).toEqual({
-      by: "home-1",
+      by: "away-1",
       ownGoal: true,
     });
   });

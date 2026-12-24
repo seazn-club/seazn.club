@@ -386,7 +386,7 @@ export interface DockChip {
    * `rounded-full` pill), the two flags sat inside the name list, and a scorer
    * hunting a name inside the ~6s hold window had to read past them. The cost
    * of a mis-tap is not symmetric either: picking the wrong person is a wrong
-   * name on a goal, while `ownGoal` changes which SIDE the fold credits.
+   * name on a goal, while `ownGoal` says the other SIDE put it in.
    *
    * Deliberately a SHAPE and not a tone: shape is legible in peripheral vision
    * before colour is, which is what a timed scan actually needs, and it adds no

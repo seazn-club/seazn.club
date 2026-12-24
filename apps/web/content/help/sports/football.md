@@ -27,7 +27,9 @@ You pick a format when you create the division. A new football division starts o
 
 Tap **Goal** for the side that scored. The goal is recorded at once, and a **Goal detail** panel opens under the pad. Use it to say **Own goal** or **Penalty**, or pick the scorer from the roster. Once you pick a scorer, the panel asks **Who assisted?** Ignore the panel and the goal still counts. See [crediting the player](/help/scoring/attribution).
 
-In the match's list of entries, each goal names the team it counts for, then the scorer. An own goal names the other team, since it counts for them.
+For an own goal, tap **Goal** for the side that gets the goal, then **Own goal**. The goal stays with that side, and the panel offers the other side's players, so you can say who put it in.
+
+In the match's list of entries, each goal names the team it counts for, then the scorer. An own goal names the team that got the goal, then the player of the other team who put it in.
 
 ## Cards and substitutions
 

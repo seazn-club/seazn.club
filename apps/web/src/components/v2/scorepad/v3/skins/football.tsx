@@ -73,6 +73,7 @@ import type { PadClockSpec } from "../clock";
 import { matchClock } from "./football-match-time";
 import { subCapsOf, subStampOf } from "./football-subs";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
+import { ownGoalPayload } from "./own-goal";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
 import {
   MORE_SHEET_KEY,
@@ -1374,13 +1375,27 @@ export function buildDock(
   const side = sideOfEntrant(state, payload?.by);
 
   if (eventType === "football.goal") {
-    const chips: DockChip[] = [
-      // `ownGoal` and `penalty` are booleans on the SAME payload, so they are
-      // dock toggles rather than tiles of their own — six goal tiles for four
-      // flag combinations is exactly the fan-out §2.5 caps.
-      { id: "ownGoal", label: "pad.football.dock.ownGoal", kind: "flag", mutate: (p) => ({ ...p, ownGoal: true }) },
-      { id: "penalty", label: "pad.football.dock.penalty", kind: "flag", mutate: (p) => ({ ...p, penalty: true }) },
-    ];
+    const ownGoal = payload?.ownGoal === true;
+    const chips: DockChip[] = [];
+    // `ownGoal` and `penalty` are booleans on the SAME payload, so they are
+    // dock toggles rather than tiles of their own — six goal tiles for four
+    // flag combinations is exactly the fan-out §2.5 caps.
+    //
+    // An own goal also turns `by` (./own-goal.ts): the team tapped keeps the goal, and the players asked for below become
+    // the other team's. That needs a side to turn, so an entry whose side is not known is not offered it. And an own goal
+    // is no penalty: one said first is dropped, and not offered again.
+    if (side !== null) {
+      const sides = { home: entrantOf(state, "home"), away: entrantOf(state, "away") };
+      chips.push({
+        id: "ownGoal",
+        label: "pad.football.dock.ownGoal",
+        kind: "flag",
+        mutate: (p) => ownGoalPayload(p, sides, { ownGoal: true }, ["scorer", "assist", "penalty"]),
+      });
+    }
+    if (!ownGoal) {
+      chips.push({ id: "penalty", label: "pad.football.dock.penalty", kind: "flag", mutate: (p) => ({ ...p, penalty: true }) });
+    }
     // Attribution is the band-2 timeline, and both fields are skippable: the
     // dock closes on its own and the goal is already recorded.
     //
@@ -1399,9 +1414,8 @@ export function buildDock(
     // to scan is roughly half as long.
     if (side !== null && view.band >= 2) {
       const scorer = typeof payload?.scorer === "string" ? payload.scorer : undefined;
-      const ownGoal = payload?.ownGoal === true;
       if (scorer === undefined) {
-        // ON PITCH only, for the SCORING side — `applyGoal` refuses a scorer who
+        // ON PITCH only, for the side of `by` — `applyGoal` refuses a scorer who
         // is not on the pitch of `by`, own goals included (football.ts:1074).
         for (const id of squadOf(state, side).onPitch) {
           chips.push(personChip(`scorer:${id}`, "scorer", id, nameOf(view, id, t)));

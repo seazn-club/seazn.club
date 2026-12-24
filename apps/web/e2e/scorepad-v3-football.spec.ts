@@ -201,6 +201,38 @@ test("football v3: the goal dock narrows to the scoring side, and every chip rea
   });
 });
 
+// The scorer taps the team that gets the goal, then says it was an own goal. The engine credits the opponent of `by`, so the
+// entry's `by` is the team that put it in, and the panel asks for one of THEIR players.
+test("football v3: an own goal stays with the team tapped, and the dock then asks who of the other team put it in", async ({ page }) => {
+  test.setTimeout(120_000);
+  const fx = await seedRosteredFixture(page.request, {
+    label: `V3 FB Own ${TAG}`,
+    sportKey: "football",
+    variantKey: "11-a-side",
+    home: [{ fullName: `V3 FBO Home ${TAG}`, positionKey: "FW" }],
+    away: [{ fullName: `V3 FBO Away ${TAG}`, positionKey: "GK" }],
+  });
+  await openLiveConsole(page, fx);
+
+  await v3Tile(page, "goal-home").click();
+  const dock = v3Dock(page);
+  await expect(dock).toBeVisible({ timeout: 10_000 });
+  // A home player named first: the own goal has to drop the name, or the server refuses the goal.
+  await dock.getByRole("button", { name: `V3 FBO Home ${TAG}`, exact: true }).click();
+  await dock.getByRole("button", { name: "Own goal", exact: true }).click();
+  await dock.getByRole("button", { name: `V3 FBO Away ${TAG}`, exact: true }).click();
+  await sendHeldNow(page);
+
+  await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.goal"), { timeout: 20_000 }).toBe(1);
+  const goal = (await ledger(page.request, fx.fixtureId)).find((e) => e.type === "football.goal")!;
+  expect(goal.payload).toEqual({ by: fx.awayEntrantId, ownGoal: true, scorer: fx.personIds[`V3 FBO Away ${TAG}`]! });
+  const state = await apiJson<{ state: { goals?: { home: number; away: number } } | null }>(
+    page.request,
+    `/api/v1/fixtures/${fx.fixtureId}/state`,
+  );
+  expect(state.data?.state?.goals, "home was tapped, so home has the goal").toEqual({ home: 1, away: 0 });
+});
+
 // P2 #194: while a goal waits out its hold, the match page's header score follows the pad's, not the server's (which has no
 // goal yet). P2 #195: the console's list of entries names the team the goal counts for.
 test("football v3: the header score moves with the pad during the hold, and the goal line names the team", async ({ page }) => {

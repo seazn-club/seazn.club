@@ -1099,7 +1099,9 @@ function periodModel(
       // W2d T18: a hockey goal tile writes nothing on its own — its type chip answers the choice, then it holds.
       if (sport === "hockey") {
         const chip = taps.length === 2 && taps[0] === TILE(`goal-${side}`) ? CHIP_ID.exec(taps[1]!) : null;
-        if (chip !== null) return [{ type: `${sport}.goal`, payload: { by: ctx.entrants[side], kind: chip[1] === "ownGoal" ? "og" : chip[1]!.slice("kind:".length) } }];
+        // An own goal counts for the side tapped, so the row's `by` is the other one (own-goal.ts, folded in own-goal.test.ts).
+        if (chip !== null && chip[1] === "ownGoal") return [{ type: `${sport}.goal`, payload: { by: ctx.entrants[side === "home" ? "away" : "home"], kind: "og" } }];
+        if (chip !== null) return [{ type: `${sport}.goal`, payload: { by: ctx.entrants[side], kind: chip[1]!.slice("kind:".length) } }];
         if (taps.length === 1 && taps[0] === TILE(`goal-${side}`)) return [];
         continue;
       }
@@ -1468,10 +1470,15 @@ describe.each([["hockey", hockeyPad], ["icehockey", icehockeyPad]] as const)("%s
     const cfg = resolveSportCfg(sport, offlineBuilderDefault(sport));
     const ctx: TapAdapterContext = { cfg, entrants: { home: HOME, away: AWAY } };
     if (sport === "hockey") {
-      // W2d T18: the tile, then the type's chip — og is the existing Own goal flag.
+      // W2d T18: the tile, then the type's chip — og is the existing Own goal flag, on the tile of the side it counts for.
       expect(pad.stepsFor({ type: `${sport}.goal`, payload: { by: HOME, kind: "fg" } }, ctx)).toEqual([{ kind: "tile", tileId: periodGoalTile("home") }, { kind: "chip", chipId: "kind:fg" }]);
       expect(pad.stepsFor({ type: `${sport}.goal`, payload: { by: AWAY, kind: "pc" } }, ctx)).toEqual([{ kind: "tile", tileId: periodGoalTile("away") }, { kind: "chip", chipId: "kind:pc" }]);
-      expect(pad.stepsFor({ type: `${sport}.goal`, payload: { by: AWAY, kind: "og" } }, ctx)).toEqual([{ kind: "tile", tileId: periodGoalTile("away") }, { kind: "chip", chipId: "ownGoal" }]);
+      for (const [by, tile] of [[AWAY, "home"], [HOME, "away"]] as const) {
+        const own = { type: `${sport}.goal`, payload: { by, kind: "og" } };
+        const steps = pad.stepsFor(own, ctx);
+        expect(steps).toEqual([{ kind: "tile", tileId: periodGoalTile(tile) }, { kind: "chip", chipId: "ownGoal" }]);
+        expect(periodModel(sport, ctx)(steps.map(selectorForTapStep), []), "those taps write the own goal asked for").toEqual([own]);
+      }
       for (const payload of [null, {}, { by: "stranger", kind: "fg" }, { by: HOME }, { by: HOME, kind: "" }, { by: HOME, kind: "fg", person: "p1" }] as unknown[]) {
         expect(() => pad.stepsFor({ type: `${sport}.goal`, payload }, ctx), JSON.stringify(payload)).toThrow(/goal payload .* is not \{by: one of the fixture's entrants, kind: the goal's type\}/);
       }

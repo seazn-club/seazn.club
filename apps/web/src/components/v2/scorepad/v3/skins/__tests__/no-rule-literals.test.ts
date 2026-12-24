@@ -154,8 +154,9 @@ const DISTINCT_BANNED_NAMES = 31;
  *  ruling 108), `football-match-time-cfg.ts` (its engine half, split out by the S2-5 final review's I1) and
  *  `football-subs.ts` (engine 7.0.0's extra-time caps and ruling 154's sub stamp), `cricket-start-toss.ts` and
  *  `carrom-start-toss.ts` (the quick match's toss asked at Start, 2026-11-14), `cricket-phone.ts` (cricket's board on the
- *  phone pad, 2026-12-21) and `badminton-phone.ts` (badminton's, 2026-12-23). Re-pin when a skin file is added. */
-const PINNED_SKIN_FILES = 20;
+ *  phone pad, 2026-12-21), `badminton-phone.ts` (badminton's, 2026-12-23) and `own-goal.ts` (what an own goal does to a goal's
+ *  entry, for three sports, 2026-12-24). Re-pin when a skin file is added. */
+const PINNED_SKIN_FILES = 21;
 
 const PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
