@@ -4,6 +4,7 @@
 // them. The flag cards are evidence only: nothing in them decides.
 import { useMemo } from "react";
 import { useLocale, usePlural, useT } from "@/components/i18n/dict-provider";
+import { TIEBREAK_WON_KEY } from "@/lib/extra-games";
 import { fullMoveOf, timelineSegments, type ArbiterBoard, type ArbiterFlag, type CameraOffReport, type NoResultOffer } from "@/lib/arbiter-view";
 import { formatTimeOfDay } from "@/components/public-site/match-room/room-time";
 import { useBrowserZone } from "@/lib/use-client-snapshot";
@@ -253,6 +254,13 @@ export function boardStateWord(state: ArbiterBoard["state"], f: Fmt): string {
     case "cancelled":
       return f.t("arbiter.state.cancelled");
   }
+}
+
+/** Who won a drawn knockout and why, beside its drawn score, in the words of Match Day's list and the public page. Null: the score says it. */
+export function tiebreakWonLine({ state, white, black }: Pick<ArbiterBoard, "state" | "white" | "black">, f: Fmt): string | null {
+  if (state.kind !== "result" || state.wonBy === undefined) return null;
+  const [won, other] = state.wonBy === "white" ? [white, black] : [black, white];
+  return f.t(TIEBREAK_WON_KEY[state.decidedBy], { name: won.name, other: other.name });
 }
 
 const SETTLED_KEY = {

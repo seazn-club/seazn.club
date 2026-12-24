@@ -324,6 +324,14 @@ describe("the flagged list", () => {
     expect(t).toContain("Let the game go on");
   });
 
+  it("a drawn knockout somebody won names the winner beside the score; a decisive game says it by its score", () => {
+    const line = (state: FlaggedBoard["state"]) => text(render({ flagged: [flaggedBoard({ fixtureId: "fx-9", state })] }));
+    const drawn = { kind: "result", score: "½–½", noResult: false } as const;
+    expect(line({ ...drawn, wonBy: "black", decidedBy: "game" })).toContain("Round 3 · Board 3 · ½–½ · Elif Demirtaş won the tie-break");
+    expect(line({ ...drawn, wonBy: "white", decidedBy: "ready" })).toContain("½–½ · Jonah Mbeki won the match: Elif Demirtaş wasn't ready in time");
+    expect(line({ kind: "result", score: "1–0", noResult: false })).toContain("Board 3 · 1–0 Jonah Mbeki");
+  });
+
   // Owner O2 (Match Day all-in-one, Task 10): the Arbiter page is gone and the Held | Flagged queue stays on the division page. Each held
   // and each flagged board's row says "Open in Match Day" and leads to that board there. The OLD review link (`externalPlay.queue.review`,
   // "Review in arbiter panel", a live 404 where the panel was not offered) stays deleted: its testid never returns, and nothing in this
