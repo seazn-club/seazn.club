@@ -64,7 +64,9 @@ import { log } from "@/server/logger";
 import { decisiveResultFor, gameClocks, turnAfter, type DecisiveEvent } from "@/components/public-site/match-room/room-snapshot";
 import { checkedInAtOfBoards, countedCheckIns } from "./check-ins";
 import { loadOnlinePlayFixture, loadSides, loadSidesOfBoards, onlinePlayDivisionWhere, type Side, type SidePlayer } from "./guard";
+import type { TiebreakDecider } from "@/lib/extra-games";
 import { whiteSideOfFold } from "@/server/external-play/colours";
+import { decidedBy } from "@/server/external-play/match-decision";
 import { noResultOffer } from "./no-result";
 import { readNeedsReason } from "./queue";
 import { isPlayableFixtureStatus, organiserOverrideVideo } from "./preflight";
@@ -762,10 +764,12 @@ async function boardWithSides(
     // settle, if any, decides it): No result, with no score to show.
     state = { kind: "result", score: null, noResult: true };
   } else if (!isPlayableFixtureStatus(r.fixtureStatus) || r.bridgeStatus === "finished") {
-    const score = await scoreOf(r, white.entrantId, black.entrantId);
-    state = { kind: "result", score, noResult: false };
-    // The organiser's pick has no score of its own, so the board names who it went to.
-    if (score === DRAWN && r.winnerEntrantId !== null) state.wonBy = r.winnerEntrantId === white.entrantId ? "white" : "black";
+    const verdict = await verdictOf(r, white.entrantId, black.entrantId);
+    state = { kind: "result", score: verdict?.score ?? null, noResult: false };
+    // A drawn match has its winner from a tie-break, which the score does not say: the board names them, and what gave them the match.
+    if (verdict?.score === DRAWN && r.winnerEntrantId !== null) {
+      state = { ...state, wonBy: r.winnerEntrantId === white.entrantId ? "white" : "black", decidedBy: verdict.decidedBy };
+    }
   } else if (r.bridgeStatus === "needs_organiser") {
     state = { kind: "on_hold" };
   } else if (!gameOnFile) {
@@ -1031,16 +1035,24 @@ async function flagView(
 }
 
 /** The recorded result, White first ("1–0"), as the engine folds it — from the event that decided the board: a
- *  boardgame.result, the boardgame.tiebreak of a drawn knockout, or (W2b spec §5.2) a core.forfeit — or null when none is
- *  on the ledger (a settled board without a result). Never the store of finished games: it keeps a win the organiser took back. */
-async function scoreOf(r: BoardRow, whiteEntrantId: string, blackEntrantId: string): Promise<string | null> {
-  const [row] = await sql<DecisiveEvent[]>`
-    select e.type, e.payload from score_events e
+ *  boardgame.result, the boardgame.tiebreak of a drawn knockout, or (W2b spec §5.2) a core.forfeit — and what decided it; null when no
+ *  such event is on the ledger (a settled board without a result). Never the store of finished games: it keeps a win the organiser took
+ *  back. A match won on its tie-break keeps the draw it had, as the public page shows it: by the tie-break's own event, or by a walkover
+ *  once the match is on an extra game. */
+async function verdictOf(r: BoardRow, whiteEntrantId: string, blackEntrantId: string): Promise<{ score: string | null; decidedBy: TiebreakDecider } | null> {
+  const [row] = await sql<(DecisiveEvent & { key: string | null })[]>`
+    select e.type, e.payload, e.idempotency_key as key from score_events e
      where e.fixture_id = ${r.fixtureId} and e.type in ('boardgame.result', 'boardgame.tiebreak', 'core.forfeit')
        and not exists (select 1 from score_events v where v.voids_event_id = e.id)
      order by e.seq desc limit 1`;
   if (!row) return null;
-  return decisiveResultFor(row, { myEntrantId: whiteEntrantId, opponentEntrantId: blackEntrantId, myColour: "white" })?.score ?? null;
+  const onTiebreak = row.type === "boardgame.tiebreak" || (row.type === "core.forfeit" && onExtraGame(r) && r.winnerEntrantId !== null);
+  return {
+    score: onTiebreak
+      ? DRAWN
+      : (decisiveResultFor(row, { myEntrantId: whiteEntrantId, opponentEntrantId: blackEntrantId, myColour: "white" })?.score ?? null),
+    decidedBy: decidedBy(r.fixtureId, row),
+  };
 }
 
 // ---------------------------------------------------------------------------

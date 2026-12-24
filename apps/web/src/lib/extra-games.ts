@@ -15,6 +15,16 @@ export const clockLabel = (c: ExtraClock): string => `${c.limit / 60}+${c.increm
 /** The public result line of an online knockout match the organiser gave to a player: they win the match. Over the board they "advanced". */
 export const ONLINE_SETTLED_KEY = "matchCentre.result.settled_organiser.online";
 
+/** What gave a drawn online knockout to its winner: an extra game, the other player not being ready for one in time, or the organiser. */
+export type TiebreakDecider = "game" | "ready" | "organiser";
+
+/** That, in words (ui.json), wherever the drawn score is shown beside them: the public page and Match Day. `{name}` won, `{other}` did not. */
+export const TIEBREAK_WON_KEY = {
+  game: "externalPlay.watch.extra.won",
+  ready: "externalPlay.watch.extra.wentThrough",
+  organiser: "externalPlay.watch.result.won",
+} as const satisfies Record<TiebreakDecider, string>;
+
 /** How long the players have to press "I'm ready", from the draw. */
 export const EXTRA_GAME_READY_MS = 5 * 60_000;
 /** How long after that limit the server still tries to make a game both players are ready for, before the organiser is asked. */

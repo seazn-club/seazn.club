@@ -5985,6 +5985,7 @@ export type DictionaryKey =
   | "matchDay.extra.stop"
   | "matchDay.extra.stopNote"
   | "matchDay.extra.stopPlaying"
+  | "matchDay.extra.wasNotReady"
   | "matchDay.extra.white"
   | "matchDay.extra.word"
   | "matchDay.filter.all"

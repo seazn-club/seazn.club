@@ -10053,6 +10053,7 @@
   "matchDay.extra.notReady": "Pas encore prêt, il reste {time}",
   "matchDay.extra.white": "{name} (Blancs)",
   "matchDay.extra.notStarted": "Pas commencée",
+  "matchDay.extra.wasNotReady": "{name} n'était pas prêt à temps",
   "matchDay.extra.stop": "Arrêter et choisir qui gagne",
   "matchDay.extra.stopNote": "Rien à faire, sauf si vous voulez intervenir.",
   "matchDay.extra.stopPlaying": "La partie en cours sera arrêtée.",

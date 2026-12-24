@@ -1,4 +1,5 @@
 import "server-only";
+import type { TiebreakDecider } from "@/lib/extra-games";
 // How a match that went to extra games was decided, or why it still waits: one reading, for its players (usecases/external-play/room-extra.ts)
 // and for the public (public-tiebreak.ts). Pure, and it loads nothing: the public read must not load the writers.
 //
@@ -11,7 +12,7 @@ const readyKeyPrefix = (fixtureId: string): string => `extplay:ready:${fixtureId
 export const readyForfeitKey = (fixtureId: string, gameNo: number): string => `${readyKeyPrefix(fixtureId)}${gameNo}`;
 
 /** What decided the match, from the event that did: its last game, a player who was not ready in time, or the organiser. */
-export function decidedBy(fixtureId: string, e: { type: string; key: string | null } | null): "game" | "ready" | "organiser" {
+export function decidedBy(fixtureId: string, e: { type: string; key: string | null } | null): TiebreakDecider {
   if (e?.type === "boardgame.tiebreak" && e.key?.startsWith(resultKeyPrefix(fixtureId))) return "game";
   if (e?.type === "core.forfeit" && e.key?.startsWith(readyKeyPrefix(fixtureId))) return "ready";
   return "organiser";

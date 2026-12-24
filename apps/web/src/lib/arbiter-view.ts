@@ -14,6 +14,7 @@
 
 import type { NeedsReason } from "@/server/external-play/types";
 import type { CheckinExtendState } from "./checkin-extend.ts";
+import type { TiebreakDecider } from "./extra-games.ts";
 import type { SeatInviteWord } from "./invite-status.ts";
 
 export type ArbiterColour = "white" | "black";
@@ -44,8 +45,11 @@ export type ArbiterBoardState =
   | { kind: "on_hold" }
   /** Over: a result written (score White first, "1–0"), or settled without one. `noResult` (I-3): the board was
    *  abandoned — VOID, nobody's result — and has no score. `wonBy`: the score is a draw's and somebody won the match all the same
-   *  (a drawn knockout the organiser decided); left out on every other result, whose score says who won. */
-  | { kind: "result"; score: string | null; noResult: boolean; wonBy?: "white" | "black" }
+   *  (a drawn knockout), and `decidedBy` what gave it to them; both left out on every other result, whose score says who won. */
+  | ({ kind: "result"; score: string | null; noResult: boolean } & (
+      | { wonBy: "white" | "black"; decidedBy: TiebreakDecider }
+      | { wonBy?: undefined; decidedBy?: undefined }
+    ))
   /** T16 fix round 1, R4 — the fixture was cancelled: no result will come, but its OPEN flags are still the organiser's
    *  to review. Only the Flagged list carries one; the round panel lists no cancelled board. */
   | { kind: "cancelled" };

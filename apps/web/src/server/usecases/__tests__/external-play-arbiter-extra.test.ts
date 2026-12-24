@@ -126,12 +126,12 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
     }
   });
 
-  it("won: the board is over with the last game's score, White first", async () => {
+  it("won: the match keeps its drawn score, as on the public page, and the board names who won the tie-break", async () => {
     const g = await waiting();
     await putGameOnFile(g);
     await winCurrentGame(g, "white");
     const board = await boardIn(g);
-    expect(board.state).toEqual({ kind: "result", score: "1–0", noResult: false });
+    expect(board.state).toEqual({ kind: "result", score: "½–½", noResult: false, wonBy: "white", decidedBy: "game" });
     expect(board.whiteSide, "premise: the colours swapped after game 1").toBe("away");
     expect(board.extra!.games.map((x) => x.score)).toEqual(["½–½", "1–0"]);
     expect(board.extra!.running, "nothing left to end").toBe(false);
@@ -150,7 +150,20 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
     expect((await boardIn(g)).state, "taken back: nobody has won, and the draw stands").toEqual({ kind: "result", score: "½–½", noResult: false });
 
     await onThePad(g, "core.settle", { winner: g.home.entrantId, method: "organiser" });
-    expect((await boardIn(g)).state).toEqual({ kind: "result", score: "½–½", noResult: false, wonBy: "black" });
+    expect((await boardIn(g)).state).toEqual({ kind: "result", score: "½–½", noResult: false, wonBy: "black", decidedBy: "organiser" });
+  });
+
+  it("one player ready in time and the other not: the drawn score stands, and the board says the ready one won and why", async () => {
+    const g = await waiting();
+    await sql`
+      update fixture_external_play
+         set ready_by = clock_timestamp() - interval '2 minutes', home_ready_at = clock_timestamp() - interval '3 minutes'
+       where fixture_id = ${g.fixtureId}`;
+    expect(await settleReadyTime(g.fixtureId, 2), "premise: the time limit settles it").toBe("walkover");
+    const board = await boardIn(g);
+    expect(board.whiteSide, "premise: home would have had Black in game 2").toBe("away");
+    expect(board.state).toEqual({ kind: "result", score: "½–½", noResult: false, wonBy: "black", decidedBy: "ready" });
+    expect(board.extra!.games.map((x) => x.score)).toEqual(["½–½", null]);
   });
 });
 
@@ -191,7 +204,7 @@ describe.runIf(HAS_DB)("a match the organiser must decide", () => {
       await resolveExternalPlay(await organiserOf(g), g.fixtureId, kind, { defer: () => {} });
       const board = await boardIn(g);
       const winner = kind === "home_wins" ? "home" : "away";
-      expect(board.state, extraGames).toEqual({ kind: "result", score: "½–½", noResult: false, wonBy: board.whiteSide === winner ? "white" : "black" });
+      expect(board.state, extraGames).toEqual({ kind: "result", score: "½–½", noResult: false, wonBy: board.whiteSide === winner ? "white" : "black", decidedBy: "organiser" });
       checked += 1;
     }
     expect(checked).toBe(2);

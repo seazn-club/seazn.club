@@ -567,9 +567,9 @@ describe("BoardPanelView: a drawn knockout on its extra games", () => {
   });
 
   it("a drawn match that somebody won names them beside the score (the pair: a decisive game says it by its score)", () => {
-    const over = (wonBy?: "white" | "black") => withState({ kind: "result", score: "½–½", noResult: false, ...(wonBy ? { wonBy } : {}) }, { white: RAVI, black: MEENA, extra: extraGames() });
-    expect(textIn(html(over("black")), "md-online-state")).toBe("½–½Meena Iyer wins");
-    expect(textIn(html(over("white")), "md-online-state")).toBe("½–½Ravi Kumar wins");
+    const over = (wonBy?: "white" | "black") => withState({ kind: "result", score: "½–½", noResult: false, ...(wonBy ? { wonBy, decidedBy: "game" as const } : {}) }, { white: RAVI, black: MEENA, extra: extraGames() });
+    expect(textIn(html(over("black")), "md-online-state")).toBe("½–½Meena Iyer won the tie-break");
+    expect(textIn(html(over("white")), "md-online-state")).toBe("½–½Ravi Kumar won the tie-break");
     expect(textIn(html(over()), "md-online-state")).toBe("½–½");
   });
 

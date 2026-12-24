@@ -92,6 +92,7 @@ vi.mock("@/server/stream-costs", () => ({
 
 import Page from "../page";
 import { t } from "@/lib/i18n-runtime";
+import { TIEBREAK_WON_KEY } from "@/lib/extra-games";
 import type { Dict } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/ui.json";
 import { needsYouItems } from "@/components/v2/desk/needs-you";
@@ -482,7 +483,7 @@ describe("Match Day online - the page hands the shell the address's board and ro
   });
 
   // `t()` prints the KEY on a miss, so a key a row reads and the page does not pick is on the organiser's screen ("externalPlay.settle.wins", 24 Dec).
-  // The keys are read off the code that draws from the picked dictionary, never typed here.
+  // The keys are read off the code that draws from the picked dictionary, never typed here; who won a drawn match is said from a table.
   it("carries every key the online words and the Match Day components read from it", async () => {
     const picked = (await shellProps()) as unknown as { dict: Dict };
     const read = (dir: string) =>
@@ -494,7 +495,7 @@ describe("Match Day online - the page hands the shell the address's board and ro
     const online = read("lib/match-day");
     const drawn = read("components/v2/match-day");
     expect(Math.min(online.length, drawn.length), "anti-vacuity: both halves read keys").toBeGreaterThan(20);
-    expect([...new Set([...online, ...drawn])].filter((k) => picked.dict[k] !== (en as Dict)[k])).toEqual([]);
+    expect([...new Set([...online, ...drawn, ...Object.values(TIEBREAK_WON_KEY)])].filter((k) => picked.dict[k] !== (en as Dict)[k])).toEqual([]);
   });
 });
 

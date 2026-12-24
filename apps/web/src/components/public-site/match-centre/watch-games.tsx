@@ -2,6 +2,7 @@
 // under it says who won the match and how, and its games are listed with the clock each was played at. Hookless and `t`-driven, as
 // watch-parts.tsx is, and read from the public doc alone: nothing here says why a board is with the organiser.
 import type { PublicTiebreak, PublicTiebreakGame } from "@/server/external-play/public-view";
+import { TIEBREAK_WON_KEY } from "@/lib/extra-games";
 import type { RoomT } from "../match-room/room-copy";
 import { methodWord } from "./watch-parts";
 
@@ -20,10 +21,7 @@ export const undecidedKey = (tiebreak: PublicTiebreak): string =>
       : "externalPlay.needsOrganiser";
 
 function wonLine(tiebreak: PublicTiebreak, winner: "home" | "away", names: Names, t: RoomT): string {
-  const name = names[winner];
-  if (tiebreak.by === "game") return t("externalPlay.watch.extra.won", { name });
-  if (tiebreak.by === "ready") return t("externalPlay.watch.extra.wentThrough", { name, other: names[winner === "home" ? "away" : "home"] });
-  return t("externalPlay.watch.result.won", { name });
+  return t(TIEBREAK_WON_KEY[tiebreak.by ?? "organiser"], { name: names[winner], other: names[winner === "home" ? "away" : "home"] });
 }
 
 /** The finished header of a match its extra games decided: the players and the drawn score, White of the board on screen first, as the score

@@ -36,8 +36,17 @@ export function BoardTiebreak({
   const nameOf = (side: "home" | "away") => (side === board.whiteSide ? board.white.name : board.black.name);
   const leftMs = extra.readyBy === null || nowMs === null ? 0 : Date.parse(extra.readyBy) - nowMs;
   const notReady = leftMs > 0 ? f.t("matchDay.extra.notReady", { time: formatCountdown(leftMs) }) : f.t("externalPlay.extra.notReady");
-  // Only the last game can be without a score: not started, being played, or stopped by the organiser (then it has nothing to say).
-  const unscored = board.clock === null ? f.t("matchDay.extra.notStarted") : boardIsOver(board.state) ? null : word;
+  // Only the last game can be without a score: one player was not ready for it, not started, being played, or stopped by the organiser (then
+  // it has nothing to say).
+  const lostUnready = board.state.kind === "result" && board.state.decidedBy === "ready" ? board[board.state.wonBy === "white" ? "black" : "white"].name : null;
+  const unscored =
+    lostUnready !== null
+      ? f.t("matchDay.extra.wasNotReady", { name: lostUnready })
+      : board.clock === null
+        ? f.t("matchDay.extra.notStarted")
+        : boardIsOver(board.state)
+          ? null
+          : word;
 
   return (
     <section aria-label={f.t("matchDay.extra.word")} data-testid="md-board-tiebreak" data-game={extra.gameNo} className={`flex min-w-0 flex-col gap-3 ${className}`}>
