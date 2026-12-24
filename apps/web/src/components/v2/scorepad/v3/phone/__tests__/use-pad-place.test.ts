@@ -235,9 +235,32 @@ describe("usePadPlace", () => {
     const before = openWindow(PAGE);
     page = mount("start");
     page.pad().toPad();
-    expect(before.urls()).toEqual(["https://club.test/before", PAGE, PAD]);
+    expect(before.urls(), "the start screen has its name before it is left").toEqual(["https://club.test/before", START, PAD]);
     page.pad().toStart();
-    expect([before.settle(), page.pad().place, before.here()]).toEqual([1, "start", PAGE]);
+    expect([before.settle(), page.pad().place, before.here()]).toEqual([1, "start", START]);
     page.unmount();
+  });
+
+  // The match has started by then, and an address without a place means the pad.
+  it("a scoring link opened before the Start and loaded again: on the pad one Back is the start screen, and there it stays there", () => {
+    const seen = (["pad", "start"] as const).map((at) => {
+      const win = openWindow(PAGE, { __NA: true });
+      let page = mount("start");
+      page.pad().toPad();
+      if (at === "start") {
+        page.pad().toStart();
+        win.settle();
+      }
+      page.unmount();
+      page = mount("pad");
+      const loaded = page.pad().place;
+      if (at === "pad") page.pad().toStart();
+      const last = { loaded, travelled: win.settle(), place: page.pad().place, here: win.here(), state: win.state() };
+      page.unmount();
+      return last;
+    });
+    // The router finds its own state on the entry, or it would load the page.
+    const there = { place: "start", here: START, state: { __NA: true } };
+    expect(seen).toEqual([{ loaded: "pad", travelled: 1, ...there }, { loaded: "start", travelled: 0, ...there }]);
   });
 });

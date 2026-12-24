@@ -101,6 +101,9 @@ export function usePadPlace(unsaid: PadPlace): { place: PadPlace; toPad: () => v
       toPad: () => {
         if (now() === "pad") return;
         if (now() === "page") push("page", "start");
+        // A scoring link: its address says nothing, which is the start screen until the match starts and the pad after that. Named before
+        // it is left, or after a reload the first Back would seem to do nothing. What the entry holds stays, for the router.
+        else if (placeInAddress() === null) window.history.replaceState(window.history.state, "", padAddress(window.location.href, "start"));
         push("start", "pad");
         tellReaders();
       },

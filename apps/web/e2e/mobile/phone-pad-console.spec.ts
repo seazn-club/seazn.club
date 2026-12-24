@@ -210,6 +210,8 @@ test("the keyboard stays in the open pad; after a Start and a reload, closing le
   const between = await tabs(page);
   expect(between.outside).toEqual([]);
   expect(between.controls, "Back and the way in").toBeGreaterThan(1);
+  await page.reload({ waitUntil: "load" });
+  await expect(phoneEnter(page), "loaded again on the start screen, it stays there").toBeVisible({ timeout: 30_000 });
   await closePhonePad(page);
   await expect(door(page)).toBeFocused();
   expect(await inert(), "the page has its keyboard back").toBe(inertOnThePage);
@@ -217,7 +219,8 @@ test("the keyboard stays in the open pad; after a Start and a reload, closing le
   await expect.poll(() => page.url(), { message: "one Back leaves the match" }).toBe(before);
 });
 
-test("the keyboard stays in the pad of a courtside link too", async ({ page, request, browser }) => {
+test("the keyboard stays in the pad of a courtside link too; loaded again on the pad one Back is the start screen, and there it stays there", async ({ page, request, browser }) => {
+  test.setTimeout(150_000);
   const fixtureId = await openFixture(page, request, "link");
   const link = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${fixtureId}/device-links`, "POST", { label: "Court 1" });
   // Signed out: the link is all a scorer has.
@@ -231,6 +234,9 @@ test("the keyboard stays in the pad of a courtside link too", async ({ page, req
     expect(pad.outside).toEqual([]);
     expect(pad.controls).toBeGreaterThan(5);
 
+    // The link was opened before the Start, and a phone loads a page again when it needs the memory.
+    await courtside.reload({ waitUntil: "load" });
+    await expect(key(courtside, "run1")).toBeVisible({ timeout: 30_000 });
     // Behind the start screen of a link there is nothing: no Back there, only the public page of the match, and the pad again.
     await phoneBackToStart(courtside);
     await expect(phoneBack(courtside)).toHaveCount(0);
@@ -238,7 +244,8 @@ test("the keyboard stays in the pad of a courtside link too", async ({ page, req
     await expectNoHorizontalScroll(courtside);
     await courtside.reload({ waitUntil: "load" });
     await phoneEnter(courtside).click({ timeout: 30_000 });
-    await expect(key(courtside, "run1")).toBeEnabled();
+    // Not enabled: no ball was bowled, so who opens was not recorded, and after a reload the pad asks again.
+    await expect(key(courtside, "run1")).toBeVisible();
     await courtside.goBack();
     await expect(phoneEnter(courtside), "the browser's Back too").toBeVisible();
     expect((await ledger(request, fixtureId)).map((e) => e.type), "and no second Start").toEqual(["cricket.toss", "core.start"]);
