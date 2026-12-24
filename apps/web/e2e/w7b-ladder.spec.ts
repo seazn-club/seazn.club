@@ -10,7 +10,8 @@ import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "../src/
 // real walkthrough by a later task of the same plan: an assertion here is "this is how it was on 2026-12-24", never "this is right".
 //
 // W7b T4 rewrote what it changed: B, C, E, G and H now expect the RULEBOOK (rulebook-W7 §10: RB7-D1 leapfrog, D4 correction, D5, D28
-// standings = rungs), written by hand. A, D, F and I still record the ladder as T1 found it.
+// standings = rungs), written by hand. W7b T5 did the same for D (RB7-D15, D18: the limits). A, F and I still record the ladder as T1
+// found it.
 //
 // Names are deliberately in neither seed order, creation order nor alphabetical order in step: the order printed is the list of SEEDS from
 // the top rung down, so "1,2,3,4,5,6" can only come from the seeds.
@@ -194,30 +195,30 @@ test.describe("W7b T1 truth run", () => {
     expect({ between, shown, stored: await storedOrder(rig) }).toEqual(LATE_CORRECTION);
   });
 
-  test("D: open-challenge caps and a rematch", async ({ request }, testInfo) => {
+  test("D: open-challenge caps and a rematch (RB7-D15, D18)", async ({ request }, testInfo) => {
     const note = recorder(testInfo);
     const rig = await seed(request, "T1 caps");
     await start(request, rig);
-    const first = await challenge(request, rig, 5, 4);
-    expect(first.status, JSON.stringify(first.error)).toBe(201);
-    const second = await challenge(request, rig, 5, 3);
-    note("D", `second open challenge by 5 (→3): ${second.status} error=${JSON.stringify(second.error ?? null)}`);
-    const third = await challenge(request, rig, 5, 2);
-    note("D", `third open challenge by 5 (→2): ${third.status} error=${JSON.stringify(third.error ?? null)}`);
-    const twin = await challenge(request, rig, 5, 4);
-    note("D", `the same pair 5→4 again while the first is open: ${twin.status} error=${JSON.stringify(twin.error ?? null)}`);
-    const onto = await challenge(request, rig, 6, 4);
-    note("D", `a second challenger on an already challenged player (6→4): ${onto.status} error=${JSON.stringify(onto.error ?? null)}`);
-    expect([second.status, third.status, twin.status, onto.status], "nothing caps open challenges").toEqual([201, 201, 201, 201]);
-    expect(await fixturesOf(request, rig.divisionId)).toHaveLength(5);
+    const answer = async (challenger: number, opponent: number) => {
+      const res = await challenge(request, rig, challenger, opponent);
+      note("D", `${challenger}→${opponent}: ${res.status} ${res.error?.code ?? ""}`);
+      return { status: res.status, code: res.error?.code, fixtureId: res.data?.fixture_id };
+    };
+    const first = await answer(5, 4);
+    expect(first.status).toBe(201);
+    expect(await answer(5, 3), "one open challenge sent").toMatchObject({ status: 422, code: "LADDER_CHALLENGE_SENT_LIMIT" });
+    expect(await answer(6, 4), "one open challenge received").toMatchObject({ status: 422, code: "LADDER_CHALLENGE_RECEIVED_LIMIT" });
+    expect(await answer(5, 4), "one open challenge between two players").toMatchObject({ status: 422, code: "LADDER_CHALLENGE_ALREADY_OPEN" });
+    expect(await fixturesOf(request, rig.divisionId), "a refused challenge makes no match").toHaveLength(1);
+
     // The defender (home or away, read from the row) wins, so the order stands and 5 → 4 is upward again.
-    const row = (await fixturesOf(request, rig.divisionId)).find((f) => f.id === first.data!.fixture_id)!;
+    const row = (await fixturesOf(request, rig.divisionId)).find((f) => f.id === first.fixtureId)!;
     const defenderHome = row.home_entrant_id === rig.bySeed.get(4);
     await scoreFixture(request, row.id, defenderHome ? 2 : 1, defenderHome ? 1 : 2);
-    const rematch = await challenge(request, rig, 5, 4);
-    note("D", `the same pair 5→4 right after a result (4 held): ${rematch.status} error=${JSON.stringify(rematch.error ?? null)}; stored=${await storedOrder(rig)}`);
-    expect(rematch.status, "no rematch cooldown").toBe(201);
     expect(await storedOrder(rig)).toBe("1,2,3,4,5,6");
+    expect(await answer(5, 4), "the same two wait 7 days").toMatchObject({ status: 422, code: "LADDER_REMATCH_COOLDOWN" });
+    expect((await answer(5, 3)).status, "another player may be challenged at once").toBe(201);
+    expect((await answer(6, 4)).status, "4 can be challenged again").toBe(201);
   });
 
   test("E: a withdrawal in the middle of the ladder", async ({ page, request }, testInfo) => {

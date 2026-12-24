@@ -217,30 +217,38 @@ function stageConfigBody(src: string = SCHEMAS_TS()): string {
   return src.slice(start, end);
 }
 
-/** The keys a `...NAME,` spread in a StageConfig body brings in, each of them a refusal.
+/** The keys the `...NAME,` spreads in a StageConfig body bring in: the ones it refuses, and the ones it takes.
  *  W2c Task 13b (R-13b-1) moved StageConfig's refusals out of the literal into a spread of `TOP_LEVEL_DECIDER_REFUSALS`,
  *  built as `Object.fromEntries(TOP_LEVEL_STAGE_DECIDERS.map((key) => [key, z.never(...)...]))` — so the keys are not
  *  in the shape's text any more. They are read from the spread's own declaration: its key source must be
- *  TOP_LEVEL_STAGE_DECIDERS (whose VALUE is imported) and every entry must be a `z.never`. A spread this cannot read
- *  that way THROWS: skipping it would drop refusals out of the scan, which is exactly the way it went blind before. */
-function spreadRefusalKeys(body: string, src: string): string[] {
-  const keys: string[] = [];
+ *  TOP_LEVEL_STAGE_DECIDERS (whose VALUE is imported) and every entry must be a `z.never`. W7b T5 added the other shape: an
+ *  object literal of fields that two schemas share (`LADDER_SETTING_FIELDS`), one `key: maker(...)` a line. A spread this cannot
+ *  read as either THROWS: skipping it would drop keys out of the scan, which is exactly the way it went blind before. */
+function spreadKeys(body: string, src: string): { refused: string[]; taken: string[] } {
+  const refused: string[] = [];
+  const taken: string[] = [];
   for (const spread of body.matchAll(/^ {4}\.\.\.(\w+),/gm)) {
     const name = spread[1]!;
+    const fields = new RegExp(`\\nexport const ${name} = \\{\\n((?:  \\w+: \\w+\\(.*\\),\\n)+)\\};`).exec(src)?.[1];
+    if (fields !== undefined) {
+      if (fields.includes("z.never")) throw new Error(`schemas.ts: ${name} mixes a refusal into fields that are taken, which this scan cannot tell apart`);
+      taken.push(...[...fields.matchAll(/^ {2}(\w+): /gm)].map((m) => m[1]!));
+      continue;
+    }
     const decl = new RegExp(`\\nconst ${name} = Object\\.fromEntries\\(\\s*(\\w+)\\.map\\(\\(\\w+\\) => \\[\\w+, z\\.never\\(`).exec(src);
-    if (decl === null) throw new Error(`schemas.ts: StageConfig spreads ${name}, which is no longer an Object.fromEntries(<keys>.map((key) => [key, z.never(...)])) of refusals`);
+    if (decl === null) throw new Error(`schemas.ts: StageConfig spreads ${name}, which is no longer an Object.fromEntries(<keys>.map((key) => [key, z.never(...)])) of refusals, nor an object literal of fields`);
     if (decl[1] !== "TOP_LEVEL_STAGE_DECIDERS") throw new Error(`schemas.ts: ${name} refuses the keys of ${decl[1]}, which this scan cannot resolve (it reads TOP_LEVEL_STAGE_DECIDERS)`);
-    keys.push(...TOP_LEVEL_STAGE_DECIDERS);
+    refused.push(...TOP_LEVEL_STAGE_DECIDERS);
   }
-  return keys;
+  return { refused, taken };
 }
 
 /** Config keys StageConfig declares only to REFUSE them (W2c Task 12: a top-level stage decider moved to `config.rules`
  *  and is refused loudly with `z.never`, saying so, rather than as an unrecognised key) — written in the shape, or
- *  brought in by the refusals spread (see spreadRefusalKeys). */
+ *  brought in by the refusals spread (see spreadKeys). */
 function refusedConfigKeys(src: string = SCHEMAS_TS()): string[] {
   const body = stageConfigBody(src);
-  const keys = [...[...body.matchAll(/^ {4}(\w+): z\.never\(/gm)].map((m) => m[1]!), ...spreadRefusalKeys(body, src)];
+  const keys = [...[...body.matchAll(/^ {4}(\w+): z\.never\(/gm)].map((m) => m[1]!), ...spreadKeys(body, src).refused];
   if (keys.length === 0) throw new Error("schemas.ts: StageConfig refuses no key");
   return keys;
 }
@@ -248,7 +256,8 @@ function refusedConfigKeys(src: string = SCHEMAS_TS()): string[] {
 /** The top-level keys of StageConfig (a refused one included: see refusedConfigKeys). */
 function stageConfigKeys(src: string = SCHEMAS_TS()): string[] {
   const body = stageConfigBody(src);
-  const keys = [...[...body.matchAll(/^ {4}(\w+): z\./gm)].map((m) => m[1]!), ...spreadRefusalKeys(body, src)];
+  const spread = spreadKeys(body, src);
+  const keys = [...[...body.matchAll(/^ {4}(\w+): z\./gm)].map((m) => m[1]!), ...spread.refused, ...spread.taken];
   if (keys.length === 0) throw new Error("schemas.ts: StageConfig declares no keys");
   return keys;
 }
@@ -378,6 +387,7 @@ describe("API-only rows — bodies derived from product authorities", () => {
   it("every config key any row posts is one the product's POST /stages accepts: declared by the strict StageConfig, not refused by createStages", () => {
     const declared = stageConfigKeys();
     expect(declared).toContain("thirdPlace");
+    expect(declared, "a key of the ladder's shared fields").toContain("rematchCooldownDays");
     const refused = refusedConfigKeys();
     // The refused set is the decider set the ENGINE declares (R-13b-1), however the schema spells it, plus the deferred keys.
     const deferred = refused.filter((k) => DEFERRED_CONFIG_KEYS.includes(k));
@@ -430,6 +440,12 @@ describe("API-only rows — bodies derived from product authorities", () => {
     expect(() => refusedConfigKeys(shape(good.replace("TOP_LEVEL_STAGE_DECIDERS", "OTHER")))).toThrow(/cannot resolve/);
     expect(() => refusedConfigKeys(shape(""))).toThrow(/no longer an Object\.fromEntries/); // a spread with no declaration
     expect(() => refusedConfigKeys(shape(good, ""))).toThrow(/refuses no key/); // no spread, no z.never: nothing refused
+    // W7b T5: a spread of fields that two schemas share. Its keys are declared and not refused; a refusal among them is not guessed at.
+    const fields = `${good}\nexport const FIELDS = {\n  reach: field("reach", "how far"),\n  cap: field("cap", "how many (0 is none)"),\n};\n`;
+    const both = "    ...REF,\n    ...FIELDS,\n";
+    expect(stageConfigKeys(shape(fields, both))).toEqual(["legs", ...TOP_LEVEL_STAGE_DECIDERS, "reach", "cap"]);
+    expect(refusedConfigKeys(shape(fields, both))).toEqual([...TOP_LEVEL_STAGE_DECIDERS]);
+    expect(() => stageConfigKeys(shape(fields.replace('field("cap"', 'z.never("cap"'), both))).toThrow(/FIELDS/);
   });
 
   it("page_playoff_only / stepladder_only = the builder's second stage with no feed", () => {

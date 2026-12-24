@@ -11,7 +11,7 @@
 // withdrawals lets a challenger reach further than she could yesterday,
 // which is at least visible and explicable ("three people above you left").
 //
-// Every number below is derived from `DEFAULT_LADDER_CHALLENGE_RANGE`, the
+// Every number below is derived from `LADDER_SETTINGS.challengeRange.default`, the
 // one place the default lives, so moving that constant moves this suite with
 // it instead of leaving it asserting yesterday's rule. The rig deliberately
 // does NOT set `challengeRange`, so the default is what is under test.
@@ -25,12 +25,13 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
-import { DEFAULT_LADDER_CHALLENGE_RANGE, createStages, issueChallenge } from "../stages";
+import { LADDER_SETTINGS } from "@/lib/ladder/settings";
+import { createStages, issueChallenge } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const RANGE = DEFAULT_LADDER_CHALLENGE_RANGE;
+const RANGE = LADDER_SETTINGS.challengeRange.default;
 /** Long enough to hold the furthest case below (`RANGE + 3` rungs above the
  *  top) with a rung to spare. */
 const RUNGS = RANGE + 5;

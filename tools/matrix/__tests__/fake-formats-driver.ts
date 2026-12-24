@@ -693,7 +693,7 @@ export class FakeMultiStageDriver extends FakeLeagueDriver {
 //  - Start and generate create NOTHING: a ladder's generator is `gen = []`
 //    (usecases/stages/). Its fixtures come from challenges only.
 //  - issueChallenge (:5503-5657), in its order: 404 an unknown stage; 422
-//    (codeless) a non-ladder stage; on first use `ladder_order` is written
+//    (codeless) a non-ladder stage; LADDER_FINISHED once the stage is complete; on first use `ladder_order` is written
 //    from the field (status registered/confirmed) by seed (:5538-5551) and is
 //    NEVER pruned afterwards; LADDER_ENTRANT_FOREIGN when either side is off
 //    the raw order; LADDER_ENTRANT_WITHDRAWN when either is departed
@@ -702,7 +702,9 @@ export class FakeMultiStageDriver extends FakeLeagueDriver {
 //    config.challengeRange ?? DEFAULT (:5601-5640, extra `{range}`). Then ONE
 //    scheduled fixture, challenger home, round_no = count + 1, ext_key
 //    `ch-<n>`; the answer is `{fixture_id, ladder_order}` as it stood at issue.
-//    No guard stops an entrant holding two open challenges.
+//    W7b T5 (usecases/ladder/challenges.ts refuseChallengeTooMany), after the reach: a pair with a challenge open, a challenger at
+//    config.maxOpenSent, an opponent at config.maxOpenReceived, a pair whose last match was decided within config.rematchCooldownDays. No
+//    time passes in the fake, so any cooldown but 0 holds a decided pair for the whole run.
 //  - A decided WIN whose winner sits below its loser in the raw order swaps
 //    the two (scoring.ts:774-786). An award (forfeit) has no loser
 //    (fed-seats.ts advancingSides), so it moves nobody; nor does a draw.
@@ -717,18 +719,25 @@ export class FakeMultiStageDriver extends FakeLeagueDriver {
 const LADDER = ladderText();
 const DEPARTED = new Set(departedStatusesText());
 const FIELD = new Set(LADDER.fieldStatuses);
-/** The four refusal codes, by name — each asserted to be one the product throws. */
-const LADDER_CODE = ((): Readonly<Record<"foreign" | "withdrawn" | "notUpward" | "outOfRange", string>> => {
-  const named = { foreign: "LADDER_ENTRANT_FOREIGN", withdrawn: "LADDER_ENTRANT_WITHDRAWN", notUpward: "LADDER_CHALLENGE_NOT_UPWARD", outOfRange: "LADDER_CHALLENGE_OUT_OF_RANGE" } as const;
-  for (const c of Object.values(named)) if (!LADDER.codes.includes(c)) throw new Error(`fake: ${c} is not a code stages.ts issueChallenge throws (${LADDER.codes.join(", ")})`);
+/** The refusal codes, by name — each asserted to be one the product throws. */
+const LADDER_CODE = (() => {
+  const named = {
+    foreign: "LADDER_ENTRANT_FOREIGN", withdrawn: "LADDER_ENTRANT_WITHDRAWN", notUpward: "LADDER_CHALLENGE_NOT_UPWARD", outOfRange: "LADDER_CHALLENGE_OUT_OF_RANGE",
+    finished: "LADDER_FINISHED", alreadyOpen: "LADDER_CHALLENGE_ALREADY_OPEN", sent: "LADDER_CHALLENGE_SENT_LIMIT", received: "LADDER_CHALLENGE_RECEIVED_LIMIT", cooldown: "LADDER_REMATCH_COOLDOWN",
+  } as const;
+  for (const c of Object.values(named)) if (!LADDER.codes.includes(c)) throw new Error(`fake: ${c} is not a code issueChallenge throws (${LADDER.codes.join(", ")})`);
   return named;
 })();
 
+/** The one instant the fake ladder lives at: every result was confirmed now. */
+const FAKE_NOW = Date.UTC(2026, 11, 24);
+
 export interface FakeLadderOptions {
-  /** The reach the fake ENFORCES, in place of the stage config's (usecases/stages/ad-hoc.ts
-   *  reads config.challengeRange ?? DEFAULT_LADDER_CHALLENGE_RANGE). A test
-   *  seam: 1 makes every non-adjacent challenge refuse. */
+  /** The reach the fake ENFORCES, in place of the stage config's (`ladderSettingsOf`,
+   *  lib/ladder/settings.ts). A test seam: 1 makes every non-adjacent challenge refuse. */
   readonly challengeRange?: number;
+  /** The cooldown the fake ENFORCES, in the same way: 0 lets a decided pair meet again at once. */
+  readonly rematchCooldownDays?: number;
   /** Refuse EVERY challenge with this code: a product that lets nothing be played. */
   readonly refuseAll?: string;
   /** Seed 3's FIRST challenge takes the harness's events but its result never
@@ -819,10 +828,14 @@ export class FakeLadderDriver extends FakeLeagueDriver {
   firstWithdrawalStep(): number { return this.#withdrawals[0]?.afterStep ?? Number.POSITIVE_INFINITY; }
   /** The raw order the moment the FIRST withdrawal answered ([] if none). */
   rawOrderAtWithdrawal(): string[] { return [...(this.#withdrawals[0]?.rawOrder ?? [])]; }
-  #range(): number {
-    if (this.opts.challengeRange !== undefined) return this.opts.challengeRange;
-    const r = this.stage?.config.challengeRange;
-    return typeof r === "number" ? r : LADDER.defaultRange;
+  /** A limit in force: the test's own, else the stage config's, else the product's default. */
+  #limit(key: "challengeRange" | "maxOpenSent" | "maxOpenReceived" | "rematchCooldownDays"): number {
+    const own = key === "challengeRange" || key === "rematchCooldownDays" ? this.opts[key] : undefined;
+    if (own !== undefined) return own;
+    const stored = this.stage?.config[key];
+    const limit = typeof stored === "number" ? stored : LADDER.defaults[key];
+    if (limit === undefined) throw new Error(`fake: lib/ladder/settings.ts declares no ${key}`);
+    return limit;
   }
   override challenge(stageId: string, challengerId: string, opponentId: string): Promise<ChallengeOut> {
     return settle(() => {
@@ -834,6 +847,7 @@ export class FakeLadderDriver extends FakeLeagueDriver {
       };
       if (this.stage === null || this.stage.id !== stageId) return refuse(404, wireCodeFor(404), "stage not found");
       if (this.opts.refuseAll !== undefined) return refuse(422, this.opts.refuseAll, "fake: every challenge refused");
+      if (this.completed) return refuse(422, LADDER_CODE.finished, "this ladder is finished - it takes no new challenges");
       // Written on first use INSIDE the product's transaction: a refusal rolls it back, so only an issued challenge keeps it.
       const raw = this.#raw !== null && this.#raw.length > 0 ? this.#raw : this.entrantsBySeed().filter((id) => FIELD.has(this.entrants.find((e) => e.id === id)!.status));
       const departed = this.withdrawnIds();
@@ -844,9 +858,21 @@ export class FakeLadderDriver extends FakeLeagueDriver {
       if (seatedDeparted) return refuse(422, LADDER_CODE.withdrawn, "a player who has withdrawn from this division can neither issue nor receive a challenge");
       if (oi >= ci) return refuse(422, LADDER_CODE.notUpward, "you can only challenge upward");
       const live = raw.filter((id) => !departed.has(id));
-      const range = this.#range();
+      const range = this.#limit("challengeRange");
       const distance = live.indexOf(challengerId) - live.indexOf(opponentId);
       if (distance > range) return refuse(422, LADDER_CODE.outOfRange, `challenges reach at most ${range} places up the ladder, counting only players still in the field`, { range });
+      // The limits (usecases/ladder/challenges.ts), in the product's order.
+      const decided = new Set(this.decidedChallenges().map((c) => c.fixtureId));
+      const open = this.#issued.filter((c) => !decided.has(c.fixtureId));
+      const isPair = (c: IssuedChallenge): boolean => (c.challenger === challengerId && c.opponent === opponentId) || (c.challenger === opponentId && c.opponent === challengerId);
+      const [maxSent, maxReceived, days] = [this.#limit("maxOpenSent"), this.#limit("maxOpenReceived"), this.#limit("rematchCooldownDays")];
+      if (open.some(isPair)) return refuse(422, LADDER_CODE.alreadyOpen, "these two players already have an open challenge");
+      if (open.filter((c) => c.challenger === challengerId).length >= maxSent) return refuse(422, LADDER_CODE.sent, `the challenger already has the most open challenges a player may send (${maxSent})`, { max: maxSent });
+      if (open.filter((c) => c.opponent === opponentId).length >= maxReceived) return refuse(422, LADDER_CODE.received, `the player challenged already has the most open challenges a player may receive (${maxReceived})`, { max: maxReceived });
+      if (days > 0 && this.#issued.some((c) => decided.has(c.fixtureId) && isPair(c))) {
+        const until = new Date(FAKE_NOW + days * 86_400_000).toISOString();
+        return refuse(422, LADDER_CODE.cooldown, `these two players have just met: they can play each other again from ${until}`, { until, days });
+      }
       this.#raw = raw;
       const n = this.fixtures.length;
       const f = this.seat(n + 1, challengerId, opponentId, { ext_key: `ch-${n + 1}` });

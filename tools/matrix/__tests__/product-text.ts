@@ -504,9 +504,9 @@ export function departedStatusesText(): string[] {
 }
 
 export interface LadderText {
-  /** DEFAULT_LADDER_CHALLENGE_RANGE: the reach when the stage config names none. */
-  defaultRange: number;
-  /** issueChallenge's LADDER_* refusal codes, in source order. */
+  /** The limits a ladder plays by when its config names none (`LADDER_SETTINGS`, lib/ladder/settings.ts; W7b RB7-D14 to D18). */
+  defaults: Readonly<Record<string, number>>;
+  /** issueChallenge's LADDER_* refusal codes, in the order they are asked: its own, then the limits' (usecases/ladder/challenges.ts). */
   codes: string[];
   /** The entrant statuses the first challenge's ladder_order is written from. */
   fieldStatuses: string[];
@@ -516,15 +516,21 @@ export interface LadderText {
  *  (usecases/ladder/log.ts readField, W7b T4): what FakeLadderDriver mirrors, read from the product's text. */
 export function ladderText(): LadderText {
   const src = stagesSource(REPO);
-  const range = /\nexport const DEFAULT_LADDER_CHALLENGE_RANGE = (\d+);/.exec(src);
-  if (range === null) throw new Error("product-text: stages.ts DEFAULT_LADDER_CHALLENGE_RANGE not found");
-  const body = /\nexport async function issueChallenge\([\s\S]*?\n\}\n/.exec(src)?.[0];
-  if (body === undefined) throw new Error("product-text: stages.ts issueChallenge not found");
-  const codes = [...new Set([...body.matchAll(/"(LADDER_[A-Z_]+)"/g)].map((x) => x[1]))];
-  if (codes.length === 0) throw new Error("product-text: stages.ts issueChallenge throws no LADDER_* code");
+  const table = /\nexport const LADDER_SETTINGS = \{([\s\S]*?)\n\} as const;/.exec(read("apps/web/src/lib/ladder/settings.ts"))?.[1];
+  const defaults = Object.fromEntries([...(table ?? "").matchAll(/^ {2}(\w+): \{ default: (\d+),/gm)].map((x) => [x[1], Number(x[2])]));
+  if (defaults.challengeRange === undefined) throw new Error("product-text: lib/ladder/settings.ts LADDER_SETTINGS is not the table the fake reads — re-read it");
+  const codesOf = (file: string, text: string, fn: string): string[] => {
+    const body = new RegExp(`\\nexport async function ${fn}\\([\\s\\S]*?\\n\\}\\n`).exec(text)?.[0];
+    if (body === undefined) throw new Error(`product-text: ${file} ${fn} not found`);
+    const codes = [...new Set([...body.matchAll(/"(LADDER_[A-Z_]+)"/g)].map((x) => x[1]))];
+    if (codes.length === 0) throw new Error(`product-text: ${file} ${fn} throws no LADDER_* code`);
+    return codes;
+  };
+  if (!src.includes("await refuseChallengeTooMany(tx, ask);")) throw new Error("product-text: stages/ad-hoc.ts issueChallenge no longer asks refuseChallengeTooMany — re-read it");
+  const codes = [...codesOf("stages/ad-hoc.ts", src, "issueChallenge"), ...codesOf("ladder/challenges.ts", read("apps/web/src/server/usecases/ladder/challenges.ts"), "refuseChallengeTooMany")];
   const field = /status in \(([^)]*)\) as live from entrants\s*where division_id = \$\{divisionId\}\s*order by seed nulls last/.exec(read("apps/web/src/server/usecases/ladder/log.ts"));
   if (field === null) throw new Error("product-text: ladder/log.ts readField is not the seed-ordered field read the fake mirrors — re-read it");
-  return { defaultRange: Number(range[1]), codes, fieldStatuses: [...field[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]) };
+  return { defaults, codes, fieldStatuses: [...field[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]) };
 }
 
 /** W6 app PR B, Task 14 (carry 2): fed-seats.ts startedRefusal's reset branch - the next match that has started is told by its KEY (`ext_key ===

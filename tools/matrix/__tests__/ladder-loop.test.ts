@@ -282,10 +282,14 @@ describe("ladderSchedule and playLadder — D8 (ruling 52)", () => {
 });
 
 describe("FakeLadderDriver mirrors issueChallenge (stages.ts:5503-5657)", () => {
-  it("its four refusal codes are the product's own, and the default reach is the product's", () => {
+  it("its refusal codes are the product's own, and the default limits are the product's", () => {
     const t = ladderText();
-    expect(t.codes).toEqual(["LADDER_ENTRANT_FOREIGN", "LADDER_ENTRANT_WITHDRAWN", "LADDER_CHALLENGE_NOT_UPWARD", "LADDER_CHALLENGE_OUT_OF_RANGE"]);
-    expect(t.defaultRange).toBeGreaterThan(0);
+    expect(t.codes).toEqual([
+      "LADDER_FINISHED", "LADDER_ENTRANT_FOREIGN", "LADDER_ENTRANT_WITHDRAWN", "LADDER_CHALLENGE_NOT_UPWARD", "LADDER_CHALLENGE_OUT_OF_RANGE",
+      "LADDER_CHALLENGE_ALREADY_OPEN", "LADDER_CHALLENGE_SENT_LIMIT", "LADDER_CHALLENGE_RECEIVED_LIMIT", "LADDER_REMATCH_COOLDOWN",
+    ]);
+    // Rulebook W7 RB7-D14 to D18.
+    expect(t.defaults).toEqual({ challengeRange: 3, maxOpenSent: 1, maxOpenReceived: 1, replyDays: 3, playDays: 14, rematchCooldownDays: 7 });
     expect(t.fieldStatuses.length).toBeGreaterThan(0);
     expect([...DEPARTED_STATUSES].sort()).toEqual(departedStatusesText().sort());
     expect(DEPARTED_STATUSES).toContain("withdrawn");
@@ -314,9 +318,32 @@ describe("FakeLadderDriver mirrors issueChallenge (stages.ts:5503-5657)", () => 
   });
 });
 
+describe("FakeLadderDriver's limits (usecases/ladder/challenges.ts, W7b RB7-D15 and D18)", () => {
+  it("one open sent, one open received, one between a pair, and no rematch until the cooldown is over", async () => {
+    const d = new FakeLadderDriver();
+    const ctx = ctxFor(d, "LIFECYCLE");
+    const rec = new Recorder();
+    const setup = await setUpDivision(ctx, rec, 5);
+    const [, s2, s3, s4, s5] = [1, 2, 3, 4, 5].map((n) => setup.idOfSeed(n));
+    const code = (challenger: string, opponent: string) => d.challenge(setup.stage.id, challenger, opponent).then(() => "issued", (e: { code?: string }) => e.code);
+    expect(await code(s4!, s3!)).toBe("issued");
+    expect(await code(s4!, s3!)).toBe("LADDER_CHALLENGE_ALREADY_OPEN");
+    expect(await code(s4!, s2!)).toBe("LADDER_CHALLENGE_SENT_LIMIT");
+    expect(await code(s5!, s3!)).toBe("LADDER_CHALLENGE_RECEIVED_LIMIT");
+    const match = (await ctx.driver.listFixtures(setup.division.id))[0]!;
+    await decideFixture(ctx, rec, setup, match, { kind: "win", winner: "away" });
+    expect(await code(s4!, s3!)).toBe("LADDER_REMATCH_COOLDOWN");
+    expect(await code(s5!, s3!)).toBe("issued");
+    const last = (await ctx.driver.listFixtures(setup.division.id))[1]!;
+    await decideFixture(ctx, rec, setup, last, { kind: "win", winner: "away" });
+    expect((await d.completeStage()).completed).toBe(true);
+    expect(await code(s4!, s2!)).toBe("LADDER_FINISHED");
+  });
+});
+
 describe("FakeLadderDriver's swap (usecases/scoring.ts:774-786)", () => {
   it("only a decided WIN by the lower player swaps: an award to the challenger (a walkover) and a settled loss move nobody — each the differing case against a swap", async () => {
-    const d = new FakeLadderDriver();
+    const d = new FakeLadderDriver({ rematchCooldownDays: 0 }); // one pair, three matches in a row
     const ctx = ctxFor(d, "LIFECYCLE");
     const rec = new Recorder();
     const setup = await setUpDivision(ctx, rec, 3);

@@ -6,9 +6,10 @@
 // here. The unit harness checks this file's claims against the committed golden.
 //
 // WHAT CHECKS IT. The claims recompute every "ladder after" from the row before it and the step's own result, with their
-// own climb; the reach comes from the ladder template's declaration; none reads the formatter.
+// own climb; the reach comes from the ladder's own settings; none reads the formatter.
 import { builtinModules } from "@seazn/engine/sports";
 import { buildTemplateStages } from "@/lib/format-templates";
+import { ladderSettingsOf } from "@/lib/ladder/settings";
 import type { Claim, ExampleResult, ServerExample } from "./types";
 
 export const LADDER_CHALLENGE_ID = "ladder-challenge";
@@ -31,7 +32,7 @@ export interface LadderStep {
 }
 
 export interface LadderObserved {
-  /** The template's reach, as the stage the builder makes stores it. */
+  /** The reach the stage the builder makes plays by. */
   reach: number;
   /** The order the first challenge wrote, from seed order. */
   start: string[];
@@ -42,12 +43,11 @@ export interface LadderObserved {
 
 const KNOBS = { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1 } as const;
 
-/** The ladder stage the builder makes, and the reach it declares. */
+/** The reach of the ladder the builder makes: what its template sets, else the default every ladder starts with. */
 export function ladderTemplateReach(): number {
   const [stage] = buildTemplateStages("ladder", KNOBS);
-  const reach = (stage?.config as { challengeRange?: unknown } | undefined)?.challengeRange;
-  if (stage?.kind !== "ladder" || typeof reach !== "number") throw new Error("ladder-challenge: the ladder template no longer declares a reach");
-  return reach;
+  if (stage?.kind !== "ladder") throw new Error("ladder-challenge: the ladder template no longer makes a ladder");
+  return ladderSettingsOf(stage.config).challengeRange;
 }
 
 const placesUp = (order: readonly string[], challenger: string, target: string) => order.indexOf(challenger) - order.indexOf(target);
@@ -137,11 +137,11 @@ const startOrder: string[] = [...LADDER_PLAYERS];
 
 const claims: Claim[] = [
   {
-    says: "the ladder is offered in every sport, starts in seed order, and its reach is the one the ladder template declares",
-    source: "the sport registry; issueChallenge initialises the order from seed order; lib/format-templates.ts ladder (config.challengeRange)",
+    says: "the ladder is offered in every sport, starts in seed order, and its reach is the one a new ladder has",
+    source: "the sport registry; issueChallenge initialises the order from seed order; lib/ladder/settings.ts (challengeRange)",
     check(r) {
       if (r.facts.offeredIn !== builtinModules.length) return `offered in ${String(r.facts.offeredIn)} of ${builtinModules.length} sports`;
-      if (r.facts.reach !== ladderTemplateReach()) return `reach ${String(r.facts.reach)}, the template declares ${ladderTemplateReach()}`;
+      if (r.facts.reach !== ladderTemplateReach()) return `reach ${String(r.facts.reach)}, a new ladder has ${ladderTemplateReach()}`;
       return (r.facts.top === startOrder[0] && r.facts.bottom === startOrder[startOrder.length - 1]) || "the ladder does not start in seed order";
     },
   },
@@ -169,7 +169,7 @@ const claims: Claim[] = [
   },
   {
     says: "a challenge reaches at most the declared number of places up: every allowed one is within it, and the refused one is one place further",
-    source: "issueChallenge reach (ad-hoc.ts; the ladder template's challengeRange) — class 19: reach + 1 is refused, so a reach of 4 would show differently",
+    source: "issueChallenge reach (ad-hoc.ts; challengeRange in lib/ladder/settings.ts) — class 19: reach + 1 is refused, so a reach of 4 would show differently",
     check(r) {
       const rows = rowsOf(r);
       if (typeof rows === "string") return rows;

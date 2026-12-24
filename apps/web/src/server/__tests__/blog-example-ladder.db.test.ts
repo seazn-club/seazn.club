@@ -28,7 +28,7 @@ import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { createStages, generateStageFixtures, issueChallenge } from "@/server/usecases/stages";
-import { DEFAULT_LADDER_CHALLENGE_RANGE } from "@/server/usecases/stages/ad-hoc";
+import { ladderSettingsOf } from "@/lib/ladder/settings";
 import { startDivision } from "@/server/usecases/schedule";
 import { scoreEvent } from "@/server/usecases/scoring";
 import { GENERIC_CONFIG, seedOrg } from "@/server/usecases/__tests__/_seed";
@@ -74,8 +74,8 @@ async function ladder(): Promise<Rig> {
   await startDivision(auth, division.id);
   const idOf = new Map(rows.map((r) => [r.display_name, r.id]));
   const nameOf = new Map(rows.map((r) => [r.id, r.display_name]));
-  const [cfg] = await sql<{ config: { challengeRange?: number } }[]>`select config from stages where id = ${stage!.id}`;
-  return { auth, stageId: stage!.id, idOf, nameOf, reach: cfg!.config.challengeRange ?? DEFAULT_LADDER_CHALLENGE_RANGE };
+  const [cfg] = await sql<{ config: Record<string, unknown> }[]>`select config from stages where id = ${stage!.id}`;
+  return { auth, stageId: stage!.id, idOf, nameOf, reach: ladderSettingsOf(cfg!.config).challengeRange };
 }
 
 async function storedOrder(r: Rig): Promise<string[]> {
@@ -121,8 +121,8 @@ async function challenge(r: Rig, challenger: string, target: string, how: How | 
 describe.skipIf(!HAS_DB)("blog example 'ladder-challenge': the ladder, run through the real usecases", () => {
   it("regenerates the committed golden", async () => {
     const r = await ladder();
-    // Premise: the stage the template builds carries the template's reach, and the server's fallback agrees with it.
-    expect(r.reach).toBe(DEFAULT_LADDER_CHALLENGE_RANGE);
+    // Premise: the stage the template builds reaches as far as the post says (RB7-D14).
+    expect(r.reach).toBe(3);
 
     // The script. Every distance below is counted from the ladder as it stands before that step.
     const steps: LadderStep[] = [];

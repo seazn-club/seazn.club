@@ -29,6 +29,7 @@ import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COUR
 // strip-types as the engine imports above do.
 import { TOP_LEVEL_STAGE_DECIDERS } from "../../../lib/top-level-stage-deciders.ts";
 import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "../../../lib/round-minutes.ts";
+import { LADDER_SETTINGS, ladderSettingBounds, type LadderSettingKey } from "../../../lib/ladder/settings.ts";
 import { unionArm } from "../../../lib/union-arm.ts";
 import { Uuid, StageKind, RequiredCourtTags, VenueId, CourtId, Visibility, Slug, TiebreakerKeyS } from "./common.ts";
 import { checkDateOrder, PublicQuotaDegraded } from "./competitions.ts";
@@ -250,6 +251,25 @@ const TOP_LEVEL_DECIDER_REFUSALS = Object.fromEntries(
 /** The refusal a client's `ladder_order` gets: the key is real and is not theirs to set. */
 export const LADDER_ORDER_NOT_SETTABLE = "set by the server: a ladder starts in the order of its seeds, and its results move it";
 
+/** The refusal of a value a ladder's limit cannot have (`http.ts` turns it into a 400 that names the limit). */
+export const ladderSettingRefusal = (key: LadderSettingKey): string => `must be ${ladderSettingBounds(key)}`;
+
+const ladderSetting = (key: LadderSettingKey, what: string) => {
+  const { min, max, default: byDefault } = LADDER_SETTINGS[key];
+  const error = ladderSettingRefusal(key);
+  return z.number({ error }).int({ error }).min(min, { error }).max(max, { error }).optional()
+    .meta({ description: `Ladder: ${what}. Must be ${ladderSettingBounds(key)}; not set, it is ${byDefault}. Locked at the ladder's first challenge (409 LADDER_SETTINGS_LOCKED).` });
+};
+/** W7b (RB7-D14 to D18, D21): a ladder's challenge limits, as `StageConfig` stores them and `PatchLadderStage` changes them. */
+export const LADDER_SETTING_FIELDS = {
+  challengeRange: ladderSetting("challengeRange", "how many places up a challenge reaches, counting only players still in the field"),
+  maxOpenSent: ladderSetting("maxOpenSent", "how many open challenges a player may have sent"),
+  maxOpenReceived: ladderSetting("maxOpenReceived", "how many open challenges a player may have received"),
+  replyDays: ladderSetting("replyDays", "how many days the player challenged has to reply"),
+  playDays: ladderSetting("playDays", "how many days the two players have to play once the challenge is accepted"),
+  rematchCooldownDays: ladderSetting("rematchCooldownDays", "how many days the same two players wait after a result before they can meet again (0 is no wait)"),
+};
+
 export const StageConfig = z
   .strictObject({
     ...TOP_LEVEL_DECIDER_REFUSALS,
@@ -317,7 +337,7 @@ export const StageConfig = z
     // deliberately has NO `.default()`.
     pairing: z.enum(["fold", "rank_adjacent"]).optional(),
     // Ladder.
-    challengeRange: z.number().int().min(1).optional(),
+    ...LADDER_SETTING_FIELDS,
     // W7b T4: the cache of the ladder's log, written by the server alone (`usecases/ladder/`). One sent by a client would become the order
     // the ladder starts in, so the key accepts nothing.
     ladder_order: z.never({ error: LADDER_ORDER_NOT_SETTABLE }).optional(),

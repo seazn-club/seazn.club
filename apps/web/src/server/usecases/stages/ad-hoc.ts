@@ -18,20 +18,13 @@ import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lo
 // court/venue in this org" 404 in the product.
 import { VENUE_NOT_FOUND_CODE, COURT_NOT_FOUND_CODE } from "../venues";
 import { departedEntrantIds } from "./helpers";
-import { joinMissingEntrants } from "../ladder";
+import { ladderSettingsOf } from "@/lib/ladder/settings";
+import { joinMissingEntrants, recordChallenge, refuseChallengeTooMany } from "../ladder";
 
 // ---------------------------------------------------------------------------
 // Ladder challenges (Jul3/08 §6): no pre-generated fixtures — players issue
 // challenges within range; the result reorders the ladder (scoring hook).
 // ---------------------------------------------------------------------------
-
-/** The reach a ladder stage gets when its `config` does not name one. The
- *  ONE place this default lives: a test that types `3` into its own table
- *  goes on asserting yesterday's rule after this moves, so tests derive
- *  their distances from here instead. (The `challengeRange: 3` literals in
- *  the format templates are those templates' own declared config, not this
- *  fallback.) */
-export const DEFAULT_LADDER_CHALLENGE_RANGE = 3;
 
 /**
  * A challenge on a ladder that exists. The plan (`formats.advanced`) is NOT asked here (Event Pass programme C4, owner 2026-12-08):
@@ -43,12 +36,10 @@ export async function issueChallenge(
   auth: AuthCtx,
   stageId: string,
   input: { challenger_id: string; opponent_id: string },
-): Promise<{ fixture_id: string; ladder_order: string[] }> {
+): Promise<{ fixture_id: string; ladder_order: string[]; reply_due_at: string }> {
   const write = await withTenant(auth.orgId, async (tx) => {
-    const [stage] = await tx<
-      { division_id: string; kind: string; config: Record<string, unknown>; competition_id: string }[]
-    >`
-      select s.division_id, s.kind, s.config, d.competition_id
+    const [stage] = await tx<{ division_id: string; kind: string; competition_id: string }[]>`
+      select s.division_id, s.kind, d.competition_id
       from stages s join divisions d on d.id = s.division_id
       where s.id = ${stageId}`;
     if (!stage) throw new HttpError(404, "stage not found");
@@ -69,14 +60,21 @@ export async function issueChallenge(
       throw new HttpError(422, SCHEDULE_LOCKED_MESSAGE, SCHEDULE_LOCKED_CODE);
     }
 
-    // The order is the LOG's (usecases/ladder/), read under the stage row's lock and never from the `stage.config` read above:
-    // a result confirmed or a player admitted while this transaction waited has already changed it. The first challenge on a
-    // ladder starts the log, from seed order (RB7-D6).
+    // The order is the LOG's (usecases/ladder/), read under the stage row's lock and never from the stored `config.ladder_order`:
+    // that is only its cache. The first challenge on a ladder starts the log, from seed order (RB7-D6).
     //
     // Backstop (ladder-late-entry.ts): the doors that admit an entrant join them to the ladder themselves; a door that ever
     // forgot would strand a player as "foreign", so everyone in the field who holds no rung joins here, before the challenge is
     // judged.
     const order = await joinMissingEntrants(tx, stageId);
+    // The limits are read here, under the `division:` lock that a change of them takes too (ladder-settings.ts, RB7-D21): a
+    // change either committed before this challenge or waits for it, and is then refused. The status too: Finish takes that lock.
+    const [{ config, status }] = await tx<{ config: Record<string, unknown> | null; status: string }[]>`
+      select config, status from stages where id = ${stageId}`;
+    if (status === "complete") {
+      throw new HttpError(422, "this ladder is finished - it takes no new challenges", "LADDER_FINISHED");
+    }
+    const settings = ladderSettingsOf(config);
     const ci = order.indexOf(input.challenger_id);
     const oi = order.indexOf(input.opponent_id);
     // Every refusal below carries a LADDER_* wire code. The console renders
@@ -121,10 +119,7 @@ export async function issueChallenge(
     if (oi >= ci) {
       throw new HttpError(422, "you can only challenge upward", "LADDER_CHALLENGE_NOT_UPWARD");
     }
-    const range =
-      typeof stage.config.challengeRange === "number"
-        ? stage.config.challengeRange
-        : DEFAULT_LADDER_CHALLENGE_RANGE;
+    const range = settings.challengeRange;
     // REACH IS MEASURED IN LIVE RUNGS (owner ruling, 2026-09-21, finding F7).
     // `ladder_order` still CONTAINS the departed — read-time filtering, never
     // a prune, for every reason the block above gives — so counting its
@@ -168,6 +163,8 @@ export async function issueChallenge(
         { range },
       );
     }
+    const ask = { stageId, challenger: input.challenger_id, defender: input.opponent_id, settings };
+    await refuseChallengeTooMany(tx, ask);
     const [{ n }] = await tx<{ n: number }[]>`
       select count(*)::int as n from fixtures where stage_id = ${stageId}`;
     const [fixture] = await tx<{ id: string }[]>`
@@ -176,8 +173,9 @@ export async function issueChallenge(
       values (${stageId}, ${stage.division_id}, ${n + 1}, 1,
               ${input.challenger_id}, ${input.opponent_id}, ${"ch-" + String(n + 1)}, 'scheduled')
       returning id`;
+    const { replyDueAt } = await recordChallenge(tx, ask, { fixtureId: fixture!.id, rungs: { challenger: liveCi + 1, defender: liveOi + 1 } });
     return {
-      out: { fixture_id: fixture!.id, ladder_order: order },
+      out: { fixture_id: fixture!.id, ladder_order: order, reply_due_at: replyDueAt },
       divisionId: stage.division_id,
       competitionId: stage.competition_id,
     };

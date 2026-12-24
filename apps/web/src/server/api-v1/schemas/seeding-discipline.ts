@@ -89,6 +89,13 @@ export const LadderChallenge = z.object({
   opponent_id: Uuid,
 });
 
+/** The answer of `POST /stages/{id}/challenges`. */
+export const LadderChallengeReply = z.object({
+  fixture_id: Uuid,
+  ladder_order: z.array(z.string()).meta({ description: "The ladder as it stood when the challenge was sent: entrant ids, top rung first." }),
+  reply_due_at: z.string().meta({ description: "When the player challenged has to have replied (ISO 8601, UTC). Stored and shown; nothing acts on it yet." }),
+});
+
 // Discipline & suspensions (SPEC-1 / PROMPT-78) -------------------------------
 // Colours are validated against the sport module's declared keys at the
 // usecase (SPEC-1), not here — zod only enforces shape.

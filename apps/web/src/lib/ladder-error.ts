@@ -25,14 +25,17 @@ import fr from "@/dictionaries/fr/errors.json";
 import nl from "@/dictionaries/nl/errors.json";
 import { DEFAULT_LOCALE, type Dict, type Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
+import { intlLocaleFor } from "@/lib/public-date-locale";
 
 const BY_LOCALE: Record<Locale, Dict> = { en, es, fr, nl };
 
-/** The four refusals `issueChallenge` (server/usecases/stages/ad-hoc.ts) can put in
- *  front of an organiser using the challenge form. ALL_CAPS_SNAKE wire codes
+/** What the server refuses an organiser on a ladder: the challenge form's
+ *  (`issueChallenge`: server/usecases/stages/ad-hoc.ts, and the limits in
+ *  server/usecases/ladder/challenges.ts), and a change of the challenge rules
+ *  (server/usecases/stages/ladder-settings.ts). ALL_CAPS_SNAKE wire codes
  *  by repo convention (api-v1/schemas/), never i18n keys themselves.
  *
- *  The fifth refusal that function can throw — "challenges only exist on
+ *  One refusal `issueChallenge` can throw — "challenges only exist on
  *  ladder stages" — is deliberately absent: the panel only renders on a
  *  ladder stage, so reaching it means a caller built the request by hand, and
  *  there is no organiser to write copy for. `SCHEDULE_LOCKED` is absent for
@@ -42,6 +45,13 @@ export const LADDER_ERROR_CODES = [
   "LADDER_ENTRANT_WITHDRAWN",
   "LADDER_CHALLENGE_NOT_UPWARD",
   "LADDER_CHALLENGE_OUT_OF_RANGE",
+  "LADDER_CHALLENGE_ALREADY_OPEN",
+  "LADDER_CHALLENGE_SENT_LIMIT",
+  "LADDER_CHALLENGE_RECEIVED_LIMIT",
+  "LADDER_REMATCH_COOLDOWN",
+  "LADDER_FINISHED",
+  "LADDER_SETTINGS_LOCKED",
+  "STAGE_NOT_LADDER",
 ] as const;
 export type LadderErrorCode = (typeof LADDER_ERROR_CODES)[number];
 
@@ -49,23 +59,46 @@ function isLadderErrorCode(code: string): code is LadderErrorCode {
   return (LADDER_ERROR_CODES as readonly string[]).includes(code);
 }
 
-/** The `extra` the range refusal rides along with. Optional and `unknown`
- *  because it arrives off the wire: a payload with no usable range must fall
- *  back to the server's English sentence rather than render "at most
- *  undefined places". */
+/** What a refusal that names something rides along with: the reach, a limit,
+ *  or the instant a cooldown ends. Optional and `unknown` because it arrives
+ *  off the wire: a payload that cannot fill its sentence must fall back to
+ *  the server's English one rather than render "at most undefined places". */
 export interface LadderErrorExtra {
   range?: unknown;
+  max?: unknown;
+  until?: unknown;
+}
+
+const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** What each code's sentence names; null when the payload cannot say it. */
+function varsOf(code: LadderErrorCode, extra: LadderErrorExtra | undefined, locale: Locale): Record<string, string | number> | null {
+  switch (code) {
+    case "LADDER_CHALLENGE_OUT_OF_RANGE":
+      return isNumber(extra?.range) ? { range: extra.range } : null;
+    case "LADDER_CHALLENGE_SENT_LIMIT":
+    case "LADDER_CHALLENGE_RECEIVED_LIMIT":
+      return isNumber(extra?.max) ? { max: extra.max } : null;
+    case "LADDER_REMATCH_COOLDOWN": {
+      const until = typeof extra?.until === "string" ? Date.parse(extra.until) : Number.NaN;
+      if (Number.isNaN(until)) return null;
+      // With its time, in the reader's own zone: the day alone would promise the whole of it.
+      return { until: new Intl.DateTimeFormat(intlLocaleFor(locale), { dateStyle: "long", timeStyle: "short" }).format(until) };
+    }
+    default:
+      return {};
+  }
 }
 
 /**
  * `ApiV1Error` (code, extra) -> localized organiser copy, or `fallback`
- * verbatim for any code outside the four above — never a raw wire code shown
+ * verbatim for any code outside the list above — never a raw wire code shown
  * to an organiser, and never a guess at copy this pass did not author.
  *
- * `LADDER_CHALLENGE_OUT_OF_RANGE` is the only one that names a number, and it
- * degrades to `fallback` when the payload cannot supply it: an accurate
- * English sentence reads better than a localized one with a hole in it (the
- * rule `scheduleWindowErrorMessage` already applies to its own dates).
+ * One that names a number or a date degrades to `fallback` when the payload
+ * cannot supply it: an accurate English sentence reads better than a localized
+ * one with a hole in it (the rule `scheduleWindowErrorMessage` already applies
+ * to its own dates).
  */
 export function ladderErrorMessage(
   locale: Locale,
@@ -75,10 +108,6 @@ export function ladderErrorMessage(
 ): string {
   if (!isLadderErrorCode(code)) return fallback;
   const dict = BY_LOCALE[locale] ?? BY_LOCALE[DEFAULT_LOCALE];
-  if (code === "LADDER_CHALLENGE_OUT_OF_RANGE") {
-    const range = extra?.range;
-    if (typeof range !== "number" || !Number.isFinite(range)) return fallback;
-    return t(dict, `ladder.${code}`, { range });
-  }
-  return t(dict, `ladder.${code}`);
+  const vars = varsOf(code, extra, locale);
+  return vars === null ? fallback : t(dict, `ladder.${code}`, vars);
 }

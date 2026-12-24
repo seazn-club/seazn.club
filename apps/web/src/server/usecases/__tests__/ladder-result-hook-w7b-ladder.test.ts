@@ -19,7 +19,7 @@ import { completeStage, createStages, generateStageFixtures, getStandings, issue
 import { withdrawEntrantCascade } from "../withdrawal";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
-import { LadderWriteRefused, appendLadderEvent, loadLadder, recordLadderResult } from "../ladder";
+import { LadderWriteRefused, appendLadderEvent, loadLadder, recordLadderMatch, recordLadderResult } from "../ladder";
 import { ladderOrder } from "../../../../../../packages/reference/src/index.ts";
 import { seedBracket } from "../../engine-db/__tests__/helpers/seed-bracket";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
@@ -42,7 +42,8 @@ interface Rig {
   ids: string[];
 }
 
-/** A ladder of `n` seeded players whose reach refuses nothing, running unless `start` is false. */
+/** A ladder of `n` seeded players whose limits refuse nothing here (they are ladder-challenge-rules-w7b-ladder.test.ts's), running unless
+ *  `start` is false. */
 async function ladder(n = 6, { start = true }: { start?: boolean } = {}): Promise<Rig> {
   const { auth } = await seedOrg("pro");
   await setOrgPlan(auth.orgId, "pro");
@@ -54,7 +55,7 @@ async function ladder(n = 6, { start = true }: { start?: boolean } = {}): Promis
     division.id,
     Array.from({ length: n }, (_, i) => ({ kind: "individual" as const, display_name: `P${i + 1}`, seed: i + 1, members: [] })),
   );
-  const [stage] = await createStages(auth, division.id, { seq: 1, kind: "ladder" as never, name: "Club ladder", config: { challengeRange: 10 } });
+  const [stage] = await createStages(auth, division.id, { seq: 1, kind: "ladder" as never, name: "Club ladder", config: { challengeRange: 10, maxOpenSent: 10, maxOpenReceived: 10 } });
   await generateStageFixtures(auth, stage!.id);
   if (start) await startDivision(auth, division.id);
   return { auth, divisionId: division.id, stageId: stage!.id, ids: rows.map((r) => r.id) };
@@ -275,10 +276,6 @@ describe("W7b T4: a ladder result moves the ladder by the rulebook", () => {
   it.skipIf(!HAS_DB)("a played challenge is closed, and open again when its result is taken back", async () => {
     const r = await ladder();
     const fx = await challenge(r, 5, 2);
-    // The challenge's own row is written by a later task's `issueChallenge`; here the row it will write.
-    await sql`insert into ladder_challenges (stage_id, org_id, fixture_id, challenger_entrant_id, defender_entrant_id, challenger_rung_at_issue, defender_rung_at_issue, reply_due_at)
-              values (${r.stageId}, ${r.auth.orgId}, ${fx}, ${r.ids[4]!}, ${r.ids[1]!}, 5, 2, now() + interval '3 days')
-              on conflict (fixture_id) do nothing`;
     const row = async () =>
       (await sql<{ status: string; closed: boolean }[]>`select status, closed_at is not null as closed from ladder_challenges where fixture_id = ${fx}`)[0]!;
     await play(r, fx, "challenger");
@@ -329,6 +326,18 @@ describe("W7b T4: the ladder's log and its table repair themselves", () => {
     await sql`update ladder_events set payload = payload || '{"outcome": "defender"}'::jsonb where fixture_id = ${lost}`;
     const { order } = await withTenant(r.auth.orgId, (tx) => loadLadder(tx, r.stageId));
     expect(digits(r, order)).toBe("153246");
+  });
+
+  it.skipIf(!HAS_DB)("RB7-D3: two results that reach the log late are put on it in the order they were decided, whichever is recorded first", async () => {
+    const r = await ladder();
+    const one = await challenge(r, 5, 2);
+    const two = await challenge(r, 3, 2);
+    await play(r, one, "challenger"); // 1 5 2 3 4 6
+    await play(r, two, "challenger"); // 1 5 3 2 4 6
+    await loseResult(r, one);
+    await loseResult(r, two);
+    await withTenant(r.auth.orgId, (tx) => recordLadderMatch(tx, one, null));
+    expect(await stored(r)).toBe("153246");
   });
 
   it.skipIf(!HAS_DB)("Finish ranks a result the log missed", async () => {
@@ -424,6 +433,7 @@ describe("W7b T4: the ladder module refuses what no ladder can hold", () => {
     const at = { stageId: r.stageId, fixtureId, challenger: r.ids[4]!, defender: r.ids[1]! };
     await withTenant(r.auth.orgId, (tx) => recordLadderResult(tx, { ...at, voided: true }));
     expect(await logOf(r, fixtureId)).toHaveLength(0);
+    await play(r, fixtureId, "challenger");
     await withTenant(r.auth.orgId, (tx) => recordLadderResult(tx, { ...at, outcome: "challenger" }));
     const order = await withTenant(r.auth.orgId, (tx) => recordLadderResult(tx, { ...at, outcome: "challenger" }));
     expect(digits(r, order)).toBe("152346");

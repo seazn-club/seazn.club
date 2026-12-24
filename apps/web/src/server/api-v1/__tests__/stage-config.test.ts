@@ -28,6 +28,12 @@ const KNOWN: Record<string, unknown> = {
   chess: true,
   pairing: "rank_adjacent",
   challengeRange: 3,
+  // W7b (RB7-D15 to D18): a ladder's challenge limits (lib/ladder/settings.ts).
+  maxOpenSent: 1,
+  maxOpenReceived: 1,
+  replyDays: 3,
+  playDays: 14,
+  rematchCooldownDays: 7,
   qualified: ["ent-1"],
   h2h_scope: "overall",
   rngSeed: 42,

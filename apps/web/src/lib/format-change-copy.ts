@@ -11,6 +11,8 @@ import { FORMAT_CHANGE_REFUSALS, isFormatChangeCode } from "@/lib/format-change"
 import type { MessageKey } from "@/lib/messages";
 import { ONLINE_GAME_EXISTS_CODE, ONLINE_GAME_EXISTS_KEY } from "@/lib/open-round";
 import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
+import type { Locale } from "@/lib/i18n-constants";
+import { ladderErrorMessage } from "@/lib/ladder-error";
 import { isRoundRobinRefusalCode, roundRobinRefusalText } from "@/lib/roundrobin-refusals";
 import { SWISS_ROUNDS_REQUIRED_CODE } from "@/lib/swiss-shell";
 
@@ -30,6 +32,8 @@ export function formatChangeRefusalText(err: unknown, m: Msg, fallback: string, 
     return m(key, { match: typeof n === "number" ? m("rules.err.match", { n }) : m("rules.err.thisMatch") });
   }
   if (code === SCHEDULE_LOCKED_CODE) return m("stage.error.scheduleFrozen");
+  // W7b (RB7-D21): a Format change that would move a challenged ladder's limits.
+  if (code === "LADDER_SETTINGS_LOCKED") return ladderErrorMessage(locale as Locale, code, undefined, fallback);
   if (code === ONLINE_GAME_EXISTS_CODE) return m(ONLINE_GAME_EXISTS_KEY as MessageKey);
   if (code === SWISS_ROUNDS_REQUIRED_CODE) return m("stage.err.swissRoundsRequired");
   if (code === CHESS_INDIVIDUAL_ONLY) return m("divset.err.chessIndividualOnly");

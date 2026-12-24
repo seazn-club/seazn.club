@@ -74,7 +74,9 @@ async function seedLadder(
     request,
     `/api/v1/divisions/${divisionId}/stages`,
     "POST",
-    [{ seq: 1, kind: "ladder", name: "Club ladder", config: { challengeRange: range } }],
+    // Two open challenges received, not one: the challenge below that seats the ladder stays open against rung 1 when its challenger
+    // leaves (before Start a withdrawal settles no match), and it is the reach this file is about.
+    [{ seq: 1, kind: "ladder", name: "Club ladder", config: { challengeRange: range, maxOpenReceived: 2 } }],
   );
   expect(stages.status, JSON.stringify(stages.error)).toBe(201);
   const stageId = stages.data![0]!.id;

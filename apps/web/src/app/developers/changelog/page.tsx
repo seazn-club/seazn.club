@@ -20,6 +20,16 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   },
   {
     date: "2026-12-24",
+    title: "A ladder limits its challenges, and says when a reply is due",
+    lines: [
+      "New: PATCH /stages/{id} on a ladder takes any of `challengeRange` (1 to 100, default 3), `maxOpenSent` and `maxOpenReceived` (1 to 10, default 1), `replyDays` (1 to 30, default 3), `playDays` (1 to 90, default 14) and `rematchCooldownDays` (0 to 90, default 7). The answer is `{ stage_id, settings }` with all six. The same keys go in the `config` of a ladder you create or replace, where `challengeRange` over 100 used to be accepted.",
+      "New: once a ladder has its first challenge, a change of one of these is 409 LADDER_SETTINGS_LOCKED, on PATCH /stages/{id} and on PUT /divisions/{id}/stages. The same values again are accepted.",
+      "Changed: POST /stages/{id}/challenges answers `reply_due_at` too, and refuses more, all 422: LADDER_CHALLENGE_ALREADY_OPEN (these two have one open), LADDER_CHALLENGE_SENT_LIMIT and LADDER_CHALLENGE_RECEIVED_LIMIT (`max`), LADDER_REMATCH_COOLDOWN (`until`, `days`), and LADDER_FINISHED on a ladder that is complete. By default a player has one open challenge sent and one received, and the same two wait 7 days after a result.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-24",
     title: "A ladder's order is the server's own",
     lines: [
       "Refused: `ladder_order` in the config of a stage you create or replace (POST and PUT /divisions/{id}/stages, and the `stages` of a new division) is 400. A ladder starts in the order of its seeds, and its results move it. You still read the order in the stage's config.",

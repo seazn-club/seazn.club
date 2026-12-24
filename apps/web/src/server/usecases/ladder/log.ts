@@ -96,8 +96,8 @@ export async function readLadder(tx: Tx, stageId: string): Promise<OpenedLadder>
  * because the result hook comes here holding `fixture:` (the one order: `division:`, stage seats, `fixture:`, rows).
  *
  * A ladder with no `start` gets it here (RB7-D3, D6), and the cache with it. One with nobody in the field gets neither: an
- * empty start would be the ladder's order for good. A started one first gets the results its log missed (`logMissedResults`),
- * and a cache that fell behind the log is written again.
+ * empty start would be the ladder's order for good. A started one first gets the results and the undos its log missed
+ * (`logMissedResults`), and a cache that fell behind the log is written again.
  */
 async function openLadder(tx: Tx, stageId: string): Promise<OpenedLadder> {
   const [stage] = await tx<LadderStage[]>`
@@ -128,25 +128,37 @@ function ladderOutcomeOf(outcome: unknown, challenger: string, defender: string)
 }
 
 /**
- * The repair of a result the log missed. A score commits first and its hook writes the log in a second transaction, so a hook that
- * failed leaves a decided match with no event, or with the event of the result it replaced. Every writer comes through here, and so
- * does Finish: the next of them puts the match's result on the log, in the order the matches were decided.
+ * The repair of what the log missed. A score commits first and its hook writes the log in a second transaction, so a hook that failed
+ * leaves a decided match with no event, or with the event of the result it replaced; and a result that was taken back still on the log,
+ * its challenge closed. Every writer comes through here, and so does Finish: the next of them puts each match as it stands on the log,
+ * in the order the results were confirmed.
  *
- * Only a match decided since the ladder's `start`: an older one without an event is inside the starting order already. An undo whose
- * hook failed is not repaired - the match is open again, and its next result corrects the event.
+ * Confirmed is when the match got its result. `finished_at` is that too, save for a match held first: an abandoned one keeps the time of
+ * the abandon through the settle or the walkover that decides it, maybe days later (V432), and those two are dated by their own event.
+ *
+ * Only a match decided since the ladder's `start`: an older one without an event is inside the starting order already.
  */
 async function logMissedResults(tx: Tx, stageId: string): Promise<void> {
-  const decided = await tx<{ id: string; challenger: string; defender: string; outcome: unknown; at: Date; logged: LadderOutcome | null }[]>`
-    select f.id, f.home_entrant_id as challenger, f.away_entrant_id as defender, f.outcome, f.finished_at as at,
-           case when e.payload->'voided' = 'true'::jsonb then null else e.payload->>'outcome' end as logged
+  const matches = await tx<{ id: string; challenger: string; defender: string; outcome: unknown; at: Date; logged: LadderOutcome | null; closed: boolean }[]>`
+    select f.id, f.home_entrant_id as challenger, f.away_entrant_id as defender, f.outcome, confirmed.at,
+           case when e.payload->'voided' = 'true'::jsonb then null else e.payload->>'outcome' end as logged,
+           coalesce(c.status = 'played', false) as closed
       from ladder_events s
       join fixtures f on f.stage_id = s.stage_id
+      cross join lateral (
+        select greatest(f.finished_at, max(d.recorded_at)) as at from score_events d
+         where d.fixture_id = f.id and d.type in ('core.settle', 'core.forfeit')) confirmed
       left join ladder_events e on e.fixture_id = f.id
+      left join ladder_challenges c on c.fixture_id = f.id
      where s.stage_id = ${stageId} and s.kind = 'start'
-       and f.outcome is not null and f.home_entrant_id is not null and f.away_entrant_id is not null
-       and (e.id is not null or f.finished_at > s.confirmed_at)
-     order by f.finished_at, f.id`;
-  for (const { id: fixtureId, challenger, defender, at, logged, ...match } of decided) {
+       and f.home_entrant_id is not null and f.away_entrant_id is not null
+       and (e.id is not null or c.status = 'played' or (f.outcome is not null and confirmed.at > s.confirmed_at))
+     order by confirmed.at, f.id`;
+  for (const { id: fixtureId, challenger, defender, at, logged, closed, ...match } of matches) {
+    if (match.outcome === null) {
+      if (logged !== null || closed) await takeResultBack(tx, fixtureId);
+      continue;
+    }
     const outcome = ladderOutcomeOf(match.outcome, challenger, defender);
     if (outcome !== logged) await logResult(tx, { stageId, fixtureId, challenger, defender, outcome, at });
   }
@@ -191,6 +203,14 @@ async function logResult(
      where fixture_id = ${r.fixtureId} and status in ('open', 'accepted')`;
 }
 
+/** A match has no result any more: its event is kept and not played, and its challenge is as open as it was before the result closed it. */
+async function takeResultBack(tx: Tx, fixtureId: string): Promise<void> {
+  await tx`update ladder_events set payload = payload || '{"voided": true}'::jsonb where fixture_id = ${fixtureId}`;
+  await tx`
+    update ladder_challenges set status = case when accepted_at is null then 'open' else 'accepted' end, closed_at = null
+     where fixture_id = ${fixtureId} and status = 'played'`;
+}
+
 export type LadderResultRecord = {
   stageId: string;
   fixtureId: string;
@@ -216,15 +236,8 @@ export type LadderResultRecord = {
 export async function recordLadderResult(tx: Tx, record: LadderResultRecord): Promise<string[]> {
   const { stageId, fixtureId } = record;
   await openLadder(tx, stageId);
-  if (record.voided) {
-    await tx`update ladder_events set payload = payload || '{"voided": true}'::jsonb where fixture_id = ${fixtureId}`;
-    // The match is live again, so its challenge is: as open as it was before the result closed it.
-    await tx`
-      update ladder_challenges set status = case when accepted_at is null then 'open' else 'accepted' end, closed_at = null
-       where fixture_id = ${fixtureId} and status = 'played'`;
-  } else {
-    await logResult(tx, record);
-  }
+  if (record.voided) await takeResultBack(tx, fixtureId);
+  else await logResult(tx, record);
   return replayAndCache(tx, stageId);
 }
 

@@ -1,8 +1,9 @@
 import { parseBody, v1 } from "@/server/api-v1/http";
 import { requireResourceAuth } from "@/server/api-v1/auth";
-import { PatchStage, type PatchAmericanoStage } from "@/server/api-v1/schemas";
+import { PatchStage, type PatchAmericanoStage, type PatchLadderStage } from "@/server/api-v1/schemas";
 import { HttpError } from "@/lib/errors";
-import { deleteStage, getStageWithTableRules, patchAmericanoStage, patchDoubleElimStage, patchKnockoutStage } from "@/server/usecases/stages";
+import { LADDER_SETTING_KEYS } from "@/lib/ladder/settings";
+import { deleteStage, getStageWithTableRules, patchAmericanoStage, patchDoubleElimStage, patchKnockoutStage, patchLadderStage } from "@/server/usecases/stages";
 import { patchSwissStage } from "@/server/usecases/swiss-rounds-admin";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -30,7 +31,8 @@ export async function DELETE(req: Request, { params }: Ctx) {
  *  reset (`{ bracketReset }`), until the first grand final has a result. The door opens before the body is read (#376). The body's shape
  *  picks the usecase; each refuses a stage of another kind by name (STAGE_NOT_SWISS / STAGE_NOT_KNOCKOUT / STAGE_NOT_DOUBLE_ELIM /
  *  STAGE_NOT_AMERICANO). W7a app PR A T6 (RB7-B4, T1): an americano or mexicano session's settings (`{ byeCredit?, matchLength?, roundMinutes? }`,
- *  any one of them), until a fixture of the stage starts.
+ *  any one of them), until a fixture of the stage starts. W7b (RB7-D21): a ladder's challenge limits, until its first challenge
+ *  (STAGE_NOT_LADDER).
  *
  *  An empty body is refused HERE, 400, before any arm is asked (pre-flight F16(b)): the americano arm's keys are all optional, so the schema
  *  alone would take `{}` and fall through to the Swiss usecase. */
@@ -43,6 +45,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if ("thirdPlace" in body) return patchKnockoutStage(auth, id, body);
     if ("bracketReset" in body) return patchDoubleElimStage(auth, id, body);
     if (isAmericanoPatch(body)) return patchAmericanoStage(auth, id, body);
+    if (isLadderPatch(body)) return patchLadderStage(auth, id, body);
     return patchSwissStage(auth, id, body);
   });
 }
@@ -52,4 +55,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
 function isAmericanoPatch(body: PatchStage): body is PatchAmericanoStage {
   // Fix round 1 (I-3): `courtCount` is a session key too (no other arm takes it).
   return "byeCredit" in body || "matchLength" in body || "roundMinutes" in body || "courtCount" in body;
+}
+
+function isLadderPatch(body: PatchStage): body is PatchLadderStage {
+  return LADDER_SETTING_KEYS.some((key) => key in body);
 }

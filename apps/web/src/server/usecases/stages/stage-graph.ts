@@ -38,6 +38,8 @@ import type { CreateStages } from "@/server/api-v1/schemas";
 import { afterScheduleWrite, divisionLockState } from "../schedule";
 import { carryStageMatchMinutes } from "../schedule/settings";
 import { refuseUnfillableFromFinishedSources } from "./carry-over";
+import { refuseLadderSettingsChange } from "./ladder-settings";
+import { LADDER_SETTING_KEYS, type LadderSettingKey } from "@/lib/ladder/settings";
 import { schedulePlayerStatsRefresh } from "../player-stats-refresh";
 // The division freeze (`divisions.schedule_locked`), said the same way here as
 // at every other refusing site. IMPORT the constants, never retype the
@@ -188,6 +190,8 @@ export interface StageCarry {
   byeCredit?: unknown;
   matchLength?: unknown;
   roundMinutes?: unknown;
+  /** W7b (RB7-D14 to D18): a ladder slot's challenge limits (`PATCH /stages/{id}`), kept in the same way. */
+  ladder?: Partial<Record<LadderSettingKey, unknown>>;
 }
 
 /** W2c Task 12 — the config each stage of a batch is inserted with: its rules validated on the stage PUT's terms and
@@ -210,7 +214,7 @@ function stageConfigsAtCreate(
     const carry = carried.get(`${s.seq}:${s.kind}`);
     const sent = (s.config ?? {}) as Record<string, unknown>;
     // Each own table value the body does not send is the slot's carry (a body's own replaces it whole; null drops it).
-    const config: Record<string, unknown> = { ...sent };
+    const config: Record<string, unknown> = { ...carry?.ladder, ...sent };
     for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess", "bracketReset", "extraGames", "byeCredit", "matchLength", "roundMinutes"] as const) {
       if (carry?.[key] !== undefined && sent[key] === undefined) config[key] = carry[key];
     }
@@ -754,6 +758,7 @@ async function runReplaceStages(
         if ((await divisionLockState(tx, divisionId)).frozen) {
           throw new HttpError(422, SCHEDULE_LOCKED_MESSAGE, SCHEDULE_LOCKED_CODE);
         }
+        await refuseLadderSettingsChange(tx, divisionId, inputs);
         // A board being streamed is a match the audience is watching: its session would be unbound (SET NULL) mid-stream
         // (`streamGate`, above).
         if (streaming) {
@@ -848,6 +853,7 @@ async function runReplaceStages(
           ...(americano && r.config?.byeCredit !== undefined ? { byeCredit: r.config.byeCredit } : {}),
           ...(americano && r.config?.matchLength !== undefined ? { matchLength: r.config.matchLength } : {}),
           ...(americano && r.config?.roundMinutes !== undefined ? { roundMinutes: r.config.roundMinutes } : {}),
+          ...(r.kind === "ladder" ? { ladder: Object.fromEntries(LADDER_SETTING_KEYS.filter((k) => r.config?.[k] !== undefined).map((k) => [k, r.config[k]])) } : {}),
         });
       }
       await tx`delete from stages where division_id = ${divisionId}`;

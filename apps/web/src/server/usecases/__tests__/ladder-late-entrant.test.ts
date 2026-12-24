@@ -64,7 +64,8 @@ async function addEntrants(auth: AuthCtx, divisionId: string, names: string[], s
   return rows.map((r) => r.id);
 }
 
-/** A ladder of `n` seeded players with a wide `challengeRange`, so a refusal can only come from the guard under test. */
+/** A ladder of `n` seeded players with wide limits (reach, and open challenges sent and received), so a refusal can only come from the
+ *  guard under test. */
 async function ladder(n = 4): Promise<Rig> {
   const { auth } = await seedOrg("pro");
   await setOrgPlan(auth.orgId, "pro");
@@ -87,7 +88,7 @@ async function ladder(n = 4): Promise<Rig> {
     seq: 1,
     kind: "ladder" as never,
     name: "Club ladder",
-    config: { challengeRange: 10 },
+    config: { challengeRange: 10, maxOpenSent: 10, maxOpenReceived: 10 },
   });
   await generateStageFixtures(auth, stage!.id); // no-op: ladder fixtures are on demand
   // A RUNNING division: "late" means after Start, and createEntrants admits it only because a ladder is an open format.
@@ -306,7 +307,9 @@ interface Held {
   readonly done: Promise<void>;
 }
 
-function holdOpen(work: (tx: Parameters<Parameters<typeof sql.begin>[1]>[0]) => Promise<void>): Held {
+type Tx = Parameters<Parameters<typeof sql.begin>[1]>[0];
+
+function holdOpen(work: (tx: Tx) => Promise<void>): Held {
   let commit!: () => void;
   let rollback!: () => void;
   const gate = new Promise<void>((res, rej) => {
@@ -353,6 +356,10 @@ async function sessionsBlockedBy(holderPid: number): Promise<number> {
   }
   return 0;
 }
+
+/** The match's own result, which the log only follows: every writer of the log checks it against the matches as they stand. */
+const decideMatch = (tx: Tx, fixtureId: string, winner: string, loser: string) =>
+  tx`update fixtures set status = 'decided', outcome = ${tx.json({ kind: "win", winner, loser, method: "regulation" })} where id = ${fixtureId}`;
 
 // Every writer of the ladder's log replays it and rewrites the cached order, so two that read the same log would lose one of their
 // events: each locks the stage row before it reads. Driven here with two connections: tx1 admits a newcomer and joins them but has
@@ -405,6 +412,7 @@ describe.skipIf(!HAS_DB)("a late add that commits while a ladder result is being
     const fx = await issueChallenge(r.auth, r.stageId, { challenger_id: r.ids[2]!, opponent_id: r.ids[0]! });
 
     const result = holdOpen(async (tx) => {
+      await decideMatch(tx, fx.fixture_id, r.ids[2]!, r.ids[0]!);
       await recordLadderResult(tx, { stageId: r.stageId, fixtureId: fx.fixture_id, challenger: r.ids[2]!, defender: r.ids[0]!, outcome: "challenger" });
     });
     let lateId = "";
@@ -446,6 +454,7 @@ describe.skipIf(!HAS_DB)("a late add that commits while a ladder result is being
     expect(await storedOrder(r.stageId), "premise: the raw insert bypassed every door").toEqual(before);
 
     const result = holdOpen(async (tx) => {
+      await decideMatch(tx, fx.fixture_id, r.ids[2]!, r.ids[0]!);
       await recordLadderResult(tx, { stageId: r.stageId, fixtureId: fx.fixture_id, challenger: r.ids[2]!, defender: r.ids[0]!, outcome: "challenger" });
     });
     let challenge: Promise<{ fixture_id: string; ladder_order: string[] }> | undefined;
