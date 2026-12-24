@@ -420,7 +420,7 @@ describe("WatchPanel - a match on its extra games", () => {
       const order = ["½–½", won, sv(loc, "externalPlay.extra.gameN", { n: 1 })].map((x) => text.indexOf(esc(x)));
       expect(order.every((i) => i >= 0) && order[0]! < order[1]! && order[1]! < order[2]!, `${loc}: ${order}`).toBe(true);
       expect(games(html), loc).toEqual([
-        [1, [esc(s(loc, "externalPlay.extra.game1")), "10+5", "½–½"]],
+        [1, [esc(sv(loc, "externalPlay.extra.mainGame", { n: 1 })), "10+5", "½–½"]],
         [2, [esc(sv(loc, "externalPlay.extra.gameN", { n: 1 })), `5+3, ${esc(s(loc, "method.time"))}`, esc(sv(loc, "externalPlay.watch.result.won", { name: "Meena Rao" }))]],
       ]);
       // The method and the move of ONE game are not the match's: the header leaves them to the list and the board.
@@ -443,11 +443,11 @@ describe("WatchPanel - a match on its extra games", () => {
     const name = { home: { name: "Meena Rao", other: "Ravi Shah" }, away: { name: "Ravi Shah", other: "Meena Rao" } };
     const extra1 = (loc: Loc) => sv(loc, "externalPlay.extra.gameN", { n: 1 });
     const CELLS: [keyof typeof DOC, string, (loc: Loc) => string[], (loc: Loc) => string, number[]][] = [
-      ["waiting", "waiting", (loc) => [s(loc, "externalPlay.watch.extra.waiting"), sv(loc, "externalPlay.watch.finalLine", { move: "5. O-O" })], (loc) => s(loc, "externalPlay.extra.game1"), [1]],
+      ["waiting", "waiting", (loc) => [s(loc, "externalPlay.watch.extra.waiting"), sv(loc, "externalPlay.watch.finalLine", { move: "5. O-O" })], (loc) => sv(loc, "externalPlay.extra.mainGame", { n: 1 }), [1]],
       ["notMoved", "not_started", (loc) => [s(loc, "externalPlay.watch.status.waiting"), "5:00"], extra1, [1, 2]],
       ["playing", "live", (loc) => [s(loc, "externalPlay.watch.status.blackToMove"), s(loc, "chip.live")], extra1, [1, 2]],
       ["allDrawn", "held", (loc) => [s(loc, "externalPlay.watch.hold.tiebreakTitle"), s(loc, "externalPlay.extra.allDrawn"), s(loc, "method.stalemate")], extra1, [1, 2]],
-      ["noneReady", "held", (loc) => [s(loc, "externalPlay.watch.hold.tiebreakTitle"), s(loc, "externalPlay.extra.noneReady")], (loc) => s(loc, "externalPlay.extra.game1"), [1]],
+      ["noneReady", "held", (loc) => [s(loc, "externalPlay.watch.hold.tiebreakTitle"), s(loc, "externalPlay.extra.noneReady")], (loc) => sv(loc, "externalPlay.extra.mainGame", { n: 1 }), [1]],
       ["toConfirm", "held", (loc) => [s(loc, "externalPlay.watch.hold.confirmTitle"), s(loc, "externalPlay.needsOrganiser"), s(loc, "externalPlay.watch.result.noResult")], extra1, [1, 2]],
       ["wonGame", "finished", (loc) => [sv(loc, "externalPlay.watch.extra.won", name.home)], (loc) => s(loc, "externalPlay.watch.finalTitle"), [1, 2]],
       ["wonReady", "finished", (loc) => [sv(loc, "externalPlay.watch.extra.wentThrough", name.home)], (loc) => s(loc, "externalPlay.watch.finalTitle"), [1]],

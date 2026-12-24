@@ -79,7 +79,7 @@ export function useFmt(nowMs: number | null, venueTz: string | null): Fmt {
 }
 
 /** A game of a match that has several, by its number: "Game 1", then "Extra game 1". */
-export const gameName = (no: number, f: Pick<Fmt, "t">): string => (no === 1 ? f.t("externalPlay.extra.game1") : f.t("externalPlay.extra.gameN", { n: no - 1 }));
+export const gameName = (no: number, f: Pick<Fmt, "t">): string => (no === 1 ? f.t("externalPlay.extra.mainGame", { n: 1 }) : f.t("externalPlay.extra.gameN", { n: no - 1 }));
 
 /** A flag's chip, and beside it the game the flag is about when the match has several. */
 function FlagChip({ flag, f, className, children }: { flag: ArbiterFlag; f: Fmt; className: string; children: string }) {

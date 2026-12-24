@@ -9,7 +9,7 @@ type Names = { home: string; away: string };
 
 /** A game of the match by its place in it: "Game 1", then "Extra game 1". */
 export const gameName = (no: number, t: RoomT): string =>
-  no === 1 ? t("externalPlay.extra.game1") : t("externalPlay.extra.gameN", { n: no - 1 });
+  no === 1 ? t("externalPlay.extra.mainGame", { n: 1 }) : t("externalPlay.extra.gameN", { n: no - 1 });
 
 /** What the organiser has to decide, in the match's own story, or the plain line when the public has none. */
 export const undecidedKey = (tiebreak: PublicTiebreak): string =>

@@ -9377,7 +9377,7 @@
   "externalPlay.extra.lostReady": "No estuviste listo a tiempo. {name} gana el partido.",
   "externalPlay.extra.allDrawn": "Todas las partidas terminaron en tablas. El organizador decide quién gana el partido.",
   "externalPlay.extra.noneReady": "Nadie estuvo listo a tiempo. El organizador decide quién gana el partido.",
-  "externalPlay.extra.game1": "Partida 1",
+  "externalPlay.extra.mainGame": "Partida {n}",
   "externalPlay.extra.gameN": "Partida extra {n}",
   "externalPlay.extra.youWon": "Has ganado",
   "externalPlay.extra.youLost": "Has perdido",

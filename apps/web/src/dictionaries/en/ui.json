@@ -9377,7 +9377,7 @@
   "externalPlay.extra.lostReady": "You weren't ready in time. {name} wins the match.",
   "externalPlay.extra.allDrawn": "All the games were drawn. The organiser decides who wins the match.",
   "externalPlay.extra.noneReady": "Nobody was ready in time. The organiser decides who wins the match.",
-  "externalPlay.extra.game1": "Game 1",
+  "externalPlay.extra.mainGame": "Game {n}",
   "externalPlay.extra.gameN": "Extra game {n}",
   "externalPlay.extra.youWon": "You won",
   "externalPlay.extra.youLost": "You lost",

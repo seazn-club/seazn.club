@@ -9377,7 +9377,7 @@
   "externalPlay.extra.lostReady": "Je was niet op tijd klaar. {name} wint de wedstrijd.",
   "externalPlay.extra.allDrawn": "Alle partijen eindigden in remise. De organisator beslist wie de wedstrijd wint.",
   "externalPlay.extra.noneReady": "Niemand was op tijd klaar. De organisator beslist wie de wedstrijd wint.",
-  "externalPlay.extra.game1": "Partij 1",
+  "externalPlay.extra.mainGame": "Partij {n}",
   "externalPlay.extra.gameN": "Extra partij {n}",
   "externalPlay.extra.youWon": "Je hebt gewonnen",
   "externalPlay.extra.youLost": "Je hebt verloren",

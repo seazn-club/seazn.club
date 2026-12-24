@@ -217,7 +217,7 @@ export function ExtraGameList({ games, t }: { games: ExtraGame["games"]; t: Room
       {games.map((g) => (
         <li key={g.no} data-outcome={g.outcome} className="flex min-w-0 items-center justify-between gap-3 border-t border-[#e7e3f3] py-2.5 first:border-t-0">
           <span className="flex min-w-0 flex-col">
-            <span className="text-sm">{g.no === 1 ? t("externalPlay.extra.game1") : t("externalPlay.extra.gameN", { n: g.no - 1 })}</span>
+            <span className="text-sm">{g.no === 1 ? t("externalPlay.extra.mainGame", { n: 1 }) : t("externalPlay.extra.gameN", { n: g.no - 1 })}</span>
             <small className="text-xs tabular-nums text-[#6b5b8a]">{g.clock}</small>
           </span>
           <span className="shrink-0 text-sm font-semibold">{t(OUTCOME[g.outcome])}</span>
