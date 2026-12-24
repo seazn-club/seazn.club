@@ -40,6 +40,7 @@
 - [ ] **T2 Pure replay** `lib/ladder/replay.ts` + `lib/__tests__/ladder-replay.test.ts`. No DB, no imports from `server/`. Exports `replayLadder(startingOrder, events)` and the event types. Tests: D1 (gap 1, gap 3), D2, D31, D5, D23 place, D22 join, D24 leave, D25 return, D4 corrected event re-derives later rungs.
 - [ ] **T3 Schema V607**: `ladder_events` (stage_id, seq, kind, payload, fixture_id null, confirmed_at) and `ladder_challenges` (stage_id, fixture_id, challenger, defender, challenger_rung_at_issue, issued_at, reply_due_at, accepted_at, play_due_at, status `open | accepted | played | cancelled | walkover`, closed_at), RLS like sibling stage tables (`rls-coverage.test.ts`), plus `stages.config` keys for the limits and an `away` list. Backfill: one starting-order row per existing ladder stage.
 - [ ] **T4 Result hook** `U/scoring.ts:1344`: replace the in-place swap with append/edit/remove event + replay + cache write. Covers decide, correction, void, walkover. Same commit: ladder joins `TABLE_KINDS` recompute (`U/scoring.ts:129,1375`, `server/engine-db/competition/standings.ts:175`, `kinds.ts:8`) — ST-G30 — and, if T1 confirms it, ladder is exempt from auto-complete (`U/scoring.ts:1520`).
+- **T5/T6 also own** (moved from T3 by its review): the `stages.config` limit keys (T5) and the `away` list (T6) in the strict zod schema `server/api-v1/schemas/stages.ts:317`, which refuses unknown keys today. T6: `deleteEntrant` (`U/entrants.ts:712,732`) appends a `leave` in the same transaction. Cooldown (D18) counts only `status in ('played','walkover')` from `closed_at`; cancelled challenges never count.
 - [ ] **T5 Challenge rules** `S/ad-hoc.ts:42` `issueChallenge`: range, caps, cooldown, Away refusal, deadlines stored, `ladder_challenges` row; settings lock (`PUT` stage config refuses the limit keys once a challenge exists). Refusals carry a reason code and a translated message.
 - [ ] **T6 Organiser actions**: place, remove leaver, return, Away on/off — usecases + routes under `app/api/v1/stages/[id]/ladder/*`, wired into `U/ladder-late-entry.ts:39` (join event) and the withdraw path (leave event; today the withdrawn keep their rung, `ad-hoc.ts:112-136`). Console `components/v2/ladder-panel.tsx:24`: settings card with the lock, per-rung actions, open-challenge list with due dates.
 - [ ] **T7 Public ladder (ST-G19)** `app/(public)/live/[orgSlug]/[competitionSlug]/[divisionSlug]/page.tsx:301,342`: a running ladder shows its rungs, each entrant's open challenge, Away mark and last result.
@@ -53,4 +54,16 @@
 
 ## Premises found false
 
-(none yet)
+T1 truth run, 2026-12-24, driven on the `w7b` server (origin/main bundle); full notes `.superpowers/sdd/2026-12-24-w7b/t1-truth-run.md`, pictures `~/seazn-artifacts/w7b-ladder/t1/`. `e2e/w7b-ladder.spec.ts` pins TODAY's behaviour and goes red as each task lands — the task that reds a case rewrites that case to the rulebook.
+
+- **Generate stores no order.** The first challenge writes `ladder_order`. So the `start` event is created lazily by the first event writer (and by any reader that finds none), from D6 over the live entrants. V607's backfill covers only ladders that already had an order.
+- **B:** 5 beats 2 gives 1,5,3,4,2,6 (swap). Rulebook: 1,5,2,3,4,6.
+- **C:** taking a result back does not restore the order; a correction with a later result in between leaves a wrong ladder (1,3,2,4,5,6, replay gives 1,2,3,4,5,6).
+- **D:** nothing is refused today — any number of open challenges, the same pair twice while open, an instant rematch.
+- **E:** a leaver keeps their rung; a leaver who was being challenged is FORFEITED and swapped. Rulebook D26: the challenge is cancelled, no walkover.
+- **F:** the public page shows the ladder order nowhere; challenges are listed as "Round 1", "Round 2".
+- **G (concern CONFIRMED):** with `auto_progress` on and nothing open, the stage goes `complete` and the division `completed`, yet still accepts challenges and results. T4 exempts ladder from auto-complete.
+- **H:** a result writes no standings; but `GET /api/v1/stages/{id}/standings` stores a league-style points table for the ladder (players missing), which the public Standings tab then shows. T4/T7: a ladder's standings ARE its rung order; the league-style table must not be produced for a ladder.
+- **I:** Free org: 402 `formats.advanced`; the builder's Ladder card shows a Pro badge and Review stops with "Ladder is not in your plan…". T8 pins this.
+- Results are refused until the division is started (422); challenges are not.
+- V607 notes for writers: `seq` is bigint (read `::int`); `fixture_id` is unique outright; the cooldown lookup must spell the pair with `least()/greatest()` to use its index; the pattern table for RLS was V580, not V575.
