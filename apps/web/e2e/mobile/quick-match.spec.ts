@@ -10,7 +10,7 @@ import { uiEn } from "../match-room-kit";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
-import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneMenu, openPhoneMore, phoneBack, phoneBackToStart, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneDetails, openPhoneMore, phoneBack, phoneBackToStart, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { projectViewport, projectTag, hitFloor, expectPainted, expectScorebugNotClipped, paintedInsideViewport } from "./_shared";
 import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
 import { waitForHydration } from "../directory-kit";
@@ -512,7 +512,7 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
       expect(roleBoxes.boxes, "anti-vacuity: the role word's boxes were measured").toBeGreaterThan(0);
       expect(roleBoxes.hidden, `"${role}" is clamped away at this width`).toBe(0);
     }
-    if (onPhone) await openPhoneMenu(page);
+    if (onPhone) await openPhoneDetails(page);
     await pad.locator('[data-role="v3-recording-chip"]').click();
     const bands = page.getByRole("radiogroup").locator("[data-band]");
     await expect(bands, "the Recording sheet offers the guest's bands only").toHaveCount(2);
@@ -520,7 +520,7 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
     await page.keyboard.press("Escape");
     await expect(bands).toHaveCount(0);
     if (onPhone) {
-      // The menu the level was opened from is still there, and closes the same way.
+      // The sheet the level was opened from is still there, and closes the same way.
       await page.keyboard.press("Escape");
       await expect(phoneSheet(page)).toHaveCount(0);
     } else await expectScorebugNotClipped(page, "the cricket quick match pad");

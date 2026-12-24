@@ -535,6 +535,8 @@ export interface ActivityPanelProps {
    *  the scorer taps the toggle. At `md` and up the toggle is not rendered and
    *  no row is hidden — desktop markup is what it was. Omitted = today. */
   collapsible?: boolean;
+  /** `false`: what it stands in has the title already, so there is no heading and no count. Omitted = today. */
+  titled?: boolean;
   /** W3 T15 ruling 2 / W4 T18 (K12): the ENTRANT ids that are DISQUALIFIED (`disqualifiedForfeiters`) — the withdrawal
    *  cascade's forfeit BY such an entrant (its `by` is the entrant, never a seat) reads as the disqualification
    *  (`buildRibbon`). The organiser's console passes it; omitted = today. */
@@ -623,6 +625,7 @@ export function ActivityPanel({
   authority = false,
   footer,
   collapsible = false,
+  titled = true,
   disqualifiedEntrants,
 }: ActivityPanelProps): ReactNode {
   const rows = orderedActivity(events);
@@ -646,27 +649,29 @@ export function ActivityPanel({
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white" data-role="v3-activity">
-      <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-        <h2 className="text-sm font-semibold text-slate-700">{t("pad.activity.heading")}</h2>
-        <span className="flex items-center gap-2">
-          <span className="text-sm font-medium text-slate-600 tabular-nums" data-role="v3-activity-count">
-            {events.length}
+      {titled && (
+        <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <h2 className="text-sm font-semibold text-slate-700">{t("pad.activity.heading")}</h2>
+          <span className="flex items-center gap-2">
+            <span className="text-sm font-medium text-slate-600 tabular-nums" data-role="v3-activity-count">
+              {events.length}
+            </span>
+            {collapsible && rows.length > 1 && (
+              <button
+                type="button"
+                data-role="v3-activity-toggle"
+                aria-expanded={expanded}
+                aria-controls="v3-activity-list"
+                aria-label={t(expanded ? "pad.activity.showLatest" : "pad.activity.showAll")}
+                onClick={() => setExpanded((v) => !v)}
+                className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400 md:hidden"
+              >
+                <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+              </button>
+            )}
           </span>
-          {collapsible && rows.length > 1 && (
-            <button
-              type="button"
-              data-role="v3-activity-toggle"
-              aria-expanded={expanded}
-              aria-controls="v3-activity-list"
-              aria-label={t(expanded ? "pad.activity.showLatest" : "pad.activity.showAll")}
-              onClick={() => setExpanded((v) => !v)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400 md:hidden"
-            >
-              <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
-            </button>
-          )}
-        </span>
-      </header>
+        </header>
+      )}
 
       {rows.length === 0 ? (
         <p className="px-4 py-4 text-sm text-slate-600">{t("pad.activity.empty")}</p>

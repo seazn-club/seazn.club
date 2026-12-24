@@ -1,11 +1,11 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, fixturePath, pickCricketPeople, seedRosteredFixture, TAG } from "./helpers";
-import { answerBowler, answerOpeners, isPhoneWidth, openPhoneMenu, openPhonePad, phoneKey, phoneSheet, startWithToss } from "./helpers/phone-pad";
+import { answerBowler, answerOpeners, isPhoneWidth, openPhoneActivity, openPhonePad, phoneKey, phoneSheet, startWithToss } from "./helpers/phone-pad";
 
 // Activity "Void" is two-step: the first tap ARMS the row (Cancel + Confirm
 // void), only Confirm writes a core.void. Runs at three widths because the
-// armed row swaps one 44px button for two and must not overflow the row. At 320 cricket has the phone pad, and the list is in its
-// Match menu.
+// armed row swaps one 44px button for two and must not overflow the row. At 320 cricket has the phone pad, and the list is
+// behind the Activity button of its bar.
 const SHOTS = process.env.VOID_CONFIRM_SHOT_DIR ?? "/tmp/void-confirm-shots";
 
 const pad = (page: Page) => page.locator('[data-testid="score-pad"]');
@@ -61,7 +61,7 @@ for (const width of [320, 768, 1280]) {
     await page.reload();
     if (onPhone) {
       await openPhonePad(page);
-      await openPhoneMenu(page);
+      await openPhoneActivity(page);
     } else {
       await expect(pad(page)).toBeVisible({ timeout: 30_000 });
     }

@@ -6,7 +6,8 @@ import {
   dismissPhoneSheet,
   isPhoneWidth,
   keyBoxes,
-  openPhoneMenu,
+  openPhoneActivity,
+  openPhoneDetails,
   openPhoneMore,
   openPhonePad,
   phoneGuardGone,
@@ -103,6 +104,16 @@ async function seedAnOver(request: APIRequestContext, label: string): Promise<{ 
 }
 
 const board = (page: Page): Locator => phonePad(page).locator('[data-role="phone-board"]');
+
+/** What the wide pad has on the page and the phone behind a button of the bar: how many there are, with that sheet open. */
+const inDetails = async (page: Page): Promise<number> => {
+  await openPhoneDetails(page);
+  return phoneSheet(page).locator('[data-role="v3-recording-chip"]').count();
+};
+const inActivity = async (page: Page): Promise<number> => {
+  await openPhoneActivity(page);
+  return phoneSheet(page).locator('[data-role="v3-activity"]').count();
+};
 
 test.afterEach(closeOpened);
 
@@ -261,8 +272,10 @@ test.describe("on a phone", () => {
       await expectKeysInReach(page, "after the over");
       await expectNoScroll(page, "after the over");
       stay.verdict(where);
-      await openPhoneMenu(page);
-      await expectPainted(phoneSheet(page), "background-color", "#ffffff", "the Match menu keeps the house's light theme");
+      for (const open of [openPhoneDetails, openPhoneActivity]) {
+        await open(page);
+        await expectPainted(phoneSheet(page), "background-color", "#ffffff", "the sheets of the bar keep the house's light theme");
+      }
       expect(await types()).toEqual([
         "cricket.toss",
         "core.start",
@@ -397,9 +410,11 @@ test.describe("on a phone", () => {
     await expectWhole(phonePad(page).locator('[data-role="phone-players"] li').first().locator("span").first(), "a batter in Players");
     await expectInside("the Players sheet");
     await dismissPhoneSheet(page);
-    await openPhoneMenu(page);
-    await expectInside("the Match menu");
-    expect(places, "every screen was looked at").toBe(9);
+    await openPhoneDetails(page);
+    await expectInside("the match details");
+    await openPhoneActivity(page);
+    await expectInside("the activity");
+    expect(places, "every screen was looked at").toBe(10);
   });
 
   test("the score, both batters and the bowler are in sight, and nothing on the pad scrolls", async ({ browser, request }) => {
@@ -846,7 +861,7 @@ test.describe("on a phone", () => {
     await expect(board(page)).toContainText("Ruth Adeyemi");
   });
 
-  test("every control the pad has at 1280 is a key, a More row or a row of the Match menu here", async ({ browser, page, request }) => {
+  test("every control the pad has at 1280 is a key, a More row or behind a button of the bar here", async ({ browser, page, request }) => {
     test.skip(viewport().width !== 320, "one width is enough: the layout has one set of controls below 768");
     test.setTimeout(budget(40));
     const match = await seedMatch(request, `Phone controls ${TAG}`);
@@ -890,18 +905,15 @@ test.describe("on a phone", () => {
       await openPhoneMore(page);
       const moreIds = await ids(phoneSheet(page).locator("[data-more]"), "data-more");
       const moreRows = await texts(phoneSheet(page).locator("button"));
-      await openPhoneMenu(page);
-      const menu = {
-        recording: await phoneSheet(page).locator('[data-role="v3-recording-chip"]').count(),
-        history: await phoneSheet(page).locator('[data-role="v3-activity"]').count(),
-      };
+      const recordingHere = await inDetails(page);
+      const historyHere = await inActivity(page);
 
       const missing = [
         ...tiles.filter((id) => !keys.includes(id) && !moreIds.includes(id)),
         ...actions.filter((text) => !moreRows.includes(text)),
         ...(takesBack > 0 && !keys.includes("undo") ? ["Take back"] : []),
-        ...(recording > 0 && menu.recording === 0 ? ["the recording level"] : []),
-        ...(history > 0 && menu.history === 0 ? ["the activity list"] : []),
+        ...(recording > 0 && recordingHere === 0 ? ["the recording level"] : []),
+        ...(history > 0 && historyHere === 0 ? ["the activity list"] : []),
       ];
       const count = tiles.length + actions.length + (takesBack > 0 ? 1 : 0) + recording + history;
       compared += count;
@@ -910,7 +922,7 @@ test.describe("on a phone", () => {
 
       // The picks are controls too. On a phone they are answers to a question, or in the Players sheet.
       await dismissPhoneSheet(page);
-      await expect(phoneSheet(page).and(page.locator('[aria-label="Match"]'))).toHaveCount(0);
+      await expect(phoneSheet(page).and(page.locator('[aria-label="Activity"]'))).toHaveCount(0);
       let picksCompared = 0;
       // An innings scored over by over uses nobody's name: the wide pad still shows its picks there, and the phone lists no players.
       if (!byBall) await expect(phonePad(page).locator('[data-role="phone-open-players"]')).toHaveCount(0);

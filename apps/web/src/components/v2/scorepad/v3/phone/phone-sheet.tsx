@@ -5,8 +5,8 @@
 // Tapping outside and Escape dismiss it, and dismissing records nothing. `onDismiss: null` is a question that must be answered, or
 // cancelled from its own button. Its title is then read out and not drawn, because those questions draw their own.
 //
-// Sheets are as dark as the pad (`.phone-night`, globals.css). `day` keeps the house's light theme, for the one that holds parts of
-// the page: the Match menu.
+// Sheets are as dark as the pad (`.phone-night`, globals.css). `day` keeps the house's light theme, for the two that hold parts of
+// the page: the match details and the activity.
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { FOCUSABLE_SELECTOR } from "@/components/modal";
 import { NoticeOverPad, OVER_PAD, sheetTabTarget } from "./cover-page";

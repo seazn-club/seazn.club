@@ -1,6 +1,6 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, seedRosteredFixture, TAG, type RosteredFixture } from "./helpers";
-import { dismissPhoneSheet, isPhoneWidth, openPhoneMenu, phoneGuardGone, phoneHalf, phoneLineUndo, phonePad, phoneSheet } from "./helpers/phone-pad";
+import { dismissPhoneSheet, isPhoneWidth, openPhoneActivity, phoneGuardGone, phoneHalf, phoneLineUndo, phonePad, phoneSheet } from "./helpers/phone-pad";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 import { DOUBLE_SUBMIT_WINDOW_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
 import {
@@ -29,8 +29,8 @@ import {
 //     PARTIAL. The whole defect starts with a timer nothing in a node
 //     environment runs.
 //
-// Every test runs on a phone and at 768. A phone has the full-screen pad (components/v2/scorepad/v3/phone): the activity list is in its
-// Match menu, the question about a point is a sheet that opens from the line under the board, and Undo is on that line. From 768 up
+// Every test runs on a phone and at 768. A phone has the full-screen pad (components/v2/scorepad/v3/phone): the activity list is
+// behind a button of its bar, the question about a point is a sheet that opens from the line under the board, and Undo is on that line. From 768 up
 // all three are on the page.
 //
 // WHY THE DEVICE LINK AND NOT THE CONSOLE, which is not a detail. The pad
@@ -178,9 +178,9 @@ async function rallyWithDrainedDock(page: Page, side: "home" | "away" = "home"):
   await page.waitForTimeout(DOUBLE_SUBMIT_WINDOW_MS + 60);
 }
 
-/** The list of entries: on a phone it is in the Match menu, which also has to be closed again. */
+/** The list of entries: on a phone it is a sheet, which also has to be closed again. */
 async function openEntries(page: Page): Promise<void> {
-  if (isPhoneWidth(page)) await openPhoneMenu(page);
+  if (isPhoneWidth(page)) await openPhoneActivity(page);
 }
 async function closeEntries(page: Page): Promise<void> {
   if (!isPhoneWidth(page)) return;

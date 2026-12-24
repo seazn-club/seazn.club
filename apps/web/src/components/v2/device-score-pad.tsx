@@ -146,7 +146,7 @@ interface Props {
    *  they are refused, never applied under rules the scorer did not see. Absent: sent as nothing (never checked). */
   rulesVersion?: number;
   /** The match's rules in words, in the viewer's language, read as the page loads: the phone pad says them before the Start and in its
-   *  Match menu. A correction brings a line of its own. Absent, null or "": the server has no words for them, and there is no row. */
+   *  match details. A correction brings a line of its own. Absent, null or "": the server has no words for them, and there is no row. */
   formatLine?: string | null;
   /** Quick match (branch-fix A review Q1/Q2, controller ruling 2026-11-12): a guest's pad, in the system org. Branches
    *  the COPY only (`decidedKey`, `viewOnlyKey`, `askFreshLinkKey`): a guest has no organiser to ask. Absent: an
@@ -868,7 +868,7 @@ export function DeviceScorePad({
   );
 
   // The phone frame's own parts. The pad's Undo takes back what this scorer recorded on this phone. It never takes back the Start, and
-  // it does not know what the same link recorded on another phone, so those two are offered in the Match menu, by name.
+  // it does not know what the same link recorded on another phone, so those two are offered above its activity, by name.
   const padUndoes = started && lastVoidable !== undefined && isVoidableEventType(lastVoidable.type) && (voidsScreenEntry || rememberedHere.includes(lastVoidable.id));
   const phoneVoid = (className: string) =>
     lastVoidable &&
@@ -1205,16 +1205,22 @@ export function DeviceScorePad({
                       open: !atStart,
                       onBack: pad.toStart,
                       closed: atStart ? startScreen : undefined,
-                      menu: (
+                      details: (
                         <div className="flex min-w-0 flex-col gap-3 text-slate-700">
+                          {phoneNotice}
                           <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
                             {matchPlace(fixture.place ?? [], true)}
                             {phoneFacts(true)}
                           </div>
-                          {phoneNotice}
                           {timeCall}
-                          {phoneVoid("border-amber-300 bg-amber-50 text-amber-900 active:bg-amber-100")}
                           {openInApp}
+                        </div>
+                      ),
+                      // The notice here too: it is where a refused take-back says so.
+                      activityTop: (
+                        <div className="flex min-w-0 flex-col gap-3 text-slate-700 empty:hidden">
+                          {phoneNotice}
+                          {phoneVoid("border-amber-300 bg-amber-50 text-amber-900 active:bg-amber-100")}
                         </div>
                       ),
                     }

@@ -1,7 +1,7 @@
 "use client";
 
 // What the phone pad says of a match besides its score: where it belongs, its court and time, and its rules. Before the Start on the
-// board, then in its Match menu on the house's light ground (`day`). Both pages that mount the pad use it. The place and the rules
+// board, then among its match details on the house's light ground (`day`). Both pages that mount the pad use it. The place and the rules
 // are the server's own lines (`matchPlaceOf`, `formatLineOf`), in the reader's language: none are made here.
 import { Fragment, useCallback, useState, type ReactNode } from "react";
 import type { MessageKey } from "@/lib/messages";

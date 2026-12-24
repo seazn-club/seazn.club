@@ -25,7 +25,7 @@ The screen has two halves, one for each side. Tap the half of the side that won 
 - In doubles the pad does not stop to ask who won the rally. Press **Add detail**, beside **Undo**, to say it. The button is there for a few seconds after the tap, or until your next one.
 - **Sanction** has a key for each side. The strongest sanction a side has been given stays on its half.
 - **Set score** has a key too, until the first rally of a game. It is back when the next game opens, and when you take that rally back.
-- **Match**, at the top, has the **Activity** feed with **Void**, the recording level and the match details.
+- Two buttons are at the top right. The clock opens **Activity**, where each entry that you can take back has a **Void** button. The **i** opens **Match details**, with the court, the time, the match rules and the recording level.
 
 When the last rally is won, the pad says who won the match. **Undo** still takes that rally back, until the result moves the competition on.
 

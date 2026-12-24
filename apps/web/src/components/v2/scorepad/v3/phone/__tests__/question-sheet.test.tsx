@@ -163,6 +163,7 @@ describe("a question the scorer opened", () => {
     const own = mountQuestion([slot("bowler", { personId: "a" })], {}, () => {}, close);
     expect(own.control("phone-question-undo")).toBeUndefined();
     expect(own.html(), "the sheet around it has the title").not.toContain("<h2");
+    expect(own.html(), "it was opened from More").not.toContain('data-key="more"');
     expect(["a", "b", "c"].map((id) => propsOf(own.row(id)!)["aria-current"])).toEqual([true, undefined, undefined]);
     press(own.control("phone-question-close"));
     expect(close).toHaveBeenCalledTimes(1);
@@ -315,16 +316,26 @@ describe("cricket's questions through the real pad", () => {
     expect(pad.html()).toContain("0.5 overs");
   });
 
-  it("More and the bar stay usable: the Match menu opens over the question, offers More, and closing returns to the question", async () => {
+  it("More and the bar stay usable: the question has a More of its own, and closing More or a sheet of the bar returns to the question", async () => {
     const pad = mountCricket();
     await settle();
     expect(propsOf(pad.find(PhoneSheet)!).onDismiss, "it must be answered").toBeNull();
-    (propsOf(pad.find(PhoneShell)!).onMenu as () => void)();
-    expect(pad.question()).toBeNull();
-    press(by(pad.tree().filter((e) => propsOf(e).className?.toString().includes("w-full")), "data-key", "more"));
-    expect(propsOf(pad.find(PhoneSheet)!).title).toBe(en("pad.host.moreTitle"));
-    (propsOf(pad.find(PhoneSheet)!).onDismiss as () => void)();
-    expect(pad.question()).not.toBeNull();
+    const ways = [() => pad.question()!.tap("data-key", "more"), () => (propsOf(pad.find(PhoneShell)!).onDetails as () => void)(), () => (propsOf(pad.find(PhoneShell)!).onActivity as () => void)()];
+    const titles = ways.map((open) => {
+      open();
+      expect(pad.question()).toBeNull();
+      const { title, onDismiss } = propsOf(pad.find(PhoneSheet)!) as { title: string; onDismiss: () => void };
+      onDismiss();
+      expect(pad.question(), title).not.toBeNull();
+      return title;
+    });
+    expect(titles).toEqual([en("pad.host.moreTitle"), "Match details", "Activity"]);
+
+    // With nothing in More the question does not lead there.
+    const { spec, ...props } = pad.pad();
+    const sheet = (over: Partial<PhonePadProps>) => renderToStaticMarkup(<PhonePad {...props} spec={spec} {...over} />).split('data-role="phone-sheet"')[1]!;
+    expect(sheet({})).toContain('data-key="more"');
+    expect(sheet({ tiles: [], moreActions: [], spec: { ...spec!, extraActions: [] } })).not.toContain('data-key="more"');
   });
 
   it("every other sheet goes first, and so does a tap still held for its detail", async () => {
@@ -403,11 +414,7 @@ describe("a wicket in a super over through the real pad", () => {
   it("More, reached over the question, records no ball either: nobody has said who faces it", async () => {
     const pad = await superOver();
     await wicket(pad, "bowled", A(7));
-    const openMore = () => {
-      (propsOf(pad.find(PhoneShell)!).onMenu as () => void)();
-      // The key under the sheet is off; the menu has a row of its own.
-      press(pad.tree().find((e) => propsOf(e)["data-key"] === "more" && propsOf(e).disabled !== true));
-    };
+    const openMore = () => pad.question()!.tap("data-key", "more");
     const row = (id: string) => propsOf(by(pad.tree(), "data-more", id)!).disabled;
     openMore();
     const ballTiles = pad.pad().tiles.filter(({ id, action }) => "event" in action && action.event.type === "cricket.superover.ball" && by(pad.tree(), "data-more", id) !== undefined).map(({ id }) => id);
@@ -704,14 +711,13 @@ describe("an entry the pad's own fold refuses, while the server has not answered
 });
 
 describe("a decided match", () => {
-  it("the result with both scores, no key, and the scorecard still in More, from the Match menu", async () => {
+  it("the result with both scores, no key but More, which still has the scorecard", async () => {
     const pad = mountCricket([START, TOTAL(2, 150), TOTAL(3, 90)]);
     await settle();
     const html = pad.html();
     expect(html).toMatch(/data-role="phone-result"[^>]*>Riverside won/);
-    expect(html).not.toContain('data-role="phone-keys"');
-    (propsOf(pad.find(PhoneShell)!).onMenu as () => void)();
-    press(by(pad.tree(), "data-key", "more"));
+    expect([...html.matchAll(/data-key="([^"]+)"/g)].map((key) => key[1])).toEqual(["undo", "more"]);
+    pad.key("more");
     expect(propsOf(pad.find(PhoneSheet)!).title).toBe(en("pad.host.moreTitle"));
     expect(pad.pad().moreActions.map(({ type }) => type)).toContain("cricket.player.line");
   });

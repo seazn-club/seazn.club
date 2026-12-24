@@ -160,7 +160,7 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
             data-lost={notice === "pad.playersChangedLost"}
             role="alert"
             // Over the full-screen phone pad when there is one: a scorer in there has to read it too. Under its 48px bar, so the way
-            // out and the Match menu stay free, and fixed, because the page this stands on may be scrolled.
+            // out and the bar's other buttons stay free, and fixed, because the page this stands on may be scrolled.
             className="sticky top-2 z-20 [:root:has([data-role=phone-pad])_&]:fixed [:root:has([data-role=phone-pad])_&]:inset-x-2 [:root:has([data-role=phone-pad])_&]:top-[calc(env(safe-area-inset-top)+3.5rem)] [:root:has([data-role=phone-pad])_&]:z-60 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
           >
             <div className="min-w-0 flex-1 space-y-1 break-words">

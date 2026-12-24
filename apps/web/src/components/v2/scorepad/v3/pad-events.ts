@@ -15,7 +15,7 @@ import { fitBoard } from "./phone/fit-board";
 import { usePhonePad } from "./phone/use-phone-pad";
 import type { PadNamedAction } from "./types";
 
-type PadAction = "undo" | "players_opened" | "more_opened";
+type PadAction = "undo" | "players_opened" | "more_opened" | "details_opened" | "activity_opened";
 /** The part of the phone pad a named action was reached from. */
 type PadPart = "more" | "players";
 type HeightBand = "under_748" | "748_809" | "810_up";

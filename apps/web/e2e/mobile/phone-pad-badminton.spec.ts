@@ -4,7 +4,9 @@ import {
   closePhonePad,
   dismissPhoneSheet,
   isPhoneWidth,
-  openPhoneMenu,
+  openPhoneActivity,
+  openPhoneDetails,
+  openPhoneMore,
   openPhonePad,
   phoneDoor,
   phoneGuardGone,
@@ -228,6 +230,16 @@ async function expectFits(page: Page, where: string): Promise<void> {
 
 const types = (entries: readonly Entry[]): string[] => entries.map(({ type }) => type.replace("badminton.", ""));
 const rallies = (entries: readonly Entry[]): Entry[] => entries.filter(({ type }) => type === "badminton.rally");
+
+/** What the wide pad has on the page and the phone behind a button of the bar: how many there are, with that sheet open. */
+const inDetails = async (page: Page): Promise<number> => {
+  await openPhoneDetails(page);
+  return phoneSheet(page).locator('[data-role="v3-recording-chip"]').count();
+};
+const inActivity = async (page: Page): Promise<number> => {
+  await openPhoneActivity(page);
+  return phoneSheet(page).locator('[data-role="v3-activity"]').count();
+};
 
 test.afterEach(closeOpened);
 
@@ -621,8 +633,10 @@ test.describe("on a phone", () => {
     await expectInside("who the warning is for");
     await phonePerson(page, match.people.home[0]!).tap();
     await expect(half(page, "home").locator('[data-role="phone-card"]')).toHaveText("Warning");
-    await openPhoneMenu(page);
-    await expectInside("the Match menu");
+    await openPhoneDetails(page);
+    await expectInside("the match details");
+    await openPhoneActivity(page);
+    await expectInside("the activity");
     await dismissPhoneSheet(page);
 
     // Three games as two numbers each, on this phone. Undo first: Set score is for a game with no rally in it.
@@ -655,7 +669,7 @@ test.describe("on a phone", () => {
     await expectWhole(phonePad(page).locator('[data-role="phone-result"]'), "who won");
     await expectInside("the match is over");
     await expectFits(page, "the match is over");
-    expect(places, "every screen was looked at").toBe(10);
+    expect(places, "every screen was looked at").toBe(11);
     // The board shows the last one at once; it is sent after the pad's hold.
     await expect.poll(async () => (await ledger(request, match.fixtureId)).filter(({ type }) => type === "badminton.game.summary").map(({ payload }) => payload), { timeout: LANDS_MS }).toEqual([{ home: 11, away: 9 }, { home: 13, away: 15 }, { home: 15, away: 14 }]);
   });
@@ -698,7 +712,44 @@ test.describe("on a phone", () => {
     expect(taps).toBe(5 * 9 * sizes.length);
   });
 
-  test("every control the pad has at 1280 is a half, a key, a More row or a row of the Match menu here", async ({ browser, page, request }) => {
+  test("the bar with no network, in the languages with the longest words for it: all of it whole, between the games and the two buttons", async ({ browser, request }) => {
+    const words = { es: "Sin conexión, 3 por enviar", fr: "Hors ligne, 3 à envoyer", nl: "Offline, 3 te versturen" };
+    test.setTimeout(budget(4 * Object.keys(words).length) + 3 * LANDS_MS);
+    const match = await seedMatch(request, `Phone bar ${TAG}-${projectTag()}`, SINGLES, "bwf-3x15");
+    await post(request, match.fixtureId, "core.start", {});
+    const page = await courtside(browser, request, match.fixtureId);
+    const status = phonePad(page).locator('[data-role="v3-queue-status"]');
+    let taps = 0;
+    for (const [locale, says] of Object.entries(words)) {
+      await page.context().addCookies([{ name: "seazn_locale", value: locale, url: page.url() }]);
+      await page.reload({ waitUntil: "load" });
+      await expect(half(page, "home")).toBeEnabled({ timeout: 30_000 });
+      await phoneGuardGone(page);
+      await page.context().setOffline(true);
+      for (let tap = 0; tap < 3; tap++, taps++) {
+        await half(page, "home").tap();
+        await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
+      }
+      await expect(status).toContainText(says, { timeout: LANDS_MS });
+      const bar = await phonePad(page).evaluate((pad) => {
+        const word = pad.querySelector('[data-role="v3-queue-status"] > span:nth-of-type(2)')!;
+        const text = document.createRange();
+        text.selectNodeContents(word);
+        const parts = ["phone-back", "phone-tally", "", "phone-details", "phone-activity"].map((role) => (role === "" ? text : pad.querySelector(`[data-role="${role}"]`)!).getBoundingClientRect());
+        return {
+          overlaps: parts.slice(1).filter((part, at) => part.left < parts[at]!.right).length,
+          outside: parts.filter(({ left, right, top, bottom }) => left < 0 || right > window.innerWidth || top < 0 || bottom > 48).length,
+          small: [parts[0]!, parts[3]!, parts[4]!].filter(({ width, height }) => width < 44 || height < 44).length,
+        };
+      });
+      expect(bar, `${locale}: the bar`).toEqual({ overlaps: 0, outside: 0, small: 0 });
+      await page.context().setOffline(false);
+      await expect.poll(async () => rallies(await ledger(request, match.fixtureId)).length, { timeout: 2 * LANDS_MS }).toBe(taps);
+    }
+    expect(taps).toBe(9);
+  });
+
+  test("every control the pad has at 1280 is a half, a key, a More row or behind a button of the bar here", async ({ browser, page, request }) => {
     test.skip(viewport().width !== 320, "one width is enough: the layout has one set of controls below 768");
     test.setTimeout(budget(30));
     const match = await seedMatch(request, `Phone controls ${TAG}`, SINGLES, "short");
@@ -736,16 +787,12 @@ test.describe("on a phone", () => {
       await phoneGuardGone(page);
       const keys = await shown(phonePad(page).locator("[data-key]"), "data-key");
       const halves = await board(page).locator("[data-half]:enabled").count();
-      await openPhoneMenu(page);
-      const more = phoneSheet(page).locator('[data-key="more"]');
-      const menu = {
-        more: await more.count(),
-        recording: await phoneSheet(page).locator('[data-role="v3-recording-chip"]').count(),
-        history: await phoneSheet(page).locator('[data-role="v3-activity"]').count(),
-      };
+      const recordingHere = await inDetails(page);
+      const historyHere = await inActivity(page);
+      await dismissPhoneSheet(page);
       let rows: string[] = [];
-      if (menu.more > 0) {
-        await more.click();
+      if (keys.includes("more")) {
+        await openPhoneMore(page);
         rows = await shown(phoneSheet(page).locator("button"), null);
       }
       const missing = [
@@ -753,8 +800,8 @@ test.describe("on a phone", () => {
         ...actions.filter((text) => !rows.includes(text)),
         ...(rallyHalves > halves ? ["a half"] : []),
         ...(takesBack > 0 && !keys.includes("undo") ? ["Take back"] : []),
-        ...(recording > 0 && menu.recording === 0 ? ["the recording level"] : []),
-        ...(history > 0 && menu.history === 0 ? ["the activity list"] : []),
+        ...(recording > 0 && recordingHere === 0 ? ["the recording level"] : []),
+        ...(history > 0 && historyHere === 0 ? ["the activity list"] : []),
       ];
       const count = tiles.length + actions.length + rallyHalves + (takesBack > 0 ? 1 : 0) + recording + history;
       compared += count;

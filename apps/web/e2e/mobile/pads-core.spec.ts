@@ -323,7 +323,7 @@ test("cricket v3 pad: tiles + over-summary sheet + context strip hold the 44px f
   // fidelity and the tile disappears entirely (R2b's own mutually-exclusive
   // gate), so this is the only point in the flow where the sheet is still
   // reachable.
-  // On a phone it is in More, reached here from the Match menu: the openers' question covers the keys.
+  // On a phone it is in More, reached here from the openers' question, which covers the keys.
   if (onPhone) {
     await expect(pad.locator('[data-role="phone-question"]')).toBeVisible({ timeout: 20_000 });
     await openPhoneMore(page);

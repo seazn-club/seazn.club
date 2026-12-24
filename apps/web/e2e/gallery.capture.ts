@@ -27,7 +27,7 @@ import { V3_SKIN_CASES } from "./v3-skin-catalog";
 import {
   closePhonePad,
   dismissPhoneSheet,
-  openPhoneMenu,
+  openPhoneActivity,
   openPhonePad,
   PHONE_PAD_BELOW,
   PHONE_PAD_MARKER,
@@ -486,7 +486,7 @@ function padEventRows(page: Page) {
   return page.locator(PAD_EVENT_ROWS);
 }
 
-/** The same state on the phone pad. Its proof is its own: the Match menu lists as many entries as the wide pad had, `rows`. */
+/** The same state on the phone pad. Its proof is its own: its activity lists as many entries as the wide pad had, `rows`. */
 async function showOnPhonePad(page: Page, rows: number, what: string): Promise<void> {
   await openPhonePad(page);
   if (rows === 0) {
@@ -494,7 +494,7 @@ async function showOnPhonePad(page: Page, rows: number, what: string): Promise<v
     return;
   }
   await expect(phonePad(page).locator(PHONE_PAD_MARKER), `${what}: the phone pad's board`).toBeVisible({ timeout: 20_000 });
-  await openPhoneMenu(page);
+  await openPhoneActivity(page);
   await expect(phoneSheet(page).locator(PAD_EVENT_ROWS), `${what}: the phone pad has the same entries`).toHaveCount(rows, { timeout: 20_000 });
   await dismissPhoneSheet(page);
   await phoneGuardGone(page);

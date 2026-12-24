@@ -24,6 +24,7 @@ import { fitBoard } from "../phone/fit-board";
 import { InningsBoard } from "../phone/innings-board";
 import { PhonePad, type PhonePadProps } from "../phone/phone-pad";
 import { PhoneSheet } from "../phone/phone-sheet";
+import { PhoneShell } from "../phone/phone-shell";
 import { PlayersSheet } from "../phone/players-sheet";
 import { QuestionSheet } from "../phone/question-sheet";
 import { hasPhoneBoard, resolvePad } from "../registry";
@@ -549,6 +550,16 @@ describe("scoring_pad_action", () => {
     expect(heard("action")).toEqual([{ ...PHONE, action: "players_opened" }, { ...PHONE, action: "more_opened" }]);
   });
 
+  it("the two buttons of the bar: counted when they open their sheet, and once for a double tap", () => {
+    accepted();
+    const pad = mountPhone();
+    const bar = () => propsOf(pad.find(PhoneShell)!) as unknown as Parameters<typeof PhoneShell>[0];
+    bar().onDetails!();
+    bar().onActivity!();
+    bar().onActivity!();
+    expect(heard("action")).toEqual([{ ...PHONE, action: "details_opened" }, { ...PHONE, action: "activity_opened" }]);
+  });
+
   describe("the bowler, in real cricket", () => {
     // Cricket only: the one skin that names actions of its own.
     const CRICKET = { sport_key: "cricket", layout: "phone", surface: "courtside" };
@@ -715,7 +726,7 @@ describe("a match that already has a result refuses a tap", () => {
     expect(pad.props().refusal!.text).toBe(sentence);
   });
 
-  it("with nothing for Undo to take back it names the button of the Match menu", async () => {
+  it("with nothing for Undo to take back it names the button above the activity", async () => {
     const { pad, over } = decided();
     over();
     pad.key("one");

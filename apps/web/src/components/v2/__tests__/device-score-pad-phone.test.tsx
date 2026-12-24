@@ -401,19 +401,31 @@ describe("the way back", () => {
 });
 
 describe("scoring and the result", () => {
-  it("the Match menu has the match, Open in app and what the pad's Undo cannot take back: the Start, or an entry this phone does not know", () => {
+  it("the match details have the match and Open in app; the activity has what the pad's Undo cannot take back: the Start, or an entry this phone does not know", () => {
     accept("core.start");
-    const first = open();
-    const menu = first.phone()!.menu;
-    for (const words of [...PLACE, "Court 2"]) expect(within(menu).map(textOf)).toContain(words);
-    expect(within(menu).some((el) => el.type === OpenInAppRow)).toBe(true);
-    expect(rowIn(menu, "device-void-mine")).toBeDefined();
-    expect(within(menu).some((el) => el.type === TimeCallControl), "no time call in cricket").toBe(false);
+    const { details, activityTop } = open().phone()!;
+    for (const words of [...PLACE, "Court 2"]) expect(within(details).map(textOf)).toContain(words);
+    expect(within(details).some((el) => el.type === OpenInAppRow)).toBe(true);
+    expect(within(details).some((el) => el.type === TimeCallControl), "no time call in cricket").toBe(false);
+    expect(rowIn(details, "device-void-mine")).toBeUndefined();
+    expect(rowIn(activityTop, "device-void-mine")).toBeDefined();
+    expect(within(activityTop).some((el) => el.type === OpenInAppRow)).toBe(false);
 
     accept("cricket.ball");
-    expect(rowIn(open().phone()!.menu, "device-void-mine"), "recorded by this link on another phone").toBeDefined();
+    expect(rowIn(open().phone()!.activityTop, "device-void-mine"), "recorded by this link on another phone").toBeDefined();
     view.remembered = ["ev-2"];
-    expect(rowIn(open().phone()!.menu, "device-void-mine"), "the pad's own Undo takes it back").toBeUndefined();
+    expect(rowIn(open().phone()!.activityTop, "device-void-mine"), "the pad's own Undo takes it back").toBeUndefined();
+  });
+
+  it("a take-back the server refuses says so where it was pressed, and among the match details", async () => {
+    accept("core.start");
+    const page = open();
+    const said = () => (["activityTop", "details"] as const).map((part) => within(page.phone()![part]).filter((el) => propsOf(el).role === "alert").length);
+    expect(said()).toEqual([0, 0]);
+    server.refuse = { type: "core.void", code: "WHATEVER" };
+    (propsOf(rowIn(page.phone()!.activityTop, "device-void-mine")!).onClick as () => void)();
+    await settle();
+    expect(said()).toEqual([1, 1]);
   });
 
   it("a decided match keeps the pad full screen; from 768 up it is on today's page, for the scorecard cricket still takes", () => {
@@ -464,7 +476,7 @@ describe("the match rules, among what the phone pad says of the match", () => {
   };
   const rule = (node: ReactNode) => pairs(node).map(textOf);
 
-  it("the line the page was loaded with, whole, before the Start and in the Match menu; a guest's quick match too", () => {
+  it("the line the page was loaded with, whole, before the Start and in the match details; a guest's quick match too", () => {
     let checked = 0;
     for (const quickMatch of [false, true]) {
       server.ledger = [];
@@ -472,7 +484,7 @@ describe("the match rules, among what the phone pad says of the match", () => {
       expect(start.map(textOf)).toEqual([LONGEST]);
       expect(String(propsOf(start[0]!).className), "it wraps, and is never cut").not.toMatch(/truncate|line-clamp|overflow-hidden/);
       accept("core.start");
-      expect(rule(open({ formatLine: LONGEST, quickMatch }).phone()!.menu)).toEqual([LONGEST]);
+      expect(rule(open({ formatLine: LONGEST, quickMatch }).phone()!.details)).toEqual([LONGEST]);
       checked += 1;
     }
     expect(checked).toBe(2);
@@ -484,7 +496,7 @@ describe("the match rules, among what the phone pad says of the match", () => {
       server.ledger = [];
       expect(rule(open({ formatLine }).startScreen()!.card), String(formatLine)).toEqual([]);
       accept("core.start");
-      expect(rule(open({ formatLine }).phone()!.menu), String(formatLine)).toEqual([]);
+      expect(rule(open({ formatLine }).phone()!.details), String(formatLine)).toEqual([]);
       checked += 1;
     }
     expect(checked).toBe(3);
@@ -501,17 +513,17 @@ describe("the match rules, among what the phone pad says of the match", () => {
     expect(rule(page.startScreen()!.card)).toEqual(["50 overs a side"]);
     page.startScreen()!.start.press();
     await settle();
-    expect(rule(page.phone()!.menu), "and in the Match menu after it").toEqual(["50 overs a side"]);
+    expect(rule(page.phone()!.details), "and in the match details after it").toEqual(["50 overs a side"]);
   });
 
-  it("a correction the pad has followed on its own takes the line's place in the Match menu, and one with no words takes the row away", () => {
+  it("a correction the pad has followed on its own takes the line's place in the match details, and one with no words takes the row away", () => {
     accept("core.start");
     const page = open({ formatLine: "20 overs a side", rulesVersion: 1 });
     const correct = (version: number, line: string | null) => (propsOf(page.pad()!).onRulesChanged as (version: number, line: string | null) => void)(version, line);
     correct(2, "10 overs a side");
-    expect(rule(page.phone()!.menu)).toEqual(["10 overs a side"]);
+    expect(rule(page.phone()!.details)).toEqual(["10 overs a side"]);
     correct(3, null);
-    expect(rule(page.phone()!.menu)).toEqual([]);
+    expect(rule(page.phone()!.details)).toEqual([]);
   });
 
   it("from 768 up the card before the Start does not have it", () => {

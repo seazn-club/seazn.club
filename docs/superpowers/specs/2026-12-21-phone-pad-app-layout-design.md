@@ -74,15 +74,16 @@ Everything below not in this table is the designer's call, open to correction.
 
 Top to bottom, filling the visible height (`100dvh`, with safe-area padding):
 
-1. **Bar, 48px:** *Back*, sync state, Match menu. Back on the pad always goes to the match's start screen (owner, 2026-12-23), for
+1. **Bar, 48px:** *Back*, sync state, then two icons as in the app: *Match details* (i) and *Activity* (clock). Back on the pad always goes to the match's start screen (owner, 2026-12-23), for
    every sport and both doors, during the match and after it.
 2. **Board:** the sport's.
 3. **Last-tap line:** the last thing recorded, or a refusal in the caution colour with its Dismiss.
 4. **Keys:** the sport's. Undo is always here.
 
-- **Match menu** holds what today's page shows around the pad: activity with Void, match details, recording level, time
-  call when offered, language where offered. On the fixture page, Stream, Remote scoring, Lineup, Match rules and Match
-  actions stay on the page behind the pad.
+- **Match details and Activity** hold what today's page shows around the pad (owner, 2026-12-23; the Match menu is gone). Match
+  details: where the match belongs, court, time, rules, recording level, and on a scoring link the notices, a time call and
+  *Open in app* when offered. Activity: the entries with Void, and on a scoring link *Void my last entry* above them. On the
+  fixture page, Stream, Remote scoring, Lineup, Match rules and Match actions stay on the page behind the pad.
 - **Sheets** come from the bottom, over the keys, and disable them while open. Every guided sheet, swap sheet and More
   list of today renders inside this sheet frame. Tapping outside cancels and records nothing.
 - **Required questions** (today's choice dock, the ending prompt after a disqualification) open as a sheet.
@@ -179,7 +180,7 @@ score's colour, extras and Out in the caution colour. Sheets are one step lighte
 - **Innings break and super over:** the same openers and bowler questions, under a line saying which innings is next.
   From the second super over on, the questions and the board number it (*Super over 2*). The over strip never mixes the balls
   of two innings, and shows a penalty with its runs (*p5*).
-- **Result:** the winning line and both scores. The post-match scorecard entry of today is in More.
+- **Result:** the winning line and both scores. The post-match scorecard entry of today is in More, whose key stays under them.
 - **Players not entered, or a recording level without balls:** the score and one large *End of over* key, which opens
   today's over sheet, with Undo and More.
 
@@ -192,8 +193,8 @@ points, finished games and card marks. The whole half awards the rally. The
 serving side has a lit edge. A counted tap flashes the half (not with reduced motion).
 
 **Below:** the last-tap line with Undo beside it, then Sanction (home), Sanction (away), Set score. *Set score* is
-accepted only before a game's first rally; after that the key stays in place, disabled, so nothing moves. Anything else is
-in the Match menu's More. When the match is decided, the halves stop taking taps and the result state shows (§6).
+accepted only before a game's first rally; after that the key is away until the next game, and its row keeps its height, so nothing
+moves. If a tile ever has no key, the frame adds a More key under them. When the match is decided, the halves stop taking taps and the result state shows (§6).
 
 **Differences from the mockup:** it shows "Game point" and "Match point", which the web pad has no source for. They must come
 from the engine, so they are left out and recorded as a follow-up (the app's `setBasedPointCall.ts` is the model). The

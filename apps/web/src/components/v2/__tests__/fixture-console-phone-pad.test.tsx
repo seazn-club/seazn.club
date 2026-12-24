@@ -362,6 +362,14 @@ describe("open, on a phone", () => {
     }
   });
 
+  it("the page itself never takes the focus: not when it loads, nor when what it offers changes", () => {
+    const page = open();
+    const focus = vi.fn();
+    (page.door()!.buttonRef as { current: unknown }).current = { focus };
+    page.island.rerender({ ...props(), canEdit: false });
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it("the section around the frame is never hidden, whatever the match's state", () => {
     let checked = 0;
     for (const [started, decided] of [[false, false], [true, false], [true, true]] as const) {
@@ -388,13 +396,13 @@ describe("open, on a phone", () => {
 });
 
 describe("the start screen, with what the page knows", () => {
-  it("says where the match belongs, as the page has it; the Match menu too", () => {
+  it("says where the match belongs, as the page has it; the match details too", () => {
     view.place = "pad";
     const place = ["Cup", "Open", "Knockout · Final · Match 7"];
     const fixture = { ...props().fixture, place };
     expect(open({ fixture }).start()!.place).toEqual(place);
     accept("core.start");
-    expect(walk(open({ fixture }).phone()!.menu).filter((el) => el.type === "p").map(textOf)).toEqual(place);
+    expect(walk(open({ fixture }).phone()!.details).filter((el) => el.type === "p").map(textOf)).toEqual(place);
   });
 
   it("the pad gets the division, so it opens at the level last picked in it", () => {
@@ -413,13 +421,13 @@ describe("the match rules, among what the phone pad says of the match", () => {
   };
   const rule = (node: ReactNode) => pairs(node).map(textOf);
 
-  it("the line the page has, whole, before the Start and in the Match menu", () => {
+  it("the line the page has, whole, before the Start and in the match details", () => {
     view.place = "pad";
     const start = pairs(open({ rulesLine: LONGEST }).start()!.card);
     expect(start.map(textOf)).toEqual([LONGEST]);
     expect(String(propsOf(start[0]!).className), "it wraps, and is never cut").not.toMatch(/truncate|line-clamp|overflow-hidden/);
     accept("core.start");
-    expect(rule(open({ rulesLine: LONGEST }).phone()!.menu)).toEqual([LONGEST]);
+    expect(rule(open({ rulesLine: LONGEST }).phone()!.details)).toEqual([LONGEST]);
   });
 
   it("a match the server has no line for has no row", () => {
@@ -431,7 +439,7 @@ describe("the match rules, among what the phone pad says of the match", () => {
       expect(rule(card), String(rulesLine)).toEqual([]);
       expect(walk(card).map(textOf).join("\n"), "the other facts stay").toContain("Court 2");
       accept("core.start");
-      expect(rule(open({ rulesLine }).phone()!.menu), String(rulesLine)).toEqual([]);
+      expect(rule(open({ rulesLine }).phone()!.details), String(rulesLine)).toEqual([]);
       checked += 1;
     }
     expect(checked).toBe(3);
@@ -444,7 +452,7 @@ describe("the match rules, among what the phone pad says of the match", () => {
     const at = (rulesVersion: number, rulesLine: string) => ({ ...base, rulesLine, scorePadV2: { ...base.scorePadV2!, rulesVersion } });
     const island = renderIsland(FixtureConsole, at(1, "20 overs a side"), walk);
     const pad = () => propsOf(island.tree().find((el) => el.type === ScorePad)!);
-    const said = () => rule((pad().phone as PhoneHostProps).menu);
+    const said = () => rule((pad().phone as PhoneHostProps).details);
     const correct = (version: number, line: string | null) => (pad().onRulesChanged as (version: number, line: string | null) => void)(version, line);
     expect(said()).toEqual(["20 overs a side"]);
     correct(2, "10 overs a side");

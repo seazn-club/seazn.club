@@ -21,7 +21,8 @@ import {
   answerBowler,
   answerOpeners,
   dismissPhoneSheet,
-  openPhoneMenu,
+  openPhoneActivity,
+  openPhoneDetails,
   openPhoneMore,
   openPhonePad,
   phoneGuardGone,
@@ -313,7 +314,7 @@ for (const skin of V3_SKIN_CASES) {
 
 // The phone pad beyond what it opens on. It is a dialog over the page and everything on it is a sheet or a key, so each state is
 // opened the way a scorer does and measured whole: contrast, the 44px floor, no sideways scroll.
-const PHONE_STATES = 13;
+const PHONE_STATES = 14;
 test("the phone pad: its start, its keys and every sheet, WCAG AA contrast + 44px hit targets at 320px", async ({ page }) => {
   test.setTimeout(45_000 + PHONE_STATES * 15_000);
   await page.setViewportSize({ width: 320, height: 640 });
@@ -372,8 +373,10 @@ test("the phone pad: its start, its keys and every sheet, WCAG AA contrast + 44p
   await phonePad(page).locator('[data-role="phone-open-players"]').first().click();
   await measure("Players", SHEET);
   await dismissPhoneSheet(page);
-  await openPhoneMenu(page);
-  await measure("the Match menu", SHEET);
+  await openPhoneDetails(page);
+  await measure("Match details", SHEET);
+  await openPhoneActivity(page);
+  await measure("Activity", SHEET);
   await dismissPhoneSheet(page);
   await page.route("**/api/v1/fixtures/*/events", (route) =>
     route.request().method() === "POST"

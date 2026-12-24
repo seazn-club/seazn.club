@@ -3,7 +3,8 @@
 // A question the pad asks by itself (`PhoneQuestion`), answered through the skin's own context slots. One slot with nobody marked: a tap
 // on a name is the answer. Otherwise the picks are marked, and nothing is sent until the scorer confirms them. A name that may not
 // be picked stays in the list with the reason. The pad's own Undo is covered while this is open, so the same Undo is on it. A
-// question the scorer opened, to pick somebody else, can be closed instead, and who is picked now is marked.
+// question the scorer opened, to pick somebody else, can be closed instead, and who is picked now is marked. The More key is covered
+// too, and the way past the question (close the innings, score by the over) can be in More: so the pad's own question has a More.
 import { useRef, useState, type ReactNode } from "react";
 import { resolvePool, type PoolView, type TFn } from "../context-strip";
 import type { ContextSlot } from "../types";
@@ -18,6 +19,7 @@ export function QuestionSheet({
   t,
   onSelect,
   onUndo,
+  onMore = null,
   onClose = null,
 }: {
   question: PhoneQuestion;
@@ -30,6 +32,8 @@ export function QuestionSheet({
   t: TFn;
   onSelect: (slotId: string, personId: string) => void;
   onUndo: (() => void) | null;
+  /** Null when there is nothing in More. */
+  onMore?: (() => void) | null;
   /** The scorer opened this himself. The sheet around it then has its title, and leaving it changes nothing. */
   onClose?: (() => void) | null;
 }): ReactNode {
@@ -73,7 +77,16 @@ export function QuestionSheet({
     <div data-role="phone-question">
       {/* `-top-1 -mt-1`: over the sheet's own top padding, or the list shows in it. The corners are the sheet's. */}
       <div className={onClose === null ? "sticky -top-1 z-10 -mt-1 flex flex-col gap-2.5 rounded-t-[20px] bg-phone-raised px-3.5 pb-2.5 pt-4" : "pt-2"}>
-        {onClose === null && <h2 className="break-words font-phone text-2xl font-bold leading-[1.1]">{question.title}</h2>}
+        {onClose === null && (
+          <div className="flex items-start gap-2">
+            <h2 className="min-w-0 flex-1 break-words font-phone text-2xl font-bold leading-[1.1]">{question.title}</h2>
+            {onMore !== null && (
+              <button type="button" data-key="more" onClick={onMore} className="-mr-2 -mt-2 min-h-11 min-w-11 shrink-0 rounded-lg px-2 font-phone text-lg font-semibold text-phone-led underline underline-offset-4 transition-colors active:bg-phone-press">
+                {t("scorepad.skin.more")}
+              </button>
+            )}
+          </div>
+        )}
         {several && (
           <div role="group" aria-label={question.title} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))` }}>
             {slots.map((slot) => (

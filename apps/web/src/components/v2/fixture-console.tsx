@@ -528,7 +528,7 @@ interface Props {
    *  `matchRules` is present (the organiser's block says it). */
   matchFormatLine?: string;
   /** The format this match plays, in the public line's words, whoever is reading: the phone pad says it before the Start and in its
-   *  Match menu. Absent, null or "": the server has no words for it, and there is no row. */
+   *  match details. Absent, null or "": the server has no words for it, and there is no row. */
   rulesLine?: string | null;
   viewerPlan: ViewerPlan;
   /** W7a app PR B Task 10 (RB7-T6): a timed americano/mexicano round's length (`loadFixturePadCfg`'s `americanoTiming`), shown on the
@@ -1720,7 +1720,7 @@ export function FixtureConsole({
     // is left as it is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sizing]);
-  // What the phone pad says of the match besides its score: before the Start on the board, then in its Match menu.
+  // What the phone pad says of the match besides its score: on the start screen, and in its match details.
   const place = [fixture.venue_name, fixture.court_name].filter(Boolean).join(" · ");
   const { rulesLine, onCorrected } = useRulesLine(loadedRulesLine, scorePadV2?.rulesVersion);
   const facts = [
@@ -2493,7 +2493,7 @@ export function FixtureConsole({
                           open: inFrame && !atStart,
                           onBack: pad.toStart,
                           closed: atStart && started ? startScreen : undefined,
-                          menu: (
+                          details: (
                             <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
                               {matchPlace(fixture.place ?? [], true)}
                               {matchFacts(facts, rulesLine, msg, true)}

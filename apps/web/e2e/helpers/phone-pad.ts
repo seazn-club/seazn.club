@@ -36,7 +36,7 @@ export const phoneBack = (page: Page): Locator => phonePad(page).locator('[data-
 /** The start screen's way to the pad, once the match has started: "Continue scoring", or "View match" after the result. */
 export const phoneEnter = (page: Page): Locator => phonePad(page).locator('[data-role="phone-enter"]');
 export const phoneStart = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-match"]');
-/** The rules the match is played to, in words: before the Start, and in the Match menu. */
+/** The rules the match is played to, in words: before the Start, and among the match details. */
 export const phoneRules = (page: Page): Locator => phonePad(page).locator('[data-role="phone-rules"]');
 export const phoneStartAnswers = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-answer"]');
 
@@ -118,20 +118,21 @@ export async function answerBowler(page: Page, bowler: string): Promise<void> {
   await expect(phoneQuestion(page)).toHaveCount(0);
 }
 
-/** Open More: from its key, or from the Match menu while a question covers the keys or the match is over and has none. */
+/** Open More: from its key, or from the question that covers the keys, which has a More of its own. */
 export async function openPhoneMore(page: Page): Promise<void> {
-  if ((await phoneSheet(page).count()) > 0 || (await phoneKey(page, "more").count()) === 0) {
-    await openPhoneMenu(page);
-    await phoneSheet(page).locator('[data-key="more"]').click();
-  } else {
-    await phoneKey(page, "more").click();
-  }
+  if ((await phoneQuestion(page).count()) > 0) await phoneSheet(page).locator('[data-key="more"]').click();
+  else await phoneKey(page, "more").click();
   await expect(phoneSheet(page)).toHaveAttribute("aria-label", "More actions");
 }
 
-export async function openPhoneMenu(page: Page): Promise<void> {
-  await phonePad(page).locator('[data-role="phone-menu"]').click();
-  await expect(phoneSheet(page)).toHaveAttribute("aria-label", "Match");
+/** The two buttons at the right of the bar. They work over any sheet. */
+export async function openPhoneDetails(page: Page): Promise<void> {
+  await phonePad(page).locator('[data-role="phone-details"][aria-label="Match details"]').click();
+  await expect(phoneSheet(page)).toHaveAttribute("aria-label", "Match details");
+}
+export async function openPhoneActivity(page: Page): Promise<void> {
+  await phonePad(page).locator('[data-role="phone-activity"][aria-label="Activity"]').click();
+  await expect(phoneSheet(page)).toHaveAttribute("aria-label", "Activity");
 }
 
 /** Tap beside the sheet that is open. A question stays: it has to be answered. */

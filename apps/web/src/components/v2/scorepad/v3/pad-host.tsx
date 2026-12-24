@@ -2115,7 +2115,7 @@ export interface PadHostV3Props {
   /** W2c Task 15 (X-SR-7) — fired once per correction this pad reloaded (`usePadPipeline`'s `rulesChanged`), with the
    *  version it now scores to and the line that says the rules now (null: the server has no words for them). The device chrome
    *  keeps its own writes ("Void my last entry") on the same version, or its next write would be refused for a correction the
-   *  pad already follows; both pages say the line in the phone's Match menu. */
+   *  pad already follows; both pages say the line in the phone's match details. */
   onRulesChanged?: (rulesVersion: number, formatLine: string | null) => void;
   /** Load-bearing for REALTIME specifically, and for nothing else on this
    *  host. `transport` above is ALREADY built with the right credential by
@@ -3412,8 +3412,9 @@ export function PadHostV3(props: PadHostV3Props) {
       onOpenSheet={openActionSheet}
     />
   );
-  const activityPanel = (collapsible: boolean, onAmend: (eventId: string) => void) => (
+  const activityPanel = (collapsible: boolean, onAmend: (eventId: string) => void, titled = true) => (
     <ActivityPanel
+      titled={titled}
       events={activityEvents}
       ownEventIds={voidableIds}
       deviceLinkId={props.identity.deviceLinkId}
@@ -3480,7 +3481,8 @@ export function PadHostV3(props: PadHostV3Props) {
       <div className="contents" style={sportThemeStyle(props.skin.key)} data-sport-theme={sportThemeAttr(props.skin.key)}>
         <PhonePad
           onBack={phone.onBack}
-          menu={phone.menu}
+          details={phone.details}
+          activityTop={phone.activityTop}
           spec={padSkin.phoneBoard?.(view, t) ?? null}
           tiles={visibleTiles}
           phase={phase}
@@ -3507,7 +3509,7 @@ export function PadHostV3(props: PadHostV3Props) {
           moreList={moreList}
           held={held}
           detail={dockSpec === null ? null : detailBody}
-          activity={(onAmend) => activityPanel(false, onAmend)}
+          activity={(onAmend) => activityPanel(false, onAmend, false)}
           onAmend={handleAmend}
           recording={recordingChip}
           events={padEvents}

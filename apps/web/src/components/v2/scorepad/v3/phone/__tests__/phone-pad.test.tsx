@@ -238,8 +238,8 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     expect(html()).not.toContain('data-role="phone-keys"');
   });
 
-  it("a finished match: the result, no keys, and Undo still in reach", () => {
-    const { html } = mountHost({ skin: fakeSkin({ phoneBoard: () => ({ ...BOARD, rows: [], result: "Riverside won" }) }) });
+  it("a finished match: the result, no scoring key, and Undo still in reach", () => {
+    const { html } = mountHost({ skin: fakeSkin({ tiles: () => [], phoneBoard: () => ({ ...BOARD, rows: [], result: "Riverside won" }) }) });
     expect(html()).toContain("Riverside won");
     expect(html()).not.toContain('data-role="phone-keys"');
     expect(section(html(), "phone-last")).toContain('data-key="undo"');
@@ -332,23 +332,70 @@ describe("sheets", () => {
     expect(keysOf(renderToStaticMarkup(<PhonePad {...base} spec={pick} tiles={[PLUS_ONE, PLUS_TWO]} moreActions={[]} />))["more"]!.disabled).toBe(false);
   });
 
-  it("the menu opens from the bar with the activity, the recording level and what the page adds", () => {
-    const pad = mountPad({ ...mountHost().pad(), menu: <p>Page extra</p> });
-    expect(pad.html()).not.toContain("Page extra");
-    (pad.props(PhoneShell).onMenu as () => void)();
-    const sheet = section(pad.html(), "phone-sheet");
-    expect(sheet).toContain('data-role="v3-activity"');
-    expect(sheet).toContain('data-role="v3-recording"');
-    expect(sheet).toContain("Page extra");
-    expect(sheet, "not the Close of the bar, which leaves the pad").toMatch(/aria-label="Close match details"[^>]*>Close<\/button>/);
-    expect(allDisabled(pad.html())).toBe(true);
+  /** A button of the bar, by its icon's role. */
+  const inBar = (pad: ReturnType<typeof mountPad>, role: string) => new RegExp(`<button[^>]*data-role="${role}"[^>]*>`).exec(pad.html())![0];
+
+  it("the bar has two buttons at its right, 44 by 44 and named: the match details, then the activity", () => {
+    const pad = mountPad(mountHost().pad());
+    expect(pad.html().indexOf('data-role="phone-details"')).toBeLessThan(pad.html().indexOf('data-role="phone-activity"'));
+    for (const [role, name] of [["phone-details", "Match details"], ["phone-activity", "Activity"]] as const) {
+      expect(inBar(pad, role)).toContain(`aria-label="${name}"`);
+      expect(inBar(pad, role)).toContain('aria-haspopup="dialog"');
+      expect(inBar(pad, role)).toMatch(/\bh-11 w-11\b/);
+    }
   });
 
-  it("a row reopened for its missing detail closes the menu and opens the detail of the tap that replaces it", async () => {
+  it("each opens its own sheet: the details with the recording level, the activity with what the page puts above it", () => {
+    const pad = mountPad({ ...mountHost().pad(), details: <p>Page details</p>, activityTop: <p>Page activity</p> });
+    const open = (name: "onDetails" | "onActivity") => (pad.props(PhoneShell)[name] as () => void)();
+    const sheet = () => section(pad.html(), "phone-sheet");
+    open("onDetails");
+    expect(pad.props(PhoneSheet).title).toBe("Match details");
+    expect(sheet()).toContain("Page details");
+    expect(sheet()).toContain('data-role="v3-recording"');
+    for (const other of ["Page activity", "v3-activity"]) expect(sheet()).not.toContain(other);
+    expect(allDisabled(pad.html())).toBe(true);
+    // Straight to the other one. The second tap of a double leaves it open.
+    open("onActivity");
+    expect(pad.props(PhoneSheet).title).toBe("Activity");
+    expect(sheet().indexOf("Page activity")).toBeLessThan(sheet().indexOf('data-role="v3-activity"'));
+    expect(sheet().indexOf("Page activity")).toBeGreaterThan(-1);
+    for (const other of ["Page details", "v3-recording"]) expect(sheet()).not.toContain(other);
+    expect(sheet().match(/>Activity</g), "the sheet has the title, and the list no second one").toHaveLength(1);
+    open("onActivity");
+    expect(pad.props(PhoneSheet).title).toBe("Activity");
+    (pad.props(PhoneSheet).onDismiss as () => void)();
+    expect(pad.html()).not.toContain('data-role="phone-sheet"');
+  });
+
+  it("a button of the bar puts away a sheet that can be put away, so closing its own is back at the keys", () => {
+    const { pad } = mountHost();
+    const own = mountPad(pad());
+    own.island.rerender({ ...pad(), openSheet: { kind: "guided", key: MORE_SHEET_KEY }, onCloseSheet: () => own.island.rerender(pad()) });
+    expect(own.props(PhoneSheet).title).toBe(en("pad.host.moreTitle"));
+    (own.props(PhoneShell).onActivity as () => void)();
+    expect(own.props(PhoneSheet).title).toBe("Activity");
+    (own.props(PhoneSheet).onDismiss as () => void)();
+    expect(own.html()).not.toContain('data-role="phone-sheet"');
+  });
+
+  it("More has a key where the skin gives it none, as after the result, and only while there is something in it", () => {
+    const base = mountHost().pad();
+    const over = { ...BOARD, rows: [], result: "Riverside won" };
+    const keys = (props: Partial<PhonePadProps>) => {
+      const html = renderToStaticMarkup(<PhonePad {...base} spec={over} {...props} />);
+      return html.includes('data-role="phone-keys"') ? Object.keys(keysOf(section(html, "phone-keys"))) : [];
+    };
+    expect(keys({})).toEqual(["more"]);
+    expect(keys({ tiles: [], moreActions: [] })).toEqual([]);
+    expect(keys({ spec: BOARD }).filter((key) => key === "more"), "never a second one").toHaveLength(1);
+  });
+
+  it("a row reopened for its missing detail closes the activity and opens the detail of the tap that replaces it", async () => {
     const base = { ...mountHost().pad(), held: { id: "again" }, detail: <p>Who scored?</p> };
     const amend = vi.fn(async () => "again");
     const pad = mountPad({ ...base, onAmend: amend, activity: (onAmend) => <button data-testid="partial" onClick={() => onAmend("e-7")} /> });
-    (pad.props(PhoneShell).onMenu as () => void)();
+    (pad.props(PhoneShell).onActivity as () => void)();
     const row = pad.island.tree().find((e) => propsOf(e)["data-testid"] === "partial")!;
     (propsOf(row).onClick as () => void)();
     await settle();
@@ -377,12 +424,13 @@ describe("the guard against the second tap of a double", () => {
     const pad = mountPad(mountHost().pad());
     const guard = () => pad.island.tree().find((e) => e.type === TapGuard)!.key;
     const keys = [guard()];
-    (pad.props(PhoneShell).onMenu as () => void)();
+    (pad.props(PhoneShell).onDetails as () => void)();
+    keys.push(guard());
+    (pad.props(PhoneShell).onActivity as () => void)();
     keys.push(guard());
     (pad.props(PhoneSheet).onDismiss as () => void)();
     keys.push(guard());
-    expect(keys[1], "a new guard when the sheet opens").not.toBe(keys[0]);
-    expect(keys[2], "and another when it closes").not.toBe(keys[1]);
+    for (const [at, when] of ["it opens", "it gives way to another", "it closes"].entries()) expect(keys[at + 1], `a new guard when ${when}`).not.toBe(keys[at]);
 
     vi.useFakeTimers();
     undo.push(() => vi.useRealTimers());
@@ -417,10 +465,10 @@ describe("a refusal while a sheet is open", () => {
     expect(html()).toContain('data-testid="pad-ending-record"');
   });
 
-  it("the Match menu shows it too, and it goes back to the last-tap line when the menu closes", () => {
+  it.each(["onDetails", "onActivity"] as const)("a sheet of the bar (%s) shows it too, and it goes back to the last-tap line when that closes", (name) => {
     const pad = mountPad({ ...mountHost().pad(), refusal: { text: "Refused for a reason", onDismiss: () => {} } });
     expect(section(pad.html(), "phone-last")).toContain("Refused for a reason");
-    (pad.props(PhoneShell).onMenu as () => void)();
+    (pad.props(PhoneShell)[name] as () => void)();
     expect(section(pad.html(), "phone-sheet")).toContain("Refused for a reason");
     expect(alerts(pad.html())).toBe(1);
     (pad.props(PhoneSheet).onDismiss as () => void)();
@@ -430,12 +478,12 @@ describe("a refusal while a sheet is open", () => {
 });
 
 describe("an ending this scorer can neither record nor void", () => {
-  it.each(EVERY_ENDING)("%s: the prompt has a button to the Match menu, and closing the menu returns to the prompt", (_key, m) => {
+  it.each(EVERY_ENDING)("%s: the prompt has a button to the activity, and closing that returns to the prompt", (_key, m) => {
     // A court screen's scan never records an ending, and this one did not record the sanction either.
     const pad = mountPad(mountHost(endingProps(m, { screenScan: true })).pad());
     const prompt = pad.html();
     expect(section(prompt, "phone-sheet")).toContain(renderToStaticMarkup(<>{en("pad.ending.body.screen.neither")}</>));
-    const way = pad.island.tree().find((e) => propsOf(e)["data-role"] === "phone-ending-menu")!;
+    const way = pad.island.tree().find((e) => propsOf(e)["data-role"] === "phone-ending-activity")!;
     (propsOf(way).onClick as () => void)();
     expect(section(pad.html(), "phone-sheet")).toContain('data-role="v3-activity"');
     (pad.props(PhoneSheet).onDismiss as () => void)();
@@ -445,7 +493,7 @@ describe("an ending this scorer can neither record nor void", () => {
   it.each(EVERY_ENDING)("%s: a prompt with an answer of its own has no such button", (_key, m) => {
     const html = mountHost(endingProps(m)).html();
     expect(html).toContain('data-testid="pad-ending-record"');
-    expect(html).not.toContain('data-role="phone-ending-menu"');
+    expect(html).not.toContain('data-role="phone-ending-activity"');
   });
 });
 
@@ -517,7 +565,7 @@ describe("after a reload", () => {
 });
 
 describe("rules corrected while the pad is open", () => {
-  it("the page is told the version and the line that now stand, for its Match menu", async () => {
+  it("the page is told the version and the line that now stand, for its match details", async () => {
     const cfg = hostProps().cfg;
     const refusal = { ok: false, error: { code: "FIXTURE_RULES_CHANGED", message: "raw", details: { rules_version: 4 } } };
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {

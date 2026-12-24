@@ -15,7 +15,7 @@ import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, ty
 import { HalvesBoard } from "./halves-board";
 import { InningsBoard } from "./innings-board";
 import { PhoneSheet } from "./phone-sheet";
-import { BACK_KEY, PhoneShell } from "./phone-shell";
+import { ACTIVITY_KEY, BACK_KEY, DETAILS_KEY, PhoneShell } from "./phone-shell";
 import { placeKeys, type PlacedKey } from "./place-keys";
 import { PlayersSheet } from "./players-sheet";
 import { QuestionSheet } from "./question-sheet";
@@ -32,7 +32,8 @@ export interface PhoneSheetContent {
 
 export interface PhonePadProps {
   onBack: () => void;
-  menu?: ReactNode;
+  details?: ReactNode;
+  activityTop?: ReactNode;
   /** `null`: the skin has no board right now. The frame stays, with no board and no keys. */
   spec: PhoneBoardSpec | null;
   tiles: readonly TileSpec[];
@@ -95,10 +96,12 @@ const LOOK_CLASS: Record<PhoneKeyLook | "control", string> = {
   plain: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
 };
+/** The row the frame adds when the skin has no More key. */
+const MORE_ROW = { height: "action" as const, keys: [{ kind: "control" as const, control: "more" as const }] };
 const KEY_CLASS = "flex min-w-0 flex-col items-center justify-center rounded-xl px-0.5 text-center font-phone transition-colors active:enabled:bg-phone-press disabled:cursor-not-allowed disabled:opacity-40";
 const ROW_CLASS = "phone-option w-full break-words text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40";
-/** The same rows in the Match menu, which keeps the house's light theme. */
-const DAY_ROW_CLASS = "min-h-11 w-full break-words rounded-xl border-2 border-slate-200 bg-white px-4 text-center text-sm font-medium text-slate-700 transition-colors active:bg-slate-100";
+/** The same row in the two sheets of the bar, which keep the house's light theme. */
+const DAY_CLOSE_CLASS = "min-h-11 w-full rounded-xl border-2 border-dashed border-slate-300 bg-white px-4 text-center text-sm font-medium text-slate-600 transition-colors active:bg-slate-100";
 /** Parts of the desktop pad, dressed for the phone by globals.css. */
 const borrowed = (part: ReactNode): ReactNode => <div className="phone-borrowed">{part}</div>;
 
@@ -160,7 +163,8 @@ function SyncState({ label, short, attention }: PhonePadProps["sync"]): ReactNod
 
 export function PhonePad(props: PhonePadProps): ReactNode {
   const { spec, t, held, moreActions, context } = props;
-  const [menuOpen, setMenuOpen] = useState(false);
+  /** The sheet a button of the bar has opened. */
+  const [barSheet, setBarSheet] = useState<"details" | "activity" | null>(null);
   const [playersOpen, setPlayersOpen] = useState(false);
   /** The held tap whose detail is open. Never set by a tap on a key: only *Add detail*, or a row reopened from the activity. */
   const [detailFor, setDetailFor] = useState<string | null>(null);
@@ -171,12 +175,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
 
   const tiles = props.tiles.map((tile) => (spec?.waiting?.includes(tile.id) === true ? { ...tile, disabled: true } : tile));
   const placed = placeKeys(spec?.rows ?? [], tilesForPhase(tiles, props.phase));
-  const rows = placed.rows.filter((row) => row.keys.length > 0 || row.stays === true);
-  const hasControl = (control: "undo" | "more") => rows.some((row) => row.keys.some((key) => key.kind === "control" && key.control === control));
+  const skinRows = placed.rows.filter((row) => row.keys.length > 0 || row.stays === true);
+  const hasControl = (control: "undo" | "more") => skinRows.some((row) => row.keys.some((key) => key.kind === "control" && key.control === control));
   const undoOnLine = spec !== null && (spec.undo === "line" || !hasControl("undo"));
   const hasResult = spec !== null && spec.result !== null;
   const { height, beyond, probe, above, result, last } = useUsableHeight({ above: props.above !== null, result: hasResult, refusal: props.refusal?.text ?? null });
-  const fit = fitBoard((height ?? DESIGN_HEIGHT) + missingKeys(rows), beyond);
   /** The innings board and the keys under it are cut to the screen (fit-board.ts). The halves are not: they take what is left. */
   const fitted = spec?.board.kind === "innings";
   const halves = spec?.board.kind === "halves";
@@ -199,6 +202,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const asked = spec === null || spec.question === null || (held !== null && props.detail !== null) ? null : answerable(spec.question);
   const extraActions = (spec?.extraActions ?? []).filter((extra) => !("question" in extra) || answerable(extra.question) !== null);
   const hasMore = placed.more.length + moreActions.length + extraActions.length > 0;
+  // The skin has no More key once the match is over, but cricket still takes a player's scorecard there.
+  const rows = spec !== null && hasMore && !hasControl("more") ? [...skinRows, MORE_ROW] : skinRows;
+  const fit = fitBoard((height ?? DESIGN_HEIGHT) + missingKeys(rows), beyond);
   /** The one the scorer opened from More. Another device can bowl meanwhile, and then it is gone for good. */
   const asking = extraActions.flatMap((extra) => ("question" in extra ? [extra.question] : [])).find(({ id }) => id === askingFor);
   if (askingFor !== null && asking === undefined) setAskingFor(null);
@@ -207,11 +213,10 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   /** Routed by the action's shape, as the desktop grid does (tile-grid.tsx). */
   const tapTile = ({ action }: TileSpec) => ("sheet" in action ? props.onOpenSheet(action.sheet) : props.onAction(action));
   const amend = (eventId: string) => {
-    setMenuOpen(false);
+    setBarSheet(null);
     void props.onAmend(eventId).then(setDetailFor);
   };
   const openMore = () => {
-    setMenuOpen(false);
     props.onOpenSheet(MORE_SHEET_KEY);
     props.events.used("more_opened");
   };
@@ -269,27 +274,28 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     </div>
   );
 
-  // One sheet at a time. The menu is on top because only the scorer opens it, and what was open is still there when it closes.
+  // One sheet at a time. Those of the bar are on top because only the scorer opens them, and what was open is still there after them.
   const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null; day?: boolean }) | null => {
-    if (menuOpen) {
-      const close = () => setMenuOpen(false);
+    if (barSheet !== null) {
+      const close = () => setBarSheet(null);
       return {
-        title: t("device.scan.match"),
+        title: t(barSheet === "details" ? DETAILS_KEY : ACTIVITY_KEY),
         day: true,
         onDismiss: close,
         body: (
           <div className="flex flex-col gap-3 px-4 pb-4 pt-2">
-            {/* A question covers the More key, and the way past it (close the innings, score by the over) can be in More. */}
-            {hasMore && (asked !== null || !hasControl("more")) && (
-              <button type="button" data-key="more" onClick={openMore} className={DAY_ROW_CLASS}>
-                {t("scorepad.skin.more")}
-              </button>
+            {barSheet === "details" ? (
+              <>
+                {props.details}
+                <div data-role="v3-recording">{props.recording}</div>
+              </>
+            ) : (
+              <>
+                {props.activityTop}
+                {props.activity(amend)}
+              </>
             )}
-            {props.activity(amend)}
-            <div data-role="v3-recording">{props.recording}</div>
-            {props.menu}
-            {/* The bar above stays in reach, and its Close may leave the pad. */}
-            <button type="button" aria-label={t("console.phone.closeDetails")} onClick={close} className={`${DAY_ROW_CLASS} border-dashed border-slate-300 text-slate-600`}>
+            <button type="button" onClick={close} className={DAY_CLOSE_CLASS}>
               {t("pad.recording.close")}
             </button>
           </div>
@@ -299,12 +305,12 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     if (props.ending !== null) {
       const { title, body, answerable } = props.ending;
       if (answerable) return { title, body: borrowed(body), onDismiss: null };
-      // The bar is outside the dialog, so a keyboard or a screen reader needs a way on from inside it. The prompt is still there
-      // when the menu closes.
+      // The bar is outside the dialog, so a keyboard or a screen reader needs a way on from inside it: to who recorded what. The
+      // prompt is still there after it.
       const way = (
         <div className="px-3.5 pb-3.5">
-          <button type="button" data-role="phone-ending-menu" onClick={() => setMenuOpen(true)} className={ROW_CLASS}>
-            {t("device.scan.match")}
+          <button type="button" data-role="phone-ending-activity" onClick={() => setBarSheet("activity")} className={ROW_CLASS}>
+            {t(ACTIVITY_KEY)}
           </button>
         </div>
       );
@@ -322,7 +328,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       return {
         title: question.title,
         onDismiss: onClose,
-        body: <QuestionSheet key={question.id} question={question} slots={slots} pool={pool} personNames={props.personNames} figures={figures} t={t} onSelect={onSelect} onUndo={props.onUndo} onClose={onClose} />,
+        body: <QuestionSheet key={question.id} question={question} slots={slots} pool={pool} personNames={props.personNames} figures={figures} t={t} onSelect={onSelect} onUndo={props.onUndo} onMore={hasMore ? openMore : null} onClose={onClose} />,
       };
     };
     if (asked !== null) return questionSheet(asked, props.onSelect, null);
@@ -353,6 +359,14 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return null;
   })();
   const covered = sheet !== null;
+  const tapBar = (name: "details" | "activity") => {
+    // The second tap of a double.
+    if (barSheet === name) return;
+    // The bar is outside every sheet, so this tap dismisses one that can be dismissed, like any tap outside it.
+    sheet?.onDismiss?.();
+    setBarSheet(name);
+    props.events.used(`${name}_opened`);
+  };
   /** `across`: the words have the whole line, and Dismiss is under them beside Undo. */
   const refusal = (across: boolean) => props.refusal !== null && (
     <div className={`text-[13px] leading-4 ${across ? "contents" : "flex min-w-0 flex-1 items-center gap-2"}`}>
@@ -415,11 +429,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       onBack={props.onBack}
       status={<SyncState {...props.sync} />}
       {...(spec?.board.kind === "halves" ? { tally: { label: spec.board.periodsLabel, value: spec.board.tally } } : {})}
-      onMenu={() => {
-        // The bar is outside every sheet, so this tap dismisses one that can be dismissed, like any tap outside it.
-        if (!menuOpen) sheet?.onDismiss?.();
-        setMenuOpen(true);
-      }}
+      onDetails={() => tapBar("details")}
+      onActivity={() => tapBar("activity")}
     >
       <div ref={probe} aria-hidden className="pointer-events-none invisible absolute inset-x-0 bottom-[max(0px,calc(env(safe-area-inset-bottom)-0.5rem))] top-0" />
       <div className="phone-night contents">

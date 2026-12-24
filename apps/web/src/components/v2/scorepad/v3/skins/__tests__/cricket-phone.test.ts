@@ -316,7 +316,7 @@ describe("the keys", () => {
     expect(board({ ...view, band: 3 }).notice, "ball by ball it is scored as ever").not.toBe(why);
   });
 
-  it("a finished match has no key: Undo is on the last-tap line and More in the Match menu", () => {
+  it("a finished match names no key: Undo is on the last-tap line, and the frame adds More while there is something in it", () => {
     expect(keysOf(viewOf(T20, [START, TOTAL(150, 120), TOTAL(90, 120)])).keys).toEqual([]);
   });
 });
