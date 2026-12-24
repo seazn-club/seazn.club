@@ -45,7 +45,9 @@ The penalty keeps running when:
 - the side with fewer skaters scores
 - the goal is a **Penalty shot**
 
-Two equal penalties given at the same time, one to each side, do not count here, and no goal ends either of them. Majors, misconducts and match penalties always run in full.
+Two equal penalties with exactly the same time on the clock, one to each side, do not count here, and no goal ends either of them. The strength on the strip still counts them. Tap **Pause** on the clock before you record the pair: if their times differ at all, they are ordinary penalties and a goal can end one.
+
+No goal ends a major, a misconduct or a match penalty. You can still end a major early yourself with **Release**.
 
 A **Double minor** is two minors in a row. A goal in the first minor ends that minor, and the second one starts at the goal and runs its 2 minutes. A goal in the second minor ends the penalty. The player keeps all 4 penalty minutes.
 
