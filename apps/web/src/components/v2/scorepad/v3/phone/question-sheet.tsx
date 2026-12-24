@@ -78,10 +78,11 @@ export function QuestionSheet({
       {/* `-top-1 -mt-1`: over the sheet's own top padding, or the list shows in it. The corners are the sheet's. */}
       <div className={onClose === null ? "sticky -top-1 z-10 -mt-1 flex flex-col gap-2.5 rounded-t-[20px] bg-phone-raised px-3.5 pb-2.5 pt-4" : "pt-2"}>
         {onClose === null && (
-          <div className="flex items-start gap-2">
+          // The room around More hangs over the sheet's padding, so the row reaches there: a button outside its own row is an overflow.
+          <div className={`flex items-start gap-2 ${onMore === null ? "" : "-mr-2"}`}>
             <h2 className="min-w-0 flex-1 break-words font-phone text-2xl font-bold leading-[1.1]">{question.title}</h2>
             {onMore !== null && (
-              <button type="button" data-key="more" onClick={onMore} className="-mr-2 -mt-2 min-h-11 min-w-11 shrink-0 rounded-lg px-2 font-phone text-lg font-semibold text-phone-led underline underline-offset-4 transition-colors active:bg-phone-press">
+              <button type="button" data-key="more" onClick={onMore} className="-mt-2 min-h-11 min-w-11 shrink-0 rounded-lg px-2 font-phone text-lg font-semibold text-phone-led underline underline-offset-4 transition-colors active:bg-phone-press">
                 {t("scorepad.skin.more")}
               </button>
             )}
