@@ -22,8 +22,9 @@ import { rulesLineText } from "@/lib/rules-line";
 import { resolveLatestModule } from "@/server/engine-db";
 import { embedDivisionData } from "@/server/embed-data";
 import { loadCompetitionHub } from "@/server/public-site/competition-hub";
-import { getPublicDivision, getPublicFixture } from "@/server/public-site/data";
+import { getPublicCompetition, getPublicDivision, getPublicFixture } from "@/server/public-site/data";
 import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
+import { readPlayerMatchLines } from "@/server/public-site/public-player-matches";
 import { stageFormatLines } from "@/server/public-site/stage-format-lines";
 import { loadOverlayLiveData } from "@/server/overlay/load";
 import { mintOrgOwnerAuth } from "../external-play/auth";
@@ -465,24 +466,29 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
       const [orgSlug, compSlug] = await slugsOf(g);
       return (await loadCompetitionHub(orgSlug, compSlug, new Date()))!.matches.find((m) => m.fixtureId === g.fixtureId)!;
     };
-    /** The match page's card, the hub's with the list it is filed under, and the status the division page and the embed read. */
+    /** The match page's card, the hub's with the list it is filed under, the status the division page and the embed read, the word on a player's
+     *  own page, and how many matches the competition's share image calls live. */
     const said = async (g: SeededGame) => {
       const card = await hubCard(g);
       const embed = await embedDivisionData(g.divisionId);
+      const [orgSlug, compSlug] = await slugsOf(g);
+      const lines = await readPlayerMatchLines(sql, { personId: g.home.personId, competitionId: g.competitionId, orgSlug, compSlug, locale: "en" });
       const statusIn = (fixtures: readonly { id: string; status: string }[]) => fixtures.find((f) => f.id === g.fixtureId)!.status;
       return {
         page: header((await pageOf(g))!.matchCentre.header),
         hub: { ...header(card.header), bucket: card.bucket },
         division: statusIn((await getPublicDivision(...(await slugsOf(g))))!.fixtures),
         embed: embed.ok ? statusIn(embed.data.fixtures) : embed.reason,
+        player: lines.map((l) => l.result),
+        shareImage: (await getPublicCompetition(orgSlug, compSlug))!.liveNow.length,
       };
     };
-    const live = { page: { live: true, line: null }, hub: { live: true, line: null, bucket: "live" }, division: "in_play", embed: "in_play" };
+    const live = { page: { live: true, line: null }, hub: { live: true, line: null, bucket: "live" }, division: "in_play", embed: "in_play", player: ["live"], shareImage: 1 };
     const owed = { live: false, line: "Level — winner to be decided" };
     const g = await waiting();
     expect(await said(g)).toEqual(live);
     await timeIsUp(g, 2, []);
-    expect(await said(g)).toEqual({ page: owed, hub: { ...owed, bucket: "completed" }, division: "needs_decision", embed: "needs_decision" });
+    expect(await said(g)).toEqual({ page: owed, hub: { ...owed, bucket: "completed" }, division: "needs_decision", embed: "needs_decision", player: [null], shareImage: 0 });
     // Switched to over the board, the match is played on there: it waits for nobody.
     const plays = (where: "lichess" | "off") => sql`update divisions set config = config || ${sql.json({ onlinePlay: where })} where id = ${g.divisionId}`;
     await plays("off");
