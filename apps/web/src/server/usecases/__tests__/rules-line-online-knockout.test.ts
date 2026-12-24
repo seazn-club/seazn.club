@@ -45,7 +45,7 @@ const CASES: { name: string; seed: () => Promise<{ orgId: string; fixtureId: str
 ];
 
 describe.skipIf(!HAS_DB)("the rules lines of a chess match say how a drawn one is settled", () => {
-  it.each(CASES)("$name", { timeout: 60_000 }, async ({ seed, drawn, preset }) => {
+  it.each(CASES)("$name", async ({ seed, drawn, preset }) => {
     const { orgId, fixtureId } = await seed();
     const auth = await mintOrgOwnerAuth(orgId);
     const rules = await getFixtureRules(auth, fixtureId, EN);

@@ -393,7 +393,7 @@ async function slugsOf(g: SeededGame) {
 const pageOf = async (g: SeededGame) => getPublicFixture(...(await slugsOf(g)), g.fixtureId);
 
 describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => {
-  it.each(STATES)("%s", { timeout: 60_000 }, async (_label, reach, want) => {
+  it.each(STATES)("%s", async (_label, reach, want) => {
     const g = await reach();
     const doc = await publicFixtureBoard(g.fixtureId);
     expect(doc.externalPlay).toMatchObject(want.play);
@@ -417,7 +417,7 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     expect(JSON.stringify(page).replaceAll(setting, ""), "the page").not.toMatch(PRIVATE_WORDS);
   });
 
-  it("the division page and the match page both say the stage's extra games, not the rungs a board would play", { timeout: 60_000 }, async () => {
+  it("the division page and the match page both say the stage's extra games, not the rungs a board would play", async () => {
     const TWO = "two extra games after a draw (5+3, then 3+2), a match still level after that waits for the organiser";
     // Drawn, so the fixture's rules are frozen: the line is read from the stage all the same.
     const g = await waiting();
@@ -429,7 +429,7 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     expect(rulesLineText(enPublic as never, line!.line)).toBe(TWO.charAt(0).toUpperCase() + TWO.slice(1));
   });
 
-  it("the organiser picks who wins a level match: the match page, its timeline, its poll and the hub card say who wins the match, and over the board who advanced", { timeout: 60_000 }, async () => {
+  it("the organiser picks who wins a level match: the match page, its timeline, its poll and the hub card say who wins the match, and over the board who advanced", async () => {
     const says = async (g: SeededGame) => {
       const { header, timeline } = (await pageOf(g))!.matchCentre;
       const { statusLine } = header;
@@ -460,13 +460,13 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     ]);
   });
 
-  it("a match on its MAIN game has no tie-break to speak of", { timeout: 60_000 }, async () => {
+  it("a match on its MAIN game has no tie-break to speak of", async () => {
     const g = await seedKnockoutGame({ extraGames: "two" });
     const { externalPlay } = await publicFixtureBoard(g.fixtureId);
     expect(externalPlay).toMatchObject({ status: "live", gameNo: 1, tiebreak: null, watch: { gameNo: 1, ply: 4 } });
   });
 
-  it("a match won in its extra game whose copy never got to the history (the server stopped): the game is read off the row", { timeout: 60_000 }, async () => {
+  it("a match won in its extra game whose copy never got to the history (the server stopped): the game is read off the row", async () => {
     const g = await onGame2();
     await winCurrentGame(g, "black");
     const gone = await sql`delete from fixture_external_games where fixture_id = ${g.fixtureId} and game_no = 2 returning game_id`;
@@ -475,7 +475,7 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     expect(externalPlay!.tiebreak).toMatchObject({ by: "game", winner: "home", games: [GAME_1, { no: 2, clock: "5+3", score: "0–1", winner: "home" }] });
   });
 
-  it("the Fixtures list costs ONE statement however many of its boards are on an extra game, and a page's poll the four it always did", { timeout: 120_000 }, async () => {
+  it("the Fixtures list costs ONE statement however many of its boards are on an extra game, and a page's poll the four it always did", async () => {
     const cost = async (read: () => Promise<unknown>) => {
       const before = statementCount();
       await read();

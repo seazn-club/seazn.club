@@ -202,6 +202,8 @@ const RECIPE_FILES = [
 const PROSE_ONLY = [
   "apps/web/e2e/helpers.ts",
   "apps/web/e2e/overlay-compositor.spec.ts",
+  // A comment on the probe's camera count ("would hide the next start behind it"): a camera's start, no server.
+  "apps/web/e2e/probes/extra-game-camera.spec.ts",
   "apps/web/e2e/public-cache-headers.spec.ts",
   "apps/web/e2e/walkthrough/stream-credits.spec.ts",
   "apps/web/e2e/walkthrough/stream-relay.spec.ts",
