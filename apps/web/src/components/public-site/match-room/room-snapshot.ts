@@ -300,6 +300,9 @@ export type RoomSnapshot = {
   };
   /** Held for the organiser (needs_organiser) with no result written. */
   held: boolean;
+  /** Held because the game was drawn in a knockout and the stage has no extra games: the organiser decides who wins the match. Absent
+   *  otherwise; a match that went to extra games says so on `extra.state`. */
+  tiebreakOwed?: true;
   result: RoomResult | null;
   watchUrl: string | null;
   realtime: { topic: string; token: string; expiresAt: string } | null;

@@ -626,7 +626,7 @@ describe.runIf(HAS_DB)("resolveExternalPlay — a knockout draw is never decided
     await holdForOrganiser({ fixtureId: b.fixtureId, reason: "not_started" });
     const roomOf = (userId: string) => readRoom({ kind: "session", userId }, b.fixtureId, { now: new Date() });
     expect(await resolveExternalPlay(r.owner, b.fixtureId, "draw")).toEqual({ status: "tiebreak_owed" });
-    expect((await roomOf(b.home.userId)).result, "premise: the tie-break is owed, nothing is decided yet").toBeNull();
+    expect(await roomOf(b.home.userId), "the tie-break is owed, nothing is decided yet, and the room says who decides").toMatchObject({ result: null, extra: null, tiebreakOwed: true });
     expect(await resolveExternalPlay(r.owner, b.fixtureId, "away_wins")).toEqual({ status: "finished" });
     // A draw is ½–½ (FIDE); away was told to go through.
     let checked = 0;
@@ -634,6 +634,7 @@ describe.runIf(HAS_DB)("resolveExternalPlay — a knockout draw is never decided
       expect((await roomOf(userId)).result, through).toMatchObject({ outcome: "draw", score: "½–½", through });
       checked += 1;
     }
+    expect((await roomOf(b.home.userId)).tiebreakOwed, "decided: nobody is waited for").toBeUndefined();
     // arbiter.ts reads the same decisive event: the organiser's card shows the GAME's score, ½–½, never a forfeit's or none, and who won.
     // No pairing card: home plays White.
     const cardOf = async () => (await loadArbiterRound(r.owner, r.divisionId))!.boards[0]!.state;
