@@ -64,7 +64,7 @@ Choose it before play starts; it locks with the rest of the card.
 
 ## Timed rounds, and Call time
 
-In a timed session each court is played for the round length, and the scorer ends it. On the organiser's page, open the match's **Match actions** panel and press **Call time**; a scorer on a device link sees the same button under the pad. It asks "Call time at 15–12?" and says who wins ("Ana and Dev win. This ends the match." or "A draw. This ends the match."). Press **Call time** again to confirm, or **Keep playing**.
+In a timed session each court is played for the round length, and the scorer ends it. On the organiser's page, open the match's **Match actions** panel and press **Call time**; a scorer on a device link sees the same button under the pad. On a phone in badminton, that scorer presses the **i** at the top right of the pad and finds it in **Match details**. It asks "Call time at 15–12?" and says who wins ("Ana and Dev win. This ends the match." or "A draw. This ends the match."). Press **Call time** again to confirm, or **Keep playing**.
 
 - **The score at Time stands as the result.** Both pairs bank the points as recorded, summed across games or sets as above, and the higher side wins. A level score is a draw, with no winner. A court called at 0–0 stands at 0–0.
 - **After Time, only undo.** The scorer cannot add a point or a result: "Time has been called on this match; undo it to keep scoring." Undoing the Time reopens the court. A second Time is refused: "Time has already been called on this match; undo it to keep scoring."

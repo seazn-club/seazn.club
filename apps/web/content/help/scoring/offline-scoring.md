@@ -17,6 +17,8 @@ The pad's status line shows where the queue stands.
 - **3 waiting to send**, then **2 waiting to send**, then **1 waiting to send**. Entries are waiting, or going out one at a time. The number counts down.
 - **All saved.** Everything is in the match record.
 
+On a phone, the cricket and badminton pads say the same in fewer words at the top: **Offline**, **Retrying**, **3 waiting**, and a tick with **All saved**.
+
 > **Example**
 > Badminton, Mira against Jonas. The venue loses signal. You tap Mira, Jonas, Mira, and the pad shows 2-1 while the status line reads Offline. The match has recorded only its start. When the phone is back online the status changes to **All saved** within a moment, and the match record holds the three rallies in the order you tapped them.
 
