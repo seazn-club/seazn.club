@@ -96,6 +96,8 @@ export const TIMELINE_OVERRIDE_KEYS: readonly string[] = [
   "timeline.core.forfeit.disqualified",
   "timeline.core.forfeit.withdrew",
   "timeline.core.forfeit.doubleWalkover",
+  // An online knockout's walkover over a player who came, drew, and was not ready for the extra game in time.
+  "timeline.core.forfeit.notReady",
   "timeline.core.abandon.expunge",
   // W3 T15 review I4: the cascade's lines over a DISQUALIFIED side never say "withdrew" (ruling 116 words only a
   // withdrawal): a plain walkover, and a plain removal from the table.
@@ -112,6 +114,8 @@ export const TIMELINE_FORFEIT_KEY: Readonly<Record<Exclude<ForfeitCopyKind, "bye
   withdrew: "timeline.core.forfeit.withdrew",
   double_walkover: "timeline.core.forfeit.doubleWalkover",
 };
+/** The walkover of a player who was not ready for an extra game in time (`ForfeitLedger.notReady`): they did turn up. */
+export const TIMELINE_NOT_READY_KEY = "timeline.core.forfeit.notReady";
 export const TIMELINE_EXPUNGE_KEY = "timeline.core.abandon.expunge";
 /** I4: the cascade's `withdrew` forfeit by a side that was DISQUALIFIED, and its expunge over a fixture with a
  *  disqualified side — worded with no "withdrew". */

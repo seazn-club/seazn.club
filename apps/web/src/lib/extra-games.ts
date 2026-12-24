@@ -14,6 +14,12 @@ export const clockLabel = (c: ExtraClock): string => `${c.limit / 60}+${c.increm
 
 /** The public result line of an online knockout match the organiser gave to a player: they win the match. Over the board they "advanced". */
 export const ONLINE_SETTLED_KEY = "matchCentre.result.settled_organiser.online";
+/** And of one won in an extra game, in the words the page's own panel has for it (`TIEBREAK_WON_KEY.game`). Over the board the line names
+ *  the kind of game: "won on blitz tie-break". */
+export const ONLINE_TIEBREAK_WON_KEY = "matchCentre.result.tiebreak.online";
+/** The line of an online knockout match by the way it was won (`MatchOutcome.method`), or null: a game won outright reads as it does anywhere. */
+export const onlineKnockoutKey = (method: string | undefined): typeof ONLINE_SETTLED_KEY | typeof ONLINE_TIEBREAK_WON_KEY | null =>
+  method === "settled_organiser" ? ONLINE_SETTLED_KEY : method?.startsWith("tiebreak_") ? ONLINE_TIEBREAK_WON_KEY : null;
 
 /** What gave a drawn online knockout to its winner: an extra game, the other player not being ready for one in time, or the organiser. */
 export type TiebreakDecider = "game" | "ready" | "organiser";

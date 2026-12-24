@@ -15,9 +15,12 @@ vi.mock("next/cache", () => ({
 import { sql, statementCount } from "@/lib/db";
 import type { PublicExternalPlay } from "@/server/external-play/public-view";
 import enPublic from "@/dictionaries/en/public.json";
+import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
+import { forfeitCopyOf } from "@/lib/forfeit-tag";
 import { t as translate } from "@/lib/i18n-runtime";
 import { rulesLineText } from "@/lib/rules-line";
 import { resolveLatestModule } from "@/server/engine-db";
+import { embedDivisionData } from "@/server/embed-data";
 import { loadCompetitionHub } from "@/server/public-site/competition-hub";
 import { getPublicDivision, getPublicFixture } from "@/server/public-site/data";
 import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
@@ -427,6 +430,49 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     const { division, stages } = (await getPublicDivision(...(await slugsOf(g))))!;
     const [line] = stageFormatLines("boardgame", resolveLatestModule("boardgame"), division.config, stages);
     expect(rulesLineText(enPublic as never, line!.line)).toBe(TWO.charAt(0).toUpperCase() + TWO.slice(1));
+  });
+
+  /** The result of a match in every public place that words it, its winner and loser named W and L. */
+  const publicWords = async (g: SeededGame, winner: "home" | "away" = "home") => {
+    const { header, timeline } = (await pageOf(g))!.matchCentre;
+    const poll = (await publicFixture(g.fixtureId)) as { match_centre: MatchCentreDocT };
+    expect(poll.match_centre.header.statusLine, "the page and its poll say the same").toEqual(header.statusLine);
+    const [orgSlug, compSlug] = await slugsOf(g);
+    const card = (await loadCompetitionHub(orgSlug, compSlug, new Date()))!.matches.find((m) => m.fixtureId === g.fixtureId)!;
+    const { fixtures } = (await getPublicDivision(...(await slugsOf(g))))!;
+    const named = header.sides.map((s) => s.name);
+    const [W, L] = winner === "home" ? named : [...named].reverse();
+    const embed = await embedDivisionData(g.divisionId);
+    const tile = (of: Parameters<typeof bracketForfeitWords>[0]) =>
+      bracketForfeitWords(of, { [g[winner].entrantId]: W!, [g[winner === "home" ? "away" : "home"].entrantId]: L! }, forfeitCopyOf((k) => translate(enPublic as never, k)))
+        .get(g.fixtureId)?.sentence;
+    const say = (text: string | undefined) => text?.replace(W!, "W").replace(L!, "L");
+    return {
+      page: say(translate(enPublic as never, header.statusLine!.key, header.statusLine!.params)),
+      timeline: timeline!.map((l) => say(translate(enPublic as never, l.text.key, l.text.params))),
+      card: say(card.forfeit?.sentence ?? card.resultLine ?? undefined),
+      tile: say(tile(fixtures)),
+      widget: say(embed.ok ? tile(embed.data.fixtures) : embed.reason),
+    };
+  };
+
+  it("one player was not ready for the extra game in time: every public place says so, and a walkover given any other way still says who did not turn up", async () => {
+    const g = await waiting();
+    await timeIsUp(g, 2, ["home"]);
+    const said = "W wins the match: L was not ready for the extra game in time";
+    expect(await publicWords(g)).toMatchObject({ page: said, card: said, tile: said, widget: said, timeline: expect.arrayContaining(["L was not ready for the extra game in time"]) });
+    // The same walkover, entered by a person: what the server wrote carries a key of its own, and this one does not.
+    await sql`update score_events set idempotency_key = 'entered-by-hand' where fixture_id = ${g.fixtureId} and type = 'core.forfeit'`;
+    const absent = "L didn't turn up — walkover";
+    expect(await publicWords(g)).toMatchObject({ page: absent, card: absent, tile: absent, widget: absent, timeline: expect.arrayContaining(["Walkover — L didn't turn up"]) });
+  });
+
+  it("won in an extra game: the match page and the hub card say who won the tie-break, and over the board which game it was", async () => {
+    const g = await onGame2();
+    await winCurrentGame(g, "black");
+    expect(await publicWords(g)).toMatchObject({ page: "W won the tie-break", card: "W won the tie-break" });
+    await sql`update divisions set config = config || '{"onlinePlay":"off"}' where id = ${g.divisionId}`;
+    expect(await publicWords(g)).toMatchObject({ page: "W won on blitz tie-break", card: "W won on blitz tie-break" });
   });
 
   it("the organiser picks who wins a level match: the match page, its timeline, its poll and the hub card say who wins the match, and over the board who advanced", async () => {

@@ -192,7 +192,12 @@ async function readPublicDivisionDetailBefore(division: PublicDivision) {
            (public_fixtures_v.status = 'abandoned' and exists (
              select 1 from score_events a
               where a.fixture_id = public_fixtures_v.id and a.type = 'core.abandon' and a.payload ->> 'noResult' = 'true'
-                and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.id))) as no_result
+                and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.id))) as no_result,
+           -- An online knockout's extra game nobody but the winner was ready for: carried the same way, off the key of the walkover.
+           (public_fixtures_v.outcome is not null and public_fixtures_v.outcome ->> 'kind' = 'award'
+             and exists (select 1 from score_events a
+              where a.fixture_id = public_fixtures_v.id and a.type = 'core.forfeit' and a.idempotency_key like 'extplay:ready:%'
+                and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.id))) as not_ready
     from public_fixtures_v where division_id = ${division.id}
     order by round_no, seq_in_round`.then((rows) => rows.map(normalizeFixtureBefore));
   const fixtures = await withCourtVenueNames(rawFixtures);
@@ -285,7 +290,12 @@ async function embedDivisionDataBefore(divisionId: string) {
              (public_fixtures_v.status = 'abandoned' and exists (
                select 1 from score_events a
                 where a.fixture_id = public_fixtures_v.id and a.type = 'core.abandon' and a.payload ->> 'noResult' = 'true'
-                  and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.id))) as no_result
+                  and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.id))) as no_result,
+             -- An online knockout's extra game: the same carry as readPublicDivisionDetailBefore.
+             (public_fixtures_v.outcome is not null and public_fixtures_v.outcome ->> 'kind' = 'award'
+               and exists (select 1 from score_events a
+                where a.fixture_id = public_fixtures_v.id and a.type = 'core.forfeit' and a.idempotency_key like 'extplay:ready:%'
+                  and not exists (select 1 from score_events v where v.fixture_id = a.fixture_id and v.voids_event_id = a.id))) as not_ready
       from public_fixtures_v where division_id = ${divisionId}
       order by round_no, seq_in_round`
       .then((rows) => rows.map(isoBefore))

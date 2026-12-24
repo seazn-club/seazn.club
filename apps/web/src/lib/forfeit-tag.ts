@@ -25,6 +25,9 @@ import { interpolate } from "./i18n-runtime";
  *  guessed from the status. */
 export interface ForfeitLedger {
   readonly abandon: { readonly reason: string } | null;
+  /** The match's walkover is of an online knockout's extra game (external-play/match-decision.ts `decidedBy`: "ready"): the loser played, drew
+   *  and was not ready for it in time. Absent: a walkover over a side that did not turn up, all the outcome itself can say. */
+  readonly notReady?: boolean;
 }
 export const NO_LEDGER: ForfeitLedger = { abandon: null };
 
@@ -32,6 +35,12 @@ export const NO_LEDGER: ForfeitLedger = { abandon: null };
  *  active abandon's reason, or null. An empty reason is not one (`CoreAbandon` refuses it). */
 export function forfeitLedgerOfReason(reason: string | null | undefined): ForfeitLedger {
   return typeof reason === "string" && reason !== "" ? { abandon: { reason } } : NO_LEDGER;
+}
+
+/** The ledger as the public fixture read carries it (server/public-site/data.ts `PublicFixture`). */
+export function forfeitLedgerOfRow(row: { readonly abandon_reason?: string | null; readonly not_ready?: boolean }): ForfeitLedger {
+  const ledger = forfeitLedgerOfReason(row.abandon_reason);
+  return row.not_ready === true ? { ...ledger, notReady: true } : ledger;
 }
 
 /** The ledger from a fixture's ACTIVE events (voids already resolved — `resolveVoids`): its last `core.abandon`.
@@ -58,8 +67,11 @@ type AbandonTagKind = "abandoned_dls" | "abandoned_no_result" | "abandoned";
  *  usecases/stages/bracket-seats.ts `awardSeededByes`) and prescribes no DQ copy, so it reads as a plain walkover: the walkover's tag, and a
  *  sentence that names her and says nothing about why she left. */
 type PlainWalkoverKind = "walkover_plain";
+/** A walkover over a player who was not ready for an online knockout's extra game in time (`ForfeitLedger.notReady`): the walkover's tag, and
+ *  a sentence that says so. "Didn't turn up" is false of somebody who has just played a game. */
+type NotReadyKind = "not_ready";
 /** Every tag the reader can answer. A bye is not one: it keeps today's copy. */
-export type ForfeitTagKind = Exclude<ForfeitCopyKind, "bye"> | AbandonTagKind | PlainWalkoverKind;
+export type ForfeitTagKind = Exclude<ForfeitCopyKind, "bye"> | AbandonTagKind | PlainWalkoverKind | NotReadyKind;
 
 /** The outcome kinds an abandon can leave behind that the reader tags from the ledger — the played-result kinds
  *  (an award and a double walkover are forfeits, tagged by their own kind). Exported for the SQL ledger read, which
@@ -75,6 +87,7 @@ export const FORFEIT_TAG_KEY = {
   walkover: "forfeit.tag.walkover",
   withdrew: "forfeit.tag.walkover",
   walkover_plain: "forfeit.tag.walkover",
+  not_ready: "forfeit.tag.walkover",
   retired: "forfeit.tag.retired",
   disqualified: "forfeit.tag.disqualified",
   double_walkover: "forfeit.tag.doubleWalkover",
@@ -89,6 +102,7 @@ export const FORFEIT_SENTENCE_KEY = {
   walkover: "forfeit.sentence.walkover",
   withdrew: "forfeit.sentence.withdrew",
   walkover_plain: "forfeit.sentence.walkoverPlain",
+  not_ready: "forfeit.sentence.notReady",
   retired: "forfeit.sentence.retired",
   disqualified: "forfeit.sentence.disqualified",
   double_walkover: "forfeit.sentence.doubleWalkover",
@@ -212,6 +226,7 @@ export function forfeitTag(
     if (ids.loser === undefined) return null;
     // I4: the cascade's award over a disqualified loser is no "withdrew" — the plain walkover (ruling 116 words none).
     if (kind === "withdrew" && statuses?.[ids.loser] === "disqualified") return tagOf("walkover_plain", ids);
+    if (kind === "walkover" && ledger.notReady === true && ids.winner !== undefined) return tagOf("not_ready", ids);
     return tagOf(kind, ids);
   }
   if (o.kind === "double_walkover") {
@@ -303,7 +318,10 @@ export function forfeitSentence(
       : { key: ABANDONED_BARE_KEY, params: { reason } };
   }
   // A forfeit: the sentence names the OFFENDING side (X-RS-2). `forfeitTag` refuses a forfeit with no loser.
-  return { key: tag.sentenceKey, params: { loser: nameOf(tag.params.loser ?? "") } };
+  const loser = nameOf(tag.params.loser ?? "");
+  // The one that names the winner too: the score beside it is the draw's.
+  if (tag.kind === "not_ready") return { key: tag.sentenceKey, params: { winner: nameOf(tag.params.winner ?? ""), loser } };
+  return { key: tag.sentenceKey, params: { loser } };
 }
 
 /** The tag and its sentence in words, through a surface's own translator (`t` bound to its dictionary, or

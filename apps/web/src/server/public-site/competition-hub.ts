@@ -47,6 +47,7 @@ import { decidedOutcomeText, playerStatLabel, shootoutScoreFromDetail, tiebreakS
 import {
   doubleWalkoverNextWinner,
   forfeitLedgerOfReason,
+  forfeitLedgerOfRow,
   forfeitTag,
   forfeitWords,
   unseatedForfeitLoser,
@@ -62,7 +63,7 @@ import {
 } from "@/lib/matches-hub";
 import { resolveModule } from "@/server/engine-db";
 import { tableOrderOf } from "@/server/engine-db/table-rules";
-import { ONLINE_SETTLED_KEY } from "@/lib/extra-games";
+import { onlineKnockoutKey } from "@/lib/extra-games";
 import { playModeOf } from "@/server/external-play/play-mode";
 import { publicRegistrationInfo } from "@/server/usecases/registrations";
 import { fixturesStatsReading } from "@/server/usecases/player-stats";
@@ -208,7 +209,7 @@ export const STATUS_LINE_KEYS: ReadonlySet<string> = new Set([
 /**
  * W2b Task 13 (spec §5.5, UI-2 option A) — a hub card's tag and sentence for a credited result, in the ORG's locale,
  * or null. `forfeitTag` is the one reader (lib/forfeit-tag.ts): the outcome, and the ledger as the division read
- * carries it (`abandon_reason`, the active abandon's — never the status). An abandon's sentence carries the card's own
+ * carries it (`forfeitLedgerOfRow` — never the status). An abandon's sentence carries the card's own
  * result sentence (`resultLine`'s `decidedOutcomeText`); a double walkover's names the side its next match was walked
  * over to, read off the division's own fixtures (`feedsNextMatch`, then `doubleWalkoverNextWinner`).
  */
@@ -227,7 +228,7 @@ export function hubForfeit(
     played?: ReadonlyMap<string, boolean>;
   },
 ): (ForfeitWords & { played?: boolean }) | null {
-  const tag = forfeitTag(f.outcome, forfeitLedgerOfReason(f.abandon_reason), f, ctx.statuses);
+  const tag = forfeitTag(f.outcome, forfeitLedgerOfRow(f), f, ctx.statuses);
   if (tag === null) return null;
   const played = ctx.played?.get(f.id);
   const nameOf = (id: string) => ctx.names[id] ?? "?";
@@ -989,10 +990,11 @@ export async function loadCompetitionHub(
       const { bucket } = hubLiveness(f.status, f.live_stale);
       const winner = f.outcome?.winner ?? null;
       const roundLabel = namer.roundLabel(f.id);
-      // The match page's own words (match-centre.ts `resultMsg`): the organiser's pick in an online knockout wins the match.
+      // The match page's own words (match-centre.ts `resultMsg`) for a drawn online knockout: the tie-break won, or the organiser's pick.
+      const online = playMode === "online" && forbidsLevelResult(stage?.kind) ? onlineKnockoutKey(f.outcome?.method) : null;
       const outcomeLine = () =>
-        f.outcome?.method === "settled_organiser" && winner !== null && playMode === "online" && forbidsLevelResult(stage?.kind)
-          ? msg(ONLINE_SETTLED_KEY, { winner: names[winner] ?? "" })
+        online !== null && winner !== null
+          ? msg(online, { winner: names[winner] ?? "" })
           : decidedOutcomeText(
               f.outcome,
               names,

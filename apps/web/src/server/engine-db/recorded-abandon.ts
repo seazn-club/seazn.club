@@ -5,6 +5,7 @@ import type { FixtureStatus } from "@seazn/engine/competition";
 import { engineFixtureStatus } from "@/lib/fixture-engine-status";
 import { ABANDON_RESULT_KINDS, ABANDON_WIN_METHODS } from "@/lib/forfeit-tag";
 import { stageSettleOffered } from "@/lib/pair-round-settle";
+import { READY_KEY } from "@/server/external-play/match-decision";
 
 type Tx = postgres.TransactionSql;
 
@@ -71,6 +72,19 @@ export function activeAbandonReasonSql(tx: postgres.Sql | Tx, on = "f") {
     select case when a.payload ->> 'expunge' = 'true' then null else a.payload ->> 'reason' end from score_events a
     where ${activeAbandonOf(tx, on)}
     order by a.seq desc limit 1) end)`;
+}
+
+/**
+ * The row's walkover is of an online knockout's extra game: one player was ready for it in time and the other was not (`ForfeitLedger.notReady`,
+ * lib/forfeit-tag.ts). The outcome is a walkover's like any other; what the server wrote carries a key of its own (match-decision.ts). Gated on
+ * the outcome, so only a walkover is ever probed.
+ */
+export function notReadyWalkoverSql(tx: postgres.Sql | Tx, on = "f") {
+  const f = tx(on);
+  return tx`(case when ${f}.outcome ->> 'kind' = 'award' and ${f}.outcome ->> 'reason' = 'walkover' then exists (
+    select 1 from score_events w
+    where w.fixture_id = ${f}.id and w.type = 'core.forfeit' and starts_with(w.idempotency_key, ${READY_KEY})
+      and not exists (select 1 from score_events v where v.fixture_id = w.fixture_id and v.voids_event_id = w.id)) else false end)`;
 }
 
 /**

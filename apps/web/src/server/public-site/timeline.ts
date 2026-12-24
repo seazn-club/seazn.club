@@ -77,6 +77,7 @@ import { matchPhase, periodBreakdown, servingSide, setBreakdown, type PeriodScor
 import { log } from "@/server/logger";
 import {
   TIMELINE_EXPUNGE_KEY,
+  TIMELINE_NOT_READY_KEY,
   TIMELINE_EXPUNGE_PLAIN_KEY,
   TIMELINE_FORFEIT_KEY,
   TIMELINE_WALKOVER_PLAIN_KEY,
@@ -107,7 +108,12 @@ export interface TimelineArgs {
   sideStatuses?: SideStatuses;
   /** The stage is a knockout played online (`MatchCentreInput.onlineKnockout`): a match the organiser settles says who wins the match. */
   onlineKnockout?: boolean;
+  /** Its walkover is over a player who was not ready for an extra game in time (`MatchCentreInput.notReady`). */
+  notReady?: boolean;
 }
+
+/** What an online knockout changes in a line's words. */
+type OnlineFacts = Pick<TimelineArgs, "onlineKnockout" | "notReady">;
 
 /** Home's and away's entrant status, or undefined where unknown. */
 export type SideStatuses = readonly [string | undefined, string | undefined];
@@ -475,7 +481,7 @@ const lineupOverride = (_payload: Payload, sideIndex: 0 | 1 | null): string | nu
   sideIndex === null ? "timeline.core.lineup.unknownSide" : null;
 
 const KEY_OVERRIDE: Readonly<
-  Record<string, (payload: Payload, sideIndex: 0 | 1 | null, statuses: SideStatuses, onlineKnockout: boolean) => string | null>
+  Record<string, (payload: Payload, sideIndex: 0 | 1 | null, statuses: SideStatuses, online: OnlineFacts) => string | null>
 > = {
   // Keyed on the RESOLVED side, not on `payload.winner` being a non-empty
   // string. A winner id that matches NEITHER entrant — a stale fixture, an
@@ -504,8 +510,8 @@ const KEY_OVERRIDE: Readonly<
   "core.lineup.entry": lineupOverride,
   // W2a (X-ST-1): the settle method is part of the sentence. An unknown method
   // keeps the table's method-free line rather than inventing how.
-  "core.settle": (payload, _sideIndex, _statuses, onlineKnockout) =>
-    payload.method === "organiser" && onlineKnockout
+  "core.settle": (payload, _sideIndex, _statuses, online) =>
+    payload.method === "organiser" && online.onlineKnockout === true
       ? "timeline.core.settle.organiser.online"
       : payload.method === "lot" || payload.method === "higher_seed" || payload.method === "organiser"
       ? `timeline.core.settle.${payload.method}`
@@ -514,8 +520,9 @@ const KEY_OVERRIDE: Readonly<
   // declares keeps the table's reason-free line. A bye is never a core.forfeit (`CoreForfeit` refuses it).
   // W3 T15 review I4: the cascade's `withdrew` by a side that was DISQUALIFIED (a DQ runs the cascade since T15) is a
   // plain walkover — ruling 116 words only a withdrawal.
-  "core.forfeit": (payload, sideIndex, statuses) => {
+  "core.forfeit": (payload, sideIndex, statuses, online) => {
     const kind = forfeitCopyKind(payload);
+    if (kind === "walkover" && online.notReady === true) return TIMELINE_NOT_READY_KEY;
     if (kind === null || kind === "bye") return null;
     if (kind === "withdrew" && sideIndex !== null && statuses[sideIndex] === "disqualified") return TIMELINE_WALKOVER_PLAIN_KEY;
     return TIMELINE_FORFEIT_KEY[kind];
@@ -539,12 +546,12 @@ function recordedLine(
   sides: readonly [SideT, SideT],
   personOf: (personId: string) => PersonT,
   statuses: SideStatuses = NO_SIDE_STATUSES,
-  onlineKnockout = false,
+  online: OnlineFacts = {},
 ): TimelineLineT {
   const payload = asPayload(event.payload);
   const sideIndex = sideIndexOf(payload, sides);
   const key =
-    KEY_OVERRIDE[event.type]?.(payload, sideIndex, statuses, onlineKnockout) ??
+    KEY_OVERRIDE[event.type]?.(payload, sideIndex, statuses, online) ??
     TIMELINE_KEY_FOR[event.type] ??
     TIMELINE_NEUTRAL_KEY;
   const build = PARAMS_FOR[event.type];
@@ -731,7 +738,7 @@ export interface TimelineResult {
 }
 
 export function buildTimeline(args: TimelineArgs): TimelineResult {
-  const { events, module, cfg, lineups, sides, personOf, sportKey, sideStatuses, onlineKnockout } = args;
+  const { events, module, cfg, lineups, sides, personOf, sportKey, sideStatuses } = args;
   const active = resolveVoids(events);
   if (active.length === 0) return { lines: [], derivedComplete: true };
 
@@ -756,7 +763,7 @@ export function buildTimeline(args: TimelineArgs): TimelineResult {
   const recorded = active.map((event) =>
     sportKey === "tennis" && event.type === "tennis.point"
       ? null
-      : recordedLine(event, sides, personOf, sideStatuses, onlineKnockout),
+      : recordedLine(event, sides, personOf, sideStatuses, args),
   );
   const derivedAfter = new Map<number, TimelineLineT[]>();
 

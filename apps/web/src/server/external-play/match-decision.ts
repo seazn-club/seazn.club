@@ -7,7 +7,9 @@ import type { TiebreakDecider } from "@/lib/extra-games";
 
 /** What a game's own result is written under (usecases/external-play/result.ts adds the game and how it ended). */
 export const resultKeyPrefix = (fixtureId: string): string => `extplay:${fixtureId}:`;
-const readyKeyPrefix = (fixtureId: string): string => `extplay:ready:${fixtureId}:`;
+/** What the key of every such walkover begins with (`notReadyWalkoverSql` asks for it). */
+export const READY_KEY = "extplay:ready:";
+const readyKeyPrefix = (fixtureId: string): string => `${READY_KEY}${fixtureId}:`;
 /** The key of the walkover a player takes who was not ready for game `gameNo` in time (room-ready.ts): one per game of a match, whoever asks. */
 export const readyForfeitKey = (fixtureId: string, gameNo: number): string => `${readyKeyPrefix(fixtureId)}${gameNo}`;
 

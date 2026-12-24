@@ -7,7 +7,7 @@ import "server-only";
 // plain Postgres. The outcome enum keeps failure modes explicit.
 import { sql } from "@/lib/db";
 import { reportsRankOverrides } from "@/lib/rank-override";
-import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
+import { hasActiveAbandonSql, notReadyWalkoverSql } from "@/server/engine-db/recorded-abandon";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
 import { hasFeature } from "@/lib/entitlements";
 import { resolveSponsors, type ResolvedSponsor } from "@/server/usecases/sponsors";
@@ -138,13 +138,15 @@ export async function embedDivisionData(divisionId: string): Promise<EmbedResolu
              e.ext_key, e.winner_to_fixture, e.winner_to_slot, e.loser_to_fixture, e.loser_to_slot, e.expunged,
              -- W2c X-AB-5: whether the match has an ACTIVE abandon (a held match is still open to the qualification line).
              -- Rebase ruling D3: and whether that abandon is the organiser's online No result (settled, not held).
-             e.has_active_abandon, e.no_result
+             -- And whether a walkover is of an online knockout's extra game: the bracket widget words it so.
+             e.has_active_abandon, e.no_result, e.not_ready
       from public_fixtures_v v
       left join lateral (
         select x.ext_key, x.winner_to_fixture, x.winner_to_slot, x.loser_to_fixture, x.loser_to_slot,
                ${hasActiveAbandonSql(sql, "x", { expunge: true })} as expunged,
                ${hasActiveAbandonSql(sql, "x")} as has_active_abandon,
-               ${hasActiveAbandonSql(sql, "x", { noResult: true })} as no_result
+               ${hasActiveAbandonSql(sql, "x", { noResult: true })} as no_result,
+               ${notReadyWalkoverSql(sql, "x")} as not_ready
         from fixtures x where x.id = v.id
         offset 0
       ) e on true

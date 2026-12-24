@@ -37,6 +37,7 @@ import { effectiveRulesLine } from "./describe-rules";
 import { extraGamesLine } from "./extra-games-line";
 import type { MatchCentreDocT, SideT } from "./match-centre-schema";
 import type { PublicFixture } from "./data";
+import { decidedBy } from "@/server/external-play/match-decision";
 import { readOnlinePlay, supportsOnlinePlay } from "@/server/external-play/online-play";
 
 type Sql = ReturnType<typeof postgres>;
@@ -547,9 +548,10 @@ export async function loadMatchCentre(
         recorded_at: Date;
         recorded_by: string | null;
         voids_event_id: string | null;
+        idempotency_key: string | null;
       }[]
     >`
-      select id, seq, type, payload, recorded_at, recorded_by, voids_event_id
+      select id, seq, type, payload, recorded_at, recorded_by, voids_event_id, idempotency_key
       from score_events where fixture_id = ${fixture.id} order by seq`,
     readConfigRows(sql, fixture, ctx.configRows),
     readPublicLineups(sql, fixture.id, {
@@ -572,6 +574,8 @@ export async function loadMatchCentre(
     ...(r.voids_event_id ? { voids: r.voids_event_id } : {}),
   }));
   const events = resolveVoids(envelopes);
+  const keyOf = new Map(eventRows.map((r) => [r.id, r.idempotency_key]));
+  const notReady = events.some((e) => decidedBy(fixture.id, { type: e.type, key: keyOf.get(e.id) ?? null }) === "ready");
 
   const sportModule =
     ctx.division.moduleVersion !== null
@@ -675,6 +679,7 @@ export async function loadMatchCentre(
     stage: ctx.stage,
     stageKind: configRows.stage?.kind ?? null,
     onlineKnockout: extraGames !== null,
+    notReady,
     moduleVersion: ctx.division.moduleVersion,
     formatLabel,
     resolveMsg: publicDict === null ? undefined : (msg) => t(publicDict, msg.key, msg.params),

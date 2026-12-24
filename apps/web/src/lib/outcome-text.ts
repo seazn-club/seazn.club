@@ -109,6 +109,7 @@ export const FORFEIT_TAG_FULL_KEY = {
   withdrew: "forfeit.tagFull.withdrew",
   // I4: a DQ'd loser's walkover is expanded as the plain walkover it reads as, never "withdrew".
   walkover_plain: "forfeit.tagFull.walkover",
+  not_ready: "forfeit.tagFull.walkover",
   retired: "forfeit.tagFull.retired",
   disqualified: "forfeit.tagFull.disqualified",
   double_walkover: "forfeit.tagFull.doubleWalkover",
