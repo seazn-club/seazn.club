@@ -98,6 +98,11 @@ afterEach(() => {
 const settle = async () => {
   for (let i = 0; i < 40; i++) await new Promise<void>((r) => setTimeout(r, 0));
 };
+/** Stops the clock a double press is judged on, so how fast this machine is decides nothing. */
+const twoTapsAreOne = () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  undo.push(() => vi.useRealTimers());
+};
 
 const PHONE: PhoneHostProps = { open: true, onBack: () => {} };
 function hostProps(over: Partial<PadHostV3Props> = {}, refuse = false): PadHostV3Props {
@@ -280,6 +285,28 @@ describe("the last-tap line", () => {
     const beside = await refused();
     expect(beside.words).not.toContain("basis-full");
     expect(beside.order).toEqual(["pad-rejection-dismiss"]);
+  });
+
+  it("a tap an open question refused is said in place of the notice about a double press", async () => {
+    twoTapsAreOne();
+    // Hockey: its Next period is sent at once, and its goal asks a question that has to be answered.
+    const hockey = resolveModuleClient("hockey", builtinModules.find((m) => m.key === "hockey")!.version);
+    const skin = { ...resolvePad("hockey", (key, vars) => en(key as MessageKey, vars)), phoneBoard: () => BOARD } as SkinDefV3;
+    const { pad, html } = mountHost({ module: hockey, cfg: hockey.configSchema.parse({}), skin });
+    await settle();
+    const tap = (id: string) => pad().onAction(pad().tiles.find((tile) => tile.id === id)!.action);
+    tap("advance");
+    tap("advance");
+    await settle();
+    expect(pad().refusal!.text, "rig: a double press").toBe(en("scorepad.rejection.doublePress"));
+    tap("goal-home");
+    await settle();
+    expect(pad().choice, "rig: the goal asks its question").not.toBeNull();
+    tap("goal-away");
+    await settle();
+    expect(pad().refusal!.text).toBe(en("pad.dock.choice.blocked"));
+    expect(section(html(), "phone-sheet")).toContain(renderToStaticMarkup(<>{en("pad.dock.choice.blocked")}</>));
+    expect(html()).not.toContain(en("scorepad.rejection.doublePress"));
   });
 
   it("a held tap shows Add detail and no dock; Add detail opens the dock in a sheet", async () => {
@@ -626,6 +653,21 @@ describe("the host's branch", () => {
     expect(status, "the pad's own words").toBe("1 waiting to send");
     island.rerender(props);
     expect(section(html(), "phone-last")).toBe(line);
+  });
+
+  it("closed on a phone just after a double press, the word is on the entry that waits, and there is none when nothing does", async () => {
+    twoTapsAreOne();
+    const twice = en("scorepad.rejection.doublePress");
+    for (const [over, says] of [[{ skin: fakeSkin({ dock: () => ({ title: "Who scored?", chips: [CHIP] }) }) }, ["1 waiting to send"]], [{}, []]] as const) {
+      const { island, props, pad } = mountHost(over);
+      await settle();
+      pad().onAction(PLUS_ONE.action);
+      pad().onAction(PLUS_ONE.action);
+      await settle();
+      expect(pad().refusal!.text, "rig: a double press").toBe(twice);
+      island.rerender({ ...props, phone: { open: false, onBack: () => {} } });
+      expect(island.tree().map(textOf)).toEqual(says);
+    }
   });
 
   it("closed on a phone, a refused tap says why, in the pad's words", async () => {
