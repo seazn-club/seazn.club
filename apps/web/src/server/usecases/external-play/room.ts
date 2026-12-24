@@ -387,8 +387,7 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
   const theirs: Colour = mine === "white" ? "black" : "white";
 
   const gameOnFile = bridge !== null && bridge.challenge_id !== null;
-  // The organiser's own draw, held for its winner, ends the game too: nothing reads it again (reconcile.ts RECONCILED_WHILE_HELD).
-  const over = bridge !== null && (bridge.status === "finished" || facts.gameOverAt !== null || bridge.needs_reason === "tiebreak_owed");
+  const over = bridge !== null && (bridge.status === "finished" || facts.gameOverAt !== null);
   let game: RoomGame | null = null;
   if (bridge !== null && bridge.challenge_id !== null) {
     const moves = bridge.moves_uci;
@@ -405,7 +404,9 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
         blackMs: bridge.black_ms,
         lastMoveAt: bridge.last_move_at,
         moveCount: bridge.move_count,
-        over,
+        // The organiser's own draw, held for its winner, stops the clocks and nothing else: nothing reads that game again (reconcile.ts
+        // RECONCILED_WHILE_HELD), but the room stays on its held screen, cameras on, so nobody is flagged for leaving.
+        over: over || bridge.needs_reason === "tiebreak_owed",
       }),
       drawOfferBy: bridge.draw_offer_by,
       over,

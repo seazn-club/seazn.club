@@ -152,10 +152,8 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
   it("the organiser's own draw of a live game, held for its winner: Match Day's clocks and the players' stop", async () => {
     const g = await seedKnockoutGame({ extraGames: "none" });
     const auth = await organiserOf(g);
-    const running = async () => [
-      (await loadMatchDayBoard(auth, g.fixtureId, { now: NOW })).clock?.running,
-      (await readRoom({ kind: "session", userId: g.home.userId }, g.fixtureId, { now: NOW, grantDowngraded: async () => false })).game?.clockRunning,
-    ];
+    const room = () => readRoom({ kind: "session", userId: g.home.userId }, g.fixtureId, { now: NOW, grantDowngraded: async () => false });
+    const running = async () => [(await loadMatchDayBoard(auth, g.fixtureId, { now: NOW })).clock?.running, (await room()).game?.clockRunning];
     expect(await running(), "the game is being played").toEqual([true, true]);
 
     expect(await resolveExternalPlay(auth, g.fixtureId, "draw", { defer: () => {} })).toMatchObject({ status: "tiebreak_owed" });
@@ -163,6 +161,8 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
     const [row] = await sql<{ overAt: Date | null }[]>`select game_over_at as "overAt" from fixture_external_play where fixture_id = ${g.fixtureId}`;
     expect(row, "premise: nothing has read the game's end").toEqual({ overAt: null });
     expect(await running(), "held").toEqual([false, false]);
+    // A room that read the game as over would take the players out of the camera, and flag them for it.
+    expect(await room(), "still the held screen").toMatchObject({ held: true, game: { over: false } });
   });
 
   it("won: the match keeps its drawn score, as on the public page, and the board names who won the tie-break", async () => {
