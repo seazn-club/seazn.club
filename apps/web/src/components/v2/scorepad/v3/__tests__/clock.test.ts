@@ -1295,6 +1295,26 @@ describe("the shared clock reaches football and nothing else (S2-5 rulings 107, 
     expect(hockeySpec.shared).toBe(true);
   });
 
+  it("a hockey card at 0:00 with no clock entry in the match leaves the clock unknown; one clock entry anywhere makes it known", () => {
+    // A scorer without a clock whose first entry is a card: the card starts at 0:00, and nobody has read a clock. Handed on as
+    // a seed, that 0:00 would be the time of every goal after it. Football keeps its own `buildClock`, and its seed at 0:00.
+    const hcfg = periodCfg(hockey);
+    const card: [string, unknown?] = ["hockey.suspension.start", { by: "H", class: "green", at: { period: "Q1", elapsed: 0 } }];
+    const specFor = (specs: [string, unknown?][]) =>
+      buildClock({
+        ...viewOf(hcfg, foldPeriod(hockey, hcfg, specs)),
+        events: specs.map(([type, payload], seq) => ({ ...ev(`e-${seq}`, seq, payload ?? {}, iso(S0), type) })) as unknown as PadHostView["events"],
+      });
+    const alone = specFor([["core.start"], card]);
+    expect(alone).toEqual({ period: "Q1", shared: true });
+    expect(stampOf(reconcileClock(null, alone, null, null), T0)).toBeUndefined();
+    const read = specFor([["core.start"], ["hockey.clock", { running: false, at: { period: "Q1", elapsed: 0 } }], card]);
+    expect(read).toEqual({ period: "Q1", seed: 0, shared: true });
+    const cfg = footballCfg();
+    const football = foldFootball(cfg, [["core.start"], ["football.goal", { by: "H", at: { period: "H1", elapsed: 0 } }]]);
+    expect(buildFootballClock(viewOf(cfg, football))!.seed).toBe(0);
+  });
+
   it("stampFor with a floor stamps a football.goal at asOf when the followed reading is below it", () => {
     // Another screen recorded a goal at 610; this pad follows a Pause anchor
     // read at 590. Unfloored, the next goal would be stamped 590 and the

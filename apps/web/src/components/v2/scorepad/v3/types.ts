@@ -1750,13 +1750,13 @@ export interface PadHostView {
    * to be "fixed" from here. A ticking display and a lazily-swept state
    * legitimately disagree between events.
    *
-   * ONE PAYLOAD READS IT, and only one: football's substitution, whose `at`
-   * the skin owns (ruling 154, superseding R3-2; `subStampOf` in
-   * skins/football-subs.ts). A sub joins the stoppage of the sub before it
-   * when this reading is at most 120 s past it, and otherwise is stamped with
-   * this reading floored at the fold's `asOf` — the same value `send` would
-   * stamp, read at most one render (whole seconds) earlier. Every other
-   * payload is stamped by `send` alone.
+   * TWO SKINS PUT IT IN A PAYLOAD, where the skin owns the entry's `at`:
+   * football's substitution (ruling 154; `subStampOf`, skins/football-subs.ts)
+   * joins the stoppage of the sub before it when this is at most 120 s past it,
+   * else takes this floored at the fold's `asOf`; the hockeys' whistle, card and
+   * penalty take this floored at the newest stamp (`whistleAt`,
+   * `suspensionStamp`, skins/period-shared.ts). It is at most one render (whole
+   * seconds) old. Every other payload is stamped by `send` alone.
    */
   readonly clockAt?: GameTimeStamp;
   /**

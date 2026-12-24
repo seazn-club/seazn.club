@@ -34,7 +34,7 @@
 //                SHOOTOUT | done/final/abandoned) mapped DOWN to the three-value
 //                UI concept here, never by widening `PadPhase`.
 
-import { AttemptOutcome, onFieldPersons, playingSquad } from "@seazn/engine/core";
+import { AttemptOutcome, gameTimeOf, onFieldPersons, playingSquad, type EventEnvelope } from "@seazn/engine/core";
 import { POST_PHASES, type PeriodPadRules } from "@seazn/engine/pad";
 import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
@@ -384,25 +384,104 @@ export function phaseLabel(spec: PeriodSkinSpec, phase: string, t: TFn): string 
  *                                     Every shoot-out payload takes `at`
  *                                     optionally and simply goes unstamped.
  *
- * `seed` is `state.asOf.elapsed` GUARDED against a stamp left over from a phase
- * the match has already left — the same staleness guard football's `readClock`
- * applies, and the reason `PadClockSpec.seed` is the skin's job rather than the
- * chassis's: only the skin knows the shape of its own state.
+ * `seed` is the newest stamp of THIS phase (`newestStamp`), never one left over
+ * from a phase the match has already left — the same staleness guard football's
+ * `readClock` applies, and the reason `PadClockSpec.seed` is the skin's job
+ * rather than the chassis's: only the skin knows the shape of its own state.
+ * It is left out while that stamp is 0:00 and nobody has read a clock in the
+ * match (R1): the 0:00 is then a card's own (`suspensionStamp`), and as a seed
+ * it would become the time of every goal after the card.
  */
 export function buildClock(view: PadHostView): PadClockSpec | null {
-  const state = asState(view.state);
-  const phase = readPhase(state);
+  const phase = readPhase(view.state);
   if (!isPlayPhaseToken(phase)) return null;
-  const asOf = state.asOf;
-  const fresh =
-    asOf !== undefined &&
-    asOf.period === phase &&
-    typeof asOf.elapsed === "number" &&
-    Number.isFinite(asOf.elapsed) &&
-    asOf.elapsed >= 0;
+  const seed = newestStamp(view)?.elapsed;
+  const known = seed !== undefined && (seed > 0 || standingOf(view).some(isClockEntry));
   // `shared` (owner, 2026-11-18): the clock is the MATCH's, as football's is — the pad follows the ledger's newest
   // clock event, the one the stream overlay already reads, so a reloaded or second pad shows what is on air.
-  return fresh ? { period: phase, seed: asOf.elapsed, shared: true } : { period: phase, shared: true };
+  return known ? { period: phase, seed, shared: true } : { period: phase, shared: true };
+}
+
+// ---------------------------------------------------------------------------
+// The time of an entry (the phone pad's hockey design, section 7, R1 to R3)
+// ---------------------------------------------------------------------------
+
+/** The match's entries that still stand: those the state was folded from, without what a `core.void` took back. Not the engine's
+ *  `resolveVoids`: that throws on a void whose entry this pad has not received yet, and this runs while the pad draws. */
+export function standingOf(view: PadHostView): readonly EventEnvelope[] {
+  const events = view.foldedEvents ?? view.events;
+  const takenBack = new Set(events.map(({ voids }) => voids));
+  return events.filter(({ id, type }) => type !== "core.void" && !takenBack.has(id));
+}
+
+/** A clock entry somebody read a time for. The engine also takes one without `at`, and that says nothing about the time. */
+const isClockEntry = ({ type, payload }: EventEnvelope): boolean => type.endsWith(".clock") && gameTimeOf(payload) !== null;
+
+/** `at` where it is a time in `phase`, else nothing. */
+function stampIn(at: { period?: unknown; elapsed?: unknown } | null | undefined, phase: string): GameTimeShape | undefined {
+  const elapsed = at?.elapsed;
+  return at?.period === phase && typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed >= 0 ? { period: phase, elapsed } : undefined;
+}
+
+/** The newest time in this phase; the engine refuses an entry before it. The state's `asOf` alone is not it: a substitution's time
+ *  (every `core.*` entry's) counts for that refusal and is not in `asOf`. */
+function newestStamp(view: PadHostView): GameTimeShape | undefined {
+  const phase = readPhase(view.state);
+  return standingOf(view).reduce(
+    (newest, { payload }) => laterAsOf(newest, stampIn(gameTimeOf(payload), phase)),
+    stampIn(asState(view.state).asOf, phase),
+  );
+}
+
+/**
+ * R2. The time of an entry that is asked first and saved later. Read it when
+ * the entry is SAVED: another scorer goes on recording in between.
+ *
+ * Press known: the later of the press and the newest stamp in this phase.
+ * Press unknown, or from a phase that is over: the newest stamp in this phase
+ * if a clock entry stands in it, else none. Never the pad's clock at the save,
+ * which another scorer may have started after the tap.
+ */
+export function pressStamp(view: PadHostView, pressedAt: GameTimeShape | undefined): GameTimeShape | undefined {
+  const phase = readPhase(view.state);
+  const press = stampIn(pressedAt, phase);
+  if (press !== undefined) return laterAsOf(press, newestStamp(view));
+  const read = standingOf(view).some((entry) => isClockEntry(entry) && stampIn(gameTimeOf(entry.payload), phase) !== undefined);
+  return read ? newestStamp(view) : undefined;
+}
+
+/** Whether nothing in this phase says that time has passed: of the sport's own entries since the whistle that opened it, none is
+ *  stamped above 0:00, and one without a time says so only where nobody reads a clock in this match. */
+function untouched(view: PadHostView): boolean {
+  const phase = readPhase(view.state);
+  const standing = standingOf(view);
+  const clockRead = standing.some(isClockEntry);
+  const opened = standing.findLastIndex(({ type }) => type === "core.start" || type.endsWith(".period.advance"));
+  return standing.slice(opened + 1).every(({ type, payload }) => {
+    if (type.startsWith("core.")) return true;
+    const at = gameTimeOf(payload);
+    return at === null ? clockRead : (stampIn(at, phase)?.elapsed ?? 0) === 0;
+  });
+}
+
+/**
+ * The time of a card or penalty. Without one the engine can not end it, and the
+ * team stays short for the rest of the match, so a card in a break, or before
+ * anybody has started a clock, starts at 0:00 of the phase it is given in.
+ * None where time has passed and nobody can say how much: 0:00 would end the
+ * card too early. The shoot-out has no clock, so everything in it is at 0:00.
+ */
+export function suspensionStamp(view: PadHostView, pressedAt: GameTimeShape | undefined): GameTimeShape | undefined {
+  const phase = readPhase(view.state);
+  if (POST_PHASES.has(phase)) return undefined;
+  const pressed = pressStamp(view, pressedAt);
+  if (pressed !== undefined) return pressed;
+  return phase === SHOOTOUT_PHASE || untouched(view) ? (newestStamp(view) ?? { period: phase, elapsed: 0 }) : undefined;
+}
+
+/** `at` when there is a time, and no key when there is none: the pad's own stamp fills a key that is not there. */
+export function withStamp(payload: Record<string, unknown>, at: GameTimeShape | undefined): Record<string, unknown> {
+  return at === undefined ? payload : { ...payload, at };
 }
 
 // ---------------------------------------------------------------------------
@@ -484,25 +563,23 @@ export function nextAdvanceOf(view: PadHostView): string | null {
 /**
  * Stamp for a period whistle. Names the phase being CLOSED, so two "FT"
  * advances in a row (regulation → OT, then OT → shoot-out) never share a
- * payload on the ledger. Prefer the host's live
- * `clockAt` when it is seated on that same phase; otherwise `{period, 0}` —
- * a stop-clock whistle with no running pad clock is still "the end of this
- * period at its origin", not an unstamped event.
+ * payload on the ledger.
+ *
+ * R3. The time of the tap where it is known, but never before the newest stamp
+ * in this phase: the engine refuses that whistle, and a phone asks before it
+ * sends one, so another scorer can record in between. Neither known: `{period,
+ * 0}` — a stop-clock whistle with no running pad clock is still "the end of
+ * this period at its origin", not an unstamped event.
+ *
+ * `pressedAt` left out is the host's live `clockAt`, as from 768 up. Handed in
+ * as `undefined` it says the clock was unknown at the tap, and the live one,
+ * read later, is not used.
  */
-export function whistleAt(view: PadHostView): GameTimeShape | undefined {
+export function whistleAt(view: PadHostView, ...press: [pressedAt?: GameTimeShape | undefined]): GameTimeShape | undefined {
   const phase = readPhase(view.state);
   if (!isPlayPhaseToken(phase)) return undefined;
-  const clockAt = view.clockAt;
-  if (
-    clockAt !== undefined &&
-    clockAt.period === phase &&
-    typeof clockAt.elapsed === "number" &&
-    Number.isFinite(clockAt.elapsed) &&
-    clockAt.elapsed >= 0
-  ) {
-    return { period: phase, elapsed: clockAt.elapsed };
-  }
-  return { period: phase, elapsed: 0 };
+  const pressed = stampIn(press.length === 0 ? view.clockAt : press[0], phase);
+  return laterAsOf(pressed, newestStamp(view)) ?? { period: phase, elapsed: 0 };
 }
 
 export function refusedEventTypesFor(spec: PeriodSkinSpec, view: PadHostView): string[] {
@@ -879,9 +956,9 @@ export function buildTiles(spec: PeriodSkinSpec, view: PadHostView, t: TFn): Til
   // and the tile says which marker it is about to record rather than making the
   // scorer open a picker to find out.
   //
-  // `at` is ALWAYS on the payload (current play phase + live elapsed, or 0 when
-  // the pad clock has not been told the time), so two consecutive advances that
-  // both target "FT" — P3→OT then OT→SHOOTOUT — each say which period they
+  // `at` is ALWAYS on the payload (`whistleAt`: the live time of this phase,
+  // the newest stamp in it, or 0), so two consecutive advances that both target
+  // "FT" — P3→OT then OT→SHOOTOUT — each say which period they
   // closed. `stampFor` leaves a skin-supplied `at` untouched, so this is the
   // stamp the ledger sees. Neither field tells two whistles apart for the
   // double-submit guard: the pad fills in both, and a double tap here used to
@@ -1165,13 +1242,17 @@ function suspensionSheet(spec: PeriodSkinSpec, view: PadHostView, side: Side, t:
   return {
     event: e.suspStart,
     steps,
-    buildPayload: (answers) => ({
-      by,
-      class: answers.class,
-      ...(answers.reason ? { reason: answers.reason } : {}),
-      ...(answers.minutes ? { minutes: Number(answers.minutes) } : {}),
-      ...(answers.servedBy ? { servedBy: answers.servedBy } : {}),
-    }),
+    buildPayload: (answers) =>
+      withStamp(
+        {
+          by,
+          class: answers.class,
+          ...(answers.reason ? { reason: answers.reason } : {}),
+          ...(answers.minutes ? { minutes: Number(answers.minutes) } : {}),
+          ...(answers.servedBy ? { servedBy: answers.servedBy } : {}),
+        },
+        suspensionStamp(view, view.clockAt),
+      ),
   };
 }
 

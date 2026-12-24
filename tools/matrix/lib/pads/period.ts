@@ -1,11 +1,11 @@
 // hockey and icehockey: one pad shape, because the product builds both from
 // one file (period-shared.ts) and the matrix generates both from one
 // generator (streams/period.ts). The references into period-shared.ts:
-//  - :439-440 the event names `${k}.goal` and `${k}.period.advance`;
-//  - :919-931 the goal tiles `goal-${side}`, writing `{by}`;
-//  - :966-984 the `advance` tile: ONE tap to whatever the engine names next
+//  - :505-506 the event names `${k}.goal` and `${k}.period.advance`;
+//  - :920-932 the goal tiles `goal-${side}`, writing `{by}`;
+//  - :966-983 the `advance` tile: ONE tap to whatever the engine names next
 //    (detail.nextAdvance), and :979 always stamps `at` beside `to` (the
-//    whistle: whistleAt, :536-550).
+//    whistle: whistleAt, :578-583).
 // W2d T18 (HK-TB-2): a HOCKEY goal tile no longer holds `{by}` — its dock is a
 // CHOICE of the goal's type (`DockSpec.requires`), and nothing is queued until
 // a chip answers it. So a hockey goal is the tile, then its type's chip
@@ -36,17 +36,17 @@
 //    the cfg's, because the adapter holds no score to know a match was decided
 //    sooner; the fixture's strict fold refuses a whistle past a decision.
 //  - a shoot-out (FIH) or GWS (IIHF) attempt is its side's attempt tile
-//    `attempt-${side}` (attemptSheetKey :891, offered in the SHOOTOUT phase :513 with
-//    the out-of-turn side disabled by the engine's shootoutNext, :935-948),
+//    `attempt-${side}` (attemptSheetKey :895, offered in the SHOOTOUT phase :549 with
+//    the out-of-turn side disabled by the engine's shootoutNext, :939-953),
 //    which opens attemptSheet (:1304): one choice step whose options are
 //    `scored` / `missed`, building `{by, scored}`. The dock's taker, keeper and
-//    retake chips (:1661) are band 2+ and the generator writes none.
+//    retake chips (:1687-1709) are band 2+ and the generator writes none.
 import { START_MATCH_TESTID, type TapAdapterContext, type TapStep } from "../../../bench/lib/drivers/scorer.ts";
 import { overtimeWhistles, periodLabels, type PeriodOvertime } from "../streams/period.ts";
 import { judgeKeys, judgeOneRow, type Stamp } from "./judge.ts";
 import type { MatrixPadAdapter } from "./types.ts";
 
-/** What the advance tile stamps beside `to` (period-shared.ts:902, Step 0
+/** What the advance tile stamps beside `to` (period-shared.ts:979, Step 0
  *  2026-09-30: `{period: "Q1", elapsed: 0}`): the phase it leaves and the
  *  seconds into it, nothing else. */
 const AT_STAMP: Stamp = {
@@ -60,14 +60,14 @@ const AT_STAMP: Stamp = {
   },
 };
 
-/** period-shared.ts:893 (text-pinned in pad-adapters.test.ts). */
+/** period-shared.ts:970 (text-pinned in pad-adapters.test.ts). */
 export const PERIOD_ADVANCE_TILE = "advance";
-/** period-shared.ts:846 (text-pinned). */
+/** period-shared.ts:923 (text-pinned). */
 export const periodGoalTile = (side: "home" | "away"): string => `goal-${side}`;
 
-/** period-shared.ts:818-819 attemptSheetKey (text-pinned in pad-adapters.test.ts). */
+/** period-shared.ts:895-896 attemptSheetKey (text-pinned in pad-adapters.test.ts). */
 export const periodAttemptTile = (side: "home" | "away"): string => `attempt-${side}`;
-/** period-shared.ts:1234-1235 attemptSheet's option ids (text-pinned). */
+/** period-shared.ts:1315-1316 attemptSheet's option ids (text-pinned). */
 export const PERIOD_ATTEMPT_SCORED = "scored";
 export const PERIOD_ATTEMPT_MISSED = "missed";
 
@@ -164,7 +164,7 @@ export function makePeriodPad(sport: "hockey" | "icehockey"): MatrixPadAdapter {
       {
         eventType: advance,
         writes: [advance],
-        why: "period-shared.ts:902 — the advance tile stamps `at` {period, elapsed} beside `to` (Step 0 2026-09-30: row keys [at, to]); an object is no tolerable id, so its judge holds `to` to the event and `at` to the shape the tile stamps",
+        why: "period-shared.ts:979 — the advance tile stamps `at` {period, elapsed} beside `to` (Step 0 2026-09-30: row keys [at, to]); an object is no tolerable id, so its judge holds `to` to the event and `at` to the shape the tile stamps",
         rowsFor: () => 1,
         // Fix round 1 (I-1): the label the pad wrote is the one the event names.
         judge: (event, rows) => judgeOneRow(rows, "the advance tile", (row) => judgeKeys(event, row, { required: ["to"], stamped: { at: AT_STAMP } })),
