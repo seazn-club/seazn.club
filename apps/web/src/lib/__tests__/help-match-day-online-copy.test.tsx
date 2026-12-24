@@ -35,7 +35,7 @@ import type { JoinViews } from "@/components/v2/match-day/online/arbiter-joins";
 import type { ArbiterVideoView } from "@/components/v2/match-day/online/arbiter-video";
 import { InviteProgressDialog, InviteProgressLine } from "@/components/v2/match-day/invite-progress";
 import { RoundFocus, type RoundFocusProps } from "@/components/v2/match-day/round-focus";
-import { arbiterRound, board, held, iso, live, NOW, onlineView, openWindow, overRound, pairedRound, playingRound, present, round, withState } from "@/components/v2/match-day/__tests__/_online-fixtures";
+import { arbiterRound, board, extraGames, held, iso, live, NOW, onlineView, openWindow, overRound, pairedRound, playingRound, present, round, waitingExtra, withState } from "@/components/v2/match-day/__tests__/_online-fixtures";
 import { emptyExtendTally } from "@/lib/checkin-extend";
 import type { OpenRoundPairing, OpenRoundView } from "@/lib/open-round";
 import { helpArticleBySlug } from "./_help-copy";
@@ -167,6 +167,12 @@ const joins = (b: ArbiterBoard, away: ArbiterVideoView = WATCHING) => ({
 /** A game on the board with both cameras required, one tile's join failed: the switch between the cameras and the board, and "Try again". */
 const playing = live(12, { fixtureId: "b-live", boardNo: 2, cameraPolicy: "required", sides: { home: joinable, away: joinable } });
 
+/** A drawn knockout match that waits for the organiser's pick: every game was drawn, or nobody was ready in time. */
+const owed = (why: "all_drawn" | "none_ready") => {
+  const b = held(0, { fixtureId: `b-${why}`, canSettle: true, tiebreakOwed: true, extra: extraGames({ owed: why, homeReady: false }) });
+  return boardView(b, { answer: answerOf(b, { hold_reason: "tiebreak_owed" }) });
+};
+
 /** The Needs you rows a held board and a flagged board raise (the desk's own builder), shown by the Match Day shell's list. */
 const NEEDS = needsYouItems(
   dict,
@@ -258,6 +264,9 @@ describe("help: Match Day's online rounds and boards", () => {
       "the board panel, held, with its decisions and cameras": boardView(deciding, { joins: joins(deciding), cameraMode: "cameras" }),
       "the board panel, cameras folded": boardView(deciding, { joins: joins(deciding), cameraMode: "cameras", camerasFolded: true }),
       "the board panel, a game on the board, one camera failed": boardView(playing, { answer: answerOf(playing, { position: POSITION }), joins: joins(playing, { kind: "error" }) }),
+      "the board panel, a drawn knockout between two games": boardView(waitingExtra()),
+      "the board panel, every game drawn": owed("all_drawn"),
+      "the board panel, nobody ready in time": owed("none_ready"),
       "the Needs you rows": underEnglish(createElement(NeedsYou, { dict, items: NEEDS })),
     };
     const drawn: string[] = [];

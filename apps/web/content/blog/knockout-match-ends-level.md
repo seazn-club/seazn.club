@@ -2,7 +2,7 @@
 title: What happens if a knockout match ends level?
 description: A knockout match must send one side through, so each sport has its own way to break a level score, and some sports never need one.
 date: 2026-11-23
-updated: 2026-12-10
+updated: 2026-12-24
 author: Seazn
 topic: knockout
 sports: all
@@ -22,7 +22,7 @@ The table below covers all {{fact:knockout-match-ends-level.sportCount}} sports,
 - **Football:** Plays two extra-time halves of **{{fact:knockout-match-ends-level.footballExtraTimeHalf}} minutes**, followed by penalties (**{{fact:knockout-match-ends-level.footballKicks}}** kicks each; **{{fact:knockout-match-ends-level.footballYouthKicks}}** kicks in youth and mini-soccer).
 - **Ice hockey & hockey:** Ice hockey plays sudden-death overtime first, then a shoot-out. Hockey goes straight to a shoot-out.
 - **Cricket (limited overs):** Plays a **Super Over** — one decisive over per side.
-- **Chess:** Steps through faster tie-breaks: rapid, then blitz, then Armageddon (where a draw counts as a win for Black).
+- **Chess:** Over the board, it steps through faster tie-breaks: rapid, then blitz, then Armageddon (where a draw counts as a win for Black). Online, the players swap colours and play a 5+3 game, then a 3+2 game if that one is drawn too.
 - **Carrom:** Plays an extra board.
 - **Volleyball, badminton, table tennis & tennis:** No decider is needed — a match always ends with one side reaching the winning set, game, or point.
 

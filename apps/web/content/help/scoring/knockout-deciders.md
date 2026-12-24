@@ -15,7 +15,7 @@ A knockout match cannot end level, or nobody would go through to the next round.
 | Cricket | Limited-overs cricket (T20, ODI, The Hundred): **Super over on a tie** and **If the super over is tied**. A drawn Test has no decider, so a level Test in a knockout is held |
 | Field hockey | **Shoot-out on a draw** |
 | Ice hockey | **Sudden-death overtime** and **Shootout (GWS)** |
-| Chess | **Tie-break games, in order** |
+| Chess | Over the board: **Tie-break games, in order**. Online: **Extra games after a draw**, which the players play on Lichess |
 | Carrom | An extra board is always played. It is not an option: **Game tied at max boards** only applies in a league or group stage |
 | Generic scoring | None. A level result in a knockout is refused |
 | Tennis, badminton, table tennis, volleyball | None. These sports cannot finish level |
@@ -26,6 +26,10 @@ The setting is on the stage, not the division. A new knockout stage starts with 
 
 > **Example**
 > A football knockout, with the stage's defaults. Hawks and Rockets are 1-1 at full time. The pad moves into extra time. If it is still level after that, the pad goes to the shoot-out, and the kicks decide the winner.
+
+## A drawn online chess game
+
+In an online chess knockout the players stay in the room after a draw and play an extra game. A new stage starts with **Two games: 5+3, then 3+2**. The setting is fixed from the moment you open the stage's first round. If every extra game is drawn too, you pick who wins on [Match Day](/help/scheduling/match-day). See [a drawn knockout game](/help/sports/chess#online-chess-a-drawn-knockout-game).
 
 ## When there is no decider
 
