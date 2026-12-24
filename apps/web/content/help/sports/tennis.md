@@ -34,7 +34,7 @@ Press **Start match**. The pad asks **Who serves first?** with the two sides. No
 2. Keep tapping. The pad shows 15, 30 and 40. At 40–40 both halves show **40**. On Tour, Grand Slam and Short sets (TB at 4–4) the next point shows **AD** for the side ahead. Fast4 and the no-ad doubles format play no advantage, so the next point at 40–40 wins the game.
 3. The strip shows **Sets**, **Games** and **Serving**. After an odd game it adds **Ends changed**.
 
-At a set's tie-break the context line adds **Tie-break** and the halves count in plain numbers. In doubles, **Serving** then names the side, not the player, until the tie-break ends. When a set closes, the next one opens (the context line reads "Best of 3 · Set 2") and the strip updates, for example **Sets 1–0**.
+At a set's tie-break the context line adds **Tie-break** and the halves count in plain numbers. In doubles, **Serving** names the side (Home or Away), not the player, during a tie-break or a match tie-break. When a set closes, the next one opens (the context line reads "Best of 3 · Set 2") and the strip updates, for example **Sets 1–0**.
 
 > **Example**
 > A Tour set reaches 6–6. The pad switches to a tie-break to 7, won by two. At 7–5 or 8–6 the set closes. At 7–6 the tie-break goes on.

@@ -2116,11 +2116,11 @@ const SPORTS: GallerySport[] = [
         visibleProbe(sheet, "gallery(tennis): 13-sanctionsheet must still show the code-violation sheet"),
       );
       // 15-breakerdock — the tie-break's per-point serve handoff, on a
-      // fixture with NO declared lineup. Both halves of that sentence are
-      // load-bearing: the side-only ace/double-fault fallback runs ONLY when
-      // there is no on-field roster to name a server person from, and
-      // `state.serving` rotates mid-"game" ONLY inside a breaker. No other
-      // tennis capture is in either state, let alone both.
+      // fixture with NO declared lineup. The point names no server there, so
+      // the dock works out the serving SIDE from the folded state
+      // (`servedSide`, skins/tennis.tsx; it does the same for a pair inside a
+      // breaker), and `state.serving` rotates mid-"game" ONLY inside a
+      // breaker. No other tennis capture opens a dock that way.
       const tbTag = `${tag}tb`;
       const tb = await seedRosteredFixture(page.request, {
         label: `Gallery Tennis Breaker Dock ${tbTag}`,

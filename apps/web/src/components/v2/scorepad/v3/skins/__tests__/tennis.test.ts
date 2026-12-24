@@ -1398,21 +1398,41 @@ const ONE_EACH = lineupsOf([{ personId: "H" }], [{ personId: "A" }]);
 const NO_LINEUPS = lineupsOf([], []);
 
 const PAIRS_CFG = cfgFor("doubles-noad-mtb10");
-/** The match up to the first point of each kind of breaker. An even number of games comes before both, so the side that opened
- *  the match opens the breaker too. The scores are the variant's own: a set tie-break to 7, a match tie-break to 10. */
-const BREAKERS: { kind: "tiebreak" | "matchTiebreak"; before: ModuleEvent[]; scores: [number, number][] }[] = [
+const TO_SIX_ALL: ModuleEvent[] = [...gamesFor("H", 5), ...gamesFor("A", 5), ...game("H"), ...game("A")];
+const setTo = (side: Side): ModuleEvent => ({
+  type: "tennis.set_summary",
+  payload: side === "home" ? { home: 6, away: 4 } : { home: 4, away: 6 },
+});
+
+interface Breaker {
+  kind: "tiebreak" | "matchTiebreak";
+  cfg: ReturnType<typeof cfgFor>;
+  /** The match up to the breaker's first point, for the side that is going to win it. */
+  before: (winner: Side) => ModuleEvent[];
+  scores: [number, number][];
+  /** What its last point leads to: the state's own `phase` and `points.kind` after it. */
+  then: readonly [phase: string, points: string];
+}
+/** Every way through a breaker. An even number of games comes before each, so the side that opened the match opens the breaker
+ *  too. The scores are the variants' own: a set tie-break to 7, a match tie-break to 10. */
+const BREAKERS: Breaker[] = [
+  { kind: "tiebreak", cfg: PAIRS_CFG, before: () => TO_SIX_ALL, scores: [[7, 0], [7, 2], [7, 5], [8, 6]], then: ["live", "standard"] },
+  // 7-6 for one set all: the next point is the first of the match tie-break.
   {
     kind: "tiebreak",
-    before: [...gamesFor("H", 5), ...gamesFor("A", 5), ...game("H"), ...game("A")],
-    scores: [[7, 0], [7, 2], [7, 5], [8, 6]],
+    cfg: PAIRS_CFG,
+    before: (winner) => [setTo(otherSide(winner)), ...TO_SIX_ALL],
+    scores: [[7, 2], [8, 6]],
+    then: ["live", "matchTiebreak"],
   },
+  // 7-6 for the second set of two: the tie-break's last point ends the match.
+  { kind: "tiebreak", cfg: cfgFor("tour"), before: (winner) => [setTo(winner), ...TO_SIX_ALL], scores: [[7, 2], [8, 6]], then: ["done", "standard"] },
   {
     kind: "matchTiebreak",
-    before: [
-      { type: "tennis.set_summary", payload: { home: 6, away: 4 } },
-      { type: "tennis.set_summary", payload: { home: 2, away: 6 } },
-    ],
+    cfg: PAIRS_CFG,
+    before: () => [setTo("home"), setTo("away")],
     scores: [[10, 0], [10, 3], [10, 8], [12, 10]],
+    then: ["done", "standard"],
   },
 ];
 
@@ -1434,17 +1454,17 @@ interface PlayedPoint {
 function everyBreakerPoint(lineups: LineupPair, check: (point: PlayedPoint) => void): number {
   const squads = initSquads(lineups);
   let checked = 0;
-  for (const { kind, before, scores } of BREAKERS) {
+  for (const { kind, cfg: breakerCfg, before, scores, then } of BREAKERS) {
     for (const opener of ["home", "away"] as const) {
       for (const winner of ["home", "away"] as const) {
         for (const [won, lost] of scores) {
-          const events: ModuleEvent[] = [{ type: "tennis.toss", payload: { serving: ENTRANT[opener] } }, start, ...before];
-          const now = () => view({ cfg: PAIRS_CFG, state: foldReal(lineups, PAIRS_CFG, events), squads });
+          const events: ModuleEvent[] = [{ type: "tennis.toss", payload: { serving: ENTRANT[opener] } }, start, ...before(winner)];
+          const now = () => view({ cfg: breakerCfg, state: foldReal(lineups, breakerCfg, events), squads });
           const winners = pointWinners(winner, won, lost);
           const servers = itfServingSides(opener, winners.length);
           let v = now();
           winners.forEach((pointWinner, i) => {
-            const where = `${kind} ${won}-${lost} to ${winner}, ${opener} opened, point ${i + 1}`;
+            const where = `${kind} ${won}-${lost} to ${winner}, then ${then.join(" ")}, ${opener} opened, point ${i + 1}`;
             const st = v.state as { points: { kind: string; home: number; away: number } };
             expect([st.points.kind, st.points.home + st.points.away], `premise: ${where}`).toEqual([kind, i]);
             const bug = buildScorebug(v, t);
@@ -1457,7 +1477,12 @@ function everyBreakerPoint(lineups: LineupPair, check: (point: PlayedPoint) => v
             check({ served: servers[i]!, winner: pointWinner, isLast: i === winners.length - 1, strip, marked, payload, offered, where });
             checked += 1;
           });
-          const { sets } = v.state as { sets: { home: number; away: number; tb?: object; mtb?: boolean }[] };
+          const { sets, phase, points } = v.state as {
+            sets: { home: number; away: number; tb?: object }[];
+            phase: string;
+            points: { kind: string };
+          };
+          expect([phase, points.kind], "premise: what the breaker's last point leads to").toEqual(then);
           const score = winner === "home" ? { home: won, away: lost } : { home: lost, away: won };
           const closed = sets.at(-1)!;
           expect(kind === "tiebreak" ? closed.tb : { home: closed.home, away: closed.away }, "premise: the breaker is over").toEqual(score);
@@ -1516,7 +1541,7 @@ describe("a pair in a tie-break: no partner is named or saved as server, and Ace
     // tie-break. Its 12 points are the turns 1, 2, 2, 2, 2, 2, 1, the last of them H-second's; A-second serves next.
     const lineups = doublesLineups();
     const squads = initSquads(lineups);
-    const events: ModuleEvent[] = [start, ...BREAKERS[0]!.before];
+    const events: ModuleEvent[] = [start, ...TO_SIX_ALL];
     const tap = (side: Side, kind: string) => {
       const before = view({ cfg: PAIRS_CFG, state: foldReal(lineups, PAIRS_CFG, events), squads });
       const payload = buildScorebug(before, t).halves.find((half) => half.side === side)!.tapEvent!.payload;
@@ -1539,7 +1564,7 @@ describe("a pair in a tie-break: no partner is named or saved as server, and Ace
   it("the last point of a tie-break taken back and tapped again: the same answer both times", () => {
     const lineups = doublesLineups();
     const squads = initSquads(lineups);
-    const envelopes: EventEnvelope[] = [start, ...BREAKERS[0]!.before, ...straight("H", 6)].map((event, i) => makeEnvelope(i, event));
+    const envelopes: EventEnvelope[] = [start, ...TO_SIX_ALL, ...straight("H", 6)].map((event, i) => makeEnvelope(i, event));
     const now = () => view({ cfg: PAIRS_CFG, state: foldClient(tennis, PAIRS_CFG, lineups, envelopes, STRICT_ALL), squads });
     const tapHome = () => {
       const payload = buildScorebug(now(), t).halves[0]!.tapEvent!.payload;
