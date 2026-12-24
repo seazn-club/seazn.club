@@ -6,6 +6,18 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-24",
+    title: "A drawn online chess knockout game goes on to an extra game",
+    lines: [
+      "New: `config.extraGames` on a stage of an online chess division that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): `two` (a 5+3 game, then a 3+2 game if that is drawn too), `one` (a 3+2 game) or `none` (the organiser picks who wins). Such a stage created without it is now stored as `two`. On any other stage it is 400 RULE_NOT_SETTABLE. A stage stored before this has no value and plays no extra game.",
+      "New: PUT /stages/{id}/rules takes `extraGames`, and its answer carries it (null on a stage without one). It locks with the stage's rules: online that is when a round of the stage is opened, before any result, and a later save is 409 STAGE_FORMAT_LOCKED.",
+      "Changed: a new or changed `rules.tiebreakRungs` for a stage of an online division is 400 RULE_NOT_SETTABLE (`reason: online_division`), when the stage is created and on PUT /stages/{id}/rules. The stored list sent back unchanged is accepted. Over the board nothing changes.",
+      "Changed: POST /fixtures/{id}/external-play/resolve can answer `status: next_game`. A `draw` on a knockout game that has an extra game to follow starts it, and `tiebreak_owed` is left for a match that waits for the organiser.",
+      "New, for the match's two players and not for an API key: POST /fixtures/{id}/external-play/room/ready.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-23",
     title: "A player who signs themselves up, or joins a team, gives a date of birth",
     lines: [
