@@ -28,7 +28,7 @@ import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { startDivision } from "@/server/usecases/schedule";
-import { completeStage, createStages, generateStageFixtures, getStandings, issueChallenge } from "@/server/usecases/stages";
+import { completeStage, createStages, generateStageFixtures, issueChallenge } from "@/server/usecases/stages";
 import { withdrawEntrantCascade } from "@/server/usecases/withdrawal";
 import { truthRig } from "@/server/usecases/__tests__/_americano-truth-rig";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
@@ -606,16 +606,16 @@ describe.skipIf(!HAS_DB)("both decks draw the same tables", () => {
     }
   }, 180_000);
 
-  // A ladder's order lives on the stage while it plays: a table is stored only once a standings read computes one, or when the
-  // stage completes, and that one is the finishing order with nothing counted (`placementTable`).
-  it("a completed ladder's table is its finishing order: both decks mark it places only", async () => {
+  // A ladder's table is its rungs (RB7-D28), with nothing counted behind them (`placementTable`): stored by every result, and again
+  // when the stage completes.
+  it("a ladder's table is its rungs, in play and completed: both decks mark it places only", async () => {
     const r = await rig({ template: "ladder", entrants: 4 });
     const seeds = await sql<{ id: string }[]>`select id from entrants where division_id = ${r.division.id} order by seed`;
     const { fixture_id } = await issueChallenge(r.auth, r.stageIds[0]!, { challenger_id: seeds[1]!.id, opponent_id: seeds[0]!.id });
     await playBadminton(r.auth, fixture_id, true);
     const flags = (d: DivisionDeck) => d.slides.flatMap((s) => (s.kind === "standings" ? [s.placesOnly ?? false] : []));
-    await getStandings(r.auth, r.stageIds[0]!);
-    expect(flags(await organiser(r)), "in play: the computed table counts the challenge").toEqual([false]);
+    expect(flags(await organiser(r)), "in play, organiser").toEqual([true]);
+    expect(flags(await publicOf(r)), "in play, public").toEqual([true]);
     await completeStage(r.auth, r.stageIds[0]!);
     const [snap] = await sql<{ rows: { played: number; points: number }[] }[]>`
       select rows from standings_snapshots where stage_id = ${r.stageIds[0]!}`;
@@ -624,19 +624,17 @@ describe.skipIf(!HAS_DB)("both decks draw the same tables", () => {
     expect(flags(await publicOf(r)), "public").toEqual([true]);
   }, 180_000);
 
-  it("a ladder shows its table on both decks once one is stored, and a screen's read stores none", async () => {
+  it("a ladder shows its rungs on both decks once a result has stored them, and a screen's read stores none", async () => {
     const r = await rig({ template: "ladder", entrants: 4 });
-    const seeds = await sql<{ id: string }[]>`select id from entrants where division_id = ${r.division.id} order by seed`;
+    const seeds = await sql<{ id: string; n: string }[]>`select id, display_name as n from entrants where division_id = ${r.division.id} order by seed`;
     const { fixture_id } = await issueChallenge(r.auth, r.stageIds[0]!, { challenger_id: seeds[1]!.id, opponent_id: seeds[0]!.id });
-    await playBadminton(r.auth, fixture_id, true);
     const stored = async () => (await sql`select 1 from standings_snapshots where stage_id = ${r.stageIds[0]!}`).length;
-    expect(await stored(), "premise: a ladder result stores no table").toBe(0);
+    expect(await stored(), "premise: a challenge alone stores no table").toBe(0);
     expect(tablesOf(await organiser(r)), "organiser, none stored").toEqual([]);
     expect(tablesOf(await publicOf(r)), "public, none stored").toEqual([]);
     expect(await stored(), "the screens' reads stored none").toBe(0);
-    await getStandings(r.auth, r.stageIds[0]!); // the console's own standings read computes and stores one
-    const want = [{ key: `table:${r.stageIds[0]}:-:1`, names: await storedNames(r.stageIds[0]!) }];
-    expect(want[0]!.names.length, "premise: the ladder's table is stored").toBeGreaterThan(1);
+    await playBadminton(r.auth, fixture_id, true); // seed 2 beats seed 1 and takes the top rung (RB7-D1)
+    const want = [{ key: `table:${r.stageIds[0]}:-:1`, names: [1, 0, 2, 3].map((i) => seeds[i]!.n) }];
     expect(tablesOf(await organiser(r)), "organiser").toEqual(want);
     expect(tablesOf(await publicOf(r)), "public").toEqual(want);
   }, 180_000);

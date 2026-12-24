@@ -24,6 +24,7 @@ import { assertNotFrozen, frozenCompetitionIds } from "./entitlement-freeze";
 import {
   invalidatePublicCache,
   onDecided,
+  recordHeldLadderDraw,
   refreshDiscipline,
   refreshNews,
   requiresDlsEntitlement,
@@ -448,6 +449,9 @@ async function runStream(
       await onDecided(auth, fixtureId);
       await refreshDiscipline(auth, fixtureId);
       await refreshNews(auth, fixtureId);
+    } else {
+      // W7b (RB7-D31): on a ladder a level match is a draw on the log, held or not.
+      await recordHeldLadderDraw(auth, fixtureId, "result");
     }
     if (firstResult) {
       await captureServer({

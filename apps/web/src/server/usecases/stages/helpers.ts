@@ -99,7 +99,8 @@ export async function refoldStageTable(
   // W7a T15 round 2 (review I1): an americano or mexicano stage stores the panel's one table too (`rankWithStoredLots`), so a write
   // that seats or unseats its players (the generate, a withdrawal's status) refolds it. Not added to REAL_TABLE_KINDS: that set is
   // pinned equal to scoring's league gate and carries a league's seeding semantics.
-  if (!REAL_TABLE_KINDS.has(stage.kind) && stage.kind !== PAIR_ROUND_KIND) return;
+  // W7b (RB7-D28): a ladder's stored table is its rungs, so a deleted entrant leaves it the same way.
+  if (!REAL_TABLE_KINDS.has(stage.kind) && stage.kind !== PAIR_ROUND_KIND && stage.kind !== "ladder") return;
   try {
     await recomputeStandings(orgId, stage.id, undefined, { emptyFold, cause });
   } catch (err) {

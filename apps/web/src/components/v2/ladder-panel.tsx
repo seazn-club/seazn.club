@@ -2,7 +2,8 @@
 
 // Ladder console (Jul3/08 §6): the current order + a challenge form. A
 // challenger picks an opponent within `challengeRange` places above; winning
-// the created fixture swaps positions (the scoring hook does the reorder).
+// the created fixture takes that opponent's rung, and they and everyone
+// between drop one (the scoring hook does the reorder).
 // No paywall here: the plan is asked when a ladder is CREATED, never at a challenge, so a ladder that exists keeps taking challenges
 // after an Event Pass has ended or Pro has been left (Event Pass programme C4, owner 2026-12-08).
 import { useState } from "react";

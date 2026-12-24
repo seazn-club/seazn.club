@@ -26,6 +26,7 @@ export {
   adjustmentTarget,
   loadBestNthSource,
   recomputeStandings,
+  refoldLadderTable,
   rankedStageStandings,
   stageTablePoints,
   stageTablePointsBefore,

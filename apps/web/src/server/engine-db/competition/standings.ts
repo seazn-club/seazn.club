@@ -186,8 +186,9 @@ export async function recomputeStandings(
     // staleness guard on the upsert): the stored table then missed a result until the stage's next write. Under the lock, each
     // refold reads every result committed before it, and the last writer is the last reader
     // (`engine-db/__tests__/standings-refold-race.test.ts`).
-    const [owner] = await tx<{ division_id: string }[]>`select division_id from stages where id = ${stageId}`;
+    const [owner] = await tx<{ division_id: string; kind: string }[]>`select division_id, kind from stages where id = ${stageId}`;
     if (owner) await tx`select pg_advisory_xact_lock(hashtext(${"division:" + owner.division_id}))`;
+    if (owner?.kind === "ladder") return refoldLadderTable(tx, stageId, opts.cause ?? "roster");
     const inputs = await loadStageInputs(tx, stageId);
 
     // completeTableStage folds + ranks each pool; cache them all, then hand
@@ -206,6 +207,25 @@ export async function recomputeStandings(
     const target = tables.pools.find((p) => (p.pool || null) === (poolId ?? null));
     return target ? target.rows : [];
   });
+}
+
+/**
+ * W7b (RB7-D28): a ladder's standings ARE its rungs (`ladderTable`, usecases/ladder/), never the league fold of its challenges, which
+ * ranked by points and left out whoever had not played. Stored once the ladder has started; before its first challenge the rows are only
+ * answered, because the field, and so the order it will start from, can still change.
+ *
+ * The caller holds the `division:` lock, as every writer of a stored table does. The log is read without the stage row's lock: a result
+ * confirmed after this read refolds the table itself, behind that same `division:` lock.
+ * Imported at the call, as the americano's table is: the ladder module is a use-case and this file is under them.
+ */
+export async function refoldLadderTable(tx: Tx, stageId: string, cause: SnapshotCause): Promise<readonly StandingsRow[]> {
+  const { ladderTable } = await import("@/server/usecases/ladder");
+  const { rows, started } = await ladderTable(tx, stageId);
+  if (!started) return rows;
+  const [division] = await tx<{ seq: number }[]>`
+    select d.seq::int as seq from divisions d join stages s on s.division_id = d.id where s.id = ${stageId}`;
+  await writeSnapshots(tx, stageId, [{ poolId: null, rows }], division!.seq, cause);
+  return rows;
 }
 
 /**

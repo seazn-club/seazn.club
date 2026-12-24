@@ -1,0 +1,381 @@
+import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { test, expect, type APIRequestContext, type Browser, type Page, type TestInfo } from "@playwright/test";
+import { apiJson, TAG, activeOrg, competitionPath, divisionPath, pickBuilderSport, scoreFixture, showAllFormats, withDb } from "./helpers";
+import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "../src/lib/consent";
+
+// W7b T1: what the ladder of TODAY does, driven through the running product, before it is rebuilt. Every test RECORDS (one `T1|` line per
+// observation, also attached) and asserts only what was seen, so the file is green on the old ladder. It is rewritten into the ladder's
+// real walkthrough by a later task of the same plan: an assertion here is "this is how it was on 2026-12-24", never "this is right".
+//
+// W7b T4 rewrote what it changed: B, C, E, G and H now expect the RULEBOOK (rulebook-W7 §10: RB7-D1 leapfrog, D4 correction, D5, D28
+// standings = rungs), written by hand. A, D, F and I still record the ladder as T1 found it.
+//
+// Names are deliberately in neither seed order, creation order nor alphabetical order in step: the order printed is the list of SEEDS from
+// the top rung down, so "1,2,3,4,5,6" can only come from the seeds.
+const GENERIC_CONFIG = { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false };
+const PLAYERS = [
+  { name: "Tom", seed: 4 },
+  { name: "Mia", seed: 1 },
+  { name: "Kai", seed: 6 },
+  { name: "Zed", seed: 2 },
+  { name: "Bea", seed: 5 },
+  { name: "Ana", seed: 3 },
+] as const;
+/** RB7-D1, D4, D5. 5 beats 2: 1,5,2,3,4,6; then 3 beats 5 and takes rung 2. With the first corrected to 2's win, 3 was already above 5
+ *  when it beat them, so nobody moves. */
+const LATE_CORRECTION = { between: "1,3,5,2,4,6", shown: "1,2,3,4,5,6", stored: "1,2,3,4,5,6" };
+const SHOTS = join(homedir(), "seazn-artifacts", "w7b-ladder", "t1");
+
+interface Rig {
+  competitionId: string;
+  divisionId: string;
+  stageId: string;
+  /** Entrant id by seed (seed = the rung they start on). */
+  bySeed: Map<number, string>;
+  seedOf: Map<string, number>;
+  seedOfName: Map<string, number>;
+}
+interface FixtureRow { id: string; home_entrant_id: string | null; away_entrant_id: string | null; status: string; outcome?: unknown }
+
+function recorder(testInfo: TestInfo): (item: string, fact: string) => void {
+  return (item, fact) => {
+    console.log(`T1|${item}|${fact}`);
+    testInfo.annotations.push({ type: `T1-${item}`, description: fact });
+  };
+}
+
+async function seed(request: APIRequestContext, name: string, opts: { visibility?: "public" | "private"; autoProgress?: boolean } = {}): Promise<Rig> {
+  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `${name} ${TAG}`, visibility: opts.visibility ?? "private" });
+  expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", { name: "Club ladder", sport_key: "generic", variant_key: "score", config: GENERIC_CONFIG });
+  expect(div.status, JSON.stringify(div.error)).toBe(201);
+  const divisionId = div.data!.id;
+  const ents = await apiJson<{ id: string }[]>(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", PLAYERS.map((p) => ({ kind: "individual", display_name: p.name, seed: p.seed })));
+  expect(ents.status, JSON.stringify(ents.error)).toBe(201);
+  const stages = await apiJson<{ id: string }[]>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", [{ seq: 1, kind: "ladder", name: "Club ladder", config: { challengeRange: 3 } }]);
+  expect(stages.status, JSON.stringify(stages.error)).toBe(201);
+  if (opts.autoProgress) {
+    const patched = await apiJson(request, `/api/v1/divisions/${divisionId}`, "PATCH", { auto_progress: true });
+    expect(patched.status, JSON.stringify(patched.error)).toBe(200);
+  }
+  return {
+    competitionId: comp.data!.id,
+    divisionId,
+    stageId: stages.data![0]!.id,
+    bySeed: new Map(PLAYERS.map((p, i) => [p.seed, ents.data![i]!.id])),
+    seedOf: new Map(PLAYERS.map((p, i) => [ents.data![i]!.id, p.seed])),
+    seedOfName: new Map(PLAYERS.map((p) => [p.name, p.seed])),
+  };
+}
+
+/** A result is refused ("division has not started - scoring is closed", 422) until the division is started. */
+async function start(request: APIRequestContext, rig: Rig): Promise<void> {
+  const res = await apiJson(request, `/api/v1/divisions/${rig.divisionId}/start`, "POST", {});
+  expect(res.status, JSON.stringify(res.error)).toBeLessThan(300);
+}
+
+const fixturesOf = async (request: APIRequestContext, divisionId: string): Promise<FixtureRow[]> => (await apiJson<FixtureRow[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data ?? [];
+
+const challenge = (request: APIRequestContext, rig: Rig, challenger: number, opponent: number) =>
+  apiJson<{ fixture_id: string; ladder_order: string[] }>(request, `/api/v1/stages/${rig.stageId}/challenges`, "POST", { challenger_id: rig.bySeed.get(challenger)!, opponent_id: rig.bySeed.get(opponent)! });
+
+/** The order stored on the stage row, as seeds; "none" when the stage holds no order at all. */
+async function storedOrder(rig: Rig): Promise<string> {
+  return withDb(async (sql) => {
+    const [row] = await sql<{ o: string[] | null }[]>`select config->'ladder_order' as o from stages where id = ${rig.stageId}`;
+    expect(row, "the stage row").toBeDefined();
+    return row!.o === null ? "none" : row!.o.map((id) => rig.seedOf.get(id) ?? "?").join(",");
+  });
+}
+
+const stageStatus = (rig: Rig): Promise<string> => withDb(async (sql) => (await sql<{ status: string }[]>`select status from stages where id = ${rig.stageId}`)[0]!.status);
+const snapshotRows = (rig: Rig): Promise<{ rows: { entrantId?: string; rank?: number }[] }[]> => withDb(async (sql) => [...(await sql<{ rows: { entrantId?: string; rank?: number }[] }[]>`select rows from standings_snapshots where stage_id = ${rig.stageId}`)]);
+
+/** The order the organiser's console shows, as seeds, top rung first. Reloads the page: what is read is what a fresh visit draws. */
+async function shownOrder(page: Page, rig: Rig): Promise<string> {
+  await page.goto(await divisionPath(page.request, rig.divisionId, "?tab=fixtures"));
+  const rows = page.locator("table tbody tr").filter({ has: page.locator("td:first-child", { hasText: /^\s*\d+\s*$/ }) });
+  await expect(rows).toHaveCount(PLAYERS.length);
+  const names = await rows.locator("td:nth-child(2) > span:first-child").allTextContents();
+  return names.map((n) => rig.seedOfName.get(n.trim()) ?? "?").join(",");
+}
+
+async function eventsOf(request: APIRequestContext, fixtureId: string): Promise<{ id: string; type: string; seq: number }[]> {
+  return (await apiJson<{ id: string; type: string; seq: number }[]>(request, `/api/v1/fixtures/${fixtureId}/events`)).data ?? [];
+}
+
+/** Take the standing result back (`core.void` on its row): the ledger's own correction, what the pad's undo writes. */
+async function voidResult(request: APIRequestContext, fixtureId: string): Promise<{ status: number; error?: unknown }> {
+  const result = (await eventsOf(request, fixtureId)).filter((e) => e.type === "generic.result").at(-1);
+  expect(result, "a generic.result to take back").toBeDefined();
+  const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${fixtureId}/state`);
+  return apiJson(request, `/api/v1/fixtures/${fixtureId}/events`, "POST", { expected_seq: state.data!.last_seq, type: "core.void", payload: { event_id: result!.id } });
+}
+
+/** A signed-out visitor: a bare `newContext()` would inherit the organiser's session. */
+async function asSpectator<T>(browser: Browser, width: number, run: (page: Page) => Promise<T>): Promise<T> {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width, height: width < 768 ? 720 : 900 } });
+  // The cookie banner is answered beforehand: it covers the lower part of the page a picture is taken of.
+  await context.addInitScript(([k, vk, v]) => { localStorage.setItem(k!, "rejected"); localStorage.setItem(vk!, v!); }, [CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION]);
+  try {
+    return await run(await context.newPage());
+  } finally {
+    await context.close();
+  }
+}
+
+test.describe("W7b T1 truth run", () => {
+  test.setTimeout(180_000);
+
+  test("A B C: Generate, a rung 5 → rung 2 win, and its correction", async ({ page, request }, testInfo) => {
+    const note = recorder(testInfo);
+    const rig = await seed(request, "T1 order");
+
+    // A. The console lists the field in seed order before anything is stored; Generate stores no order and makes no match.
+    const before = await shownOrder(page, rig);
+    note("A", `before Generate: shown=${before} stored=${await storedOrder(rig)} stage=${await stageStatus(rig)}`);
+    expect(before).toBe("1,2,3,4,5,6");
+    await page.getByTestId("stage-generate").click();
+    await expect.poll(() => stageStatus(rig), { message: "the console's Generate" }).toBe("active");
+    expect(await fixturesOf(request, rig.divisionId)).toHaveLength(0);
+    expect(await storedOrder(rig)).toBe("none");
+    const after = await shownOrder(page, rig);
+    note("A", `after the console's Generate: shown=${after} stored=${await storedOrder(rig)} stage=active fixture rows=0`);
+    expect(after).toBe("1,2,3,4,5,6");
+    const startButton = page.getByTestId("launch-start-division");
+    await startButton.click();
+    await page.getByTestId("start-confirm").getByTestId("start-confirm-confirm").click();
+    await expect(startButton).toHaveCount(0);
+    note("A", `the division starts from the console with no match: fixture rows=${(await fixturesOf(request, rig.divisionId)).length} stored=${await storedOrder(rig)}`);
+
+    // B, issued from the console's own pickers and button.
+    const selects = page.locator("select");
+    await selects.nth(0).selectOption(rig.bySeed.get(5)!);
+    await selects.nth(1).selectOption(rig.bySeed.get(2)!);
+    await page.getByRole("button", { name: /issue challenge/i }).click();
+    await expect.poll(async () => (await fixturesOf(request, rig.divisionId)).length).toBe(1);
+    const [fixture] = await fixturesOf(request, rig.divisionId);
+    expect(fixture!.home_entrant_id, "the challenger is the home side").toBe(rig.bySeed.get(5));
+    expect(await storedOrder(rig), "the first challenge stores the order").toBe("1,2,3,4,5,6");
+    await scoreFixture(request, fixture!.id, 2, 1);
+    const won = { shown: await shownOrder(page, rig), stored: await storedOrder(rig) };
+    note("B", `5 beats 2: shown=${won.shown} stored=${won.stored}`);
+    expect(won, "5 takes rung 2; 2, 3 and 4 drop one (RB7-D1)").toEqual({ shown: "1,5,2,3,4,6", stored: "1,5,2,3,4,6" });
+
+    // C, the correction over the API: the result taken back (`core.void`), then the defender's win recorded.
+    const voided = await voidResult(request, fixture!.id);
+    expect(voided.status, JSON.stringify(voided.error)).toBe(201);
+    const open = { fixture: (await fixturesOf(request, rig.divisionId))[0]!.status, shown: await shownOrder(page, rig), stored: await storedOrder(rig) };
+    note("C", `the result taken back, nothing recorded yet: match=${open.fixture} shown=${open.shown} stored=${open.stored}`);
+    expect(open, "the ladder as if the match was never played (RB7-D4)").toEqual({ fixture: "scheduled", shown: "1,2,3,4,5,6", stored: "1,2,3,4,5,6" });
+    await scoreFixture(request, fixture!.id, 1, 2);
+    const fixed = { shown: await shownOrder(page, rig), stored: await storedOrder(rig) };
+    note("C", `then the defender's win: shown=${fixed.shown} stored=${fixed.stored}`);
+    expect(fixed).toEqual({ shown: "1,2,3,4,5,6", stored: "1,2,3,4,5,6" });
+  });
+
+  test("C, with a later result in between: the correction re-derives it (RB7-D4)", async ({ page, request }, testInfo) => {
+    const note = recorder(testInfo);
+    const rig = await seed(request, "T1 late correction");
+    await start(request, rig);
+    const first = await challenge(request, rig, 5, 2);
+    await scoreFixture(request, first.data!.fixture_id, 2, 1);
+    const second = await challenge(request, rig, 3, 5);
+    expect(second.status, JSON.stringify(second.error)).toBe(201);
+    await scoreFixture(request, second.data!.fixture_id, 2, 1);
+    const between = await storedOrder(rig);
+    const voided = await voidResult(request, first.data!.fixture_id);
+    expect(voided.status, JSON.stringify(voided.error)).toBe(201);
+    await scoreFixture(request, first.data!.fixture_id, 1, 2);
+    const shown = await shownOrder(page, rig);
+    note("C", `5 beats 2, 3 beats 5 (${between}), then the FIRST result corrected to 2's win: shown=${shown} stored=${await storedOrder(rig)}`);
+    expect({ between, shown, stored: await storedOrder(rig) }).toEqual(LATE_CORRECTION);
+  });
+
+  test("D: open-challenge caps and a rematch", async ({ request }, testInfo) => {
+    const note = recorder(testInfo);
+    const rig = await seed(request, "T1 caps");
+    await start(request, rig);
+    const first = await challenge(request, rig, 5, 4);
+    expect(first.status, JSON.stringify(first.error)).toBe(201);
+    const second = await challenge(request, rig, 5, 3);
+    note("D", `second open challenge by 5 (→3): ${second.status} error=${JSON.stringify(second.error ?? null)}`);
+    const third = await challenge(request, rig, 5, 2);
+    note("D", `third open challenge by 5 (→2): ${third.status} error=${JSON.stringify(third.error ?? null)}`);
+    const twin = await challenge(request, rig, 5, 4);
+    note("D", `the same pair 5→4 again while the first is open: ${twin.status} error=${JSON.stringify(twin.error ?? null)}`);
+    const onto = await challenge(request, rig, 6, 4);
+    note("D", `a second challenger on an already challenged player (6→4): ${onto.status} error=${JSON.stringify(onto.error ?? null)}`);
+    expect([second.status, third.status, twin.status, onto.status], "nothing caps open challenges").toEqual([201, 201, 201, 201]);
+    expect(await fixturesOf(request, rig.divisionId)).toHaveLength(5);
+    // The defender (home or away, read from the row) wins, so the order stands and 5 → 4 is upward again.
+    const row = (await fixturesOf(request, rig.divisionId)).find((f) => f.id === first.data!.fixture_id)!;
+    const defenderHome = row.home_entrant_id === rig.bySeed.get(4);
+    await scoreFixture(request, row.id, defenderHome ? 2 : 1, defenderHome ? 1 : 2);
+    const rematch = await challenge(request, rig, 5, 4);
+    note("D", `the same pair 5→4 right after a result (4 held): ${rematch.status} error=${JSON.stringify(rematch.error ?? null)}; stored=${await storedOrder(rig)}`);
+    expect(rematch.status, "no rematch cooldown").toBe(201);
+    expect(await storedOrder(rig)).toBe("1,2,3,4,5,6");
+  });
+
+  test("E: a withdrawal in the middle of the ladder", async ({ page, request }, testInfo) => {
+    const note = recorder(testInfo);
+    const rig = await seed(request, "T1 withdraw");
+    await start(request, rig);
+    const played = await challenge(request, rig, 6, 5);
+    expect(played.status, JSON.stringify(played.error)).toBe(201);
+    note("E", `before: shown=${await shownOrder(page, rig)} stored=${await storedOrder(rig)}`);
+    const out = await apiJson(request, `/api/v1/entrants/${rig.bySeed.get(3)!}/withdraw`, "POST");
+    expect(out.status, JSON.stringify(out.error)).toBeLessThan(300);
+    const shown = await shownOrder(page, rig);
+    const badge = await page.locator(`[data-ladder-withdrawn="${rig.bySeed.get(3)!}"]`).count();
+    note("E", `rung 3 withdraws with no open challenge: shown=${shown} (badge on 3: ${badge}) stored=${await storedOrder(rig)}`);
+    expect({ shown, badge, stored: await storedOrder(rig) }, "they keep their rung").toEqual({ shown: "1,2,3,4,5,6", badge: 1, stored: "1,2,3,4,5,6" });
+    // The one that hurts: a player who leaves while holding an open challenge against them.
+    const pending = await challenge(request, rig, 4, 2);
+    expect(pending.status, JSON.stringify(pending.error)).toBe(201);
+    const gone = await apiJson(request, `/api/v1/entrants/${rig.bySeed.get(2)!}/withdraw`, "POST");
+    expect(gone.status, JSON.stringify(gone.error)).toBeLessThan(300);
+    const line = (await fixturesOf(request, rig.divisionId)).find((f) => f.id === pending.data!.fixture_id)!;
+    const walked = { match: line.status, shown: await shownOrder(page, rig), stored: await storedOrder(rig) };
+    note("E", `rung 2 withdraws while challenged by 4: that match=${walked.match}; shown=${walked.shown} stored=${walked.stored}`);
+    expect(walked, "a walkover is a win: the challenger takes the leaver's rung, the leaver and rung 3 drop one (RB7-D1)").toEqual({ match: "forfeited", shown: "1,4,2,3,5,6", stored: "1,4,2,3,5,6" });
+  });
+
+  test("F H: what a spectator sees, and whether a standings table exists", async ({ browser, page, request }, testInfo) => {
+    const note = recorder(testInfo);
+    // Two ladders in the same state (5 beat 2; 6 → 4 open). On the second the stage's standings are read once over the API first.
+    for (const read of [false, true]) {
+      const rig = await seed(request, read ? "T1 public read" : "T1 public", { visibility: "public" });
+      const label = read ? "after one GET /stages/{id}/standings" : "untouched";
+      await start(request, rig);
+      const won = await challenge(request, rig, 5, 2);
+      await scoreFixture(request, won.data!.fixture_id, 2, 1);
+      const open = await challenge(request, rig, 6, 4);
+      expect(open.status, JSON.stringify(open.error)).toBe(201);
+      const rungs = "1,5,2,3,4,6";
+      expect(await storedOrder(rig)).toBe(rungs);
+      expect((await snapshotRows(rig)).map((s) => s.rows.map((x) => rig.seedOf.get(x.entrantId ?? "")).join(",")), "a result stores the standings: the rungs (RB7-D28)").toEqual([rungs]);
+      if (read) {
+        const api = await apiJson<{ rows: { entrantId: string }[] }>(request, `/api/v1/stages/${rig.stageId}/standings`);
+        expect(api.status, JSON.stringify(api.error)).toBe(200);
+        const ranks = api.data!.rows.map((r) => rig.seedOf.get(r.entrantId)).join(",");
+        note("H", `GET stage standings: 200, ranks (seeds)=${ranks}`);
+        expect(ranks, "the API reads the rungs").toBe(rungs);
+      }
+      // H, the organiser's tab.
+      await page.goto(await divisionPath(request, rig.divisionId, "?tab=standings"));
+      const empty = page.getByText("No table stages in this division", { exact: false });
+      await expect(empty).toBeVisible();
+      const snaps = (await snapshotRows(rig)).length;
+      note("H", `${label}: standings_snapshots rows=${snaps}; organiser Standings tab: tables=${await page.locator("main table").count()}, "${(await empty.innerText()).trim()}"`);
+      expect(snaps).toBe(1);
+
+      // F, the public page.
+      const comp = await apiJson<{ slug: string }>(request, `/api/v1/competitions/${rig.competitionId}`);
+      const div = await apiJson<{ slug: string }>(request, `/api/v1/divisions/${rig.divisionId}`);
+      const base = `/live/${(await activeOrg(page)).slug}/${comp.data!.slug}/${div.data!.slug}`;
+      mkdirSync(SHOTS, { recursive: true });
+      for (const width of [1280, 320]) {
+        await asSpectator(browser, width, async (visitor) => {
+          for (const tab of read ? ["standings"] : ["schedule", "standings", "entrants"]) {
+            const res = await visitor.goto(tab === "schedule" ? base : `${base}?tab=${tab}`);
+            expect(res?.status()).toBe(200);
+            const main = visitor.locator("main");
+            await expect(main).toBeVisible();
+            await visitor.screenshot({ path: join(SHOTS, `public-${tab}-${read ? "after-api-read" : "untouched"}-${width}.png`), fullPage: true });
+            if (width !== 1280) continue;
+            const seen = { tables: await main.locator("table").count(), matches: await main.locator('a[href*="/fixtures/"]').count() };
+            note("F", `${label}, public ${tab}: tables=${seen.tables} match links=${seen.matches} players named=${await namesOn(visitor)}; ends "${await tail(visitor)}"`);
+            if (tab === "schedule") expect(seen).toEqual({ tables: 0, matches: 2 });
+            if (tab === "standings") expect(seen.tables, "the stored standings are drawn, whether or not the API was read").toBe(1);
+          }
+        });
+      }
+    }
+  });
+
+  test("G: auto-progress does not finish a ladder by itself", async ({ page, request }, testInfo) => {
+    const note = recorder(testInfo);
+    for (const auto of [true, false]) {
+      const label = `auto_progress ${auto ? "ON" : "OFF (never set)"}`;
+      const rig = await seed(request, auto ? "T1 auto" : "T1 manual", { autoProgress: auto });
+      const stored = await withDb(async (sql) => (await sql<{ a: boolean }[]>`select auto_progress as a from divisions where id = ${rig.divisionId}`)[0]!.a);
+      expect(stored, "the column's value: off unless asked for").toBe(auto);
+      const divisionStatus = async () => (await apiJson<{ status: string }>(request, `/api/v1/divisions/${rig.divisionId}`)).data!.status;
+      const steps: string[] = [];
+      const step = async (what: string) => { steps.push(`${what}: stage=${await stageStatus(rig)} division=${await divisionStatus()}`); };
+      await start(request, rig);
+      const one = await challenge(request, rig, 2, 1);
+      const two = await challenge(request, rig, 4, 3);
+      expect([one.status, two.status]).toEqual([201, 201]);
+      await step("2 open");
+      await scoreFixture(request, one.data!.fixture_id, 2, 1);
+      await step("1 decided, 1 open");
+      expect(await stageStatus(rig)).toBe("active");
+      await scoreFixture(request, two.data!.fixture_id, 2, 1);
+      await page.waitForTimeout(3_000); // a wait, not a poll: what is checked is that NOTHING happens
+      await step("2 decided, 0 open");
+      expect({ stage: await stageStatus(rig), division: await divisionStatus(), snapshots: (await snapshotRows(rig)).length }).toEqual({ stage: "active", division: "active", snapshots: 1 });
+      note("G", `${label}: ${steps.join(" | ")} | snapshots=${(await snapshotRows(rig)).length}`);
+      // The ladder goes on: 6 challenges 5 and wins.
+      const next = await challenge(request, rig, 6, 5);
+      let score = "not tried";
+      if (next.status === 201) score = await scoreFixture(request, next.data!.fixture_id, 2, 1).then(() => "accepted", (e: Error) => e.message);
+      const [snap] = await snapshotRows(rig);
+      note("G", `${label}: a further challenge 6→5: ${next.status} ${JSON.stringify(next.error ?? null)}; its result: ${score}; stored order=${await storedOrder(rig)}; stage=${await stageStatus(rig)}; snapshot ranks=${snap ? snap.rows.map((x) => rig.seedOf.get(x.entrantId ?? "") ?? "?").join(",") : "none"}`);
+      expect({ status: next.status, score, stored: await storedOrder(rig), stage: await stageStatus(rig) }).toEqual({ status: 201, score: "accepted", stored: "2,1,4,3,6,5", stage: "active" });
+      expect(snap?.rows.map((x) => rig.seedOf.get(x.entrantId ?? "")), "the standings follow the rungs").toEqual([2, 1, 4, 3, 6, 5]);
+    }
+  });
+});
+
+test.describe("W7b T1 truth run, on a Free org", () => {
+  test.setTimeout(120_000);
+  test.use({ storageState: "e2e/.auth/community.json" });
+
+  test("I: adding a ladder stage without the plan", async ({ page, request }, testInfo) => {
+    const note = recorder(testInfo);
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `T1 free ${TAG}`, visibility: "private" });
+    expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", { name: "Free ladder", sport_key: "generic", variant_key: "score", config: GENERIC_CONFIG });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const refused = await apiJson(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", [{ seq: 1, kind: "ladder", name: "Ladder", config: { challengeRange: 3 } }]);
+    note("I", `POST stages (ladder): ${refused.status} error=${JSON.stringify(refused.error ?? null)}`);
+    expect({ status: refused.status, code: refused.error?.code }).toEqual({ status: 402, code: "PAYMENT_REQUIRED" });
+
+    await page.goto(await competitionPath(request, comp.data!.id, "/d/new"));
+    await page.getByRole("textbox").first().fill("Free ladder two");
+    await pickBuilderSport(page, "badminton");
+    await page.getByTestId("division-builder-step-format").click();
+    await showAllFormats(page);
+    const card = page.locator('label[data-template="ladder"]');
+    note("I", `builder ladder card: "${(await card.innerText()).replace(/\s+/g, " ")}"; pickable=${await card.locator("input").isEnabled()}`);
+    await expect(card).toContainText("Pro");
+    await expect(card.locator("input")).toBeEnabled();
+    await card.click();
+    await page.getByRole("button", { name: "Review", exact: true }).click();
+    const builder = page.getByTestId("division-builder");
+    await expect(builder).toBeVisible();
+    await expect(builder.getByText("Ladder is not in your plan. Upgrade, or pick another format.")).toBeVisible();
+    await expect(builder, "Review is not reached").toHaveAttribute("data-step", "format");
+    const said = await builder.locator('[role="alert"], [role="status"], [data-feature]').allInnerTexts();
+    note("I", `picked, then Review: step=${await builder.getAttribute("data-step")}; it says ${JSON.stringify(said.map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean))}`);
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: join(SHOTS, "free-builder-1280.png"), fullPage: true });
+  });
+});
+
+/** Which of the six players the page's main column names. No leading `\b`: a table row's monogram runs into the name ("BEBea"). */
+async function namesOn(page: Page): Promise<string> {
+  const text = await page.locator("main").innerText();
+  const seen = PLAYERS.filter((p) => new RegExp(`${p.name}\\b`).test(text)).map((p) => p.name);
+  return seen.length === 0 ? "none" : seen.join("/");
+}
+
+/** The last part of the main column's text on one line, short enough to read in a log. */
+async function tail(page: Page): Promise<string> {
+  return (await page.locator("main").innerText()).replace(/\s+/g, " ").slice(-260);
+}

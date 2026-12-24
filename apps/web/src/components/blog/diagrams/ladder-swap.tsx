@@ -1,10 +1,11 @@
-// The ladder swap (post "how-a-ladder-works"): the ladder before a challenge on the left, after it on the right, rung 1 at
-// the top. The challenger and the player challenged are marked on both sides; when the challenger won, the two swap rungs
-// and nobody else moves. Every word it shows comes from the model (the example's golden): the caption is the model's
+// The ladder climb (post "how-a-ladder-works"): the ladder before a challenge on the left, after it on the right, rung 1 at
+// the top. The challenger and the player challenged are marked on both sides; when the challenger won, they take the
+// rung of the player challenged, who drops one with everyone between them. Every word it shows comes from the model (the example's golden): the caption is the model's
 // title, which says which side is which.
 //
 // Sized by its viewBox and scaled to the column (no horizontal scroll at 320).
 import type { DiagramModel } from "@/blog/examples/types";
+import { replayLadder } from "@/lib/ladder/replay";
 
 type LadderModel = Extract<DiagramModel, { kind: "ladder" }>;
 
@@ -15,8 +16,8 @@ const NUM_W = 26;
 const GAP = 52;
 
 function after(model: LadderModel): string[] {
-  if (!model.swapped) return [...model.rungs];
-  return model.rungs.map((p) => (p === model.challenger ? model.target : p === model.target ? model.challenger : p));
+  const outcome = model.climbed ? "challenger" : "defender";
+  return replayLadder(model.rungs, [{ kind: "result", challenger: model.challenger, defender: model.target, outcome }]);
 }
 
 function Column({ x, rungs, model }: { x: number; rungs: string[]; model: LadderModel }) {

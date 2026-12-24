@@ -20,6 +20,15 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   },
   {
     date: "2026-12-24",
+    title: "A ladder's order is the server's own",
+    lines: [
+      "Refused: `ladder_order` in the config of a stage you create or replace (POST and PUT /divisions/{id}/stages, and the `stages` of a new division) is 400. A ladder starts in the order of its seeds, and its results move it. You still read the order in the stage's config.",
+      "Changed: GET /stages/{id}/standings of a ladder answers its rungs, top first, with every count and the points at 0. It used to rank the played matches by points and leave out whoever had not played.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-24",
     title: "A drawn online chess knockout game goes on to an extra game",
     lines: [
       "New: `config.extraGames` on a stage of an online chess division that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): `two` (a 5+3 game, then a 3+2 game if that is drawn too), `one` (a 3+2 game) or `none` (the organiser picks who wins). Such a stage created without it is now stored as `two`. On any other stage it is 400 RULE_NOT_SETTABLE. A stage stored before this has no value and plays no extra game.",

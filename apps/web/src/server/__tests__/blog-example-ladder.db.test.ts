@@ -3,7 +3,7 @@
 // The ladder's rules are the app's and run inside database transactions with no pure function to call, so the example is
 // produced HERE, by driving the real usecases on a fresh six-player ladder made from the ladder template: the challenge
 // (`issueChallenge`: reach, direction, the order's first write from seed order) and the result (`scoreEvent`, whose
-// decided hook makes the swap, a walkover included). What it saw goes through the example's pure formatter
+// decided hook moves the ladder, a walkover included). What it saw goes through the example's pure formatter
 // (`ladderResult`) and must deep-equal the committed golden; `UPDATE_BLOG_EXAMPLES=1` rewrites the golden instead.
 // The claims over that golden run in the unit harness (blog-examples.test.ts), which also pins that this file exists.
 //
@@ -126,13 +126,13 @@ describe.skipIf(!HAS_DB)("blog example 'ladder-challenge': the ladder, run throu
 
     // The script. Every distance below is counted from the ladder as it stands before that step.
     const steps: LadderStep[] = [];
-    steps.push(await challenge(r, "Eli", "Ben", { won: true })); // 3 places up, wins: they swap
+    steps.push(await challenge(r, "Eli", "Ben", { won: true })); // 3 places up, wins: Eli is 2nd, Ben, Cy and Dev drop one
     const start = [...LADDER_PLAYERS]; // the first challenge wrote the order from seed order (asserted below)
     steps.push(await challenge(r, "Fay", "Eli", null)); // Eli now 2nd, Fay 6th: 4 places up, refused
     steps.push(await challenge(r, "Fay", "Dev", { won: false })); // loses: nobody moves
-    steps.push(await challenge(r, "Dev", "Cy", { won: true, walkover: true })); // Cy does not turn up: walkover, swap
+    steps.push(await challenge(r, "Dev", "Cy", { won: true, walkover: true })); // Cy does not turn up: walkover, Dev takes the rung above
     steps.push(await challenge(r, "Ben", "Fay", null)); // downward: refused
-    steps.push(await challenge(r, "Ben", "Cy", { both: true })); // Cy is 4th, Ben 5th: 1 place up, allowed; neither turns up: nobody moves
+    steps.push(await challenge(r, "Cy", "Ben", { both: true })); // Ben is 3rd, Cy 5th: 2 places up, allowed; neither turns up: nobody moves
 
     let offeredIn = 0;
     const visited = forEachSport(({ module }) => {
@@ -142,7 +142,7 @@ describe.skipIf(!HAS_DB)("blog example 'ladder-challenge': the ladder, run throu
 
     const seen: LadderObserved = { reach: r.reach, start, steps, offeredIn };
     // The first challenge initialised the order from seed order: before it, the stored order was the seeds.
-    expect(steps[0]!.order).toEqual(["Ana", "Eli", "Cy", "Dev", "Ben", "Fay"]);
+    expect(steps[0]!.order).toEqual(["Ana", "Eli", "Ben", "Cy", "Dev", "Fay"]);
     const result = ladderResult(seen);
     if (UPDATE) writeFileSync(GOLDEN, stable(result));
     expect(JSON.parse(JSON.stringify(result)), "the ladder no longer matches its golden (UPDATE_BLOG_EXAMPLES=1 moves it)").toEqual(JSON.parse(readFileSync(GOLDEN, "utf8")));

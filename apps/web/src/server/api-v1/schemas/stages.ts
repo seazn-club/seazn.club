@@ -213,7 +213,7 @@ export type ProgressionInput = z.infer<typeof ProgressionSchema>;
  * Every key below has a real reader; omitting one would make it permanently
  * unreachable, because `CreateStage` is the ONLY client write path (there is
  * no PatchStage/UpdateStage) and the server's own later writes —
- * `config.ladder_order` at `usecases/stages/`, and `qualified` /
+ * `config.ladder_order` at `usecases/ladder/` (a client's is refused), and `qualified` /
  * `cross_feeds` / `rank_overrides` / `carry_deltas` / `rngSeed` — round-trip
  * through rows this schema has to be a superset of. The list was derived by
  * enumerating every reader and every writer, not typed from memory.
@@ -246,6 +246,9 @@ export const STAGE_DECIDER_MOVED = "moved to config.rules: a stage's deciders ar
 const TOP_LEVEL_DECIDER_REFUSALS = Object.fromEntries(
   TOP_LEVEL_STAGE_DECIDERS.map((key) => [key, z.never({ error: STAGE_DECIDER_MOVED }).optional()]),
 ) as Record<"shootout" | "extraTime", z.ZodOptional<z.ZodNever>>;
+
+/** The refusal a client's `ladder_order` gets: the key is real and is not theirs to set. */
+export const LADDER_ORDER_NOT_SETTABLE = "set by the server: a ladder starts in the order of its seeds, and its results move it";
 
 export const StageConfig = z
   .strictObject({
@@ -315,7 +318,9 @@ export const StageConfig = z
     pairing: z.enum(["fold", "rank_adjacent"]).optional(),
     // Ladder.
     challengeRange: z.number().int().min(1).optional(),
-    ladder_order: z.array(z.string()).optional(),
+    // W7b T4: the cache of the ladder's log, written by the server alone (`usecases/ladder/`). One sent by a client would become the order
+    // the ladder starts in, so the key accepts nothing.
+    ladder_order: z.never({ error: LADDER_ORDER_NOT_SETTABLE }).optional(),
     // Seeding / standings, any kind.
     qualified: z.array(z.string()).optional(),
     h2h_scope: z.literal("overall").optional(),

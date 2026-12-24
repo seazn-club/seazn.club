@@ -571,8 +571,8 @@ export async function readDivisionBoard(
   // ── Standings — one slide per table stage (per pool when pooled) ──
   for (const stage of stages.filter((s) => drawsTable(s.kind))) {
     // A kind with a computed table has it computed when none is stored yet. A ladder's is never computed for a board: it shows
-    // what is already stored (a standings read's table in play, the finishing order once complete), as the public does, and
-    // never creates one by being watched.
+    // what is already stored (its rungs, written by every result and again once complete), as the public does, and never
+    // creates one by being watched.
     const standingsOf = TABLE_KINDS.has(stage.kind)
       ? (poolId?: string) => getStandings(auth, stage.id, poolId)
       : () => storedStandings(auth, stage.id);

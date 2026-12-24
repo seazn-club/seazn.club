@@ -512,8 +512,8 @@ export interface LadderText {
   fieldStatuses: string[];
 }
 
-/** usecases/stages/ad-hoc.ts issueChallenge (W1-driving T7, D8): what FakeLadderDriver
- *  mirrors, read from the product's text. */
+/** usecases/stages/ad-hoc.ts issueChallenge (W1-driving T7, D8), and the field its first call starts the ladder from
+ *  (usecases/ladder/log.ts readField, W7b T4): what FakeLadderDriver mirrors, read from the product's text. */
 export function ladderText(): LadderText {
   const src = stagesSource(REPO);
   const range = /\nexport const DEFAULT_LADDER_CHALLENGE_RANGE = (\d+);/.exec(src);
@@ -522,8 +522,8 @@ export function ladderText(): LadderText {
   if (body === undefined) throw new Error("product-text: stages.ts issueChallenge not found");
   const codes = [...new Set([...body.matchAll(/"(LADDER_[A-Z_]+)"/g)].map((x) => x[1]))];
   if (codes.length === 0) throw new Error("product-text: stages.ts issueChallenge throws no LADDER_* code");
-  const field = /where division_id = \$\{stage\.division_id\} and status in \(([^)]*)\)\s*order by seed nulls last/.exec(body);
-  if (field === null) throw new Error("product-text: issueChallenge's ladder_order initialisation is not the seed-ordered field read the fake mirrors — re-read it");
+  const field = /status in \(([^)]*)\) as live from entrants\s*where division_id = \$\{divisionId\}\s*order by seed nulls last/.exec(read("apps/web/src/server/usecases/ladder/log.ts"));
+  if (field === null) throw new Error("product-text: ladder/log.ts readField is not the seed-ordered field read the fake mirrors — re-read it");
   return { defaultRange: Number(range[1]), codes, fieldStatuses: [...field[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]) };
 }
 

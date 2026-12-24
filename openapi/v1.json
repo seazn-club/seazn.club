@@ -7939,10 +7939,7 @@
                               "maximum": 9007199254740991
                             },
                             "ladder_order": {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              }
+                              "not": {}
                             },
                             "qualified": {
                               "type": "array",
@@ -30367,10 +30364,7 @@
                             "maximum": 9007199254740991
                           },
                           "ladder_order": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
+                            "not": {}
                           },
                           "qualified": {
                             "type": "array",
@@ -30893,10 +30887,7 @@
                               "maximum": 9007199254740991
                             },
                             "ladder_order": {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              }
+                              "not": {}
                             },
                             "qualified": {
                               "type": "array",
@@ -31955,10 +31946,7 @@
                             "maximum": 9007199254740991
                           },
                           "ladder_order": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
+                            "not": {}
                           },
                           "qualified": {
                             "type": "array",
@@ -32481,10 +32469,7 @@
                               "maximum": 9007199254740991
                             },
                             "ladder_order": {
-                              "type": "array",
-                              "items": {
-                                "type": "string"
-                              }
+                              "not": {}
                             },
                             "qualified": {
                               "type": "array",

@@ -4,7 +4,7 @@ import "server-only";
 // per-fixture rate limiting, bracket slot progression, standings recompute,
 // realtime publish and public-cache invalidation. undo = core.void through the
 // same door.
-import { sql, withTenant } from "@/lib/db";
+import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { FIXTURE_PLAYERS_CHANGED } from "@/lib/players-changed";
 import { rrLegacyExtKey } from "@/lib/roundrobin-reconcile";
@@ -46,6 +46,8 @@ import { subjectToScorerCapabilityGates } from "./scorers";
 import { isOrganiserOnlyEvent } from "@/lib/organiser-only-events";
 import { DEPARTED_STATUSES } from "./entrants";
 import { fillSlot, markDependentSeedProposalsStale, resolveBracketSeats, stampDepartedSeat } from "./stages";
+import { LadderReplayError } from "@/lib/ladder/replay";
+import { recordLadderMatch } from "./ladder";
 import { TABLE_CUT_DRIFT_KINDS } from "@/lib/table-cut-drift";
 import { maybeProposePlate } from "./plate-field";
 import { detectSuspensions } from "./discipline";
@@ -458,10 +460,13 @@ export async function scoreEvent(
         );
       }
       await refreshNews(auth, fixtureId);
-    } else if (input.type === "core.abandon") {
+    } else {
+      const cause: SnapshotCause = opts.writer !== undefined ? "roster" : "result";
+      // W7b (RB7-D31): a HELD match seats nobody, but on a ladder a level match is a result: a draw, on the log.
+      if (result.outcome !== null) await recordHeldLadderDraw(auth, fixtureId, cause);
       // W7a T15 round 2: an americano abandon decides nothing (no outcome, so no `onDecided`), yet credits each of the four seated -
       // the panel moves, so the stored table refolds. Every other kind: a no-op read.
-      await refoldAmericanoTableOf(auth, fixtureId, opts.writer !== undefined ? "roster" : "result");
+      if (input.type === "core.abandon") await refoldAmericanoTableOf(auth, fixtureId, cause);
     }
 
     if (cacheKey) await cacheSet(cacheKey, out, IDEM_TTL_SECONDS);
@@ -490,16 +495,56 @@ export async function scoreEvent(
   return out;
 }
 
-/** W7a T15 round 2: refold an americano/mexicano stage's stored table. Best-effort after the commit, like the league refold: the write
- *  already stands, and a refold that throws leaves the table as it was until the stage's next refold (its next write, or Finish). */
-async function refoldAmericanoTable(orgId: string, stageId: string, fixtureId: string, cause: SnapshotCause): Promise<void> {
+/** W7a T15 round 2: refold the stored table of a stage that is not ranked by the league fold: an americano or mexicano, and since W7b
+ *  a ladder (its rungs, RB7-D28). Best-effort after the commit, like the league refold: the write already stands, and a refold that
+ *  throws leaves the table as it was until the stage's next refold (its next write, or Finish). */
+async function refoldOwnTable(orgId: string, stageId: string, fixtureId: string, cause: SnapshotCause): Promise<void> {
   try {
     await recomputeStandings(orgId, stageId, undefined, { cause });
   } catch (err) {
     log.error(
       { err, event: "standings_recompute_failed", fixtureId, stageId },
-      "scoring: the americano table did not refold after the write (write unaffected; the stored table is stale until its next refold)",
+      "scoring: the stage's own table did not refold after the write (write unaffected; the stored table is stale until its next refold)",
     );
+  }
+}
+
+/**
+ * The ladder's log takes this match's result (`recordLadderMatch`), after the score has committed. A log that cannot be replayed (a row
+ * edited by hand) must not turn a saved score into a 500: the order stays as it was, and the ladder's next write after the row is mended
+ * moves the ladder by this result.
+ */
+async function putOnLadder(tx: Tx, auth: AuthCtx, fixtureId: string): Promise<void> {
+  try {
+    await recordLadderMatch(tx, fixtureId, auth.userId);
+  } catch (err) {
+    if (!(err instanceof LadderReplayError)) throw err;
+    log.error({ err, event: "ladder_log_unreadable", fixtureId }, "scoring: the ladder's log cannot be replayed (the score stands; the ladder's order did not move)");
+  }
+}
+
+/**
+ * W7b (RB7-D31): a ladder match that ended level. The engine counts a ladder as a bracket, so it HOLDS a level match
+ * (`needs_decision`) for the organiser and `onDecided` is not called for it; the ladder's rule is that it is a draw and nobody moves.
+ * If the organiser settles it after all, the settle is a correction of the same row. Any other stage kind: one read and nothing.
+ *
+ * Never rejects: the match is held whatever happens here, and a draw it could not put on the log moved nobody.
+ * Exported for the batch importer, which has the same held arm.
+ */
+export async function recordHeldLadderDraw(auth: AuthCtx, fixtureId: string, cause: SnapshotCause): Promise<void> {
+  try {
+    const stageId = await withTenant(auth.orgId, async (tx) => {
+      const [stage] = await tx<{ id: string }[]>`
+        select s.id from fixtures f join stages s on s.id = f.stage_id where f.id = ${fixtureId} and s.kind = 'ladder'`;
+      if (!stage) return null;
+      // Read again under the match's own lock, as `onDecided` does: an undo may have committed since the append.
+      await tx`select pg_advisory_xact_lock(hashtext(${"fixture:" + fixtureId}))`;
+      await recordLadderMatch(tx, fixtureId, auth.userId);
+      return stage.id;
+    });
+    if (stageId !== null) await refoldOwnTable(auth.orgId, stageId, fixtureId, cause);
+  } catch (err) {
+    log.error({ err, event: "ladder_draw_not_recorded", fixtureId }, "scoring: a level ladder match did not reach the ladder's log (the match is held; nobody moves)");
   }
 }
 
@@ -519,7 +564,7 @@ export async function refoldAmericanoTableOf(auth: AuthCtx, fixtureId: string, c
     );
     return;
   }
-  if (stage?.kind === PAIR_ROUND_KIND) await refoldAmericanoTable(auth.orgId, stage.id, fixtureId, cause);
+  if (stage?.kind === PAIR_ROUND_KIND) await refoldOwnTable(auth.orgId, stage.id, fixtureId, cause);
 }
 
 /** Does this write change what the stats snapshot should say?
@@ -1333,33 +1378,9 @@ export async function onDecided(
         update stages set config = config || ${tx.json({ rank_overrides: overrides } as never)}
         where id = ${fixture.stage_id}`;
     }
-    // Ladder (Jul3/08 §6): the challenger taking the game takes the position — a walkover too. `advancingSides`
-    // sends no loser on for an `award` in a ladder (X-DE-1; only a double elimination's one-loss forfeit drops, X-DE-13), but a ladder moves nobody to a
-    // seat: it swaps the two positions the award names. W2b X-WD-2: a holder who withdraws from a pending challenge
-    // is walked over, and without this she kept the top of the ladder — a withdrawn champion. A bye names no loser.
-    const ladderLoser =
-      loser ?? ((fixture.outcome as { kind?: string; loser?: string | null } | null)?.kind === "award"
-        ? ((fixture.outcome as { loser?: string | null }).loser ?? undefined)
-        : undefined);
-    if (fixture.kind === "ladder" && winner !== undefined && ladderLoser !== undefined) {
-      // ONE statement against the stage row's CURRENT config - never a rewrite of the `stage_config` read at the top of
-      // this transaction. A late entrant admitted while this result was being scored (usecases/ladder-late-entry.ts
-      // appends under the `division:` lock, which this hot path does not take) commits its append to the same row; a
-      // blocked UPDATE re-evaluates its SET expression against the row version that commit left, so the swap is
-      // computed from the order the newcomer is already in, and the newcomer survives it. (Taking the `division:` lock
-      // here instead would INVERT the global order `division:` -> stage seats -> `fixture:` -> `division-config:`
-      // (see the lock comment above): this hook already holds `fixture:`, while stage-graph.ts and entrants.ts take
-      // `division:` first and score or seat fixtures after it.
-      // A swap only applies when both are on the ladder and the winner is BELOW the loser.
-      await tx`
-        update stages s set config = s.config || jsonb_build_object('ladder_order', (
-          select jsonb_agg(case t.v when ${winner}::text then ${ladderLoser}::text when ${ladderLoser}::text then ${winner}::text else t.v end order by t.ord)
-          from jsonb_array_elements_text(s.config->'ladder_order') with ordinality as t(v, ord)))
-        where s.id = ${fixture.stage_id}
-          and jsonb_typeof(s.config->'ladder_order') = 'array'
-          and (select t.ord from jsonb_array_elements_text(s.config->'ladder_order') with ordinality as t(v, ord) where t.v = ${winner}::text)
-            > (select t.ord from jsonb_array_elements_text(s.config->'ladder_order') with ordinality as t(v, ord) where t.v = ${ladderLoser}::text)`;
-    }
+    // Ladder (W7b): the ladder's log takes this match's result, or gives it back, and the order is replayed from the log. Only the stage
+    // row's lock is taken for it: this hook already holds `fixture:`, and the `division:` lock comes before that one.
+    if (fixture.kind === "ladder") await putOnLadder(tx, auth, fixtureId);
     return fixture;
   });
   // The table's refold, after the commit like every hook below and best-effort the same way: the score already stands, and a
@@ -1371,7 +1392,10 @@ export async function onDecided(
   // (`rankWithStoredLots` -> `americanoStoredTable`), so every write that moves the panel refolds it - a result, a void, a no-show's
   // walkover (all through here), and an abandon (`refoldAmericanoTableOf`, from scoreEvent: it decides nothing). Its own gate, not
   // `TABLE_KINDS`: that set is pinned equal to REAL_TABLE_KINDS and carries a league's seed-proposal and cut-drift semantics below.
-  if (context && context.kind === PAIR_ROUND_KIND) await refoldAmericanoTable(auth.orgId, context.stage_id, fixtureId, opts.standingsCause ?? "result");
+  // W7b (RB7-D28): a ladder's stored table is its rungs, so it refolds the same way, and stays out of `TABLE_KINDS` for the same reason.
+  if (context && (context.kind === PAIR_ROUND_KIND || context.kind === "ladder")) {
+    await refoldOwnTable(auth.orgId, context.stage_id, fixtureId, opts.standingsCause ?? "result");
+  }
   if (context && TABLE_KINDS.has(context.kind) && opts.tableWaits !== true) {
     const at = { fixtureId, stageId: context.stage_id, stageKind: context.kind, stageStatus: context.stage_status, poolId: context.pool_id };
     const { foldError, changed } = await refoldDecidedTable(auth, at, opts.standingsCause ?? "result");
@@ -1518,6 +1542,8 @@ export async function maybeAutoAdvance(auth: AuthCtx, stageId: string, divisionI
     // Every round ending reaches an open count of 0 (an abandoned or cancelled court included, Task 9 G1), so without this a session
     // completed itself after round 1. An americano's fixed rotation still auto-completes after its last round.
     if (stage.mexicano) return false;
+    // W7b: a ladder is open-ended too. With every challenge played it is waiting for the next one, not finished.
+    if (stage.kind === "ladder") return false;
     // W2b D18 (spec §13 premise 9) and W6 app PR A Task 6 (call 32, ruling 306(d)): "open" is the completion readers' one reading of
     // a stored row, for EVERY stage kind (`stageOpenCount`): a result, a locked result and a cancelled fixture are finished, and so is
     // a stored void line (the generator's, a cascade's, an organiser's online No result) - which used to hold the stage forever. A

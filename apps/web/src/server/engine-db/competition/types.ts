@@ -22,8 +22,8 @@ export interface StageRow {
     h2h_scope?: string; // Jul3/05 §5
     // L3/#414 pass 2 — Jul3/08 §6: a ladder's finish order. Initialised from
     // seed order on the FIRST issued challenge (usecases/stages/
-    // issueChallenge) and re-swapped in place whenever a challenger beats the
-    // entrant above them (usecases/scoring.ts) — absent until then, so a
+    // issueChallenge) and rewritten from a replay of the ladder's log after
+    // every event (usecases/ladder/) — absent until then, so a
     // ladder stage with zero fixtures ever has no order to complete into.
     ladder_order?: string[];
   } | null;

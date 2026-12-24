@@ -18,7 +18,7 @@ import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lo
 // court/venue in this org" 404 in the product.
 import { VENUE_NOT_FOUND_CODE, COURT_NOT_FOUND_CODE } from "../venues";
 import { departedEntrantIds } from "./helpers";
-import { appendMissingToStage, missingFromLadder } from "../ladder-late-entry";
+import { joinMissingEntrants } from "../ladder";
 
 // ---------------------------------------------------------------------------
 // Ladder challenges (Jul3/08 §6): no pre-generated fixtures — players issue
@@ -57,7 +57,7 @@ export async function issueChallenge(
     // A frozen division refuses a challenge. A ladder has no pre-generated
     // timetable — its fixtures are created on demand, one per challenge — but
     // a challenge still INSERTS a fixture onto the division's board, and on
-    // first use also writes `stage.config.ladder_order`. Both happen below,
+    // first use also starts the ladder's log. Both happen below,
     // under this lock; both are board writes, and the freeze binds board
     // writes wherever they come from.
     //
@@ -69,36 +69,14 @@ export async function issueChallenge(
       throw new HttpError(422, SCHEDULE_LOCKED_MESSAGE, SCHEDULE_LOCKED_CODE);
     }
 
-    // The order is read HERE, after the `division:` lock, never from the `stage.config` read above it: a door that
-    // appended while this transaction waited for the lock has already changed it, and everything below (the first-use
-    // initialisation, the unlisted check) must judge the order as it is now.
-    const readOrder = async (): Promise<string[]> => {
-      const [row] = await tx<{ o: unknown }[]>`select config->'ladder_order' as o from stages where id = ${stageId}`;
-      return Array.isArray(row?.o) ? (row.o as string[]) : [];
-    };
-    // ladder order initialises from seed order on first use
-    let order = await readOrder();
-    if (order.length === 0) {
-      const entrants = await tx<{ id: string }[]>`
-        select id from entrants
-        where division_id = ${stage.division_id} and status in ('registered','confirmed')
-        order by seed nulls last, created_at, id`;
-      order = entrants.map((e) => e.id);
-      // Server-side merge (design §T2): only the `ladder_order` key is set, so no other key of `stage.config` is
-      // spread back over.
-      await tx`update stages set config = config || ${tx.json({ ladder_order: order } as never)}
-               where id = ${stageId}`;
-    }
-    // Backstop (ladder-late-entry.ts): the doors that admit an entrant append them to this order themselves; a reader
-    // that waved through an unlisted entrant as "foreign" would strand a player any door ever forgot, so the order is
-    // completed here, under the same division lock, before the challenge is judged. The append is ONE statement against
-    // the row's current order (a result's swap does not take this lock and can commit under it), and the order is read
-    // back after it, so the challenge is judged against what is stored, swap included.
-    const unlisted = await missingFromLadder(tx, stage.division_id, order);
-    if (unlisted.length > 0) {
-      await appendMissingToStage(tx, stageId, unlisted);
-      order = await readOrder();
-    }
+    // The order is the LOG's (usecases/ladder/), read under the stage row's lock and never from the `stage.config` read above:
+    // a result confirmed or a player admitted while this transaction waited has already changed it. The first challenge on a
+    // ladder starts the log, from seed order (RB7-D6).
+    //
+    // Backstop (ladder-late-entry.ts): the doors that admit an entrant join them to the ladder themselves; a door that ever
+    // forgot would strand a player as "foreign", so everyone in the field who holds no rung joins here, before the challenge is
+    // judged.
+    const order = await joinMissingEntrants(tx, stageId);
     const ci = order.indexOf(input.challenger_id);
     const oi = order.indexOf(input.opponent_id);
     // Every refusal below carries a LADDER_* wire code. The console renders
@@ -109,20 +87,17 @@ export async function issueChallenge(
     if (ci < 0 || oi < 0) {
       throw new HttpError(422, "both players must be on the ladder", "LADDER_ENTRANT_FOREIGN");
     }
-    // Presence on the ladder is not eligibility. `ladder_order` is initialised
-    // from the live field by the first challenge, then only EXTENDED (a late or
-    // reinstated entrant who holds no rung is appended at the bottom,
-    // usecases/ladder-late-entry.ts) or SWAPPED (a result, scoring.ts); it is
-    // never pruned. A withdrawal is a status flip that leaves her row and her
-    // rung in place, so the check above waves a departed player through in
-    // EITHER role.
+    // Presence on the ladder is not eligibility. The log starts from the live
+    // field at the first challenge, then a late or reinstated entrant who holds
+    // no rung joins the bottom (usecases/ladder-late-entry.ts) and a result
+    // moves people (scoring.ts). A withdrawal is a status flip that writes no
+    // event, so it leaves her row and her rung in place, and the check above
+    // waves a departed player through in EITHER role.
     //
-    // Filtered here, at read time, rather than pruned from `config` when she
-    // withdraws: a pruned array cannot be un-pruned, and an entrant CAN be
-    // un-withdrawn (patchEntrant) — she would silently lose the rung she
-    // earned. Read-time filtering also cannot leave stale config behind. The
-    // un-withdraw path does call `appendToLadderOrder`, but it only appends an
-    // entrant the order does not hold, so a rung she held is found, not moved.
+    // Filtered here, at read time: an entrant CAN be un-withdrawn
+    // (patchEntrant), and she then finds the rung she earned. The un-withdraw
+    // path does call `appendToLadderOrder`, but it only joins an entrant the
+    // ladder does not hold, so a rung she held is found, not moved.
     //
     // BOTH sides, checked together: she can be the challenger or the
     // opponent, and a guard that looks at one is half a fix.
@@ -201,7 +176,6 @@ export async function issueChallenge(
       values (${stageId}, ${stage.division_id}, ${n + 1}, 1,
               ${input.challenger_id}, ${input.opponent_id}, ${"ch-" + String(n + 1)}, 'scheduled')
       returning id`;
-    if (stage.config.ladder_order === undefined) stage.config.ladder_order = order;
     return {
       out: { fixture_id: fixture!.id, ladder_order: order },
       divisionId: stage.division_id,

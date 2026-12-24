@@ -1,6 +1,7 @@
-// A late entrant to a RUNNING ladder joins the bottom of `config.ladder_order` in the transaction that admits them.
+// A late entrant to a RUNNING ladder joins the bottom rung in the transaction that admits them (RB7-D22). The ladder is its log
+// (usecases/ladder/); these tests read `config.ladder_order`, the cache every writer refreshes from the log's replay.
 //
-// The defect: `ladder_order` is written once, on the first challenge, from the field as it stood then. An entrant
+// The defect they were written for: the order was written once, on the first challenge, from the field as it stood then. An entrant
 // added afterwards was in no rung, so every challenge naming them refused LADDER_ENTRANT_FOREIGN and the ladder panel
 // (which lists `ladder_order`) did not show them at all - the division builder's own promise that "ladders take late
 // joiners by design" (entrants.ts) could never be kept.
@@ -9,7 +10,7 @@
 // stepladder entry); the convention this ladder already follows is seed order, and a newcomer is the youngest seed -
 // the same place a withdrawn-then-reinstated entrant who never held a rung lands.
 //
-// Single sport (generic): the order lives in stage config and is read by no sport module, so another sport changes
+// Single sport (generic): the order lives in the stage and is read by no sport module, so another sport changes
 // nothing here - the shared helper has no sport input at all.
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -27,6 +28,7 @@ import { completeStage, createStages, generateStageFixtures, issueChallenge } fr
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
 import { withdrawEntrantCascade } from "../withdrawal";
+import { recordLadderResult } from "../ladder";
 import { appendToLadderOrder } from "../ladder-late-entry";
 import { seedRegistration } from "./_registration-fixtures";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
@@ -146,7 +148,7 @@ describe.skipIf(!HAS_DB)("a late entrant joins the bottom of a running ladder", 
   it("appends below the CURRENT order, after a result has reordered the ladder", async () => {
     const r = await ladder(3);
     await startTheLadder(r);
-    // L3 challenges L1; L1 forfeits, so the challenger takes the rung (scoring.ts swaps the two positions).
+    // L3 challenges L1; L1 forfeits, so the challenger takes the rung (RB7-D1).
     const fx = await issueChallenge(r.auth, r.stageId, { challenger_id: r.ids[2]!, opponent_id: r.ids[0]! });
     await scoreEvent(
       r.auth,
@@ -352,13 +354,11 @@ async function sessionsBlockedBy(holderPid: number): Promise<number> {
   return 0;
 }
 
-// The result hook (scoring.ts) swaps two rungs. It used to rewrite the WHOLE `ladder_order` from the `stage_config` it
-// read at the top of its transaction, so a late add that committed its append while the result was being scored was
-// overwritten by the stale order. Driven here with two connections: tx1 admits a newcomer and appends them but has not
-// committed; the result is scored meanwhile (it reads the pre-append order and its write blocks on tx1's row lock);
-// tx1 then commits. The newcomer must survive the swap.
-describe.skipIf(!HAS_DB)("a late add that commits while a ladder result is being scored survives the swap", () => {
-  it("the swap lands, the newcomer is still on the ladder at the bottom, nobody is lost or duplicated", async () => {
+// Every writer of the ladder's log replays it and rewrites the cached order, so two that read the same log would lose one of their
+// events: each locks the stage row before it reads. Driven here with two connections: tx1 admits a newcomer and joins them but has
+// not committed; the result is scored meanwhile (its hook waits for tx1's row lock); tx1 then commits. Both events must stand.
+describe.skipIf(!HAS_DB)("a late add that commits while a ladder result is being scored survives the result", () => {
+  it("the result lands, the newcomer is still on the ladder at the bottom, nobody is lost or duplicated", async () => {
     const r = await ladder(3);
     const before = await startTheLadder(r); // [L1, L2, L3]
     const fx = await issueChallenge(r.auth, r.stageId, { challenger_id: r.ids[2]!, opponent_id: r.ids[0]! });
@@ -374,7 +374,7 @@ describe.skipIf(!HAS_DB)("a late add that commits while a ladder result is being
     let scoring: Promise<unknown> = Promise.resolve();
     try {
       await append.ready;
-      // L3 (the challenger) takes the game: the hook swaps L3 above L1.
+      // L3 (the challenger) takes the game, and with it L1's rung; L1 and L2 drop one.
       scoring = scoreEvent(r.auth, fx.fixture_id, { expected_seq: 0, type: "core.forfeit", payload: { by: r.ids[0]!, reason: "walkover" } });
       scoring.catch(() => undefined);
       // Anti-vacuity: the score really is blocked behind THIS test's uncommitted append. If it were not, the test would
@@ -385,7 +385,7 @@ describe.skipIf(!HAS_DB)("a late add that commits while a ladder result is being
       await scoring;
 
       const order = await storedOrder(r.stageId);
-      expect(order, "the late entrant survived the swap, at the bottom").toEqual([r.ids[2]!, r.ids[1]!, r.ids[0]!, lateId]);
+      expect(order, "the late entrant survived the result, at the bottom").toEqual([r.ids[2]!, r.ids[0]!, r.ids[1]!, lateId]);
       expect(new Set(order).size, "nobody duplicated").toBe(order!.length);
       expect(before).toHaveLength(3);
     } finally {
@@ -394,84 +394,84 @@ describe.skipIf(!HAS_DB)("a late add that commits while a ladder result is being
     }
   });
 
-  // The REVERSE direction: the swap is in flight (it holds the stage row's lock), the append reads the pre-swap order and
-  // writes while it waits, the swap commits. A literal `[...order, newcomer]` write would put the pre-swap order back and
-  // lose the swap. The swap is emulated by the very write the hook makes (the order with two rungs exchanged), held in an
-  // open transaction - scoreEvent itself cannot be paused mid-statement.
-  it("an append that reads the order BEFORE a swap commits does not undo the swap", async () => {
+  // The REVERSE direction: the result is in flight (it holds the stage row's lock) when the newcomer is admitted. A join that had read
+  // the ladder before the result committed would replay a log without it and store the old order. The result is the very call
+  // the hook makes, held in an open transaction - scoreEvent itself cannot be paused mid-statement.
+  it("a join asked for BEFORE a result commits does not undo the result", async () => {
     const r = await ladder(3);
     const before = await startTheLadder(r); // [L1, L2, L3]
     expect(before).toEqual([r.ids[0]!, r.ids[1]!, r.ids[2]!]);
-    const swapped = [r.ids[2]!, r.ids[1]!, r.ids[0]!];
+    const climbed = [r.ids[2]!, r.ids[0]!, r.ids[1]!]; // L3 beat L1 (RB7-D1)
+    const fx = await issueChallenge(r.auth, r.stageId, { challenger_id: r.ids[2]!, opponent_id: r.ids[0]! });
 
-    const swap = holdOpen(async (tx) => {
-      await tx`update stages set config = config || ${tx.json({ ladder_order: swapped } as never)} where id = ${r.stageId}`;
+    const result = holdOpen(async (tx) => {
+      await recordLadderResult(tx, { stageId: r.stageId, fixtureId: fx.fixture_id, challenger: r.ids[2]!, defender: r.ids[0]!, outcome: "challenger" });
     });
     let lateId = "";
     let append: Promise<unknown> = Promise.resolve();
     try {
-      await swap.ready;
-      // The newcomer's own admission + append, in a second transaction: it reads the committed (pre-swap) order, then its
-      // write waits on the swap's row lock.
+      await result.ready;
+      // The newcomer's own admission + join, in a second transaction: it waits on the result's row lock.
       append = sql.begin(async (tx) => {
         const [e] = await tx<{ id: string }[]>`
           insert into entrants (division_id, org_id, kind, display_name, seed)
-          values (${r.divisionId}, ${r.auth.orgId}, 'individual', 'Late behind a swap', 99) returning id`;
+          values (${r.divisionId}, ${r.auth.orgId}, 'individual', 'Late behind a result', 99) returning id`;
         lateId = e!.id;
         await appendToLadderOrder(tx, r.divisionId);
       });
       append.catch(() => undefined);
-      // Anti-vacuity: the append really is waiting on THIS test's swap (otherwise nothing interleaved).
-      expect(await sessionsBlockedBy(swap.pid()), "the append's write is waiting on the swap's row lock").toBeGreaterThan(0);
-      swap.commit();
-      await swap.done;
+      // Anti-vacuity: the join really is waiting on THIS test's result (otherwise nothing interleaved).
+      expect(await sessionsBlockedBy(result.pid()), "the join is waiting on the result's row lock").toBeGreaterThan(0);
+      result.commit();
+      await result.done;
       await append;
 
-      expect(await storedOrder(r.stageId), "the swap landed AND the newcomer is on the ladder at the bottom").toEqual([...swapped, lateId]);
+      expect(await storedOrder(r.stageId), "the result landed AND the newcomer is on the ladder at the bottom").toEqual([...climbed, lateId]);
     } finally {
-      swap.rollback();
-      await Promise.allSettled([swap.done, append]);
+      result.rollback();
+      await Promise.allSettled([result.done, append]);
     }
   });
 
   // The same direction through the READER's backstop (issueChallenge): an entrant a door never appended is completed into
-  // the order by the challenge itself, and that write must not undo a swap committing under it either.
-  it("the challenge backstop appends against the order a swap commits under it, and judges the challenge on that order", async () => {
+  // the ladder by the challenge itself, and that write must not undo a result committing under it either.
+  it("the challenge backstop joins them to the ladder a result commits under it, and judges the challenge on that order", async () => {
     const r = await ladder(3);
     const before = await startTheLadder(r); // [L1, L2, L3]
-    const swapped = [r.ids[2]!, r.ids[1]!, r.ids[0]!];
+    const climbed = [r.ids[2]!, r.ids[0]!, r.ids[1]!]; // L3 beat L1 (RB7-D1)
+    const fx = await issueChallenge(r.auth, r.stageId, { challenger_id: r.ids[2]!, opponent_id: r.ids[0]! });
     const [raw] = await sql<{ id: string }[]>`
       insert into entrants (division_id, org_id, kind, display_name, status)
       values (${r.divisionId}, ${r.auth.orgId}, 'individual', 'Raw door', 'registered') returning id`;
     expect(await storedOrder(r.stageId), "premise: the raw insert bypassed every door").toEqual(before);
 
-    const swap = holdOpen(async (tx) => {
-      await tx`update stages set config = config || ${tx.json({ ladder_order: swapped } as never)} where id = ${r.stageId}`;
+    const result = holdOpen(async (tx) => {
+      await recordLadderResult(tx, { stageId: r.stageId, fixtureId: fx.fixture_id, challenger: r.ids[2]!, defender: r.ids[0]!, outcome: "challenger" });
     });
     let challenge: Promise<{ fixture_id: string; ladder_order: string[] }> | undefined;
     try {
-      await swap.ready;
-      // raw challenges the rung directly above them: valid whichever order the challenge is judged on
+      await result.ready;
+      // raw challenges somebody above them: valid whichever order the challenge is judged on
       challenge = issueChallenge(r.auth, r.stageId, { challenger_id: raw!.id, opponent_id: r.ids[0]! });
       challenge.catch(() => undefined);
-      expect(await sessionsBlockedBy(swap.pid()), "the backstop's write is waiting on the swap's row lock").toBeGreaterThan(0);
-      swap.commit();
-      await swap.done;
+      expect(await sessionsBlockedBy(result.pid()), "the backstop is waiting on the result's row lock").toBeGreaterThan(0);
+      result.commit();
+      await result.done;
       const out = await challenge;
 
-      expect(await storedOrder(r.stageId), "the swap landed AND the unlisted entrant is at the bottom").toEqual([...swapped, raw!.id]);
-      expect(out.ladder_order, "the challenge answers with the stored order, swap included").toEqual([...swapped, raw!.id]);
+      expect(await storedOrder(r.stageId), "the result landed AND the unlisted entrant is at the bottom").toEqual([...climbed, raw!.id]);
+      expect(out.ladder_order, "the challenge answers with the stored order, the result included").toEqual([...climbed, raw!.id]);
     } finally {
-      swap.rollback();
-      await Promise.allSettled([swap.done, challenge]);
+      result.rollback();
+      await Promise.allSettled([result.done, challenge]);
     }
   });
 
-  it("a result where the holder wins swaps nothing (the SQL guard: winner below loser), and a later add still lands at the bottom", async () => {
+  it("a result where the holder wins moves nobody (RB7-D2), and a later add still lands at the bottom", async () => {
     const r = await ladder(3);
     await startTheLadder(r);
     const fx = await issueChallenge(r.auth, r.stageId, { challenger_id: r.ids[2]!, opponent_id: r.ids[0]! });
-    // the holder (L1) wins: the challenger forfeits - no swap, order unchanged except for the append
+    // the holder (L1) wins: the challenger forfeits - the order is unchanged except for the join
     await scoreEvent(r.auth, fx.fixture_id, { expected_seq: 0, type: "core.forfeit", payload: { by: r.ids[2]!, reason: "walkover" } });
     const [late] = await addEntrants(r.auth, r.divisionId, ["Late"], 4);
     expect(await storedOrder(r.stageId)).toEqual([r.ids[0]!, r.ids[1]!, r.ids[2]!, late]);

@@ -119,7 +119,7 @@ export type {
   ProgressionInput,
 } from "./stages.ts";
 export {
-  STAGE_DECIDER_MOVED, StageConfig, CreateStage, CreateStages, ReplaceStages, StageRoundCourtTags, PutStageCourtTags, StageCourtTags,
+  STAGE_DECIDER_MOVED, LADDER_ORDER_NOT_SETTABLE, StageConfig, CreateStage, CreateStages, ReplaceStages, StageRoundCourtTags, PutStageCourtTags, StageCourtTags,
   PutStageRules, StageRules, PutFixtureRules, FixtureRulesResult, FixtureCurrentRules, DeviceLinkBootstrap,
   RealtimeTokenOut, AddFixture, Stage, TableRulesSourceS, OutcomeKeyS, StageTableRules, StageWithTableRules,
   FormatChangePreview, TieBreakKeyS, TieBreakNoteS, StandingsRow, StandingsSnapshot, PublicDivisionStandings, StagePool, StagePools,

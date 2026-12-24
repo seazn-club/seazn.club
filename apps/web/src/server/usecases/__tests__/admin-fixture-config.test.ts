@@ -52,7 +52,7 @@ interface Seed {
   away: string;
 }
 
-async function seed(opts: { sportKey?: string; config?: unknown } = {}): Promise<Seed> {
+async function seed(opts: { sportKey?: string; config?: unknown; stageKind?: string } = {}): Promise<Seed> {
   const sportKey = opts.sportKey ?? "generic";
   const config = opts.config ?? CFG;
   const suffix = randomUUID().slice(0, 8);
@@ -79,7 +79,7 @@ async function seed(opts: { sportKey?: string; config?: unknown } = {}): Promise
     returning id`;
   const [{ id: stageId }] = await sql<{ id: string }[]>`
     insert into stages (division_id, seq, kind, name, config)
-    values (${divisionId}, 1, 'league', 'Stage', ${sql.json({})})
+    values (${divisionId}, 1, ${opts.stageKind ?? "league"}, 'Stage', ${sql.json({})})
     returning id`;
   const [{ id: home }] = await sql<{ id: string }[]>`
     insert into entrants (division_id, kind, display_name, seed) values (${divisionId}, 'individual', 'Home', 1)
@@ -230,6 +230,21 @@ describe.skipIf(!HAS_DB)("admin fixture config snapshot", () => {
     expect(fx.status).toBe("in_play");
     // …and a fixture that is no longer decided contributes nothing to the table.
     expect(cachedPoints(await cachedStandings(s.stageId), s.home)).toBe(0);
+  });
+
+  // W7b (RB7-D4): the ladder's order is replayed from its log, so the match this correction decides must reach it.
+  it("moves a ladder by the result the correction gives", async () => {
+    const s = await seed({ sportKey: "tennis", config: { ...TENNIS_BEST_OF_3, bestOf: 5 }, stageKind: "ladder" });
+    await sql`update entrants set seed = 3 where id = ${s.home}`; // the challenger stands below: away, home
+    await appendEvent(s.orgId, s.fixtureId, 0, { type: "core.start", payload: {} });
+    for (const seq of [1, 2]) await appendEvent(s.orgId, s.fixtureId, seq, { type: "tennis.set_summary", payload: { home: 6, away: 4 } });
+    expect((await fixtureRow(s.fixtureId)).outcome, "premise: two sets do not decide a best of five").toBeNull();
+
+    await setDivisionConfig(s.divisionId, TENNIS_BEST_OF_3);
+    await resnapshotFixtureConfig(s.actorId, s.fixtureId, "the ladder is best of three");
+    const [stage] = await sql<{ o: string[] }[]>`select config->'ladder_order' as o from stages where id = ${s.stageId}`;
+    expect(stage!.o).toEqual([s.home, s.away]);
+    expect((await cachedStandings(s.stageId)).map((r) => r.entrantId)).toEqual([s.home, s.away]);
   });
 
   it("refuses a re-snapshot whose live config cannot read the recorded events", async () => {

@@ -1,7 +1,8 @@
 // The ladder's order, derived (RB7-D3): the starting order plus a replay of the
 // confirmed events, in confirmation order. Pure: no database, no clock, and the
 // inputs are never written to. Correcting a result (RB7-D4) is editing its event
-// in place, and voiding one is removing it; then replay the whole log again.
+// in place. A voided one keeps its row in the log and is not handed to the replay
+// (the loader skips it). Then replay the whole log again.
 // The starting order is handed in: building it (RB7-D6) is the caller's job.
 // Rules: rulebook W7 (americano / mexicano / ladder) §10, rows RB7-D1…D5,
 // D22…D25, D30, D31.

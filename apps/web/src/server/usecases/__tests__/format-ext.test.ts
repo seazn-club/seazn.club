@@ -282,7 +282,7 @@ describe.skipIf(!HAS_DB)("format extensions (Jul3/08)", () => {
     expect(ev!.n).toBe(1);
   });
 
-  it("ladder: challenge in range creates the fixture; winning swaps positions; cycles fail closed", async () => {
+  it("ladder: challenge in range creates the fixture; winning takes the position; cycles fail closed", async () => {
     const { auth } = await seedOrg();
     const { division, entrants } = await seedDivision(auth, ["L1", "L2", "L3", "L4", "L5"]);
     const [ladder] = await createStages(auth, division.id, {

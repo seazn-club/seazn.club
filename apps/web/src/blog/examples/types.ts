@@ -95,7 +95,7 @@ export type DiagramModel =
    *  one line per match with its round, the opponent and what became of the match (`tone` colours the dot beside it; the words say
    *  the same). */
   | { kind: "fixtureList"; title: string; scenes: { heading: string; lead: string; effect: string; lines: { round: string; opponent: string; fate: string; tone: "keep" | "drop" | "award" | "new" }[] }[] }
-  | { kind: "ladder"; title: string; rungs: string[]; challenger: string; target: string; swapped: boolean }
+  | { kind: "ladder"; title: string; rungs: string[]; challenger: string; target: string; climbed: boolean }
   // ---- batch 5, fix round 1 (M9): one picture for each of the walkover posts ----
   /** A walkover in a bracket: rounds left to right, each match with its two sides (a seat not filled reads as the words the
    *  example gives it), the sides to strike (the ones that left or did not turn up), the sides that are not a player at all ("nobody", "not known yet":
@@ -153,7 +153,7 @@ export interface EngineExample extends BlogExampleBase {
 
 /**
  * `server` (batch 5, Task 11): a rule the APP owns, run inside a database transaction with no pure function to call (the
- * ladder's challenge reach and swap). Its golden is regenerated and compared by the env-gated DB test named in `runner`,
+ * ladder's challenge reach and climb). Its golden is regenerated and compared by the env-gated DB test named in `runner`,
  * which drives the real usecases; the unit harness checks the claims against the committed golden, and that the runner
  * exists and names this example. There is no `build()`: without a database there is nothing to run.
  */

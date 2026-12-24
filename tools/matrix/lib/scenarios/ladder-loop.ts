@@ -4,8 +4,9 @@
 // generate loop would read "drained" over an unplayed stage.
 //
 // D8: one bottom-up sweep of adjacent upward challenges. Adjacent means every
-// challenge is legal under any challengeRange ≥ 1, and swap vs leapfrog give
-// the same order — so the expected order needs no ladder rulebook (W7's).
+// challenge is legal under any challengeRange ≥ 1, and nobody stands between the
+// two, so a leapfrog only makes them change places — the expected order needs no
+// ladder rulebook (W7's).
 import { RefusedCall, type ChallengeOut, type StageRef } from "../driver/types.ts";
 import type { RequestedOutcome, Side } from "../streams/types.ts";
 import { caseStageCfg, decideFixture, hardPath, type DivisionSetup, type Recorder, type RoundHooks } from "./common.ts";
@@ -30,9 +31,9 @@ export function ladderSchedule(n: number): readonly LadderStep[] {
 }
 
 /** What the harness posts on one step. A step the challenger loses moves nobody whether it is the opponent's win or a
- *  draw (usecases/scoring.ts swaps only on a decided WIN: fed-seats.ts advancingSides gives a loser only for `win`).
+ *  draw (the ladder's log, usecases/ladder/, moves a challenger only on a win).
  *  W2a: a ladder is a BRACKET kind (X-DR-1), so a draw is no longer posted here — a level result is held, and closed by
- *  an organiser settle. So the FIRST step (a climb: the settle gives the challenger the win, who swaps) and the FIRST
+ *  an organiser settle. So the FIRST step (a climb: the settle gives the challenger the win and the rung) and the FIRST
  *  non-climbing step (the settle gives the opponent the win, so nobody moves) each ask for the hard path
  *  (common.ts hardPath: a tie-break for chess, else a settle after a level result or an abandon). The order D8 expects is
  *  unchanged: the winner of each step is the one the plain win would have named. `hard` is how many hard paths this stage
@@ -89,7 +90,7 @@ export async function playLadder(ctx: ScenarioContext, rec: Recorder, setup: Div
     await decideFixture(ctx, rec, setup, f, outcome, stage);
     await hooks.afterRound?.(c.step, [f]);
     // The live order is the stage's, re-read after the result lands: the
-    // challenge's own answer is the order at ISSUE, before this swap.
+    // challenge's own answer is the order at ISSUE, before this climb.
     const listed = (await ctx.driver.listStages(setup.division.id)).find((s) => s.id === stage.id)?.config.ladder_order;
     order = Array.isArray(listed) ? (listed as string[]) : out.ladder_order;
   }

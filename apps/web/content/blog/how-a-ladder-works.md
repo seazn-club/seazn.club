@@ -2,7 +2,7 @@
 title: How does a ladder competition work?
 description: On a ladder you climb by challenging players above you. Win and you take their place, lose and nothing changes, and you can only reach so far up.
 date: 2026-11-23
-updated: 2026-12-10
+updated: 2026-12-24
 author: Seazn
 topic: ladder
 sports: all
@@ -13,7 +13,7 @@ examples: ladder-challenge
 
 **Quick answer:** A ladder has no fixed schedule — players climb at their own pace by challenging someone above them:
 
-- **Challenger wins:** The two swap places (nobody else moves).
+- **Challenger wins:** They take the place of the player they beat. That player and everyone between them drop one.
 - **Challenger loses:** Both stay put.
 - **Reach limit:** By default you can only challenge up to **{{fact:ladder-challenge.reach}} places** above you (never downward).
 
@@ -23,7 +23,7 @@ examples: ladder-challenge
 
 In the example:
 
-- **Allowed:** **{{fact:ladder-challenge.winChallenger}}** ({{fact:ladder-challenge.winPlacesUp}} places below **{{fact:ladder-challenge.winTarget}}**) wins and swaps places.
+- **Allowed:** **{{fact:ladder-challenge.winChallenger}}** ({{fact:ladder-challenge.winPlacesUp}} places below **{{fact:ladder-challenge.winTarget}}**) wins and takes that place.
 - **Refused:** **{{fact:ladder-challenge.rangeChallenger}}** tries to challenge **{{fact:ladder-challenge.rangeTarget}}** (**{{fact:ladder-challenge.rangePlacesUp}} places up**) and Seazn blocks it.
 
 Capping reach stops bottom players leaping to 1st off one upset and ensures top players actually play challengers near them instead of ducking tests. Downward challenges are blocked because there is no higher rung to win.
