@@ -26,6 +26,8 @@ export interface MobileNavLink {
  *  as the primary action once the panel is open. */
 export interface MobileNavAuthLink extends MobileNavLink {
   primary: boolean;
+  /** A plain <a>, so the browser loads the page: a campaign-tagged link, whose tags PostHog reads only on a page load. */
+  fullLoad?: boolean;
 }
 
 /** A labelled run of links: the bar's Product and Sports menus, opened flat in the panel. */
@@ -155,22 +157,25 @@ export function MarketingMobileNav({
           // itself — without it a 640-767px viewport (where the hamburger is
           // still shown) would carry two "Start free" controls at once.
           <div className="sm:hidden mt-1 border-t border-purple-100 pt-1">
-            {shownAuth.map((a) => (
-              <Link
-                key={a.href}
-                role="menuitem"
-                href={a.href}
-                tabIndex={open ? undefined : -1}
-                onClick={() => setOpen(false)}
-                className={
-                  a.primary
-                    ? "mx-2 my-1.5 block rounded-lg bg-purple-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-purple-700"
-                    : "block px-4 py-2.5 text-sm text-slate-700 hover:bg-purple-50 hover:text-purple-800"
-                }
-              >
-                {a.label}
-              </Link>
-            ))}
+            {shownAuth.map((a) => {
+              const ActionLink = a.fullLoad ? "a" : Link;
+              return (
+                <ActionLink
+                  key={a.href}
+                  role="menuitem"
+                  href={a.href}
+                  tabIndex={open ? undefined : -1}
+                  onClick={() => setOpen(false)}
+                  className={
+                    a.primary
+                      ? "mx-2 my-1.5 block rounded-lg bg-purple-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-purple-700"
+                      : "block px-4 py-2.5 text-sm text-slate-700 hover:bg-purple-50 hover:text-purple-800"
+                  }
+                >
+                  {a.label}
+                </ActionLink>
+              );
+            })}
           </div>
         )}
       </div>
