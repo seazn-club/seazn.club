@@ -26,8 +26,9 @@ export function padAddress(href: string, place: PadPlace): string {
   return url.toString();
 }
 
-/** Null when the address does not say. */
+/** Null when the address does not say, and where there is no address: the page's refreshes ask this too, and they can run without a browser. */
 function placeInAddress(): Exclude<PadPlace, "page"> | null {
+  if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get(PARAM);
   return value === VALUE.start ? "start" : value === VALUE.pad ? "pad" : null;
 }
