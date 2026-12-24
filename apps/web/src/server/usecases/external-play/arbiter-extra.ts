@@ -2,10 +2,12 @@ import "server-only";
 // The extra games of a drawn online knockout, as the organiser's pages read them (arbiter.ts composes them into its boards, queue.ts into its
 // rows): what the board shows of them, the clock of the game on it, and which game a flag is about.
 //
-// A board on its main game has nothing here, and costs nothing: `matchGamesOf` reads the history once, for the boards above game 1 only.
+// A board on its main game has nothing here, and costs nothing: `matchGamesOf` reads the history once, for the boards above game 1 only, and
+// `extraOwedAmong` why the held ones of them wait.
 import { sql } from "@/lib/db";
 import type { ArbiterFlag, BoardExtra, ExtraOwed } from "@/lib/arbiter-view";
 import { clockLabel, extraGameClock, extraGameClocks, extraGamesOf } from "@/lib/extra-games";
+import { undecidedOf } from "@/server/external-play/match-decision";
 import { cameraMatchWindow, gameWindowsOf, type FinishedGame, type MatchTimes, type MatchWindow } from "@/server/external-play/video/match-window";
 import type { Side } from "./guard";
 
@@ -55,15 +57,16 @@ export const onExtraGame = (r: { gameNo: number | null }): boolean => r.gameNo !
 export async function matchGamesOf(rows: readonly ExtraGamesRow[]): Promise<ReadonlyMap<string, MatchGames>> {
   const listed = rows.filter(onExtraGame);
   if (listed.length === 0) return new Map();
+  const owed = await extraOwedAmong(listed);
   const kept = await sql<KeptGame[]>`
     select fixture_id as "fixtureId", game_no as no, game_id as "gameId", clock_limit_s as limit, clock_increment_s as increment,
            white_side as "whiteSide", ended_by as "endedBy", winner_side as winner, started_at as "startedAt", ended_at as "endedAt"
       from fixture_external_games where fixture_id in ${sql(listed.map((r) => r.fixtureId))}
      order by game_no`;
-  return new Map(listed.map((r) => [r.fixtureId, matchGames(r, kept.filter((g) => g.fixtureId === r.fixtureId))]));
+  return new Map(listed.map((r) => [r.fixtureId, matchGames(r, kept.filter((g) => g.fixtureId === r.fixtureId), owed.get(r.fixtureId) ?? null)]));
 }
 
-function matchGames(r: ExtraGamesRow, kept: KeptGame[]): MatchGames {
+function matchGames(r: ExtraGamesRow, kept: KeptGame[], owed: ExtraOwed | null): MatchGames {
   const gameNo = r.gameNo!;
   const games: BoardExtra["games"] = kept.map((g) => ({ no: g.no, clock: clockLabel(g), whiteSide: g.whiteSide, score: scoreOf(g) }));
   // Null for a game the setting does not have: a broken row (guard.ts `currentClock` logs it), whose game has no clock to list.
@@ -80,7 +83,7 @@ function matchGames(r: ExtraGamesRow, kept: KeptGame[]): MatchGames {
       readyBy: r.readyBy?.toISOString() ?? null,
       homeReady: r.homeReadyAt !== null,
       awayReady: r.awayReadyAt !== null,
-      owed: extraOwedOf(r),
+      owed,
       running: extraGameRuns(r),
       games,
     },
@@ -94,13 +97,27 @@ function scoreOf(g: KeptGame): string | null {
   return g.no > 1 && g.endedBy === "organiser" ? null : DRAWN;
 }
 
-/** Why a board held on an extra game waits for a winner, or null when it is held for another reason, or not held. The two holds that ask for the
- *  tie-break (extra-games.ts `advanceAfterDraw`, room-ready.ts `settleReadyTime`) are told apart by what the row still has: the last drawn
- *  game, or no game and nobody ready. */
-export function extraOwedOf(r: Omit<ExtraGamesRow, "fixtureId" | "whiteSide" | "readyBy" | "gameOverAt">): ExtraOwed | null {
-  if (!onExtraGame(r) || r.bridgeStatus !== "needs_organiser" || r.needsReason !== "tiebreak_owed") return null;
-  if (r.challengeId !== null) return extraGameClock(extraGamesOf(r.stageConfig), r.gameNo! + 1) === null ? "all_drawn" : null;
-  return r.homeReadyAt === null && r.awayReadyAt === null ? "none_ready" : null;
+/** Why each board among `rows` that is held on an extra game waits for a winner, by fixture; a board held for another reason, or not held, is
+ *  not in it. The players' page and the public one read the same rule (match-decision.ts `undecidedOf`). One query, for the held ones only. */
+export async function extraOwedAmong(
+  rows: readonly Pick<ExtraGamesRow, "fixtureId" | "gameNo" | "challengeId" | "bridgeStatus" | "needsReason" | "homeReadyAt" | "awayReadyAt">[],
+): Promise<ReadonlyMap<string, ExtraOwed>> {
+  const held = rows.filter((r) => onExtraGame(r) && r.bridgeStatus === "needs_organiser" && r.needsReason === "tiebreak_owed");
+  if (held.length === 0) return new Map();
+  const facts = await sql<{ fixtureId: string; gameKept: boolean; redrawn: boolean }[]>`
+    select ep.fixture_id as "fixtureId",
+           exists(select 1 from fixture_external_games g where g.fixture_id = ep.fixture_id and g.game_id = ep.challenge_id) as "gameKept",
+           exists(select 1 from score_events e join score_events u on u.voids_event_id = e.id
+                   where e.fixture_id = ep.fixture_id and e.type = 'boardgame.result') as redrawn
+      from fixture_external_play ep where ep.fixture_id in ${sql(held.map((r) => r.fixtureId))}`;
+  const factsOf = new Map(facts.map((f) => [f.fixtureId, f]));
+  return new Map(
+    held.flatMap((r): [string, ExtraOwed][] => {
+      const f = factsOf.get(r.fixtureId);
+      const why = f === undefined ? null : undecidedOf({ ...f, needsReason: r.needsReason, gameId: r.challengeId, homeReady: r.homeReadyAt !== null, awayReady: r.awayReadyAt !== null });
+      return why === null ? [] : [[r.fixtureId, why]];
+    }),
+  );
 }
 
 /** For a match still to be decided: its extra game was made and nobody has seen it over, so it may still be played, held or not, and the

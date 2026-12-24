@@ -9,7 +9,7 @@ import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { NEEDS_REASONS, type NeedsReason } from "@/server/external-play/types";
-import { drawGoesOn, extraGameRuns, extraOwedOf, winnerOnly } from "./arbiter-extra";
+import { drawGoesOn, extraGameRuns, extraOwedAmong, winnerOnly } from "./arbiter-extra";
 import { loadSideNames, whiteSideOf, type Side } from "./guard";
 import { noResultOffer } from "./no-result";
 import { isPlayableFixtureStatus } from "./preflight";
@@ -135,12 +135,18 @@ export async function listNeedsOrganiserExternalPlay(
     rows.flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((id): id is string => id !== null),
   );
   const nameOf = (id: string | null) => (id === null ? "" : (names.get(id) ?? ""));
+  const owed = await extraOwedAmong(
+    rows.map((r) => ({
+      fixtureId: r.fixture_id, gameNo: r.game_no, challengeId: r.challenge_id, bridgeStatus: "needs_organiser", needsReason: readNeedsReason(r.needs_reason),
+      homeReadyAt: r.home_ready_at, awayReadyAt: r.away_ready_at,
+    })),
+  );
   return Promise.all(
     rows.map(async (r): Promise<NeedsOrganiserExternalPlayRow> => {
       const reason = readNeedsReason(r.needs_reason);
       const match = {
         gameNo: r.game_no, challengeId: r.challenge_id, bridgeStatus: "needs_organiser", needsReason: reason,
-        homeReadyAt: r.home_ready_at, awayReadyAt: r.away_ready_at, gameOverAt: r.game_over_at, stageConfig: r.stage_config,
+        gameOverAt: r.game_over_at, stageConfig: r.stage_config,
       };
       return {
         fixtureId: r.fixture_id,
@@ -161,7 +167,7 @@ export async function listNeedsOrganiserExternalPlay(
         seated: seated.has(r.fixture_id),
         noResultOffer: noResultOffer({ stageKind: r.stage_kind, reason, edges: r }),
         tiebreakOwed: winnerOnly(match),
-        owed: extraOwedOf(match),
+        owed: owed.get(r.fixture_id) ?? null,
         gameRuns: extraGameRuns(match),
         drawGoesOn: drawGoesOn(match),
       };

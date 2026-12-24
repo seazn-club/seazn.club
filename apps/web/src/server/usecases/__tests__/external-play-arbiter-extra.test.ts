@@ -207,6 +207,18 @@ describe.runIf(HAS_DB)("a match the organiser must decide", () => {
     expect(await listNeedsOrganiserExternalPlay(await ownerOf(g), g.divisionId)).toMatchObject([{ tiebreakOwed: true, owed: "none_ready" }]);
   });
 
+  it("a draw taken back and recorded again before the time limit: both pages ask for a winner and say nobody was late, as the players' page does", async () => {
+    const g = await waiting();
+    const [draw] = await sql<{ id: string }[]>`
+      select id from score_events where fixture_id = ${g.fixtureId} and type = 'boardgame.result' order by seq desc limit 1`;
+    await onThePad(g, "core.void", { event_id: draw!.id });
+    await onThePad(g, "boardgame.result", { winner: null });
+    await sql`update fixture_external_play set ready_by = clock_timestamp() - interval '2 minutes' where fixture_id = ${g.fixtureId}`;
+    expect(await settleReadyTime(g.fixtureId, 2), "premise: the time limit hands it to the organiser").toBe("organiser");
+    expect(await boardIn(g)).toMatchObject({ state: { kind: "on_hold" }, tiebreakOwed: true, extra: { gameNo: 2, owed: null } });
+    expect(await listNeedsOrganiserExternalPlay(await ownerOf(g), g.divisionId)).toMatchObject([{ tiebreakOwed: true, owed: null }]);
+  });
+
   it("a player's Lichess link broke while the match waited: held with no game, and the organiser can still pick who wins", async () => {
     const g = await waiting();
     await sql`
