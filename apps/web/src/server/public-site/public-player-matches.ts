@@ -77,7 +77,7 @@ import {
   type PersonFigures,
 } from "@/server/appearances";
 import { pairPointsOf } from "@/server/engine-db/americano-points";
-import { activeAbandonReasonSql, hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
+import { activeAbandonReasonSql, hasActiveAbandonSql, publicListStatusSql } from "@/server/engine-db/recorded-abandon";
 import { resolveModule } from "@/server/engine-db/registry";
 import { log } from "@/server/logger";
 import { fixturesStatsReading, STATS_MATCH_STATUSES, type PlayedFixture } from "@/server/usecases/player-stats";
@@ -312,6 +312,9 @@ function settledResult(r: EndedRow & Pick<MatchRow, "status">, personal: boolean
 interface MatchRow {
   id: string;
   status: string;
+  /** The status the public lists give the match (`publicListStatusSql`): a drawn online knockout that waits for the organiser is not live, and
+   *  has no result yet either. */
+  list_status: string;
   live_stale: boolean;
   outcome: unknown;
   scheduled_at: unknown;
@@ -362,7 +365,7 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
   // when its ledger was last written (`match_states.updated_at`, stamped by
   // every append; the digest's "happened this week" reads the same column).
   const rows = await sql<MatchRow[]>`
-    select f.id, f.status, f.live_stale, f.outcome, f.scheduled_at, f.home_entrant_id, f.away_entrant_id,
+    select f.id, f.status, ${publicListStatusSql(sql as never, "f")} as list_status, f.live_stale, f.outcome, f.scheduled_at, f.home_entrant_id, f.away_entrant_id,
            f.summary, f.last_seq, fx.config_snapshot_at::text as snapshot_at,
            d.id as division_id, d.name as division_name, d.slug as division_slug, d.sport_key, dv.module_version,
            dv.youth, dv.player_name_display,
@@ -399,7 +402,7 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
       opponentName: (opponentId !== null ? opponentNames.get(opponentId) : undefined) ?? NO_FIGURES,
       result:
         r.status === "in_play"
-          ? playerMatchResult(r.status, r.outcome, r.my_entrant_id, r.live_stale)
+          ? playerMatchResult(r.list_status, r.outcome, r.my_entrant_id, r.live_stale)
           : settledResult(r, reading.get(r.id)?.result === true),
       sportKey: r.sport_key,
       status: r.status,

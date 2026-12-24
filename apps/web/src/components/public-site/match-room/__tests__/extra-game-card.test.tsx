@@ -362,6 +362,14 @@ describe("the match decided, or not", () => {
     expect(list.replace(/\|+/g, "|")).toBe("Game 1|10+5|Draw|Extra game 1|5+3|Draw|Extra game 2|3+2|You won|");
   });
 
+  it("a drawn game with no extra game to play: the room says the organiser will decide who wins, in all four languages", () => {
+    const over = { gameNo: 1, extra: null, held: true, game: { ...GAME, over: true } };
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      expect(words(paint(at({ ...over, tiebreakOwed: true }), locale)), locale).toContain(LOCALES[locale]["externalPlay.watch.hold.tiebreakBody"]);
+    }
+    expect(words(paint(at({ ...over, tiebreakOwed: true })))).toContain("Game overThe organiser will decide who wins the match.The result will be on the fixture once it is recorded.");
+  });
+
   it("nobody ready in time: the drawn game's position stays, with the sentence and the way back", () => {
     const html = paint(at({ held: true, extra: extra({ state: "organiser", undecided: "none_ready" }) }, { last: LAST }));
     expect(tagOf(html, "room-result")).toContain('data-outcome="pending"');

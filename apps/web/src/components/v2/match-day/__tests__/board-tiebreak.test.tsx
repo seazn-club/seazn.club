@@ -25,7 +25,7 @@ const html = (b: ArbiterBoard, { word = "Tie-break", nowMs = NOW }: { word?: str
       <Block b={b} word={word} nowMs={nowMs} />
     </DictProvider>,
   );
-const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 /** The text of each list item with this test id, in the order drawn. */
 const items = (h: string, testid: string) => [...h.matchAll(new RegExp(`<li[^>]*data-testid="${testid}"[^>]*>([\\s\\S]*?)</li>`, "g"))].map((m) => text(m[1]!));
 
@@ -76,12 +76,28 @@ describe("BoardTiebreak: the other states of a match on its extra games", () => 
     expect(items(h, "md-tiebreak-player")).toEqual([]);
   });
 
-  it("held with no game (nobody was ready): that game was not started", () => {
-    expect(items(html(onExtra(held(0, { extra: extraGames({ homeReady: false, owed: "none_ready" }) }))), "md-tiebreak-game")[1]).toBe("Extra game 1 5+3, Ravi Kumar White Not started");
+  it("nobody was ready: the game that never was says so, while the organiser is asked and after the pick", () => {
+    const extra = extraGames({ homeReady: false, owed: "none_ready" });
+    const picked = withState({ kind: "result", score: "½–½", noResult: false, wonBy: "black", decidedBy: "organiser" }, { extra });
+    for (const b of [held(0, { extra }), picked]) {
+      expect(items(html(onExtra(b)), "md-tiebreak-game")[1], b.state.kind).toBe("Extra game 1 5+3, Ravi Kumar White Nobody was ready in time");
+    }
   });
 
-  it("over: the games stay, and one the organiser stopped has no score and no word of its own", () => {
-    const over = onExtra(withState({ kind: "result", score: null, noResult: false }, { clock: CLOCK, extra: extraGames() }));
-    expect(items(html(over, { word: "Finished" }), "md-tiebreak-game")).toEqual(["Game 1 10+5, Meena Iyer White ½–½", "Extra game 1 5+3, Ravi Kumar White"]);
+  it("won because the other player was not ready: the game that never was says who was not", () => {
+    const over = onExtra(withState({ kind: "result", score: "½–½", noResult: false, wonBy: "black", decidedBy: "ready" }, { extra: extraGames() }));
+    expect(items(html(over, { word: "½–½" }), "md-tiebreak-game")).toEqual(["Game 1 10+5, Meena Iyer White ½–½", "Extra game 1 5+3, Ravi Kumar White Ravi Kumar wasn't ready in time"]);
+  });
+
+  it("over: the games stay, and one the organiser stopped has no result, being played or not started yet", () => {
+    for (const clock of [CLOCK, null]) {
+      const over = onExtra(withState({ kind: "result", score: "½–½", noResult: false, wonBy: "black", decidedBy: "organiser" }, { clock, extra: extraGames() }));
+      expect(items(html(over, { word: "½–½" }), "md-tiebreak-game")).toEqual(["Game 1 10+5, Meena Iyer White ½–½", "Extra game 1 5+3, Ravi Kumar White No result"]);
+    }
+  });
+
+  it("over, won in a game the match's history missed: that game had a result, so none is denied", () => {
+    const over = onExtra(withState({ kind: "result", score: "½–½", noResult: false, wonBy: "white", decidedBy: "game" }, { clock: CLOCK, extra: extraGames() }));
+    expect(items(html(over, { word: "½–½" }), "md-tiebreak-game")[1]).toBe("Extra game 1 5+3, Ravi Kumar White");
   });
 });

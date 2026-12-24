@@ -1049,6 +1049,20 @@ describe("overlayModel — a credited result reads its forfeit sentence (W2b T13
     expect(checked).toBe(4);
   });
 
+  it("a walkover over a player who was not ready for an online knockout's extra game says that, and who wins", () => {
+    const model = overlayModel({
+      sportKey: "boardgame",
+      data: { lastSeq: null, venueTz: "UTC", ...payload("football", [], "forfeited", { kind: "award", winner: "H", loser: "A", reason: "walkover" } as never), not_ready: true } as OverlayLiveData,
+      sides: SIDES,
+      startLabel: null,
+      clockLabel: null,
+      msg: keyMsg,
+      decidedTemplates: TEMPLATES,
+      forfeitCopy: COPY,
+    });
+    expect(model.result).toBe(t(UI, "forfeit.sentence.notReady", { winner: SIDES[0].name, loser: "Northbridge Athletic" }));
+  });
+
   // Loop R I-1: a walkover stored before W2b (`{kind: "award", winner, method}` — no loser, no reason) names the
   // loser from the band's two sides, as the typed one does.
   it("Loop R I-1: a walkover STORED before W2b reads its sentence on air, as the typed one", () => {

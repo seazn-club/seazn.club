@@ -478,7 +478,7 @@ test.describe("online chess on our page — the venue, end to end (Task 17)", ()
   const blocked = new Set<string>();
 
   test.beforeAll(async () => {
-    // online-knockout-extra-games.spec.ts starts the same fixture on the same port: whichever comes second waits.
+    // The two online-knockout-*.spec.ts files start the same fixture on the same port: whichever comes later waits.
     test.setTimeout(LICHESS_PORT_WAIT_MS + 60_000);
     lichess = await startLichessFixtureServer(LICHESS_FIXTURE_PORT, { waitForPortMs: LICHESS_PORT_WAIT_MS });
     // Presence webhooks travel over REAL HTTP to the server under test (check-in capacity plan 1, Task 10): the fixture signs

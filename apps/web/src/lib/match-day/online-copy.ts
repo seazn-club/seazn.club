@@ -1,10 +1,11 @@
 // Match Day online rows - the words (plan 2026-11-05-match-day-all-in-one.md Task 6; spec §5.1). The pure rules (lib/match-day/online.ts)
 // answer WHAT a row says as data (`RoundRowWord`, `BoardRowWord`, `PresenceMark`); this file turns that data into the reader's language,
-// from the `matchDay.online.*` keys the page's picked dictionary already carries (no new prefix crosses to the client). Client-safe and
-// DOM-free, so the node-environment suite reaches every word without rendering a component.
+// from the `matchDay.online.*` keys the page's picked dictionary carries, and the public page's words for who won a drawn match
+// (`TIEBREAK_WON_KEY`, picked beside them). Client-safe and DOM-free, so the node-environment suite reaches every word without rendering a component.
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { plural, t } from "@/lib/i18n-runtime";
 import { fmtPublicTime } from "@/lib/format";
+import { TIEBREAK_WON_KEY } from "@/lib/extra-games";
 import type { BoardRowWord, PresenceMark, RoundRowWord } from "./online";
 import type { MatchDayBoardRow, MatchDayOnlineRound, MatchDayRound } from "./types";
 
@@ -145,7 +146,7 @@ export function boardWord(dict: Dict, locale: Locale, word: BoardRowWord): { tex
     case "on_hold":
       return { text: t(dict, "matchDay.online.word.onHold"), sub: flags(word.flags), tone: "hold" };
     case "result": {
-      const sub = word.winner === undefined ? null : t(dict, "externalPlay.settle.wins", { name: word.winner });
+      const sub = word.won === undefined ? null : t(dict, TIEBREAK_WON_KEY[word.won.by], { name: word.won.name, other: word.won.other });
       return word.score === null ? { text: t(dict, "matchDay.online.word.finished"), sub, tone: "quiet" } : { text: word.score, sub, tone: "done" };
     }
     case "no_result":

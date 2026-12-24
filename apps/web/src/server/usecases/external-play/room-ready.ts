@@ -21,7 +21,7 @@ import "server-only";
 import { EngineError } from "@seazn/engine/core";
 import { sql, type Tx } from "@/lib/db";
 import { publishExternalPlayLobby } from "@/lib/realtime";
-import { readyForfeitKey } from "@/server/external-play/match-decision";
+import { noneReadyDetail, readyForfeitKey } from "@/server/external-play/match-decision";
 import { SEAT_CLAIM_MAX_MS } from "@/server/external-play/seat-ask-limit";
 import { log } from "@/server/logger";
 import { getFixtureState } from "../fixtures";
@@ -191,7 +191,7 @@ async function settleOnce(fixtureId: string, gameNo: number, deps: RoomDeps): Pr
   if (!who.timeUp || who.checking) return "too_early";
   if (who.home && who.away) return "both_ready";
   if (!who.home && !who.away) {
-    const detail = `extra game ${gameNo - 1}: neither player was ready in time. The tie-break is owed`;
+    const detail = noneReadyDetail(gameNo);
     return (await askOrganiser(fixtureId, () => holdWaitingBoard({ fixtureId, reason: "tiebreak_owed", detail }), deps)) ?? "moved";
   }
 

@@ -564,6 +564,7 @@ async function compose(r: Resolved, now: Date, deps: RoomDeps, identity: RoomIde
     game,
     extra,
     held,
+    ...(held && extra === null && bridge.needs_reason === "tiebreak_owed" ? { tiebreakOwed: true as const } : {}),
     result,
     watchUrl,
     realtime,

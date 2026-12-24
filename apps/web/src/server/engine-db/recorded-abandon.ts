@@ -5,6 +5,9 @@ import type { FixtureStatus } from "@seazn/engine/competition";
 import { engineFixtureStatus } from "@/lib/fixture-engine-status";
 import { ABANDON_RESULT_KINDS, ABANDON_WIN_METHODS } from "@/lib/forfeit-tag";
 import { stageSettleOffered } from "@/lib/pair-round-settle";
+import { READY_KEY } from "@/server/external-play/match-decision";
+import { PUBLIC_HOLD } from "@/server/external-play/public-view";
+import type { NeedsReason } from "@/server/external-play/types";
 
 type Tx = postgres.TransactionSql;
 
@@ -71,6 +74,36 @@ export function activeAbandonReasonSql(tx: postgres.Sql | Tx, on = "f") {
     select case when a.payload ->> 'expunge' = 'true' then null else a.payload ->> 'reason' end from score_events a
     where ${activeAbandonOf(tx, on)}
     order by a.seq desc limit 1) end)`;
+}
+
+/**
+ * The row's walkover is of an online knockout's extra game: one player was ready for it in time and the other was not (`ForfeitLedger.notReady`,
+ * lib/forfeit-tag.ts). The outcome is a walkover's like any other; what the server wrote carries a key of its own (match-decision.ts). Gated on
+ * the outcome, so only a walkover is ever probed.
+ */
+export function notReadyWalkoverSql(tx: postgres.Sql | Tx, on = "f") {
+  const f = tx(on);
+  return tx`(case when ${f}.outcome ->> 'kind' = 'award' and ${f}.outcome ->> 'reason' = 'walkover' then exists (
+    select 1 from score_events w
+    where w.fixture_id = ${f}.id and w.type = 'core.forfeit' and starts_with(w.idempotency_key, ${READY_KEY})
+      and not exists (select 1 from score_events v where v.fixture_id = w.fixture_id and v.voids_event_id = w.id)) else false end)`;
+}
+
+/** The hold reasons the public reads as "waits for the organiser to say who wins" (`PUBLIC_HOLD`, the one table of them). */
+const TIEBREAK_HOLDS = (Object.keys(PUBLIC_HOLD) as NeedsReason[]).filter((reason) => PUBLIC_HOLD[reason] === "tiebreak");
+
+/**
+ * The status the public lists give a row (`v`, of `public_fixtures_v`): its own, except that a drawn online knockout waiting for the organiser
+ * reads `needs_decision`, as the same match over the board does. Its row stays `in_play`, which would list it as Live, while its own page says
+ * the winner is to be decided (`onlineTiebreakOwed`, public-site/match-centre-load.ts, by the same three facts: the hold, that it still stands,
+ * and that the division still plays online). Only a match in play is ever probed. One idle for a day stays the stale match it is (#240).
+ */
+export function publicListStatusSql(tx: postgres.Sql | Tx, on = "v") {
+  const v = tx(on);
+  return tx`(case when ${v}.status = 'in_play' and ${v}.live_stale is not true and exists (
+    select 1 from fixture_external_play p join divisions pd on pd.id = ${v}.division_id
+    where p.fixture_id = ${v}.id and p.status = 'needs_organiser' and p.needs_reason = any(${TIEBREAK_HOLDS})
+      and pd.config ->> 'onlinePlay' = 'lichess') then 'needs_decision' else ${v}.status end)`;
 }
 
 /**

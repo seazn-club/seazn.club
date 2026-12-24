@@ -259,7 +259,9 @@ const MOBILE_SPECS = /[\\/]e2e[\\/]mobile[\\/][^\\/]+\.spec\.ts$/;
 // ignores all four and is the catch-all; unset runs the whole directory, which
 // is what a local run wants.
 const WALKTHROUGH_CAPTURE = /walkthrough[\\/]capture-(phone|panel-pr2|auto)\.spec\.ts/;
-const WALKTHROUGH_STREAM = /walkthrough[\\/]stream-relay\.spec\.ts/;
+// 2026-12-24: the two online knockout walkthroughs join it. `walkthrough rest 1/4` ran 1,071 s of its 1,200 s cap on run 51549613413, the first with
+// online-knockout-tiebreak-outcomes in it, while this leg ran 589 s. They share the Lichess fixture's port, so one waits for the other.
+const WALKTHROUGH_STREAM = /walkthrough[\\/](stream-relay|online-knockout-extra-games|online-knockout-tiebreak-outcomes)\.spec\.ts/;
 const WALKTHROUGH_SPONSOR = /walkthrough[\\/]sponsor-stream-matrix\.spec\.ts/;
 // SIXTH LEG, 2026-11-26: "heavy". `walkthrough rest 1/4` was the e2e workflow's median last-but-one finisher and
 // within 14% of the 20-minute cap (job 16.1 min median, 17.3 max over 14 green runs) while rest 3/4 took 7.8: the

@@ -2,6 +2,7 @@
 // under it says who won the match and how, and its games are listed with the clock each was played at. Hookless and `t`-driven, as
 // watch-parts.tsx is, and read from the public doc alone: nothing here says why a board is with the organiser.
 import type { PublicTiebreak, PublicTiebreakGame } from "@/server/external-play/public-view";
+import { TIEBREAK_WON_KEY } from "@/lib/extra-games";
 import type { RoomT } from "../match-room/room-copy";
 import { methodWord } from "./watch-parts";
 
@@ -20,10 +21,7 @@ export const undecidedKey = (tiebreak: PublicTiebreak): string =>
       : "externalPlay.needsOrganiser";
 
 function wonLine(tiebreak: PublicTiebreak, winner: "home" | "away", names: Names, t: RoomT): string {
-  const name = names[winner];
-  if (tiebreak.by === "game") return t("externalPlay.watch.extra.won", { name });
-  if (tiebreak.by === "ready") return t("externalPlay.watch.extra.wentThrough", { name, other: names[winner === "home" ? "away" : "home"] });
-  return t("externalPlay.watch.result.won", { name });
+  return t(TIEBREAK_WON_KEY[tiebreak.by ?? "organiser"], { name: names[winner], other: names[winner === "home" ? "away" : "home"] });
 }
 
 /** The finished header of a match its extra games decided: the players and the drawn score, White of the board on screen first, as the score
@@ -77,7 +75,7 @@ export function WatchGames({ tiebreak, gameNo, names, across, t }: { tiebreak: P
     <div data-testid="watch-games" className="min-w-0 rounded-[14px] border border-[#e7e3f3] bg-white px-4 py-3">
       <h3 className="m-0 text-xs font-semibold uppercase tracking-[0.06em] text-[#6b5b8a]">{t("matchDay.extra.word")}</h3>
       <ol
-        className={`m-0 mt-1 list-none divide-y divide-[#e7e3f3] p-0 ${across ? "md:grid md:auto-cols-fr md:grid-flow-col md:gap-x-4 md:divide-x md:divide-y-0" : ""}`}
+        className={`m-0 mt-1 list-none divide-y divide-[#e7e3f3] p-0 ${across ? "md:grid md:auto-cols-fr md:grid-flow-col md:divide-x md:divide-y-0" : ""}`}
       >
         {tiebreak.games.map((g, i) => {
           const method = methodWord(g.method, t);
@@ -85,7 +83,7 @@ export function WatchGames({ tiebreak, gameNo, names, across, t }: { tiebreak: P
             <li
               key={g.no}
               data-game={g.no}
-              className={`flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 ${across && i > 0 ? "md:pl-4" : ""}`}
+              className={`flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 ${across && i > 0 ? "md:pl-4" : ""} ${across && i < tiebreak.games.length - 1 ? "md:pr-4" : ""}`}
             >
               <span className="flex max-w-full shrink-0 flex-col">
                 <span className="text-sm font-semibold text-[#2e1065]">{gameName(g.no, t)}</span>

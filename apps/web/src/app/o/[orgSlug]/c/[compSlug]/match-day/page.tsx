@@ -27,6 +27,7 @@ import { listDivisions } from "@/server/usecases/divisions";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary } from "@/lib/i18n";
 import { pickDictPrefixes } from "@/lib/i18n-subset";
+import { TIEBREAK_WON_KEY } from "@/lib/extra-games";
 import { MatchDayShell } from "@/components/v2/match-day/match-day-shell";
 import type { DivisionStartIn } from "@/components/v2/fixture-console";
 import { divisionStartOffer } from "@/server/division-start-offer";
@@ -126,8 +127,8 @@ export default async function MatchDayPage({
         initial={initial}
         // Only the keys the island renders cross to the client, never the whole dictionary: its own, the Needs-you list's title
         // (`NeedsYou`, reused; its rows arrive translated), the scorer QR's heading (the console's own "Remote scoring") and the
-        // preview's "Live on YouTube" (the fixture page's words for the same stream).
-        dict={pickDictPrefixes(ui, ["matchDay.", "desk.needsYou.title", "dlink.title", "stream.youtube.link.live", "stream.auto.refus"])}
+        // preview's "Live on YouTube" (the fixture page's words for the same stream), and who won a drawn online knockout match.
+        dict={pickDictPrefixes(ui, ["matchDay.", "desk.needsYou.title", "dlink.title", "stream.youtube.link.live", "stream.auto.refus", ...Object.values(TIEBREAK_WON_KEY)])}
         // The public dictionary's slice the score and the preview read: the score's words, and the Seazn island's labels (`matchDayScoreDict`).
         scoreDict={matchDayScoreDict(pub)}
         viewerPlan={viewerPlanFrom(planKey)}

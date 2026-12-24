@@ -357,8 +357,9 @@ describe("every tag and sentence key, in all four locales", () => {
 
   it("public.json: each key exists, is translated (not the English), and names the English placeholders", () => {
     const keys = [...FORFEIT_TAG_KEYS, ...FORFEIT_SENTENCE_KEYS];
-    // 7 tags; 9 sentences — W3 T15 I4 added the plain walkover a disqualified entrant's cascade walkover reads as.
-    expect(keys.length).toBe(7 + 9);
+    // 7 tags; 10 sentences — W3 T15 I4 added the plain walkover a disqualified entrant's cascade walkover reads as, and an online knockout's
+    // extra game the player who was not ready for it.
+    expect(keys.length).toBe(7 + 10);
     let read = 0;
     let translated = 0;
     let listed = 0;
@@ -403,12 +404,12 @@ describe("every tag and sentence key, in all four locales", () => {
       const copy = forfeitCopyOf((k) => t(dict, k));
       const look = forfeitCopyLookup(copy);
       for (const key of [...FORFEIT_TAG_KEYS, ...FORFEIT_SENTENCE_KEYS]) {
-        const vars = { loser: "L", next: "N", reason: "R", result: "X" };
+        const vars = { winner: "W", loser: "L", next: "N", reason: "R", result: "X" };
         expect(look(key, vars), `${locale}:${key}`).toBe(t(dict, key, vars));
         checked++;
       }
     }
-    expect(checked).toBe(4 * 16);
+    expect(checked).toBe(4 * 17);
   });
 });
 

@@ -71,7 +71,7 @@ export function GameOver({
   board,
   t,
 }: {
-  snap: Pick<RoomSnapshot, "result" | "links" | "opponent" | "extra">;
+  snap: Pick<RoomSnapshot, "result" | "links" | "opponent" | "extra" | "tiebreakOwed">;
   clocks: React.ReactNode;
   board: React.ReactNode;
   t: RoomT;
@@ -91,6 +91,7 @@ export function GameOver({
           <>
             <span className="font-display text-[30px] font-bold uppercase tracking-[0.02em]">{resultHeadline(r, t, snap.opponent.name)}</span>
             {r !== null ? <span className="text-sm text-[#ddd3f7]">{resultLine(r, t)}</span> : null}
+            {snap.tiebreakOwed === true ? <span className="text-sm text-[#ddd3f7]">{t("externalPlay.watch.hold.tiebreakBody")}</span> : null}
             <span className="text-xs text-[#c9bdf0]">{resultNote(r, t)}</span>
           </>
         ) : (

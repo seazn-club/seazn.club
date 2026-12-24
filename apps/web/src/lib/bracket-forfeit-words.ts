@@ -8,7 +8,7 @@ import { feedsNextMatch } from "@/lib/bracket-next-match";
 import {
   doubleWalkoverNextWinner,
   forfeitCopyLookup,
-  forfeitLedgerOfReason,
+  forfeitLedgerOfRow,
   forfeitTag,
   forfeitWords,
   type ForfeitCopy,
@@ -18,7 +18,7 @@ import {
 
 /**
  * W2b Task 13 — each bracket card's tag and sentence, by fixture id: `forfeitTag` over the fixture's outcome and the
- * ledger the public read carries (`abandon_reason`), worded from the pre-resolved copy. A double walkover names the
+ * ledger the public read carries (`forfeitLedgerOfRow`), worded from the pre-resolved copy. A double walkover names the
  * side its next match was walked over to when the line feeds one (`feedsNextMatch`, `doubleWalkoverNextWinner`) —
  * the stage's own fixtures are all here. An abandon has no result sentence on a tile, so it names its reason alone.
  */
@@ -35,7 +35,7 @@ export function bracketForfeitWords(
   const byId = new Map(fixtures.map((f) => [f.id, f]));
   const nameOf = (id: string) => entrantNames[id] ?? "?";
   for (const f of fixtures) {
-    const tag = forfeitTag(f.outcome, forfeitLedgerOfReason(f.abandon_reason), f, statuses);
+    const tag = forfeitTag(f.outcome, forfeitLedgerOfRow(f), f, statuses);
     if (tag === null) continue;
     const next =
       tag.kind === "double_walkover"

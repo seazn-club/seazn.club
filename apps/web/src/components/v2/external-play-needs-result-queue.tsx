@@ -33,7 +33,7 @@ import { routes } from "@/lib/routes";
 import type { FlaggedBoard } from "@/server/usecases/external-play/arbiter";
 import type { NeedsOrganiserExternalPlayRow } from "@/server/usecases/external-play/queue";
 import { arbiterDecision, decisionRunner, initialArbiterDecision, type ArbiterDecisionState, type ArbiterNotice } from "./arbiter-decision";
-import { boardStateWord, BUTTON_QUIET, FlagCard, MUTED, noticeSentence, settleChoices, settleGuidance, SETTLE_GUIDANCE_KEY, SOFT, useFmt, type Fmt } from "./arbiter-flag-cards";
+import { boardStateWord, BUTTON_QUIET, FlagCard, MUTED, noticeSentence, settleChoices, settleGuidance, SETTLE_GUIDANCE_KEY, SOFT, tiebreakWonLine, useFmt, type Fmt } from "./arbiter-flag-cards";
 import { HELD_TITLE_KEYS, heldBody, namesByColour, queueRowAnchor, where } from "./external-play-held-copy";
 
 export type HeldRow = Pick<
@@ -279,7 +279,7 @@ export function ExternalPlayNeedsResultQueue({ held, flagged, ownFlagged, venueT
                     className="flex min-w-0 flex-col gap-2 rounded-xl border border-[#e7e3f3] bg-[#faf8ff] p-3 lg:p-3.5"
                   >
                     <span className={`text-xs ${MUTED}`}>
-                      {where({ roundNo: b.roundNo, boardNo: b.boardNo, stageName: b.stageName }, f)} · {boardStateWord(b.state, f)}
+                      {[where({ roundNo: b.roundNo, boardNo: b.boardNo, stageName: b.stageName }, f), boardStateWord(b.state, f), tiebreakWonLine(b, f)].filter(Boolean).join(" · ")}
                     </span>
                     <Names white={b.white.name} black={b.black.name} f={f} />
                     {b.flags.map((flag) => (

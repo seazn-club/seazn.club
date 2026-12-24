@@ -15,13 +15,18 @@ vi.mock("next/cache", () => ({
 import { sql, statementCount } from "@/lib/db";
 import type { PublicExternalPlay } from "@/server/external-play/public-view";
 import enPublic from "@/dictionaries/en/public.json";
+import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
+import { forfeitCopyOf } from "@/lib/forfeit-tag";
 import { t as translate } from "@/lib/i18n-runtime";
 import { rulesLineText } from "@/lib/rules-line";
 import { resolveLatestModule } from "@/server/engine-db";
+import { embedDivisionData } from "@/server/embed-data";
 import { loadCompetitionHub } from "@/server/public-site/competition-hub";
-import { getPublicDivision, getPublicFixture } from "@/server/public-site/data";
+import { getPublicCompetition, getPublicDivision, getPublicFixture } from "@/server/public-site/data";
 import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
+import { readPlayerMatchLines } from "@/server/public-site/public-player-matches";
 import { stageFormatLines } from "@/server/public-site/stage-format-lines";
+import { loadOverlayLiveData } from "@/server/overlay/load";
 import { mintOrgOwnerAuth } from "../external-play/auth";
 import { reconcile } from "../external-play/reconcile";
 import { settleReadyTime } from "../external-play/room-ready";
@@ -427,6 +432,92 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     const { division, stages } = (await getPublicDivision(...(await slugsOf(g))))!;
     const [line] = stageFormatLines("boardgame", resolveLatestModule("boardgame"), division.config, stages);
     expect(rulesLineText(enPublic as never, line!.line)).toBe(TWO.charAt(0).toUpperCase() + TWO.slice(1));
+  });
+
+  /** The result of a match in every public place that words it, its winner and loser named W and L. */
+  const publicWords = async (g: SeededGame, winner: "home" | "away" = "home") => {
+    const { header, timeline } = (await pageOf(g))!.matchCentre;
+    const poll = (await publicFixture(g.fixtureId)) as { match_centre: MatchCentreDocT };
+    expect(poll.match_centre.header.statusLine, "the page and its poll say the same").toEqual(header.statusLine);
+    const [orgSlug, compSlug] = await slugsOf(g);
+    const card = (await loadCompetitionHub(orgSlug, compSlug, new Date()))!.matches.find((m) => m.fixtureId === g.fixtureId)!;
+    const { fixtures } = (await getPublicDivision(...(await slugsOf(g))))!;
+    const named = header.sides.map((s) => s.name);
+    const [W, L] = winner === "home" ? named : [...named].reverse();
+    const embed = await embedDivisionData(g.divisionId);
+    const tile = (of: Parameters<typeof bracketForfeitWords>[0]) =>
+      bracketForfeitWords(of, { [g[winner].entrantId]: W!, [g[winner === "home" ? "away" : "home"].entrantId]: L! }, forfeitCopyOf((k) => translate(enPublic as never, k)))
+        .get(g.fixtureId)?.sentence;
+    const say = (text: string | undefined) => text?.replace(W!, "W").replace(L!, "L");
+    return {
+      page: say(translate(enPublic as never, header.statusLine!.key, header.statusLine!.params)),
+      timeline: timeline!.map((l) => say(translate(enPublic as never, l.text.key, l.text.params))),
+      card: say(card.forfeit?.sentence ?? card.resultLine ?? undefined),
+      tile: say(tile(fixtures)),
+      widget: say(embed.ok ? tile(embed.data.fixtures) : embed.reason),
+    };
+  };
+
+  it("while the match waits for its next game the page's card and the hub's are live, and once it waits for the organiser both say the winner is to be decided", async () => {
+    const header = ({ live, statusLine }: MatchCentreDocT["header"]) => ({
+      live, line: statusLine === null ? null : translate(enPublic as never, statusLine.key, statusLine.params),
+    });
+    const hubCard = async (g: SeededGame) => {
+      const [orgSlug, compSlug] = await slugsOf(g);
+      return (await loadCompetitionHub(orgSlug, compSlug, new Date()))!.matches.find((m) => m.fixtureId === g.fixtureId)!;
+    };
+    /** The match page's card, the hub's with the list it is filed under, the status the division page and the embed read, the word on a player's
+     *  own page, and how many matches the competition's share image calls live. */
+    const said = async (g: SeededGame) => {
+      const card = await hubCard(g);
+      const embed = await embedDivisionData(g.divisionId);
+      const [orgSlug, compSlug] = await slugsOf(g);
+      const lines = await readPlayerMatchLines(sql, { personId: g.home.personId, competitionId: g.competitionId, orgSlug, compSlug, locale: "en" });
+      const statusIn = (fixtures: readonly { id: string; status: string }[]) => fixtures.find((f) => f.id === g.fixtureId)!.status;
+      return {
+        page: header((await pageOf(g))!.matchCentre.header),
+        hub: { ...header(card.header), bucket: card.bucket },
+        division: statusIn((await getPublicDivision(...(await slugsOf(g))))!.fixtures),
+        embed: embed.ok ? statusIn(embed.data.fixtures) : embed.reason,
+        player: lines.map((l) => l.result),
+        shareImage: (await getPublicCompetition(orgSlug, compSlug))!.liveNow.length,
+      };
+    };
+    const live = { page: { live: true, line: null }, hub: { live: true, line: null, bucket: "live" }, division: "in_play", embed: "in_play", player: ["live"], shareImage: 1 };
+    const owed = { live: false, line: "Level — winner to be decided" };
+    const g = await waiting();
+    expect(await said(g)).toEqual(live);
+    await timeIsUp(g, 2, []);
+    expect(await said(g)).toEqual({ page: owed, hub: { ...owed, bucket: "completed" }, division: "needs_decision", embed: "needs_decision", player: [null], shareImage: 0 });
+    // Switched to over the board, the match is played on there: it waits for nobody.
+    const plays = (where: "lichess" | "off") => sql`update divisions set config = config || ${sql.json({ onlinePlay: where })} where id = ${g.divisionId}`;
+    await plays("off");
+    expect(await said(g)).toEqual(live);
+    await plays("lichess");
+    await organiserSettles(g, "home");
+    expect((await said(g)).page.line).toContain("wins the match, by the organiser's decision");
+    expect((await hubCard(g)).resultLine).toContain("wins the match, by the organiser's decision");
+  });
+
+  it("one player was not ready for the extra game in time: every public place says so, and a walkover given any other way still says who did not turn up", async () => {
+    const g = await waiting();
+    await timeIsUp(g, 2, ["home"]);
+    const said = "W wins the match: L was not ready for the extra game in time";
+    expect(await loadOverlayLiveData(g.fixtureId), "the stream overlay's own read").toMatchObject({ outcome: { reason: "walkover" }, not_ready: true });
+    expect(await publicWords(g)).toMatchObject({ page: said, card: said, tile: said, widget: said, timeline: expect.arrayContaining(["L was not ready for the extra game in time"]) });
+    // The same walkover, entered by a person: what the server wrote carries a key of its own, and this one does not.
+    await sql`update score_events set idempotency_key = 'entered-by-hand' where fixture_id = ${g.fixtureId} and type = 'core.forfeit'`;
+    const absent = "L didn't turn up — walkover";
+    expect((await loadOverlayLiveData(g.fixtureId)).not_ready).toBeUndefined();
+    expect(await publicWords(g)).toMatchObject({ page: absent, card: absent, tile: absent, widget: absent, timeline: expect.arrayContaining(["Walkover — L didn't turn up"]) });
+  });
+
+  it("won in an extra game: the match page and the hub card say who won the tie-break, and over the board which game it was", async () => {
+    const g = await onGame2();
+    await winCurrentGame(g, "black");
+    expect(await publicWords(g)).toMatchObject({ page: "W won the tie-break", card: "W won the tie-break" });
+    await sql`update divisions set config = config || '{"onlinePlay":"off"}' where id = ${g.divisionId}`;
+    expect(await publicWords(g)).toMatchObject({ page: "W won on blitz tie-break", card: "W won on blitz tie-break" });
   });
 
   it("the organiser picks who wins a level match: the match page, its timeline, its poll and the hub card say who wins the match, and over the board who advanced", async () => {

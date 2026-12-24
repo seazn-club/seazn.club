@@ -117,6 +117,8 @@ export interface OverlayScorer {
 
 export interface OverlayLiveData extends LiveFixtureData {
   lastSeq: number | null;
+  /** The match's walkover is of an online knockout's extra game: its loser was not ready in time (`PublicFixture.not_ready`). Absent: any other. */
+  not_ready?: true;
   /** Per-sport overlay T3 (R40 rule 4): the loader sources whose catch fired on THIS read, written by the loader
    *  (`server/overlay/load.ts`) and by nothing else. ABSENT = nothing fell back. A source named here answered empty
    *  because it failed, not because it is empty — so the page pulls and forgets nothing on its evidence

@@ -142,6 +142,12 @@ describe("WatchPanel — first paint, every state", () => {
     expect(paint(docOf(ep("needs_organiser", board(9, { over: true }), { hold: "tiebreak" })), "en")).toContain("The organiser will decide who wins the match.");
   });
 
+  it("a drawn knockout game that waits for the organiser is over: its panel is the final position, not the live board", () => {
+    const html = paint(docOf(ep("needs_organiser", board(9, { over: true }), { hold: "tiebreak" })));
+    expect(html).toContain('aria-label="Final position"');
+    expect(html).toMatch(/<h2[^>]*>Final position<\/h2>/);
+  });
+
   it("each state names itself in its own words, in all four locales; one owner per testid; none links to Lichess", () => {
     let checked = 0;
     for (const [label, doc, state, hold, hasBoard, keys] of STATES) {
@@ -474,6 +480,11 @@ describe("WatchPanel - a match on its extra games", () => {
       }
     }
     expect(checked, "anti-vacuity: states x locales").toBe(CELLS.length * LOCALES.length);
+  });
+
+  it("side by side, a game's score keeps clear of the divider after it, as the next game's name does", () => {
+    const cells = [...paintMatch(DOC.wonGame).matchAll(/<li data-game="\d+" class="([^"]*)"/g)].map((m) => m[1]!.split(" ").filter((c) => /^md:p[lr]-/.test(c)));
+    expect(cells).toEqual([["md:pr-4"], ["md:pl-4"]]);
   });
 
   it("only the game being played is marked live - never the drawn one, and none once the organiser has the board", () => {

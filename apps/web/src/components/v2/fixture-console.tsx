@@ -1577,7 +1577,9 @@ export function FixtureConsole({
       const url = new URL(window.location.href);
       if (url.searchParams.has("start")) {
         url.searchParams.delete("start");
-        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+        // `null`, not `window.history.state`: Next skips its own address sync when it is handed its own state, and the next
+        // `router.refresh()` then writes the old address, `?start=match` included, back.
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
       }
       if (startPressable) pressStart();
     }, 0);

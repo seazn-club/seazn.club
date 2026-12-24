@@ -100,7 +100,7 @@ import { matchPhase, matchStrength } from "@/lib/public-site";
 import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { forfeitLedgerOf, forfeitSentence, forfeitTag, type ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
-import { ONLINE_SETTLED_KEY } from "@/lib/extra-games";
+import { onlineKnockoutKey } from "@/lib/extra-games";
 import { isIfNeededReset } from "@/lib/reset-row";
 import { byeSitter, byeWordKey } from "@/lib/bye-words";
 import { isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
@@ -135,8 +135,10 @@ export interface MatchCentreInput {
   stage: { name: string; roundLabel: string | null } | null;
   /** P1 G3 #78: the fixture's stage kind, which bye sentence a bye line reads (`byeWordKey`). Absent or null: none. */
   stageKind?: string | null;
-  /** The stage is a knockout played online: a drawn match goes on with extra games, and one the organiser settles says who wins the match. */
+  /** The stage is a knockout played online: a drawn match goes on with extra games, and one they or the organiser decide says who won. */
   onlineKnockout?: boolean;
+  /** The match's walkover is over a player who was not ready for an extra game in time (`ForfeitLedger.notReady`). */
+  notReady?: boolean;
   /** Fix round 1 (Important #2) — the DIVISION's own pinned module version
    *  (`data.ts:190`'s `module_version`, threaded through by Task 9). A single
    *  division's read must always resolve its OWN pinned version
@@ -180,6 +182,9 @@ export interface MatchCentreInput {
    *  Fixtures list's "Starting"). Flags ONLY a fixture the header still reads `scheduled` (`header.onlineStarting`);
    *  absent is false. */
   onlineGameStarting?: boolean;
+  /** A drawn online knockout waits for the organiser to say who wins it (`loadOnlineHeader`): no game goes on, and none will. The fixture
+   *  itself stays in play until they do, so only one that is still to be played is read as held; absent is false. */
+  onlineTiebreakOwed?: boolean;
 }
 
 // --------------------------------------------------------------- constants
@@ -845,6 +850,9 @@ function resultMsg(
           params: { winner, margin },
         };
       }
+      // A drawn knockout played online: the tie-break won, or the organiser's pick, in the words of the page's own panel.
+      const online = onlineKnockout ? onlineKnockoutKey(method) : null;
+      if (online !== null) return { key: online, params: { winner } };
       // W2a: a chess tie-break with its match score recorded states it — only on a rung that has a scored sentence
       // (Armageddon is one game), and only from the summary's own detail, never invented.
       if (kind.startsWith("tiebreak_") && margins.tiebreakScore !== null) {
@@ -853,7 +861,6 @@ function resultMsg(
           return { key: `matchCentre.result.${kind}.scored`, params: { winner, score: margins.tiebreakScore } };
         }
       }
-      if (kind === "settled_organiser" && onlineKnockout) return { key: ONLINE_SETTLED_KEY, params: { winner } };
       // A method that IS the sentence ("won on the super over", and every W2a decider: "advanced on lot", "won on
       // Armageddon") needs no count, and is answered BEFORE the cricket margin. Fix round 1 (M13) restores the decider
       // half as a guard: today a settle or tie-break only ever follows a LEVEL result, whose cricket fold carries
@@ -988,20 +995,23 @@ function buildHeader(
     entrantStatuses?: ForfeitEntrantStatuses;
     stageKind?: string | null;
     onlineKnockout?: boolean;
+    notReady?: boolean;
   },
   onlineGameInPlay: boolean,
   onlineGameStarting: boolean,
+  onlineTiebreakOwed: boolean,
 ): MatchCentreHeaderT {
   // #240: in play on the row but idle for 24 hours. The header reads "other" with "Not finished", never live.
   const stale = isStaleFixture(fixture);
   // R3: a scheduled fixture whose online game is being played reads live; every other status keeps its own.
-  const status = stale ? "other" : onlineGameInPlay && fixture.status === "scheduled" ? "in_play" : statusOf(fixture.status);
+  const owed = onlineTiebreakOwed && (fixture.status === "scheduled" || fixture.status === "in_play");
+  const status = stale || owed ? "other" : onlineGameInPlay && fixture.status === "scheduled" ? "in_play" : statusOf(fixture.status);
   // W2b Task 13 (spec §5.5, UI-2): a credited result says WHICH one (the status line, below) — `forfeitTag` is the one
   // reader, answering only for a decided outcome, so a live or scheduled match is untouched.
   const tag =
     status === "scheduled" || status === "in_play"
       ? null
-      : forfeitTag(fixture.outcome, forfeitLedgerOf(events), fixture, forfeitExtra.entrantStatuses);
+      : forfeitTag(fixture.outcome, { ...forfeitLedgerOf(events), notReady: forfeitExtra.notReady }, fixture, forfeitExtra.entrantStatuses);
 
   // Audit 3.1: a double walkover credits nobody — its summary's 0 / 0 is not a score, so the court card carries no
   // score lines (the schedule's rule, `schedule.tsx`, read through the same tag), and its sentence says what happened.
@@ -1079,7 +1089,7 @@ function buildHeader(
     // winner and the line was empty. It says "Joint winners" (the division banner's own `title.joint`).
     if (finalTitleTag(fixture) === "joint") statusLine = { key: "title.joint" };
   } else if (status === "other") {
-    statusLine = { key: stale ? NOT_FINISHED_KEY : `matchCentre.status.${fixture.status}` };
+    statusLine = { key: stale ? NOT_FINISHED_KEY : `matchCentre.status.${owed ? "needs_decision" : fixture.status}` };
   } else if (status === "in_play" && card?.live) {
     const live = card.live;
     if (live.target !== null && live.needRuns !== null && live.ballsLeft !== null) {
@@ -1463,6 +1473,7 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
       personOf,
       ...(statuses === undefined ? {} : { sideStatuses: [statuses[sides[0].entrantId], statuses[sides[1].entrantId]] as const }),
       onlineKnockout: input.onlineKnockout,
+      notReady: input.notReady,
     });
     timelineLines = timelineResult.lines;
     derivedComplete = timelineResult.derivedComplete;
@@ -1496,9 +1507,11 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
       entrantStatuses: input.entrantStatuses,
       stageKind: input.stageKind,
       onlineKnockout: input.onlineKnockout,
+      notReady: input.notReady,
     },
     input.onlineGameInPlay === true,
     input.onlineGameStarting === true,
+    input.onlineTiebreakOwed === true,
   );
   const info = buildInfoView(fixture, card, sides, formatLabel, stage, hrefs, venueTz, locale, band);
 

@@ -680,6 +680,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // drawn on the board, both players ready (one on a phone), the 5+3 game with colours swapped, a resignation, the tie-break on
   // the public page and the winner in the final. It starts the Lichess fixture of the spec above, on the same port.
   "online-knockout-extra-games.spec.ts",
+  // Every other end of a drawn knockout game, one four-player knockout each: one player ready in time, nobody ready, every extra game
+  // drawn, the organiser stopping a game, the settings "one" and "none", and the organiser's own Draw. The same fixture and port.
+  "online-knockout-tiebreak-outcomes.spec.ts",
   // Online Chess credits (spec 2026-11-23): the organiser pays for a division's package - the amber pay line, the receipt in
   // its three modes, a REAL Stripe sandbox pack bought for the shortfall, the paid chip moved up and down, and the competition
   // page's "Not paid" flag. Like the MONEY block's specs, it puts real value through Stripe (its sandbox scene).
@@ -982,9 +985,9 @@ describe("e2e CI wiring", () => {
     }
     expect(present.filter((f) => selects(capture, f))).toHaveLength(named.length);
 
-    // The stream carve-out is one file; it must exist and be the only match.
+    // The stream carve-out is stream-relay and the two online knockout walkthroughs; they must exist and be the only matches.
     expect(present).toContain("walkthrough/stream-relay.spec.ts");
-    expect(present.filter((f) => selects(stream, f))).toEqual(["walkthrough/stream-relay.spec.ts"]);
+    expect(present.filter((f) => selects(stream, f))).toEqual(["walkthrough/online-knockout-extra-games.spec.ts", "walkthrough/online-knockout-tiebreak-outcomes.spec.ts", "walkthrough/stream-relay.spec.ts"]);
 
     // Likewise the sponsor carve-out: one file, it must exist, and be the only
     // match. A renamed spec would otherwise leave the sponsor leg selecting

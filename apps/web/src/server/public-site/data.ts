@@ -11,7 +11,7 @@ import { playerCardRevalidateSeconds } from "@/lib/player-card-window";
 // `revalidateTag('division:{id}')` for instant refresh (see usecases/scoring.ts).
 import { unstable_cache } from "next/cache";
 import { sql } from "@/lib/db";
-import { activeAbandonReasonSql, hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
+import { activeAbandonReasonSql, hasActiveAbandonSql, notReadyWalkoverSql, publicListStatusSql } from "@/server/engine-db/recorded-abandon";
 import { stageTableRulesDocs, type StageTableRulesDoc } from "@/server/engine-db/table-rules";
 import { log } from "@/server/logger";
 import { hasFeature } from "@/lib/entitlements";
@@ -400,6 +400,9 @@ export interface PublicFixture {
    *  (`activeAbandonReasonSql`). Optional: absent from older cached documents and from the reads that do not list it,
    *  where it reads as no abandon — the tag is then simply not shown. */
   abandon_reason?: string | null;
+  /** The row's walkover is of an online knockout's extra game: its loser played and drew, and was not ready in time (`notReadyWalkoverSql`,
+   *  read by `forfeitLedgerOfRow`). Read on the same fenced LATERAL. Optional: absent, the walkover reads as any other. */
+  not_ready?: boolean;
   /** The club's own broadcast link (V401). Null unless an organiser saved one,
    *  and null for a `setup` division — the view redacts it alongside the
    *  schedule. Rendered ONLY as an `<a href target="_blank" rel="noopener">`
@@ -771,7 +774,7 @@ export async function readPublicCompetitionShell(
            f.lane, f.is_final, f.third_place, f.conditional, f.live_stale
     from public_fixtures_v f
     join public_divisions_v d on d.id = f.division_id
-    where d.competition_id = ${competition.id} and f.status = 'in_play' and not f.live_stale
+    where d.competition_id = ${competition.id} and ${publicListStatusSql(sql, "f")} = 'in_play' and not f.live_stale
     order by f.scheduled_at nulls last, f.id limit 12`;
   return { org, competition, divisions, liveNow: liveNow.map(normalizeFixture) };
 }
@@ -1097,17 +1100,18 @@ export async function readPublicDivisionDetail(
           select v.id, v.division_id, v.stage_id, v.pool_id, v.round_no, v.seq_in_round,
                  v.home_entrant_id, v.away_entrant_id, v.home_slot_label, v.away_slot_label,
                  v.scheduled_at, v.venue, v.court_label,
-                 v.status, v.outcome, v.summary, v.last_seq,
+                 ${publicListStatusSql(sql)} as status, v.outcome, v.summary, v.last_seq,
                  v.lane, v.is_final, v.third_place, v.conditional, v.joint_winners_at, v.live_stale,
                  e.ext_key, e.winner_to_fixture, e.winner_to_slot, e.loser_to_fixture, e.loser_to_slot, e.expunged,
-                 e.abandon_reason, e.has_active_abandon, e.no_result
+                 e.abandon_reason, e.has_active_abandon, e.no_result, e.not_ready
           from public_fixtures_v v
           left join lateral (
             select x.ext_key, x.winner_to_fixture, x.winner_to_slot, x.loser_to_fixture, x.loser_to_slot,
                    ${hasActiveAbandonSql(sql, "x", { expunge: true })} as expunged,
                    ${activeAbandonReasonSql(sql, "x")} as abandon_reason,
                    ${hasActiveAbandonSql(sql, "x")} as has_active_abandon,
-                   ${hasActiveAbandonSql(sql, "x", { noResult: true })} as no_result
+                   ${hasActiveAbandonSql(sql, "x", { noResult: true })} as no_result,
+                   ${notReadyWalkoverSql(sql, "x")} as not_ready
             from fixtures x where x.id = v.id
             offset 0
           ) e on true

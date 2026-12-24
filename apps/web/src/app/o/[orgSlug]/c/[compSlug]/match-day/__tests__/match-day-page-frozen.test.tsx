@@ -2,6 +2,8 @@
 // `getCompetition(…).frozen` — so a frozen competition's Match Day offers no Call and no Undo call and says why. The shell's half
 // (the fact reaching every panel) is match-day-ssr.test.tsx's "F1"; the server's refusal is match-day-call.test.ts's. This is the
 // seam between them: the page itself is rendered (an async server component, called directly), its reads mocked.
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { MatchDayCourt, MatchDayView } from "@/lib/match-day/types";
@@ -90,6 +92,7 @@ vi.mock("@/server/stream-costs", () => ({
 
 import Page from "../page";
 import { t } from "@/lib/i18n-runtime";
+import { TIEBREAK_WON_KEY } from "@/lib/extra-games";
 import type { Dict } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/ui.json";
 import { needsYouItems } from "@/components/v2/desk/needs-you";
@@ -101,6 +104,8 @@ import { NOW, checkinRound, earlier } from "@/components/v2/match-day/__tests__/
 import { FROZEN_NAMES_SHOWN, NO_FROZEN_NAMES, frozenNamesFor, type FrozenNames } from "@/lib/match-day/frozen-names";
 import type { CompetitionDesk } from "@/server/usecases/competition-desk";
 import type { Attention } from "@/lib/division-phase";
+
+const SRC = resolve(__dirname, "../../../../../../..");
 
 const render = async () =>
   renderToStaticMarkup(
@@ -475,6 +480,22 @@ describe("Match Day online - the page hands the shell the address's board and ro
     );
     expect(html).toContain('data-testid="md-round-row"');
     expect(html).not.toMatch(/matchDay\.[a-z]/);
+  });
+
+  // `t()` prints the KEY on a miss, so a key a row reads and the page does not pick is on the organiser's screen ("externalPlay.settle.wins", 24 Dec).
+  // The keys are read off the code that draws from the picked dictionary, never typed here; who won a drawn match is said from a table.
+  it("carries every key the online words and the Match Day components read from it", async () => {
+    const picked = (await shellProps()) as unknown as { dict: Dict };
+    const read = (dir: string) =>
+      readdirSync(resolve(SRC, dir), { withFileTypes: true })
+        .filter((e) => e.isFile() && /\.tsx?$/.test(e.name))
+        .flatMap((e) => [...readFileSync(resolve(SRC, dir, e.name), "utf8").matchAll(/\b(?:t|plural)\((?:ctx\.)?dict,([^;\n]*)/g)])
+        .flatMap(([, args]) => [...args!.matchAll(/"([A-Za-z]+(?:\.[A-Za-z_]+)+)"/g)].map(([, key]) => key!))
+        .flatMap((key) => Object.keys(en as Dict).filter((k) => k === key || k === `${key}.one` || k === `${key}.other`));
+    const online = read("lib/match-day");
+    const drawn = read("components/v2/match-day");
+    expect(Math.min(online.length, drawn.length), "anti-vacuity: both halves read keys").toBeGreaterThan(20);
+    expect([...new Set([...online, ...drawn, ...Object.values(TIEBREAK_WON_KEY)])].filter((k) => picked.dict[k] !== (en as Dict)[k])).toEqual([]);
   });
 });
 

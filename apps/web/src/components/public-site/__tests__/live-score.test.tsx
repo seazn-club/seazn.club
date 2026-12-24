@@ -715,6 +715,26 @@ describe("LiveScoreBody — the empty state says what will happen, per status (T
   }
 });
 
+// A drawn online knockout that waits for the organiser stays `in_play` on the row, and only its document's header says the winner is to be
+// decided: the panel then reads as it does for the same match over the board (`needs_decision` above), never as one being played.
+describe("LiveScoreBody — a drawn online knockout waiting for the organiser is not under way", () => {
+  it("the header that says the winner is to be decided takes the sentence of a held match; a live header keeps the in-play one", () => {
+    const render = (header: Record<string, unknown>) =>
+      renderToStaticMarkup(
+        <LiveScoreBody
+          data={{ status: "in_play", summary: null, outcome: null, match_centre: { header } } as never}
+          entrantNames={{ home: "Anand", away: "Bela" }}
+          sportKey="boardgame"
+          decidedTemplates={{ tie: "", plain: "", shootoutPlain: "", byMethod: {} }}
+          dict={en as Dict}
+          suppressScorebug
+        />,
+      );
+    expect(render({ status: "other", statusLine: { key: "matchCentre.status.needs_decision" } })).toContain(en["matchCentre.empty.noDetail"]);
+    expect(render({ status: "in_play", statusLine: null })).toContain(en["matchCentre.empty.inPlay"]);
+  });
+});
+
 // T17 fix round 2, V2 — an online chess game being played. Nothing marks such a fixture in play (it stays
 // `scheduled` until its result is written), so R3 (match-centre.ts) folds its DOCUMENT's header live while the raw
 // status is still `scheduled` — and this panel, reading the raw status, said "…once the match starts" under a LIVE

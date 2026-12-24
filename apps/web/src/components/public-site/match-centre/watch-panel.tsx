@@ -146,11 +146,9 @@ export function WatchPanelInner({ fixtureId, initial, names, details, pairedWhit
   const finished = view === "finished";
   const result = play?.result ?? null;
   const lastSan = board === null ? null : (board.moves[board.ply - 1] ?? null);
-  const heading = finished
-    ? t("externalPlay.watch.finalTitle")
-    : tiebreak !== null
-      ? gameName(watch?.gameNo ?? play!.gameNo, t)
-      : t("externalPlay.watch.title");
+  // A drawn knockout that waits for the organiser is played out too: its board is no longer live.
+  const title = t(finished || hold === "tiebreak" ? "externalPlay.watch.finalTitle" : "externalPlay.watch.title");
+  const heading = finished || tiebreak === null ? title : gameName(watch?.gameNo ?? play!.gameNo, t);
   const winner = tiebreak?.winner ?? null;
   return (
     <section
@@ -159,7 +157,7 @@ export function WatchPanelInner({ fixtureId, initial, names, details, pairedWhit
       {...(hold !== null ? { "data-hold": hold } : {})}
       data-polling={polling ? "true" : "false"}
       {...(tiebreak !== null ? { "data-game": play!.gameNo, "data-tiebreak": tiebreak.state } : {})}
-      aria-label={t(finished ? "externalPlay.watch.finalTitle" : "externalPlay.watch.title")}
+      aria-label={title}
       className="mb-4 flex min-w-0 flex-col gap-3 rounded-xl border border-[#e7e3f3] bg-white p-3 shadow-sm md:p-4"
     >
       {!finished ? null : tiebreak !== null && winner !== null && result !== null ? (

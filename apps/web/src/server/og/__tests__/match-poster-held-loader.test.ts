@@ -61,6 +61,18 @@ describe("loadMatchPosterModel — held comes from the raw status (W2a)", () => 
     expect(m.hero).toBe((publicEn as Record<string, string>)["matchCentre.status.not_finished"]);
   });
 
+  // A drawn online knockout that waits for the organiser: the row stays in play, and only the header says the winner is to be decided.
+  it("a drawn online knockout waiting for the organiser keeps its scores and says the winner is to be decided", async () => {
+    const owed = data("in_play", "other");
+    owed.matchCentre.header.statusLine = { key: "matchCentre.status.needs_decision" };
+    getPublicFixture.mockResolvedValue(owed);
+    const { loadMatchPosterModel } = await import("../match-poster-data");
+    const m = (await loadMatchPosterModel("o", "c", "d", "f"))!;
+    expect(m.variant).toBe("held");
+    expect([m.sides[0].score, m.sides[1].score]).toEqual(["½", "½"]);
+    expect(m.hero).toBe((publicEn as Record<string, string>)["matchCentre.status.needs_decision"]);
+  });
+
   it("the positive pair: an abandoned fixture on the same folded header stays the upcoming poster", async () => {
     getPublicFixture.mockResolvedValue(data("abandoned", "other"));
     const { loadMatchPosterModel } = await import("../match-poster-data");

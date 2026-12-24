@@ -8,6 +8,7 @@
 // file asks them over `round.boards` (an `ArbiterBoard[]`, so no adaptation) and never re-derives a window edge or a count.
 import type { ArbiterBoard, ArbiterRound } from "@/lib/arbiter-view";
 import { liveExtendRefusal } from "@/lib/checkin-extend";
+import type { TiebreakDecider } from "@/lib/extra-games";
 import { boardsOwedAnInvite, checkinClock, checkinTally, playingTally, roundColumnPhase } from "@/lib/round-column";
 import type { NeedsReason } from "@/server/external-play/types";
 import type { MatchDayBoardRow, MatchDayOnlineRound, OnlineRoundPhase } from "./types";
@@ -195,8 +196,8 @@ export type BoardRowWord =
   | { kind: "live"; moveNo: number }
   | { kind: "tie_break"; flags: number }
   | { kind: "on_hold"; flags: number }
-  /** `winner`: who won a match whose score is a draw's. A decisive game says it by its score. */
-  | { kind: "result"; score: string | null; winner?: string }
+  /** `won`: who won a match whose score is a draw's, over whom, and what decided it. A decisive game says it by its score. */
+  | { kind: "result"; score: string | null; won?: { by: TiebreakDecider; name: string; other: string } }
   | { kind: "no_result" }
   | { kind: "cancelled"; flags: number };
 
@@ -218,7 +219,9 @@ export function boardRowWord(b: MatchDayBoardRow, nowMs: number | null): BoardRo
     case "on_hold":
       return { kind: "on_hold", flags: b.flagCount };
     case "result":
-      return state.noResult ? { kind: "no_result" } : { kind: "result", score: state.score, winner: state.wonBy && b[state.wonBy].name };
+      if (state.noResult) return { kind: "no_result" };
+      if (state.wonBy === undefined) return { kind: "result", score: state.score };
+      return { kind: "result", score: state.score, won: { by: state.decidedBy, name: b[state.wonBy].name, other: b[state.wonBy === "white" ? "black" : "white"].name } };
     case "cancelled":
       return { kind: "cancelled", flags: b.flagCount };
   }

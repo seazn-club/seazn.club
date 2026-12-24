@@ -222,6 +222,7 @@ function args(over: Partial<TimelineArgs> & { sportKey?: string }): TimelineArgs
     personOf: over.personOf ?? personOf,
     ...(over.sideStatuses === undefined ? {} : { sideStatuses: over.sideStatuses }),
     ...(over.onlineKnockout === undefined ? {} : { onlineKnockout: over.onlineKnockout }),
+    ...(over.notReady === undefined ? {} : { notReady: over.notReady }),
   };
 }
 
@@ -1034,13 +1035,16 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     // The same organiser's settle in a knockout played online.
     const online = linesOf(args({ sportKey: "boardgame", onlineKnockout: true, events: [env(0, "core.settle", { winner: "H", method: "organiser" })] }));
     expect(online.map((l) => l.text.key)).toEqual(["timeline.core.settle.organiser.online"]);
-    for (const line of online) {
+    // A walkover over a player who was not ready for the extra game in time.
+    const notReady = linesOf(args({ sportKey: "boardgame", onlineKnockout: true, notReady: true, events: [env(0, "core.forfeit", { by: "A", reason: "walkover" })] }));
+    expect(notReady.map((l) => l.text.key)).toEqual(["timeline.core.forfeit.notReady"]);
+    for (const line of [...online, ...notReady]) {
       emitted.add(line.text.key);
       if (TIMELINE_OVERRIDE_KEYS.includes(line.text.key)) overridden++;
     }
     // The gate says what it saw: both no-side branches, both goal flags, every
-    // settle method, every forfeit kind, both plain (disqualified) lines and the online settle fired — each override key exactly once.
-    expect(overridden).toBe(4 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 1);
+    // settle method, every forfeit kind, both plain (disqualified) lines and the two of an online knockout fired — each override key exactly once.
+    expect(overridden).toBe(4 + SETTLE_METHODS.length + FORFEIT_REASONS.length + 2 + dqLedgers.length + 2);
     expect(overridden).toBe(TIMELINE_OVERRIDE_KEYS.length);
     const overrides = [...emitted].filter((k) => !Object.values(TIMELINE_KEY_FOR).includes(k));
     expect(overrides.sort()).toEqual([...TIMELINE_OVERRIDE_KEYS].sort());
