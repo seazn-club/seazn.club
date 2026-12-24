@@ -2,15 +2,15 @@
 // compared with the engine or a skin: `hockey-phone-rules.test.ts` and `icehockey-phone-rules.test.ts` do that, with these models.
 //
 // Every expected value is read off the rule text or worked out from it on paper: FIH Rules of Hockey 2026, Rule 14.1; FIH Outdoor Tournament
-// Regulations 2026, articles 3 and 4 and Appendix 12; IIHF Official Rule Book 2024/25, Rules 16 to 20 and all 63 examples of Appendix IV,
-// Table 14. Two sports, because these are two rulebooks: no other sport has a card that ends at a time.
+// Regulations 2026, articles 3 and 4 and Appendix 12; IIHF Official Rule Book 2024/25, Rules 16 to 23, 26 and 84, and from Appendix IV all 63
+// examples of Table 14, Table 15 but for three named below, and Tables 17 and 18. Two sports, because these are two rulebooks: no other sport has a card that ends at a time.
 import { describe, expect, it } from "vitest";
 import { FIH_OUTDOOR, FIH_SHOOTOUT, FIH_YOUTH, fieldBoard, type FieldFormat, type RuleBoard, type RuleEntry, type RuleMark } from "./_hockey-rules";
 import { IIHF, IIHF_KNOCKOUT, RECREATIONAL, iceBoard, type IceFormat } from "./_icehockey-rules";
 
 type Team = "H" | "A";
 type Clock = { period: string; elapsed: number } | null;
-const checked = { field: 0, table14: 0, ice: 0 };
+const checked = { field: 0, table14: 0, goals: 0, table15: 0, ice: 0 };
 
 /** "4:30" is 270. */
 const seconds = (text: string): number => {
@@ -80,9 +80,13 @@ describe("field hockey: cards (Rule 14.1)", () => {
     expect(marksOf(board.marks.home)).toEqual(["H2 red -"]);
     expect(strengthOf(board)).toBe("10 v 11");
   });
-  fieldIs("a red cannot be ended early", [START, field.card("H", "red", "Q1 1:00", "H2"), field.end("H", "Q1 2:00", { person: "H2" })], time("Q1 2:00"), (board) =>
-    expect(marksOf(board.marks.home)).toEqual(["H2 red -"]));
-  fieldIs("five minutes is the least: an umpire's ten are ten", [START, field.card("A", "yellow", "Q1 1:00", "A7", { minutes: 10 })], time("Q1 7:00"), (board) =>
+  const OVERRUN = [START, field.card("A", "yellow", "Q1 15:30", "A7")];
+  for (const [when, left] of [["Q1 15:30", "5:00"], ["Q2 0:00", "5:00"], ["Q2 4:59", "0:01"], ["Q2 5:00", null]] as const)
+    fieldIs(`F5: a yellow timed Q1 15:30 has five minutes of playing time from the end of the quarter: ${when}`, when.startsWith("Q1") ? OVERRUN : [...OVERRUN, field.whistle("Q2")], time(when), (board) =>
+      expect(marksOf(board.marks.away)).toEqual(left === null ? [] : [`A7 yellow ${left}`]));
+  fieldIs("minutes are as entered: a yellow of three, which 14.1 does not know, is three", [START, field.card("A", "yellow", "Q1 1:00", "A7", { minutes: 3 })], time("Q1 3:30"), (board) =>
+    expect(marksOf(board.marks.away)).toEqual(["A7 yellow 0:30"]));
+  fieldIs("and an umpire's ten are ten", [START, field.card("A", "yellow", "Q1 1:00", "A7", { minutes: 10 })], time("Q1 7:00"), (board) =>
     expect(marksOf(board.marks.away)).toEqual(["A7 yellow 4:00"]));
   fieldIs("a red has no minutes, also when some were entered", [START, field.card("H", "red", "Q1 1:00", "H2", { minutes: 5 })], time("Q1 9:00"), (board) =>
     expect(marksOf(board.marks.home)).toEqual(["H2 red -"]));
@@ -117,6 +121,8 @@ describe("field hockey: cards (Rule 14.1)", () => {
   });
   fieldIs("a card ended early is over, and only that one", [START, field.card("H", "yellow", "Q1 1:00", "H5"), field.card("H", "yellow", "Q1 1:00", "H6"), field.end("H", "Q1 2:00", { person: "H5", class: "yellow" })], time("Q1 2:00"), (board) =>
     expect(marksOf(board.marks.home)).toEqual(["H6 yellow 4:00"]));
+  fieldIs("an end for a card that has run out already changes nothing", [START, field.card("H", "green", "Q1 1:00", "H4"), field.card("H", "yellow", "Q1 1:00", "H5"), field.goal("H", "Q1 4:00"), field.end("H", "Q1 4:10", { person: "H4" })], time("Q1 4:10"), (board) =>
+    expect(marksOf(board.marks.home)).toEqual(["H5 yellow 1:50"]));
   const BEHIND = [START, field.card("H", "yellow", "Q1 1:00"), field.card("H", "yellow", "Q1 5:00"), field.end("H", "Q1 7:00", { class: "yellow" })];
   fieldIs("R4: the first tap takes the unnamed card that has run out, the running one stays", BEHIND, time("Q1 7:00"), (board) =>
     expect(marksOf(board.marks.home)).toEqual(["? yellow 3:00"]));
@@ -181,6 +187,10 @@ describe("field hockey: the shoot-out (Appendix 12)", () => {
     const withCards = fieldBoard([START, ...TO_Q4.slice(1), ...cards, field.whistle("FT")], FIH_SHOOTOUT, null);
     expect(marksOf(withCards.marks.home)).toEqual(["H2 red -"]);
     expect(board.marks.home).toEqual([]);
+  });
+  shootout("F4: a green or yellow without a time is over as well: he may take part, finished or not (3)", [], () => {
+    const cards = [field.card("H", "yellow", null, "H5"), field.card("H", "green", null, "H4"), field.card("H", "red", null, "H2")];
+    expect(marksOf(fieldBoard([START, ...cards, ...TO_Q4.slice(1), field.whistle("FT")], FIH_SHOOTOUT, null).marks.home)).toEqual(["H2 red -"]);
   });
   shootout("a yellow shown now is for the rest of it, a green cannot be (15, 16a)", [field.card("H", "yellow", "SHOOTOUT 0:00", "H5"), field.card("A", "green", "SHOOTOUT 0:00", "A7")], (board) => {
     expect(marksOf(board.marks.home)).toEqual(["H5 yellow -"]);
@@ -279,12 +289,12 @@ const TABLE_14: readonly Example[] = [
   ["H10", "A15 2 4:00, B12 2 4:00, A23 2+2 4:30", [["5:00", "A15 2 1:00, A23 2+2 2:00", "B12 2 1:00"]]],
 ];
 
-/** "A15 5+2 3:00" is two entries for one player: a major, and a minor. */
-const given = (text: string): RuleEntry[] =>
+/** "A15 5+2 3:00" is two entries for one player: a major, and a minor. "2+2" is one, a double minor. */
+const given = (text: string, period = "P1"): RuleEntry[] =>
   text.split(", ").flatMap((penalty) => {
     const [player, kind, at] = penalty.split(" ");
     const team: Team = player!.startsWith("A") ? "A" : "H";
-    return (kind === "5+2" ? ["5", "2"] : [kind!]).map((one) => ice.card(team, one, `P1 ${at}`, player));
+    return kind!.replace("2+2", "double").split("+").map((one) => ice.card(team, one === "double" ? "2+2" : one, `${period} ${at}`, player));
   });
 /** Drops the time of each penalty the expected list gives none for. */
 const asPrecise = (box: string, expected: string) => (/ \d+:\d\d/.test(expected) ? box : box.replaceAll(/ \d+:\d\d/g, ""));
@@ -299,8 +309,61 @@ describe("ice hockey: Appendix IV, Table 14, which goal ends which penalty", () 
       const allowed = boxA.split(" or ");
       expect(allowed.map((one) => asPrecise(boxOf(marks.away), one)).filter((box, n) => box === allowed[n]), `A's box at ${at}: ${boxOf(marks.away)}`).toHaveLength(1);
       expect(asPrecise(boxOf(marks.home), boxB), `B's box at ${at}`).toBe(boxB);
+      checked.goals += 1;
     }
     checked.table14 += 1;
+  });
+});
+
+// Appendix IV, Table 15: what each side was given at one stoppage, and who plays with how many until when, A first, as the table writes it.
+// "" is full strength. Two answers with "or" between them: the captain's choice. Where the table only names the first minutes (18 to 22, 32),
+// the rest is worked out from the time that is left. Not here: 14, which says nothing about the strength, and 30 and 31, a minor and a
+// misconduct for one player, which the model does not answer (see the refusals).
+const TABLE_15: readonly (readonly [example: number, penalties: string, strength: string])[] = [
+  [1, "A3 2, B10 2+2", "5-4 2:00"],
+  [2, "A3 2, A5 2+2, B10 2+2, B12 2", ""],
+  [3, "A3 2+2, A5 5, B10 2+2, B12 5", ""],
+  [4, "A3 2+5, B10 2, B12 5", ""],
+  [5, "A3 2+5, A5 2, B10 2, B12 5", "4-5 2:00"],
+  [6, "A3 2+2, A5 5, B10 2+2", "4-5 5:00"],
+  [7, "A3 2+2, A5 2, B10 2", "4-5 4:00 or 3-5 2:00"],
+  [8, "A9 2, A24 2, B2 2+2, B18 2", "5-4 2:00"],
+  [9, "A24 5, B5 5", ""],
+  [10, "A3 5, B5 5, B7 5", "5-4 5:00"],
+  [11, "A3 5, A4 5, B5 5, B7 5", ""],
+  [12, "A3 5+5, B5 5", "4-5 5:00"],
+  [13, "A3 5+5, B5 5, B7 5", ""],
+  [15, "A3 5+5, A4 5, B5 5, B7 5", "4-5 5:00"],
+  [16, "A3 2+5, B7 5", "4-5 2:00"],
+  [17, "A3 2+5, B7 2+5", ""],
+  [18, "A3 2+5, B5 5, B7 5", "4-4 2:00, 5-4 5:00"],
+  [19, "A3 2, B5 5", "4-4 2:00, 5-4 5:00"],
+  [20, "A3 2+2, B5 5", "4-4 4:00, 5-4 5:00"],
+  [21, "A3 5, B5 2, B7 2", "4-3 2:00, 4-5 5:00"],
+  [22, "A3 5, A4 2, B5 2+2, B7 2", "4-4 4:00, 4-5 5:00 or 4-3 2:00, 4-5 5:00"],
+  [23, "A3 2+5, B5 2+2+5", "5-4 2:00"],
+  [24, "A3 2+5, A4 5, B5 5, B7 5", "4-5 2:00"],
+  [25, "A3 2+5, A4 5, B5 2+2+5, B7 5+5", "5-4 7:00 or 5-3 2:00, 5-4 5:00"],
+  [26, "A3 2+5+5, B5 2+5, B7 5", ""],
+  [27, "A3 2+5, A4 5, B5 5", "4-5 7:00 or 3-5 2:00, 4-5 5:00"],
+  [28, "A3 2+5+5, B5 2+5, B7 5", ""],
+  [29, "A5 2, A6 5+5, A7 5, B12 5+5, B13 2, B14 5", ""],
+  [32, "A3 2, A4 10, B5 5, B7 10", "4-4 2:00, 5-4 5:00"],
+];
+
+describe("ice hockey: Appendix IV, Table 15, the strength after coincidental penalties", () => {
+  it.each(TABLE_15)("%i: %s", (_example, penalties, strength) => {
+    const entries = [START, ...given(penalties.replaceAll(/(?=,)|$/g, " 3:00"))];
+    const played: string[] = [];
+    let before: string | null = null;
+    for (let second = 0; second <= 600; second += 1) {
+      const { strength: now } = iceBoard(entries, IIHF, { period: "P1", elapsed: 180 + second });
+      const shown = now === null ? null : `${now.away}-${now.home}`;
+      if (before !== null && shown !== before) played.push(`${before} ${minutesAndSeconds(second)}`);
+      before = shown;
+    }
+    expect(strength.split(" or ")).toContain(played.join(", "));
+    checked.table15 += 1;
   });
 });
 
@@ -363,9 +426,21 @@ describe("ice hockey: short-handed (Rule 16.2), with the players on the ice", ()
     expect(strengthOf(board)).toBeNull();
     expect([boxOf(board.marks.home), boxOf(board.marks.away)]).toEqual(["B12 2 0:30, B3 2 0:30", "A15 2+2 2:30"]);
   });
-  iceIs("a major and a minor each, all cancel: each player serves seven minutes in a row", [START, ...given("A15 5+2 3:00, B12 5+2 3:00")], time("P1 4:30"), (board) => {
+  iceIs("a major and a minor each, all cancel: under 19.2 the minor is served first (20.1)", [START, ...given("A15 5+2 3:00, B12 5+2 3:00")], time("P1 4:30"), (board) => {
     expect(strengthOf(board)).toBeNull();
-    expect(boxOf(board.marks.away)).toBe("A15 5 3:30, A15 2 2:00");
+    expect(boxOf(board.marks.away)).toBe("A15 2 0:30, A15 5 5:00");
+  });
+  iceIs("I6: one of two coincidental minors ended by hand: the other side is not short, and a goal does not end its minor", [START, ...given("B12 2 1:40, A15 2 1:40"), ["icehockey.suspension.end", { by: "A", person: "A15", ...stamped("P1 2:00") }], ice.goal("A", "P1 2:40")], time("P1 2:40"), (board) => {
+    expect([boxOf(board.marks.home), boxOf(board.marks.away), strengthOf(board)]).toEqual(["B12 2 1:00", "", null]);
+  });
+  iceIs("26.3: a major and two minors of one stoppage: the minors go first, and the major waits", [START, ...given("A15 5 3:00, A23 2 3:00, A6 2 3:00")], time("P1 4:30"), (board) => {
+    expect([boxOf(board.marks.away), strengthOf(board)]).toEqual(["A23 2 0:30, A6 2 0:30, A15 5 5:00", "5 v 3"]);
+  });
+  iceIs("a minor from the end of the period, a goal at 0:00 of the next: he was in the box, it ends", [START, ...given("A15 2 20:00"), ice.whistle("P2"), ice.goal("H", "P2 0:00")], time("P2 0:00"), (board) => {
+    expect([boxOf(board.marks.away), strengthOf(board)]).toEqual(["", null]);
+  });
+  iceIs("I5: a minor and a goal both timed after the end of the period: one stoppage, and his two minutes are whole", [START, ...given("A15 2 20:10"), ice.goal("H", "P1 20:50"), ice.whistle("P2")], time("P2 0:30"), (board) => {
+    expect([boxOf(board.marks.away), strengthOf(board)]).toEqual(["A15 2 1:30", "5 v 4"]);
   });
   iceIs("two minors of one stoppage for one player are served in a row, and he is one player", [START, ...given("A15 2 3:00, A15 2 3:00")], time("P1 4:30"), (board) => {
     expect([boxOf(board.marks.away), strengthOf(board)]).toEqual(["A15 2 0:30, A15 2 2:00", "5 v 4"]);
@@ -415,6 +490,12 @@ describe("ice hockey: the last five minutes and overtime (Rules 19.3 and 84)", (
   iceIs("a minor against a major with four minutes to play: three minutes, served as a major", [...TO_P3, ...MINOR_AND_MAJOR("P3 16:00"), ice.goal("A", "P3 17:00")], time("P3 17:00"), (board) => {
     expect([boxOf(board.marks.home), strengthOf(board)]).toEqual(["H3 5 2:00", "4 v 5"]);
   });
+  iceIs("with exactly 5:00 on the clock as well", [...TO_P3, ...MINOR_AND_MAJOR("P3 15:00")], time("P3 15:00"), (board) => {
+    expect([boxOf(board.marks.home), strengthOf(board)]).toEqual(["H3 5 3:00", "4 v 5"]);
+  });
+  iceIs("the rule says major: against a match penalty both run", [...TO_P3, ice.card("A", "2", "P3 16:00", "A15"), ice.card("H", "match", "P3 16:00", "H3")], time("P3 16:00"), (board) => {
+    expect([boxOf(board.marks.home), strengthOf(board)]).toEqual(["H3 match 5:00", "4 v 4"]);
+  });
   iceIs("the same at 14:59: both run", [...TO_P3, ...MINOR_AND_MAJOR("P3 14:59")], time("P3 14:59"), (board) => {
     expect([boxOf(board.marks.home), strengthOf(board)]).toEqual(["H3 5 5:00", "4 v 4"]);
   });
@@ -429,6 +510,20 @@ describe("ice hockey: the last five minutes and overtime (Rules 19.3 and 84)", (
   iceIs("a minor there: the other side has one more, 4 v 3", [...TO_OT, ice.card("A", "2", "OT 0:30", "A15")], time("OT 0:30"), (board) => expect(strengthOf(board)).toBe("4 v 3"));
   iceIs("two: 5 v 3", [...TO_OT, ice.card("A", "2", "OT 0:30", "A15"), ice.card("A", "2", "OT 0:40", "A23")], time("OT 0:40"), (board) => expect(strengthOf(board)).toBe("5 v 3"));
   iceIs("two against one: 4 v 3", [...TO_OT, ice.card("A", "2", "OT 0:30", "A15"), ice.card("A", "2", "OT 0:40", "A23"), ice.card("H", "2", "OT 0:50", "H3")], time("OT 0:50"), (board) => expect(strengthOf(board)).toBe("4 v 3"));
+  // Tables 17 and 18, Team A away. The strength the table gives at the end of these penalties.
+  for (const [example, inThird, inOvertime, strength] of [
+    ["17.1", "A5 2 19:30, B17 2 19:30", "", null],
+    ["17.2", "A5 2 19:10, B17 2 19:10, A7 2 19:50", "", "4 v 3"],
+    ["17.3", "A5 2 19:10, B17 2 19:25, A7 2 19:40", "", "4 v 3"],
+    ["17.4", "A5 2 19:10, B17 2 19:10, A7 2 19:30, B36 2 19:40", "", "3 v 3"],
+    ["17.5", "A5 2 19:10, B17 2 19:20, A7 2 19:30, B36 2 19:50", "", "3 v 3"],
+    ["84.3, five against three goes on as five against three", "A5 2 19:10, A7 2 19:30", "", "5 v 3"],
+    ["18, 0:30", "", "A23 2 0:30", "4 v 3"],
+    ["18, 1:00", "", "A23 2 0:30, B17 2 1:00", "3 v 3"],
+    ["18, 1:30", "", "A23 2 0:30, B17 2 1:00, A7 2 1:30", "4 v 3"],
+  ] as const)
+    iceIs(`Table ${example}`, [...TO_P3, ...(inThird === "" ? [] : given(inThird, "P3")), ice.whistle("FT"), ...(inOvertime === "" ? [] : given(inOvertime, "OT"))], null, (board) =>
+      expect(strengthOf(board)).toBe(strength));
   iceIs("one each, called apart: 3 v 3", [...TO_OT, ice.card("A", "2", "OT 0:30", "A15"), ice.card("H", "2", "OT 0:50", "H3")], time("OT 0:50"), (board) => expect(strengthOf(board)).toBe("3 v 3"));
   iceIs("a minor at P3 19:10 has 1:10 left in overtime", [...TO_P3, ice.card("A", "2", "P3 19:10", "A15"), ice.whistle("FT")], time("OT 0:00"), (board) => {
     expect([boxOf(board.marks.away), strengthOf(board)]).toEqual(["A15 2 1:10", "4 v 3"]);
@@ -465,8 +560,17 @@ describe("ice hockey: the shoot-out (Rule 84.4)", () => {
   shootout("a win after 2-2 is 3-2: the winner has one goal more (XI)", taken(`${LEVEL}Ah`), { stage: "over", winner: "away", score: { home: 2, away: 3 } });
   shootout("nobody has it before it is decided", taken(`${LEVEL}A`), { stage: "shootout", score: { home: 2, away: 2 } });
   shootout("3-0 after three each is over", taken("HaHaHa"), { stage: "over", winner: "home", score: { home: 3, away: 2 } });
-  iceIs("a minor is over there, a misconduct and a game misconduct are not", [START, ...["P2", "P3", "FT"].map(ice.whistle), ice.card("A", "2", "OT 4:30", "A15"), ice.card("A", "10", "OT 4:30", "A23"), ice.card("A", "game", "OT 4:30", "A6"), ice.whistle("FT"), ice.card("H", "2", "SHOOTOUT 0:00", "H3")], null, (board) =>
-    expect([boxOf(board.marks.home), boxOf(board.marks.away)]).toEqual(["", "A23 10 -, A6 game -"]));
+  const TO_OT = [START, ...["P2", "P3", "FT"].map(ice.whistle)];
+  const inShootout = (name: string, inOvertime: readonly RuleEntry[], given: readonly RuleEntry[], home: string, away: string) =>
+    iceIs(name, [...TO_OT, ...inOvertime, ice.whistle("FT"), ...given], null, (board) =>
+      expect([boxOf(board.marks.home), boxOf(board.marks.away), strengthOf(board)]).toEqual([home, away, null]));
+  for (const kind of ["2", "bench", "2+2", "5", "match", "10", "game"])
+    inShootout(`I4: a penalty of overtime that is not completed keeps him in the box, also the ${CLASS[kind]} (III)`, [ice.card("A", kind, "OT 4:30", "A15")], [], "", `A15 ${kind} -`);
+  inShootout("one that is completed does not", [ice.card("A", "2", "OT 2:59", "A15"), ice.card("A", "2", "OT 3:00", "A23")], [], "", "");
+  inShootout("by a second", [ice.card("A", "2", "OT 3:01", "A15")], [], "", "A15 2 -");
+  inShootout("nor does a coincidental one let him go", [ice.card("A", "2", "OT 4:30", "A15"), ice.card("H", "2", "OT 4:30", "H3")], [], "H3 2 -", "A15 2 -");
+  inShootout("a penalty without a time: nobody can say it is completed", [ice.card("A", "2", null, "A15")], [], "", "A15 2 -");
+  inShootout("a penalty given now is to the end of it, also for one who is in the box (III)", [ice.card("A", "2", "OT 4:30", "A15")], [ice.card("H", "2", "SHOOTOUT 0:00", "H3"), ice.card("A", "10", "SHOOTOUT 0:00", "A15")], "H3 2 -", "A15 2 -, A15 10 -");
 });
 
 describe("what the models will not answer", () => {
@@ -480,16 +584,27 @@ describe("what the models will not answer", () => {
       [() => fieldBoard([START, field.goal("H", "P1 1:00")], FIH_OUTDOOR, null), /no period P1/],
       [() => fieldBoard([START, field.card("H", "blue", "Q1 1:00")], FIH_OUTDOOR, null), /no card blue/],
       [() => fieldBoard([START, undo(7)], FIH_OUTDOOR, null), /takes back e-7/],
-      // The text at hand says how one player serves two penalties of one stoppage, and nothing else about one player.
+      [() => fieldBoard([START, field.end("H", "Q1 1:00")], FIH_OUTDOOR, null), /no card to end/],
+      [() => fieldBoard([START, field.card("H", "red", "Q1 1:00", "H2"), field.end("H", "Q1 2:00", { person: "H2" })], FIH_OUTDOOR, null), /no card to end/],
+      [() => fieldBoard([START, field.goal("H", "Q1 2:00"), field.goal("H", "Q1 1:59")], FIH_OUTDOOR, null), /goes back/],
+      [() => fieldBoard([START, field.goal("H", "Q1 15:30"), field.goal("H", "Q1 15:20")], FIH_OUTDOOR, null), /goes back/],
+      [() => fieldBoard([START, field.whistle("Q2"), field.goal("H", "Q2 0:05"), field.goal("H", "Q1 14:00")], FIH_OUTDOOR, null), /goes back/],
+      [() => fieldBoard([START, field.goal("H", "Q2 0:10")], FIH_OUTDOOR, null), /Q2 has not begun/],
+      [() => fieldBoard([START], FIH_OUTDOOR, time("P2 0:10")), /clock of P2 in Q1/],
+      [() => fieldBoard([START, field.whistle("Q2")], FIH_OUTDOOR, time("Q1 15:00")), /clock of Q1 in Q2/],
+      // One player: two penalties of one stoppage are answered, and nothing else about him.
       [() => iceBoard([START, ...given("A15 2 3:00, A15 2 3:30")], IIHF, null), /A15 is already in the box/],
-      [() => iceBoard([START, ...given("A15 2 3:00"), ice.card("A", "10", "P1 3:00", "A15")], IIHF, null), /A15 is already in the box/],
+      [() => iceBoard([START, ...given("A15 2+10 3:00")], IIHF, null), /A15 is already in the box/],
+      [() => iceBoard([START, ice.card("A", "2", null, "A15"), ice.card("A", "2", null, "A15")], IIHF, null), /A15 is already in the box/],
+      [() => iceBoard([START, ice.card("A", "5", null, "A15"), ice.card("A", "2", null, "A15")], IIHF, null), /A15 is already in the box/],
+      [() => iceBoard([START, ice.card("A", "2", null, "A15"), ice.card("A", "2", "P1 3:00", "A15")], IIHF, null), /A15 is already in the box/],
     ];
     for (const [ask, why] of refusals) expect(ask).toThrow(why);
-    expect(refusals).toHaveLength(10);
+    expect(refusals).toHaveLength(21);
   });
 });
 
 it("every example was checked", () => {
   console.log(`hockey rules by hand, checked: ${JSON.stringify(checked)}`);
-  expect(checked).toEqual({ field: 54, table14: 63, ice: 78 });
+  expect(checked).toEqual({ field: 60, table14: 63, goals: 74, table15: 29, ice: 104 });
 });

@@ -8,12 +8,22 @@
 // Not in a rulebook, and taken from the design of the phone pad (its R1 and R4, and section 6 for the break): what an entry without a time
 // means, when a break ends on the screen, and which card an entry that names no player ends.
 //
-// WHERE THE ENGINE OR THE APPROVED BOARD IS KNOWN TO DIFFER. Each place is marked DIFFERS below. The comparison leaves out exactly these:
+// WHERE THE ENGINE (13.0.0) OR THE APPROVED BOARD IS KNOWN TO DIFFER. This model follows the book, and each place is marked DIFFERS below. The
+// comparison may leave out these, by name, and nothing else. A difference that is not here is a finding, not one more thing to leave out.
 //   F1  one player gets a second card while he is off. The book: its time is served after the first, and one player is short (Reg. 3e, 4f).
 //       The engine: both run at once, two short.
 //   F2  a yellow shown during the shoot-out. The book: that player takes no further part (App. 12, 16a). The board: over at once.
-//   F3  a red entered with `minutes`. The book: for the rest of the match. The engine lets it run out.
-// Every period of a format has one length here. A division that gives one period a length of its own is not modelled.
+//   F3  a red entered with `minutes`. The book: for the rest of the match (14.1). The engine lets it run out.
+//   F4  a green or yellow without a time, when the shoot-out begins. The book: he may take part, so the card is over (App. 12, 3). The engine
+//       ends only cards that have a time, and keeps this one.
+//   F5  an entry timed after the end of its period, because the scorer's clock ran on. The book counts "playing time" (14.1), and the period
+//       had no more of it: a yellow at Q1 15:30 ends at Q2 5:00. The engine counts from the entry: Q2 5:30. The plan's `timeLeft` takes the
+//       clock's reading as this model does, but not the card's own time, which is the engine's.
+// TAKEN AS ENTERED: the minutes of a green or a yellow. 14.1 knows a green of two and a yellow of at least five. An entry with another number is
+// not refused and not corrected, here and in the engine.
+// NOT MODELLED: a division that gives one period a length of its own. Every period of a format has one length here.
+// REFUSED, with a thrown error, so that a wrong input is not compared: an entry of another sport or stage, a time that goes back or is of a
+// period that has not begun, an early end that fits no card given, and a `clock` that is not of the period being played.
 
 export type RuleEntry = readonly [type: string, payload: Record<string, unknown>, voids?: string];
 /** `left`: seconds still to serve. Null: for the rest of the match, or nobody knows (no clock in the match, or a card without a time). */
@@ -27,7 +37,9 @@ export interface RuleBoard {
   period: string;
   stage: "play" | "break" | "shootout" | "over";
   /** The period the end key ends, as on the key: Q1 .. "FT", which is the last one of regulation time. "OT". Null: no end key. The entry's own
-   *  `to` is the period after it, and FT from the last one and from OT. */
+   *  `to` is the period after it, and FT from the last one and from OT.
+   *  For Tasks 13 and 22: this model does not read `to`, and a plain fold of the engine takes a wrong one (`to: "Q4"` out of Q1 gives Q2). Only a
+   *  fold with `strictFromSeq: 0` refuses it. Fold the sweeps with that, or a key with a wrong target passes on both sides. */
   endsWith: string | null;
   /** Seconds the face shows: 0 in the shoot-out and after the match. */
   face: number;
@@ -89,8 +101,9 @@ export function fieldBoard(ledger: readonly RuleEntry[], format: FieldFormat, cl
       },
       /** No card ends with a goal. */
       concedes() {},
-      /** App. 12, 3: after a red he "cannot take part", after a green or yellow he may, "even if the period ... has not been completed". */
-      shootoutBegins: () => box.keepOnly(({ left }) => left === null || left === Infinity),
+      /** App. 12, 3: after a red he "cannot take part", after a green or yellow he may, "even if the period ... has not been completed". So that
+       *  card is over, with a time or without. DIFFERS F4. */
+      shootoutBegins: () => box.keepOnly(({ left }) => left === Infinity),
       strength() {
         const off = { home: box.serving("home").length, away: box.serving("away").length };
         if (off.home === 0 && off.away === 0) return null;
@@ -107,13 +120,15 @@ export function fieldBoard(ledger: readonly RuleEntry[], format: FieldFormat, cl
 export type Side = "home" | "away";
 export const other = (side: Side): Side => (side === "home" ? "away" : "home");
 
-/** One card or penalty as entered. `at`: seconds of play since the match began; null: entered without a time. */
+/** One card or penalty as entered. `at`: seconds of play since the match began. The end of a period and 0:00 of the next are one second of
+ *  play. `moment` tells them apart: it has the period too. Both null: entered without a time. */
 export interface Card {
   side: Side;
   person: string | null;
   classKey: string;
   minutes: number | undefined;
   at: number | null;
+  moment: string | null;
 }
 /** One piece of time to serve. `left` null: no time to count. Infinity: for the rest of the match. */
 export interface Part {
@@ -128,8 +143,8 @@ export interface Stint {
   /** His team plays without him. */
   short: boolean;
   calledAt: number | null;
-  /** The time of the goal that made the present part begin. */
-  begunByGoalAt: number | null;
+  /** The moment of the goal that made the present part begin. */
+  begunByGoalAt: string | null;
   parts: Part[];
 }
 
@@ -167,12 +182,13 @@ export class Box {
     }
   }
   /** One early end. R4: the first card that fits, in the order entered, as the box stood after the entry before. That can be one that has run
-   *  out since: then the running one behind it stays, and takes a second entry. A card for the rest of the match cannot be ended. */
+   *  out since: then the running one behind it stays, and takes a second entry. If the only one that fits is over already, nothing changes.
+   *  A card for the rest of the match cannot be ended. */
   end(side: Side, person: unknown, classKey: unknown, at: number): void {
     const forGood = (card: Card) => this.stints.some(({ parts }) => parts.some((part) => part.card === card && part.left === Infinity));
-    const card = this.cards.find(
-      (one) => one.side === side && this.holds(one) && !forGood(one) && (person === undefined || one.person === person) && (classKey === undefined || one.classKey === classKey),
-    );
+    const fits = this.cards.filter((one) => one.side === side && !forGood(one) && (person === undefined || one.person === person) && (classKey === undefined || one.classKey === classKey));
+    const card = fits.find((one) => this.holds(one));
+    if (fits.length === 0) throw new Error(`no card to end for ${side}: ${String(person)}, ${String(classKey)}`);
     this.pass(at);
     this.keepOnly((part) => part.card !== card);
   }
@@ -194,7 +210,7 @@ export class Box {
     return this.cards
       .filter((card) => card.side === side && this.holds(card))
       .map((card) => {
-        // Two halves of a double minor can run side by side: then the longer one is what is left of it.
+        // Two halves of a double minor can run side by side, one of them served by a substitute: then the longer one is what is left of it.
         const each = this.stints.map(({ parts }) => parts.filter((part) => part.card === card).map(({ left }) => left)).filter((lefts) => lefts.length > 0);
         const left = each.some((lefts) => lefts.includes(null)) ? null : Math.max(...each.map((lefts) => lefts.reduce<number>((sum, one) => sum + one!, 0)));
         return { card, left, order: left === Infinity ? Infinity : (ends.get(card) ?? Number.MAX_VALUE) };
@@ -218,7 +234,7 @@ export interface Course {
   opens(first: Side, pairs: number, attempts: number): Side;
   box: Box;
   gives(card: Card, inShootout: boolean): void;
-  concedes(side: Side, at: number | null, kind: unknown): void;
+  concedes(side: Side, moment: string | null, kind: unknown): void;
   shootoutBegins(): void;
   strength(inOvertime: boolean): { home: number; away: number } | null;
 }
@@ -267,7 +283,8 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
   const names = overtime === null ? periods : [...periods, "OT"];
   const lengthOf = (i: number) => 60 * (i < periods.length ? course.minutes : overtime!.minutes);
   const startOf = (i: number): number => (i === 0 ? 0 : startOf(i - 1) + lengthOf(i - 1));
-  /** Seconds of play since the match began. Only play counts, so a clock that runs on after a period adds nothing, and a break is no time. */
+  /** Seconds of play since the match began. Only play counts (14.1: "playing time"), so a clock that runs on after a period adds nothing, and a
+   *  break is no time. DIFFERS F5, and I5 in ice hockey. */
   const secondsAt = ({ period, elapsed }: Time): number => {
     if (period === "pre") return 0;
     if (period === "SHOOTOUT") return startOf(names.length);
@@ -279,8 +296,9 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
   let stage: Stage = "before";
   let at = -1;
   let shootout = false;
-  /** The newest time entered in this period, and whether a clock was ever used. */
+  /** The newest time entered in this period, the newest of the match, and whether a clock was ever used. */
   let newest = 0;
+  let latest = { order: -1, elapsed: 0 };
   let clockUsed = clock !== null;
   let winner: RuleBoard["winner"] = null;
   let first: Side | null = null;
@@ -292,7 +310,14 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
     if (BELONGS[name]?.includes(stage) !== true) throw new Error(`${type} does not belong in ${stage}`);
     const stamp = payload.at as Time | undefined;
     const when = stamp === undefined ? null : secondsAt(stamp);
-    if (stamp !== undefined && stamp.period === names[at]) newest = Math.max(newest, stamp.elapsed);
+    if (stamp !== undefined) {
+      const order = stamp.period === "pre" ? -1 : stamp.period === "SHOOTOUT" ? names.length : names.indexOf(stamp.period);
+      if (order > (shootout ? names.length : at)) throw new Error(`${type} has a time of ${stamp.period}, and ${stamp.period} has not begun`);
+      if (order < latest.order || (order === latest.order && stamp.elapsed < latest.elapsed)) throw new Error(`${type} at ${stamp.period} ${stamp.elapsed} goes back in time`);
+      latest = { order, elapsed: stamp.elapsed };
+      if (order === at) newest = stamp.elapsed;
+    }
+    const moment = stamp === undefined ? null : `${stamp.period} ${when}`;
     if (name === "suspension.end") {
       box.end(sideOf(payload.by), payload.person, payload.class, when ?? box.now);
       continue;
@@ -306,7 +331,7 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
       if (payload.running === true) stage = "play";
     } else if (name === "suspension.start") {
       const { by, person, class: classKey, minutes } = payload as { by: string; person?: string; class: string; minutes?: number };
-      const card: Card = { side: sideOf(by), person: person ?? null, classKey, minutes, at: when };
+      const card: Card = { side: sideOf(by), person: person ?? null, classKey, minutes, at: when, moment };
       box.cards.push(card);
       course.gives(card, shootout);
     } else if (name === "goal") {
@@ -314,7 +339,7 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
       const scorer = payload.kind === "og" ? other(by) : by;
       score[scorer] += 1;
       stage = "play";
-      course.concedes(other(scorer), when, payload.kind);
+      course.concedes(other(scorer), moment, payload.kind);
       if (at === periods.length) winner = scorer; // The first goal of overtime wins.
     } else if (name === "period.advance") {
       // The period is over, whatever the clock says: a card whose time ends inside it has ended.
@@ -350,13 +375,15 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
 
   if (stage === "before") throw new Error("the match has not started: the start screen has no board");
   const running = RUNNING.includes(stage);
-  const elapsed = clock !== null && clock.period === names[at] ? Math.max(newest, clock.elapsed) : newest;
+  const period = shootout ? "SHOOTOUT" : names[at]!;
+  if (clock !== null && clock.period !== period) throw new Error(`a clock of ${clock.period} in ${period}`);
+  const elapsed = Math.max(newest, clock?.elapsed ?? 0);
   if (running) box.pass(startOf(at) + Math.min(elapsed, lengthOf(at)));
   const taken = attempts.home.length + attempts.away.length;
   const series = 2 * (course.attempts ?? 0);
   const inOvertime = at === periods.length;
   return {
-    period: shootout ? "SHOOTOUT" : names[at]!,
+    period,
     stage,
     endsWith: !running ? null : at === periods.length - 1 ? "FT" : names[at]!,
     face: !running ? 0 : course.clockRuns === "up" ? elapsed : Math.max(0, lengthOf(at) - elapsed),
