@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolvePositions, type AnySportModule, type PadSpec } from "@seazn/engine/sport";
 import { initSquads } from "@seazn/engine/core";
+import { makeEnvelope } from "@seazn/engine/testkit";
 import { CLOCK_NUDGE_SECONDS, adjustClock, initClock, startClock, reseatClock, elapsedOf, stampOf, latestClockAnchor, reconcileClock } from "../clock";
 import { dockFor, softCommitPlan, stampFor } from "../pad-host";
 import { answerStep, backStep, currentStep, initialSheetState, resolveInitial } from "../guided-sheet";
@@ -108,6 +109,12 @@ function viewFor(sport: Sport, cfg: unknown, state: PeriodStateLike, band = 3): 
     canOrganise: true,
     entrantNames: {},
   };
+}
+
+/** The same view in a match whose clock has been started, as its ledger says: the strip counts a card down only there (`boxOf`). */
+function timedViewFor(sport: Sport, cfg: unknown, state: PeriodStateLike): PadHostView {
+  const started = { type: `${sport.key}.clock`, payload: { running: true, at: { period: firstPlayPhase(sport, cfg), elapsed: 0 } } };
+  return { ...viewFor(sport, cfg, state), events: [makeEnvelope(1, started)] };
 }
 
 /** Walk the period ladder to a live phase, so every builder is exercised in the
@@ -285,7 +292,7 @@ describe("R6 headline: both skins declare clock(), which is what makes PadClockB
         // which is exactly why this was inert until a skin declared a clock.
         expect(suspensions[0]!.expiresAt).toBeDefined();
 
-        const strip = sport.factory(T).scorebug(viewFor(sport, cfg, timed)).strip;
+        const strip = sport.factory(T).scorebug(timedViewFor(sport, cfg, timed)).strip;
         const box = strip.find((item) => item.id === "box");
         expect(box, "a running suspension must reach the strip").toBeDefined();
         expect(box!.value).toMatch(/^\d+:\d{2}$/);
@@ -1641,7 +1648,7 @@ describe("the box's countdown says only what it can honestly say", () => {
     expect(susp.permanent, "the fixture is not a permanent card").toBe(true);
     expect(susp.expiresAt, "the fixture has no expiry to be tempted by").toBeDefined();
 
-    const view = viewFor(sport, cfg, state);
+    const view = timedViewFor(sport, cfg, state);
     expect(boxOf(view)[0]!.remaining).toBeNull();
     const item = sport.factory(T).scorebug(view).strip.find((i) => i.id === "box");
     expect(item?.value).toBe("pad.hockey.strip.permanent");
@@ -1665,13 +1672,13 @@ describe("the box's countdown says only what it can honestly say", () => {
     expect(afterWhistle.suspensions, "the whistle swept a card that had not run out").toHaveLength(1);
     // `state.asOf` still names the CLOSED period. Subtracting across the
     // whistle would print a number that is arithmetic on two different clocks.
-    expect(boxOf(viewFor(sport, cfg, afterWhistle))[0]!.remaining).toBeNull();
+    expect(boxOf(timedViewFor(sport, cfg, afterWhistle))[0]!.remaining).toBeNull();
     // CORRECTED, R6 fix pass 2 gap 3. This line used to assert the box item was
     // absent altogether, which pinned the defect rather than the rule: carrying
     // over is the NORMAL case for a card late in a period, and the pad went
     // quiet about a player who was still serving until something was stamped in
     // the new period. "No countdown" was right; "no row" was not.
-    const carriedOver = sport.factory(T).scorebug(viewFor(sport, cfg, afterWhistle)).strip.find((i) => i.id === "box");
+    const carriedOver = sport.factory(T).scorebug(timedViewFor(sport, cfg, afterWhistle)).strip.find((i) => i.id === "box");
     expect(carriedOver, "the carried-over card vanished from the band").toBeDefined();
     expect(carriedOver!.value).toBe("pad.hockey.class.green");
     expect(carriedOver!.value).not.toMatch(/\d+:\d{2}/);
@@ -1682,8 +1689,8 @@ describe("the box's countdown says only what it can honestly say", () => {
       ["hockey.period.advance", { to: next }],
       ["hockey.goal", { by: "A", at: { period: expiry.period, elapsed: expiry.elapsed - 20 } }],
     ]);
-    expect(boxOf(viewFor(sport, cfg, inNext))[0]!.remaining).toBe(20);
-    expect(sport.factory(T).scorebug(viewFor(sport, cfg, inNext)).strip.find((i) => i.id === "box")?.value).toBe("0:20");
+    expect(boxOf(timedViewFor(sport, cfg, inNext))[0]!.remaining).toBe(20);
+    expect(sport.factory(T).scorebug(timedViewFor(sport, cfg, inNext)).strip.find((i) => i.id === "box")?.value).toBe("0:20");
   });
 });
 
@@ -1706,7 +1713,7 @@ describe("the box countdown counts DOWN — against the host's live clock, not t
    *  clock a scorer started at the whistle. */
   function viewAt(state: PeriodStateLike, period: string, secondsIn: number): PadHostView {
     const running = startClock(initClock(period, 0), T0);
-    return { ...viewFor(sport, cfg, state), clockAt: stampOf(running, T0 + secondsIn * 1000) };
+    return { ...timedViewFor(sport, cfg, state), clockAt: stampOf(running, T0 + secondsIn * 1000) };
   }
 
   function boxValue(view: PadHostView): string | undefined {
@@ -1773,14 +1780,15 @@ describe("the box countdown counts DOWN — against the host's live clock, not t
   it("falls back to the fold's own stamp when the host offers no live clock", () => {
     // A pad nobody has started and whose fold left no stamp in this period is a
     // clock that has never been told the time (`PadClock.known`), and the host
-    // says nothing rather than offering its placeholder zero.
+    // says nothing rather than offering its placeholder zero. The match does use
+    // a clock: without one there is no number at all (`suspension-stamp.test.ts`).
     const phase = firstPlayPhase(sport, cfg);
     const state = foldPeriod(sport.module, cfg, [
       ["core.start"],
       ["hockey.suspension.start", { by: "H", person: "H-p2", class: "green", at: { period: phase, elapsed: 60 } }],
     ]);
     expect(stampOf(initClock(phase), T0 + 90_000), "an unknown clock spoke").toBeUndefined();
-    const view = { ...viewFor(sport, cfg, state), clockAt: stampOf(initClock(phase), T0 + 90_000) };
+    const view = { ...timedViewFor(sport, cfg, state), clockAt: stampOf(initClock(phase), T0 + 90_000) };
     const expiry = (state.suspensions as { expiresAt: { elapsed: number } }[])[0]!.expiresAt;
     // `state.asOf` is the card's own stamp, 60s in — the pre-fix reading.
     expect(boxOf(view)[0]!.remaining).toBe(expiry.elapsed - 60);
@@ -1821,7 +1829,7 @@ describe("R6 fix pass 4, finding 3 — a PAUSED clock must not out-rank a LATER 
     expect((state.asOf as { elapsed: number }).elapsed, "the fold's own stamp must be the later one").toBe(250);
     expect(state.suspensions, "the sweep released it before the assertion could run").toHaveLength(1);
 
-    const view = { ...viewFor(sport, cfg, state), clockAt: staleClockAt };
+    const view = { ...timedViewFor(sport, cfg, state), clockAt: staleClockAt };
     const expiry = (state.suspensions as { expiresAt: { elapsed: number } }[])[0]!.expiresAt;
     // Measured against the FRESHER stamp (250s), not the stale paused clock
     // (100s): the pre-fix reading would have been `expiry.elapsed - 100`,
@@ -1841,7 +1849,7 @@ describe("R6 fix pass 4, finding 3 — a PAUSED clock must not out-rank a LATER 
     const running = startClock(initClock(phase, 60), T0);
     const clockAt = stampOf(running, T0 + 40_000)!; // 100s — ahead of the fold's own 60s stamp
     expect(clockAt.elapsed).toBe(100);
-    const view = { ...viewFor(sport, cfg, state), clockAt };
+    const view = { ...timedViewFor(sport, cfg, state), clockAt };
     const expiry = (state.suspensions as { expiresAt: { elapsed: number } }[])[0]!.expiresAt;
     expect(boxOf(view)[0]!.remaining).toBe(expiry.elapsed - 100);
   });
@@ -1856,7 +1864,7 @@ describe("R6 fix pass 4, finding 3 — a PAUSED clock must not out-rank a LATER 
       ["hockey.suspension.start", { by: "H", person: "H-p2", class: "green", at: { period: phase, elapsed: 60 } }],
     ]);
     const clockAt = { period: "SOME-OTHER-PHASE", elapsed: 5 };
-    const view = { ...viewFor(sport, cfg, state), clockAt };
+    const view = { ...timedViewFor(sport, cfg, state), clockAt };
     // Neither reading names the suspension's own period, so there is no
     // countdown either way — the assertion is that this does not throw and
     // resolves to the same `null` the pre-fix code already gave it.
@@ -1891,7 +1899,7 @@ describe("nobody serving a suspension is ever missing from the strip", () => {
     const afterWhistle = foldPeriod(sport.module, cfg, [...carded, ["hockey.period.advance", { to: next }]]);
     expect(afterWhistle.suspensions, "the whistle swept a card that had not run out").toHaveLength(1);
 
-    const strip = sport.factory(T).scorebug(viewFor(sport, cfg, afterWhistle)).strip;
+    const strip = sport.factory(T).scorebug(timedViewFor(sport, cfg, afterWhistle)).strip;
     // The strength chip says a side is short…
     expect(strip.find((i) => i.id === "strength")?.value).toBe("10v11");
     // …so the box row must say who, and must not invent a countdown.
@@ -1908,7 +1916,7 @@ describe("nobody serving a suspension is ever missing from the strip", () => {
       ["hockey.suspension.start", { by: "H", person: "H-p2", class: "yellow" }],
     ]);
     expect((unstamped.suspensions as { expiresAt?: unknown }[])[0]!.expiresAt).toBeUndefined();
-    const box = sport.factory(T).scorebug(viewFor(sport, cfg, unstamped)).strip.find((i) => i.id === "box");
+    const box = sport.factory(T).scorebug(timedViewFor(sport, cfg, unstamped)).strip.find((i) => i.id === "box");
     expect(box, "an unstamped card left the band silent").toBeDefined();
     expect(box!.value).toBe("pad.hockey.class.yellow");
     expect(box!.value).not.toMatch(/\d+:\d{2}/);
@@ -1923,8 +1931,8 @@ describe("nobody serving a suspension is ever missing from the strip", () => {
       ["hockey.suspension.start", { by: "H", person: "H-p2", class: "green", at: { period: phase, elapsed: 30 } }],
       ["hockey.suspension.start", { by: "A", person: "A-p2", class: "yellow" }],
     ]);
-    expect(boxOf(viewFor(sport, cfg, state))).toHaveLength(2);
-    const box = sport.factory(T).scorebug(viewFor(sport, cfg, state)).strip.find((i) => i.id === "box");
+    expect(boxOf(timedViewFor(sport, cfg, state))).toHaveLength(2);
+    const box = sport.factory(T).scorebug(timedViewFor(sport, cfg, state)).strip.find((i) => i.id === "box");
     expect(box!.value).toMatch(/^\d+:\d{2}$/);
   });
 });

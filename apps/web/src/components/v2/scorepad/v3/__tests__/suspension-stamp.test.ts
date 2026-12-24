@@ -201,6 +201,8 @@ interface Row {
   /** Null: no `at` on the entry. */
   readonly stamp: (s: Sport) => GameTimeShape | null;
   readonly ends: (s: Sport) => GameTimeShape | null;
+  /** Cards without a time that the ledger itself holds. */
+  readonly alsoStands?: number;
 }
 
 const ROWS: readonly Row[] = [
@@ -241,7 +243,7 @@ const ROWS: readonly Row[] = [
     state: "a second card in the same break",
     ledger: (s) => [...firstPeriod(s), [`${s.key}.suspension.start`, { by: "A", class: s.card, at: at(s.second, 0) }, s.length + 60]],
     sec: (s) => s.length + 90,
-    press: (s) => at(s.second, 0),
+    press: () => null,
     stamp: (s) => at(s.second, 0),
     ends: (s) => at(s.second, 120),
   },
@@ -305,12 +307,37 @@ const ROWS: readonly Row[] = [
     ends: () => at("SHOOTOUT", 0),
   },
   {
+    state: "a second card in the shoot-out",
+    ledger: (s) => [...toShootout(s), [`${s.key}.suspension.start`, { by: "A", class: s.card, at: at("SHOOTOUT", 0) }, 5000]],
+    sec: () => 5050,
+    press: () => null,
+    stamp: () => at("SHOOTOUT", 0),
+    ends: () => at("SHOOTOUT", 0),
+  },
+  {
     state: "no clock in the match, and the goal without a time was in the period before",
     ledger: (s) => [start, goal(s), whistle(s, at(s.first, 0), 1000)],
     sec: () => 1100,
     press: () => null,
     stamp: (s) => at(s.second, 0),
     ends: (s) => at(s.second, 120),
+  },
+  {
+    state: "another scorer's goal of the first period came in after its whistle",
+    ledger: (s) => [...firstPeriod(s), goal(s, at(s.first, s.length), s.length + 20)],
+    sec: (s) => s.length + 60,
+    press: () => null,
+    stamp: (s) => at(s.second, 0),
+    ends: (s) => at(s.second, 120),
+  },
+  {
+    state: "a card without a time was given before Start match, by an older pad",
+    ledger: (s) => [[`${s.key}.suspension.start`, { by: "A", class: s.card }], start],
+    sec: () => 60,
+    press: () => null,
+    stamp: (s) => at(s.first, 0),
+    ends: (s) => at(s.first, 120),
+    alsoStands: 1,
   },
   {
     state: "play stopped and resumed, without a clock: no play has been recorded",
@@ -364,7 +391,7 @@ describe("the time on a card or a penalty", () => {
         const over = fold(sport, playedOut(sport, recorded));
         expect(over.outcome, "the match was played out").not.toBeNull();
         expect(cardsIn(over).filter(({ startedAt }) => startedAt !== undefined)).toEqual([]);
-        expect(cardsIn(over).length, "only a card without a time stands until it is ended by hand").toBe(stamp === null ? 1 : 0);
+        expect(cardsIn(over).length, "only a card without a time stands until it is ended by hand").toBe((stamp === null ? 1 : 0) + (row.alsoStands ?? 0));
         checked++;
       });
     }
@@ -372,8 +399,20 @@ describe("the time on a card or a penalty", () => {
 
   it("checked every state in both sports", () => {
     console.info(`[suspension-stamp] states checked: ${checked}`);
-    expect(ROWS.length).toBe(15);
+    expect(ROWS.length).toBe(18);
     expect(checked).toBe(ROWS.length * SPORTS.length);
+  });
+
+  it("is never before the newest time in the phase, where nobody has read a clock: a substitution at 5:10 came in meanwhile", () => {
+    for (const sport of SPORTS) {
+      const slot = sport.skin.swap!(settled(sport, [start], 300).view).find(({ id }) => id === "sub-home")!;
+      const { type, payload } = slot.buildEvent!(slot.offCandidates![1]!, slot.candidates![0]!) as { type: string; payload: Record<string, unknown> };
+      const entries: readonly Entry[] = [start, [type, { ...payload, at: at(sport.first, 310) }, 310]];
+      const stamp = suspensionStamp(settled(sport, entries, 315).view, undefined);
+      expect(stamp, sport.key).toEqual(at(sport.first, 310));
+      const card: Entry = [`${sport.key}.suspension.start`, { by: "H", class: sport.card, at: stamp }, 315];
+      expect(cardsIn(fold(sport, [...entries, card], entries.length))[0]!.expiresAt, sport.key).toEqual(at(sport.first, 430));
+    }
   });
 
   it("has no time where play has been timed and the clock was unknown at the tap: 0:00 would end it too early", () => {
@@ -439,14 +478,18 @@ describe("R1 no clock, card first", () => {
       });
     }
 
-    it(`${sport.key}: with a clock entry in the match, a goal in the same break as the card carries 0:00`, () => {
+    it(`${sport.key}: a clock read in the first period only says nothing about the second: the card's 0:00 is not the time of its goals`, () => {
       const before = firstPeriod(sport);
       const sec = sport.length + 60;
       const empty = settled(sport, before, sec);
-      const card = cardFrom(sport, empty, sec);
-      const pad = settled(sport, [...before, [`${sport.key}.suspension.start`, card, sec]], sec + 30, empty.clock);
-      expect(buildClock(pad.view)).toEqual({ period: sport.second, seed: 0, shared: true });
-      expect(goalOf(pad, sec + 30).at).toEqual(at(sport.second, 0));
+      const withCard: readonly Entry[] = [...before, [`${sport.key}.suspension.start`, cardFrom(sport, empty, sec), sec]];
+      const pad = settled(sport, withCard, sec + 720, empty.clock);
+      expect(buildClock(pad.view)).toEqual({ period: sport.second, shared: true });
+      expect("at" in goalOf(pad, sec + 720), "twelve minutes into the second period").toBe(false);
+      // Its pair: the clock started in the second period.
+      const read = settled(sport, [...withCard, clock(sport, true, at(sport.second, 0), sec + 90)], sec + 100, pad.clock);
+      expect(buildClock(read.view)).toEqual({ period: sport.second, seed: 0, shared: true });
+      expect(goalOf(read, sec + 100).at).toEqual(at(sport.second, 10));
     });
 
     it(`${sport.key}: a clock entry taken back, or one without a time, is no clock entry`, () => {
@@ -455,6 +498,136 @@ describe("R1 no clock, card first", () => {
       expect(buildClock(settled(sport, [start, running, card], 40).view)!.seed).toBe(0);
       expect(buildClock(settled(sport, [start, running, card, ["core.void", {}, 35, 1]], 40).view)).toEqual({ period: sport.first, shared: true });
       expect(buildClock(settled(sport, [start, [`${sport.key}.clock`, { running: true }, 10], card], 40).view)).toEqual({ period: sport.first, shared: true });
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The time left, on the pad from 768 up
+// ---------------------------------------------------------------------------
+
+describe("the strip counts a card down only where a clock can move the number", () => {
+  const boxOn = (sport: Sport, pad: Pad) => sport.skin.scorebug(pad.view).strip.find(({ id }) => id === "box")?.value;
+
+  for (const sport of SPORTS) {
+    const name = `pad.${sport.key}.class.${sport.card}`;
+
+    it(`${sport.key}: no clock entry in the match: the card's name, at once, ten minutes later and after a goal`, () => {
+      const card = (pad: Pad, sec: number): Entry => [`${sport.key}.suspension.start`, cardFrom(sport, pad, sec), sec];
+      const inFirst: readonly Entry[] = [start, card(settled(sport, [start], 30), 30)];
+      const later: readonly Entry[] = [start, whistle(sport, at(sport.first, 0), 1000)];
+      const inSecond: readonly Entry[] = [...later, card(settled(sport, later, 1100), 1100)];
+      for (const entries of [inFirst, inSecond]) {
+        expect(cardsIn(fold(sport, entries))[0]!.expiresAt, "the engine knows when it ends").toBeDefined();
+        expect(boxOn(sport, settled(sport, entries, 1100))).toBe(name);
+        expect(boxOn(sport, settled(sport, entries, 1700))).toBe(name);
+        expect(boxOn(sport, settled(sport, [...entries, goal(sport)], 1750))).toBe(name);
+      }
+    });
+
+    it(`${sport.key}: in the shoot-out: the card's name, in a match with a clock too`, () => {
+      const timed = playedOut(sport, firstPeriod(sport));
+      const timedShootout = timed.slice(0, timed.findIndex(([type]) => type === `${sport.key}.shootout.attempt`));
+      for (const entries of [toShootout(sport), timedShootout]) {
+        const card = cardFrom(sport, settled(sport, entries, 5000), 5000);
+        expect(card.at).toEqual(at("SHOOTOUT", 0));
+        expect(boxOn(sport, settled(sport, [...entries, [`${sport.key}.suspension.start`, card, 5000]], 5060))).toBe(name);
+      }
+    });
+
+    it(`${sport.key}: with a clock the number shows, moves with it, and stands at the full time in a break`, () => {
+      const running = [start, clock(sport, true, at(sport.first, 0), 0)];
+      const card = cardFrom(sport, settled(sport, running, 300), 300);
+      const entries: readonly Entry[] = [...running, [`${sport.key}.suspension.start`, card, 300]];
+      expect(boxOn(sport, settled(sport, entries, 300))).toBe("2:00");
+      expect(boxOn(sport, settled(sport, entries, 340))).toBe("1:20");
+      const inBreak = sport.length + 60;
+      const given = cardFrom(sport, settled(sport, firstPeriod(sport), inBreak), inBreak);
+      expect(boxOn(sport, settled(sport, [...firstPeriod(sport), [`${sport.key}.suspension.start`, given, inBreak]], inBreak + 30))).toBe("2:00");
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The whistle taken back, and what was recorded after it still stands
+// ---------------------------------------------------------------------------
+
+describe("a period ended by mistake, a card in that break, then the whistle taken back", () => {
+  /** What the pad's own keys send, or null where the pad does not have the key. */
+  const goalFrom = (sport: Sport, pad: Pad, sec: number): Entry => {
+    const { type, payload } = tilePayload(sport, pad, "goal-away");
+    return [type, sent(sport, pad, type, { ...payload, ...sport.goalKind }, sec), sec];
+  };
+  const whistleFrom = (sport: Sport, pad: Pad, sec: number): Entry => {
+    const { type, payload } = tilePayload(sport, pad, "advance");
+    return [type, sent(sport, pad, type, payload, sec), sec];
+  };
+  const startCard = (sport: Sport, payload: unknown, sec: number): Entry => [`${sport.key}.suspension.start`, payload, sec];
+
+  for (const sport of SPORTS) {
+    for (const [name, before] of [
+      ["with a clock", [start, clock(sport, true, at(sport.first, 0), 0), clock(sport, false, at(sport.first, 600), 600)]],
+      ["without a clock", [start]],
+    ] as const) {
+      const mistake = whistle(sport, before.length > 1 ? at(sport.first, 600) : at(sport.first, 0), 610);
+      const ended: readonly Entry[] = [...before, mistake];
+
+      it(`${sport.key}, ${name}: the pad goes on, and the card still ends two minutes into the next period`, () => {
+        const inBreak = settled(sport, ended, 620);
+        const card = cardFrom(sport, inBreak, 620);
+        expect(card.at).toEqual(at(sport.second, 0));
+        let entries: readonly Entry[] = [...ended, startCard(sport, card, 620), ["core.void", {}, 630, before.length]];
+        let pad = settled(sport, entries, 640, inBreak.clock);
+        expect(pad.view.state).toMatchObject({ phase: sport.first });
+        // Why: the engine refuses every time of the first period while the card stands in the second.
+        expect(() => fold(sport, [...entries, goal(sport, at(sport.first, 700))], entries.length)).toThrow(/before the newest accepted stamp/);
+        expect(pad.view.clockAt, "so the pad has no clock").toBeUndefined();
+        expect(pressStamp(pad.view, at(sport.first, 700))).toBeUndefined();
+        expect("at" in cardFrom(sport, pad, 640), "a second card").toBe(false);
+        expect(sport.skin.scorebug(pad.view).strip.find(({ id }) => id === "box")?.value, "no number: it runs in no period yet").toBe(`pad.${sport.key}.class.${sport.card}`);
+
+        for (const next of [goalFrom, whistleFrom]) {
+          const entry = next(sport, pad, 700);
+          expect("at" in (entry[1] as object), entry[0]).toBe(false);
+          const state = fold(sport, [...entries, entry], entries.length);
+          expect(cardsIn(state).map(({ expiresAt }) => expiresAt)).toEqual([at(sport.second, 120)]);
+          entries = [...entries, entry];
+          pad = settled(sport, entries, 705, pad.clock);
+        }
+        expect(pad.view.state).toMatchObject({ phase: sport.second, goals: { home: 0, away: 1 } });
+        expect(buildClock(pad.view), "the second period has its clock").toEqual({ period: sport.second, shared: true });
+        expect(strengthOf(sport, pad.view.state as PeriodStateLike)).toBe(sport.short);
+        const over = [...entries, clock(sport, true, at(sport.second, 0), 800), goal(sport, at(sport.second, 121), 921)];
+        expect(cardsIn(fold(sport, over, entries.length))).toEqual([]);
+      });
+
+      it(`${sport.key}, ${name}: the card taken back as well: the pad's clock is where it was`, () => {
+        const card = cardFrom(sport, settled(sport, ended, 620), 620);
+        const stranded: readonly Entry[] = [...ended, startCard(sport, card, 620), ["core.void", {}, 630, before.length]];
+        const pad = settled(sport, stranded, 640);
+        expect(pad.clock).toBeNull();
+        const back = settled(sport, [...stranded, ["core.void", {}, 650, before.length + 1]], 660, pad.clock);
+        expect(back.view.clockAt ?? null).toEqual(before.length > 1 ? at(sport.first, 600) : null);
+        expect((goalFrom(sport, back, 660)[1] as { at?: unknown }).at ?? null).toEqual(before.length > 1 ? at(sport.first, 600) : null);
+        expect((whistleFrom(sport, back, 660)[1] as { at?: unknown }).at).toEqual(before.length > 1 ? at(sport.first, 600) : at(sport.first, 0));
+      });
+    }
+
+    it(`${sport.key}: the whistle into the shoot-out, and Start match, taken back the same way`, () => {
+      const level = toShootout(sport);
+      const inShootout = [...level, startCard(sport, { by: "H", class: sport.card, at: at("SHOOTOUT", 0) }, 5000), ["core.void", {}, 5010, level.length - 1]] as readonly Entry[];
+      const pad = settled(sport, inShootout, 5020);
+      expect((pad.view.state as PeriodStateLike).phase).not.toBe("SHOOTOUT");
+      const again = whistleFrom(sport, pad, 5030);
+      expect("at" in (again[1] as object)).toBe(false);
+      expect(fold(sport, [...inShootout, again], inShootout.length).phase).toBe("SHOOTOUT");
+
+      const unstarted: readonly Entry[] = [start, startCard(sport, { by: "H", class: sport.card, at: at(sport.first, 0) }, 10), ["core.void", {}, 20, 0]];
+      const early = settled(sport, unstarted, 30);
+      expect(early.view.state).toMatchObject({ phase: "pre" });
+      const card = cardFrom(sport, early, 30);
+      expect("at" in card).toBe(false);
+      expect(() => fold(sport, [...unstarted, startCard(sport, card, 30)], unstarted.length)).not.toThrow();
     });
   }
 });

@@ -137,6 +137,22 @@ describe("R3 recorded while the confirm is open", () => {
     expect(checked).toBe(6);
   });
 
+  it("a reading that is no time counts as none: 0:00, or the newest stamp", () => {
+    const { key, module } = PERIOD_MODULES[0]!; // One sport: the check knows no sport.
+    const cfg = periodCfg(module);
+    const first = (module.playPhases!(cfg as never) as readonly string[])[1]!;
+    const specs: readonly Spec[] = [["core.start"], [`${key}.clock`, { running: false, at: { period: first, elapsed: 30 } }]];
+    const events = specs.map(([type, payload], seq) => makeEnvelope(seq, { type, payload: payload ?? {} } as never));
+    const read = (view: object, elapsed: unknown) => whistleAt({ ...view, clockAt: { period: first, elapsed } } as unknown as PadHostView);
+    const bad = [-5, Number.NaN, Number.POSITIVE_INFINITY, "40", undefined];
+    for (const elapsed of bad) {
+      expect(read({ state: foldPeriod(module, cfg, [["core.start"]]), events: [] }, elapsed), String(elapsed)).toEqual({ period: first, elapsed: 0 });
+      expect(read({ state: foldPeriod(module, cfg, specs), events }, elapsed), String(elapsed)).toEqual({ period: first, elapsed: 30 });
+    }
+    expect(bad.length).toBe(5);
+    expect(read({ state: foldPeriod(module, cfg, specs), events }, 40)).toEqual({ period: first, elapsed: 40 });
+  });
+
   it("is nothing outside play: before the start, in the shoot-out and after the end", () => {
     const outside = ["pre", "SHOOTOUT", "done", "final", "abandoned"];
     for (const phase of outside) {

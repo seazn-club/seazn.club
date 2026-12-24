@@ -139,7 +139,7 @@ describe("periodLengths", () => {
   });
 
   it("knows no length when the config does not say the periods", () => {
-    for (const cfg of [undefined, null, {}, { periods: {} }, { periods: { count: 4 } }]) {
+    for (const cfg of [undefined, null, {}, { periods: {} }, { periods: { count: 4 } }, { periods: { minutes: 15 } }]) {
       expect(periodLengths(cfg, ["pre", "Q1", "Q2", "Q3", "Q4"]), JSON.stringify(cfg)).toEqual({});
     }
   });

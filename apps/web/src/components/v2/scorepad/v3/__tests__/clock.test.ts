@@ -175,10 +175,10 @@ describe("reseatClock — the seed is a bootstrap, not a leash", () => {
     // R6 review, gap 9, pinned rather than worked around. There is no history
     // here: a `clock()` that returned null and then non-null inside ONE period
     // would come back seeded from the fold, silently losing whatever the run
-    // had banked past the last stamped event. No shipped skin can do it —
-    // `skins/period-shared.ts`'s `buildClock` returns null only for a non-play
-    // phase, and every return to play is a DIFFERENT period, which re-seeds by
-    // design — but nothing recorded the obligation, so this test is the record.
+    // had banked past the last stamped event. This is the record of that, for a
+    // clock the pad holds alone. `skins/period-shared.ts`'s `buildClock` does do
+    // it, where a period ended by mistake is open again and an entry of the next
+    // one still stands: its clock is SHARED, so it is read off the ledger again.
     // If a later skin needs a within-period gap, it wants `clock()` to keep
     // returning its spec and the SCORER to pause, not a null.
     const banked = pauseClock(startClock(reseatClock(null, { period: "P1", seed: 0 })!, T0), T0 + 240_000);
@@ -1295,7 +1295,7 @@ describe("the shared clock reaches football and nothing else (S2-5 rulings 107, 
     expect(hockeySpec.shared).toBe(true);
   });
 
-  it("a hockey card at 0:00 with no clock entry in the match leaves the clock unknown; one clock entry anywhere makes it known", () => {
+  it("a hockey card at 0:00 with no clock entry in the match leaves the clock unknown; a clock entry in the period makes it known", () => {
     // A scorer without a clock whose first entry is a card: the card starts at 0:00, and nobody has read a clock. Handed on as
     // a seed, that 0:00 would be the time of every goal after it. Football keeps its own `buildClock`, and its seed at 0:00.
     const hcfg = periodCfg(hockey);

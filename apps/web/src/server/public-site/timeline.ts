@@ -172,6 +172,10 @@ function sideIndexOf(payload: Payload, sides: readonly [SideT, SideT]): 0 | 1 | 
   return null;
 }
 
+/** The phases without a match clock. A card in one is stamped 0:00 so that the engine can end it (the hockey pad's
+ *  `suspensionStamp`): no time of the match, and the phase's raw name is no word for a spectator. */
+const PHASES_WITHOUT_CLOCK: ReadonlySet<unknown> = new Set(["pre", "SHOOTOUT"]);
+
 /** Sport notation, never prose: "23'" from a deprecated `minute`, else the
  *  minute being played from the `GameTime` stamp ("24'" for 23:10), the one the
  *  pad and the live score say (`minuteOf`: football and field hockey). A stamp
@@ -192,7 +196,7 @@ function markerOf(payload: Payload, minuteAt: MinuteAt): string | null {
   const at = asPayload(payload.at);
   const period = at.period;
   const elapsed = at.elapsed;
-  if (typeof period === "string" && period !== "" && typeof elapsed === "number") {
+  if (typeof period === "string" && period !== "" && !PHASES_WITHOUT_CLOCK.has(period) && typeof elapsed === "number") {
     const played = minuteAt({ period, elapsed });
     if (played !== null) return `${played}'`;
     const mins = Math.floor(elapsed / 60);
