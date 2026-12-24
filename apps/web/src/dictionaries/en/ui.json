@@ -10054,6 +10054,7 @@
   "matchDay.extra.white": "{name} White",
   "matchDay.extra.notStarted": "Not started",
   "matchDay.extra.wasNotReady": "{name} wasn't ready in time",
+  "matchDay.extra.nobodyReady": "Nobody was ready in time",
   "matchDay.extra.stop": "Stop and pick who wins",
   "matchDay.extra.stopNote": "Nothing to do unless you want to step in.",
   "matchDay.extra.stopPlaying": "The game being played will be ended.",

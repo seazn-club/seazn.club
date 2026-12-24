@@ -10054,6 +10054,7 @@
   "matchDay.extra.white": "{name} (Wit)",
   "matchDay.extra.notStarted": "Niet gestart",
   "matchDay.extra.wasNotReady": "{name} was niet op tijd klaar",
+  "matchDay.extra.nobodyReady": "Niemand was op tijd klaar",
   "matchDay.extra.stop": "Stoppen en kiezen wie wint",
   "matchDay.extra.stopNote": "Je hoeft niets te doen, tenzij je wilt ingrijpen.",
   "matchDay.extra.stopPlaying": "De partij die nu bezig is, wordt beëindigd.",

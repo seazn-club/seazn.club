@@ -20,6 +20,10 @@ export function decidedBy(fixtureId: string, e: { type: string; key: string | nu
   return "organiser";
 }
 
+/** What a board's `last_error` says from the moment nobody was ready for game `gameNo` in time (room-ready.ts). It outlives the hold it came with,
+ *  whose reason the row drops when the match is decided. */
+export const noneReadyDetail = (gameNo: number): string => `extra game ${gameNo - 1}: neither player was ready in time. The tie-break is owed`;
+
 /** Why a match that is with the organiser waits for them, when its own games are the reason: every game was drawn, or nobody was ready in time.
  *  Null for every other reason. A board can be held for one its players and the public must not read (Lichess ended a game for cheating), so
  *  "something else" is all that is said, of all of them. */

@@ -36,17 +36,22 @@ export function BoardTiebreak({
   const nameOf = (side: "home" | "away") => (side === board.whiteSide ? board.white.name : board.black.name);
   const leftMs = extra.readyBy === null || nowMs === null ? 0 : Date.parse(extra.readyBy) - nowMs;
   const notReady = leftMs > 0 ? f.t("matchDay.extra.notReady", { time: formatCountdown(leftMs) }) : f.t("externalPlay.extra.notReady");
-  // Only the last game can be without a score: one player was not ready for it, not started, being played, or stopped by the organiser (then
-  // it has nothing to say).
+  // Only the last game can be without a score: one player was not ready for it or neither was, not started, being played, or, once the match is
+  // over, stopped by the organiser. A game that decided the match and is not in its history had a result: it says nothing.
+  const wonOnIt = board.state.kind === "result" && board.state.decidedBy === "game";
   const lostUnready = board.state.kind === "result" && board.state.decidedBy === "ready" ? board[board.state.wonBy === "white" ? "black" : "white"].name : null;
   const unscored =
     lostUnready !== null
       ? f.t("matchDay.extra.wasNotReady", { name: lostUnready })
-      : board.clock === null
-        ? f.t("matchDay.extra.notStarted")
+      : extra.owed === "none_ready"
+        ? f.t("matchDay.extra.nobodyReady")
         : boardIsOver(board.state)
-          ? null
-          : word;
+          ? wonOnIt
+            ? null
+            : f.t("externalPlay.watch.result.noResult")
+          : board.clock === null
+            ? f.t("matchDay.extra.notStarted")
+            : word;
 
   return (
     <section aria-label={f.t("matchDay.extra.word")} data-testid="md-board-tiebreak" data-game={extra.gameNo} className={`flex min-w-0 flex-col gap-3 ${className}`}>

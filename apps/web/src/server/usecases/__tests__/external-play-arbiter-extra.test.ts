@@ -218,6 +218,16 @@ describe.runIf(HAS_DB)("a match the organiser must decide", () => {
     expect(board.state).toEqual({ kind: "on_hold" });
     expect(board.extra).toMatchObject({ owed: "none_ready", games: [{ score: "½–½" }, { score: null }] });
     expect(await listNeedsOrganiserExternalPlay(await ownerOf(g), g.divisionId)).toMatchObject([{ tiebreakOwed: true, owed: "none_ready" }]);
+
+    await resolveExternalPlay(await organiserOf(g), g.fixtureId, "home_wins", { defer: () => {} });
+    expect(await boardIn(g), "picked: the board still says why that game never was").toMatchObject({ state: { kind: "result", decidedBy: "organiser" }, extra: { owed: "none_ready" } });
+  });
+
+  it("stopped while the players still had time: nobody is said to have been late, also once that time has passed", async () => {
+    const g = await waiting();
+    await resolveExternalPlay(await organiserOf(g), g.fixtureId, "home_wins", { defer: () => {} });
+    await sql`update fixture_external_play set ready_by = clock_timestamp() - interval '2 minutes' where fixture_id = ${g.fixtureId}`;
+    expect(await boardIn(g)).toMatchObject({ state: { kind: "result", decidedBy: "organiser" }, clock: null, extra: { owed: null } });
   });
 
   it("a draw taken back and recorded again before the time limit: both pages ask for a winner and say nobody was late, as the players' page does", async () => {

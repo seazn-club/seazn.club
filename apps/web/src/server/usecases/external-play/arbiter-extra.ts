@@ -7,7 +7,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import type { ArbiterFlag, BoardExtra, ExtraOwed } from "@/lib/arbiter-view";
 import { clockLabel, extraGameClock, extraGameClocks, extraGamesOf } from "@/lib/extra-games";
-import { undecidedOf } from "@/server/external-play/match-decision";
+import { noneReadyDetail, undecidedOf } from "@/server/external-play/match-decision";
 import { cameraMatchWindow, gameWindowsOf, type FinishedGame, type MatchTimes, type MatchWindow } from "@/server/external-play/video/match-window";
 import type { Side } from "./guard";
 
@@ -98,23 +98,26 @@ function scoreOf(g: KeptGame): string | null {
 }
 
 /** Why each board among `rows` that is held on an extra game waits for a winner, by fixture; a board held for another reason, or not held, is
- *  not in it. The players' page and the public one read the same rule (match-decision.ts `undecidedOf`). One query, for the held ones only. */
+ *  not in it. One nobody was ready on stays in it once the match is decided: its last game never was. The players' page and the public one read
+ *  the same rule (match-decision.ts `undecidedOf`). One query, for the boards that can have such a reason only. */
 export async function extraOwedAmong(
   rows: readonly Pick<ExtraGamesRow, "fixtureId" | "gameNo" | "challengeId" | "bridgeStatus" | "needsReason" | "homeReadyAt" | "awayReadyAt">[],
 ): Promise<ReadonlyMap<string, ExtraOwed>> {
-  const held = rows.filter((r) => onExtraGame(r) && r.bridgeStatus === "needs_organiser" && r.needsReason === "tiebreak_owed");
-  if (held.length === 0) return new Map();
-  const facts = await sql<{ fixtureId: string; gameKept: boolean; redrawn: boolean }[]>`
-    select ep.fixture_id as "fixtureId",
+  const over = (r: (typeof rows)[number]) => r.bridgeStatus === "finished";
+  const asked = rows.filter((r) => onExtraGame(r) && (over(r) ? r.challengeId === null : r.bridgeStatus === "needs_organiser" && r.needsReason === "tiebreak_owed"));
+  if (asked.length === 0) return new Map();
+  const facts = await sql<{ fixtureId: string; lastError: string | null; gameKept: boolean; redrawn: boolean }[]>`
+    select ep.fixture_id as "fixtureId", ep.last_error as "lastError",
            exists(select 1 from fixture_external_games g where g.fixture_id = ep.fixture_id and g.game_id = ep.challenge_id) as "gameKept",
            exists(select 1 from score_events e join score_events u on u.voids_event_id = e.id
                    where e.fixture_id = ep.fixture_id and e.type = 'boardgame.result') as redrawn
-      from fixture_external_play ep where ep.fixture_id in ${sql(held.map((r) => r.fixtureId))}`;
+      from fixture_external_play ep where ep.fixture_id in ${sql(asked.map((r) => r.fixtureId))}`;
   const factsOf = new Map(facts.map((f) => [f.fixtureId, f]));
   return new Map(
-    held.flatMap((r): [string, ExtraOwed][] => {
+    asked.flatMap((r): [string, ExtraOwed][] => {
       const f = factsOf.get(r.fixtureId);
-      const why = f === undefined ? null : undecidedOf({ ...f, needsReason: r.needsReason, gameId: r.challengeId, homeReady: r.homeReadyAt !== null, awayReady: r.awayReadyAt !== null });
+      if (f === undefined || (over(r) && f.lastError !== noneReadyDetail(r.gameNo!))) return [];
+      const why = undecidedOf({ ...f, needsReason: "tiebreak_owed", gameId: r.challengeId, homeReady: r.homeReadyAt !== null, awayReady: r.awayReadyAt !== null });
       return why === null ? [] : [[r.fixtureId, why]];
     }),
   );

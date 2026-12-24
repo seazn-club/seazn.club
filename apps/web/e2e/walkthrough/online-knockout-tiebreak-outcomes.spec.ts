@@ -217,6 +217,9 @@ async function expectMatchDayResult(page: Page, fixtureId: string, line: string)
   }
 }
 
+/** What Match Day's open board says became of the match's last game, at the end of its line. */
+const expectLastGame = (page: Page, says: string) => expect(page.getByTestId("md-tiebreak-game").last().locator("> span").last()).toHaveText(says);
+
 /** The public page, open since before, says the match is over and who won it: in the panel (`line`), and on the card above it (`card`). */
 async function expectPublicResult(spectator: Page, line: string, card: string): Promise<void> {
   await expect(spectator.getByTestId("watch-panel")).toHaveAttribute("data-state", "finished", { timeout: LIVE_UPDATE_BUDGET_MS });
@@ -342,6 +345,7 @@ test("2. nobody is ready in time: the organiser picks who wins", async ({ page, 
 
   const winner = board.away;
   await pick(page, m, winner);
+  await expectLastGame(page, uiEn["matchDay.extra.nobodyReady"]!);
   await expectWonBy(request, m, winner, ["boardgame.result", "core.settle"]);
   await expectRooms(m, winner, { won: uiEn["externalPlay.room.over.won"]!, lost: uiEn["externalPlay.room.over.lost"]! }, ["draw"]);
   await expectPublicResult(spectator, fill("externalPlay.watch.result.won", { name: winner.name }), organiserChose(winner));
@@ -415,6 +419,7 @@ test("4. the organiser stops an extra game that is being played and picks who wi
 
   const winner = board.away;
   await pick(page, m, winner);
+  await expectLastGame(page, uiEn["externalPlay.watch.result.noResult"]!);
   await expect
     .poll(() => lichess.game(extra.id), { timeout: 30_000, message: "the Lichess game is over, for the player the organiser picked" })
     .toMatchObject({ status: "resign", winner: extra.white === winner.lichessId ? "white" : "black" });

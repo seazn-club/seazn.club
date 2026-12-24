@@ -192,7 +192,8 @@ export type BoardExtra = {
   readyBy: string | null;
   homeReady: boolean;
   awayReady: boolean;
-  /** Set on a held board only, and only for a reader who may decide it (it says who was not there). Null on any other hold: its reason says why. */
+  /** Set on a held board, and only for a reader who may decide it (it says who was not there). Null on any other hold: its reason says why.
+   *  `none_ready` stays once the match is decided, for the game that never was. */
   owed: ExtraOwed | null;
   /** The game on the board is made and nobody has seen it over: the organiser's pick ends it. */
   running: boolean;
