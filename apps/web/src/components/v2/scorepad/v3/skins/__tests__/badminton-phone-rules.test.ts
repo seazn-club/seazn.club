@@ -1,4 +1,4 @@
-// The badminton phone board against the laws, over 12,420 match ledgers: every score of a game with either side winning the last rally,
+// The badminton phone board against the laws, over 13,070 match ledgers: every score of a game with either side winning the last rally,
 // random matches with cards, Set scores and taps taken back, and matches with an older rally taken back. What each board should say
 // comes from `playOut` and `byTheLaws` below, written by hand from the BWF laws (7 scoring, 10 and 11 serving, 16.2 interval). Take
 // nothing for them from the skin or from the engine's rules: they would agree with a mistake there. Badminton only, as those laws are.
@@ -229,7 +229,13 @@ function everyScore(): Ledger[] {
 /** The two random groups, from one run of numbers. */
 function randomLedgers(): { matches: Ledger[]; olderVoids: Ledger[] } {
   let last = SEED;
-  const random = () => (last = (last * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  // mulberry32: `Math.imul` keeps every product within what a number can hold, so the run does not fall into a loop.
+  const random = () => {
+    last = (last + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(last ^ (last >>> 15), last | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
 
   const matches: Ledger[] = [];
   for (const format of FORMATS) {
@@ -266,8 +272,11 @@ function randomLedgers(): { matches: Ledger[]; olderVoids: Ledger[] } {
       const events: Entry[] = [START];
       const length = 5 + Math.floor(random() * 45);
       while (events.length <= length && !playOut(format, events)!.over) events.push(rally(random() < 0.55));
-      events.push(["core.void", {}, `e-${1 + Math.floor(random() * (events.length - 1))}`]);
-      olderVoids.push({ seed: SEED, format, play: "singles", events });
+      // Not one that would end the match before its last rally: that is no match. The last rally itself always can be taken back.
+      const takenBack = (): Entry => ["core.void", {}, `e-${1 + Math.floor(random() * (events.length - 1))}`];
+      let back = takenBack();
+      while (playOut(format, standing([...events, back])) === null) back = takenBack();
+      olderVoids.push({ seed: SEED, format, play: "singles", events: [...events, back] });
     }
   }
   return { matches, olderVoids };
@@ -296,10 +305,10 @@ describe("the phone board says what the laws say", () => {
     [
       "random matches",
       matches,
-      { ledgers: 3400, singles: 1624, doubles: 1776, "badminton.rally": 2751, "badminton.game.summary": 63, "badminton.sanction": 124, "core.void": 311, [ACROSS]: 151 },
-      { ledgers: 680, singles: 325, doubles: 355, "badminton.rally": 553, "badminton.game.summary": 17, "badminton.sanction": 21, "core.void": 57, [ACROSS]: 32 },
+      { ledgers: 4050, singles: 1942, doubles: 2108, "badminton.rally": 3311, "badminton.game.summary": 77, "badminton.sanction": 157, "core.void": 365, [ACROSS]: 140 },
+      { ledgers: 810, singles: 386, doubles: 424, "badminton.rally": 653, "badminton.game.summary": 20, "badminton.sanction": 32, "core.void": 75, [ACROSS]: 30 },
     ],
-    ["an older rally taken back", olderVoids, { ledgers: 300, singles: 300, "core.void": 258, [ACROSS]: 42 }, { ledgers: 60, singles: 60, "core.void": 54, [ACROSS]: 6 }],
+    ["an older rally taken back", olderVoids, { ledgers: 300, singles: 300, "core.void": 253, [ACROSS]: 47 }, { ledgers: 60, singles: 60, "core.void": 52, [ACROSS]: 8 }],
   ] as const)("%s", { timeout: FULL ? 600_000 : 120_000 }, (_, ledgers, all, fifth) => {
     const checked: Record<string, number> = {};
     for (let i = 0; i < ledgers.length; i += STEP) {
