@@ -402,6 +402,14 @@ interface ServingInfo {
  * `expectedDoublesServer`) already implements. Doubles defers to the real
  * rotation, which answers `null` for an undeclared pair order rather than
  * guessing.
+ *
+ * A PAIR INSIDE A TIE-BREAK OR A MATCH TIE-BREAK is never named. The serve
+ * passes between all four players there (ITF Rule 5(b)), and the engine keeps
+ * the partner who opened the breaker as `personId` for the whole of it (its
+ * own `serveContext` doc), so on about half the points that name is the wrong
+ * partner's, and `buildHalf` would save it on the point. The side is right at
+ * every point, so the strip still shows the side. `servedSide` below gives
+ * the dock the same side for the point just played.
  */
 function servingInfo(view: PadHostView): ServingInfo | null {
   const state = asState(view.state);
@@ -413,6 +421,7 @@ function servingInfo(view: PadHostView): ServingInfo | null {
   if (!serveOrderTrusted(ctx)) return null;
   const players = onFieldPlayers(view.squads, ctx.side);
   if (players.length <= 1) return { side: ctx.side, personId: players[0]?.personId ?? null };
+  if (tennisPadRules.breakerInForce(state)) return { side: ctx.side, personId: null };
   return { side: ctx.side, personId: ctx.personId };
 }
 
@@ -936,6 +945,8 @@ function interruptionSheet(view: PadHostView): GuidedSheetSpec {
   return {
     event: INTERRUPTION_TYPE,
     steps,
+    // The seconds step opens at 0, and Confirm sends what it shows. 0 therefore means "nobody timed it", and the record
+    // leaves `duration` (optional in the engine's schema) out rather than say the break lasted no time.
     buildPayload: (answers) => {
       const side = answers.side === "home" || answers.side === "away" ? answers.side : undefined;
       const by = side ? entrantOf(state, side) : undefined;
@@ -945,7 +956,7 @@ function interruptionSheet(view: PadHostView): GuidedSheetSpec {
         kind: answers.kind,
         ...(by !== undefined ? { by } : {}),
         ...(person !== undefined ? { person } : {}),
-        ...(Number.isFinite(duration) ? { duration } : {}),
+        ...(duration > 0 ? { duration } : {}),
       };
     },
   };
@@ -970,64 +981,67 @@ function sideOfPerson(squads: SquadState, personId: string): Side | null {
   return null;
 }
 
+/** A side whose two partners declared who serves first: the engine's own reading of `pairOrder` (`pairOrderOf`), on the pair
+ *  that is playing. */
+function isDeclaredPair(players: ReturnType<typeof onFieldPlayers>): boolean {
+  return players.length > 1 && players.some((member) => member.pairOrder !== undefined);
+}
+
 /**
- * Defect 1 fix (code review, 2026-08-25). A lineup-less fixture (`buildHalf`'s
- * own `players.length > 0` fallback and `v6-sports.spec.ts`'s comment both
- * acknowledge this is a common, legitimate state) can never name a SERVER
- * PERSON, so `payload.server` below is always absent there — but the serving
- * SIDE is not similarly unknowable: `serveContext.side` (the kernel's `serveContext`)
- * is `state.serving` directly, entirely independent of roster, and side is
- * all the ace-vs-double-fault legality rule needs (an ace is won BY the
- * serving side, a double fault by the receiving one). `buildHalf` has no
- * wire-safe way to carry that side fact forward for `buildDock` to read back
- * — `NestedPoint` is a `z.strictObject` (`by`/`server`/`scorer`/`meta` only,
- * the kernel's `NestedPoint`) parsed the instant the optimistic fold applies the tap,
- * so a new field would throw right there, before this dock ever renders —
- * so this fix lives entirely on the READ side, re-deriving the SIDE ONLY
- * (never a person) fresh off `view.state`.
+ * The side that served the point just played, where its entry names no server: a side without a line-up (defect 1 fix, code
+ * review, 2026-08-25), and a pair with a declared order inside a tie-break or a match tie-break (`servingInfo` names nobody
+ * there). Null where it cannot be told: the dock then offers neither ace nor double fault.
  *
- * Gated to the TRUE no-roster case only: `onFieldPlayers` empty for the
- * (re-derived) serving side. An undeclared DOUBLES rotation — a real roster,
- * just no fixed order — is a different, pre-existing "unknown server" case
- * this deliberately leaves withheld, exactly as before (`buildDock`'s own
- * doc above).
+ * The SIDE is all the ace-vs-double-fault rule needs (an ace is won BY the serving side, a double fault by the receiving
+ * one), and `serveContext.side` is `state.serving` directly, independent of any roster. `buildHalf` has no wire-safe way to
+ * carry that side forward: `NestedPoint` is a `z.strictObject` (`by`/`server`/`scorer`/`meta` only) parsed the instant the
+ * optimistic fold applies the tap, so a new field would throw before this dock ever renders. So it is re-derived here, off
+ * `view.state`, and never a person. An undeclared DOUBLES rotation stays withheld, exactly as before.
  *
- * `state.serving` runs AHEAD of the point just contested at two different
- * boundaries, not one, and each needs its own treatment.
+ * `state.serving` runs AHEAD of the point just contested, so it has to be stepped back:
  *
- * ONE — the game/set boundary, which is unrecoverable and stays withheld.
- * the kernel's `winGame`/`bankSet` rotate `state.serving` AND
- * reset `state.points` to a fresh (0, 0) TOGETHER on every exit path of both
- * functions (checked exhaustively) — so a (0, 0) readout immediately after a
- * point was just applied can only mean THIS point closed the game, and
- * `state.serving` has therefore already rotated past what was true when the
- * point was contested. Recomputing there would be WRONG both ways (a
- * held-serve winner reads back as the new receiver, a broken-serve winner as
- * the new server), so that one point stays a safe omission — the same
- * omission an unresolved doubles order already gets.
+ * INSIDE A BREAKER it turns over after every ODD point (`applyTbPoint`, via `tiebreakServeRotatesAfter`). The server of the
+ * point just played is the current `serving`, turned round iff an odd number of points have been played.
  *
- * TWO — the tie-break's PER-POINT handoff, which is exactly recoverable and
- * so is corrected rather than withheld. Inside a breaker `state.serving`
- * rotates mid-"game", after every ODD point (`applyTbPoint`, via `tiebreakServeRotatesAfter`),
- * and the (0, 0) guard above cannot see it because a breaker at 5-3 is not
- * at (0, 0). Reading `ctx.side` raw there names the NEXT point's server, so
- * `buildDock` offered `double_fault` where `ace` is correct, and the reverse,
- * on half of every tie-break's points — recording the wrong serving
- * statistic against a person, silently, in the phase of a set where aces
- * decide it. The rotation is a pure function of the point count, so step it
- * back instead: the server of the point just played is the current
- * `serving`, flipped iff an odd number of points have been played.
+ * AT (0, 0) the point closed a game: `winGame`/`bankSet` reset `state.points` and rotate `state.serving` together, on every
+ * exit path. After a standard game that is the end of it, and the point stays a safe omission (a pair's or a singles
+ * player's point names its server there, so only a side without a line-up loses the two chips). After a BREAKER the set it
+ * closed holds the breaker's points, and they say who served the last one:
+ *   - a tie-break (`tb`): the side that received its first point serves next (ITF Rule 5(b)), so the side that served first
+ *     is the opponent of `serving`. It served point 1, then the sides served two each, so of `k` points the last is its own
+ *     when `floor(k / 2)` is even;
+ *   - a match tie-break (`mtb`): `bankSet` leaves `serving` as the point-by-point rotation left it, so the same step back as
+ *     inside it.
+ * That second half is for a pair only. A side without a line-up keeps today's omission at the last point.
  */
-function rosterlessServerSide(view: PadHostView, state: TennisStateShape): Side | null {
-  const played = (state.points?.home ?? 0) + (state.points?.away ?? 0);
-  if (played === 0) return null; // boundary ONE — see the doc above
+export function servedSide(view: PadHostView, state: TennisStateShape): Side | null {
   const ctx = deriveServeContext(state, view.squads);
   if (!serveOrderTrusted(ctx)) return null;
-  // Boundary TWO. "Is a breaker in force" and "did the serve turn over after this many points" are the engine's own
-  // predicates (`breakerInForce`, `tiebreakServeRotatesAfter`, the ones `applyTbPoint` reads), not a sniffed 6-6.
-  const inBreaker = tennisPadRules.breakerInForce(state);
-  const side: Side = inBreaker && tennisPadRules.tiebreakServeRotatesAfter(played) ? (ctx.side === "home" ? "away" : "home") : ctx.side;
-  return onFieldPlayers(view.squads, side).length === 0 ? side : null;
+  const other: Side = ctx.side === "home" ? "away" : "home";
+  // "Is a breaker in force" and "did the serve turn over after this many points" are the engine's own predicates
+  // (`breakerInForce`, `tiebreakServeRotatesAfter`, the ones `applyTbPoint` reads), not a sniffed 6-6.
+  const steppedBack = (points: number): Side => (tennisPadRules.tiebreakServeRotatesAfter(points) ? other : ctx.side);
+
+  const played = (state.points?.home ?? 0) + (state.points?.away ?? 0);
+  if (played > 0) {
+    const inBreaker = tennisPadRules.breakerInForce(state);
+    const side = inBreaker ? steppedBack(played) : ctx.side;
+    const players = onFieldPlayers(view.squads, side);
+    return players.length === 0 || (inBreaker && isDeclaredPair(players)) ? side : null;
+  }
+
+  if ((state.games?.home ?? 0) + (state.games?.away ?? 0) > 0) return null; // the point closed a standard game
+  const closed = state.sets?.at(-1);
+  let side: Side;
+  if (closed?.tb !== undefined) {
+    const points = (closed.tb.home ?? 0) + (closed.tb.away ?? 0);
+    side = Math.floor(points / 2) % 2 === 0 ? other : ctx.side;
+  } else if (closed?.mtb === true) {
+    side = steppedBack((closed.home ?? 0) + (closed.away ?? 0));
+  } else {
+    return null;
+  }
+  return isDeclaredPair(onFieldPlayers(view.squads, side)) ? side : null;
 }
 
 function pointKindChip(kind: string): DockChip {
@@ -1132,12 +1146,11 @@ export function buildDock(
   // the server is unknown from an undeclared doubles order, or a match with
   // any history of coarse set-scoring — winner/ue stay available regardless.
   //
-  // `rosterlessServerSide` (defect 1 fix, own doc above) is the ONE exception:
-  // a lineup-less fixture can still be gated by SIDE, safely re-derived from
-  // `view.state`, because there is no PERSON-level rotation for it to ever
-  // desynchronise from in the first place.
-  const serverSide =
-    server !== undefined ? sideOfPerson(view.squads, server) : rosterlessServerSide(view, state);
+  // A payload that names no server is not always one of those: a lineup-less
+  // fixture has nobody to name, and a pair inside a tie-break is deliberately
+  // not named (`servingInfo`). `servedSide` (own doc above) re-derives the
+  // SIDE for those two from `view.state`, and answers null for the rest.
+  const serverSide = server !== undefined ? sideOfPerson(view.squads, server) : servedSide(view, state);
   // The engine's point kinds, in its order (`tennisPadRules.pointKinds`, the enum `NestedPointMeta.kind` parses), less the two
   // a side can only win from one end of the serve.
   const servedBy: "server" | "receiver" | null = side !== null && serverSide !== null ? (side === serverSide ? "server" : "receiver") : null;
