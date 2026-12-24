@@ -61,6 +61,8 @@ function parse(body: string) {
       sections.push(line.slice(3));
       continue;
     }
+    // The key facts sit between the summary and the first section: a label and plain list lines, no links.
+    if (sections.length === 0 && (line === "Key facts:" || (line.startsWith("- ") && !line.startsWith("- [")))) continue;
     const m = LINK.exec(line);
     if (!m) throw new Error(`not a heading, a quote or a link line: ${JSON.stringify(line)}`);
     if (sections.length === 0) throw new Error(`a link before the first section: ${line}`);

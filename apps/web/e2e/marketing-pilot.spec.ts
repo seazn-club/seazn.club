@@ -19,6 +19,7 @@ const PAGES: { lang: string; sport: string; clips?: number }[] = [
   { lang: "en", sport: "tennis" },
   { lang: "en", sport: "table-tennis" },
   { lang: "en", sport: "volleyball" },
+  { lang: "en", sport: "field-hockey" },
   { lang: "en", sport: "online-chess", clips: 8 },
 ];
 

@@ -105,6 +105,16 @@ describe("/pilot/<sport>", () => {
     expect(await shareImages("en", "volleyball")).toEqual(shareImageOf("en", "volleyball"));
   });
 
+  it("renders the field hockey pilot with its own words and clips", async () => {
+    const html = await renderPage("en", "field-hockey");
+    expect(h1Of(html)).toContain("field hockey");
+    expect(html).toContain("four 15-minute quarters");
+    expect(html).toContain("/media/pilot/hockey/hockey-scoring.mp4");
+    expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(7);
+    expect(html).not.toMatch(/badminton|cricket|football|tennis|volleyball|ice hockey|pilot\.hockey\./i);
+    expect(await shareImages("en", "field-hockey")).toEqual(shareImageOf("en", "field-hockey"));
+  });
+
   it("renders the online chess pilot: its own eight clips, and Seazn credits in place of streaming", async () => {
     const html = await renderPage("en", "online-chess");
     expect(h1Of(html)).toBe("Your next online chess tournament, on us.");
