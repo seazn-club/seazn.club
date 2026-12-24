@@ -9,9 +9,13 @@ import { describe, expect, it } from "vitest";
 import { foldMatch, initSquads, type EventEnvelope } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { makeEnvelope } from "@seazn/engine/testkit";
+import en from "@/dictionaries/en/ui.json";
+import { interpolate } from "@/lib/i18n-runtime";
 import type { GameTimeShape } from "@/lib/period-clock";
+import { orderedActivity, priorActivityEvents, type ActivityDetailResolver } from "../activity";
 import { latestClockAnchor, reconcileClock, stampOf, type PadClock } from "../clock";
-import { stampFor } from "../pad-host";
+import { buildTopRibbon, stampFor } from "../pad-host";
+import { buildRibbon } from "../ribbon";
 import { hockeySkinV3 } from "../skins/hockey";
 import { icehockeySkinV3 } from "../skins/icehockey";
 import { buildClock, pressStamp, standingOf, suspensionStamp, withStamp } from "../skins/period-shared";
@@ -563,6 +567,20 @@ describe("a period ended by mistake, a card in that break, then the whistle take
     return [type, sent(sport, pad, type, payload, sec), sec];
   };
   const startCard = (sport: Sport, payload: unknown, sec: number): Entry => [`${sport.key}.suspension.start`, payload, sec];
+  /** The pad's list of entries in English, newest first: the line under the board is the first of them (`buildTopRibbon`). */
+  const linesOf = (sport: Sport, pad: Pad): string[] => {
+    const t = (key: string, vars?: Record<string, string | number>) => interpolate((en as Record<string, string>)[key] ?? `no copy for ${key}`, vars);
+    const skin = (sport.key === "hockey" ? hockeySkinV3 : icehockeySkinV3)(t);
+    const rows = pad.view.events.map(({ id, seq, type, payload, voids }) => ({ id, seq, type, payload, voids: voids ?? null }));
+    const resolve: ActivityDetailResolver = (eventType, payload, history) =>
+      skin.activityDetail!({ t, eventType, payload, history, cfg: pad.view.cfg, state: pad.view.state, personNames: {} });
+    const newestFirst = orderedActivity(rows);
+    const list = newestFirst.map(({ type, payload }, i) =>
+      buildRibbon(type, payload as Record<string, unknown>, (id) => id, t, resolve(type, payload as Record<string, unknown>, priorActivityEvents(newestFirst, i))).text,
+    );
+    expect(buildTopRibbon(rows, (id) => id, t, resolve)?.text, "premise: the last line is the list's first").toBe(list[0]);
+    return list;
+  };
 
   for (const sport of SPORTS) {
     for (const [name, before] of [
@@ -612,6 +630,36 @@ describe("a period ended by mistake, a card in that break, then the whistle take
         expect((whistleFrom(sport, back, 660)[1] as { at?: unknown }).at).toEqual(before.length > 1 ? at(sport.first, 600) : at(sport.first, 0));
       });
     }
+
+    it(`${sport.key}: the line under the board says why the clock is gone, for as long as it is`, () => {
+      const HINT = "Entry undone \u2014 An entry from a later period is still in the list. Take it back to get the clock back.";
+      const running: readonly Entry[] = [start, clock(sport, true, at(sport.first, 0), 0), clock(sport, false, at(sport.first, 600), 600)];
+      const card = startCard(sport, { by: "H", class: sport.card, at: at(sport.second, 0) }, 620);
+      const stranded: readonly Entry[] = [...running, whistle(sport, at(sport.first, 600), 610), card, ["core.void", {}, 630, 3]];
+      const goalThen = [...stranded, goal(sport, undefined, 640)];
+      const cardBack: readonly Entry[] = [...stranded, ["core.void", {}, 650, 4]];
+      const cases: readonly { state: string; entries: readonly Entry[]; clock: boolean; ribbon: string | RegExp; hints: number }[] = [
+        { state: "the card given in the break", entries: stranded.slice(0, 5), clock: true, ribbon: /^(Card|Penalty) recorded/, hints: 0 },
+        { state: "the whistle taken back, the card not", entries: stranded, clock: false, ribbon: HINT, hints: 1 },
+        { state: "a goal after that: its own line, and the list still says it", entries: goalThen, clock: false, ribbon: /^Goal recorded/, hints: 1 },
+        { state: "the card taken back as well", entries: cardBack, clock: true, ribbon: "Entry undone", hints: 0 },
+        { state: "the period ended again instead", entries: [...stranded, whistle(sport, undefined, 660)], clock: true, ribbon: /^Period ended/, hints: 0 },
+        { state: "an entry of this period taken back", entries: [...running, goal(sport, at(sport.first, 600), 605), ["core.void", {}, 606, 3]], clock: true, ribbon: "Entry undone", hints: 0 },
+        // No clock there anyway, so nothing to get back.
+        { state: "Start match taken back", entries: [start, startCard(sport, { by: "H", class: sport.card, at: at(sport.first, 0) }, 10), ["core.void", {}, 20, 0]], clock: false, ribbon: "Entry undone", hints: 0 },
+      ];
+      let checked = 0;
+      for (const { state, entries, clock: hasClock, ribbon, hints } of cases) {
+        const pad = settled(sport, entries, 700);
+        expect(buildClock(pad.view) !== null, `premise, ${state}: the pad has a clock`).toBe(hasClock);
+        const lines = linesOf(sport, pad);
+        if (typeof ribbon === "string") expect(lines[0], state).toBe(ribbon);
+        else expect(lines[0], state).toMatch(ribbon);
+        expect(lines.filter((line) => line.includes("clock back")).length, `${state}: ${lines.join(" | ")}`).toBe(hints);
+        checked += 1;
+      }
+      expect(checked).toBe(7);
+    });
 
     it(`${sport.key}: the whistle into the shoot-out, and Start match, taken back the same way`, () => {
       const level = toShootout(sport);

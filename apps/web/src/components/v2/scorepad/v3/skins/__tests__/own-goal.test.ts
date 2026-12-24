@@ -267,19 +267,23 @@ describe("the sequences around an own goal", () => {
     expect(dockOf(ICE, view, own).chips.filter((c) => c.id.startsWith("kind:"))).toEqual([]);
   });
 
-  it("ice hockey: Empty net, then Own goal: the net stays empty, and the goal stays with the team tapped", () => {
-    // Ice hockey only: football has no empty net, and hockey asks for the goal's type before it offers Empty net.
+  it("both hockeys: Empty net, then Own goal: an own goal has no empty net, and it stays with the team tapped", () => {
+    // Not football: it has no empty net. Hockey's pad asks for the goal's type before it offers Empty net, so there the entry with
+    // the net already empty is one that is opened again.
     let checked = 0;
-    for (const side of ["home", "away"] as const) {
-      const view = viewOf(ICE, [START], ICE.lineups, 2);
-      const emptyNet = answer(ICE, view, tapGoal(ICE, view, side), "emptyNet");
-      expect(emptyNet.payload, "premise: the empty net was said").toEqual({ by: ENTRANT[side], emptyNet: true });
-      const own = answer(ICE, view, emptyNet, "ownGoal");
-      expect(own.payload).toEqual({ by: ENTRANT[OTHER[side]], emptyNet: true, kind: "og" });
-      expect(fold(ICE, [START, own], ICE.lineups).goals, side).toEqual(goalsFor(side, 1));
-      checked += 1;
+    for (const sport of SPORTS.filter(({ key }) => key !== "football")) {
+      for (const side of ["home", "away"] as const) {
+        const view = viewOf(sport, [START], sport.lineups, 2);
+        const tapped = tapGoal(sport, view, side);
+        const emptyNet = sport === ICE ? answer(sport, view, tapped, "emptyNet") : { ...tapped, payload: { ...tapped.payload, emptyNet: true } };
+        expect(emptyNet.payload, "premise: the empty net was said").toEqual({ by: ENTRANT[side], emptyNet: true });
+        const own = answer(sport, view, emptyNet, "ownGoal");
+        expect(own.payload, `${sport.key}/${side}`).toEqual({ by: ENTRANT[OTHER[side]], kind: "og" });
+        expect(fold(sport, [START, own], sport.lineups).goals, `${sport.key}/${side}`).toEqual(goalsFor(side, 1));
+        checked += 1;
+      }
     }
-    expect(checked).toBe(2);
+    expect(checked).toBe(4);
   });
 
   it("the list of entries names the team a goal counts for first, an own goal's too, then who put it in", () => {

@@ -340,8 +340,12 @@ export function resolvePhase(view: Pick<PadHostView, "state">): PadPhase {
 
 /** The phase tokens this skin words itself: `pre`, the shoot-out, and every match-over phase (the engine's `POST_PHASES`, so a
  *  post phase added there is worded here, not left to fall through as a raw token). Everything else is either in the shared
- *  `matchPhase.*` vocabulary (FT/HT/QT/3QT/ET_*) or a scoreboard token a scorer already reads verbatim — Q3, P2, OT, OT2. */
+ *  `matchPhase.*` vocabulary (HT/QT/3QT/ET_*) or a scoreboard token a scorer already reads verbatim — Q3, P2, OT, OT2. */
 const OWN_PHASE_TOKENS: ReadonlySet<string> = new Set(["pre", SHOOTOUT_PHASE, ...POST_PHASES]);
+
+/** What the last whistle of play, and of overtime, is on its way to (the kernel's `expectedAdvance`). Said with the word of the
+ *  phase it leads to, "Full time", in both hockeys: the shared `matchPhase.FT` ("Full-time") is football's word too. */
+const FULL_TIME = "FT";
 
 function vocabKey(field: string, value: string): MessageKey | null {
   for (const map of ENUM_VOCAB[field] ?? []) {
@@ -358,6 +362,7 @@ function vocabText(field: string, value: unknown, t: TFn): string | undefined {
 }
 
 export function phaseLabel(spec: PeriodSkinSpec, phase: string, t: TFn): string {
+  if (phase === FULL_TIME) return t(`pad.${spec.key}.phase.done`);
   if (OWN_PHASE_TOKENS.has(phase)) return t(`pad.${spec.key}.phase.${phase}`);
   const shared = vocabKey("phase", phase);
   return shared !== null ? t(shared) : phase;
@@ -434,13 +439,15 @@ function clockReadInPhase(view: PadHostView): boolean {
   return standingOf(view).some((entry) => isClockEntry(entry) && stampIn(gameTimeOf(entry.payload), phase) !== undefined);
 }
 
-/** Whether an entry stands with a time in a phase the match has not reached: a whistle was taken back, and a card given after it was
- *  not. The engine refuses every time before that one, so in this phase it takes an entry without a time only. */
-function laterPhaseStands(view: PadHostView): boolean {
-  const { periods = [] } = asState(view.state);
-  const reached = new Set(["pre", readPhase(view.state), ...periods.map(({ phase }) => phase)]);
-  return standingOf(view).some(({ payload }) => !reached.has(gameTimeOf(payload)?.period ?? "pre"));
+/** Whether one of these standing entries has a time in a phase the match has not reached: a whistle was taken back, and a card given
+ *  after it was not. The engine refuses every time before that one, so in this phase it takes an entry without a time only. */
+function hasLaterPhase(state: unknown, standing: readonly { readonly payload: unknown }[]): boolean {
+  const { periods = [] } = asState(state);
+  const reached = new Set(["pre", readPhase(state), ...periods.map(({ phase }) => phase)]);
+  return standing.some(({ payload }) => !reached.has(gameTimeOf(payload)?.period ?? "pre"));
 }
+
+const laterPhaseStands = (view: PadHostView): boolean => hasLaterPhase(view.state, standingOf(view));
 
 /** The newest time in this phase; the engine refuses an entry before it. The state's `asOf` alone is not it: a substitution's time
  *  (every `core.*` entry's) counts for that refusal and is not in `asOf`. */
@@ -1632,7 +1639,8 @@ export function buildDock(
               id: "ownGoal",
               label: `pad.${spec.key}.dock.ownGoal`,
               kind: "flag",
-              mutate: (p) => ownGoalPayload(p, sides, { kind: "og" }, ["person", "assists"]),
+              // Whoever was named is of the side tapped, and an own goal is not a shot at an empty net.
+              mutate: (p) => ownGoalPayload(p, sides, { kind: "og" }, ["person", "assists", "emptyNet"]),
             },
           ];
     if (spec.rules.goalKindRequired && payload?.kind === undefined) {
@@ -1763,21 +1771,25 @@ function join(parts: (string | undefined)[]): string | undefined {
   return kept.length > 0 ? kept.join(" · ") : undefined;
 }
 
+/** The set piece a sport's own line already says ("Penalty shot recorded"), so the words after it do not say it again. */
+const SET_PIECE_IN_LINE: Readonly<Partial<Record<PeriodSkinSpec["key"], string>>> = { icehockey: "ps" };
+
+/** The words after "Goal recorded", "Card recorded" and the rest, in the last line and in the list of entries: the team first. A side
+ *  that cannot be resolved is left out, never a raw id. */
 export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | undefined {
   const { t, eventType, payload, personNames } = ctx;
   const e = eventTypesOf(spec);
-  const state = asState(ctx.state);
+  const by = sideOfEntrant(asState(ctx.state), payload.by);
+  const team = (side: Side | null): string | undefined => (side === null ? undefined : t(SIDE_LABEL[side]));
   const named = (id: unknown): string | undefined =>
     typeof id === "string" && id.length > 0 ? (personNames?.[id] ?? t("eventCopy.unknownPerson")) : undefined;
 
   if (eventType === e.goal) {
     const assists = Array.isArray(payload.assists) ? (payload.assists as unknown[]) : [];
-    // The side the goal COUNTS for comes first, as in football's line: an own goal counts for the other side (the engine
-    // credits `opponent(by)`). A side that cannot be resolved is left out, never a raw id.
-    const struck = sideOfEntrant(state, payload.by);
-    const scoredFor = struck !== null && payload.kind === "og" ? otherSide(struck) : struck;
     return join([
-      scoredFor === null ? undefined : t(SIDE_LABEL[scoredFor]),
+      // The side the goal COUNTS for, as in football's line: an own goal counts for the other side (the engine credits
+      // `opponent(by)`).
+      team(by !== null && payload.kind === "og" ? otherSide(by) : by),
       named(payload.person),
       assists.length === 0
         ? undefined
@@ -1794,31 +1806,39 @@ export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailCon
   }
   if (eventType === e.suspStart || eventType === e.suspEnd) {
     return join([
+      team(by),
       typeof payload.class === "string" ? classLabel(spec, payload.class, t) : undefined,
       named(payload.person),
       vocabText("reason", payload.reason, t),
     ]);
   }
   if (eventType === e.advance) {
-    return typeof payload.to === "string" ? phaseLabel(spec, payload.to, t) : undefined;
+    if (typeof payload.to !== "string") return undefined;
+    // The period that ended is the one its time is in. An entry without a time says only which one comes.
+    return phaseLabel(spec, payload.to === FULL_TIME ? FULL_TIME : (gameTimeOf(payload)?.period ?? payload.to), t);
   }
   if (eventType === e.attempt) {
-    const kickSide = sideOfEntrant(state, payload.by);
-    return join([
-      kickSide === null ? undefined : t(SIDE_LABEL[kickSide]),
-      t(payload.scored === true ? "outcome.scored" : "outcome.missed"),
-      named(payload.person),
-    ]);
+    // A retake goes out as not scored, and is no miss.
+    const how = payload.void === true ? `pad.${spec.key}.dock.retake` : payload.scored === true ? "outcome.scored" : "outcome.missed";
+    return join([team(by), t(how), named(payload.person)]);
   }
   if (eventType === e.setPiece) {
     return join([
-      typeof payload.kind === "string" ? t(`pad.${spec.key}.setPiece.${payload.kind}`) : undefined,
+      team(by),
+      typeof payload.kind === "string" && payload.kind !== SET_PIECE_IN_LINE[spec.key]
+        ? t(`pad.${spec.key}.setPiece.${payload.kind}`)
+        : undefined,
       vocabText("outcome", payload.outcome, t),
       named(payload.person),
     ]);
   }
   if (eventType === e.shot) {
-    return join([vocabText("outcome", payload.outcome, t), named(payload.person)]);
+    return join([team(by), vocabText("outcome", payload.outcome, t), named(payload.person)]);
+  }
+  if (eventType === "core.void") {
+    // Why the clock went with this entry, for as long as it is gone (`buildClock`): the older entries that stand are in `history`.
+    const clockGone = isPlayPhaseToken(readPhase(ctx.state)) && hasLaterPhase(ctx.state, ctx.history ?? []);
+    return clockGone ? t(`pad.${spec.key}.ribbon.clockGone`) : undefined;
   }
   return undefined;
 }

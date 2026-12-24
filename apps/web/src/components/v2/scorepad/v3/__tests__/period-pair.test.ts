@@ -21,7 +21,9 @@ import { resolvePositions, type AnySportModule, type PadSpec } from "@seazn/engi
 import { initSquads } from "@seazn/engine/core";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import { CLOCK_NUDGE_SECONDS, adjustClock, initClock, startClock, reseatClock, elapsedOf, stampOf, latestClockAnchor, reconcileClock } from "../clock";
-import { dockFor, softCommitPlan, stampFor } from "../pad-host";
+import { interpolate } from "@/lib/i18n-runtime";
+import { buildTopRibbon, dockFor, softCommitPlan, stampFor } from "../pad-host";
+import { withSideWords } from "../side-words";
 import { answerStep, backStep, currentStep, initialSheetState, resolveInitial } from "../guided-sheet";
 import type { GuidedSheetState } from "../guided-sheet";
 import type { GuidedSheetSpec, GuidedSheetStep, SheetNumberStep, PadHostView, SwapSlot, TileSpec } from "../types";
@@ -2374,5 +2376,171 @@ describe("the registry flip", () => {
 
   it("both modules still exist in the engine under those exact keys", () => {
     expect(PERIOD_MODULES.map((m) => m.module.key)).toEqual(["hockey", "icehockey"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 10. The last line and the list of entries: which team, and what was recorded
+// ---------------------------------------------------------------------------
+
+describe("the last line names the team and says what was recorded", () => {
+  const LOCALES = ["en", "es", "fr", "nl"] as const;
+  type Locale = (typeof LOCALES)[number];
+  const words = (locale: Locale) =>
+    JSON.parse(readFileSync(join(process.cwd(), `src/dictionaries/${locale}/ui.json`), "utf8")) as Record<string, string>;
+  const DICTS = Object.fromEntries(LOCALES.map((locale) => [locale, words(locale)])) as Record<Locale, Record<string, string>>;
+  /** A real dictionary, and a key it does not have is an error, never a word on the screen. */
+  const say = (locale: Locale) => (key: string, vars?: Record<string, string | number>): string => {
+    const text = DICTS[locale][key];
+    if (text === undefined) throw new Error(`${locale} has no "${key}"`);
+    return interpolate(text, vars);
+  };
+  /** The dash of today's line. */
+  const D = " \u2014 ";
+  const PEOPLE: Record<string, string> = { silva: "Silva", hughes: "Hughes", park: "Park", costa: "Costa", reid: "Reid" };
+
+  /** The pad's last line for the newest of `events`, as `pad-host.tsx` builds it: the skin's own words after the chassis's, and each
+   *  side called by its team. */
+  function lastLine(sport: Sport, cfg: unknown, state: PeriodStateLike, events: readonly Spec[], locale: Locale = "en"): string {
+    const t = withSideWords(say(locale), { home: "Westbrook", away: "Eastfield" });
+    const skin = sport.factory(t as typeof T);
+    const rows = events.map(([type, payload], seq) => ({ id: `e-${seq}`, seq, type, payload: payload ?? {}, voids: null }));
+    const ribbon = buildTopRibbon(rows, (id) => PEOPLE[id] ?? id, t, (eventType, payload, history) =>
+      skin.activityDetail!({ t, eventType, payload, history, cfg, state, personNames: PEOPLE }),
+    );
+    expect(ribbon, "premise: something was recorded").not.toBeNull();
+    return ribbon!.text;
+  }
+
+  const STARTED: readonly Spec[] = [["core.start"]];
+
+  interface Line {
+    /** What stands before it. */
+    readonly after?: readonly Spec[];
+    readonly entry: Spec;
+    readonly reads: string;
+  }
+
+  const upTo = (sport: Sport, ...labels: string[]): Spec[] => [["core.start"], ...labels.map((to): Spec => [`${sport.key}.period.advance`, { to }])];
+  /** By whistles alone, level, into the shoot-out. */
+  function toShootout(sport: Sport, cfg: unknown): Spec[] {
+    const specs: Spec[] = [["core.start"]];
+    for (let step = 0; step < 12; step += 1) {
+      const next = nextAdvanceOf(sport.module, foldPeriod(sport.module, cfg, specs));
+      if (next === null) break;
+      specs.push([`${sport.key}.period.advance`, { to: next }]);
+    }
+    expect(foldPeriod(sport.module, cfg, specs).phase, "premise").toBe("SHOOTOUT");
+    return specs;
+  }
+  const at = (period: string, elapsed: number) => ({ at: { period, elapsed } });
+
+  /** Every line written out from the design, section 7 and builder's calls B14, B17, B29 and B34. H is Westbrook, A is Eastfield. */
+  function linesOf(sport: Sport, cfg: unknown): Line[] {
+    const shootout = toShootout(sport, cfg);
+    if (sport.key === "hockey") {
+      return [
+        { entry: ["hockey.goal", { by: "H", person: "silva", kind: "pc" }], reads: "Goal recorded" + D + "Westbrook · Silva · Penalty corner" },
+        { entry: ["hockey.goal", { by: "H", person: "silva", kind: "fg" }], reads: "Goal recorded" + D + "Westbrook · Silva" },
+        { entry: ["hockey.goal", { by: "A", kind: "stroke" }], reads: "Goal recorded" + D + "Eastfield · Penalty stroke" },
+        // The team that HAS the goal, not the one whose player put it in.
+        { entry: ["hockey.goal", { by: "A", person: "costa", kind: "og" }], reads: "Goal recorded" + D + "Westbrook · Costa · Own goal" },
+        { entry: ["hockey.suspension.start", { by: "A", class: "green", person: "reid" }], reads: "Card recorded" + D + "Eastfield · Green card · Reid" },
+        { entry: ["hockey.suspension.start", { by: "H", class: "red" }], reads: "Card recorded" + D + "Westbrook · Red card" },
+        { entry: ["hockey.suspension.start", { by: "A", class: "yellow", person: "reid", reason: "dissent" }], reads: "Card recorded" + D + "Eastfield · Yellow card · Reid · Dissent" },
+        {
+          after: [...STARTED, ["hockey.suspension.start", { by: "A", class: "green", person: "reid" }]],
+          entry: ["hockey.suspension.end", { by: "A", class: "green", person: "reid" }],
+          reads: "Card ended early" + D + "Eastfield · Green card · Reid",
+        },
+        { entry: ["hockey.set_piece", { by: "H", kind: "stroke", outcome: "scored" }], reads: "Set piece recorded" + D + "Westbrook · Penalty stroke · Scored" },
+        { entry: ["hockey.set_piece", { by: "H", kind: "pc" }], reads: "Set piece recorded" + D + "Westbrook · Penalty corner" },
+        { entry: ["hockey.shot", { by: "H", outcome: "saved", person: "park" }], reads: "Shot recorded" + D + "Westbrook · Saved · Park" },
+        { after: shootout, entry: ["hockey.shootout.attempt", { by: "H", scored: true, person: "silva" }], reads: "Attempt recorded" + D + "Westbrook · Scored · Silva" },
+        { after: shootout, entry: ["hockey.shootout.attempt", { by: "A", scored: false }], reads: "Attempt recorded" + D + "Eastfield · Missed" },
+        // A retake is no miss.
+        { after: shootout, entry: ["hockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
+        // The period that ended, not the one that comes.
+        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3", ...at("Q2", 900) }], reads: "Period ended" + D + "Q2" },
+        { after: upTo(sport, "Q2"), entry: ["hockey.period.advance", { to: "Q3" }], reads: "Period ended" + D + "Q3" },
+        { after: upTo(sport, "Q2", "Q3", "Q4"), entry: ["hockey.period.advance", { to: "FT", ...at("Q4", 900) }], reads: "Period ended" + D + "Full time" },
+      ];
+    }
+    return [
+      { entry: ["icehockey.goal", { by: "H", person: "silva", assists: ["hughes"], kind: "pp" }], reads: "Goal recorded" + D + "Westbrook · Silva · assists Hughes · Power play" },
+      { entry: ["icehockey.goal", { by: "A" }], reads: "Goal recorded" + D + "Eastfield" },
+      { entry: ["icehockey.goal", { by: "H", person: "silva", emptyNet: true }], reads: "Goal recorded" + D + "Westbrook · Silva · Empty net" },
+      { entry: ["icehockey.goal", { by: "A", person: "costa", kind: "og" }], reads: "Goal recorded" + D + "Westbrook · Costa · Own goal" },
+      { entry: ["icehockey.suspension.start", { by: "A", class: "minor", person: "reid" }], reads: "Penalty recorded" + D + "Eastfield · Minor · Reid" },
+      { entry: ["icehockey.suspension.start", { by: "A", class: "minor", person: "reid", reason: "hooking" }], reads: "Penalty recorded" + D + "Eastfield · Minor · Reid · Hooking" },
+      {
+        after: [...STARTED, ["icehockey.suspension.start", { by: "A", class: "minor", person: "reid" }]],
+        entry: ["icehockey.suspension.end", { by: "A", class: "minor", person: "reid" }],
+        reads: "Penalty ended early" + D + "Eastfield · Minor · Reid",
+      },
+      // Its line says "Penalty shot" already.
+      { entry: ["icehockey.set_piece", { by: "H", kind: "ps", outcome: "saved", person: "park" }], reads: "Penalty shot recorded" + D + "Westbrook · Saved · Park" },
+      { entry: ["icehockey.set_piece", { by: "A", kind: "ps" }], reads: "Penalty shot recorded" + D + "Eastfield" },
+      { entry: ["icehockey.shot", { by: "H", outcome: "saved", person: "park" }], reads: "Shot recorded" + D + "Westbrook · Saved · Park" },
+      { after: shootout, entry: ["icehockey.shootout.attempt", { by: "H", scored: true, person: "silva" }], reads: "Attempt recorded" + D + "Westbrook · Scored · Silva" },
+      { after: shootout, entry: ["icehockey.shootout.attempt", { by: "A", scored: false }], reads: "Attempt recorded" + D + "Eastfield · Missed" },
+      { after: shootout, entry: ["icehockey.shootout.attempt", { by: "H", scored: false, void: true }], reads: "Attempt recorded" + D + "Westbrook · Retake" },
+      { entry: ["icehockey.period.advance", { to: "P2", ...at("P1", 1200) }], reads: "Period ended" + D + "P1" },
+      { entry: ["icehockey.period.advance", { to: "P2" }], reads: "Period ended" + D + "P2" },
+      { after: upTo(sport, "P2", "P3"), entry: ["icehockey.period.advance", { to: "FT", ...at("P3", 1200) }], reads: "Period ended" + D + "Full time" },
+    ];
+  }
+
+  it("each entry, in English, for both sports: the engine takes it, and the line reads as the design has it", () => {
+    const checked: Record<string, number> = {};
+    for (const sport of SPORTS) {
+      const { cfg } = shootoutCfgOf(sport.module);
+      const seen = new Set<string>();
+      for (const { after = STARTED, entry, reads } of linesOf(sport, cfg)) {
+        expect(appendVerdict(sport.module, cfg, after, entry), `premise: the engine takes ${JSON.stringify(entry)}`).toBe("accepted");
+        const ledger = [...after, entry];
+        expect(lastLine(sport, cfg, foldPeriod(sport.module, cfg, ledger), ledger)).toBe(reads);
+        seen.add(entry[0]);
+        checked[sport.key] = (checked[sport.key] ?? 0) + 1;
+      }
+      // Every kind of entry the sport has a level for is in the table; the clock's own line has nothing to add.
+      expect([...seen].sort(), sport.key).toEqual(Object.keys(bandsOf(sport.spec)).filter((type) => type !== `${sport.key}.clock`).sort());
+    }
+    console.info(`[period-pair] last lines read: ${JSON.stringify(checked)}`);
+    expect(checked).toEqual({ hockey: 17, icehockey: 16 });
+  });
+
+  it("no word is missing in the four languages, and the team stands in every line that has one", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const { cfg } = shootoutCfgOf(sport.module);
+      for (const { after = STARTED, entry } of linesOf(sport, cfg)) {
+        const ledger = [...after, entry];
+        const state = foldPeriod(sport.module, cfg, ledger);
+        for (const locale of LOCALES) {
+          const line = lastLine(sport, cfg, state, ledger, locale);
+          expect(line, `${locale} ${entry[0]}`).not.toMatch(/pad\.|\{|undefined/);
+          expect(/Westbrook|Eastfield/.test(line), `${locale} ${line}`).toBe(entry[0] !== `${sport.key}.period.advance`);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBe((17 + 16) * 4);
+  });
+
+  it("the empty case: an entry whose side is not known, and one with nothing to add, name no team and no raw id", () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const cfg = periodCfg(sport.module);
+      const state = livePhaseState(sport, cfg);
+      const read = (type: string, payload: unknown) => lastLine(sport, cfg, state, [[`${sport.key}.${type}`, payload]]);
+      expect(read("shot", { by: "someone-else", outcome: "saved" }), sport.key).toBe("Shot recorded" + D + "Saved");
+      expect(read("shot", {}), sport.key).toBe("Shot recorded");
+      expect(read("goal", { by: "someone-else" }), sport.key).toBe("Goal recorded");
+      expect(read("period.advance", {}), sport.key).toBe("Period ended");
+      expect(read("clock", { running: true, at: { period: "Q1", elapsed: 0 } }), sport.key).toBe("Clock updated");
+      checked += 5;
+    }
+    expect(checked).toBe(10);
   });
 });

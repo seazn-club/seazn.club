@@ -625,6 +625,48 @@ describe("scoring-vocab covers every PadSpec label key the engine declares (#427
     expect(wrong, `${wrong.length} event type(s) do not render their own ribbon sentence`).toEqual([]);
   });
 
+  it("both hockeys: a line says what was recorded, the way football's do, and no two kinds of entry read the same in any language", () => {
+    // Written out from the phone pad's hockey design (B17): "Goal", "SO attempt" and "Card released" were labels, not sentences.
+    const said: Record<string, Record<string, string>> = {
+      hockey: {
+        goal: "Goal recorded",
+        clock: "Clock updated",
+        "period.advance": "Period ended",
+        set_piece: "Set piece recorded",
+        "shootout.attempt": "Attempt recorded",
+        shot: "Shot recorded",
+        "suspension.start": "Card recorded",
+        "suspension.end": "Card ended early",
+      },
+      icehockey: {
+        goal: "Goal recorded",
+        clock: "Clock updated",
+        "period.advance": "Period ended",
+        // The one set piece it has.
+        set_piece: "Penalty shot recorded",
+        "shootout.attempt": "Attempt recorded",
+        shot: "Shot recorded",
+        "suspension.start": "Penalty recorded",
+        "suspension.end": "Penalty ended early",
+      },
+    };
+    let checked = 0;
+    for (const [sport, lines] of Object.entries(said)) {
+      const types = declaredEventTypes().filter((type) => type.startsWith(`${sport}.`));
+      expect(Object.keys(lines).map((suffix) => `${sport}.${suffix}`).sort(), `${sport}: every kind of entry it has`).toEqual(types.sort());
+      for (const locale of ["en", "es", "fr", "nl"] as const) {
+        const read = Object.keys(lines).map((suffix) => buildRibbon(`${sport}.${suffix}`, {}, () => "", msgFnFor(locale)).text);
+        if (locale === "en") expect(read).toEqual(Object.values(lines));
+        else expect(read.filter((text) => Object.values(lines).includes(text)), `${locale}: English left in`).toEqual([]);
+        expect(new Set(read).size, `${locale} ${sport}: ${read.join(" / ")}`).toBe(read.length);
+        checked += read.length;
+      }
+    }
+    expect(checked).toBe(16 * 4);
+    // The word both hockeys no longer share with football is as it was.
+    expect(LOCALES.en["matchPhase.FT"]).toBe("Full-time");
+  });
+
   // The leak this wave closed has a SHAPE of its own, wider than the two
   // assertions above: a dot-joined internal identifier reaching a scorer's
   // eye. `text.includes(type)` catches the fallback rendering *this* type;
