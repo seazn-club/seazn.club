@@ -198,8 +198,9 @@ const nextConfig = {
       },
       {
         // The marketing clips and posters (public/media): without a rule Next serves them `max-age=0`, so Cloudflare asked this
-        // server again on every view. A browser keeps one for a day, Cloudflare for 30 days. The names are not hashed: a changed
-        // clip ships under a NEW file name (or the old one is purged at Cloudflare). media-cache-headers.test.ts pins it.
+        // server again on every view. A browser keeps one for a day, Cloudflare for 30 days. The names are not hashed: a clip
+        // replaced under the same name stays old until Cloudflare is purged (the production release does that), and up to a day
+        // longer in a browser that already has it. media-cache-headers.test.ts pins it.
         source: "/media/:path*",
         headers: [{ key: "Cache-Control", value: "public, max-age=86400, s-maxage=2592000" }],
       },
