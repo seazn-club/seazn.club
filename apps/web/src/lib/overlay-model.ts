@@ -28,7 +28,7 @@ import {
 } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { cricketDetail, type CricketDetailPerson } from "@/lib/overlay-cricket";
-import { creditsNobody, forfeitCopyLookup, forfeitTag, forfeitWords, NO_LEDGER, type ForfeitCopy } from "@/lib/forfeit-tag";
+import { creditsNobody, forfeitCopyLookup, forfeitLedgerOfRow, forfeitTag, forfeitWords, type ForfeitCopy } from "@/lib/forfeit-tag";
 import type { SportTone } from "@/components/v2/scorepad/v3/sport-theme";
 
 /**
@@ -665,14 +665,14 @@ export function overlayModel(input: OverlayModelInput): OverlayModel {
   const shootout = shootoutScoreFromDetail(data.summary?.detail);
   const tiebreakScore = tiebreakScoreFromDetail(data.summary?.detail);
   // W2b T13 review M-4 — a credited result (a forfeit, a double walkover) reads `forfeitTag`'s sentence, never the
-  // result templates' "{winner} won" (and a double walkover, which they word not at all, says so). The overlay's
-  // payload carries no ledger, so an abandon keeps its result sentence here (as the live score's fallback does).
+  // result templates' "{winner} won" (and a double walkover, which they word not at all, says so). Of the ledger the overlay's
+  // payload carries one fact (`not_ready`), so an abandon keeps its result sentence here (as the live score's fallback does).
   const forfeit =
     input.forfeitCopy === undefined
       ? null
       : forfeitTag(
           data.outcome,
-          NO_LEDGER,
+          forfeitLedgerOfRow(data),
           { home_entrant_id: sides[0].id, away_entrant_id: sides[1].id },
           { [sides[0].id]: sides[0].departed, [sides[1].id]: sides[1].departed },
         );

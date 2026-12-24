@@ -18,6 +18,7 @@ import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
 import { venueTzForDivision } from "@/server/venue-tz";
 import { foldFrom, loadFoldInputs, type FoldedFixture, type FoldInputs } from "@/server/engine-db/fold";
+import { notReadyWalkoverSql } from "@/server/engine-db/recorded-abandon";
 import { HttpError } from "@/lib/errors";
 import type { OverlayLiveData, OverlaySource } from "@/components/public-site/live-score-data";
 import type { RecentDerived, RecentEvent, RecentPerson } from "@/lib/overlay-recent-types";
@@ -55,6 +56,7 @@ interface PublicRow {
   /** Per-sport overlay T5: the raw scheduled start, for the countdown — as the PUBLIC view publishes it (null for a
    *  division in setup, `public_fixtures_v`), on both doors. */
   scheduled_at: Date | string | null;
+  not_ready: boolean;
 }
 
 /** Folds once per (fixture, last_seq). The fold reads the whole ledger and
@@ -372,7 +374,8 @@ async function publicOverlayRow(fixtureId: string): Promise<PublicRow> {
   // `publicFixture`'s own guard: a malformed id is the 404 it always was, never a uuid cast error.
   if (!/^[0-9a-f-]{36}$/i.test(fixtureId)) throw new HttpError(404, "fixture not found");
   const [row] = await sql<PublicRow[]>`
-    select id, division_id, status, outcome, summary, last_seq, home_entrant_id, away_entrant_id, scheduled_at
+    select id, division_id, status, outcome, summary, last_seq, home_entrant_id, away_entrant_id, scheduled_at,
+           ${notReadyWalkoverSql(sql, "public_fixtures_v")} as not_ready
     from public_fixtures_v where id = ${fixtureId} limit 1`;
   if (!row) throw new HttpError(404, "fixture not found");
   return row;
@@ -386,7 +389,8 @@ async function publicOverlayRow(fixtureId: string): Promise<PublicRow> {
 async function relayFixtureRow(fixtureId: string): Promise<PublicRow> {
   const [row] = await sql<PublicRow[]>`
     select f.id, f.division_id, f.status, f.outcome, m.summary, m.last_seq, f.home_entrant_id, f.away_entrant_id,
-           case when d.status = 'setup' then null else f.scheduled_at end as scheduled_at
+           case when d.status = 'setup' then null else f.scheduled_at end as scheduled_at,
+           ${notReadyWalkoverSql(sql)} as not_ready
     from fixtures f
     join divisions d on d.id = f.division_id
     left join match_states m on m.fixture_id = f.id

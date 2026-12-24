@@ -31,6 +31,8 @@ interface RowSnapshot {
   /** Per-sport overlay T5: as the public view publishes it (null for a division in setup). Absent: a caller that reads
    *  no start (the gallery's fixtures). */
   scheduled_at?: Date | string | null;
+  /** `notReadyWalkoverSql`. Absent: a caller that reads no ledger (the gallery's fixtures). */
+  not_ready?: boolean;
 }
 
 /** The row's scheduled start as epoch ms, or undefined when it has none (or none that parses). */
@@ -341,6 +343,7 @@ export function projectOverlayLiveData(input: {
     // R38: no raw person id on the wire — the engine's `detail` passes through whole otherwise.
     summary: stripSummaryPersonIds(input.sportKey, row.summary),
     outcome: row.outcome,
+    ...(row.not_ready === true ? { not_ready: true as const } : {}),
     lastSeq: row.last_seq,
     venueTz,
     recent: [...(input.recent ?? [])],
