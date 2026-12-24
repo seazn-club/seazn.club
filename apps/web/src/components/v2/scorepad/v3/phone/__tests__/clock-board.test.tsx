@@ -42,6 +42,19 @@ vi.mock("../fit-board", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../fit-board")>()),
   useUsableHeight: ({ result }: { result: boolean }) => ((screen.takesOffTheResult = result), { height: screen.height, beyond: 0, probe: { current: null }, above: { current: null }, result: { current: null }, last: { current: null } }),
 }));
+/** Every clock the pad has drawn with, as the real reconcile gave it. */
+const seats = vi.hoisted((): { now: number; clock: { running: boolean; elapsed: number } | null }[] => []);
+vi.mock("../../clock", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../clock")>();
+  return {
+    ...actual,
+    reconcileClock: (...args: Parameters<typeof actual.reconcileClock>) => {
+      const next = actual.reconcileClock(...args);
+      seats.push({ now: Date.now(), clock: next === null ? null : { running: next.runningSince !== null, elapsed: actual.elapsedOf(next, Date.now()) } });
+      return next;
+    },
+  };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("../../../queue-store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../queue-store")>();
@@ -866,6 +879,130 @@ describe("a sheet only the phone has", () => {
     const without = await offered(football({ phoneBoard: undefined }));
     expect(without).toContain("football.shot");
     expect(await offered(shot)).toEqual(without);
+  });
+});
+
+// A scorer starts the next period while it is still the break, sees it, and presses Undo. Football's own clock and its own rules, on both pads.
+describe("a Start by mistake, taken back", () => {
+  const FIRST: readonly Spec[] = [["core.start"]];
+  const BREAK: readonly Spec[] = [["core.start"], ["football.clock", clockEntry("H1", 0, true).payload], ["football.period", { phase: "HT", at: { period: "H1", elapsed: 2_700 } }]];
+  /** Either pad: what its clock shows, and its three buttons. */
+  const padWithClock = async (mode: "phone" | "wide", opened: readonly Spec[]) => {
+    screen.mode = mode;
+    const { host, server, refresh } = await mountHost({ opened, skin: mode === "wide" ? football({ phoneBoard: undefined }) : football() });
+    const phone = () => propsOf(host.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
+    const bar = () => propsOf(host.tree().find((e) => e.type === PadClockBar)!) as unknown as Parameters<typeof PadClockBar>[0];
+    await pass(1_000);
+    return {
+      server, refresh,
+      shows: () => (mode === "phone" ? { running: phone().clock!.running, elapsed: phone().clock!.read().elapsed } : { running: bar().running, elapsed: bar().elapsed }),
+      toggle: () => (mode === "phone" ? phone().clock!.onToggle() : bar().onToggle()),
+      correct: (seconds: number) => (mode === "phone" ? phone().clock!.onCorrect(seconds) : bar().onAdjust(seconds)),
+      undo: () => (mode === "phone" ? phone().onUndo!() : (propsOf(host.tree().find((e) => propsOf(e)["data-role"] === "v3-ribbon-undo")!).onClick as () => void)()),
+      clocks: (period: string) => server.standing().filter(({ type, payload }) => type === "football.clock" && (payload.at as GameTimeStamp).period === period).map(({ payload }) => payload),
+    };
+  };
+  type Pad = Awaited<ReturnType<typeof padWithClock>>;
+  const STOPPED = { running: false, elapsed: 0 };
+
+  const MOMENTS: [name: string, before: (pad: Pad) => void, after: (pad: Pad) => void][] = [
+    ["once it is recorded", () => {}, () => {}],
+    ["while it is on its way", (pad) => void (pad.server.answerMs = 3_000), () => {}],
+    ["with no signal", (pad) => void (pad.server.offline = true), (pad) => void (pad.server.offline = false)],
+  ];
+  const ROWS = (["phone", "wide"] as const).flatMap((mode) => ([["the break", BREAK, "H2"], ["the kick-off", FIRST, "H1"]] as const).flatMap(([where, opened, period]) => MOMENTS.map((moment) => [mode, where, moment[0], opened, period, moment] as const)));
+  it.each(ROWS)("on this pad (%s), at %s, %s: the clock stands at the start again, and the real Start counts from there", async (mode, _where, _when, opened, period, [, before, after]) => {
+    const pad = await padWithClock(mode, opened);
+    expect(pad.shows(), "rig").toEqual(STOPPED);
+    before(pad);
+    pad.toggle();
+    await pass(2_000);
+    expect(pad.shows(), "rig: it runs").toEqual({ running: true, elapsed: 2 });
+    pad.undo();
+    await pass(5_000);
+    after(pad);
+    await pass(60_000);
+    expect(pad.shows()).toEqual(STOPPED);
+    expect(pad.clocks(period)).toEqual([]);
+
+    pad.toggle();
+    await pass(10_000);
+    expect(pad.shows()).toEqual({ running: true, elapsed: 10 });
+    pad.toggle();
+    await pass(5_000);
+    expect(pad.clocks(period)).toEqual([clockEntry(period, 0, true).payload, clockEntry(period, 10, false).payload]);
+  });
+
+  it.each(["phone", "wide"] as const)("on a pad that only watches (%s): it stops there too, once it hears of it", async (mode) => {
+    const pad = await padWithClock(mode, BREAK);
+    const { id } = pad.server.theirs("football.clock", clockEntry("H2", 0, true).payload);
+    await pad.refresh();
+    await pass(30_000);
+    expect(pad.shows(), "rig: it follows").toEqual({ running: true, elapsed: 30 });
+    pad.server.takeBack(id);
+    await pad.refresh();
+    await pass(30_000);
+    expect(pad.shows()).toEqual(STOPPED);
+  });
+
+  it("an entry of the same period stands: the clock stops at its time, not before it", async () => {
+    const pad = await padWithClock("phone", BREAK);
+    const { id } = pad.server.theirs("football.clock", clockEntry("H2", 0, true).payload);
+    pad.server.theirs("football.goal", { by: "A", at: { period: "H2", elapsed: 40 } });
+    await pad.refresh();
+    await pass(50_000);
+    expect(pad.shows(), "rig: it follows").toEqual({ running: true, elapsed: 50 });
+    pad.server.takeBack(id);
+    await pad.refresh();
+    await pass(30_000);
+    expect(pad.shows()).toEqual({ running: false, elapsed: 40 });
+  });
+
+  it("a Start after a Pause, taken back: the Pause stands, as before", async () => {
+    const pad = await padWithClock("phone", FIRST);
+    pad.toggle();
+    await pass(65_000);
+    pad.toggle();
+    await pass(5_000);
+    pad.toggle();
+    await pass(5_000);
+    expect(pad.shows(), "rig").toEqual({ running: true, elapsed: 70 });
+    pad.undo();
+    await pass(30_000);
+    expect(pad.shows()).toEqual({ running: false, elapsed: 65 });
+  });
+
+  // The other side of the rule. The entry changes its id on the way and can come back by three ways: at no draw may the pad take it for gone.
+  describe("a Start that stands, from the queue into the ledger", () => {
+    const nextRead = async (pad: Pad) => {
+      const before = pad.server.reads;
+      for (let i = 0; i < 40 && pad.server.reads === before; i += 1) await pass(500);
+      expect(pad.server.reads, "rig: a read has just left").toBe(before + 1);
+    };
+    const JOURNEYS: [name: string, before: (pad: Pad) => Promise<void>, meanwhile: (pad: Pad) => Promise<void>][] = [
+      ["sent and acknowledged", async () => {}, async () => {}],
+      ["the page brings it before the answer", async () => {}, async (pad) => pad.refresh()],
+      ["the pad's own read brings it before the answer", async (pad) => ((pad.server.readMs = 1_000), nextRead(pad)), async () => {}],
+      ["the page brings it after the answer", async () => {}, async (pad) => (await pass(4_000), pad.refresh())],
+      ["the pad's own read brings it after the answer", async () => {}, async (pad) => (await pass(4_000), nextRead(pad))],
+      ["it waits for a signal", async (pad) => void (pad.server.offline = true), async (pad) => (await pass(4_000), void (pad.server.offline = false))],
+    ];
+    it.each((["phone", "wide"] as const).flatMap((mode) => JOURNEYS.map((journey) => [mode, journey[0], journey] as const)))("the clock runs on at every draw (%s): %s", async (mode, _name, [, before, meanwhile]) => {
+      const pad = await padWithClock(mode, BREAK);
+      pad.server.answerMs = 3_000;
+      await before(pad);
+      const started = Date.now();
+      seats.length = 0;
+      pad.toggle();
+      await pass(1_500);
+      await meanwhile(pad);
+      await pass(30_000);
+      const drawn = seats.slice(seats.findIndex(({ clock }) => clock?.running === true)); // from the first draw with the clock running
+      const wrong = drawn.filter(({ now, clock }) => clock === null || !clock.running || clock.elapsed !== Math.floor((now - started) / 1_000));
+      expect(wrong).toEqual([]);
+      expect(drawn.length, "draws looked at").toBeGreaterThan(50);
+      expect(pad.clocks("H2"), "rig: it is there, once").toEqual([clockEntry("H2", 0, true).payload]);
+    });
   });
 });
 

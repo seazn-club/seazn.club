@@ -43,6 +43,9 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
     refusing: false as boolean | ((post: Post) => boolean),
     /** How long it takes to answer a request, which it judges first. */
     answerMs: 0,
+    /** How long a read of the ledger is on its way to it, and how many there were. */
+    readMs: 0,
+    reads: 0,
     /** An entry by another scorer. */
     theirs: (type: string, payload: Payload) => add(type, payload, { device_link_id: "dl-2" }),
     takeBack: (id: string) => add("core.void", { event_id: id }, { voids_event_id: id, device_link_id: "dl-2" }),
@@ -53,6 +56,8 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
       const url = new URL(String(input), "http://pad.test");
       if (init?.method !== "POST") {
         if (url.pathname.endsWith("/state")) return json(200, { ok: true, data: { status: "in_play", last_seq: rows.length, state: null, summary: null, outcome: null } });
+        server.reads += 1;
+        if (server.readMs > 0) await new Promise((resolve) => setTimeout(resolve, server.readMs));
         return json(200, { ok: true, data: rows.filter((row) => row.seq > Number(url.searchParams.get("since_seq") ?? 0)) });
       }
       const body = JSON.parse(String(init.body)) as Post;
