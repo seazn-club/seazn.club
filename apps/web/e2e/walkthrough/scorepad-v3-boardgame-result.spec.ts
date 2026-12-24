@@ -209,14 +209,10 @@ test("R7/A2 — boardgame: a half tap commits the result immediately, and a Meth
   await expectPageClockStopped(page, stoppedAt);
 
   // ---- A METHOD CHIP ENRICHES THE HELD ROW, never posts a second event ----
-  // `DockChip.mutate` writes straight to the durable IndexedDB queue store
-  // (`makeDockStore`/`mutateHeld`, detail-dock.tsx) — a DIFFERENT surface
-  // from the React `pendingEnvelopes` snapshot the ribbon renders from
-  // (use-pad-pipeline.ts), which is captured once at enqueue time and only
-  // replaced once the event actually round-trips. So the chip's own
-  // pressed/selected state — not the ribbon line — is the live evidence a
-  // tap registered; the ribbon (and the server) only pick up "Checkmate"
-  // once this flushes, checked below against the real ledger.
+  // `DockChip.mutate` changes the queue's entry and the row the ribbon reads
+  // together (`changeHeld`, use-pad-pipeline.ts), so both name "Checkmate" at
+  // once. The server only has it once this flushes, checked below against the
+  // real ledger.
   const checkmateChip = dock(page).getByRole("button", { name: "Checkmate", exact: true });
   await beat(page);
   await checkmateChip.click();

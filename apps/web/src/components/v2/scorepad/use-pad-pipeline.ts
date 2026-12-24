@@ -658,7 +658,8 @@ export interface UsePadPipelineResult {
   /**
    * Whether the press being handled may work `control`, a button that does something else the second time (Take back, the clock's Start). The
    * second half of a double press may not, and is refused where the scorer sees it, as a double tap on a score is. Two presses with a press of
-   * something else between them are no double press. Call it once a press, first thing in the handler, before any `await`.
+   * something else between them are no double press, except of `answer`: a question answered is followed by the next one in its place.
+   * Call it once a press, first thing in the handler, before any `await`.
    */
   claimPress: (control: string) => boolean;
   /** S12/#421 — every known event (durable ledger + still-queued local
@@ -909,6 +910,11 @@ function afterNextTap(prev: RejectionInfo | null): RejectionInfo | null {
  *  report of the lost entry would go with it. */
 function afterDoublePress(prev: RejectionInfo | null): RejectionInfo {
   return prev !== null && isSticky(prev) ? prev : { code: "DOUBLE_SUBMIT", message: "" };
+}
+
+/** What a press that counts leaves there. It records nothing new, so only the notice about a double press goes: that one is not about this press. */
+function afterCountedPress(prev: RejectionInfo | null): RejectionInfo | null {
+  return prev?.code === "DOUBLE_SUBMIT" ? null : prev;
 }
 
 /**
@@ -2896,9 +2902,14 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     (control: string): boolean => {
       const press = presses.read();
       // A press of something else in between may have given this button something new to do: a tile's question to cancel, a goal to take back.
+      // Not an answer. What it does next was brought up by the first press itself, and the one in between hit nothing: a ticked answer, or the
+      // place where the next question was about to be. Forgetting the first there named a player on the third of three quick presses.
       const last = lastClaimed.current;
-      if (last !== null && anotherBetween(last.press, press)) lastClaimed.current = null;
-      if (admitAction(lastClaimed, control, null, press)) return true;
+      if (control !== "answer" && last !== null && anotherBetween(last.press, press)) lastClaimed.current = null;
+      if (admitAction(lastClaimed, control, null, press)) {
+        setLastRejection(afterCountedPress);
+        return true;
+      }
       // A refused press is not something else: a third quick press is still judged by the first one's time.
       if (last !== null) lastClaimed.current = { ...last, press: { ...last.press, clicks: press.clicks } };
       setLastRejection(afterDoublePress);

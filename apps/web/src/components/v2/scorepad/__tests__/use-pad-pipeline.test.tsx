@@ -4284,18 +4284,22 @@ describe("usePadPipeline — an answer to a held tap (changeHeld)", () => {
   // The phone is reloaded with the second question open.
   it("after a reload the entry goes out once, with the answer, when its longer hold ends", async () => {
     const first = await held();
+    const tapped = first.heldUntil - HOLD;
     await vi.advanceTimersByTimeAsync(8_000);
     await first.pad.current.changeHeld(first.id, worth(3), HOLD);
     first.pad.unmount();
-    vi.clearAllTimers(); // the old page's, which go with it
-    await vi.advanceTimersByTimeAsync(4_000);
+    // The old page's timers go with it. Clearing them also sets the clock back to its start.
+    vi.clearAllTimers();
+    vi.setSystemTime(tapped + 12_000);
 
     const { transport, appendCalls } = fakeTransport({ appendResults: [success(1)] });
     const again = mountPipeline({ ...first.params, transport });
     await vi.advanceTimersByTimeAsync(0);
     expect([(again.current.state as { running: unknown }).running, appendCalls.length]).toEqual([{ home: 3, away: 0 }, 0]);
     await vi.advanceTimersByTimeAsync(5_999);
-    expect(appendCalls.length, "17.999 s").toBe(0);
+    expect([appendCalls.length, Date.now() - tapped]).toEqual([0, 17_999]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(appendCalls.length, "18 s").toBe(1);
     await vi.advanceTimersByTimeAsync(60_000);
     expect([appendCalls.map((c) => c.body.payload), first.sent()]).toEqual([[{ by: "H", points: 3 }], []]);
     expect((again.current.state as { running: unknown }).running).toEqual({ home: 3, away: 0 });

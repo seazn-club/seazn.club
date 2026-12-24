@@ -104,11 +104,12 @@ async function sendHeldNow(page: Page): Promise<void> {
   await v3Dock(page).getByRole("button", { name: "Send now", exact: true }).click();
 }
 
-/** Answers a question in the dock, then waits as long as a person needs before the next one: two answers any closer are one double press, and the
- *  pad counts one. */
-async function answer(page: Page, name: string): Promise<void> {
-  await v3Dock(page).getByRole("button", { name, exact: true }).click();
-  await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
+/** Answers the dock's questions, as far apart as a person's presses are: two any closer are one double press, and the pad counts one. */
+async function answer(page: Page, ...names: string[]): Promise<void> {
+  for (const [i, name] of names.entries()) {
+    if (i > 0) await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
+    await v3Dock(page).getByRole("button", { name, exact: true }).click();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -190,9 +191,7 @@ test("football v3: the goal dock narrows to the scoring side, and every chip rea
   // `ownGoal` and `penalty` are booleans on the SAME payload, so they are dock
   // TOGGLES rather than tiles of their own — six goal tiles for four flag
   // combinations is exactly the fan-out the design caps.
-  await answer(page, "Penalty");
-  await answer(page, `V3 FBD Scorer ${TAG}`);
-  await answer(page, `Assist V3 FBD Assister ${TAG}`);
+  await answer(page, "Penalty", `V3 FBD Scorer ${TAG}`, `Assist V3 FBD Assister ${TAG}`);
   await sendHeldNow(page);
 
   await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.goal"), { timeout: 20_000 }).toBe(1);
@@ -226,9 +225,7 @@ test("football v3: an own goal stays with the team tapped, and the dock then ask
   const dock = v3Dock(page);
   await expect(dock).toBeVisible({ timeout: 10_000 });
   // A home player named first: the own goal has to drop the name, or the server refuses the goal.
-  await answer(page, `V3 FBO Home ${TAG}`);
-  await answer(page, "Own goal");
-  await answer(page, `V3 FBO Away ${TAG}`);
+  await answer(page, `V3 FBO Home ${TAG}`, "Own goal", `V3 FBO Away ${TAG}`);
   await sendHeldNow(page);
 
   await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.goal"), { timeout: 20_000 }).toBe(1);

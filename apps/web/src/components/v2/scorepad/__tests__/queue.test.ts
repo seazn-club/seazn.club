@@ -688,6 +688,19 @@ describe("a held tap held for longer (extendHeld)", () => {
     expect(due).toHaveBeenCalledTimes(calls);
   });
 
+  // A drain can have sent it already: it looks at the time, not at the timer.
+  it("refused when its time is up and a busy page has not let it go yet", async () => {
+    const store = memoryQueueStore();
+    const due = vi.fn();
+    await enqueueHeld(store, event("a"), HOLD, due);
+    const before = await peekInOrder(store);
+    vi.setSystemTime(Date.now() + HOLD); // no timer runs
+    expect(await extendHeld(store, "a", HOLD)).toBe(false);
+    expect([await peekInOrder(store), due.mock.calls.length]).toEqual([before, 0]);
+    await pass(HOLD);
+    expect([due.mock.calls.length, await heldUntil(store, "a")], "and it is still let go, once").toEqual([1, undefined]);
+  });
+
   it("refused for an entry nobody holds, and on an empty queue", async () => {
     const store = memoryQueueStore();
     expect(await extendHeld(store, "a", HOLD)).toBe(false);

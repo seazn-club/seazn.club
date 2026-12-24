@@ -2866,13 +2866,17 @@ export function PadHostV3(props: PadHostV3Props) {
     setDispatchRefusal(null);
   }, [claimPress]);
 
+  // An answer changes what the panel asks next, so the second half of a double press lands on another answer, and named a player who had
+  // nothing to do with it.
+  const claimAnswer = useCallback(() => claimPress("answer"), [claimPress]);
+
   // W2d T18 — the scorer answered the open question. The payload already carries the TAP's own `at` (`send` stamped
   // it), so this goes straight to `dispatch`, not back through `send`: a second stamp would move the goal to the
   // moment the chip was picked. Same refusal handling as `send`.
   const chooseDockChip = useCallback(
     (chip: DockChip): void => {
       // The first of two answers, as far as a double press goes: the panel that opens next has a player's name in this place.
-      if (choosing === null || !claimPress("answer")) return;
+      if (choosing === null || !claimAnswer()) return;
       const { eventType, payload } = choosing;
       setDispatchRefusal(null);
       void dispatch(eventType, chip.mutate(payload)).catch((err: unknown) => {
@@ -2880,7 +2884,7 @@ export function PadHostV3(props: PadHostV3Props) {
         setDispatchRefusal(msg("scorepad.rejection.fallback"));
       });
     },
-    [choosing, claimPress, dispatch, msg],
+    [choosing, claimAnswer, dispatch, msg],
   );
 
   // ONE interval, and only while the clock is actually running: a paused clock
@@ -3029,15 +3033,11 @@ export function PadHostV3(props: PadHostV3Props) {
   // `fn` is applied a second time here rather than read back from the store: a
   // chip's `mutate` is a pure `(payload) => payload` (types.ts), the store has
   // no read-one API, and re-reading would race the very drain that sends it.
-  //
-  // `claimPress` first, in the press itself: an answer changes what the panel asks next, so the second half of a double press lands on another
-  // answer, and named a player who had nothing to do with it.
   const { changeHeld, queueStore } = pipeline;
   const dockStore = useMemo<DockStore>(
     () => ({
       releaseHeld: makeDockStore(queueStore).releaseHeld,
       mutateHeld: async (id, fn) => {
-        if (!claimPress("answer")) return false;
         // The hold runs on as it was: an answer here corrects the entry, it does not keep it.
         if ((await changeHeld(id, fn, null)) === null) return false;
         setHeld((prev) =>
@@ -3046,7 +3046,7 @@ export function PadHostV3(props: PadHostV3Props) {
         return true;
       },
     }),
-    [changeHeld, claimPress, queueStore],
+    [changeHeld, queueStore],
   );
   // The match as it was when the held entry was tapped, for the panel that asks about it. An answer is in the match at once, and a list made from
   // the match would drop the very player it was just given: shown a card, sent off. Null: no answer yet, and `view` is that match.
@@ -3374,7 +3374,7 @@ export function PadHostV3(props: PadHostV3Props) {
     <ChoiceDock key={choosing.key} spec={choiceSpec} t={t} onChoose={chooseDockChip} onCancel={cancelQuestion} />
   );
   const detailBody = held && (
-    <DetailDock spec={dockSpec} heldId={held.id} store={dockStore} heldUntil={held.until} t={t} />
+    <DetailDock spec={dockSpec} heldId={held.id} store={dockStore} heldUntil={held.until} t={t} claimAnswer={claimAnswer} />
   );
   const swapBody = openSwapSlot && adaptedSwap && (
     <SwapSheet

@@ -483,6 +483,8 @@ async function mountPad({ sport: key, rules = (m) => m, cfg, lineups, played = [
     cancel: () => () => (propsOf(drawn(ChoiceDock)!).onCancel as () => void)(),
     /** Answer the question the pad asks before it records anything. */
     choose: (chip: string) => () => answerOf(child<ChoiceDockProps>(ChoiceDock).tree(), chip)(),
+    /** The questions on the screen. */
+    asking: () => [ChoiceDock, DetailDock].filter((panel) => drawn(panel) !== undefined),
     /** What the pad says it recorded last. */
     ribbon: () => textOf(island.tree().find((e) => propsOf(e)["data-role"] === "v3-ribbon")),
     /** The panel that asks for more about the entry on hold: one panel for as long as that entry is on hold, as on the page. */
@@ -997,7 +999,7 @@ describe("answers about an entry on hold", () => {
     expect(panel.offers(), "it is not ticked").toContain(next);
     page.press(now(), panel.answer(next));
     await pass(0);
-    expect(last(pad), "pressed on purpose, it counts").toEqual(both);
+    expect([last(pad), pad.refused()], "pressed on purpose, it counts, and nothing says otherwise").toEqual([both, false]);
   });
 
   // Hockey asks for a goal's type before it records the goal, and for the player after.
@@ -1015,6 +1017,58 @@ describe("answers about an entry on hold", () => {
     page.press(now(), panel.answer("person:H-p1"));
     await pass(0);
     expect(last(pad)).toEqual({ by: "H", kind: "fg", person: "H-p1" });
+  });
+
+  // Three quick presses on a slow phone. The second one lands where there is nothing to press, and the third where the next question has come up.
+  describe("a third quick press is judged by the first", () => {
+    const NOTHING_THERE = () => {};
+
+    it("football: the second lands on Own goal, ticked by now, and the third on a name", async () => {
+      const { pad, panel } = await goalOnHold(football);
+      storage.writeMs = 120;
+      page.press(now(), panel.answer("ownGoal"));
+      await pass(90);
+      panel.redraw();
+      expect(panel.offers(), "rig: ticked, and not written yet").toContain("*ownGoal");
+      page.press(now(), NOTHING_THERE);
+      await pass(90);
+      panel.redraw();
+      page.press(now(), panel.answer("scorer:A-p1"));
+      await pass(400);
+      expect([last(pad), pad.refused()]).toEqual([{ by: "A", ownGoal: true }, true]);
+      page.press(now(), panel.answer("scorer:A-p1"));
+      await pass(400);
+      expect([last(pad), pad.refused()], "on purpose").toEqual([{ by: "A", ownGoal: true, scorer: "A-p1" }, false]);
+    });
+
+    it("hockey: the second lands between the goal's type and the player, and the third on a name", async () => {
+      const pad = await mountPad(field);
+      page.press(now(), pad.tile("goal-home"));
+      await pass(400);
+      storage.writeMs = 120;
+      page.press(now(), pad.choose("kind:pc"));
+      await pass(90);
+      expect(pad.asking(), "rig: neither question is on the screen").toEqual([]);
+      page.press(now(), NOTHING_THERE);
+      await pass(90);
+      const panel = pad.panel();
+      page.press(now(), panel.answer("person:H-p1"));
+      await pass(400);
+      expect([last(pad), pad.refused()]).toEqual([{ by: "H", kind: "pc" }, true]);
+      page.press(now(), panel.answer("person:H-p1"));
+      await pass(400);
+      expect([last(pad), pad.refused()], "on purpose").toEqual([{ by: "H", kind: "pc", person: "H-p1" }, false]);
+    });
+  });
+
+  it("a double press while the first answer is being written: the scorer is told all the same", async () => {
+    const { pad, panel } = await goalOnHold(football);
+    storage.writeMs = 200;
+    page.press(now(), panel.answer("ownGoal"));
+    await pass(100);
+    page.press(now(), panel.answer("penalty"));
+    await pass(400);
+    expect([last(pad), pad.refused()]).toEqual([{ by: "A", ownGoal: true }, true]);
   });
 
   // The phone is slow to write the first answer, so the old ones are still on the screen. They belong to the entry as it was: Own goal has turned the
