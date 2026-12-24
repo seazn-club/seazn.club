@@ -35,10 +35,28 @@ The Recreational format offers only **Minor** and **Bench minor**.
 
 After a minor penalty the strip shows **ON ICE** with the strength, for example **4V5**, and **BACK ON** with a countdown. A **Release** tile appears for taking a player out of the box. A misconduct or a game misconduct does not leave the team short, so the strength does not change for them.
 
-A minor or a bench minor ends early when the other side scores.
+## When a goal ends a penalty
+
+A goal ends a minor or a bench minor early only when the side that concedes has fewer skaters on the ice than the side that scores. If that side has two minors running, the one with the least time left ends.
+
+The penalty keeps running when:
+
+- both sides have the same number of skaters, for example **4V4**
+- the side with fewer skaters scores
+- the goal is a **Penalty shot**
+
+Two equal penalties given at the same time, one to each side, do not count here, and no goal ends either of them. Majors, misconducts and match penalties always run in full.
+
+A **Double minor** is two minors in a row. A goal in the first minor ends that minor, and the second one starts at the goal and runs its 2 minutes. A goal in the second minor ends the penalty. The player keeps all 4 penalty minutes.
+
+The pad needs a time for the penalty and for the goal, so start the **Clock** first. A penalty recorded without a time stays until you tap **Release**.
 
 > **Example**
-> The home side takes a minor penalty in an IIHF match. The strip shows **ON ICE 4V5** and **BACK ON** counts down from 2 minutes. The away side scores on the power play after 1 minute. The minor ends there, and the strip goes back to full strength.
+> The home side takes a minor penalty in an IIHF match. The strip shows **ON ICE 4V5** and **BACK ON** counts down from 2 minutes. The away side scores on the power play after 1 minute. The home side was a skater short, so the minor ends there and the strip goes back to full strength.
+>
+> Later the home side takes a minor, and a little later the away side takes one too. The strip shows **ON ICE 4V4**. The away side scores. Neither side was short, so both minors keep running.
+>
+> In the next period, with both sides back at full strength, the home side takes a double minor and **BACK ON** counts down from 4 minutes. The away side scores after 1 minute. The first minor ends, the second starts, and **BACK ON** counts down from 2 minutes.
 
 ## Questions
 
