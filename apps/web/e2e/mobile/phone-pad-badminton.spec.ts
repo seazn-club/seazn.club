@@ -86,6 +86,8 @@ const board = (page: Page): Locator => phonePad(page).locator('[data-role="phone
 const points = (page: Page, side: Side): Locator => half(page, side).locator('[data-role="phone-points"]');
 const SANCTION: Record<Side, string> = { home: "sanction-home", away: "sanction-away" };
 const KEYS = [SANCTION.home, SANCTION.away, "setScore"];
+/** Once a game has a rally in it, it takes no Set score. */
+const KEYS_IN_A_GAME = [SANCTION.home, SANCTION.away];
 
 /** Everything the board says about the score, from one reading of the page. */
 interface Said {
@@ -170,19 +172,19 @@ class Paper {
   }
 }
 
-/** Where both halves and every key are, Undo with them. */
+/** Where both halves, Undo and the row of keys are. The keys in the row share its width, so they are wider while one is away. */
 const boxes = (page: Page): Promise<KeyBox[]> =>
   phonePad(page)
-    .locator('[data-half], [data-role="phone-last"] [data-key], [data-role="phone-keys"] [data-key]')
+    .locator('[data-half], [data-role="phone-last"] [data-key], [data-role="phone-key-row"]')
     .evaluateAll((all) =>
       all.map((el) => {
         const { x, y, width, height } = el.getBoundingClientRect();
-        return { id: el.getAttribute("data-half") ?? el.getAttribute("data-key")!, x, y, width, height };
+        return { id: el.getAttribute("data-half") ?? el.getAttribute("data-key") ?? "row", x, y, width, height };
       }),
     );
 
 /** Nine taps a side, near every edge and in the middle, would all give that side the point; and every key is a finger wide and high. */
-async function expectInReach(page: Page, where: string): Promise<number> {
+async function expectInReach(page: Page, where: string, keys = KEYS): Promise<number> {
   await phoneGuardGone(page);
   const found = await phonePad(page)
     .locator('[data-half], [data-role="phone-last"] [data-key], [data-role="phone-keys"] [data-key]')
@@ -195,7 +197,7 @@ async function expectInReach(page: Page, where: string): Promise<number> {
         return { id: el.getAttribute("data-half") ?? el.getAttribute("data-key"), small: width < 44 || height < 44, missed: missed.length };
       }),
     );
-  expect(found.map(({ id }) => id), where).toEqual(["home", "away", "undo", ...KEYS]);
+  expect(found.map(({ id }) => id), where).toEqual(["home", "away", "undo", ...keys]);
   expect(found.filter(({ small, missed }) => small || missed > 0), where).toEqual([]);
   return found.length * 9;
 }
@@ -287,7 +289,17 @@ test.describe("on a phone", () => {
       for (const [index, side] of sides(FIRST).entries()) {
         if (index === 5) {
           // In the middle of the game, 2-3: a warning to the away player. It costs nothing, and she still serves.
-          await expect(phoneKey(page, "setScore"), "not in the middle of a game").toBeDisabled();
+          await expect(phoneKey(page, "setScore"), "not in the middle of a game").toHaveCount(0);
+          const row = phonePad(page).locator('[data-role="phone-key-row"]');
+          await expect(row.getByRole("button"), "the two that are left share its width").toHaveCount(2);
+          expect(
+            await row.evaluate((el) => {
+              const [first, last] = [el.firstElementChild!, el.lastElementChild!].map((key) => key.getBoundingClientRect());
+              const { left, right } = el.getBoundingClientRect();
+              return { left: Math.round(first!.left - left), right: Math.round(right - last!.right), widths: Math.round(first!.width - last!.width) };
+            }),
+            "from one edge to the other, in two equal parts",
+          ).toEqual({ left: 0, right: 0, widths: 0 });
           await phoneKey(page, SANCTION.away).tap();
           await stay.look("under the sanction sheet");
           await expect(phoneSheet(page)).toHaveAttribute("aria-label", `Sanction ${match.name.away}`);
@@ -348,7 +360,7 @@ test.describe("on a phone", () => {
       await expect.poll(async () => (await rows()).at(-1), { timeout: LANDS_MS }).toMatchObject({ type: "core.void", payload: { event_id: winning.id } });
       await expect(phonePad(page).locator('[data-role="phone-result"]')).toHaveCount(0);
       await stay.look("after Undo of the winning point");
-      await expectInReach(page, "after Undo of the winning point");
+      await expectInReach(page, "after Undo of the winning point", KEYS_IN_A_GAME);
       await rally("home");
       await isOver();
       await expect.poll(async () => (await rows()).length, { timeout: LANDS_MS }).toBe(sent);
@@ -474,7 +486,7 @@ test.describe("on a phone", () => {
     paper = last;
     await agrees("Undo of the winning point");
     await expect(phonePad(page).locator('[data-role="phone-result"]')).toHaveCount(0);
-    await expectInReach(page, "after Undo of the winning point");
+    await expectInReach(page, "after Undo of the winning point", KEYS_IN_A_GAME);
     await phoneGuardGone(page);
     await half(page, "home").click();
     paper.rally("home");
@@ -595,7 +607,7 @@ test.describe("on a phone", () => {
     }
     await expectInside("the board");
     await expectFits(page, "the board");
-    await expectInReach(page, "the board with long names");
+    await expectInReach(page, "the board with long names", KEYS_IN_A_GAME);
 
     await phonePad(page).locator('[data-role="phone-add-detail"]').tap();
     for (const name of names.home) await expectWhole(phoneSheet(page).getByRole("button", { name, exact: true }), "who won it");
@@ -677,13 +689,13 @@ test.describe("on a phone", () => {
       });
       for (const side of SIDES) await expect(half(page, side).locator('[data-role="phone-card"]')).toBeVisible();
       await expectFits(page, where);
-      taps += await expectInReach(page, where);
+      taps += await expectInReach(page, where, KEYS_IN_A_GAME);
       const [upper, lower] = [(await half(page, "home").boundingBox())!, (await half(page, "away").boundingBox())!];
       expect(Math.abs(upper.height - lower.height), "the halves are the same size").toBeLessThan(1);
       expect(upper.width, "and as wide as the screen but for its margins").toBeGreaterThan(size.width - 30);
     }
     console.log(`[phone-pad ${projectTag()}] the fullest board fits at ${sizes.map(({ width, height }) => `${width}x${height}`).join(", ")}; ${taps} points of the halves and keys in reach`);
-    expect(taps).toBe(6 * 9 * sizes.length);
+    expect(taps).toBe(5 * 9 * sizes.length);
   });
 
   test("every control the pad has at 1280 is a half, a key, a More row or a row of the Match menu here", async ({ browser, page, request }) => {

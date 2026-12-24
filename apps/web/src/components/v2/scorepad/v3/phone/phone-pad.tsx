@@ -174,7 +174,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
 
   const tiles = props.tiles.map((tile) => (spec?.waiting?.includes(tile.id) === true ? { ...tile, disabled: true } : tile));
   const placed = placeKeys(spec?.rows ?? [], tilesForPhase(tiles, props.phase));
-  const rows = placed.rows.filter((row) => row.keys.length > 0);
+  const rows = placed.rows.filter((row) => row.keys.length > 0 || row.stays === true);
   const hasControl = (control: "undo" | "more") => rows.some((row) => row.keys.some((key) => key.kind === "control" && key.control === control));
   const extraActions = spec?.extraActions ?? [];
   const hasMore = placed.more.length + moreActions.length + extraActions.length > 0;
@@ -400,24 +400,23 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         </button>
       );
     }
-    const face =
-      key.kind === "tile"
-        ? { id: key.tile.id, label: tileLabel(key.tile, t), sublabel: tileSublabel(key.tile, t), press: key.tile.disabled === true ? undefined : () => tapTile(key.tile) }
-        : { id: key.id, label: t(key.label), sublabel: key.sublabelText, press: undefined };
+    const { tile } = key;
+    const label = tileLabel(tile, t);
+    const sublabel = tileSublabel(tile, t);
     // A number fills its key. Words on a key of the same look ("End of over 20") would not fit at that size.
-    const figure = key.look !== "run" && key.look !== "boundary" ? "" : face.label.length > 2 ? "text-[28px]" : "text-[length:var(--phone-key-figure,42px)]";
+    const figure = key.look !== "run" && key.look !== "boundary" ? "" : label.length > 2 ? "text-[28px]" : "text-[length:var(--phone-key-figure,42px)]";
     return (
       <button
-        key={face.id}
+        key={tile.id}
         type="button"
-        data-key={face.id}
-        disabled={covered || face.press === undefined}
-        onClick={face.press}
+        data-key={tile.id}
+        disabled={covered || tile.disabled === true}
+        onClick={() => tapTile(tile)}
         className={`${KEY_CLASS} ${LOOK_CLASS[key.look]} ${figure} ${height}`}
       >
         {/* The padding is for the tail of a "g", which the clamp would cut off. */}
-        <span className="-my-1 line-clamp-2 max-w-full break-words py-1">{face.label}</span>
-        {face.sublabel !== undefined && <span className="max-w-full truncate font-sans text-[11px] font-medium">{face.sublabel}</span>}
+        <span className="-my-1 line-clamp-2 max-w-full break-words py-1">{label}</span>
+        {sublabel !== undefined && <span className="max-w-full truncate font-sans text-[11px] font-medium">{sublabel}</span>}
       </button>
     );
   };
@@ -473,11 +472,15 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         </div>
         {rows.length > 0 && (
           <div data-role="phone-keys" style={fitted ? keyVariables(fit) : undefined} className="flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1">
-            {rows.map((row, index) => (
-              <div key={index} data-role="phone-key-row" className="grid gap-[var(--phone-key-gap,8px)]" style={{ gridTemplateColumns: `repeat(${row.keys.length}, minmax(0, 1fr))` }}>
-                {row.keys.map((key) => drawKey(key, ROW_HEIGHT_CLASS[row.height]))}
-              </div>
-            ))}
+            {rows.map((row, index) =>
+              row.keys.length === 0 ? (
+                <div key={index} data-role="phone-key-row" aria-hidden className={ROW_HEIGHT_CLASS[row.height]} />
+              ) : (
+                <div key={index} data-role="phone-key-row" className="grid gap-[var(--phone-key-gap,8px)]" style={{ gridTemplateColumns: `repeat(${row.keys.length}, minmax(0, 1fr))` }}>
+                  {row.keys.map((key) => drawKey(key, ROW_HEIGHT_CLASS[row.height]))}
+                </div>
+              ),
+            )}
           </div>
         )}
       </div>

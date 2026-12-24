@@ -353,19 +353,23 @@ describe("the sheets of two keys with one name", () => {
 });
 
 describe("a match on the phone", () => {
-  it("Undo is beside the last tap, and takes rallies back one by one; Set score comes back with the last of them", async () => {
+  it("Undo is beside the last tap, and takes rallies back one by one; Set score is there before the first of them only", async () => {
     const pad = mountPhone();
     await settle();
-    const setScore = () => propsOf(by(pad.tree(), "data-key", "setScore")!).disabled;
+    const row = () => pad.tree().find((e) => propsOf(e)["data-role"] === "phone-key-row")!;
+    const keys = () => ({ ids: ([propsOf(row()).children].flat() as ReactElement[]).map((e) => propsOf(e)["data-key"]), columns: (propsOf(row()).style as { gridTemplateColumns: string }).gridTemplateColumns });
+    const CARDS = ["sanction-home", "sanction-away"];
+    const OPEN = { ids: [...CARDS, "setScore"], columns: "repeat(3, minmax(0, 1fr))" };
     const undoKey = () => by(pad.tree(), "data-key", "undo")!;
     expect(propsOf(undoKey()).disabled, "nothing to take back").toBe(true);
-    expect(setScore()).toBe(false);
+    expect(keys()).toEqual(OPEN);
     pad.tap("home");
     await settle();
     vi.setSystemTime(Date.now() + 1000);
     pad.tap("home");
     await settle();
-    expect([pad.points(), setScore()]).toEqual([[2, 0], true]);
+    expect(pad.points()).toEqual([2, 0]);
+    expect(keys(), "no greyed key and no hole").toEqual({ ids: CARDS, columns: "repeat(2, minmax(0, 1fr))" });
     const line = pad.tree().find((e) => propsOf(e)["data-role"] === "phone-last")!;
     expect(textOf(line)).toContain(en("pad.badminton.ribbon.rally"));
     expect(renderToStaticMarkup(line)).toContain('data-key="undo"');
@@ -375,7 +379,7 @@ describe("a match on the phone", () => {
       await settle();
       expect(pad.points()).toEqual(left);
     }
-    expect(setScore()).toBe(false);
+    expect(keys()).toEqual(OPEN);
   });
 
   it("the winning point can be taken back from the finished board, and the match goes on", async () => {

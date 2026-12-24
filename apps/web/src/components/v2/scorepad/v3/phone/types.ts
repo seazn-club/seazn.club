@@ -1,17 +1,15 @@
 // What a skin tells the phone pad to draw. A skin gives one `PhoneBoardSpec` (`SkinDefV3.phoneBoard`): the board, which of its
 // tiles are keys and where, and the question it is asking, if any. Every string is already in the reader's language and already
-// formatted, except a `MessageKey`. The spec chooses place and size only: what a key does comes from the skin's `TileSpec`.
-import type { MessageKey } from "@/lib/messages";
+// formatted. The spec chooses place and size only: what a key does comes from the skin's `TileSpec`.
 import type { TapEvent } from "../types";
 
 export type PhoneKeyLook = "run" | "boundary" | "extra" | "out" | "plain";
 
-/** `tile` is a TileSpec id. `standIn` keeps a disabled key in place when the skin withholds the tile. */
-export type PhoneKey =
-  | { tile: string; look: PhoneKeyLook; standIn?: { label: MessageKey; sublabelText?: string } }
-  | { control: "undo" | "more" };
+/** `tile` is a TileSpec id. A tile the skin withholds is no key, and the others in its row take its room. */
+export type PhoneKey = { tile: string; look: PhoneKeyLook } | { control: "undo" | "more" };
 
-export type PhoneRow = { height: "run" | "extra" | "action"; keys: readonly PhoneKey[] };
+/** `stays`: left without a key the row keeps its height, because one comes back while the board above must not change size. */
+export type PhoneRow = { height: "run" | "extra" | "action"; keys: readonly PhoneKey[]; stays?: true };
 
 export interface PhonePerson {
   id: string;

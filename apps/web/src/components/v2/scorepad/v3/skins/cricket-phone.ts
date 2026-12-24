@@ -44,7 +44,8 @@ const BALL_ROWS: readonly PhoneRow[] = [
   row("extra", "extra", "wide", "extra-noball", "extra-bye", "extra-legbye"),
   { height: "action", keys: [{ tile: "wicket", look: "out" }, { control: "undo" }, { control: "more" }] },
 ];
-const OVER_ROWS: readonly PhoneRow[] = [row("run", "run", "overSummary"), { height: "action", keys: [{ control: "undo" }, { control: "more" }] }];
+const NO_SCORING_ROWS: readonly PhoneRow[] = [{ height: "action", keys: [{ control: "undo" }, { control: "more" }] }];
+const OVER_ROWS: readonly PhoneRow[] = [row("run", "run", "overSummary"), ...NO_SCORING_ROWS];
 
 /** Every ball in the score, in order. One the pad's own fold refuses is not, for as long as the server has not answered. */
 const ballsOf = (view: PadHostView) => resolveVoids(view.foldedEvents ?? view.events).filter(({ type }) => BALL_EVENT_TYPES.has(type));
@@ -350,6 +351,8 @@ function result(view: PadHostView, { state }: Read, t: TFn): string | null {
 /** Why no ball can be recorded, in the words of the desktop's context strip; else a free hit due. */
 function notice(view: PadHostView, { state, scoring, live, byBall }: Read, t: TFn): string | null {
   if (!live) return null;
+  // The engine takes a super over ball by ball only.
+  if (!byBall && state.phase === "super_over") return t("pad.cricket.context.superOver.message");
   if (byBall || scoring?.closed === true) {
     // The other two slots with words of their own are standing statements, not something that holds the next ball up.
     const waiting = buildContext(view, t)?.slots.find(({ id, message }) => message !== undefined && id !== "mode" && id !== "superOver");
@@ -409,7 +412,7 @@ export function cricketPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | n
   const seen = read(view);
   return {
     board: board(view, seen, t),
-    rows: seen.byBall ? BALL_ROWS : seen.live ? OVER_ROWS : [],
+    rows: seen.byBall ? BALL_ROWS : !seen.live ? [] : seen.state.phase === "super_over" ? NO_SCORING_ROWS : OVER_ROWS,
     undo: "key",
     question: question(view, seen, t),
     ...(seen.empty === null ? {} : { candidates: { [seen.empty.slot]: seen.empty.free } }),

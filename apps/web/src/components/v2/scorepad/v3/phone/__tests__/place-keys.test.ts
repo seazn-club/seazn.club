@@ -59,23 +59,17 @@ describe("placeKeys", () => {
     }
   });
 
-  it("holds the place of a withheld tile with its stand-in, and drops a withheld tile that has none", () => {
+  it("a tile the skin withholds is no key, and a row that stays says so when it is left empty", () => {
     const { rows } = placeKeys(
       [
-        {
-          height: "extra",
-          keys: [
-            { tile: "gone", look: "extra", standIn: { label: K("test.gone"), sublabelText: "+1" } },
-            { tile: "also-gone", look: "plain" },
-            { tile: "one", look: "run", standIn: { label: K("test.unused") } },
-          ],
-        },
+        { height: "extra", keys: [{ tile: "gone", look: "extra" }, { tile: "one", look: "run" }] },
+        { height: "action", keys: [{ tile: "also-gone", look: "plain" }], stays: true },
       ],
       TILES,
     );
-    expect(rows[0]!.keys).toEqual([
-      { kind: "stand-in", id: "gone", label: K("test.gone"), sublabelText: "+1", look: "extra" },
-      { kind: "tile", tile: ONE, look: "run" },
+    expect(rows).toEqual([
+      { height: "extra", keys: [{ kind: "tile", tile: ONE, look: "run" }] },
+      { height: "action", keys: [], stays: true },
     ]);
   });
 

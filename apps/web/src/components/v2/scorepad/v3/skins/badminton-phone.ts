@@ -10,6 +10,7 @@ import {
   buildScorebug,
   cfgOf,
   endgameNote,
+  gameInProgress,
   intervalHint,
   openGame,
   resolvePhase,
@@ -24,17 +25,15 @@ import {
   type TFn,
 } from "./badminton";
 
-/** Set score is refused once a game has a rally in it. Its key stays, switched off, so nothing beside it moves. A function, because
- *  this file and `badminton.tsx` import each other: its constants are not there yet while this one loads. */
-const keys = (): PhoneRow => ({
-  height: "action",
-  keys: [
-    ...SIDES.map((side) => ({ tile: sanctionSheetKey(side), look: "plain" as const })),
-    { tile: SET_SCORE_TILE_ID, look: "plain", standIn: { label: "pad.badminton.action.setScore" } },
-  ],
-});
-
 type State = ReturnType<typeof asState>;
+
+/** Set score is refused once a game has a rally in it, so the skin has no tile for it until the next one opens. Where it is the only
+ *  key (a match that records no sanctions) the row stays: the halves would grow under the scorer's thumb. */
+const keys = (state: State): PhoneRow => ({
+  height: "action",
+  keys: [...SIDES.map(sanctionSheetKey), SET_SCORE_TILE_ID].map((tile) => ({ tile, look: "plain" })),
+  ...(gameInProgress(state) ? { stays: true } : {}),
+});
 
 function worstCard(state: State, side: Side, t: TFn): PhoneHalf["card"] {
   const ladder = badmintonPadRules.sanctionLevels as readonly string[];
@@ -86,7 +85,7 @@ export function badmintonPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec |
       right: interval === null ? endgameNote(state, cfg, t) : [interval.label, interval.value].filter((word) => word !== undefined).join(" "),
       halves: [half("home"), half("away")],
     },
-    rows: live ? [keys()] : [],
+    rows: live ? [keys(state)] : [],
     undo: "line",
     question: null,
     result: live ? null : outcomeLine(view, state, t),

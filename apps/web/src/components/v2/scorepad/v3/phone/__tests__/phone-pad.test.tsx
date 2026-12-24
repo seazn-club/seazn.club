@@ -74,7 +74,7 @@ const BOARD: PhoneBoardSpec = {
   rows: [
     { height: "run", keys: [{ tile: "plus-one", look: "run" }, { tile: "plus-two", look: "boundary" }] },
     { height: "extra", keys: [{ tile: "not-offered", look: "extra" }] },
-    { height: "action", keys: [{ control: "undo" }, { tile: "gone", look: "out", standIn: { label: "scorepad.skin.more" } }, { control: "more" }] },
+    { height: "action", keys: [{ control: "undo" }, { tile: "gone", look: "out" }, { control: "more" }] },
   ],
   undo: "key",
   question: null,
@@ -183,11 +183,21 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     const keys = keysOf(html());
     expect(keys["plus-one"]).toEqual({ text: "One Riverside", disabled: false });
     expect(keys["plus-two"]).toEqual({ text: "Two Riverside", disabled: true });
-    expect(keys["gone"], "a stand-in keeps its place, disabled").toEqual({ text: en("scorepad.skin.more"), disabled: true });
     expect(keys["undo"]!.text).toBe(en("history.undo"));
     expect(keys["more"]).toEqual({ text: en("scorepad.skin.more"), disabled: false });
-    expect(Object.keys(keys), "the frame's own More key replaces the skin's More tile, and an unplaced tile is not a key").toEqual(["plus-one", "plus-two", "undo", "gone", "more"]);
+    expect(Object.keys(keys), "the frame's own More key replaces the skin's More tile, and an unplaced tile is not a key").toEqual(["plus-one", "plus-two", "undo", "more"]);
     expect(html().match(/data-role="phone-key-row"/g), "three rows asked for, one of them left empty by the skin").toHaveLength(2);
+  });
+
+  it("the keys left in a row share all of it, and an empty row that stays keeps its height with nothing in it", () => {
+    const at = (rows: PhoneBoardSpec["rows"]) => mountHost({ skin: fakeSkin({ phoneBoard: () => ({ ...BOARD, rows }) }) }).html().match(/<div[^>]*data-role="phone-key-row"[^>]*>/g)!;
+    const [first, second] = at([
+      { height: "action", keys: [{ tile: "plus-one", look: "plain" }, { tile: "gone", look: "plain" }, { tile: "plus-two", look: "plain" }] },
+      { height: "action", keys: [{ tile: "gone", look: "plain" }], stays: true },
+    ]);
+    expect(first).toContain("repeat(2, minmax(0, 1fr))");
+    expect(second).toMatch(/aria-hidden="true"/);
+    expect(second!.match(/class="([^"]*)"/)![1]).toContain("h-[var(--phone-key-action,52px)]");
   });
 
   it("a key does what its tile does: the event is recorded and the last-tap line says so", async () => {

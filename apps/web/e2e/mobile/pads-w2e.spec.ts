@@ -17,7 +17,7 @@ import { consentedAnonymousState, dismissCookieBanner } from "../scorepad-a11y-k
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
 import { openConsolePanel } from "../helpers/console-panels";
-import { isPhoneWidth, openPhonePad, phoneHalf, phoneKey, phonePad, phoneSheet } from "../helpers/phone-pad";
+import { isPhoneWidth, openPhonePad, phoneHalf, phoneKey, phoneKeys, phonePad, phoneSheet } from "../helpers/phone-pad";
 import { V3_SKIN_CASES } from "../v3-skin-catalog";
 import { projectTag, assertTapFloor, projectViewport, assertV3PadHoldsAtThisWidth, padTile, v3Sheet } from "./_shared";
 
@@ -83,7 +83,9 @@ const promptScope = (page: Page, sportKey: string): string => (onPhonePad(page, 
 async function expectNothingToScore(page: Page, sportKey: string): Promise<void> {
   if (onPhonePad(page, sportKey)) {
     for (const side of ["home", "away"] as const) await expect(phoneHalf(page, side)).toBeDisabled();
-    for (const key of ["sanction-home", "sanction-away", "setScore"]) await expect(phoneKey(page, key)).toBeDisabled();
+    const keys = await phoneKeys(page).locator("[data-key]").all();
+    expect(keys.length, "checked 0 keys").toBeGreaterThan(0);
+    for (const key of keys) await expect(key).toBeDisabled();
   } else await expect(page.locator('[data-role="pad-v3"] [data-role="v3-tiles"]')).toHaveCount(0);
 }
 

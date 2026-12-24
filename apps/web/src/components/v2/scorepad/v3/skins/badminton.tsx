@@ -310,7 +310,7 @@ function pointsOf(state: BadmintonStateShape, side: Side): number {
  *  `buildTiles` (which withholds the Set score tile) and `refusedEventTypes`
  *  (which withholds the generic More form) — one predicate, so the two cannot
  *  be broken by halves. */
-function gameInProgress(state: BadmintonStateShape): boolean {
+export function gameInProgress(state: BadmintonStateShape): boolean {
   const open = openGame(state);
   return open !== null && (open.home > 0 || open.away > 0);
 }

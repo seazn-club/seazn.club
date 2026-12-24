@@ -141,8 +141,8 @@ function byTheLaws(format: Format, pair: boolean, { games, points, over, server,
     left: `Game ${over ? games.length : games.length + 1} of ${format.bestOf}`,
     right: over ? null : note,
     halves: [half(0), half(1)],
-    // A game with a rally in it takes no Set score. Its key stays in place, switched off.
-    keys: over ? [] : ["sanction-home", "sanction-away", lead === 0 ? "setScore" : "setScore off"],
+    // A game with a rally in it takes no Set score, so there is no key for it.
+    keys: over ? [] : ["sanction-home", "sanction-away", ...(lead === 0 ? ["setScore"] : [])],
   };
 }
 
@@ -187,7 +187,7 @@ function drawn({ format, play, events: entries }: Ledger): ReturnType<typeof byT
     left,
     right,
     halves: halves.map(({ big, won, serving, lit, periods, tap }) => ({ big, won, serving, lit, boxes: periods.map((period) => `${period.value}${period.won ? " won" : ""}`), tap: tap as never })),
-    keys: [...rows.flatMap(({ keys }) => keys.map((key) => (key.kind === "tile" ? key.tile.id : key.kind === "control" ? key.control : `${key.id} off`))), ...more.map(({ id }) => `${id} in More`)],
+    keys: [...rows.flatMap(({ keys }) => keys.map((key) => (key.kind === "tile" ? key.tile.id : key.control))), ...more.map(({ id }) => `${id} in More`)],
   };
 }
 

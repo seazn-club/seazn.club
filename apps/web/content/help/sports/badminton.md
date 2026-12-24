@@ -22,7 +22,7 @@ The screen has two halves, one for each side. Tap the half of the side that won 
 - **Undo** takes back your latest entry. Press it again for the one before. It is greyed when the newest entry was made by somebody else or on another phone. [Fixing a mistake](/help/scoring/corrections) says what to press then.
 - In doubles the pad does not stop to ask who won the rally. Press **Add detail**, beside **Undo**, to say it. The button is there for a few seconds after the tap, or until your next one.
 - **Sanction** has a key for each side. The strongest sanction a side has been given stays on its half.
-- **Set score** has a key too. It is greyed while the game has a rally in it.
+- **Set score** has a key too, until the first rally of a game. It is back when the next game opens, and when you take that rally back.
 - **Match**, at the top, has the **Activity** feed with **Void**, the recording level and the match details.
 
 When the last rally is won, the pad says who won the match. **Undo** still takes that rally back, until the result moves the competition on.

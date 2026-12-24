@@ -254,18 +254,24 @@ function keysOf(view: PadHostView) {
     ({ action }) => !("sheet" in action && action.sheet === MORE_SHEET_KEY),
   );
   const { rows, more } = placeKeys(badmintonPhoneBoard(view, t)?.rows ?? [], offered);
-  return { phase, offered, rows: rows.map(({ height, keys }) => ({ height, keys: keys.map((key) => (key.kind === "control" ? key.control : key.kind === "tile" ? key.tile.id : `(${key.id})`)) })), more: more.map(({ id }) => id) };
+  return { phase, offered, rows: rows.map(({ height, keys, stays }) => ({ height, keys: keys.map((key) => (key.kind === "control" ? key.control : key.tile.id)), ...(stays ? { stays } : {}) })), more: more.map(({ id }) => id) };
 }
 
 describe("the keys", () => {
   const CARDS = ["sanction-home", "sanction-away"];
 
-  it("one row: a sanction for each side, then Set score, which stays in its place, switched off, from the first rally of a game", () => {
+  it("one row: a sanction for each side, then Set score, which is not there from the first rally of a game until the next one opens", () => {
     const rows = (view: PadHostView) => keysOf(view).rows;
     expect(rows(viewOf([]))).toEqual([{ height: "action", keys: [...CARDS, "setScore"] }]);
-    expect(rows(viewOf(rallies("H")))).toEqual([{ height: "action", keys: [...CARDS, "(setScore)"] }]);
+    expect(rows(viewOf(rallies("H")))).toEqual([{ height: "action", keys: CARDS, stays: true }]);
     expect(rows(viewOf([...rallies("H"), ["core.void", {}, "e-1"]])), "taken back").toEqual([{ height: "action", keys: [...CARDS, "setScore"] }]);
     expect(rows(viewOf(rallies("HHH"), { cfg: SHORT })), "the next game has no rally yet").toEqual([{ height: "action", keys: [...CARDS, "setScore"] }]);
+  });
+
+  it("a match that records no sanctions has nothing in the row while a game is played, and the row keeps its place for Set score", () => {
+    const rows = (entries: Entry[]) => keysOf(viewOf(entries, { cfg: NO_CARDS })).rows;
+    expect(rows(rallies("H"))).toEqual([{ height: "action", keys: [], stays: true }]);
+    expect(rows([...rallies("H"), ["core.void", {}, "e-1"]])).toEqual([{ height: "action", keys: ["setScore"] }]);
   });
 
   it("no sanction key where the match records none, or below the level that does", () => {

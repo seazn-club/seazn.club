@@ -238,7 +238,7 @@ function keysOf(view: PadHostView) {
   );
   const { rows, more } = placeKeys(cricketPhoneBoard(view, t)?.rows ?? [], offered);
   const keys = rows.flatMap((row) =>
-    row.keys.map((key) => (key.kind === "tile" ? { id: key.tile.id, disabled: key.tile.disabled === true } : { id: key.kind === "control" ? key.control : key.id, disabled: false })),
+    row.keys.map((key) => (key.kind === "tile" ? { id: key.tile.id, disabled: key.tile.disabled === true } : { id: key.control, disabled: false })),
   );
   return { phase, offered, keys, more };
 }
@@ -297,6 +297,15 @@ describe("the keys", () => {
     expect(ids(viewOf(T20, [START], { band: 1 }))).toEqual(only);
     expect(ids(viewOf(T20, [START, ["cricket.innings.summary", { runs: 8, wickets: 1, legalBalls: 6, partial: true }]]))).toEqual(only);
     expect(ids(viewOf(T20, [START], {}, NO_PLAYERS))).toEqual(only);
+  });
+
+  it("a super over takes no over total: below the ball level there is no key for one, and the board says why", () => {
+    const view = viewOf(ONE_OVER, [START, ...SIX_EACH], { band: 1 });
+    expect(keysOf(view).keys.map(({ id }) => id)).toEqual(["undo", "more"]);
+    expect(keysOf(view).more.map(({ id }) => id)).toContain("overSummary");
+    const why = t("pad.cricket.context.superOver.message");
+    expect(board(view).notice).toBe(why);
+    expect(board({ ...view, band: 3 }).notice, "ball by ball it is scored as ever").not.toBe(why);
   });
 
   it("a finished match has no key: Undo is on the last-tap line and More in the Match menu", () => {
