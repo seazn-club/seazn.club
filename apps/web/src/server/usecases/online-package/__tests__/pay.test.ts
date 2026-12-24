@@ -56,6 +56,7 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 });
 
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { ddlOnSharedTable } from "@/lib/__tests__/_shared-table-ddl";
 import { OLD_RATE, gcPrice, liftEntrantLimit, pinCatalogueRate, refundThenReopen } from "./_oc-rig";
 import { sql, type Tx } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
@@ -1183,7 +1184,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the Fair-play camera answer (Task 15
     const p = await rig({ size: 32, pack: 20, monthly: 0 });
     const fn = `t15_refuse_${suffix()}`;
     await sql.unsafe(`create function ${fn}() returns trigger language plpgsql as $$ begin raise exception 't15: the camera setting write failed'; end $$`);
-    await sql.unsafe(`create trigger ${fn} before update of camera_policy on divisions for each row when (old.id = '${p.divisionId}') execute function ${fn}()`);
+    await ddlOnSharedTable(`create trigger ${fn} before update of camera_policy on divisions for each row when (old.id = '${p.divisionId}') execute function ${fn}()`);
     try {
       const ledgerBefore = await orgLedgerCount(p.orgId);
       await expect(confirm(p, 32, { cameras: true })).rejects.toThrow("t15: the camera setting write failed");
@@ -1192,7 +1193,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the Fair-play camera answer (Task 15
       expect(await divisionPolicy(p)).toBeNull();
       expect(await cameraAudits(p)).toHaveLength(0);
     } finally {
-      await sql.unsafe(`drop trigger if exists ${fn} on divisions`);
+      await ddlOnSharedTable(`drop trigger if exists ${fn} on divisions`);
       await sql.unsafe(`drop function if exists ${fn}()`);
     }
     expect((await confirm(p, 32, { cameras: true })).result.applied, "with the trigger gone the same payment applies").toBe(true);
@@ -1203,7 +1204,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the Fair-play camera answer (Task 15
     const r = await rig({ size: 32, pack: 20, monthly: 0 });
     const fn = `t15_keep_${suffix()}`;
     await sql.unsafe(`create function ${fn}() returns trigger language plpgsql as $$ begin new.camera_policy := old.camera_policy; return new; end $$`);
-    await sql.unsafe(`create trigger ${fn} before update of camera_policy on divisions for each row when (old.id = '${r.divisionId}') execute function ${fn}()`);
+    await ddlOnSharedTable(`create trigger ${fn} before update of camera_policy on divisions for each row when (old.id = '${r.divisionId}') execute function ${fn}()`);
     try {
       const before = await orgLedgerCount(r.orgId);
       const err = await refusal(confirm(r, 32, { cameras: true }));
@@ -1213,7 +1214,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the Fair-play camera answer (Task 15
       expect((await packageRow(r.packageId)).paid_at).toBeNull();
       expect(await cameraAudits(r), "the audit rolled back too").toHaveLength(0);
     } finally {
-      await sql.unsafe(`drop trigger if exists ${fn} on divisions`);
+      await ddlOnSharedTable(`drop trigger if exists ${fn} on divisions`);
       await sql.unsafe(`drop function if exists ${fn}()`);
     }
   });
