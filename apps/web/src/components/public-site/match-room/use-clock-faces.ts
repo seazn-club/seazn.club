@@ -21,9 +21,11 @@ export function useClockFaces({
   optimistic: OptimisticClock | null;
   onZero: () => void;
 }): Record<Colour, number> {
-  const running = game.clockRunning && !game.over;
+  // A written result stops the clocks at once: the game row can still read live until its next poll.
+  const resultWritten = snap.result !== null;
+  const running = game.clockRunning && !game.over && !resultWritten;
   const now = useServerNow(skewMs, running ? 100 : null);
-  const faces = clockFaces({ game, you: snap.you.colour, optimistic, resultWritten: snap.result !== null, nowMs: now });
+  const faces = clockFaces({ game, you: snap.you.colour, optimistic, resultWritten, nowMs: now });
   const toMoveLeft = faces[game.turn];
   useEffect(() => {
     if (running && now !== null && toMoveLeft <= 0) onZero();

@@ -104,4 +104,19 @@ describe("useClockFaces: the clock-at-zero report reads the face the player sees
     vi.advanceTimersByTime(800);
     expect(onZero, "the mover's own server clock is what ran out").toHaveBeenCalled();
   });
+
+  it("a written result stops a clock the game row still calls running: both faces stay as told and no zero is reported", () => {
+    // The organiser stopped a live extra game: the result is written, the game row reads live until its next poll.
+    const decided = { ...SNAP, result: { outcome: "won" } } as unknown as Pick<RoomSnapshot, "you" | "result">;
+    function DecidedProbe({ onZero: z }: { onZero: () => void }) {
+      return <Slot faces={useClockFaces({ game: game(500), snap: decided, skewMs: 0, optimistic: null, onZero: z })} />;
+    }
+    const onZero = vi.fn();
+    const island = renderIsland(DecidedProbe, { onZero });
+    vi.advanceTimersByTime(5_000);
+    const slot = island.tree().find((el) => el.type === Slot);
+    if (!slot) throw new Error("the probe rendered no slot");
+    expect(propsOf(slot).faces).toEqual({ white: 500, black: 300_000 });
+    expect(onZero).not.toHaveBeenCalled();
+  });
 });
