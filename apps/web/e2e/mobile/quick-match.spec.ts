@@ -10,7 +10,7 @@ import { uiEn } from "../match-room-kit";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { withDb } from "../rs007-money-kit";
-import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneMenu, openPhoneMore, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { CRICKET_BALL_TILES, isPhoneWidth, openPhoneMenu, openPhoneMore, phoneBack, phoneBackToStart, phoneHalf, phoneKey, phoneKeys, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { projectViewport, projectTag, hitFloor, expectPainted, expectScorebugNotClipped, paintedInsideViewport } from "./_shared";
 import { DEFAULT_SPORT_PALETTE as BOARD } from "../../src/components/v2/scorepad/v3/sport-theme";
 import { waitForHydration } from "../directory-kit";
@@ -260,8 +260,10 @@ test("quick match (guest): the setup form, the home with Add a match open, the p
         { timeout: HOLD_MS + QM_NAV_MS, message: "the rally never reached the ledger" },
       )
       .toBe(1);
-    // The way back: on screen at this width (on the pad's bar on a phone, above the pad from md), a real 44px target.
-    const back = onPhone ? phonePad(page).locator('[data-role="phone-exit"]') : page.getByTestId("quick-match-back-link");
+    // The way back: on screen at this width (on a phone on the bar of the start screen, one Back from the pad; above the pad from md),
+    // a real 44px target.
+    if (onPhone) await phoneBackToStart(page);
+    const back = onPhone ? phoneBack(page) : page.getByTestId("quick-match-back-link");
     await expect(back).toHaveAccessibleName(qmUi(onPhone ? "pad.sheet.back" : "quickMatch.backToMatch"));
     scanned += await paintedInsideViewport(back, "Back to the quick match");
     await hitFloor(back, "Back to the quick match", 44);
@@ -565,8 +567,9 @@ test("quick match (cricket, League only): the knockout rows say why, Start asks 
       .toEqual([{ payload: { runs: 8, wickets: 0, legalBalls: 6, partial: true } }]);
     await expectNoHorizontalScroll(page);
 
-    // The phone pad covers the page's link: the way back is on its bar.
-    const back = onPhone ? phonePad(page).locator('[data-role="phone-exit"]') : page.getByTestId("quick-match-back-link");
+    // The phone pad covers the page's link: the way back is on the bar.
+    if (onPhone) await phoneBackToStart(page);
+    const back = onPhone ? phoneBack(page) : page.getByTestId("quick-match-back-link");
     painted += await paintedInsideViewport(back, "Back to the quick match (cricket)");
     await back.click();
     await page.waitForURL((u) => u.pathname === home && u.search === "", { timeout: QM_NAV_MS });

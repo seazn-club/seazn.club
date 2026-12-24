@@ -356,6 +356,11 @@ export default async function ScorePadPage({
           scheduled_label: scheduledLabel,
           round_label: names.roundLabel,
           place,
+          // As on the organiser's page: a private competition has no page that strangers can open. A guest's quick match is private too.
+          public_href:
+            fixture.org_slug !== null && fixture.competition_visibility !== "private"
+              ? routes.publicFixture(fixture.org_slug, fixture.competition_slug, fixture.division_slug, fixture.id)
+              : null,
         }}
         sport={{
           key: fixture.sport_key,

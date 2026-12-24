@@ -95,7 +95,7 @@ import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { matchFacts, matchPlace, useRulesLine } from "@/components/v2/scorepad/v3/phone/match-facts";
 import { oweRefresh, refreshIsDone, refreshIsOwed } from "@/components/v2/scorepad/v3/phone/held-refresh";
-import { padIsOpen, usePadOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
+import { padIsOpen, useEnterOnStart, usePadPlace } from "@/components/v2/scorepad/v3/phone/use-pad-place";
 import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
 import { cricketHasNoInnings } from "@/components/v2/scorepad/v3/skins/cricket";
 import { genericHasNoResult } from "@/components/v2/scorepad/v3/skins/generic";
@@ -897,7 +897,8 @@ export function FixtureConsole({
   const phoneMode = usePhonePad();
   const phoneSport = useMemo(() => scorePadV2 !== null && hasPhoneBoard(sport.key), [scorePadV2, sport.key]);
   const framesSport = phoneSport && phoneMode === "phone";
-  const pad = usePadOpen();
+  const pad = usePadPlace("page");
+  const padOpen = pad.place !== "page";
 
   /** Load the page again. Under the pad's address it waits (`held-refresh.ts`), and on a phone it also waits for a read of the match that
    *  was answered: Next turns a refresh it cannot fetch into a page load, and on bad wifi that loses the page. */
@@ -1167,10 +1168,10 @@ export function FixtureConsole({
   };
   // Closing the phone pad closes the question it asked: on the page behind it nothing would show what an answer leads to. Not when
   // the phone is turned on its side: the pad is still open then. Adjusted during render, so no frame shows it on the page.
-  const [padWasOpen, setPadWasOpen] = useState(pad.open);
-  if (padWasOpen !== pad.open) {
-    setPadWasOpen(pad.open);
-    if (!pad.open) dropDivisionQuestion();
+  const [padWasOpen, setPadWasOpen] = useState(padOpen);
+  if (padWasOpen !== padOpen) {
+    setPadWasOpen(padOpen);
+    if (!padOpen) dropDivisionQuestion();
   }
 
   // 2026-11-10 — "Void back to here" on an older cricket wicket (docs/specs/2026-11-10-cricket-wicket-void-latest-only.md).
@@ -1607,7 +1608,7 @@ export function FixtureConsole({
   );
   const framed = phoneSport && scoring && home !== null && away !== null && !padCrashed;
   const onPhone = framed && phoneMode === "phone";
-  const inFrame = onPhone && pad.open;
+  const inFrame = onPhone && padOpen;
   // The server cannot know the width, so until it is known the page holds both what a phone shows in the pad's place and what a wider
   // screen shows, each hidden where it does not belong.
   const sizing = framed && phoneMode === "unknown";
@@ -1615,26 +1616,31 @@ export function FixtureConsole({
   // P2 #194: no pad, no pad score — the header goes back to the server's (adjusted during render, so no frame shows a stale one).
   if (!(scorePadV2 && mountPad) && padReport !== null) setPadReport(null);
   const started = live.status !== "scheduled";
-  // Opening takes the focus into the pad, closing gives it back to the button that opened it. A "No roster available yet." in the pad
+  /** The start screen: before the match starts, and where the pad's Back leads after that. */
+  const atStart = inFrame && (!started || pad.place === "start");
+  useEnterOnStart(started, atStart, pad.toPad);
+  // Opening takes the focus into the pad, closing gives it back to the button that opened it, and a step between the start screen and
+  // the pad keeps it, for the button that was tapped is gone. A "No roster available yet." in the pad
   // leads to a panel of this page, so there the pad closes first and the panel opens once the page is back.
   const scoringRef = useRef<HTMLElement | null>(null);
   const doorRef = useRef<HTMLButtonElement | null>(null);
   const lineupNext = useRef(false);
-  const wasInFrame = useRef(false);
+  const screen = !inFrame ? "page" : atStart ? "start" : "pad";
+  const lastScreen = useRef("page");
   useEffect(() => {
-    if (wasInFrame.current === inFrame) return;
-    wasInFrame.current = inFrame;
-    if (inFrame) {
+    if (lastScreen.current === screen) return;
+    lastScreen.current = screen;
+    if (screen !== "page") {
       // Not from a question that came up with the pad (Match Day's Start match): the toss, or the division's own dialog over the pad.
       const at = scoringRef.current?.ownerDocument.activeElement;
       if (!at?.closest('[data-role="console-scoring"], [aria-modal="true"]')) scoringRef.current?.focus({ preventScroll: true });
     } else if (lineupNext.current) openLineupFromPad();
     else doorRef.current?.focus({ preventScroll: true });
     lineupNext.current = false;
-  }, [inFrame, openLineupFromPad]);
-  // The refresh that waited: the page is back (Close, Back, or a link to it), or the pad went by itself while its address stayed (the
+  }, [screen, openLineupFromPad]);
+  // The refresh that waited: the page is back (Back, or a link to it), or the pad went by itself while its address stayed (the
   // result was made final, or it crashed), and then the address goes first.
-  const { open: padOpen, closePad } = pad;
+  const { toPage: closePad } = pad;
   const frameGone = framesSport && !framed;
   useEffect(() => {
     if (!refreshIsOwed(fixture.id)) return;
@@ -1643,7 +1649,7 @@ export function FixtureConsole({
   }, [fixture.id, padOpen, frameGone, closePad, reread]);
   const closeForLineup = () => {
     lineupNext.current = true;
-    pad.closePad();
+    closePad();
   };
   // G4 #271: the pad learns of `core.start` from a NEW `initialEvents` prop, and the page's own bootstrap only changes when
   // `router.refresh()` returns a whole new RSC page (the fixture page loads ~15 things) — so a console Start used to leave
@@ -1706,7 +1712,7 @@ export function FixtureConsole({
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
       if (!startPressable) return;
       // Start is in the pad on a phone, and so is all it asks. The page under the pad is the plain match page.
-      if (onPhone) pad.openPad();
+      if (onPhone) pad.toStart();
       pressStart();
     }, 0);
     return () => window.clearTimeout(at);
@@ -1721,7 +1727,6 @@ export function FixtureConsole({
     ["device.scan.court", place],
     ["device.scan.time", fixture.scheduled_at && <ClientTime value={fixture.scheduled_at} mode="datetime" tz={fixture.scheduled_tz} showZone />],
   ] as const;
-  const padExit = { label: msg("pad.recording.close"), onExit: pad.closePad };
   // An inline Update draw may have drawn this match again, so the gate reads the page afresh and says what happened to it.
   const divisionRefusal =
     divisionStart &&
@@ -1743,6 +1748,35 @@ export function FixtureConsole({
       {msg("score.savedNotRefreshed")}
     </p>
   ) : null;
+  const startScreen = (unsent: string | null) => (
+    <PhoneStart
+      onBack={pad.toPage}
+      stage={!started ? "before" : decided ? "over" : "live"}
+      result={decided ? (outcomeText(msg, live.outcome, entrantNames, stageKind) ?? scoreStatusLabel(msg, live.status)) : null}
+      onEnter={pad.toPad}
+      unsent={unsent}
+      sportKey={sport.key}
+      place={fixture.place ?? []}
+      card={matchFacts(facts, rulesLine, msg)}
+      notice={
+        divisionRefused ? (
+          <div className="flex flex-col gap-2">
+            <div role="alert" className="phone-borrowed flex flex-col items-start gap-2">
+              {divisionRefusal}
+            </div>
+            {matchNotice}
+          </div>
+        ) : (
+          matchNotice
+        )
+      }
+      home={{ id: home!.id, name: entrantDisplayName(home!) }}
+      away={{ id: away!.id, name: entrantDisplayName(away!) }}
+      start={{ ...start, press: pressStart, sending: start.sending || divisionRun.busy }}
+      busy={busy || padSyncing || divisionRun.redrawing}
+      msg={msg}
+    />
+  );
   // Stream is a bar button, not part of the Scoring card, so Stop stays reachable on a finalized, cancelled, read-only or
   // TBD-sided fixture too (spec 2026-09-30 §2, Review Focus 4).
   const streamBody =
@@ -2397,7 +2431,7 @@ export function FixtureConsole({
                 sportKey={sport.key}
                 score={started && !suppressHeadline ? (headerScore?.headline ?? null) : null}
                 label={msg(!started ? "score.startMatch" : decided ? "console.phone.viewScore" : "runsheet.action.score")}
-                onOpen={pad.openPad}
+                onOpen={started ? pad.toPad : pad.toStart}
                 buttonRef={doorRef}
               />
               {/* A refusal that came once the pad was closed, or that was left on its start screen. */}
@@ -2408,31 +2442,7 @@ export function FixtureConsole({
               )}
             </div>
           )}
-          {inFrame && !started && (
-            <PhoneStart
-              exit={padExit}
-              sportKey={sport.key}
-              place={fixture.place ?? []}
-              card={matchFacts(facts, rulesLine, msg)}
-              notice={
-                divisionRefused ? (
-                  <div className="flex flex-col gap-2">
-                    <div role="alert" className="phone-borrowed flex flex-col items-start gap-2">
-                      {divisionRefusal}
-                    </div>
-                    {matchNotice}
-                  </div>
-                ) : (
-                  matchNotice
-                )
-              }
-              home={{ id: home.id, name: entrantDisplayName(home) }}
-              away={{ id: away.id, name: entrantDisplayName(away) }}
-              start={{ ...start, press: pressStart, sending: start.sending || divisionRun.busy }}
-              busy={busy || padSyncing || divisionRun.redrawing}
-              msg={msg}
-            />
-          )}
+          {inFrame && !started && startScreen(null)}
 
           {/* Sport pad — S13/#422: the v2 registry, unconditionally (the flag
               and the eight v1 pads it used to choose between are gone).
@@ -2480,8 +2490,9 @@ export function FixtureConsole({
                   phone={
                     framed
                       ? {
-                          open: inFrame && started,
-                          exit: padExit,
+                          open: inFrame && !atStart,
+                          onBack: pad.toStart,
+                          closed: atStart && started ? startScreen : undefined,
                           menu: (
                             <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
                               {matchPlace(fixture.place ?? [], true)}

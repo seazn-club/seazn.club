@@ -128,7 +128,7 @@ describe("the players of an open screen changed", () => {
     const g = mount();
     g.report(true);
     const over = /\[:root:has\(\[data-role=phone-pad\]\)_&\]:z-(\d+)/.exec(g.className());
-    const frame = /data-role="phone-pad"[^>]*class="[^"]*\bz-(\d+)/.exec(renderToStaticMarkup(<PhoneShell exit={null} status={null}>pad</PhoneShell>));
+    const frame = /data-role="phone-pad"[^>]*class="[^"]*\bz-(\d+)/.exec(renderToStaticMarkup(<PhoneShell onBack={null} status={null}>pad</PhoneShell>));
     expect(Number(over?.[1])).toBeGreaterThan(Number(frame?.[1]));
     // The bar is 48px (h-12) under the safe area, and the notice starts lower, so Back and Match stay free.
     expect(g.className()).toContain("[:root:has([data-role=phone-pad])_&]:fixed");

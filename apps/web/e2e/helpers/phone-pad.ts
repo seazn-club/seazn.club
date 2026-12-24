@@ -31,6 +31,10 @@ export const phoneMoreIds = (page: Page): Promise<string[]> =>
 export const phoneOption = (page: Page, id: string): Locator => phoneSheet(page).locator(`[data-choice-option-id="${id}"]`);
 /** A person offered by a question or by a step of a sheet. */
 export const phonePerson = (page: Page, personId: string): Locator => phoneSheet(page).locator(`[data-candidate-id="${personId}"]`);
+/** Back, on the bar: from the pad to the match's start screen, and from there to where the scorer came from, if anywhere. */
+export const phoneBack = (page: Page): Locator => phonePad(page).locator('[data-role="phone-back"]');
+/** The start screen's way to the pad, once the match has started: "Continue scoring", or "View match" after the result. */
+export const phoneEnter = (page: Page): Locator => phonePad(page).locator('[data-role="phone-enter"]');
 export const phoneStart = (page: Page): Locator => phonePad(page).locator('[data-role="phone-start-match"]');
 /** The rules the match is played to, in words: before the Start, and in the Match menu. */
 export const phoneRules = (page: Page): Locator => phonePad(page).locator('[data-role="phone-rules"]');
@@ -61,9 +65,22 @@ export async function openPhonePad(page: Page): Promise<void> {
   }).toPass({ timeout: 30_000 });
 }
 
+/** From the pad of a match that has started, one Back: its start screen. */
+export async function phoneBackToStart(page: Page): Promise<void> {
+  await phoneBack(page).click();
+  await expect(phoneEnter(page)).toBeVisible();
+}
+/** All the way out of such a match, from its pad or its start screen. */
+export async function phoneBackOut(page: Page): Promise<void> {
+  if ((await phoneEnter(page).count()) === 0) await phoneBackToStart(page);
+  await phoneBack(page).click();
+}
+
 export async function closePhonePad(page: Page): Promise<void> {
   if ((await phonePad(page).count()) === 0) return;
-  await phonePad(page).locator('[data-role="phone-exit"]').click();
+  // Before the match has started there is only the start screen.
+  if ((await phoneStart(page).count()) > 0) await phoneBack(page).click();
+  else await phoneBackOut(page);
   await expect(phonePad(page)).toHaveCount(0);
 }
 

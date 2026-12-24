@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, fixturePath, overflowingIn, seedRosteredFixture, TAG } from "../helpers";
 import {
+  closePhonePad,
   dismissPhoneSheet,
   isPhoneWidth,
   openPhoneMenu,
@@ -494,8 +495,7 @@ test.describe("on a phone", () => {
     stay.verdict("doubles");
 
     // The page behind it says the same.
-    await phonePad(page).locator('[data-role="phone-exit"]').click();
-    await expect(phonePad(page)).toHaveCount(0);
+    await closePhonePad(page);
     await expect(phoneDoor(page)).toHaveText("View score", { timeout: LANDS });
     await expectNoHorizontalScroll(page);
   });

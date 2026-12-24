@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { stageDefaultsFor } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { expectNoHorizontalScroll, overflowingIn, TAG, withDb } from "./helpers";
-import { phoneHalf, phonePad, phoneStart } from "./helpers/phone-pad";
+import { phoneBackOut, phoneHalf, phonePad, phoneStart } from "./helpers/phone-pad";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../src/components/v2/scorepad/use-pad-pipeline";
@@ -402,7 +402,10 @@ test("Edit result (review I1): a French home at 320 with a settled row: its ⋯ 
     timeout: HOLD_MS + 20_000,
   });
   await expect(pad.locator('[data-role="v3-queue-status"]'), "and that it is saved").toContainText(fr(FR_UI, "scorepad.queue.synced"), { timeout: HOLD_MS + 20_000 });
-  await pad.locator('[data-role="phone-exit"]').click();
+  // The result bar says the way out in words: to the start screen, which has the result too, and from there to the quick match.
+  await pad.locator('[data-role="phone-result-back"]').click();
+  await expect(pad.locator('[data-role="phone-start-result"]')).toHaveText(fr(FR_UI, "schedule.outcome.won", { name: LONG }));
+  await phoneBackOut(page);
   await expect(page).toHaveURL(new RegExp(`${home}$`));
 
   // ---- The settled row at 320 ----

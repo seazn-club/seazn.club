@@ -235,7 +235,7 @@ function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3P
     skin: resolvePad("cricket", en),
     auth: { kind: "device_link", token: "dl_secret" },
     personNames: personNamesFrom(...SIDES),
-    phone: { open: true, exit: null },
+    phone: { open: true, onBack: () => {} },
   };
   const island = renderIsland(PadHostV3, props);
   undo.push(() => island.unmount());

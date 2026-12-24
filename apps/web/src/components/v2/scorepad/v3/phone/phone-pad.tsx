@@ -15,7 +15,7 @@ import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, ty
 import { HalvesBoard } from "./halves-board";
 import { InningsBoard } from "./innings-board";
 import { PhoneSheet } from "./phone-sheet";
-import { PhoneShell, type PhoneHostProps } from "./phone-shell";
+import { BACK_KEY, PhoneShell } from "./phone-shell";
 import { placeKeys, type PlacedKey } from "./place-keys";
 import { PlayersSheet } from "./players-sheet";
 import { QuestionSheet } from "./question-sheet";
@@ -31,7 +31,7 @@ export interface PhoneSheetContent {
 }
 
 export interface PhonePadProps {
-  exit: PhoneHostProps["exit"];
+  onBack: () => void;
   menu?: ReactNode;
   /** `null`: the skin has no board right now. The frame stays, with no board and no keys. */
   spec: PhoneBoardSpec | null;
@@ -412,7 +412,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
 
   return (
     <PhoneShell
-      exit={props.exit}
+      onBack={props.onBack}
       status={<SyncState {...props.sync} />}
       {...(spec?.board.kind === "halves" ? { tally: { label: spec.board.periodsLabel, value: spec.board.tally } } : {})}
       onMenu={() => {
@@ -455,6 +455,12 @@ export function PhonePad(props: PhonePadProps): ReactNode {
                 </button>
               )}
             </>
+          )}
+          {/* The match is over: the way out is said in words too, where the scorer's thumb already is. */}
+          {hasResult && (
+            <button type="button" data-role="phone-result-back" onClick={props.onBack} className={`${KEY_CLASS} ${LOOK_CLASS.control} h-11 shrink-0 px-3`}>
+              {t(BACK_KEY)}
+            </button>
           )}
           {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : "h-11 shrink-0 px-3")}
         </div>

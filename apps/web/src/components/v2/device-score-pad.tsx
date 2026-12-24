@@ -45,6 +45,7 @@ import { isVoidableEventType } from "@/components/v2/scorepad/v3/activity";
 import { ownEntriesKey, useRememberedEntries } from "@/components/v2/scorepad/v3/phone/own-entries";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { matchFacts, matchPlace, useRulesLine } from "@/components/v2/scorepad/v3/phone/match-facts";
+import { useEnterOnStart, usePadPlace } from "@/components/v2/scorepad/v3/phone/use-pad-place";
 import { usePhonePad } from "@/components/v2/scorepad/v3/phone/use-phone-pad";
 import { hasPhoneBoard } from "@/components/v2/scorepad/v3/registry";
 import { useQuickMatchExit } from "@/components/v2/quick-match-back-link";
@@ -68,6 +69,7 @@ import { officialLabelKey } from "@/lib/official-label";
 import { useTabReturn } from "@/components/v2/use-tab-return";
 import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
 import { scoreStatusLabel } from "@/lib/score-status-label";
+import { outcomeText } from "@/lib/outcome-text";
 import { headlineRuns } from "@/lib/score-headline";
 import type { EventEnvelope } from "@seazn/engine/core";
 
@@ -121,6 +123,8 @@ interface Props {
     round_label?: string | null;
     /** Where the match belongs, in words, a line each (`matchPlaceOf`): what the phone pad calls it. */
     place?: readonly string[];
+    /** The public page of the match. Null or absent: it has none (a private competition, a quick match). */
+    public_href?: string | null;
   };
   sport: SportInfo;
   home: PadSideInfo | null;
@@ -645,6 +649,9 @@ export function DeviceScorePad({
   const screenEntryIds = useMemo(() => new Set(events.filter((e) => e.screen_entry_voidable).map((e) => e.id)), [events]);
   // The phone pad (spec 2026-12-21): a sport with a phone board has one full-screen layout on a phone, from Start to the result.
   const phoneMode = usePhonePad();
+  // A link opens on the pad once its match is under way, as it always has.
+  const [opensOnPad] = useState(initialState.status !== "scheduled");
+  const pad = usePadPlace(opensOnPad ? "pad" : "start");
   const phoneSport = useMemo(() => scorePadV2 !== null && hasPhoneBoard(sport.key), [scorePadV2, sport.key]);
   const rememberedHere = useRememberedEntries(phoneSport && scorePadV2 !== null ? ownEntriesKey(fixture.id, scorePadV2.identity) : null);
   /** For a Start pressed on the phone frame while this screen is `behind`. */
@@ -669,6 +676,8 @@ export function DeviceScorePad({
     catchUp: behind && phoneSport && phoneMode === "phone" ? readAgain : null,
     quickMatchToss: quickMatch,
   });
+
+  useEnterOnStart(live.status !== "scheduled", phoneSport && phoneMode === "phone" && pad.place === "start", pad.toPad);
 
   // Doc 13 §7: the pad's dead-end when the link dies mid-day.
   if (dead) {
@@ -775,6 +784,8 @@ export function DeviceScorePad({
   // Nor once the pad has crashed: the frame's bar and menu went with it, so today's page is back, with the way to reload in it.
   const framed = phoneSport && canAct && scoring && home !== null && away !== null && !(tvScan && decided) && !padCrashed;
   const inFrame = framed && phoneMode === "phone";
+  const over = decided || live.status === "abandoned";
+  const atStart = inFrame && (!started || pad.place === "start");
   // The server cannot know the width, so a phone gets today's page first. It is kept out of sight until the width is known.
   const sizing = framed && phoneMode === "unknown";
 
@@ -880,31 +891,43 @@ export function DeviceScorePad({
         )}
       </div>
     ) : null;
-  const phoneExit = quickMatchExit === null ? null : { label: msg("pad.sheet.back"), onExit: quickMatchExit };
+  const sideNames = home && away ? { [home.id]: entrantDisplayName(home), [away.id]: entrantDisplayName(away) } : {};
+  /** Before the match starts, and where the pad's Back leads after that. A scoring link has nothing behind it but a quick match's page. */
+  const startScreen = (unsent: string | null) => (
+    <PhoneStart
+      onBack={quickMatchExit}
+      stage={!started ? "before" : over ? "over" : "live"}
+      result={over ? (outcomeText(msg, live.outcome, sideNames, stageKind) ?? scoreStatusLabel(msg, live.status)) : null}
+      onEnter={pad.toPad}
+      unsent={unsent}
+      sportKey={sport.key}
+      place={fixture.place ?? []}
+      card={
+        <div className="flex min-w-0 flex-col gap-4">
+          {phoneFacts(false)}
+          {!started && <p className="pad-ink-80 text-sm">{msg("device.scan.confirmHint")}</p>}
+          {!started && phoneVoid("border-amber-500/40 bg-amber-500/10 text-amber-300 active:bg-amber-500/20")}
+          {fixture.public_href && (
+            // A tab of its own, and no referrer: this page's address holds the link's secret.
+            <a href={fixture.public_href} target="_blank" rel="noopener noreferrer" data-role="phone-public-page" className="inline-flex min-h-11 items-center self-start text-base text-phone-ink-2 underline underline-offset-4">
+              {msg("news.viewPublic")}
+            </a>
+          )}
+          {openInApp}
+        </div>
+      }
+      notice={phoneNotice}
+      home={{ id: home!.id, name: entrantDisplayName(home!) }}
+      away={{ id: away!.id, name: entrantDisplayName(away!) }}
+      start={start}
+      busy={busy || padSyncing}
+      msg={msg}
+    />
+  );
 
   return (
     <div className={`space-y-4${sizing ? " max-md:invisible" : ""}`}>
-      {inFrame && !started && (
-        <PhoneStart
-          exit={phoneExit}
-          sportKey={sport.key}
-          place={fixture.place ?? []}
-          card={
-            <div className="flex min-w-0 flex-col gap-4">
-              {phoneFacts(false)}
-              <p className="pad-ink-80 text-sm">{msg("device.scan.confirmHint")}</p>
-              {phoneVoid("border-amber-500/40 bg-amber-500/10 text-amber-300 active:bg-amber-500/20")}
-              {openInApp}
-            </div>
-          }
-          notice={phoneNotice}
-          home={{ id: home.id, name: entrantDisplayName(home) }}
-          away={{ id: away.id, name: entrantDisplayName(away) }}
-          start={start}
-          busy={busy || padSyncing}
-          msg={msg}
-        />
-      )}
+      {inFrame && !started && startScreen(null)}
       {/* LED-scoreboard header: the one glowing thing on the dark court.
           Accent keel + org logo carry the club branding (--ps-* chain). */}
       {!inFrame && <header className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-[0_0_40px_-12px_rgba(16,185,129,0.25)]">
@@ -1179,8 +1202,9 @@ export function DeviceScorePad({
               phone={
                 framed
                   ? {
-                      open: true,
-                      exit: phoneExit,
+                      open: !atStart,
+                      onBack: pad.toStart,
+                      closed: atStart ? startScreen : undefined,
                       menu: (
                         <div className="flex min-w-0 flex-col gap-3 text-slate-700">
                           <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">

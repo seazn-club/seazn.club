@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { NoticeOverPad, OVER_PAD } from "@/components/v2/scorepad/v3/phone/cover-page";
 import { oweRefresh } from "@/components/v2/scorepad/v3/phone/held-refresh";
-import { padIsOpen } from "@/components/v2/scorepad/v3/phone/use-pad-open";
+import { padIsOpen } from "@/components/v2/scorepad/v3/phone/use-pad-place";
 import { sidesMoved, type RefusedEntry, type ShownSides } from "@/lib/players-changed";
 
 type Report = (

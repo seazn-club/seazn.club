@@ -14,6 +14,7 @@ import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { PhonePadDoor, type PhonePadDoorProps } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
+import type { PadPlace } from "@/components/v2/scorepad/v3/phone/use-pad-place";
 import { refreshIsDone, refreshIsOwed } from "@/components/v2/scorepad/v3/phone/held-refresh";
 import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
@@ -24,16 +25,17 @@ import en from "@/dictionaries/en/ui.json";
 import { PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 
 /** `real`: the width and the address are read from `window`, by the product's own two hooks. */
-const view = vi.hoisted(() => ({ real: false, mode: "phone" as "phone" | "wide" | "unknown", open: false, openPad: vi.fn(), closePad: vi.fn(), refresh: () => {} }));
+const view = vi.hoisted(() => ({ real: false, mode: "phone" as "phone" | "wide" | "unknown", place: "page" as PadPlace, toPad: vi.fn(), toStart: vi.fn(), toPage: vi.fn(), refresh: () => {} }));
 vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", async (importOriginal) => {
   const { usePhonePad } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-phone-pad")>();
   return { usePhonePad: () => (view.real ? usePhonePad : () => view.mode)() };
 });
-vi.mock("@/components/v2/scorepad/v3/phone/use-pad-open", async (importOriginal) => {
-  const { usePadOpen, padIsOpen } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-pad-open")>();
+vi.mock("@/components/v2/scorepad/v3/phone/use-pad-place", async (importOriginal) => {
+  const { usePadPlace, padIsOpen, ...rest } = await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-pad-place")>();
   return {
-    usePadOpen: () => (view.real ? usePadOpen : () => ({ open: view.open, openPad: view.openPad, closePad: view.closePad }))(),
-    padIsOpen: () => (view.real ? padIsOpen() : view.open),
+    ...rest,
+    usePadPlace: (unsaid: PadPlace) => (view.real ? usePadPlace : () => ({ place: view.place, toPad: view.toPad, toStart: view.toStart, toPage: view.toPage }))(unsaid),
+    padIsOpen: () => (view.real ? padIsOpen() : view.place !== "page"),
   };
 });
 const ROUTER = vi.hoisted(() => ({ refresh: () => {}, push: () => {} }));
@@ -142,7 +144,12 @@ function open(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof 
     again: () => island.rerender(base),
     section,
     door: () => find(PhonePadDoor)?.props as PhonePadDoorProps | undefined,
-    start: () => find(PhoneStart)?.props as PhoneStartProps | undefined,
+    /** Once the match has started the pad draws it, in its own place. */
+    start: () => {
+      const pad = find(ScorePad);
+      const inPad = pad && (propsOf(pad).phone as PhoneHostProps | undefined)?.closed?.(null);
+      return (find(PhoneStart) ?? walk(inPad).find((el) => el.type === PhoneStart))?.props as PhoneStartProps | undefined;
+    },
     pad: () => find(ScorePad),
     phone: () => propsOf(find(ScorePad)!).phone as PhoneHostProps | undefined,
     startButton: () => island.tree().find((el) => propsOf(el)["data-testid"] === "score-start-match"),
@@ -162,9 +169,8 @@ const accepted = () => server.ledger.map((e) => e.type);
 beforeEach(() => {
   view.real = false;
   view.mode = "phone";
-  view.open = false;
-  view.openPad.mockReset();
-  view.closePad.mockReset();
+  view.place = "page";
+  for (const go of [view.toPad, view.toStart, view.toPage]) go.mockReset();
   server.ledger = [];
   server.asked = [];
   server.loseReads = false;
@@ -191,7 +197,7 @@ describe("closed, on a phone", () => {
     expect(roles).toContain("console-panel-bar");
     expect(page.island.tree().some((el) => el.type === ActivityPanel)).toBe(true);
     page.door()!.onOpen();
-    expect(view.openPad).toHaveBeenCalledTimes(1);
+    expect(view.toPad).toHaveBeenCalledTimes(1);
   });
 
   it("with no ball bowled there is no score to show, and before the start the button says Start match and sends nothing", () => {
@@ -199,10 +205,19 @@ describe("closed, on a phone", () => {
     expect(page.door()).toMatchObject({ score: null, label: en["score.startMatch"] });
     expect(page.startButton(), "one Start, not two").toBeUndefined();
     page.door()!.onOpen();
-    expect(view.openPad).toHaveBeenCalledTimes(1);
+    expect(view.toStart).toHaveBeenCalledTimes(1);
     expect(server.asked).toEqual([]);
     accept("core.start");
     expect(open().door()).toMatchObject({ score: null, label: en["runsheet.action.score"] });
+  });
+
+  it("the match is started on another phone while this one shows the page: the page stays", async () => {
+    const page = open();
+    accept("core.start");
+    (propsOf(page.pad()!).onEvents as () => void)();
+    await settle();
+    expect(page.door(), "premise: this page knows").toMatchObject({ label: en["runsheet.action.score"] });
+    expect(view.toPad).not.toHaveBeenCalled();
   });
 
   it("the score beside Score is the pad's, a tap it still holds included, and the page's own once the page has read past the pad", () => {
@@ -223,7 +238,7 @@ describe("closed, on a phone", () => {
     const page = open();
     expect(page.island.tree().some((el) => propsOf(el)["data-testid"] === "console-decided-line")).toBe(true);
     expect(page.door()).toMatchObject({ score: HEADLINE, label: "View score" });
-    view.open = true;
+    view.place = "pad";
     page.again();
     expect(page.phone()).toMatchObject({ open: true });
   });
@@ -231,14 +246,13 @@ describe("closed, on a phone", () => {
 
 describe("open, on a phone", () => {
   it("Start, the toss, then the Start; the pad takes the frame over, never two at once, and it was mounted all along", async () => {
-    view.open = true;
+    view.place = "pad";
     const page = open();
     expect(page.phone(), "one frame: the start screen's").toMatchObject({ open: false });
     const slot = page.padSlot();
     expect(slot).toBeGreaterThanOrEqual(0);
-    expect(page.start()!.exit!.label).toBe(en["pad.recording.close"]);
-    page.start()!.exit!.onExit();
-    expect(view.closePad).toHaveBeenCalledTimes(1);
+    page.start()!.onBack!();
+    expect(view.toPage, "its Back is the match page").toHaveBeenCalledTimes(1);
     expect(walk(page.start()!.card).map(textOf).join("\n")).toContain("Court 2");
 
     page.start()!.start.press();
@@ -248,9 +262,9 @@ describe("open, on a phone", () => {
     await settle();
     expect(accepted()).toEqual(["cricket.toss", "core.start"]);
     expect(page.start()).toBeUndefined();
-    expect(page.phone()).toMatchObject({ open: true, exit: { label: en["pad.recording.close"], onExit: view.closePad } });
+    expect(page.phone()).toMatchObject({ open: true, onBack: view.toStart });
     expect(page.padSlot()).toBe(slot);
-    view.open = false;
+    view.place = "page";
     page.again();
     expect(page.phone()).toMatchObject({ open: false });
     expect(page.padSlot(), "closed: still mounted, with its queue").toBe(slot);
@@ -258,7 +272,7 @@ describe("open, on a phone", () => {
 
   it("the toss and the Start are saved but the read after them hangs: it says it is busy, then that they are saved, and Start goes on", async () => {
     vi.useFakeTimers();
-    view.open = true;
+    view.place = "pad";
     const page = open();
     page.start()!.start.press();
     page.answer("home");
@@ -287,7 +301,7 @@ describe("open, on a phone", () => {
 
   it("the toss is saved but the read after it is lost: the next Start reads the match first and asks nothing twice", async () => {
     vi.useFakeTimers();
-    view.open = true;
+    view.place = "pad";
     const page = open();
     page.start()!.start.press();
     page.answer("home");
@@ -309,30 +323,43 @@ describe("open, on a phone", () => {
 
   it("the pad's way to the lineup closes the pad first, and the panel opens on the page it is part of", () => {
     accept("core.start");
-    view.open = true;
+    view.place = "pad";
     const page = open();
     const lineupOpen = () => page.island.tree().some((el) => propsOf(el).panel === "lineup" && propsOf(el).hidden === false);
     expect(lineupOpen()).toBe(false);
     (propsOf(page.pad()!).onOpenLineup as () => void)();
-    expect(view.closePad).toHaveBeenCalledTimes(1);
+    expect(view.toPage).toHaveBeenCalledTimes(1);
     expect(lineupOpen(), "not under the open pad").toBe(false);
-    view.open = false;
+    view.place = "page";
     page.again();
     expect(lineupOpen()).toBe(true);
   });
 
   it("opening moves the focus to the section, unless a question that came up with the pad already has it", () => {
     const moves = ["the page", '[data-role="console-scoring"]', '[aria-modal="true"]'].map((around) => {
-      view.open = false;
+      view.place = "page";
       const page = open();
       const focus = vi.fn();
       const activeElement = { closest: (wanted: string) => (wanted.split(", ").includes(around) ? {} : null) };
       (propsOf(page.section()!).ref as { current: unknown }).current = { focus, ownerDocument: { activeElement } };
-      view.open = true;
+      view.place = "pad";
       page.again();
       return focus.mock.calls.length;
     });
     expect(moves).toEqual([1, 0, 0]);
+  });
+
+  it("a step between the pad and the start screen keeps the focus in the section, once for each", () => {
+    accept("core.start");
+    view.place = "pad";
+    const page = open();
+    const focus = vi.fn();
+    (propsOf(page.section()!).ref as { current: unknown }).current = { focus, ownerDocument: { activeElement: null } };
+    for (const [place, times] of [["start", 1], ["start", 1], ["pad", 2]] as const) {
+      view.place = place;
+      page.again();
+      expect(focus, place).toHaveBeenCalledTimes(times);
+    }
   });
 
   it("the section around the frame is never hidden, whatever the match's state", () => {
@@ -341,7 +368,7 @@ describe("open, on a phone", () => {
       server.ledger = [];
       if (started) accept("core.start");
       server.outcome = decided ? { kind: "win", winner: "H" } : null;
-      view.open = true;
+      view.place = "pad";
       expect(String(propsOf(open().section()!).className)).not.toMatch(/(^|\s)(max-md:)?(hidden|invisible)(\s|$)/);
       checked += 1;
     }
@@ -350,7 +377,7 @@ describe("open, on a phone", () => {
 
   it("a pad that crashes gives today's page back", () => {
     accept("core.start");
-    view.open = true;
+    view.place = "pad";
     const page = open();
     const boundary = page.island.tree().find((el) => el.type === ScoringErrorBoundary)!;
     (propsOf(boundary).onCrash as () => void)();
@@ -362,7 +389,7 @@ describe("open, on a phone", () => {
 
 describe("the start screen, with what the page knows", () => {
   it("says where the match belongs, as the page has it; the Match menu too", () => {
-    view.open = true;
+    view.place = "pad";
     const place = ["Cup", "Open", "Knockout · Final · Match 7"];
     const fixture = { ...props().fixture, place };
     expect(open({ fixture }).start()!.place).toEqual(place);
@@ -372,7 +399,7 @@ describe("the start screen, with what the page knows", () => {
 
   it("the pad gets the division, so it opens at the level last picked in it", () => {
     accept("core.start");
-    view.open = true;
+    view.place = "pad";
     expect(propsOf(open().pad()!).divisionId).toBe("d1");
   });
 });
@@ -387,7 +414,7 @@ describe("the match rules, among what the phone pad says of the match", () => {
   const rule = (node: ReactNode) => pairs(node).map(textOf);
 
   it("the line the page has, whole, before the Start and in the Match menu", () => {
-    view.open = true;
+    view.place = "pad";
     const start = pairs(open({ rulesLine: LONGEST }).start()!.card);
     expect(start.map(textOf)).toEqual([LONGEST]);
     expect(String(propsOf(start[0]!).className), "it wraps, and is never cut").not.toMatch(/truncate|line-clamp|overflow-hidden/);
@@ -396,7 +423,7 @@ describe("the match rules, among what the phone pad says of the match", () => {
   });
 
   it("a match the server has no line for has no row", () => {
-    view.open = true;
+    view.place = "pad";
     let checked = 0;
     for (const rulesLine of [undefined, null, ""]) {
       server.ledger = [];
@@ -412,7 +439,7 @@ describe("the match rules, among what the phone pad says of the match", () => {
 
   it("a correction the pad has followed takes the line's place, until the page brings one as new", () => {
     accept("core.start");
-    view.open = true;
+    view.place = "pad";
     const base = props({ rulesLine: "20 overs a side" });
     const at = (rulesVersion: number, rulesLine: string) => ({ ...base, rulesLine, scorePadV2: { ...base.scorePadV2!, rulesVersion } });
     const island = renderIsland(FixtureConsole, at(1, "20 overs a side"), walk);
@@ -452,7 +479,7 @@ describe("in a division nobody has started", () => {
   const confirmation = (page: ReturnType<typeof open>) => propsOf(page.island.tree().find((el) => el.type === StartConfirmDialog)!) as { open: boolean; onConfirm: () => void; onCancel: () => void };
   beforeEach(() => {
     server.divisionOpen = false;
-    view.open = true;
+    view.place = "pad";
   });
 
   it("Start asks for the division over the pad; Cancel sends nothing; confirmed, the division starts, then the toss is asked, then the match starts", async () => {
@@ -493,7 +520,7 @@ describe("in a division nobody has started", () => {
   });
 
   it("closed, the page's dialogs are where they always were", () => {
-    view.open = false;
+    view.place = "page";
     expect(over(open({ divisionStart })).up).toBe(false);
   });
 
@@ -538,17 +565,17 @@ describe("in a division nobody has started", () => {
     // Back while the phone is on its side is the same Back.
     for (const mode of ["phone", "wide"] as const) {
       view.mode = "phone";
-      view.open = true;
+      view.place = "pad";
       const page = open({ divisionStart });
       page.start()!.start.press();
       view.mode = mode;
       page.again();
       expect(confirmation(page).open, mode).toBe(true);
-      view.open = false;
+      view.place = "page";
       page.again();
       expect(confirmation(page).open, mode).toBe(false);
       view.mode = "phone";
-      view.open = true;
+      view.place = "pad";
       page.again();
       await settle();
       expect(confirmation(page).open, mode).toBe(false);
@@ -567,7 +594,7 @@ describe("in a division nobody has started", () => {
     confirmation(page).onConfirm();
     await settle();
     expect(gate(page).gate).not.toBeNull();
-    view.open = false;
+    view.place = "page";
     page.again();
     expect(gate(page).gate).toBeNull();
     expect(server.asked).toEqual(["division.start"]);
@@ -578,11 +605,66 @@ describe("in a division nobody has started", () => {
     const page = open({ divisionStart });
     page.start()!.start.press();
     confirmation(page).onConfirm();
-    view.open = false;
+    view.place = "page";
     page.again();
     await settle();
     expect(page.door()).toMatchObject({ label: en["score.startMatch"] });
     expect(walk(propsOf(page.section()!).children as ReactNode).filter((el) => propsOf(el).role === "alert").map(textOf).join()).toContain("refused");
+  });
+});
+
+describe("the way back", () => {
+  inAWindow();
+
+  it("the pad's Back is the start screen, its Back is the match page, and each has one tap to the pad; nothing is started again", async () => {
+    accept("core.start");
+    const win = openWindow(390, PAGE);
+    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    page.door()!.onOpen();
+    expect(page.phone()).toMatchObject({ open: true });
+    const slot = page.padSlot();
+    page.phone()!.onBack();
+    expect(win.here()).toBe(START);
+    expect(page.phone(), "the pad is still there, with its queue").toMatchObject({ open: false });
+    expect(page.padSlot()).toBe(slot);
+    expect(page.start()).toMatchObject({ stage: "live", result: null });
+    page.start()!.onEnter();
+    expect(page.phone()).toMatchObject({ open: true });
+    leavePad(page);
+    expect(win.here()).toBe(PAGE);
+    expect(page.start()).toBeUndefined();
+    page.door()!.onOpen();
+    // The browser's own Back walks the same two steps.
+    win.back();
+    expect(page.start()).toMatchObject({ stage: "live" });
+    win.back();
+    expect(page.door()).toBeDefined();
+    await settle();
+    expect(server.asked).toEqual([]);
+  });
+
+  it("after the result the start screen has it; the pad is open again from there", async () => {
+    accept("core.start");
+    server.outcome = { kind: "win", winner: "H" };
+    openWindow(390, `${PAGE}?pad=open`);
+    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    page.phone()!.onBack();
+    expect(page.start()).toMatchObject({ stage: "over" });
+    expect(page.start()!.result).toContain("Riverside");
+    page.start()!.onEnter();
+    expect(page.phone()).toMatchObject({ open: true });
+  });
+
+  it("the match started on another phone: the start screen gives way to the pad", async () => {
+    const win = openWindow(390, PAGE);
+    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    page.door()!.onOpen();
+    expect(page.start()).toMatchObject({ stage: "before" });
+    accept("core.start");
+    page.start()!.start.press();
+    await settle();
+    expect(page.phone()).toMatchObject({ open: true });
+    expect(win.urls()).toEqual([BEFORE, PAGE, START, `${PAGE}?pad=open`]);
   });
 });
 
@@ -596,10 +678,10 @@ describe("where nothing changes", () => {
     ];
     for (const { name, mode, over, module } of cases) {
       view.mode = mode;
-      view.open = false;
+      view.place = "page";
       const closed = open(over, module).shape();
       expect(closed.length, name).toBeGreaterThan(20);
-      view.open = true;
+      view.place = "pad";
       const page = open(over, module);
       expect(page.shape(), name).toEqual(closed);
       expect([page.door(), page.start()], name).toEqual([undefined, undefined]);
@@ -627,6 +709,7 @@ describe("where nothing changes", () => {
 });
 
 const PAGE = "https://club.test/o/acme/c/cup/d/open/f/7";
+const START = `${PAGE}?pad=start`;
 const BEFORE = "https://club.test/o/acme/c/cup/match-day";
 /** The page the server sent (a new tab, a sign-in on the way), and the page Match Day's link draws: only that one knows the width at once. */
 const LINK = { clientMount: true, hydrate: true };
@@ -672,7 +755,7 @@ function openWindow(width: number, href = `${PAGE}?start=match`) {
       },
       pushState: (state: unknown, _: string, url: string) => void entries.splice(++at, Infinity, follow(state, url)),
       replaceState: (state: unknown, _: string, url?: string) => void (entries[at] = follow(state, new URL(url ?? entries[at]!.href, PAGE).href)),
-      back: () => travel(-1),
+      go: travel,
     },
     matchMedia: () => ({ matches: width < 768, addEventListener: () => {}, removeEventListener: () => {} }),
     addEventListener: (type: string, listener: () => void) => void heard.set(type, (heard.get(type) ?? new Set()).add(listener)),
@@ -685,6 +768,11 @@ async function arrive(module: typeof cricket | typeof badminton | typeof tablete
   leave.push(() => page.island.unmount());
   await settle();
   return page;
+}
+/** Out of the pad: its Back, then the start screen's. */
+function leavePad(page: ReturnType<typeof open>) {
+  page.phone()!.onBack();
+  page.start()!.onBack!();
 }
 /** For a describe whose tests read the width and the address from such a window. */
 function inAWindow() {
@@ -712,19 +800,19 @@ describe("Match Day's Start match", () => {
     await settle();
     expect(server.asked).toEqual(["cricket.toss", "core.start"]);
     expect(page.phone()).toMatchObject({ open: true });
-    expect(win.urls(), "the match page is under the pad").toEqual([BEFORE, PAGE, `${PAGE}?pad=open`]);
-    page.phone()!.exit!.onExit();
+    expect(win.urls(), "the start screen is under the pad, and the match page under that").toEqual([BEFORE, PAGE, START, `${PAGE}?pad=open`]);
+    leavePad(page);
     expect(win.here()).toBe(PAGE);
     expect(page.door()).toMatchObject({ label: en["runsheet.action.score"] });
   });
 
-  it.each(ARRIVALS)("badminton on a phone, by %s: started once, on the open pad; neither Close nor a reload starts it again", async (_, how) => {
+  it.each(ARRIVALS)("badminton on a phone, by %s: started once, on the open pad; neither Back nor a reload starts it again", async (_, how) => {
     const win = openWindow(390);
     const page = await arrive(badminton, how);
     expect(server.asked).toEqual(["core.start"]);
     expect(page.phone()).toMatchObject({ open: true });
-    expect(win.urls()).toEqual([BEFORE, PAGE, `${PAGE}?pad=open`]);
-    page.phone()!.exit!.onExit();
+    expect(win.urls()).toEqual([BEFORE, PAGE, START, `${PAGE}?pad=open`]);
+    leavePad(page);
     await settle();
     expect(win.here()).toBe(PAGE);
     expect(page.door()).toMatchObject({ label: en["runsheet.action.score"] });
@@ -824,7 +912,7 @@ describe("Match Day's Start match", () => {
     const win = openWindow(width);
     const page = await arrive(badminton, LINK);
     expect(server.asked).toEqual(["core.start"]);
-    if (page.start()) page.start()!.exit!.onExit();
+    if (page.start()) page.start()!.onBack!();
     win.back();
     expect(win.here()).toBe(BEFORE);
     leave.splice(0).forEach((go) => go());
@@ -884,9 +972,9 @@ describe("the page's refresh, held back while the phone pad is open", () => {
 
   // While the pad can still open the line-up nothing has been scored.
   const WAYS: [string, typeof cricket | typeof badminton, (to: Started) => void, "unscored"?][] = [
-    ["Close", badminton, ({ page }) => page.phone()!.exit!.onExit()],
-    ["Close, after a cricket toss", cricket, ({ page }) => page.phone()!.exit!.onExit()],
-    ["the browser's Back", badminton, ({ win }) => win.back()],
+    ["its Back and the start screen's", badminton, ({ page }) => leavePad(page)],
+    ["the same, after a cricket toss", cricket, ({ page }) => leavePad(page)],
+    ["the browser's Back, twice", badminton, ({ win }) => (win.back(), win.back())],
     ["the pad's way to the line-up", cricket, ({ page }) => (propsOf(page.pad()!).onOpenLineup as () => void)(), "unscored"],
   ];
   it.each(WAYS)("closed by %s: nothing is refreshed under the pad, then the page once, at its own address, after a read", async (_, module, close, unscored) => {
@@ -914,7 +1002,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
     await settle();
     expect(server.asked, "premise: three writes of the page's own").toEqual(["core.start", "core.void", "core.start"]);
     expect(win.refreshed).toEqual([]);
-    page.phone()!.exit!.onExit();
+    leavePad(page);
     await settle();
     expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
   });
@@ -925,7 +1013,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
     await tapLands(page);
     expect(page.phone()).toMatchObject({ open: true });
     expect(win.refreshed).toEqual([]);
-    page.phone()!.exit!.onExit();
+    leavePad(page);
     await settle();
     expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
     expect(page.island.tree().some((el) => propsOf(el)["data-testid"] === "console-decided-line")).toBe(true);
@@ -944,7 +1032,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
   it("Close with no network: the page stays as it is, and the next read that lands brings the refresh", async () => {
     const { win, page } = await started();
     server.loseReads = true;
-    page.phone()!.exit!.onExit();
+    leavePad(page);
     await settle();
     await tapLands(page);
     expect(win.refreshed, "a refresh now would be a page load, and could lose the page").toEqual([]);
@@ -957,7 +1045,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
   it("entries voided from the page's own list, and the read after them is lost: the refresh waits for a read", async () => {
     const { win, page } = await started();
     await tapLands(page);
-    page.phone()!.exit!.onExit();
+    leavePad(page);
     await settle();
     expect(win.refreshed, "premise: the Start's own is done").toHaveLength(1);
     server.loseReads = true;
@@ -976,7 +1064,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
     page.door()!.onOpen();
     server.loseReads = true;
     page.start()!.start.press();
-    page.start()!.exit!.onExit();
+    page.start()!.onBack!();
     await new Promise((r) => setTimeout(r, READBACK_RETRY_MS + 200));
     expect(accepted(), "premise: the Start landed").toEqual(["core.start"]);
     expect(win.here()).toBe(PAGE);
@@ -989,7 +1077,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
   it("the page left by a link before it was refreshed, then drawn again by Back: it is refreshed then", async () => {
     const { win, page } = await started();
     server.loseReads = true;
-    page.phone()!.exit!.onExit();
+    leavePad(page);
     await settle();
     page.island.unmount();
     leave = [];
@@ -1000,12 +1088,12 @@ describe("the page's refresh, held back while the phone pad is open", () => {
 
   it("the pad opened again before the page was refreshed: it waits for the next Close", async () => {
     const { win, page } = await started();
-    page.phone()!.exit!.onExit();
+    leavePad(page);
     page.door()!.onOpen();
     await settle();
     expect(page.phone()).toMatchObject({ open: true });
     expect(win.refreshed).toEqual([]);
-    page.phone()!.exit!.onExit();
+    leavePad(page);
     await settle();
     expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
   });
@@ -1016,7 +1104,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
     const page = await arrive(badminton, LINK, { startOnOpen: false });
     page.door()!.onOpen();
     const read = server.read;
-    page.phone()!.exit!.onExit();
+    leavePad(page);
     await settle();
     expect([server.read - read, win.refreshed]).toEqual([0, []]);
   });

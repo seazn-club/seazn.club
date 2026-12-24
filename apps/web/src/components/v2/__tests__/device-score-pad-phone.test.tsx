@@ -4,7 +4,7 @@
 // Sport: cricket, the first with a phone board and the one that asks before the start. Table tennis stands for every sport without a
 // board.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { DeviceScorePad, type PadEventIn } from "@/components/v2/device-score-pad";
 import { shouldMountPad, type SideInfo } from "@/components/v2/fixture-console";
@@ -24,6 +24,14 @@ vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad:
 vi.mock("@/components/v2/scorepad/v3/phone/own-entries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/own-entries")>()),
   useRememberedEntries: () => view.remembered,
+}));
+// Where the pad stands, without an address: the hook's own tests have the address (use-pad-place.test.ts).
+vi.mock("@/components/v2/scorepad/v3/phone/use-pad-place", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/use-pad-place")>()),
+  usePadPlace: (unsaid: string) => {
+    const [place, go] = useState(unsaid);
+    return { place, toPad: () => go("pad"), toStart: () => go("start"), toPage: () => go("page") };
+  },
 }));
 vi.mock("@/components/v2/quick-match-back-link", () => ({ useQuickMatchExit: () => view.exit }));
 
@@ -125,7 +133,12 @@ function open(over: Partial<PadProps> = {}) {
   const testId = (tree: ReactElement[], id: string) => tree.find((el) => propsOf(el)["data-testid"] === id);
   return {
     island,
-    startScreen: () => find(PhoneStart)?.props as PhoneStartProps | undefined,
+    /** Once the match has started the pad draws it, in its own place. */
+    startScreen: () => {
+      const pad = find(ScorePad);
+      const inPad = pad && (propsOf(pad).phone as PhoneHostProps | undefined)?.closed?.("1 waiting to send");
+      return (find(PhoneStart) ?? walk(inPad).find((el) => el.type === PhoneStart))?.props as PhoneStartProps | undefined;
+    },
     pad: () => find(ScorePad),
     phone: () => propsOf(find(ScorePad)!).phone as PhoneHostProps | undefined,
     today: () => ({
@@ -177,7 +190,7 @@ describe("shouldMountPad", () => {
 describe("before the start", () => {
   it("one frame and nothing of today's page: the match, Start, and the way out only where there is one", () => {
     const page = open();
-    expect(page.startScreen()).toMatchObject({ exit: null, place: PLACE, home: { id: "H", name: "Riverside" }, away: { id: "A", name: "Summit" }, busy: false, notice: null });
+    expect(page.startScreen()).toMatchObject({ onBack: null, stage: "before", place: PLACE, home: { id: "H", name: "Riverside" }, away: { id: "A", name: "Summit" }, busy: false, notice: null });
     expect(page.pad()).toBeUndefined();
     expect(page.today()).toMatchObject({ header: false, confirm: false, start: undefined, voidMine: false });
     const card = within(page.startScreen()!.card).map(textOf).join("\n");
@@ -195,7 +208,7 @@ describe("before the start", () => {
     expect(accepted()).toEqual(["cricket.toss", "core.start"]);
     expect(server.ledger[0]!.payload).toEqual({ wonBy: "A", elected: "bowl" });
     expect(page.startScreen(), "never two frames").toBeUndefined();
-    expect(page.phone()).toMatchObject({ open: true, exit: null });
+    expect(page.phone()).toMatchObject({ open: true });
     expect((propsOf(page.pad()!).initialEvents as { type: string }[]).map((e) => e.type), "on the ledger that has both").toEqual(["cricket.toss", "core.start"]);
     expect(propsOf(page.pad()!).divisionId, "the recording level this phone remembers is the division's").toBe("d1");
   });
@@ -306,7 +319,7 @@ describe("before the start", () => {
     expect(server.asked).toEqual(["core.start"]);
   });
 
-  it("Skip starts with no toss; a quick match has no Skip, and has its way back on both screens", async () => {
+  it("Skip starts with no toss; a quick match has no Skip", async () => {
     const page = open();
     page.startScreen()!.start.press();
     page.startScreen()!.start.skip!();
@@ -314,13 +327,9 @@ describe("before the start", () => {
     expect(accepted()).toEqual(["core.start"]);
 
     server.ledger = [];
-    view.exit = vi.fn();
     const quick = open({ quickMatch: true });
     quick.startScreen()!.start.press();
     expect(quick.startScreen()!.start.skip).toBeNull();
-    expect(quick.startScreen()!.exit).toEqual({ label: en["pad.sheet.back"], onExit: view.exit });
-    accept("core.start");
-    expect(open({ quickMatch: true }).phone()!.exit).toEqual({ label: en["pad.sheet.back"], onExit: view.exit });
   });
 
   it("a toss this link recorded can still be taken back from this screen", async () => {
@@ -334,6 +343,60 @@ describe("before the start", () => {
     expect(accepted()).toEqual(["cricket.toss", "core.void"]);
     page.startScreen()!.start.press();
     expect(page.startScreen()!.start.asking, "and it is asked again").toBe(true);
+  });
+});
+
+describe("the way back", () => {
+  const publicPage = (page: ReturnType<typeof open>) => within(page.startScreen()!.card).find((el) => propsOf(el)["data-role"] === "phone-public-page");
+
+  it("a match under way opens on the pad; its Back is the start screen, one tap from the pad again, and nothing is sent", async () => {
+    accept("core.start");
+    accept("cricket.ball");
+    const page = open();
+    expect(page.phone()).toMatchObject({ open: true });
+    page.phone()!.onBack();
+    expect(page.phone(), "the pad is still there, with its queue").toMatchObject({ open: false });
+    expect(page.startScreen()).toMatchObject({ stage: "live", result: null, place: PLACE, unsent: "1 waiting to send" });
+    expect(rowIn(page.startScreen()!.card, "device-void-mine"), "taken back on the pad").toBeUndefined();
+    expect(within(page.startScreen()!.card).map(textOf).join("\n")).not.toContain(en["device.scan.confirmHint"]);
+    page.startScreen()!.onEnter();
+    expect(page.phone()).toMatchObject({ open: true });
+    await settle();
+    expect(server.asked).toEqual([]);
+  });
+
+  it.each([
+    ["won", { kind: "win", winner: "H" }, "Riverside won"],
+    ["abandoned", null, en["score.status.abandoned"]],
+  ])("a match that is over (%s): Back shows the result, with the way to the score", (_, outcome, words) => {
+    accept("core.start");
+    server.outcome = outcome;
+    const page = open(outcome === null ? { initialState: { ...stateNow(), status: "abandoned" } as PadProps["initialState"] } : {});
+    page.phone()!.onBack();
+    expect(page.startScreen()!.stage).toBe("over");
+    expect(page.startScreen()!.result).toContain(words);
+  });
+
+  it("behind the start screen: a quick match's own page; on a division's link nothing, and the public page of the match, without this page's address", () => {
+    const href = "/shared/acme/cup/open/fixtures/f1";
+    let checked = 0;
+    for (const status of ["scheduled", "in_play"]) {
+      if (status === "in_play") accept("core.start");
+      const fixture = { ...props().fixture, public_href: href };
+      const link = open({ fixture });
+      if (status === "in_play") link.phone()!.onBack();
+      expect(link.startScreen()!.onBack, status).toBeNull();
+      expect(propsOf(publicPage(link)!), status).toMatchObject({ href, target: "_blank", rel: "noopener noreferrer" });
+
+      view.exit = vi.fn();
+      const quick = open({ quickMatch: true });
+      if (status === "in_play") quick.phone()!.onBack();
+      expect(quick.startScreen()!.onBack, status).toBe(view.exit);
+      expect(publicPage(quick), status).toBeUndefined();
+      view.exit = null;
+      checked += 1;
+    }
+    expect(checked).toBe(2);
   });
 });
 

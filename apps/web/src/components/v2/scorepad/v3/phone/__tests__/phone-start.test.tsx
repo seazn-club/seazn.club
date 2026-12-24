@@ -18,7 +18,10 @@ function startOf(over: Partial<StartWithToss> = {}): StartWithToss {
 }
 function draw(over: Partial<PhoneStartProps> = {}) {
   const props: PhoneStartProps = {
-    exit: null,
+    onBack: null,
+    stage: "before",
+    result: null,
+    onEnter: vi.fn(),
     sportKey: "cricket",
     place: ["Autumn Cup", "Open", "Group A · Round 1 · Match 3"],
     card: createElement("dl", null, "Court 2"),
@@ -36,6 +39,31 @@ function draw(over: Partial<PhoneStartProps> = {}) {
 }
 const press = (el: ReactElement | undefined) => (propsOf(el!).onClick as () => void)();
 
+describe("once the match has started", () => {
+  it.each([["live", en["quickMatch.home.continue"]], ["over", en["me.off.view"]]] as const)("%s: one way in, to the pad, and Back where there is one", (stage, label) => {
+    const onBack = vi.fn();
+    const result = "Riverside won";
+    const page = draw({ stage, result, onBack, busy: true, start: startOf({ asking: true }) });
+    expect(page.buttons().map(textOf), "no Start, and no question before one").toEqual([label]);
+    expect(propsOf(page.buttons()[0]!).disabled, "a read of the match does not keep the scorer out").not.toBe(true);
+    press(page.buttons()[0]);
+    expect(page.props.onEnter).toHaveBeenCalledTimes(1);
+    expect(page.props.start.press).not.toHaveBeenCalled();
+    expect(page.by("phone-start-result").map(textOf)).toEqual(stage === "over" ? [result] : []);
+    expect(propsOf(page.island.tree().find((el) => el.type === PhoneShell)!).onBack).toBe(onBack);
+  });
+
+  it("the second tap of a double on the pad's Back is not one on this screen's: the guard covers the bar too", () => {
+    const over = (stage: "before" | "live") => propsOf(draw({ stage }).island.tree().find((el) => el.type === TapGuard)!).overDialog;
+    expect([over("before"), over("live")]).toEqual([false, true]);
+  });
+
+  it("says what the pad has not sent", () => {
+    expect(draw({ stage: "live", unsent: "2 waiting to send" }).by("phone-unsent").map(textOf)).toEqual(["2 waiting to send"]);
+    expect(draw({ stage: "live" }).by("phone-unsent")).toEqual([]);
+  });
+});
+
 describe("before the question", () => {
   it("shows both teams, the page's card, what went wrong, and Start; Start goes to the hook", () => {
     const page = draw({ notice: createElement("p", { role: "alert" }, "Not saved") });
@@ -46,7 +74,7 @@ describe("before the question", () => {
     expect(page.buttons().map(textOf)).toEqual([en["score.startMatch"]]);
     press(page.buttons()[0]);
     expect(page.props.start.press).toHaveBeenCalledTimes(1);
-    expect(propsOf(page.island.tree().find((el) => el.type === PhoneShell)!).exit).toBeNull();
+    expect(propsOf(page.island.tree().find((el) => el.type === PhoneShell)!).onBack).toBeNull();
   });
 
   it("while a write is out Start is disabled; once pressed it says it is starting, and a re-read of the match says nothing", () => {

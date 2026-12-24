@@ -12,7 +12,9 @@ You score badminton by tapping the half of the side that won the rally. One tap 
 
 ## On a phone
 
-On a phone, badminton has a pad of its own that fills the screen. A [scoring link](/help/scoring/device-links) opens on it. On the match page, press **Start match**, or **Score** once the match is under way, to open it, and **Close** to go back to the page. When the match is over the button is **View score**.
+On a phone, badminton has a pad of its own that fills the screen. A [scoring link](/help/scoring/device-links) opens on it. On the match page, press **Start match**, or **Score** once the match is under way, to open it. When the match is over the button is **View score**.
+
+The arrow at the top left goes back one step at a time, during the match and after it: from the pad to the match's start screen, and from there to the match page. **Continue scoring** on the start screen returns to the pad. Nothing is lost on the way, also not a tap that is still waiting to be sent.
 
 The screen has two halves, one for each side. Tap the half of the side that won the rally.
 

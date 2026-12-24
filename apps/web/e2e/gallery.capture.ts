@@ -500,9 +500,9 @@ async function showOnPhonePad(page: Page, rows: number, what: string): Promise<v
   await phoneGuardGone(page);
 }
 
-/** Back to the page the wide pad is on. A courtside link has no way out of the phone pad: there the resize alone does it. */
+/** Back to the page the wide pad is on. A courtside link has no page behind the phone pad: there the resize alone does it. */
 async function leavePhonePad(page: Page): Promise<void> {
-  if ((await phonePad(page).locator('[data-role="phone-exit"]').count()) > 0) await closePhonePad(page);
+  if (!new URL(page.url()).pathname.startsWith("/score/")) await closePhonePad(page);
   await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
 }
 

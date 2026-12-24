@@ -74,8 +74,8 @@ Everything below not in this table is the designer's call, open to correction.
 
 Top to bottom, filling the visible height (`100dvh`, with safe-area padding):
 
-1. **Bar, 48px:** the way out, sync state, Match menu. The way out is *Close* on the fixture page, *Back* on a quick match,
-   and absent on a courtside link, which has nowhere to go back to.
+1. **Bar, 48px:** *Back*, sync state, Match menu. Back on the pad always goes to the match's start screen (owner, 2026-12-23), for
+   every sport and both doors, during the match and after it.
 2. **Board:** the sport's.
 3. **Last-tap line:** the last thing recorded, or a refusal in the caution colour with its Dismiss.
 4. **Keys:** the sport's. Undo is always here.
@@ -95,11 +95,17 @@ Top to bottom, filling the visible height (`100dvh`, with safe-area padding):
   can take another device's entry. Desktop keeps today's behaviour.
 - **Start:** the match card (sides, division, court, time) and Start, then the sport's own questions in the place it needs them.
   In a division nobody has started, Start on the fixture page first asks the division's own Start confirmation, over the pad.
-- **Result:** the board with a result banner, Undo while today's page allows one, and the way out. No other keys. It stays full
+- **The way back** (owner, 2026-12-23): pad, start screen, then where the scorer came from. The start screen of a match under way has
+  *Continue scoring*; after the result it has the result and *View match*. It has a Back of its own only where there is something behind
+  it: the match page, or the quick match's own page. A division's scoring link has nothing behind it, and there the start screen links to
+  the match's public page instead (not of a private competition). The place is in the address (`?pad=start`, `?pad=open`), so the browser's
+  Back takes the same steps. The pad stays mounted under the start screen, with what it has not sent, and the start screen says so. When
+  the match starts, here or on another phone, the start screen gives way to the pad.
+- **Result:** the board with a result banner, Undo while today's page allows one, and *Back* in words beside it. No other keys. It stays full
   screen until the scorer leaves.
 - **Screen stays on** while the pad is open, using the existing `useWakeLock`.
 - **Fixture page:** below 768 the pad's place shows the score and a *Score* button (*View score* once the match is over), which
-  opens the pad full screen. That score is the page header's, so it counts a tap this phone still holds. The browser's Back closes the pad first. Reloading with it open reopens it.
+  opens the pad full screen. That score is the page header's, so it counts a tap this phone still holds. Reloading with the pad open reopens it.
 - **Accessibility:** targets at least 44px, sheets trap and return focus, the last-tap line is announced, contrast AA,
   reduced motion respected.
 

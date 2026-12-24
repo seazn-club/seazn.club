@@ -82,7 +82,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { expectNoHorizontalScroll, loginUi, overflowingIn, TAG, withDb } from "../helpers";
 import { consentedAnonymousState } from "../scorepad-a11y-kit";
 import { waitForHydration } from "../directory-kit";
-import { CRICKET_BALL_TILES, openPhoneMore, phoneHalf, phoneKey, phoneKeys, phoneLineUndo, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
+import { CRICKET_BALL_TILES, openPhoneMore, phoneBackOut, phoneHalf, phoneKey, phoneKeys, phoneLineUndo, phoneMoreIds, phonePad, phoneSheet, phoneStart, phoneStartAnswers } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { QUICK_MATCH_EXPIRY_DAYS } from "../../src/lib/quick-match-constants";
@@ -512,8 +512,8 @@ async function expectDecided(p: Page, winner: string, why: string): Promise<void
   await expect(phoneLineUndo(p), "the last point can be taken back").toBeEnabled();
   await expect(p.getByText(ui("device.resultRecorded")), "never the organiser's line").toHaveCount(0);
 }
-/** The pad covers the page: the way back to the quick match is on its bar. */
-const backToMatch = (p: Page) => phonePad(p).locator('[data-role="phone-exit"]').click();
+/** The pad covers the page: its Back is the match's start screen, and the start screen's Back is the quick match. */
+const backToMatch = (p: Page) => phoneBackOut(p);
 
 /** Taps rallies at a scorer's real cadence. A same-side repeat waits out `HUMAN_FASTEST_REPEAT_MS` (the human floor
  *  R7-46 pinned, which clears the double-submit window by construction), never a clearance derived from that window. */
@@ -2754,7 +2754,7 @@ test("(H) cricket, League only: a guest plays a league of two by overs — the t
     // The decided score is held whole (sign-off qmc14a: a phone's header once clipped "10/0 (1) — 9/0 (1)" mid-number).
     const shown = await overflowingIn(p, '[data-role="phone-pad"]', "p,span", "the phone pad was not in the DOM");
     expect(shown.clipped, "the decided score fits the pad").toEqual([]);
-    await phonePad(p).locator('[data-role="phone-exit"]').click();
+    await backToMatch(p);
     await p.waitForURL((url) => url.pathname === path, { timeout: STEP_MS });
 
     // ---- 5. The home: the side batting second won, first in the table; the Full table's NRR ----

@@ -209,7 +209,7 @@ function mount({ sport = "generic", cfg, over = {}, refuse = () => false, code =
     skin: sport === "generic" ? plainSkin() : resolvePad(sport, en),
     auth: { kind: "device_link", token: "dl_secret" },
     personNames: personNamesFrom(...SIDES),
-    phone: { open: true, exit: null },
+    phone: { open: true, onBack: () => {} },
     ...over,
   };
   const island = renderIsland(PadHostV3, props, undefined, { hydrate: true });
@@ -307,7 +307,7 @@ describe("scoring_pad_opened", () => {
     screen.height = 700;
     pad.tree();
     screen.mode = "wide";
-    pad.island.rerender({ ...pad.hostProps, phone: { open: true, exit: null } });
+    pad.island.rerender({ ...pad.hostProps, phone: { open: true, onBack: () => {} } });
     screen.mode = "phone";
     pad.island.rerender({ ...pad.hostProps });
     pad.tree();
@@ -327,7 +327,7 @@ describe("scoring_pad_opened", () => {
     const pad = mount();
     expect(posthog.heard).toEqual([]);
     screen.mode = "phone";
-    pad.island.rerender({ ...pad.hostProps, phone: { open: false, exit: null } });
+    pad.island.rerender({ ...pad.hostProps, phone: { open: false, onBack: () => {} } });
     expect(posthog.heard, "closed: only the button that opens it is there").toEqual([]);
 
     screen.height = null;

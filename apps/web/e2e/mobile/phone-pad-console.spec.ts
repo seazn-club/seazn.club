@@ -1,14 +1,24 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
-import { phoneDoor as door, phoneHalf, phoneKey as key, phonePad as frame } from "../helpers/phone-pad";
+import {
+  closePhonePad,
+  phoneBack,
+  phoneBackToStart,
+  phoneDoor as door,
+  phoneEnter,
+  phoneHalf,
+  phoneKey as key,
+  phonePad as frame,
+  phoneStart,
+} from "../helpers/phone-pad";
 import { focusCourt, seedCalled, test as onOwnOrg } from "../match-day-court-kit";
 import { expectDisplayFace, projectTag, projectViewport } from "./_shared";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { DOUBLE_TAP_MS } from "../../src/components/v2/scorepad/v3/phone/tap-guard";
 
 // The organiser's fixture page on a phone (docs/superpowers/specs/2026-12-21-phone-pad-app-layout-design.md, section 6): one button
-// opens the pad over the whole screen, the open pad is in the address, and a tap waiting on this phone survives closing the pad, a
-// reload and a lost network. From 768 up the page has no such button, so there is nothing here to test.
+// opens the match's start screen over the whole screen and the pad after it, Back takes the same two steps out, both are in the address,
+// and a tap waiting on this phone survives leaving the pad, a reload and a lost network. From 768 up the page has no such button, so there is nothing here to test.
 // Cricket: what is proven here belongs to the frame, which is the same for every sport with a phone board.
 
 const MD = 768;
@@ -101,7 +111,7 @@ test.beforeEach(() => {
   test.skip((projectViewport()?.width ?? MD) >= MD, "the page keeps today's pad from 768 up");
 });
 
-test("open, start, score, Back: the page is back with the ball in it; a reload keeps the pad and its Undo", async ({ page, request }) => {
+test("open, start, score, Back twice: the start screen, then the page with the ball in it; a reload keeps the pad and its Undo", async ({ page, request }) => {
   test.setTimeout(120_000 + 2 * LANDS_MS);
   const fixtureId = await openFixture(page, request, "back");
   await expect(frame(page)).toHaveCount(0);
@@ -111,7 +121,7 @@ test("open, start, score, Back: the page is back with the ball in it; a reload k
   const entries = await page.evaluate(() => history.length);
   await door(page).dblclick();
   await expect(frame(page)).toBeVisible();
-  await expect(page).toHaveURL(/[?&]pad=open(&|$)/);
+  await expect(page).toHaveURL(/[?&]pad=start(&|$)/);
   expect(await page.evaluate(() => history.length)).toBe(entries + 1);
   expect((await ledger(request, fixtureId)).length, "opening sends nothing").toBe(0);
   await startMatch(page);
@@ -130,9 +140,14 @@ test("open, start, score, Back: the page is back with the ball in it; a reload k
   await key(page, "run1").click();
   expect(await scrolls(page), "the page behind stays where it is").toBe(false);
   expect(await balls(request, fixtureId), "premise: the tap is still on the phone").toEqual([]);
+  await expect(page).toHaveURL(/[?&]pad=open(&|$)/);
+  await page.goBack();
+  await expect(phoneEnter(page), "the start screen, with the way back to the pad").toHaveText("Continue scoring");
+  await expect(frame(page).locator('[data-role="phone-unsent"]'), "it says that a tap waits").toHaveText("1 waiting to send");
+  await expectNoHorizontalScroll(page);
   await page.goBack();
   await expect(frame(page)).toHaveCount(0);
-  await expect(page).not.toHaveURL(/pad=open/);
+  await expect(page).not.toHaveURL(/pad=/);
   await expect(door(page)).toHaveText("Score");
   await expect(page.locator('[data-role="phone-unsent"]'), "the page says that a tap waits").toHaveText("1 waiting to send");
   letGo();
@@ -144,9 +159,11 @@ test("open, start, score, Back: the page is back with the ball in it; a reload k
   await expect(page.locator('[data-role="phone-unsent"]')).toHaveCount(0);
   await expectNoHorizontalScroll(page);
 
-  // Forward opens it again, and so does a reload.
+  // Forward takes the two steps in again, and a reload stays on the pad.
   await page.goForward();
-  await expect(frame(page)).toBeVisible();
+  await expect(phoneEnter(page)).toBeVisible();
+  await page.goForward();
+  await expect(key(page, "run1")).toBeVisible();
   await page.reload({ waitUntil: "load" });
   await expect(key(page, "run1")).toBeVisible({ timeout: 30_000 });
 
@@ -157,9 +174,13 @@ test("open, start, score, Back: the page is back with the ball in it; a reload k
   expect(all.find((e) => e.type === "core.void")!.payload.event_id).toBe(all.find((e) => e.type === "cricket.ball")!.id);
   expect(await balls(request, fixtureId), "the ball was sent once, and a void leaves it in the ledger").toEqual([1]);
 
-  // The button closes it like Back does, and the page under it is still this one.
-  await frame(page).locator('[data-role="phone-exit"]').click();
-  await expect(frame(page)).toHaveCount(0);
+  // The pad's own Back takes the same two steps, and a quick double tap on it is one of them. One tap brings the scorer back.
+  await phoneBack(page).dblclick();
+  await expect(phoneEnter(page)).toBeVisible();
+  await page.waitForTimeout(2 * DOUBLE_TAP_MS);
+  await phoneEnter(page).click();
+  await expect(key(page, "run1")).toBeVisible();
+  await closePhonePad(page);
   await expect(door(page)).toBeVisible();
   await expect(page).toHaveURL(/\/f\/\d+$/);
 });
@@ -185,8 +206,11 @@ test("the keyboard stays in the open pad; after a Start and a reload, closing le
 
   await page.reload({ waitUntil: "load" });
   await expect(key(page, "run1")).toBeVisible({ timeout: 30_000 });
-  await frame(page).locator('[data-role="phone-exit"]').click();
-  await expect(frame(page)).toHaveCount(0);
+  await phoneBackToStart(page);
+  const between = await tabs(page);
+  expect(between.outside).toEqual([]);
+  expect(between.controls, "Back and the way in").toBeGreaterThan(1);
+  await closePhonePad(page);
   await expect(door(page)).toBeFocused();
   expect(await inert(), "the page has its keyboard back").toBe(inertOnThePage);
   await page.goBack();
@@ -206,6 +230,18 @@ test("the keyboard stays in the pad of a courtside link too", async ({ page, req
     const pad = await tabs(courtside);
     expect(pad.outside).toEqual([]);
     expect(pad.controls).toBeGreaterThan(5);
+
+    // Behind the start screen of a link there is nothing: no Back there, only the public page of the match, and the pad again.
+    await phoneBackToStart(courtside);
+    await expect(phoneBack(courtside)).toHaveCount(0);
+    await expect(frame(courtside).locator('[data-role="phone-public-page"]')).toHaveAttribute("href", new RegExp(`/fixtures/${fixtureId}$`));
+    await expectNoHorizontalScroll(courtside);
+    await courtside.reload({ waitUntil: "load" });
+    await phoneEnter(courtside).click({ timeout: 30_000 });
+    await expect(key(courtside, "run1")).toBeEnabled();
+    await courtside.goBack();
+    await expect(phoneEnter(courtside), "the browser's Back too").toBeVisible();
+    expect((await ledger(request, fixtureId)).map((e) => e.type), "and no second Start").toEqual(["cricket.toss", "core.start"]);
   } finally {
     await phone.close();
   }
@@ -217,7 +253,7 @@ test("in a division nobody has started, Start asks for the division over the pad
   test.setTimeout(150_000);
   const fixtureId = await openFixture(page, request, "division", false);
   await door(page).click();
-  const start = frame(page).locator('[data-role="phone-start-match"]');
+  const start = phoneStart(page);
   const confirmation = page.getByTestId("start-confirm");
   let starts = 0;
   page.on("request", (sent) => void (starts += Number(sent.method() === "POST" && /\/divisions\/[^/]+\/start$/.test(sent.url()))));
@@ -271,7 +307,7 @@ test("Match Day's Start match opens the pad on the toss; after Back and a reload
     await page.goto(`${match}?start=match`, { waitUntil: "load" });
     await expect(frame(page).locator('[data-role="phone-start-answer"]'), "the pad is open and asks, with nothing pressed on it").toHaveCount(2, { timeout: 30_000 });
     await expect(frame(page).locator("h1"), "the question has the focus, not the page's section around it").toBeFocused();
-    await expect(page).toHaveURL(`${match}?pad=open`);
+    await expect(page).toHaveURL(`${match}?pad=start`);
     expect((await ledger(request, fixtureId)).length, "nothing is sent before the toss is answered").toBe(0);
   };
 
@@ -290,8 +326,7 @@ test("Match Day's Start match opens the pad on the toss; after Back and a reload
   await expect(key(page, "run1")).toBeEnabled();
   // The Start made the page read itself again, and the parameter does not come back with it.
   await expect(page).toHaveURL(`${match}?pad=open`);
-  await frame(page).locator('[data-role="phone-exit"]').click();
-  await expect(frame(page)).toHaveCount(0);
+  await closePhonePad(page);
   await expect(page).toHaveURL(match);
   await expect(door(page)).toHaveText("Score");
 });
@@ -302,7 +337,7 @@ onOwnOrg.describe("from Match Day's own card", () => {
   onOwnOrg.use({ storageState: { cookies: [], origins: [] } });
   onOwnOrg.skip(({ viewport }) => viewport?.width !== 390, "one phone width is enough");
 
-  onOwnOrg("Start match starts the match once and opens its pad; Close, Back, Forward and a reload start nothing", async ({ page }) => {
+  onOwnOrg("Start match starts the match once and opens its pad; its Back, Match Day, Forward and a reload start nothing", async ({ page }) => {
     onOwnOrg.setTimeout(180_000);
     const seed = await seedCalled(page.request, "Phone", true);
     const focus = await focusCourt(page, seed.competitionId, seed.court);
@@ -317,8 +352,7 @@ onOwnOrg.describe("from Match Day's own card", () => {
     await expect(phoneHalf(page, "home"), "the pad is open on its board").toBeEnabled({ timeout: 30_000 });
     expect(await types()).toEqual(["core.start"]);
 
-    await frame(page).locator('[data-role="phone-exit"]').click();
-    await expect(frame(page)).toHaveCount(0);
+    await closePhonePad(page);
     await expect(door(page)).toHaveText("Score");
     const match = page.url();
     expect(new URL(match).search, "nothing left in the address to start it again").toBe("");
@@ -340,7 +374,7 @@ onOwnOrg.describe("from Match Day's own card", () => {
 
 // A Start refreshes the page. Made under the open pad's address, that refresh left the browser's Back nothing to show: the address was
 // the match's, and the screen the page before it, until a reload (found 2026-12-23).
-test("Start in the pad, Close, a link, Back: the match is on the screen as it now is, with no reload", async ({ page, request }) => {
+test("Start in the pad, out of it, a link, Back: the match is on the screen as it now is, with no reload", async ({ page, request }) => {
   test.setTimeout(150_000 + LANDS_MS);
   const fixtureId = await openFixture(page, request, "return");
   const match = page.url();
@@ -349,12 +383,11 @@ test("Start in the pad, Close, a link, Back: the match is on the screen as it no
   await startMatch(page);
   await key(page, "run1").click();
   await expect.poll(() => balls(request, fixtureId), { timeout: LANDS_MS }).toEqual([1]);
-  await frame(page).locator('[data-role="phone-exit"]').click();
-  await expect(frame(page)).toHaveCount(0);
+  await closePhonePad(page);
   await page.evaluate(() => void Object.assign(window, { sameDocument: true }));
 
   // The first time the link comes at once, before the page has had its refresh; the second time after it.
-  for (const when of ["straight after Close", "with the page refreshed"]) {
+  for (const when of ["straight after the pad", "with the page refreshed"]) {
     await division.click();
     await expect(page, when).not.toHaveURL(match, { timeout: 30_000 });
     await expect(door(page), when).toHaveCount(0);

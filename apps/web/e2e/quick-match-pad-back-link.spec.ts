@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { addEntrantsViaApi, apiJson, createStageAndGenerate, expectNoHorizontalScroll, TAG, withDb } from "./helpers";
-import { isPhoneWidth, phonePad } from "./helpers/phone-pad";
+import { isPhoneWidth, phoneBack } from "./helpers/phone-pad";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 import { QUICK_MATCH_SYSTEM_ORG_ID, QUICK_MATCH_SYSTEM_USER_ID } from "../src/lib/quick-match-constants";
 
@@ -133,8 +133,8 @@ test("quick match pad (C12): the way back is visible, hit-testable and 44px tall
       await page.setViewportSize(viewport);
       await page.goto(`/score/${secret}`, { waitUntil: "load" });
       if (isPhoneWidth(page)) {
-        // The phone pad is the whole page, so the way back is a button on its bar. The home's address, a capability, is not in it.
-        const back = phonePad(page).locator('[data-role="phone-exit"]');
+        // The phone pad is the whole page, so the way back is a button on the bar of its start screen. The home's address, a capability, is not in it.
+        const back = phoneBack(page);
         await expect(back, `the way back at ${viewport.width}`).toBeVisible({ timeout: 20_000 });
         await expect(back).toHaveAccessibleName("Back");
         expect((await boxOf(page, back, "the way back")).height, `the 44px tap floor at ${viewport.width}`).toBeGreaterThanOrEqual(44);

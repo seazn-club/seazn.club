@@ -10,7 +10,7 @@ export const DOUBLE_TAP_MS = 300;
  * tap of a quick double lands where the first one did, and by then that is a name under a key, or a key under a name: it would
  * answer a question or record a ball nobody meant.
  *
- * It covers the box it is in, under the bar. `overDialog`: the whole screen, over a dialog of the page (`z-50`).
+ * It covers the box it is in, under the bar. `overDialog`: the whole screen, the bar too, and over a dialog of the page (`z-50`).
  */
 export function TapGuard({ overDialog = false }: { overDialog?: boolean }): ReactNode {
   const [up, setUp] = useState(true);

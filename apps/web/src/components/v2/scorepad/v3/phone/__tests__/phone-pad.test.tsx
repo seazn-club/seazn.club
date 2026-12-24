@@ -99,7 +99,7 @@ const settle = async () => {
   for (let i = 0; i < 40; i++) await new Promise<void>((r) => setTimeout(r, 0));
 };
 
-const PHONE: PhoneHostProps = { open: true, exit: null };
+const PHONE: PhoneHostProps = { open: true, onBack: () => {} };
 function hostProps(over: Partial<PadHostV3Props> = {}, refuse = false): PadHostV3Props {
   const initialEvents = over.initialEvents ?? [START];
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -243,6 +243,9 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     expect(html()).toContain("Riverside won");
     expect(html()).not.toContain('data-role="phone-keys"');
     expect(section(html(), "phone-last")).toContain('data-key="undo"');
+    // Out of the match, in words, beside Undo. While it is played the bar has the only one.
+    expect(section(html(), "phone-last")).toMatch(/data-role="phone-result-back"[^>]*>Back</);
+    expect(mountHost().html()).not.toContain("phone-result-back");
   });
 });
 
@@ -562,7 +565,7 @@ describe("the host's branch", () => {
   it("closed on a phone: nothing on the screen but a word on a tap still waiting, and the pad has its entry when it opens again", async () => {
     const { island, props, pad, html } = mountHost({ skin: fakeSkin({ dock: () => ({ title: "Who scored?", chips: [CHIP] }) }) });
     await settle();
-    const closed = { ...props, phone: { open: false, exit: null } };
+    const closed = { ...props, phone: { open: false, onBack: () => {} } };
     island.rerender(closed);
     expect(island.tree(), "nothing waits").toHaveLength(0);
     island.rerender(props);
@@ -583,13 +586,37 @@ describe("the host's branch", () => {
     pad().onAction(PLUS_ONE.action);
     await settle();
     const { text } = pad().refusal!;
-    island.rerender({ ...props, phone: { open: false, exit: null } });
+    island.rerender({ ...props, phone: { open: false, onBack: () => {} } });
     expect(island.tree().map(textOf)).toEqual([text]);
   });
 
-  it("the way out carries the page's own words, and is absent when the page gives none", () => {
-    expect(mountHost().html()).not.toContain('data-role="phone-exit"');
-    const { html } = mountHost({ phone: { open: true, exit: { label: "Close", onExit: () => {} } } });
-    expect(html()).toMatch(/data-role="phone-exit"[^>]*>Close</);
+  it("closed on a phone, a page with a screen of its own for that place is given the same word, and draws it", async () => {
+    const { island, props, pad } = mountHost({ skin: fakeSkin({ dock: () => ({ title: "Who scored?", chips: [CHIP] }) }) });
+    await settle();
+    const closed = vi.fn((unsent: string | null) => createElement("i", null, unsent));
+    const away = { ...props, phone: { ...PHONE, open: false, closed } };
+    island.rerender(away);
+    expect(closed).toHaveBeenLastCalledWith(null);
+    island.rerender(props);
+    pad().onAction(PLUS_ONE.action);
+    await settle();
+    const status = pad().sync.label;
+    island.rerender(away);
+    expect(island.tree().map((el) => [el.type, textOf(el)])).toEqual([["i", status]]);
+    expect(status, "premise: the tap waits").toBe("1 waiting to send");
+  });
+
+  it("Back is in the bar, by name, at 44 by 44, also with a question open", () => {
+    const onBack = vi.fn();
+    const base = mountHost({ phone: { open: true, onBack } }).pad();
+    for (const pad of [mountPad(base), mountPad({ ...base, choice: { title: "Which card?", body: <p>Question body</p> } })]) {
+      const shell = propsOf(pad.island.tree().find((el) => el.type === PhoneShell)!) as unknown as Parameters<typeof PhoneShell>[0];
+      const back = /<button[^>]*data-role="phone-back"[^>]*>/.exec(pad.html())![0];
+      expect(back).toContain(`aria-label="${en("pad.sheet.back" as MessageKey)}"`);
+      expect(back).toMatch(/\bh-11 w-11\b/);
+      expect(back).not.toMatch(/ disabled/);
+      shell.onBack!();
+    }
+    expect(onBack).toHaveBeenCalledTimes(2);
   });
 });

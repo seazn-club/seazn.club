@@ -50,6 +50,7 @@ import { writeFixtureRulesOverride } from "@/server/usecases/fixture-rules";
 import enPublic from "@/dictionaries/en/public.json";
 import frPublic from "@/dictionaries/fr/public.json";
 import { fixturesOf as americanoFixturesOf, truthRig } from "@/server/usecases/__tests__/_americano-truth-rig";
+import { routes } from "@/lib/routes";
 import ScorePadPage from "../page";
 
 /** The viewer's dictionary as a lookup, the way the page renders with it. */
@@ -537,6 +538,23 @@ describe.skipIf(!HAS_DB)("ScorePadPage screens (scorer sheets §4.5)", () => {
     // The phone pad's start screen says it in words.
     expect((p.fixture as { place?: string[] }).place!.join("\n")).toContain(leagueBoard.roundN(fixtureId));
     expect(p.fixture.scheduled_label).toContain("22:30");
+  });
+
+  it("the phone's start screen is given the match's public page, but not of a private competition", async () => {
+    const { auth, fixtureId } = await seedScorableFixture();
+    const { secret } = await ensureDeviceLink(auth, fixtureId);
+    const [at] = await sql<{ org: string; comp_id: string; comp: string; div: string }[]>`
+      select o.slug as org, c.id as comp_id, c.slug as comp, d.slug as div
+        from fixtures f join divisions d on d.id = f.division_id join competitions c on c.id = d.competition_id join organizations o on o.id = c.org_id
+       where f.id = ${fixtureId}`;
+    const publicHref = async () => {
+      const tree = await ScorePadPage({ params: Promise.resolve({ token: secret }) });
+      return (find(tree, DeviceScorePad)!.props as { fixture: { public_href?: string | null } }).fixture.public_href;
+    };
+    await sql`update competitions set visibility = 'public' where id = ${at!.comp_id}`;
+    expect(await publicHref()).toBe(routes.publicFixture(at!.org, at!.comp, at!.div, fixtureId));
+    await sql`update competitions set visibility = 'private' where id = ${at!.comp_id}`;
+    expect(await publicHref()).toBeNull();
   });
 
   it("Confirm names a knockout match by the board's round code, never 'R1·1' (owner ruling 2026-09-24)", async () => {

@@ -246,7 +246,7 @@ function mount(sides: readonly [SideInfo, SideInfo] = SINGLES, mode: "phone" | "
     skin: resolvePad("badminton", en),
     auth: { kind: "device_link", token: "dl_secret" },
     personNames: personNamesFrom(...sides),
-    phone: { open: true, exit: null },
+    phone: { open: true, onBack: () => {} },
   };
   const island = renderIsland(PadHostV3, props, undefined, { hydrate: true });
   undo.push(() => island.unmount());

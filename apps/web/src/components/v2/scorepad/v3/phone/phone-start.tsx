@@ -1,18 +1,25 @@
 "use client";
 
-// The start of a match on the phone pad: which match this is and one Start, then the questions the sport asks before it can start
-// (a toss, a first server), each over the whole screen. The page owns the match and the writes; `start` (start-match-control.tsx)
-// decides which questions come and what an answer sends.
+// The match's own screen on the phone pad: which match this is and one way in. Before it starts that is Start, then the questions the
+// sport asks first (a toss, a first server), each over the whole screen. After that it is where the pad's Back leads, and the way in
+// returns to the pad. The page owns the match and the writes; `start` (start-match-control.tsx) decides which questions come and what
+// an answer sends.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MessageKey } from "@/lib/messages";
 import { sportThemeAttr, sportThemeStyle } from "../sport-theme";
 import { tossQuestion, type StartWithToss, type TossSide } from "../start-match-control";
 import { matchPlace } from "./match-facts";
-import { PhoneShell, type PhoneHostProps } from "./phone-shell";
+import { PhoneShell } from "./phone-shell";
 import { TapGuard } from "./tap-guard";
 
 export interface PhoneStartProps {
-  exit: PhoneHostProps["exit"];
+  /** Where the scorer came from. Null: nowhere to go back to. */
+  onBack: (() => void) | null;
+  /** `over`: with `result`, how it ended. */
+  stage: "before" | "live" | "over";
+  result: string | null;
+  /** To the pad, once the match has started. */
+  onEnter: () => void;
   /** Whose board colours to wear. */
   sportKey: string;
   /** Where the match belongs, a line each (`matchPlaceOf`), over the two names. */
@@ -21,6 +28,8 @@ export interface PhoneStartProps {
   card: ReactNode;
   /** What went wrong with the last write, and corrected match rules. */
   notice: ReactNode;
+  /** The pad's own word on what it has not sent, or why a tap was refused. */
+  unsent?: string | null;
   home: TossSide;
   away: TossSide;
   start: StartWithToss;
@@ -29,12 +38,14 @@ export interface PhoneStartProps {
 }
 
 const FOOT_CLASS = "flex shrink-0 gap-2 px-3 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-3";
+const IN_CLASS =
+  "min-h-16 w-full rounded-xl bg-phone-led px-4 font-phone text-2xl font-bold text-phone-ground transition-[filter] active:enabled:brightness-90 disabled:opacity-40";
 const FOOT_BUTTON_CLASS =
   "min-h-12 min-w-0 flex-1 break-words rounded-xl border-[1.5px] border-phone-line px-2 font-phone text-lg font-semibold leading-tight transition-colors active:enabled:bg-phone-press disabled:opacity-40";
 
-export function PhoneStart({ exit, sportKey, place, card, notice, home, away, start, busy, msg }: PhoneStartProps): ReactNode {
+export function PhoneStart({ onBack, stage, result, onEnter, sportKey, place, card, notice, unsent = null, home, away, start, busy, msg }: PhoneStartProps): ReactNode {
   const t = (key: string, vars?: Record<string, string | number>) => msg(key as MessageKey, vars);
-  const question = start.asking ? tossQuestion(start, home, away, t) : null;
+  const question = stage === "before" && start.asking ? tossQuestion(start, home, away, t) : null;
   const step = question?.step ?? "match";
   /** The answer on its way, so a slow network does not look like a tap that was missed. */
   const [answered, setAnswered] = useState<string | null>(null);
@@ -68,7 +79,7 @@ export function PhoneStart({ exit, sportKey, place, card, notice, home, away, st
 
   return (
     <div className="contents" style={sportThemeStyle(sportKey)} data-sport-theme={sportThemeAttr(sportKey)}>
-      <PhoneShell exit={exit} status={null}>
+      <PhoneShell onBack={onBack} status={null}>
         <div className="phone-night contents">
           {question === null ? (
             <>
@@ -81,21 +92,34 @@ export function PhoneStart({ exit, sportKey, place, card, notice, home, away, st
                     <span className="font-sans text-base font-normal text-phone-line">{msg("schedule.vs")}</span>
                     <span className="wrap-anywhere">{away.name}</span>
                   </h1>
+                  {stage === "over" && result !== null && (
+                    <p data-role="phone-start-result" className="break-words rounded-xl bg-phone-led px-3.5 py-2.5 font-phone text-[21px] font-bold leading-[1.15] text-phone-ground">
+                      {result}
+                    </p>
+                  )}
                   {card}
                 </div>
               </div>
-              {notice !== null && <div className="shrink-0 px-3 pt-3">{notice}</div>}
+              {(notice !== null || unsent !== null) && (
+                <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">
+                  {notice}
+                  {unsent !== null && (
+                    <p data-role="phone-unsent" role="status" className="break-words rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                      {unsent}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className={FOOT_CLASS}>
-                <button
-                  ref={startButton}
-                  type="button"
-                  data-role="phone-start-match"
-                  disabled={waiting}
-                  onClick={start.press}
-                  className="min-h-16 w-full rounded-xl bg-phone-led px-4 font-phone text-2xl font-bold text-phone-ground transition-[filter] active:enabled:brightness-90 disabled:opacity-40"
-                >
-                  {msg(sending ? "score.starting" : "score.startMatch")}
-                </button>
+                {stage === "before" ? (
+                  <button ref={startButton} type="button" data-role="phone-start-match" disabled={waiting} onClick={start.press} className={IN_CLASS}>
+                    {msg(sending ? "score.starting" : "score.startMatch")}
+                  </button>
+                ) : (
+                  <button type="button" data-role="phone-enter" onClick={onEnter} className={IN_CLASS}>
+                    {msg(stage === "live" ? "quickMatch.home.continue" : "me.off.view")}
+                  </button>
+                )}
               </div>
             </>
           ) : (
@@ -156,7 +180,8 @@ export function PhoneStart({ exit, sportKey, place, card, notice, home, away, st
             </>
           )}
         </div>
-        <TapGuard key={step} />
+        {/* Once the match has started this comes up under the pad's Back, with its own Back in the same place. */}
+        <TapGuard key={step} overDialog={stage !== "before"} />
       </PhoneShell>
     </div>
   );
