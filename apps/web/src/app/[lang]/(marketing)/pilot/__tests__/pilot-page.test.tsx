@@ -5,7 +5,7 @@ import { livePilotSlugs } from "@/lib/pilot";
 import { h1Of, renderPage as render } from "../../product/__tests__/_render";
 
 vi.mock("@/components/marketing/marketing-shell", () => ({
-  MarketingShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  MarketingShell: ({ children, signupHref }: { children: React.ReactNode; signupHref?: string }) => <div data-nav-signup={signupHref}>{children}</div>,
 }));
 
 const { default: Page, generateMetadata } = await import("../[sport]/page");
@@ -32,6 +32,8 @@ describe("/pilot/<sport>", () => {
     expect(html).toContain("31 December 2027");
     expect(html.match(/data-testid="pilot-clip-tab"/g)?.length).toBe(7);
     expect(html.match(/data-testid="pilot-signup-/g)?.length).toBe(2);
+    // The bar's "Start free" carries the page's campaign too.
+    expect(html).toContain('data-nav-signup="/login?tab=signup&amp;utm_source=pilot&amp;utm_medium=landing&amp;utm_campaign=pilot-badminton"');
     expect(html).toContain('"@type":"FAQPage"');
     expect(html).not.toMatch(/tournament software/i);
     expect(html).not.toMatch(/no card/i);

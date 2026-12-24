@@ -12,7 +12,7 @@ import { h1Of, renderPage as render, textOf } from "../../product/__tests__/_ren
 const track = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", async () => ({ EVENTS: (await import("@/lib/analytics-events")).EVENTS, track }));
 vi.mock("@/components/marketing/marketing-shell", () => ({
-  MarketingShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  MarketingShell: ({ children, signupHref }: { children: React.ReactNode; signupHref?: string }) => <div data-nav-signup={signupHref}>{children}</div>,
 }));
 
 // The plan table and the on-sale switch, as each case sets them. Unset, the table cannot be read, as with no database.
@@ -41,6 +41,8 @@ describe("/alternative/<tool>", () => {
     expect(html.match(/src="\/media\/alternative\//g)?.length).toBe(4);
     expect(html).toContain('"@type":"FAQPage"');
     expect(signupHrefs(html)).toEqual([SIGNUP, SIGNUP]);
+    // The bar's "Start free" carries the page's campaign too.
+    expect(html).toContain(`data-nav-signup="${SIGNUP.replaceAll("&", "&amp;")}"`);
     expect(text).toContain("not connected with or endorsed by Challonge");
     // Owner: no price on this page, for either product.
     expect(text).not.toMatch(/[$£€₹]\s?\d|\d\s?[$£€₹]/);
