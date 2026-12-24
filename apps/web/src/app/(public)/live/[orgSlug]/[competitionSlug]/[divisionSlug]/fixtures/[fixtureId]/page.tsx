@@ -51,6 +51,7 @@ import { decidedOutcomeText, shootoutScoreFromDetail, tiebreakScoreFromDetail } 
 import { linkOnlyRobots } from "@/lib/competition-listing";
 import { FORFEIT_SENTENCE_KEYS, creditsNobody as outcomeCreditsNobody } from "@/lib/forfeit-tag";
 import { BYE_WORD_KEYS } from "@/lib/bye-words";
+import { ONLINE_SETTLED_KEY } from "@/lib/extra-games";
 import { routes } from "@/lib/routes";
 import { siteOrigin } from "@/lib/site-origin";
 import { hasFeature } from "@/lib/entitlements";
@@ -94,8 +95,8 @@ function decidedLineFor(
   dict: Dict,
 ): string | null {
   const line = matchCentre.header.statusLine;
-  // P1 G3 #78: a bye's sentence is the builder's too ("Bye — …"), never a result worded here.
-  if (line !== null && ((FORFEIT_SENTENCE_KEYS as readonly string[]).includes(line.key) || (BYE_WORD_KEYS as readonly string[]).includes(line.key))) {
+  // P1 G3 #78: a bye's sentence is the builder's too ("Bye — …"), never a result worded here. So is an online knockout's the organiser settled.
+  if (line !== null && [...FORFEIT_SENTENCE_KEYS, ...BYE_WORD_KEYS, ONLINE_SETTLED_KEY].some((key) => key === line.key)) {
     return t(dict, line.key, line.params);
   }
   return decidedOutcomeText(

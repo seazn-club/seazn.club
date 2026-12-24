@@ -86,6 +86,7 @@ export const TIMELINE_OVERRIDE_KEYS: readonly string[] = [
   "timeline.core.settle.lot",
   "timeline.core.settle.higher_seed",
   "timeline.core.settle.organiser",
+  "timeline.core.settle.organiser.online",
   // W2b Task 12: a forfeit's reason (and a double walkover) is part of its
   // sentence, and an expunge abandon says why the match left the table;
   // `timeline.core.forfeit` / `timeline.core.abandon` stay the table entries and

@@ -100,6 +100,7 @@ import { matchPhase, matchStrength } from "@/lib/public-site";
 import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { forfeitLedgerOf, forfeitSentence, forfeitTag, type ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
+import { ONLINE_SETTLED_KEY } from "@/lib/extra-games";
 import { isIfNeededReset } from "@/lib/reset-row";
 import { byeSitter, byeWordKey } from "@/lib/bye-words";
 import { isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
@@ -852,7 +853,7 @@ function resultMsg(
           return { key: `matchCentre.result.${kind}.scored`, params: { winner, score: margins.tiebreakScore } };
         }
       }
-      if (kind === "settled_organiser" && onlineKnockout) return { key: "matchCentre.result.settled_organiser.online", params: { winner } };
+      if (kind === "settled_organiser" && onlineKnockout) return { key: ONLINE_SETTLED_KEY, params: { winner } };
       // A method that IS the sentence ("won on the super over", and every W2a decider: "advanced on lot", "won on
       // Armageddon") needs no count, and is answered BEFORE the cricket margin. Fix round 1 (M13) restores the decider
       // half as a guard: today a settle or tie-break only ever follows a LEVEL result, whose cricket fold carries
@@ -1461,6 +1462,7 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
       sides,
       personOf,
       ...(statuses === undefined ? {} : { sideStatuses: [statuses[sides[0].entrantId], statuses[sides[1].entrantId]] as const }),
+      onlineKnockout: input.onlineKnockout,
     });
     timelineLines = timelineResult.lines;
     derivedComplete = timelineResult.derivedComplete;

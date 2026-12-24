@@ -12,6 +12,9 @@ export type ExtraClock = { limit: number; increment: number };
 /** "5+3": minutes and the seconds added on each move, as chess players write a clock. */
 export const clockLabel = (c: ExtraClock): string => `${c.limit / 60}+${c.increment}`;
 
+/** The public result line of an online knockout match the organiser gave to a player: they win the match. Over the board they "advanced". */
+export const ONLINE_SETTLED_KEY = "matchCentre.result.settled_organiser.online";
+
 /** How long the players have to press "I'm ready", from the draw. */
 export const EXTRA_GAME_READY_MS = 5 * 60_000;
 /** How long after that limit the server still tries to make a game both players are ready for, before the organiser is asked. */

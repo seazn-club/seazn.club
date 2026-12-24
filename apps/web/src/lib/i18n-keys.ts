@@ -15202,6 +15202,7 @@ export type DictionaryKey =
   | "timeline.core.settle.higher_seed"
   | "timeline.core.settle.lot"
   | "timeline.core.settle.organiser"
+  | "timeline.core.settle.organiser.online"
   | "timeline.core.start"
   | "timeline.core.suspend"
   | "timeline.core.time_called"

@@ -253,6 +253,7 @@
   "timeline.core.settle.lot": "Resuelto por sorteo — {side} avanza",
   "timeline.core.settle.higher_seed": "Resuelto por mejor cabeza de serie — {side} avanza",
   "timeline.core.settle.organiser": "Resuelto por decisión del organizador — {side} avanza",
+  "timeline.core.settle.organiser.online": "Resuelto por decisión del organizador — {side} gana el partido",
   "timeline.core.forfeit.walkover": "Incomparecencia — {side} no se presentó",
   "timeline.core.forfeit.retired": "Retirada — {side} dejó de jugar durante el partido",
   "timeline.core.forfeit.disqualified": "Descalificación — {side}",

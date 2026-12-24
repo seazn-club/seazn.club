@@ -18,6 +18,7 @@ import enPublic from "@/dictionaries/en/public.json";
 import { t as translate } from "@/lib/i18n-runtime";
 import { rulesLineText } from "@/lib/rules-line";
 import { resolveLatestModule } from "@/server/engine-db";
+import { loadCompetitionHub } from "@/server/public-site/competition-hub";
 import { getPublicDivision, getPublicFixture } from "@/server/public-site/data";
 import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
 import { stageFormatLines } from "@/server/public-site/stage-format-lines";
@@ -428,20 +429,35 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     expect(rulesLineText(enPublic as never, line!.line)).toBe(TWO.charAt(0).toUpperCase() + TWO.slice(1));
   });
 
-  it("the organiser picks who wins a level match: the match page and its poll say who wins the match, and over the board who advanced", { timeout: 60_000 }, async () => {
+  it("the organiser picks who wins a level match: the match page, its timeline, its poll and the hub card say who wins the match, and over the board who advanced", { timeout: 60_000 }, async () => {
     const says = async (g: SeededGame) => {
-      const { statusLine } = (await pageOf(g))!.matchCentre.header;
+      const { header, timeline } = (await pageOf(g))!.matchCentre;
+      const { statusLine } = header;
       const poll = (await publicFixture(g.fixtureId)) as { match_centre: MatchCentreDocT };
       expect(poll.match_centre.header.statusLine, "the page and its poll say the same").toEqual(statusLine);
-      return translate(enPublic as never, statusLine!.key, statusLine!.params).replace(String(statusLine!.params!.winner), "NAME");
+      const winner = String(statusLine!.params!.winner);
+      const settle = timeline!.find((l) => l.text.key.startsWith("timeline.core.settle"))!.text;
+      const [orgSlug, compSlug] = await slugsOf(g);
+      const card = (await loadCompetitionHub(orgSlug, compSlug, new Date()))!.matches.find((m) => m.fixtureId === g.fixtureId)!;
+      return [translate(enPublic as never, statusLine!.key, statusLine!.params), translate(enPublic as never, settle.key, settle.params), card.resultLine!].map(
+        (text) => text.replace(winner, "NAME"),
+      );
     };
     const online = await waiting();
     await organiserSettles(online, "home");
-    expect(await says(online)).toBe("NAME wins the match, by the organiser's decision");
+    expect(await says(online)).toEqual([
+      "NAME wins the match, by the organiser's decision",
+      "Settled by organiser's decision — NAME wins the match",
+      "NAME wins the match, by the organiser's decision",
+    ]);
     const board = await waiting();
     await sql`update divisions set config = config || '{"onlinePlay":"off"}' where id = ${board.divisionId}`;
     await organiserSettles(board, "home");
-    expect(await says(board)).toBe("NAME advanced by organiser decision");
+    expect(await says(board)).toEqual([
+      "NAME advanced by organiser decision",
+      "Settled by organiser's decision — NAME advances",
+      "NAME advanced by organiser decision",
+    ]);
   });
 
   it("a match on its MAIN game has no tie-break to speak of", { timeout: 60_000 }, async () => {

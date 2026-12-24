@@ -253,6 +253,7 @@
   "timeline.core.settle.lot": "Beslist door loting — {side} gaat door",
   "timeline.core.settle.higher_seed": "Beslist op hoogste plaatsing — {side} gaat door",
   "timeline.core.settle.organiser": "Beslist door de organisator — {side} gaat door",
+  "timeline.core.settle.organiser.online": "Beslist door de organisator — {side} wint de wedstrijd",
   "timeline.core.forfeit.walkover": "Walk-over — {side} kwam niet opdagen",
   "timeline.core.forfeit.retired": "Opgave — {side} stopte tijdens de wedstrijd",
   "timeline.core.forfeit.disqualified": "Diskwalificatie — {side}",

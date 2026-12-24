@@ -105,6 +105,8 @@ export interface TimelineArgs {
   /** W3 T15 review I4: each side's entrant status (`public_entrants_v`), home then away — a cascade line over a
    *  DISQUALIFIED side is worded with no "withdrew". Absent, every line reads by its payload alone, as before. */
   sideStatuses?: SideStatuses;
+  /** The stage is a knockout played online (`MatchCentreInput.onlineKnockout`): a match the organiser settles says who wins the match. */
+  onlineKnockout?: boolean;
 }
 
 /** Home's and away's entrant status, or undefined where unknown. */
@@ -473,7 +475,7 @@ const lineupOverride = (_payload: Payload, sideIndex: 0 | 1 | null): string | nu
   sideIndex === null ? "timeline.core.lineup.unknownSide" : null;
 
 const KEY_OVERRIDE: Readonly<
-  Record<string, (payload: Payload, sideIndex: 0 | 1 | null, statuses: SideStatuses) => string | null>
+  Record<string, (payload: Payload, sideIndex: 0 | 1 | null, statuses: SideStatuses, onlineKnockout: boolean) => string | null>
 > = {
   // Keyed on the RESOLVED side, not on `payload.winner` being a non-empty
   // string. A winner id that matches NEITHER entrant — a stale fixture, an
@@ -502,8 +504,10 @@ const KEY_OVERRIDE: Readonly<
   "core.lineup.entry": lineupOverride,
   // W2a (X-ST-1): the settle method is part of the sentence. An unknown method
   // keeps the table's method-free line rather than inventing how.
-  "core.settle": (payload) =>
-    payload.method === "lot" || payload.method === "higher_seed" || payload.method === "organiser"
+  "core.settle": (payload, _sideIndex, _statuses, onlineKnockout) =>
+    payload.method === "organiser" && onlineKnockout
+      ? "timeline.core.settle.organiser.online"
+      : payload.method === "lot" || payload.method === "higher_seed" || payload.method === "organiser"
       ? `timeline.core.settle.${payload.method}`
       : null,
   // W2b Task 12: the forfeit's reason (or a double walkover) is the sentence; a pre-D3 row with no reason the engine
@@ -535,11 +539,12 @@ function recordedLine(
   sides: readonly [SideT, SideT],
   personOf: (personId: string) => PersonT,
   statuses: SideStatuses = NO_SIDE_STATUSES,
+  onlineKnockout = false,
 ): TimelineLineT {
   const payload = asPayload(event.payload);
   const sideIndex = sideIndexOf(payload, sides);
   const key =
-    KEY_OVERRIDE[event.type]?.(payload, sideIndex, statuses) ??
+    KEY_OVERRIDE[event.type]?.(payload, sideIndex, statuses, onlineKnockout) ??
     TIMELINE_KEY_FOR[event.type] ??
     TIMELINE_NEUTRAL_KEY;
   const build = PARAMS_FOR[event.type];
@@ -726,7 +731,7 @@ export interface TimelineResult {
 }
 
 export function buildTimeline(args: TimelineArgs): TimelineResult {
-  const { events, module, cfg, lineups, sides, personOf, sportKey, sideStatuses } = args;
+  const { events, module, cfg, lineups, sides, personOf, sportKey, sideStatuses, onlineKnockout } = args;
   const active = resolveVoids(events);
   if (active.length === 0) return { lines: [], derivedComplete: true };
 
@@ -751,7 +756,7 @@ export function buildTimeline(args: TimelineArgs): TimelineResult {
   const recorded = active.map((event) =>
     sportKey === "tennis" && event.type === "tennis.point"
       ? null
-      : recordedLine(event, sides, personOf, sideStatuses),
+      : recordedLine(event, sides, personOf, sideStatuses, onlineKnockout),
   );
   const derivedAfter = new Map<number, TimelineLineT[]>();
 

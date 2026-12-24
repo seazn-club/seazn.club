@@ -253,6 +253,7 @@
   "timeline.core.settle.lot": "Tranché par tirage au sort — {side} se qualifie",
   "timeline.core.settle.higher_seed": "Tranché au classement de tête de série — {side} se qualifie",
   "timeline.core.settle.organiser": "Tranché par décision de l'organisateur — {side} se qualifie",
+  "timeline.core.settle.organiser.online": "Tranché par décision de l'organisateur — {side} gagne le match",
   "timeline.core.forfeit.walkover": "Forfait — {side} ne s'est pas présenté",
   "timeline.core.forfeit.retired": "Abandon — {side} a arrêté en cours de match",
   "timeline.core.forfeit.disqualified": "Disqualification — {side}",
