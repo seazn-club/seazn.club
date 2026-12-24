@@ -91,7 +91,10 @@ export function webSource(relativePath: string): string {
 }
 
 /**
- * Every `.ts`/`.tsx` under `apps/web/src`, as `[pathRelativeToSrc, source]`.
+ * Every `.ts`/`.tsx` under `apps/web/src` outside a `__tests__` folder, as `[pathRelativeToSrc, source]`.
+ *
+ * NOT THE TEST FOLDERS: every scan here asks what the PRODUCT does and drops `__tests__` paths itself, and those folders are 70% of the
+ * bytes under src (86 of 122 MB, 2026-12-24). Parsing them took the first consumer to 20-36 s on CI, over half of its 60 s limit.
  *
  * For the guards that assert a piece of prose is still true of the UI — most
  * of them NEGATIVE ("there is no control for this yet"), which no unit test can
@@ -115,7 +118,7 @@ let strippedCache: Array<[string, StrippedSource]> | null = null;
 /**
  * `allSourceFiles()` with every file's comments already blanked, computed ONCE.
  *
- * Parsing ~1,400 files with the TypeScript parser is not free, and three
+ * Parsing ~3,600 files with the TypeScript parser is not free, and three
  * callers each re-walking the tree and re-parsing it pushed a guard past
  * vitest's 5s default under full-suite CPU contention — it passed alone and
  * timed out in the full run, which is the worst way for a guard to fail. Both
@@ -140,7 +143,7 @@ function walkSourceFiles(): Array<[string, string]> {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name === "node_modules" || entry.name === "dictionaries") continue;
+        if (entry.name === "node_modules" || entry.name === "dictionaries" || entry.name === "__tests__") continue;
         walk(full);
       } else if (/\.tsx?$/.test(entry.name)) {
         out.push([relative(root, full), readFileSync(full, "utf8")]);
