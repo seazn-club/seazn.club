@@ -100,8 +100,9 @@ export async function loadMatchPosterModel(
     stageName: stageName ?? null,
     header,
     // W2a: the raw status, which the header folds away (see `MatchPosterInput.held`). #240: a stale match too, or its
-    // poster would read as the upcoming one and drop the score.
-    held: fixture.status === "needs_decision" || isStaleFixture(fixture),
+    // poster would read as the upcoming one and drop the score. And a drawn online knockout that waits for the organiser: its row stays in
+    // play, and the header's line says it (`onlineTiebreakOwed`, match-centre.ts).
+    held: fixture.status === "needs_decision" || header.statusLine?.key === "matchCentre.status.needs_decision" || isStaleFixture(fixture),
     activeIndex,
     setLine: setLineOf(matchCentre.sets),
     topPerformers: matchCentre.cricket?.topPerformers ?? null,
