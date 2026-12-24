@@ -46,8 +46,9 @@ function groupLengths(
 
 /**
  * Seconds left at `now`, counted over the end of a period: what this period still has, each whole period on the way, then up
- * to the end. A clock that ran past its period's length has nothing left to give there. 0: over. Null: no end, or a phase or a
- * length nobody knows. Before the start nothing has been served, so all of it is left.
+ * to the end. A clock that ran past its period's length has nothing left to give there, and in the last period, where the engine
+ * puts an end past the length for want of a next one, the time left stands still. 0: over. Null: no end, or a phase or a length
+ * nobody knows. Before the start nothing has been served, so all of it is left.
  */
 export function timeLeft(
   expiresAt: GameTimeShape | undefined,
@@ -60,7 +61,7 @@ export function timeLeft(
   const current = order.indexOf(now.period);
   if (due < 0 || current < 0) return null;
   if (due < current) return 0;
-  if (due === current) return Math.max(0, expiresAt.elapsed - now.elapsed);
+  if (due === current) return Math.max(0, expiresAt.elapsed - Math.min(now.elapsed, lengths[now.period] ?? now.elapsed));
   let left = expiresAt.elapsed;
   for (const phase of order.slice(current, due)) {
     if (UNTIMED.has(phase)) continue;

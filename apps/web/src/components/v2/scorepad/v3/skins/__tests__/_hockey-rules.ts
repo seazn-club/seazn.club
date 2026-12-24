@@ -6,7 +6,8 @@
 //   FIH Rules of Hockey 2026, Rule 14.1: green "2 minutes of playing time", yellow "a minimum of 5 minutes", red for the rest of the match.
 //   FIH Outdoor Tournament Regulations 2026, articles 3 and 4 (a second card for a player who is off) and Appendix 12 (the shoot-out).
 // Not in a rulebook, and taken from the design of the phone pad (its R1 and R4, and section 6 for the break): what an entry without a time
-// means, when a break ends on the screen, and which card an entry that names no player ends.
+// means, when a break ends on the screen, which card an entry that names no player ends, and when a card shows its time left: in play once
+// somebody has read a clock in that period, in a break once somebody has in the match.
 //
 // WHERE THE ENGINE (13.0.0) OR THE APPROVED BOARD IS KNOWN TO DIFFER. This model follows the book, and each place is marked DIFFERS below. The
 // comparison may leave out these, by name, and nothing else. A difference that is not here is a finding, not one more thing to leave out.
@@ -17,8 +18,10 @@
 //   F4  a green or yellow without a time, when the shoot-out begins. The book: he may take part, so the card is over (App. 12, 3). The engine
 //       ends only cards that have a time, and keeps this one.
 //   F5  an entry timed after the end of its period, because the scorer's clock ran on. The book counts "playing time" (14.1), and the period
-//       had no more of it: a yellow at Q1 15:30 ends at Q2 5:00. The engine counts from the entry: Q2 5:30. The plan's `timeLeft` takes the
-//       clock's reading as this model does, but not the card's own time, which is the engine's.
+//       had no more of it: a yellow at Q1 15:30 ends at Q2 5:00. The engine counts from the entry: Q2 5:30. The board's `timeLeft` takes the
+//       clock's reading as this model does, in the last period too, but not the card's own time, which is the engine's. And in the last
+//       period any entry timed past its length by as much as a card had left there makes the engine drop that card: a yellow at Q4 14:00 is
+//       gone with a goal at Q4 19:00. The book: he still has four minutes to serve.
 // TAKEN AS ENTERED: the minutes of a green or a yellow. 14.1 knows a green of two and a yellow of at least five. An entry with another number is
 // not refused and not corrected, here and in the engine.
 // NOT MODELLED: a division that gives one period a length of its own. Every period of a format has one length here.
@@ -26,7 +29,7 @@
 // period that has not begun, an early end that fits no card given, and a `clock` that is not of the period being played.
 
 export type RuleEntry = readonly [type: string, payload: Record<string, unknown>, voids?: string];
-/** `left`: seconds still to serve. Null: for the rest of the match, or nobody knows (no clock in the match, or a card without a time). */
+/** `left`: seconds still to serve. Null: for the rest of the match, or nobody knows (no clock read, or a card without a time). */
 export interface RuleMark {
   person: string | null;
   classKey: string;
@@ -296,10 +299,11 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
   let stage: Stage = "before";
   let at = -1;
   let shootout = false;
-  /** The newest time entered in this period, the newest of the match, and whether a clock was ever used. */
+  /** The newest time entered in this period, the newest of the match, and whether anybody has read a clock: in this period, in the match. */
   let newest = 0;
   let latest = { order: -1, elapsed: 0 };
-  let clockUsed = clock !== null;
+  let readHere = false;
+  let readEver = false;
   let winner: RuleBoard["winner"] = null;
   let first: Side | null = null;
   const score = { home: 0, away: 0 };
@@ -327,7 +331,7 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
       at = 0;
       stage = "play";
     } else if (name === "clock") {
-      clockUsed ||= stamp !== undefined;
+      if (stamp !== undefined) readHere = readEver = true;
       if (payload.running === true) stage = "play";
     } else if (name === "suspension.start") {
       const { by, person, class: classKey, minutes } = payload as { by: string; person?: string; class: string; minutes?: number };
@@ -345,6 +349,7 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
       // The period is over, whatever the clock says: a card whose time ends inside it has ended.
       box.pass(startOf(at) + lengthOf(at));
       newest = 0;
+      readHere = false;
       const last = at === periods.length - 1;
       if (at < periods.length - 1 || (last && score.home === score.away && overtime !== null)) {
         at += 1;
@@ -379,6 +384,8 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
   if (clock !== null && clock.period !== period) throw new Error(`a clock of ${clock.period} in ${period}`);
   const elapsed = Math.max(newest, clock?.elapsed ?? 0);
   if (running) box.pass(startOf(at) + Math.min(elapsed, lengthOf(at)));
+  // R1: play is on and nobody reads a clock, so nobody knows how much is served. In a break nothing has been played yet: all of it is left.
+  const timed = clock !== null || (stage === "play" ? readHere : readEver);
   const taken = attempts.home.length + attempts.away.length;
   const series = 2 * (course.attempts ?? 0);
   const inOvertime = at === periods.length;
@@ -388,7 +395,7 @@ export function playOut(ledger: readonly RuleEntry[], course: Course, clock: Tim
     endsWith: !running ? null : at === periods.length - 1 ? "FT" : names[at]!,
     face: !running ? 0 : course.clockRuns === "up" ? elapsed : Math.max(0, lengthOf(at) - elapsed),
     score,
-    marks: { home: box.marks("home", clockUsed), away: box.marks("away", clockUsed) },
+    marks: { home: box.marks("home", timed), away: box.marks("away", timed) },
     strength: running ? course.strength(inOvertime) : null,
     attempts: !shootout ? null : { ...attempts, next: stage === "over" ? null : nextUp(), sudden: taken > series || (taken === series && stage !== "over") },
     winner,

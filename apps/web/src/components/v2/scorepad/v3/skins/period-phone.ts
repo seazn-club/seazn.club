@@ -7,7 +7,6 @@
 // entry (10), More's own rows (11), the board of the shoot-out (12). Until all four are here no skin may use this.
 import { playingSquad } from "@seazn/engine/core";
 import { interpolate } from "@/lib/i18n-runtime";
-import type { MessageKey } from "@/lib/messages";
 import { formatClock } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
 import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneKey, PhoneMark, PhonePress, PhoneRow } from "../phone/types";
@@ -22,6 +21,7 @@ import {
   asCfg,
   asState,
   bandsOf,
+  buildClock,
   classLabel,
   entrantOf,
   eventTypesOf,
@@ -115,12 +115,11 @@ export const textsOf =
   };
 export const phoneText = textsOf(PERIOD_PHONE_TEXT);
 
-/** "2nd quarter". A phase with no name of its own is its scoreboard token, which a scorer reads as it is: OT. */
-export function periodName(phase: string, t: TFn): string {
-  const key = `pad.phone.period.${phase}`;
-  const name = phoneText(t, key);
-  return name === key ? phase : name;
-}
+const NAMED_PERIODS: readonly string[] = ["Q1", "Q2", "Q3", "Q4", "H1", "H2", "P1", "P2", "P3", "P4"];
+
+/** "2nd quarter". A phase with no name of its own is its scoreboard token, which a scorer reads as it is: OT. `t` is not asked for one that is
+ *  not there: it would write a warning on every drawing. */
+export const periodName = (phase: string, t: TFn): string => (NAMED_PERIODS.includes(phase) ? phoneText(t, `pad.phone.period.${phase}`) : phase);
 
 // ---------------------------------------------------------------------------
 // What a sport brings
@@ -141,8 +140,9 @@ export interface PeriodPhoneFacts {
   direction: "up" | "down";
   /** Under Goal, in this order. */
   small: readonly ("card" | SetPieceKey)[];
-  /** How a running card of a class is drawn. `word`: in front of the number, for a sport whose classes are words. */
-  mark: (classKey: string) => Pick<PeriodMark, "look" | "shape"> & { word: MessageKey | null };
+  /** How a running card of a class is drawn. `word`: in front of the shirt number, for a sport whose classes are words. `minutes`: the class's own
+   *  in this match, null for one that has none. */
+  mark: (classKey: string, minutes: number | null, t: TFn) => Pick<PeriodMark, "look" | "shape"> & { word: string | null };
   /** `kindFirst`: Goal asks what kind it was before anything is saved. Otherwise the tap is the goal. */
   goal: { kindFirst: boolean };
   /** Entries of the line-up this sport never offers on the phone, neither as a key nor in More. */
@@ -151,12 +151,16 @@ export interface PeriodPhoneFacts {
   breakIs: "word" | "digits";
   strengthColoured: boolean;
   words: {
-    /** The break after this phase. Null: it has no word of its own. */
-    breakWord: (after: string, t: TFn) => string | null;
+    /** The break between these two phases. Null: it has no word of its own. */
+    breakWord: (after: string, next: string, t: TFn) => string | null;
     /** Under a break's word: the phase that comes. Read only where `breakIs` is "word". */
     next: (next: string, t: TFn) => string;
     /** The wide key in a break. */
     startOf: (next: string, t: TFn) => string;
+    /** The key that ends this phase. The last period of regulation time never asks: that is full time in every sport. */
+    endOf: (phase: string, t: TFn) => string;
+    /** Why the clock cannot be put back past the last entry. `time`: what the face read then. */
+    atFloor: (time: string, t: TFn) => string;
     /** How the match was won. Null: the words every sport has for it. */
     result: (view: PadHostView, t: TFn) => { line: string; note?: string } | null;
   };
@@ -215,23 +219,27 @@ function clockFace(pad: Pad): PeriodClockFace {
   const order = phasesOf(pad);
   const length = periodLengths(view.cfg, order)[phase];
   const face = (secondsPlayed: number) => formatClock(faceSeconds(secondsPlayed, length, facts.direction));
-  const shared = { face, atFloor: (secondsPlayed: number) => phoneText(t, "pad.phone.clock.atFloor", { minute: face(secondsPlayed) }) };
+  const shared = { face, atFloor: (secondsPlayed: number) => facts.words.atFloor(face(secondsPlayed), t) };
   if (isOver(pad)) return { ...shared, shown: phaseLabel(spec, phase, t), words: "", started: false, button: null };
 
   const after = breakAfter(view, eventTypesOf(spec), order);
-  const word = after === null ? null : facts.words.breakWord(after, t);
-  const large = facts.breakIs === "word";
+  const word = after === null ? null : facts.words.breakWord(after, phase, t);
+  const large = facts.breakIs === "word" ? word : null;
+  const line = after !== null && facts.breakIs === "word" ? facts.words.next(phase, t) : (word ?? periodName(phase, t));
+  // None while an entry of a later period stands, after a whistle was taken back. Then no digits either: 0:00 is not the time.
+  const noClock = buildClock(view) === null;
   const started = after === null && view.clockAt !== undefined;
   const strength = strengthNow(view, facts.module, nowOf(view));
   return {
     ...shared,
-    shown: large ? word : null,
-    words: after !== null && large ? facts.words.next(phase, t) : (word ?? periodName(phase, t)),
+    ...(noClock && large === null ? { shown: line, words: "" } : { shown: large, words: line }),
     started,
-    button: {
-      stopped: after !== null ? facts.words.startOf(phase, t) : started ? phoneText(t, "pad.phone.clock.resume") : t("scorepad.clock.start"),
-      running: t("scorepad.clock.pause"),
-    },
+    button: noClock
+      ? null
+      : {
+          stopped: after !== null ? facts.words.startOf(phase, t) : started ? phoneText(t, "pad.phone.clock.resume") : t("scorepad.clock.start"),
+          running: t("scorepad.clock.pause"),
+        },
     ...(strength === null
       ? {}
       : {
@@ -248,15 +256,16 @@ function clockFace(pad: Pad): PeriodClockFace {
 
 /** Named after the period it ends, never after where the match goes next: that is "FT" from overtime as well. */
 function endKey(pad: Pad): PeriodKey | null {
-  const { spec, view, t } = pad;
+  const { spec, facts, view, t } = pad;
   const next = nextAdvanceOf(view);
   if (next === null || !offers(pad, eventTypesOf(spec).advance)) return null;
   const phase = readPhase(view.state);
   const order = phasesOf(pad);
   const last = order.filter(isPlayPhaseToken)[(asCfg(view.cfg).periods?.count ?? 0) - 1];
-  const label = phase === last ? phaseLabel(spec, next, t) : phoneText(t, "pad.phone.periodEnd", { period: phase });
-  // Off until something follows Start match: a second tap on that key would end the first period.
-  const begun = standingOf(view).some(({ type }) => type !== "core.start");
+  const label = phase === last ? phaseLabel(spec, next, t) : facts.words.endOf(phase, t);
+  // Off until something follows Start match: a second tap on that key would end the first period. What was entered before it does not count.
+  const standing = standingOf(view);
+  const begun = standing.findIndex(({ type }) => type === "core.start") < standing.length - 1;
   const length = periodLengths(view.cfg, order)[phase];
   // The time a whistle blown now would get: the clock's, or a newer entry's.
   const played = whistleAt(view)?.elapsed ?? 0;
@@ -318,14 +327,14 @@ function running(pad: Pad, side: Side): NonNullable<PeriodColumn["running"]> {
 }
 
 function markOf({ spec, facts, view, t }: Pad, { side, classKey, person, permanent, left }: RunningCard): PeriodMark {
-  const { word, ...drawn } = facts.mark(classKey);
+  const { word, ...drawn } = facts.mark(classKey, asCfg(view.cfg).suspensions?.classes?.[classKey]?.minutes ?? null, t);
   const name = classLabel(spec, classKey, t);
   // Football's `shirtNumbersOf` (its Task 6) says the same once it is here.
   const shirt = person === null ? undefined : view.squads[side].members.find(({ personId }) => personId === person)?.squadNumber;
   const who = person === null ? undefined : shirt !== undefined ? `#${shirt}` : (view.personNames[person] ?? t("eventCopy.unknownPerson"));
   const time = left === null ? undefined : formatClock(left);
   // A class that is neither a shape nor a word of the sport's is one an organiser added.
-  const what = word !== null ? t(word) : drawn.look === "plain" ? name : undefined;
+  const what = word ?? (drawn.look === "plain" ? name : undefined);
   const join = (separator: string, ...parts: (string | undefined)[]) => parts.filter((part) => part !== undefined).join(separator);
   return {
     ...drawn,

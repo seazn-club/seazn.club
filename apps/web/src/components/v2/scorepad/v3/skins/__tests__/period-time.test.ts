@@ -165,6 +165,39 @@ describe("timeLeft", () => {
     expect(rows.length).toBe(7);
   });
 
+  // 14.1 counts playing time, and after 15:00 the last quarter has no more of it. With no period to come the engine ends such a card in the
+  // last one, after its length; the penalty of a match without overtime the same.
+  it("past the end of the LAST period a card stands still, as past any other", () => {
+    const last: readonly [string, AnySportModule, readonly Spec[], length: number, rows: readonly (readonly [elapsed: number, left: number])[]][] = [
+      [
+        "a yellow at Q4 14:00",
+        FIELD,
+        [["core.start"], ...["Q2", "Q3", "Q4"].map((to): Spec => ["hockey.period.advance", { to }]), ["hockey.suspension.start", { by: "H", class: "yellow", at: at("Q4", 840) }]],
+        900,
+        [[840, 300], [899, 241], [900, 240], [901, 240], [960, 240], [1140, 240], [3000, 240]],
+      ],
+      [
+        "a minor at 4:30 of an overtime of five",
+        ICE,
+        [["core.start"], ...["P2", "P3", "FT"].map((to): Spec => ["icehockey.period.advance", { to }]), ["icehockey.suspension.start", { by: "H", class: "minor", at: at("OT", 270) }]],
+        300,
+        [[270, 120], [300, 90], [330, 90], [390, 90]],
+      ],
+    ];
+    let checked = 0;
+    for (const [name, module, entries, length, rows] of last) {
+      const cfg = parsed(module, {});
+      const state = foldPeriod(module, cfg, entries);
+      const ends = (state.suspensions as { expiresAt?: GameTimeShape }[])[0]!.expiresAt!;
+      expect([ends.period, ends.elapsed > length], name).toEqual([state.phase, true]);
+      for (const [elapsed, left] of rows) {
+        expect(timeLeft(ends, at(ends.period, elapsed), orderOf(module, cfg), lengthsOf(module, cfg)), `${name}: ${elapsed}`).toBe(left);
+        checked++;
+      }
+    }
+    expect(checked).toBe(11);
+  });
+
   it("a minor at 19:10 of the third period has 70 seconds left when overtime starts", () => {
     const order = ["pre", "P1", "P2", "P3", "OT", "SHOOTOUT"];
     const lengths = { P1: 1200, P2: 1200, P3: 1200, OT: 300 };

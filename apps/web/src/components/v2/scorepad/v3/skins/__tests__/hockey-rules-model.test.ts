@@ -115,6 +115,18 @@ describe("field hockey: cards (Rule 14.1)", () => {
     expect(marksOf(board.marks.home)).toEqual(["H4 green 2:00"]);
     expect(board.stage).toBe("break");
   });
+  // Not in the rulebook: the pad's design, R1. Play is on and nobody has read a clock in this quarter, so nobody knows how much of it is served.
+  const UNREAD = [START, field.clock(true, "Q1 0:00"), field.whistle("Q2", "Q1 15:00"), field.card("H", "green", "Q2 0:00", "H4"), field.goal("A")];
+  for (const [when, more, clock, left] of [
+    ["play goes on without a clock, after a quarter that had one: no time", [], null, "-"],
+    ["the goal taken back: the break again, and all of the time", [undo(4)], null, "2:00"],
+    ["the clock started: a time again", [field.clock(true, "Q2 0:00")], time("Q2 0:30"), "1:30"],
+    ["that start taken back: none", [field.clock(true, "Q2 0:00"), undo(5)], null, "-"],
+  ] as const)
+    fieldIs(when, [...UNREAD, ...more], clock, (board) => {
+      expect(marksOf(board.marks.home)).toEqual([`H4 green ${left}`]);
+      expect(strengthOf(board)).toBe("10 v 11");
+    });
   fieldIs("a card taken back is gone", [START, field.card("H", "yellow", "Q1 1:00", "H5"), undo(1)], time("Q1 1:10"), (board) => {
     expect(board.marks.home).toEqual([]);
     expect(strengthOf(board)).toBeNull();
@@ -606,5 +618,5 @@ describe("what the models will not answer", () => {
 
 it("every example was checked", () => {
   console.log(`hockey rules by hand, checked: ${JSON.stringify(checked)}`);
-  expect(checked).toEqual({ field: 60, table14: 63, goals: 74, table15: 29, ice: 104 });
+  expect(checked).toEqual({ field: 64, table14: 63, goals: 74, table15: 29, ice: 104 });
 });

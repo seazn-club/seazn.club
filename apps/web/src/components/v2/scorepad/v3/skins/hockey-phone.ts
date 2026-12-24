@@ -43,12 +43,14 @@ export const hockeyPhoneFacts: PeriodPhoneFacts = {
   breakIs: "word",
   strengthColoured: false,
   words: {
-    breakWord(after, t) {
+    breakWord(after, _next, t) {
       const word = BREAKS[after];
       return word === undefined ? null : t(word);
     },
     next: (next, t) => hockeyText(t, "pad.hockey.phone.next", { period: periodName(next, t) }),
     startOf: (next, t) => hockeyText(t, "pad.hockey.phone.start", { period: periodName(next, t) }),
+    endOf: (phase, t) => phoneText(t, "pad.phone.periodEnd", { period: phase }),
+    atFloor: (time, t) => phoneText(t, "pad.phone.clock.atFloor", { minute: time }),
     // Won by goals, or by attempts: then the score stays level. Anything else (a forfeit, an abandoned match, a draw) is no "won 3–2".
     result(view, t) {
       const { outcome } = asState(view.state);

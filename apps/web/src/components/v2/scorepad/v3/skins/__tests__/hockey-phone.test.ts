@@ -1,13 +1,13 @@
 // Field hockey's board on the phone pad: the clock and its breaks, the cards in each team's column, the strength, and which keys are there.
 //
-// Every state is folded by the engine, each entry by the rules the server takes a new one by (`strictFromSeq: 0`), so a match that could not
-// have been recorded fails here. What the board should say is typed from the phone pad's hockey design (sections 6 and 7) and the rulebook
+// Every state is folded by the engine, each entry by the rules the server takes a new one by, so a match that could not have been recorded
+// fails here. The time comes from the pad's own clock (`reconcileClock`), so one it could not show fails too. What the board should say is typed from the phone pad's hockey design (sections 6 and 7) and the rulebook
 // (FIH 14.1: green 2 minutes, yellow 5, red for good, 11 a side), and in the sweep at the end comes from `_hockey-rules.ts`, the rulebook
 // written out by hand.
 //
 // Field hockey only, because these are its facts. "The builder names no sport" gives the same builder ice hockey's way of showing a match.
 import { describe, expect, it } from "vitest";
-import { foldMatch, initSquads, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
+import { foldMatch, initSquads, mulberry32, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
 import { hockeyPadRules } from "@seazn/engine/pad";
 import type { AnySportModule, FidelityBand } from "@seazn/engine/sport";
 import { makeEnvelope } from "@seazn/engine/testkit";
@@ -15,6 +15,7 @@ import uiEn from "@/dictionaries/en/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { interpolate, lookup } from "@/lib/i18n-runtime";
 import type { GameTimeShape } from "@/lib/period-clock";
+import { latestClockAnchor, reconcileClock, stampOf, type PadClock } from "../../clock";
 import { coveredBy, placeKeys } from "../../phone/place-keys";
 import { withSideWords } from "../../side-words";
 import type { PadHostView } from "../../types";
@@ -53,46 +54,84 @@ type Entry = readonly [type: string, payload?: Record<string, unknown>, takesBac
 interface Match {
   cfg?: unknown;
   band?: FidelityBand;
-  /** What the pad's clock reads. Left out: stopped at the newest time it knows, or not known, by the pad's own rule. */
+  /** Look when the pad's clock reads this. Left out: at the moment of the newest entry. */
   clockAt?: GameTimeShape;
+  /** Look this many seconds of real time after the newest entry. */
+  later?: number;
+  /** The entries are another scorer's, and this pad only watches. */
+  watching?: boolean;
+  /** The pad was opened after the newest entry. Otherwise it was there for all of them. */
+  openedNow?: boolean;
   lineups?: LineupPair;
   sport?: Sport;
   personNames?: Record<string, string>;
 }
 
-/** Both teams of the sport's own catalogue, and two on the bench. The shirt number is the place in the list. */
-function numbered(sport: Sport, cfg: unknown): LineupPair {
+/** Both teams of the sport's own catalogue, and two on the bench. The shirt number is the place in the list. An id is in "~", which is in no
+ *  word of a board, so one that gets there is seen wherever it stands. */
+function teams(sport: Sport, cfg: unknown, shirts: "numbered" | "without numbers" = "numbered"): LineupPair {
   const { home, away } = lineupsFor(sport.module, cfg);
-  const shirts = (side: typeof home) => ({ ...side, slots: side.slots.map((slot, i) => ({ ...slot, squadNumber: i + 1 })) });
-  return { home: shirts(home), away: shirts(away) };
+  const named = (side: typeof home) => ({ ...side, slots: side.slots.map((slot, i) => ({ ...slot, personId: `~${slot.personId}~`, ...(shirts === "numbered" ? { squadNumber: i + 1 } : {}) })) });
+  return { home: named(home), away: named(away) };
 }
-const TEAMS = numbered(FIELD, OUTDOOR);
+const TEAMS = teams(FIELD, OUTDOOR);
 /** The player with this shirt number. */
 const no = (side: Side, shirt: number) => TEAMS[side].slots[shirt - 1]!.personId;
 
-function viewOf(entries: readonly Entry[], { cfg = OUTDOOR, band = 3, sport = FIELD, lineups = numbered(sport, cfg), clockAt, personNames = {} }: Match = {}): PadHostView {
-  const events: EventEnvelope[] = entries.map(([type, payload = {}, takesBack], seq) => makeEnvelope(seq, { type, payload }, takesBack === undefined ? undefined : `e-${takesBack}`));
-  const state = foldMatch(sport.module as never, cfg as never, lineups, events, { strictFromSeq: 0 }) as PeriodStateLike;
-  const view: PadHostView = {
-    cfg,
-    state,
-    summary: summaryOf(sport.module, state),
-    phase: "live",
-    band,
-    entitlements: {},
-    personNames,
-    squads: (state.squads ?? initSquads(lineups)) as PadHostView["squads"],
-    events,
-    foldedEvents: events,
-    contextOverrides: {},
-    stageKind: null,
-    canOrganise: true,
-    entrantNames: { home: "Westbrook", away: "Eastfield" },
-  };
-  const known = buildClock(view);
-  const reading = clockAt ?? (known?.seed === undefined ? undefined : { period: known.period, elapsed: known.seed });
-  return reading === undefined ? view : { ...view, clockAt: reading };
+/** The second of real time each entry was made in. Real time stands still where the match clock would, so a running clock reads the time in the
+ *  entry: one with a time is made at that second of its period, one without together with the entry before it. */
+function madeAt(entries: readonly Entry[], phases: readonly string[]): number[] {
+  let second = 0;
+  return entries.map(([, payload]) => {
+    const time = payload?.at as GameTimeShape | undefined;
+    if (time !== undefined) second = Math.max(second, phases.indexOf(time.period) * 10_000 + time.elapsed);
+    return second;
+  });
 }
+
+/** The match on a pad, with the clock that pad holds: the same three functions in the same order as `pad-host.tsx`, after each entry. */
+function padOf(entries: readonly Entry[], match: Match = {}): { view: PadHostView; running: boolean } {
+  const { cfg = OUTDOOR, band = 3, sport = FIELD, lineups = teams(sport, cfg), clockAt, later = 0, watching = false, openedNow = false, personNames = {} } = match;
+  const seconds = madeAt(entries, sport.module.playPhases!(cfg));
+  const ledger: EventEnvelope[] = entries.map(([type, payload = {}, takesBack], seq) => ({
+    ...makeEnvelope(seq, { type, payload }, takesBack === undefined ? undefined : `e-${takesBack}`),
+    recordedAt: new Date(seconds[seq]! * 1000).toISOString(),
+  }));
+  const own = new Set(watching ? [] : ledger.map(({ id }) => id));
+  const viewAfter = (count: number): PadHostView => {
+    const events = ledger.slice(0, count);
+    // The server holds the newest entry to the strict rules. Opened now there is no walk through the older ones, so all are held to them here.
+    const state = foldMatch(sport.module as never, cfg as never, lineups, events, { strictFromSeq: openedNow ? 0 : count - 1 }) as PeriodStateLike;
+    return {
+      cfg,
+      state,
+      summary: summaryOf(sport.module, state),
+      phase: "live",
+      band,
+      entitlements: {},
+      personNames,
+      squads: (state.squads ?? initSquads(lineups)) as PadHostView["squads"],
+      events,
+      foldedEvents: events,
+      contextOverrides: {},
+      stageKind: null,
+      canOrganise: true,
+      entrantNames: { home: "Westbrook", away: "Eastfield" },
+    };
+  };
+  let clock: PadClock | null = null;
+  let view = viewAfter(openedNow ? ledger.length : 0);
+  for (let count = openedNow ? ledger.length : 1; count <= ledger.length; count++) {
+    view = viewAfter(count);
+    clock = reconcileClock(clock, buildClock(view), latestClockAnchor(view.events, `${sport.module.key}.clock`, own), 0);
+  }
+  const runningSince = clock?.runningSince ?? null;
+  const now = clockAt !== undefined && clock !== null && runningSince !== null ? runningSince + (clockAt.elapsed - clock.base) * 1000 : ((seconds.at(-1) ?? 0) + later) * 1000;
+  const reading = stampOf(clock, now);
+  if (clockAt !== undefined) expect(reading, "the pad's clock never reads this").toEqual(clockAt);
+  return { view: reading === undefined ? view : { ...view, clockAt: reading }, running: runningSince !== null };
+}
+const viewOf = (entries: readonly Entry[], match?: Match): PadHostView => padOf(entries, match).view;
 
 const drawn = (view: PadHostView, sport: Sport = FIELD): PeriodBoardSpec | null => makePeriodPhone(sport.spec, sport.facts).board(view, t);
 function boardOf(entries: readonly Entry[], match: Match = {}): PeriodBoardSpec {
@@ -118,6 +157,7 @@ const keysOf = (spec: PeriodBoardSpec) => [
 ];
 
 const at = (period: string, elapsed: number): GameTimeShape => ({ period, elapsed });
+const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const timed = (time?: GameTimeShape) => (time === undefined ? {} : { at: time });
 const START: Entry = ["core.start"];
 const undo = (place: number): Entry => ["core.void", {}, place];
@@ -155,7 +195,12 @@ function playOn(cfg: unknown, entries: readonly Entry[], stop: (state: PeriodSta
 const reaches = (phase: string) => (state: PeriodStateLike) => state.phase === phase;
 
 it("a match that goes back in time is refused, so nothing here is folded that the server would not take", () => {
-  expect(() => viewOf([...RUNNING, goal("H", at("Q1", 300)), goal("A", at("Q1", 299))])).toThrow(/before the newest accepted stamp/);
+  const back = [...RUNNING, goal("H", at("Q1", 300)), goal("A", at("Q1", 299))];
+  for (const openedNow of [false, true]) expect(() => viewOf(back, { openedNow })).toThrow(/before the newest accepted stamp/);
+});
+it("a time the pad's clock would not show is refused: before its Start, and after its Pause", () => {
+  expect(() => viewOf([START], { clockAt: at("Q1", 5) })).toThrow(/never reads this/);
+  expect(() => viewOf([...RUNNING, clock(false, at("Q1", 60))], { clockAt: at("Q1", 61) })).toThrow(/never reads this/);
 });
 
 // ---------------------------------------------------------------------------
@@ -200,6 +245,11 @@ describe("the key that ends the period", () => {
       ["a substitution", [START, swap()], press],
       ["the clock's start taken back", [...RUNNING, undo(1)], null],
       ["one of two entries taken back", [...RUNNING, goal("H", at("Q1", 5)), undo(2)], press],
+      // What was there before Start match does not follow it: the second half of a double tap would still end the quarter.
+      ["a card before the start", [card("home", "green", 7), START], null],
+      ["a substitution before the start", [swap(), START], null],
+      ["a note before the start", [["core.note", { text: "Wet pitch" }], START], null],
+      ["a card before the start, and then the clock", [card("home", "green", 7), START, clock(true, at("Q1", 0))], press],
     ];
     for (const [name, entries, expected] of cases) {
       const key = endKeyOf(boardOf(entries));
@@ -267,6 +317,12 @@ describe("the breaks", () => {
     expect(keysOf(boardOf(FIRST_QUARTER)).map(({ id }) => id)).toEqual(["goal-home", "card-home", "corner-home", "goal-away", "card-away", "corner-away", "period-end"]);
   });
 
+  it("a clock put right in the break does not end it, and the wide key still starts the quarter", () => {
+    const corrected = [...FIRST_QUARTER, clock(false, at("Q2", 0))];
+    expect(viewOf(corrected).clockAt, "the pad knows the time").toEqual(at("Q2", 0));
+    expect(said(corrected)).toEqual(QUARTER_TIME);
+  });
+
   it("end when the clock starts, and are back when that Start is taken back", () => {
     const started = [...FIRST_QUARTER, clock(true, at("Q2", 0))];
     expect(said(started)).toEqual({ shown: null, words: "2nd quarter", started: true, start: "Resume" });
@@ -282,6 +338,51 @@ describe("the breaks", () => {
     }
     // The first quarter had a clock and this one has none yet: the same.
     expect(said([...FIRST_QUARTER, goal("H")])).toEqual(SECOND_NOT_STARTED);
+  });
+});
+
+describe("a Start taken back", () => {
+  const YELLOW = [...RUNNING, card("away", "yellow", 4, at("Q1", 840)), whistle("Q2", at("Q1", 900))];
+  const BREAK = { running: false, shown: "Quarter-time", words: "Next: 2nd quarter", key: "Start the 2nd quarter", away: ["square #4 4:00", null, null], strength: "11 v 10" };
+  const NOT_STARTED = { running: false, shown: null, words: "1st quarter", key: "Start", away: [null, null, null], strength: undefined };
+  /** The wide key is as the frame draws it: the label for a clock that runs, or the one for a clock that does not. */
+  const seen = (entries: readonly Entry[], match: Match) => {
+    const pad = padOf(entries, match);
+    const spec = drawn(pad.view)!;
+    const { shown, words, button, beside } = spec.board.clock;
+    return { running: pad.running, shown, words, key: pad.running ? button?.running : button?.stopped, away: marksOf(spec, "away"), strength: beside?.says };
+  };
+  const TAKEN_BACK: readonly [string, readonly Entry[], boolean, object][] = [
+    ["in a break, on the pad that pressed it", [...YELLOW, clock(true, at("Q2", 0)), undo(4)], false, BREAK],
+    ["in a break, on a pad that watches", [...YELLOW, clock(true, at("Q2", 0)), undo(4)], true, BREAK],
+    ["the first of the match", [START, clock(true, at("Q1", 0)), undo(1)], false, NOT_STARTED],
+  ];
+
+  it("a pad opened after it, and one where nobody pressed Start, show the clock not started, a minute later too", () => {
+    expect(seen(YELLOW, { later: 65 })).toEqual(BREAK);
+    expect(seen([START], { later: 65 })).toEqual(NOT_STARTED);
+    for (const [name, entries, watching, right] of TAKEN_BACK) expect(seen(entries, { later: 65, watching, openedNow: true }), name).toEqual(right);
+  });
+
+  // FAILS TODAY, and not in the board: `followAnchor` (../../clock.ts) keeps this pad's clock running when the entry that started it is taken
+  // back, so the break has "Pause" on its wide key and the card runs out. The pad session puts that right. These go red with that change:
+  // then take the `.fails` away. The test above holds the same boards on a pad opened later, so nothing else can be what fails here.
+  it.fails.each(TAKEN_BACK)("%s: a minute later the clock is still not started", (_name, entries, watching, right) => {
+    expect(seen(entries, { later: 65, watching })).toEqual(right);
+  });
+});
+
+describe("no clock: the whistle taken back while a card of the break stands", () => {
+  it("has no 0:00 and no Start for a quarter that was played; the keys stay", () => {
+    const entries = [...FIRST_QUARTER, card("home", "green", 7, at("Q2", 0)), undo(3)];
+    expect(buildClock(viewOf(entries)), "the pad has none").toBeNull();
+    const spec = boardOf(entries);
+    const { shown, words, started, button } = spec.board.clock;
+    expect({ shown, words, started, button }).toEqual({ shown: "1st quarter", words: "", started: false, button: null });
+    expect(keysOf(spec)).toHaveLength(7);
+    expect(marksOf(spec, "home")).toEqual(["triangle #7", null, null]);
+    // The card taken back as well: the clock is there again, at the time it had.
+    expect(clockOf([...entries, undo(4)])).toMatchObject({ shown: null, words: "1st quarter", started: true, button: { stopped: "Resume" } });
   });
 });
 
@@ -339,7 +440,7 @@ describe("the running cards", () => {
 
   it("without a shirt number have the name; without a player only the time", () => {
     const entries = [...RUNNING, card("home", "green", 7, at("Q1", 0)), card("home", "yellow", null, at("Q1", 0))];
-    const { lines } = columnOf(boardOf(entries, { clockAt: at("Q1", 0), lineups: lineupsFor(FIELD.module, OUTDOOR), personNames: { [no("home", 7)]: "Silva" } }), "home").running!;
+    const { lines } = columnOf(boardOf(entries, { clockAt: at("Q1", 0), lineups: teams(FIELD, OUTDOOR, "without numbers"), personNames: { [no("home", 7)]: "Silva" } }), "home").running!;
     expect(lines.map((mark) => [mark?.text, mark?.says])).toEqual([["Silva 2:00", "Green card, Silva, 2:00"], ["5:00", "Yellow card, 5:00"]]);
   });
 
@@ -490,6 +591,12 @@ describe("when there is no match to score", () => {
     expect(over(goals("H", "A")).result, "a league match can end level").toBe("Draw");
   });
 
+  it("over: a team without a line-up is not told so any more", () => {
+    const lineups = { home: { ...TEAMS.home, slots: [] }, away: { ...TEAMS.away, slots: [] } };
+    expect(boardOf([START, goal("H")], { lineups }).board.columns.map(({ note }) => note)).toEqual(["No lineup submitted.", "No lineup submitted."]);
+    expect(boardOf(playOn(OUTDOOR, [START, goal("H")]), { lineups }).board.columns.map(({ note }) => note)).toEqual([null, null]);
+  });
+
   it("over: nobody is off any more, though a red card is for the rest of the match", () => {
     const spec = over([START, card("home", "red", 9), goal("H")]);
     expect(marksOf(spec, "home")).toEqual([null, null, null]);
@@ -518,28 +625,35 @@ describe("when there is no match to score", () => {
 // What a board must never hold
 // ---------------------------------------------------------------------------
 
-it("no board has a field without a value, or a player's id in it", () => {
+it("no board has a field without a value, or a player's id anywhere in it", () => {
   /** The paths of fields that are there and undefined. */
   const empty = (value: unknown, path = ""): string[] =>
     value === undefined ? [path] : value !== null && typeof value === "object" ? Object.entries(value).flatMap(([key, inner]) => empty(inner, `${path}.${key}`)) : [];
   const off = [card("home", "green", 7, at("Q1", 5)), card("home", "red", 9), card("away", "yellow", null)];
   const matches: (readonly Entry[])[] = [[START], RUNNING, [...RUNNING, ...off], FIRST_QUARTER, [...NO_CLOCK, goal("H")], playOn(OUTDOOR, [START, goal("H")]), [START, ["core.abandon", { reason: "rain" }]]];
-  const ids = [...TEAMS.home.slots, ...TEAMS.away.slots].map(({ personId }) => personId);
+  const NOBODY = { home: { ...TEAMS.home, slots: [] }, away: { ...TEAMS.away, slots: [] } };
   let checked = 0;
+  const who = new Set<string>();
   for (const entries of matches) {
+    const named = entries.some(([, payload]) => payload?.person !== undefined);
     for (const band of [0, 1, 2, 3] as const) {
-      for (const lineups of [TEAMS, { home: { ...TEAMS.home, slots: [] }, away: { ...TEAMS.away, slots: [] } }]) {
-        // Nobody is entered in the second line-up, so nobody in it can be named on a card.
-        if (lineups !== TEAMS && entries.some(([, payload]) => payload?.person !== undefined)) continue;
-        const spec = boardOf(entries, { band, lineups });
+      // With shirt numbers; with neither number nor name; and nobody entered, so nobody who can be named on a card.
+      for (const lineups of [TEAMS, teams(FIELD, OUTDOOR, "without numbers"), ...(named ? [] : [NOBODY])]) {
+        const view = viewOf(entries, { band, lineups });
+        const spec = drawn(view)!;
         expect(empty(spec)).toEqual([]);
-        const words = JSON.stringify(spec);
-        expect(ids.filter((id) => words.includes(`"${id}`) || words.includes(`${id}"`))).toEqual([]);
+        const everything = JSON.stringify([spec, spec.board.clock.face(0), spec.board.clock.atFloor(0)]);
+        expect(everything).not.toContain("~");
+        if (named) {
+          expect(JSON.stringify(view.state), "the match has the ids").toContain(no("home", 7));
+          who.add(marksOf(spec, "home").join(", "));
+        }
         checked++;
       }
     }
   }
-  expect(checked).toBe(52);
+  expect(checked).toBe(80);
+  expect([...who]).toEqual(["triangle #7 2:00, circle #9, ", "triangle Unknown 2:00, circle Unknown, "]);
 });
 
 it("the texts not in a dictionary yet are used only where it has none", () => {
@@ -565,12 +679,19 @@ describe("the builder names no sport", () => {
       module: icehockey as AnySportModule,
       direction: "down",
       small: ["card"],
-      mark: (classKey) => ({ look: "plain", word: classKey === "minor" ? "pad.icehockey.class.minor" : null }),
+      mark: (_classKey, minutes) => ({ look: "plain", word: minutes === null ? null : `${minutes} min` }),
       goal: { kindFirst: false },
       leftOut: [],
       breakIs: "digits",
       strengthColoured: true,
-      words: { ...hockeyPhoneFacts.words, breakWord: () => "Intermission", startOf: (next) => `Start ${next}`, result: () => ({ line: "Westbrook won", note: "Shoot-out 2–1" }) },
+      words: {
+        ...hockeyPhoneFacts.words,
+        breakWord: (_after, next) => (next === "OT" ? "Overtime" : "Intermission"),
+        startOf: (next) => `Start ${next}`,
+        endOf: (phase) => (phase === "OT" ? "End overtime" : `End ${phase}`),
+        atFloor: (time) => `Can't show more time left than at the last event (${time}).`,
+        result: () => ({ line: "Westbrook won", note: "Shoot-out 2–1" }),
+      },
     },
   };
   const cfg = shootoutCfgOf(ICE.module).cfg;
@@ -581,7 +702,7 @@ describe("the builder names no sport", () => {
     const { face, countsDownFrom, atFloor } = ice(start, 5).board.clock;
     expect([0, 5, 1199, 1200, 1230].map(face)).toEqual(["20:00", "19:55", "0:01", "0:00", "0:00"]);
     expect(countsDownFrom).toBe(1200);
-    expect(atFloor(300)).toContain("(15:00)");
+    expect(atFloor(300)).toBe("Can't show more time left than at the last event (15:00).");
   });
 
   it("the digits stay in a break, with its word where the period was", () => {
@@ -595,10 +716,27 @@ describe("the builder names no sport", () => {
     expect(small.map((key) => key?.label)).toEqual(["Penalty"]);
   });
 
-  it("a mark is a word where the sport has one, and each number of the strength can have its colour", () => {
-    const spec = ice([...start, ["icehockey.suspension.start", { by: "H", class: "minor", person: numbered(ICE, cfg).home.slots[4]!.personId, at: at("P1", 0) }]], 5);
-    expect(marksOf(spec, "home")).toEqual(["Minor #5 1:55", null, null]);
+  it("a mark is a word where the sport has one, with the minutes of its class, and each number of the strength can have its colour", () => {
+    const penalty = (by: "H" | "A", kind: string, place: number): Entry => ["icehockey.suspension.start", { by, class: kind, person: teams(ICE, cfg)[by === "H" ? "home" : "away"].slots[place - 1]!.personId, at: at("P1", 0) }];
+    expect(marksOf(ice([...start, penalty("A", "double_minor", 6)], 5), "away")).toEqual(["4 min #6 3:55", null, null]);
+    const spec = ice([...start, penalty("H", "minor", 5)], 5);
+    expect(marksOf(spec, "home")).toEqual(["2 min #5 1:55", null, null]);
     expect(spec.board.clock.beside).toEqual({ home: "4", away: "5", coloured: true, says: "4 v 5" });
+  });
+
+  it("overtime: the break before it, the key that ends it, and a name for it that nobody has yet", () => {
+    // Level at "FT": the engine goes on to overtime.
+    const toOvertime = [...start, ...["P2", "P3", "FT"].map((to): Entry => ["icehockey.period.advance", { to }])];
+    const { words, face, button } = ice(toOvertime).board.clock;
+    expect([words, face(0), button?.stopped]).toEqual(["Overtime", mmss(60 * (cfg as { overtime: { minutes: number } }).overtime.minutes), "Start OT"]);
+    // The match ends with it, as with the last period: the key still says what it ends.
+    expect(endKeyOf(ice(toOvertime))).toMatchObject({ label: "End overtime", press: { sheet: "period-end:OT" } });
+    const asked: string[] = [];
+    const playing = viewOf([...toOvertime, ["icehockey.clock", { running: true, at: at("OT", 0) }]], { cfg, sport: ICE });
+    const spec = makePeriodPhone(ICE.spec, ICE.facts).board(playing, (key, vars) => (asked.push(key), t(key, vars)))!;
+    expect(spec.board.clock.words).toBe("OT");
+    expect(asked.length).toBeGreaterThan(10);
+    expect(asked.filter((key) => key.startsWith("pad.phone.period.") && !(key in PERIOD_PHONE_TEXT)), "a text nobody has is a warning on every drawing").toEqual([]);
   });
 
   it("its injured player is not left out, and its result can have a second line", () => {
@@ -614,7 +752,7 @@ describe("the builder names no sport", () => {
 // ---------------------------------------------------------------------------
 
 describe("against the rulebook written out by hand", () => {
-  const LEDGERS = 400;
+  const LEDGERS = 1000;
   const SEED = 12345;
   interface Format {
     name: string;
@@ -636,8 +774,6 @@ describe("against the rulebook written out by hand", () => {
     /** Somebody has read a clock in this period; it runs. */
     read: boolean;
     runs: boolean;
-    /** A goal has been scored since the whistle. */
-    scored: boolean;
     goals: { home: number; away: number };
     over: boolean;
     /** Players with a card. The book and the engine differ on a second card for a player who is off (the model's F1), so nobody gets two. */
@@ -647,21 +783,21 @@ describe("against the rulebook written out by hand", () => {
   interface Ledger {
     format: Format;
     entries: readonly Entry[];
-    known: Known;
     clock: GameTimeShape | null;
     undone: number;
   }
 
   /** Not in here, because the model says the engine or the board differs there, by its own names: F1; F2 and F4, the shoot-out (its board comes
-   *  with Task 12); F3, a red with minutes; F5, a card given after its period's time was played. Two more differences are not on the model's
-   *  list. They are played here, and taken out by name where the two are compared: `ranOver` and `nobodyTimes`. */
+   *  with Task 12); F3, a red with minutes; F5, an entry timed after its period's end. Where the two are compared, nothing is left out.
+   *
+   *  Not played either: an older entry taken back, a substitution, and a recording level below 3. */
   function play(random: () => number): Ledger {
     const int = (below: number) => Math.floor(random() * below);
     const format = FORMATS[int(FORMATS.length)]!;
     const periods = periodsOf(format);
     const length = format.book.minutes * 60;
     const usesClock = random() < 0.75;
-    let known: Known = { period: 0, now: 0, read: false, runs: false, scored: false, goals: { home: 0, away: 0 }, over: false, carded: [] };
+    let known: Known = { period: 0, now: 0, read: false, runs: false, goals: { home: 0, away: 0 }, over: false, carded: [] };
     const entries: Entry[] = [START];
     const standing: { place: number; before: Known }[] = [];
     let undone = 0;
@@ -678,11 +814,11 @@ describe("against the rulebook written out by hand", () => {
       const side: Side = random() < 0.5 ? "home" : "away";
       const by = side === "home" ? "H" : "A";
       const roll = random();
-      if (usesClock && (!known.read ? roll < 0.5 : roll < 0.08)) {
+      if (usesClock && (!known.read ? roll < 0.25 : roll < 0.08)) {
         record("hockey.clock", { running: !known.runs, at: time }, { read: true, runs: !known.runs });
       } else if (roll < 0.7) {
         const colour = random() < 0.5 ? "green" : random() < 0.75 ? "yellow" : "red";
-        const player = numbered(FIELD, format.cfg)[side].slots.map(({ personId }) => personId).find((id) => !known.carded.includes(id));
+        const player = teams(FIELD, format.cfg)[side].slots.map(({ personId }) => personId).find((id) => !known.carded.includes(id));
         const person = random() < 0.7 ? player : undefined;
         const minutes = colour !== "red" && random() < 0.2 ? { minutes: 1 + int(6) } : {};
         // Without a clock a card is given at 0:00 or has no time at all.
@@ -691,11 +827,11 @@ describe("against the rulebook written out by hand", () => {
       } else if (roll < 0.76) {
         const kind = random() < 0.2 ? "og" : ["fg", "pc", "stroke"][int(3)]!;
         const scorer = (kind === "og") === (side === "home") ? "away" : "home";
-        record("hockey.goal", { by, kind, ...stamp }, { scored: true, goals: { ...known.goals, [scorer]: known.goals[scorer] + 1 } });
+        record("hockey.goal", { by, kind, ...stamp }, { goals: { ...known.goals, [scorer]: known.goals[scorer] + 1 } });
       } else if (roll < 0.8) {
         record("hockey.set_piece", { by, kind: "pc", ...stamp }, {});
       } else if (roll < 0.87) {
-        const { suspensions } = viewOf(entries, { cfg: format.cfg }).state as { suspensions: { side: string; classKey: string; person?: string; permanent?: boolean }[] };
+        const { suspensions } = viewOf(entries, { cfg: format.cfg, openedNow: true }).state as { suspensions: { side: string; classKey: string; person?: string; permanent?: boolean }[] };
         const held = suspensions.filter((one) => one.permanent !== true);
         if (held.length === 0) continue;
         const { side: its, classKey, person } = held[int(held.length)]!;
@@ -709,33 +845,29 @@ describe("against the rulebook written out by hand", () => {
       } else {
         const ends = known.period === periods.length - 1;
         if (ends && known.goals.home === known.goals.away && format.book.shootout !== null) continue;
-        record("hockey.period.advance", { to: ends ? "FT" : periods[known.period + 1]!, at: time }, { period: known.period + (ends ? 0 : 1), now: 0, read: false, runs: false, scored: false, over: ends });
+        record("hockey.period.advance", { to: ends ? "FT" : periods[known.period + 1]!, at: time }, { period: known.period + (ends ? 0 : 1), now: 0, read: false, runs: false, over: ends });
       }
     }
     // The clock goes on after the last entry, also past the end of the period.
     const clockNow = known.read && !known.over ? at(periods[known.period]!, known.now + (known.runs ? int(330) : 0)) : null;
-    return { format, entries, known, clock: clockNow, undone };
+    return { format, entries, clock: clockNow, undone };
   }
 
-  const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const SHAPE: Record<string, string> = { green: "triangle", yellow: "square", red: "circle" };
   const BREAKS: Record<number, readonly string[]> = { 4: ["Quarter-time", "Half-time", "Three-quarter-time"], 2: ["Half-time"] };
 
   it("strength, cards with their order and time left, the break's word, the end key, the face and the score", () => {
-    let last = SEED;
-    const random = () => (last = (last * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const random = mulberry32(SEED);
     const seen = { ledgers: 0, withCards: 0, timed: 0, untimed: 0, more: 0, ordered: 0, short: 0, breaks: 0, over: 0, undone: 0 };
-    const differs = { ranOver: 0, nobodyTimes: 0 };
+    const rare = { ranOver: 0, unread: 0 };
+    const different = new Set<string>();
     for (let i = 0; i < LEDGERS; i++) {
-      const { format, entries, known, clock: reading, undone } = play(random);
+      const { format, entries, clock: reading, undone } = play(random);
       const rules = fieldBoard(entries.map(([type, payload = {}, takesBack]): RuleEntry => (takesBack === undefined ? [type, payload] : [type, payload, `e-${takesBack}`])), format.book, reading);
-      const lineups = numbered(FIELD, format.cfg);
+      const lineups = teams(FIELD, format.cfg);
       const shirt = (person: string) => [...lineups.home.slots, ...lineups.away.slots].find(({ personId }) => personId === person)!.squadNumber;
-      // Play is on in a period whose clock nobody has read, after one that had a clock. The model shows the time left as at 0:00; the board shows
-      // none, by `nowOf` (period-live.ts) as built.
-      const nobodyTimes = known.scored && !known.read;
       const column = (side: Side) => {
-        const marks = rules.marks[side].map(({ person, classKey, left }) => ({ classKey, person, left: nobodyTimes ? null : left }));
+        const marks = rules.marks[side];
         const text = marks.map(({ classKey, person, left }) => [SHAPE[classKey], person === null ? null : `#${shirt(person)}`, left === null ? null : mmss(left)].filter((part) => part !== null).join(" "));
         seen.timed += marks.filter(({ left }) => left !== null).length;
         seen.untimed += marks.filter(({ left, classKey }) => left === null && classKey !== "red").length;
@@ -753,8 +885,8 @@ describe("against the rulebook written out by hand", () => {
         face: over ? undefined : mmss(rules.face),
         score: [String(rules.score.home), String(rules.score.away)],
       };
-      const view = viewOf(entries, { cfg: format.cfg, lineups, ...(reading === null ? {} : { clockAt: reading }) });
-      const spec = drawn(view)!;
+      // On a pad opened now. One that was there all along keeps a clock running whose Start was taken back: "a Start taken back", above.
+      const spec = boardOf(entries, { cfg: format.cfg, lineups, openedNow: true, ...(reading === null ? {} : { clockAt: reading }) });
       const face = spec.board.clock;
       const actual = {
         home: marksOf(spec, "home"),
@@ -765,29 +897,26 @@ describe("against the rulebook written out by hand", () => {
         face: over ? undefined : face.face(reading?.elapsed ?? 0),
         score: spec.board.columns.map(({ score }) => score),
       };
-      const which = `ledger ${i} of seed ${SEED}, ${format.name}, clock ${JSON.stringify(reading)}: ${JSON.stringify(entries)}`;
-      // The clock ran past the end of the last period with a card the engine ends after it, for want of a next one. By 14.1 no more playing time
-      // passes; `timeLeft` (period-time.ts) goes on counting down. The first line fails once that is put right: then this goes.
-      const length = format.book.minutes * 60;
-      const { suspensions } = view.state as { suspensions: { expiresAt?: GameTimeShape }[] };
-      if (reading !== null && reading.elapsed > length && suspensions.some(({ expiresAt: end }) => end?.period === reading.period && end.elapsed > length)) {
-        expect([actual.home, actual.away], which).not.toEqual([expected.home, expected.away]);
-        Object.assign(actual, { home: expected.home, away: expected.away, strength: expected.strength });
-        differs.ranOver++;
-      }
-      if (nobodyTimes && rules.marks.home.concat(rules.marks.away).some(({ left }) => left !== null)) differs.nobodyTimes++;
-      expect(actual, which).toEqual(expected);
+      const ledger = JSON.stringify([format.name, reading, entries]);
+      expect(actual, `ledger ${i} of seed ${SEED}: ${ledger}`).toEqual(expected);
+      different.add(ledger);
       seen.ledgers++;
       if (rules.marks.home.length + rules.marks.away.length > 0) seen.withCards++;
       if (rules.strength !== null) seen.short++;
       if (rules.stage === "break") seen.breaks++;
       if (over) seen.over++;
       if (undone > 0) seen.undone++;
+      // The two this comparison once left out: a card that runs when the clock is past the last period's end, and one in a period nobody has
+      // read a clock in, after a period that had one.
+      const carded = [...rules.marks.home, ...rules.marks.away].filter(({ classKey }) => classKey !== "red");
+      if (rules.endsWith === "FT" && reading !== null && reading.elapsed > format.book.minutes * 60 && carded.length > 0) rare.ranOver++;
+      if (rules.stage === "play" && reading === null && carded.length > 0 && entries.some(([type], place) => type === "hockey.clock" && !entries.some(([, , takesBack]) => takesBack === place))) rare.unread++;
     }
-    console.info(`field hockey's board against the rulebook: ${JSON.stringify({ ...seen, differs })}`);
+    console.info(`field hockey's board against the rulebook: ${JSON.stringify({ ...seen, ...rare, different: different.size })}`);
     expect(seen.ledgers).toBe(LEDGERS);
-    expect(LEDGERS - differs.ranOver - differs.nobodyTimes, "compared in full").toBeGreaterThanOrEqual(300);
+    expect(different.size, "different matches, each compared in full").toBeGreaterThanOrEqual(300);
     // Each of them has to have come up, or the comparison says nothing about it.
-    expect(Object.entries(seen).filter(([, count]) => count < 15)).toEqual([]);
+    expect(Object.entries(seen).filter(([, count]) => count < 100)).toEqual([]);
+    expect(Object.entries(rare).filter(([, count]) => count < 5)).toEqual([]);
   });
 });
