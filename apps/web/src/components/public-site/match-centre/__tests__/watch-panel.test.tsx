@@ -142,6 +142,12 @@ describe("WatchPanel — first paint, every state", () => {
     expect(paint(docOf(ep("needs_organiser", board(9, { over: true }), { hold: "tiebreak" })), "en")).toContain("The organiser will decide who wins the match.");
   });
 
+  it("a drawn knockout game that waits for the organiser is over: its panel is the final position, not the live board", () => {
+    const html = paint(docOf(ep("needs_organiser", board(9, { over: true }), { hold: "tiebreak" })));
+    expect(html).toContain('aria-label="Final position"');
+    expect(html).toMatch(/<h2[^>]*>Final position<\/h2>/);
+  });
+
   it("each state names itself in its own words, in all four locales; one owner per testid; none links to Lichess", () => {
     let checked = 0;
     for (const [label, doc, state, hold, hasBoard, keys] of STATES) {
