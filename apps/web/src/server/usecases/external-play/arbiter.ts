@@ -752,8 +752,9 @@ async function boardWithSides(
   const { sides } = ctx;
   const white = whiteSide === "home" ? sides.home : sides.away;
   const black = whiteSide === "home" ? sides.away : sides.home;
-  const over = r.bridgeStatus === "finished" || r.gameOverAt !== null;
   const playable = isPlayableFixtureStatus(r.fixtureStatus) && r.bridgeStatus !== "finished";
+  // A result entered on the scoring pad stops the clocks at once: the game's row can still read live until its next read.
+  const over = !playable || r.gameOverAt !== null;
   const gameOnFile = r.challengeId !== null;
 
   let state: ArbiterBoardState;

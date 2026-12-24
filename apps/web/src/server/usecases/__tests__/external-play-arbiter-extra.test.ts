@@ -126,6 +126,28 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
     }
   });
 
+  it("decided on the scoring pad while the game's row still reads as being played: the clocks stop; held or not, they ran until then", async () => {
+    let checked = 0;
+    for (const held of [false, true]) {
+      const g = await waiting();
+      const gameId = await putGameOnFile(g);
+      if (held) await holdForOrganiser({ fixtureId: g.fixtureId, reason: "token_revoked", seat: "white", gameId });
+      const auth = await ownerOf(g);
+      const running = async () => [(await boardIn(g)).clock?.running, (await loadMatchDayBoard(auth, g.fixtureId, { now: NOW })).clock?.running];
+      expect(await running(), `held ${held}: the extra game is being played`).toEqual([true, true]);
+
+      await onThePad(g, "core.settle", { winner: g.home.entrantId, method: "organiser" });
+
+      const [row] = await sql<{ status: string; overAt: Date | null }[]>`
+        select status, game_over_at as "overAt" from fixture_external_play where fixture_id = ${g.fixtureId}`;
+      expect(row, "premise: nothing has read the game since").toEqual({ status: held ? "needs_organiser" : "live", overAt: null });
+      expect((await boardIn(g)).state, `held ${held}`).toMatchObject({ kind: "result", decidedBy: "organiser" });
+      expect(await running(), `held ${held}: decided`).toEqual([false, false]);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
   it("won: the match keeps its drawn score, as on the public page, and the board names who won the tie-break", async () => {
     const g = await waiting();
     await putGameOnFile(g);

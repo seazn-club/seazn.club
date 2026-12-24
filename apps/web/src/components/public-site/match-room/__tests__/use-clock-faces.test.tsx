@@ -106,17 +106,21 @@ describe("useClockFaces: the clock-at-zero report reads the face the player sees
   });
 
   it("a written result stops a clock the game row still calls running: both faces stay as told and no zero is reported", () => {
-    // The organiser stopped a live extra game: the result is written, the game row reads live until its next poll.
+    // The organiser stopped a live extra game: the result is written, the game row reads live until its next poll. The page opens 200 ms after
+    // the stamp, so a face that counts is already off its told value; a clock told at zero is what a report of the zero would go out for.
     const decided = { ...SNAP, result: { outcome: "won" } } as unknown as Pick<RoomSnapshot, "you" | "result">;
-    function DecidedProbe({ onZero: z }: { onZero: () => void }) {
-      return <Slot faces={useClockFaces({ game: game(500), snap: decided, skewMs: 0, optimistic: null, onZero: z })} />;
+    function DecidedProbe({ whiteMs, onZero: z }: { whiteMs: number; onZero: () => void }) {
+      return <Slot faces={useClockFaces({ game: game(whiteMs), snap: decided, skewMs: 0, optimistic: null, onZero: z })} />;
     }
-    const onZero = vi.fn();
-    const island = renderIsland(DecidedProbe, { onZero });
-    vi.advanceTimersByTime(5_000);
-    const slot = island.tree().find((el) => el.type === Slot);
-    if (!slot) throw new Error("the probe rendered no slot");
-    expect(propsOf(slot).faces).toEqual({ white: 500, black: 300_000 });
-    expect(onZero).not.toHaveBeenCalled();
+    for (const whiteMs of [500, 0]) {
+      vi.setSystemTime(T0 + 200);
+      const onZero = vi.fn();
+      const island = renderIsland(DecidedProbe, { whiteMs, onZero });
+      vi.advanceTimersByTime(5_000);
+      const slot = island.tree().find((el) => el.type === Slot);
+      if (!slot) throw new Error("the probe rendered no slot");
+      expect(propsOf(slot).faces, `told ${whiteMs} ms`).toEqual({ white: whiteMs, black: 300_000 });
+      expect(onZero, `told ${whiteMs} ms`).not.toHaveBeenCalled();
+    }
   });
 });
