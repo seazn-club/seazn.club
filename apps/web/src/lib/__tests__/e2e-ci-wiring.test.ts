@@ -985,9 +985,9 @@ describe("e2e CI wiring", () => {
     }
     expect(present.filter((f) => selects(capture, f))).toHaveLength(named.length);
 
-    // The stream carve-out is one file; it must exist and be the only match.
+    // The stream carve-out is stream-relay and the two online knockout walkthroughs; they must exist and be the only matches.
     expect(present).toContain("walkthrough/stream-relay.spec.ts");
-    expect(present.filter((f) => selects(stream, f))).toEqual(["walkthrough/stream-relay.spec.ts"]);
+    expect(present.filter((f) => selects(stream, f))).toEqual(["walkthrough/online-knockout-extra-games.spec.ts", "walkthrough/online-knockout-tiebreak-outcomes.spec.ts", "walkthrough/stream-relay.spec.ts"]);
 
     // Likewise the sponsor carve-out: one file, it must exist, and be the only
     // match. A renamed spec would otherwise leave the sponsor leg selecting
