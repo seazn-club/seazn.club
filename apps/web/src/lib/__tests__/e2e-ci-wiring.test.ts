@@ -676,6 +676,10 @@ const WALKTHROUGH_SPECS: string[] = [
   // fixture servers: D12's unopened round, the organiser's open, the camera
   // preflight's cards, the game made and played at Lichess, the sweep, round 2.
   "chess-external-play.spec.ts",
+  // Extra games after a draw (spec 2026-12-22): a four-player online knockout made in the division builder, its first semi-final
+  // drawn on the board, both players ready (one on a phone), the 5+3 game with colours swapped, a resignation, the tie-break on
+  // the public page and the winner in the final. It starts the Lichess fixture of the spec above, on the same port.
+  "online-knockout-extra-games.spec.ts",
   // Online Chess credits (spec 2026-11-23): the organiser pays for a division's package - the amber pay line, the receipt in
   // its three modes, a REAL Stripe sandbox pack bought for the shortfall, the paid chip moved up and down, and the competition
   // page's "Not paid" flag. Like the MONEY block's specs, it puts real value through Stripe (its sandbox scene).
@@ -2439,7 +2443,10 @@ describe("the online-chess fixture servers' wiring", () => {
   }
 
   it("premises: the walkthrough project selects the chess walkthrough, only e2e-parallel runs it, and no spec outside it starts a fixture", async () => {
-    const walkthrough = projectNamed(await configFor(undefined), "walkthrough");
+    const whole = await configFor(undefined);
+    const walkthrough = projectNamed(whole, "walkthrough");
+    // Run by hand against a server its own header describes, by no CI leg (the test above excuses them the same way).
+    const probes = projectNamed(whole, "probes");
     expect(selects(walkthrough, "walkthrough/chess-external-play.spec.ts"), "premise: the walkthrough project selects the chess walkthrough").toBe(true);
     expect(job("e2e-parallel", "e2e-serial"), "premise: e2e-parallel runs the walkthrough project").toMatch(/^\s+project: walkthrough\s*$/m);
     const yml = strip(readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8"));
@@ -2456,7 +2463,7 @@ describe("the online-chess fixture servers' wiring", () => {
     // RealtimeKit fixture so the check-in line, the budget's 429 and the deadline are driven through the real route. Every other project
     // (serial, the mobile and tablet widths, the gallery) runs under a job that leaves video unconfigured, so a starter selected there
     // would be an INERT seam: a fixture the server never calls.
-    const outside = starters.filter((f) => !selects(walkthrough, f));
+    const outside = starters.filter((f) => !selects(walkthrough, f) && !selects(probes, f));
     expect(outside, "premise: match-room.spec.ts's capacity block starts the RealtimeKit fixture outside the walkthrough project").toContain("match-room.spec.ts");
     const pointed = new Set(["setup", "parallel", "walkthrough"]);
     const configs = [await configFor(undefined), await configFor("heavy"), await configFor("mid"), await configFor("rest")];

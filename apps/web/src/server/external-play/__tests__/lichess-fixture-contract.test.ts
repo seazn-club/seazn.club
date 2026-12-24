@@ -84,6 +84,20 @@ describe("lichess fixture server — the measured facts", () => {
     expect(fx.port, "this suite asked for port 0").not.toBe(LICHESS_FIXTURE_PORT);
   });
 
+  it("a port another fixture holds: refused at once, or waited for when asked, until that one closes", async () => {
+    const holder = await startLichessFixtureServer(0);
+    await expect(startLichessFixtureServer(holder.port)).rejects.toMatchObject({ code: "EADDRINUSE" });
+    const waiting = startLichessFixtureServer(holder.port, { waitForPortMs: 20_000 });
+    await holder.close();
+    const second = await waiting;
+    try {
+      expect(second.port).toBe(holder.port);
+      expect(second.games(), "a server of its own").toEqual([]);
+    } finally {
+      await second.close();
+    }
+  });
+
   it("creation answers the challenge at the TOP level (T9 measured `id`, not {challenge:{id}}) and records the form", async () => {
     const made = await api.createChallengeToUser({ whiteToken: W.token, blackUsername: B.id, limitSeconds: 300, incrementSeconds: 3 });
     expect(made.ok, JSON.stringify(made)).toBe(true);

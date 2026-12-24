@@ -83,6 +83,10 @@ import { Chess, type Square } from "chess.js";
  *  e2e-ci-wiring.test.ts imports this constant to pin that. */
 export const LICHESS_FIXTURE_PORT = 4321;
 export const LICHESS_FIXTURE_URL = `http://127.0.0.1:${LICHESS_FIXTURE_PORT}`;
+/** How long a walkthrough waits for the port. Two of them start this server on the one port the app was booted with, and CI runs a leg's
+ *  files side by side, so the second waits for the first to close. The longest holder is chess-external-play.spec.ts's serial group
+ *  (262 s in CI, e2e.yml's shard notes); this is about twice that. */
+export const LICHESS_PORT_WAIT_MS = 9 * 60_000;
 
 export type Colour = "white" | "black";
 
@@ -265,7 +269,11 @@ function parseBody(contentType: string | undefined, raw: string): Record<string,
   return Object.fromEntries(new URLSearchParams(raw));
 }
 
-export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_PORT): Promise<LichessFixtureServer> {
+/** `waitForPortMs`: keep trying a port another server holds, for so long. Without it a held port is refused at once, as before. */
+export async function startLichessFixtureServer(
+  port: number = LICHESS_FIXTURE_PORT,
+  opts: { waitForPortMs?: number } = {},
+): Promise<LichessFixtureServer> {
   const calls: LichessFixtureCall[] = [];
   const tokens = new Map<string, string>();
   const revoked = new Set<string>();
@@ -615,10 +623,38 @@ export async function startLichessFixtureServer(port: number = LICHESS_FIXTURE_P
     });
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve());
-  });
+  const listen = () =>
+    new Promise<void>((resolve, reject) => {
+      const onError = (err: Error) => {
+        server.off("listening", onListening);
+        reject(err);
+      };
+      const onListening = () => {
+        server.off("error", onError);
+        resolve();
+      };
+      server.once("error", onError);
+      server.once("listening", onListening);
+      server.listen(port, "127.0.0.1");
+    });
+  const waitForPortMs = opts.waitForPortMs ?? 0;
+  const giveUpAt = Date.now() + waitForPortMs;
+  for (let tries = 1; ; tries++) {
+    try {
+      await listen();
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE" || waitForPortMs === 0) throw err;
+      if (Date.now() >= giveUpAt) {
+        throw new Error(
+          `the Lichess fixture's port ${port} was still taken after ${Math.round(waitForPortMs / 1000)} s: another spec's fixture never closed, or a stopped run left one behind (lsof -i :${port})`,
+          { cause: err },
+        );
+      }
+      if (tries === 1) console.log(`[lichess-fixture] port ${port} is taken by another spec's fixture; waiting for it to close`);
+      await new Promise<void>((r) => setTimeout(r, 1_000));
+    }
+  }
   const address = server.address();
   const boundPort = typeof address === "object" && address !== null ? address.port : port;
 
