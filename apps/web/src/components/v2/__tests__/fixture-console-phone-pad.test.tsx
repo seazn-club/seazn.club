@@ -12,6 +12,7 @@ import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
 import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
+import { ClosedPadGuard } from "@/components/v2/scorepad/v3/phone/tap-guard";
 import { PhonePadDoor, type PhonePadDoorProps } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
 import type { PadPlace } from "@/components/v2/scorepad/v3/phone/use-pad-place";
@@ -983,6 +984,16 @@ describe("the page's refresh, held back while the phone pad is open", () => {
     ["the browser's Back, twice", badminton, ({ win }) => (win.back(), win.back())],
     ["the pad's way to the line-up", cricket, ({ page }) => (propsOf(page.pad()!).onOpenLineup as () => void)(), "unscored"],
   ];
+  it("closed: the page is told, so that the second tap of a quick double on Back does not press what lies under it", async () => {
+    const { page } = await started();
+    const told = () => propsOf(page.island.tree().find((el) => el.type === ClosedPadGuard)!).open;
+    expect(told()).toBe(true);
+    page.phone()!.onBack();
+    expect(told(), "the start screen is still over the page").toBe(true);
+    page.start()!.onBack!();
+    expect(told()).toBe(false);
+  });
+
   it.each(WAYS)("closed by %s: nothing is refreshed under the pad, then the page once, at its own address, after a read", async (_, module, close, unscored) => {
     const at = await started({ module });
     if (!unscored) await tapLands(at.page);

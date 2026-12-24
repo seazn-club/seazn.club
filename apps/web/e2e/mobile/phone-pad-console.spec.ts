@@ -407,6 +407,20 @@ test("Start in the pad, out of it, a link, Back: the match is on the screen as i
     expect(await page.evaluate(() => "sameDocument" in window), `${when}: not by a reload`).toBe(true);
     await page.waitForLoadState("networkidle");
   }
+
+  // Out by a quick double on Back: the second tap comes down where the page has the site's logo, and does not press it.
+  await door(page).click();
+  await phoneBackToStart(page);
+  await page.waitForTimeout(2 * DOUBLE_TAP_MS);
+  const back = (await phoneBack(page).boundingBox())!;
+  const spot = [back.x + back.width / 2, back.y + back.height / 2] as const;
+  await page.mouse.click(...spot);
+  await page.waitForTimeout(DOUBLE_TAP_MS / 3);
+  await page.mouse.click(...spot);
+  await page.waitForTimeout(3 * DOUBLE_TAP_MS);
+  await expect(page).toHaveURL(match);
+  await expect(door(page)).toBeVisible();
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("a") != null, spot), "premise: a link is there").toBe(true);
 });
 
 test("a ball tapped with no network, and a reload once it is back: the ledger holds it once", async ({ page, request, context }) => {

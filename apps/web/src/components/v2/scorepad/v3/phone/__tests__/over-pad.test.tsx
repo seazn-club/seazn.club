@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 import { OverPad } from "../over-pad";
-import { DOUBLE_TAP_MS, TapGuard } from "../tap-guard";
+import { ClosedPadGuard, DOUBLE_TAP_MS, TapGuard } from "../tap-guard";
 
 const body = { nodeType: 1 };
 beforeEach(() => vi.stubGlobal("document", { body, addEventListener: () => {}, removeEventListener: () => {} }));
@@ -61,5 +61,40 @@ describe("a dialog of the page, over the pad", () => {
     expect(layer(up()!)).toBeGreaterThan(layer(dialog));
     vi.advanceTimersByTime(1);
     expect(up()).toBeUndefined();
+  });
+});
+
+// The start screen's Back lies where the page has the site's logo: the second tap of a quick double opened the home page.
+describe("the page, as the pad over it closes", () => {
+  /** What it draws at the end of the body. */
+  const atTheEnd = (node: ReactNode) => {
+    const drawnThere = node as unknown as { containerInfo: unknown; children: ReactNode } | null;
+    return drawnThere?.containerInfo === body ? walk(drawnThere.children) : [];
+  };
+  const drawn = () => {
+    const page = renderIsland(ClosedPadGuard, { open: false }, atTheEnd);
+    return { is: (open: boolean) => page.rerender({ open }), guard: () => page.tree()[0] };
+  };
+
+  it("takes no tap before the pad has been open, nor while it is", () => {
+    const page = drawn();
+    expect(page.guard()).toBeUndefined();
+    page.is(true);
+    expect(page.guard()).toBeUndefined();
+  });
+
+  it("takes them for a moment each time it closes, over the whole screen, and not again on a later render", () => {
+    const page = drawn();
+    const keys = [1, 2].map(() => {
+      page.is(true);
+      page.is(false);
+      const guard = page.guard()!;
+      expect(guard.type).toBe(TapGuard);
+      expect(propsOf(guard).overDialog).toBe(true);
+      page.is(false);
+      expect(page.guard()!.key, "the same moment, not a new one").toBe(guard.key);
+      return guard.key;
+    });
+    expect(keys[1], "a second close has its own").not.toBe(keys[0]);
   });
 });

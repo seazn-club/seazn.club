@@ -91,6 +91,7 @@ import { ActivityPanel, type ActivityDetailResolver, type ActivityEvent } from "
 import { activeTimeCallEventId, disqualifiedForfeiters, timeCallDetailResolver } from "@/components/v2/scorepad/v3/ribbon";
 import { hasPhoneBoard, resolvePad } from "@/components/v2/scorepad/v3/registry";
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
+import { ClosedPadGuard } from "@/components/v2/scorepad/v3/phone/tap-guard";
 import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
 import { PhoneStart } from "@/components/v2/scorepad/v3/phone/phone-start";
 import { matchFacts, matchPlace, useRulesLine } from "@/components/v2/scorepad/v3/phone/match-facts";
@@ -2670,6 +2671,7 @@ export function FixtureConsole({
           }}
         />
       )}
+      <ClosedPadGuard open={inFrame} />
       {/* Owner ruling 2026-12-22: the division header's own Start confirmation, opened by Start match while nobody has started the
           division; closed BEFORE the POST, so a refusal can land in the publish gate's dialog below without two sheets at once. */}
       {divisionStart && (
