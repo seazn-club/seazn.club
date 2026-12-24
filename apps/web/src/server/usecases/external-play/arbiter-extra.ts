@@ -32,8 +32,6 @@ export type MatchGames = {
   extra: BoardExtra;
   /** The games in the history, for `judgedGameOf`. */
   finished: (FinishedGame & { no: number })[];
-  /** The last game's score when somebody won it: that game decided the match. */
-  wonScore: string | null;
 };
 
 type KeptGame = {
@@ -74,7 +72,6 @@ function matchGames(r: ExtraGamesRow, kept: KeptGame[]): MatchGames {
   if (clock !== null && r.whiteSide !== null && !kept.some((g) => g.no === gameNo)) {
     games.push({ no: gameNo, clock: clockLabel(clock), whiteSide: r.whiteSide, score: null });
   }
-  const last = games.at(-1)?.score ?? null;
   return {
     limitMs: (clock?.limit ?? 0) * 1_000,
     extra: {
@@ -88,7 +85,6 @@ function matchGames(r: ExtraGamesRow, kept: KeptGame[]): MatchGames {
       games,
     },
     finished: kept,
-    wonScore: last === DRAWN ? null : last,
   };
 }
 

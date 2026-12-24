@@ -12,11 +12,14 @@ import type { ArbiterBoard, ArbiterFlag } from "@/lib/arbiter-view";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { mintOrgOwnerAuth } from "../external-play/auth";
 import { listFlaggedExternalPlay, loadArbiterRound, loadBoardsByIds, loadMatchDayBoard } from "../external-play/arbiter";
+import { closeBridgeIfUnplayable } from "../external-play/bridge-close";
 import { listNeedsOrganiserExternalPlay } from "../external-play/queue";
 import { resolveExternalPlay } from "../external-play/resolve";
 import { holdForOrganiser } from "../external-play/result";
 import { settleReadyTime } from "../external-play/room-ready";
+import { getFixtureState } from "../fixtures";
 import { getMatchDay } from "../match-day";
+import { scoreEvent } from "../scoring";
 import { putVideoMeeting } from "./_external-play-seed";
 import { drawCurrentGame, putGameOnFile, seedKnockoutGame, winCurrentGame, type SeededGame } from "./_extra-games-seed";
 
@@ -58,6 +61,12 @@ const isReady = (g: SeededGame, side: "home" | "away") =>
   sql`update fixture_external_play set ${sql(`${side}_ready_at`)} = clock_timestamp() where fixture_id = ${g.fixtureId}`;
 const boardIn = async (g: SeededGame, auth?: AuthCtx): Promise<ArbiterBoard> =>
   (await loadArbiterRound(auth ?? (await ownerOf(g)), g.divisionId, { now: NOW }))!.boards[0]!;
+/** What the organiser enters on the scoring pad. */
+async function onThePad(g: SeededGame, type: string, payload: Record<string, unknown>): Promise<void> {
+  const auth = await ownerOf(g);
+  const { last_seq } = await getFixtureState(auth, g.fixtureId);
+  await scoreEvent(auth, g.fixtureId, { expected_seq: last_seq, type, payload });
+}
 const heldBoards = (day: Awaited<ReturnType<typeof getMatchDay>>) => day.needs_you.filter((i) => i.kind === "board_held");
 
 describe.runIf(HAS_DB)("a match that waits for an extra game", () => {
@@ -126,6 +135,22 @@ describe.runIf(HAS_DB)("a match that plays an extra game", () => {
     expect(board.whiteSide, "premise: the colours swapped after game 1").toBe("away");
     expect(board.extra!.games.map((x) => x.score)).toEqual(["½–½", "1–0"]);
     expect(board.extra!.running, "nothing left to end").toBe(false);
+  });
+
+  it("the win is taken back and the match given to the other player: the board names who has it, never the game's winner", async () => {
+    const g = await waiting();
+    await putGameOnFile(g);
+    await winCurrentGame(g, "white");
+    expect((await boardIn(g)).whiteSide, "premise: away won game 2, with White").toBe("away");
+    expect(await closeBridgeIfUnplayable(g.fixtureId, new Date()), "premise: the board is closed").toBe(true);
+    const [won] = await sql<{ id: string }[]>`
+      select id from score_events where fixture_id = ${g.fixtureId} and type = 'boardgame.tiebreak' order by seq desc limit 1`;
+
+    await onThePad(g, "core.void", { event_id: won!.id });
+    expect((await boardIn(g)).state, "taken back: nobody has won, and the draw stands").toEqual({ kind: "result", score: "½–½", noResult: false });
+
+    await onThePad(g, "core.settle", { winner: g.home.entrantId, method: "organiser" });
+    expect((await boardIn(g)).state).toEqual({ kind: "result", score: "½–½", noResult: false, wonBy: "black" });
   });
 });
 

@@ -762,8 +762,7 @@ async function boardWithSides(
     // settle, if any, decides it): No result, with no score to show.
     state = { kind: "result", score: null, noResult: true };
   } else if (!isPlayableFixtureStatus(r.fixtureStatus) || r.bridgeStatus === "finished") {
-    // A tie-break that was won has the score of the game that won it; the ledger's last `boardgame.result` is the draw before it.
-    const score = match?.wonScore ?? (await scoreOf(r, white.entrantId, black.entrantId));
+    const score = await scoreOf(r, white.entrantId, black.entrantId);
     state = { kind: "result", score, noResult: false };
     // The organiser's pick has no score of its own, so the board names who it went to.
     if (score === DRAWN && r.winnerEntrantId !== null) state.wonBy = r.winnerEntrantId === white.entrantId ? "white" : "black";
@@ -1032,12 +1031,12 @@ async function flagView(
 }
 
 /** The recorded result, White first ("1–0"), as the engine folds it — from the event that decided the board: a
- *  boardgame.result or (W2b spec §5.2) a core.forfeit — or null when neither is on the ledger (a settled board
- *  without a result). */
+ *  boardgame.result, the boardgame.tiebreak of a drawn knockout, or (W2b spec §5.2) a core.forfeit — or null when none is
+ *  on the ledger (a settled board without a result). Never the store of finished games: it keeps a win the organiser took back. */
 async function scoreOf(r: BoardRow, whiteEntrantId: string, blackEntrantId: string): Promise<string | null> {
   const [row] = await sql<DecisiveEvent[]>`
     select e.type, e.payload from score_events e
-     where e.fixture_id = ${r.fixtureId} and e.type in ('boardgame.result', 'core.forfeit')
+     where e.fixture_id = ${r.fixtureId} and e.type in ('boardgame.result', 'boardgame.tiebreak', 'core.forfeit')
        and not exists (select 1 from score_events v where v.voids_event_id = e.id)
      order by e.seq desc limit 1`;
   if (!row) return null;
