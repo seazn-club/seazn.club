@@ -147,7 +147,7 @@ afterEach(() => {
 const offline = (): Response => {
   throw new TypeError("offline");
 };
-const answering = (post: () => Response) => (async (input: RequestInfo | URL, init?: RequestInit) => {
+const answering = (post: () => Response | Promise<Response>) => (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (init?.method === "POST") return post();
   const data = String(input).endsWith("/state") ? { status: "in_play", last_seq: 1, state: null, summary: null, outcome: null } : [];
   return new Response(JSON.stringify({ ok: true, data }), { status: 200 });
@@ -425,13 +425,15 @@ interface PadRig {
   /** What the match already holds after its start. */
   played?: Played;
   /** The server's answer to an entry. */
-  answer?: () => Response;
+  answer?: () => Response | Promise<Response>;
   personNames?: Record<string, string>;
+  /** The organiser's own pad, not a scorer's link. */
+  organiser?: boolean;
 }
 const TWICE = en("scorepad.rejection.doublePress");
 
 /** The whole pad, each control pressed the way its own button is: `onClick` as the pad draws it at that moment. */
-async function mountPad({ sport: key, rules = (m) => m, cfg, lineups, played = [], answer = offline, personNames }: PadRig) {
+async function mountPad({ sport: key, rules = (m) => m, cfg, lineups, played = [], answer = offline, personNames, organiser = false }: PadRig) {
   const sport = rules(resolveModuleClient(key, builtinModules.find((m) => m.key === key)!.version));
   const opened = played.map(([type, payload], i): EventEnvelope => ({ ...START, id: `e-${i + 2}`, seq: i + 2, type, payload }));
   let shown: readonly EventEnvelope[] = [];
@@ -439,12 +441,12 @@ async function mountPad({ sport: key, rules = (m) => m, cfg, lineups, played = [
     module: sport,
     cfg: sport.configSchema.parse(cfg ?? {}),
     stageKind: null,
-    canOrganise: false,
+    canOrganise: organiser,
     entrantNames: { home: "Riverside", away: "Summit" },
     sideWords: {},
     fixtureId: "fx-1",
     lineups: lineups ?? lineupPairFrom(side(HOME), side(AWAY)),
-    identity: { recordedBy: null, deviceLinkId: "dl-1" },
+    identity: { recordedBy: null, deviceLinkId: organiser ? null : "dl-1" },
     transport: deviceLinkTransport("dl_secret", { fetchFn: answering(answer) }),
     entitlements: {},
     personNames,
@@ -518,6 +520,8 @@ async function mountPad({ sport: key, rules = (m) => m, cfg, lineups, played = [
   return {
     /** What this pad added to the match. */
     made: () => shown.slice(1 + played.length).map((e) => ({ type: e.type, payload: e.payload as Record<string, unknown> })),
+    /** What the pad has for the id of each of those: its own until the server answers. */
+    ids: () => shown.slice(1 + played.length).map((e) => e.id),
     /** The pad says the second press of a double one was left out. */
     refused: () => island.text().includes(TWICE),
     /** The line under the score that answers a tap, and whether it looks like an error. Null when there is none. */
@@ -1363,6 +1367,28 @@ describe("a press on a panel that has just come up", () => {
     await pass(80);
     await tap(pad.panel().answer("scorer:H-p9"));
     expect(scorers(), "after Take back").toEqual(["H-p9", undefined]);
+  });
+
+  // The sheet records the card and the ending together. With the ending taken back (the organiser may) while the card is still on its way, the question is up over a
+  // card that has an id of the pad's own, and the server's answer brings the row's.
+  it("the ending a sanction owes is no new question when the server has the card: a press on it right then counts", async () => {
+    let posts = 0;
+    const saved = () => new Response(JSON.stringify({ ok: true, data: { seq: 2, state_summary: null, outcome: null, status: "in_play", event_id: "row-2" } }), { status: 201 });
+    const answer = () => (posts++ === 0 ? new Promise<Response>((reply) => setTimeout(() => reply(saved()), 2_000)) : offline());
+    const pad = await mountPad({ sport: strict.key, organiser: true, answer });
+    const { eventType, endLevels } = strict.sanctionEnding!;
+    page.press(now(), pad.completeSheet("sanction-home", { by: HOME, level: endLevels[0] }));
+    await pass(HOLD_MS + 500);
+    await tap(pad.takeBack());
+    await pass(1_000);
+    const types = () => pad.made().map((e) => e.type);
+    expect([posts, types(), pad.ids()[0] === "row-2"], "rig: the ending is taken back, and the card is not saved yet").toEqual([1, [eventType, "core.forfeit", "core.void"], false]);
+    pad.sheet(EndingPrompt);
+    await pass(600);
+    expect(pad.ids()[0], "rig: and now it is").toBe("row-2");
+    page.press(now(), pad.sheet(EndingPrompt).option("pad-ending-record"));
+    await pass(0);
+    expect(types()).toEqual([eventType, "core.forfeit", "core.void", "core.forfeit"]);
   });
 
   it("Cancel is one of its buttons: not under a double tap on Goal, and then as ever", async () => {

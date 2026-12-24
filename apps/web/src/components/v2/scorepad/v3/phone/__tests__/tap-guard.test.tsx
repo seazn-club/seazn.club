@@ -88,13 +88,20 @@ describe.each(SCREENS)("%s", (_name, screen) => {
     expect(press(null)).toBe(true);
   });
 
-  // A phone that slept can stamp its events a minute behind. Every press then looks made before the screen came up.
+  // A phone that slept can stamp its events a minute behind. Every press then looks made before the screen came up, whatever screen it is.
+  it("a time far behind the page's own is no time: the press counts as soon as the glass is gone", () => {
+    for (const next of ["who comes on", "who comes off"]) {
+      show(next);
+      vi.advanceTimersByTime(300);
+      expect(press(performance.now() - 50_000), next).toBe(true);
+    }
+  });
+
   it("never leaves a scorer with a screen that takes nothing: 2 s after it came up every press counts", () => {
-    const behind = () => performance.now() - 50_000;
-    vi.advanceTimersByTime(1_999);
-    expect(press(behind())).toBe(false);
-    vi.advanceTimersByTime(1);
-    expect(press(behind())).toBe(true);
+    vi.advanceTimersByTime(1_000);
+    expect(press(performance.now() - 1_500), "rig: a time a little behind is taken for one").toBe(false);
+    vi.advanceTimersByTime(1_000);
+    for (const behind of [0, 1_500, 1_699, 1_700, 1_999, 2_000, 5_000, 50_000]) expect(press(performance.now() - behind), `${behind} ms behind`).toBe(true);
   });
 });
 

@@ -21,7 +21,7 @@ import { ACTIVITY_KEY, BACK_KEY, DETAILS_KEY, PhoneShell } from "./phone-shell";
 import { placeKeys, type PlacedKey } from "./place-keys";
 import { PlayersSheet } from "./players-sheet";
 import { QuestionSheet } from "./question-sheet";
-import { TapGuard } from "./tap-guard";
+import { TapGuard, useFreshGuard } from "./tap-guard";
 import type { PhoneBoardSpec, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
 
 /** A sheet the host has already built, with the name it is announced by. */
@@ -376,6 +376,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const covered = sheet !== null;
   /** What is over the keys, for the guards: a new value is a new screen under the thumb. */
   const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""}`;
+  /** The keys are new under the thumb too, once a sheet has closed over them. */
+  const guard = useFreshGuard(shown);
   const tapBar = (name: "details" | "activity") => {
     // The second tap of a double.
     if (barSheet === name) return;
@@ -454,7 +456,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       onActivity={() => tapBar("activity")}
     >
       <div ref={probe} aria-hidden className="pointer-events-none invisible absolute inset-x-0 bottom-[max(0px,calc(env(safe-area-inset-bottom)-0.5rem))] top-0" />
-      <div className="phone-night contents">
+      <div className="phone-night contents" onClickCapture={guard}>
         {/* Scrolls only when even the smallest board does not fit, so the score can always be reached. Focusable for that reason. */}
         <div role="group" aria-label={t("pad.scorebug.strip.label")} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phone-led">
           {props.above !== null && <div ref={above} className="flex flex-col gap-2 p-2">{props.above}</div>}

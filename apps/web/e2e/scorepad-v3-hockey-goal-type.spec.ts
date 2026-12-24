@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HOLD_MS } from "../src/components/v2/scorepad/queue";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "./helpers";
+import { phoneGuardGone } from "./helpers/phone-pad";
 import { scanPadContrast } from "./scorepad-a11y-kit";
 
 /** The en ui dictionary: copy under test is read from it, never typed (console-start-tap-at-mount.spec.ts's posture). */
@@ -34,8 +35,10 @@ test.beforeEach(async ({ page }) => {
 const FREEZE_JUMP_MS = 100;
 
 /** Stop the page clock where it stands (scorepad-v3-soft-commit-inventory.spec.ts's recipe): the held dock cannot
- *  flush itself while the test reads the ledger and presses Send now. */
+ *  flush itself while the test reads the ledger and presses Send now. Not before the guard over the new dock has
+ *  gone: on a stopped clock it stays, and takes that press. */
 async function freezeClock(page: Page): Promise<void> {
+  await phoneGuardGone(page);
   for (let attempt = 1; ; attempt += 1) {
     const now = await page.evaluate(() => Date.now());
     try {
@@ -148,6 +151,7 @@ test("hockey (FIH): a goal tap asks its type, nothing is written until it is cho
   await expect(choice(page), "a hockey goal tap opens the goal-type question").toBeVisible({ timeout: 10_000 });
   expect(await choiceIds(page), "the choices, in order: the cfg's kinds, then Own goal").toEqual(expected);
   await expect(dock(page).getByTestId("pad-send-now"), "the question has no Send now").toHaveCount(0);
+  await phoneGuardGone(page);
   const hits = await hitTestChoiceChips(page);
   expect(hits.checked, "anti-vacuity: every choice and Cancel was hit-tested").toBe(expected.length + 1);
   expect(hits.misses, "every choice chip hit-tests at its centre and both edges").toEqual([]);

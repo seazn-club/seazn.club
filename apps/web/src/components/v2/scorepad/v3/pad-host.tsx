@@ -3708,7 +3708,8 @@ export function PadHostV3(props: PadHostV3Props) {
        *  sheets are not rendered while it is open (the write path would refuse every tap on them). */}
       {endingPrompt !== null && (
         <div data-role="v3-ending">
-          <FreshPanel shown={endingPrompt.sanctionId}>{endingBody}</FreshPanel>
+          {/* Who must lose, not the card's id: that changes when the server saves the card, and the question does not. */}
+          <FreshPanel shown={endingPrompt.by}>{endingBody}</FreshPanel>
         </div>
       )}
 

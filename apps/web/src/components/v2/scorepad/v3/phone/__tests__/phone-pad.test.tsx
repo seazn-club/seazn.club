@@ -6,7 +6,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
-import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
@@ -552,6 +552,32 @@ describe("a form in More", () => {
     const before = guards();
     (propsOf(pad.island.tree().find((e) => propsOf(e)["data-testid"] === "row")!).onClick as () => void)();
     for (const [i, guard] of guards().entries()) expect(guard).not.toBe(before[i]);
+  });
+});
+
+describe("a double tap on what closes a sheet", () => {
+  it("reaches no key under it, also when a busy page gets round to the second one late", () => {
+    const props = { ...mountHost().pad(), swap: () => null, openSwapId: "bench" };
+    vi.useFakeTimers();
+    const page = Object.assign(new EventTarget(), { event: undefined as Event | undefined });
+    vi.stubGlobal("window", page);
+    vi.advanceTimersByTime(5_000);
+    const pad = mountPad(props);
+    undo.push(() => (vi.unstubAllGlobals(), vi.useRealTimers())); // after the pad has gone: it stops listening to the page then
+    vi.advanceTimersByTime(5_000);
+    pad.island.rerender({ ...props, swap: null, openSwapId: null });
+    expect(pad.island.tree().some((e) => e.type === PhoneSheet), "rig: the sheet has closed").toBe(false);
+    /** A press made at `madeAt`: does it get as far as the keys? */
+    const lets = (madeAt: number) => {
+      page.event = Object.defineProperties(new Event("click"), { timeStamp: { value: madeAt }, detail: { value: 0 } });
+      let stopped = false;
+      const over = pad.island.tree().filter((e) => propsOf(e).onClickCapture !== undefined && walk(e).some((inner) => propsOf(inner)["data-role"] === "phone-keys"));
+      for (const e of over) (propsOf(e).onClickCapture as (event: object) => void)({ preventDefault() {}, stopPropagation: () => void (stopped = true) });
+      return !stopped;
+    };
+    const up = performance.now();
+    vi.advanceTimersByTime(500);
+    expect([lets(up + 80), lets(up + 400)]).toEqual([false, true]);
   });
 });
 

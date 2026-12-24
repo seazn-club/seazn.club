@@ -34,6 +34,7 @@
 // browser; DEMO_HOLD=<ms> keeps the window open at the end.
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, fixturePath, seedRosteredFixture, TAG } from "../helpers";
+import { runClockPastGuard } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -207,6 +208,7 @@ test("R7/A2 — boardgame: a half tap commits the result immediately, and a Meth
   ).toHaveCount(0);
   await shot(page, "committed-immediately");
   await expectPageClockStopped(page, stoppedAt);
+  await expectPageClockStopped(page, stoppedAt + (await runClockPastGuard(page))); // a new dock takes no press until its guard has gone
 
   // ---- A METHOD CHIP ENRICHES THE HELD ROW, never posts a second event ----
   // `DockChip.mutate` changes the queue's entry and the row the ribbon reads
@@ -306,6 +308,7 @@ test("R7/A2 — boardgame: the Draw / no result tile opens the DRAWN method set,
   await expect(awayBig).toHaveText("½");
   await shot(page, "drawn-half-point");
   await expectPageClockStopped(page, stoppedAt);
+  await expectPageClockStopped(page, stoppedAt + (await runClockPastGuard(page))); // a new dock takes no press until its guard has gone
 
   // Flush now — no more UI assertions past this point.
   await dock(page).getByRole("button", { name: "Send now", exact: true }).click();

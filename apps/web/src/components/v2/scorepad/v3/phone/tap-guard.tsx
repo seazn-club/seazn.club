@@ -15,14 +15,15 @@ import { createPortal } from "react-dom";
 /** How long a tap can still be the second of a quick double. */
 export const DOUBLE_TAP_MS = 300;
 
-/** A press handled this long after its screen came up counts, whatever time it says it was made: a browser whose events are stamped far behind the
- *  page's own clock must not leave a scorer with a screen that takes nothing. */
-const TOO_LATE_TO_ASK_MS = 2_000;
+/** A press that says it was made this long before the page got round to it does not say when it was made: a phone that slept can stamp its events far
+ *  behind the page's own clock, and every new screen would take nothing. The glass decides then. So 2 s after a screen came up every press counts. */
+const NO_TIME_AT_ALL_MS = 2_000 - DOUBLE_TAP_MS;
 
 /**
  * Takes the taps for a moment after a sheet opens, changes or closes: a new one is mounted (a new `key`) for each.
  *
- * It covers the box it is in, under the bar. `overDialog`: the whole screen, the bar too, and over a dialog of the page (`z-50`).
+ * It covers the box it is in: the phone's screen under the bar, or one panel of a wider pad (`FreshPanel`). `phone-tap-guard` is its name at every
+ * width. `overDialog`: the whole screen, the bar too, and over a dialog of the page (`z-50`).
  */
 export function TapGuard({ overDialog = false }: { overDialog?: boolean }): ReactNode {
   const [up, setUp] = useState(true);
@@ -58,7 +59,8 @@ export function useFreshGuard(shown: string): (event: MouseEvent) => void {
   }, [shown]);
   return (event) => {
     const { madeAt, handledAt } = presses.read();
-    if (!pressedTooSoon(madeAt, shownAt.current) || handledAt - shownAt.current >= TOO_LATE_TO_ASK_MS) return;
+    const saysWhen = madeAt !== null && handledAt - madeAt < NO_TIME_AT_ALL_MS;
+    if (!saysWhen || !pressedTooSoon(madeAt, shownAt.current)) return;
     event.preventDefault();
     event.stopPropagation();
   };

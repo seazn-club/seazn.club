@@ -1347,6 +1347,7 @@ test("football v3 pad: the goal dock of a match with no lineup says there is no 
   expect(openBox!.height, `the button is at least 44px tall at ${projectWidth}`).toBeGreaterThanOrEqual(43.5);
   expect(openBox!.x, `the button starts inside the ${projectWidth}px screen`).toBeGreaterThanOrEqual(0);
   expect(openBox!.x + openBox!.width, `the button fits inside the ${projectWidth}px screen`).toBeLessThanOrEqual(vp.width);
+  await phoneGuardGone(page);
   expect(
     await open.evaluate((el) => {
       const r = el.getBoundingClientRect();

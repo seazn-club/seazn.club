@@ -1,4 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
+import { runClockPastGuard } from "../helpers/phone-pad";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { apiJson, expectNoHorizontalScroll, fixturePath, pickCricketPeople, seedRosteredFixture, TAG } from "../helpers";
 
@@ -218,6 +219,7 @@ test("walkthrough — soft-commit vs immediate, visual", async ({ page }) => {
   await tile(page, "goal-home").click();
   await expect(dock(page)).toBeVisible({ timeout: 5_000 });
   await shot(page, "football-goal-dock");
+  await runClockPastGuard(page); // a new dock takes no press until its guard has gone
   await dock(page).getByRole("button", { name: "Send now", exact: true }).click();
   await expect(dock(page)).toHaveCount(0, { timeout: 5_000 });
   await page.clock.resume();
