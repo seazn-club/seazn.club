@@ -37,9 +37,9 @@ const KEY_FACTS = [
   "Scheduling: every match gets a court, pitch or table and a time, clashes are refused, and officials can be assigned from a pool.",
   "Registration: online entries with card payments through Stripe, a waiting list and refunds. An organisation is paid in one of USD, EUR, GBP or INR.",
   "Streaming: an Android phone streams a match to the organiser's own YouTube channel with the live score on the picture.",
-  "Online chess: tournaments played on Lichess, with pairings, results and standings kept by Seazn Sports.",
+  "Online chess: tournaments played online on Seazn Sports, with games validated on Lichess, and pairings, results and standings kept for the organiser.",
   "Languages: English, French, Spanish and Dutch.",
-  "Plans: a free plan, a Pro subscription and a one-off Event Pass. Limits are counted per division. Current prices are on the pricing page.",
+  "Plans: a free plan, a Pro subscription and a one-off Event Pass. The limit on teams or players is counted per division. Current prices and the other limits are on the pricing page.",
   "Not offered: betting or predictions.",
 ];
 
