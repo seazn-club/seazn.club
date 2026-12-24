@@ -1,6 +1,6 @@
 // The server of a phone pad's test: a ledger, one entry a request, each folded by the sport's engine before it is taken. So nothing is recorded there
 // that the product would refuse. A helper, not a suite.
-import { foldMatch, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
+import { EngineError, foldMatch, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 
 export type Payload = Record<string, unknown>;
@@ -28,7 +28,7 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
   const add = (type: string, payload: Payload, more: Partial<Row> = {}): Row => {
     const seq = rows.length + 1;
     const row: Row = { id: `srv-${seq}`, seq, type, payload, recorded_at: "2026-12-24T10:00:00.000Z", recorded_by: null, device_link_id: "dl-1", voids_event_id: null, idempotency_key: null, ...more };
-    foldMatch(sport, cfg, lineups, [...rows, row].map(envelopeOf)); // throws what the server would refuse
+    foldMatch(sport, cfg, lineups, [...rows, row].map(envelopeOf), { strictFromSeq: seq }); // throws what the server would refuse
     rows.push(row);
     return row;
   };
@@ -39,7 +39,10 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
     /** What the pad asked for, in order. A request that never arrived is not in it. */
     posts: [] as Post[],
     offline: false,
-    refusing: false,
+    /** Every request, or those it says. */
+    refusing: false as boolean | ((post: Post) => boolean),
+    /** How long it takes to answer a request, which it judges first. */
+    answerMs: 0,
     /** An entry by another scorer. */
     theirs: (type: string, payload: Payload) => add(type, payload, { device_link_id: "dl-2" }),
     takeBack: (id: string) => add("core.void", { event_id: id }, { voids_event_id: id, device_link_id: "dl-2" }),
@@ -54,17 +57,29 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
       }
       const body = JSON.parse(String(init.body)) as Post;
       server.posts.push(body);
-      if (server.refusing) return json(422, { ok: false, error: { code: "VALIDATION", message: "raw" } });
-      if (body.expected_seq !== rows.length) return json(409, { ok: false, error: { code: "SEQ_CONFLICT", message: "raw", current_seq: rows.length } });
-      const target = body.type === "core.void" ? String(body.payload.event_id) : body.replaces_event_id;
-      if (target !== undefined && !rows.some((row) => row.id === target)) return json(409, { ok: false, error: { code: "UNDO_TARGET_MISSING", message: target } });
+      const answer = judge(body);
+      if (server.answerMs > 0) await new Promise((resolve) => setTimeout(resolve, server.answerMs));
+      return answer;
+    }) as typeof fetch,
+  };
+  const judge = (body: Post): Response => {
+    if (typeof server.refusing === "function" ? server.refusing(body) : server.refusing) return json(422, { ok: false, error: { code: "VALIDATION", message: "raw" } });
+    if (body.expected_seq !== rows.length) return json(409, { ok: false, error: { code: "SEQ_CONFLICT", message: "raw", current_seq: rows.length } });
+    const target = body.type === "core.void" ? String(body.payload.event_id) : body.replaces_event_id;
+    if (target !== undefined && !rows.some((row) => row.id === target)) return json(409, { ok: false, error: { code: "UNDO_TARGET_MISSING", message: target } });
+    const before = rows.length;
+    try {
       const struck = target === undefined ? null : add("core.void", { event_id: target }, { voids_event_id: target });
       const row = body.type === "core.void" ? struck! : add(body.type, body.payload, { idempotency_key: body.idempotency_key });
       return json(201, {
         ok: true,
         data: { seq: row.seq, state_summary: null, outcome: null, status: "in_play", event_id: row.id, ...(struck === null || struck === row ? {} : { void_event: { seq: struck.seq, event_id: struck.id } }) },
       });
-    }) as typeof fetch,
+    } catch (err) {
+      if (!(err instanceof EngineError)) throw err;
+      rows.length = before; // one transaction: a Correct's void goes with it
+      return json(422, { ok: false, error: { code: err.code, message: err.message } });
+    }
   };
   return server;
 }

@@ -107,6 +107,14 @@ export async function markDropped(store: QueueStore, idempotencyKey: string): Pr
   await exclusive(store, () => store.delete(idempotencyKey));
 }
 
+/** `markDropped` for an entry that goes because the one it follows was refused (`boundTo`). Its hold, if it was on one, ends with it, and whoever
+ *  waits for that is told. */
+export async function dropFollower(store: QueueStore, idempotencyKey: string): Promise<void> {
+  const tick = cancelTick(store, idempotencyKey);
+  await markDropped(store, idempotencyKey);
+  tick?.onDue();
+}
+
 /** How many events are still queued. */
 export async function depth(store: QueueStore): Promise<number> {
   return (await store.list()).length;
@@ -594,9 +602,15 @@ export async function releaseHeld(store: QueueStore, id: string): Promise<void> 
  *
  * Takes a snapshot rather than the store so both callers can read the entries
  * BEFORE the deletes, and so this stays pure.
+ *
+ * What is bound to one of those is bound to `id` too: a late answer (`submitCorrection`'s `answers`) has its own void, and can have an answer of
+ * its own. A follower is always queued behind what it follows, so one pass in queue order finds them all.
  */
 export function boundTo(all: readonly PendingEvent[], id: string): string[] {
-  return all.filter((e) => e.dropWith === id).map((e) => e.idempotencyKey);
+  const bound = new Set([id]);
+  for (const e of all) if (e.dropWith !== undefined && bound.has(e.dropWith)) bound.add(e.idempotencyKey);
+  bound.delete(id);
+  return [...bound];
 }
 
 export function dropHeld(store: QueueStore, id: string): Promise<boolean> {

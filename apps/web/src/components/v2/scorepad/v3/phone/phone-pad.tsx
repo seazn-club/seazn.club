@@ -16,7 +16,7 @@ import { CLOCK_BOARD_EDGE, ClockBoard } from "./clock-board";
 import { ClockSheet } from "./clock-sheet";
 import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, type BoardFit } from "./fit-board";
 import { fitClockBoard, type ClockBoardFit } from "./fit-clock-board";
-import { FollowUpSheet } from "./follow-up-sheet";
+import { FOLLOW_UP_NOTE, FollowUpSheet } from "./follow-up-sheet";
 import { HalvesBoard } from "./halves-board";
 import { InningsBoard } from "./innings-board";
 import { NOTICE_ON_LINE, PhoneNotice } from "./phone-notice";
@@ -240,7 +240,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return slots.length > 0 && slots.length === question.slots.length ? { question, slots, pool: context.pool } : null;
   };
   /** The held tap can still take its detail, from the question about it or from its dock. */
-  const canAddDetail = held !== null && (props.detail !== null || props.onAsk !== null);
+  const canAddDetail = held !== null && (props.detail !== null || props.onAsk !== null || props.followUp !== null);
   /** The question the skin asks. A tap still held here can take its detail first. */
   const asked = spec === null || spec.question === null || canAddDetail ? null : answerable(spec.question);
   const extraActions = (spec?.extraActions ?? []).filter((extra) => !("question" in extra) || answerable(extra.question) !== null);
@@ -369,7 +369,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   );
 
   // One sheet at a time. Those of the bar are on top because only the scorer opens them, and what was open is still there after them.
-  const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null; asks?: string; day?: boolean }) | null => {
+  const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null; asks?: string; describedBy?: string; day?: boolean }) | null => {
     if (barSheet !== null) {
       const close = () => setBarSheet(null);
       return {
@@ -436,6 +436,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       return {
         title: question.title,
         asks: question.id,
+        ...(question.note === null ? {} : { describedBy: FOLLOW_UP_NOTE }),
         onDismiss: onClose,
         body: <FollowUpSheet spec={question} onAnswer={onAnswer} onSkip={onSkip} onUndo={props.onUndo} onMore={hasMore ? toMore : null} t={t} />,
       };
@@ -635,6 +636,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           of={sheet.of}
           shown={shown}
           asks={sheet.asks}
+          describedBy={sheet.describedBy}
           day={sheet.day === true}
           onDismiss={sheet.onDismiss}
           notice={props.refusal !== null ? <div className="phone-night shrink-0 rounded-t-[20px] bg-phone-raised text-phone-ink"><div className="rounded-t-[20px] bg-phone-warn px-3.5 py-2">{refusal(false)}</div></div> : null}

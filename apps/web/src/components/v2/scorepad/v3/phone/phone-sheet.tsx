@@ -18,6 +18,7 @@ export function PhoneSheet({
   of,
   shown,
   asks,
+  describedBy,
   onDismiss,
   notice = null,
   day = false,
@@ -30,6 +31,8 @@ export function PhoneSheet({
   shown: string;
   /** The question in it, which draws its own title. A new one starts at its top, however far down the last one was read. */
   asks?: string;
+  /** The id of what a screen reader says after the title. */
+  describedBy?: string;
   onDismiss: (() => void) | null;
   /** Above everything else in the sheet, and never scrolled away: what the sheet would otherwise hide. */
   notice?: ReactNode;
@@ -91,6 +94,7 @@ export function PhoneSheet({
         role="dialog"
         aria-modal={noticeOverPad ? undefined : true}
         aria-label={heading}
+        aria-describedby={describedBy}
         tabIndex={-1}
         // `starting:` slides it in and leaves no transform behind. One that stayed would become the frame of anything `fixed` inside.
         className="relative flex max-h-[min(88dvh,100%)] flex-col rounded-t-[20px] bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none transition-transform duration-200 ease-out starting:translate-y-full motion-reduce:transition-none"

@@ -166,6 +166,9 @@ export interface PendingEvent {
    *
    * R55: an amendment's void is still bound this way, but it no longer goes
    * out on its own — see `replaces`, below.
+   *
+   * An ANSWER to the question about an entry is bound to that entry (`submitCorrection`'s `answers`): should the server refuse the entry, it never
+   * happened, and its answer must not make it happen.
    */
   dropWith?: string;
   /**

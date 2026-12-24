@@ -330,8 +330,10 @@ import {
   boundTo,
   correctionsOf,
   depth,
+  dropFollower,
   enqueue,
   enqueueHeld,
+  flushHeldBefore,
   markDropped,
   peekInOrder,
   peekToSend,
@@ -625,13 +627,17 @@ export interface UsePadPipelineResult {
    *  correcting the event that decided the match is accepted. Take-back drops both (`dropHeldSubmission`'s cascade);
    *  a reload resumes both, in order. The double-submit guard is `submitHeld`'s, on the replacement: `null` when it
    *  refuses, or when the event is gone by now, and then nothing is queued at all. `replaces` may be the id the event
-   *  had on hold. */
+   *  had on hold.
+   *
+   *  `answers`: this is an answer to a question about the entry. Should the server refuse the entry, its answer goes with
+   *  it. Without it the correction is then recorded as an entry of its own (R55 follow-up m1). */
   submitCorrection: (
     type: string,
     payload: unknown,
     replaces: string,
     holdMs: number,
     onDue: () => void,
+    opts?: { answers?: boolean },
   ) => Promise<{ heldId: string; heldUntil: number } | null>;
   /** R2 (spec §2.3): undo INSIDE a held tap's window. Drops the entry from
    *  the queue with no network call and no `core.void` (`queue.ts`'s
@@ -1748,6 +1754,38 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     },
     [markOwn, rekey, commitLedgerEvents, commitPendingEnvelopes],
   );
+  // Another device's entry ends a hold, and what is held goes at once: its next one may carry a later time than ours,
+  // and the server refuses a time that goes back. An answer being written is waited for, and goes too.
+  // It drains only when something was on hold: a pass at every row would spend the tries of an entry that keeps losing its place.
+  /** `arrived`: the new rows. `waiting`: this pad's own entries when they came, any of which may be among them. */
+  const endHoldsFor = useCallback(
+    async (arrived: readonly EventEnvelope[], waiting: readonly EventEnvelope[]) => {
+      await Promise.all(enqueuesInFlight.current.values());
+      const queued = await peekInOrder(store);
+      const held = queued.findIndex((entry) => stillHeld(entry, Date.now()));
+      if (held === -1) return;
+      // The one on hold and those behind it were never sent, so a row like one of them is another scorer's.
+      const unsent = new Set(queued.slice(held).map((entry) => entry.idempotencyKey));
+      const sent = waiting.filter((mine) => !unsent.has(mine.id));
+      // By what it says: a row of the page's has no key to know it by.
+      const ours = (row: EventEnvelope) => sent.some((mine) => mine.type === row.type && (row.type === "core.void" ? mine.voids === row.voids : deepEqual(mine.payload, row.payload)));
+      if (arrived.every(ours)) return;
+      await flushHeldBefore(store, Date.now());
+      void runDrainRef.current();
+    },
+    [store],
+  );
+  /** Take new rows into the ledger with `commit`, and end a hold when one of them is not this pad's own. `merged`: the ledger with them in it. */
+  const takeIn = useCallback(
+    (merged: readonly EventEnvelope[], commit: () => void) => {
+      const known = new Set(ledgerEventsRef.current.map((row) => row.seq));
+      const arrived = merged.filter((row) => !known.has(row.seq));
+      const waiting = [...pendingEnvelopesRef.current.values()]; // before `commit`, which retires those that have come home
+      commit();
+      if (arrived.length > 0) void endHoldsFor(arrived, waiting);
+    },
+    [endHoldsFor],
+  );
   const onStreamEvents = useCallback(
     (events: LedgerSlotEvent[]) => {
       const apply = (batch: LedgerSlotEvent[]): void => {
@@ -1761,8 +1799,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         if (dangling.length === 0) {
           // An empty tick with nothing to heal is still a no-op.
           if (batch.length === 0) return;
-          commitLedgerEvents(merged);
-          retireLanded(batch);
+          takeIn(merged, () => {
+            commitLedgerEvents(merged);
+            retireLanded(batch);
+          });
           void reconcileAfterAck(merged);
           return;
         }
@@ -1785,8 +1825,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             mergeLedgerEvents(fixtureId, ledgerEventsRef.current, batch),
             targets,
           );
-          commitLedgerEvents(healed);
-          retireLanded(batch);
+          takeIn(healed, () => {
+            commitLedgerEvents(healed);
+            retireLanded(batch);
+          });
           if (targets.length > 0) clearHealedRefusal(targets.map((row) => row.id as string));
           void reconcileAfterAck(healed);
         })().finally(() => {
@@ -1795,7 +1837,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       };
       apply(events);
     },
-    [fixtureId, transport, commitLedgerEvents, retireLanded, reconcileAfterAck, clearHealedRefusal],
+    [fixtureId, transport, commitLedgerEvents, retireLanded, reconcileAfterAck, clearHealedRefusal, takeIn],
   );
   const drainNow = useCallback(() => share.running, [share]);
   useFixtureStream({
@@ -1867,9 +1909,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     if (incoming === undefined || incoming.length === 0) return;
     const merged = mergeEnvelopesIntoLedger(ledgerEventsRef.current, incoming);
     if (merged.length === ledgerEventsRef.current.length) return; // nothing new
-    commitLedgerEvents(merged);
+    takeIn(merged, () => commitLedgerEvents(merged));
     void reconcileAfterAck(merged);
-  }, [params.initialEvents, commitLedgerEvents, reconcileAfterAck]);
+  }, [params.initialEvents, commitLedgerEvents, reconcileAfterAck, takeIn]);
 
   // Review I-2/I-A/I-B — giving back the slots of entries that leave the queue
   // WITHOUT landing (a refusal, an undo dead-lettered because its target never
@@ -1957,7 +1999,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       const order = releaseRows(snapshot, gone);
       // Through the queue's own write (review rr5), so it waits its turn: a re-aim already reading a follower (it sits
       // behind a taken-back tap) would otherwise write it back after this delete, and it would drain alone after all.
-      for (const followerId of followers) await markDropped(store, followerId);
+      for (const followerId of followers) await dropFollower(store, followerId);
       await settleCorrectionsOf(store, unlanded, null);
       if (followers.length > 0 || boundVoids.length > 0) await refreshDepth();
       await reaimBehind(order, gone);
@@ -2094,6 +2136,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             if (resolution.kind === "resolved" && resolution.envelope !== undefined) {
               const withTarget = mergeEnvelopesIntoLedger(ledgerEventsRef.current, [resolution.envelope]);
               if (withTarget.length !== ledgerEventsRef.current.length) commitLedgerEvents(withTarget);
+            }
+            if (resolution.kind === "unresolvable-permanent" && next.replaces !== undefined && next.dropWith !== undefined) {
+              // An answer whose entry was refused. That refusal took what it found in the queue; this one was written too late for it.
+              await dropUnlanded(queued, [next.replaces], [next.idempotencyKey, ...boundTo(queued, next.idempotencyKey)]);
+              continue;
             }
             if (resolution.kind === "unresolvable-permanent" && next.replaces !== undefined) {
               // R55 review M2 — the event this Correct replaces never reached the server: it was this pad's own tap,
@@ -2335,6 +2382,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           setSlow(false);
           // Told from the drain, not from `lastRejection`: the pad's own fold of the same entry can put its error there first (pad gate review I-2).
           onRefusedRef.current?.({ code: outcome.code, event: next });
+          // An answer to it can still be being written, and would stay on the screen until its own hold ends.
+          await Promise.all(enqueuesInFlight.current.values());
           const queuedAfter = await store.list();
           const followers = boundTo(queuedAfter, next.idempotencyKey);
           // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
@@ -2835,6 +2884,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       original: string,
       holdMs: number,
       onDue: () => void,
+      opts?: { answers?: boolean },
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
       // The entry as this pad has it now: the server can have answered, and changed its id, since the caller looked. One that is gone (taken back,
       // refused) has nothing to correct, and its replacement would bring it back.
@@ -2857,6 +2907,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         createdAt,
         attempts: 0,
         replaces,
+        ...(opts?.answers === true ? { dropWith: replaces } : {}),
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
         ...(sides === undefined ? {} : { sides }),
       };

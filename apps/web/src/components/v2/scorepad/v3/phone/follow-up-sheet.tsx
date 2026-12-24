@@ -8,6 +8,9 @@ import type { TFn } from "../context-strip";
 import { QuestionTitle } from "./question-title";
 import type { PhoneAnswer, PhoneFollowUp, PhoneFollowUpRow } from "./types";
 
+/** The id of the note. One question is open at a time. */
+export const FOLLOW_UP_NOTE = "phone-follow-up-note";
+
 export function FollowUpSheet({
   spec,
   onAnswer,
@@ -50,7 +53,7 @@ export function FollowUpSheet({
       {/* `-top-1 -mt-1`: over the sheet's own top padding, or the list shows in it. The corners are the sheet's. */}
       <div className="sticky -top-1 z-10 -mt-1 flex flex-col gap-1 rounded-t-[20px] bg-phone-raised px-3.5 pb-2.5 pt-4">
         <QuestionTitle title={spec.title} onMore={onMore} moreRole="phone-follow-up-more" t={t} />
-        {spec.note !== null && <p className="break-words text-[15px] leading-snug text-phone-ink-2">{spec.note}</p>}
+        {spec.note !== null && <p id={FOLLOW_UP_NOTE} className="break-words text-[15px] leading-snug text-phone-ink-2">{spec.note}</p>}
       </div>
       <div className="flex flex-col gap-2 px-3.5 pb-2.5">
         {spec.switches.map(({ id, label, on, answer }) => (
