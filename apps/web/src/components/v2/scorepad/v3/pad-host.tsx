@@ -64,7 +64,7 @@ import { terminalRefusalOf, type PadAuthMode, type PadTransport } from "../trans
 import type { OwnIdentity, PendingEvent } from "../types";
 import { usePadPipeline } from "../use-pad-pipeline";
 import type { RejectionInfo, UsePadPipelineResult } from "../use-pad-pipeline";
-import { HOLD_MS } from "../queue";
+import { HOLD_MS, releaseHeld } from "../queue";
 import { buildPadView, summaryHeadline, type PadActionView, type PadViewCtx } from "../view-model";
 // R3/football: the STRUCTURAL `SquadState` check the legacy lane already
 // carries — see `squadStateOf` below for why a field-name check is not
@@ -92,6 +92,7 @@ import {
   adjustClock,
   elapsedOf,
   formatClock,
+  hasTime,
   latestClockAnchor,
   reconcileClock,
   stampOf,
@@ -114,7 +115,7 @@ import { MORE_SHEET_KEY, type ContextStripSpec, type DockChip, type DockSpec, ty
 import { usePadEvents } from "./pad-events";
 import { sportThemeAttr, sportThemeStyle } from "./sport-theme";
 import { lateAnswerTarget } from "./phone/follow-up";
-import { ownEntriesKey, useOwnEntries } from "./phone/own-entries";
+import { othersHaveWritten, ownEntriesKey, useOwnEntries } from "./phone/own-entries";
 import { PhonePad } from "./phone/phone-pad";
 import type { PhoneHostProps } from "./phone/phone-shell";
 import { coveredBy } from "./phone/place-keys";
@@ -2696,6 +2697,18 @@ export function PadHostV3(props: PadHostV3Props) {
     },
     [phoneAsks, props.skin, props.fixtureId, props.identity, pipeline.events, pipeline.foldedEvents, matchOf, asksAbout, view],
   );
+  /** Every entry this scorer recorded, with those from before a reload. With no phone pad, the pipeline's own set as it is. */
+  const ownEntries = useOwnEntries(phone !== undefined ? ownEntriesKey(props.fixtureId, props.identity) : null, pipeline.events, pipeline.ownEventIds);
+  const othersHere = phoneAsks && othersHaveWritten(pipeline.events, ownEntries);
+  /** For an entry with a question about it, and for each answer. Another device's next entry can carry a later time than this one, and the server then
+   *  refuses this one: so it does not wait for the answers, which are corrections once it is sent. An entry with a dock waits as ever, on the phone as on
+   *  the wide pad: a dock can only change what is on hold. */
+  const sendUnlessAlone = useCallback(
+    (heldId: string, payload: unknown): void => {
+      if (othersHere && hasTime(payload)) void releaseHeld(pipeline.queueStore, heldId);
+    },
+    [othersHere, pipeline.queueStore],
+  );
   // Adapted rather than passed raw: `SkinDispatch` promises `Promise<void>`, and
   // a skin has no business seeing a held id.
   const dispatch = useMemo(
@@ -2723,13 +2736,12 @@ export function PadHostV3(props: PadHostV3Props) {
           return;
         }
         const entry = await heldSubmit(type, payload);
-        if (asks && entry !== null) setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
+        if (!asks || entry === null) return;
+        setAsking({ id: entry.heldId, eventType: type, ask: asksAbout(type), tapped: tap ?? {}, payload: tap ?? {}, writing: null });
+        sendUnlessAlone(entry.heldId, tap);
       }),
-    [padView, heldSubmit, props.skin, asksFirst, asksAbout, view, pipeline, padEvents],
+    [padView, heldSubmit, props.skin, asksFirst, asksAbout, sendUnlessAlone, view, pipeline, padEvents],
   );
-
-  /** Every entry this scorer recorded, with those from before a reload. With no phone pad, the pipeline's own set as it is. */
-  const ownEntries = useOwnEntries(phone !== undefined ? ownEntriesKey(props.fixtureId, props.identity) : null, pipeline.events, pipeline.ownEventIds);
 
   // The activity panel reads four fields; `voids` is what makes a row show
   // as cancelled (activity.tsx derives it by looking for some OTHER event
@@ -3159,12 +3171,14 @@ export function PadHostV3(props: PadHostV3Props) {
     const changed = held?.id === id ? await changeHeld(id, answer, HOLD_MS) : null;
     if (changed !== null) {
       setHeld((prev) => (prev?.id === id ? { ...prev, payload, until: changed.heldUntil } : prev));
+      sendUnlessAlone(id, payload);
       return id;
     }
     const corrected = await heldCorrection(eventType, payload, id, { tapped });
     if (corrected === null) return null;
     // Undone while it was written: nothing to wait for, and its void is behind it.
     if (corrected.heldId === undoneRef.current) void dockStore.releaseHeld(corrected.heldId);
+    else sendUnlessAlone(corrected.heldId, payload);
     return corrected.heldId;
   };
   const answerFollowUp = async (answer: PhoneAnswer): Promise<void> => {
@@ -3413,6 +3427,11 @@ export function PadHostV3(props: PadHostV3Props) {
     try {
       if (decision.kind === "drop") {
         if (await pipeline.dropHeldSubmission(decision.heldId)) setHeld(null);
+        else {
+          // Its hold ended as the button was pressed, and it is on its way: the void goes behind it. Null: a take-back before this one had it.
+          const sent = pipeline.idNow(decision.heldId);
+          if (sent !== null) await pipeline.submit("core.void", { event_id: sent });
+        }
       } else {
         const voided = pipeline.submit("core.void", { event_id: decision.eventId });
         undoneRef.current = eventId; // an answer still being written is on hold later than this: `answerFollowUp`

@@ -348,6 +348,7 @@ import {
 } from "./queue";
 import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
+import { hasTime } from "./v3/clock";
 import { deepEqual, nextOfflineRetryMs, nextServerRetryMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
 import { rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
@@ -650,8 +651,8 @@ export interface UsePadPipelineResult {
    *  their rows), then starts a drain so they are sent now rather than on
    *  the scorer's next tap. Returns `false`, a no-op, if `id` no longer names a
    *  currently-held entry (already sent, or already dropped) — the caller's
-   *  job in that case is `submit("core.void", {event_id: id})`, exactly as
-   *  today (this function makes no attempt at that fallback itself). */
+   *  job in that case is a `core.void` of what is still there (`idNow`): this
+   *  function makes no attempt at that fallback itself. */
   dropHeldSubmission: (id: string) => Promise<boolean>;
   /**
    * Change what a held tap will send, as the answer to a question about it. The queue's entry and the pad's own copy change together, so
@@ -697,6 +698,8 @@ export interface UsePadPipelineResult {
   ownEventIds: ReadonlySet<string>;
   /** The server's id of each entry this pad sent, by the id it had on hold: an entry changes its id once, when the server answers. */
   serverIds: ReadonlyMap<string, string>;
+  /** The id an entry has at this moment, by the one it had on hold. Null: it is gone. For after an `await`, when `events` may be of an older draw. */
+  idNow: (id: string) => string | null;
 }
 
 /** Review C1 — record `write` (a tap's queue write) under `key` until it
@@ -1754,8 +1757,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     },
     [markOwn, rekey, commitLedgerEvents, commitPendingEnvelopes],
   );
-  // Another device's entry ends a hold, and what is held goes at once: its next one may carry a later time than ours,
-  // and the server refuses a time that goes back. An answer being written is waited for, and goes too.
+  // Another device's entry ends the hold of an entry with a time, which goes at once: their next one may carry a later
+  // time than ours, and the server refuses a time that goes back. An answer being written is waited for, and goes too.
+  // An entry without a time has nothing to lose, and is held as long as ever.
   // It drains only when something was on hold: a pass at every row would spend the tries of an entry that keeps losing its place.
   /** `arrived`: the new rows. `waiting`: this pad's own entries when they came, any of which may be among them. */
   const endHoldsFor = useCallback(
@@ -1763,7 +1767,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await Promise.all(enqueuesInFlight.current.values());
       const queued = await peekInOrder(store);
       const held = queued.findIndex((entry) => stillHeld(entry, Date.now()));
-      if (held === -1) return;
+      if (held === -1 || !hasTime(queued[held]!.payload)) return;
       // The one on hold and those behind it were never sent, so a row like one of them is another scorer's.
       const unsent = new Set(queued.slice(held).map((entry) => entry.idempotencyKey));
       const sent = waiting.filter((mine) => !unsent.has(mine.id));
@@ -2872,6 +2876,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides, presses],
   );
 
+  const idNow = useCallback((id: string): string | null => {
+    const rows = [...ledgerEventsRef.current, ...pendingEnvelopesRef.current.values()];
+    return rows.findLast((row) => row.id === id || row.id === voidTargetServerIdRef.current.get(id))?.id ?? null;
+  }, []);
+
   // R55/R56 — see UsePadPipelineResult.submitCorrection's own doc. `submitHeld`'s replacement and `submit`'s bound void,
   // built in ONE synchronous section: the double-submit guard (on the replacement, as `submitHeld`'s), both stamps, both
   // optimistic rows and both queue puts are issued before the first `await`, so no tap or drain can land between the two
@@ -2888,9 +2897,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
       // The entry as this pad has it now: the server can have answered, and changed its id, since the caller looked. One that is gone (taken back,
       // refused) has nothing to correct, and its replacement would bring it back.
-      const rows = [...ledgerEventsRef.current, ...pendingEnvelopesRef.current.values()];
-      const replaces = rows.findLast(({ id }) => id === original || id === voidTargetServerIdRef.current.get(original))?.id;
-      if (replaces === undefined) return null;
+      const replaces = idNow(original);
+      if (replaces === null) return null;
       if (!admitAction(lastAccepted, type, payload, presses.read())) {
         // `submitHeld`'s refusal, as visibly: a double tap on Correct makes one Correct.
         setLastRejection(afterDoublePress);
@@ -2942,7 +2950,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       return { heldId: replacement.idempotencyKey, heldUntil };
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides, presses],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides, presses, idNow],
   );
 
   const changeHeld = useCallback(
@@ -3086,6 +3094,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     submitCorrection,
     changeHeld,
     dropHeldSubmission,
+    idNow,
     claimPress,
   };
 }

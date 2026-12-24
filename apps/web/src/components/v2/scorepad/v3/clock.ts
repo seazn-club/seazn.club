@@ -525,6 +525,11 @@ export function gameTimeOf(at: unknown): GameTimeStamp | null {
   return { period, elapsed: sanitiseSeconds(elapsed) };
 }
 
+/** Whether an entry has a time. Only then can the server refuse it for coming after an entry with a later one (`NON_MONOTONIC_TIME`). */
+export function hasTime(payload: unknown): boolean {
+  return gameTimeOf((payload as { at?: unknown } | null | undefined)?.at) !== null;
+}
+
 /**
  * PROPERTY 7. The held clock, re-seated from `anchor` when the anchor is NEW
  * and names the held clock's period; otherwise `prev`, BY REFERENCE.

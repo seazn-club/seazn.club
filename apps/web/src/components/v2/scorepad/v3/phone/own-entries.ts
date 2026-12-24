@@ -43,6 +43,17 @@ function nextOwnEntries(remembered: readonly string[], events: readonly { id: st
   return [...waiting, ...present].slice(-OWN_ENTRIES_MAX);
 }
 
+/** Written by the page around the pad too, on this very phone. The start is in every match. */
+const PAGE_WRITES: ReadonlySet<string> = new Set(["core.start", "core.void", "core.forfeit", "core.abandon", "core.settle", "core.finalize"]);
+
+/**
+ * Has another device recorded something in this match? Taken back or not: it is there. `own`: this scorer's entries, with those from before a reload.
+ * Asked of the newest entries, as many as are remembered: an older one can be this scorer's own and forgotten.
+ */
+export function othersHaveWritten(events: readonly { id: string; type: string }[], own: ReadonlySet<string>): boolean {
+  return events.slice(-OWN_ENTRIES_MAX).some(({ id, type }) => !own.has(id) && !PAGE_WRITES.has(type));
+}
+
 /** What this device remembers under `storageKey`, for a page around the pad: it has no pipeline of its own to ask. */
 export function useRememberedEntries(storageKey: string | null): readonly string[] {
   const raw = useLocalStorageItem(storageKey);

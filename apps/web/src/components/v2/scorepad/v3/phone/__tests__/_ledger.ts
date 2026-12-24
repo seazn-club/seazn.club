@@ -27,7 +27,7 @@ export function ledger(sport: AnySportModule, cfg: unknown, lineups: LineupPair,
   const rows: Row[] = [];
   const add = (type: string, payload: Payload, more: Partial<Row> = {}): Row => {
     const seq = rows.length + 1;
-    const row: Row = { id: `srv-${seq}`, seq, type, payload, recorded_at: "2026-12-24T10:00:00.000Z", recorded_by: null, device_link_id: "dl-1", voids_event_id: null, idempotency_key: null, ...more };
+    const row: Row = { id: `srv-${seq}`, seq, type, payload, recorded_at: new Date().toISOString(), recorded_by: null, device_link_id: "dl-1", voids_event_id: null, idempotency_key: null, ...more };
     foldMatch(sport, cfg, lineups, [...rows, row].map(envelopeOf), { strictFromSeq: seq }); // throws what the server would refuse
     rows.push(row);
     return row;

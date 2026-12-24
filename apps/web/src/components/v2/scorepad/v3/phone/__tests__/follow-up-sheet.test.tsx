@@ -28,10 +28,11 @@ import { PhonePad, type PhonePadProps } from "../phone-pad";
 import { PhoneSheet } from "../phone-sheet";
 import { TapGuard } from "../tap-guard";
 import type { PhoneBoardSpec, PhoneFollowUp } from "../types";
+import { OWN_ENTRIES_MAX, ownEntriesKey } from "../own-entries";
 import { envelopeOf, ledger, type Payload, type Spec } from "./_ledger";
 
 /** `writeMs`: how long the phone's storage takes to write an entry. `full`: it cannot. `mode`: which pad the screen has room for. */
-const storage = vi.hoisted(() => ({ writeMs: 0, full: false, stores: new Map<string, unknown>(), mode: "phone" as "phone" | null }));
+const storage = vi.hoisted(() => ({ writeMs: 0, full: false, stores: new Map<string, unknown>(), local: new Map<string, string>(), mode: "phone" as "phone" | null }));
 vi.mock("../use-phone-pad", () => ({ usePhonePad: () => storage.mode }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("../../../queue-store", async (importOriginal) => {
@@ -88,7 +89,8 @@ let page: { press: (madeAt: number, handler: () => void) => void; focus: () => v
 let n = 0;
 beforeEach(async () => {
   vi.useFakeTimers();
-  const win = Object.assign(new EventTarget(), { event: undefined as Event | undefined });
+  const localStorage = { getItem: (key: string) => storage.local.get(key) ?? null, setItem: (key: string, value: string) => void storage.local.set(key, value) };
+  const win = Object.assign(new EventTarget(), { event: undefined as Event | undefined, localStorage });
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", Object.assign(new EventTarget(), { activeElement: null, visibilityState: "visible", querySelectorAll: () => [] }));
   const fire = (type: string, stamp: number, handler: () => void = () => {}) => {
@@ -116,6 +118,7 @@ afterEach(() => {
   storage.writeMs = 0;
   storage.full = false;
   storage.mode = "phone";
+  storage.local.clear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -201,10 +204,18 @@ const PLAIN = ["FollowUpSheet", "QuestionTitle"];
 const deep = (node: ReactNode): ReactElement[] =>
   walk(node).flatMap((e) => (typeof e.type === "function" && PLAIN.includes(e.type.name) ? deep((e.type as (props: unknown) => ReactNode)(e.props)) : [e]));
 
-async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start"]], skin = {} }: { sport?: Sport; cfg?: unknown; opened?: readonly Spec[]; skin?: Partial<SkinDefV3> } = {}) {
+interface Opened {
+  sport?: Sport;
+  cfg?: unknown;
+  opened?: readonly Spec[];
+  skin?: Partial<SkinDefV3>;
+  /** The same match again, on the same phone or on another one. */
+  match?: { server: ReturnType<typeof ledger>; queueDbName: string };
+}
+async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start"]], skin = {}, match }: Opened = {}) {
   const engine = resolveModuleClient(sport.key, builtinModules.find((m) => m.key === sport.key)!.version);
-  const server = ledger(engine, cfg, sport.lineups, opened);
-  const queueDbName = `follow-up-${++n}`;
+  const server = match?.server ?? ledger(engine, cfg, sport.lineups, opened);
+  const queueDbName = match?.queueDbName ?? `follow-up-${++n}`;
   let events: readonly EventEnvelope[] = [];
   const props: PadHostV3Props = {
     module: engine, cfg, stageKind: null, canOrganise: false, entrantNames: { home: "Riverside", away: "Summit" }, sideWords: {}, fixtureId: "fx-1", lineups: sport.lineups,
@@ -212,7 +223,7 @@ async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start
     initialEvents: server.rows.map(envelopeOf), queueDbName, skin: skinOf(sport, skin), auth: { kind: "device_link", token: "dl_secret" },
     phone: { open: true, onBack: () => {} }, onEvents: (list) => void (events = list),
   };
-  const host = renderIsland(PadHostV3, props);
+  const host = renderIsland(PadHostV3, props, undefined, { clientMount: true });
   const fromHost = () => propsOf(host.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
   const pad = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, fromHost());
   const find = (type: unknown) => pad.tree().find((e) => e.type === type);
@@ -233,7 +244,8 @@ async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start
   };
   cover();
   drawn.add(cover);
-  undo.push(() => (host.unmount(), pad.unmount(), glass?.pane.unmount(), sheet?.unmount()));
+  const leave = () => (drawn.delete(cover), host.unmount(), pad.unmount(), glass?.pane.unmount(), sheet?.unmount());
+  undo.push(leave);
   await pass(400);
 
   const button = (attribute: string, value: string) => deep(pad.tree()[0]).find((e) => e.type === "button" && propsOf(e)[attribute] === value);
@@ -255,6 +267,13 @@ async function mount({ sport = FOOTBALL, cfg = sport.cfg, opened = [["core.start
   return {
     server,
     queue,
+    /** The page is loaded again, or the link is opened on another phone, which remembers nothing of this one. */
+    async again(on: "this phone" | "another phone") {
+      undo.splice(undo.indexOf(leave), 1);
+      leave();
+      if (on === "another phone") storage.local.clear();
+      return mount({ sport, cfg, opened, skin, match: { server, queueDbName: on === "this phone" ? queueDbName : `follow-up-${++n}` } });
+    },
     press,
     key: (id: string) => tap("data-key", id),
     answer: (id: string) => tap("data-answer", id),
@@ -313,6 +332,8 @@ const scoreAfter = (sport: Sport, specs: readonly Spec[], cfg = sport.cfg) => {
 const [SCORER, HELPER, OTHER] = starters(FOOTBALL, "home") as [string, string, string];
 const [THEIR_SCORER] = starters(FOOTBALL, "away") as [string];
 const GOAL = { by: "H" };
+/** A dock that asks for the scorer: a goal without one can be put right in the activity. */
+const NOBODY_NAMED: SkinDefV3["dock"] = (_type, _view, payload) => ({ title: "", chips: payload?.scorer === undefined ? [{ id: "s", label: "history.undo", mutate: (p) => ({ ...p, scorer: SCORER }) }] : [] });
 
 describe.each([FOOTBALL, HOCKEY])("a goal and its two questions: $key", (sport) => {
   const [scorer, helper] = starters(sport, "home") as [string, string];
@@ -842,6 +863,8 @@ describe("another device's entry comes in during the hold: the goal goes at once
 
   it("while the goal itself is being written: it goes as soon as it is", async () => {
     const pad = await mount();
+    pad.clock();
+    await pass(MINUTE * 1_000);
     storage.writeMs = 900;
     pad.key("goal-home");
     await pass(300);
@@ -879,6 +902,252 @@ describe("another device's entry comes in during the hold: the goal goes at once
     expect(goals(pad), "10 s are not over").toHaveLength(1);
     await pass(2_000);
     expect(goals(pad)).toHaveLength(2);
+  });
+});
+
+// Their next entry can carry a later time than the goal's, and the server refuses a time that goes back. So nothing of this pad's that has a time waits
+// here while they are at it. The server below refuses as the product's does, and a time is never changed to fit.
+describe.each([[FOOTBALL, "H1"], [HOCKEY, "P1"]] as const)("another device has written in this match: $key", (sport, period) => {
+  const [scorer, helper] = starters(sport, "home") as [string, string];
+  const goal = { by: sport.lineups.home.entrantId };
+  const TAPPED = { period, elapsed: 60 };
+  const clock = (elapsed: number, running: boolean): [string, Payload] => [`${sport.key}.clock`, { at: { period, elapsed }, running }];
+  type Pad = Awaited<ReturnType<typeof mount>>;
+  const goals = (pad: Pad) => pad.server.standing().filter((e) => e.type === sport.goal).map((e) => e.payload);
+  /** The other device started the clock; a minute later a goal on this pad, its first entry. */
+  const goalAtOneMinute = async () => {
+    const pad = await mount({ sport });
+    pad.server.theirs(...clock(0, true));
+    await pad.refresh();
+    await pass(60_000);
+    pad.key("goal-home");
+    await pass(0);
+    return pad;
+  };
+
+  it.each([
+    ["no name, their pause after 4 s", null, 4, goal, null],
+    ["a name after 3 s, their pause after 5 s", 3, 5, sport.scored(goal, scorer), null],
+    ["a name after 8 s, their pause after 12 s", 8, 12, sport.scored(goal, scorer), null],
+    ["their pause after 3 s, a name after 5 s", 5, 3, goal, "engineError.NON_MONOTONIC_TIME"],
+  ] as const)("the goal stands, and a name given before their pause: %s", async (_name, named, pausedAt, stands, refused) => {
+    const pad = await goalAtOneMinute();
+    for (let second = 1; second <= 12; second += 1) {
+      await pass(1_000);
+      if (second === named) pad.answer(scorer);
+      if (second === pausedAt) pad.server.theirs(...clock(60 + second, false));
+      await pass(0);
+    }
+    await pad.refresh();
+    await pass(HOLD_MS * 4);
+    expect(goals(pad)).toEqual([{ ...stands, at: TAPPED }]);
+    expect(pad.refusal()).toBe(refused === null ? null : en(refused));
+    expect([pad.asks(), await pad.queue()], "nothing is left open").toEqual([null, []]);
+  });
+
+  it("the goal goes at once, and each answer at once, as a correction of what is there; then nothing more", async () => {
+    const pad = await goalAtOneMinute();
+    expect([pad.asks(), pad.server.posts.map((p) => p.payload)]).toEqual([WHO, [{ ...goal, at: TAPPED }]]);
+    const before = pad.server.rows.at(-1)!.id;
+    await pass(400);
+    pad.answer(scorer);
+    await pass(0);
+    const after = pad.server.rows.at(-1)!.id;
+    expect([pad.asks(), goals(pad)]).toEqual([HELP, [{ ...sport.scored(goal, scorer), at: TAPPED }]]);
+    await pass(400);
+    pad.answer(helper);
+    await pass(0);
+    expect([pad.asks(), goals(pad)]).toEqual([null, [{ ...sport.assisted(sport.scored(goal, scorer), helper), at: TAPPED }]]);
+    await pass(HOLD_MS * 4);
+    expect(pad.server.posts.map((p) => p.replaces_event_id)).toEqual([undefined, before, after]);
+    expect([pad.refusal(), pad.mine().length], "their clock and one goal").toEqual([null, 2]);
+  });
+
+  it.each([["before an answer", 0], ["after one", 1], ["after both", 2]])("Undo is a void of what is there, and it takes the goal whole: %s", async (_name, answers) => {
+    const pad = await goalAtOneMinute();
+    const score = pad.board().score;
+    await pass(400);
+    for (const id of [scorer, helper].slice(0, answers)) {
+      pad.answer(id);
+      await pass(400);
+    }
+    expect([goals(pad).length, pad.server.posts.length], "rig").toEqual([1, 1 + answers]);
+    if (pad.asks() === null) pad.key("undo");
+    else pad.undo();
+    await pass(0);
+    expect([pad.server.posts.at(-1)!.type, goals(pad), pad.asks()]).toEqual(["core.void", [], null]);
+    expect(pad.board().score).not.toBe(score);
+    await pass(HOLD_MS * 4);
+    expect([goals(pad), pad.server.posts.length, pad.refusal(), await pad.queue()]).toEqual([[], 2 + answers, null, []]);
+  });
+});
+
+describe("which matches have another device in them", () => {
+  type Pad = Awaited<ReturnType<typeof mount>>;
+  /** Sent by this pad. One whose place in the list was taken is asked for twice, under one key. */
+  const goals = (pad: Pad) => new Set(pad.server.posts.filter((p) => p.type === "football.goal").map((p) => p.idempotency_key)).size;
+  const theirGoal = (pad: Pad) => pad.server.theirs("football.goal", { by: "A" });
+  /** One device, its clock running, and a goal with all that is known of it. */
+  const alone = async () => {
+    const pad = await mount();
+    pad.clock();
+    await pass(60_000);
+    pad.key("goal-home");
+    await pass(400);
+    pad.answer(SCORER);
+    await pass(400);
+    pad.skip();
+    await pass(400);
+    expect(goals(pad), "rig: it is there").toBe(1);
+    return pad;
+  };
+  /** Another goal: has it gone at once, or is it on hold for its 10 s? */
+  const next = async (pad: Pad) => {
+    const before = goals(pad);
+    pad.key("goal-away");
+    await pass(HOLD_MS - 100);
+    const waited = goals(pad) === before;
+    await pass(200);
+    expect(goals(pad), "sent in the end, once").toBe(before + 1);
+    return waited ? "on hold" : "at once";
+  };
+
+  it("one device: the next goal is held, and after a reload too", async () => {
+    const pad = await alone();
+    const reloaded = await pad.again("this phone");
+    expect(await next(reloaded)).toBe("on hold");
+    expect(await next(await reloaded.again("this phone"))).toBe("on hold");
+  });
+
+  it("the same match on another phone: what is there was written by another device", async () => {
+    expect(await next(await (await alone()).again("another phone"))).toBe("at once");
+  });
+
+  it("two devices, and a reload: their entry is still not this pad's", async () => {
+    const pad = await alone();
+    theirGoal(pad);
+    await pad.refresh();
+    expect(await next(await pad.again("this phone"))).toBe("at once");
+  });
+
+  it("their only entry was taken back: they are still there", async () => {
+    const pad = await alone();
+    const { id } = theirGoal(pad);
+    pad.server.takeBack(id);
+    await pad.refresh();
+    expect(await next(pad)).toBe("at once");
+  });
+
+  // The start is in every match, and the page around the pad writes voids of its own, on this very phone.
+  it("the start, and this pad's own goal taken back on the page: no other device", async () => {
+    const pad = await alone();
+    pad.server.takeBack(pad.server.rows.at(-1)!.id);
+    await pad.refresh();
+    expect(await next(pad)).toBe("on hold");
+  });
+
+  it("more entries than a phone remembers, all its own: no other device after a reload", async () => {
+    const opened: Spec[] = [["core.start"], ...Array.from({ length: OWN_ENTRIES_MAX + 20 }, (_, i): Spec => ["football.clock", { at: { period: "H1", elapsed: i }, running: false }])];
+    const pad = await mount({ opened });
+    storage.local.set(ownEntriesKey("fx-1", { recordedBy: null, deviceLinkId: "dl-1" })!, JSON.stringify(pad.server.rows.slice(1).map(({ id }) => id).slice(-OWN_ENTRIES_MAX)));
+    expect(await next(await pad.again("this phone"))).toBe("on hold");
+  });
+
+  // A goal put right from the activity is on hold again, and so is its question.
+  it("a name given in a Correct goes at once too", async () => {
+    const pad = await mount({ skin: { dock: NOBODY_NAMED } });
+    pad.clock();
+    await pass(60_000);
+    theirGoal(pad);
+    await pad.refresh();
+    pad.key("goal-home");
+    await pass(400);
+    pad.skip();
+    await pass(400);
+    pad.openActivity();
+    await pass(400);
+    pad.amend(pad.server.rows.at(-1)!.id);
+    await pass(400);
+    expect([pad.asks(), goals(pad)], "rig: asked again, nothing sent yet").toEqual([WHO, 1]);
+    pad.answer(SCORER);
+    await pass(0);
+    expect([pad.asks(), pad.server.standing().at(-1)!.payload]).toEqual([HELP, { ...GOAL, at: { period: "H1", elapsed: 60 }, scorer: SCORER }]);
+  });
+
+  // Only a time can be refused for being late. Without one the entry is held as ever, and the answers go into it.
+  it("an entry without a time is held, whoever else is there", async () => {
+    const pad = await mount();
+    theirGoal(pad);
+    await pad.refresh();
+    pad.key("goal-home");
+    await pass(8_000);
+    pad.answer(SCORER);
+    await pass(8_000);
+    expect(goals(pad)).toBe(0);
+    pad.answer(HELPER);
+    await pass(0);
+    expect(pad.server.posts.map((p) => p.payload)).toEqual([{ ...GOAL, scorer: SCORER, assist: HELPER }]);
+  });
+
+  it("nor does an entry of theirs that comes in then end its hold", async () => {
+    const pad = await mount();
+    pad.key("goal-home");
+    await pass(400);
+    theirGoal(pad);
+    await pad.refresh();
+    await pass(HOLD_MS - 500);
+    expect([pad.asks(), goals(pad)]).toEqual([WHO, 0]);
+    await pass(200);
+    expect(goals(pad), "10 s").toBe(1);
+  });
+});
+
+describe("Undo pressed just as the hold ends", () => {
+  const theirs = async (pad: Awaited<ReturnType<typeof mount>>) => {
+    pad.server.theirs("football.goal", { by: "A" });
+    await pad.refresh();
+  };
+  it.each([
+    ["with another device's entry", 400, theirs, 0],
+    ["30 ms after it", 400, theirs, 30],
+    ["with the 10 s", HOLD_MS - 5, async () => {}, 20],
+  ])("the goal is on its way, and is taken back all the same: %s", async (_name, wait, ends, later) => {
+    const pad = await mount();
+    pad.clock();
+    await pass(60_000);
+    pad.key("goal-home");
+    await pass(wait);
+    expect([pad.asks(), pad.mine().filter((p) => p.by === "H").length], "rig").toEqual([WHO, 1]);
+    storage.writeMs = 60;
+    await ends(pad);
+    await pass(later);
+    pad.undo();
+    await pass(5_000);
+    storage.writeMs = 0;
+    await pass(HOLD_MS * 4);
+    expect(pad.server.standing().filter((e) => e.type === "football.goal" && e.payload.by === "H")).toEqual([]);
+    expect([pad.mine().filter((p) => p.by === "H"), pad.asks(), pad.refusal(), await pad.queue()]).toEqual([[], null, null, []]);
+  });
+});
+
+describe("Undo of a goal that is on its way and is refused", () => {
+  it("takes nothing else, and what is said is about the goal", async () => {
+    const pad = await mount();
+    pad.key("goal-away");
+    await pass(400);
+    pad.skip();
+    await pass(400);
+    pad.server.refusing = (post) => post.type === "football.goal";
+    pad.server.answerMs = 500;
+    pad.key("goal-home");
+    await pass(HOLD_MS - 5);
+    storage.writeMs = 60;
+    await pass(20);
+    pad.undo();
+    await pass(HOLD_MS);
+    expect(pad.server.posts.filter((p) => p.type === "football.goal"), "rig: it was sent").toHaveLength(2);
+    expect([pad.server.standing().map((e) => e.payload.by), pad.mine().map((p) => p.by), await pad.queue()]).toEqual([["A"], ["A"], []]);
+    expect(pad.refusal()).toBe(en("scorepad.rejection.fallback"));
   });
 });
 
@@ -1020,8 +1289,7 @@ describe("the question belongs to its own goal", () => {
     await pad.refresh();
     await pass(400);
     expect(pad.asks()).toBeNull();
-    // Their goal ended the hold: nothing to add a detail to, and the goal is there.
-    expect([pad.has("data-role", "phone-add-detail"), pad.server.standing().map((e) => e.payload.by)]).toEqual([false, ["H"]]);
+    expect(pad.has("data-role", "phone-add-detail"), "the goal is on hold, and there is a way back to its question").toBe(true);
   });
 
   const onPitch = (view: PadHostView) => (view.state as { squads: Record<"home", { onPitch: string[] }> }).squads.home.onPitch;
@@ -1092,8 +1360,7 @@ describe("the question belongs to its own goal", () => {
   });
 
   it("skipped, and named later from the activity: the same question, and one goal in the end", async () => {
-    const chips = (payload: Payload | undefined) => (payload?.scorer === undefined ? [{ id: "s", label: "history.undo" as const, mutate: (p: Payload) => ({ ...p, scorer: SCORER }) }] : []);
-    const pad = await mount({ skin: { dock: (_type, _view, payload) => ({ title: "", chips: chips(payload) }) } });
+    const pad = await mount({ skin: { dock: NOBODY_NAMED } });
     pad.key("goal-home");
     await pass(400);
     pad.skip();

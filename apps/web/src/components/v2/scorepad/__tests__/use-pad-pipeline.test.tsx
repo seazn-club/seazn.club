@@ -205,6 +205,15 @@ function baseParams(overrides: Partial<UsePadPipelineParams> = {}): UsePadPipeli
   };
 }
 
+/** A football match that has been started: its entries carry a time, which a generic score has no place for. */
+const FOOTBALL_MATCH = (() => {
+  const football = resolveModuleClient("football", "1.0.0");
+  const cfg = football.configSchema.parse({});
+  const start: EventEnvelope = { id: "fb-start", fixtureId: "fx-1", seq: 1, type: "core.start", payload: {}, recordedAt: "2026-12-24T09:59:00.000Z", recordedBy: "user-2" };
+  return { module: football, cfg, lineups: defaultLineupPair(resolvePositions(football, cfg)), initialEvents: [start] };
+})();
+const GOAL_AT_ONE_MINUTE = { by: FOOTBALL_MATCH.lineups.home.entrantId, at: { period: "H1", elapsed: 60 } };
+
 /** Probe: renders the hook and reports its LATEST result via `onReady` on
  *  every render (mount + every internal setState-driven re-render) — a
  *  plain call in the component body, not an effect, so the test always has
@@ -4152,13 +4161,13 @@ describe("usePadPipeline — an answer to a held tap (changeHeld)", () => {
     return slow;
   }
 
-  /** A pad with one tap on hold, worth one point to H, that goes out when its hold ends. */
-  async function held(over: Partial<UsePadPipelineParams> = {}, results: AppendCallResult[] = [success(1)]) {
+  /** A pad with one tap on hold, worth one point to H if nothing else is said, that goes out when its hold ends. */
+  async function held(over: Partial<UsePadPipelineParams> = {}, results: AppendCallResult[] = [success(1)], [type, payload]: [string, Payload] = ["generic.score", { by: "H", points: 1 }]) {
     const { transport, appendCalls } = fakeTransport({ appendResults: results });
     const params = baseParams({ transport, queueDbName: DB, ...over });
     const pad = mountPipeline(params);
     await vi.advanceTimersByTimeAsync(0);
-    const tap = (await pad.current.submitHeld("generic.score", { by: "H", points: 1 }, HOLD, () => void pad.current.retryDrain()))!;
+    const tap = (await pad.current.submitHeld(type, payload, HOLD, () => void pad.current.retryDrain()))!;
     return {
       pad,
       params,
@@ -4272,16 +4281,33 @@ describe("usePadPipeline — an answer to a held tap (changeHeld)", () => {
   const theirs: EventEnvelope = { id: "theirs", fixtureId: "fx-1", seq: 1, type: "generic.score", payload: { by: "A", points: 2 }, recordedAt: "2026-12-24T10:00:00.000Z", recordedBy: "user-2" };
 
   // What they do next may carry a later time, and the server refuses a time that goes back.
-  it("another scorer's entry ends the hold: it goes at once, with the answer it has, once", async () => {
-    const { pad, params, id, sent, score } = await held({}, [success(2)]);
-    await pad.current.changeHeld(id, worth(3), HOLD);
+  const theirGoal: EventEnvelope = { ...theirs, seq: 2, type: "football.goal", payload: { by: FOOTBALL_MATCH.lineups.away.entrantId } };
+  const page = [...FOOTBALL_MATCH.initialEvents, theirGoal];
+  const goalHeld = () => held(FOOTBALL_MATCH, [success(3)], ["football.goal", GOAL_AT_ONE_MINUTE]);
+  const goals = (pad: { current: UsePadPipelineResult }) => (pad.current.state as { goals: { home: number; away: number } }).goals;
+
+  it("another scorer's entry ends the hold of one with a time: it goes at once, with the answer it has, once", async () => {
+    const { pad, params, id, sent } = await goalHeld();
+    const named = { ...GOAL_AT_ONE_MINUTE, scorer: FOOTBALL_MATCH.lineups.home.slots[0]!.personId };
+    await pad.current.changeHeld(id, () => named, HOLD);
     expect(sent(), "rig: on hold").toEqual([]);
-    pad.rerender({ ...params, initialEvents: [theirs] });
+    pad.rerender({ ...params, initialEvents: page });
     await vi.advanceTimersByTimeAsync(0);
-    expect([sent(), score()]).toEqual([[{ by: "H", points: 3 }], { home: 3, away: 2 }]);
-    expect(await pad.current.changeHeld(id, worth(1), HOLD), "nothing on hold to change").toBeNull();
+    expect([sent(), goals(pad), pad.current.lastRejection]).toEqual([[named], { home: 1, away: 1 }, null]);
+    expect(await pad.current.changeHeld(id, () => GOAL_AT_ONE_MINUTE, HOLD), "nothing on hold to change").toBeNull();
     await vi.advanceTimersByTimeAsync(HOLD * 2);
-    expect([sent().length, score(), pad.current.queueDepth]).toEqual([1, { home: 3, away: 2 }, 0]);
+    expect([sent().length, goals(pad), pad.current.queueDepth]).toEqual([1, { home: 1, away: 1 }, 0]);
+  });
+
+  // Only a time can be too late. A sport without a clock keeps its dock open for as long as ever.
+  it("one without a time is held for as long as ever, and takes its answer", async () => {
+    const { pad, params, id, heldUntil, sent, score, queued } = await held({}, [success(2)]);
+    pad.rerender({ ...params, initialEvents: [theirs] });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect([sent(), (await queued())?.heldUntil]).toEqual([[], heldUntil]);
+    expect(await pad.current.changeHeld(id, worth(3), null)).toEqual({ heldUntil });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect([sent(), score()]).toEqual([[{ by: "H", points: 3 }], { home: 3, away: 2 }]);
   });
 
   it("with nothing on hold their entry sends nothing: a tap that waits for a signal keeps its own pace", async () => {
@@ -4295,23 +4321,23 @@ describe("usePadPipeline — an answer to a held tap (changeHeld)", () => {
   });
 
   it("another scorer's entry after a reload: what the old page left on hold goes at once too", async () => {
-    const first = await held();
+    const first = await goalHeld();
     first.pad.unmount();
-    const { transport, appendCalls } = fakeTransport({ appendResults: [success(2)] });
+    const { transport, appendCalls } = fakeTransport({ appendResults: [success(3)] });
     const again = mountPipeline({ ...first.params, transport });
     await vi.advanceTimersByTimeAsync(0);
     expect(appendCalls.length, "rig: still on hold").toBe(0);
-    again.rerender({ ...first.params, transport, initialEvents: [theirs] });
+    again.rerender({ ...first.params, transport, initialEvents: page });
     await vi.advanceTimersByTimeAsync(0);
-    expect(appendCalls.map((c) => c.body.payload)).toEqual([{ by: "H", points: 1 }]);
+    expect(appendCalls.map((c) => c.body.payload)).toEqual([GOAL_AT_ONE_MINUTE]);
   });
 
   // Two scorers, one goal: both tap it. Theirs is not this pad's own come home, because this one was never sent.
   it("another scorer's entry that says the same as the one on hold ends the hold as well", async () => {
-    const { pad, params, sent } = await held({}, [success(2)]);
-    pad.rerender({ ...params, initialEvents: [{ ...theirs, payload: { by: "H", points: 1 } }] });
+    const { pad, params, sent } = await goalHeld();
+    pad.rerender({ ...params, initialEvents: [...FOOTBALL_MATCH.initialEvents, { ...theirGoal, payload: GOAL_AT_ONE_MINUTE }] });
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent()).toEqual([{ by: "H", points: 1 }]);
+    expect(sent()).toEqual([GOAL_AT_ONE_MINUTE]);
   });
 
   // The phone is reloaded with the second question open.
@@ -6179,15 +6205,22 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
     const HOLD = 60_000;
     const onHold = async (pad: { current: UsePadPipelineResult }) => pad.current.submitHeld("generic.score", { by: "H", points: 1 }, HOLD, () => void pad.current.retryDrain());
 
-    it("their void, with a target the pad has to read again: the tap goes at once", async () => {
+    it("their void, with a target the pad has to read again: a goal with a time goes at once", async () => {
+      const first = { by: FOOTBALL_MATCH.lineups.away.entrantId };
+      const [start] = FOOTBALL_MATCH.initialEvents;
       const serverLedger: LedgerSlotEvent[] = [];
-      const { rig, pad } = await scoreThenServer({ ack: ackWithoutId(1), then: [ackWithId(3, "row-3")], serverLedger, serverRows: [scoredRow(REAL_ID)] });
-      await onHold(pad);
+      const rig = fakeTransport({ appendResults: [ackWithoutId(2), ackWithId(4, "row-4")], serverLedger });
+      const pad = mountPipeline(baseParams({ ...FOOTBALL_MATCH, transport: rig.transport, streamConnector: neverConfirmConnector(), streamPollMs: POLL }));
+      await vi.advanceTimersByTimeAsync(0);
+      await pad.current.submit("football.goal", first);
+      serverLedger.push({ ...scoredRow("fb-start"), type: start!.type, payload: {} }, { ...scoredRow(REAL_ID), seq: 2, type: "football.goal", payload: first });
+      await pad.current.submitHeld("football.goal", GOAL_AT_ONE_MINUTE, HOLD, () => void pad.current.retryDrain());
       await nextTick();
       expect(rig.appendCalls.length, "rig: a read with nothing new in it ends no hold").toBe(1);
-      serverLedger.push(voidRow(2, REAL_ID));
+      serverLedger.push(voidRow(3, REAL_ID));
       await nextTick();
-      expect(rig.appendCalls.map((c) => c.body.payload)).toEqual([{ by: "H", points: 2 }, { by: "H", points: 1 }]);
+      expect(rig.appendCalls.map((c) => c.body.payload)).toEqual([first, GOAL_AT_ONE_MINUTE]);
+      expect([(pad.current.state as { goals: unknown }).goals, pad.current.lastRejection]).toEqual([{ home: 1, away: 0 }, null]);
     });
 
     const lost: AppendCallResult = { kind: "network-error", message: "lost" };
