@@ -2518,6 +2518,25 @@ describe("the last line names the team and says what was recorded", () => {
     expect(checked).toEqual({ hockey: 19, icehockey: 20 });
   });
 
+  it("a period end without a time, asked without the entries before it: no period is named, and nothing breaks", () => {
+    const t = say("en");
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const { cfg } = shootoutCfgOf(sport.module);
+      const state = foldPeriod(sport.module, cfg, upTo(sport, ...(sport.key === "hockey" ? ["Q2"] : ["P2"])));
+      const read = (payload: Record<string, unknown>, history?: readonly []) =>
+        (sport.key === "hockey" ? hockeySkinV3 : icehockeySkinV3)(t).activityDetail!({ t, eventType: `${sport.key}.period.advance`, payload, cfg, state, personNames: {}, ...(history === undefined ? {} : { history }) });
+      const [first, next] = sport.key === "hockey" ? ["Q1", "Q2"] : ["P1", "P2"];
+      expect(read({ to: next }), sport.key).toBeUndefined();
+      expect(read({ to: "FT" }), sport.key).toBe("Full time");
+      // The pairs: a time names it, and so do the entries before it.
+      expect(read({ to: next, ...at(first, 60) }), sport.key).toBe(first);
+      expect(read({ to: next }, []), sport.key).toBe(first);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
   it("the end of a card and the end of the match, in the four languages", () => {
     const EXPECTED: Record<Locale, { hockey: readonly [string, string]; icehockey: readonly [string, string] }> = {
       en: { hockey: ["Card ended", "Full time"], icehockey: ["Penalty ended", "Full time"] },

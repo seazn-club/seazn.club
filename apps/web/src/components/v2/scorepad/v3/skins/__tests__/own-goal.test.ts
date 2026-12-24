@@ -15,6 +15,7 @@ import { football } from "@seazn/engine/sports/football";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import * as footballFold from "../../__tests__/_football-fold";
 import * as periodFold from "../../__tests__/_period-fold";
+import { dockController } from "../../detail-dock";
 import { dockFor, softCommitPlan, squadStateOf } from "../../pad-host";
 import type { DockChip, DockSpec, PadHostView, SkinDefV3 } from "../../types";
 import { footballSkinV3 } from "../football";
@@ -312,6 +313,45 @@ describe("the sequences around an own goal", () => {
     const named = viewOf(HOCKEY, [START], HOCKEY.lineups, 2);
     expect(softCommitPlan(dockFor(HOCKEY.skin, own.type, named, own.payload), own.payload)).toBe("hold");
   });
+
+  it.each([["hockey", ["person"]], ["icehockey", ["ownGoal", "person"]]] as const)(
+    "%s: an own goal with its player named: the panel shows the answer it was given, never a question with none",
+    async (key, answered) => {
+      const sport = SPORTS.find((one) => one.key === key)!;
+      let checked = 0;
+      for (const side of ["home", "away"] as const) {
+        const theirs = starters(sport.lineups, OTHER[side]);
+        const view = { ...viewOf(sport, [START], sport.lineups, 2), personNames: { [theirs[0]!]: "J. Smith" } };
+        const tapped = tapGoal(sport, view, side);
+        // Field hockey asks for the type first, and holds the goal after that. Ice hockey holds the goal as it is tapped.
+        let held = key === "hockey" ? answer(sport, view, tapped, "ownGoal") : tapped;
+        const panel = dockController(dockOf(sport, view, held), "held", {
+          mutateHeld: async (_, change) => {
+            held = { ...held, payload: change(held.payload) };
+            return true;
+          },
+          releaseHeld: async () => {},
+        })!;
+        const press = async (id: string) => {
+          await panel.tapChip(id);
+          panel.setSpec(dockOf(sport, view, held));
+        };
+        if (key === "icehockey") await press("ownGoal");
+        expect(panel.chips.map(({ chip }) => chip.id).filter((id) => id.startsWith("person:")), "premise: it asks who").toEqual(theirs.map((id) => `person:${id}`));
+        await press(`person:${theirs[0]!}`);
+        expect(panel.chips.map(({ chip, selected }) => [chip.id, chip.labelText, selected])).toEqual(
+          answered.map((id) => (id === "person" ? [`person:${theirs[0]!}`, "J. Smith", true] : [id, undefined, true])),
+        );
+        const saved = { by: ENTRANT[OTHER[side]], kind: "og", person: theirs[0]! };
+        expect(held.payload, "what is saved").toEqual(saved);
+        // The answer says the same again, should it ever be pressed.
+        expect(chipOf(dockOf(sport, view, held), `person:${theirs[0]!}`).mutate(held.payload)).toEqual(saved);
+        expect(fold(sport, [START, held], sport.lineups).goals).toEqual(goalsFor(side, 1));
+        checked += 1;
+      }
+      expect(checked).toBe(2);
+    },
+  );
 
   it("the list of entries names the team a goal counts for first, an own goal's too, then who put it in", () => {
     // `scorepad.attribution.<side>` is the side's name on a real screen (the host turns it into the team).

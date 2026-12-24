@@ -496,7 +496,11 @@ function untouched(view: PadHostView): boolean {
 
 /**
  * Whether a card's time left can be shown: the strip here (`boxOf`) and the
- * board's cards (`period-live.ts`) both ask this, so they never disagree.
+ * board's cards (`period-live.ts`) both ask this, so they never show two
+ * different numbers. One can show a number where the other has a word, by
+ * design (O2): the strip does not count over a whistle, so a card carried over
+ * from the last period is a word there and a number on the board, until an entry
+ * has a time in the new period, or for as long as it ends in a later one.
  *
  * It can once somebody has read a clock in this phase. It can too in the break
  * before it (O2), in a match with a clock: nothing has been played, so all of
@@ -1716,7 +1720,10 @@ export function buildDock(
         for (const id of onFieldOf(view, side)) {
           chips.push(personChip(spec, `person:${id}`, "person", id, personName(view, id, t)));
         }
-      } else if (!ownGoal && cfg.assists === true) {
+      } else if (ownGoal) {
+        // Nothing is left to ask. The answer given stays on the panel, beside its Send now, as in badminton and table tennis.
+        chips.push(personChip(spec, `person:${scorer}`, "person", scorer, personName(view, scorer, t)));
+      } else if (cfg.assists === true) {
         // ASSISTS ONLY WHERE THE SPORT HAS THEM. `cfg.assists` is false for
         // hockey and `applyGoal` refuses a non-empty `assists` outright when it
         // is; an own goal cannot carry them in either sport.
@@ -1818,10 +1825,11 @@ function endedPeriod(ctx: ActivityDetailContext, advance: string): string | unde
  *  `history` is every other entry that stands. It counts itself, so another scorer's late card says it too.
  *
  *  The list can be ahead of the state: a read that crossed a write, or an entry this pad could not fold. The state then has fewer
- *  periods than the whistles of the list have opened, and nothing is known: a right entry must not be called one to void. The
- *  shoot-out never fits that count, being no period, and no entry is later than the end of the match. */
+ *  periods than the whistles of the list have opened, and nothing is known: a right entry must not be called one to void.
+ *
+ *  Only in play. Once the match is over there is no clock to get back, though the entry of the later phase still stands. */
 function clockGone(ctx: ActivityDetailContext, advance: string): boolean {
-  if (ctx.history?.newest !== true) return false;
+  if (ctx.history?.newest !== true || !isPlayPhaseToken(readPhase(ctx.state))) return false;
   const standing = [...ctx.history, { type: ctx.eventType, payload: ctx.payload }];
   const whistles = standing.filter(({ type }) => type === advance).length;
   return asState(ctx.state).periods?.length === whistles + 1 && ofLaterPhase(ctx.state, standing).length > 0;

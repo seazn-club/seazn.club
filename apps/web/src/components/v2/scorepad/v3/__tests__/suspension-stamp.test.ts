@@ -688,6 +688,49 @@ describe("a period ended by mistake, a card in that break, then the whistle take
       expect(checked).toBe(13);
     });
 
+    it(`${sport.key}: the match over: there is no clock to get back, so the line says only what ended it`, () => {
+      const HINT = "Void the entry from the later period to get the clock back.";
+      const stranded: readonly Entry[] = [...running, whistle(sport, at(sport.first, 600), 610), late("H", 620), ["core.void", {}, 630, 3]];
+      const ends: { by: string; before: readonly Entry[]; hint: string; last: Entry; phase: string; newest: string }[] = [
+        { by: "a withdrawal", before: stranded, hint: `Entry undone \u2014 ${HINT}`, last: ["core.forfeit", { by: "H", reason: "withdrew" }, 640], phase: "done", newest: "Withdrawal recorded" },
+        { by: "an abandoned match", before: stranded, hint: `Entry undone \u2014 ${HINT}`, last: ["core.abandon", { reason: "floodlight failure" }, 640], phase: "abandoned", newest: "Match abandoned" },
+      ];
+      if (sport.key === "icehockey") {
+        // Overtime ended by mistake, a penalty in the shoot-out, the whistle taken back, and then the goal that wins in overtime.
+        const level: readonly Entry[] = [...running, ...["P2", "P3", "FT", "FT"].map((to, i): Entry => ["icehockey.period.advance", { to }, 700 + i])];
+        expect(fold(sport, level).phase, "premise").toBe("SHOOTOUT");
+        const penalty = startCard(sport, cardFrom(sport, settled(sport, level, 710), 710), 710);
+        expect(penalty[1], "premise: the penalty is of the shoot-out").toMatchObject({ at: { period: "SHOOTOUT" } });
+        const before: readonly Entry[] = [...level, penalty, ["core.void", {}, 720, level.length - 1]];
+        expect(fold(sport, before).phase, "premise").toBe("OT");
+        ends.push({ by: "the overtime winner", before, hint: `Entry undone \u2014 ${HINT}`, last: goalFrom(sport, settled(sport, before, 730), 730), phase: "done", newest: "Goal recorded \u2014 Away" });
+      }
+      for (const { by, before, hint, last, phase, newest } of ends) {
+        expect(linesOf(sport, settled(sport, before, 735))[0], `${by}: the pair, still in play`).toBe(hint);
+        const over = [...before, last];
+        const pad = settled(sport, over, 740);
+        expect((fold(sport, over, over.length - 1) as { phase: string }).phase, `premise, ${by}: the engine takes it, and it ends the match`).toBe(phase);
+        expect(buildClock(pad.view), `premise, ${by}`).toBeNull();
+        expect(linesOf(sport, pad)[0], by).toBe(newest);
+      }
+      expect(ends.length).toBe(sport.key === "icehockey" ? 3 : 2);
+    });
+
+    it(`${sport.key}: a list that is behind the pad's state calls no entry one to void either`, () => {
+      // The second period, with a card of the third left behind by a whistle taken back.
+      const third = nextAdvanceOf(sport.module, fold(sport, firstPeriod(sport)))!;
+      const card: Entry = startCard(sport, { by: "H", class: sport.card, at: at(third, 0) }, 1500);
+      const [first, end] = [firstPeriod(sport).slice(0, -1), firstPeriod(sport).at(-1)!];
+      const all: readonly Entry[] = [...first, end, [`${sport.key}.period.advance`, { to: third }, 1490], card, ["core.void", {}, 1510, first.length + 1]];
+      const pad = settled(sport, all, 1520);
+      expect(pad.view.state).toMatchObject({ phase: sport.second });
+      expect(linesOf(sport, pad)[0], "the pair: the whole list").toBe("Entry undone \u2014 Void the entry from the later period to get the clock back.");
+      // The same list before the first whistle has reached it.
+      const events = pad.view.events.filter((_, place) => place !== first.length);
+      expect(events.length).toBe(all.length - 1);
+      expect(linesOf(sport, { ...pad, view: { ...pad.view, events } })[0]).toBe("Entry undone");
+    });
+
     it(`${sport.key}: a list that is ahead of the pad's state calls no entry one to void`, () => {
       // Another scorer's whistle and Start are in the list, and the state is still of the first period.
       const ahead: readonly Entry[] = [...running, whistle(sport, at(sport.first, 600), 610), clock(sport, true, at(sport.second, 0), 700)];

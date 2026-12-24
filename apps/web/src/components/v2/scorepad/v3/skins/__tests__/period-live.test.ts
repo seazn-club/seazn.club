@@ -255,7 +255,7 @@ describe.each(SPORTS)("$key: nowOf", (s) => {
 });
 
 // ---------------------------------------------------------------------------
-// The time left: the board's cards and the strip of the pad from 768 up (`boxOf`) say the same
+// The time left: the board's cards and the strip of the pad from 768 up (`boxOf`) never say two different ones
 // ---------------------------------------------------------------------------
 
 describe.each(SPORTS)("$key: a card's time left, where the clock was used in the first period and then not", (s) => {
@@ -293,7 +293,7 @@ describe.each(SPORTS)("$key: a card's time left, where the clock was used in the
   });
 });
 
-describe("the strip and the board never disagree on a card's time left", () => {
+describe("the strip and the board never show two different times left for a card", () => {
   /** What a scorer can do next. Each entry gets the time the pad gives it. Null: the pad does not offer it here. */
   type Step = (s: Sport, view: PadHostView, entries: readonly Entry[]) => Entry | null;
   const phaseOf = (view: PadHostView) => (view.state as PeriodStateLike).phase as string;
