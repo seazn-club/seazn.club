@@ -1,7 +1,7 @@
 // The question the pad asks by itself, and the Players sheet: first the sheet alone, then real cricket through the REAL host
 // (queue, transport, fold, context picks), so an answer here is the one the next ball carries. Cricket only, because it is the only
 // skin that asks; nothing under test names it.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
@@ -14,6 +14,7 @@ import { resolveModuleClient } from "../../../module-client";
 import type { QueueStore } from "../../../queue-store";
 import { lineupPairFrom, personNamesFrom } from "../../../registry";
 import { deviceLinkTransport } from "../../../transport";
+import { HUMAN_FASTEST_REPEAT_MS } from "../../../use-pad-pipeline";
 import { ContextStrip } from "../../context-strip";
 import { GuidedSheet } from "../../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../../pad-host";
@@ -62,11 +63,15 @@ vi.mock("../../../module-client", async (importOriginal) => {
 
 const en = (key: string, params?: Record<string, string | number>) => tRuntime(messages, key as MessageKey, params);
 const undo: (() => void)[] = [];
+// The clock a double press is judged on moves in `settle` only, by the pause a person leaves between two taps: six dots are six balls.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["performance"] }));
 afterEach(() => {
   for (const f of undo.splice(0)) f();
+  vi.useRealTimers();
 });
 const settle = async () => {
   for (let i = 0; i < 40; i++) await new Promise<void>((r) => setTimeout(r, 0));
+  vi.advanceTimersByTime(HUMAN_FASTEST_REPEAT_MS);
 };
 const press = (el: ReactElement | undefined) => {
   expect(el, "there is something to tap").toBeDefined();

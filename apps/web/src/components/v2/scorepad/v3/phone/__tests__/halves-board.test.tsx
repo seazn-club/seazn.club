@@ -68,7 +68,7 @@ const NOON = Date.parse("2026-12-23T12:00:00.000Z");
 const undo: (() => void)[] = [];
 beforeEach(() => {
   // The clock stands still between taps, so how fast this machine is decides nothing. Timers are real.
-  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  vi.useFakeTimers({ toFake: ["Date", "performance"], now: NOON });
   screen.mode = "phone";
   posthog.heard.length = 0;
   const stored = new Map([[CONSENT_KEY, "accepted"], [CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION]]);
@@ -279,32 +279,31 @@ const desktopTap = (pad: ReturnType<typeof mount>, which: Which) => {
 };
 
 describe("taps close together", () => {
-  // Milliseconds since the tap before. Under 250 the desktop pad drops a second entry that is the same in every part. In singles an
-  // entry names its server, so a side's first point and its second are not the same; in doubles nobody is named, so they are.
+  // Milliseconds since the tap before. Under 250 the desktop pad drops a second tap on the same side. The server it names by itself in
+  // singles makes no difference: the scorer pressed the same thing twice.
   const QUICK: readonly (readonly [Which, after: number])[] = [["home", 0], ["away", 80], ["home", 80], ["home", 80], ["home", 80], ["home", 400]];
-  const SINGLES_COUNTED = ["home", "away", "home", "home", "home"]; // the fifth tap repeats the fourth
-  const DOUBLES_COUNTED = ["home", "away", "home", "home"]; // the fourth and the fifth repeat the third
+  const COUNTED = ["home", "away", "home", "home"]; // the fourth and the fifth repeat the third
 
-  it.each([["singles", SINGLES, SINGLES_COUNTED], ["doubles", DOUBLES, DOUBLES_COUNTED]] as const)("%s: every deliberate tap counts, and one is dropped only where the desktop pad drops it too", async (_, sides, counted) => {
+  it.each([["singles", SINGLES], ["doubles", DOUBLES]] as const)("%s: every deliberate tap counts, and one is dropped only where the desktop pad drops it too", async (_, sides) => {
     const wonBy = ({ sent }: ReturnType<typeof mount>) => sent.filter(({ type }) => type === "badminton.rally").map(({ payload }) => (payload.wonBy === HOME ? "home" : "away"));
     const desktop = mount(sides, "wide");
     await settle();
     for (const [which, after] of QUICK) {
-      vi.setSystemTime(Date.now() + after);
+      vi.advanceTimersByTime(after);
       desktopTap(desktop, which);
       await settle();
     }
     const phone = mountPhone(sides);
     await settle();
     for (const [which, after] of QUICK) {
-      vi.setSystemTime(Date.now() + after);
+      vi.advanceTimersByTime(after);
       phone.tap(which);
       await settle();
     }
-    expect(phone.points(), "each counted on the board at once, sent or still held").toEqual([counted.filter((which) => which === "home").length, 1]);
+    expect(phone.points(), "each counted on the board at once, sent or still held").toEqual([COUNTED.filter((which) => which === "home").length, 1]);
     // In doubles the last tap waits on this device for the player's name.
     const still = sides === DOUBLES ? 1 : 0;
-    expect(wonBy(phone)).toEqual(counted.slice(0, counted.length - still));
+    expect(wonBy(phone)).toEqual(COUNTED.slice(0, COUNTED.length - still));
     expect(phone.sent, "what the desktop pad sent for the same taps").toEqual(desktop.sent);
   });
 
@@ -365,7 +364,7 @@ describe("a match on the phone", () => {
     expect(keys()).toEqual(OPEN);
     pad.tap("home");
     await settle();
-    vi.setSystemTime(Date.now() + 1000);
+    vi.advanceTimersByTime(1000);
     pad.tap("home");
     await settle();
     expect(pad.points()).toEqual([2, 0]);
@@ -374,7 +373,7 @@ describe("a match on the phone", () => {
     expect(textOf(line)).toContain(en("pad.badminton.ribbon.rally"));
     expect(renderToStaticMarkup(line)).toContain('data-key="undo"');
     for (const left of [[1, 0], [0, 0]]) {
-      vi.setSystemTime(Date.now() + 1000);
+      vi.advanceTimersByTime(1000);
       press(undoKey());
       await settle();
       expect(pad.points()).toEqual(left);
@@ -396,12 +395,12 @@ describe("a match on the phone", () => {
     await settle();
     expect([pad.points(), result(), off()], "won: the halves are finished").toEqual([[21, 0], true, [true, true]]);
     expect(pad.board().board.tally).toBe("2:0");
-    vi.setSystemTime(Date.now() + 1000);
+    vi.advanceTimersByTime(1000);
     press(undoKey());
     await settle();
     expect([pad.points(), result(), off()]).toEqual([[20, 0], false, [false, false]]);
     expect(pad.board().board.tally).toBe("1:0");
-    vi.setSystemTime(Date.now() + 1000);
+    vi.advanceTimersByTime(1000);
     pad.tap("away");
     await settle();
     expect(pad.points()).toEqual([20, 1]);
@@ -413,7 +412,7 @@ describe("a match on the phone", () => {
     await settle();
     expect(posthog.heard.map(({ event }) => event)).toEqual(["scoring_pad_opened"]);
     for (const which of ["home", "away", "home", "away"] as const) {
-      vi.setSystemTime(Date.now() + 1000);
+      vi.advanceTimersByTime(1000);
       pad.tap(which);
       await settle();
     }

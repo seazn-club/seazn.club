@@ -17,6 +17,7 @@ import { enqueue } from "../../queue";
 import { indexedDbQueueStore, type QueueStore } from "../../queue-store";
 import { lineupPairFrom, personNamesFrom } from "../../registry";
 import { deviceLinkTransport } from "../../transport";
+import { HUMAN_FASTEST_REPEAT_MS } from "../../use-pad-pipeline";
 import { ActionFormList } from "../action-form";
 import { GuidedSheet } from "../guided-sheet";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
@@ -534,6 +535,7 @@ describe("scoring_pad_action", () => {
     for (let back = 0; back < 2; back++) {
       pad.key("undo");
       await settle();
+      await vi.advanceTimersByTimeAsync(HUMAN_FASTEST_REPEAT_MS); // any closer and the two are one double press
     }
     expect(pad.sent.filter((type) => type === "core.void")).toHaveLength(2);
     expect(heard("action").slice(1)).toEqual([{ ...PHONE, action: "undo" }, { ...PHONE, action: "undo" }]);
