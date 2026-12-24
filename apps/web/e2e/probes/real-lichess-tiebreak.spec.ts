@@ -28,7 +28,7 @@
 // links are deleted at the end. SHOTS_DIR=<folder> writes the pictures and one `case-<n>.json` a case, red or green: the games, what Lichess says
 // of each, and the measured times.
 import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { apiJson, expectNoHorizontalScroll, TAG, withDb } from "../helpers";
@@ -119,6 +119,7 @@ const guests = visitors();
 
 test.beforeAll(async () => {
   test.setTimeout(5 * 60_000);
+  if (SHOTS_DIR) mkdirSync(SHOTS_DIR, { recursive: true });
   const local = (raw: string | undefined) => ["localhost", "127.0.0.1"].includes(new URL(raw ?? "http://unset").hostname);
   expect(local(process.env.PLAYWRIGHT_BASE) && local(process.env.DATABASE_URL), "a local server and a local database").toBe(true);
   const account = (who: "WHITE" | "BLACK", side: Side): Account => ({
@@ -165,6 +166,8 @@ test.afterAll(async () => {
 
 /** A paid two-player online knockout with the round open, and both players in their rooms, checked in, with game 1 on screen. */
 async function startCase(no: number, names: [string, string], request: APIRequestContext, browser: Browser): Promise<Match> {
+  // Before anything is made: neither account is playing, and the run is not over (a second 429 in the last clean-up refuses this read).
+  for (const a of [accounts.home, accounts.away]) expect((await ongoing(a)).ids, `the ${a.side} account is playing nothing`).toEqual([]);
   await unlinkAccounts();
   const since = Date.now() - 1_000;
   const r = await seedOnlineRound(request, names.map((n) => `${n} ${TAG}`), {
