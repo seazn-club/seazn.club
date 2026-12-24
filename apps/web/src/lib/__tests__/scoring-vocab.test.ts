@@ -636,7 +636,7 @@ describe("scoring-vocab covers every PadSpec label key the engine declares (#427
         "shootout.attempt": "Attempt recorded",
         shot: "Shot recorded",
         "suspension.start": "Card recorded",
-        "suspension.end": "Card ended early",
+        "suspension.end": "Card ended",
       },
       icehockey: {
         goal: "Goal recorded",
@@ -647,7 +647,7 @@ describe("scoring-vocab covers every PadSpec label key the engine declares (#427
         "shootout.attempt": "Attempt recorded",
         shot: "Shot recorded",
         "suspension.start": "Penalty recorded",
-        "suspension.end": "Penalty ended early",
+        "suspension.end": "Penalty ended",
       },
     };
     let checked = 0;

@@ -1252,6 +1252,13 @@ export interface SwapSlot {
   buildEvent(off: string, on: string): TapEvent;
 }
 
+/** `ActivityDetailContext.history`: the older entries of a row, and whether the row is the newest one. */
+export interface ActivityHistory extends ReadonlyArray<{ type: string; payload: Record<string, unknown> }> {
+  /** The first row of the list, which is also the last line above the board. For what is said once, however it came about, and not
+   *  on every row that was recorded since. It is on the array because both hosts hand that on as it is. */
+  readonly newest?: boolean;
+}
+
 /**
  * R2b-cricket-over review fix (item 1): the single object `SkinDefV3.
  * activityDetail` takes, replacing what had grown to seven positional
@@ -1304,7 +1311,7 @@ export interface ActivityDetailContext {
    * fact reads `history[history.length - 1]` itself (item 2 — see this
    * interface's own header).
    */
-  history?: readonly { type: string; payload: Record<string, unknown> }[];
+  history?: ActivityHistory;
   /**
    * `PadHostView.cfg` verbatim — `unknown`, same as every other view field
    * a skin re-derives its own shape from. Exists because a per-row

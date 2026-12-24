@@ -10,6 +10,9 @@ import { foldMatch, initSquads, type EventEnvelope } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
 import { interpolate } from "@/lib/i18n-runtime";
 import type { GameTimeShape } from "@/lib/period-clock";
 import { orderedActivity, priorActivityEvents, type ActivityDetailResolver } from "../activity";
@@ -567,9 +570,9 @@ describe("a period ended by mistake, a card in that break, then the whistle take
     return [type, sent(sport, pad, type, payload, sec), sec];
   };
   const startCard = (sport: Sport, payload: unknown, sec: number): Entry => [`${sport.key}.suspension.start`, payload, sec];
-  /** The pad's list of entries in English, newest first: the line under the board is the first of them (`buildTopRibbon`). */
-  const linesOf = (sport: Sport, pad: Pad): string[] => {
-    const t = (key: string, vars?: Record<string, string | number>) => interpolate((en as Record<string, string>)[key] ?? `no copy for ${key}`, vars);
+  /** The pad's list of entries, newest first: the line under the board is the first of them (`buildTopRibbon`). */
+  const linesOf = (sport: Sport, pad: Pad, dict: object = en): string[] => {
+    const t = (key: string, vars?: Record<string, string | number>) => interpolate((dict as Record<string, string>)[key] ?? `no copy for ${key}`, vars);
     const skin = (sport.key === "hockey" ? hockeySkinV3 : icehockeySkinV3)(t);
     const rows = pad.view.events.map(({ id, seq, type, payload, voids }) => ({ id, seq, type, payload, voids: voids ?? null }));
     const resolve: ActivityDetailResolver = (eventType, payload, history) =>
@@ -631,34 +634,67 @@ describe("a period ended by mistake, a card in that break, then the whistle take
       });
     }
 
-    it(`${sport.key}: the line under the board says why the clock is gone, for as long as it is`, () => {
-      const HINT = "Entry undone \u2014 An entry from a later period is still in the list. Take it back to get the clock back.";
-      const running: readonly Entry[] = [start, clock(sport, true, at(sport.first, 0), 0), clock(sport, false, at(sport.first, 600), 600)];
-      const card = startCard(sport, { by: "H", class: sport.card, at: at(sport.second, 0) }, 620);
-      const stranded: readonly Entry[] = [...running, whistle(sport, at(sport.first, 600), 610), card, ["core.void", {}, 630, 3]];
-      const goalThen = [...stranded, goal(sport, undefined, 640)];
-      const cardBack: readonly Entry[] = [...stranded, ["core.void", {}, 650, 4]];
-      const cases: readonly { state: string; entries: readonly Entry[]; clock: boolean; ribbon: string | RegExp; hints: number }[] = [
-        { state: "the card given in the break", entries: stranded.slice(0, 5), clock: true, ribbon: /^(Card|Penalty) recorded/, hints: 0 },
-        { state: "the whistle taken back, the card not", entries: stranded, clock: false, ribbon: HINT, hints: 1 },
-        { state: "a goal after that: its own line, and the list still says it", entries: goalThen, clock: false, ribbon: /^Goal recorded/, hints: 1 },
-        { state: "the card taken back as well", entries: cardBack, clock: true, ribbon: "Entry undone", hints: 0 },
-        { state: "the period ended again instead", entries: [...stranded, whistle(sport, undefined, 660)], clock: true, ribbon: /^Period ended/, hints: 0 },
-        { state: "an entry of this period taken back", entries: [...running, goal(sport, at(sport.first, 600), 605), ["core.void", {}, 606, 3]], clock: true, ribbon: "Entry undone", hints: 0 },
+    const running: readonly Entry[] = [start, clock(sport, true, at(sport.first, 0), 0), clock(sport, false, at(sport.first, 600), 600)];
+    const late = (by: string, sec: number) => startCard(sport, { by, class: sport.card, at: at(sport.second, 0) }, sec);
+
+    it(`${sport.key}: the newest line says how to get the clock back, for as long as it is gone`, () => {
+      const HINT = "Void the entry from the later period to get the clock back.";
+      const [recorded, card] = sport.key === "hockey" ? ["Card recorded", "Green card"] : ["Penalty recorded", "Minor"];
+      const mistake = whistle(sport, at(sport.first, 600), 610);
+      const stranded: readonly Entry[] = [...running, mistake, late("H", 620), ["core.void", {}, 630, 3]];
+      const twoCards: readonly Entry[] = [...running, mistake, late("H", 620), late("A", 625), ["core.void", {}, 630, 3]];
+      const cases: readonly { state: string; entries: readonly Entry[]; clock: boolean; newest: string; hint: boolean }[] = [
+        { state: "the card given in the break", entries: stranded.slice(0, 5), clock: true, newest: `${recorded} \u2014 Home · ${card}`, hint: false },
+        { state: "the whistle taken back, the card not", entries: stranded, clock: false, newest: "Entry undone \u2014 ", hint: true },
+        { state: "a goal after that", entries: [...stranded, goal(sport, undefined, 640)], clock: false, newest: "Goal recorded \u2014 Away · ", hint: true },
+        { state: "that goal taken back: a second undo", entries: [...stranded, goal(sport, undefined, 640), ["core.void", {}, 645, 6]], clock: false, newest: "Entry undone \u2014 ", hint: true },
+        { state: "the card taken back as well", entries: [...stranded, ["core.void", {}, 650, 4]], clock: true, newest: "Entry undone", hint: false },
+        { state: "two cards of that break, one of them taken back", entries: [...twoCards, ["core.void", {}, 650, 4]], clock: false, newest: "Entry undone \u2014 ", hint: true },
+        { state: "and the other one", entries: [...twoCards, ["core.void", {}, 650, 4], ["core.void", {}, 655, 5]], clock: true, newest: "Entry undone", hint: false },
+        { state: "a second scorer's card arrives after the undo", entries: [...running, mistake, ["core.void", {}, 630, 3], late("H", 635)], clock: false, newest: `${recorded} \u2014 Home · ${card} · `, hint: true },
+        { state: "a second scorer's Start arrives after the undo", entries: [...running, mistake, ["core.void", {}, 630, 3], clock(sport, true, at(sport.second, 0), 635)], clock: false, newest: "Clock updated \u2014 ", hint: true },
+        { state: "an entry of this period taken back", entries: [...running, goal(sport, at(sport.first, 600), 605), ["core.void", {}, 606, 3]], clock: true, newest: "Entry undone", hint: false },
         // No clock there anyway, so nothing to get back.
-        { state: "Start match taken back", entries: [start, startCard(sport, { by: "H", class: sport.card, at: at(sport.first, 0) }, 10), ["core.void", {}, 20, 0]], clock: false, ribbon: "Entry undone", hints: 0 },
+        { state: "Start match taken back", entries: [start, startCard(sport, { by: "H", class: sport.card, at: at(sport.first, 0) }, 10), ["core.void", {}, 20, 0]], clock: false, newest: "Entry undone", hint: false },
+        { state: "Start match alone", entries: [start], clock: true, newest: "Match started", hint: false },
       ];
       let checked = 0;
-      for (const { state, entries, clock: hasClock, ribbon, hints } of cases) {
+      for (const { state, entries, clock: hasClock, newest, hint } of cases) {
+        // Each entry as the server took it, the second scorer's too.
+        for (let n = 1; n <= entries.length; n++) fold(sport, entries.slice(0, n), n - 1);
         const pad = settled(sport, entries, 700);
         expect(buildClock(pad.view) !== null, `premise, ${state}: the pad has a clock`).toBe(hasClock);
         const lines = linesOf(sport, pad);
-        if (typeof ribbon === "string") expect(lines[0], state).toBe(ribbon);
-        else expect(lines[0], state).toMatch(ribbon);
-        expect(lines.filter((line) => line.includes("clock back")).length, `${state}: ${lines.join(" | ")}`).toBe(hints);
+        expect(lines[0], state).toBe(newest + (hint ? HINT : ""));
+        expect(lines.filter((line) => line.includes("clock back")).length, `${state}, once: ${lines.join(" | ")}`).toBe(hint ? 1 : 0);
         checked += 1;
       }
-      expect(checked).toBe(7);
+      expect(checked).toBe(12);
+    });
+
+    it(`${sport.key}: a list that is ahead of the pad's state calls no entry one to void`, () => {
+      // Another scorer's whistle and Start are in the list, and the state is still of the first period.
+      const ahead: readonly Entry[] = [...running, whistle(sport, at(sport.first, 600), 610), clock(sport, true, at(sport.second, 0), 700)];
+      const behind = settled(sport, running, 705);
+      expect(linesOf(sport, { ...behind, view: { ...behind.view, events: envelopes(ahead) } })[0]).toBe("Clock updated");
+      // The pair: the same Start in the list, and no whistle before it.
+      const alone: readonly Entry[] = [...running, clock(sport, true, at(sport.second, 0), 700)];
+      expect(linesOf(sport, { ...behind, view: { ...behind.view, events: envelopes(alone) } })[0]).toBe("Clock updated \u2014 Void the entry from the later period to get the clock back.");
+    });
+
+    it(`${sport.key}: it calls the button by its own name, in the four languages`, () => {
+      const pad = settled(sport, [...running, whistle(sport, at(sport.first, 600), 610), late("H", 620), ["core.void", {}, 630, 3]], 700);
+      const words: readonly [dict: Readonly<Record<string, unknown>>, button: string, line: string][] = [
+        [en, "Void", "Entry undone \u2014 Void the entry from the later period to get the clock back."],
+        [es, "Anular", "Entrada anulada \u2014 Anula la entrada del periodo posterior para recuperar el reloj."],
+        [fr, "Annuler", "Entrée annulée \u2014 Annulez l'entrée de la période ultérieure pour retrouver le chrono."],
+        [nl, "Ongeldig maken", "Invoer ongedaan gemaakt \u2014 Maak de invoer uit de latere periode ongeldig om de klok terug te krijgen."],
+      ];
+      for (const [dict, button, line] of words) {
+        expect(dict["pad.activity.void"], "the button on each entry of the list: another word there is another word here").toBe(button);
+        expect(linesOf(sport, pad, dict)[0]).toBe(line);
+      }
+      expect(words.length).toBe(4);
     });
 
     it(`${sport.key}: the whistle into the shoot-out, and Start match, taken back the same way`, () => {

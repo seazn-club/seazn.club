@@ -439,15 +439,15 @@ function clockReadInPhase(view: PadHostView): boolean {
   return standingOf(view).some((entry) => isClockEntry(entry) && stampIn(gameTimeOf(entry.payload), phase) !== undefined);
 }
 
-/** Whether one of these standing entries has a time in a phase the match has not reached: a whistle was taken back, and a card given
- *  after it was not. The engine refuses every time before that one, so in this phase it takes an entry without a time only. */
-function hasLaterPhase(state: unknown, standing: readonly { readonly payload: unknown }[]): boolean {
+/** Those of these standing entries with a time in a phase the match has not reached: a whistle was taken back, and a card given after
+ *  it was not. The engine refuses every time before that one, so in this phase it takes an entry without a time only. */
+function ofLaterPhase<E extends { readonly payload: unknown }>(state: unknown, standing: readonly E[]): readonly E[] {
   const { periods = [] } = asState(state);
   const reached = new Set(["pre", readPhase(state), ...periods.map(({ phase }) => phase)]);
-  return standing.some(({ payload }) => !reached.has(gameTimeOf(payload)?.period ?? "pre"));
+  return standing.filter(({ payload }) => !reached.has(gameTimeOf(payload)?.period ?? "pre"));
 }
 
-const laterPhaseStands = (view: PadHostView): boolean => hasLaterPhase(view.state, standingOf(view));
+const laterPhaseStands = (view: PadHostView): boolean => ofLaterPhase(view.state, standingOf(view)).length > 0;
 
 /** The newest time in this phase; the engine refuses an entry before it. The state's `asOf` alone is not it: a substitution's time
  *  (every `core.*` entry's) counts for that refusal and is not in `asOf`. */
@@ -1774,9 +1774,27 @@ function join(parts: (string | undefined)[]): string | undefined {
 /** The set piece a sport's own line already says ("Penalty shot recorded"), so the words after it do not say it again. */
 const SET_PIECE_IN_LINE: Readonly<Partial<Record<PeriodSkinSpec["key"], string>>> = { icehockey: "ps" };
 
-/** The words after "Goal recorded", "Card recorded" and the rest, in the last line and in the list of entries: the team first. A side
- *  that cannot be resolved is left out, never a raw id. */
+/** Whether the pad has no clock because an entry of a later phase stands (`buildClock`), as this row knows it: the newest one, whose
+ *  `history` is every other entry that stands. It counts itself, so another scorer's late card says it too.
+ *
+ *  The list can be ahead of the state: a read that crossed a write, or an entry this pad could not fold. The state then has fewer
+ *  periods than the whistles of the list have opened, and nothing is known: a right entry must not be called one to void. The
+ *  shoot-out never fits that count, being no period, and no entry is later than the end of the match. */
+function clockGone(ctx: ActivityDetailContext, advance: string): boolean {
+  if (ctx.history?.newest !== true) return false;
+  const standing = [...ctx.history, { type: ctx.eventType, payload: ctx.payload }];
+  const whistles = standing.filter(({ type }) => type === advance).length;
+  return asState(ctx.state).periods?.length === whistles + 1 && ofLaterPhase(ctx.state, standing).length > 0;
+}
+
+/** The words after "Goal recorded", "Card recorded" and the rest, in the last line and in the list of entries. While the pad has no
+ *  clock, the newest entry also says how to get it back. */
 export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | undefined {
+  return join([wordsOf(spec, ctx), clockGone(ctx, eventTypesOf(spec).advance) ? ctx.t(`pad.${spec.key}.ribbon.clockGone`) : undefined]);
+}
+
+/** What the entry itself says: the team first. A side that cannot be resolved is left out, never a raw id. */
+function wordsOf(spec: PeriodSkinSpec, ctx: ActivityDetailContext): string | undefined {
   const { t, eventType, payload, personNames } = ctx;
   const e = eventTypesOf(spec);
   const by = sideOfEntrant(asState(ctx.state), payload.by);
@@ -1814,8 +1832,10 @@ export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailCon
   }
   if (eventType === e.advance) {
     if (typeof payload.to !== "string") return undefined;
-    // The period that ended is the one its time is in. An entry without a time says only which one comes.
-    return phaseLabel(spec, payload.to === FULL_TIME ? FULL_TIME : (gameTimeOf(payload)?.period ?? payload.to), t);
+    // The period that ended is the one its time is in. An entry without a time says only which one comes. The end of play, or of
+    // overtime, says that as well.
+    const ended = gameTimeOf(payload)?.period ?? payload.to;
+    return join([phaseLabel(spec, ended, t), payload.to === FULL_TIME && ended !== FULL_TIME ? phaseLabel(spec, FULL_TIME, t) : undefined]);
   }
   if (eventType === e.attempt) {
     // A retake goes out as not scored, and is no miss.
@@ -1834,11 +1854,6 @@ export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailCon
   }
   if (eventType === e.shot) {
     return join([team(by), vocabText("outcome", payload.outcome, t), named(payload.person)]);
-  }
-  if (eventType === "core.void") {
-    // Why the clock went with this entry, for as long as it is gone (`buildClock`): the older entries that stand are in `history`.
-    const clockGone = isPlayPhaseToken(readPhase(ctx.state)) && hasLaterPhase(ctx.state, ctx.history ?? []);
-    return clockGone ? t(`pad.${spec.key}.ribbon.clockGone`) : undefined;
   }
   return undefined;
 }

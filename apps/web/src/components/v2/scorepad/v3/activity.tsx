@@ -49,6 +49,7 @@ import { ClientTime } from "@/components/client-time";
 import { isWicketBehindLaterBall, voidBackIds } from "@/lib/cricket-wicket-void";
 import { describeEvent, type EventDescription } from "@/lib/event-copy";
 import { buildRibbon, type MsgFn } from "./ribbon";
+import type { ActivityHistory } from "./types";
 
 /** The subset of the pipeline's event envelope this panel reads. Deliberately
  *  structural rather than importing `EventEnvelope`: the panel needs four
@@ -371,18 +372,18 @@ export function orderedActivity(events: readonly ActivityEvent[]): ActivityEvent
  *
  * Empty array at the oldest row, or when every remaining older row is
  * voided — this function is always total, never returns `undefined`.
+ *
+ * For the newest row it also says so (`ActivityHistory.newest`).
  */
-export function priorActivityEvents(
-  rows: readonly ActivityEvent[],
-  index: number,
-): { type: string; payload: Record<string, unknown> }[] {
+export function priorActivityEvents(rows: readonly ActivityEvent[], index: number): ActivityHistory {
   const out: { type: string; payload: Record<string, unknown> }[] = [];
   for (let i = rows.length - 1; i > index; i--) {
     const candidate = rows[i]!;
     const voided = rows.some((v) => v.voids === candidate.id);
     if (!voided) out.push({ type: candidate.type, payload: (candidate.payload ?? {}) as Record<string, unknown> });
   }
-  return out;
+  // Not enumerable: whoever walks, copies or compares the entries meets the entries alone.
+  return index === 0 ? Object.defineProperty(out, "newest", { value: true }) : out;
 }
 
 /** The panel scrolls internally past this many rows instead of growing the
@@ -575,7 +576,7 @@ const TONE_STRIPE: Record<EventDescription["tone"], string> = {
 export type ActivityDetailResolver = (
   eventType: string,
   payload: Record<string, unknown>,
-  history?: readonly { type: string; payload: Record<string, unknown> }[],
+  history?: ActivityHistory,
   /** The row's own event id (W7a app PR B Task 10: the one Time row that stands names its score, a voided one does not). */
   eventId?: string,
 ) => string | undefined;
