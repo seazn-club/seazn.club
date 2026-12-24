@@ -10,7 +10,7 @@ import { sportThemeAttr, sportThemeStyle } from "../sport-theme";
 import { tossQuestion, type StartWithToss, type TossSide } from "../start-match-control";
 import { matchPlace } from "./match-facts";
 import { PhoneShell } from "./phone-shell";
-import { TapGuard } from "./tap-guard";
+import { TapGuard, useFreshGuard } from "./tap-guard";
 
 export interface PhoneStartProps {
   /** Where the scorer came from. Null: nowhere to go back to. */
@@ -47,6 +47,7 @@ export function PhoneStart({ onBack, stage, result, onEnter, sportKey, place, ca
   const t = (key: string, vars?: Record<string, string | number>) => msg(key as MessageKey, vars);
   const question = stage === "before" && start.asking ? tossQuestion(start, home, away, t) : null;
   const step = question?.step ?? "match";
+  const guard = useFreshGuard(step);
   /** The answer on its way, so a slow network does not look like a tap that was missed. */
   const [answered, setAnswered] = useState<string | null>(null);
   const waiting = busy || start.sending;
@@ -80,7 +81,7 @@ export function PhoneStart({ onBack, stage, result, onEnter, sportKey, place, ca
   return (
     <div className="contents" style={sportThemeStyle(sportKey)} data-sport-theme={sportThemeAttr(sportKey)}>
       <PhoneShell onBack={onBack} status={null}>
-        <div className="phone-night contents">
+        <div className="phone-night contents" onClickCapture={guard}>
           {question === null ? (
             <>
               <div role="group" aria-label={msg("device.scan.match")} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-phone-led">

@@ -72,7 +72,7 @@
 // `primary` violet fill; every choice, Back and Cancel stay as described above.
 import { useState, type ReactNode } from "react";
 import { renderCandidateRow, resolvePool, type PoolView, type TFn } from "./context-strip";
-import type { Blocked, GuidedSheetSpec, GuidedSheetStep, SheetChoiceOption, SheetConfirmStep, SheetContextLine, SheetDisc, SheetCompletion, SheetNumberStep, SheetPersonStep } from "./types";
+import type { Blocked, CandidateGroup, GuidedSheetSpec, GuidedSheetStep, SheetChoiceOption, SheetConfirmStep, SheetContextLine, SheetDisc, SheetCompletion, SheetNumberStep, SheetPersonStep } from "./types";
 import { SIDE_WORD_KEY } from "./side-words";
 import { SPORT_TONE_CLASSES } from "./tokens";
 import type { SportTone } from "./sport-theme";
@@ -121,11 +121,11 @@ function renderPersonStep(
   onAnswer: (value: string) => void,
   emptyText: string,
 ) {
-  const ids = candidatesForStep(step, view);
-  if (step.optional !== true) return renderCandidateRow(ids, personNames, t, onAnswer, emptyText);
+  const list = renderPeople(step, view, personNames, t, onAnswer, emptyText);
+  if (step.optional !== true) return list;
   return (
     <div className="space-y-2">
-      {renderCandidateRow(ids, personNames, t, onAnswer, emptyText)}
+      {list}
       <button
         type="button"
         data-role="v3-person-none"
@@ -141,6 +141,44 @@ function renderPersonStep(
 
 function candidatesForStep(step: SheetPersonStep, view: PoolView): readonly string[] {
   return step.candidates ?? resolvePool({ pool: step.pool }, view);
+}
+
+/** The parts of a step's list as they are drawn: nobody twice, no part with nobody in it, and whoever is blocked somewhere, last if no part names them. */
+function partsOf(step: SheetPersonStep, view: PoolView): readonly CandidateGroup[] {
+  const seen = new Set<string>();
+  const fresh = (ids: readonly string[]) => ids.filter((id) => !seen.has(id) && seen.add(id));
+  const parts = (step.groups ?? [{ ids: candidatesForStep(step, view) }]).map((part) => ({ ...part, ids: fresh(part.ids) }));
+  const rest = { ids: fresh(Object.keys(step.blockedCandidates ?? {})) };
+  return [...parts, rest].filter(({ ids }) => ids.length > 0);
+}
+
+/** A person step's names, in one list or under headings. */
+function renderPeople(
+  step: SheetPersonStep,
+  view: PoolView,
+  personNames: Readonly<Record<string, string>>,
+  t: TFn,
+  onAnswer: (value: string) => void,
+  emptyText: string,
+): ReactNode {
+  const parts = partsOf(step, view);
+  const row = (ids: readonly string[]) => renderCandidateRow(ids, personNames, t, onAnswer, emptyText, step.blockedCandidates, step.candidateMeta);
+  if (parts.length === 0) return row([]);
+  if (parts.length === 1 && parts[0]!.heading === undefined) return row(parts[0]!.ids);
+  return (
+    <div className="space-y-3">
+      {parts.map(({ heading, ids }) => (
+        <div key={ids[0]} {...(heading === undefined ? {} : { role: "group", "aria-label": heading })} className="space-y-2">
+          {heading !== undefined && (
+            <p aria-hidden data-role="sheet-group" className="break-words px-0.5 text-sm text-slate-600">
+              {heading}
+            </p>
+          )}
+          {row(ids)}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** Enforces `SheetNumberStep.min`/`.max` on any candidate new value — the

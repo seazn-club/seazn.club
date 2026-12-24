@@ -16,7 +16,9 @@ import { lineupPairFrom } from "../../../registry";
 import { deviceLinkTransport } from "../../../transport";
 import { PadHostV3, queueIsSaved, queueStatusAttention, queueStatusShort, type PadHostV3Props } from "../../pad-host";
 import { resolvePad } from "../../registry";
-import { MORE_SHEET_KEY, type SkinDefV3, type TileSpec } from "../../types";
+import { SwapSheet, type SwapSheetProps } from "../../swap-sheet";
+import { TileGrid } from "../../tile-grid";
+import { MORE_SHEET_KEY, type SkinDefV3, type SwapSlot, type TileSpec } from "../../types";
 import { ownEntriesKey } from "../own-entries";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
 import { PhoneSheet } from "../phone-sheet";
@@ -488,6 +490,68 @@ describe("the guard against the second tap of a double", () => {
     expect(up()).toBe(true);
     vi.advanceTimersByTime(1);
     expect(up()).toBe(false);
+  });
+});
+
+describe("a change of players", () => {
+  const NAMES = { p1: "Silva", p2: "Hughes", p3: "Kaya", p4: "Reid" };
+  const buildEvent = vi.fn(() => ({ type: "generic.score", payload: { by: HOME, points: 1 } }));
+  const SLOT: SwapSlot = {
+    id: "bench",
+    offLabel: "history.undo",
+    onLabel: "history.redo",
+    side: "home",
+    eventType: "generic.score",
+    policyOk: true,
+    offCandidates: ["p1", "p2"],
+    candidates: ["p3"],
+    blockedCandidates: { p4: "Already substituted off" },
+    buildEvent,
+  };
+  /** The sheet the pad draws now, mounted with its own state. */
+  const mountSheet = (tree: ReactElement[]) => {
+    const sheet = renderIsland(SwapSheet, propsOf(tree.find((e) => e.type === SwapSheet)!) as unknown as SwapSheetProps);
+    undo.push(() => sheet.unmount());
+    const row = (id: string) => sheet.tree().find((e) => propsOf(e)["data-candidate-id"] === id);
+    return { row, pick: (id: string) => (propsOf(row(id)!).onClick as () => void)() };
+  };
+  const open = () => {
+    const host = mountHost({ skin: fakeSkin({ swap: () => [SLOT] }), personNames: NAMES });
+    (mode === "phone" ? host.pad().onAction : (propsOf(host.island.tree().find((e) => e.type === TileGrid)!).onAction as PhonePadProps["onAction"]))({ swap: "bench" });
+    return host;
+  };
+
+  it("picking who comes off puts a new guard over who comes on, and the second tap of the double names nobody", () => {
+    const pad = mountPad(open().pad());
+    const guards = () => [pad.island.tree().find((e) => e.type === TapGuard)!.key, pad.props(PhoneSheet).shown];
+    const [before, title] = [guards(), pad.props(PhoneSheet).title];
+    const sheet = mountSheet(pad.island.tree());
+    sheet.pick("p1");
+    expect(sheet.row("p3"), "rig: it asks who comes on").toBeDefined();
+    expect(pad.props(PhoneSheet).title, "rig: the title cannot tell").toBe(title);
+    for (const [i, guard] of guards().entries()) expect(guard).not.toBe(before[i]);
+    expect(buildEvent).not.toHaveBeenCalled();
+  });
+
+  it("the phone shows who may not come on, grey, with the reason; a wider screen leaves him out", () => {
+    const phone = mountSheet(mountPad(open().pad()).island.tree());
+    phone.pick("p1");
+    expect(textOf(phone.row("p4")!)).toBe("Reid Already substituted off");
+    expect(propsOf(phone.row("p4")!).disabled).toBe(true);
+    mode = "wide";
+    const wide = mountSheet(open().island.tree());
+    wide.pick("p1");
+    expect([wide.row("p3") !== undefined, wide.row("p4")]).toEqual([true, undefined]);
+  });
+});
+
+describe("a form in More", () => {
+  it("has a new guard over it when it takes its row's place", () => {
+    const pad = mountPad({ ...mountHost().pad(), tiles: [], openSheet: { kind: "action" }, guided: null, moreList: (onStep) => <button data-testid="row" onClick={onStep} /> });
+    const guards = () => [pad.island.tree().find((e) => e.type === TapGuard)!.key, pad.props(PhoneSheet).shown];
+    const before = guards();
+    (propsOf(pad.island.tree().find((e) => propsOf(e)["data-testid"] === "row")!).onClick as () => void)();
+    for (const [i, guard] of guards().entries()) expect(guard).not.toBe(before[i]);
   });
 });
 

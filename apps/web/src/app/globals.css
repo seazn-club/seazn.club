@@ -2214,7 +2214,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   opacity: 1;
 }
 .phone-option small,
-.phone-borrowed button[data-blocked] > span + span {
+.phone-borrowed button[data-blocked] > span:last-child {
   max-width: 50%;
   font: 400 13px/1.2 var(--font-geist-sans);
   font-variant-numeric: tabular-nums;
@@ -2222,7 +2222,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   color: var(--phone-ink-2);
 }
 .phone-option[data-blocked] small,
-.phone-borrowed button[data-blocked] > span + span {
+.phone-borrowed button[data-blocked] > span:last-child {
   color: var(--phone-line);
 }
 .phone-option.phone-chosen,
@@ -2291,6 +2291,24 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   justify-content: space-between;
   gap: 10px;
   text-align: left;
+}
+/* A shirt number before its name, in a column. The name beside it has the room up to the reason. */
+.phone-borrowed [data-candidate-lead] {
+  min-width: 25px;
+  margin: 0;
+  padding: 0;
+  background-color: transparent;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: var(--phone-led);
+}
+.phone-borrowed [data-blocked] > [data-candidate-lead] {
+  color: inherit;
+}
+.phone-borrowed [data-candidate-lead] + span {
+  flex: 1;
+  min-width: 0;
 }
 .phone-borrowed [data-role="v3-person-none"] {
   width: 100%;

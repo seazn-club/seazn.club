@@ -391,8 +391,9 @@ export interface DetailDockProps {
    *  skin-authored i18n keys, not literal MessageKeys), same reasoning as
    *  tile-grid.tsx's own `t` prop. */
   t: (key: string, vars?: Record<string, string | number>) => string;
-  /** Asked first, in every press of an answer. False: the second half of a double press, which answers nothing. Absent, every press counts. */
-  claimAnswer?: () => boolean;
+  /** Asked first, in every press of an answer; `busy`, the one before it is still being written. False: this press answers nothing. Absent, every
+   *  press counts that is not `busy`. */
+  claimAnswer?: (busy: boolean) => boolean;
   /** Test-only clock override. Defaults to `Date.now`. */
   now?: () => number;
 }
@@ -457,7 +458,7 @@ export function revealDock(node: { scrollIntoView?: (options: ScrollIntoViewOpti
   return true;
 }
 
-export function DetailDock({ spec, heldId, store, heldUntil, t, claimAnswer = () => true, now = Date.now }: DetailDockProps) {
+export function DetailDock({ spec, heldId, store, heldUntil, t, claimAnswer = (busy) => !busy, now = Date.now }: DetailDockProps) {
   // Render-phase state reset (React's own sanctioned "adjust state during
   // render" recipe — https://react.dev/reference/react/useState#storing-
   // information-from-previous-renders — TWO useState calls, deliberately
@@ -542,8 +543,8 @@ export function DetailDock({ spec, heldId, store, heldUntil, t, claimAnswer = ()
   if (controller === null) return null;
 
   const handleTap = (chipId: string) => {
-    // The claim first: it is also what tells the scorer, and a press it does not hear of is not there for the next one to be judged by.
-    if (!claimAnswer() || answeringRef.current) return;
+    // The claim hears of every press: it is also what tells the scorer that one was dropped.
+    if (!claimAnswer(answeringRef.current)) return;
     answeringRef.current = true;
     void controller.tapChip(chipId).finally(() => {
       if (mountedRef.current) bump();

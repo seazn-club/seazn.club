@@ -62,14 +62,16 @@ export interface PhonePadProps {
   ending: (PhoneSheetContent & { answerable: boolean }) | null;
   choice: PhoneSheetContent | null;
   openSwapId: string | null;
-  swap: ReactNode | null;
+  /** The open change of players, which calls `onStep` when it goes from one question to the other. */
+  swap: ((onStep: () => void) => ReactNode) | null;
   onCloseSwap: () => void;
   openSheet: OpenSheetRef | null;
   /** The open guided sheet, which calls `onStep` when it goes to another step. `null` while `openSheet` is set means it is More. */
   guided: ((onStep: () => void) => ReactNode) | null;
   onCloseSheet: () => void;
   moreActions: readonly PadActionView[];
-  moreList: ReactNode;
+  /** Calls `onStep` when a form takes a row's place. */
+  moreList: (onStep: () => void) => ReactNode;
   /** The tap still held on this phone, and the detail it can take. */
   held: { id: string } | null;
   detail: ReactNode | null;
@@ -180,8 +182,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const [playersOpen, setPlayersOpen] = useState(false);
   /** The held tap whose detail is open. Never set by a tap on a key: only *Add detail*, or a row reopened from the activity. */
   const [detailFor, setDetailFor] = useState<string | null>(null);
-  /** Counts the steps of guided sheets. Every step is under the same title, so the title cannot tell the guard of a new one. */
+  /** Counts the steps of what is in a sheet. Every step is under the same title, so the title cannot tell the guard of a new one. */
   const [steps, setSteps] = useState(0);
+  const nextStep = () => setSteps((count) => count + 1);
   /** The question a row of More opened, by its id. The skin offers it for as long as an answer still counts. */
   const [askingFor, setAskingFor] = useState<string | null>(null);
 
@@ -280,7 +283,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         </button>
       ))}
       {/* The list says "nothing here yet" when it is empty, which is only true when the rows above are empty too. */}
-      {(moreActions.length > 0 || !hasMore) && borrowed(props.moreList)}
+      {(moreActions.length > 0 || !hasMore) && borrowed(props.moreList(nextStep))}
       {placed.more.filter((tile) => tile.disabled === true).map(moreTile)}
       {closeButton(props.onCloseSheet)}
     </div>
@@ -329,10 +332,10 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       return { title, body: <>{borrowed(body)}{way}</>, onDismiss: null };
     }
     if (props.choice !== null) return { title: props.choice.title, body: borrowed(props.choice.body), onDismiss: null };
-    if (props.swap !== null) return { ...openedBy(props), body: borrowed(props.swap), onDismiss: props.onCloseSwap };
+    if (props.swap !== null) return { ...openedBy(props), body: borrowed(props.swap(nextStep)), onDismiss: props.onCloseSwap };
     if (props.openSheet !== null) {
       return props.guided !== null
-        ? { ...openedBy({ ...props, openSwapId: null }), body: borrowed(props.guided(() => setSteps((count) => count + 1))), onDismiss: props.onCloseSheet }
+        ? { ...openedBy({ ...props, openSwapId: null }), body: borrowed(props.guided(nextStep)), onDismiss: props.onCloseSheet }
         : { title: t("pad.host.moreTitle"), body: more(), onDismiss: props.onCloseSheet };
     }
     const questionSheet = ({ question, slots, pool }: NonNullable<typeof asked>, onSelect: PhonePadProps["onSelect"], onClose: (() => void) | null) => {
@@ -371,6 +374,8 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return null;
   })();
   const covered = sheet !== null;
+  /** What is over the keys, for the guards: a new value is a new screen under the thumb. */
+  const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""}`;
   const tapBar = (name: "details" | "activity") => {
     // The second tap of a double.
     if (barSheet === name) return;
@@ -510,6 +515,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         <PhoneSheet
           title={sheet.title}
           of={sheet.of}
+          shown={shown}
           day={sheet.day === true}
           onDismiss={sheet.onDismiss}
           notice={props.refusal !== null ? <div className="phone-night shrink-0 rounded-t-[20px] bg-phone-raised text-phone-ink"><div className="rounded-t-[20px] bg-phone-warn px-3.5 py-2">{refusal(false)}</div></div> : null}
@@ -517,7 +523,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           {sheet.body}
         </PhoneSheet>
       )}
-      <TapGuard key={`${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""}`} />
+      <TapGuard key={shown} />
     </PhoneShell>
   );
 }

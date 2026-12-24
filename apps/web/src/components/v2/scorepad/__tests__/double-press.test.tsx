@@ -6,7 +6,8 @@
 // The times are proven on one sport (generic, and football's tiles for the whole pad): the guard never reads the sport for those. What it leaves
 // out of the comparison does differ by sport, and is proven here through each pad that has such a field; pressed-fields.test.ts walks them all.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactElement, ReactNode } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { EngineError, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
@@ -22,9 +23,13 @@ import { deviceLinkTransport } from "../transport";
 import { usePadPipeline, type UsePadPipelineParams, type UsePadPipelineResult } from "../use-pad-pipeline";
 import { GuidedSheet, type GuidedSheetProps } from "../v3/guided-sheet";
 import { ChoiceDock, DetailDock, type ChoiceDockProps, type DetailDockProps } from "../v3/detail-dock";
+import { ActionFormList, type ActionFormListProps } from "../v3/action-form";
+import { EndingPrompt } from "../v3/ending-prompt";
 import { PadClockBar, PadHostV3, type PadHostV3Props } from "../v3/pad-host";
+import { FreshPanel, TapGuard } from "../v3/phone/tap-guard";
 import { resolvePad } from "../v3/registry";
 import { Scorebug, type ScorebugProps } from "../v3/scorebug";
+import { SwapSheet, type SwapSheetProps } from "../v3/swap-sheet";
 import { TileGrid, type TileGridProps } from "../v3/tile-grid";
 import { ballSeq, cricketLineups, tiedWithSuperOver } from "../v3/__tests__/_cricket-fold";
 import { footballCfg, lineupsFor } from "../v3/__tests__/_football-fold";
@@ -74,7 +79,15 @@ const AWAY = "22222222-2222-4222-8222-222222222222";
 const side = (id: string): SideInfo => ({ id, name: id === HOME ? "Riverside" : "Summit", members: [], lineup: [] });
 const START: EventEnvelope = { id: "e-1", fixtureId: "fx-1", seq: 1, type: "core.start", payload: {}, recordedAt: "2026-12-23T10:00:00.000Z", recordedBy: null };
 
-const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+/** What the page draws after a press, and after time has gone by. */
+const drawn = new Set<() => void>();
+const draw = () => drawn.forEach((f) => f());
+const pass = async (ms: number) => {
+  await vi.advanceTimersByTimeAsync(0);
+  draw();
+  await vi.advanceTimersByTimeAsync(ms);
+  draw();
+};
 const now = () => performance.now();
 
 type Fire = { stamp?: number; detail?: number; pointerId?: number };
@@ -96,6 +109,7 @@ function browser() {
     } finally {
       page.event = undefined;
     }
+    draw();
   };
   return {
     press(madeAt: number, handler: () => void, clickStamp = madeAt) {
@@ -123,6 +137,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   for (const f of undo.splice(0)) f();
+  drawn.clear();
   storage.writeMs = 0;
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -443,20 +458,58 @@ async function mountPad({ sport: key, rules = (m) => m, cfg, lineups, played = [
   undo.push(() => island.unmount());
   await pass(0);
 
-  const drawn = (type: unknown) => island.tree().find((e) => e.type === type);
+  const shows = (type: unknown) => island.tree().find((e) => e.type === type);
+  // The guard over each panel, as the page has it: new from the moment the page draws the panel. A press on a panel meets the glass while that
+  // is up, then the guard, then the button.
+  const panels = new Map<string, { inside: ReactElement[]; guard: ReturnType<typeof renderIsland<FreshProps>>; glass: { key: string | null; pane: ReturnType<typeof renderIsland<Parameters<typeof TapGuard>[0]>> } }>();
+  type FreshProps = Parameters<typeof FreshPanel>[0];
+  const drawPanels = () => {
+    const now = new Map<string, ReactElement>();
+    for (const box of island.tree()) {
+      const guard = [propsOf(box).children].flat().find((c): c is ReactElement => isValidElement(c) && c.type === FreshPanel);
+      if (guard !== undefined) now.set(String(propsOf(box)["data-role"]), guard);
+    }
+    for (const [role, old] of panels) {
+      if (now.has(role)) continue;
+      old.guard.unmount();
+      old.glass.pane.unmount();
+      panels.delete(role);
+    }
+    for (const [role, el] of now) {
+      const old = panels.get(role);
+      const guard = old?.guard ?? renderIsland(FreshPanel, el.props as FreshProps);
+      if (old !== undefined) guard.rerender(el.props as FreshProps);
+      const { key } = guard.tree().find((e) => e.type === TapGuard)!;
+      if (old !== undefined && old.glass.key !== key) old.glass.pane.unmount();
+      const glass = old !== undefined && old.glass.key === key ? old.glass : { key, pane: renderIsland(TapGuard, {}) };
+      panels.set(role, { inside: walk(el), guard, glass });
+    }
+  };
+  drawPanels();
+  drawn.add(drawPanels);
+  undo.push(() => panels.forEach(({ guard, glass }) => (guard.unmount(), glass.pane.unmount())));
+  /** A press where `panel` draws a button, as the page hands it down. */
+  const on = (panel: unknown, press: () => void) => () => {
+    const over = [...panels.values()].find(({ inside }) => inside.some((e) => e.type === panel));
+    if (over === undefined) return press(); // nothing stands over it
+    if (over.glass.pane.tree().length > 0) return;
+    let stopped = false;
+    (propsOf(over.guard.tree()[0]!).onClickCapture as (event: object) => void)({ preventDefault() {}, stopPropagation: () => void (stopped = true) });
+    if (!stopped) press();
+  };
   const clickOf = (el: ReactElement | undefined, what: string) => {
     expect(el?.type, `rig: ${what} is a button on the pad`).toBe("button");
     return propsOf(el!).onClick as () => void;
   };
   const answerOf = (tree: ReactElement[], chip: string) => clickOf(tree.find((e) => propsOf(e)["data-testid"] === `pad-dock-chip-${chip}`), `the answer ${chip}`);
   const tileButton = (id: string) => {
-    const tile = walk(TileGrid(propsOf(drawn(TileGrid)!) as unknown as TileGridProps)).find((e) => (propsOf(e).tile as { id: string } | undefined)?.id === id)!;
+    const tile = walk(TileGrid(propsOf(shows(TileGrid)!) as unknown as TileGridProps)).find((e) => (propsOf(e).tile as { id: string } | undefined)?.id === id)!;
     expect(tile, `rig: tile ${id} is on the pad`).toBeDefined();
     return (tile.type as (props: unknown) => ReactNode)(tile.props) as ReactElement;
   };
   /** Mount a child that keeps state of its own, from the props the pad hands it now. */
   const child = <P,>(component: (props: P) => ReactNode) => {
-    const el = drawn(component);
+    const el = shows(component);
     expect(el, "rig: the pad draws it").toBeDefined();
     const mounted = renderIsland(component, el!.props as P);
     undo.push(() => mounted.unmount());
@@ -480,11 +533,11 @@ async function mountPad({ sport: key, rules = (m) => m, cfg, lineups, played = [
       clickOf(child<ScorebugProps>(Scorebug).tree().find((e) => propsOf(e)["data-side"] === which), `the ${which} score`)(),
     takeBack: () => () => clickOf(island.tree().find((e) => propsOf(e)["data-role"] === "v3-ribbon-undo"), "Take back")(),
     asks: () => island.tree().some((e) => e.type === ChoiceDock),
-    cancel: () => () => (propsOf(drawn(ChoiceDock)!).onCancel as () => void)(),
+    cancel: () => on(ChoiceDock, () => (propsOf(shows(ChoiceDock)!).onCancel as () => void)()),
     /** Answer the question the pad asks before it records anything. */
-    choose: (chip: string) => () => answerOf(child<ChoiceDockProps>(ChoiceDock).tree(), chip)(),
+    choose: (chip: string) => on(ChoiceDock, () => answerOf(child<ChoiceDockProps>(ChoiceDock).tree(), chip)()),
     /** The questions on the screen. */
-    asking: () => [ChoiceDock, DetailDock].filter((panel) => drawn(panel) !== undefined),
+    asking: () => [ChoiceDock, DetailDock].filter((panel) => shows(panel) !== undefined),
     /** What the pad says it recorded last. */
     ribbon: () => textOf(island.tree().find((e) => propsOf(e)["data-role"] === "v3-ribbon")),
     /** The panel that asks for more about the entry on hold: one panel for as long as that entry is on hold, as on the page. */
@@ -493,26 +546,35 @@ async function mountPad({ sport: key, rules = (m) => m, cfg, lineups, played = [
       const chips = () => panel.tree().filter((e) => String(propsOf(e)["data-testid"]).startsWith("pad-dock-chip-"));
       return {
         asks: () => textOf(panel.tree().find((e) => e.type === "p")),
-        answer: (chip: string) => () => answerOf(panel.tree(), chip)(),
+        answer: (chip: string) => on(DetailDock, () => answerOf(panel.tree(), chip)()),
         /** Every answer it offers, in order, `*` before one that is ticked. */
         offers: () => chips().map((e) => `${propsOf(e)["aria-pressed"] === true ? "*" : ""}${String(propsOf(e)["data-testid"]).slice("pad-dock-chip-".length)}`),
         /** The page draws it again with what the pad has for it now. Until then the old answers are on the screen. */
-        redraw: () => panel.rerender(drawn(DetailDock)!.props as DetailDockProps),
+        redraw: () => panel.rerender(shows(DetailDock)!.props as DetailDockProps),
       };
     },
-    clock: () => propsOf(drawn(PadClockBar)!) as unknown as { onToggle(): void; onAdjust(seconds: number): void },
+    /** A sheet that is open, and its answers by their id, or by their words where they have none. */
+    sheet<P>(component: (props: P) => ReactNode) {
+      const sheet = child(component);
+      const idOf = (e: ReactElement) => [propsOf(e)["data-choice-option-id"], propsOf(e)["data-candidate-id"], propsOf(e)["data-testid"], textOf(e)].find((id) => id !== undefined);
+      return {
+        looks: () => renderToStaticMarkup(sheet.tree()[0]!),
+        buttons: () => sheet.tree().filter((e) => e.type === "button").map(textOf),
+        people: () => sheet.tree().map((e) => propsOf(e)["data-candidate-id"]).filter((id) => id !== undefined) as string[],
+        option: (id: string) => on(component, clickOf(sheet.tree().find((e) => e.type === "button" && idOf(e) === id), `the sheet's ${id}`)),
+      };
+    },
+    clock: () => propsOf(shows(PadClockBar)!) as unknown as { onToggle(): void; onAdjust(seconds: number): void },
     /** Answer the whole of a guided sheet: what its last button records. */
     completeSheet(sheetTile: string, payload: object) {
       page.press(now(), this.tile(sheetTile));
-      const { onComplete, spec } = propsOf(drawn(GuidedSheet)!) as unknown as GuidedSheetProps;
+      const { onComplete, spec } = propsOf(shows(GuidedSheet)!) as unknown as GuidedSheetProps;
       return () => onComplete({ type: spec.event, payload: { ...payload } });
     },
     /** Open a guided sheet and answer it up to its last button, which is returned unpressed. */
     async lastButton(sheetTile: string, answers: readonly string[]) {
       page.press(now(), this.tile(sheetTile));
-      const sheet = child<GuidedSheetProps>(GuidedSheet);
-      const option = (id: string) =>
-        clickOf(sheet.tree().find((e) => propsOf(e)["data-choice-option-id"] === id || propsOf(e)["data-candidate-id"] === id), `the sheet's ${id}`);
+      const { option } = this.sheet(GuidedSheet);
       for (const answer of answers.slice(0, -1)) {
         await pass(400);
         page.press(now(), option(answer));
@@ -801,16 +863,6 @@ describe("Take back", () => {
 
 // 80 ms between any two: faster than a person, and what a browser test does. The two presses of one button are not a double press all the same.
 describe("something else pressed in between", () => {
-  it("Cancel closes the question the press in between opened", async () => {
-    const pad = await mountPad({ sport: "hockey" });
-    for (const asks of [true, false, true, false]) {
-      page.press(now(), asks ? pad.tile("goal-home") : pad.cancel());
-      await pass(80);
-      expect([pad.asks(), pad.refused()]).toEqual([asks, false]);
-    }
-    expect(pad.made(), "two questions, two cancels").toEqual([]);
-  });
-
   it("Take back takes back the entry the press in between made", async () => {
     const pad = await mountPad(football);
     page.press(now(), pad.tile("goal-home"));
@@ -1003,6 +1055,7 @@ describe("answers about an entry on hold", () => {
   });
 
   // Hockey asks for a goal's type before it records the goal, and for the player after.
+  // The player's panel comes up under the second press, which it takes for no answer: nothing was dropped, so nothing is said.
   it("a double press on a goal's type is one answer too", async () => {
     const pad = await mountPad(field);
     page.press(now(), pad.tile("goal-home"));
@@ -1012,7 +1065,7 @@ describe("answers about an entry on hold", () => {
     const panel = pad.panel();
     page.press(now(), panel.answer("person:H-p1"));
     await pass(0);
-    expect([last(pad), pad.refused()]).toEqual([{ by: "H", kind: "fg" }, true]);
+    expect([last(pad), pad.refused()]).toEqual([{ by: "H", kind: "fg" }, false]);
     await pass(400);
     page.press(now(), panel.answer("person:H-p1"));
     await pass(0);
@@ -1054,7 +1107,7 @@ describe("answers about an entry on hold", () => {
       const panel = pad.panel();
       page.press(now(), panel.answer("person:H-p1"));
       await pass(400);
-      expect([last(pad), pad.refused()]).toEqual([{ by: "H", kind: "pc" }, true]);
+      expect([last(pad), pad.refused()]).toEqual([{ by: "H", kind: "pc" }, false]);
       page.press(now(), panel.answer("person:H-p1"));
       await pass(400);
       expect([last(pad), pad.refused()], "on purpose").toEqual([{ by: "H", kind: "pc", person: "H-p1" }, false]);
@@ -1093,6 +1146,36 @@ describe("answers about an entry on hold", () => {
     await pass(0);
     const [field, who] = next.split(":");
     expect(last(pad)).toEqual({ ...once, [field!]: who });
+  });
+
+  // A press that is dropped while an answer is being written is no answer, so the next press on the same name is not its double: it was
+  // refused as one, and the name counted zero times under "Counted once."
+  it("a name pressed twice, once while the answer before it is written and once after, counts once", async () => {
+    const { pad, panel } = await goalOnHold(football);
+    storage.writeMs = 600;
+    const first = now();
+    page.press(first, panel.answer("penalty"));
+    await pass(560);
+    page.press(now(), panel.answer("scorer:H-p9"));
+    await pass(80);
+    panel.redraw();
+    expect([now() - first, last(pad)], "rig: written, and nobody is named").toEqual([640, { by: "H", penalty: true }]);
+    page.press(now(), panel.answer("scorer:H-p9"));
+    await pass(700);
+    expect([last(pad), pad.refused()]).toEqual([{ by: "H", penalty: true, scorer: "H-p9" }, false]);
+  });
+
+  it("an answer dropped while the one before it is written is never dropped in silence", async () => {
+    const { pad, panel } = await goalOnHold(football);
+    storage.writeMs = 600;
+    page.press(now(), panel.answer("scorer:H-p9"));
+    await pass(400);
+    expect(pad.refused(), "rig: nothing is said yet").toBe(false);
+    page.press(now(), panel.answer("scorer:H-p10"));
+    await pass(0);
+    expect(pad.refused()).toBe(true);
+    await pass(800);
+    expect(last(pad)).toEqual({ by: "H", scorer: "H-p9" });
   });
 
   // The answer is in the match at once, and the match is what the list is made of: a man just sent off is no longer on the pitch, and one just shown a
@@ -1135,5 +1218,161 @@ describe("answers about an entry on hold", () => {
     panel.redraw();
     expect(last(pad)).toEqual({ by: "H", scorer: "H-p9" });
     expect(panel.offers()).toContain("assist:H-p10");
+  });
+});
+
+// A panel comes up under a thumb that is still tapping: the second tap of a quick double on Goal scored the goal for whoever's name was drawn there. At
+// every width, and whatever the panel, a press made before it had stood for DOUBLE_TAP_MS (300) answers nothing.
+describe("a press on a panel that has just come up", () => {
+  beforeEach(() => {
+    vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 0));
+    vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+  });
+  const hockeyRig: PadRig = { sport: "hockey", cfg: periodCfg(hockey as AnySportModule), lineups: periodLineups(hockey as AnySportModule, periodCfg(hockey as AnySportModule)) };
+  /** A sport whose own declaration names a sanction that ends the match: the pad asks for the ending at once. */
+  const strict = builtinModules.find((m) => (m.sanctionEnding?.endLevels.length ?? 0) > 0)!;
+  const ending: PadRig = { sport: strict.key, played: [[strict.sanctionEnding!.eventType, { by: HOME, level: strict.sanctionEnding!.endLevels[0] }]] };
+  const tap = async (press: () => void) => {
+    page.press(now(), press);
+    await pass(0);
+  };
+
+  /** Opens the panel with its last press, and gives a button on it, and what is on the pad. */
+  type Open = (pad: Pad) => Promise<{ press: () => void; seen?: () => string }>;
+  const swapSheet: Open = async (pad) => {
+    await tap(pad.tile("sub-home"));
+    const sheet = pad.sheet<SwapSheetProps>(SwapSheet);
+    return { press: sheet.option(sheet.people()[0]!), seen: sheet.looks };
+  };
+  const cardSheet: Open = async (pad) => {
+    await tap(pad.tile("card-home"));
+    const sheet = pad.sheet<GuidedSheetProps>(GuidedSheet);
+    return { press: sheet.option("yellow"), seen: sheet.looks };
+  };
+  const PANELS: [string, PadRig, Open][] = [
+    ["who scored, after Goal", football, async (pad) => {
+      await tap(pad.tile("goal-home"));
+      return { press: pad.panel().answer("scorer:H-p9") };
+    }],
+    ["the kind of goal, before it is recorded", hockeyRig, async (pad) => {
+      await tap(pad.tile("goal-home"));
+      return { press: pad.choose("kind:fg") };
+    }],
+    ["who scored, after the kind of goal", hockeyRig, async (pad) => {
+      await tap(pad.tile("goal-home"));
+      await pass(400);
+      await tap(pad.choose("kind:fg"));
+      return { press: pad.panel().answer("person:H-p1") };
+    }],
+    ["the first question of a card", football, cardSheet],
+    ["the second question of a card", football, async (pad) => {
+      await tap(pad.tile("card-home"));
+      const sheet = pad.sheet<GuidedSheetProps>(GuidedSheet);
+      await pass(400);
+      await tap(sheet.option("yellow"));
+      return { press: sheet.option("dissent"), seen: sheet.looks };
+    }],
+    ["who comes off", football, swapSheet],
+    ["who comes on", football, async (pad) => {
+      await tap(pad.tile("sub-home"));
+      const sheet = pad.sheet<SwapSheetProps>(SwapSheet);
+      await pass(400);
+      await tap(sheet.option(sheet.people()[0]!));
+      return { press: sheet.option(sheet.people()[0]!), seen: sheet.looks };
+    }],
+    ["a form that takes its row's place in More", football, async (pad) => {
+      await tap(pad.tile("more"));
+      const sheet = pad.sheet<ActionFormListProps>(ActionFormList);
+      const row = sheet.buttons().indexOf("Shot");
+      await pass(400);
+      await tap(sheet.option("Shot"));
+      return { press: sheet.option(sheet.buttons()[row]!), seen: sheet.looks };
+    }],
+    ["the sheet a sport opens from More, in the list's place", cricket, async (pad) => {
+      await tap(pad.tile("more"));
+      await pass(400);
+      await tap(pad.sheet<ActionFormListProps>(ActionFormList).option("Change bowler"));
+      const sheet = pad.sheet<GuidedSheetProps>(GuidedSheet);
+      return { press: sheet.option(sheet.people()[0]!), seen: sheet.looks };
+    }],
+    ["the ending a sanction owes", ending, async (pad) => ({ press: pad.sheet(EndingPrompt).option("pad-ending-record") })],
+  ];
+
+  describe.each(PANELS)("%s", (_name, rig, open) => {
+    /** The panel, just up, and whether a press of it has done something since. */
+    async function fresh() {
+      const pad = await mountPad(rig);
+      const { press, seen = () => "" } = await open(pad);
+      const is = () => JSON.stringify([pad.made(), seen()]);
+      const was = is();
+      return { pad, press, up: now(), did: () => is() !== was };
+    }
+
+    it("the second half of a double tap does nothing, and nothing is said of it; the next press counts", async () => {
+      const { pad, press, did } = await fresh();
+      await pass(80);
+      page.press(now(), press);
+      await pass(0);
+      expect([did(), pad.refused()]).toEqual([false, false]);
+      await pass(230); // 310 ms after the panel came up, and the press before did not make it wait longer
+      page.press(now(), press);
+      await pass(0);
+      expect([did(), pad.refused()]).toEqual([true, false]);
+    });
+
+    it("made 80 ms after it came up and handled 500 ms after, by a busy page: nothing either", async () => {
+      const { pad, press, up, did } = await fresh();
+      await pass(500);
+      page.press(up + 80, press);
+      await pass(0);
+      expect([did(), pad.refused()]).toEqual([false, false]);
+      page.press(now(), press);
+      await pass(0);
+      expect(did(), "a press made now counts").toBe(true);
+    });
+
+    it("a tap that does not say when it was made: the glass over the panel takes it", async () => {
+      const { press, did } = await fresh();
+      await pass(80);
+      page.click(press, { detail: 1 });
+      await pass(0);
+      expect(did()).toBe(false);
+      await pass(230);
+      page.click(press, { detail: 1 });
+      await pass(0);
+      expect(did()).toBe(true);
+    });
+  });
+
+  it("every time it comes up: for the next goal, and for one tapped again after Take back", async () => {
+    const pad = await mountPad(football);
+    const scorers = () => pad.made().map((e) => e.payload.scorer);
+    for (const [round, before] of [["the first", []], ["the second", ["H-p9"]]] as const) {
+      await tap(pad.tile("goal-home"));
+      await pass(80);
+      await tap(pad.panel().answer("scorer:H-p9"));
+      expect(scorers(), round).toEqual([...before, undefined]);
+      await pass(400);
+      await tap(pad.panel().answer("scorer:H-p9"));
+      expect(scorers(), round).toEqual([...before, "H-p9"]);
+      await pass(400);
+    }
+    await tap(pad.takeBack());
+    await pass(400);
+    await tap(pad.tile("goal-home"));
+    await pass(80);
+    await tap(pad.panel().answer("scorer:H-p9"));
+    expect(scorers(), "after Take back").toEqual(["H-p9", undefined]);
+  });
+
+  it("Cancel is one of its buttons: not under a double tap on Goal, and then as ever", async () => {
+    const pad = await mountPad({ sport: "hockey" });
+    await tap(pad.tile("goal-home"));
+    await pass(80);
+    await tap(pad.cancel());
+    expect(pad.asks()).toBe(true);
+    await pass(230);
+    await tap(pad.cancel());
+    expect([pad.asks(), pad.made()]).toEqual([false, []]);
   });
 });

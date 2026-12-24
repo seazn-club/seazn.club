@@ -260,6 +260,8 @@ export interface SwapSheetSpec {
    *  drift. Absent renders every row exactly as it did before this field
    *  existed — see `CandidateMeta` (types.ts). */
   readonly candidateMeta?: Readonly<Record<string, CandidateMeta>>;
+  /** `SwapSlot.blockedCandidates` carried through verbatim by `adaptSwapSlot`. See `SwapSheetProps.showBlocked`. */
+  readonly blockedCandidates?: Blocked;
   /** W2e Task 32 (M12b) -- `SwapSlot.offOnly` carried through verbatim by `adaptSwapSlot`. The sheet has no ON step: tapping
    *  an off candidate calls `onSwap(off, "")` at once. Absent is the ordinary two-step sheet, byte for byte. */
   readonly offOnly?: boolean;
@@ -294,6 +296,20 @@ export interface SwapSheetProps {
    *  2026-08-17: this sheet originally shipped with no dismiss control on
    *  either step at all, the one chassis primitive that didn't get one). */
   onCancel?: () => void;
+  /** Called when one question takes the other's place, forward or back: the second tap of a double lands on its names (`GuidedSheetProps.onStep`). */
+  onStep?: () => void;
+  /** Draw the `blockedCandidates`, grey and with their reason. The phone passes true; without it they are not in the list. */
+  showBlocked?: boolean;
+}
+
+/** Who the ON list draws, and who of them may not be picked. A blocked name keeps the place the skin's list gives it, or comes last. Never the one who
+ *  comes off. */
+function onList(spec: SwapSheetSpec, candidates: readonly string[], offId: string, showBlocked: boolean): { ids: readonly string[]; blocked: Blocked | undefined } {
+  const { blockedCandidates } = spec;
+  if (blockedCandidates === undefined) return { ids: candidates, blocked: spec.blocked };
+  if (!showBlocked) return { ids: candidates.filter((id) => blockedCandidates[id] === undefined), blocked: spec.blocked };
+  const others = Object.keys(blockedCandidates).filter((id) => id !== offId && !candidates.includes(id));
+  return { ids: [...candidates, ...others], blocked: { ...spec.blocked, ...blockedCandidates } };
 }
 
 /** Quietest control on the sheet — the one action that discards whatever
@@ -324,6 +340,8 @@ export function SwapSheet({
   t,
   onSwap,
   onCancel,
+  onStep,
+  showBlocked = false,
 }: SwapSheetProps) {
   const [offId, setOffId] = useState<string | null>(null);
   const emptyText = t("scorepad.attribution.noRoster");
@@ -338,6 +356,11 @@ export function SwapSheet({
   const handleCancel = () => {
     setOffId(null);
     onCancel?.();
+  };
+
+  const chooseOff = (id: string | null) => {
+    setOffId(id);
+    onStep?.();
   };
 
   if (offId === null) {
@@ -364,7 +387,7 @@ export function SwapSheet({
               personNames,
               t,
               // M12b: a retirement has no ON step, so the pick IS the answer (`onSwap(off, "")`; `SwapSlot.offOnly`).
-              spec.offOnly === true ? (off) => onSwap(off, "") : setOffId,
+              spec.offOnly === true ? (off) => onSwap(off, "") : chooseOff,
               emptyText,
               undefined,
               spec.candidateMeta,
@@ -381,6 +404,7 @@ export function SwapSheet({
   }
 
   const { candidates, message } = swapCandidates(view, policyVerdict, offId, spec.candidates);
+  const on = onList(spec, candidates, offId, showBlocked);
   const offName = personNames[offId] ?? t("eventCopy.unknownPerson");
 
   return (
@@ -390,7 +414,7 @@ export function SwapSheet({
         <button
           type="button"
           data-role="sheet-picked"
-          onClick={() => setOffId(null)}
+          onClick={() => chooseOff(null)}
           aria-label={`${t(spec.offLabel)}: ${offName}`}
           style={{ minHeight: 44 }}
           // `max-w-full`, and NOT `shrink-0` — measured at 390px against a
@@ -439,7 +463,7 @@ export function SwapSheet({
           // strip's picker uses, so a blocked ON candidate is a real disabled
           // button showing its reason beside the name — never removed, and
           // never a control that merely looks dimmed.
-          renderCandidateRow(candidates, personNames, t, (id) => onSwap(offId, id), emptyText, spec.blocked, spec.candidateMeta)
+          renderCandidateRow(on.ids, personNames, t, (id) => onSwap(offId, id), emptyText, on.blocked, spec.candidateMeta)
         )}
       </div>
       <div data-role="sheet-foot" className="flex justify-end px-4 pb-3">

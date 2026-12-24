@@ -10,10 +10,12 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { FOCUSABLE_SELECTOR } from "@/components/modal";
 import { NoticeOverPad, OVER_PAD, sheetTabTarget } from "./cover-page";
+import { useFreshGuard } from "./tap-guard";
 
 export function PhoneSheet({
   title,
   of,
+  shown,
   onDismiss,
   notice = null,
   day = false,
@@ -22,6 +24,8 @@ export function PhoneSheet({
   title: string;
   /** Whose it is, after the title. The two have two lines at most; a screen reader has the whole of it. */
   of?: string;
+  /** What it asks now. A press made too soon after this changed does nothing, outside the sheet too (`useFreshGuard`). */
+  shown: string;
   onDismiss: (() => void) | null;
   /** Above everything else in the sheet, and never scrolled away: what the sheet would otherwise hide. */
   notice?: ReactNode;
@@ -73,8 +77,9 @@ export function PhoneSheet({
     };
   }, [opener]);
 
+  const guard = useFreshGuard(shown);
   return (
-    <div className={`absolute inset-0 z-10 flex flex-col justify-end ${day ? "text-[#1e1b2e]" : "phone-night"}`}>
+    <div onClickCapture={guard} className={`absolute inset-0 z-10 flex flex-col justify-end ${day ? "text-[#1e1b2e]" : "phone-night"}`}>
       <div aria-hidden data-role="phone-sheet-outside" onClick={onDismiss ?? undefined} className={`absolute inset-0 ${day ? "bg-slate-950/50" : "bg-phone-dim"}`} />
       <div
         ref={sheetRef}

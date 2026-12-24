@@ -115,6 +115,7 @@ import { sportThemeAttr, sportThemeStyle } from "./sport-theme";
 import { ownEntriesKey, useOwnEntries } from "./phone/own-entries";
 import { PhonePad } from "./phone/phone-pad";
 import type { PhoneHostProps } from "./phone/phone-shell";
+import { FreshPanel } from "./phone/tap-guard";
 import { phoneUndoTarget } from "./phone/undo-target";
 import { usePhonePad } from "./phone/use-phone-pad";
 import { isOrganiserOnlyEvent, ORGANISER_ONLY } from "@/lib/organiser-only-events";
@@ -1284,6 +1285,7 @@ export function adaptSwapSlot(
       // here is dead on the production path while both ends' unit tests stay
       // green — the defect this comment block was written for.
       candidateMeta: slot.candidateMeta,
+      blockedCandidates: slot.blockedCandidates,
       // W2e Task 32 (M12b): same hand-copy, same reason -- a dropped `offOnly` leaves a retirement asking who comes ON.
       offOnly: slot.offOnly,
     },
@@ -2310,6 +2312,9 @@ export function PadHostV3(props: PadHostV3Props) {
   // is showing" — with one sheet per skin there was nothing else to say.
   const [openSwapId, setOpenSwapId] = useState<string | null>(null);
   const [openSheet, setOpenSheet] = useState<OpenSheetRef | null>(null);
+  /** Counts the questions the open sheet has moved on by: every step of it is under the same name. */
+  const [steps, setSteps] = useState(0);
+  const nextStep = useCallback(() => setSteps((count) => count + 1), []);
 
   // G5's own precedence rule (contextOverridesStale, above): a pending
   // context-strip pick lives only until the fold itself advances. Render-
@@ -2868,15 +2873,14 @@ export function PadHostV3(props: PadHostV3Props) {
 
   // An answer changes what the panel asks next, so the second half of a double press lands on another answer, and named a player who had
   // nothing to do with it.
-  const claimAnswer = useCallback(() => claimPress("answer"), [claimPress]);
+  const claimAnswer = useCallback((busy: boolean) => claimPress("answer", busy), [claimPress]);
 
   // W2d T18 — the scorer answered the open question. The payload already carries the TAP's own `at` (`send` stamped
   // it), so this goes straight to `dispatch`, not back through `send`: a second stamp would move the goal to the
   // moment the chip was picked. Same refusal handling as `send`.
   const chooseDockChip = useCallback(
     (chip: DockChip): void => {
-      // The first of two answers, as far as a double press goes: the panel that opens next has a player's name in this place.
-      if (choosing === null || !claimAnswer()) return;
+      if (choosing === null) return;
       const { eventType, payload } = choosing;
       setDispatchRefusal(null);
       void dispatch(eventType, chip.mutate(payload)).catch((err: unknown) => {
@@ -2884,7 +2888,7 @@ export function PadHostV3(props: PadHostV3Props) {
         setDispatchRefusal(msg("scorepad.rejection.fallback"));
       });
     },
-    [choosing, claimAnswer, dispatch, msg],
+    [choosing, dispatch, msg],
   );
 
   // ONE interval, and only while the clock is actually running: a paused clock
@@ -3376,7 +3380,7 @@ export function PadHostV3(props: PadHostV3Props) {
   const detailBody = held && (
     <DetailDock spec={dockSpec} heldId={held.id} store={dockStore} heldUntil={held.until} t={t} claimAnswer={claimAnswer} />
   );
-  const swapBody = openSwapSlot && adaptedSwap && (
+  const swapBody = (onStep: () => void, showBlocked?: boolean) => openSwapSlot && adaptedSwap && (
     <SwapSheet
       key={openSwapSlot.id}
       spec={adaptedSwap.spec}
@@ -3399,9 +3403,11 @@ export function PadHostV3(props: PadHostV3Props) {
         send(event.type, event.payload);
       }}
       onCancel={() => setOpenSwapId(null)}
+      onStep={onStep}
+      showBlocked={showBlocked}
     />
   );
-  const guidedBody = (onStep?: () => void) => openSpec !== null && (
+  const guidedBody = (onStep: () => void) => openSpec !== null && (
     <GuidedSheet
       spec={openSpec}
       views={{ home: sidePool("home", squads), away: sidePool("away", squads) }}
@@ -3422,7 +3428,7 @@ export function PadHostV3(props: PadHostV3Props) {
     if (spec !== null) setOpenSheet({ kind: "more", eventType: type });
     return spec !== null;
   };
-  const moreList = (
+  const moreList = (onStep: () => void) => (
     <ActionFormList
       actions={moreActionsList}
       t={t}
@@ -3437,6 +3443,7 @@ export function PadHostV3(props: PadHostV3Props) {
       personNames={personNames}
       // S2-4 (cricket) Task 8: an entry the skin answers with its own sheet (SkinDefV3.moreSheet, types.ts).
       onOpenSheet={openActionSheet}
+      onStep={onStep}
     />
   );
   const activityPanel = (collapsible: boolean, onAmend: (eventId: string) => void, titled = true) => (
@@ -3529,7 +3536,7 @@ export function PadHostV3(props: PadHostV3Props) {
           ending={endingPrompt === null ? null : { title: t("pad.ending.title", { side: sideNameOf(props.entrantNames, endingPrompt.side, t) }), body: endingBody, answerable: endingPrompt.canRecord || endingPrompt.canVoid }}
           choice={choiceSpec === null || !choiceBody ? null : { title: choiceSpec.title, body: choiceBody }}
           openSwapId={openSwapId}
-          swap={swapBody || null}
+          swap={openSwapSlot && adaptedSwap ? (onStep) => swapBody(onStep, true) : null}
           onCloseSwap={() => setOpenSwapId(null)}
           openSheet={openSheet}
           guided={openSpec === null ? null : guidedBody}
@@ -3701,7 +3708,7 @@ export function PadHostV3(props: PadHostV3Props) {
        *  sheets are not rendered while it is open (the write path would refuse every tap on them). */}
       {endingPrompt !== null && (
         <div data-role="v3-ending">
-          {endingBody}
+          <FreshPanel shown={endingPrompt.sanctionId}>{endingBody}</FreshPanel>
         </div>
       )}
 
@@ -3770,12 +3777,12 @@ export function PadHostV3(props: PadHostV3Props) {
        *  (an earlier tap) drains on its own timer whether or not its dock is on screen. */}
       {endingPrompt !== null ? null : choiceSpec !== null && choosing !== null ? (
         <div data-role="v3-dock">
-          {choiceBody}
+          <FreshPanel shown={`choice ${choosing.key}`}>{choiceBody}</FreshPanel>
         </div>
       ) : (
         held && (
           <div data-role="v3-dock">
-            {detailBody}
+            <FreshPanel shown={held.id}>{detailBody}</FreshPanel>
           </div>
         )
       )}
@@ -3796,30 +3803,32 @@ export function PadHostV3(props: PadHostV3Props) {
        *  sheet — a wrong-team swap with no visible tell. */}
       {endingPrompt === null && openSwapSlot && adaptedSwap && (
         <div data-role="v3-swap" data-swap-slot-id={openSwapSlot.id}>
-          {swapBody}
+          <FreshPanel shown={`${openSwapSlot.id} ${steps}`}>{swapBody(nextStep)}</FreshPanel>
         </div>
       )}
 
       {endingPrompt === null && openSheet && (
         <div data-role="v3-sheet">
-          {guidedBody() || (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex items-center justify-between gap-2 px-4 pt-3">
-                <p className="mk-eyebrow text-slate-600">{t("pad.host.moreTitle")}</p>
-                <button
-                  type="button"
-                  onClick={() => setOpenSheet(null)}
-                  style={{ minHeight: 44 }}
-                  className="min-w-0 shrink-0 break-words rounded-full border border-dashed border-slate-300 bg-transparent px-4 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
-                >
-                  {t("pad.sheet.cancel")}
-                </button>
+          <FreshPanel shown={`${JSON.stringify(openSheet)} ${steps}`}>
+            {guidedBody(nextStep) || (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex items-center justify-between gap-2 px-4 pt-3">
+                  <p className="mk-eyebrow text-slate-600">{t("pad.host.moreTitle")}</p>
+                  <button
+                    type="button"
+                    onClick={() => setOpenSheet(null)}
+                    style={{ minHeight: 44 }}
+                    className="min-w-0 shrink-0 break-words rounded-full border border-dashed border-slate-300 bg-transparent px-4 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400"
+                  >
+                    {t("pad.sheet.cancel")}
+                  </button>
+                </div>
+                <div className="px-4 pb-3 pt-2">
+                  {moreList(nextStep)}
+                </div>
               </div>
-              <div className="px-4 pb-3 pt-2">
-                {moreList}
-              </div>
-            </div>
-          )}
+            )}
+          </FreshPanel>
         </div>
       )}
 

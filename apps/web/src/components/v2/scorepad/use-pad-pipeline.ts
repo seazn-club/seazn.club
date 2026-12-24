@@ -660,8 +660,10 @@ export interface UsePadPipelineResult {
    * second half of a double press may not, and is refused where the scorer sees it, as a double tap on a score is. Two presses with a press of
    * something else between them are no double press, except of `answer`: a question answered is followed by the next one in its place.
    * Call it once a press, first thing in the handler, before any `await`.
+   *
+   * `busy`: the control cannot take this press now. It is refused in the scorer's sight too, and the next press is not judged by it.
    */
-  claimPress: (control: string) => boolean;
+  claimPress: (control: string, busy?: boolean) => boolean;
   /** S12/#421 — every known event (durable ledger + still-queued local
    *  ones), oldest first, for a persistent activity feed (timeline.tsx).
    *  Also the ones this pad's own fold refuses while the server has not
@@ -2899,14 +2901,14 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // See UsePadPipelineResult.claimPress. Its own last press, not `lastAccepted`: a Take back right after a tap is not that tap's double.
   const lastClaimed = useRef<AcceptedAction | null>(null);
   const claimPress = useCallback(
-    (control: string): boolean => {
+    (control: string, busy = false): boolean => {
       const press = presses.read();
       // A press of something else in between may have given this button something new to do: a tile's question to cancel, a goal to take back.
       // Not an answer. What it does next was brought up by the first press itself, and the one in between hit nothing: a ticked answer, or the
       // place where the next question was about to be. Forgetting the first there named a player on the third of three quick presses.
       const last = lastClaimed.current;
       if (control !== "answer" && last !== null && anotherBetween(last.press, press)) lastClaimed.current = null;
-      if (admitAction(lastClaimed, control, null, press)) {
+      if (!busy && admitAction(lastClaimed, control, null, press)) {
         setLastRejection(afterCountedPress);
         return true;
       }

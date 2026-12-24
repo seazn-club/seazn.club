@@ -17,7 +17,7 @@ import { cricketPadRules } from "@seazn/engine/pad";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import uiEn from "@/dictionaries/en/ui.json";
-import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { ChoiceDock } from "../../detail-dock";
 import { StartTossQuestion, tossQuestion, useStartWithToss, type StartWithToss, type StartWithTossInput } from "../../start-match-control";
 import type { DockChip, DockSpec } from "../../types";
@@ -99,8 +99,8 @@ describe("useStartWithToss / StartTossQuestion: the quick match cricket Start", 
       expect(el, "the question is up").toBeDefined();
       const rendered = StartTossQuestion(el!.props as Parameters<typeof StartTossQuestion>[0]);
       expect(propsOf(rendered)["data-testid"]).toBe("score-start-toss");
-      const d = (rendered.props as { children: ReturnType<typeof createElement> }).children;
-      expect(d.type).toBe(ChoiceDock);
+      const d = walk(rendered).find((e) => e.type === ChoiceDock)!;
+      expect(d, "in the pad's own dock").toBeDefined();
       return { spec: propsOf(d).spec as DockSpec, choose: propsOf(d).onChoose as (c: DockChip) => void, cancel: propsOf(d).onCancel as () => void, key: d.key };
     };
     const press = () => (propsOf(startButton()!).onClick as () => void)();
@@ -201,7 +201,7 @@ describe("the question on screen stays the one the press asked (whole review I-1
       const el = island.tree().find((e) => e.type === StartTossQuestion);
       if (!el) return null;
       const r = StartTossQuestion(el.props as Parameters<typeof StartTossQuestion>[0]);
-      const d = (r.props as { children: ReturnType<typeof createElement> }).children;
+      const d = walk(r).find((e) => e.type === ChoiceDock)!;
       return { spec: propsOf(d).spec as DockSpec, key: d.key, choose: propsOf(d).onChoose as (c: DockChip) => void };
     };
     const press = () => (propsOf(island.tree().find((e) => e.type === "button")!).onClick as () => void)();

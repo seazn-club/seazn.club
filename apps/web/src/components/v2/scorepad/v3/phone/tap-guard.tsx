@@ -1,15 +1,26 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+// What keeps the second half of a double tap off a screen that has only just come up. It lands where the first one did, and by then that is a name
+// under a key, or a key under a name: it would answer a question or record a ball nobody meant.
+//
+// Two halves, because each misses what the other takes. The glass (`TapGuard`) is over the new screen for a moment and takes whatever is tapped there,
+// also a tap that does not say when it was made. A busy page gets round to a tap only when the glass is gone, so the screen also asks each press when it
+// was made (`useFreshGuard`). `FreshPanel` is both, for one panel of a page that otherwise goes on working.
+//
+// The scorer is told nothing: no answer of his was dropped, the question is still there, and a line over the pad would move what is under his thumb.
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { createPressClock } from "../../press-clock";
 import { createPortal } from "react-dom";
 
 /** How long a tap can still be the second of a quick double. */
 export const DOUBLE_TAP_MS = 300;
 
+/** A press handled this long after its screen came up counts, whatever time it says it was made: a browser whose events are stamped far behind the
+ *  page's own clock must not leave a scorer with a screen that takes nothing. */
+const TOO_LATE_TO_ASK_MS = 2_000;
+
 /**
- * Takes the taps for a moment after a sheet opens, changes or closes: a new one is mounted (a new `key`) for each. The second
- * tap of a quick double lands where the first one did, and by then that is a name under a key, or a key under a name: it would
- * answer a question or record a ball nobody meant.
+ * Takes the taps for a moment after a sheet opens, changes or closes: a new one is mounted (a new `key`) for each.
  *
  * It covers the box it is in, under the bar. `overDialog`: the whole screen, the bar too, and over a dialog of the page (`z-50`).
  */
@@ -28,4 +39,37 @@ export function ClosedPadGuard({ open }: { open: boolean }): ReactNode {
   const [{ was, closes }, setSeen] = useState({ was: open, closes: 0 });
   if (was !== open) setSeen({ was: open, closes: closes + (open ? 0 : 1) });
   return open || closes === 0 ? null : createPortal(<TapGuard key={closes} overDialog />, document.body);
+}
+
+/** A press made before the screen under it had stood for `DOUBLE_TAP_MS`. Both on the `performance.now()` clock. A press that does not say when it was
+ *  made (`press-clock.ts`) is not one. */
+export function pressedTooSoon(madeAt: number | null, shownAt: number): boolean {
+  return madeAt !== null && madeAt - shownAt < DOUBLE_TAP_MS;
+}
+
+/** The `onClickCapture` of a screen: a press made too soon after `shown` last changed goes no further. A press it stops does not start the wait again. */
+export function useFreshGuard(shown: string): (event: MouseEvent) => void {
+  const [presses] = useState(createPressClock);
+  const shownAt = useRef(0);
+  // Before the browser can hand the page another press.
+  useLayoutEffect(() => presses.watch(), [presses]);
+  useLayoutEffect(() => {
+    shownAt.current = performance.now();
+  }, [shown]);
+  return (event) => {
+    const { madeAt, handledAt } = presses.read();
+    if (!pressedTooSoon(madeAt, shownAt.current) || handledAt - shownAt.current >= TOO_LATE_TO_ASK_MS) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+}
+
+/** A panel that comes up in a page. `shown` is what it asks: a new value is a new panel, and the same one after a redraw is not. */
+export function FreshPanel({ shown, children }: { shown: string; children: ReactNode }): ReactNode {
+  return (
+    <div className="relative" onClickCapture={useFreshGuard(shown)}>
+      {children}
+      <TapGuard key={shown} />
+    </div>
+  );
 }

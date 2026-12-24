@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { renderCandidateRow } from "../context-strip";
 import { ChoiceDock, DetailDock, type DockStore } from "../detail-dock";
 import type { DockSpec } from "../types";
 import { parseCss, readGlobalsCss } from "./_globals-css";
@@ -17,6 +18,17 @@ describe("the parts the phone pad borrows", () => {
     const roles = new Set(selectors.flatMap((selector) => [...selector.matchAll(/\[data-role="([\w-]+)"\]/g)].map((m) => m[1]!)));
     for (const role of ["sheet-card", "sheet-options", "sheet-confirm", "sheet-quiet", "sheet-foot"]) expect([...roles]).toContain(role);
     for (const role of roles) expect(sources, role).toContain(`"${role}"`);
+  });
+
+  // A list with shirt numbers has the number first, so "the second word of a blocked row" is the name: it was drawn small and at the right, as the
+  // reason is.
+  it("in a blocked row the small words are the reason, with a shirt number or without", () => {
+    const small = parseCss(readGlobalsCss()).filter(({ selector, declarations }) => selector.startsWith(".phone-borrowed button[data-blocked] >") && declarations.includes("max-width: 50%"));
+    expect(small.map(({ selector }) => selector)).toEqual([".phone-borrowed button[data-blocked] > span:last-child"]);
+    for (const lead of ["9", undefined]) {
+      const html = renderToStaticMarkup(renderCandidateRow(["a"], { a: "Silva" }, (key) => key, () => {}, "", { a: "Sent off" }, { a: { lead } }));
+      expect([...html.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((span) => span[1])).toEqual([...(lead === undefined ? [] : [lead]), "Silva", "Sent off"]);
+    }
   });
 
   it("the ways past a dock without an answer are quiet: they do not look like one", () => {

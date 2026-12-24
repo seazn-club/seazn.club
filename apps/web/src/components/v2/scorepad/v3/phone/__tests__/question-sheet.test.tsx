@@ -261,7 +261,7 @@ function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3P
   };
   const key = (id: string) => press(by(tree(), "data-key", id));
   /** The row of an engine action in More's own list, which the host draws. */
-  const openMore = (type: string) => (propsOf(pad().moreList as ReactElement).onOpenSheet as (type: string) => boolean)(type);
+  const openMore = (type: string) => (propsOf(pad().moreList(() => {}) as ReactElement).onOpenSheet as (type: string) => boolean)(type);
   /** Answers the open guided sheet step by step: each answer is a choice's or a person's id. `seen` runs after each. */
   const guided = (answers: readonly string[], seen: () => void = () => {}) => {
     const own = renderIsland(GuidedSheet as (p: never) => ReactNode, propsOf(find(GuidedSheet)!) as never);
@@ -756,7 +756,7 @@ describe("the order of More", () => {
     const tile = (id: string, disabled = false): TileSpec => ({ id, label: "history.undo", labelText: id, kind: "standard", phases: ["live"], disabled, action: { sheet: id } }) as TileSpec;
     const pad = mountCricket();
     await settle();
-    const own = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...pad.pad(), openSheet: { kind: "action" }, guided: null, moreList: <p data-more="actions" />, tiles: [tile("one", true), tile("two"), tile("three", true), tile("four")] });
+    const own = renderIsland(PhonePad as (p: PhonePadProps) => ReactNode, { ...pad.pad(), openSheet: { kind: "action" }, guided: null, moreList: () => <p data-more="actions" />, tiles: [tile("one", true), tile("two"), tile("three", true), tile("four")] });
     undo.push(() => own.unmount());
     expect(own.tree().map((e) => propsOf(e)["data-more"]).filter(Boolean)).toEqual(["two", "four", "actions", "one", "three"]);
   });

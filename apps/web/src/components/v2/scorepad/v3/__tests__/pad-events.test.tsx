@@ -236,7 +236,7 @@ function mountPhone(rig: Rig = {}) {
   };
   const key = (id: string) => press(by(tree(), "data-key", id));
   /** The row of an engine action in More's own list, which the host draws. */
-  const openMore = (type: string) => (propsOf(props().moreList as ReactElement).onOpenSheet as (type: string) => boolean)(type);
+  const openMore = (type: string) => (propsOf(props().moreList(() => {}) as ReactElement).onOpenSheet as (type: string) => boolean)(type);
   return { ...pad, phone, props, tree, find, inside, key, openMore };
 }
 /** One press read as two, before the pad is drawn again and with no time between them. */

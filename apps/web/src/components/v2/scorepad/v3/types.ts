@@ -854,6 +854,13 @@ export interface SheetChoiceOption { id: string; label: string; labelText?: stri
  * with no narrower notion than "the whole fielding side").
  */
 export interface SheetPersonStep {
+  /** The list in parts, each under its own heading, instead of `candidates` and `pool`. A person is drawn once, in the first part that has them, and
+   *  a part with nobody is not drawn. Absent: one list without a heading. */
+  groups?: readonly CandidateGroup[];
+  /** By person id. `lead` is a shirt number: two people of one name are told apart by it. */
+  candidateMeta?: Readonly<Record<string, CandidateMeta>>;
+  /** By person id: a name that stays in the list, grey, with this reason (not a key). */
+  blockedCandidates?: Blocked;
   /**
    * This step can be answered with NOBODY, and the skin's `buildPayload`
    * must treat the empty answer as "field absent".
@@ -1089,6 +1096,12 @@ export interface CandidateMeta {
   readonly tag?: string;
 }
 
+/** One heading's part of a list. `heading` is in the reader's language already. */
+export interface CandidateGroup {
+  readonly heading?: string;
+  readonly ids: readonly string[];
+}
+
 export interface SwapSlot {
   /**
    * R3 chassis sub-wave (owner ruling 2026-08-24, defect 1). Stable, skin-
@@ -1134,6 +1147,9 @@ export interface SwapSlot {
   /** Per-candidate row decoration for BOTH steps — see `CandidateMeta`.
    *  Absent keeps every row exactly as it renders without it. */
   candidateMeta?: Readonly<Record<string, CandidateMeta>>;
+  /** Who may not come on, by person id, with the reason (not a key). Drawn in grey only where the sheet is asked to (`SwapSheetProps.showBlocked`,
+   *  the phone pad); elsewhere they are not in the list at all. `blocked` below is drawn everywhere. */
+  blockedCandidates?: Blocked;
   /** The module's own `lineupPolicy(cfg)` verdict for whether a
    *  substitution is currently legal for this side at all (design §2.7) —
    *  `reduceLineupEvent`'s `{ok}`, computed by the skin from its own folded
