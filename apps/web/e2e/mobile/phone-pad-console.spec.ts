@@ -414,9 +414,16 @@ test("Start in the pad, out of it, a link, Back: the match is on the screen as i
   await page.waitForTimeout(2 * DOUBLE_TAP_MS);
   const back = (await phoneBack(page).boundingBox())!;
   const spot = [back.x + back.width / 2, back.y + back.height / 2] as const;
-  await page.mouse.click(...spot);
-  await page.waitForTimeout(DOUBLE_TAP_MS / 3);
-  await page.mouse.click(...spot);
+  // Both presses inside the page, by its own clock: from here a busy machine stretches the gap past the moment that is guarded.
+  await page.evaluate(
+    async ([x, y, gap]) => {
+      const press = () => document.elementFromPoint(x, y)!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      press();
+      await new Promise((done) => setTimeout(done, gap));
+      press();
+    },
+    [...spot, DOUBLE_TAP_MS / 3] as const,
+  );
   await page.waitForTimeout(3 * DOUBLE_TAP_MS);
   await expect(page).toHaveURL(match);
   await expect(door(page)).toBeVisible();
