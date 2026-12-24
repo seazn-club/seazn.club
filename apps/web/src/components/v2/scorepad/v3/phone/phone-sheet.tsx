@@ -3,7 +3,8 @@
 // A sheet from the bottom of the phone pad, over the board and the keys but never over the bar. Goes inside `PhoneShell`.
 //
 // Tapping outside and Escape dismiss it, and dismissing records nothing. `onDismiss: null` is a question that must be answered, or
-// cancelled from its own button. Its title is then read out and not drawn, because those questions draw their own.
+// cancelled from its own button. Its title is then read out and not drawn, because those questions draw their own. So does one that can be
+// dismissed and says what it `asks`.
 //
 // Sheets are as dark as the pad (`.phone-night`, globals.css). `day` keeps the house's light theme, for the two that hold parts of
 // the page: the match details and the activity.
@@ -16,6 +17,7 @@ export function PhoneSheet({
   title,
   of,
   shown,
+  asks,
   onDismiss,
   notice = null,
   day = false,
@@ -26,6 +28,8 @@ export function PhoneSheet({
   of?: string;
   /** What it asks now. A press made too soon after this changed does nothing, outside the sheet too (`useFreshGuard`). */
   shown: string;
+  /** The question in it, which draws its own title. A new one starts at its top, however far down the last one was read. */
+  asks?: string;
   onDismiss: (() => void) | null;
   /** Above everything else in the sheet, and never scrolled away: what the sheet would otherwise hide. */
   notice?: ReactNode;
@@ -50,7 +54,7 @@ export function PhoneSheet({
   useEffect(() => {
     const sheet = sheetRef.current;
     if (sheet !== null && !sheet.contains(document.activeElement)) sheet.focus({ preventScroll: true });
-  }, [title, of, hasNotice]);
+  }, [title, of, asks, hasNotice]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -92,12 +96,12 @@ export function PhoneSheet({
         className="relative flex max-h-[min(88dvh,100%)] flex-col rounded-t-[20px] bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none transition-transform duration-200 ease-out starting:translate-y-full motion-reduce:transition-none"
       >
         {notice}
-        {onDismiss !== null && (
+        {onDismiss !== null && asks === undefined && (
           <h2 className={`shrink-0 break-words pt-4 text-slate-900 ${of === undefined ? "" : "line-clamp-2"} ${day ? "px-4 text-base font-semibold leading-snug" : "px-3.5 font-phone text-2xl font-bold leading-[1.1]"}`}>
             {heading}
           </h2>
         )}
-        <div className="min-h-0 overflow-y-auto overscroll-contain pt-1">{children}</div>
+        <div key={asks} className="min-h-0 overflow-y-auto overscroll-contain pt-1">{children}</div>
       </div>
     </div>
   );

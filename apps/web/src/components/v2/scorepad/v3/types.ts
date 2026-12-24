@@ -30,7 +30,7 @@ import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
 import type { TFn } from "./context-strip";
-import type { PhoneBoardSpec } from "./phone/types";
+import type { PhoneBoardSpec, PhoneFollowUp } from "./phone/types";
 import type { SportTone } from "./sport-theme";
 
 export type TapModel = "S" | "T";
@@ -1596,6 +1596,14 @@ export interface SkinDefV3<View = unknown> {
    * `null` does not mean "not supported": it means there is no board at this moment, because the match has not started.
    */
   phoneBoard?(view: View, t: TFn): PhoneBoardSpec | null;
+  /**
+   * The question the phone pad opens by itself after an entry, and the next one after each answer.
+   *
+   * Asked for the entry just made, then again after each answer, with `payload` as it is by then. `view` is the match with that entry in it as its
+   * key made it, without the answers since: a player just named or carded is still in the lists. Null at first: no question, the entry is held as
+   * ever and *Add detail* opens the dock. Null after an answer: nothing left to ask, and the entry goes at once. Absent: never asked.
+   */
+  phoneFollowUp?(eventType: string, view: View, payload: Record<string, unknown>): PhoneFollowUp | null;
   /** What analytics calls a pick (by context slot id) or an entry (by event type) made on the phone pad (`./pad-events.ts`). */
   phoneCounts?: Readonly<Record<string, PadNamedAction>>;
 }

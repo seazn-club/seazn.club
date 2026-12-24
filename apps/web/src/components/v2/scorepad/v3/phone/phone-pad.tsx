@@ -13,6 +13,7 @@ import type { OpenSheetRef } from "../pad-host";
 import { tilesForPhase } from "../tile-grid";
 import { MORE_SHEET_KEY, type ContextSlot, type ContextStripSpec, type PadPhase, type TileSpec } from "../types";
 import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, type BoardFit } from "./fit-board";
+import { FollowUpSheet } from "./follow-up-sheet";
 import { HalvesBoard } from "./halves-board";
 import { InningsBoard } from "./innings-board";
 import { NOTICE_ON_LINE, PhoneNotice } from "./phone-notice";
@@ -22,7 +23,7 @@ import { placeKeys, type PlacedKey } from "./place-keys";
 import { PlayersSheet } from "./players-sheet";
 import { QuestionSheet } from "./question-sheet";
 import { TapGuard, useFreshGuard } from "./tap-guard";
-import type { PhoneBoardSpec, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
+import type { PhoneAnswer, PhoneBoardSpec, PhoneFollowUp, PhoneKeyLook, PhoneQuestion, PhoneRow } from "./types";
 
 /** A sheet the host has already built, with the name it is announced by. */
 export interface PhoneSheetContent {
@@ -75,8 +76,13 @@ export interface PhonePadProps {
   /** The tap still held on this phone, and the detail it can take. */
   held: { id: string } | null;
   detail: ReactNode | null;
+  /** The question that opened by itself after an entry. `onClose` leaves it: nothing is answered, and nothing is sent. */
+  followUp: { spec: PhoneFollowUp; onAnswer: (answer: PhoneAnswer) => void; onSkip: () => void; onClose: () => void } | null;
+  /** Opens that question again for the held tap, in place of `detail`. Null when there is none. */
+  onAsk: (() => void) | null;
   activity: (onAmend: (eventId: string) => void) => ReactNode;
-  /** Reopens a row for its missing detail. Answers with the id of the held tap that replaces it, or null when there is none. */
+  /** Reopens a row for its missing detail. Answers with the id of the held tap that replaces it, or null when there is none, or when the question
+   *  about it is open already. */
   onAmend: (eventId: string) => Promise<string | null>;
   recording: ReactNode;
   /** What is counted of the pad's use. Told after the pad's own work, never before it. */
@@ -213,8 +219,10 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     const slots = question.slots.flatMap((id) => contextSlots.filter((slot) => slot.id === id && !isStatic(slot)));
     return slots.length > 0 && slots.length === question.slots.length ? { question, slots, pool: context.pool } : null;
   };
+  /** The held tap can still take its detail, from the question about it or from its dock. */
+  const canAddDetail = held !== null && (props.detail !== null || props.onAsk !== null);
   /** The question the skin asks. A tap still held here can take its detail first. */
-  const asked = spec === null || spec.question === null || (held !== null && props.detail !== null) ? null : answerable(spec.question);
+  const asked = spec === null || spec.question === null || canAddDetail ? null : answerable(spec.question);
   const extraActions = (spec?.extraActions ?? []).filter((extra) => !("question" in extra) || answerable(extra.question) !== null);
   const hasMore = placed.more.length + moreActions.length + extraActions.length > 0;
   // The skin has no More key once the match is over, but cricket still takes a player's scorecard there.
@@ -290,7 +298,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   );
 
   // One sheet at a time. Those of the bar are on top because only the scorer opens them, and what was open is still there after them.
-  const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null; day?: boolean }) | null => {
+  const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null; asks?: string; day?: boolean }) | null => {
     if (barSheet !== null) {
       const close = () => setBarSheet(null);
       return {
@@ -347,6 +355,20 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       };
     };
     if (asked !== null) return questionSheet(asked, props.onSelect, null);
+    // Whatever the board says by now: the entry it asks about can have ended the match.
+    if (props.followUp !== null) {
+      const { spec: question, onAnswer, onSkip, onClose } = props.followUp;
+      const toMore = () => {
+        onClose();
+        openMore();
+      };
+      return {
+        title: question.title,
+        asks: question.id,
+        onDismiss: onClose,
+        body: <FollowUpSheet spec={question} onAnswer={onAnswer} onSkip={onSkip} onUndo={props.onUndo} onMore={hasMore ? toMore : null} t={t} />,
+      };
+    }
     if (changing !== null) {
       const close = () => setAskingFor(null);
       const answer = (slotId: string, personId: string) => {
@@ -375,7 +397,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   })();
   const covered = sheet !== null;
   /** What is over the keys, for the guards: a new value is a new screen under the thumb. */
-  const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""}`;
+  const shown = `${steps} ${sheet?.title ?? ""} ${sheet?.of ?? ""} ${sheet?.asks ?? ""}`;
   /** The keys are new under the thumb too, once a sheet has closed over them. */
   const guard = useFreshGuard(shown);
   const tapBar = (name: "details" | "activity") => {
@@ -402,7 +424,6 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   const overKeys = notice !== null && (hasResult || notice.text.length > NOTICE_ON_LINE);
   const halvesNotice = notice !== null && <PhoneNotice {...notice} over={overKeys ? NOTICE_OVER[rows.length > 0 ? "keys" : "halves"] : null} t={t} />;
   const lineRefusal = covered || overKeys ? false : halvesNotice || refusal(undoOnLine);
-  const canAddDetail = held !== null && props.detail !== null;
   /** On a short screen the line gives its place up, but never while it holds a refusal or something to tap. */
   const showLast = !fitted || fit.last || lineRefusal !== false || canAddDetail || undoOnLine;
 
@@ -484,7 +505,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
                 {props.last}
               </p>
               {canAddDetail && (
-                <button type="button" data-role="phone-add-detail" onClick={() => setDetailFor(held.id)} className="min-h-11 max-w-24 shrink-0 rounded-lg px-1 font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press">
+                <button type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held.id))} className="min-h-11 max-w-24 shrink-0 rounded-lg px-1 font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press">
                   {t("pad.phone.addDetail")}
                 </button>
               )}
@@ -518,6 +539,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
           title={sheet.title}
           of={sheet.of}
           shown={shown}
+          asks={sheet.asks}
           day={sheet.day === true}
           onDismiss={sheet.onDismiss}
           notice={props.refusal !== null ? <div className="phone-night shrink-0 rounded-t-[20px] bg-phone-raised text-phone-ink"><div className="rounded-t-[20px] bg-phone-warn px-3.5 py-2">{refusal(false)}</div></div> : null}

@@ -5011,6 +5011,28 @@ describe("R55 — a Correct is ONE request", () => {
     expect(server.ledger().map((r) => r[1])).toEqual(["generic.score", "core.void", "generic.score", "generic.score"]);
   });
 
+  // Whoever answers a question about a tap knows it by the id it had on hold. The server can have answered since.
+  it("a Correct that names the tap by its first id is a Correct of the server's row, on the pad and on the wire", async () => {
+    const server = correctServer();
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-first-id");
+    const [[key, id]] = [...pad.current.serverIds] as [[string, string]];
+    expect([id, key === id]).toEqual(["srv-1", false]);
+    expect(await amend(key)).not.toBeNull();
+    expect([pad.current.state, pad.current.lastRejection]).toEqual([engineState([DETAILED]), null]);
+    await holdRunsOut();
+    expect(server.appendCalls.at(-1)!.replaces_event_id).toBe("srv-1");
+    expect(pad.current.state).toEqual(engineState([DETAILED]));
+  });
+
+  it("a Correct of a tap that is gone is none: nothing is queued, and the tap does not come back", async () => {
+    const server = correctServer();
+    const { pad, amend } = await scoredPad(server, "r55-gone");
+    const held = await pad.current.submitHeld("generic.score", { by: "A", points: 1 }, HOLD_MS, () => {});
+    expect(await pad.current.dropHeldSubmission(held!.heldId)).toBe(true);
+    expect(await amend(held!.heldId)).toBeNull();
+    expect([pad.current.state, await pad.current.queueStore.list()]).toEqual([engineState([ORIGINAL]), []]);
+  });
+
   it("a SECOND Correct of the corrected row names the replacement, and the server ends with one live event", async () => {
     const server = correctServer();
     const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-second");

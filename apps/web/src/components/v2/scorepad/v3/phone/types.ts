@@ -96,6 +96,38 @@ export interface PhoneQuestion {
   preselect: Readonly<Record<string, string>>;
 }
 
+/** Pure: it is applied to what the queue holds and to what the pad shows. */
+export type PhoneAnswer = (payload: Record<string, unknown>) => Record<string, unknown>;
+
+export interface PhoneFollowUpRow {
+  id: string;
+  label: string;
+  /** Before the label, in a column of its own: a shirt number. */
+  lead?: string;
+  note?: string;
+  /** May not be picked, and why. */
+  blocked?: string;
+  answer: PhoneAnswer;
+}
+
+/**
+ * A question that opens by itself after an entry (`SkinDefV3.phoneFollowUp`). The entry has counted already, and each answer changes it.
+ *
+ * Belongs to its entry, not to a key: neither the end of the match nor a key that is gone closes it.
+ */
+export interface PhoneFollowUp {
+  /** A new id is a new question: the tap guard starts again. */
+  id: string;
+  title: string;
+  /** Under the title: that the entry is recorded already. */
+  note: string | null;
+  /** Both ways: `answer` turns it off again when it is on. The question stays open. */
+  switches: readonly { id: string; label: string; on: boolean; answer: PhoneAnswer }[];
+  groups: readonly { heading?: string; rows: readonly PhoneFollowUpRow[] }[];
+  /** What to call the way out without an answer: "Don't know", "No assist". */
+  skip: string;
+}
+
 export interface PhoneBoardSpec {
   board: PhoneInningsBoard | PhoneHalvesBoard;
   rows: readonly PhoneRow[];

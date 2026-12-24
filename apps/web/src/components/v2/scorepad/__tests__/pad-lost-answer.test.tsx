@@ -53,7 +53,7 @@ function installIndexedDb() {
     return req;
   };
   Object.defineProperty(globalThis, "indexedDB", { value: { open }, configurable: true });
-  return () => sorted() as unknown as { expectedSeq: number; attempts: number; payload: { text: string } }[];
+  return () => sorted() as unknown as { idempotencyKey: string; expectedSeq: number; attempts: number; payload: { text: string } }[];
 }
 
 const side = (id: string): SideInfo => ({ id, name: id, members: [], lineup: [] });
@@ -169,6 +169,7 @@ for (const [live, firstTapAt, nextTapAfter] of [["realtime", 1_000, 1_000], ["po
     expect([s.notes(), queued().length], "premise: written, still queued").toEqual([["a"], 1]);
     expect(shown(), "once, not twice, while it is still queued").toEqual(["a"]);
     expect(pad.current.ownEventIds.has(s.ledger[1]!.id), "and still this pad's own").toBe(true);
+    expect(pad.current.serverIds.get(queued()[0]!.idempotencyKey), "whoever knew it by its first id finds it").toBe(s.ledger[1]!.id);
     // The stand-in stamps every row with the start's old time; an own row keeps the device's, which the shared clock reads.
     const landed = pad.current.events.find((e) => e.id === s.ledger[1]!.id);
     expect(landed?.recordedAt, "the device's time, not the server's").not.toBe(s.ledger[1]!.recorded_at);

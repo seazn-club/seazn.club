@@ -2238,6 +2238,10 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .phone-option.phone-chosen small {
   color: var(--phone-raised);
 }
+/* Not one of the answers: a switch, Undo. */
+.phone-option.phone-outline {
+  border-color: var(--phone-line);
+}
 /* The way out without an answer: words only. */
 .phone-option.phone-quiet,
 .phone-borrowed [data-role="sheet-quiet"] {

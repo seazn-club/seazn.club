@@ -403,10 +403,14 @@ export function resolveHoldMs(raw: string | undefined): number {
  *  waits) the same expression is a real env read, so one variable set at job
  *  level governs both the bundle and the specs that measure it. */
 export const HOLD_MS = resolveHoldMs(process.env.NEXT_PUBLIC_SCOREPAD_HOLD_MS);
+/** The longest a tap is held, from the tap, however many answers hold it for longer (`rewriteHeld`): every other screen waits for it. */
+export const HOLD_LIMIT_MS = 3 * HOLD_MS;
 
 interface HeldTick {
   timer: ReturnType<typeof setTimeout>;
   onDue: () => void;
+  /** When it was tapped. */
+  since: number;
 }
 
 const ticksByStore = new WeakMap<QueueStore, Map<string, HeldTick>>();
@@ -434,14 +438,14 @@ function cancelTick(store: QueueStore, id: string): HeldTick | undefined {
 }
 
 /** Release `id` in `holdMs`, then call `onDue`. */
-function armTick(store: QueueStore, id: string, holdMs: number, onDue: () => void): void {
+function armTick(store: QueueStore, id: string, holdMs: number, { onDue, since }: Omit<HeldTick, "timer">): void {
   const timer = setTimeout(() => {
     ticksFor(store).delete(id);
     void exclusive(store, () => clearHeldFlag(store, id)).then((cleared) => {
       if (cleared) onDue();
     });
   }, holdMs);
-  ticksFor(store).set(id, { timer, onDue });
+  ticksFor(store).set(id, { timer, onDue, since });
 }
 
 /**
@@ -455,6 +459,17 @@ function armTick(store: QueueStore, id: string, holdMs: number, onDue: () => voi
  */
 export function stillHeld(entry: PendingEvent, now: number): boolean {
   return entry.heldUntil !== undefined && entry.heldUntil > now;
+}
+
+/**
+ * `peekInOrder` for the one that sends. When the hold of the first entry looks over, an answer can still be on its way into it, with a longer
+ * hold (`rewriteHeld`): what is being written is waited for, or the entry goes without its answer while the answer is reported as given. None
+ * can come after that read, because the time is up.
+ */
+export async function peekToSend(store: QueueStore): Promise<PendingEvent[]> {
+  const queued = await peekInOrder(store);
+  const first = queued[0];
+  return first?.heldUntil === undefined || stillHeld(first, Date.now()) ? queued : exclusive(store, () => peekInOrder(store));
 }
 
 /** Clear `heldUntil` on a still-held entry (the actual "release" — the
@@ -497,8 +512,9 @@ export function enqueueHeld(
   // `enqueue`'s put (see the note above `exclusive`, review rr5): the tap takes
   // its place in the queue now, and its window runs from now — the `heldUntil`
   // it is stamped with, which is when the tick fires.
-  const written = store.put({ ...event, heldUntil: Date.now() + holdMs });
-  armTick(store, id, holdMs, onDue);
+  const since = Date.now();
+  const written = store.put({ ...event, heldUntil: since + holdMs });
+  armTick(store, id, holdMs, { onDue, since });
   // Releasing the taps held before it reads and writes them, so that waits its
   // turn. By then a held tap made AFTER this one can be in the queue too: only
   // the ones ahead of this tap are released, never a later one.
@@ -507,9 +523,9 @@ export function enqueueHeld(
 }
 
 /**
- * Change a STILL-HELD entry in place, and hold it for `holdMs` from now (`null`: until it would have been released anyway). Returns the
- * entry as it was written, or null, with nothing changed, when its hold is over: it is gone, released, or about to be. `fn` changes
- * `type`/`payload` only; `releaseHeld` is what ends a hold.
+ * Change a STILL-HELD entry in place, and hold it for `holdMs` from now, but no longer than `HOLD_LIMIT_MS` from its tap (`null`: until it
+ * would have been released anyway). Returns the entry as it was written, or null, with nothing changed, when its hold is over: it is gone,
+ * released, or about to be. `fn` changes `type`/`payload` only; `releaseHeld` is what ends a hold.
  *
  * One `exclusive` section, so the hold cannot end between the look, the change and the longer hold.
  */
@@ -528,8 +544,10 @@ export function rewriteHeld(
       // section, or the entry was left by a reload and is released by the pad that found it. Either way the hold ends when it was going to.
       const tick = cancelTick(store, id);
       if (tick === undefined) return null;
-      written = { ...written, heldUntil: Date.now() + holdMs };
-      armTick(store, id, holdMs, tick.onDue);
+      const now = Date.now();
+      const heldUntil = Math.min(now + holdMs, tick.since + HOLD_LIMIT_MS);
+      written = { ...written, heldUntil };
+      armTick(store, id, heldUntil - now, tick);
     }
     await store.put(written);
     return written;
@@ -541,7 +559,7 @@ export function mutateHeld(store: QueueStore, id: string, fn: (event: PendingEve
   return rewriteHeld(store, id, fn, null).then((written) => written !== null);
 }
 
-/** Hold an entry for `holdMs` from now. False when the entry is gone or its hold is over: nothing changed. */
+/** Hold an entry for `holdMs` from now, within `HOLD_LIMIT_MS`. False when the entry is gone or its hold is over: nothing changed. */
 export function extendHeld(store: QueueStore, id: string, holdMs: number): Promise<boolean> {
   return rewriteHeld(store, id, (event) => event, holdMs).then((written) => written !== null);
 }

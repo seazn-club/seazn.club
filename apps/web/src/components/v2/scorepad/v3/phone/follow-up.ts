@@ -3,21 +3,13 @@
 import { isNewestFoldingEvent, type ActivityEvent } from "../activity";
 
 /**
- * The id to correct, or `null`: something stands after the entry, or it was voided.
+ * The id to correct, or `null`: something stands after the entry, it was voided, or it is gone, taken back or refused by the server.
  *
- * An entry's id changes once, when the server answers: `entry.id` first, else this scorer's newest entry of that type. Voided or not: an
- * older one that still stands is not the one the question was about.
- *
- * `events` cannot tell a changed id from two other things, so the caller closes the question when they happen: the entry is dropped on hold, or
- * this scorer records another of its type.
+ * `id` is the one it had on hold. It changes once, when the server answers, and `serverIds` (the pipeline's) says to what. Never "this scorer's
+ * newest of the same kind": with the entry gone, that is an older one nobody asked about.
  */
-export function lateAnswerTarget(
-  entry: { id: string; type: string },
-  events: readonly ActivityEvent[],
-  ownEventIds: ReadonlySet<string>,
-): string | null {
-  const asked =
-    events.find((event) => event.id === entry.id) ??
-    events.findLast((event) => event.type === entry.type && ownEventIds.has(event.id));
+export function lateAnswerTarget(id: string, events: readonly ActivityEvent[], serverIds: ReadonlyMap<string, string>): string | null {
+  // The last: for a moment both are there, the server's row and the one it is about to replace.
+  const asked = events.findLast((event) => event.id === id || event.id === serverIds.get(id));
   return asked !== undefined && isNewestFoldingEvent(asked, events) ? asked.id : null;
 }

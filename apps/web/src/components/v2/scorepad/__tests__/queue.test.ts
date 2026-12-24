@@ -17,11 +17,14 @@ import {
   markDropped,
   mutateHeld,
   peekInOrder,
+  peekToSend,
   queueStatus,
   recordAttempt,
   releaseHeld,
   renegotiateExpectedSeq,
   restampBehindDropped,
+  rewriteHeld,
+  stillHeld,
   takeBackHeld,
   takeOverQueue,
 } from "../queue";
@@ -731,6 +734,45 @@ describe("a held tap held for longer (extendHeld)", () => {
     const until = Date.now() + HOLD;
     await enqueue(store, event("a", { heldUntil: until }));
     expect([await extendHeld(store, "a", HOLD), await heldUntil(store, "a"), vi.getTimerCount()]).toEqual([false, until, 0]);
+  });
+
+  // Asked for again and again, it would keep an entry on the phone for good, and the score on every other screen behind.
+  it("however often it is asked for, it is let go 30 s after the tap, once", async () => {
+    const store = memoryQueueStore();
+    const due = vi.fn();
+    const tapped = Date.now();
+    await enqueueHeld(store, event("a"), HOLD, due);
+    const given: (number | undefined)[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      await pass(9_000);
+      expect(await extendHeld(store, "a", HOLD)).toBe(true);
+      given.push((await heldUntil(store, "a"))! - tapped);
+    }
+    expect(given).toEqual([19_000, 28_000, 30_000]);
+    await pass(2_999);
+    expect(due, "one ms short of 30 s").not.toHaveBeenCalled();
+    await pass(1);
+    expect([due.mock.calls.length, await extendHeld(store, "a", HOLD)]).toEqual([1, false]);
+    await pass(60_000);
+    expect(due).toHaveBeenCalledTimes(1);
+  });
+
+  it("the queue is asked what to send while an answer is being written, the old hold just over: the answer, still on hold", async () => {
+    const inner = memoryQueueStore();
+    let writeMs = 0;
+    const store: QueueStore = { ...inner, put: async (e) => (await new Promise((resolve) => setTimeout(resolve, writeMs)), inner.put(e)) };
+    const queued = enqueueHeld(store, event("a"), HOLD, () => {});
+    await pass(0);
+    await queued;
+    await pass(9_900);
+    writeMs = 900;
+    const answered = rewriteHeld(store, "a", (e) => ({ ...e, payload: { answer: 1 } }), HOLD);
+    await pass(200);
+    expect((await peekInOrder(store)).map((e) => [e.payload, stillHeld(e, Date.now())]), "rig: as it lies there, it would be sent without it").toEqual([[{ text: "a" }, false]]);
+    const next = peekToSend(store);
+    await pass(900);
+    expect((await next).map((e) => [e.payload, stillHeld(e, Date.now())])).toEqual([[{ answer: 1 }, true]]);
+    expect(await answered).not.toBeNull();
   });
 });
 

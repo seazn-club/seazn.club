@@ -334,6 +334,7 @@ import {
   enqueueHeld,
   markDropped,
   peekInOrder,
+  peekToSend,
   recordAttempt,
   releaseHeld,
   restampBehindDropped,
@@ -623,7 +624,8 @@ export interface UsePadPipelineResult {
    *  (`replaces_event_id`), which the server writes in one transaction — so no reader ever sees both events, and
    *  correcting the event that decided the match is accepted. Take-back drops both (`dropHeldSubmission`'s cascade);
    *  a reload resumes both, in order. The double-submit guard is `submitHeld`'s, on the replacement: `null` when it
-   *  refuses, and then nothing is queued at all. */
+   *  refuses, or when the event is gone by now, and then nothing is queued at all. `replaces` may be the id the event
+   *  had on hold. */
   submitCorrection: (
     type: string,
     payload: unknown,
@@ -687,6 +689,8 @@ export interface UsePadPipelineResult {
    *  `initialEvents` (server history predating this mount) is never in this
    *  set — honestly "unknown", never a guess. */
   ownEventIds: ReadonlySet<string>;
+  /** The server's id of each entry this pad sent, by the id it had on hold: an entry changes its id once, when the server answers. */
+  serverIds: ReadonlyMap<string, string>;
 }
 
 /** Review C1 — record `write` (a tap's queue write) under `key` until it
@@ -1375,6 +1379,12 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // A plain ref: purely internal bookkeeping, never read by a caller, and a
   // cache write must never itself trigger a render.
   const voidTargetServerIdRef = useRef<Map<string, string>>(new Map());
+  // The entries that changed their id, once more as state: whoever holds an id across that change draws by it (`serverIds`).
+  const [serverIds, setServerIds] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const rekey = useCallback((key: string, id: string): void => {
+    voidTargetServerIdRef.current.set(key, id);
+    setServerIds((prev) => (prev.get(key) === id ? prev : new Map(prev).set(key, id)));
+  }, []);
 
   const [queueDepth, setQueueDepth] = useState(0);
   const [offline, setOffline] = useState(false);
@@ -1716,7 +1726,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         remaining.delete(key);
         tappedAt.set(row.id, twin.recordedAt);
         markOwn(row.id);
-        voidTargetServerIdRef.current.set(key, row.id);
+        rekey(key, row.id);
         for (const [other, env] of remaining) {
           if (env.type === "core.void" && env.voids === key) remaining.set(other, { ...env, voids: row.id });
         }
@@ -1736,7 +1746,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       );
       commitPendingEnvelopes(remaining);
     },
-    [markOwn, commitLedgerEvents, commitPendingEnvelopes],
+    [markOwn, rekey, commitLedgerEvents, commitPendingEnvelopes],
   );
   const onStreamEvents = useCallback(
     (events: LedgerSlotEvent[]) => {
@@ -1999,7 +2009,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       const epoch = retryEpochRef.current;
       for (;;) {
         if (successorOf(share, pad) !== null) return false; // the pad in this one's place drains the rest (`takeOver`)
-        const queued = await peekInOrder(store);
+        const queued = await peekToSend(store);
         if (queued.length === 0) {
           if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
           retryTimerRef.current = null;
@@ -2290,7 +2300,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // fold ever sees the re-keyed target beside a void still naming the
           // key.
           const rekeyedTo = survivor !== undefined && survivor.id !== next.idempotencyKey ? survivor.id : null;
-          if (rekeyedTo !== null) voidTargetServerIdRef.current.set(next.idempotencyKey, rekeyedTo);
+          if (rekeyedTo !== null) rekey(next.idempotencyKey, rekeyedTo);
           const remaining = new Map(pendingEnvelopesRef.current);
           remaining.delete(next.idempotencyKey);
           if (ackedVoid !== null && boundVoid !== undefined) remaining.delete(boundVoid.idempotencyKey);
@@ -2376,7 +2386,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     });
     share.running = run;
     await run;
-  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind, dropUnlanded, leaveSends]);
+  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, rekey, reloadRules, releaseRows, reaimBehind, dropUnlanded, leaveSends]);
 
   // The timer above calls the CURRENT `runDrain`, and stops with the pad. Kept out of the mount effect below on purpose:
   // that one returns before its cleanup in a window-less environment, and this one has no such exit.
@@ -2399,7 +2409,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       for (const { key, row } of share.landed) {
         // As this pad's own ack would have (`runDrain`): a queued undo names the tap by its key, and a landed seq is no other entry's.
         markOwn(key);
-        if (row.id !== key) voidTargetServerIdRef.current.set(key, row.id);
+        if (row.id !== key) rekey(key, row.id);
         ackedSeqsRef.current.add(row.seq);
       }
       // Re-review 8, N-1: these rows carry this device's time, and the shared clock reads that only in a row it knows as own. A row the page already
@@ -2415,7 +2425,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     } catch {
       // Best-effort, like every read here: the server's own state still corrects the board.
     }
-  }, [share, transport, fixtureId, markOwn, commitLedgerEvents]);
+  }, [share, transport, fixtureId, markOwn, rekey, commitLedgerEvents]);
 
   /** Show the queue as the pad before this one left it: its rows, in its order, and no others. */
   const takeOver = useCallback(
@@ -2822,10 +2832,15 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     async (
       type: string,
       payload: unknown,
-      replaces: string,
+      original: string,
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
+      // The entry as this pad has it now: the server can have answered, and changed its id, since the caller looked. One that is gone (taken back,
+      // refused) has nothing to correct, and its replacement would bring it back.
+      const rows = [...ledgerEventsRef.current, ...pendingEnvelopesRef.current.values()];
+      const replaces = rows.findLast(({ id }) => id === original || id === voidTargetServerIdRef.current.get(original))?.id;
+      if (replaces === undefined) return null;
       if (!admitAction(lastAccepted, type, payload, presses.read())) {
         // `submitHeld`'s refusal, as visibly: a double tap on Correct makes one Correct.
         setLastRejection(afterDoublePress);
@@ -3013,6 +3028,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     events,
     foldedEvents,
     ownEventIds,
+    serverIds,
     retryDrain: runDrain,
     queueStore: store,
     submitHeld,

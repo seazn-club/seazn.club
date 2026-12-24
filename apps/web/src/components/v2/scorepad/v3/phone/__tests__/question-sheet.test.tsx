@@ -6,7 +6,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
-import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
@@ -28,6 +28,7 @@ import { PhoneSheet } from "../phone-sheet";
 import { PhoneShell } from "../phone-shell";
 import { PlayersSheet } from "../players-sheet";
 import { QuestionSheet } from "../question-sheet";
+import { QuestionTitle } from "../question-title";
 import { TapGuard } from "../tap-guard";
 import type { PhoneInningsBoard } from "../types";
 
@@ -257,7 +258,9 @@ function mountCricket(initialEvents: EventEnvelope[] = [START], cfg?: PadHostV3P
     if (el === undefined) return null;
     const own = renderIsland(QuestionSheet as (p: never) => ReactNode, propsOf(el) as never);
     undo.push(() => own.unmount());
-    return { title: (propsOf(el).question as { title: string }).title, row: (id: string) => by(own.tree(), "data-candidate-id", id), tap: (attr: string, value: string) => press(by(own.tree(), attr, value)) };
+    // Its top is a part of its own, with nothing to remember.
+    const parts = () => own.tree().flatMap((e) => (e.type === QuestionTitle ? walk(QuestionTitle(e.props as Parameters<typeof QuestionTitle>[0])) : [e]));
+    return { title: (propsOf(el).question as { title: string }).title, row: (id: string) => by(own.tree(), "data-candidate-id", id), tap: (attr: string, value: string) => press(by(parts(), attr, value)) };
   };
   const key = (id: string) => press(by(tree(), "data-key", id));
   /** The row of an engine action in More's own list, which the host draws. */
