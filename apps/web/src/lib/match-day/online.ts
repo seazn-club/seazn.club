@@ -8,6 +8,7 @@
 // file asks them over `round.boards` (an `ArbiterBoard[]`, so no adaptation) and never re-derives a window edge or a count.
 import type { ArbiterBoard, ArbiterRound } from "@/lib/arbiter-view";
 import { liveExtendRefusal } from "@/lib/checkin-extend";
+import type { TiebreakDecider } from "@/lib/extra-games";
 import { boardsOwedAnInvite, checkinClock, checkinTally, playingTally, roundColumnPhase } from "@/lib/round-column";
 import type { NeedsReason } from "@/server/external-play/types";
 import type { MatchDayBoardRow, MatchDayOnlineRound, OnlineRoundPhase } from "./types";
