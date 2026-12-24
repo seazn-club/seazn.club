@@ -689,6 +689,38 @@ describe.skipIf(!HAS_DB)("FMT5 fix round 1 — the lock is a result that STANDS 
     expect(n, "the voided ledger cascaded with its board").toBe(0);
   });
 
+  it("an extra game's kept history (V605): locked while the draw stands, refused while the extra game is in play, else gone with its board", async () => {
+    const rig = await seedDivision({ entrants: 4 });
+    const [stage] = await createStages(rig.auth, rig.divisionId, [league(1)]);
+    await generateStageFixtures(rig.auth, stage!.id);
+    const id = (await board(rig.divisionId)).fixtureIds[0]!;
+    const { orgId } = rig.auth;
+    // Game 1 is over and kept, and the board waits for game 2: the rows a drawn online knockout game leaves behind (extra-games.ts).
+    await sql`
+      insert into fixture_external_games (fixture_id, org_id, game_no, game_id, clock_limit_s, clock_increment_s, white_side,
+                                          white_lichess_id, black_lichess_id, ended_by, ended_at)
+      values (${id}, ${orgId}, 1, ${"gm-" + randomUUID().slice(0, 12)}, 600, 5, 'home', 'w', 'b', 'draw', now())`;
+    await sql`
+      insert into fixture_external_play (fixture_id, org_id, scheduled_at_basis, status, game_no, ready_by)
+      values (${id}, ${orgId}, now(), 'pending', 2, now())`;
+    const kept = async () => (await sql`select 1 from fixture_external_games where fixture_id = ${id}`).length;
+    const change = () => previewReplaceStages(rig.auth, rig.divisionId, [knockout(1)]);
+
+    await appendEvent(orgId, id, 0, { type: "core.start", payload: {} });
+    expect(await refusal(change()), "the match is on the ledger").toMatchObject({ status: 409, code: "FORMAT_LOCKED" });
+    const start = (await ledger(id)).standing[0]!;
+    await appendEvent(orgId, id, 1, { type: "core.void", payload: {}, voids: start.id });
+
+    await sql`update fixture_external_play set status = 'ready', challenge_id = ${"gm-" + randomUUID().slice(0, 12)} where fixture_id = ${id}`;
+    expect(await refusal(change()), "game 2 is being played").toMatchObject({ status: 409, code: "ONLINE_GAME_EXISTS" });
+    await sql`update fixture_external_play set game_over_at = now() where fixture_id = ${id}`;
+
+    const { token } = await change();
+    expect(await kept(), "premise: the kept game stands until the confirm").toBe(1);
+    await replaceStages(rig.auth, rig.divisionId, [knockout(1)], { clear: token! });
+    expect(await kept(), "the kept game went with its board").toBe(0);
+  });
+
   it("a stale token over a board that now has nothing to clear is refused STALE (review m2); the other change's stages stand", async () => {
     const rig = await seedDivision({ entrants: 4 });
     const [stage] = await createStages(rig.auth, rig.divisionId, [league(1)]);
@@ -820,6 +852,9 @@ describe.skipIf(!HAS_DB)("FMT5 — every table that points at a fixture, a stage
     "fixture_absences(fixture_id)->fixtures": { action: "c", handling: "cascade; the walkover it rides is a result (FORMAT_LOCKED) unless its ledger was voided whole" },
     "fixture_availability(fixture_id)->fixtures": { action: "c", handling: "cascade" },
     "fixture_calls(fixture_id)->fixtures": { action: "c", handling: "cascade, counted (preview.calls)" },
+    // V605 (online knockout extra games): the finished games of a match that went to extra games. Each was scored on the ledger before its copy
+    // was made (extra-games.ts), so the ledger speaks for it ("an extra game's kept history", above).
+    "fixture_external_games(fixture_id)->fixtures": { action: "c", handling: "cascade; the draw it was kept after is a result (FORMAT_LOCKED) unless its ledger was voided whole, and an extra game in play refuses (ONLINE_GAME_EXISTS)" },
     "fixture_external_play(fixture_id)->fixtures": { action: "c", handling: "refused while a game exists (ONLINE_GAME_EXISTS), else cascade" },
     "fixture_officials(fixture_id)->fixtures": { action: "c", handling: "cascade, counted (preview.officials)" },
     "fixture_play_flags(fixture_id)->fixtures": { action: "c", handling: "cascade" },
