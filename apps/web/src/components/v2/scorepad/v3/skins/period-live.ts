@@ -6,6 +6,10 @@
 // comes from the state, the strength from the module's own `summary`, the periods from its `playPhases`.
 //
 // The capture app's `periodSuspensionSheet.ts` is the model for `endRows`.
+//
+// FOR WHOEVER DRAWS FROM THIS. Never use `RunningCard.id` as the id of a tile or a row, or in the DOM: the phone pad writes a
+// tile's id into the page, where analytics can read it, and this one holds a player's id. And a result screen has to leave the
+// cards and the strength out itself: after the match a card for good is still here, and its team still one short.
 import { gameTimeOf } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { GameTimeShape } from "@/lib/period-clock";
@@ -27,7 +31,8 @@ import { periodLengths, timeLeft } from "./period-time";
 export type PeriodModule = Pick<AnySportModule, "summary" | "playPhases">;
 
 export interface RunningCard {
-  /** No other card has it, and the card keeps it when the list changes. It holds the player's id: for keys on the page, never for a log. */
+  /** No other card has it, and the card keeps it when the list changes. It holds the player's id: a React key and nothing else, never
+   *  in the page or a log. */
   readonly id: string;
   readonly side: Side;
   readonly classKey: string;
@@ -44,7 +49,8 @@ export interface RunningCard {
  * 0:00, where a card that leaves the team short is over as it is given.
  *
  * Null while no clock entry with a time stands in the match (R1): a card's own 0:00 says nothing about the time then. Null
- * outside play too.
+ * outside play too, and after a whistle is taken back while a card of that break still stands: the engine then refuses every
+ * time of this period, so the pad has no clock (`whistleAt`, `buildClock`).
  */
 export function nowOf(view: PadHostView, clockType: string): GameTimeShape | null {
   if (readPhase(view.state) === SHOOTOUT_PHASE) return { period: SHOOTOUT_PHASE, elapsed: 0 };
@@ -87,11 +93,13 @@ function heldCards(view: PadHostView, module: PeriodModule, now: GameTimeShape |
   const lengths = periodLengths(view.cfg, order);
   const twins = new Map<string, number>();
   return (asState(view.state).suspensions ?? []).flatMap((suspension) => {
-    const { side, classKey, person = null, permanent = false, startedAt, expiresAt } = suspension;
+    const { side, classKey, person = null, permanent = false, startedAt, minutes, expiresAt } = suspension;
     if ((side !== "home" && side !== "away") || classKey === undefined) return [];
+    // Of a card given after the clock ran past the period's length this is more than its minutes: that is when the engine ends it.
     const left = now === null ? null : timeLeft(expiresAt, now, order, lengths);
-    // Two cards of one class without a player differ only in when they started. Two that started together are the same to everyone.
-    const kind = [side, classKey, person ?? "", startedAt?.period ?? "", startedAt?.elapsed ?? ""].join(":");
+    // Two cards of one class without a player differ in when they started and in minutes changed by hand. Where those are the same
+    // too, nobody can tell them apart. Not `expiresAt`: a goal can move it.
+    const kind = [side, classKey, person ?? "", startedAt?.period ?? "", startedAt?.elapsed ?? "", minutes ?? ""].join(":");
     const twin = twins.get(kind) ?? 0;
     twins.set(kind, twin + 1);
     const due = expiresAt === undefined ? -1 : order.indexOf(expiresAt.period);

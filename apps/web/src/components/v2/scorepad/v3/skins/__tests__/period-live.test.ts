@@ -120,10 +120,10 @@ const endOf = (s: Sport, { classKey, person }: RunningCard, time: GameTimeShape 
   `${s.key}.suspension.end`,
   { by: "H", class: classKey, ...(person === null ? {} : { person }), ...timed(time) },
 ];
-function swap(s: Sport): Entry {
+function swap(s: Sport, time: GameTimeShape | null = null): Entry {
   const { slots } = lineupsFor(s.module, s.cfg).home;
   const off = slots.at(-3)!;
-  return ["core.lineup.substitution", { side: "H", off: off.personId, on: { ...off, personId: "H-b1" } }];
+  return ["core.lineup.substitution", { side: "H", off: off.personId, on: { ...off, personId: "H-b1" }, ...timed(time) }];
 }
 
 /** Start match and the clock from 0:00. */
@@ -175,6 +175,39 @@ describe.each(SPORTS)("$key: nowOf", (s) => {
     expect(nowIn(s, padOf(s, running(s), at(s.first, 65)))).toEqual(at(s.first, 65));
     const paused = [...running(s), clock(s, false, at(s.first, 300)), goal(s, at(s.first, 310))];
     expect(nowIn(s, padOf(s, paused, at(s.first, 300)))).toEqual(at(s.first, 310));
+  });
+
+  it("is a substitution's time too, which the state's own newest time leaves out", () => {
+    const view = padOf(s, [...running(s), card(s, s.short, at(s.first, 60)), swap(s, at(s.first, 200))], at(s.first, 150));
+    expect((view.state as { asOf: GameTimeShape }).asOf).toEqual(at(s.first, 60));
+    expect(nowIn(s, view)).toEqual(at(s.first, 200));
+    // Two minutes from 1:00: over by then, though at the clock's own 2:30 it was not.
+    expect(cardsIn(s, view)).toEqual([]);
+  });
+
+  it("is nothing after a whistle is taken back with a card of that break still standing, until the card goes too", () => {
+    const { first, second, length, short, long, full } = s;
+    // Five minutes from 1:40 before the end run into the second period. The period is ended 30 seconds early, by mistake.
+    const ledger = [
+      ...running(s),
+      card(s, long, at(first, length - 100), { person: "H-p4" }),
+      whistle(s, second, at(first, length - 30)),
+      card(s, short, at(second, 0), { person: "H-p5" }),
+      undo(3),
+    ];
+    const view = padOf(s, ledger, at(first, length - 20));
+    expect((view.state as PeriodStateLike).phase).toBe(first);
+    expect(nowIn(s, view)).toBeNull();
+    expect(shown(cardsIn(s, view))).toEqual([
+      [short, "H-p5", null],
+      [long, "H-p4", null],
+    ]);
+    expect(strengthIn(s, view)).toEqual({ home: full - 2, away: full });
+    expect(breakIn(s, view)).toBeNull();
+
+    const cardGone = padOf(s, [...ledger, undo(4)], at(first, length - 20));
+    expect(nowIn(s, cardGone)).toEqual(at(first, length - 20));
+    expect(shown(cardsIn(s, cardGone))).toEqual([[long, "H-p4", 220]]);
   });
 
   it("O2: is 0:00 of the next period in a break, whatever the clock still says of the last one", () => {
@@ -395,6 +428,30 @@ describe.each(SPORTS)("$key: runningCards", (s) => {
     expect(two.map(({ id }) => id)).toEqual(others.map(({ id }) => id));
   });
 
+  it("keeps the id of the longer of two cards of one second when the shorter one goes", () => {
+    const ledger = [...running(s), card(s, long, at(first, 60), { minutes: 6 }), card(s, long, at(first, 60), { minutes: 10 })];
+    const [, ten] = cardsIn(s, padOf(s, ledger, at(first, 100)));
+    expect(ten!.left).toBe(560);
+    // Any entry with a time clears the one that has run out.
+    const cleared = padOf(s, [...ledger, goal(s, at(first, 430))], at(first, 430));
+    expect(heldBy(cleared)).toHaveLength(1);
+    expect(cardsIn(s, cleared)).toEqual([{ ...ten, left: 230 }]);
+    expect(cardsIn(s, padOf(s, [...ledger, undo(2)], at(first, 100)))).toEqual([ten]);
+  });
+
+  it("keeps the id of a card of the same second of another period when the first one goes", () => {
+    const start = [START, clock(s, true, at(first, 0))];
+    const both: readonly (readonly [string, readonly Entry[], number, GameTimeShape])[] = [
+      ["0:00 before the start and of the first period", [card(s, short, at("pre", 0)), ...start, card(s, short, at(first, 0))], 0, at(first, 30)],
+      ["1:00 of two periods", [...start, card(s, forGood, at(first, 60)), whistle(s, second, at(first, length)), card(s, forGood, at(second, 60))], 2, at(second, 70)],
+    ];
+    for (const [name, ledger, place, clockAt] of both) {
+      const all = cardsIn(s, padOf(s, ledger, clockAt));
+      expect(all, name).toHaveLength(2);
+      expect(cardsIn(s, padOf(s, [...ledger, undo(place)], clockAt)), name).toEqual([all[1]]);
+    }
+  });
+
   it("shows no time on one for the rest of the match that was entered with minutes, and lets it go when the engine will", () => {
     // The pad sends no minutes with it (`awardedMinutes`). An entry from elsewhere can have them, and then the engine ends it.
     const ledger = [...running(s), card(s, forGood, at(first, 10), { minutes: 5 }), card(s, long, at(first, 30))];
@@ -590,6 +647,24 @@ describe.each(SPORTS)("$key: endRows", (s) => {
     ]);
     const seven = rowsIn(s, padOf(s, ledger, NOW))[1]!;
     expect(engineHolds([...ledger, endOf(s, seven.card, NOW)])).toEqual([[null, 240]]);
+  });
+
+  it("one player's card of another class stands in nobody's way, running or run out", () => {
+    const seven = { person: "H-p7" };
+    const longRow = { classKey: long, person: "H-p7", left: 220, blockedBy: null, again: false };
+    const bothRun = [...running(s), card(s, short, LATE, seven), card(s, long, LATE, seven)];
+    expect(read(bothRun)).toEqual([{ classKey: short, person: "H-p7", left: 40, blockedBy: null, again: false }, longRow]);
+    const second = rowsIn(s, padOf(s, bothRun, NOW))[1]!;
+    expect(engineHolds([...bothRun, endOf(s, second.card, NOW)])).toEqual([["H-p7", 240]]);
+
+    const firstOver = [...running(s), card(s, short, EARLY, seven), card(s, long, LATE, seven)];
+    expect(engineHolds(firstOver)).toEqual([
+      ["H-p7", 180],
+      ["H-p7", 420],
+    ]);
+    expect(read(firstOver)).toEqual([longRow]);
+    const [only] = rowsIn(s, padOf(s, firstOver, NOW));
+    expect(engineHolds([...firstOver, endOf(s, only!.card, NOW)])).toEqual([]);
   });
 
   it("(d) one for the rest of the match has no row and stands in nobody's way", () => {
