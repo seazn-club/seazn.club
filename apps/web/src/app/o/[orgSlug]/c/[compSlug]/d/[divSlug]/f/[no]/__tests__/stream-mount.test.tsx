@@ -230,8 +230,8 @@ describe("the organiser fixture page mounts Stream (spec 2026-09-30 §2)", () =>
 
   it("when that cannot be read, the console gets the competition and the division, whose names the page has", async () => {
     spies.place.mockRejectedValueOnce(new Error("no answer"));
-    const { fixture } = (await consoleProps()) as { fixture: { place: string[]; division_name: string } };
-    expect(fixture.place).toEqual([expect.stringMatching(/./), fixture.division_name]);
+    const { fixture } = (await consoleProps()) as { fixture: { place: string[] } };
+    expect(fixture.place).toEqual([expect.stringMatching(/./), "Division One"]);
   });
 
   it("organisers only: a scorer without canEdit gets NO mount, offers the loader nothing, and reads no sessions — even with one on air", async () => {

@@ -421,7 +421,6 @@ interface Props {
     round_label?: string;
     /** Where the match belongs, in words, a line each (`matchPlaceOf`): what the phone pad calls it. */
     place?: readonly string[];
-    division_name?: string;
     /** D4b (P6) — {key, params} i18n pattern ref while `home`/`away` (below)
      *  is null (V360's fixtures.home/away_slot_label). */
     home_slot_label?: SlotLabel | null;
@@ -1102,7 +1101,9 @@ export function FixtureConsole({
     read: async () => {
       setError(null);
       const now = await resync({ timeoutMs: OPPORTUNISTIC_RESYNC_MS });
-      return now === null || now.status !== "scheduled" ? null : { state: now.state, seq: now.last_seq };
+      // Null: a newer read was on the screen first. That says nothing about the Start, so the match is read again.
+      if (now === null) throw new Error("overtaken by a newer read");
+      return now.status !== "scheduled" ? null : { state: now.state, seq: now.last_seq };
     },
     failed: () => setError(msg("device.failed")),
   };

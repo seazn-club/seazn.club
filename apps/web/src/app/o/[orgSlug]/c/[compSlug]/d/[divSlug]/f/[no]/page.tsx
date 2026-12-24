@@ -380,7 +380,6 @@ export default async function FixturePage({
             round_no: fixture.round_no,
             ...(roundLabel === null ? {} : { round_label: roundLabel }),
             place,
-            division_name: division.name,
             home_slot_label: fixture.home_slot_label,
             away_slot_label: fixture.away_slot_label,
             home_unseated_name: homeUnseatedName,

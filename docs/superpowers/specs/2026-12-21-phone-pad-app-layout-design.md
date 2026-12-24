@@ -65,9 +65,10 @@ Everything below not in this table is the designer's call, open to correction.
   used today. The phone spec chooses only place and size. **Any visible tile it does not place appears in More**, so an
   action can never be lost.
 - Only one of the two trees is mounted. The queue lives above the branch, so switching loses no tap.
-- **When it applies:** viewport width below 768 and height at least 440. The choice is re-made only when the *width*
+- **When it applies:** viewport width below 768 and height at least 440. The choice is re-made when the *width*
   changes: an on-screen keyboard shrinks the height and must not swap the layout mid-entry. A phone on its side therefore
-  gets today's layout.
+  gets today's layout. A window that was too short is looked at again when it gets taller (a turned phone can report its new
+  width first; a split screen can be dragged).
 - The server cannot know the width, so first paint must not flash the desktop pad on a phone.
 
 ## 6. The frame, every sport

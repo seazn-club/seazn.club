@@ -13,7 +13,7 @@ import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "@/lib/c
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import { resolveModuleClient } from "../../module-client";
-import { enqueue } from "../../queue";
+import { enqueue, HOLD_MS } from "../../queue";
 import { indexedDbQueueStore, type QueueStore } from "../../queue-store";
 import { lineupPairFrom, personNamesFrom } from "../../registry";
 import { deviceLinkTransport } from "../../transport";
@@ -465,6 +465,24 @@ describe("scoring_pad_first_entry", () => {
     server.release();
     await settle();
     expect(heard("first_entry")).toEqual([PHONE]);
+  });
+
+  it.each([
+    ["sent at once", {}],
+    ["held for its detail", { dock: () => ({ title: "Who?", chips: [{ id: "bonus", label: "history.undo", mutate: (p: Record<string, unknown>) => p }] }) }],
+  ] as const)("a tap the phone could not store (%s) does not silence the pad for good", async (_how, over) => {
+    accepted();
+    const pad = mount({ over: { skin: plainSkin(over as Partial<SkinDefV3>) } });
+    await settle();
+    vi.spyOn(indexedDbQueueStore(pad.hostProps.queueDbName!), "put").mockRejectedValueOnce(new Error("the storage is full"));
+    pad.tap(POINT);
+    await settle();
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    expect(pad.sent, "premise: lost before it was sent").toEqual([]);
+    pad.tap(POINT);
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    expect(pad.sent, "premise: the next one is sent").toHaveLength(1);
+    expect(heard("first_entry")).toEqual([STANDARD]);
   });
 
   it("a refused tap is not an entry: the next one the server takes is the first", async () => {

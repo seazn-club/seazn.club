@@ -106,7 +106,7 @@ Two things this deliberately does NOT change, so a narrowed run stays honest:
   reads later as "no overflow at 320" when nothing was measured.
   A sport with a phone pad (`phonePad` in `apps/web/e2e/v3-skin-catalog.ts`,
   today cricket and badminton) has another pad below 768. At 320 the harness opens it, checks
-  that its Match menu lists the same entries as the wide pad, and captures and
+  that its Activity lists as many entries as the wide pad, and captures and
   measures that. A state with a sheet or a picker open (`04-dock` and the extras)
   has no 320 picture, and `null`, never `0`, for its measurement: crossing 768
   closes the sheet. The `phone-pad-*.spec.ts` files hold the phone pad's own sheets.

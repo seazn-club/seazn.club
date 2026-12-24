@@ -60,6 +60,8 @@ const server = vi.hoisted(() => ({
   outcome: null as unknown,
   /** Somebody made the result final. */
   finalized: false,
+  /** The next read of the match is answered with this older place in its ledger: a newer read has been shown meanwhile. */
+  oldSeqOnce: null as number | null,
 }));
 const has = (type: string) => server.ledger.some((e) => e.type === type && !server.ledger.some(({ voids_event_id }) => voids_event_id === e.id));
 const HEADLINE = "12/1 (2.3) — 0/0 (0)";
@@ -83,7 +85,9 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
         if (server.hangReads) await new Promise((_, no) => options?.signal?.addEventListener("abort", () => no(new Error("timed out"))));
         if (url.includes("/events")) return [...server.ledger];
         server.read += 1;
-        return stateNow();
+        const old = server.oldSeqOnce;
+        server.oldSeqOnce = null;
+        return old === null ? stateNow() : { ...stateNow(), last_seq: old };
       }
       const { type, payload, expected_seq } = url.includes("/divisions/") ? { type: "division.start", payload: {}, expected_seq: 0 } : options.json!;
       server.asked.push(type);
@@ -109,7 +113,7 @@ const side = (id: string, name: string): SideInfo => ({ id, name, members: [], l
 function props(over: Partial<ConsoleProps> = {}, module: typeof cricket | typeof badminton | typeof tabletennis = cricket): ConsoleProps {
   const config = module.configSchema.parse(Object.values(module.variants)[0]);
   return {
-    fixture: { id: "f1", status: stateNow().status, scheduled_at: null, venue_name: "Oval", court_name: "Court 2", round_no: 3, division_name: "Open" },
+    fixture: { id: "f1", status: stateNow().status, scheduled_at: null, venue_name: "Oval", court_name: "Court 2", round_no: 3 },
     sport: { key: module.key, config: {}, scorerLabel: "Scorer", positionGroups: [], roles: [], lineupSize: 11, benchMax: 4 },
     home: side("H", "Riverside"),
     away: side("A", "Summit"),
@@ -182,6 +186,7 @@ beforeEach(() => {
   vi.useRealTimers();
   server.outcome = null;
   server.finalized = false;
+  server.oldSeqOnce = null;
   server.read = 0;
   refreshIsDone("f1");
 });
@@ -320,6 +325,29 @@ describe("open, on a phone", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(accepted()).toEqual(["cricket.toss", "core.start"]);
     expect(page.phone()).toMatchObject({ open: true });
+  });
+
+  it("a Start whose read is overtaken by a newer one reads again and goes on, instead of doing nothing", async () => {
+    vi.useFakeTimers();
+    view.place = "pad";
+    accept("core.start");
+    accept("core.void", { event_id: "ev-1" }); // so that there is an older place in the ledger to answer with
+    const page = open();
+    page.start()!.start.press();
+    page.answer("home");
+    server.loseReads = true;
+    server.refuse = "core.start";
+    page.answer("bat");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(accepted().slice(2), "premise: the toss is saved, the Start is not, and the read after them is lost").toEqual(["cricket.toss"]);
+    server.loseReads = false;
+    server.oldSeqOnce = 1;
+    const read = server.read;
+    page.start()!.start.press();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([server.read - read, accepted().length], "premise: read once, too old to show").toEqual([1, 3]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(accepted().slice(2)).toEqual(["cricket.toss", "core.start"]);
   });
 
   it("the pad's way to the lineup closes the pad first, and the panel opens on the page it is part of", () => {

@@ -31,6 +31,12 @@ describe("nextPhoneMode", () => {
     expect(nextPhoneMode({ width: 390, phone: true }, 390, 300)).toEqual({ width: 390, phone: true });
   });
 
+  it("a window that was too short gets the phone pad once it is tall enough: the height came after the width, or the window was dragged taller", () => {
+    expect(nextPhoneMode({ width: 390, phone: false }, 390, 844)).toEqual({ width: 390, phone: true });
+    expect(nextPhoneMode({ width: 390, phone: false }, 390, 439).phone, "still too short").toBe(false);
+    expect(nextPhoneMode({ width: 1280, phone: false }, 1280, 2000).phone, "wide at every height").toBe(false);
+  });
+
   it("decides again when the width changes (the phone is turned)", () => {
     expect(nextPhoneMode({ width: 390, phone: true }, 844, 390).phone).toBe(false);
     expect(nextPhoneMode({ width: 844, phone: false }, 390, 844)).toEqual({ width: 390, phone: true });

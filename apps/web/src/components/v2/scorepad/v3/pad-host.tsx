@@ -2595,13 +2595,16 @@ export function PadHostV3(props: PadHostV3Props) {
   const heldSubmit = useCallback(
     async (type: string, payload: unknown) => {
       const taken = padEvents.tapped(type);
-      const result = await pipeline.submitHeld(type, payload, HOLD_MS, () => {
-        setHeld(null);
-        void pipeline.retryDrain();
-      });
-      if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
-      taken();
-      return result;
+      try {
+        const result = await pipeline.submitHeld(type, payload, HOLD_MS, () => {
+          setHeld(null);
+          void pipeline.retryDrain();
+        });
+        if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
+        return result;
+      } finally {
+        taken(); // also when it could not be stored: a tap left waiting there would hide every later one of its type
+      }
     },
     [pipeline, padEvents],
   );
@@ -2635,8 +2638,11 @@ export function PadHostV3(props: PadHostV3Props) {
         setChoosing(null);
         if (plan === "send") {
           const taken = padEvents.tapped(type);
-          await pipeline.submit(type, payload);
-          taken();
+          try {
+            await pipeline.submit(type, payload);
+          } finally {
+            taken();
+          }
           return;
         }
         await heldSubmit(type, payload);

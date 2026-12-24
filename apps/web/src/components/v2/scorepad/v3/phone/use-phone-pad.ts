@@ -3,9 +3,10 @@
 // Does this viewport get the app-style phone pad? Below `md` wide and at least 440px high: a phone on its side is too short for
 // the keys and keeps today's layout.
 //
-// It is decided again only when the WIDTH changes. An on-screen keyboard makes the window shorter and nothing else, and it must
+// It is decided again when the WIDTH changes. An on-screen keyboard makes the window shorter and nothing else, and it must
 // not swap the layout under a scorer who is typing. So the last decision is remembered (`current`, below) and looked at again on
-// `resize`. A media query, as in `useIsPhone` (scorebug.tsx) and `useMdUp`, has no memory and would swap.
+// `resize`. A window that was too short is looked at again when it gets taller too: a turned phone can report its new width before
+// its new height, and a split screen can be dragged. A media query, as in `useIsPhone` (scorebug.tsx) and `useMdUp`, has no memory and would swap.
 import { useSyncExternalStore } from "react";
 
 /** Tailwind's `md`: the pad's `max-md:` classes stop applying here. */
@@ -21,10 +22,11 @@ export function isPhoneViewport(width: number, height: number): boolean {
   return width < MD_WIDTH && height >= MIN_PHONE_HEIGHT;
 }
 
-/** The decision for this window size, given the last one. Same width: the last one stands, whatever the height did. */
+/** The decision for this window size, given the last one. Same width: a phone stays a phone, whatever the height did. */
 export function nextPhoneMode(prev: PhoneMode | null, width: number, height: number): PhoneMode {
-  if (prev !== null && prev.width === width) return prev;
-  return { width, phone: isPhoneViewport(width, height) };
+  const phone = isPhoneViewport(width, height);
+  if (prev !== null && prev.width === width && (prev.phone || !phone)) return prev;
+  return { width, phone };
 }
 
 /** The last decision, shared by every reader so they can never disagree. Dropped when nobody is listening any more: nothing
