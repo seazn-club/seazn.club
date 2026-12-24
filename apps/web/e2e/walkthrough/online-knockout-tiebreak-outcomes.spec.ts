@@ -156,9 +156,9 @@ async function expectWonBy(request: APIRequestContext, m: Match, winner: RoundPl
     .toBe(winner.entrantId);
   const written = await withDb((sql) => sql<{ type: string }[]>`select type from score_events where fixture_id = ${m.board.fixtureId} order by seq`);
   expect(written.map((e) => e.type), "what the ledger holds").toEqual(["core.start", ...ledger]);
-  const final = await nextEntrants(m.board.fixtureId);
-  expect(final, "the winner is in the final").toContain(winner.entrantId);
-  expect(final, "the loser is not").not.toContain(loser.entrantId);
+  // The next round is filled just after the write that decides the match.
+  await expect.poll(() => nextEntrants(m.board.fixtureId), { timeout: 30_000, message: "the winner is in the final" }).toContain(winner.entrantId);
+  expect(await nextEntrants(m.board.fixtureId), "the loser is not").not.toContain(loser.entrantId);
 }
 
 /** What each player reads when the match is over. `games`: the winner's own list of games ("won" is the loser's "lost"); null when the match had one. */
@@ -207,13 +207,13 @@ async function pick(page: Page, m: Match, winner: RoundPlayer): Promise<void> {
   await expectMatchDayResult(page, m.board.fixtureId, fill("externalPlay.watch.result.won", { name: winner.name }));
 }
 
-/** Match Day says of a decided match what the public page does, in the list and over the open board: the drawn score, and who won and why. */
+/** Match Day says of a decided match what the public page does, in the list and over the open board: the drawn score, and who won and why.
+ *  The whole text is compared: "Hugo Hart won" is also how the other two ways to win begin. */
 async function expectMatchDayResult(page: Page, fixtureId: string, line: string): Promise<void> {
   await expect(focus(page)).toHaveAttribute("data-state", "result", { timeout: 30_000 });
-  const row = page.locator(`[data-testid="md-board-row"][data-fixture-id="${fixtureId}"]`);
+  const row = page.locator(`[data-testid="md-board-row"][data-fixture-id="${fixtureId}"]`).locator("[data-md-board-word]").locator("xpath=..");
   for (const [where, el] of [["the list", row], ["the open board", page.getByTestId("md-online-state")]] as const) {
-    await expect(el, `${where}: the score`).toContainText("½–½", { timeout: 30_000 });
-    await expect(el, `${where}: who won`).toContainText(line);
+    await expect(el, where).toHaveText(`½–½${line}`, { timeout: 30_000 });
   }
 }
 

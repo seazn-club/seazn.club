@@ -269,5 +269,5 @@ test("White resigns the extra game: the other player wins the tie-break, on the 
   await expect(spectator.getByTestId("watch-games").locator("li")).toHaveCount(2);
 
   // And the bracket has moved on.
-  expect(await nextEntrants(semi.fixtureId), "the winner is in the final").toContain(winner.entrantId);
+  await expect.poll(() => nextEntrants(semi.fixtureId), { timeout: 30_000, message: "the winner is in the final" }).toContain(winner.entrantId);
 });
