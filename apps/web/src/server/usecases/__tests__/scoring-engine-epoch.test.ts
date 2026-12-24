@@ -247,6 +247,27 @@ describe.skipIf(!HAS_DB)("scoreEvent — the engine-epoch gate (D31)", () => {
     expect((await start(fresh, { engine_epoch: 4 })).seq, "an epoch-4 client writes").toBe(1);
   });
 
+  it("5c. ice hockey's gate epoch is 4 (engine 13.0.0, IH-SU-1): an epoch-3 phone is refused 426, the web pad (no engine_epoch) and an epoch-4 client write; field hockey stays at 5", async () => {
+    // The literals are the engine's own release declaration ("icehockey: FOLD_EPOCH 3 -> 4", v13.0.0; "Field hockey is unchanged ... its
+    // epoch stays 5"), pinned beside the engine-read value so a silent change of either is seen. No bump: these are the REAL epochs.
+    for (const sport of ["icehockey", "hockey"]) expect(bump.get(sport), `premise: no test bump is applied to ${sport}`).toBeUndefined();
+    expect(foldEpochOf("icehockey"), "ice hockey's declared fold epoch").toBe(4);
+    const old = await seed("icehockey");
+    const err = await refusal(start(old, { engine_epoch: 3 }));
+    expect([err.status, err.code], "an epoch-3 phone").toEqual([426, "ENGINE_OUTDATED"]);
+    expect(err.extra).toEqual({ sport: "icehockey", required: 4, got: 3 });
+    expect(await rows(old.fixtureId), "the refusal wrote nothing").toBe(0);
+    const web = await start(old, {});
+    expect(web.seq, "the web pad sends no engine_epoch and is not gated").toBe(1);
+    const fresh = await seed("icehockey");
+    expect((await start(fresh, { engine_epoch: 4 })).seq, "an epoch-4 client writes").toBe(1);
+
+    // The two sports share the period kernel, and 13.0.0 moved only one of them.
+    expect(foldEpochOf("hockey"), "field hockey's declared fold epoch").toBe(5);
+    const field = await seed("hockey");
+    expect((await start(field, { engine_epoch: 5 })).seq, "field hockey's phone at epoch 5 still writes").toBe(1);
+  });
+
   it("6. the key is NOT burned: lower with key K → 426; the same K at the current epoch → 201 and exactly one row", async () => {
     const s = await seed(BADMINTON);
     bump.set(BADMINTON, 1);

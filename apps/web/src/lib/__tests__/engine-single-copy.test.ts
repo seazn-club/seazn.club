@@ -48,7 +48,7 @@ describe("RB7-T5 one engine copy", () => {
   it("RB7-T5 one engine copy: an EngineError thrown through @seazn/scheduler is instanceof apps/web's EngineError", async () => {
     const webEngine = realpathSync(join(ROOT, "apps/web/node_modules", ENGINE_DEP));
     const installed = (JSON.parse(readFileSync(join(webEngine, "package.json"), "utf8")) as { version: string }).version;
-    expect(installed.split(".")[0], "premise: the bump installed engine 12").toBe("12");
+    expect(installed.split(".")[0], "premise: the bump installed engine 13").toBe("13");
 
     // Every manifest that names the engine admits the installed version, and links to the one copy.
     const pinned = workspaceDirs().filter((d) => engineSpecOf(d) !== undefined);

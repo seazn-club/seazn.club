@@ -7,6 +7,34 @@ This file starts at the first breaking change the v1 contract has taken. It
 is not a full changelog: additive fields do not appear here, because a reader
 that ignores an unknown field is unaffected by one.
 
+## 2026-12-24 — ice hockey: raised engine epoch, and which penalty a goal ends
+
+| Case | Before | Now |
+|---|---|---|
+| A score write to an ice hockey fixture sending `engine_epoch` below the minimum | minimum 3 | minimum 4. Below it: `426 ENGINE_OUTDATED` with `sport`, `required`, `got`; nothing written. Every ice hockey write is gated, not only penalties. A write with no `engine_epoch` is unaffected, and so is every other sport (field hockey stays at 5) |
+| A timed goal while the side that conceded is serving a minor or a bench minor | the penalty ended, whatever the strength on the ice | it ends only when that side has fewer skaters on the ice than the side that scored, and never on a penalty shot (`kind: "ps"`). Equal penalties with the same game time (`at`), one on each side, do not count and no goal ends them |
+| A timed goal against a double minor | the penalty ran its 4 minutes | a goal in the first minor ends that minor and the second runs 2 minutes from the goal; a goal in the second ends the penalty. The 4 penalty minutes stay on the player |
+| `icehockey.suspension.end` for a double minor that a goal has ended, before its time was up | accepted | `422`, `error.code` `"INVALID_EVENT"`, nothing written: the penalty is already over. A minor that a goal had ended was already refused this way |
+| `icehockey.suspension.end` for a minor that a goal no longer ends (a goal at even strength, for example) | `422`, `error.code` `"INVALID_EVENT"`: the goal had already ended it | accepted while the minor runs |
+
+**What a consumer sees.** After a goal, `summary.detail.suspensions` and `summary.detail.strength` of `GET /api/v1/fixtures/{id}/state`
+can differ from before. In `suspensions`, a double minor whose first minor a goal ended carries a new optional `secondFrom`
+(`{ period, elapsed }`). Its `expiresAt` has moved, there and in `summary.detail.discipline[].expiresAt`. The route serves the stored row, so a match
+scored before the deploy reads differently only from the next event recorded on it, not from the deploy. Results, tables, player
+statistics and penalty minutes of stored matches do not change, and every stored match still opens. No stored config changes and there is
+no migration.
+
+**Lowering the minimum by hand.** `ENGINE_EPOCH_FLOOR_OVERRIDE=icehockey=3` lets apps on epoch 3 score ice hockey again, but such an app
+still applies the old rule on its own screen. Its penalty box and strength can be wrong after a goal: it takes a player out of the box at
+4 v 4, and it leaves a double minor running that a goal has ended. If its scorer then releases that double minor by hand, the server
+refuses the release (the fourth row above). The worst case is a match the app can no longer open: if a browser pad releases a minor that a
+goal did not end (at 4 v 4, for example), the server accepts it, and engine 12.1.0 throws `INVALID_EVENT` when the app replays that match,
+because there the goal had already ended the minor. The match on the server is whole and opens in the browser. Do not set the override
+while a match with penalties is scored from such an app; no result is lost if it is.
+
+Rule IH-SU-1 (owner ruling 335; IIHF Official Rule Book 2024/25, Rule 16.2 and Appendix IV Table 14), engine 13.0.0. Pinning test for
+the minimum: `apps/web/src/server/usecases/__tests__/scoring-engine-epoch.test.ts` (case 5c). The rule itself is pinned in the engine.
+
 ## 2026-12-07 — americano and mexicano: raised engine epochs, and what a withdrawal does
 
 | Case | Before | Now |

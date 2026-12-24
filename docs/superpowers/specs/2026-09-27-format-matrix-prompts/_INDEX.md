@@ -1864,6 +1864,8 @@ Elsewhere the text is the controller's record.
      rule behind it: W2e takes fixes to things the product already offers that can record a wrong result; new entry
      paths and variants wait. Closes ruling 31: the set-target floor of 5 for volleyball and table tennis is applied
      (`SetBasedPreset.minSetTo` through `configWriteIssues`; V481 fails loud on any stored config below it).
+     **Amended by ruling 335:** the engine register's ice hockey row IH-SU-1 (a goal ended the other side's minor at any
+     strength), signed there as a deviation under this ruling, is replaced. The items above stand.
 229. **Generator breadth, then ONE W2 truth run gates the merge** (2026-10-28, owner, Q9 → D9). G1–G8, G12 and W2e's new
      paths, batched by stream; the run is judged against the committed baseline. Every red is fixed in W2e or gets an
      owner "not built, because…". Amended by D16 (ruling 236).
@@ -2476,6 +2478,17 @@ Elsewhere the text is the controller's record.
      m1; clarifies 325, RB7-A5a). In 325, c is the courts in use, c* = min(c, ⌊n/4⌋). Under c*, ⌊n(n−1)/(4c*)⌋ ≥ n − 1
      whenever the field is not exact, so the first term never binds. Stated plainly: a non-exact night owes zero
      repeat partners for every R ≤ n − 1, then fewest repeats. Spare courts never lower the bar.
+
+335. **Ice hockey: a goal ends a penalty only when the side scored against is short-handed** (2026-12-23, owner "ok" to
+     "engine fix for the two ice hockey penalty rules", then "start the engine fix now", from the phone-pad hockey design,
+     O1; IH-SU-1; **replaces ruling 228** for that rule). A goal ends a minor or a bench minor only when the side scored
+     against has fewer skaters on the ice than the side that scored, never on a penalty shot, and coincidental penalties
+     neither count nor end. A double minor is two minors in a row: a goal in the first ends that one and the second starts
+     at the goal and runs its two minutes, a goal in the second ends the penalty, and the player keeps the four penalty
+     minutes. Edition: IIHF Official Rule Book 2024/25, Rule 16.2 and Appendix IV Table 14 (the 2026/27 edition was not
+     reachable on 2026-12-23). Engine PR seazn-club/seazn.club.engine#76, release 13.0.0; ice hockey `FOLD_EPOCH` 3 → 4,
+     so a capture client on epoch 3 is refused ice hockey scoring writes until it updates. The remaining deviations from
+     the book, (a) to (g), are listed in the engine's `rules/icehockey.md`, row IH-SU-1.
 
 ## Recommendations (mine — not rulings)
 

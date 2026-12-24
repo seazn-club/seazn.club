@@ -32,8 +32,8 @@ importers:
         specifier: ^1.14.5
         version: 1.14.5
       '@seazn/engine':
-        specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
+        specifier: npm:@seazn-club/seazn-engine@^13.0.0
+        version: '@seazn-club/seazn-engine@13.0.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       pino:
         specifier: ^10.3.1
         version: 10.3.1
@@ -117,8 +117,8 @@ importers:
         specifier: ^0.9.54
         version: 0.9.54(qrcode@1.5.4)(react@19.2.4)(tailwindcss@4.3.1)(typescript@6.0.3)(zod@4.6.7)
       '@seazn/engine':
-        specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
+        specifier: npm:@seazn-club/seazn-engine@^13.0.0
+        version: '@seazn-club/seazn-engine@13.0.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       '@seazn/scheduler':
         specifier: workspace:*
         version: link:../../packages/scheduler
@@ -304,8 +304,8 @@ importers:
         specifier: ^9
         version: 9.39.4
       '@seazn/engine':
-        specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
+        specifier: npm:@seazn-club/seazn-engine@^13.0.0
+        version: '@seazn-club/seazn-engine@13.0.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       '@types/node':
         specifier: ^26
         version: 26.1.2
@@ -337,8 +337,8 @@ importers:
         specifier: ^1.14.5
         version: 1.14.5
       '@seazn/engine':
-        specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
+        specifier: npm:@seazn-club/seazn-engine@^13.0.0
+        version: '@seazn-club/seazn-engine@13.0.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       pino:
         specifier: ^10.3.1
         version: 10.3.1
@@ -377,8 +377,8 @@ importers:
         specifier: ^1.14.5
         version: 1.14.5
       '@seazn/engine':
-        specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
+        specifier: npm:@seazn-club/seazn-engine@^13.0.0
+        version: '@seazn-club/seazn-engine@13.0.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       pino:
         specifier: ^10.3.1
         version: 10.3.1
@@ -395,8 +395,8 @@ importers:
   tools/matrix:
     dependencies:
       '@seazn/engine':
-        specifier: npm:@seazn-club/seazn-engine@^12.1.0
-        version: '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
+        specifier: npm:@seazn-club/seazn-engine@^13.0.0
+        version: '@seazn-club/seazn-engine@13.0.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)'
       '@seazn/reference':
         specifier: workspace:*
         version: link:../../packages/reference
@@ -1711,8 +1711,8 @@ packages:
     resolution: {integrity: sha512-qqSSq8OSxx582h/DSgMYH68iqzp+M8c9B+YGB7/qi5ZQK3TzazeCM1BVakkSbFYvD+X4FanV4V4x/aAhjv6MfQ==}
     engines: {node: '>=22'}
 
-  '@seazn-club/seazn-engine@12.1.0':
-    resolution: {integrity: sha512-6bsPnCPu2XdY90PHrZ7y9+zR7wgWOI8mWG0pZDIPvq46Qu/C3+nxU/W+YnSviUHlX0mdS6UpkuPinS8EGiMApA==, tarball: https://npm.pkg.github.com/download/@seazn-club/seazn-engine/12.1.0/e90ebc480c515d6e11d994302114d68b22aec687}
+  '@seazn-club/seazn-engine@13.0.0':
+    resolution: {integrity: sha512-hC3bt9T2iJvqk9v2OSHzWDZT8rxH2dXn0VJvuk42TaEMYtjHzZ9szr0G3bYtIhtlDwh8AlOu48Bb/GE4tFRgTA==, tarball: https://npm.pkg.github.com/download/@seazn-club/seazn-engine/13.0.0/00ecac6f258d34ed4f708eb63092a32996c1c77e}
     peerDependencies:
       fast-check: ^3
       vitest: ^4.1.11
@@ -7401,7 +7401,7 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@seazn-club/seazn-engine@12.1.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)':
+  '@seazn-club/seazn-engine@13.0.0(fast-check@3.23.2)(vitest@4.1.12)(zod@4.6.7)':
     dependencies:
       zod: 4.6.7
     optionalDependencies:

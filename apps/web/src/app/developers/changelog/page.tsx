@@ -7,6 +7,19 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
     date: "2026-12-24",
+    title: "Ice hockey: a goal ends a penalty only when the side scored against is short-handed",
+    lines: [
+      "Breaking for a client that sends engine_epoch: the minimum rises by one for ice hockey (4). A score write below it is 426 ENGINE_OUTDATED with { sport, required, got }, and nothing is written. The other sports are unchanged, field hockey (5) included, and so is a write that sends no engine_epoch.",
+      "Changed: a timed icehockey.goal ends a minor or a bench minor only when the side that conceded has fewer skaters on the ice than the side that scored, and never when its kind is ps (a penalty shot). It used to end one at any strength. Equal penalties with the same game time (at), one on each side, are left out of that count and no goal ends them.",
+      "Changed: a double minor is two minors in a row. A goal in the first ends that one and the second runs 2 minutes from the goal; a goal in the second ends the penalty. The player keeps all 4 penalty minutes. While the second minor a goal started is running, the penalty carries a new optional secondFrom: { period, elapsed } in summary.detail.suspensions of GET /fixtures/{id}/state, and its expiresAt has moved, there and in summary.detail.discipline[].expiresAt.",
+      "Changed: icehockey.suspension.end for a double minor that a goal has ended, sent before its time was up, is 422 INVALID_EVENT, as it already was for a minor. A client on epoch 3 draws the old penalty box, so where a server has been set to admit it for a time, expect that refusal, a wrong box after a goal, and a match it can no longer open once a minor its own rule had already ended is released from the web app.",
+      "Changed: icehockey.suspension.end for a minor that a goal no longer ends (a goal at even strength, for example) is accepted while the minor runs. It was 422 INVALID_EVENT.",
+      "On a match scored before this change, the penalties in the box and the strength after a goal can read differently from the next event recorded on it. Results, tables, statistics and penalty minutes do not change.",
+      "These land in v1 in place, with no new version. Details: docs/api-v1-breaking-changes.md.",
+    ],
+  },
+  {
+    date: "2026-12-24",
     title: "A drawn online chess knockout game goes on to an extra game",
     lines: [
       "New: `config.extraGames` on a stage of an online chess division that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): `two` (a 5+3 game, then a 3+2 game if that is drawn too), `one` (a 3+2 game) or `none` (the organiser picks who wins). Such a stage created without it is now stored as `two`. On any other stage it is 400 RULE_NOT_SETTABLE. A stage stored before this has no value and plays no extra game.",
