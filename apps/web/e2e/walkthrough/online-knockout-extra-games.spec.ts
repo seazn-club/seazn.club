@@ -338,6 +338,7 @@ test("the semi-final is drawn: both players are told a game follows, press I'm r
   await home.getByTestId("room-extra-ready").click();
   await expect(home.getByTestId("room-extra-card")).toHaveAttribute("data-ready", "true", { timeout: ROOM_LEARNS_MS });
   await expect(away.getByTestId("room-extra-opponent"), "the other player sees it").toHaveAttribute("data-ready", "true", { timeout: ROOM_LEARNS_MS });
+  expect(gamesOfSemi(), "one press makes no game").toHaveLength(1);
   await away.getByTestId("room-extra-ready").click();
 
   await expectGames(2);
