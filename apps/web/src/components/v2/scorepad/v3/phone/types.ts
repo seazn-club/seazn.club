@@ -12,10 +12,11 @@ export type PhonePress = { tile: string } | { sheet: string } | { event: TapEven
 
 /** A key that is not a tile of the desktop pad: in a column, in the bottom row, or a row of More. */
 export interface PhoneBoardKey {
-  /** `data-key` on the board, `data-more` in More. */
+  /** `data-key` on the board, `data-more` in More. Not `clock`, `undo` or `more`: the pad has those itself. */
   id: string;
   label: string;
-  /** The whole of it, with the team, for a screen reader. Also the title of the sheet the key opens, unless there is a `note`. */
+  /** The whole of it, with the team, for a screen reader. Also the title of the sheet the key opens, unless there is a `note`. Never a running time in
+   *  either: a new title is a new sheet, which takes no tap at first. */
   says: string;
   /** A second line: the team, in More and in the title of the sheet the row opens. */
   note?: string;
@@ -126,7 +127,8 @@ export interface PhoneColumn {
   marks: readonly PhoneMark[];
   /** The tall key that holds the score. Null: the score alone, once the match is over. */
   main: PhoneBoardKey | null;
-  /** Null: a place kept empty, because its key can be back during play. `[]` on both sides: the row is gone. */
+  /** Three at most, or they are under 44 px wide on the narrowest phone. Null: a place kept empty, because its key can be back during play. `[]` on
+   *  both sides: the row is gone. */
   small: readonly (PhoneBoardKey | null)[];
   /** Under the small keys, on one line. There is room for it on both sides when either has one. */
   note: string | null;
@@ -138,7 +140,8 @@ export interface PhoneClockFace {
   face: (secondsPlayed: number) => string;
   /** In place of the running time: at a break and at the end. Any text: one line, made smaller until it fits. */
   shown: string | null;
-  /** Under the digits: the period, or the break. A new one also closes an open correction, which was for the last period. */
+  /** Under the digits: the period, or the break. A new one also closes an open correction, which was for the last period, so never a
+   *  running time. */
   words: string;
   /** False: stopped, but not yet Paused. This period's clock has not been started. */
   started: boolean;

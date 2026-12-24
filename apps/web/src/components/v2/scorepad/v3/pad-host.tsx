@@ -3683,6 +3683,7 @@ export function PadHostV3(props: PadHostV3Props) {
           swap={openSwapSlot && adaptedSwap ? (onStep) => swapBody(onStep, true) : null}
           onCloseSwap={() => setOpenSwapId(null)}
           openSheet={openSheet}
+          hasSheet={(key) => resolveSheet(key, { ...sheets, ...phoneSheets }).kind !== "none"}
           guided={openSpec === null ? null : guidedBody}
           onCloseSheet={() => setOpenSheet(null)}
           moreActions={listedActions}

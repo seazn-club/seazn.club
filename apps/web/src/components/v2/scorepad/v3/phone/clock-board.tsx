@@ -60,7 +60,7 @@ function Clock({ face, fit, clock, notice, covered, t }: { face: PhoneClockFace;
   const Icon = running ? Pause : Play;
   const beside = fit.buttonBeside;
   return (
-    <div data-role="phone-clock" className={`flex flex-[1_0_auto] ${beside ? "items-center" : "flex-col justify-center text-center"}`} style={{ gap: fit.gap, paddingTop: CLOCK_TOP }}>
+    <div data-role="phone-clock" role="group" aria-label={t("scorepad.clock.label")} className={`flex flex-[1_0_auto] ${beside ? "items-center" : "flex-col justify-center text-center"}`} style={{ gap: fit.gap, paddingTop: CLOCK_TOP }}>
       <div className={`relative min-w-0 ${beside ? "flex-1" : ""}`}>
         <div className="[container-type:inline-size]">
           <p data-role="phone-clock-digits" className={`whitespace-nowrap font-phone font-bold ${paused ? "text-phone-ink-2" : "text-phone-led"}`} style={{ ...FIGURES, fontSize: faceFontSize(text, fit.digits), lineHeight: `${fit.digits}px` }}>

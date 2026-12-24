@@ -687,6 +687,45 @@ describe("what a key does", () => {
     const spec = fromHost().spec!;
     const bottom = (press: PhoneBoardKey["press"]) => keyIn(renderToStaticMarkup(<PhonePad {...fromHost()} spec={{ ...spec, rows: [{ height: "action", keys: [{ board: key("end", { press }) }, { control: "more" }] }] }} />), "end").off;
     expect([bottom({ sheet: "late" }), bottom(null)]).toEqual([false, true]);
+    expect(bottom({ sheet: "nowhere" }), "a sheet the pad does not have would open nothing").toBe(true);
+  });
+
+  it("a row of More and a key of the bottom row whose tile is off for good are not there; off for now, they are", async () => {
+    const { fromHost } = await mount();
+    const { spec, tiles } = fromHost();
+    const press = { tile: "goal-home" };
+    const drawn = (change: Partial<TileSpec> | null) => {
+      const html = renderToStaticMarkup(
+        <PhonePad
+          {...fromHost()}
+          openSheet={{ kind: "action" }}
+          tiles={tiles.flatMap((tile) => (tile.id !== "goal-home" ? [tile] : change === null ? [] : [{ ...tile, ...change } as TileSpec]))}
+          spec={{ ...spec!, more: [key("row", { press })], rows: [{ height: "action", keys: [{ board: key("end", { press }) }, { control: "more" }] }] }}
+        />,
+      );
+      return [html.includes('data-more="row"'), html.includes('data-key="end"'), html.includes('data-key="goal-home"')];
+    };
+    expect([drawn({}), drawn({ disabled: true })]).toEqual([[true, true, true], [true, true, true]]);
+    expect([drawn({ offForLong: true }), drawn(null)], "a column keeps its key's place").toEqual([[false, false, true], [false, false, true]]);
+  });
+
+  it("the key that opened a sheet goes off while it is open: the sheet keeps its name and is not a new one under the thumb", async () => {
+    const skin = football({ phoneBoard: (view: PadHostView) => {
+      const spec = boardFor(view);
+      const { clock, columns } = spec.board as PhoneClockBoard;
+      const once = (at: PhoneColumn): PhoneColumn => ({ ...at, small: at.small.map((small) => (small?.id === "yellow-home" && (view.state as FootballState).cards.length > 0 ? { ...small, press: null } : small)) });
+      return { ...spec, board: { kind: "clock", clock, columns: [once(columns[0]), once(columns[1])] } };
+    } });
+    const pad = await mount({ skin });
+    await pad.key("yellow-home");
+    await pass(400);
+    pad.server.theirs("football.card", { by: "A", color: "yellow" });
+    await pad.refresh();
+    expect(pad.off("data-key", "yellow-home"), "rig: the key is off").toBe(true);
+    expect(pad.sheet()).toBe(`Yellow card, ${NAMES.home}`);
+    await pad.tap("data-role", "sheet-confirm");
+    await pass(400);
+    expect(pad.sent()).toEqual([{ type: "football.card", payload: { by: "H", color: "yellow" } }]);
   });
 
   it("More: the board's rows in their order, then what nothing covers; what is covered or hidden is in neither, not even greyed", async () => {

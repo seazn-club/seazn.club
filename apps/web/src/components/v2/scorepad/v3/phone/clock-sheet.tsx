@@ -31,7 +31,7 @@ export function ClockSheet({ face, clock, onClose, t }: { face: PhoneClockFace; 
         </div>
         <div className="grid grid-cols-2 gap-2">
           {STEPS.map(({ seconds, label }) => (
-            <button key={seconds} type="button" data-step={seconds} data-blocked={tooFar(seconds) || undefined} disabled={tooFar(seconds)} onClick={() => setSum(sum + seconds)} className="phone-option tabular-nums transition-colors">
+            <button key={seconds} type="button" data-step={seconds} data-blocked={tooFar(seconds) || undefined} disabled={tooFar(seconds)} title={t(`${label}.hint`)} onClick={() => setSum(sum + seconds)} className="phone-option tabular-nums transition-colors">
               {t(label)}
             </button>
           ))}

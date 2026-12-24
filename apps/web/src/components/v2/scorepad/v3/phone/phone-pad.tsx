@@ -72,6 +72,8 @@ export interface PhonePadProps {
   swap: ((onStep: () => void) => ReactNode) | null;
   onCloseSwap: () => void;
   openSheet: OpenSheetRef | null;
+  /** Whether there is a sheet of this key now. */
+  hasSheet: (sheetKey: string) => boolean;
   /** The open guided sheet, which calls `onStep` when it goes to another step. `null` while `openSheet` is set means it is More. */
   guided: ((onStep: () => void) => ReactNode) | null;
   onCloseSheet: () => void;
@@ -134,9 +136,10 @@ function tileSublabel(tile: TileSpec, t: TFn): string | undefined {
   return tile.sublabelText ?? (tile.sublabel === undefined ? undefined : t(tile.sublabel));
 }
 
+type SheetName = Pick<PhoneSheetContent, "title" | "of">;
 /** What to call the open guided or swap sheet: the key or tile that opens it, with its second line (whose it is), because the sheet
- *  covers the key that was tapped. Or the action it was opened for in More. */
-function openedBy(props: Pick<PhonePadProps, "spec" | "openSheet" | "openSwapId" | "tiles" | "moreActions" | "t">): Pick<PhoneSheetContent, "title" | "of"> {
+ *  covers the key that was tapped. Or the action it was opened for in More. Null when none of them is there. */
+function openedBy(props: Pick<PhonePadProps, "spec" | "openSheet" | "openSwapId" | "tiles" | "moreActions" | "t">): SheetName | null {
   const { spec, openSheet, openSwapId, tiles, moreActions, t } = props;
   const key = spec === null || openSwapId !== null || openSheet?.kind !== "guided" ? undefined : boardKeys(spec).find(({ press }) => press !== null && "sheet" in press && press.sheet === openSheet.key);
   if (key !== undefined) return key.note === undefined ? { title: key.says } : { title: key.label, of: key.note };
@@ -147,7 +150,7 @@ function openedBy(props: Pick<PhonePadProps, "spec" | "openSheet" | "openSwapId"
   );
   if (tile !== undefined) return { title: tileLabel(tile, t), of: tileSublabel(tile, t) };
   const action = openSheet?.kind === "more" ? moreActions.find(({ type }) => type === openSheet.eventType) : undefined;
-  return { title: action === undefined ? t("pad.host.moreTitle") : padLabel(action.labelKey.key, t as MsgFn, action.labelKey.label) };
+  return action === undefined ? null : { title: padLabel(action.labelKey.key, t as MsgFn, action.labelKey.label) };
 }
 
 /** What a board needs from the frame. `covered`: a sheet is open, so nothing on the board may act. */
@@ -218,8 +221,16 @@ export function PhonePad(props: PhonePadProps): ReactNode {
 
   const tiles = props.tiles.map((tile) => (spec?.waiting?.includes(tile.id) === true ? { ...tile, disabled: true } : tile));
   const here = tilesForPhase(tiles, props.phase);
+  const tileOf = (id: string) => here.find((tile) => tile.id === id);
+  /** It stands for a tile that is off for good, or not there: no key under the board and no row in More. A column keeps its place, which is the skin's
+   *  to give. */
+  const isGone = ({ press }: PhoneBoardKey) => {
+    const tile = press !== null && "tile" in press ? tileOf(press.tile) : null;
+    return tile === undefined || tile?.offForLong === true;
+  };
   const placed = placeKeys(spec?.rows ?? [], here, coveredBy(spec));
-  const skinRows = placed.rows.filter((row) => row.keys.length > 0 || row.stays === true);
+  const keysLeft = placed.rows.map((row) => ({ ...row, keys: row.keys.filter((key) => key.kind !== "board" || !isGone(key.key)) }));
+  const skinRows = keysLeft.filter((row) => row.keys.length > 0 || row.stays === true);
   const hasControl = (control: "undo" | "more") => skinRows.some((row) => row.keys.some((key) => key.kind === "control" && key.control === control));
   const undoOnLine = spec !== null && (spec.undo === "line" || !hasControl("undo"));
   const hasResult = spec !== null && spec.result !== null;
@@ -250,7 +261,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
   /** The question the skin asks. A tap still held here can take its detail first. */
   const asked = spec === null || spec.question === null || canAddDetail ? null : answerable(spec.question);
   const extraActions = (spec?.extraActions ?? []).filter((extra) => !("question" in extra) || answerable(extra.question) !== null);
-  const moreKeys = spec?.more ?? [];
+  const moreKeys = (spec?.more ?? []).filter((key) => !isGone(key));
   const canCorrect = clockFace !== null && props.clock !== null && clockFace.started && clockFace.button !== null;
   const hasMore = placed.more.length + moreActions.length + extraActions.length + moreKeys.length > 0 || canCorrect;
   // It was for the period that was on when it was opened.
@@ -265,10 +276,10 @@ export function PhonePad(props: PhonePadProps): ReactNode {
 
   /** Routed by the action's shape, as the desktop grid does (tile-grid.tsx). */
   const tapTile = ({ action }: TileSpec) => ("sheet" in action ? props.onOpenSheet(action.sheet) : props.onAction(action));
-  const tileOf = (id: string) => here.find((tile) => tile.id === id);
-  /** Off for now: it has no press, or its tile is off or not there. */
+  /** Off for now: it has no press, its tile is off or not there, or there is no such sheet. */
   const isOff = ({ press }: PhoneBoardKey) => {
     if (press === null) return true;
+    if ("sheet" in press) return !props.hasSheet(press.sheet);
     const tile = "tile" in press ? tileOf(press.tile) : undefined;
     return "tile" in press && (tile === undefined || tile.disabled === true || tile.offForLong === true);
   };
@@ -374,6 +385,15 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     </div>
   );
 
+  // The key that opened a sheet can go off while it is open, after another device's entry. The sheet keeps its name then, or it would be a new one
+  // under the thumb.
+  const opened = props.swap !== null ? props : { ...props, openSwapId: null };
+  const openKey = opened.openSwapId ?? (opened.openSheet?.kind === "guided" ? opened.openSheet.key : null);
+  const found = openedBy(opened);
+  const [named, setNamed] = useState<{ key: string; name: SheetName } | null>(null);
+  if (openKey !== null && found !== null && !(named?.key === openKey && named.name.title === found.title && named.name.of === found.of)) setNamed({ key: openKey, name: found });
+  const sheetName = found ?? (named !== null && named.key === openKey ? named.name : { title: t("pad.host.moreTitle") });
+
   // One sheet at a time. Those of the bar are on top because only the scorer opens them, and what was open is still there after them.
   const sheet = ((): (PhoneSheetContent & { onDismiss: (() => void) | null; asks?: string; describedBy?: string; day?: boolean }) | null => {
     if (barSheet !== null) {
@@ -417,10 +437,10 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       return { title, body: <>{borrowed(body)}{way}</>, onDismiss: null };
     }
     if (props.choice !== null) return { title: props.choice.title, body: borrowed(props.choice.body), onDismiss: null };
-    if (props.swap !== null) return { ...openedBy(props), body: borrowed(props.swap(nextStep)), onDismiss: props.onCloseSwap };
+    if (props.swap !== null) return { ...sheetName, body: borrowed(props.swap(nextStep)), onDismiss: props.onCloseSwap };
     if (props.openSheet !== null) {
       return props.guided !== null
-        ? { ...openedBy({ ...props, openSwapId: null }), body: borrowed(props.guided(nextStep)), onDismiss: props.onCloseSheet }
+        ? { ...sheetName, body: borrowed(props.guided(nextStep)), onDismiss: props.onCloseSheet }
         : { title: t("pad.host.moreTitle"), body: more(), onDismiss: props.onCloseSheet };
     }
     const questionSheet = ({ question, slots, pool }: NonNullable<typeof asked>, onSelect: PhonePadProps["onSelect"], onClose: (() => void) | null) => {

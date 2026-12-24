@@ -104,6 +104,12 @@ describe("the football skin shows match time; hockey is unchanged", () => {
     expect(spec.display!(1320)).toBe("67:00");
   });
 
+  it("a period the cfg no longer has comes after those it has: a time from the one before does not take the clock away", () => {
+    const state = { phase: "ET_H1", asOf: { period: "H2", elapsed: 2760 } };
+    expect(buildFootballClock(viewOf(footballCfg(), state as never))).toMatchObject({ period: "ET_H1", shared: true });
+    expect(buildFootballClock(viewOf(footballCfg(), state as never))!.seed, "nor does it floor this one").toBeUndefined();
+  });
+
   it("the display follows the cfg the view carries (quarters)", () => {
     const cfg = footballCfg({ halves: 4, halfMinutes: 10 });
     const state = foldFootball(cfg, [["core.start"], ["football.period", { phase: "QT" }]]);
