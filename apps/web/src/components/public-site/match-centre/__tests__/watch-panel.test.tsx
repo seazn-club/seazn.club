@@ -476,6 +476,11 @@ describe("WatchPanel - a match on its extra games", () => {
     expect(checked, "anti-vacuity: states x locales").toBe(CELLS.length * LOCALES.length);
   });
 
+  it("side by side, a game's score keeps clear of the divider after it, as the next game's name does", () => {
+    const cells = [...paintMatch(DOC.wonGame).matchAll(/<li data-game="\d+" class="([^"]*)"/g)].map((m) => m[1]!.split(" ").filter((c) => /^md:p[lr]-/.test(c)));
+    expect(cells).toEqual([["md:pr-4"], ["md:pl-4"]]);
+  });
+
   it("only the game being played is marked live - never the drawn one, and none once the organiser has the board", () => {
     const liveRows = (html: string) => games(html).filter(([, text]) => (text as string[]).includes(s("en", "chip.live"))).map(([no]) => no);
     expect(liveRows(paintMatch(DOC.playing))).toEqual([2]);

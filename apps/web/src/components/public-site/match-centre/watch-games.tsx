@@ -75,7 +75,7 @@ export function WatchGames({ tiebreak, gameNo, names, across, t }: { tiebreak: P
     <div data-testid="watch-games" className="min-w-0 rounded-[14px] border border-[#e7e3f3] bg-white px-4 py-3">
       <h3 className="m-0 text-xs font-semibold uppercase tracking-[0.06em] text-[#6b5b8a]">{t("matchDay.extra.word")}</h3>
       <ol
-        className={`m-0 mt-1 list-none divide-y divide-[#e7e3f3] p-0 ${across ? "md:grid md:auto-cols-fr md:grid-flow-col md:gap-x-4 md:divide-x md:divide-y-0" : ""}`}
+        className={`m-0 mt-1 list-none divide-y divide-[#e7e3f3] p-0 ${across ? "md:grid md:auto-cols-fr md:grid-flow-col md:divide-x md:divide-y-0" : ""}`}
       >
         {tiebreak.games.map((g, i) => {
           const method = methodWord(g.method, t);
@@ -83,7 +83,7 @@ export function WatchGames({ tiebreak, gameNo, names, across, t }: { tiebreak: P
             <li
               key={g.no}
               data-game={g.no}
-              className={`flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 ${across && i > 0 ? "md:pl-4" : ""}`}
+              className={`flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 ${across && i > 0 ? "md:pl-4" : ""} ${across && i < tiebreak.games.length - 1 ? "md:pr-4" : ""}`}
             >
               <span className="flex max-w-full shrink-0 flex-col">
                 <span className="text-sm font-semibold text-[#2e1065]">{gameName(g.no, t)}</span>
