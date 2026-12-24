@@ -1,0 +1,166 @@
+// v3/skins/period-live.ts — what is true NOW in a match of a period sport: the moment everything is judged at, the break, the
+// running cards or penalties, the strength, and which of them a scorer can end. Pure, and it names no sport.
+//
+// Why the folded state alone does not say it: the engine lets a card go at the next entry with a time or at a whistle, so between
+// two entries it still holds one whose time is up. Here everything is judged at the clock's time. No rule is typed: when a card ends
+// comes from the state, the strength from the module's own `summary`, the periods from its `playPhases`.
+//
+// The capture app's `periodSuspensionSheet.ts` is the model for `endRows`.
+import { gameTimeOf } from "@seazn/engine/core";
+import type { AnySportModule } from "@seazn/engine/sport";
+import type { GameTimeShape } from "@/lib/period-clock";
+import type { PadHostView } from "../types";
+import {
+  SHOOTOUT_PHASE,
+  asCfg,
+  asState,
+  asSummary,
+  isPlayPhaseToken,
+  readPhase,
+  standingOf,
+  whistleAt,
+  type PeriodEventTypes,
+  type Side,
+} from "./period-shared";
+import { periodLengths, timeLeft } from "./period-time";
+
+export type PeriodModule = Pick<AnySportModule, "summary" | "playPhases">;
+
+export interface RunningCard {
+  /** No other card has it, and the card keeps it when the list changes. It holds the player's id: for keys on the page, never for a log. */
+  readonly id: string;
+  readonly side: Side;
+  readonly classKey: string;
+  readonly person: string | null;
+  /** For the rest of the match. */
+  readonly permanent: boolean;
+  /** Seconds. Null: no time to show. */
+  readonly left: number | null;
+}
+
+/**
+ * The moment everything is judged at: the clock's time, never before the newest entry of the period. In a period whose clock
+ * nobody has read yet, so in a break too, the newest time in it, or its 0:00 (O2). The shoot-out has no clock: always its own
+ * 0:00, where a card that leaves the team short is over as it is given.
+ *
+ * Null while no clock entry with a time stands in the match (R1): a card's own 0:00 says nothing about the time then. Null
+ * outside play too.
+ */
+export function nowOf(view: PadHostView, clockType: string): GameTimeShape | null {
+  if (readPhase(view.state) === SHOOTOUT_PHASE) return { period: SHOOTOUT_PHASE, elapsed: 0 };
+  const clockRead = standingOf(view).some(({ type, payload }) => type === clockType && gameTimeOf(payload) !== null);
+  // The time a whistle blown now would get is this moment exactly.
+  return clockRead ? (whistleAt(view) ?? null) : null;
+}
+
+/**
+ * The phase just ended, while the break after it lasts; else null. The engine has no phase for a break. It lasts from the newest
+ * standing whistle until the clock is started or a goal is scored, whichever comes first: the goal is for the scorer who never
+ * uses the clock. A card, a set piece, a substitution and a corrected clock happen in a break and do not end it.
+ */
+export function breakAfter(view: PadHostView, types: PeriodEventTypes, order: readonly string[]): string | null {
+  const phase = readPhase(view.state);
+  if (!isPlayPhaseToken(phase)) return null;
+  const standing = standingOf(view);
+  const whistle = standing.findLastIndex(({ type }) => type === types.advance);
+  if (whistle < 0) return null;
+  const playing = standing
+    .slice(whistle + 1)
+    .some(({ type, payload }) => type === types.goal || (type === types.clock && (payload as { running?: unknown } | null)?.running === true));
+  return playing ? null : (order[order.indexOf(phase) - 1] ?? null);
+}
+
+type Suspension = NonNullable<ReturnType<typeof asState>["suspensions"]>[number];
+
+/** A card the engine holds, in the engine's order: the order it looks for one to end in. */
+interface Held {
+  readonly suspension: Suspension;
+  readonly card: RunningCard;
+  /** Its time is up at `now`. The engine lets it go at its next entry with a time. */
+  readonly over: boolean;
+  /** For the order on the board, compared from the left: for good or not, the phase it ends in, the second. */
+  readonly ends: readonly number[];
+}
+
+function heldCards(view: PadHostView, module: PeriodModule, now: GameTimeShape | null): readonly Held[] {
+  const order = module.playPhases?.(view.cfg) ?? [];
+  const lengths = periodLengths(view.cfg, order);
+  const twins = new Map<string, number>();
+  return (asState(view.state).suspensions ?? []).flatMap((suspension) => {
+    const { side, classKey, person = null, permanent = false, startedAt, expiresAt } = suspension;
+    if ((side !== "home" && side !== "away") || classKey === undefined) return [];
+    const left = now === null ? null : timeLeft(expiresAt, now, order, lengths);
+    // Two cards of one class without a player differ only in when they started. Two that started together are the same to everyone.
+    const kind = [side, classKey, person ?? "", startedAt?.period ?? "", startedAt?.elapsed ?? ""].join(":");
+    const twin = twins.get(kind) ?? 0;
+    twins.set(kind, twin + 1);
+    const due = expiresAt === undefined ? -1 : order.indexOf(expiresAt.period);
+    return {
+      suspension,
+      card: { id: `${kind}:${twin}`, side, classKey, person, permanent, left: permanent ? null : left },
+      over: left === 0,
+      ends: [permanent ? 1 : 0, due < 0 ? order.length : due, expiresAt?.elapsed ?? 0],
+    };
+  });
+}
+
+/** The cards that still run at `now`. The first to end first, then those with no time, then those for the rest of the match. */
+export function runningCards(view: PadHostView, module: PeriodModule, now: GameTimeShape | null): readonly RunningCard[] {
+  return heldCards(view, module, now)
+    .filter(({ over }) => !over)
+    .sort((a, b) => a.ends.map((n, i) => n - b.ends[i]!).find((difference) => difference !== 0) ?? 0)
+    .map(({ card }) => card);
+}
+
+/** Players on the field or the ice at `now`, from the module's own `summary`, asked about a state without the cards that are over
+ *  (B6). Null: nobody is short. */
+export function strengthNow(view: PadHostView, module: PeriodModule, now: GameTimeShape | null): { home: number; away: number } | null {
+  const suspensions = heldCards(view, module, now)
+    .filter(({ over }) => !over)
+    .map(({ suspension }) => suspension);
+  // No card, so nobody is short; and a pad that has folded nothing yet has no state to ask about.
+  if (suspensions.length === 0) return null;
+  const strength = asSummary(module.summary({ ...asState(view.state), suspensions })).detail?.strength;
+  const [, home, away] = /^(\d+)v(\d+)$/.exec(strength ?? "") ?? [];
+  return home === undefined || away === undefined ? null : { home: Number(home), away: Number(away) };
+}
+
+/** A running card the scorer may end. `blockedBy`: the engine would end that one instead, so it has to go first. `again`: one whose
+ *  time is up stands before it and takes the first tap, so this one may need a second. */
+export interface EndRow {
+  readonly card: RunningCard;
+  readonly blockedBy: RunningCard | null;
+  readonly again: boolean;
+}
+
+/** One class, and one player or none: an entry that ends one cannot tell the two apart. */
+const same = (one: RunningCard, other: RunningCard): boolean => one.classKey === other.classKey && one.person === other.person;
+
+/** Whether the engine would take `other` for the entry that ends `card`: one that names no player fits any of its class. */
+const fits = (card: RunningCard, other: RunningCard): boolean => (card.person === null ? card.classKey === other.classKey : same(card, other));
+
+/**
+ * R4. One row per running card of a side that a scorer may end, the same ones once, in the engine's order. The engine ends the
+ * first that fits. It still holds a card whose time is up: that one has no row and blocks none, but it takes the first tap.
+ */
+export function endRows(view: PadHostView, side: Side, module: PeriodModule, now: GameTimeShape | null): readonly EndRow[] {
+  const held = heldCards(view, module, now).filter(({ card }) => card.side === side && !card.permanent);
+  const running = held.filter(({ over }) => !over).map(({ card }) => card);
+  return running
+    .filter((card, index) => running.findIndex((other) => same(card, other)) === index)
+    .map((card) => {
+      const first = running.find((other) => fits(card, other)) ?? card;
+      return {
+        card,
+        blockedBy: same(first, card) ? null : first,
+        again: held.find(({ card: other }) => fits(card, other))?.over === true,
+      };
+    });
+}
+
+/** The minutes for a card's entry: only a number that is not the class's own, because the engine takes a sent one over it, a wrong
+ *  one too. A class without minutes never gets any: they would end a card that is for the rest of the match. */
+export function awardedMinutes(cfg: unknown, classKey: string, chosen: number | null): { minutes?: number } {
+  const own = asCfg(cfg).suspensions?.classes?.[classKey]?.minutes;
+  return typeof own !== "number" || chosen === null || chosen === own ? {} : { minutes: chosen };
+}

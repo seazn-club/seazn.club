@@ -155,9 +155,10 @@ const DISTINCT_BANNED_NAMES = 31;
  *  `football-subs.ts` (engine 7.0.0's extra-time caps and ruling 154's sub stamp), `cricket-start-toss.ts` and
  *  `carrom-start-toss.ts` (the quick match's toss asked at Start, 2026-11-14), `cricket-phone.ts` (cricket's board on the
  *  phone pad, 2026-12-21), `badminton-phone.ts` (badminton's, 2026-12-23), `own-goal.ts` (what an own goal does to a goal's
- *  entry, for three sports, 2026-12-24) and `football-phone.ts` (football's board on the phone pad, 2026-12-25), and `period-time.ts` (the two hockeys' period lengths and time left, 2026-12-24). Re-pin when a skin
- *  file is added. */
-const PINNED_SKIN_FILES = 23;
+ *  entry, for three sports, 2026-12-24), `football-phone.ts` (football's board on the phone pad, 2026-12-25), `period-time.ts`
+ *  (the two hockeys' period lengths and time left, 2026-12-24) and `period-live.ts` (their running cards, strength and break,
+ *  2026-12-24). Re-pin when a skin file is added. */
+const PINNED_SKIN_FILES = 24;
 
 const PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
