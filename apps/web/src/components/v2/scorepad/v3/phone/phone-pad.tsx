@@ -15,6 +15,7 @@ import { MORE_SHEET_KEY, type ContextSlot, type ContextStripSpec, type PadPhase,
 import { DESIGN_HEIGHT, fitBoard, keyVariables, missingKeys, useUsableHeight, type BoardFit } from "./fit-board";
 import { HalvesBoard } from "./halves-board";
 import { InningsBoard } from "./innings-board";
+import { NOTICE_ON_LINE, PhoneNotice } from "./phone-notice";
 import { PhoneSheet } from "./phone-sheet";
 import { ACTIVITY_KEY, BACK_KEY, DETAILS_KEY, PhoneShell } from "./phone-shell";
 import { placeKeys, type PlacedKey } from "./place-keys";
@@ -97,6 +98,9 @@ const LOOK_CLASS: Record<PhoneKeyLook | "control", string> = {
   plain: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
 };
+/** Where a long notice lies on the board with two halves: over the last-tap line and the row of keys under it, as high as the two at least. With no
+ *  keys the match is over: the halves above the line take no tap then, and Undo stays free. Never on a half that can be tapped. */
+const NOTICE_OVER = { keys: "inset-x-1.5 top-0 min-h-[104px] [@media(max-height:500px)]:min-h-[92px]", halves: "inset-x-1.5 bottom-full" };
 /** The row the frame adds when the skin has no More key. */
 const MORE_ROW = { height: "action" as const, keys: [{ kind: "control" as const, control: "more" as const }] };
 const KEY_CLASS = "flex min-w-0 flex-col items-center justify-center rounded-xl px-0.5 text-center font-phone transition-colors active:enabled:bg-phone-press disabled:cursor-not-allowed disabled:opacity-40";
@@ -386,7 +390,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       </button>
     </div>
   );
-  const lineRefusal = covered ? false : refusal(undoOnLine);
+  // The two halves have their own: a notice there may not move the border between them.
+  const notice = !halves || covered ? null : props.refusal;
+  const overKeys = notice !== null && (hasResult || notice.text.length > NOTICE_ON_LINE);
+  const halvesNotice = notice !== null && <PhoneNotice {...notice} over={overKeys ? NOTICE_OVER[rows.length > 0 ? "keys" : "halves"] : null} t={t} />;
+  const lineRefusal = covered || overKeys ? false : halvesNotice || refusal(undoOnLine);
   const canAddDetail = held !== null && props.detail !== null;
   /** On a short screen the line gives its place up, but never while it holds a refusal or something to tap. */
   const showLast = !fitted || fit.last || lineRefusal !== false || canAddDetail || undoOnLine;
@@ -461,7 +469,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         <div
           ref={last}
           data-role="phone-last"
-          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "mt-1.5 [@media(max-height:500px)]:mt-1" : ""}` : "sr-only"}
+          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine && !halves ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "relative mt-1.5 h-12 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:h-11" : ""}` : "sr-only"}
         >
           {lineRefusal || (
             <>
@@ -482,6 +490,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
             </button>
           )}
           {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : "h-11 shrink-0 px-3")}
+          {overKeys && halvesNotice}
         </div>
         {rows.length > 0 && (
           <div data-role="phone-keys" style={fitted ? keyVariables(fit) : undefined} className="flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1">

@@ -20,6 +20,7 @@ import { Scorebug } from "../../scorebug";
 import type { ScorebugSpec, TapEvent } from "../../types";
 import { HalvesBoard } from "../halves-board";
 import { PhonePad, type PhonePadProps } from "../phone-pad";
+import { PhoneNotice } from "../phone-notice";
 import { PhoneSheet } from "../phone-sheet";
 import { TapGuard } from "../tap-guard";
 import type { PhoneHalf, PhoneHalvesBoard } from "../types";
@@ -324,6 +325,61 @@ describe("taps close together", () => {
     expect(pad.find(PhoneSheet)).toBeUndefined();
     expect(guard(), "it closed: a new one again").not.toBe(open);
     expect(propsOf(pad.half("home")).disabled).toBe(false);
+  });
+});
+
+describe("a notice", () => {
+  /** Everything drawn but the notice, the words of the last tap (it may stand in their place) and the colour of that line. */
+  const still = (html: string): string => {
+    const cut = html
+      .replace(/<div data-role="phone-notice"[\s\S]*?<\/div>/, "")
+      .replace(/<p data-role="v3-rejection"[\s\S]*?<\/p>/, "")
+      .replace(/<button[^>]*data-testid="pad-rejection-dismiss"[\s\S]*?<\/button>/, "")
+      .replace(/<p aria-live="polite"[\s\S]*?<\/p>/, "");
+    return cut.replace(/(<div data-role="phone-last" class="[^"]*?) (?:bg-phone-warn|text-phone-ink-2)\b/, "$1");
+  };
+  const classes = (html: string, role: string) => html.match(new RegExp(`data-role="${role}"[^>]*class="([^"]*)"`))![1]!.split(" ");
+  const GAME = ["badminton.game.summary", { home: 21, away: 18 }] as const;
+
+  it("the border between the halves and every key stay where they are, with none, a short one and a long one, in the match and after it", async () => {
+    const checked: string[] = [];
+    for (const [match, played] of [["live", [GAME, ["badminton.rally", { wonBy: HOME }]]], ["over", [GAME, GAME]]] as const) {
+      const pad = mountPhone(SINGLES, played);
+      await settle();
+      const drawn = (text: string | null) => renderToStaticMarkup(<PhonePad {...pad.props()} refusal={text === null ? null : { text, onDismiss: () => {} }} />);
+      const none = drawn(null);
+      const halves = buttons(none).filter(({ attributes }) => attributes.includes("data-half"));
+      expect(halves.map(({ attributes }) => /\sdisabled=/.test(attributes)), "rig: only a match that is over has halves that take no tap").toEqual(match === "live" ? [false, false] : [true, true]);
+      for (const key of ["doublePress", "undoMissing", "queueStalled", "alreadyDecidedDevice"]) {
+        const text = en(key === "doublePress" ? "scorepad.rejection.doublePress" : `scorepad.refusal.${key}`);
+        const html = drawn(text);
+        expect(still(html), `${match}: ${key}`).toBe(still(none));
+        expect(html, "all of it is said").toContain(`>${renderToStaticMarkup(<>{text}</>)}</p>`);
+        expect(classes(html, "v3-rejection").filter((name) => /clamp|truncate|overflow/.test(name)), "and nothing cuts it").toEqual([]);
+        // A long one lies under the halves, over the line and the keys. After the match it lies over the halves, which take no tap then.
+        const place = html.includes('data-role="phone-notice"') ? classes(html, "phone-notice").filter((name) => /^(absolute|top-0|bottom-full)$/.test(name)) : ["in the line"];
+        expect(place).toEqual(match === "over" ? ["absolute", "bottom-full"] : key === "doublePress" ? ["in the line"] : ["absolute", "top-0"]);
+        checked.push(`${match} ${key}`);
+      }
+      // The line is as high as its Undo key and no words can make it higher: the halves share what it leaves.
+      expect(classes(none, "phone-last")).toEqual(expect.arrayContaining(["h-12", "[@media(max-height:500px)]:h-11"]));
+    }
+    expect(checked).toHaveLength(8);
+
+    // A real one: the same half twice in one moment. The cross takes it away and gives nobody a point.
+    const pad = mountPhone();
+    await settle();
+    pad.tap("home");
+    await settle();
+    pad.tap("home");
+    await settle();
+    const said = pad.find(PhoneNotice)!;
+    expect(propsOf(said).text).toBe(en("scorepad.rejection.doublePress"));
+    const cross = by(renderIsland(PhoneNotice, propsOf(said) as Parameters<typeof PhoneNotice>[0]).tree(), "data-testid", "pad-rejection-dismiss")!;
+    expect(String(propsOf(cross).className).split(" ")).toContain("size-11");
+    press(cross);
+    await settle();
+    expect([pad.find(PhoneNotice), pad.points()]).toEqual([undefined, [1, 0]]);
   });
 });
 
