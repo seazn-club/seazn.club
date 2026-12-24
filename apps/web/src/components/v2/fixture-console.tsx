@@ -112,6 +112,7 @@ import { lineupPairFrom } from "@/components/v2/scorepad/registry";
 import { lineupSaveRefusal } from "@/lib/lineup-late-save";
 import { StartTossQuestion, useStartWithToss, type CatchUp } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
+import { startIsAsked } from "@/lib/match-day/start-on-open";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useKeptDrafts, useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { StartConfirmDialog } from "@/components/v2/start-confirm-dialog";
@@ -512,10 +513,6 @@ interface Props {
   stream?: FixtureStreamMount;
   /** `?stream=open` on the URL: open the stream panel on first render (checkout return, run-sheet chip). */
   streamReturn?: boolean;
-  /** `?start=match` on the URL: Match Day's court card pressed Start match (owner ruling 2026-12-22, Option A), so the console
-   *  presses its own Start once, as soon as that button could be pressed, and drops the parameter. Everything Start match does
-   *  here follows unchanged: a tennis toss question, the division's own Start confirmation (`divisionStart`), every refusal. */
-  startOnOpen?: boolean;
   /** Which header panel is open on the first render (default: none, or Stream for `streamReturn`). Static-markup tests use
    *  it to render a panel's body, since they cannot click its button. */
   /** TEST SEAM: opens a panel on first render so static-markup tests (no DOM, no clicks) can see a panel body. Production never passes it. */
@@ -712,7 +709,6 @@ export function FixtureConsole({
   deviceHandover = false,
   stream,
   streamReturn = false,
-  startOnOpen = false,
   initialPanel,
   matchRules,
   matchFormatLine,
@@ -1691,25 +1687,20 @@ export function FixtureConsole({
   // Remote scoring buttons (Start match is gone once started). With neither, a card that is empty on a phone is a heading
   // over nothing at 768 and 1280 too — an official on a held fixture saw exactly that — so it is hidden at every width.
   const consoleScoringEmpty = consoleScoringEmptyOnPhone;
-  // Match Day's Start match (`startOnOpen`): the same press as the button's, made once, the first render the button is on screen
-  // and pressable (the condition it renders and enables under, below). The parameter in the address is what it acts on, and it goes
-  // for good first, so a reload, a refresh, Back or Forward never presses Start again.
+  // Match Day's court card pressed Start match (`START_ON_OPEN` in the address; owner ruling 2026-12-22, Option A): the same press as the
+  // button's, made once, the first render the button is on screen and pressable (the condition it renders and enables under, below).
+  // Everything Start match does here follows unchanged: a tennis toss question, the division's own Start confirmation, every refusal.
+  // The address's word goes for good first, so a reload, a refresh, Back or Forward never presses Start again.
   const startPressable = scoring && !!home && !!away && !started && !start.asking && !busy && !padSyncing && !divisionRun.busy && !divisionRun.redrawing;
-  const startedOnOpen = useRef(false);
   useEffect(() => {
     // A sport with a phone board waits until the width is known (`sizing`), so this press asks what that screen's own Start asks.
-    if (!startOnOpen || startedOnOpen.current || sizing) return;
+    if (sizing || !startIsAsked()) return;
     // After the first paint, as a press would come: the press opens dialogs and sets state, which an effect must not do in its
-    // own body. Marked done INSIDE the callback, so a development double-mount (which clears the first timer) still presses once.
+    // own body. The address is changed INSIDE the callback, so a development double-mount (which clears the first timer) still presses once.
     const at = window.setTimeout(() => {
-      startedOnOpen.current = true;
-      const url = new URL(window.location.href);
-      // The router can draw this page again from its memory: the property is still there then, and the address no longer asks.
-      if (!url.searchParams.has("start")) return;
-      url.searchParams.delete("start");
       // Not with the entry's own state: Next takes a call that carries it for one of its own, keeps the old address, and writes that
       // back at its next refresh.
-      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
       if (!startPressable) return;
       // Start is in the pad on a phone, and so is all it asks. The page under the pad is the plain match page.
       if (onPhone) pad.toStart();

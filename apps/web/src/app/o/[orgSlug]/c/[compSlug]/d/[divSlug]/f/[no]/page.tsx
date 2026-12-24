@@ -460,7 +460,6 @@ export default async function FixturePage({
           }
           stream={streamMount}
           streamReturn={first(sp.stream) === "open"}
-          startOnOpen={first(sp.start) === "match"}
           matchRules={matchRules === null ? undefined : matchRulesBlockProps(id, matchRules)}
           matchFormatLine={formatLine ?? undefined}
           rulesLine={matchRules?.effectiveLine ?? formatLine}

@@ -627,7 +627,7 @@ describe("the way back", () => {
   it("the pad's Back is the start screen, its Back is the match page, and each has one tap to the pad; nothing is started again", async () => {
     accept("core.start");
     const win = openWindow(390, PAGE);
-    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    const page = await arrive(badminton, LINK);
     page.door()!.onOpen();
     expect(page.phone()).toMatchObject({ open: true });
     const slot = page.padSlot();
@@ -655,7 +655,7 @@ describe("the way back", () => {
     accept("core.start");
     server.outcome = { kind: "win", winner: "H" };
     openWindow(390, `${PAGE}?pad=open`);
-    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    const page = await arrive(badminton, LINK);
     page.phone()!.onBack();
     expect(page.start()).toMatchObject({ stage: "over" });
     expect(page.start()!.result).toContain("Riverside");
@@ -665,7 +665,7 @@ describe("the way back", () => {
 
   it("the match started on another phone: the start screen gives way to the pad", async () => {
     const win = openWindow(390, PAGE);
-    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    const page = await arrive(badminton, LINK);
     page.door()!.onOpen();
     expect(page.start()).toMatchObject({ stage: "before" });
     accept("core.start");
@@ -725,7 +725,7 @@ const ARRIVALS = [["a page load", { hydrate: true }], ["Match Day's link", LINK]
 let leave: (() => void)[] = [];
 
 /** A window of this width on `href`, reached from Match Day. */
-function openWindow(width: number, href = `${PAGE}?start=match`) {
+function openWindow(width: number, href = `${PAGE}#start-match`) {
   const entries = [{ href: BEFORE, state: null as unknown }, { href, state: { __NA: true } as unknown }];
   let at = 1;
   // Next's router keeps the address itself. It follows a call to the history, unless the call carries `__NA`, which it takes for one of
@@ -772,7 +772,7 @@ function openWindow(width: number, href = `${PAGE}?start=match`) {
   return { refreshed, urls: () => entries.map((entry) => entry.href), here: () => entries[at]!.href, back: () => travel(-1), forward: () => travel(1) };
 }
 async function arrive(module: typeof cricket | typeof badminton | typeof tabletennis, how: Parameters<typeof renderIsland>[3], over: Partial<ConsoleProps> = {}) {
-  const page = open({ startOnOpen: true, ...over }, module, how);
+  const page = open(over, module, how);
   leave.push(() => page.island.unmount());
   await settle();
   return page;
@@ -793,7 +793,7 @@ function inAWindow() {
   });
 }
 
-// Match Day's court card opens this page with `?start=match`, and the page presses its own Start once (`startOnOpen`). The width, the
+// Match Day's court card opens this page with `#start-match`, and the page presses its own Start once (`START_ON_OPEN`). The width, the
 // address and the history below are read by the product's own hooks.
 describe("Match Day's Start match", () => {
   inAWindow();
@@ -849,7 +849,6 @@ describe("Match Day's Start match", () => {
     expect(page.door()).toMatchObject({ label: en["score.startMatch"] });
     page.island.unmount();
     leave = [];
-    // The same property as before: the router keeps what the server drew for `?start=match`.
     const again = await arrive(cricket, LINK);
     expect([again.start(), again.door()?.label]).toEqual([undefined, en["score.startMatch"]]);
     expect(server.asked).toEqual([]);
@@ -887,31 +886,30 @@ describe("Match Day's Start match", () => {
     }
   });
 
-  // The parameter is acted on once an arrival, at every width. What a page is asked for is what the server reads in its address.
+  // The address is acted on once an arrival, at every width.
   const WIDTHS = [["a phone", 390], ["a desktop", 1280]] as const;
-  const asks = (href: string) => ({ startOnOpen: new URL(href).searchParams.get("start") === "match" });
 
   it.each(WIDTHS)("on %s: a Start that was undone is not pressed again by a reload, whatever refreshed the page in between", async (_, width) => {
     const win = openWindow(width);
-    await arrive(badminton, LINK, asks(win.here()));
+    await arrive(badminton, LINK);
     expect(server.asked, "a normal arrival presses once").toEqual(["core.start"]);
     view.refresh();
-    expect(new URL(win.here()).searchParams.has("start"), "gone for good").toBe(false);
+    expect(new URL(win.here()).hash, "gone for good").toBe("");
     server.ledger = [];
     leave.splice(0).forEach((go) => go());
-    await arrive(badminton, { hydrate: true }, asks(win.here()));
+    await arrive(badminton, { hydrate: true });
     expect(server.asked).toEqual(["core.start"]);
   });
 
   it.each(WIDTHS)("on %s: a match under way on arrival, then its Start undone: neither a refresh nor a reload presses", async (_, width) => {
     accept("core.start");
     const win = openWindow(width);
-    await arrive(badminton, LINK, asks(win.here()));
+    await arrive(badminton, LINK);
     view.refresh();
     expect(win.here()).toBe(PAGE);
     server.ledger = [];
     leave.splice(0).forEach((go) => go());
-    await arrive(badminton, { hydrate: true }, asks(win.here()));
+    await arrive(badminton, { hydrate: true });
     expect(server.asked).toEqual([]);
   });
 
@@ -956,7 +954,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
   /** The match page, reached by a link; on a phone its button opens the pad, which starts the match. */
   async function started({ width = 390, module = badminton as typeof cricket | typeof badminton } = {}) {
     const win = openWindow(width, PAGE);
-    const page = await arrive(module, LINK, { startOnOpen: false });
+    const page = await arrive(module, LINK);
     if (width < 768) {
       page.door()!.onOpen();
       page.start()!.start.press();
@@ -1068,7 +1066,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
 
   it("closed before the read after the Start is in, and that read is lost: still not without a read", async () => {
     const win = openWindow(390, PAGE);
-    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    const page = await arrive(badminton, LINK);
     page.door()!.onOpen();
     server.loseReads = true;
     page.start()!.start.press();
@@ -1090,7 +1088,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
     page.island.unmount();
     leave = [];
     server.loseReads = false;
-    await arrive(badminton, LINK, { startOnOpen: false });
+    await arrive(badminton, LINK);
     expect(win.refreshed.map(({ at }) => at)).toEqual([PAGE]);
   });
 
@@ -1109,7 +1107,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
   it("with nothing held back, opening and closing the pad reads and refreshes nothing", async () => {
     accept("core.start");
     const win = openWindow(390, PAGE);
-    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    const page = await arrive(badminton, LINK);
     page.door()!.onOpen();
     const read = server.read;
     leavePad(page);
@@ -1124,7 +1122,7 @@ describe("the page's refresh, held back while the phone pad is open", () => {
 
     server.ledger = [];
     const win = openWindow(1280, `${PAGE}?pad=open`);
-    const page = await arrive(badminton, LINK, { startOnOpen: false });
+    const page = await arrive(badminton, LINK);
     server.loseReads = true;
     (propsOf(page.startButton()!).onClick as () => void)();
     await new Promise((r) => setTimeout(r, READBACK_RETRY_MS + 200));

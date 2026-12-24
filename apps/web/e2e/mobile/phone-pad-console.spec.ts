@@ -305,13 +305,15 @@ test("in a division nobody has started, Start asks for the division over the pad
   await expect(key(page, "run1")).toBeEnabled();
 });
 
-// Match Day's court card opens this page with `?start=match`, and the page presses its own Start once.
+// Match Day's court card opens this page with `#start-match`, and the page presses its own Start once.
 test("Match Day's Start match opens the pad on the toss; after Back and a reload Start is for the scorer to press", async ({ page, request }) => {
   test.setTimeout(150_000);
   const fixtureId = await openFixture(page, request, "match day");
   const match = page.url();
   const asked = async () => {
-    await page.goto(`${match}?start=match`, { waitUntil: "load" });
+    // From another page: with only the fragment new, the browser would stay on this one and load nothing.
+    await page.goto("about:blank");
+    await page.goto(`${match}#start-match`, { waitUntil: "load" });
     await expect(frame(page).locator('[data-role="phone-start-answer"]'), "the pad is open and asks, with nothing pressed on it").toHaveCount(2, { timeout: 30_000 });
     await expect(frame(page).locator("h1"), "the question has the focus, not the page's section around it").toBeFocused();
     await expect(page).toHaveURL(`${match}?pad=start`);

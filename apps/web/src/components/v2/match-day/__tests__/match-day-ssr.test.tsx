@@ -2146,7 +2146,7 @@ describe("B4 — Q1(b): a view-only member sees the day and nothing that writes"
   it("EMPTY CASE FIRST (the organiser's page is unchanged): an editor gets Start match and Undo, Scoring QR and 'Open pad'", () => {
     const called = focus(CALLED());
     expect(called).toContain('data-testid="md-undo-call"');
-    expect(tagWith(called, "md-start-match")).toContain(`href="${routes.fixture("acme", "safe-badminton", "girls-u14", 7)}?start=match"`);
+    expect(tagWith(called, "md-start-match")).toContain(`href="${routes.fixture("acme", "safe-badminton", "girls-u14", 7)}#start-match"`);
     const playing = focus(court());
     expect(playing).toContain('data-testid="md-scoring-link"');
     expect(playing).toContain(`>${t(dict, "matchDay.focus.openPad")}<`);

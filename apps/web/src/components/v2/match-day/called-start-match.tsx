@@ -2,13 +2,14 @@
 // Match Day's Start match on a called court whose division nobody has started (owner rulings 2026-12-22, mdc01): the press asks the
 // division's own Start confirmation HERE, over Match Day. Cancel sends nothing - the match stays called and the organiser stays on
 // the day. Confirm starts the division, then goes on to the pad to start the match exactly as the card's plain Start match does
-// (`?start=match`: the console presses its own Start once; the division being open now, it asks nothing more).
+// (`START_ON_OPEN`: the console presses its own Start once; the division being open now, it asks nothing more).
 //
 // The start and every refusal it can answer with are the shared hook's (`use-start-division.tsx`, the division header's and the
 // match page's), so a refusal reads the same here as there; the confirmation is the header's own dialog, in its from-a-match form.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { t } from "@/lib/i18n-runtime";
+import { START_ON_OPEN } from "@/lib/match-day/start-on-open";
 import { StartConfirmDialog } from "@/components/v2/start-confirm-dialog";
 import { startDivisionGateDialog, startDivisionRefusalLines, useStartDivision } from "@/components/v2/use-start-division";
 import type { DivisionStartIn } from "@/components/v2/fixture-console";
@@ -23,7 +24,7 @@ export function CalledStartMatch({ ctx, padHref, offer }: { ctx: MatchDayCtx; pa
     divisionId: offer.divisionId,
     onStarted: () => {
       setLeaving(true);
-      router.push(`${padHref}?start=match`);
+      router.push(`${padHref}${START_ON_OPEN}`);
     },
   });
   return (
