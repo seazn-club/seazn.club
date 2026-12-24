@@ -11,8 +11,9 @@
 // HAND-RUN ONLY (the `probes` project; no CI job selects it), and LOCAL ONLY, the server and the database. Every case makes one to three
 // casual games between the two accounts, eight in all. What it does at lichess.org by itself: it reads the two accounts' ongoing games and
 // the games of this run, one request at a time, and after a case it ends a game of that case that is still on, by its id. Everything else at
-// Lichess is done by the server under test, for what the two players and the organiser press in the browser. After a 429 it waits, and a second one ends the
-// run. A red case stops the ones after it (`serial`), so a broken flow does not go on making games.
+// Lichess is done by the server under test, for what the two players and the organiser press in the browser. After a 429 it waits a minute and
+// asks once more, and a second one ends the run; the clean-up still asks. A red case stops the ones after it (`serial`), so a broken flow does
+// not go on making games.
 //
 // The server: as docs/runbooks/e2e-local.md step 4 says, but WITHOUT LICHESS_BASE_URL. The runner, from apps/web, with that server's
 // DATABASE_URL, AUTH_SECRET and LICHESS_TOKEN_KEK:
@@ -22,9 +23,10 @@
 //   PLAYWRIGHT_BASE=http://localhost:<port> npx playwright test e2e/auth.setup.ts e2e/probes/real-lichess-tiebreak.spec.ts \
 //     --project=setup --project=probes --workers=1
 //
-// A token file holds one personal token (board:play, challenge:write, challenge:read). The token is read in this process and nowhere
-// printed; the database holds it sealed while a case runs, and the links are deleted at the end. SHOTS_DIR=<folder> writes the pictures
-// and one `case-<n>.json` a case: the games, what Lichess says of each, and the measured times.
+// A token file holds one personal token (board:play, challenge:write, challenge:read), on one line. The token is read in this process and
+// nowhere printed, and neither is an account's name: they are "home" and "away". The database holds the token sealed while a case runs, and the
+// links are deleted at the end. SHOTS_DIR=<folder> writes the pictures and one `case-<n>.json` a case, red or green: the games, what Lichess says
+// of each, and the measured times.
 import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,6 +36,7 @@ import { boardPainted, bridgeRow, fill, seedOnlineRound, tapMove, uiEn, type Rou
 import { focus, openBoardPanel } from "../match-day-online-kit";
 import { DESKTOP, firstName, OPENING, openRoom, other, PHONE, screen, visitors } from "../online-knockout-kit";
 import type { Colour } from "../lichess-fixture-server";
+import { endIfRunning, exported, json, lichess, LICHESS, ongoing, readToken, sideOf, unnamed, type Account, type Accounts, type Export, type Side } from "../real-lichess-api";
 import { publicFixturePath } from "../spectator-public-helpers";
 
 const ENV = ["REAL_LICHESS_WHITE_TOKEN_FILE", "REAL_LICHESS_WHITE_USER", "REAL_LICHESS_BLACK_TOKEN_FILE", "REAL_LICHESS_BLACK_USER"] as const;
@@ -60,81 +63,22 @@ const CLOCKS = [{ initial: 600, increment: 5 }, { initial: 300, increment: 3 }, 
 
 // ─── lichess.org, read by this process ──────────────────────────────────────────────────────────────────────────────────────
 
-type Account = { user: string; token: string };
-/** The two accounts, `home` the first of the two players of every match. */
-let accounts: { home: Account; away: Account };
-
-const LICHESS = "https://lichess.org";
-const GAP_MS = 1_200;
-const AFTER_429_MS = 65_000;
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-let turn: Promise<unknown> = Promise.resolve();
-let throttled = 0;
-
-/** One request at a time, a second apart. The answer's body is never printed whole, and the token never at all. */
-function lichess(path: string, o: { token?: string; method?: "GET" | "POST"; accept?: string } = {}): Promise<{ status: number; text: string; scopes: string }> {
-  const ask = async () => {
-    if (throttled > 1) throw new Error("lichess.org answered 429 twice: the run is over");
-    await sleep(GAP_MS);
-    const res = await fetch(`${LICHESS}${path}`, {
-      method: o.method ?? "GET",
-      headers: { Accept: o.accept ?? "application/json", "User-Agent": "e2e-probe/1.0", ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}) },
-      signal: AbortSignal.timeout(30_000),
-    });
-    if (res.status === 429) {
-      throttled += 1;
-      console.log(`lichess.org answered 429 (${throttled}) to ${o.method ?? "GET"} ${path.split("?")[0]}`);
-      if (throttled > 1) throw new Error("lichess.org answered 429 twice: the run is over");
-      await sleep(AFTER_429_MS);
-    }
-    return { status: res.status, text: await res.text(), scopes: res.headers.get("x-oauth-scopes") ?? "" };
-  };
-  const mine = turn.then(ask, ask);
-  turn = mine.catch(() => undefined);
-  return mine;
-}
-
-/** A game as its public export tells it. */
-type Export = {
-  id: string;
-  rated: boolean;
-  variant: string;
-  speed: string;
-  source?: string;
-  status: string;
-  winner?: Colour;
-  moves?: string;
-  clock?: { initial: number; increment: number };
-  players: Record<Colour, { user?: { id: string } }>;
-};
-async function exported(gameId: string): Promise<Export | null> {
-  const res = await lichess(`/game/export/${gameId}?clocks=true&pgnInJson=false`);
-  if (res.status !== 200) return null;
-  return JSON.parse(res.text) as Export;
-}
-const running = (g: Export) => g.status === "created" || g.status === "started";
-
-/** The ids of an account's ongoing games. */
-async function ongoing(a: Account): Promise<{ ids: string[]; scopes: string }> {
-  const res = await lichess("/api/account/playing?nb=50", { token: a.token });
-  expect(res.status, `lichess.org takes the token of ${a.user}`).toBe(200);
-  return { ids: (JSON.parse(res.text) as { nowPlaying: { gameId: string }[] }).nowPlaying.map((g) => g.gameId), scopes: res.scopes };
-}
+let accounts: Accounts;
 
 /** The rules a challenge of ours was made with (`noRematch`), or why they cannot be read. */
 async function rulesOf(gameId: string): Promise<string> {
-  const res = await lichess(`/api/challenge/${gameId}/show`, { token: accounts.home.token });
+  const res = await lichess(`/api/challenge/${gameId}/show`, { what: `the challenge of game ${gameId}`, token: accounts.home.token });
   if (res.status !== 200) return `HTTP ${res.status}`;
-  const c = JSON.parse(res.text) as { rules?: string[]; challenge?: { rules?: string[] } };
+  const c = json<{ rules?: string[]; challenge?: { rules?: string[] } }>(res.text, `the challenge of game ${gameId}`);
   return JSON.stringify(c.rules ?? c.challenge?.rules ?? null);
 }
 
 /** Every game between the two accounts that began since `since`, oldest first: that is this case's games and nothing else. */
 async function gamesSince(since: number): Promise<string[]> {
   const q = new URLSearchParams({ vs: accounts.away.user, since: String(since), moves: "false", ongoing: "true", sort: "dateAsc" });
-  const res = await lichess(`/api/games/user/${accounts.home.user}?${q}`, { accept: "application/x-ndjson" });
+  const res = await lichess(`/api/games/user/${accounts.home.user}?${q}`, { what: "the list of games between the two", accept: "application/x-ndjson" });
   expect(res.status, "the list of games between the two").toBe(200);
-  return res.text.split("\n").filter((l) => l.trim() !== "").map((l) => (JSON.parse(l) as { id: string }).id);
+  return res.text.split("\n").filter((l) => l.trim() !== "").map((l) => json<{ id: string }>(l, "the list of games between the two").id);
 }
 
 // ─── our side ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -153,7 +97,8 @@ async function unlinkAccounts(): Promise<void> {
   await withDb((sql) => sql`delete from user_external_accounts where provider = 'lichess' and external_user_id in ${sql([accounts.home.user, accounts.away.user])}`);
 }
 
-type Record_ = { games: ({ no: number } & Partial<Export> & { rules?: string })[]; seconds: Record<string, number>; notes: string[] };
+type Played = { no: number; white: Side | "someone else"; black: Side | "someone else"; rules: string } & Omit<Export, "players">;
+type Record_ = { games: Played[]; seconds: Record<string, number>; notes: string[] };
 type Match = { no: number; since: number; r: SeededRound; board: RoundBoard; home: Page; away: Page; record: Record_ };
 /** The case that runs now, for the clean-up after it. */
 let now: Match | null = null;
@@ -176,39 +121,43 @@ test.beforeAll(async () => {
   test.setTimeout(5 * 60_000);
   const local = (raw: string | undefined) => ["localhost", "127.0.0.1"].includes(new URL(raw ?? "http://unset").hostname);
   expect(local(process.env.PLAYWRIGHT_BASE) && local(process.env.DATABASE_URL), "a local server and a local database").toBe(true);
-  const account = (who: "WHITE" | "BLACK"): Account => ({
+  const account = (who: "WHITE" | "BLACK", side: Side): Account => ({
+    side,
     user: process.env[`REAL_LICHESS_${who}_USER`]!.toLowerCase(),
-    token: readFileSync(process.env[`REAL_LICHESS_${who}_TOKEN_FILE`]!, "utf8").trim(),
+    token: readToken(process.env[`REAL_LICHESS_${who}_TOKEN_FILE`]!, `REAL_LICHESS_${who}_TOKEN_FILE`),
   });
-  accounts = { home: account("WHITE"), away: account("BLACK") };
+  accounts = { home: account("WHITE", "home"), away: account("BLACK", "away") };
   for (const a of [accounts.home, accounts.away]) {
     const o = await ongoing(a);
-    expect(o.ids, `${a.user} is playing nothing: this run must not touch a game it did not make`).toEqual([]);
-    for (const scope of ["board:play", "challenge:write", "challenge:read"]) expect(o.scopes.split(","), `the token of ${a.user}`).toContain(scope);
+    expect(o.ids, `the ${a.side} account is playing nothing: this run must not touch a game it did not make`).toEqual([]);
+    for (const scope of ["board:play", "challenge:write", "challenge:read"]) expect(o.scopes.split(","), `the ${a.side} account's token`).toContain(scope);
   }
 });
 
 test.afterEach(async () => {
-  test.setTimeout(CASE_MS + 5 * 60_000);
+  // Room for the minute's silence after a 429, several times over.
+  test.setTimeout(CASE_MS + 20 * 60_000);
   await guests.closeAll();
   const m = now;
   now = null;
   if (!m) return;
-  // Nothing of this case is left on at Lichess, whatever happened to it.
-  for (const g of await onFile(m.board.fixtureId)) {
-    let last = await exported(g.id);
-    if (last && running(last)) {
-      const plies = (last.moves ?? "").split(" ").filter(Boolean).length;
-      const end = plies < 2 ? "abort" : "resign";
-      note(m, `game ${g.id} was still on: ${end}`);
-      await lichess(`/api/board/game/${g.id}/${end}`, { method: "POST", token: accounts.home.token });
-      last = await exported(g.id);
+  // Nothing of this case is left on at Lichess, whatever happened to it. Every game and account is seen to before anything is judged.
+  const left: string[] = [];
+  try {
+    for (const g of await onFile(m.board.fixtureId)) {
+      const { over, game } = await endIfRunning(accounts, g.id, (line) => note(m, line));
+      console.log(`case ${m.no}: game ${g.no} ${LICHESS}/${g.id}: ${game ? `${game.status}, winner ${game.winner ?? "none"}` : "no export"}`);
+      if (!over) left.push(`game ${g.id} is not known to be over`);
     }
-    console.log(`case ${m.no}: game ${g.no} ${LICHESS}/${g.id}: ${last ? `${last.status}, winner ${last.winner ?? "none"}` : "no export"}`);
-    if (last) expect(running(last), `game ${g.id} is over at Lichess`).toBe(false);
+    for (const a of [accounts.home, accounts.away]) {
+      const ids = await ongoing(a, { cleanUp: true }).then((o) => o.ids, (err: Error) => [err.message]);
+      if (ids.length > 0) left.push(`the ${a.side} account's games: ${ids.join(", ")}`);
+    }
+  } finally {
+    for (const line of left) note(m, line);
+    if (SHOTS_DIR) writeFileSync(join(SHOTS_DIR, `case-${m.no}.json`), JSON.stringify(m.record, null, 1));
   }
-  for (const a of [accounts.home, accounts.away]) expect((await ongoing(a)).ids, `${a.user} is left with no game`).toEqual([]);
-  if (SHOTS_DIR) writeFileSync(join(SHOTS_DIR, `case-${m.no}.json`), JSON.stringify(m.record, null, 1));
+  expect(left, "nothing of this case is left on at Lichess").toEqual([]);
 });
 test.afterAll(async () => {
   if (accounts) await unlinkAccounts();
@@ -257,7 +206,7 @@ async function checkIn(page: Page, fixtureId: string): Promise<void> {
 async function gameMade(m: Match, no: number, pressed: number, after: string): Promise<void> {
   const made = async () => {
     const row = await bridgeRow(m.board.fixtureId);
-    if (row?.last_error || row?.needs_reason) note(m, `the board's row while game ${no} is made: ${row.status} ${row.needs_reason ?? ""} ${row.last_error ?? ""}`);
+    if (row?.last_error || row?.needs_reason) note(m, unnamed(accounts, `the board's row while game ${no} is made: ${row.status} ${row.needs_reason ?? ""} ${row.last_error ?? ""}`));
     return row?.game_no === no && row.challenge_id !== null;
   };
   await expect.poll(made, { timeout: WAIT, intervals: [250], message: `game ${no} is made at Lichess` }).toBe(true);
@@ -343,23 +292,25 @@ async function bothReady(m: Match): Promise<void> {
 async function expectAtLichess(m: Match, ends: { status: string; winner: RoundPlayer | null }[]): Promise<void> {
   const file = await onFile(m.board.fixtureId);
   expect(file.map((g) => g.no), "the games on file").toEqual(ends.map((_, i) => i + 1));
-  let white: string | null = null;
+  let before: string | null = null;
   for (const [i, { no, id }] of file.entries()) {
     const g = (await exported(id))!;
     expect(g, `game ${no} (${id}) can be read at Lichess`).not.toBeNull();
     const rules = await rulesOf(id);
-    m.record.games.push({ no, id, rated: g.rated, variant: g.variant, speed: g.speed, source: g.source, status: g.status, winner: g.winner, moves: g.moves, clock: g.clock, players: g.players, rules });
-    console.log(`case ${m.no}: game ${no} ${LICHESS}/${id}: ${g.clock?.initial}+${g.clock?.increment} ${g.speed} rated=${g.rated} source=${g.source} white=${g.players.white.user?.id} ${g.status} winner=${g.winner ?? "none"} moves="${g.moves}" rules=${rules}`);
+    // The accounts by their side from here on: what is kept, printed or compared names nobody.
+    const white = sideOf(accounts, g.players.white.user?.id);
+    const black = sideOf(accounts, g.players.black.user?.id);
+    m.record.games.push({ no, id, rated: g.rated, variant: g.variant, speed: g.speed, source: g.source, status: g.status, winner: g.winner, moves: g.moves, clock: g.clock, white, black, rules });
+    console.log(`case ${m.no}: game ${no} ${LICHESS}/${id}: ${g.clock?.initial}+${g.clock?.increment} ${g.speed} rated=${g.rated} source=${g.source} white=${white} ${g.status} winner=${g.winner ?? "none"} moves="${g.moves}" rules=${rules}`);
     expect({ rated: g.rated, variant: g.variant }, `game ${no}`).toEqual({ rated: false, variant: "standard" });
     expect({ initial: g.clock?.initial, increment: g.clock?.increment }, `game ${no}'s clock`).toEqual(CLOCKS[i]);
-    const ids = [g.players.white.user?.id, g.players.black.user?.id];
-    expect([...ids].sort(), `game ${no} is between the two`).toEqual([accounts.home.user, accounts.away.user].sort());
-    if (white !== null) expect(ids[0], `game ${no} has the colours swapped`).toBe(white === accounts.home.user ? accounts.away.user : accounts.home.user);
-    white = ids[0]!;
+    expect([white, black].sort(), `game ${no} is between the two`).toEqual(["away", "home"]);
+    if (before !== null) expect(white, `game ${no} has the colours swapped`).not.toBe(before);
+    before = white;
     const winner = ends[i]!.winner;
     expect({ status: g.status, winner: g.winner ?? null }, `how game ${no} ended`).toEqual({
       status: ends[i]!.status,
-      winner: winner === null ? null : ids[0] === winner.lichessId ? "white" : "black",
+      winner: winner === null ? null : (winner === m.board.home ? "home" : "away") === white ? "white" : "black",
     });
   }
   expect((await gamesSince(m.since)).sort(), "Lichess has these games between the two and no other").toEqual(file.map((g) => g.id).sort());
