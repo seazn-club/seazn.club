@@ -23,7 +23,9 @@
  * SHOTS_DIR=<folder> also writes each outcome's screens there at 1280 and 320. Unset (CI), no picture is taken.
  */
 import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { apiJson, expectNoHorizontalScroll, TAG, waitForDivisionBody, withDb } from "../helpers";
 import { bridgeRow, fill, seedOnlineRound, uiEn, type RoundBoard, type RoundPlayer, type SeededRound } from "../match-room-kit";
 import { focus, openBoardPanel } from "../match-day-online-kit";
@@ -56,6 +58,14 @@ import { LIVE_UPDATE_BUDGET_MS, publicFixturePath } from "../spectator-public-he
 
 // In order in one worker (one port), and a red outcome does not hide the ones after it.
 test.describe.configure({ mode: "default" });
+
+const publicEn = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/public.json", import.meta.url)), "utf8")) as Record<string, string>;
+/** `fill` for the public site's own dictionary: the card at the top of a match page reads it. */
+function fillPublic(key: string, vars: Record<string, string> = {}): string {
+  const raw = publicEn[key];
+  if (raw === undefined) throw new Error(`no public en copy for ${key}`);
+  return raw.replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? `{${name}}`);
+}
 
 /** The extra games' clocks, from the feature's rules. */
 const FIVE_THREE = { limitSeconds: 300, incrementSeconds: 3 } as const;
@@ -194,22 +204,51 @@ async function pick(page: Page, m: Match, winner: RoundPlayer): Promise<void> {
   for (const p of players(m)) await expect(winsButton(page, p)).toBeVisible();
   await winsButton(page, winner).click();
   await expect(page.getByTestId("arbiter-decision")).toContainText(uiEn["arbiter.notice.settled"]!, { timeout: 30_000 });
-  await expect(focus(page)).toHaveAttribute("data-state", "result", { timeout: 30_000 });
+  await expectMatchDayResult(page, m.board.fixtureId, fill("externalPlay.watch.result.won", { name: winner.name }));
 }
 
-/** The public page, open since before, says the match is over and who won it. */
-async function expectPublicResult(spectator: Page, line: string): Promise<void> {
+/** Match Day says of a decided match what the public page does, in the list and over the open board: the drawn score, and who won and why. */
+async function expectMatchDayResult(page: Page, fixtureId: string, line: string): Promise<void> {
+  await expect(focus(page)).toHaveAttribute("data-state", "result", { timeout: 30_000 });
+  const row = page.locator(`[data-testid="md-board-row"][data-fixture-id="${fixtureId}"]`);
+  for (const [where, el] of [["the list", row], ["the open board", page.getByTestId("md-online-state")]] as const) {
+    await expect(el, `${where}: the score`).toContainText("½–½", { timeout: 30_000 });
+    await expect(el, `${where}: who won`).toContainText(line);
+  }
+}
+
+/** The public page, open since before, says the match is over and who won it: in the panel (`line`), and on the card above it (`card`). */
+async function expectPublicResult(spectator: Page, line: string, card: string): Promise<void> {
   await expect(spectator.getByTestId("watch-panel")).toHaveAttribute("data-state", "finished", { timeout: LIVE_UPDATE_BUDGET_MS });
   await expect(spectator.getByTestId("watch-tiebreak-line")).toHaveText(line);
+  await expect(spectator.getByTestId("mc-status-line")).toHaveText(card, { timeout: LIVE_UPDATE_BUDGET_MS });
   await expectNoHorizontalScroll(spectator);
 }
+const organiserChose = (winner: RoundPlayer) => fillPublic("matchCentre.result.settled_organiser.online", { winner: winner.name });
 
-/** The public page says the match waits for the organiser. */
+/** The public page says the match waits for the organiser, and does not call it live. */
 async function expectPublicHold(spectator: Page, body: string): Promise<void> {
   await expect(spectator.getByTestId("watch-panel")).toHaveAttribute("data-state", "held", { timeout: LIVE_UPDATE_BUDGET_MS });
   await expect(spectator.getByTestId("watch-panel")).toHaveAttribute("data-hold", "tiebreak");
   await expect(spectator.getByTestId("watch-hold")).toContainText(body);
+  await expect(spectator.getByTestId("mc-status-line")).toHaveText(fillPublic("matchCentre.status.needs_decision"), { timeout: LIVE_UPDATE_BUDGET_MS });
+  await expect(spectator.getByTestId("mc-live-pill")).toHaveCount(0);
   await expectNoHorizontalScroll(spectator);
+}
+
+/** Side by side, the first game's score stands as far from the line between the games as the second game's name does. */
+async function expectClearOfDivider(spectator: Page): Promise<void> {
+  const was = spectator.viewportSize()!;
+  for (const width of [768, DESKTOP]) {
+    await spectator.setViewportSize({ width, height: 900 });
+    const gaps = await spectator.getByTestId("watch-games").locator("li").evaluateAll(([first, second]) => {
+      const line = first!.getBoundingClientRect().right;
+      return [line - first!.lastElementChild!.getBoundingClientRect().right, second!.firstElementChild!.getBoundingClientRect().left - line].map(Math.round);
+    });
+    expect(gaps[0], `${width}: px between the score and the line`).toBeGreaterThanOrEqual(16);
+    expect(Math.abs(gaps[0]! - gaps[1]!), `${width}: the same on both sides, ${gaps}`).toBeLessThanOrEqual(1);
+  }
+  await spectator.setViewportSize(was);
 }
 
 /** The picture of a page as it stands, at both widths. Does nothing unless SHOTS_DIR names a folder. */
@@ -263,9 +302,11 @@ test("1. only one player is ready in time: that player wins the match", async ({
   );
   await expectWonBy(request, m, ready, ["boardgame.result", "core.forfeit"]);
   expect(gamesOf(m), "the extra game was never made").toHaveLength(1);
-  await expectPublicResult(spectator, fill("externalPlay.watch.extra.wentThrough", { name: ready.name, other: absent.name }));
+  const said = fill("externalPlay.watch.extra.wentThrough", { name: ready.name, other: absent.name });
+  await expectPublicResult(spectator, said, fillPublic("forfeit.sentence.notReady", { winner: ready.name, loser: absent.name }));
   await openBoardPanel(page, r, board.fixtureId);
-  await expect(focus(page)).toHaveAttribute("data-state", "result");
+  await expectMatchDayResult(page, board.fixtureId, said);
+  await expect(page.getByTestId("md-tiebreak-game").last(), "the game that never was says why").toContainText(fill("matchDay.extra.wasNotReady", { name: absent.name }));
   await shoot(m.away, "1c-room-winner");
   await shoot(m.home, "1d-room-loser");
   await shoot(page, "1e-match-day-decided");
@@ -303,7 +344,7 @@ test("2. nobody is ready in time: the organiser picks who wins", async ({ page, 
   await pick(page, m, winner);
   await expectWonBy(request, m, winner, ["boardgame.result", "core.settle"]);
   await expectRooms(m, winner, { won: uiEn["externalPlay.room.over.won"]!, lost: uiEn["externalPlay.room.over.lost"]! }, ["draw"]);
-  await expectPublicResult(spectator, fill("externalPlay.watch.result.won", { name: winner.name }));
+  await expectPublicResult(spectator, fill("externalPlay.watch.result.won", { name: winner.name }), organiserChose(winner));
   await shoot(m.away, "2d-room-winner");
   await shoot(m.home, "2e-room-loser");
   await shoot(page, "2f-match-day-decided");
@@ -344,7 +385,7 @@ test("3. both extra games are drawn too: the organiser picks who wins", async ({
   await pick(page, m, winner);
   await expectWonBy(request, m, winner, ["boardgame.result", "core.settle"]);
   await expectRooms(m, winner, { won: uiEn["externalPlay.room.over.won"]!, lost: uiEn["externalPlay.room.over.lost"]! }, ["draw", "draw", "draw"]);
-  await expectPublicResult(spectator, fill("externalPlay.watch.result.won", { name: winner.name }));
+  await expectPublicResult(spectator, fill("externalPlay.watch.result.won", { name: winner.name }), organiserChose(winner));
   await expect(spectator.getByTestId("watch-games").locator("li")).toHaveCount(3);
   expect(gamesOf(m), "still three").toHaveLength(3);
   await shoot(m.home, "3e-room-winner");
@@ -379,7 +420,7 @@ test("4. the organiser stops an extra game that is being played and picks who wi
     .toMatchObject({ status: "resign", winner: extra.white === winner.lichessId ? "white" : "black" });
   await expectWonBy(request, m, winner, ["boardgame.result", "core.settle"]);
   await expectRooms(m, winner, { won: uiEn["externalPlay.room.over.won"]!, lost: uiEn["externalPlay.room.over.lost"]! }, ["draw", "stopped"]);
-  await expectPublicResult(spectator, fill("externalPlay.watch.result.won", { name: winner.name }));
+  await expectPublicResult(spectator, fill("externalPlay.watch.result.won", { name: winner.name }), organiserChose(winner));
   expect(gamesOf(m), "nothing is made after the stop").toHaveLength(2);
   await shoot(m.away, "4c-room-winner");
   await shoot(m.home, "4d-room-loser");
@@ -420,9 +461,11 @@ test("5. one extra game: a win decides the match, and a draw goes to the organis
   await expectRooms(won, winner, { won: uiEn["externalPlay.extra.won"]!, lost: fill("externalPlay.extra.lost", { name: firstName(winner) }) }, ["draw", "won"]);
   await expectWonBy(request, won, winner, ["boardgame.result", "boardgame.tiebreak"]);
   const wonPublic = await watch(browser, r, a);
-  await expectPublicResult(wonPublic, fill("externalPlay.watch.extra.won", { name: winner.name }));
+  const said = fill("externalPlay.watch.extra.won", { name: winner.name });
+  await expectPublicResult(wonPublic, said, fillPublic("matchCentre.result.tiebreak.online", { winner: winner.name }));
+  await expectClearOfDivider(wonPublic);
   await openBoardPanel(page, r, a.fixtureId);
-  await expect(focus(page)).toHaveAttribute("data-state", "result");
+  await expectMatchDayResult(page, a.fixtureId, said);
   await shoot(pageOf(won, winner), "5c-room-winner");
   await shoot(pageOf(won, loser), "5d-room-loser");
   await shoot(page, "5e-match-day-decided");
@@ -447,7 +490,7 @@ test("5. one extra game: a win decides the match, and a draw goes to the organis
   await pick(page, drawn, b.home);
   await expectWonBy(request, drawn, b.home, ["boardgame.result", "core.settle"]);
   await expectRooms(drawn, b.home, { won: uiEn["externalPlay.room.over.won"]!, lost: uiEn["externalPlay.room.over.lost"]! }, ["draw", "draw"]);
-  await expectPublicResult(spectator, fill("externalPlay.watch.result.won", { name: b.home.name }));
+  await expectPublicResult(spectator, fill("externalPlay.watch.result.won", { name: b.home.name }), organiserChose(b.home));
 });
 
 test("6. no extra games: a draw goes straight to the organiser, and nobody is asked to play on", async ({ page, request, browser }) => {
@@ -462,10 +505,8 @@ test("6. no extra games: a draw goes straight to the organiser, and nobody is as
 
   await expectAsked(page, r, board.fixtureId, uiEn["externalPlay.reason.tiebreakOwed"]!);
   await expect(page.getByTestId("md-board-tiebreak"), "Match Day shows no extra games").toHaveCount(0);
-  for (const p of [m.home, m.away]) {
-    await expect(screen(p)).toHaveAttribute("data-screen", "over", { timeout: ROOM_LEARNS_MS });
-    await expect(p.getByTestId("room-extra-card"), "no \"I'm ready\"").toHaveCount(0);
-  }
+  for (const p of [m.home, m.away]) await expect(screen(p)).toHaveAttribute("data-screen", "over", { timeout: ROOM_LEARNS_MS });
+  await expectRoomsWait(m, uiEn["externalPlay.watch.hold.tiebreakBody"]!);
   await expectPublicHold(spectator, uiEn["externalPlay.watch.hold.tiebreakBody"]!);
   await expect(spectator.getByTestId("watch-hold")).toContainText(uiEn["externalPlay.watch.hold.tiebreakTitle"]!);
   expect((await bridgeRow(board.fixtureId))?.game_no, "the match never left its main game").toBe(1);
@@ -481,6 +522,7 @@ test("6. no extra games: a draw goes straight to the organiser, and nobody is as
   await expectRooms(m, winner, { won: uiEn["externalPlay.room.over.throughMe"]!, lost: fill("externalPlay.room.over.throughOpponent", { name: firstName(winner) }) }, null);
   await expect(spectator.getByTestId("watch-panel")).toHaveAttribute("data-state", "finished", { timeout: LIVE_UPDATE_BUDGET_MS });
   await expect(spectator.getByTestId("watch-result")).toContainText(winner.name);
+  await expect(spectator.getByTestId("mc-status-line")).toHaveText(organiserChose(winner), { timeout: LIVE_UPDATE_BUDGET_MS });
   expect(gamesOf(m), "one game, start to end").toHaveLength(1);
   await shoot(m.away, "6d-room-winner");
   await shoot(m.home, "6e-room-loser");
@@ -523,5 +565,5 @@ test("7. the organiser settles the main game as a draw: the players go on with a
   const { winner } = await whiteResigns(m, extra);
   expect(winner, "White of the main game").toBe(playerOf(m, main, "white"));
   await expectWonBy(request, m, winner, ["boardgame.result", "boardgame.tiebreak"]);
-  await expectPublicResult(spectator, fill("externalPlay.watch.extra.won", { name: winner.name }));
+  await expectPublicResult(spectator, fill("externalPlay.watch.extra.won", { name: winner.name }), fillPublic("matchCentre.result.tiebreak.online", { winner: winner.name }));
 });
