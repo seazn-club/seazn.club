@@ -14,7 +14,7 @@ import { resolveModuleClient } from "../../../module-client";
 import type { QueueStore } from "../../../queue-store";
 import { lineupPairFrom } from "../../../registry";
 import { deviceLinkTransport } from "../../../transport";
-import { PadHostV3, type PadHostV3Props } from "../../pad-host";
+import { PadHostV3, queueIsSaved, queueStatusAttention, queueStatusShort, type PadHostV3Props } from "../../pad-host";
 import { resolvePad } from "../../registry";
 import { MORE_SHEET_KEY, type SkinDefV3, type TileSpec } from "../../types";
 import { ownEntriesKey } from "../own-entries";
@@ -228,6 +228,25 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     pad().onAction(PLUS_ONE.action);
     await settle();
     for (const part of drawn("1 waiting to send", "1 waiting")) expect(status()).toContain(part);
+  });
+
+  it("the bar draws a tick when all is saved, and a dot in every other state, in Updating too", async () => {
+    const { pad, html } = mountHost({ skin: fakeSkin({ dock: () => ({ title: "Who scored?", chips: [CHIP] }) }) });
+    await settle();
+    const marks = (markup: string) => {
+      const status = section(markup, "v3-queue-status");
+      return { ticks: status.match(/<svg[^>]*lucide-check/g)?.length ?? 0, dots: status.match(/rounded-full/g)?.length ?? 0 };
+    };
+    expect(marks(html()), "saved").toEqual({ ticks: 1, dots: 0 });
+    pad().onAction(PLUS_ONE.action);
+    await settle();
+    expect(marks(html()), "one waiting").toEqual({ ticks: 0, dots: 1 });
+    const calm = { offline: false, resyncing: false, queueDepth: 0, throttled: false, slow: false };
+    for (const busy of [{ resyncing: true }, { offline: true }, { slow: true, queueDepth: 1 }, { throttled: true, queueDepth: 1 }]) {
+      const now = { ...calm, ...busy };
+      const sync = { ...pad().sync, short: queueStatusShort(now, en), attention: queueStatusAttention(now), saved: queueIsSaved(now) };
+      expect(marks(renderToStaticMarkup(createElement(PhonePad, { ...pad(), sync }))), sync.short).toEqual({ ticks: 0, dots: 1 });
+    }
   });
 
   it("a board that puts Undo beside the last-tap line gets it there, once", () => {

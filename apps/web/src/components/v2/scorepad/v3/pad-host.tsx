@@ -814,6 +814,9 @@ export function queueStatusShort(pipeline: Parameters<typeof queueState>[0], m: 
   return m(`pad.phone.sync.${state}`);
 }
 
+/** Is everything this pad recorded on the server? Not the opposite of `queueStatusAttention`: a pad that is updating has nothing waiting. */
+export const queueIsSaved = (pipeline: Parameters<typeof queueState>[0]): boolean => queueState(pipeline) === "synced";
+
 /** Whether the status pill above needs the scorer's attention (amber, with a
  *  pulsing dot) rather than reading as steady-state clean (emerald). */
 export function queueStatusAttention(
@@ -3489,7 +3492,7 @@ export function PadHostV3(props: PadHostV3Props) {
           tiles={visibleTiles}
           phase={phase}
           t={t}
-          sync={{ label: queueLabel, short: queueStatusShort(pipeline, msg), attention: queueAttention }}
+          sync={{ label: queueLabel, short: queueStatusShort(pipeline, msg), attention: queueAttention, saved: queueIsSaved(pipeline) }}
           last={ribbon?.text ?? null}
           refusal={said ? { text: said, onDismiss: dismissRefusal } : null}
           onUndo={undoId === null || voidingId !== null ? null : () => void handleUndo(undoId)}

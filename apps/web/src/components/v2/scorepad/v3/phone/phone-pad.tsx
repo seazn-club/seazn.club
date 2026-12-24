@@ -4,6 +4,7 @@
 // every value and every handler here; this file only decides where they go. What a key does is its tile's business (`placeKeys`),
 // and nothing here asks which sport it is.
 import { useState, type ReactNode } from "react";
+import { Check } from "lucide-react";
 import { padLabel, type MsgFn } from "@/lib/scoring-vocab";
 import type { PadActionView } from "../../view-model";
 import { ContextStrip, isStatic, type PoolView, type TFn } from "../context-strip";
@@ -39,8 +40,8 @@ export interface PhonePadProps {
   tiles: readonly TileSpec[];
   phase: PadPhase;
   t: TFn;
-  /** `short` is drawn and `label`, the whole of it, is read out. */
-  sync: { label: string; short: string; attention: boolean };
+  /** `short` is drawn and `label`, the whole of it, is read out. `saved` draws a tick, every other state a dot. */
+  sync: { label: string; short: string; attention: boolean; saved: boolean };
   /** The last thing recorded, in the activity's own words. */
   last: string | null;
   /** On the last-tap line, or at the top of the sheet while one covers that line. */
@@ -150,11 +151,18 @@ function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAc
   }
 }
 
-function SyncState({ label, short, attention }: PhonePadProps["sync"]): ReactNode {
+function SyncState({ label, short, attention, saved }: PhonePadProps["sync"]): ReactNode {
   return (
     <span data-role="v3-queue-status" className="relative flex min-w-0 items-center gap-1.5 text-[13px] leading-tight text-phone-line">
-      {/* It fades and has no ring: a number stands close beside it. */}
-      <span aria-hidden className={`h-[7px] w-[7px] shrink-0 rounded-full ${attention ? "animate-pulse bg-phone-caution motion-reduce:animate-none" : "bg-phone-led"}`} />
+      {saved ? (
+        // The icon has empty edges of its own; the margin takes them back.
+        <span aria-hidden className="-mx-0.5 shrink-0 text-phone-led">
+          <Check size={16} strokeWidth={3} />
+        </span>
+      ) : (
+        // It fades and has no ring: a number stands close beside it.
+        <span aria-hidden className={`h-[7px] w-[7px] shrink-0 rounded-full ${attention ? "animate-pulse bg-phone-caution motion-reduce:animate-none" : "bg-phone-led"}`} />
+      )}
       <span aria-hidden className="min-w-0">{short}</span>
       <span className="sr-only">{label}</span>
     </span>
