@@ -87,6 +87,22 @@ describe("match centre header — an online game being played (R3)", () => {
   });
 });
 
+describe("match centre header - a drawn online knockout that waits for the organiser", () => {
+  it("reads level, winner to be decided: not live, and nothing about a start time; a match that is decided keeps its own header", () => {
+    let held = 0;
+    for (const status of FIXTURE_STATUSES) {
+      const { header } = buildMatchCentre(input({ fixture: F({ status }), onlineTiebreakOwed: true }));
+      if (status === "scheduled" || status === "in_play") {
+        expect([header.status, header.live, header.statusLine], status).toEqual(["other", false, { key: "matchCentre.status.needs_decision" }]);
+        held += 1;
+      } else {
+        expect(header, status).toEqual(buildMatchCentre(input({ fixture: F({ status }) })).header);
+      }
+    }
+    expect(held).toBe(2);
+  });
+});
+
 // T17 owner change (2026-10-13): from the round's open until the first move an online board reads STARTING. The
 // header's STATUS stays `scheduled` (the poster, the hub, the subheading and every other reader keep their scheduled
 // reading); a separate flag, present ONLY in that state, is what the court card's chip reads. Its source is the

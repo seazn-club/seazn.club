@@ -534,9 +534,9 @@ export async function loadMatchCentre(
       getDictionary(toLocale(ctx.locale), "public"),
     ]);
   // R3 (T16 fix round 1): an online game being played leaves its fixture `scheduled`, so the header asks the bridge —
-  // only for a sport that can play online, and only while the fixture is still scheduled (in play already reads
-  // live; a settled one keeps its state). Lazy, so no other sport's page loads the online-play reader at all.
-  const askOnline = fixture.status === "scheduled" && supportsOnlinePlay(ctx.division.sportKey);
+  // only for a sport that can play online, and only while the fixture is still to be decided (one in play can be a
+  // drawn knockout that waits for the organiser). Lazy, so no other sport's page loads the online-play reader at all.
+  const askOnline = (fixture.status === "scheduled" || fixture.status === "in_play") && supportsOnlinePlay(ctx.division.sportKey);
   const readOnlineGame = async () => (await import("@/server/usecases/external-play-read")).loadOnlineHeader(fixture.id);
   const [eventRows, configRows, lineups, feeders, sideRead, onlineHeader] = await Promise.all([
     sql<
@@ -560,7 +560,7 @@ export async function loadMatchCentre(
     }),
     seatToName ? readFeeders() : null,
     readDivisionSides(sql, fixture, { youth: ctx.division.youth, playerNameDisplay: ctx.division.playerNameDisplay }),
-    askOnline ? readOnlineGame() : { onlineGameInPlay: false, onlineGameStarting: false },
+    askOnline ? readOnlineGame() : { onlineGameInPlay: false, onlineGameStarting: false, onlineTiebreakOwed: false },
   ]);
 
   const envelopes: EventEnvelope[] = eventRows.map((r) => ({
@@ -693,6 +693,7 @@ export async function loadMatchCentre(
     // `stage_round_opens` row, and Starting needs no game at all, so without this every unplayed board of it read
     // Starting. (R3's Live needs a real game with moves; it is left as it was.)
     onlineGameStarting: onlineHeader.onlineGameStarting && readOnlinePlay(configRows.division?.config) === "lichess",
+    onlineTiebreakOwed: onlineHeader.onlineTiebreakOwed,
   };
   return buildMatchCentre(input);
 }

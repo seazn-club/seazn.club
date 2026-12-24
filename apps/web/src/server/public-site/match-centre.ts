@@ -182,6 +182,9 @@ export interface MatchCentreInput {
    *  Fixtures list's "Starting"). Flags ONLY a fixture the header still reads `scheduled` (`header.onlineStarting`);
    *  absent is false. */
   onlineGameStarting?: boolean;
+  /** A drawn online knockout waits for the organiser to say who wins it (`loadOnlineHeader`): no game goes on, and none will. The fixture
+   *  itself stays in play until they do, so only one that is still to be played is read as held; absent is false. */
+  onlineTiebreakOwed?: boolean;
 }
 
 // --------------------------------------------------------------- constants
@@ -996,11 +999,13 @@ function buildHeader(
   },
   onlineGameInPlay: boolean,
   onlineGameStarting: boolean,
+  onlineTiebreakOwed: boolean,
 ): MatchCentreHeaderT {
   // #240: in play on the row but idle for 24 hours. The header reads "other" with "Not finished", never live.
   const stale = isStaleFixture(fixture);
   // R3: a scheduled fixture whose online game is being played reads live; every other status keeps its own.
-  const status = stale ? "other" : onlineGameInPlay && fixture.status === "scheduled" ? "in_play" : statusOf(fixture.status);
+  const owed = onlineTiebreakOwed && (fixture.status === "scheduled" || fixture.status === "in_play");
+  const status = stale || owed ? "other" : onlineGameInPlay && fixture.status === "scheduled" ? "in_play" : statusOf(fixture.status);
   // W2b Task 13 (spec §5.5, UI-2): a credited result says WHICH one (the status line, below) — `forfeitTag` is the one
   // reader, answering only for a decided outcome, so a live or scheduled match is untouched.
   const tag =
@@ -1084,7 +1089,7 @@ function buildHeader(
     // winner and the line was empty. It says "Joint winners" (the division banner's own `title.joint`).
     if (finalTitleTag(fixture) === "joint") statusLine = { key: "title.joint" };
   } else if (status === "other") {
-    statusLine = { key: stale ? NOT_FINISHED_KEY : `matchCentre.status.${fixture.status}` };
+    statusLine = { key: stale ? NOT_FINISHED_KEY : `matchCentre.status.${owed ? "needs_decision" : fixture.status}` };
   } else if (status === "in_play" && card?.live) {
     const live = card.live;
     if (live.target !== null && live.needRuns !== null && live.ballsLeft !== null) {
@@ -1506,6 +1511,7 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
     },
     input.onlineGameInPlay === true,
     input.onlineGameStarting === true,
+    input.onlineTiebreakOwed === true,
   );
   const info = buildInfoView(fixture, card, sides, formatLabel, stage, hrefs, venueTz, locale, band);
 

@@ -307,10 +307,14 @@ export function onlineHeaderOf(link: PublicWatchLink | null): { onlineGameInPlay
   return { onlineGameInPlay: link?.kind === "live", onlineGameStarting: link?.kind === "starting" };
 }
 
-/** `onlineHeaderOf` for a fixture, in one read. A fixture with no row in the public view is neither. */
-export async function loadOnlineHeader(fixtureId: string): Promise<{ onlineGameInPlay: boolean; onlineGameStarting: boolean }> {
+/** `onlineHeaderOf` for a fixture, in one read, and whether its drawn knockout waits for the organiser: the list has the board's last
+ *  position for that one, as for a match that is over. A fixture with no row in the public view is none of them. */
+export async function loadOnlineHeader(
+  fixtureId: string,
+): Promise<{ onlineGameInPlay: boolean; onlineGameStarting: boolean; onlineTiebreakOwed: boolean }> {
   const [row] = await watchLinkRows({ fixtureId });
-  return onlineHeaderOf(row === undefined ? null : watchLinkOf(row));
+  if (row === undefined) return { ...onlineHeaderOf(null), onlineTiebreakOwed: false };
+  return { ...onlineHeaderOf(watchLinkOf(row)), onlineTiebreakOwed: rowHoldOf(row) === "tiebreak" };
 }
 
 /** The rows `watchLinkOf` reads — a public read: `public_fixtures_v` decides which fixtures exist. ONE query for the

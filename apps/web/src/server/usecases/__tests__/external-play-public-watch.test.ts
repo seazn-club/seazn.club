@@ -456,6 +456,19 @@ describe.runIf(HAS_DB)("the public answer of a match on its extra games", () => 
     };
   };
 
+  it("while the match waits for its next game the page's card is live, and once it waits for the organiser it says the winner is to be decided", async () => {
+    const said = async (g: SeededGame) => {
+      const { live, statusLine } = (await pageOf(g))!.matchCentre.header;
+      return { live, line: statusLine === null ? null : translate(enPublic as never, statusLine.key, statusLine.params) };
+    };
+    const g = await waiting();
+    expect(await said(g)).toEqual({ live: true, line: null });
+    await timeIsUp(g, 2, []);
+    expect(await said(g)).toEqual({ live: false, line: "Level — winner to be decided" });
+    await organiserSettles(g, "home");
+    expect((await said(g)).line).toContain("wins the match, by the organiser's decision");
+  });
+
   it("one player was not ready for the extra game in time: every public place says so, and a walkover given any other way still says who did not turn up", async () => {
     const g = await waiting();
     await timeIsUp(g, 2, ["home"]);
