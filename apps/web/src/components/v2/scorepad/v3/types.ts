@@ -341,6 +341,9 @@ export interface TileSpec {
    * fix it (the bowler chip a scorer taps to pick someone eligible).
    */
   disabled?: boolean;
+  /** With `disabled`: off for as long as this part of the match lasts, whatever the scorer taps. The phone pad leaves such a tile out
+   *  (owner, 2026-12-23: hide what is disabled); the grid greys it like any other. */
+  offForLong?: true;
 }
 
 export interface DockChip {

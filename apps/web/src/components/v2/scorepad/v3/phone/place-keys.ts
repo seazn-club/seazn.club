@@ -1,5 +1,6 @@
 // Puts a skin's tiles where its phone board asks for them. The keys carry the skin's own `TileSpec` objects, so what a key sends,
-// whether it is enabled and which sheet it opens stay the skin's answer. Every tile no row names goes to More, so no action is lost.
+// whether it is enabled and which sheet it opens stay the skin's answer. Every tile no row names goes to More, so no action is lost:
+// but one that is off for long (`TileSpec.offForLong`) is nowhere.
 import { MORE_SHEET_KEY, type TileSpec } from "../types";
 import type { PhoneKey, PhoneKeyLook, PhoneRow } from "./types";
 
@@ -17,7 +18,7 @@ export function placeKeys(
   rows: readonly PhoneRow[],
   tiles: readonly TileSpec[],
 ): { rows: (Pick<PhoneRow, "height" | "stays"> & { keys: PlacedKey[] })[]; more: TileSpec[] } {
-  const offered = tiles.filter((tile) => !opensMore(tile));
+  const offered = tiles.filter((tile) => !opensMore(tile) && tile.offForLong !== true);
   const placed = new Set<TileSpec>();
 
   const place = (key: PhoneKey): PlacedKey[] => {

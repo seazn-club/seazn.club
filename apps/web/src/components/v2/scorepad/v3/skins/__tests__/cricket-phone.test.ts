@@ -269,7 +269,9 @@ describe("the keys", () => {
   ];
   const CASES = LEDGERS.flatMap(([name, phase, view]) => BANDS.map((band) => ({ name: `${name}, level ${band}`, phase, view: { ...view, band } })));
 
-  it("in every phase and at every recording level: no tile is lost, and none is a key twice", () => {
+  it("in every phase and at every recording level: no tile is lost but what no super over takes, and none is a key twice", () => {
+    const NOT_IN_A_SUPER_OVER = ["inningsClose", "overSummary", "retire", "review"];
+    const left = new Set<string>();
     let checked = 0;
     let tiles = 0;
     for (const { name, phase, view } of CASES) {
@@ -278,13 +280,16 @@ describe("the keys", () => {
       const ids = keys.map(({ id }) => id);
       expect(ids, `${name}: no key twice`).toEqual([...new Set(ids)]);
       const kept = [...ids.filter((id) => id !== "undo" && id !== "more"), ...more.map(({ id }) => id)];
-      expect(kept.sort(), `${name}: every tile is a key or in More`).toEqual(offered.map(({ id }) => id).sort());
+      const out = name.startsWith("a super over") ? NOT_IN_A_SUPER_OVER : [];
+      expect(kept.sort(), `${name}: every tile is a key or in More`).toEqual(offered.map(({ id }) => id).filter((id) => !out.includes(id)).sort());
+      for (const { id } of offered) if (out.includes(id)) left.add(id);
       checked++;
       tiles += offered.length;
     }
     expect(checked).toBe(LEDGERS.length * BANDS.length);
     expect(new Set(CASES.map(({ phase }) => phase)).size, "all three phases").toBe(3);
     expect(tiles).toBeGreaterThan(checked);
+    expect([...left].sort(), "each of the four was offered and left out").toEqual(NOT_IN_A_SUPER_OVER);
   });
 
   it("ball by ball: the runs, the extras, then Out, Undo and More", () => {
@@ -310,7 +315,7 @@ describe("the keys", () => {
   it("a super over takes no over total: below the ball level there is no key for one, and the board says why", () => {
     const view = viewOf(ONE_OVER, [START, ...SIX_EACH], { band: 1 });
     expect(keysOf(view).keys.map(({ id }) => id)).toEqual(["undo", "more"]);
-    expect(keysOf(view).more.map(({ id }) => id)).toContain("overSummary");
+    expect(keysOf(view).offered.map(({ id, disabled }) => [id, disabled]), "today's pad greys it").toContainEqual(["overSummary", true]);
     const why = t("pad.cricket.context.superOver.message");
     expect(board(view).notice).toBe(why);
     expect(board({ ...view, band: 3 }).notice, "ball by ball it is scored as ever").not.toBe(why);

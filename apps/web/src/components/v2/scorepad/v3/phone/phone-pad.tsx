@@ -248,7 +248,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       {tileSublabel(tile, t) !== undefined && <small>{tileSublabel(tile, t)}</small>}
     </button>
   );
-  // What can be tapped now comes first. What cannot is still there, so nobody has to wonder where it went.
+  // What can be tapped now comes first. What is off for the moment is still there, so nobody has to wonder where it went.
   const more = () => (
     <div className="flex flex-col gap-2 px-3.5 pb-3.5 pt-2">
       {placed.more.filter((tile) => tile.disabled !== true).map(moreTile)}

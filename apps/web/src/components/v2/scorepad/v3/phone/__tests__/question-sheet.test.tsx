@@ -431,6 +431,29 @@ describe("a wicket in a super over through the real pad", () => {
     for (const id of ballTiles) expect(row(id), `${id} once he is confirmed`).toBe(false);
   });
 
+  it("More has no row for what no super over takes, before its first ball and after it; an innings has them", async () => {
+    const NEVER = ["review", "retire", "inningsClose", "overSummary"];
+    const rows = (pad: ReturnType<typeof mountCricket>) => pad.tree().flatMap((e) => (propsOf(e)["data-more"] as string | undefined) ?? []);
+    const innings = mountCricket();
+    await settle();
+    innings.question()!.tap("data-key", "more");
+    expect(rows(innings)).toEqual(expect.arrayContaining(NEVER));
+
+    const pad = await superOver();
+    let checked = 0;
+    for (const when of ["before the first ball", "after it"]) {
+      pad.key("more");
+      expect(rows(pad), `${when}: what it does take`).toContain("extra-penalty");
+      expect(rows(pad).filter((id) => NEVER.includes(id)), when).toEqual([]);
+      expect(pad.pad().tiles.find(({ id }) => id === "review"), "today's pad still has it, greyed").toMatchObject({ disabled: true });
+      pad.pad().onCloseSheet();
+      pad.key("run0");
+      await settle();
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
   it("the second wicket ends the innings: nobody walks in, the other side opens", async () => {
     const pad = await superOver();
     await wicket(pad, "bowled", A(7));

@@ -1545,7 +1545,7 @@ export function buildTiles(view: PadHostView, t: TFn = (key) => key): TileSpec[]
   // the CLOSED main innings underneath a super over; now that it correctly
   // reads the super over itself (open, or between pairs), that coincidence
   // is gone and the engine phase has to be checked directly.
-  const superOverTile = (spec: TileSpec): TileSpec => (state.phase === "super_over" ? { ...spec, disabled: true } : spec);
+  const superOverTile = (spec: TileSpec): TileSpec => (state.phase === "super_over" ? { ...spec, disabled: true, offForLong: true } : spec);
 
   const tiles: TileSpec[] = [
     { id: "toss", label: "pad.cricket.action.toss", kind: "primary", phases: ["pre"], action: { sheet: "toss" } },
