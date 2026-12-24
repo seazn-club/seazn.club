@@ -24,6 +24,8 @@ Tap **Goal**. The pad asks **What kind of goal?** with **Field goal**, **Penalty
 
 For an own goal, tap **Goal** for the side that gets the goal, then **Own goal**. The goal stays with that side, and the pad offers the other side's players, so you can say who put it in.
 
+In the match's list of entries, each goal names the team it counts for, then the scorer. An own goal names the team that got the goal, then the player of the other team who put it in.
+
 **Set piece awarded** records a penalty corner or stroke as it is given, to either side, by its name, whether or not a goal follows.
 
 ## Cards and team strength

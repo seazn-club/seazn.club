@@ -31,6 +31,8 @@ The **Clock** row has a **Start** button that becomes **Pause**. After a penalty
 
 For an own goal, tap **Goal** for the side that gets the goal, then **Own goal**. The goal stays with that side, and the panel offers the other side's players, so you can say who put it in.
 
+In the match's list of entries, each goal names the team it counts for, then the scorer. An own goal names the team that got the goal, then the player of the other team who put it in.
+
 To undo a goal, press **Take back** on the ribbon. See [fixing a mistake](/help/scoring/corrections).
 
 ## Periods, overtime and the shoot-out

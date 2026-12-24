@@ -267,6 +267,56 @@ describe("the sequences around an own goal", () => {
     expect(dockOf(ICE, view, own).chips.filter((c) => c.id.startsWith("kind:"))).toEqual([]);
   });
 
+  it("ice hockey: Empty net, then Own goal: the net stays empty, and the goal stays with the team tapped", () => {
+    // Ice hockey only: football has no empty net, and hockey asks for the goal's type before it offers Empty net.
+    let checked = 0;
+    for (const side of ["home", "away"] as const) {
+      const view = viewOf(ICE, [START], ICE.lineups, 2);
+      const emptyNet = answer(ICE, view, tapGoal(ICE, view, side), "emptyNet");
+      expect(emptyNet.payload, "premise: the empty net was said").toEqual({ by: ENTRANT[side], emptyNet: true });
+      const own = answer(ICE, view, emptyNet, "ownGoal");
+      expect(own.payload).toEqual({ by: ENTRANT[OTHER[side]], emptyNet: true, kind: "og" });
+      expect(fold(ICE, [START, own], ICE.lineups).goals, side).toEqual(goalsFor(side, 1));
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the list of entries names the team a goal counts for first, an own goal's too, then who put it in", () => {
+    // `scorepad.attribution.<side>` is the side's name on a real screen (the host turns it into the team).
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const view = viewOf(sport, [START], sport.lineups, 2);
+      const say = (entry: Entry, person: string): string[] =>
+        (
+          sport.skin.activityDetail!({
+            t: T,
+            eventType: entry.type,
+            payload: entry.payload,
+            personNames: { [person]: "J. Smith" },
+            cfg: view.cfg,
+            state: view.state,
+          } as never) ?? ""
+        ).split(" · ");
+      for (const side of ["home", "away"] as const) {
+        const tapped = tapGoal(sport, view, side);
+        const mine = starters(sport.lineups, side)[0]!;
+        const theirs = starters(sport.lineups, OTHER[side])[0]!;
+        const own = answer(sport, view, tapped, "ownGoal");
+        const goal = { ...tapped, payload: { ...tapped.payload, [sport.person]: mine } };
+        const ownNamed = { ...own, payload: { ...own.payload, [sport.person]: theirs } };
+        expect(say(goal, mine), `${sport.key}/${side}: a goal`).toEqual([`scorepad.attribution.${side}`, "J. Smith"]);
+        const words = say(ownNamed, theirs);
+        expect(words.slice(0, 2), `${sport.key}/${side}: an own goal`).toEqual([`scorepad.attribution.${side}`, "J. Smith"]);
+        expect(words[2], `${sport.key}/${side}: it says own goal`).toMatch(/ownGoal$/);
+        checked += 2;
+      }
+      // No side to name, and never a raw id.
+      expect(say({ type: tapGoal(sport, view, "home").type, payload: { by: "someone-else" } }, "nobody")).toEqual([""]);
+    }
+    expect(checked).toBe(12);
+  });
+
   it("the empty case: an entry whose side is not known offers no Own goal, and every other answer still stands", () => {
     let checked = 0;
     for (const sport of SPORTS) {

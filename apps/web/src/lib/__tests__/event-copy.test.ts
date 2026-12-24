@@ -295,6 +295,22 @@ describe("the activity feed authors no English of its own", () => {
       .toBe(uiFr["cardColor.red"]);
   });
 
+  it("hockey and ice hockey say a goal as football does: the team, and an own goal by its name, never the raw fields", () => {
+    for (const sport of ["hockey", "icehockey"] as const) {
+      for (const locale of Object.keys(LOCALES) as (keyof typeof LOCALES)[]) {
+        const own = describeEvent(`${sport}.goal`, { by: "e1", person: "p1", kind: "og" }, NAMES, at(locale));
+        const footballs = describeEvent("football.goal", { by: "e1", scorer: "p1", ownGoal: true }, NAMES, at(locale));
+        expect({ label: own.label, text: own.text }, `${sport}/${locale}`).toEqual({ label: footballs.label, text: footballs.text });
+        const goal = describeEvent(`${sport}.goal`, { by: "e1", kind: "fg", emptyNet: true }, NAMES, at(locale));
+        expect({ label: goal.label, text: goal.text }, `${sport}/${locale}`).toEqual({
+          label: LOCALES[locale][EVENT_KEY[`${sport}.goal`]!],
+          text: "Lions U12",
+        });
+      }
+    }
+    expect(describeEvent("icehockey.goal", { by: "e1", kind: "og" }, NAMES, en).label).toBe("Own goal");
+  });
+
   it("resolves a sanction's level instead of dumping the raw payload (S7/#427)", () => {
     // Regression: before this fix, `.sanction` matched no case and no regex
     // guard, so it fell through to `scalars(p)` — the activity feed showed the

@@ -480,6 +480,11 @@ for (const sport of ["hockey", "icehockey"] as const) {
 const lineupOverride = (_payload: Payload, sideIndex: 0 | 1 | null): string | null =>
   sideIndex === null ? "timeline.core.lineup.unknownSide" : null;
 
+/** Hockey and ice hockey say an own goal by `kind: "og"`. Football's sentence names no sport, so it is theirs too, and it
+ *  means the same: the side it names is `by`, the team of the player who put it in; the goal is the other team's. */
+const periodGoalOverride = (payload: Payload): string | null =>
+  payload.kind === "og" ? "timeline.football.ownGoal" : null;
+
 const KEY_OVERRIDE: Readonly<
   Record<string, (payload: Payload, sideIndex: 0 | 1 | null, statuses: SideStatuses, online: OnlineFacts) => string | null>
 > = {
@@ -500,6 +505,8 @@ const KEY_OVERRIDE: Readonly<
       : payload.penalty === true
         ? "timeline.football.penaltyGoal"
         : null,
+  "hockey.goal": periodGoalOverride,
+  "icehockey.goal": periodGoalOverride,
   // Same shape for the lineup family: with no side to name, the template that
   // names one would render "Line-up change — " with a dangling dash. Five
   // types, one override, because they share one sentence.

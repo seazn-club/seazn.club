@@ -963,6 +963,37 @@ describe("timeline dictionary coverage (derived from the engine's own golden cor
     }
   });
 
+  // The side below comes from the fold, not from the line: `by` put it in, the OTHER side has the goal.
+  it.each(["hockey", "icehockey"] as const)("%s: an own goal says so, in the sentence football's own goal has, and a goal keeps its own", (sportKey) => {
+    const mod = moduleFor(sportKey);
+    const cfg = defaultCfgFor(sportKey);
+    const lineups = defaultLineupPair(resolvePositions(mod, cfg));
+    const ledger = [
+      env(0, "core.start", {}),
+      env(1, `${sportKey}.goal`, { by: "A", person: "A-p4", kind: "og" }),
+      env(2, `${sportKey}.goal`, { by: "A", person: "A-p5", kind: "fg" }),
+    ];
+    const goalsAfter = (n: number) =>
+      (foldMatchWithStoppage(mod as never, cfg as never, lineups, ledger.slice(0, n), { strictFromSeq: 0 }).state as { goals: unknown }).goals;
+    expect(goalsAfter(2), "premise: the engine gives the own goal of A to H").toEqual({ home: 1, away: 0 });
+    expect(goalsAfter(3), "premise: the next goal of A is A's").toEqual({ home: 1, away: 1 });
+
+    const lines = linesOf(args({ sportKey, events: ledger, cfg, lineups }));
+    const own = lines.find((l) => l.seq === 1)!;
+    const goal = lines.find((l) => l.seq === 2)!;
+    const footballs = linesOf(
+      args({ sportKey: "football", events: [env(0, "core.start", {}), env(1, "football.goal", { by: "A", scorer: "A-p4", ownGoal: true })] }),
+    ).find((l) => l.seq === 1)!;
+    // The whole line is football's: the sentence, and the team of the player who put it in, in the words and on the badge.
+    expect({ text: own.text, sideIndex: own.sideIndex }).toEqual({ text: footballs.text, sideIndex: footballs.sideIndex });
+    expect(t(DICTS.en as Dict, own.text.key, own.text.params)).toBe("Own goal — Avenue Athletic Player A-p4");
+    expect(t(DICTS.en as Dict, goal.text.key, goal.text.params)).toBe("Goal — Avenue Athletic Player A-p5");
+    for (const locale of LOCALES) {
+      const say = (l: TimelineLineT) => t(DICTS[locale] as Dict, l.text.key, l.text.params);
+      expect(say(own).split(" — ")[0], `${locale}: an own goal does not read as a goal`).not.toBe(say(goal).split(" — ")[0]);
+    }
+  });
+
   it("every KEY_OVERRIDE branch returns a key the gates know about", () => {
     // The override map is reachable at runtime and its keys are NOT in
     // `TIMELINE_KEY_FOR`, so nothing else in the suite would notice one that no

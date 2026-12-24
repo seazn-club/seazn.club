@@ -1662,7 +1662,12 @@ export function buildActivityDetail(spec: PeriodSkinSpec, ctx: ActivityDetailCon
 
   if (eventType === e.goal) {
     const assists = Array.isArray(payload.assists) ? (payload.assists as unknown[]) : [];
+    // The side the goal COUNTS for comes first, as in football's line: an own goal counts for the other side (the engine
+    // credits `opponent(by)`). A side that cannot be resolved is left out, never a raw id.
+    const struck = sideOfEntrant(state, payload.by);
+    const scoredFor = struck !== null && payload.kind === "og" ? otherSide(struck) : struck;
     return join([
+      scoredFor === null ? undefined : t(SIDE_LABEL[scoredFor]),
       named(payload.person),
       assists.length === 0
         ? undefined
