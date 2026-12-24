@@ -2560,7 +2560,7 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
     // "re-checked on every write". It is not: `assertMemberNotFrozen` has ONE
     // production call site, and it is gated three ways.
     const apiAuth = codeOnly(webSource("server/api-v1/auth.ts"), "auth.ts");
-    // PER-FILE KNOWN-POSITIVE, not one global fixture. A walk over ~1,400
+    // PER-FILE KNOWN-POSITIVE, not one global fixture. A walk over ~3,600
     // files with a single count assertion cannot notice that ONE file was
     // silently skipped — and one was: `codeOnly`'s first implementation ate
     // 198 lines of `components/v2/division-settings.tsx` because

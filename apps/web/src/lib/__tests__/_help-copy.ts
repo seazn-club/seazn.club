@@ -93,8 +93,10 @@ export function webSource(relativePath: string): string {
 /**
  * Every `.ts`/`.tsx` under `apps/web/src` outside a `__tests__` folder, as `[pathRelativeToSrc, source]`.
  *
- * NOT THE TEST FOLDERS: every scan here asks what the PRODUCT does and drops `__tests__` paths itself, and those folders are 70% of the
- * bytes under src (86 of 122 MB, 2026-12-24). Parsing them took the first consumer to 20-36 s on CI, over half of its 60 s limit.
+ * NOT THE TEST FOLDERS: every scan built on this walk asks what the PRODUCT does. The call-site and UI-caller scans already dropped
+ * `__tests__` paths; `freezeCheckedWriteRoutes` did not, and has no route file there to lose; the strip audit covers what the scans read.
+ * Those folders are 70% of the bytes under src (86 of 122 MB, 2026-12-24), and parsing them took the first consumer to 20-36 s on CI, over
+ * half of its 60 s limit.
  *
  * For the guards that assert a piece of prose is still true of the UI — most
  * of them NEGATIVE ("there is no control for this yet"), which no unit test can

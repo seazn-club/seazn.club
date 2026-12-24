@@ -1184,8 +1184,8 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the Fair-play camera answer (Task 15
     const p = await rig({ size: 32, pack: 20, monthly: 0 });
     const fn = `t15_refuse_${suffix()}`;
     await sql.unsafe(`create function ${fn}() returns trigger language plpgsql as $$ begin raise exception 't15: the camera setting write failed'; end $$`);
-    await ddlOnSharedTable(`create trigger ${fn} before update of camera_policy on divisions for each row when (old.id = '${p.divisionId}') execute function ${fn}()`);
     try {
+      await ddlOnSharedTable(`create trigger ${fn} before update of camera_policy on divisions for each row when (old.id = '${p.divisionId}') execute function ${fn}()`);
       const ledgerBefore = await orgLedgerCount(p.orgId);
       await expect(confirm(p, 32, { cameras: true })).rejects.toThrow("t15: the camera setting write failed");
       expect(await orgLedgerCount(p.orgId), "the debit rolled back with the setting").toBe(ledgerBefore);
@@ -1204,8 +1204,8 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the Fair-play camera answer (Task 15
     const r = await rig({ size: 32, pack: 20, monthly: 0 });
     const fn = `t15_keep_${suffix()}`;
     await sql.unsafe(`create function ${fn}() returns trigger language plpgsql as $$ begin new.camera_policy := old.camera_policy; return new; end $$`);
-    await ddlOnSharedTable(`create trigger ${fn} before update of camera_policy on divisions for each row when (old.id = '${r.divisionId}') execute function ${fn}()`);
     try {
+      await ddlOnSharedTable(`create trigger ${fn} before update of camera_policy on divisions for each row when (old.id = '${r.divisionId}') execute function ${fn}()`);
       const before = await orgLedgerCount(r.orgId);
       const err = await refusal(confirm(r, 32, { cameras: true }));
       expect(err.status).toBe(500);

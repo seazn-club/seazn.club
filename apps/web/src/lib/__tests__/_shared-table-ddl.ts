@@ -12,8 +12,10 @@ import { sql } from "@/lib/db";
 
 const LOCK_WAIT_MS = 100;
 const RETRY_PAUSE_MS = 100;
-/** Under the suite's 30 s test limit, so a lock that never frees reads as Postgres' own "lock timeout" error and not as a hang. */
-const GIVE_UP_MS = 20_000;
+/** Per STATEMENT. A test makes two of these calls (create, drop), or four when it adds two triggers (billing-group-charged-attach), so the
+ *  worst case is 24 s: inside the suite's 30 s test limit, and a lock that never frees reads as Postgres' own "lock timeout" error, not as
+ *  a hang. */
+const GIVE_UP_MS = 6_000;
 const LOCK_NOT_AVAILABLE = "55P03";
 
 export async function ddlOnSharedTable(statement: string): Promise<void> {

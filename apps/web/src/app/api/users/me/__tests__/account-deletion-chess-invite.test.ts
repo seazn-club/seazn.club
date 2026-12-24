@@ -50,6 +50,7 @@ vi.mock("@/server/email-outbox/transport", async () => {
   return { deliver: (msg: import("@/server/email-outbox/transport").DeliverMessage) => h.deliverForTest(mail, msg) };
 });
 
+import { ddlOnSharedTable } from "@/lib/__tests__/_shared-table-ddl";
 import { sql } from "@/lib/db";
 import { destroySession, invalidateUser, invalidateUserOrgs } from "@/lib/auth";
 import { DELETE } from "@/app/api/users/me/route";
@@ -401,8 +402,8 @@ describe.skipIf(!HAS_DB)("deleting an account anonymises its chess invites in th
     // The account row is the LAST write of the transaction: refuse it, after the outbox statements have run.
     const fn = `adci_${randomUUID().replaceAll("-", "").slice(0, 8)}`;
     await sql.unsafe(`create function ${fn}() returns trigger language plpgsql as $$ begin raise exception 'staged: users update refused'; end $$`);
-    await sql.unsafe(`create trigger ${fn} before update on users for each row when (old.id = '${id}') execute function ${fn}()`);
     try {
+      await ddlOnSharedTable(`create trigger ${fn} before update on users for each row when (old.id = '${id}') execute function ${fn}()`);
       expect((await del()).status, "the deletion fails loudly").toBe(500);
       for (const rid of [queued, sent]) {
         const r = await rowOf(rid);
@@ -411,7 +412,7 @@ describe.skipIf(!HAS_DB)("deleting an account anonymises its chess invites in th
       expect((await rowOf(queued)).status, "and the queued invite is still queued, not expired").toBe("queued");
       expect((await accountOf(id)).deleted_at).toBeNull();
     } finally {
-      await sql.unsafe(`drop trigger if exists ${fn} on users`);
+      await ddlOnSharedTable(`drop trigger if exists ${fn} on users`);
       await sql.unsafe(`drop function if exists ${fn}()`);
     }
     expect((await del()).status, "the retry completes the deletion").toBe(200);

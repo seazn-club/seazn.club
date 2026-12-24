@@ -22,6 +22,7 @@ process.env.STRIPE_MOCK_PORT = "12111";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import { ddlOnSharedTable } from "@/lib/__tests__/_shared-table-ddl";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
@@ -587,13 +588,19 @@ describe.skipIf(!HAS_DB)("yearly raises are charged now; a decline refuses and u
   async function failCommitOn(table: string, when: string): Promise<() => Promise<void>> {
     const fn = `t5_boom_${uniq()}`;
     await sql.unsafe(`create function ${fn}() returns trigger language plpgsql as $$ begin raise exception 'refused at commit'; end $$`);
-    await sql.unsafe(
-      `create constraint trigger ${fn} after update on ${table} deferrable initially deferred for each row when (${when}) execute function ${fn}()`,
-    );
-    return async () => {
-      await sql.unsafe(`drop trigger if exists ${fn} on ${table}`);
+    const remove = async () => {
+      await ddlOnSharedTable(`drop trigger if exists ${fn} on ${table}`);
       await sql.unsafe(`drop function if exists ${fn}()`);
     };
+    try {
+      await ddlOnSharedTable(
+        `create constraint trigger ${fn} after update on ${table} deferrable initially deferred for each row when (${when}) execute function ${fn}()`,
+      );
+    } catch (e) {
+      await remove();
+      throw e;
+    }
+    return remove;
   }
 
   async function groupOf(orgId: string): Promise<string | null> {
