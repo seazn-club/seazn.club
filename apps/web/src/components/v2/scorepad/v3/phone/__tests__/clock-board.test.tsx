@@ -179,11 +179,15 @@ describe("the columns", () => {
     expect(keyIn(html, "a-away").text).toBe("L-a-away S-a-away");
   });
 
-  it("a long name is in smaller letters, on one line sooner than on two", () => {
-    const small = (name: string, height: number) => classes(all(draw(boardOf({}, { name }), { fit: fitClockBoard(height) }), "data-role", "phone-column-name")[0]!.tag).includes("text-base");
-    const [short, middle, long] = ["Riverside", "Westbrook and District", "Westbrook and District Community Football C"] as const;
-    expect([short, middle, long].map((name) => small(name, 664))).toEqual([false, false, true]);
-    expect([short, middle, long].map((name) => small(name, 568))).toEqual([false, true, true]);
+  it("a long name is in smaller letters, sooner where it has less room, and keeps its second line down to 550 px", () => {
+    const of = (name: string, height: number) => {
+      const { tag } = all(draw(boardOf({}, { name }), { fit: fitClockBoard(height) }), "data-role", "phone-column-name")[0]!;
+      return [tag.match(/font-size:(\d+)px/)![1], classes(tag).find((part) => part.startsWith("line-clamp-"))];
+    };
+    const names = ["Riverside", "Queens Park Rangers", "Westbrook and District", "Westbrook and District Community Football C"];
+    expect(names.map((name) => of(name, 664))).toEqual([["20", "line-clamp-2"], ["20", "line-clamp-2"], ["20", "line-clamp-2"], ["16", "line-clamp-2"]]);
+    for (const height of [568, 550]) expect(names.map((name) => of(name, height)), `${height}`).toEqual([["20", "line-clamp-2"], ["16", "line-clamp-2"], ["16", "line-clamp-2"], ["16", "line-clamp-2"]]);
+    expect(names.map((name) => of(name, 549))).toEqual([["20", "line-clamp-1"], ["16", "line-clamp-1"], ["16", "line-clamp-1"], ["16", "line-clamp-1"]]);
   });
 
   it("a key with a card is the card alone; with a glyph, the arrows over its label", () => {
@@ -234,7 +238,7 @@ describe("the columns", () => {
 
 // ------------------------------------------------------------------------------------------------------------------------------- the correction, alone
 
-const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "PhoneCard"];
+const DEEP = ["ClockBoard", "Clock", "Column", "SmallKey", "Said", "ClockSheet", "ClockNotice", "PhoneCard"];
 const deep = (node: ReactNode): ReactElement[] => walk(node).flatMap((e) => (typeof e.type === "function" && DEEP.includes(e.type.name) && e.type !== ClockSheet ? [e, ...deep((e.type as (props: unknown) => ReactNode)(e.props))] : [e]));
 
 describe("correct the clock", () => {
@@ -552,7 +556,7 @@ describe("the heights", () => {
       px(tagOf("phone-last"), "margin-top") + 48 + px(keys, "padding-top") + px(keys, "--phone-key-action") + 8
     );
   };
-  it.each([460, 568, 600, 601, 664, 740, 844])("at %i px what is counted is what is drawn, and the tall key has the rest", async (height) => {
+  it.each([440, 549, 550, 568, 600, 601, 664, 740, 844])("at %i px what is counted is what is drawn, and the tall key has the rest", async (height) => {
     screen.height = height;
     const skin = football({ phoneBoard: (view: PadHostView) => {
       const spec = boardFor(view);
@@ -562,6 +566,79 @@ describe("the heights", () => {
     const html = (await mount({ skin })).html();
     expect(height - drawn(html)).toBe(roomForGoal(height));
     expect(Number(html.match(/min-height:(\d+)px"><div role="group"/)![1]), "a screen too short scrolls, and cuts nothing off").toBe(inColumn(html) + 56);
+  });
+});
+
+describe("a notice", () => {
+  const TWICE = en("scorepad.rejection.doublePress");
+  const WHY = en("scorepad.refusal.queueStalled");
+  /** What is drawn but for the notice, for the words of the last tap it takes the place of, and for the colour of that line. */
+  const still = (html: string): string => {
+    const [before, line, after] = html.split(/(<div data-role="phone-last"[\s\S]*?)(?=<button[^>]*data-key="undo")/) as [string, string, string];
+    expect(line, "rig: the line is cut out").toContain("phone-last");
+    const { tag } = { tag: line.slice(0, line.indexOf(">")).replace(/ (bg-phone-warn|text-phone-ink-2)\b/, "") };
+    return before.replace(/<div data-role="phone-clock-notice"[\s\S]*?<\/div>/, "") + tag + after;
+  };
+
+  it("no key moves and none changes its size: with none, with one line, with a refusal of two and more, on every screen", async () => {
+    let checked = 0;
+    for (const height of [440, 549, 568, 600, 664, 740, 844]) {
+      screen.height = height;
+      const { fromHost } = await mount();
+      const drawn = (text: string | null) => renderToStaticMarkup(<PhonePad {...fromHost()} refusal={text === null ? null : { text, onDismiss: () => {} }} />);
+      const none = still(drawn(null));
+      expect(none, "rig: the keys are in it").toContain('data-key="goal-home"');
+      for (const text of [TWICE, en("scorepad.refusal.undoMissing"), WHY, en("scorepad.refusal.alreadyDecidedDevice")]) {
+        const html = drawn(text);
+        expect(html, "all of it").toContain(`>${renderToStaticMarkup(<>{text}</>)}</p>`);
+        expect(still(html), `${height}: ${text}`).toBe(none);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(28);
+  });
+
+  it("a short one is in the last-tap line, which is no higher for it; a longer one lies over the time, where no key is", async () => {
+    const { fromHost } = await mount();
+    const drawn = (text: string, over: Partial<PhonePadProps> = {}) => renderToStaticMarkup(<PhonePad {...fromHost()} {...over} refusal={{ text, onDismiss: () => {} }} />);
+    const words = (html: string) => classes(one(html, "data-role", "v3-rejection").tag);
+    const [short, long] = [drawn(TWICE), drawn(WHY)];
+    const line = (html: string) => html.slice(html.indexOf('data-role="phone-last"'));
+
+    // Three lines of 15 px beside an Undo of 48, and never one more: see NOTICE_ON_LINE.
+    expect(line(short)).toContain(TWICE);
+    expect(words(short)).toEqual(expect.arrayContaining(["text-[13px]", "leading-[15px]"]));
+    expect(short).not.toContain("phone-clock-notice");
+
+    expect(line(long)).not.toContain('role="alert"');
+    const places = ['data-role="phone-clock-digits"', 'data-role="phone-clock-notice"', 'data-role="phone-clock-toggle"'].map((part) => long.indexOf(part));
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(classes(long.match(/<div data-role="phone-clock-notice"[^>]*>/)![0])).toEqual(expect.arrayContaining(["absolute", "top-0", "min-h-full"]));
+    for (const html of [short, long]) {
+      expect(words(html).filter((name) => /clamp|truncate|overflow/.test(name)), "nothing cuts it").toEqual([]);
+      const cross = one(html, "data-testid", "pad-rejection-dismiss").tag;
+      expect(cross).toContain(`aria-label="${en("scorepad.rejection.dismiss")}"`);
+      expect(classes(cross)).toContain("size-11");
+    }
+
+    // Once the match is over the line has the way back in it as well, and no room for words.
+    const over = drawn(TWICE, { spec: { ...fromHost().spec!, result: "Nobody won" } });
+    expect(line(over)).not.toContain('role="alert"');
+    expect(one(over, "data-role", "v3-rejection").text).toBe(TWICE);
+  });
+
+  it("the server refuses a tap: it is said, the cross takes it away, and the next tap counts", async () => {
+    const pad = await mount();
+    pad.server.refusing = true;
+    await pad.key("goal-home");
+    await pass(5_000);
+    expect(pad.html()).toContain(`${renderToStaticMarkup(<>{pad.fromHost().refusal!.text}</>)}</p>`);
+    pad.server.refusing = false;
+    await pad.tap("data-testid", "pad-rejection-dismiss");
+    expect(pad.html()).not.toContain("v3-rejection");
+    await pad.key("goal-home");
+    await pass(5_000);
+    expect(pad.server.standing()).toEqual([{ type: "football.goal", payload: { by: "H" } }]);
   });
 });
 

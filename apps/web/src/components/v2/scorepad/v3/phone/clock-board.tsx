@@ -4,9 +4,9 @@
 // keys in it. It draws plain data and knows no rule and no sport's words. Every height here is in fit-clock-board.ts, which also says what is left for
 // the tall key, the one part that gives way on a short screen.
 import type { CSSProperties, ReactNode } from "react";
-import { ArrowLeftRight, Pause, Play } from "lucide-react";
+import { ArrowLeftRight, Pause, Play, X } from "lucide-react";
 import type { TFn } from "../context-strip";
-import { CLOCK_TOP, CLOCK_WORDS, columnMin, columnParts, faceFontSize, GOAL_MIN, type ClockBoardFit, type ColumnParts } from "./fit-clock-board";
+import { CLOCK_TOP, CLOCK_WORDS, columnMin, columnParts, faceFontSize, GOAL_MIN, nameLetters, type ClockBoardFit, type ColumnParts } from "./fit-clock-board";
 import { PhoneCard } from "./phone-card";
 import type { PhoneBoardKey, PhoneClockBoard, PhoneClockControls, PhoneClockFace, PhoneColumn, PhoneMark } from "./types";
 
@@ -16,6 +16,8 @@ export const CLOCK_BOARD_EDGE = "px-3 [@media(max-width:359px)]:px-2 [@media(max
 const FIGURES = { fontVariantNumeric: "tabular-nums" } as const;
 /** `opacity-40` is for a key that is off, and not for one that is only under a sheet. */
 const KEY = "relative flex min-w-0 items-center justify-center text-center font-phone transition-colors disabled:cursor-not-allowed";
+/** Room for the tail of a "g" under the last line, which the clamp would cut off. It takes none in the layout. */
+const TAIL = "-mb-0.5 box-content pb-0.5";
 const faded = (off: boolean) => (off ? "opacity-40" : "");
 /** The coloured edge that tells the two teams apart. */
 const EDGE: Record<PhoneColumn["side"], string> = { home: "border-phone-home", away: "border-phone-away" };
@@ -30,7 +32,28 @@ function Said({ text, says, className }: { text: ReactNode; says: string; classN
   );
 }
 
-function Clock({ face, fit, clock, covered, t }: { face: PhoneClockFace; fit: ClockBoardFit; clock: PhoneClockControls | null; covered: boolean; t: TFn }): ReactNode {
+/**
+ * What the pad has to say to the scorer, a refusal most of the time, with the cross that takes it away. It never takes room of its own, or every key
+ * under it would move: a short one is in the last-tap line in place of the last tap, and `over` lies over the time until it is read. It may reach over
+ * the names under that on the lowest screens, never down to a key.
+ */
+export function ClockNotice({ text, onDismiss, over, t }: { text: string; onDismiss: () => void; over: boolean; t: TFn }): ReactNode {
+  const words = <p data-role="v3-rejection" role="alert" className={`break-words text-[13px] leading-[15px] ${over ? "" : "min-w-0 flex-1"}`}>{text}</p>;
+  const cross = (
+    <button type="button" data-testid="pad-rejection-dismiss" aria-label={t("scorepad.rejection.dismiss")} onClick={onDismiss} className={`flex size-11 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-phone-caution text-phone-caution active:bg-phone-press ${over ? "float-right ml-2" : ""}`}>
+      <X aria-hidden size={20} strokeWidth={2.5} />
+    </button>
+  );
+  if (!over) return <>{words}{cross}</>;
+  return (
+    <div data-role="phone-clock-notice" className="absolute inset-x-0 top-0 z-10 min-h-full rounded-xl border-[1.5px] border-phone-caution bg-phone-surface p-1.5 text-left text-phone-ink">
+      {cross}
+      {words}
+    </div>
+  );
+}
+
+function Clock({ face, fit, clock, notice, covered, t }: { face: PhoneClockFace; fit: ClockBoardFit; clock: PhoneClockControls | null; notice: ReactNode; covered: boolean; t: TFn }): ReactNode {
   const running = clock?.running === true;
   const text = face.shown ?? face.face(clock?.read().elapsed ?? 0);
   const paused = clock !== null && !running && face.started && face.button !== null && face.shown === null;
@@ -38,18 +61,19 @@ function Clock({ face, fit, clock, covered, t }: { face: PhoneClockFace; fit: Cl
   const beside = fit.buttonBeside;
   return (
     <div data-role="phone-clock" className={`flex flex-[1_0_auto] ${beside ? "items-center" : "flex-col justify-center text-center"}`} style={{ gap: fit.gap, paddingTop: CLOCK_TOP }}>
-      <div className={`min-w-0 ${beside ? "flex-1" : ""}`}>
+      <div className={`relative min-w-0 ${beside ? "flex-1" : ""}`}>
         <div className="[container-type:inline-size]">
           <p data-role="phone-clock-digits" className={`whitespace-nowrap font-phone font-bold ${paused ? "text-phone-ink-2" : "text-phone-led"}`} style={{ ...FIGURES, fontSize: faceFontSize(text, fit.digits), lineHeight: `${fit.digits}px` }}>
             {text}
           </p>
         </div>
         <div className={`flex min-w-0 items-center gap-2 text-phone-ink-2 ${beside ? "" : "justify-center"}`} style={{ height: CLOCK_WORDS }}>
-          <span data-role="phone-clock-words" className={`line-clamp-2 min-w-0 break-words leading-[14px] ${beside && face.words.length > 12 ? "text-[13px]" : "text-[15px]"}`}>
+          <span data-role="phone-clock-words" className={`${TAIL} line-clamp-2 min-w-0 break-words leading-[14px] ${beside && face.words.length > 12 ? "text-[13px]" : "text-[15px]"}`}>
             {face.words}
           </span>
           {paused && <span className="shrink-0 rounded-md border-[1.5px] border-phone-led px-[7px] font-phone text-[15px] font-semibold leading-[19px] text-phone-led">{t("pad.phone.clock.paused")}</span>}
         </div>
+        {notice}
       </div>
       {face.button !== null && (
         <button
@@ -95,7 +119,7 @@ function SmallKey({ place, height, covered, off, onPress }: Press & { place: Pho
       {card !== undefined ? <PhoneCard look={card} says={says} className="h-[27px] w-5" /> : (
         <>
           {glyph === "swap" && <ArrowLeftRight aria-hidden size={18} className="-my-0.5 shrink-0" />}
-          <Said text={label} says={says} className="line-clamp-2 max-w-full break-words" />
+          <Said text={label} says={says} className={`${TAIL} line-clamp-2 max-w-full break-words`} />
         </>
       )}
     </button>
@@ -111,8 +135,7 @@ function Column({ column, parts, nameLines, has, covered, off, onPress }: Press 
     </span>
   );
   const inside = "flex min-h-0 w-full flex-col items-center justify-center self-stretch [container-type:size]";
-  // A long name in smaller letters: two of 43 characters can be told apart on the narrowest phone.
-  const long = name.length > (nameLines === 1 ? 18 : 28);
+  const letters = nameLetters(name.length, parts.name);
   return (
     <div
       role="group"
@@ -122,7 +145,7 @@ function Column({ column, parts, nameLines, has, covered, off, onPress }: Press 
       className={`flex min-w-0 flex-1 basis-0 flex-col rounded-[14px] bg-phone-surface px-2 [@media(max-width:359px)]:px-[5px] ${EDGE[side]}`}
       style={{ borderTopWidth: parts.edge, paddingTop: parts.top, paddingBottom: parts.bottom, gap: parts.gap }}
     >
-      <p data-role="phone-column-name" className={`shrink-0 break-words font-phone font-semibold ${nameLines === 1 ? "line-clamp-1" : "line-clamp-2"} ${long ? "text-base" : "text-xl"}`} style={{ height: parts.name, lineHeight: `${parts.name / nameLines}px` }}>
+      <p data-role="phone-column-name" className={`${TAIL} shrink-0 break-words font-phone font-semibold ${nameLines === 1 ? "line-clamp-1" : "line-clamp-2"}`} style={{ height: parts.name, fontSize: letters.size, lineHeight: `${letters.line}px` }}>
         {name}
       </p>
       <p data-role="phone-marks" className="relative flex min-w-0 shrink-0 items-center gap-2 overflow-hidden font-phone text-base font-semibold leading-none" style={{ height: parts.marks }}>
@@ -161,6 +184,7 @@ export function ClockBoard({
   fit,
   clock,
   result,
+  notice,
   t,
   ...press
 }: Press & {
@@ -170,6 +194,8 @@ export function ClockBoard({
   clock: PhoneClockControls | null;
   /** The line that says how the match ended, once it has. */
   result: ReactNode;
+  /** What lies over the time (`ClockNotice`). */
+  notice?: ReactNode;
   t: TFn;
 }): ReactNode {
   const parts = columnParts(fit);
@@ -177,7 +203,7 @@ export function ClockBoard({
   return (
     <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${CLOCK_BOARD_EDGE}`} style={{ gap: fit.gap }}>
       {result}
-      <Clock face={face} fit={fit} clock={clock} covered={press.covered} t={t} />
+      <Clock face={face} fit={fit} clock={clock} notice={notice} covered={press.covered} t={t} />
       <div className="flex shrink" style={{ gap: fit.gap, minHeight: columnMin(parts, has) }}>
         {columns.map((column) => (
           <Column key={column.side} column={column} parts={parts} nameLines={fit.nameLines} has={has} {...press} />

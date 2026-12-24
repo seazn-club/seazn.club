@@ -111,9 +111,13 @@ const LOOK_CLASS: Record<PhoneKeyLook | "control", string> = {
   plain: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
   control: "border-[1.5px] border-phone-line text-lg font-semibold leading-[1.05]",
 };
-/** Where a long notice lies on the board with two halves: over the last-tap line and the row of keys under it, as high as the two at least. With no
- *  keys the match is over: the halves above the line take no tap then, and Undo stays free. Never on a half that can be tapped. */
-const NOTICE_OVER = { keys: "inset-x-1.5 top-0 min-h-[104px] [@media(max-height:500px)]:min-h-[92px]", halves: "inset-x-1.5 bottom-full" };
+/** Where a long notice lies on a board whose keys it may not move. With a clock: over the time. With two halves: over the last-tap line and the row
+ *  of keys under it, as high as the two at least; once the match is over, over the halves, which take no tap then, so Undo and Back stay free. */
+const NOTICE_OVER = {
+  time: "inset-x-0 top-0 min-h-full",
+  keys: "inset-x-1.5 top-0 min-h-[104px] [@media(max-height:500px)]:min-h-[92px]",
+  halves: "inset-x-1.5 bottom-full",
+};
 /** The row the frame adds when the skin has no More key. */
 const MORE_ROW = { height: "action" as const, keys: [{ kind: "control" as const, control: "more" as const }] };
 const KEY_CLASS = "flex min-w-0 flex-col items-center justify-center rounded-xl px-0.5 text-center font-phone transition-colors active:enabled:bg-phone-press disabled:cursor-not-allowed disabled:opacity-40";
@@ -156,20 +160,22 @@ interface BoardFrame {
   result: ReactNode;
   clock: PhoneClockControls | null;
   clockFit: ClockBoardFit;
+  /** What the board with a clock has over its time. */
+  notice: ReactNode;
   off: (key: PhoneBoardKey) => boolean;
   onPress: (key: PhoneBoardKey) => void;
   t: TFn;
 }
 
 /** The seam for the boards. */
-function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAction, result, clock, clockFit, off, onPress, t }: BoardFrame): ReactNode {
+function drawBoard(board: PhoneBoardSpec["board"], { covered, fit, players, onAction, result, clock, clockFit, notice, off, onPress, t }: BoardFrame): ReactNode {
   switch (board.kind) {
     case "innings":
       return <InningsBoard board={board} fit={fit} players={players} covered={covered} />;
     case "halves":
       return <HalvesBoard board={board} result={result} covered={covered} onTap={(event) => onAction({ event })} />;
     case "clock":
-      return <ClockBoard board={board} fit={clockFit} clock={clock} result={result} covered={covered} off={off} onPress={onPress} t={t} />;
+      return <ClockBoard board={board} fit={clockFit} clock={clock} result={result} notice={notice} covered={covered} off={off} onPress={onPress} t={t} />;
     default: {
       const unknown: never = board;
       return unknown;
@@ -495,11 +501,12 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       </button>
     </div>
   );
-  // The two halves have their own: a notice there may not move the border between them.
-  const notice = !halves || covered ? null : props.refusal;
-  const overKeys = notice !== null && (hasResult || notice.text.length > NOTICE_ON_LINE);
-  const halvesNotice = notice !== null && <PhoneNotice {...notice} over={overKeys ? NOTICE_OVER[rows.length > 0 ? "keys" : "halves"] : null} t={t} />;
-  const lineRefusal = covered || overKeys ? false : halvesNotice || refusal(undoOnLine);
+  // On the board with a clock and on the two halves a notice may not move a key.
+  const notice = (clockFace === null && !halves) || covered ? null : props.refusal;
+  const overBoard = notice !== null && (hasResult || notice.text.length > NOTICE_ON_LINE);
+  const place = NOTICE_OVER[!halves ? "time" : hasResult ? "halves" : "keys"];
+  const boardNotice = notice !== null && <PhoneNotice {...notice} over={overBoard ? place : null} t={t} />;
+  const lineRefusal = covered || overBoard ? false : boardNotice || refusal(undoOnLine);
   /** On a short screen the line gives its place up, but never while it holds a refusal or something to tap. */
   const showLast = !fitted || fit.last || lineRefusal !== false || canAddDetail || undoOnLine;
 
@@ -581,6 +588,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
                 result: resultLine("rounded-xl bg-phone-led px-3.5 py-2.5 font-phone text-[21px] font-bold leading-[1.15] text-phone-ground [@media(max-height:500px)]:px-3 [@media(max-height:500px)]:py-1.5 [@media(max-height:500px)]:text-[17px]"),
                 clock: props.clock,
                 clockFit,
+                notice: !halves && overBoard && boardNotice,
                 off: isOff,
                 onPress: pressKey,
                 t,
@@ -592,7 +600,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         <div
           ref={last}
           data-role="phone-last"
-          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 ${edge} text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine && !halves ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "relative mt-1.5 h-12 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:h-11" : ""}` : "sr-only"}
+          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 ${edge} text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine && clockFace === null && !halves ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "relative mt-1.5 h-12 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:h-11" : ""}` : "sr-only"}
           style={clockFace === null ? undefined : { marginTop: clockFit.gap }}
         >
           {lineRefusal || (
@@ -614,7 +622,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
             </button>
           )}
           {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : clockFace !== null ? "h-12 w-24 shrink-0 px-3" : "h-11 shrink-0 px-3")}
-          {overKeys && halvesNotice}
+          {halves && overBoard && boardNotice}
         </div>
         {rows.length > 0 && (
           <div data-role="phone-keys" style={keysStyle} className={`flex shrink-0 flex-col gap-[var(--phone-key-gap,8px)] ${edge} pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1`}>

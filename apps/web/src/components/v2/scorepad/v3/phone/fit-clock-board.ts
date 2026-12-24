@@ -15,10 +15,11 @@ export interface ClockBoardFit {
   kick: 92 | 60;
 }
 
-/** `height` is the pad's, from the top of the bar to the bottom of the keys (`useUsableHeight`). */
+/** `height` is the pad's, from the top of the bar to the bottom of the keys (`useUsableHeight`). A name gives up its second line only under 550 px,
+ *  where the tall key would pay for it. */
 export function fitClockBoard(height: number): ClockBoardFit {
   const kick = height > 520 ? 92 : 60;
-  if (height <= 600) return { digits: 58, buttonBeside: true, nameLines: 1, bottom: 48, gap: 6, kick };
+  if (height <= 600) return { digits: 58, buttonBeside: true, nameLines: height >= 550 ? 2 : 1, bottom: 48, gap: 6, kick };
   return { digits: height >= 740 ? 132 : 88, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8, kick };
 }
 
@@ -29,6 +30,11 @@ export const CLOCK_WORDS = 28;
 /** What phone-pad.tsx draws under the board: the last-tap line as high as the Undo beside it, and the space under the bottom row. */
 const LAST = 48;
 const KEYS_BOTTOM = 8;
+/**
+ * How many characters of a notice the last-tap line holds without growing, so no key moves for it: three lines of 13/15 px between the edge and the
+ * cross on a screen of 320 px, where the shortest text we have that needs a fourth is 65 long. A longer one lies over the time.
+ */
+export const NOTICE_ON_LINE = 60;
 /** The tall key is never smaller. */
 export const GOAL_MIN = 56;
 
@@ -48,7 +54,16 @@ export interface ColumnParts {
 /** A column from top to bottom, without its tall key. The name keeps the room of all its lines, so the keys of the two teams are side by side. */
 export function columnParts({ nameLines, gap }: Pick<ClockBoardFit, "nameLines" | "gap">): ColumnParts {
   const sizes = gap === 6 ? { bottom: 6, gap: 5 } : { bottom: 8, gap: 6 };
-  return { edge: 4, top: 6, name: nameLines === 1 ? 21 : 2 * 22, marks: 18, small: 48, note: 16, ...sizes };
+  return { edge: 4, top: 6, name: nameLines === 1 ? 21 : gap === 6 ? 2 * 17 : 2 * 22, marks: 18, small: 48, note: 16, ...sizes };
+}
+
+/**
+ * The letters of a name so many characters long, in a place this high (`ColumnParts.name`), and the height of a line of them. A long name is in smaller
+ * ones: two of 43 characters can be told apart on the narrowest phone. Two lines of 17 px hold large ones on the first line only.
+ */
+export function nameLetters(length: number, place: number): { size: 20 | 16; line: number } {
+  const [most, large, small] = place <= 21 ? [18, 21, 21] : place < 44 ? [14, 22, 17] : [28, 22, 22];
+  return length <= most ? { size: 20, line: large } : { size: 16, line: small };
 }
 
 /** The least a column can be, with its tall key at `GOAL_MIN`: a screen too short for that scrolls. `has`: the rows it draws. */

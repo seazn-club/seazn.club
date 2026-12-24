@@ -1,7 +1,7 @@
 // What the clock board gives up as the screen gets shorter, and what it leaves for the tall key. The heights and sizes expected here are the
-// design's (football-design.md, "Heights"), typed out and not read from the code.
+// design's (football-design.md, "Heights"), typed out and not read from the code. A name has two lines from 550 px up (the review of the board).
 import { describe, expect, it } from "vitest";
-import { faceFontSize, fitClockBoard, roomForGoal, type ClockBoardFit } from "../fit-clock-board";
+import { columnParts, faceFontSize, fitClockBoard, nameLetters, roomForGoal, type ClockBoardFit } from "../fit-clock-board";
 
 describe("fitClockBoard", () => {
   const fits: readonly (readonly [height: number, fit: Partial<ClockBoardFit>])[] = [
@@ -10,23 +10,45 @@ describe("fitClockBoard", () => {
     [739, { digits: 88, buttonBeside: false }],
     [664, { digits: 88, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8, kick: 92 }],
     [601, { digits: 88, buttonBeside: false, nameLines: 2, bottom: 52, gap: 8 }],
-    [600, { digits: 58, buttonBeside: true, nameLines: 1, bottom: 48, gap: 6 }],
-    [568, { digits: 58, buttonBeside: true, nameLines: 1, bottom: 48, gap: 6, kick: 92 }],
+    [600, { digits: 58, buttonBeside: true, nameLines: 2, bottom: 48, gap: 6 }],
+    [568, { digits: 58, buttonBeside: true, nameLines: 2, bottom: 48, gap: 6, kick: 92 }],
+    [550, { digits: 58, buttonBeside: true, nameLines: 2, bottom: 48, gap: 6 }],
+    [549, { digits: 58, buttonBeside: true, nameLines: 1, bottom: 48, gap: 6 }],
     [521, { kick: 92 }],
     [520, { kick: 60 }],
-    [460, { digits: 58, buttonBeside: true, nameLines: 1, bottom: 48, gap: 6, kick: 60 }],
+    [440, { digits: 58, buttonBeside: true, nameLines: 1, bottom: 48, gap: 6, kick: 60 }],
   ];
   it.each(fits)("at %i px", (height, fit) => expect(fitClockBoard(height)).toMatchObject(fit));
 });
 
 describe("roomForGoal", () => {
-  // 460: the shortest phone in a browser. 568: a small one on its own. 664 and 844: a common one, in a browser and on its own. 601: the least there is
+  // 460: the shortest phone in a browser. 549 and 550: a name's second line comes. 568: a small one on its own. 664 and 844: a common one, in a browser and on its own. 601: the least there is
   // above the smallest sizes.
-  it.each([460, 568, 600, 601, 664, 739, 740, 844])("leaves the tall key its 56 px at %i px", (height) => expect(roomForGoal(height)).toBeGreaterThanOrEqual(56));
+  it.each([460, 549, 550, 568, 600, 601, 664, 739, 740, 844])("leaves the tall key its 56 px at %i px", (height) => expect(roomForGoal(height)).toBeGreaterThanOrEqual(56));
 
   it("is what is left: a taller screen of the same sizes gives all it has more to that key, and one too short for it says so", () => {
     expect(roomForGoal(844) - roomForGoal(800)).toBe(44);
-    expect(roomForGoal(400)).toBeLessThan(56);
+    // The pad opens from 440 px (use-phone-pad.ts). Below 453 the board scrolls a little, and only with a note on it.
+    expect([roomForGoal(440), roomForGoal(453)]).toEqual([43, 56]);
+  });
+
+  // Its size is 41% of the screen's width, 176 px at most (football-design.md, "Heights"). A note takes 21 px: its line and the gap over it.
+  it.each([320, 360, 375, 390])("the second line of a name takes nothing from a tall key of full size at 550 px, on a phone %i px wide without a note", (width) =>
+    expect(roomForGoal(550) + 21).toBeGreaterThanOrEqual(0.41 * width));
+  it("nor with one on the narrowest", () => expect(roomForGoal(550)).toBeGreaterThanOrEqual(0.41 * 320));
+});
+
+describe("the letters of a name", () => {
+  // 139 px is the name's width at 320. Fourteen capitals of 20 px are on one line there; the design's 43 characters are on two of 16 px (a name's own
+  // widths, assets/fonts/BarlowCondensed-SemiBold.ttf).
+  it.each([
+    [549, 21, 18, 19, { size: 20, line: 21 }, { size: 16, line: 21 }],
+    [550, 34, 14, 15, { size: 20, line: 22 }, { size: 16, line: 17 }],
+    [600, 34, 14, 15, { size: 20, line: 22 }, { size: 16, line: 17 }],
+    [601, 44, 28, 29, { size: 20, line: 22 }, { size: 16, line: 22 }],
+  ] as const)("at %i px it has %i px: large up to %i characters, smaller from %i", (height, room, most, more, large, small) => {
+    const { name } = columnParts(fitClockBoard(height));
+    expect([name, nameLetters(most, name), nameLetters(more, name)]).toEqual([room, large, small]);
   });
 });
 
