@@ -82,6 +82,8 @@ export async function closePhonePad(page: Page): Promise<void> {
   if ((await phoneStart(page).count()) > 0) await phoneBack(page).click();
   else await phoneBackOut(page);
   await expect(phonePad(page)).toHaveCount(0);
+  // The page takes no tap for a moment after the pad has gone (`ClosedPadGuard`): what a spec looks for under a point is the guard until then.
+  await expect(page.locator('[data-role="phone-tap-guard"]')).toHaveCount(0);
 }
 
 /** Start match with a toss. `about` is read once the first question is answered, so a spec can see whom the second one names. */
