@@ -475,7 +475,7 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
   });
 
   it("the page's full-screen settings for a phone reach the host by identity; a page that gives none gives the host none", () => {
-    const phone = { open: true, exit: { label: "Close", onExit: () => {} } };
+    const phone = { open: true, onBack: () => {} };
     const baseProps = {
       fixtureId: "fx-1",
       sportKey: "generic",
