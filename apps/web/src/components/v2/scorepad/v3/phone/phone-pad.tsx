@@ -141,13 +141,15 @@ type SheetName = Pick<PhoneSheetContent, "title" | "of">;
  *  covers the key that was tapped. Or the action it was opened for in More. Null when none of them is there. */
 function openedBy(props: Pick<PhonePadProps, "spec" | "openSheet" | "openSwapId" | "tiles" | "moreActions" | "t">): SheetName | null {
   const { spec, openSheet, openSwapId, tiles, moreActions, t } = props;
-  const key = spec === null || openSwapId !== null || openSheet?.kind !== "guided" ? undefined : boardKeys(spec).find(({ press }) => press !== null && "sheet" in press && press.sheet === openSheet.key);
-  if (key !== undefined) return key.note === undefined ? { title: key.says } : { title: key.label, of: key.note };
   const tile = tiles.find(({ action }) =>
     openSwapId !== null
       ? "swap" in action && action.swap === openSwapId
       : "sheet" in action && openSheet?.kind === "guided" && action.sheet === openSheet.key,
   );
+  const opens = ({ press }: PhoneBoardKey) =>
+    press !== null && (openSwapId !== null ? "tile" in press && press.tile === tile?.id : "sheet" in press && openSheet?.kind === "guided" && press.sheet === openSheet.key);
+  const key = spec === null ? undefined : boardKeys(spec).find(opens);
+  if (key !== undefined) return key.note === undefined ? { title: key.says } : { title: key.label, of: key.note };
   if (tile !== undefined) return { title: tileLabel(tile, t), of: tileSublabel(tile, t) };
   const action = openSheet?.kind === "more" ? moreActions.find(({ type }) => type === openSheet.eventType) : undefined;
   return action === undefined ? null : { title: padLabel(action.labelKey.key, t as MsgFn, action.labelKey.label) };

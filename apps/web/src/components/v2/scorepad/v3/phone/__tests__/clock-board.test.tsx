@@ -24,6 +24,7 @@ import { ActionFormList } from "../../action-form";
 import type { GameTimeStamp } from "../../clock";
 import type { TFn } from "../../context-strip";
 import { GuidedSheet } from "../../guided-sheet";
+import { SwapSheet } from "../../swap-sheet";
 import { buildTopRibbon, PadClockBar, PadHostV3, type PadHostV3Props } from "../../pad-host";
 import { resolvePad } from "../../registry";
 import { sideWordsFrom, withSideWords } from "../../side-words";
@@ -452,7 +453,7 @@ async function mount(match: Match = {}) {
   const found = (type: unknown) => pad.tree().find((e) => e.type === type);
   const pane = () => renderIsland(TapGuard as (p: object) => ReactNode, {});
   let glass = { key: found(TapGuard)!.key, over: pane() };
-  let inner: { key: string | null; island: ReturnType<typeof renderIsland<Record<string, unknown>>> } | null = null;
+  let inner: { name: string; island: ReturnType<typeof renderIsland<Record<string, unknown>>> } | null = null;
   const cover = () => {
     pad.rerender(fromHost());
     const { key } = found(TapGuard)!;
@@ -460,10 +461,13 @@ async function mount(match: Match = {}) {
       glass.over.unmount();
       glass = { key, over: pane() };
     }
-    const el = found(ClockSheet) ?? found(GuidedSheet);
-    if (el !== undefined && inner?.key === key) return inner.island.rerender(propsOf(el));
+    const el = found(ClockSheet) ?? found(GuidedSheet) ?? found(SwapSheet);
+    // The next step of a sheet has a new glass and is the same sheet.
+    const { title, of } = (found(PhoneSheet)?.props ?? {}) as { title?: string; of?: string };
+    const name = `${title} ${of}`;
+    if (el !== undefined && inner?.name === name) return inner.island.rerender(propsOf(el));
     inner?.island.unmount();
-    inner = el === undefined ? null : { key, island: renderIsland(el.type as (p: Record<string, unknown>) => ReactNode, propsOf(el)) };
+    inner = el === undefined ? null : { name, island: renderIsland(el.type as (p: Record<string, unknown>) => ReactNode, propsOf(el)) };
   };
   cover();
   redraw.add(cover);
@@ -655,6 +659,50 @@ describe("the clock on the pad: a whole match", () => {
     expect(pad.server.standing()).toEqual([{ type: "football.period", payload: { phase: "HT" } }, { type: "football.goal", payload: { by: "H" } }]);
     await pad.key("period-end");
     expect(pad.sheet(), "and its key opens the next one").toBe("Full-time");
+  });
+
+  it("on football's own board, More: its rows and nothing under them but the correction once the clock was started; a sin bin in it, and one tap to come back, each at its time", async () => {
+    const pad = await mount({ skin: resolvePad("football", en), cfg: footballCfg({ sinBinMinutes: 10 }) });
+    const ROWS = ["penalty-home", "penalty-away", "bin-home", "bin-away", "shot-home", "shot-away", "retire-home", "retire-away"];
+    const open = async () => {
+      await pass(400);
+      await pad.key("more");
+      await pass(400);
+      return pad.more();
+    };
+    expect(await open()).toEqual({ rows: ROWS, forms: [] });
+    await pad.outside();
+    await pad.clock(65);
+    const { rows } = await open();
+    expect(rows).toEqual([...ROWS, "clock"]);
+    expect(rows.filter((id) => pad.off("data-more", id)), "none is off").toEqual([]);
+
+    await pad.tap("data-more", "bin-away");
+    expect(pad.sheet()).toBe(`Sin bin / ${NAMES.away}`);
+    await pass(400);
+    await pad.tap("data-candidate-id", "A-p6");
+    await pass(400);
+    await pad.tap("data-choice-option-id", "dissent");
+    await pass(20_000);
+    expect(pad.sheet(), "it asked for the offence itself").toBeNull();
+    expect((await open()).rows.slice(4, 5)).toEqual(["back-A-p6-away"]);
+    await pad.tap("data-more", "back-A-p6-away");
+    await pass(20_000);
+    expect((await open()).rows).toEqual([...ROWS, "clock"]);
+
+    await pad.tap("data-more", "retire-home");
+    expect(pad.sheet(), "the team's name, as on its row").toBe(`Injured, no sub / ${NAMES.home}`);
+    await pass(400);
+    await pad.tap("data-candidate-id", "H-p9");
+    await pass(20_000);
+    const sent = pad.server.standing().slice(1).map(({ type, payload }) => [type, payload]);
+    expect(sent.slice(0, 2)).toEqual([
+      ["football.sinbin.start", { by: "A", person: "A-p6", reason: "dissent", at: { period: "H1", elapsed: 65 } }],
+      ["football.sinbin.end", { by: "A", person: "A-p6", at: { period: "H1", elapsed: 87 } }],
+    ]);
+    expect(sent[2]).toMatchObject(["core.lineup.retirement", { side: "H", personId: "H-p9" }]);
+    await pad.key("sub-away");
+    expect(pad.sheet()).toBe(`Substitution, ${NAMES.away}`);
   });
 
   it("the second half of a double tap on its key does not stop it again", async () => {

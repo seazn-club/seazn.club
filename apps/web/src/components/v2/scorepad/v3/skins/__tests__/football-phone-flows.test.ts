@@ -5,13 +5,14 @@ import type { LineupPair } from "@seazn/engine/core";
 import { football, type FootballState } from "@seazn/engine/sports/football";
 import { describe, expect, it } from "vitest";
 import { footballCfg, lineupsFor } from "../../__tests__/_football-fold";
-import type { PhoneFollowUp } from "../../phone/types";
-import type { SwapSlot } from "../../types";
+import type { PhoneBoardKey, PhoneFollowUp } from "../../phone/types";
+import type { GuidedSheetSpec, SwapSlot } from "../../types";
 import { buildTiles, footballSkinV3 } from "../football";
-import { answered, at, card, clock, goal, keyOf, NO_LINEUP, numbered, sheetOf, sub, t, viewOf, type Entry, type Over } from "./_football-phone";
+import { answered, at, BANDS, card, clock, goal, keyOf, KNOCKOUT, NO_LINEUP, numbered, sheetOf, SIDES, specOf, sub, t, viewOf, whistle, type Entry, type Over } from "./_football-phone";
 
 const NAMES = { "H-p4": "Reid", "H-p8": "Novak", "H-p9": "Silva", "H-p10": "Hughes", "H-b1": "Kaya", "A-p6": "Costa" };
 const LEAGUE = footballCfg();
+const BINS = footballCfg({ sinBinMinutes: 10 });
 const skin = footballSkinV3(t);
 
 const match = (entries: readonly Entry[], over: Over = {}) => viewOf(entries, { personNames: NAMES, ...over });
@@ -216,5 +217,140 @@ describe("a substitution", () => {
     expect([rolling.candidates!.includes("H-p9"), rolling.blocked]).toEqual([true, {}]);
     const { type, payload } = rolling.buildEvent("H-b1", "H-p9");
     expect(stateOf([...used, [type, payload]], { cfg }).squads.home.onPitch).toContain("H-p9");
+  });
+});
+
+describe("More", () => {
+  const [HOME, AWAY] = ["Westbrook FC", "Harbour Town"];
+  const bin = (person: string | null, time = 600): Entry => ["football.sinbin.start", { by: person?.slice(0, 1) ?? "H", ...(person === null ? {} : { person }), at: at("H1", time) }];
+  const moreOf = (entries: readonly Entry[], over?: Over): readonly PhoneBoardKey[] => specOf(match(entries, over)).more ?? [];
+  const rows = (entries: readonly Entry[], over?: Over) => moreOf(entries, over).map(({ label, note }) => [label, note]);
+  const both = (label: string) => [[label, HOME], [label, AWAY]];
+
+  it("missed penalty, sin bin, back from it, shot, injured, in that order, with whose it is", () => {
+    const entries = [bin("H-p8"), bin("A-p6")];
+    expect(rows(entries, { cfg: BINS })).toEqual([
+      ...both("Missed penalty"), ...both("Sin bin"), ["Back from the sin bin", "#8 Novak"], ["Back from the sin bin", "#6 Costa"], ...both("Shot"), ...both("Injured, no sub"),
+    ]);
+    expect(moreOf(entries, { cfg: BINS }).map(({ says }) => says).slice(3, 6)).toEqual([`Sin bin, ${AWAY}`, `Back from the sin bin, #8 Novak, ${HOME}`, `Back from the sin bin, #6 Costa, ${AWAY}`]);
+  });
+
+  it("no sin bin in a match without one; somebody in it all the same has his way back", () => {
+    expect(rows([])).toEqual([...both("Missed penalty"), ...both("Shot"), ...both("Injured, no sub")]);
+    expect(specOf(match([])).hidden).toEqual(expect.arrayContaining(["football.sinbin.start", "football.sinbin.end"]));
+    expect(rows([bin("H-p8")]).slice(2, 3)).toEqual([["Back from the sin bin", "#8 Novak"]]);
+  });
+
+  it("a team without a line-up has no Injured, and the rest", () => {
+    expect(rows([], { cfg: BINS, lineups: without("home", BINS) })).toEqual([...both("Missed penalty"), ...both("Sin bin"), ...both("Shot"), ["Injured, no sub", AWAY]]);
+  });
+
+  it("each level has its own rows: a shot is the highest, and below the level of cards there are none", () => {
+    expect(BANDS.map((band) => rows([], { band, cfg: BINS }).map(([label]) => label))).toEqual([
+      [], [], ["Missed penalty", "Missed penalty", "Sin bin", "Sin bin", "Injured, no sub", "Injured, no sub"], ["Missed penalty", "Missed penalty", "Sin bin", "Sin bin", "Shot", "Shot", "Injured, no sub", "Injured, no sub"],
+    ]);
+  });
+
+  it("nothing of it in the shoot-out, where the ball is not in play", () => {
+    const level = ["HT", "FT", "ET_HT", "ET_FT"].map(whistle);
+    expect(stateOf(level, { cfg: KNOCKOUT }).phase).toBe("SHOOTOUT");
+    expect(rows(level, { cfg: KNOCKOUT })).toEqual([]);
+  });
+
+  /** Answers a sheet with the first there is at every step. */
+  const first = (sheet: GuidedSheetSpec): string[] =>
+    sheet.steps.map((step) => {
+      if (step.kind === "person") return (step.groups?.flatMap(({ ids }) => ids) ?? step.candidates ?? [])[0]!;
+      if (step.kind === "choice") return step.options[0]!.id;
+      throw new Error(`a ${step.kind} step`);
+    });
+
+  it("no row is off, and the engine takes the entry of every one", () => {
+    const played: readonly (readonly [entries: Entry[], over: Over])[] = [
+      [[], {}], [[bin("H-p8"), bin(null)], { cfg: BINS, clockAt: at("H1", 700) }], [[bin("H-p8", 2400), whistle("HT")], { cfg: BINS }],
+      [[], { cfg: BINS, lineups: without("home", BINS) }], [[], { cfg: BINS, lineups: NO_LINEUP }], [[whistle("HT"), whistle("FT")], { cfg: KNOCKOUT }],
+    ];
+    let checked = 0;
+    for (const [entries, over] of played) {
+      const view = match(entries, over);
+      for (const { id, press } of specOf(view).more!) {
+        const entry = ((): Entry => {
+          if (press !== null && "event" in press) return tapped(entries, id, over);
+          if (press !== null && "sheet" in press) {
+            const sheet = sheetOf(view, id, over.clockAt);
+            return answered(sheet, ...first(sheet));
+          }
+          const tile = buildTiles(view).find((one) => press !== null && "tile" in press && one.id === press.tile)!;
+          expect(tile?.disabled !== true && tile.offForLong !== true, id).toBe(true);
+          const slot = skin.swap!(view).find((one) => "swap" in tile.action && one.id === tile.action.swap)!;
+          const { type, payload } = slot.buildEvent(slot.offCandidates![0]!, "");
+          return [type, payload];
+        })();
+        expect(() => match([...entries, entry], over), `${id}: ${JSON.stringify(entry)}`).not.toThrow();
+        checked++;
+      }
+    }
+    console.info(`[football-phone-flows] rows of More, each folded: ${checked}`);
+    // By hand: two of each kind there is, one Injured where one team has a line-up, and one way back for each player in the bin.
+    expect(checked).toBe(6 + (8 + 2) + (8 + 1) + 7 + 6 + 6);
+  });
+
+  it("a missed penalty: who took it, the other team's goalkeeper, what happened; then its offence is behind Add detail and not a question", () => {
+    const sheet = sheetOf(match([]), keyOf(match([]), "penalty-away").id, at("H1", 65));
+    const entry = answered(sheet, "A-p6", "H-p1", "saved");
+    expect(entry).toEqual(["football.penalty", { by: "A", taker: "A-p6", goalkeeper: "H-p1", outcome: "saved", at: at("H1", 65) }]);
+    expect(asked([], entry).open).toBeNull();
+    expect(skin.dock("football.penalty", match([entry]), entry[1])!.chips.map(({ id }) => id)).toContain("offence:tripping");
+    expect(answered(sheet, "", "", "missed")[1], "nobody knows who").toEqual({ by: "A", outcome: "missed", at: at("H1", 65) });
+  });
+
+  it("a shot: who took it, what happened, and it is no goal", () => {
+    const sheet = sheetOf(match([]), "shot-home", at("H1", 65));
+    const outcome = sheet.steps.at(-1)!;
+    if (outcome.kind !== "choice") throw new Error("not a list");
+    expect(outcome.options.map(({ label }) => t(label))).toEqual(["Saved", "Missed", "Blocked", "Scored"]);
+    const entry = answered(sheet, "H-p9", "scored");
+    expect(entry).toEqual(["football.shot", { by: "H", taker: "H-p9", outcome: "scored", at: at("H1", 65) }]);
+    expect(stateOf([entry]).goals.home).toBe(0);
+    expect(answered(sheet, "", "blocked")[1]).toEqual({ by: "H", outcome: "blocked", at: at("H1", 65) });
+    const bare = sheetOf(match([], { lineups: NO_LINEUP }), "shot-home");
+    expect(answered(bare, "saved"), "no line-up: only what happened").toEqual(["football.shot", { by: "H", outcome: "saved" }]);
+  });
+
+  it("a sin bin: the player, the offence, and it ends ten minutes after the press; back is one tap, and he is on the pitch again", () => {
+    const over = { cfg: BINS };
+    const entry = answered(sheetOf(match([], over), "bin-home", at("H1", 600)), "H-p8", "dissent");
+    expect(entry).toEqual(["football.sinbin.start", { by: "H", person: "H-p8", reason: "dissent", at: at("H1", 600) }]);
+    expect(stateOf([entry], over).squads.home.sinBin).toMatchObject([{ person: "H-p8", expiresAt: at("H1", 1200) }]);
+    const back = tapped([entry], "back-H-p8-home", over);
+    expect(back).toEqual(["football.sinbin.end", { by: "H", person: "H-p8" }]);
+    const { squads } = stateOf([entry, back], over);
+    expect([squads.home.sinBin ?? [], squads.home.onPitch.includes("H-p8")]).toEqual([[], true]);
+    expect(moreOf([entry, back], over).some(({ id }) => id.startsWith("back-"))).toBe(false);
+  });
+
+  it("a sin bin of a team without a line-up: only the offence, No reason leaves it out, and its way back says whose it is", () => {
+    const over = { cfg: BINS, lineups: without("home", BINS) };
+    const sheet = sheetOf(match([], over), "bin-home");
+    expect(sheet.steps).toHaveLength(1);
+    const bare = answered(sheet, ...first(sheet));
+    expect(bare).toEqual(["football.sinbin.start", { by: "H" }]);
+    const back = moreOf([bare, bare], over).filter(({ id }) => id.startsWith("back-"));
+    expect(back.map(({ label, note }) => [label, note]), "one for each").toEqual([["Back from the sin bin", HOME], ["Back from the sin bin", HOME]]);
+    expect(back[0]!.id).not.toBe(back[1]!.id);
+  });
+
+  it("nobody left on the pitch of a team with a line-up: no sin bin for it, and no list without a name in it", () => {
+    const { home, away } = numbered(lineupsFor(BINS));
+    const over = { cfg: BINS, lineups: { home: { ...home, slots: home.slots.slice(0, 1) }, away } };
+    const off = [card("H-p1", "red")];
+    expect(rows(off, over)).toEqual([...both("Missed penalty"), ["Sin bin", AWAY], ...both("Shot"), ["Injured, no sub", AWAY]]);
+    expect(answered(sheetOf(match(off, over), "shot-home"), "saved")[1]).toEqual({ by: "H", outcome: "saved" });
+  });
+
+  it("both sides' keys are their own", () => {
+    const ids = moreOf([bin("H-p8"), bin("A-p6")], { cfg: BINS }).map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const side of SIDES) expect(answered(sheetOf(match([]), `shot-${side}`), "", "saved")[1]!.by).toBe(side === "home" ? "H" : "A");
   });
 });

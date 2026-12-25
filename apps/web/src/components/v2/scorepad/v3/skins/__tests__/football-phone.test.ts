@@ -294,6 +294,9 @@ describe("the marks of a team", () => {
   });
 });
 
+/** Of what the board hides, the substitutions. */
+const hiddenSubs = (view: PadHostView): string[] => (specOf(view).hidden ?? []).filter((id) => id.includes("sub"));
+
 describe("the small keys", () => {
   it("yellow, red and Sub in that order, with the team in what is read out", () => {
     const view = viewOf([]);
@@ -302,14 +305,14 @@ describe("the small keys", () => {
       ["Yellow card", "Yellow card, Harbour Town", "caution"], ["Red card", "Red card, Harbour Town", "dismissal"], ["Sub", "Substitution, Harbour Town", "swap"],
     ]);
     expect(SIDES.map((side) => column(view, side).note), "nothing to say, and the row for it is there").toEqual(["", ""]);
-    expect(specOf(view).hidden ?? []).toEqual([]);
+    expect(hiddenSubs(view)).toEqual([]);
   });
 
   it("a team without a line-up: the two cards share the row, both on, it says so, and Sub is nowhere; the other team has all three", () => {
     const view = viewOf([], { lineups: { ...numbered(lineupsFor(LEAGUE)), home: NO_LINEUP.home } });
     expect([smallIds(view, "home"), smallIds(view, "away")]).toEqual([["yellow-home", "red-home"], ["yellow-away", "red-away", "sub-away"]]);
     expect([column(view, "home").note, column(view, "away").note]).toEqual(["No lineup submitted.", ""]);
-    expect(specOf(view).hidden).toEqual(["sub-home", "football.sub"]);
+    expect(hiddenSubs(view)).toEqual(["sub-home", "football.sub"]);
     for (const [id, color] of [["yellow-home", "yellow"], ["red-home", "red"]] as const) {
       const entry = answered(sheetOf(view, id), "dissent");
       expect(entry).toEqual(["football.card", { by: "H", color, reason: "dissent" }]);
@@ -321,7 +324,7 @@ describe("the small keys", () => {
     const one = footballCfg({ maxSubs: 1, extraTime: { enabled: true, halfMinutes: 15 }, extraTimeSubs: { subs: 1, windows: 1 } });
     const said = (entries: Entry[]) => {
       const view = viewOf(entries, { cfg: one });
-      return [smallIds(view, "home"), column(view, "home").note, specOf(view).hidden ?? []];
+      return [smallIds(view, "home"), column(view, "home").note, hiddenSubs(view)];
     };
     const LEFT = [["yellow-home", "red-home", "sub-home"], "", []];
     const NONE = [["yellow-home", "red-home", null], "No subs left", ["sub-home", "football.sub"]];
@@ -453,13 +456,18 @@ describe("a card", () => {
 
 describe("nothing is lost and nothing is twice", () => {
   /** The tile and the entry that a key with a sheet of its own takes the place of. From the design, not from what the key says it `covers`. */
-  const standsFor = (id: string): string[] => (id === "period-end" ? ["period", "football.period"] : /^(yellow|red)-/.test(id) ? [id.replace(/^\w+/, "card"), "football.card"] : []);
+  const standsFor = (id: string): string[] => {
+    if (/^(yellow|red)-/.test(id)) return [id.replace(/^\w+/, "card"), "football.card"];
+    const kinds: Record<string, string[]> = { period: ["period", "football.period"], penalty: ["penalty", "football.penalty"], bin: ["football.sinbin.start"], back: ["football.sinbin.end"], shot: ["football.shot"] };
+    return kinds[id.split("-")[0]!] ?? [];
+  };
 
   /** Every period of this format, and its end: level all the way to the last whistle, then two kicks where there are any. */
   function matches(cfg: FootballCfg, lineups: LineupPair): PadHostView[] {
     const people = lineups.home.slots.length > 0;
     const views = [viewOf(null, { cfg, lineups }), viewOf([], { cfg, lineups })];
-    const played: Entry[] = [goal("H"), goal("A"), ...(people ? [card("H-p2", "yellow"), sub("H-p3", "H-b1")] : [])];
+    const binned: Entry[] = cfg.sinBinMinutes === undefined ? [] : [["football.sinbin.start", { by: "A", ...(people ? { person: "A-p2" } : {}) }]];
+    const played: Entry[] = [goal("H"), goal("A"), ...(people ? [card("H-p2", "yellow"), sub("H-p3", "H-b1")] : []), ...binned];
     for (let i = 0; i < 9; i++) {
       const view = viewOf(played, { cfg, lineups });
       views.push(view);
@@ -471,7 +479,7 @@ describe("nothing is lost and nothing is twice", () => {
     return views;
   }
 
-  it("every tile and every engine action is a key, is stood for by one, or is in More, once; only a Sub that cannot be is hidden", () => {
+  it("every tile and every engine action is a key, is stood for by one, or is in More, once; only a Sub that cannot be, and a sin bin the match does not have, is hidden", () => {
     const formats = [
       ...shippedVariantCfgs().flatMap(({ variant, cfg }) => [
         { name: variant, cfg },
@@ -511,10 +519,19 @@ describe("nothing is lost and nothing is twice", () => {
               const times = [inMore, inRows, pressed, named].flat().filter((one) => one === id).length;
               if (hidden.has(id)) {
                 expect(times, `${where}: ${id} is hidden and somewhere as well`).toBe(0);
+                seen.hidden++;
+                if (id === "football.sinbin.start") {
+                  expect(cfg.sinBinMinutes, `${where}: ${id}`).toBeUndefined();
+                  continue;
+                }
+                if (id === "football.sinbin.end") {
+                  const { home, away } = (view.state as FootballState).squads;
+                  expect([...(home.sinBin ?? []), ...(away.sinBin ?? [])], `${where}: ${id}`).toEqual([]);
+                  continue;
+                }
                 const side = id.endsWith("home") ? 0 : 1;
                 expect(id, where).toMatch(/^sub-(home|away)$/);
                 expect((spec.board as PhoneClockBoard).columns[side]!.note, `${where}: ${id}`).toMatch(/^(No lineup submitted\.|No subs left)$/);
-                seen.hidden++;
               } else {
                 expect(times, `${where}: ${id}`).toBe(1);
                 seen.placed++;
@@ -525,6 +542,7 @@ describe("nothing is lost and nothing is twice", () => {
               if (key.press === null) continue;
               if ("tile" in key.press) expect(drawn.map(({ id }) => id), `${where}: ${key.id}`).toContain(key.press.tile);
               else if ("sheet" in key.press) expect(standsFor(key.id), `${where}: ${key.id}`).toContain(spec.sheets!(undefined)[key.press.sheet]?.event);
+              else if ("event" in key.press) expect(standsFor(key.id), `${where}: ${key.id}`).toContain(key.press.event.type);
               else throw new Error(`${key.id} presses something this test does not know`);
             }
             seen.views++;

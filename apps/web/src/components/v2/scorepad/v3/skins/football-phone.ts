@@ -3,6 +3,8 @@
 // the engine's. This file only words them and puts them in place; it scores nothing.
 import { compareGameTime } from "@seazn/engine/core";
 import { footballPadRules } from "@seazn/engine/pad";
+import { football as footballModule } from "@seazn/engine/sports/football";
+import type { MessageKey } from "@/lib/messages";
 import { gameTimeOf, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
 import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneFollowUp, PhoneFollowUpRow, PhoneMark } from "../phone/types";
@@ -11,6 +13,7 @@ import type { CandidateMeta, GuidedSheetSpec, GuidedSheetStep, PadHostView, Swap
 import {
   asState,
   buildFootballClock,
+  buildRetirementSlots,
   buildSwap,
   CARD_TONES,
   cardPool,
@@ -20,6 +23,7 @@ import {
   inPlay,
   legalPeriodMarkers,
   nameOf,
+  penaltySheet,
   periodEndSheet,
   phaseAllows,
   phaseLabel,
@@ -140,6 +144,12 @@ const offenceStep = (): GuidedSheetStep => ({
 });
 const offenceOf = (reason: string | undefined) => (reason === undefined || reason === NO_REASON ? {} : { reason });
 
+/** A sheet's entry with the time of the press that opened it. */
+const stamped = ({ buildPayload, ...sheet }: GuidedSheetSpec, at: GameTimeStamp | undefined): GuidedSheetSpec => ({
+  ...sheet,
+  buildPayload: (answers) => ({ ...buildPayload(answers), ...(at === undefined ? {} : { at }) }),
+});
+
 const sheetKey = (side: Side, colour: Shown): string => `card:${side}:${colour}`;
 
 /**
@@ -147,7 +157,7 @@ const sheetKey = (side: Side, colour: Shown): string => `card:${side}:${colour}`
  * recorded (`offenceQuestion`). *Don't know* is for a number nobody saw and for a coach, who is not in the list: that entry has no name, and a yellow
  * without one is nobody's second.
  */
-function cardSheet(view: PadHostView, state: FootballStateShape, side: Side, colour: Shown, at: GameTimeStamp | undefined, t: TFn): GuidedSheetSpec {
+function cardSheet(view: PadHostView, state: FootballStateShape, side: Side, colour: Shown, t: TFn): GuidedSheetSpec {
   // A red's people are everybody who is still in the match.
   const { pitch, bench, sinBin, noLineup } = cardPool(state, side, "red");
   const onYellow = cardPool(state, side, "second_yellow");
@@ -176,9 +186,87 @@ function cardSheet(view: PadHostView, state: FootballStateShape, side: Side, col
       color: person !== undefined && second.has(person) ? "second_yellow" : colour,
       ...(person ? { person } : {}),
       ...offenceOf(reason),
-      ...(at === undefined ? {} : { at }),
     }),
   };
+}
+
+/** Whether the engine takes this entry now, at this level of detail. */
+const isOffered = (view: PadHostView, phase: string) => (type: string) => phaseAllows(type, phase, view.cfg) && withinBand(type, view.band);
+
+/**
+ * More's rows, in the capture app's order, and the sheets they open. A row that could not be used is not among them: no sin bin in a match without one,
+ * and nobody to send there or to call injured on an empty pitch. Whoever is in the bin has a way back, whatever the match's rules say.
+ */
+function moreOf(view: PadHostView, state: FootballStateShape, t: TFn): { rows: PhoneBoardKey[]; sheets: Record<string, GuidedSheetSpec> } {
+  const phase = readPhase(state);
+  const offered = isOffered(view, phase);
+  const cfg = matchTimeCfgOf(view.cfg);
+  const shirts = shirtNumbersOf(view.squads);
+  const rows: PhoneBoardKey[] = [];
+  const sheets: Record<string, GuidedSheetSpec> = {};
+  const add = (kind: string, side: Side, what: string, rest: Pick<PhoneBoardKey, "press" | "covers">, who?: string) => {
+    const team = teamOf(view, side, t);
+    const says = t("pad.phone.forTeam", { what: who === undefined ? what : `${what}, ${who}`, team });
+    rows.push({ id: `${kind}-${side}`, label: what, note: who ?? team, says, ...rest });
+  };
+  const ask = (kind: string, side: Side, what: string, sheet: GuidedSheetSpec, covers: string[]) => {
+    sheets[`${kind}:${side}`] = sheet;
+    add(kind, side, what, { press: { sheet: `${kind}:${side}` }, covers });
+  };
+  const fromPitch = (side: Side, title: MessageKey): GuidedSheetStep => ({
+    id: "person",
+    kind: "person",
+    title,
+    pool: "onfield",
+    side,
+    candidates: squadOf(state, side).onPitch,
+    candidateMeta: footballCandidateMeta(view.squads, side, t),
+  });
+
+  if (offered("football.penalty")) {
+    for (const side of SIDES) ask("penalty", side, t("pad.football.action.penalty"), penaltySheet(view, t, side), ["penalty", "football.penalty"]);
+  }
+  if (cfg.sinBinMinutes !== undefined && offered("football.sinbin.start")) {
+    for (const side of SIDES) {
+      const { noLineup } = cardPool(state, side, "red");
+      if (!noLineup && squadOf(state, side).onPitch.length === 0) continue;
+      const sheet: GuidedSheetSpec = {
+        event: "football.sinbin.start",
+        steps: [...(noLineup ? [] : [fromPitch(side, "pad.football.dock.person")]), offenceStep()],
+        buildPayload: ({ person, reason }) => ({ by: entrantOf(state, side), ...(person ? { person } : {}), ...offenceOf(reason) }),
+      };
+      ask("bin", side, t("pad.football.action.sinbinStart"), sheet, ["football.sinbin.start"]);
+    }
+  }
+  if (offered("football.sinbin.end")) {
+    for (const side of SIDES) {
+      for (const [i, { person }] of (state.squads?.[side]?.sinBin ?? []).entries()) {
+        const event = { type: "football.sinbin.end", payload: { by: entrantOf(state, side), ...(person === undefined ? {} : { person }) } };
+        const who = person === undefined ? undefined : numberedName(nameOf(view, person, t), person, shirts);
+        add(`back-${person ?? i}`, side, t("pad.football.ribbon.sinbin.end"), { press: { event }, covers: ["football.sinbin.end"] }, who);
+      }
+    }
+  }
+  if (offered("football.shot")) {
+    const outcomes = footballModule.padSpec!(cfg).panels.flatMap(({ actions }) => actions).filter(({ type }) => type === "football.shot")
+      .flatMap(({ fields }) => fields.flatMap((field) => (field.kind === "enum" && field.path === "outcome" ? field.values : [])));
+    // A goal has its own key. This is for the few who count it as a shot as well.
+    const goalLast = [...outcomes.filter((outcome) => outcome !== "scored"), "scored"];
+    for (const side of SIDES) {
+      const taker = { ...fromPitch(side, "pad.phone.ask.whoTookIt"), optional: true, noneLabel: "pad.phone.ask.dontKnow" } as GuidedSheetStep;
+      const sheet: GuidedSheetSpec = {
+        event: "football.shot",
+        steps: [
+          ...(squadOf(state, side).onPitch.length === 0 ? [] : [taker]),
+          { id: "outcome", kind: "choice", title: "pad.football.sheet.penalty.outcome.title", options: goalLast.map((id) => ({ id, label: vocabKey("outcome", id) ?? id })) },
+        ],
+        buildPayload: ({ person, outcome }) => ({ by: entrantOf(state, side), ...(person ? { taker: person } : {}), outcome }),
+      };
+      ask("shot", side, t("pad.football.action.shot"), sheet, ["football.shot"]);
+    }
+  }
+  for (const { id: tile, side } of buildRetirementSlots(view, t)) add("retire", side, t("pad.retirement.action"), { press: { tile } });
+  return { rows, sheets };
 }
 
 /** Whether a team's substitutions can run out in this match: who was taken off may not come back, or the stops to change players are counted. */
@@ -188,7 +276,7 @@ function columnOf(view: PadHostView, state: FootballStateShape, side: Side, swap
   const phase = readPhase(state);
   const name = teamOf(view, side, t);
   const says = (what: string) => t("pad.phone.forTeam", { what, team: name });
-  const offered = (type: string) => phaseAllows(type, phase, view.cfg) && withinBand(type, view.band);
+  const offered = isOffered(view, phase);
   const goal = t("pad.football.action.goal");
   const column = {
     side,
@@ -251,17 +339,22 @@ export function footballPhoneBoard(view: PadHostView, t: TFn): PhoneBoardSpec | 
       covers: ["period", "football.period"],
     },
   ];
+  const more = moreOf(view, state, t);
+  const covered = new Set(more.rows.flatMap(({ covers }) => covers ?? []));
   return {
     ...shared,
     board,
     rows: [{ height: "action", keys: [...end.map((board) => ({ board })), { control: "more" }] }],
     result: null,
-    hidden: [...home.hidden, ...away.hidden],
+    more: more.rows,
+    // The engine has its sin-bin entries in every match, also where the rules have none.
+    hidden: [...home.hidden, ...away.hidden, ...["football.sinbin.start", "football.sinbin.end"].filter((type) => !covered.has(type))],
     sheets: (at) => {
       const sheets: Record<string, GuidedSheetSpec> = marker === undefined ? {} : { [`period-end:${marker}`]: periodEndSheet(view, t, marker, at) };
       for (const side of SIDES) {
-        for (const colour of ["yellow", "red"] as const) sheets[sheetKey(side, colour)] = cardSheet(view, state, side, colour, at, t);
+        for (const colour of ["yellow", "red"] as const) sheets[sheetKey(side, colour)] = stamped(cardSheet(view, state, side, colour, t), at);
       }
+      for (const [key, sheet] of Object.entries(more.sheets)) sheets[key] = stamped(sheet, at);
       return sheets;
     },
   };
