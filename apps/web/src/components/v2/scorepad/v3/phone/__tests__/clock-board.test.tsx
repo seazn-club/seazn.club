@@ -216,10 +216,26 @@ describe("the columns", () => {
     expect(keyIn(html, "s").inside).toMatch(/<svg[\s\S]*L-s/);
   });
 
-  it("a word of more than five letters is smaller on a narrow phone, where it would touch the edges of its key; a longer label of short words is not", () => {
-    const html = draw(boardOf({}, { small: [key("a", { label: "Seven", glyph: "swap" }), key("b", { label: "Eleven", glyph: "swap" }), key("c", { label: "Two at once" })] }));
-    const smaller = ["a", "b", "c"].map((id) => classes(keyIn(html, id).inside.match(/<span aria-hidden="true"[^>]*>/)![0]).includes("[@media(max-width:374px)]:text-[13px]"));
-    expect(smaller).toEqual([false, true, false]);
+  it("the words of the small keys are smaller on a narrow phone only where one of them would touch the edge of its key, and all of a row are one size", () => {
+    // The column is 139 px inside at 320, with 3 px between the keys and an edge of 1.5 px. The widths are the type's own.
+    const type = openFace(join(process.cwd(), "assets/fonts/BarlowCondensed-SemiBold.ttf"), "Barlow Condensed");
+    const free = (word: string, keys: number, size: number) => ((139 - 3 * (keys - 1)) / keys - 2 * 1.5 - textWidth(type, word, size)) / 2;
+    // It draws a card and not its words.
+    const CARD = { mark: "caution", label: "Yellow card" } as const;
+    const rows: readonly (readonly [labels: readonly (string | typeof CARD | null)[], size: number])[] = [
+      [["Card", "Corner"], 15], [["Penalty"], 15], [[CARD, CARD, "Sub"], 15], [[CARD, CARD, "Two at once"], 15],
+      [[CARD, CARD, "Cambio"], 13], [["Card", "Corner", null], 13], [["Card", "Unsporting"], 13],
+    ];
+    for (const [labels, size] of rows) {
+      const small = labels.map((label, i) => (label === null ? null : key(`k${i}`, typeof label === "string" ? { label } : label)));
+      const html = draw(boardOf({}, { small }));
+      const words = labels.flatMap((label, i) => (typeof label === "string" ? [{ label, id: `k${i}` }] : []));
+      for (const { label, id } of words) {
+        const narrow = classes(keyIn(html, id).inside.match(/<span aria-hidden="true"[^>]*>/)![0]).includes("[@media(max-width:374px)]:text-[13px]");
+        expect(narrow ? 13 : 15, `${label} of ${words.map((one) => one.label).join(", ")}`).toBe(size);
+        for (const word of label.split(" ")) expect(free(word, labels.length, size), `${word} at ${size}`).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
 
   it("where the marks do not all fit, a shirt number is whole and longer words give way", () => {

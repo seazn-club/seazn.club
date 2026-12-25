@@ -92,11 +92,18 @@ interface Press {
   onPress: (key: PhoneBoardKey) => void;
 }
 
-/** A word of more letters touches the edges of its key on a narrow phone, unless they are smaller. */
-const SHORT_WORD = 5;
-const lettersOf = (label: string) => (label.split(" ").some(({ length }) => length > SHORT_WORD) ? "[@media(max-width:374px)]:text-[13px]" : "");
+/** The widest a letter is on average in a word of this type at 15 px. */
+const LETTER = 6.6;
+/** What a word may take in one of so many small keys on the narrowest phone: a column is 139 px inside there, with 3 px between two keys, and a key has
+ *  an edge of 1.5 px and 3 px free at each side. */
+const roomForWord = (keys: number) => (139 - 3 * (keys - 1)) / keys - 2 * (1.5 + 3);
+/** The words of one row are one size. It is smaller on a narrow phone when the longest of them would touch the edge of its key. */
+function lettersOf(small: PhoneColumn["small"]): string {
+  const words = small.flatMap((place) => (place === null || place.mark !== undefined ? [] : place.label.split(" ")));
+  return Math.max(0, ...words.map(({ length }) => length)) * LETTER > roomForWord(small.length) ? "[@media(max-width:374px)]:text-[13px]" : "";
+}
 
-function SmallKey({ place, height, covered, off, onPress }: Press & { place: PhoneBoardKey | null; height: number }): ReactNode {
+function SmallKey({ place, height, letters, covered, off, onPress }: Press & { place: PhoneBoardKey | null; height: number; letters: string }): ReactNode {
   if (place === null) return <span aria-hidden style={{ height }} />;
   const { id, label, says, mark: card, glyph } = place;
   return (
@@ -104,7 +111,7 @@ function SmallKey({ place, height, covered, off, onPress }: Press & { place: Pho
       {card !== undefined ? <PhoneCard look={card} says={says} className="h-[27px] w-5" /> : (
         <>
           {glyph === "swap" && <ArrowLeftRight aria-hidden size={18} className="-my-0.5 shrink-0" />}
-          <Said text={label} says={says} className={`${TAIL} line-clamp-2 max-w-full break-words ${lettersOf(label)}`} />
+          <Said text={label} says={says} className={`${TAIL} line-clamp-2 max-w-full break-words ${letters}`} />
         </>
       )}
     </button>
@@ -121,6 +128,7 @@ function Column({ column, parts, nameLines, has, covered, off, onPress }: Press 
   );
   const inside = "flex min-h-0 w-full flex-col items-center justify-center self-stretch [container-type:size]";
   const letters = nameLetters(name.length, parts.name);
+  const smallLetters = lettersOf(small);
   return (
     <div
       role="group"
@@ -151,7 +159,7 @@ function Column({ column, parts, nameLines, has, covered, off, onPress }: Press 
       {has.small && (
         <div data-role="phone-small" className="grid shrink-0 gap-[5px] [@media(max-width:359px)]:gap-[3px]" style={{ height: parts.small, gridTemplateColumns: `repeat(${Math.max(1, small.length)}, minmax(0, 1fr))` }}>
           {small.map((place, index) => (
-            <SmallKey key={place?.id ?? index} place={place} height={parts.small} covered={covered} off={off} onPress={onPress} />
+            <SmallKey key={place?.id ?? index} place={place} height={parts.small} letters={smallLetters} covered={covered} off={off} onPress={onPress} />
           ))}
         </div>
       )}

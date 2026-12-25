@@ -54,15 +54,16 @@ function standingEntries({ foldedEvents, events }: PadHostView): Entry[] {
  * The whistle that the match is still in the break of. The engine has no break: a whistle opens the next period at once. So the break lasts until
  * the clock of that period is started or a goal is scored in it, whichever is first, and nothing else ends it.
  *
- * That start or goal can stand before the whistle: the whistle was taken back and given again, and they were not. Their own time says which period
- * they are of. An entry without one is of the period it was recorded in.
+ * Their own time says which period they are of, wherever they stand. One of the next period can stand before the whistle, when the whistle was taken
+ * back and given again. One of the period that ended can stand after it, when another device saved it late. An entry without a time is of the period it
+ * was recorded in.
  */
 function breakAfter(entries: readonly Entry[], phase: string): string | null {
   const whistle = entries.findLastIndex(({ type }) => type === "football.period");
   if (whistle === -1) return null;
   const playedOn = entries.some(({ type, payload }, i) => {
     const { at, running } = payload as { at?: unknown; running?: unknown };
-    return (type === "football.goal" || (type === "football.clock" && running === true)) && (i > whistle || gameTimeOf(at)?.period === phase);
+    return (type === "football.goal" || (type === "football.clock" && running === true)) && (gameTimeOf(at)?.period ?? (i > whistle ? phase : null)) === phase;
   });
   return playedOn ? null : ((entries[whistle]!.payload as { phase?: string }).phase ?? null);
 }

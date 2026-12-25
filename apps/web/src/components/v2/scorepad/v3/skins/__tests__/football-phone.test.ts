@@ -198,6 +198,14 @@ describe("the break", () => {
     expect(clockSays(viewOf(again(), { cfg }))).toEqual([says, false, shown, "Start"]);
   });
 
+  it.each(BREAKS)("after $marker, what another device had recorded in the period before it and saved late does not end it, a goal or a Resume; without a time it does", ({ cfg, played, marker, says, shown, next, before: [period] }) => {
+    const ended: Entry[] = [...played, clock(period, 0, true), ["football.period", { phase: marker, at: at(period, 890) }]];
+    for (const late of [["football.goal", { by: "A", at: at(period, 890) }], clock(period, 890, true)] as Entry[]) {
+      expect(clockSays(viewOf([...ended, late], { cfg })), late[0]).toEqual([says, false, shown, "Start"]);
+    }
+    expect(clockSays(viewOf([...ended, goal("A")], { cfg })), "of the period it was recorded in").toEqual([next, false, null, "Start"]);
+  });
+
   it.each(BREAKS)("$marker taken back is the period before it again, on the clock it had", ({ cfg, played, marker, before: [period, words] }) => {
     const on = [...played, clock(period, 0, true), whistle(marker)];
     expect(clockSays(viewOf([...on, undo(on.length)], { cfg, clockAt: at(period, 905) }))).toEqual([words, true, null, "Resume"]);
