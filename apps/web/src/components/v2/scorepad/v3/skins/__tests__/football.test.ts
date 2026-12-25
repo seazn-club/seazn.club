@@ -2460,7 +2460,7 @@ describe("who can be booked", () => {
 
   it("a team without a line-up gets a yellow and a red with nobody named; nobody is on a yellow, so there is no second one", () => {
     const pad = padAfter([], { lineups: { home: NO_LINEUP("H") } });
-    expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], noLineup: true });
+    expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], sinBin: [], noLineup: true });
     expect(blockedOn(pad.v)).toEqual({ second_yellow: "pad.football.context.card.blocked.noPriorYellow" });
     const yellow = drive(buildSheets(pad.v, t)["card-home"]!, ["yellow", "dissent"])!;
     expect(yellow).toEqual({ type: "football.card", payload: { by: "H", color: "yellow", reason: "dissent" } });
@@ -2479,7 +2479,7 @@ describe("who can be booked", () => {
 
   it("a player on the bench gets a yellow, then a second yellow: the bench is after the pitch, and says so", () => {
     const start = padAfter([]);
-    expect(cardPool(start.state, "home", "yellow")).toEqual({ pitch: ids(1, 11), bench: ["H-b1", "H-b2"], noLineup: false });
+    expect(cardPool(start.state, "home", "yellow")).toEqual({ pitch: ids(1, 11), bench: ["H-b1", "H-b2"], sinBin: [], noLineup: false });
     const first = buildDock("football.card", start.v, t, { by: "H", color: "yellow" })!.chips;
     expect(first.map((chip) => chip.id)).toEqual([...ids(1, 11), "H-b1", "H-b2"].map((id) => `person:${id}`));
     expect(first.slice(-2).map((chip) => chip.labelText)).toEqual(["Kaya · pad.phone.bench", "Ito · pad.phone.bench"]);
@@ -2502,21 +2502,80 @@ describe("who can be booked", () => {
 
   it("a player taken off, sent off or injured is not in the list, and who came on is", () => {
     const off: PadEntry[] = [["football.sub", { by: "H", off: "H-p2", on: "H-b1" }], card("H-p3", "red"), ["core.lineup.retirement", { side: "H", personId: "H-p4" }]];
-    expect(cardPool(padAfter(off).state, "home", "red")).toEqual({ pitch: ["H-p1", ...ids(5, 11), "H-b1"], bench: ["H-b2"], noLineup: false });
+    expect(cardPool(padAfter(off).state, "home", "red")).toEqual({ pitch: ["H-p1", ...ids(5, 11), "H-b1"], bench: ["H-b2"], sinBin: [], noLineup: false });
     // With rolling substitutions the engine puts both back on the bench, from where they may come on again.
     const rolling = cardPool(padAfter(off, { cfg: { rollingSubs: true } }).state, "home", "red");
-    expect(rolling).toEqual({ pitch: ["H-p1", ...ids(5, 11), "H-b1"], bench: ["H-b2", "H-p2", "H-p4"], noLineup: false });
+    expect(rolling).toEqual({ pitch: ["H-p1", ...ids(5, 11), "H-b1"], bench: ["H-b2", "H-p2", "H-p4"], sinBin: [], noLineup: false });
   });
 
   it("with everybody sent off nobody is left to book, which is not a team without a line-up", () => {
     const pad = padAfter([...ids(1, 11), "H-b1", "H-b2"].map((id) => card(id, "red")));
-    expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], noLineup: false });
+    expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], sinBin: [], noLineup: false });
     const nobody = "pad.football.context.card.blocked.nobodyOnPitch";
     expect(blockedOn(pad.v)).toEqual({ yellow: nobody, red: nobody, second_yellow: nobody });
-    // Nor is one whose only player is in the sin bin.
+    // Nor is one whose only player is in the sin bin: he can be booked.
     const one: LineupPair["home"] = { entrantId: "H", slots: [{ personId: "H-p1", slot: "starting", orderNo: 1 }] };
     const binned = padAfter([["football.sinbin.start", { by: "H", person: "H-p1" }]], { cfg: { sinBinMinutes: 10 }, lineups: { home: one } });
-    expect(cardPool(binned.state, "home", "red")).toEqual({ pitch: [], bench: [], noLineup: false });
+    expect(cardPool(binned.state, "home", "red")).toEqual({ pitch: [], bench: [], sinBin: ["H-p1"], noLineup: false });
+    expect(blockedOn(binned.v)).toEqual({ second_yellow: "pad.football.context.card.blocked.noPriorYellow" });
+  });
+
+  describe("a player in the sin bin", () => {
+    const cfg = { sinBinMinutes: 10 };
+    const at = (elapsed: number) => ({ period: "H1", elapsed });
+    const bin: PadEntry = ["football.sinbin.start", { by: "H", person: "H-p9", at: at(600) }];
+    const back: PadEntry = ["football.sinbin.end", { by: "H", person: "H-p9", at: at(1300) }];
+    /** The last name of the card's list, and the entry with him in it. */
+    const book = (pad: ReturnType<typeof padAfter>, color: string) => {
+      const chips = buildDock("football.card", pad.v, t, { by: "H", color })!.chips;
+      const entry = { type: "football.card", payload: { ...chips.at(-1)!.mutate({ by: "H", color }), at: at(700) } };
+      return { chips, entry, state: pad.after(entry) };
+    };
+
+    it("comes after the pitch and the bench, and says so; a yellow leaves him there, and he comes back", () => {
+      const pad = padAfter([bin], { cfg });
+      expect(cardPool(pad.state, "home", "yellow")).toEqual({ pitch: [...ids(1, 8), ...ids(10, 11)], bench: ["H-b1", "H-b2"], sinBin: ["H-p9"], noLineup: false });
+      const { chips, entry, state } = book(pad, "yellow");
+      expect(chips.map((chip) => chip.id)).toEqual([...ids(1, 8), ...ids(10, 11), "H-b1", "H-b2", "H-p9"].map((id) => `person:${id}`));
+      expect(chips.at(-1)!.labelText).toBe("Silva · pad.football.panel.sinbin");
+      expect(entry.payload).toMatchObject({ color: "yellow", person: "H-p9" });
+      expect([state.cards, state.squads.home.sinBin]).toMatchObject([[{ person: "H-p9", color: "yellow" }], [{ person: "H-p9" }]]);
+      const returned = padAfter([bin, ["football.card", entry.payload], back], { cfg });
+      expect(cardPool(returned.state, "home", "second_yellow"), "on the pitch again, on his yellow").toEqual({ pitch: ["H-p9"], bench: [], sinBin: [], noLineup: false });
+    });
+
+    // The first yellow before the sin bin, or while he is in it. A second yellow and a red end his match: the engine takes him out of the bin.
+    it.each([
+      ["second_yellow", [card("H-p9", "yellow"), bin]],
+      ["second_yellow", [bin, card("H-p9", "yellow")]],
+      ["red", [bin]],
+    ] as const)("%s: he is sent off, and does not come back", (color, before) => {
+      const pad = padAfter(before, { cfg });
+      expect(blockedOn(pad.v)[color]).toBeUndefined();
+      const { chips, entry, state } = book(pad, color);
+      if (color === "second_yellow") expect(chips.map((chip) => chip.labelText)).toEqual(["Silva · pad.football.panel.sinbin"]);
+      expect(state.squads.home).toMatchObject({ sentOff: ["H-p9"], sinBin: [] });
+      const sent: PadEntry[] = [...before, ["football.card", entry.payload]];
+      const [type, payload] = back;
+      expect(() => padAfter(sent, { cfg }).after({ type, payload: payload! })).toThrow(/not serving a sin bin/);
+      const later = padAfter([...sent, ["football.goal", { by: "H", at: at(1400) }]], { cfg });
+      expect(later.state.squads.home.onPitch, "ten minutes are over").not.toContain("H-p9");
+      expect(cardPool(later.state, "home", "red").sinBin).toEqual([]);
+    });
+
+    it("one nobody named does not make a line-up: the team without one still gets its cards", () => {
+      const pad = padAfter([["football.sinbin.start", { by: "H" }]], { cfg, lineups: { home: NO_LINEUP("H") } });
+      expect(cardPool(pad.state, "home", "red")).toEqual({ pitch: [], bench: [], sinBin: [], noLineup: true });
+      expect(blockedOn(pad.v)).toEqual({ second_yellow: "pad.football.context.card.blocked.noPriorYellow" });
+    });
+  });
+
+  // He was booked and taken off, so somebody is on a yellow, but not one of those the pad lists.
+  it("why there is no second yellow is true also when a player on a yellow was taken off", () => {
+    const pad = padAfter([card("H-p2", "yellow"), ["football.sub", { by: "H", off: "H-p2", on: "H-b1" }]]);
+    const reason = blockedOn(pad.v).second_yellow!;
+    expect(reason).toBe("pad.football.context.card.blocked.noPriorYellow");
+    expect(tRuntime(messages, reason as never)).toBe("Nobody on the pitch or the bench is on a yellow");
   });
 });
 

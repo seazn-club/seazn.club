@@ -836,9 +836,16 @@ export function refusedEventTypes(view: PadHostView): string[] {
 // `options[].label` here is an i18n KEY the chassis resolves itself.
 // ---------------------------------------------------------------------------
 
+export interface CardPool {
+  readonly pitch: string[];
+  readonly bench: string[];
+  readonly sinBin: string[];
+  readonly noLineup: boolean;
+}
+
 /**
- * Who on `side` can get this card RIGHT NOW, the pitch first, then the bench: `applyCard`'s own person rules applied to the LIST
- * rather than caught afterwards. A yellow for somebody already on one must be a `second_yellow`, a `second_yellow` needs a yellow
+ * Who on `side` can get this card RIGHT NOW: the pitch, then the bench, then the sin bin. `applyCard`'s own person rules applied to the
+ * LIST rather than caught afterwards. A yellow for somebody already on one must be a `second_yellow`, a `second_yellow` needs a yellow
  * before it, and nobody who was sent off gets another card.
  *
  * ONE implementation, read by the dock's names AND by the card sheet's colour step. They were the two halves of a real defect:
@@ -848,17 +855,19 @@ export function refusedEventTypes(view: PadHostView): string[] {
  * `noLineup`: the team gave no line-up, so there is nobody to name and a card needs no name. It is not the same as a team with nobody
  * left, whose card would be nobody's.
  *
- * NARROWER THAN `applyCard`, which would also take a card for a player taken off, one in the sin bin, and a team official.
+ * NARROWER THAN `applyCard`, which would also take a card for a player taken off and for a team official.
  */
-export function cardPool(state: FootballStateShape, side: Side, colour: CardColor): { pitch: string[]; bench: string[]; noLineup: boolean } {
+export function cardPool(state: FootballStateShape, side: Side, colour: CardColor): CardPool {
   const squad = squadOf(state, side);
   const onYellow = new Set((state.cards ?? []).filter((card) => card.color === "yellow").map((card) => card.person));
   const allowed = (id: string): boolean =>
     !squad.sentOff.includes(id) && (colour === "red" || onYellow.has(id) === (colour === "second_yellow"));
-  const inBin = state.squads?.[side]?.sinBin ?? [];
+  // A sin bin can be recorded without a name.
+  const inBin = (state.squads?.[side]?.sinBin ?? []).flatMap((entry) => entry.person ?? []);
   return {
     pitch: squad.onPitch.filter(allowed),
     bench: squad.bench.filter(allowed),
+    sinBin: inBin.filter(allowed),
     noLineup: [squad.onPitch, squad.bench, squad.offUsed, squad.sentOff, inBin].every((list) => list.length === 0),
   };
 }
@@ -897,8 +906,8 @@ function cardSheet(view: PadHostView, side: Side, t: TFn): GuidedSheetSpec {
   //
   // A team that gave no line-up has nobody to name, and its cards are recorded without a name. Nobody is on a yellow there.
   const people = (colour: CardColor): number => {
-    const { pitch, bench } = cardPool(state, side, colour);
-    return pitch.length + bench.length;
+    const { pitch, bench, sinBin } = cardPool(state, side, colour);
+    return pitch.length + bench.length + sinBin.length;
   };
   const { noLineup } = cardPool(state, side, "red");
   const nobodyLeft = !noLineup && people("red") === 0;
@@ -1508,11 +1517,10 @@ export function buildDock(
     if (side === null) return null;
     // `cardPool` is the SAME list the card sheet blocks its colour step
     // against — see its doc for why one implementation rather than two.
-    const { pitch, bench } = cardPool(state, side, payload?.color as CardColor);
-    const chips = [
-      ...pitch.map((id) => personChip(`person:${id}`, "person", id, nameOf(view, id, t))),
-      ...bench.map((id) => personChip(`person:${id}`, "person", id, `${nameOf(view, id, t)} · ${t("pad.phone.bench")}`)),
-    ];
+    const { pitch, bench, sinBin } = cardPool(state, side, payload?.color as CardColor);
+    const group = (people: string[], where?: MessageKey) =>
+      people.map((id) => personChip(`person:${id}`, "person", id, where === undefined ? nameOf(view, id, t) : `${nameOf(view, id, t)} · ${t(where)}`));
+    const chips = [...group(pitch), ...group(bench, "pad.phone.bench"), ...group(sinBin, "pad.football.panel.sinbin")];
     if (chips.length === 0) return null;
     return { title: t("pad.football.dock.card.title"), chips };
   }

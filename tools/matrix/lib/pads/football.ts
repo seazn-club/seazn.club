@@ -37,7 +37,7 @@ export const footballGoalTile = (side: "home" | "away"): string => `goal-${side}
 export const FOOTBALL_SHOOTOUT_KICK = "football.shootout.kick";
 /** football.tsx:634-635 kickSheetKey (text-pinned). */
 export const footballKickTile = (side: "home" | "away"): string => `kick-${side}`;
-/** football.tsx:1024-1025 kickSheet's option ids (text-pinned). */
+/** football.tsx:1033-1034 kickSheet's option ids (text-pinned). */
 export const FOOTBALL_KICK_SCORED = "scored";
 export const FOOTBALL_KICK_MISSED = "missed";
 

@@ -300,6 +300,7 @@ describe("FB-CD-1: second-yellow eligibility: the card colours the skin offers, 
       { label: "no card yet", state: start },
       { label: "after a yellow to X", state: foldFootball(cfg, [["core.start"], ["football.card", { by: "H", person: x, color: "yellow" }]]) },
       { label: "after a yellow to X and a red to Y", state: foldFootball(cfg, [["core.start"], ["football.card", { by: "H", person: x, color: "yellow" }], ["football.card", { by: "H", person: y, color: "red" }]]) },
+      { label: "after a yellow to X, who is in the sin bin", state: foldFootball(cfg, [["core.start"], ["football.card", { by: "H", person: x, color: "yellow" }], ["football.sinbin.start", { by: "H", person: x }]]) },
     ];
     let offered = 0;
     let withheld = 0;
@@ -307,8 +308,9 @@ describe("FB-CD-1: second-yellow eligibility: the card colours the skin offers, 
       const v = viewFor(cfg, state, { band: 2 });
       const blocked = choiceStep(buildSheets(v, t)["card-home"]!, "color").blocked?.({}) ?? {};
       for (const colour of rules.cardColors) {
-        // the people the REAL fold would accept this card for, on the pitch and then on the bench (the pad's scope, which is narrower than the fold's)
-        const accepted = [...state.squads.home.onPitch, ...state.squads.home.bench].filter((person) => engineAccepts(state, "football.card", { by: "H", person, color: colour }));
+        // the people the REAL fold would accept this card for, on the pitch, on the bench and in the sin bin (the pad's scope, which is narrower than the fold's)
+        const { onPitch, bench, sinBin } = state.squads.home;
+        const accepted = [...onPitch, ...bench, ...(sinBin ?? []).map((entry) => entry.person!)].filter((person) => engineAccepts(state, "football.card", { by: "H", person, color: colour }));
         const chips = (buildDock("football.card", v, t, { by: "H", color: colour })?.chips ?? []).map((chip) => chip.id);
         expect(chips, `${label}: dock chips for a ${colour}`).toEqual(accepted.map((person) => `person:${person}`));
         expect(Object.hasOwn(blocked, colour), `${label}: ${colour} is blocked iff nobody can be shown it`).toBe(accepted.length === 0);

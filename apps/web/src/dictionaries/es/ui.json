@@ -7206,7 +7206,7 @@
   "pad.football.context.period.blocked.wrongPhase": "No durante {phase}",
   "pad.football.context.card.blocked.allBooked": "Todos los jugadores en el campo ya están amonestados",
   "pad.football.context.card.blocked.nobodyOnPitch": "No hay nadie en el campo para amonestar",
-  "pad.football.context.card.blocked.noPriorYellow": "Nadie tiene una amarilla",
+  "pad.football.context.card.blocked.noPriorYellow": "Nadie en el campo ni en el banquillo tiene una amarilla",
   "pad.football.sheet.card.color.title": "¿Qué tarjeta?",
   "pad.football.sheet.card.reason.title": "¿Cuál fue la infracción?",
   "pad.football.sheet.period.marker.title": "¿Qué descanso?",

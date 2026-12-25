@@ -418,6 +418,7 @@ describe("football dispatch-guard totality (R3/task B2 headline)", () => {
       ["football.card", { by: "H", color: "yellow", person: "H-p2" }],
       ["football.card", { by: "H", color: "yellow", person: "H-b1" }],
       ["football.sub", { by: "H", off: "H-p3", on: "H-b2" }],
+      ["football.sinbin.start", { by: "H", person: "H-p2" }],
       ["football.card", { by: "A", color: "red", person: "A-p4" }],
     ];
     const cfg = footballCfg();
@@ -454,8 +455,9 @@ describe("football dispatch-guard totality (R3/task B2 headline)", () => {
       walk(sheets.penalty!, initialSheetState());
     }
     expect(refused, refused.slice(0, 10).join("\n")).toEqual([]);
-    // Two teams, 12 takers and 11 or 12 goalkeepers with "Don't know" among them, three outcomes; then nobody to ask for; then one team only.
-    expect(taken["football.penalty"]).toBe(3 * (12 * 11 + 11 * 12) + 3 * 2 + 3 * (12 + 12));
+    // Two teams with ten on the pitch each, so 11 takers and 11 goalkeepers with "Don't know" among them, three outcomes; then nobody to ask
+    // for; then one team only, with eleven.
+    expect(taken["football.penalty"]).toBe(3 * (11 * 11 + 11 * 11) + 3 * 2 + 3 * (12 + 12));
     expect(taken["football.card"], "cards sent").toBeGreaterThan(60);
   });
 
