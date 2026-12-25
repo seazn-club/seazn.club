@@ -163,7 +163,7 @@ describe.skipIf(!HAS_DB)("R14 (supersedes D-R1): a withdrawal walks over a fixtu
     expect(await seq(sf!.id), "one forfeit on the knockout line").toBe(koSeq + 1);
   });
 
-  it("I-1 sweep: every sport × every engine bracket kind — a live fixture is walked over, and so is a pending decider (R14; X-WD-2 adds page_playoff and ladder; a ladder owes no decider, RB7-D31)", async () => {
+  it("I-1 sweep: every sport × every engine bracket kind — a live fixture is walked over, and so is a pending decider (R14; X-WD-2 adds page_playoff); a ladder cancels it instead (RB7-D26) and owes no decider (RB7-D31)", async () => {
     // The decider sports, from the engine's declarations — never a typed list.
     const deciderSports = builtinModules.filter((m) => typeof m.awaitingDecider === "function").map((m) => m.key);
     expect(deciderSports.length, "the engine declares at least one decider sport").toBeGreaterThan(0);
@@ -186,15 +186,16 @@ describe.skipIf(!HAS_DB)("R14 (supersedes D-R1): a withdrawal walks over a fixtu
           const before = await seq(t.id);
           await expect(withdrawEntrantCascade(t.auth, t.away), label).resolves.toMatchObject({
             status: "withdrawn",
-            walkovers: 1,
+            walkovers: kind === "ladder" ? 0 : 1,
             voided: 0,
             walked_over_held: drive ? 1 : 0,
           });
           expect(await entrantStatus(t.away), label).toBe("withdrawn");
           const r = await row(t.id);
           // Every bracket kind walks over now (X-WD-2), decider pending or not (R14): one forfeit, no second start.
-          expect([r.status, r.outcome], label).toEqual(["forfeited", withdrewAward(t.home, t.away)]);
-          expect(await seq(t.id), `${label}: one event`).toBe(before + 1);
+          // A ladder's challenge is cancelled with no result, and nothing is written to the match (RB7-D26).
+          expect([r.status, r.outcome], label).toEqual(kind === "ladder" ? ["cancelled", null] : ["forfeited", withdrewAward(t.home, t.away)]);
+          expect(await seq(t.id), `${label}: events written`).toBe(kind === "ladder" ? before : before + 1);
           if (drive) held++;
           else live++;
         }

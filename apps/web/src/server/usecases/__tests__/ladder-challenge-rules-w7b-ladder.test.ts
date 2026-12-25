@@ -27,7 +27,7 @@ import { POST as challengePost } from "@/app/api/v1/stages/[id]/challenges/route
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
-import { completeStage, createStages, issueChallenge, listStages, patchLadderStage, previewReplaceStages, replaceStages } from "../stages";
+import { cancelLadderChallenge, completeStage, createStages, issueChallenge, listStages, patchLadderStage, previewReplaceStages, replaceStages } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
@@ -211,8 +211,7 @@ describe("W7b T5: the rematch cooldown", () => {
     const played = await issue(r, 5, 4);
     await play(r, played.fixture_id, "defender");
     const cancelled = await issue(r, 5, 3);
-    // Nothing cancels a challenge before W7b T6, so the row is written as that task will leave it.
-    await sql`update ladder_challenges set status = 'cancelled', closed_at = now() where fixture_id = ${cancelled.fixture_id}`;
+    await cancelLadderChallenge(r.auth, r.stageId, cancelled.fixture_id);
     expect((await issue(r, 5, 3)).fixture_id).toBeTruthy();
   });
 

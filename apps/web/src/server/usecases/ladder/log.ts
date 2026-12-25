@@ -21,8 +21,6 @@ export interface Ladder {
 }
 
 interface LadderStage {
-  id: string;
-  org_id: string;
   division_id: string;
   /** `stages.config.ladder_order`, whatever was stored there. */
   cached: unknown;
@@ -32,32 +30,44 @@ interface LogRow {
   seq: number;
   kind: "start" | LadderEvent["kind"];
   payload: Record<string, unknown>;
+  fixture_id: string | null;
+  confirmed_at: Date;
+}
+
+/** An event the ladder plays, with the match it came from (a result's) and when it was confirmed. */
+export interface LoggedEvent {
+  event: LadderEvent;
+  fixtureId: string | null;
+  at: Date;
 }
 
 /** The division's entrants as a ladder sees them. */
-interface Field {
+export interface Field {
   /** In the field, in the order a ladder starts in (RB7-D6): seed, nulls last, then creation. */
   live: string[];
-  /** Every entrant with a row, those who left included. A payload has no foreign key, so a deleted entrant's id stays in it. */
-  known: ReadonlySet<string>;
+  /** Every entrant with a row, those who left included, by id. A payload has no foreign key, so a deleted entrant's id stays in it. */
+  known: ReadonlyMap<string, { name: string; status: string }>;
 }
 
 export interface OpenedLadder extends Ladder {
   field: Field;
+  /** The order the events are played from, and those events with their matches and dates. */
+  from: string[];
+  log: LoggedEvent[];
   /** The log has its `start`. Without one `order` is what the ladder would start from. */
   started: boolean;
 }
 
 async function readField(tx: Tx, divisionId: string): Promise<Field> {
-  const rows = await tx<{ id: string; live: boolean }[]>`
-    select id, status in ('registered','confirmed') as live from entrants
+  const rows = await tx<{ id: string; name: string; status: string; live: boolean }[]>`
+    select id, display_name as name, status, status in ('registered','confirmed') as live from entrants
      where division_id = ${divisionId}
      order by seed nulls last, created_at, id`;
-  return { live: rows.filter((r) => r.live).map((r) => r.id), known: new Set(rows.map((r) => r.id)) };
+  return { live: rows.filter((r) => r.live).map((r) => r.id), known: new Map(rows.map(({ id, name, status }) => [id, { name, status }])) };
 }
 
 const readLog = (tx: Tx, stageId: string): Promise<LogRow[]> =>
-  tx<LogRow[]>`select seq::int as seq, kind, payload from ladder_events where stage_id = ${stageId} order by seq`;
+  tx<LogRow[]>`select seq::int as seq, kind, payload, fixture_id, confirmed_at from ladder_events where stage_id = ${stageId} order by seq`;
 
 /** What an unstarted ladder starts from: the order it already stored (a ladder older than its log), each live entrant once
  *  at their first place, then every live entrant it does not hold in RB7-D6 order. No stored order is all of them. */
@@ -69,23 +79,24 @@ function startingOrder(cached: unknown, live: readonly string[]): string[] {
 
 /** One stored row as the replay reads it, or nothing: the `start` is the starting order and not an event, a result taken
  *  back is kept but not played, and an entrant whose row is gone never joins (a ghost rung). */
-function eventOf(row: LogRow, known: ReadonlySet<string>): LadderEvent[] {
+function eventOf(row: LogRow, known: Field["known"]): LoggedEvent[] {
   if (row.kind === "start" || row.payload.voided === true) return [];
   if (row.kind === "join" && !known.has(row.payload.entrant as string)) return [];
-  return [{ kind: row.kind, ...row.payload } as LadderEvent];
+  return [{ event: { kind: row.kind, ...row.payload } as LadderEvent, fixtureId: row.fixture_id, at: row.confirmed_at }];
 }
 
 function ladderOf(rows: readonly LogRow[], cached: unknown, field: Field): OpenedLadder {
   const start = rows.find((r) => r.kind === "start");
   const from = start ? (start.payload.order as string[]).filter((id) => field.known.has(id)) : startingOrder(cached, field.live);
-  const events = rows.flatMap((r) => eventOf(r, field.known));
-  return { order: replayLadder(from, events), events, field, started: start !== undefined };
+  const log = rows.flatMap((r) => eventOf(r, field.known));
+  const events = log.map((e) => e.event);
+  return { order: replayLadder(from, events), events, field, from, log, started: start !== undefined };
 }
 
 /** The ladder as it stands, with no lock and nothing written: for a reader that only shows it (the standings). */
 export async function readLadder(tx: Tx, stageId: string): Promise<OpenedLadder> {
   const [stage] = await tx<LadderStage[]>`
-    select id, org_id, division_id, config->'ladder_order' as cached from stages where id = ${stageId}`;
+    select division_id, config->'ladder_order' as cached from stages where id = ${stageId}`;
   if (!stage) throw new HttpError(404, "stage not found");
   return ladderOf(await readLog(tx, stageId), stage.cached, await readField(tx, stage.division_id));
 }
@@ -101,7 +112,7 @@ export async function readLadder(tx: Tx, stageId: string): Promise<OpenedLadder>
  */
 async function openLadder(tx: Tx, stageId: string): Promise<OpenedLadder> {
   const [stage] = await tx<LadderStage[]>`
-    select id, org_id, division_id, config->'ladder_order' as cached from stages where id = ${stageId} for no key update`;
+    select division_id, config->'ladder_order' as cached from stages where id = ${stageId} for no key update`;
   if (!stage) throw new HttpError(404, "stage not found");
   const field = await readField(tx, stage.division_id);
   await logMissedResults(tx, stageId);
@@ -112,13 +123,16 @@ async function openLadder(tx: Tx, stageId: string): Promise<OpenedLadder> {
   }
   const from = startingOrder(stage.cached, field.live);
   if (from.length === 0) return opened;
+  await startLadder(tx, stageId, from);
+  return ladderOf(await readLog(tx, stageId), stage.cached, field);
+}
+
+/** The ladder starts in `order`, top rung first: its `start` and the cache. For a ladder with no log yet. */
+export async function startLadder(tx: Tx, stageId: string, order: readonly string[]): Promise<void> {
   await tx`
     insert into ladder_events (stage_id, org_id, seq, kind, payload)
-    values (${stageId}, ${stage.org_id}, 0, 'start', ${tx.json({ order: from })})
-    on conflict (stage_id, seq) do nothing`;
-  const started = ladderOf(await readLog(tx, stageId), stage.cached, field);
-  await writeCache(tx, stageId, started.order);
-  return started;
+    select s.id, s.org_id, 0, 'start', ${tx.json({ order } as never)} from stages s where s.id = ${stageId}`;
+  await writeCache(tx, stageId, order);
 }
 
 /** The log's word for a match with an outcome, by its winner. No winner - level, or neither side turned up - is a `draw`: nobody moves. */
@@ -175,11 +189,19 @@ async function writeCache(tx: Tx, stageId: string, order: readonly string[]): Pr
   await tx`update stages set config = config || ${tx.json({ ladder_order: order } as never)} where id = ${stageId}`;
 }
 
+/** Whether anything has happened on the ladder yet, a challenge or an event. Until then its order is the seeds of whoever is in the field, so
+ *  there is nobody to take off it. */
+export async function ladderInUse(tx: Tx, stageId: string): Promise<boolean> {
+  const [{ used }] = await tx<{ used: boolean }[]>`
+    select exists (select 1 from ladder_events e where e.stage_id = ${stageId}) or exists (select 1 from fixtures f where f.stage_id = ${stageId}) as used`;
+  return used;
+}
+
 /** After a write to the log, under the stage lock: replay it and store the order it gives. */
-async function replayAndCache(tx: Tx, stageId: string): Promise<string[]> {
-  const { order, started } = await readLadder(tx, stageId);
-  if (started) await writeCache(tx, stageId, order);
-  return order;
+async function replayAndCache(tx: Tx, stageId: string): Promise<OpenedLadder> {
+  const ladder = await readLadder(tx, stageId);
+  if (ladder.started) await writeCache(tx, stageId, ladder.order);
+  return ladder;
 }
 
 /** The row of a match's result, written or rewritten, and its challenge closed. `at` is when the result was confirmed, now unless the
@@ -238,7 +260,7 @@ export async function recordLadderResult(tx: Tx, record: LadderResultRecord): Pr
   await openLadder(tx, stageId);
   if (record.voided) await takeResultBack(tx, fixtureId);
   else await logResult(tx, record);
-  return replayAndCache(tx, stageId);
+  return (await replayAndCache(tx, stageId)).order;
 }
 
 /**
@@ -292,15 +314,15 @@ export async function appendLadderEvent(
     select s.id, s.org_id, (select coalesce(max(e.seq), 0) + 1 from ladder_events e where e.stage_id = s.id),
            ${kind}, ${tx.json(payload as never)}, ${by}
       from stages s where s.id = ${stageId}`;
-  return replayAndCache(tx, stageId);
+  return (await replayAndCache(tx, stageId)).order;
 }
 
 /** Every live entrant the ladder does not hold joins the bottom (RB7-D22), in the order a ladder starts in; returns the
  *  ladder after it. Idempotent: with nobody missing it only loads the ladder. */
-export async function joinMissingEntrants(tx: Tx, stageId: string): Promise<string[]> {
-  const { order, field } = await openLadder(tx, stageId);
-  const missing = field.live.filter((id) => !order.includes(id));
-  if (missing.length === 0) return order;
+export async function joinMissingEntrants(tx: Tx, stageId: string): Promise<OpenedLadder> {
+  const ladder = await openLadder(tx, stageId);
+  const missing = ladder.field.live.filter((id) => !ladder.order.includes(id));
+  if (missing.length === 0) return ladder;
   await tx`
     insert into ladder_events (stage_id, org_id, seq, kind, payload)
     select s.id, s.org_id, last.seq + m.ord, 'join', jsonb_build_object('entrant', m.entrant)

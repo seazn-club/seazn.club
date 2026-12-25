@@ -137,9 +137,9 @@ export interface WithdrawOut { entrant_id: string; status: string; policy: "none
    *  result, a tie-break owed, an active abandon — each of which used to wait for the organiser's settle. */
   walked_over_held: number }
 /** W1-driving T7 (D8): a ladder challenge's answer (route stages/[id]/challenges
- *  → 201 usecases/stages/ad-hoc.ts issueChallenge). `ladder_order` is the RAW order
- *  as it stood when the challenge was ISSUED — before its result lands, and
- *  never pruned of a departed entrant. */
+ *  → 201 usecases/stages/ad-hoc.ts issueChallenge). `ladder_order` is the ladder
+ *  as it stood when the challenge was ISSUED — before its result lands —
+ *  without anybody who has left (W7b, RB7-D24). */
 export interface ChallengeOut { readonly fixture_id: string; readonly ladder_order: readonly string[] }
 /** W1-driving Task 8: the americano read model (GET /stages/:id/americano →
  *  usecases/americano.ts americanoView). `mode` is the product's own reading

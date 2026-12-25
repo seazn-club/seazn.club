@@ -1221,10 +1221,9 @@ it("evaluateStepInvariants reports each step-safe spec exactly as evaluateInvari
   expect(evaluateStepInvariants(r).find((c) => c.id === "I7-rr-no-pair-over-legs")).toMatchObject({ verdict: "fail", reason: "a~b meets 2× in stage 1 (legs 1): e1, e2" });
 });
 
-// W1-driving Task 9. The product's ladder finalRanks is the RAW
-// config.ladder_order (engine-db/competition.ts:606), written on the first
-// challenge and on every decided swap, never pruned (usecases/stages/,
-// scoring.ts:774-786). T7 carry r1-b: a permutation, not membership.
+// W1-driving Task 9. The product's ladder finalRanks is its table at Finish:
+// the stored config.ladder_order, without whoever left (W7b, RB7-D24).
+// T7 carry r1-b: a permutation, not membership.
 describe("I9 ladder", () => {
   const I9 = spec("I9-ladder-order-is-the-field");
   const done = (finalRanks: string[] | null): CompleteObs => ({ status: 200, code: null, completed: true, finalRanks, seedProposal: null });
@@ -1256,7 +1255,7 @@ describe("I9 ladder", () => {
     expect(differ.verdict).toBe("fail");
     expect(differ.evidence).toEqual(["stage seq 1: finalRanks differ from ladder_order: a,b,c,d vs a,b,d,c"]);
   });
-  // T9-R1: the raw stored order is the product's own (never pruned, field-complete), so every
+  // T9-R1: the stored order is the product's own (field-complete), so every
   // case below keeps it realistic and plants ONE defect in finalRanks.
   it("T7 carry r1-b / T9-R1: a duplicate, a foreign id, a missing active entrant and a swapped active pair each red on their own", () => {
     const raw = ["a", "b", "d", "c"];
@@ -1279,30 +1278,15 @@ describe("I9 ladder", () => {
     expect(noRanks.verdict).toBe("fail");
     expect(noRanks.evidence.filter((e) => / not ranked$/.test(e))).toHaveLength(4);
   });
-  it("the PRODUCT shape (review 2 m-4, ruling 53): a withdrawn entrant stays ranked at its held rung, since finalRanks = raw ladder_order — pass, and the rung is a W7 note", () => {
-    // competition.ts:606 snapshots the raw ladder_order, which usecases/stages/ never prunes; D8 leaves policy "none".
-    const r = evaluateInvariant(I9, run([ladder(["a", "c", "b", "d"], ["a", "c", "b", "d"])], { withdrawal: withdrawn("c") }));
-    expect(r.verdict).toBe("pass");                                 // "ranked but withdrawn" is NOT an I9 failure (W7's question)
-    expect(r.checked).toBe(4);
-  });
-  // T9-R1: the raw stored order keeps the withdrawn entrant's rung (ruling 53), whatever finalRanks do.
-  it("T9-R1: the withdrawn entrant may be ranked anywhere or not at all against the UNPRUNED raw order — the active entrants' relative order is what is judged", () => {
-    const raw = ["a", "c", "b", "d"];
+  it("RB7-D24 (W7b): whoever withdrew is ranked nowhere, and the others are judged as before", () => {
+    const order = ["a", "b", "d"];
     const w = { withdrawal: withdrawn("c") };
-    expect(evaluateInvariant(I9, run([ladder(raw, raw)], w))).toMatchObject({ verdict: "pass", checked: 4 });                     // keeps its rung
-    expect(evaluateInvariant(I9, run([ladder(["a", "b", "d"], raw)], w))).toMatchObject({ verdict: "pass", checked: 4 });         // a pruning product
-    expect(evaluateInvariant(I9, run([ladder(["a", "b", "d", "c"], raw)], w))).toMatchObject({ verdict: "pass", checked: 4 });    // moved to the bottom
-    // The same pruned finalRanks with NO withdrawal recorded is a missing active entrant (the differing case).
-    expect(evaluateInvariant(I9, run([ladder(["a", "b", "d"], raw)])).evidence).toContain("c not ranked");
-  });
-  it("T9-R1: beside a withdrawal, a swapped active pair, a missing active entrant and the withdrawn entrant ranked twice each still red", () => {
-    const raw = ["a", "c", "b", "d"];
-    const w = { withdrawal: withdrawn("c") };
-    expect(evaluateInvariant(I9, run([ladder(["b", "a", "d"], raw)], w)).evidence).toEqual(["stage seq 1: finalRanks differ from ladder_order: b,a,d vs a,b,d (active entrants; withdrawn c set aside)"]);
-    const missing = evaluateInvariant(I9, run([ladder(["a", "d"], raw)], w));
-    expect(missing.verdict).toBe("fail");
-    expect(missing.evidence).toContain("b not ranked");
-    expect(evaluateInvariant(I9, run([ladder(["a", "c", "b", "d", "c"], raw)], w)).evidence).toEqual(["c ranked 2×"]);
+    expect(evaluateInvariant(I9, run([ladder(order, order)], w))).toMatchObject({ verdict: "pass", checked: 4 });
+    expect(evaluateInvariant(I9, run([ladder(["a", "c", "b", "d"], order)], w)).evidence).toEqual(["c withdrew and is still ranked"]);
+    expect(evaluateInvariant(I9, run([ladder(["b", "a", "d"], order)], w)).evidence).toEqual(["stage seq 1: finalRanks differ from ladder_order: b,a,d vs a,b,d (active entrants; withdrawn c set aside)"]);
+    expect(evaluateInvariant(I9, run([ladder(["a", "d"], order)], w)).evidence).toContain("b not ranked");
+    // The same ranks with NO withdrawal recorded miss an active entrant (the differing case).
+    expect(evaluateInvariant(I9, run([ladder(order, order)])).evidence).toContain("c not ranked");
   });
   it("a later ladder stage judged on a division-wide field fails by name (W1a carry 1)", () => {
     expect(evaluateInvariant(I9, run([{ ...ladder(["a", "b", "c", "d"], ["a", "b", "c", "d"]), seq: 2, fieldSource: "division" }])).evidence)

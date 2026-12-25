@@ -485,8 +485,7 @@ test("the same organiser withdraws a rung from the club ladder, and the challeng
   );
   expect(stages.status, `stages POST → ${stages.status}`).toBe(201);
   // REACH: one real challenge seats `config.ladder_order` the way a live
-  // ladder gets it. That array is written once and never pruned — which is
-  // exactly why a departed player keeps the rung she earned.
+  // ladder gets it.
   const seated = await apiJson<{ ladder_order: string[] }>(
     request,
     `/api/v1/stages/${stages.data![0]!.id}/challenges`,
@@ -516,10 +515,11 @@ test("the same organiser withdraws a rung from the club ladder, and the challeng
     page.locator("select").filter({ hasText: quitter }),
     "the challenge picker still offers the player who left",
   ).toHaveCount(0);
-  // …but still ON the ladder, at the rung she earned, marked as departed.
-  await expect(page.locator(`[data-ladder-withdrawn="${quitterId}"]`)).toBeVisible({ timeout: STEP_MS });
-  const rungs = await page.locator("table tbody tr td:first-child").allTextContents();
-  expect(rungs.map((t) => t.trim()), "the ladder closed up over her").toEqual(["1", "2", "3", "4"]);
+  // …and off the ladder, which closes up over her (RB7-D24).
+  await expect(page.locator("table tbody tr"), "the ladder closed up over her").toHaveText(
+    order.filter((x) => x !== quitterId).map((id, i) => new RegExp(`${i + 1}\\s*${nameOf.get(id)!}`)),
+    { timeout: STEP_MS },
+  );
   // Everyone else is still offered — one player removed, not the list.
   for (const id of order.filter((x) => x !== quitterId)) {
     await expect(

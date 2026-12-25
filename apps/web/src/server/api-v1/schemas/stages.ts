@@ -251,6 +251,9 @@ const TOP_LEVEL_DECIDER_REFUSALS = Object.fromEntries(
 /** The refusal a client's `ladder_order` gets: the key is real and is not theirs to set. */
 export const LADDER_ORDER_NOT_SETTABLE = "set by the server: a ladder starts in the order of its seeds, and its results move it";
 
+/** The refusal a client's `ladder_away` gets: who is Away is switched at its own address, which cancels their open challenges with it. */
+export const LADDER_AWAY_NOT_SETTABLE = "set by the server: POST /stages/{id}/ladder/away marks a player Away, or back";
+
 /** The refusal of a value a ladder's limit cannot have (`http.ts` turns it into a 400 that names the limit). */
 export const ladderSettingRefusal = (key: LadderSettingKey): string => `must be ${ladderSettingBounds(key)}`;
 
@@ -341,6 +344,7 @@ export const StageConfig = z
     // W7b T4: the cache of the ladder's log, written by the server alone (`usecases/ladder/`). One sent by a client would become the order
     // the ladder starts in, so the key accepts nothing.
     ladder_order: z.never({ error: LADDER_ORDER_NOT_SETTABLE }).optional(),
+    ladder_away: z.never({ error: LADDER_AWAY_NOT_SETTABLE }).optional(),
     // Seeding / standings, any kind.
     qualified: z.array(z.string()).optional(),
     h2h_scope: z.literal("overall").optional(),

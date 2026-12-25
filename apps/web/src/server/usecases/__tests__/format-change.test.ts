@@ -879,7 +879,7 @@ describe.skipIf(!HAS_DB)("FMT5 — every table that points at a fixture, a stage
     "ladder_challenges(fixture_id)->fixtures": { action: "c", handling: "cascade: a challenge goes with its match (a played one is a result: FORMAT_LOCKED, unless its ledger was voided whole)" },
     "ladder_challenges(stage_id)->stages": { action: "c", handling: "cascade with its stage" },
     "ladder_events(fixture_id)->fixtures": { action: "c", handling: "cascade; the result it records is on the ledger (FORMAT_LOCKED) unless that was voided whole" },
-    "ladder_events(stage_id)->stages": { action: "c", handling: "cascade with its stage (the order is derived from it; a new ladder writes its own starting order)" },
+    "ladder_events(stage_id)->stages": { action: "c", handling: "cascade with its stage (the order is derived from it; the same ladder saved again starts in the order this one stood in, W7b)" },
     "lineups(fixture_id)->fixtures": { action: "c", handling: "cascade, counted (preview.lineups)" },
     "match_reports(fixture_id)->fixtures": { action: "c", handling: "evidence: FORMAT_LOCKED" },
     "match_states(fixture_id)->fixtures": { action: "c", handling: "an event-less award (seq 0, but the generator's own) is a result: FORMAT_LOCKED; a row folding events cascades - the ledger speaks for it" },

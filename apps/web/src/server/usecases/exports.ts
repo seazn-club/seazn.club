@@ -297,8 +297,9 @@ async function exportFixtures(
     left join team_display_v htd on htd.team_id = he.team_id
     left join team_display_v atd on atd.team_id = ae.team_id
     left join match_states m on m.fixture_id = f.id
-    where f.division_id = ${divisionId}
+    where f.division_id = ${divisionId} and f.status <> 'cancelled'
     order by s.seq, f.round_no, f.seq_in_round`;
+  // A cancelled match (a ladder challenge called off, an americano court drawn again) will not be played either, so nobody prints a sheet for it.
   // A stored VOID line (`isStoredVoidLine`: a double elimination's reset that is not owed, or a draw-dead line) is a match nobody plays, so no printed list of
   // matches carries it - the timetable, the match sheets and the competition timetable all read through here (truth run 2026-12-02). The ONE shared filter.
   return withoutVoidLines(rows).map((r) => ({

@@ -13,7 +13,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { TOP_LEVEL_STAGE_DECIDERS } from "../../../apps/web/src/lib/top-level-stage-deciders.ts";
 import { FORMAT_BOUNDS } from "../../../apps/web/src/lib/format-bounds.ts";
 import { swissRoundsDefault } from "../../../apps/web/src/lib/swiss-rounds.ts";
-import { LADDER_ORDER_NOT_SETTABLE, STAGE_DECIDER_MOVED, StageConfig } from "../../../apps/web/src/server/api-v1/schemas/index.ts";
+import { LADDER_AWAY_NOT_SETTABLE, LADDER_ORDER_NOT_SETTABLE, STAGE_DECIDER_MOVED, StageConfig } from "../../../apps/web/src/server/api-v1/schemas/index.ts";
 import { COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE } from "../../../apps/web/src/lib/knockout-refusals.ts";
 import { schemasText } from "./product-text.ts";
 import { SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "../../../apps/web/src/lib/swiss-refusals.ts";
@@ -277,8 +277,9 @@ const DEFERRED_CONFIG_KEYS = ["requestedByes"];
  *  COUNTRY_SEPARATION_NOT_OFFERED). Typed here from that ruling, not read from the schema under test; a second such key is a
  *  conscious edit of this list, and a row that posts one fails the "not refused" loop below like any decider. */
 const NOT_OFFERED_CONFIG_KEYS = ["countrySeparation"];
-/** W7b T4: the keys the server alone writes, refused from a client (the ladder's order is its log's). */
-const SERVER_OWNED_CONFIG_KEYS = ["ladder_order"];
+/** W7b T4, T6: the keys the server alone writes, refused from a client (the ladder's order is its log's; Away has an address of its own). */
+const SERVER_OWNED_REFUSALS: Record<string, string> = { ladder_order: LADDER_ORDER_NOT_SETTABLE, ladder_away: LADDER_AWAY_NOT_SETTABLE };
+const SERVER_OWNED_CONFIG_KEYS = Object.keys(SERVER_OWNED_REFUSALS);
 
 describe("API-only rows — bodies derived from product authorities", () => {
   it("empty case first: an unknown row is still refused, never a silent league", () => {
@@ -400,7 +401,7 @@ describe("API-only rows — bodies derived from product authorities", () => {
     expect(notOffered.sort(), "the not-offered keys the schema refuses are exactly the ruled ones").toEqual([...NOT_OFFERED_CONFIG_KEYS].sort());
     expect(serverOwned.sort(), "the server's own keys the schema refuses are exactly the ruled ones").toEqual([...SERVER_OWNED_CONFIG_KEYS].sort());
     for (const key of serverOwned) {
-      expect(StageConfig.safeParse({ [key]: [] }).error?.issues.map((i) => i.message), `StageConfig.${key}`).toEqual([LADDER_ORDER_NOT_SETTABLE]);
+      expect(StageConfig.safeParse({ [key]: [] }).error?.issues.map((i) => i.message), `StageConfig.${key}`).toEqual([SERVER_OWNED_REFUSALS[key]]);
     }
     for (const key of refused) expect(declared).toContain(key); // declared-but-refused: why the declared list alone is not enough
     // And the live schema refuses each one saying where it went — the text scan above is not left to vouch for itself.

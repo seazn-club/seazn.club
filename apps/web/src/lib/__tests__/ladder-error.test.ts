@@ -19,7 +19,7 @@ describe("ladderErrorMessage — mechanics", () => {
     expect(ladderErrorMessage("en", "SCHEDULE_LOCKED", undefined, "frozen")).toBe("frozen");
   });
 
-  it("LADDER_ERROR_CODES lists exactly the refusals a challenge and a change of its rules can raise", () => {
+  it("LADDER_ERROR_CODES lists exactly the refusals the ladder doors can raise", () => {
     const expected: LadderErrorCode[] = [
       "LADDER_ENTRANT_FOREIGN",
       "LADDER_ENTRANT_WITHDRAWN",
@@ -33,6 +33,14 @@ describe("ladderErrorMessage — mechanics", () => {
       "LADDER_SETTINGS_LOCKED",
       "STAGE_NOT_LADDER",
       "LADDER_FINISHED",
+      // W7b T6: Away (RB7-D19), a cancel (RB7-D12), and putting a player on a rung (RB7-D23, D25).
+      "LADDER_CHALLENGER_AWAY",
+      "LADDER_OPPONENT_AWAY",
+      "LADDER_CHALLENGE_DECIDED",
+      "LADDER_PLAYER_NOT_ON_LADDER",
+      "LADDER_PLACE_PLAYED",
+      "LADDER_PLACE_OPEN_CHALLENGE",
+      "LADDER_RUNG_OUT_OF_RANGE",
     ];
     expect([...LADDER_ERROR_CODES].sort()).toEqual([...expected].sort());
   });

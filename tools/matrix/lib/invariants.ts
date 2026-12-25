@@ -467,20 +467,14 @@ const I8: InvariantSpec = {
   },
 };
 
-/** W1-driving Task 9 (T9-R1). The product's ladder finalRanks is the raw
- *  stored config.ladder_order (engine-db/competition.ts:606): written at the
- *  first challenge, swapped on every decided climb, never pruned. I9 judges
- *  the ACTIVE entrants only — every non-withdrawn entrant ranked exactly
- *  once, nothing outside the field (T7 carry r1-b), and their relative order
- *  in finalRanks equal to the raw stored order with the withdrawn entrant
- *  removed. The withdrawn entrant may be ranked once or not at all, anywhere:
- *  whether it keeps its rung is ruling 53's W7 note, never asserted either
- *  way. `config.ladder_order` is the raw stored order as the product holds it
- *  at the end of the run (read by the snapshot) — not the pruned "live"
- *  order of ruling 53. */
+/** W1-driving Task 9 (T9-R1). The product's ladder finalRanks is its table at
+ *  the end: every entrant still in the field exactly once, nothing outside it
+ *  (T7 carry r1-b), in the order of the stored config.ladder_order (read by
+ *  the snapshot at the end of the run). An entrant who left is ranked nowhere
+ *  (W7b, RB7-D24: until then it kept its rung, ruling 53's open question). */
 const I9: InvariantSpec = {
   id: "I9-ladder-order-is-the-field",
-  description: "a completed ladder ranks every active entrant exactly once and nothing outside the field, in the raw stored ladder_order with the withdrawn entrant set aside, after at least one decided challenge",
+  description: "a completed ladder ranks every active entrant exactly once and nothing outside the field, in the stored ladder_order, and nobody who withdrew, after at least one decided challenge",
   stageKinds: ["ladder"],
   abstainOn: ["cut_short"],
   abstainOnStageConfig: [],
@@ -496,6 +490,7 @@ const I9: InvariantSpec = {
       if (!s.fixtures.some((f) => twoSided(f) && f.outcome !== null && isTerminal(f.status))) fails.push(`stage seq ${s.seq}: no decided challenge on the ladder`);
       const ranks = s.complete?.finalRanks ?? [];
       checked += rankItems(ranks, s.field, withdrawn, "not in the field", fails);
+      for (const id of withdrawn) if (ranks.includes(id)) fails.push(`${id} withdrew and is still ranked`);
       const order: unknown = s.config.ladder_order;
       if (!Array.isArray(order)) { fails.push(`stage seq ${s.seq}: no ladder_order observed — finalRanks cannot be compared`); continue; }
       // Relative order over the active entrants: a foreign id is the

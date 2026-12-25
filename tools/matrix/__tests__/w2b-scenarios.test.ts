@@ -1327,22 +1327,6 @@ describe("loop F's bracket cascade, read from the product, and the single-elimin
     expect(checked).toBe(3);
   });
 
-  it("the ladder fake (loop F: a ladder takes the bracket path): a challenge under an ACTIVE abandon has the abandon voided, walks over to the opponent, and counts held", async () => {
-    // single-sport: the planner reads statuses and the ledger's abandons, never the sport.
-    const d = new FakeLadderDriver();
-    const spec: CaseSpec = { caseId: "ladder|generic|x|WD-CASC", row: "ladder", sport: "generic", variant: variantFor("generic"), scenario: "WD-CASC", canary: false };
-    const ctx = { driver: d, spec, orgSlug: "o", cfg: resolveSportCfg("generic", variantFor("generic")), tag: "t", denied: [] };
-    const setup = await setUpDivision(ctx, new Recorder(), 4);
-    const [top, second] = [setup.idOfSeed(1), setup.idOfSeed(2)];
-    const { fixture_id: id } = await d.challenge(setup.stage.id, second, top);
-    await d.postStream(id, generateStream({ sportKey: "generic", cfg: stageCfg("generic", ctx.cfg, "ladder", ctx.spec.variant), stageKind: "ladder", home: second, away: top, outcome: { kind: "abandon" } }));
-    const f = () => d.fixtures.find((x) => x.id === id)!;
-    expect(f().status, "premise").toBe("abandoned");
-    expect(await d.withdraw(second)).toMatchObject({ policy: "walkover", walkovers: 1, voided: 0, walked_over_held: 1 });
-    expect(f()).toMatchObject({ status: "forfeited", outcome: { kind: "award", winner: top, loser: second, reason: WITHDREW } });
-    expect(f().events.map((e) => e.type).slice(-2), "the cascade's writes").toEqual(["core.void", "core.forfeit"]);
-  });
-
   it("the multi-stage fake, groups then a knockout or a page playoff: a withdrawal whose next opponent is TBD empties her seat and counts a walkover, never a void; the arrival walks over by bye (C-5)", async () => {
     // single-sport: the seat rule reads seats and statuses, never the sport.
     let checked = 0;
@@ -1428,7 +1412,7 @@ describe("loop F's bracket cascade, read from the product, and the single-elimin
 
 // ---------------------------------------------------------------------------------------------------------------
 // Owner rulings 53 + 106 (loop F, withdrawal.ts's bracket branch; 106 extends 53 to every bracket kind): a withdrawal
-// on any bracket kind, a ladder or a page_playoff that leaves nothing pending answers policy `none`; one pending line
+// on any bracket kind or a page_playoff that leaves nothing pending answers policy `none`; one pending line
 // answers `walkover`. Every fake reads the product's policy line (product-text.ts) rather than typing it. Expected values
 // are the rulings', never the fake's.
 describe("rulings 53 + 106: a bracket-path withdrawal with nothing pending answers policy none, one pending line walkover — the product's line, and every fake", () => {
@@ -1501,7 +1485,7 @@ describe("rulings 53 + 106: a bracket-path withdrawal with nothing pending answe
     expect(checked).toBe(MODES.length);
   });
 
-  it("the ladder fake (a ladder takes the bracket branch): a side whose challenge is decided answers none; a side of a pending challenge answers walkover", async () => {
+  it("the ladder fake (W7b, RB7-D26): a side whose challenge is decided and a side of a pending one both answer none; the pending one is cancelled", async () => {
     // single-sport: the policy reads statuses and seats, never the sport.
     const d = new FakeLadderDriver();
     const spec: CaseSpec = { caseId: "ladder|generic|x|R4", row: "ladder", sport: "generic", variant: variantFor("generic"), scenario: "R4", canary: false };
@@ -1513,9 +1497,10 @@ describe("rulings 53 + 106: a bracket-path withdrawal with nothing pending answe
     await d.postStream(first, generateStream({ sportKey: "generic", cfg, stageKind: "ladder", home: s2, away: s1, outcome: { kind: "win", winner: "away" } }));
     expect([mineOf(d, s2).length, acting(d, s2)], "premise: s2 holds a decided challenge, nothing pending").toEqual([1, 0]);
     expect(await d.withdraw(s2), "nothing pending").toMatchObject({ policy: "none", walkovers: 0, voided: 0 });
-    await d.challenge(setup.stage.id, s4, s3);
+    const { fixture_id: open } = await d.challenge(setup.stage.id, s4, s3);
     expect(acting(d, s4), "premise: one challenge pending").toBe(1);
-    expect(await d.withdraw(s4), "one pending").toMatchObject({ policy: "walkover", walkovers: 1, voided: 0 });
+    expect(await d.withdraw(s4), "one pending").toMatchObject({ policy: "none", walkovers: 0, voided: 0 });
+    expect(d.fixtures.find((f) => f.id === open)).toMatchObject({ status: "cancelled", outcome: null });
   });
 
   it("the multi-stage fake (formats), groups then a knockout or a page playoff: a bracket loser with nothing pending answers the GROUP stage's walkover — the bracket branch moves only a none, and a table stage always names a policy", async () => {

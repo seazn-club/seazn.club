@@ -10,8 +10,8 @@ import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "../src/
 // real walkthrough by a later task of the same plan: an assertion here is "this is how it was on 2026-12-24", never "this is right".
 //
 // W7b T4 rewrote what it changed: B, C, E, G and H now expect the RULEBOOK (rulebook-W7 §10: RB7-D1 leapfrog, D4 correction, D5, D28
-// standings = rungs), written by hand. W7b T5 did the same for D (RB7-D15, D18: the limits). A, F and I still record the ladder as T1
-// found it.
+// standings = rungs), written by hand. W7b T5 did the same for D (RB7-D15, D18: the limits), and T6 for E (RB7-D24 to D26: a player leaves and comes back). W7b T7 did it for F (RB7-D27: the public page draws the rungs). A and I still
+// record the ladder as T1 found it.
 //
 // Names are deliberately in neither seed order, creation order nor alphabetical order in step: the order printed is the list of SEEDS from
 // the top rung down, so "1,2,3,4,5,6" can only come from the seeds.
@@ -95,10 +95,10 @@ const stageStatus = (rig: Rig): Promise<string> => withDb(async (sql) => (await 
 const snapshotRows = (rig: Rig): Promise<{ rows: { entrantId?: string; rank?: number }[] }[]> => withDb(async (sql) => [...(await sql<{ rows: { entrantId?: string; rank?: number }[] }[]>`select rows from standings_snapshots where stage_id = ${rig.stageId}`)]);
 
 /** The order the organiser's console shows, as seeds, top rung first. Reloads the page: what is read is what a fresh visit draws. */
-async function shownOrder(page: Page, rig: Rig): Promise<string> {
+async function shownOrder(page: Page, rig: Rig, players: number = PLAYERS.length): Promise<string> {
   await page.goto(await divisionPath(page.request, rig.divisionId, "?tab=fixtures"));
   const rows = page.locator("table tbody tr").filter({ has: page.locator("td:first-child", { hasText: /^\s*\d+\s*$/ }) });
-  await expect(rows).toHaveCount(PLAYERS.length);
+  await expect(rows).toHaveCount(players);
   const names = await rows.locator("td:nth-child(2) > span:first-child").allTextContents();
   return names.map((n) => rig.seedOfName.get(n.trim()) ?? "?").join(",");
 }
@@ -230,19 +230,22 @@ test.describe("W7b T1 truth run", () => {
     note("E", `before: shown=${await shownOrder(page, rig)} stored=${await storedOrder(rig)}`);
     const out = await apiJson(request, `/api/v1/entrants/${rig.bySeed.get(3)!}/withdraw`, "POST");
     expect(out.status, JSON.stringify(out.error)).toBeLessThan(300);
-    const shown = await shownOrder(page, rig);
-    const badge = await page.locator(`[data-ladder-withdrawn="${rig.bySeed.get(3)!}"]`).count();
-    note("E", `rung 3 withdraws with no open challenge: shown=${shown} (badge on 3: ${badge}) stored=${await storedOrder(rig)}`);
-    expect({ shown, badge, stored: await storedOrder(rig) }, "they keep their rung").toEqual({ shown: "1,2,3,4,5,6", badge: 1, stored: "1,2,3,4,5,6" });
-    // The one that hurts: a player who leaves while holding an open challenge against them.
+    const shown = await shownOrder(page, rig, 5);
+    note("E", `rung 3 withdraws with no open challenge: shown=${shown} stored=${await storedOrder(rig)}`);
+    expect({ shown, stored: await storedOrder(rig) }, "off the ladder, everybody below moves up (RB7-D24)").toEqual({ shown: "1,2,4,5,6", stored: "1,2,4,5,6" });
+    // A player who leaves while holding an open challenge against them.
     const pending = await challenge(request, rig, 4, 2);
     expect(pending.status, JSON.stringify(pending.error)).toBe(201);
     const gone = await apiJson(request, `/api/v1/entrants/${rig.bySeed.get(2)!}/withdraw`, "POST");
     expect(gone.status, JSON.stringify(gone.error)).toBeLessThan(300);
     const line = (await fixturesOf(request, rig.divisionId)).find((f) => f.id === pending.data!.fixture_id)!;
-    const walked = { match: line.status, shown: await shownOrder(page, rig), stored: await storedOrder(rig) };
-    note("E", `rung 2 withdraws while challenged by 4: that match=${walked.match}; shown=${walked.shown} stored=${walked.stored}`);
-    expect(walked, "a walkover is a win: the challenger takes the leaver's rung, the leaver and rung 3 drop one (RB7-D1)").toEqual({ match: "forfeited", shown: "1,4,2,3,5,6", stored: "1,4,2,3,5,6" });
+    const left = { match: line.status, shown: await shownOrder(page, rig, 4), stored: await storedOrder(rig) };
+    note("E", `rung 2 withdraws while challenged by 4: that match=${left.match}; shown=${left.shown} stored=${left.stored}`);
+    expect(left, "the challenge is cancelled, no walkover: nobody climbs over the leaver (RB7-D26)").toEqual({ match: "cancelled", shown: "1,4,5,6", stored: "1,4,5,6" });
+    expect((await challenge(request, rig, 4, 1)).status, "4 may challenge again at once").toBe(201);
+    const back = await apiJson(request, `/api/v1/entrants/${rig.bySeed.get(2)!}`, "PATCH", { status: "registered" });
+    expect(back.status, JSON.stringify(back.error)).toBe(200);
+    expect({ shown: await shownOrder(page, rig, 5), stored: await storedOrder(rig) }, "back at the bottom (RB7-D25)").toEqual({ shown: "1,4,5,6,2", stored: "1,4,5,6,2" });
   });
 
   test("F H: what a spectator sees, and whether a standings table exists", async ({ browser, page, request }, testInfo) => {
@@ -290,9 +293,31 @@ test.describe("W7b T1 truth run", () => {
             if (width !== 1280) continue;
             const seen = { tables: await main.locator("table").count(), matches: await main.locator('a[href*="/fixtures/"]').count() };
             note("F", `${label}, public ${tab}: tables=${seen.tables} match links=${seen.matches} players named=${await namesOn(visitor)}; ends "${await tail(visitor)}"`);
-            if (tab === "schedule") expect(seen).toEqual({ tables: 0, matches: 2 });
-            if (tab === "standings") expect(seen.tables, "the stored standings are drawn, whether or not the API was read").toBe(1);
+            if (tab === "schedule") {
+              expect(seen).toEqual({ tables: 0, matches: 2 });
+              await expect(main.getByText("Challenges", { exact: true }), "a ladder's matches are challenges, not rounds").toBeVisible();
+              await expect(main.getByText(/^Round \d+$/)).toHaveCount(0);
+            }
+            if (tab === "standings") {
+              // RB7-D27: the rungs, whether or not the API was read. 5 (Bea) beat 2 (Zed) and took rung 2; 6 (Kai) has challenged 4 (Tom).
+              expect(seen.tables, "never the stored standings, whose every count is 0").toBe(0);
+              await expect(main.getByRole("tab", { name: "Ladder", exact: true })).toBeVisible();
+              const rungs = main.locator('[data-testid^="ladder-rung-"]');
+              await expect(rungs).toHaveCount(6);
+              for (const [i, words] of [["Mia", "No match yet"], ["Bea", "Beat Zed", "Up 3"], ["Zed", "Lost to Bea", "Down 1"], ["Ana", "No match yet"], ["Tom", "Challenged by Kai"], ["Kai", "Challenging Tom"]].entries())
+                for (const said of words) await expect(rungs.nth(i), `rung ${i + 1}`).toContainText(said);
+              await expect(main.getByText("Challenge anyone up to 3 rungs above you.", { exact: false })).toBeVisible();
+            }
           }
+          if (read || width !== 320) return;
+          // The organiser cancels the open challenge: the next visit has it nowhere.
+          const cancelled = await apiJson(request, `/api/v1/stages/${rig.stageId}/ladder/challenges/${open.data!.fixture_id}/cancel`, "POST");
+          expect(cancelled.status, JSON.stringify(cancelled.error)).toBe(200);
+          await visitor.goto(`${base}?tab=standings`);
+          await expect(visitor.getByTestId("ladder-rung-6")).toContainText("Kai");
+          await expect(visitor.getByText("Challenging Tom")).toHaveCount(0);
+          await visitor.goto(base);
+          await expect(visitor.locator('main a[href*="/fixtures/"]')).toHaveCount(1);
         });
       }
     }

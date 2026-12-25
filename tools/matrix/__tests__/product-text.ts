@@ -270,7 +270,7 @@ export function bracketWithdrawalText(): { pending: string[]; ifAbandonActive: s
   return bracketWithdrawalFrom(read("apps/web/src/server/usecases/withdrawal.ts"), withdrawalPendingText());
 }
 
-/** When withdrawal.ts's BRACKET branch (WITHDRAWAL_WALKOVER_KINDS: the bracket kinds, page_playoff, ladder) moves a
+/** When withdrawal.ts's BRACKET branch (WITHDRAWAL_WALKOVER_KINDS: the bracket kinds, page_playoff) moves a
  *  `none` policy to `walkover`. `"acted"` (owner rulings 53 + 106, loop F): only when its planner acted on a line of the
  *  entrant's (`result.updates` non-empty), so an entrant with nothing pending answers `none`. `"in-stage"` (the text
  *  before ruling 53): whenever the entrant holds a fixture in the stage. */
@@ -492,8 +492,7 @@ export function bracketWalkoverKindsText(): string[] {
 }
 
 /** usecases/stages/helpers.ts departedEntrantIds: the entrant statuses that have LEFT the
- *  field — a challenge naming one is LADDER_ENTRANT_WITHDRAWN, and the live
- *  ladder is the raw order without them (W1-driving T7). W3 T15 made it
+ *  field — a challenge naming one is LADDER_ENTRANT_WITHDRAWN (W1-driving T7). W3 T15 made it
  *  `export async function` (the Swiss cut reads it too): the `export` is optional here. */
 export function departedStatusesText(): string[] {
   const m = /\n(?:export )?async function departedEntrantIds\(tx: Tx, divisionId: string\): Promise<Set<string>> \{[\s\S]*?status in \(([^)]*)\)/.exec(stagesSource(REPO));
@@ -506,7 +505,7 @@ export function departedStatusesText(): string[] {
 export interface LadderText {
   /** The limits a ladder plays by when its config names none (`LADDER_SETTINGS`, lib/ladder/settings.ts; W7b RB7-D14 to D18). */
   defaults: Readonly<Record<string, number>>;
-  /** issueChallenge's LADDER_* refusal codes, in the order they are asked: its own, then the limits' (usecases/ladder/challenges.ts). */
+  /** challengeRefusal's LADDER_* codes, in the order they are asked (usecases/ladder/book.ts), a finished ladder's first. */
   codes: string[];
   /** The entrant statuses the first challenge's ladder_order is written from. */
   fieldStatuses: string[];
@@ -519,15 +518,12 @@ export function ladderText(): LadderText {
   const table = /\nexport const LADDER_SETTINGS = \{([\s\S]*?)\n\} as const;/.exec(read("apps/web/src/lib/ladder/settings.ts"))?.[1];
   const defaults = Object.fromEntries([...(table ?? "").matchAll(/^ {2}(\w+): \{ default: (\d+),/gm)].map((x) => [x[1], Number(x[2])]));
   if (defaults.challengeRange === undefined) throw new Error("product-text: lib/ladder/settings.ts LADDER_SETTINGS is not the table the fake reads — re-read it");
-  const codesOf = (file: string, text: string, fn: string): string[] => {
-    const body = new RegExp(`\\nexport async function ${fn}\\([\\s\\S]*?\\n\\}\\n`).exec(text)?.[0];
-    if (body === undefined) throw new Error(`product-text: ${file} ${fn} not found`);
-    const codes = [...new Set([...body.matchAll(/"(LADDER_[A-Z_]+)"/g)].map((x) => x[1]))];
-    if (codes.length === 0) throw new Error(`product-text: ${file} ${fn} throws no LADDER_* code`);
-    return codes;
-  };
-  if (!src.includes("await refuseChallengeTooMany(tx, ask);")) throw new Error("product-text: stages/ad-hoc.ts issueChallenge no longer asks refuseChallengeTooMany — re-read it");
-  const codes = [...codesOf("stages/ad-hoc.ts", src, "issueChallenge"), ...codesOf("ladder/challenges.ts", read("apps/web/src/server/usecases/ladder/challenges.ts"), "refuseChallengeTooMany")];
+  if (!src.includes("const refusal = challengeRefusal(book, challenger, defender);")) throw new Error("product-text: stages/ad-hoc.ts issueChallenge no longer asks challengeRefusal — re-read it");
+  const book = read("apps/web/src/server/usecases/ladder/book.ts");
+  const finished = /\nexport const FINISHED[^=]*= \{ code: "(LADDER_[A-Z_]+)"/.exec(book)?.[1];
+  const judge = /\nexport function challengeRefusal\([\s\S]*?\n\}\n/.exec(book)?.[0];
+  if (finished === undefined || judge === undefined || !judge.includes("if (book.finished) return FINISHED;")) throw new Error("product-text: ladder/book.ts challengeRefusal is not in the shape the fake mirrors — re-read it");
+  const codes = [finished, ...new Set([...judge.matchAll(/"(LADDER_[A-Z_]+)"/g)].map((x) => x[1]))];
   const field = /status in \(([^)]*)\) as live from entrants\s*where division_id = \$\{divisionId\}\s*order by seed nulls last/.exec(read("apps/web/src/server/usecases/ladder/log.ts"));
   if (field === null) throw new Error("product-text: ladder/log.ts readField is not the seed-ordered field read the fake mirrors — re-read it");
   return { defaults, codes, fieldStatuses: [...field[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]) };

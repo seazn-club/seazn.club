@@ -200,30 +200,28 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     ]);
   });
 
-  it("X-WD-2: a ladder holder's withdrawal walks the pending challenge over (D-G3 corner 4 rewritten)", async () => {
+  it("RB7-D24, RB7-D26: a ladder holder's withdrawal cancels the pending challenge, with no walkover, and Finish ranks the rest (X-WD-2 no longer covers a ladder)", async () => {
     // single-sport: badminton; seedBracket issues seed 2's challenge against seed 1, the holder.
     const s = await seedBracket({ ...badminton, stageKind: "ladder", entrants: 4 });
     const challenge = s.fixtureIds[0]!;
-    const [holder, challenger, l3, l4] = await Promise.all([1, 2, 3, 4].map((n) => entrantBySeed(s.divisionId, n)));
+    const [holder, runnerUp, l3, l4] = await Promise.all([1, 2, 3, 4].map((n) => entrantBySeed(s.divisionId, n)));
     const out = await withdrawEntrantCascade(s.auth, holder!);
-    expect(out).toMatchObject({ policy: "walkover", walkovers: 1, voided: 0 });
+    expect(out).toMatchObject({ policy: "none", walkovers: 0, voided: 0, challenges_cancelled: 1 });
     const after = await fixtureRow(challenge);
-    expect([after.status, after.outcome]).toEqual(["forfeited", withdrewAward(challenger!, holder!)]);
-    expect(await activeTypes(challenge), "a forfeit, never an abandon").toEqual(["core.forfeit"]);
-    // Jul3/08 §6: the challenger taking the game takes the position — a walkover win included — so the ladder
-    // completes with no hold and no settle, the departed holder one place down. Twice: completion is idempotent - since W5 T17 the
+    expect([after.status, after.outcome]).toEqual(["cancelled", null]);
+    expect(await activeTypes(challenge), "nothing is written to the match's history").toEqual([]);
+    // The holder is off the ladder and everyone moves up one; the cancelled match does not hold the finish. Twice: completion is idempotent - since W5 T17 the
     // repeat is a no-op that says so (`already_complete`, nothing completed again; B4 fix wave: this suite was red on it).
     const first = await completeStage(s.auth, s.stageId);
     const ev = first.events.find((e) => e.type === "stage_completed");
-    expect(ev?.type === "stage_completed" ? ev.finalRanks : null, "first").toEqual([challenger, holder, l3, l4]);
+    expect(ev?.type === "stage_completed" ? ev.finalRanks : null, "first").toEqual([runnerUp, l3, l4]);
     expect(first.completed, "first").toBe(true);
     const second = await completeStage(s.auth, s.stageId);
     expect({ completed: second.completed, already_complete: second.already_complete }, "second").toEqual({ completed: false, already_complete: true });
   });
 
   it("R53 (owner ruling 53): a ladder entrant whose challenge is DECIDED withdraws with nothing pending — policy none, nothing walked over or voided; the decided challenge stands", async () => {
-    // single-sport: badminton (the ladder rig above). The positive pair is the X-WD-2 test above: one pending
-    // challenge → policy walkover, walkovers 1.
+    // single-sport: badminton (the ladder rig above). Its pair is the test above: one pending challenge is cancelled.
     const s = await seedBracket({ ...badminton, stageKind: "ladder", entrants: 4 });
     const challenge = s.fixtureIds[0]!;
     const challenger = await entrantBySeed(s.divisionId, 2);

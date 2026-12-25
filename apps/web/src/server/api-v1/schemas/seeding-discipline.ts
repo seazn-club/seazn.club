@@ -5,6 +5,7 @@ import { z } from "zod";
 import { Uuid } from "./common.ts";
 import { RoundRoleKey } from "./stages.ts";
 import { Fixture } from "./scoring.ts";
+import { LadderSettingsInForce } from "./generation.ts";
 
 // ---------------------------------------------------------------------------
 // Seed proposals (D4a design doc, P5) — propose + confirm cross-stage fill.
@@ -94,6 +95,70 @@ export const LadderChallengeReply = z.object({
   fixture_id: Uuid,
   ladder_order: z.array(z.string()).meta({ description: "The ladder as it stood when the challenge was sent: entrant ids, top rung first." }),
   reply_due_at: z.string().meta({ description: "When the player challenged has to have replied (ISO 8601, UTC). Stored and shown; nothing acts on it yet." }),
+});
+
+/** `POST /stages/{id}/ladder/place` (W7b, RB7-D23, D25). */
+export const LadderPlace = z.object({
+  entrant_id: Uuid,
+  rung: z.number().int().min(1).meta({ description: "The rung to put them on, 1 at the top. Everybody from it down moves one rung." }),
+});
+export const LadderPlaceReply = z.object({
+  ladder_order: z.array(Uuid).meta({ description: "The ladder after it: entrant ids, top rung first." }),
+});
+
+/** `POST /stages/{id}/ladder/away` (W7b, RB7-D19). */
+export const LadderAway = z.object({ entrant_id: Uuid, away: z.boolean() });
+export const LadderAwayReply = LadderAway.extend({
+  cancelled_fixture_ids: z.array(Uuid).meta({ description: "The matches of the challenges this cancelled." }),
+});
+
+/** `POST /stages/{id}/ladder/challenges/{fixtureId}/cancel` (W7b, RB7-D12). */
+export const LadderChallengeCancelled = z.object({ fixture_id: Uuid, status: z.literal("cancelled") });
+
+const LadderBlock = z.object({
+  code: z.string().meta({ description: "The code the write would refuse it with, e.g. LADDER_OPPONENT_AWAY." }),
+  extra: z.record(z.string(), z.unknown()).nullable().meta({ description: "What goes with the code, as on the refusal: `max`, `range`, `until`, `days`." }),
+  side: z.enum(["challenger", "opponent"]).nullable().meta({ description: "The player the reason is about, when it is one of the two." }),
+});
+const LadderSeat = z.object({
+  entrant_id: Uuid.nullable(),
+  name: z.string().nullable(),
+  rung: z.number().int().nullable().meta({ description: "Where they stand now; null once they have left the ladder." }),
+});
+
+/** `GET /stages/{id}/ladder` (W7b): mirrors `OrganiserLadder` (usecases/ladder/view.ts), which the ladder tests parse strictly against it. */
+export const OrganiserLadder = z.object({
+  stage_id: Uuid,
+  finished: z.boolean(),
+  settings: LadderSettingsInForce,
+  settings_locked: z.boolean().meta({ description: "The ladder has had its first challenge, so its settings no longer change." }),
+  rungs: z.array(
+    z.object({
+      entrant_id: Uuid,
+      name: z.string(),
+      rung: z.number().int(),
+      away: z.boolean(),
+      place_blocked: LadderBlock.nullable().meta({ description: "Null when the organiser may put them on another rung now." }),
+      reach: z.array(z.object({ entrant_id: Uuid, blocked: LadderBlock.nullable() })).meta({
+        description: "Everybody within reach above them, nearest first; `blocked` is null for one they may challenge now.",
+      }),
+    }),
+  ),
+  challenges: z.array(
+    z.object({
+      fixture_id: Uuid,
+      challenger: LadderSeat,
+      opponent: LadderSeat,
+      status: z.enum(["open", "accepted"]),
+      match_status: z.string().meta({ description: "The match's own status: `scheduled`, `in_play`, `needs_decision` or `abandoned`." }),
+      issued_at: z.string().nullable(),
+      reply_due_at: z.string().nullable(),
+      reply_overdue: z.boolean().meta({ description: "The reply date has passed and nobody has accepted, or begun to play." }),
+    }),
+  ).meta({ description: "Every challenge with no result yet, oldest first." }),
+  left: z.array(z.object({ entrant_id: Uuid, name: z.string(), status: z.string(), left_at: z.string().nullable() })).meta({
+    description: "The players who have left, the latest first; `left_at` is null for one who left before the ladder started.",
+  }),
 });
 
 // Discipline & suspensions (SPEC-1 / PROMPT-78) -------------------------------

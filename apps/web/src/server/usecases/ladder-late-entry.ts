@@ -6,8 +6,9 @@ import "server-only";
 // event (usecases/ladder/), in the transaction that admits them. Without it they held no rung: every challenge naming them
 // refused LADDER_ENTRANT_FOREIGN and the ladder panel did not show them.
 //
-// WHERE: the bottom, below everyone. Nobody else moves, and a rung already held is never touched: a withdrawn entrant keeps
-// theirs in the log, so a reinstatement of one who held a rung finds them in it and writes nothing.
+// WHERE: the bottom, below everyone, and nobody else moves. That is where a player who comes back returns to as well (RB7-D25, ruling 318):
+// leaving took them off the ladder (ladder-leave.ts), so a reinstatement joins them like a newcomer and never finds an old rung. The
+// organiser may then put them on another one (`placeOnLadder`).
 //
 // ONE door-side call (`appendToLadderOrder`), made by `createEntrants`, a registration's materialise, an import commit and a
 // reinstatement. `issueChallenge` asks the same question again before it judges a challenge (`joinMissingEntrants`), so a

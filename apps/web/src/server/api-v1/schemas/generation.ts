@@ -186,18 +186,18 @@ export type PatchAmericanoStage = z.infer<typeof PatchAmericanoStage>;
 export const PatchLadderStage = z.object(LADDER_SETTING_FIELDS).strict().meta({ minProperties: 1 });
 export type PatchLadderStage = z.infer<typeof PatchLadderStage>;
 
-/** The answer of `PATCH /stages/{id}` on a ladder: the six limits in force, each one never set reading its default. */
-export const PatchLadderStageResult = z.object({
-  stage_id: z.string(),
-  settings: z.object({
-    challengeRange: z.number().int(),
-    maxOpenSent: z.number().int(),
-    maxOpenReceived: z.number().int(),
-    replyDays: z.number().int(),
-    playDays: z.number().int(),
-    rematchCooldownDays: z.number().int(),
-  }),
+/** A ladder's six limits in force, each one never set reading its default. */
+export const LadderSettingsInForce = z.object({
+  challengeRange: z.number().int(),
+  maxOpenSent: z.number().int(),
+  maxOpenReceived: z.number().int(),
+  replyDays: z.number().int(),
+  playDays: z.number().int(),
+  rematchCooldownDays: z.number().int(),
 });
+
+/** The answer of `PATCH /stages/{id}` on a ladder. */
+export const PatchLadderStageResult = z.object({ stage_id: z.string(), settings: LadderSettingsInForce });
 export type PatchLadderStageResult = z.infer<typeof PatchLadderStageResult>;
 
 /** The one body of `PATCH /stages/{id}`: a Swiss stage's `{ rounds?, chess? }`, a knockout stage's `{ thirdPlace }`, a double elimination's

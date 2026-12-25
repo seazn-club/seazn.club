@@ -8,14 +8,18 @@ import "server-only";
 //     every paired board walks over — an expunged Swiss board stranded the
 //     division. The per-kind rule is the engine's `withdrawTableEntrant`.
 //   - brackets (knockout/double_elim/stepladder, and since W2b X-WD-2
-//     page_playoff and ladder — `WITHDRAWAL_WALKOVER_KINDS`): opponents
+//     page_playoff — `WITHDRAWAL_WALKOVER_KINDS`): opponents
 //     advance by walkover, whatever state the line is in (W2b spec §5.4):
 //     a held level result (X-WD-1), a chess tie-break (R14) and a
 //     scorer-abandoned line (D-G2 corner 1, its abandon voided first) all
 //     walk over with retirement credit; a TBD opponent gets a dead seat
 //     (X-WD-3, plan D17); both sides gone is a double walkover (X-WD-4).
-//     Not on a ladder: a match that ended level there is a draw (RB7-D31),
-//     so it stands like any played result (RB7-D24, RB7-D26).
+//   - a ladder (W7b, RB7-D24, RB7-D26; it walked over until then): no
+//     walkover. The player leaves the ladder and their open challenges are
+//     cancelled, in the transaction that writes their status, by the status
+//     writer itself (`writeEntrantPatch`, ladder-leave.ts), because a bare
+//     status change and a departure before Start do the same. The cascade
+//     only reports how many (`challenges_cancelled`).
 //   - americano (and mexicano): an americano's fixtures name per-round PAIR entrants minted from the individuals
 //     (`pairEntrantsFor`, stages/generators.ts), so the withdrawn player is on a fixture only through the pairs that
 //     hold their person (`americanoPairsHolding`). W7a app PR B Task 8 (RB7-O8, designer's call 314) replaced the
@@ -35,7 +39,7 @@ import "server-only";
 // expunge abandon, so ruling 105's auto-advance reads it as closed. A `cancelled` fixture is still left as it is, and
 // reported. A league or group settled here leaves one `table_withdrawal` row in the division ledger (the footnote's count,
 // RB5-W7), and Reinstate reverses the cascade's own events there (`reinstateTableEntrant`, RB5-W6).
-import { EngineError, deciderPending, isLevelOutcome, playRecorded, type MatchOutcome } from "@seazn/engine/core";
+import { EngineError, deciderPending, playRecorded } from "@seazn/engine/core";
 import { foldedFactsOf, storedTimeCall } from "@/lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import {
@@ -45,7 +49,6 @@ import {
   type FixtureUpdate,
 } from "@seazn/engine/competition";
 import { feedsNextMatch } from "@/lib/bracket-next-match";
-import { needsAWinner } from "@/lib/level-result-rule";
 import { FIELD_ENTRANT_STATUSES as FIELD_STATUSES, inTheField } from "@/lib/entrant-field";
 import { randomUUID } from "node:crypto";
 import { sql, withTenant, type Tx } from "@/lib/db";
@@ -143,9 +146,9 @@ export function decideTableWithdrawal(
  *  (RB5-W6). A Swiss withdrawal always walks over (owner ruling 2026-09-24) and its own Reinstate is W3's, so it is not one. */
 const ROUND_ROBIN_KINDS: ReadonlySet<string> = new Set(["league", "group"]);
 /** W2b X-WD-2 (plan premise 19): the kinds a withdrawal walks over. `BRACKET_WALKOVER_KINDS` also gates F14's
- *  departed-qualifier draw at generation, which the spec does not change for page_playoff or ladder — so the
- *  withdrawal path has its own superset instead of widening that one. */
-export const WITHDRAWAL_WALKOVER_KINDS: ReadonlySet<string> = new Set([...BRACKET_WALKOVER_KINDS, "page_playoff", "ladder"]);
+ *  departed-qualifier draw at generation, which the spec does not change for page_playoff — so the
+ *  withdrawal path has its own superset instead of widening that one. A ladder is not here (W7b, RB7-D26): see the header. */
+export const WITHDRAWAL_WALKOVER_KINDS: ReadonlySet<string> = new Set([...BRACKET_WALKOVER_KINDS, "page_playoff"]);
 // The table policy's reading of DB statuses — shared with the qualification
 // builder so the two cannot disagree about who a departure would expunge.
 const SETTLED = WITHDRAWAL_PLAYED_STATUSES;
@@ -175,20 +178,15 @@ export function bracketWithdrawalStatus(status: string, activeAbandon: boolean):
   }
 }
 /** One of her bracket lines as the engine's withdrawal planner reads it. The cascade and the Withdraw dialog's preview (`withdrawal-preview.ts`)
- *  build the planner's input here, so the two cannot read a line differently.
- *
- *  RB7-D24, RB7-D26, RB7-D31: a LADDER match that ended level is a draw, over like any other result, so a withdrawal never turns it into
- *  a walkover (which would be a leapfrog nobody played for). Such a match is stored `decided`; one held for the organiser before the rule
- *  (`needs_decision`, or an abandon at a level score) is read the same way, off its outcome. */
+ *  build the planner's input here, so the two cannot read a line differently. */
 export function bracketLineFor(
-  stageKind: string,
-  f: { id: string; round_no: number; status: string; outcome: unknown; home_entrant_id: string | null; away_entrant_id: string | null },
+  f: { id: string; round_no: number; status: string; home_entrant_id: string | null; away_entrant_id: string | null },
   activeAbandon: boolean,
 ): BracketFixture {
   return {
     id: f.id,
     round: f.round_no,
-    status: !needsAWinner(stageKind) && isLevelOutcome(f.outcome as MatchOutcome | null) ? "decided" : bracketWithdrawalStatus(f.status, activeAbandon),
+    status: bracketWithdrawalStatus(f.status, activeAbandon),
     home: f.home_entrant_id ?? undefined,
     away: f.away_entrant_id ?? undefined,
   };
@@ -320,6 +318,8 @@ export interface WithdrawCascadeOut {
   /** W4 T13 (RB4-V2, X-LL-1): the lucky loser who took her main-draw round-1 seat, and that line; null when none did
    *  (no such seat, the line had started, or nobody was eligible — the line walked over as before). */
   lucky_loser: { entrant_id: string; fixture_id: string } | null;
+  /** W7b (RB7-D24, D26): the open ladder challenges cancelled with them, their results none; absent when there was none. */
+  challenges_cancelled?: number;
 }
 
 interface FixtureRowLite {
@@ -752,6 +752,7 @@ async function runWithdrawEntrantCascade(
     for (const stage of stages) {
       const mine = byStage.get(stage.id) ?? [];
       if (mine.length === 0) continue;
+      if (stage.kind === "ladder") continue; // her open challenges are cancelled with the status write below (header)
       const byId = new Map(mine.map((f) => [f.id, f]));
 
       // W5 T8 fix round 1 (C1, RB5-L8): a FINISHED league or group takes nothing from a later departure — no result removed,
@@ -805,13 +806,13 @@ async function runWithdrawEntrantCascade(
           const abandoned = f.status === "abandoned" && activeAbandons(await listEvents(auth, f.id, 0)).length > 0;
           const owed = f.status === "in_play" && (await deciderOwed(auth, sportModule, f));
           if (f.status === "needs_decision" || owed || abandoned) held.add(f.id);
-          bracketFixtures.push(bracketLineFor(stage.kind, f, abandoned));
+          bracketFixtures.push(bracketLineFor(f, abandoned));
         }
         // The planner is kind-blind (it walks every unsettled line of the entrant over to its opponent).
         const result = decideBracketWithdrawal({ id: stage.id, kind: stage.kind as "knockout" | "double_elim" | "stepladder" }, entrantId, bracketFixtures);
-        // Rulings 53 + 106 (53: the ladder; 106 extends it to every bracket kind — knockout, DE, stepladder; loop-F
+        // Ruling 106 (every bracket kind — knockout, DE, stepladder; loop-F
         // Q-R53). The policy is what the withdrawal actually leaves — an entrant with fixtures in
-        // the stage but nothing pending (an eliminated knockout entrant; a ladder entrant whose challenges are decided)
+        // the stage but nothing pending (an eliminated knockout entrant)
         // walks nothing over, so the policy stays `none`, as the open-format branch below reads it.
         if (out.policy === "none" && result.updates.length > 0) out.policy = "walkover";
         for (const u of result.updates) {
@@ -903,12 +904,12 @@ async function runWithdrawEntrantCascade(
           if (gone.has(u.walkoverTo)) {
             // X-WD-4: both sides of the line have now withdrawn — a double walkover, no event (as a bye is written),
             // which seats nobody (X-DW-2) — unless the line feeds nothing: a final has no next match (D19, X-DW-3), so
-            // it stays open for W4's vacant title, and nothing is written. A ladder challenge is exempt (D19).
+            // it stays open for W4's vacant title, and nothing is written.
             // Review M-1: and only over a line nobody has recorded play on. The other side left by a bare status write
             // (no cascade), so play may have gone on; that ledger is the organiser's to void or settle, never overwritten
             // — and named in `left_to_organiser` (Loop R M-5), a played final included.
             // A double-elimination grand final with a bracket reset feeds only its own rematch: a final too (I-5).
-            const feeds = feedsNextMatch(step.fixture) || step.bracket.kind === "ladder";
+            const feeds = feedsNextMatch(step.fixture);
             const line = await lineLedger(auth, sportModule, u.fixtureId);
             // Asked only where it can matter: a played line and a line that feeds a next match are judged by the first two branches.
             const deciding: DecidingRead = line.played || feeds ? "not_deciding" : await decidingMatchRead(auth, step);
@@ -1001,7 +1002,8 @@ async function runWithdrawEntrantCascade(
   });
   // The internal writer, never `patchEntrant`: a `disqualified` patch routes to this cascade, so writing through it would
   // route straight back (C6).
-  await writeEntrantPatch(auth, entrantId, { status: as });
+  const { challenges_cancelled: cancelled } = await writeEntrantPatch(auth, entrantId, { status: as });
+  if (cancelled !== undefined) out.challenges_cancelled = cancelled;
   await reproposeStaleDependents(auth, seedRecompute);
   // W5 T8 (ruling 105 / M-10, Review Focus 4): an expunge ends on `core.abandon{expunge: true}`, which decides nothing, so no
   // score write asks whether the stage is now finished; when the leaver's lines were its last open ones it would sit there.

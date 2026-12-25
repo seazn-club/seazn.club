@@ -1,82 +1,81 @@
 import "server-only";
-// The challenges of a ladder (`ladder_challenges`, V607): who may send one now, and the row a sent one leaves (RB7-D15 to D18).
-// A challenge is closed and opened again with its match's result, in log.ts.
+// The challenges of a ladder (`ladder_challenges`, V607): the row a sent one leaves (RB7-D16, D17), and how one ends with no result (D19, D24,
+// D26). Who may send one is book.ts's; a challenge is closed and opened again with its match's result in log.ts.
 import type postgres from "postgres";
 import { HttpError } from "@/lib/errors";
-import type { LadderSettings } from "@/lib/ladder/settings";
+import { BOARD_SETTLED_REASON } from "@/server/email-outbox/cancel";
+import { cancelBoardInvites } from "../external-play/cancel-invites";
+import { hoursOf, refused, type LadderBook } from "./book";
 
 type Tx = postgres.TransactionSql;
 
-/** Who challenges whom, on which ladder, by which limits. */
-export interface ChallengeAsk {
-  stageId: string;
-  challenger: string;
-  defender: string;
-  settings: LadderSettings;
-}
-
-/** A number of days as hours. The deadlines and the cooldown are lengths of time, and a calendar day is an hour short or long when the
- *  clocks change. */
-const hours = (days: number) => 24 * days;
-
-/**
- * Refuses a challenge that is one too many (RB7-D15) or too soon after the pair's last match (RB7-D18). Open is sent or accepted, and not
- * decided yet. The caller holds the `division:` lock, so no other challenge is written between this and `recordChallenge`.
- *
- * Two players with a challenge open between them are told that first: it is also one sent and one received, and the limits would
- * name the wrong reason. The cooldown runs from the result (`closed_at`), in both directions, and a cancelled challenge has none.
- */
-export async function refuseChallengeTooMany(tx: Tx, { stageId, challenger, defender, settings }: ChallengeAsk): Promise<void> {
-  // The pair is spelled as `ladder_challenges_pair_idx` spells it.
-  const samePair = tx`c.stage_id = ${stageId}
-    and least(c.challenger_entrant_id, c.defender_entrant_id) = least(${challenger}::uuid, ${defender}::uuid)
-    and greatest(c.challenger_entrant_id, c.defender_entrant_id) = greatest(${challenger}::uuid, ${defender}::uuid)`;
-  const [found] = await tx<{ sent: number; received: number; pair_open: boolean; again_at: Date | null }[]>`
-    select (select count(*)::int from ladder_challenges c
-             where c.challenger_entrant_id = ${challenger} and c.stage_id = ${stageId} and c.status in ('open', 'accepted')) as sent,
-           (select count(*)::int from ladder_challenges c
-             where c.defender_entrant_id = ${defender} and c.stage_id = ${stageId} and c.status in ('open', 'accepted')) as received,
-           exists (select 1 from ladder_challenges c where ${samePair} and c.status in ('open', 'accepted')) as pair_open,
-           (select max(c.closed_at) + make_interval(hours => ${hours(settings.rematchCooldownDays)}) from ladder_challenges c
-             where ${samePair} and c.status in ('played', 'walkover')
-               and c.closed_at > now() - make_interval(hours => ${hours(settings.rematchCooldownDays)})) as again_at`;
-  const { sent, received, pair_open: pairOpen, again_at: againAt } = found!;
-  if (pairOpen) {
-    throw new HttpError(422, "these two players already have an open challenge", "LADDER_CHALLENGE_ALREADY_OPEN");
-  }
-  if (sent >= settings.maxOpenSent) {
-    throw new HttpError(422, `the challenger already has the most open challenges a player may send (${settings.maxOpenSent})`, "LADDER_CHALLENGE_SENT_LIMIT", {
-      max: settings.maxOpenSent,
-    });
-  }
-  if (received >= settings.maxOpenReceived) {
-    throw new HttpError(422, `the player challenged already has the most open challenges a player may receive (${settings.maxOpenReceived})`, "LADDER_CHALLENGE_RECEIVED_LIMIT", {
-      max: settings.maxOpenReceived,
-    });
-  }
-  // A cooldown of 0 finds nothing by the dates alone, save a result confirmed after this transaction began: `now()` is its start.
-  if (againAt !== null && settings.rematchCooldownDays > 0) {
-    const until = againAt.toISOString();
-    throw new HttpError(422, `these two players have just met: they can play each other again from ${until}`, "LADDER_REMATCH_COOLDOWN", {
-      until,
-      days: settings.rematchCooldownDays,
-    });
-  }
-}
-
-/** The row of a challenge that was sent, beside its match; returns when the reply is due (RB7-D16). `rungs` are the places the two hold
+/** The row of a challenge that was sent, beside its match; returns when the reply is due (RB7-D16). The rungs are the places the two hold
  *  among the players still in the field. The play deadline (RB7-D17) starts when it is accepted. Nothing acts on either date yet. */
 export async function recordChallenge(
   tx: Tx,
-  { stageId, challenger, defender, settings }: ChallengeAsk,
-  match: { fixtureId: string; rungs: { challenger: number; defender: number } },
+  stageId: string,
+  { rungOf, settings }: LadderBook,
+  sent: { fixtureId: string; challenger: string; defender: string },
 ): Promise<{ replyDueAt: string }> {
   const [row] = await tx<{ reply_due_at: Date }[]>`
     insert into ladder_challenges (stage_id, org_id, fixture_id, challenger_entrant_id, defender_entrant_id,
                                    challenger_rung_at_issue, defender_rung_at_issue, issued_at, reply_due_at)
-    select s.id, s.org_id, ${match.fixtureId}, ${challenger}, ${defender}, ${match.rungs.challenger}, ${match.rungs.defender},
-           now(), now() + make_interval(hours => ${hours(settings.replyDays)})
+    select s.id, s.org_id, ${sent.fixtureId}, ${sent.challenger}, ${sent.defender}, ${rungOf.get(sent.challenger)!}, ${rungOf.get(sent.defender)!},
+           now(), now() + make_interval(hours => ${hoursOf(settings.replyDays)})
       from stages s where s.id = ${stageId}
     returning reply_due_at`;
   return { replyDueAt: row!.reply_due_at.toISOString() };
+}
+
+/** Why a challenge ended with no result: a player left (D24, D26), a player is Away (D19), or the organiser cancelled it. */
+type CancelReason = "left" | "away" | "organiser";
+
+/**
+ * Cancels the challenges still owed a result - every one of an entrant's, sent and received, or one match's - and returns their matches. No
+ * result and no walkover: the match is `cancelled`, which the product reads as a match that will not be played (it holds no court time, counts
+ * in no progress, and takes no further score), and its challenge is closed with the reason. No cooldown runs from it and it counts in no limit.
+ *
+ * Found by the match, not by the challenge: one sent before V607 has no row. Undecided is "no result", so a match in play, one waiting for a
+ * tie-break and one abandoned with nothing settled go too. What was already scored in it stays in its history and
+ * moves nobody on the ladder (player statistics read it, as they read an abandoned match). A result stands, whoever leaves (D24).
+ *
+ * LOCKS. The caller holds `division:`. A match of these may be in the middle of a score, so each one's `fixture:` lock is taken here, in id
+ * order, before any row is written: the house order `division:`, `fixture:`, rows. A score holds `fixture:` through its write and takes it
+ * again to put the result on the ladder's log, where it waits for the stage's row; nobody here waits for a `fixture:` lock while holding that
+ * row. So a score that commits first is a result, read under the lock and left alone; one that comes after finds the match cancelled and is
+ * refused as on any finished match (append-event.ts).
+ */
+export async function cancelOpenChallenges(
+  tx: Tx,
+  stageId: string,
+  of: { entrant: string } | { fixture: string },
+  reason: CancelReason,
+): Promise<string[]> {
+  const whose = "entrant" in of ? tx`${of.entrant}::uuid in (f.home_entrant_id, f.away_entrant_id)` : tx`f.id = ${of.fixture}`;
+  const found = await tx<{ id: string }[]>`
+    select f.id from fixtures f where f.stage_id = ${stageId} and ${whose} and f.outcome is null and f.status <> 'cancelled' order by f.id`;
+  for (const { id } of found) await tx`select pg_advisory_xact_lock(hashtext(${"fixture:" + id}))`;
+  if (found.length === 0) return [];
+  const matches = await tx<{ id: string }[]>`
+    update fixtures set status = 'cancelled' where id in ${tx(found.map((f) => f.id))} and outcome is null returning id`;
+  const ids = matches.map((m) => m.id);
+  if (ids.length === 0) return [];
+  await tx`
+    update ladder_challenges set status = 'cancelled', closed_at = now(), cancel_reason = ${reason}
+     where fixture_id in ${tx(ids)} and status in ('open', 'accepted')`;
+  await cancelBoardInvites(tx, ids, BOARD_SETTLED_REASON);
+  return ids;
+}
+
+/** The organiser cancels one challenge (D19 and D26's cancel, by hand). Refused once its match has a result; one already cancelled is left as
+ *  it is, so the same press twice is one cancel. Returns the match when this call cancelled it. */
+export async function cancelChallenge(tx: Tx, stageId: string, fixtureId: string): Promise<string[]> {
+  const cancelled = await cancelOpenChallenges(tx, stageId, { fixture: fixtureId }, "organiser");
+  if (cancelled.length > 0) return cancelled;
+  const [match] = await tx<{ status: string }[]>`select status from fixtures where id = ${fixtureId} and stage_id = ${stageId}`;
+  if (!match) throw new HttpError(404, "challenge not found");
+  if (match.status !== "cancelled") {
+    throw refused({ code: "LADDER_CHALLENGE_DECIDED", message: "this challenge has been played, so it cannot be cancelled" }, 409);
+  }
+  return [];
 }

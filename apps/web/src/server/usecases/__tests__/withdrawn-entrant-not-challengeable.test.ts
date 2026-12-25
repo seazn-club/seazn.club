@@ -1,18 +1,7 @@
 // A withdrawn entrant must not be either side of a ladder challenge.
 //
-// `issueChallenge` initialises `config.ladder_order` from the FIELD
-// (`status in ('registered','confirmed')`) — but only on first use. After
-// that the array is never pruned, and a withdrawal is a status flip that
-// leaves her row (and her rung) in place, so the pre-existing guard
-// (`ci < 0 || oi < 0`, "both players must be on the ladder") is a presence
-// check that a departed entrant passes.
-//
-// Fixed at READ time rather than by pruning `config.ladder_order` on
-// withdrawal: a pruned array cannot be un-pruned, and an entrant CAN be
-// un-withdrawn (patchEntrant), which would otherwise cost her the rung she
-// earned — `ladder_order` only initialises when it is empty, so she would
-// never be re-seated at all. Read-time filtering also cannot leave stale
-// config behind, which is the failure mode the prune has.
+// She leaves the ladder (RB7-D24), so she holds no rung; the refusal still says she withdrew, not that she was never on it. And a player
+// whose status alone was written, who is still in the ladder's log, is refused the same way: the field is read, not the log.
 //
 // BOTH directions are covered: she can be the challenger or the opponent,
 // and a guard that only looks at one side is half a fix.
@@ -80,30 +69,26 @@ async function ladder(): Promise<{ auth: AuthCtx; stageId: string; ids: string[]
   return { auth, stageId: stage!.id, ids: entrants.map((e) => e.id) };
 }
 
-/** Force `config.ladder_order` to exist BEFORE the withdrawal, which is the
- *  only shape the defect lives in: the array is written once from the live
- *  field and never pruned again. A first challenge is how a real ladder gets
- *  its order, so this drives the real producer rather than writing config by
- *  hand. */
+/** The ladder is under way BEFORE the withdrawal: a first challenge is how a
+ *  real one starts, so this drives the real producer rather than writing
+ *  config by hand. */
 async function seatTheLadder(auth: AuthCtx, stageId: string, ids: string[]): Promise<string[]> {
   const out = await issueChallenge(auth, stageId, { challenger_id: ids[1]!, opponent_id: ids[0]! });
   return out.ladder_order;
 }
 
 describe.skipIf(!HAS_DB)("a withdrawn entrant is not challengeable (ladder)", () => {
-  it("refuses a challenge ISSUED BY a withdrawn entrant, though she is still on the ladder array", async () => {
+  it("refuses a challenge ISSUED BY a withdrawn entrant, with the withdrawn code and not the foreign one, though she holds no rung any more", async () => {
     const { auth, stageId, ids } = await ladder();
     const order = await seatTheLadder(auth, stageId, ids);
     expect(order).toContain(ids[4]!);
 
     await withdrawEntrantCascade(auth, ids[4]!);
 
-    // Still present in the persisted order — the defect's precondition, not
-    // an incidental detail: a prune-on-withdrawal fix would make this false
-    // and the guard below untested.
+    // RB7-D24: off the ladder, so only the field can say why she is refused.
     const [row] = await sql<{ config: { ladder_order: string[] } }[]>`
       select config from stages where id = ${stageId}`;
-    expect(row!.config.ladder_order).toContain(ids[4]!);
+    expect(row!.config.ladder_order).not.toContain(ids[4]!);
 
     const err = await issueChallenge(auth, stageId, {
       challenger_id: ids[4]!,
@@ -183,13 +168,13 @@ describe.skipIf(!HAS_DB)("a withdrawn entrant is not challengeable (ladder)", ()
     expect(after).toBe(before);
   });
 
-  it("an un-withdrawn entrant keeps the rung she held — the fix prunes nothing", async () => {
+  it("an entrant whose status alone was written out and back keeps the rung she held — reading the field writes nothing", async () => {
     const { auth, stageId, ids } = await ladder();
     const order = await seatTheLadder(auth, stageId, ids);
     const rung = order.indexOf(ids[4]!);
     expect(rung).toBeGreaterThanOrEqual(0);
 
-    await withdrawEntrantCascade(auth, ids[4]!);
+    await sql`update entrants set status = 'withdrawn' where id = ${ids[4]!}`;
     await sql`update entrants set status = 'confirmed' where id = ${ids[4]!}`;
 
     const out = await issueChallenge(auth, stageId, {

@@ -8,7 +8,7 @@
 //
 // Where a newcomer goes: the bottom. The engine declares no ladder-entry rule (its X-LE rows are knockout, Swiss and
 // stepladder entry); the convention this ladder already follows is seed order, and a newcomer is the youngest seed -
-// the same place a withdrawn-then-reinstated entrant who never held a rung lands.
+// the same place a withdrawn-then-reinstated entrant lands, whichever rung they held (RB7-D25, ruling 318).
 //
 // Single sport (generic): the order lives in the stage and is read by no sport module, so another sport changes
 // nothing here - the shared helper has no sport input at all.
@@ -171,12 +171,14 @@ describe.skipIf(!HAS_DB)("a late entrant joins the bottom of a running ladder", 
     expect(order).toContain(late);
   });
 
-  it("a reinstated entrant who already holds a rung keeps it - not moved, not duplicated", async () => {
+  it("RB7-D25: a reinstated entrant who held a rung comes back at the bottom, once - the rung they left was taken", async () => {
     const r = await ladder(4);
-    const before = await startTheLadder(r);
-    await withdrawEntrantCascade(r.auth, r.ids[1]!);
-    await patchEntrant(r.auth, r.ids[1]!, { status: "registered" });
-    expect(await storedOrder(r.stageId)).toEqual(before);
+    const [first, second, third, fourth] = await startTheLadder(r);
+    await withdrawEntrantCascade(r.auth, second!);
+    await patchEntrant(r.auth, second!, { status: "registered" });
+    expect(await storedOrder(r.stageId)).toEqual([first, third, fourth, second]);
+    await patchEntrant(r.auth, second!, { status: "confirmed" });
+    expect(await storedOrder(r.stageId), "a second write of a status in the field moves nobody").toEqual([first, third, fourth, second]);
   });
 
   it("an entrant withdrawn BEFORE the first challenge, then reinstated after it, is appended at the bottom", async () => {
@@ -193,12 +195,12 @@ describe.skipIf(!HAS_DB)("a late entrant joins the bottom of a running ladder", 
     await issueChallenge(r.auth, r.stageId, { challenger_id: r.ids[3]!, opponent_id: before[2]! });
   });
 
-  it("a withdrawn late entrant stays on the ladder but is refused with the withdrawn code, not the foreign one", async () => {
+  it("RB7-D24: a withdrawn late entrant leaves the ladder, and is refused with the withdrawn code, not the foreign one", async () => {
     const r = await ladder(3);
     const before = await startTheLadder(r);
     const [late] = await addEntrants(r.auth, r.divisionId, ["Late"], 4);
     await withdrawEntrantCascade(r.auth, late!);
-    expect(await storedOrder(r.stageId)).toEqual([...before, late]);
+    expect(await storedOrder(r.stageId)).toEqual(before);
     expect(await refusalCode(issueChallenge(r.auth, r.stageId, { challenger_id: late!, opponent_id: before[2]! }))).toBe(
       "LADDER_ENTRANT_WITHDRAWN",
     );

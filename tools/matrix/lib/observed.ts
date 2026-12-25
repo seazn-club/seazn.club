@@ -293,9 +293,10 @@ export const LOCKED_STATUSES: readonly string[] = Object.freeze(["cancelled"]);
  *  (withdrawal.ts:213-217): pending fixtures are voided, nothing forfeited.
  *  ladder-loop.test.ts holds it equal to the product's two sets, read as text. */
 export const FORFEIT_MODEL_KINDS: readonly string[] = Object.freeze(["league", "group", "swiss", "knockout", "double_elim", "stepladder"]);
-/** W2b X-WD-2 (ruling 90): the open formats whose withdrawal walks the remaining fixtures over as knockout does, never
- *  voiding them — named by the rule row, so the harness expects it before the product's kind sets move (loop F). */
-export const X_WD_2_KINDS: readonly string[] = Object.freeze(["page_playoff", "ladder"]);
+/** W2b X-WD-2 (ruling 90): the open format whose withdrawal walks the remaining fixtures over as knockout does, never
+ *  voiding them — named by the rule row, so the harness expects it before the product's kind sets move (loop F). The row named a ladder
+ *  too, until W7b: RB7-D24 and D26 cancel a leaver's open challenges, with no walkover. */
+export const X_WD_2_KINDS: readonly string[] = Object.freeze(["page_playoff"]);
 /** W1-driving Task 7: entrant statuses that have LEFT the field (usecases/stages/helpers.ts
  *  departedEntrantIds) — off the live ladder, refused as a challenge side. */
 export const DEPARTED_STATUSES: readonly string[] = Object.freeze(["withdrawn", "disqualified"]);
@@ -310,7 +311,8 @@ export function isBye(f: ObservedFixture): boolean {
  *  fixture of the withdrawn entrant that the cascade could touch — pending
  *  under walkover, unlocked under expunge, read off the snapshot taken just
  *  before the call — and that now carries a status that policy writes (a
- *  walkover forfeit or the void of a TBD opponent; an expunge's abandon).
+ *  walkover forfeit or the void of a TBD opponent; an expunge's abandon; a
+ *  ladder challenge cancelled).
  *  Whether it wrote the RIGHT thing is r4-cascade-consistent's question. */
 export function cascadeWrote(f: ObservedFixture, w: WithdrawalObs | null): boolean {
   if (w === null) return false;
@@ -320,6 +322,7 @@ export function cascadeWrote(f: ObservedFixture, w: WithdrawalObs | null): boole
   if (f.home !== w.entrantId && f.away !== w.entrantId) return false;
   const before = w.before.find((b) => b.id === f.id);
   if (before === undefined) return false;
+  if (w.policy === "none") return PENDING_STATUSES.includes(before.status) && f.status === "cancelled"; // a ladder's open challenge (RB7-D26)
   if (w.policy === "walkover") return PENDING_STATUSES.includes(before.status) && (f.status === "abandoned" || f.status === "forfeited");
   return w.policy === "expunge" && !LOCKED_STATUSES.includes(before.status) && f.status === "abandoned";
 }

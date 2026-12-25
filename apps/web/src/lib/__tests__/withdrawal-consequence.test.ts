@@ -14,6 +14,7 @@ import {
   WITHDRAWAL_CONSEQUENCE_KEYS,
   consequenceSentences,
   previewConsequence,
+  withdrawalEffectOf,
   type WithdrawalPreview,
   type WithdrawalPreviewStage,
 } from "../withdrawal-consequence";
@@ -105,6 +106,18 @@ describe("X-WDT-10 the Disqualify copy (ruling 289): the fixtures withdrawn, the
       // m3: the bracket's cascade may seat a lucky loser or void a final, so the copy names no walkover.
       "Their results stand. Their remaining matches are settled by the bracket's rules.",
     );
+  });
+
+  it("RB7-D24 to D26 a ladder: the open challenge is cancelled and nobody wins it, everyone below moves up, Reinstate is the bottom rung; before Start too", () => {
+    const ladder = stage({ stage_kind: "ladder", mode: "challenges_cancelled", played: 1, scheduled: 2, pending: [{ fixture_id: "f2", opponent: "Bea", round_no: 2 }], undo: "bottom_rung" });
+    const want = [
+      "Their open challenge is cancelled, and nobody wins it: against Bea.",
+      `${NAME} leaves the ladder, and everyone below moves up one rung. Results they have played stand.`,
+      "The organiser can undo this with Reinstate while the ladder is running: they come back on the bottom rung.",
+    ];
+    expect(en(previewConsequence(preview([ladder])))).toEqual(want);
+    expect(en(previewConsequence(preview([ladder], { started: false })))).toEqual(want);
+    expect(withdrawalEffectOf(preview([ladder]))).toEqual({ effect: "cancelled", played: 1, total: 2, matches: 1 });
   });
 
   it("X-WDT-10 a seat not yet filled is named as such, never as an empty name", () => {

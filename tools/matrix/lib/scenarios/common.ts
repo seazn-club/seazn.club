@@ -1133,12 +1133,11 @@ export function byeDeclared(sport: string, cfg: unknown, stageKind: string, f: O
   return { home: seatedHome ? won.points : 0, away: seatedHome ? 0 : won.points, forOutcome: f.outcome };
 }
 
-/** W1-driving Task 9: a ladder's `ladder_order` is the raw stored order — the
- *  product writes it at the first challenge and on every decided swap
- *  (usecases/stages/, scoring.ts:774-786) and never prunes it; it is NOT
- *  ruling 53's "live" (pruned) order. The StageRef a play carries is the
- *  setup-time copy, which predates both writes. I9 compares finalRanks with
- *  the raw stored order as the product holds it at the end of the run, so it
+/** W1-driving Task 9: a ladder's `ladder_order` is the stored order — the
+ *  product writes it at the first challenge and on every event of the ladder's
+ *  log (usecases/ladder/), a leaver's included. The StageRef a play carries is the
+ *  setup-time copy, which predates them. I9 compares finalRanks with
+ *  the stored order as the product holds it at the end of the run, so it
  *  is read once, for the ladder stages only — every other kind keeps the copy
  *  it was played with (a config edit probe must not leak into
  *  abstainOnStageConfig). A ladder the product lists without an order keeps

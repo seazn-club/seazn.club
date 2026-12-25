@@ -2,6 +2,7 @@ import "server-only";
 import type postgres from "postgres";
 import { placementTable, type StandingsRow } from "@seazn/engine/competition";
 import { canonicalJson } from "@/lib/canonical-json";
+import { rungsOf } from "./book";
 import { readLadder } from "./log";
 
 type Tx = postgres.TransactionSql;
@@ -15,12 +16,8 @@ type Tx = postgres.TransactionSql;
  * store them - the field can still change, and so would the start.
  */
 export async function ladderTable(tx: Tx, stageId: string): Promise<{ rows: readonly StandingsRow[]; started: boolean }> {
-  const { order, field, started } = await readLadder(tx, stageId);
-  // Somebody who left keeps a rung in the log until a `leave` takes it; they are not in the field, so not in the table.
-  const live = new Set(field.live);
-  const held = new Set(order);
-  const rungs = [...order.filter((id) => live.has(id)), ...field.live.filter((id) => !held.has(id))];
-  return { rows: placementTable(rungs).rows, started };
+  const ladder = await readLadder(tx, stageId);
+  return { rows: placementTable(rungsOf(ladder)).rows, started: ladder.started };
 }
 
 /** Is `stored` the ladder's table as it stands? A ladder read before its standings were its rungs has a league table stored, with the

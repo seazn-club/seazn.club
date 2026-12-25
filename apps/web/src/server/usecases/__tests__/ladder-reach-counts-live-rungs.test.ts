@@ -1,13 +1,11 @@
 // A challenger's reach is measured in LIVE rungs — owner ruling, 2026-09-21.
 //
-// `config.ladder_order` is written once from the field and never pruned (a
-// withdrawal is a status flip, and an entrant can be un-withdrawn), so the
-// stored array keeps every departed player's rung. Counting those rungs
-// against a challenger silently SHORTENS everyone's reach whenever somebody
-// above them leaves — a rule change nobody announced and nobody can see on
-// screen, because the published ladder still lists the departed with a
-// "withdrawn" badge. The live reading keeps the ladder the same size for the
-// people still climbing. The accepted cost runs the other way: a burst of
+// A player who leaves is taken off the ladder and everyone below moves up
+// (RB7-D24), so their rung is no distance. Counting it against a challenger
+// would silently SHORTEN everyone's reach whenever somebody above them
+// leaves. The live reading keeps the ladder the same size for the people
+// still climbing, also for a player whose status alone was written and who
+// is still in the ladder's log. The accepted cost runs the other way: a burst of
 // withdrawals lets a challenger reach further than she could yesterday,
 // which is at least visible and explicable ("three people above you left").
 //
@@ -135,17 +133,24 @@ describe.skipIf(!HAS_DB)("ladder reach is measured in live rungs", () => {
     await withdrawEntrantCascade(auth, ids[1]!);
     await withdrawEntrantCascade(auth, ids[2]!);
 
-    // The stored order still carries both departed rungs — this is read-time
-    // filtering, not a prune, and if it ever became a prune the distances
-    // below would be right for the wrong reason.
+    // Both left the ladder, and everyone below them moved up (RB7-D24).
+    const staying = ids.filter((_, i) => i !== 1 && i !== 2);
     const [row] = await sql<{ config: { ladder_order: string[] } }[]>`
       select config from stages where id = ${stageId}`;
-    expect(row!.config.ladder_order).toEqual(ids);
+    expect(row!.config.ladder_order).toEqual(staying);
 
     const out = await issueChallenge(auth, stageId, { challenger_id: challenger, opponent_id: top });
     expect(out.fixture_id, "a live-legal challenge was refused").toBeTruthy();
     // …and the ladder itself is untouched by the challenge.
-    expect(out.ladder_order).toEqual(ids);
+    expect(out.ladder_order).toEqual(staying);
+  });
+
+  it("a rung whose holder's status alone was written is no distance either", async () => {
+    // No door does this; the log still holds both, and the reach is read from the field.
+    const { auth, stageId, ids } = await ladder();
+    await sql`update entrants set status = 'withdrawn' where id in ${sql([ids[1]!, ids[2]!])}`;
+    const out = await issueChallenge(auth, stageId, { challenger_id: ids[RANGE + 2]!, opponent_id: ids[0]! });
+    expect(out.fixture_id, "a live-legal challenge was refused").toBeTruthy();
   });
 
   it("one rung further is still out of range, counted live", async () => {
@@ -192,9 +197,9 @@ describe.skipIf(!HAS_DB)("ladder reach is measured in live rungs", () => {
   });
 
   it("a player who is not on the ladder is FOREIGN, not withdrawn and not out of range", async () => {
-    // The foreign check keeps reading the RAW order: "is this player on the
-    // ladder at all" is a different question from "is she still playing",
-    // and each refusal owns its own code and its own four-locale sentence.
+    // "Is this player on the ladder at all" is a different question from "has
+    // she left the division", and each refusal owns its own code and its own
+    // four-locale sentence.
     const { auth, stageId, ids } = await ladder();
     const stranger = randomUUID();
 

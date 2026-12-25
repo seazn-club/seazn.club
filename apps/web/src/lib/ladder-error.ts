@@ -29,17 +29,13 @@ import { intlLocaleFor } from "@/lib/public-date-locale";
 
 const BY_LOCALE: Record<Locale, Dict> = { en, es, fr, nl };
 
-/** What the server refuses an organiser on a ladder: the challenge form's
- *  (`issueChallenge`: server/usecases/stages/ad-hoc.ts, and the limits in
- *  server/usecases/ladder/challenges.ts), and a change of the challenge rules
- *  (server/usecases/stages/ladder-settings.ts). ALL_CAPS_SNAKE wire codes
- *  by repo convention (api-v1/schemas/), never i18n keys themselves.
- *
- *  One refusal `issueChallenge` can throw — "challenges only exist on
- *  ladder stages" — is deliberately absent: the panel only renders on a
- *  ladder stage, so reaching it means a caller built the request by hand, and
- *  there is no organiser to write copy for. `SCHEDULE_LOCKED` is absent for
- *  the opposite reason: it already carries its own code and copy. */
+/** What the server refuses an organiser on a ladder: a challenge, and putting
+ *  a player on a rung (the rules: server/usecases/ladder/book.ts), Away and
+ *  a cancel (server/usecases/ladder/players.ts, challenges.ts), and a change
+ *  of the challenge rules (server/usecases/stages/ladder-settings.ts).
+ *  ALL_CAPS_SNAKE wire codes by repo convention (api-v1/schemas/), never i18n
+ *  keys themselves. `SCHEDULE_LOCKED` is absent: it already carries its own
+ *  code and copy. */
 export const LADDER_ERROR_CODES = [
   "LADDER_ENTRANT_FOREIGN",
   "LADDER_ENTRANT_WITHDRAWN",
@@ -49,6 +45,13 @@ export const LADDER_ERROR_CODES = [
   "LADDER_CHALLENGE_SENT_LIMIT",
   "LADDER_CHALLENGE_RECEIVED_LIMIT",
   "LADDER_REMATCH_COOLDOWN",
+  "LADDER_CHALLENGER_AWAY",
+  "LADDER_OPPONENT_AWAY",
+  "LADDER_CHALLENGE_DECIDED",
+  "LADDER_PLAYER_NOT_ON_LADDER",
+  "LADDER_PLACE_PLAYED",
+  "LADDER_PLACE_OPEN_CHALLENGE",
+  "LADDER_RUNG_OUT_OF_RANGE",
   "LADDER_FINISHED",
   "LADDER_SETTINGS_LOCKED",
   "STAGE_NOT_LADDER",
@@ -78,6 +81,7 @@ function varsOf(code: LadderErrorCode, extra: LadderErrorExtra | undefined, loca
       return isNumber(extra?.range) ? { range: extra.range } : null;
     case "LADDER_CHALLENGE_SENT_LIMIT":
     case "LADDER_CHALLENGE_RECEIVED_LIMIT":
+    case "LADDER_RUNG_OUT_OF_RANGE":
       return isNumber(extra?.max) ? { max: extra.max } : null;
     case "LADDER_REMATCH_COOLDOWN": {
       const until = typeof extra?.until === "string" ? Date.parse(extra.until) : Number.NaN;

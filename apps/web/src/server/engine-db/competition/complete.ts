@@ -185,10 +185,13 @@ export async function completeStageIfReady(
       if (inputs.fixtures.length === 0 || open) {
         return { completed: false, events: [] };
       }
-      // Loaded for a writer, under the stage row's lock: a result whose hook failed is put on the log first (`logMissedResults`), so
-      // the final ranks never miss one. Imported at the call: the ladder module is a use-case and this file is under them.
-      const { loadLadder } = await import("@/server/usecases/ladder");
-      const { order: finalRanks } = await loadLadder(tx, stageId);
+      // Loaded for a writer first, under the stage row's lock: a result whose hook failed is put on the log (`logMissedResults`), so
+      // the final ranks never miss one. Then the ladder's own table, the one a result stores: its rungs, and nobody who has left
+      // (RB7-D24, D30). Imported at the call: the ladder module is a use-case and this file is under them.
+      const { ladderTable, loadLadder } = await import("@/server/usecases/ladder");
+      await loadLadder(tx, stageId);
+      const { rows } = await ladderTable(tx, stageId);
+      const finalRanks = rows.map((r) => r.entrantId);
       if (finalRanks.length === 0) {
         // Defensive: issueChallenge starts the log before its first fixture
         // insert, so settled fixtures with no order is a data bug, not a
@@ -202,7 +205,7 @@ export async function completeStageIfReady(
       events = [
         { type: "stage_completed", stageId, finalRanks: [...finalRanks], places: finalRanks.map((entrantId, i) => ({ entrantId, rank: i + 1 })) },
       ];
-      await writeSnapshot(tx, stageId, null, placementTable(finalRanks).rows, inputs.division.seq, "roster");
+      await writeSnapshot(tx, stageId, null, rows, inputs.division.seq, "roster");
     } else if (isBracketKind(inputs.kind)) {
       const { bracketStage, bracketFixtures } = await readBracketStage(tx, inputs, stageId);
 
