@@ -7209,6 +7209,8 @@
   "pad.football.context.card.blocked.noPriorYellow": "Nadie en el campo ni en el banquillo tiene una amarilla",
   "pad.football.sheet.card.color.title": "¿Qué tarjeta?",
   "pad.football.sheet.card.reason.title": "¿Cuál fue la infracción?",
+  "pad.football.sheet.period.added.one": "{count} minuto añadido",
+  "pad.football.sheet.period.added.other": "{count} minutos añadidos",
   "pad.football.sheet.period.marker.title": "¿Qué descanso?",
   "pad.football.sheet.penalty.by.title": "¿A quién se le concedió?",
   "pad.football.sheet.penalty.outcome.title": "¿Qué pasó?",

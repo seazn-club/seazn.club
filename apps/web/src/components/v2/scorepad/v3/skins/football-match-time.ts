@@ -107,3 +107,18 @@ export function matchMinute(at: GameTimeStamp, cfg: MatchTimeCfg): string {
   const minute = Math.floor((span.start + elapsed) / 60) + 1;
   return minute > end ? `${end}+1′` : `${minute}′`;
 }
+
+/** The engine's own form for added minutes stops here (its MAX_ADDED_MINUTES, module-private). More is a clock nobody stopped. */
+const MOST_ADDED_MINUTES = 30;
+
+/**
+ * Whole minutes past the period's length: the added time of a period that ends at `at`. 45+2:10 is 2, though the minute being played is the third
+ * (`matchMinute`): the referee plays at least the time announced (Law 7). Undefined under 1, over 30, without a reading, or for a period this cfg
+ * does not know.
+ */
+export function addedMinutesAt(at: { period: string; elapsed: number } | undefined, cfg: MatchTimeCfg): number | undefined {
+  const span = at && periodTable(cfg).find((period) => period.label === at.period);
+  if (!span) return undefined;
+  const minutes = Math.floor((at.elapsed - span.length) / 60);
+  return minutes >= 1 && minutes <= MOST_ADDED_MINUTES ? minutes : undefined;
+}

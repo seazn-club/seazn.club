@@ -1271,7 +1271,8 @@ describe("football", () => {
     expect(skin).toContain(`action: { sheet: "${FOOTBALL_PERIOD_TILE}" },`);
     expect(skin).toContain(`${FOOTBALL_PERIOD_TILE}: periodSheet(view, t),`);
     expect(skin).toMatch(/options: periodMarkersOf\(view\.cfg\)\.map\(\(marker\) => \(\{\s*id: marker,/);
-    expect(skin).toContain("buildPayload: (answers) => ({ phase: answers.marker }),");
+    // The added minutes come from the match clock, which no matrix run starts: its rows are {phase} alone.
+    expect(skin).toContain("return { phase: answers.marker, ...(addedMinutes === undefined ? {} : { addedMinutes }) };");
     expect(sportModule("football")).toBe(football);
     expect(Object.keys(football.eventSchemas ?? {})).toEqual(expect.arrayContaining([FOOTBALL_GOAL, FOOTBALL_PERIOD]));
   });

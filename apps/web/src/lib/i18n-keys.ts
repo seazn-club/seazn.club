@@ -7876,6 +7876,8 @@ export type DictionaryKey =
   | "pad.football.sheet.card.reason.title"
   | "pad.football.sheet.penalty.by.title"
   | "pad.football.sheet.penalty.outcome.title"
+  | "pad.football.sheet.period.added.one"
+  | "pad.football.sheet.period.added.other"
   | "pad.football.sheet.period.marker.title"
   | "pad.football.sheet.shootoutKick.outcome.title"
   | "pad.football.swap.captainTag"

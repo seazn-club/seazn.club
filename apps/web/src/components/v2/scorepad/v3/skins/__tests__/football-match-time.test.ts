@@ -7,7 +7,7 @@
 // 92:30 (ruling 109, owner, 2026-11-08: "A"). The phone plan mirrors these
 // vectors, so a row changed here is a row changed there.
 import { describe, expect, it } from "vitest";
-import { clockPeriodsOf, matchClock, matchMinute } from "../football-match-time";
+import { addedMinutesAt, clockPeriodsOf, matchClock, matchMinute } from "../football-match-time";
 import { matchTimeCfgOf } from "../football-match-time-cfg";
 import { buildFootballClock, readClock } from "../football";
 import { buildClock } from "../period-shared";
@@ -121,6 +121,32 @@ describe("matchMinute: the minute being played (ruling 109)", () => {
     [{}, "ET_H1", 65, "2′"],
   ];
   it.each(ROWS)("%j {%s, %d} is %s", (cfg, period, elapsed, said) => expect(minute(cfg, period, elapsed)).toBe(said));
+});
+
+// Law 7: the referee plays at least the time announced, so the whole minutes PLAYED count: 45+2:10 is two, though the minute being played is the
+// third. Over 30 the clock was left running (the engine's own form stops there).
+describe("addedMinutesAt: whole minutes past the period's length", () => {
+  const extraTime = { extraTime: { enabled: true, halfMinutes: 15 } };
+  const quarters = { halves: 4, halfMinutes: 10 };
+  const unequal = { periodSeconds: { H1: 2400, H2: 2700 } };
+  it.each<[name: string, cfg: unknown, period: string, elapsed: number, minutes: number | undefined]>([
+    ["45, a second before its end", {}, "H1", 2699, undefined],
+    ["45, at its end", {}, "H1", 2700, undefined],
+    ["45, 59 seconds over", {}, "H1", 2759, undefined],
+    ["45, one minute over", {}, "H1", 2760, 1],
+    ["45+2:10", {}, "H1", 2830, 2],
+    ["45, 30 minutes over", {}, "H1", 4500, 30],
+    ["45, 31 minutes over", {}, "H1", 4560, undefined],
+    ["the second half counts from its own start", {}, "H2", 2880, 3],
+    ["a quarter of 10, 59 seconds over", quarters, "Q3", 659, undefined],
+    ["a quarter of 10, two minutes over", quarters, "Q3", 720, 2],
+    ["extra time of 15, one minute over", extraTime, "ET_H2", 960, 1],
+    ["a first half of 40, 40+1:00", unequal, "H1", 2460, 1],
+    ["and its second half of 45, 41:00 played", unequal, "H2", 2460, undefined],
+    ["a period the rules do not have", {}, "ET_H1", 3000, undefined],
+    ["no number", {}, "H1", Number.NaN, undefined],
+  ])("%s", (_, cfg, period, elapsed, minutes) => expect(addedMinutesAt({ period, elapsed }, matchTimeCfgOf(cfg))).toBe(minutes));
+  it("without a reading", () => expect(addedMinutesAt(undefined, matchTimeCfgOf({}))).toBeUndefined());
 });
 
 describe("the football skin shows match time; hockey is unchanged", () => {

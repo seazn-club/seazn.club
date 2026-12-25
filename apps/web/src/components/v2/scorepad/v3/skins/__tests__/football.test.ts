@@ -56,6 +56,7 @@ import {
   kickerCue,
   legalPeriodMarkers,
   penaltySheet,
+  periodEndSheet,
   periodMarkersOf,
   phaseAllows,
   refusedEventTypes,
@@ -516,15 +517,10 @@ describe("buildScorebug", () => {
     }
   });
 
-  it("could not have recorded added time in the first place — the period sheet sends the marker alone", () => {
-    // The origination half of the same finding, and the reason the item is
-    // removed rather than re-attributed: `football.period` carries an optional
-    // `addedMinutes` (football.ts:2230), but it is a DEDICATED type — a tile
-    // and a sheet — so the generic More form that would render that field is
-    // never offered for it, and the sheet's own payload omits it. No v3
-    // football surface can put a number there.
-    const payload = buildSheets(view(), t).period!.buildPayload({ marker: "HT" });
-    expect(Object.keys(payload)).toEqual(["phase"]);
+  it("asks nobody for added time: the period sheet takes it from the clock, and without one sends the marker alone", () => {
+    const sheet = buildSheets(view(), t).period!;
+    expect(sheet.steps.map((step) => step.id)).toEqual(["marker"]);
+    expect(Object.keys(sheet.buildPayload({ marker: "HT" }))).toEqual(["phase"]);
     // …and it IS dedicated, resolved by the host's own function rather than
     // re-asserted from this file's reading of the skin.
     const v = view();
@@ -2440,12 +2436,12 @@ type PadEntry = readonly [type: string, payload?: Record<string, unknown>];
 const NO_LINEUP = (entrantId: string): LineupPair["home"] => ({ entrantId, slots: [] });
 
 /** The pad over a match, and what the engine makes of one entry more. It throws if it refuses one. */
-function padAfter(entries: readonly PadEntry[], over: { cfg?: Record<string, unknown>; lineups?: Partial<LineupPair>; band?: PadHostView["band"] } = {}) {
+function padAfter(entries: readonly PadEntry[], over: { cfg?: Record<string, unknown>; lineups?: Partial<LineupPair> } & Pick<Partial<PadHostView>, "band" | "clockAt"> = {}) {
   const rules = footballCfg(over.cfg);
   const lineups = { ...lineupsFor(rules), ...over.lineups };
-  const fold = (more: readonly PadEntry[]) =>
-    foldMatch(football, rules, lineups, [["core.start"] as PadEntry, ...entries, ...more].map(([type, payload], i) => makeEnvelope(i, { type, payload: payload ?? {} })), { strictFromSeq: 0 });
-  const v = view({ cfg: rules, state: fold([]), squads: initSquads(lineups), band: over.band ?? 3, personNames: { "H-p9": "Silva", "H-b1": "Kaya", "H-b2": "Ito" } });
+  const rows = (more: readonly PadEntry[]) => [["core.start"] as PadEntry, ...entries, ...more].map(([type, payload], i) => makeEnvelope(i, { type, payload: payload ?? {} }));
+  const fold = (more: readonly PadEntry[]) => foldMatch(football, rules, lineups, rows(more), { strictFromSeq: 0 });
+  const v = view({ cfg: rules, state: fold([]), events: rows([]), clockAt: over.clockAt, squads: initSquads(lineups), band: over.band ?? 3, personNames: { "H-p9": "Silva", "H-b1": "Kaya", "H-b2": "Ito" } });
   return { v, state: fold([]), after: (entry: { type: string; payload: Record<string, unknown> }) => fold([[entry.type, entry.payload]]) };
 }
 const card = (person: string, color: string): PadEntry => ["football.card", { by: "H", color, person }];
@@ -2646,6 +2642,85 @@ describe("a missed penalty names its taker and the goalkeeper", () => {
     const one = padAfter([], { lineups: { away: NO_LINEUP("A") } });
     expect(ask(penaltySheet(one.v, t, "home"), ["H-p9", "saved"]).titles).toEqual([TITLES[1], TITLES[3]]);
     expect(ask(penaltySheet(one.v, t, "away"), ["H-p1", "saved"]).entry.payload).toEqual({ by: "A", goalkeeper: "H-p1", outcome: "saved" });
+  });
+});
+
+describe("the end of a period carries its added minutes", () => {
+  const h1 = (elapsed: number) => ({ period: "H1", elapsed });
+  const goal = (elapsed: number): PadEntry => ["football.goal", { by: "H", at: h1(elapsed) }];
+  const english: TFn = (key, vars) => tRuntime(messages, key as never, vars);
+  const wordsOf = (spec: GuidedSheetSpec) => {
+    const step = currentStep(spec, initialSheetState());
+    if (step?.kind !== "confirm" || spec.steps.length !== 1) throw new Error("the sheet is not one confirm");
+    return step.summary({});
+  };
+
+  it.each<[string, PadHostView["clockAt"], { phase: string; addedMinutes?: number }]>([
+    ["at 45+2:10", h1(2830), { phase: "HT", addedMinutes: 2 }],
+    ["at 45+0:59", h1(2759), { phase: "HT" }],
+    ["with no clock", undefined, { phase: "HT" }],
+  ])("the period sheet of every width, %s", (_, clockAt, payload) => {
+    const pad = padAfter([goal(600)], { clockAt });
+    const entry = drive(buildSheets(pad.v, t).period!, ["HT"])!;
+    expect(entry).toEqual({ type: "football.period", payload });
+    // The pad puts the time on as it sends it.
+    const state = pad.after({ type: entry.type, payload: { ...entry.payload, ...(clockAt === undefined ? {} : { at: clockAt }) } });
+    expect([state.phase, state.periods[0]!.addedMinutes]).toEqual(["H2", payload.addedMinutes]);
+  });
+
+  it("another screen's entry is later than this clock: its time counts, as it does for the entry's own", () => {
+    const pad = padAfter([goal(2850)], { clockAt: h1(2815) });
+    expect(drive(buildSheets(pad.v, t).period!, ["HT"])!.payload).toEqual({ phase: "HT", addedMinutes: 2 });
+  });
+
+  // Confirmed 20 seconds after the press, so `view.clockAt` has gone on.
+  it.each<[number, string, { addedMinutes?: number }]>([
+    [2830, "Half-time · 45+2:10 · 1–0 · 2 added minutes", { addedMinutes: 2 }],
+    [2760, "Half-time · 45+1:00 · 1–0 · 1 added minute", { addedMinutes: 1 }],
+    [2750, "Half-time · 45+0:50 · 1–0", {}],
+  ])("the phone's confirm, pressed at %i s: what it says, and the entry", (pressed, words, minutes) => {
+    const pad = padAfter([goal(600)], { clockAt: h1(pressed + 20) });
+    const spec = periodEndSheet(pad.v, english, "HT", h1(pressed));
+    expect(wordsOf(spec)).toBe(words);
+    const entry = drive(spec, ["confirmed"])!;
+    expect(entry).toEqual({ type: "football.period", payload: { phase: "HT", ...minutes, at: h1(pressed) } });
+    const state = pad.after(entry);
+    expect([state.phase, state.periods[0]!.addedMinutes, state.asOf]).toEqual(["H2", minutes.addedMinutes, h1(pressed)]);
+  });
+
+  // `core.lineup.*` counts for the engine's refusal too, and does not move the state's own time.
+  it.each<[string, PadEntry]>([
+    ["a goal", goal(2850)],
+    ["a substitution", ["football.sub", { by: "H", off: "H-p2", on: "H-b1", at: h1(2850) }]],
+    ["an injury", ["core.lineup.retirement", { side: "H", personId: "H-p2", at: h1(2850) }]],
+  ])("%s from another screen while it is open: the end is not before it, and the engine takes it", (_, theirs) => {
+    const pad = padAfter([theirs], { clockAt: h1(2840) });
+    const early = { type: "football.period", payload: { phase: "HT", addedMinutes: 2, at: h1(2830) } };
+    expect(() => pad.after(early), "it refuses the time of the press").toThrow(expect.objectContaining({ code: "NON_MONOTONIC_TIME" }));
+    const spec = periodEndSheet(pad.v, english, "HT", h1(2830));
+    expect(wordsOf(spec)).toContain("45+2:30");
+    const entry = drive(spec, ["confirmed"])!;
+    expect(entry.payload).toEqual({ phase: "HT", addedMinutes: 2, at: h1(2850) });
+    expect(pad.after(entry).phase).toBe("H2");
+  });
+
+  it("without a clock it says the break and the score, and carries no time", () => {
+    const pad = padAfter([["football.goal", { by: "A" }]]);
+    const spec = periodEndSheet(pad.v, english, "HT", undefined);
+    expect(wordsOf(spec)).toBe("Half-time · 0–1");
+    const entry = drive(spec, ["confirmed"])!;
+    expect(entry.payload).toEqual({ phase: "HT" });
+    expect(pad.after(entry).phase).toBe("H2");
+  });
+
+  it("one Undo takes back the marker and its minutes", () => {
+    const rules = footballCfg();
+    const end = drive(periodEndSheet(padAfter([]).v, english, "HT", h1(2830)), ["confirmed"])!;
+    const rows = [makeEnvelope(0, { type: "core.start", payload: {} }), makeEnvelope(1, end)];
+    const periods = (more: EventEnvelope[]) =>
+      foldMatch(football, rules, lineupsFor(rules), [...rows, ...more], { strictFromSeq: 0 }).periods.map((period) => [period.phase, period.addedMinutes]);
+    expect(periods([])).toEqual([["H1", 2], ["H2", undefined]]);
+    expect(periods([makeEnvelope(2, { type: "core.void", payload: {} }, rows[1]!.id)])).toEqual([["H1", undefined]]);
   });
 });
 

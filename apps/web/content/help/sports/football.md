@@ -55,6 +55,8 @@ The minute is the one being played, so 23:10 on the clock is the 24th minute, an
 
 **End of period** asks **Which break?** The breaks depend on the format. The halves formats offer **Half-time** and **Full-time**. Mini-soccer plays quarters and offers **Quarter-time**, **Half-time**, **Three-quarter-time** and **Full-time**. When extra time is on, every format also offers **Extra time — half-time** and **End of extra time**. An option that does not fit the moment is greyed out with a reason.
 
+Added time is saved with the end of the period. The pad asks nothing: it takes the whole minutes that the clock has run past the period's end. End the first half at 45+2:10 and it saves 2, and the pad's last line reads "Period marker recorded — Half-time · +2". Nothing is saved for less than a full minute, when the clock was never started, or for more than 30 minutes, because then somebody forgot to stop it.
+
 In a knockout stage, a match that is level at full time goes into extra time, and a match still level after extra time goes to the **shoot-out**. These deciders start **on** in a knockout stage. You turn them off in the stage's **Match rules**. See [knockout deciders](/help/scoring/knockout-deciders).
 
 In the shoot-out the pad shows the kick tally in brackets next to the score, for example "1 (0)". **Shoot-out kick** tiles for each side replace the goal tiles, and **Card** stays. Press a kick tile and choose **Scored** or **Missed**. After a kick the other side's tile is the only one you can press, and the pad names the next kicker, for example "Next kicker: Hawks".

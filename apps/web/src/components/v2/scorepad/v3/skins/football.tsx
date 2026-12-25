@@ -69,8 +69,8 @@ import { football as footballModule, footballNextKicker, shootoutTally, type Sho
 import type { MessageKey } from "@/lib/messages";
 import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import type { SportTone } from "../sport-theme";
-import { gameTimeOf, type PadClockSpec } from "../clock";
-import { clockPeriodsOf, matchClock, matchMinute } from "./football-match-time";
+import { gameTimeOf, stampStillGood, type GameTimeStamp, type PadClockSpec } from "../clock";
+import { addedMinutesAt, clockPeriodsOf, matchClock, matchMinute } from "./football-match-time";
 import { subCapsOf, subStampOf } from "./football-subs";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
 import { ownGoalPayload } from "./own-goal";
@@ -545,17 +545,13 @@ export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {
   //     nothing — `done` and `SHOOTOUT` — where the item printed the SECOND
   //     HALF's minutes beside a "Shoot-out"/"Match over" label. Mis-attributed,
   //     not merely rare.
-  //   - No v3 football surface can record added time anyway: `football.period`
-  //     is dedicated (a tile and a sheet), so the generic More form carrying
-  //     `padSpec`'s own `addedMinutes` field is never offered for it, and
-  //     `periodSheet.buildPayload` sends `{ phase }` alone.
+  //   - The pad has no added time before the whistle: `periodSheet` reads it off
+  //     the clock as the marker is sent, and nobody is asked for it.
   //
   // The information is NOT lost, which is why removal beats attribution: the
   // minutes ride the period event's own ribbon/activity line through
   // `footballDetail` ("Half time · +3"), where they are attached to the whistle
-  // that set them and cannot go stale. `scorepad.skin.football.header.added`
-  // stays in the four dictionaries for the wave that gives the pad a way to
-  // record added time (R6/R8) — see `_INDEX.md`.
+  // that set them and cannot go stale.
 
   // R3.5/Task D — the shoot-out tally rides the SAME halves as the
   // regulation score. Before this the board showed `1` and `1` while the
@@ -957,6 +953,16 @@ function cardSheet(view: PadHostView, side: Side, t: TFn): GuidedSheetSpec {
 }
 
 /**
+ * What the end of the running period carries when it is whistled at `at`: that time, raised to the newest entry's as every stamp is, or none once
+ * the period is over; and the added minutes at that same time.
+ */
+function endOfPeriod(view: PadHostView, at: GameTimeStamp | undefined): { at?: GameTimeStamp; addedMinutes?: number } {
+  const end = stampStillGood(at, buildFootballClock(view));
+  const addedMinutes = addedMinutesAt(end, matchTimeCfgOf(view.cfg));
+  return { ...(end === undefined ? {} : { at: end }), ...(addedMinutes === undefined ? {} : { addedMinutes }) };
+}
+
+/**
  * Which break this whistle closes. `FootballPeriod` carries no `by` — a
  * whistle belongs to neither side — so this sheet has exactly one step.
  *
@@ -977,6 +983,8 @@ function cardSheet(view: PadHostView, side: Side, t: TFn): GuidedSheetSpec {
  *
  * `blocked` is a METHOD taking `answers` (types.ts) and this one ignores them:
  * the verdict depends on the fold, not on anything asked earlier in the sheet.
+ *
+ * The added minutes go with the marker, in one entry, read off the clock and never asked for. The pad stamps `at` itself as it sends it.
  */
 function periodSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
   const phase = readPhase(asState(view.state));
@@ -1001,7 +1009,39 @@ function periodSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
           ),
       },
     ],
-    buildPayload: (answers) => ({ phase: answers.marker }),
+    buildPayload: (answers) => {
+      const { addedMinutes } = endOfPeriod(view, view.clockAt);
+      return { phase: answers.marker, ...(addedMinutes === undefined ? {} : { addedMinutes }) };
+    },
+  };
+}
+
+/**
+ * The phone's confirm for `marker`, the one legal marker its end key names: the break, the time, the score and the added minutes, then *Confirm*.
+ * `at` is the clock when the key was pressed. The entry carries that time and not the one of the confirm.
+ */
+export function periodEndSheet(view: PadHostView, t: TFn, marker: string, at: GameTimeStamp | undefined): GuidedSheetSpec {
+  const { goals } = asState(view.state);
+  const end = endOfPeriod(view, at);
+  return {
+    event: "football.period",
+    steps: [
+      {
+        id: "end",
+        kind: "confirm",
+        title: "pad.football.action.periodEnd",
+        summary: () =>
+          join([
+            vocabText("phase", marker, t),
+            end.at && matchClock(end.at, matchTimeCfgOf(view.cfg)),
+            `${goals?.home ?? 0}–${goals?.away ?? 0}`,
+            end.addedMinutes === undefined
+              ? undefined
+              : t(end.addedMinutes === 1 ? "pad.football.sheet.period.added.one" : "pad.football.sheet.period.added.other", { count: end.addedMinutes }),
+          ]) ?? "",
+      },
+    ],
+    buildPayload: () => ({ phase: marker, ...end }),
   };
 }
 

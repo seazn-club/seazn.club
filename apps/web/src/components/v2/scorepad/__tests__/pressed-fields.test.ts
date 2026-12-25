@@ -103,4 +103,10 @@ describe("the fields a pad fills in by itself", () => {
     else expect([compared > 5, [...pressed].sort()], "taps compared, and no control left out").toEqual([true, [...seen].sort()]);
     expect([...moved].sort(), "what the pad moved by itself").toEqual(rig.moves);
   });
+
+  // Its key opens a sheet, so the walk above does not press it. A second press names the next break, and the clock has gone on.
+  it("football: the end of a period reads the same on its second tap", () => {
+    const end = (phase: string, addedMinutes: number) => pressedFields("football.period", { phase, addedMinutes, at: { period: "H1", elapsed: 2700 + 60 * addedMinutes } });
+    expect(end("HT", 2)).toEqual(end("FT", 3));
+  });
 });
