@@ -1,6 +1,6 @@
 // The board with a clock and two columns. First what it draws from plain data, in words no sport uses. Then the whole of it through the REAL host: a
-// real football match, folded by the real engine on the pad and again on the server below, under a small board of this file's own. No skin has this
-// board yet, so the test skin is the football skin with a `phoneBoard` that reads the folded state.
+// real football match, folded by the real engine on the pad and again on the server below, under a small board of this file's own: the football skin
+// with a `phoneBoard` that says things no sport does. One match is played on football's own board; what that one says is in football-phone.test.ts.
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
@@ -519,6 +519,52 @@ describe("the clock on the pad: a whole match", () => {
 
     expect(pad.sent().filter(({ type }) => type === "football.clock")).toEqual([
       clockEntry("H1", 0, true), clockEntry("H1", 65, false), clockEntry("H1", 65, true), clockEntry("H2", 0, true),
+    ]);
+  });
+
+  it("on football's own board, tap by tap: a goal, a card with its player, the break with and without its clock, and the result", async () => {
+    const pad = await mount({ skin: resolvePad("football", en) });
+    const state = () => [pad.face(), one(pad.html(), "data-role", "phone-clock-words").text, keyIn(pad.html(), "clock").text];
+    const scores = () => all(pad.html(), "data-role", "phone-score").map(({ text }) => text);
+    expect([state(), pad.off("data-key", "period-end")]).toEqual([["0:00", "First half", "Start"], true]);
+    await pad.clock(65);
+    expect([state(), pad.off("data-key", "period-end")]).toEqual([["1:05", "First half", "Pause"], false]);
+    await pad.key("goal-home");
+    await pass(20_000); // it waits for its details, and goes out without them
+    await pad.key("yellow-away");
+    expect(pad.sheet()).toBe(`Yellow card, ${NAMES.away}`);
+    await pass(5_000);
+    await pad.tap("data-candidate-id", "A-p5");
+    await pass(15_000);
+    await pad.key("period-end");
+    expect(pad.sheet()).toBe("Half-time");
+    await pad.confirm();
+    await pass(1_000);
+    expect(state()).toEqual(["45:00", "Half-time", "Start"]);
+
+    await pad.key("goal-away");
+    await pass(400);
+    expect([state(), scores()], "a goal, and nobody has started the clock").toEqual([["45:00", "Second half", "Start"], ["1", "1"]]);
+    await pad.key("undo");
+    await pass(400);
+    expect([state(), scores()]).toEqual([["45:00", "Half-time", "Start"], ["1", "0"]]);
+    await pad.clock(10);
+    expect(state()).toEqual(["45:10", "Second half", "Pause"]);
+    await pad.key("period-end");
+    expect(pad.sheet()).toBe("Full-time");
+    await pad.confirm();
+    await pass(1_000);
+    expect([pad.face(), one(pad.html(), "data-role", "phone-clock-words").text, one(pad.html(), "data-role", "phone-result").text]).toEqual(["45:10", "Match over", `${NAMES.home} won`]);
+    expect([...pad.html().matchAll(/data-key="([^"]+)"/g)].map((m) => m[1]), "only Undo is left").toEqual(["undo"]);
+
+    const at = (period: string, elapsed: number) => ({ period, elapsed });
+    expect(pad.server.standing()).toEqual([
+      clockEntry("H1", 0, true),
+      { type: "football.goal", payload: { by: "H", at: at("H1", 65) } },
+      { type: "football.card", payload: { by: "A", color: "yellow", person: "A-p5", at: at("H1", 85) } },
+      { type: "football.period", payload: { phase: "HT", at: at("H1", 105) } },
+      clockEntry("H2", 0, true),
+      { type: "football.period", payload: { phase: "FT", at: at("H2", 10) } },
     ]);
   });
 

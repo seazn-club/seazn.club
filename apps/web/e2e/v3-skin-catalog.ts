@@ -103,6 +103,7 @@ export const V3_SKIN_CASES: readonly V3SkinCase[] = [
     home: [{ positionKey: "FW" }, { positionKey: "GK" }],
     away: [{ positionKey: "GK" }],
     note: "R3/B2 — per-side goal/card/sub tiles and a two-step penalty sheet.",
+    phonePad: true,
   },
   {
     key: "generic",

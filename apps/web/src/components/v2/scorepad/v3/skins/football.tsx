@@ -71,6 +71,7 @@ import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import type { SportTone } from "../sport-theme";
 import { gameTimeOf, stampStillGood, type GameTimeStamp, type PadClockSpec } from "../clock";
 import { addedMinutesAt, clockPeriodsOf, matchClock, matchMinute } from "./football-match-time";
+import { footballPhoneBoard } from "./football-phone";
 import { subCapsOf, subStampOf } from "./football-subs";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
 import { ownGoalPayload } from "./own-goal";
@@ -144,7 +145,7 @@ export const CARD_TONES: Readonly<Record<CardColor, readonly SportTone[]>> = {
 
 /** Whether the ball is in play in this phase: `footballPadRules.playPhases`, the set the fold's goal / sub / penalty / sin-bin / shot
  *  / clock guards judge against (a card is NOT gated on it, which is why the card tiles are not). */
-function inPlay(phase: string): boolean {
+export function inPlay(phase: string): boolean {
   return footballPadRules.playPhases.includes(phase);
 }
 
@@ -161,7 +162,7 @@ interface FootballSquadShape {
   bench?: string[];
   offUsed?: string[];
   sentOff?: string[];
-  sinBin?: { person?: string }[];
+  sinBin?: { person?: string; expiresAt?: GameTimeShape }[];
   subWindows?: GameTimeShape[];
   /** Per exemption key (`{concussion: 1}`) — football's own mirror of
    *  `SideSquad.exemptUsed` (football.ts:527), written by the kernel's
@@ -178,6 +179,8 @@ export interface FootballStateShape {
   cards?: { side?: string; person?: string; color?: string }[];
   squads?: { home?: FootballSquadShape; away?: FootballSquadShape };
   asOf?: GameTimeShape;
+  /** One for each period that was played, the last one too when it was broken off. */
+  periods?: { phase: string }[];
   /** R3.5 — `football.ts`'s own `State.shootout`. `kicks` typed as the SHARED
    *  `ShootoutKick[]` (not a hand-mirrored `{side;scored}[]`), so this file
    *  can never drift from what `footballNextKicker`/`shootoutTally` themselves
@@ -201,7 +204,7 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-function asState(state: unknown): FootballStateShape {
+export function asState(state: unknown): FootballStateShape {
   return asRecord(state) as FootballStateShape;
 }
 
@@ -213,7 +216,7 @@ function asCfg(cfg: unknown): FootballCfgShape {
  *  documented starting value (`init` always sets it), so an unfolded state
  *  reads as pre-kickoff rather than as a live match — v2's own `readPhase`
  *  (skins/football-skin.tsx:96) takes the identical position. */
-function readPhase(state: unknown): string {
+export function readPhase(state: unknown): string {
   const phase = asState(state).phase;
   return typeof phase === "string" && phase.length > 0 ? phase : "pre";
 }
@@ -235,17 +238,17 @@ function squadOf(state: FootballStateShape, side: Side): Required<Pick<FootballS
  *  mounted before any state exists — which the server refuses anyway, rather
  *  than this file fabricating a plausible id. Same reader v2 ships
  *  (`readEntrantId`, football-skin.tsx:133). */
-function entrantOf(state: FootballStateShape, side: Side): string {
+export function entrantOf(state: FootballStateShape, side: Side): string {
   const id = state.entrants?.[side];
   return typeof id === "string" && id.length > 0 ? id : side;
 }
 
-const SIDE_LABEL: Record<Side, MessageKey> = {
+export const SIDE_LABEL: Record<Side, MessageKey> = {
   home: "scorepad.attribution.home",
   away: "scorepad.attribution.away",
 };
 
-const SIDES: readonly Side[] = ["home", "away"];
+export const SIDES: readonly Side[] = ["home", "away"];
 const otherSide = (side: Side): Side => (side === "home" ? "away" : "home");
 
 /**
@@ -419,7 +422,7 @@ function vocabKey(field: string, value: string): MessageKey | null {
 /** The localised label for an enum value, or the raw token when the shared
  *  vocabulary has none. Never a humanised guess: an unmapped token is a
  *  missing-copy finding, and printing it verbatim is what makes it visible. */
-function vocabText(field: string, value: unknown, t: TFn): string | undefined {
+export function vocabText(field: string, value: unknown, t: TFn): string | undefined {
   if (typeof value !== "string" || value.length === 0) return undefined;
   const key = vocabKey(field, value);
   return key ? t(key) : value;
@@ -644,7 +647,7 @@ export function kickSheetKey(side: Side): string {
  * The other skins' band gates (badminton, carrom, tennis, volleyball) cite this as "football's own `EVENT_BAND` doc": that constant now
  * lives in the engine (`FOOTBALL_FIDELITY`), and this is the doc they mean.
  */
-function withinBand(eventType: string, band: FidelityBand): boolean {
+export function withinBand(eventType: string, band: FidelityBand): boolean {
   const declared = footballPadRules.eventBands[eventType];
   return declared === undefined || declared <= band;
 }
@@ -1329,7 +1332,7 @@ function onCandidates(state: FootballStateShape, cfg: FootballCfgShape, side: Si
  * substituted (`candidates`), and a table built for only one would silently
  * decorate one step and not the other.
  */
-function footballCandidateMeta(squads: SquadState, side: Side, t: TFn): Readonly<Record<string, CandidateMeta>> {
+export function footballCandidateMeta(squads: SquadState, side: Side, t: TFn): Readonly<Record<string, CandidateMeta>> {
   const meta: Record<string, CandidateMeta> = {};
   for (const member of squads[side].members) {
     const lead = member.squadNumber !== undefined ? String(member.squadNumber) : member.positionKey;
@@ -1432,7 +1435,7 @@ function personChip(id: string, field: string, personId: string, labelText: stri
   return { id, label: "pad.football.dock.person", labelText, mutate: (payload) => ({ ...payload, [field]: personId }) };
 }
 
-function nameOf(view: PadHostView, personId: string, t: TFn): string {
+export function nameOf(view: PadHostView, personId: string, t: TFn): string {
   return view.personNames[personId] ?? t("eventCopy.unknownPerson");
 }
 
@@ -1700,6 +1703,7 @@ export function footballSkinV3(t: TFn): SkinDefV3<PadHostView> {
     activityDetail: footballDetail,
     // 2026-09-13 — mounts PadClockBar; Pause/Start/Correct publish football.clock.
     clock: buildFootballClock,
+    phoneBoard: (view) => footballPhoneBoard(view, t),
     // No `context`/`contextSelect` — see this file's header.
   };
 }

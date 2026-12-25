@@ -12,6 +12,7 @@ import type { DockSpec, ScorebugSpec } from "../types";
 // directory's own scorepad/v3 components), but the dispatch names THIS
 // file as the one test location for everything Task 13 touches.
 import { FixtureConsole } from "@/components/v2/fixture-console";
+import { hasPhoneBoard } from "../registry";
 import type { LiveState, SideInfo, SportInfo } from "@/components/v2/fixture-console";
 
 vi.mock("next/navigation", () => ({
@@ -353,12 +354,11 @@ describe("detail dock phone classes — an odd run of flag chips doesn't strand 
 // of its own) rendering with nothing inside it on a phone. Fix:
 // `consoleScoringEmptyOnPhone` (fixture-console.tsx).
 describe("fixture console phone classes — the empty scoring section hides itself, decided + started, phone-only", () => {
-  const football = builtinModules.find((m) => m.key === "football")!;
-  const CFG = football.configSchema.parse(
-    (football.variants as Record<string, unknown> | undefined)?.["11-a-side"] ?? {},
-  );
+  // A sport without the phone pad. Football was this rig's sport until it got one (2026-12-25): there the card holds the way into the pad below 768.
+  const generic = builtinModules.find((m) => m.key === "generic")!;
+  const CFG = generic.configSchema.parse({ resultMode: "score", allowDraws: true });
   const sport: SportInfo = {
-    key: "football",
+    key: "generic",
     config: {},
     scorerLabel: "Referee",
     positionGroups: [],
@@ -391,7 +391,7 @@ describe("fixture console phone classes — the empty scoring section hides itse
         recorderNames={{}}
         audit={null}
         scorePadV2={{
-          moduleVersion: football.version,
+          moduleVersion: generic.version,
           resolvedConfig: CFG,
           initialEvents: [],
           entitlements: {},
@@ -407,6 +407,10 @@ describe("fixture console phone classes — the empty scoring section hides itse
   // "Scoring" heading, so the card is empty at EVERY width and is `hidden` (a superset of the phone-only class this test
   // first pinned). The phone-only branch stays, and is pinned on the case that still needs it: the md+ button.
   const tokens = (html: string) => /<section class="([^"]*)" data-role="console-scoring">/.exec(html)?.[1]?.split(/\s+/) ?? null;
+  it("premise: this rig's sport has no phone pad", () => {
+    expect(hasPhoneBoard(sport.key)).toBe(false);
+  });
+
   it("decided + started, nothing in the card at any width: the section still RENDERS (audit/void history lives beside it) but is hidden at every width", () => {
     const html = consoleHtml({ status: "decided", outcome: { kind: "win", winner: "e-home" } });
     const section = tokens(html);
