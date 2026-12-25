@@ -214,6 +214,7 @@ describe("the phone pad draws the skin's tiles as keys", () => {
     pad().onAction(PLUS_ONE.action);
     await settle();
     expect(section(html(), "phone-last")).not.toBe(before);
+    expect(before, "a board without a clock: two lines of words").toMatch(/<p aria-live="polite" class="line-clamp-2 /);
     expect(keysOf(html())["undo"]!.disabled, "this scorer's own tap can be taken back").toBe(false);
   });
 

@@ -1778,8 +1778,9 @@ describe("the last line, in words: the team, the shirt number and the minute", (
     "H-b1": ["Kaya", 15],
     "A-p5": ["Costa", 6],
     "A-p4": ["Park"],
+    "H-p1": ["Okafor", 0],
   };
-  const SILVA = "H-p4", HUGHES = "H-p10", REID = "H-p2", KAYA = "H-b1", COSTA = "A-p5", PARK = "A-p4";
+  const SILVA = "H-p4", HUGHES = "H-p10", REID = "H-p2", KAYA = "H-b1", COSTA = "A-p5", PARK = "A-p4", OKAFOR = "H-p1";
   const at = (period: string, elapsed: number) => ({ period, elapsed });
   const names = Object.fromEntries(Object.entries(PLAYERS).map(([id, [name]]) => [id, name]));
 
@@ -1831,6 +1832,7 @@ describe("the last line, in words: the team, the shirt number and the minute", (
     ["football.sinbin.start", { by: "H", person: REID, at: at("H2", 1200) }, "Sent to the sin bin — Westbrook FC · #4 Reid 66′"],
     ["football.sinbin.end", { by: "H", person: REID, at: at("H2", 1800) }, "Back from the sin bin — Westbrook FC · #4 Reid 76′"],
     ["football.sinbin.start", { by: "A", at: at("H2", 1810) }, "Sent to the sin bin — Eastfield United 76′"],
+    ["football.goal", { by: "H", scorer: OKAFOR, at: at("H2", 1850) }, "Goal recorded — Westbrook FC · #0 Okafor 76′"],
   ];
 
   it("a match: every sort of entry, with and without a player, with and without a time", () => {
@@ -1841,7 +1843,7 @@ describe("the last line, in words: the team, the shirt number and the minute", (
       expect(said[i], `${i}: ${type}`).toBe(words);
       checked += 1;
     });
-    expect(checked).toBe(16);
+    expect(checked).toBe(17);
   });
 
   it("without shirt numbers it is the names alone, and with no line-up at all the pad has no number to give", () => {
@@ -1850,7 +1852,7 @@ describe("the last line, in words: the team, the shirt number and the minute", (
     const none = { entrantId: "H", slots: [] };
     expect(shirtNumbersOf(squadStateOf({}, { home: none, away: { ...none, entrantId: "A" } }))).toEqual({});
     // Park has no number: he is not in the table, rather than in it with an empty one.
-    expect(shirtNumbersOf(squadStateOf({}, lineups(true)))).toEqual({ [SILVA]: "9", [HUGHES]: "10", [REID]: "4", [KAYA]: "15", [COSTA]: "6" });
+    expect(shirtNumbersOf(squadStateOf({}, lineups(true)))).toEqual({ [SILVA]: "9", [HUGHES]: "10", [REID]: "4", [KAYA]: "15", [COSTA]: "6", [OKAFOR]: "0" });
   });
 
   it("a kick has no minute, and neither has an entry timed in a period these rules do not play", () => {

@@ -366,6 +366,7 @@ describe("a notice", () => {
       }
       // The line is as high as its Undo key and no words can make it higher: the halves share what it leaves.
       expect(classes(none, "phone-last")).toEqual(expect.arrayContaining(["h-12", "[@media(max-height:500px)]:h-11"]));
+      expect(none, "44 px on the shortest screens: two lines of words, no third").toMatch(/<p aria-live="polite" class="line-clamp-2 /);
     }
     expect(checked).toHaveLength(12);
 

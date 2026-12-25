@@ -295,6 +295,13 @@ describe("the activity feed authors no English of its own", () => {
       .toBe(uiFr["cardColor.red"]);
   });
 
+  it("a penalty that was not scored has the name its button and the pad's last line give it, in four languages", () => {
+    const NAME = { en: "Missed penalty", es: "Penalti fallado", fr: "Penalty manqué", nl: "Gemiste strafschop" };
+    const missed = (l: keyof typeof LOCALES) => describeEvent("football.penalty", { by: "e1", outcome: "saved" }, NAMES, at(l)).label;
+    expect({ en: missed("en"), es: missed("es"), fr: missed("fr"), nl: missed("nl") }).toEqual(NAME);
+    for (const l of ["en", "es", "fr", "nl"] as const) expect(LOCALES[l]["pad.football.action.penalty"], l).toBe(NAME[l]);
+  });
+
   it("hockey and ice hockey say a goal as football does: the team, and an own goal by its name, never the raw fields", () => {
     for (const sport of ["hockey", "icehockey"] as const) {
       for (const locale of Object.keys(LOCALES) as (keyof typeof LOCALES)[]) {

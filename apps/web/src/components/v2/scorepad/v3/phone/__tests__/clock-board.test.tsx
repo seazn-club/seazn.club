@@ -1,26 +1,32 @@
 // The board with a clock and two columns. First what it draws from plain data, in words no sport uses. Then the whole of it through the REAL host: a
 // real football match, folded by the real engine on the pad and again on the server below, under a small board of this file's own. No skin has this
 // board yet, so the test skin is the football skin with a `phoneBoard` that reads the folded state.
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LineupPair } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
 import type { FootballState } from "@seazn/engine/sports/football";
+import { minContentWidth, openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import { resolveModuleClient } from "../../../module-client";
 import type { QueueStore } from "../../../queue-store";
 import { deviceLinkTransport } from "../../../transport";
-import { footballCfg, lineupsFor } from "../../__tests__/_football-fold";
+import { foldFootball, footballCfg, lineupsFor } from "../../__tests__/_football-fold";
 import { icehockey, lineupsFor as periodLineups, periodCfg } from "../../__tests__/_period-fold";
 import { ActionFormList } from "../../action-form";
 import type { GameTimeStamp } from "../../clock";
 import type { TFn } from "../../context-strip";
 import { GuidedSheet } from "../../guided-sheet";
-import { PadClockBar, PadHostV3, type PadHostV3Props } from "../../pad-host";
+import { buildTopRibbon, PadClockBar, PadHostV3, type PadHostV3Props } from "../../pad-host";
 import { resolvePad } from "../../registry";
+import { sideWordsFrom, withSideWords } from "../../side-words";
 import { matchClock } from "../../skins/football-match-time";
 import { legalPeriodMarkers } from "../../skins/football";
 import { TileGrid } from "../../tile-grid";
@@ -656,6 +662,102 @@ describe("a notice", () => {
     await pad.key("goal-home");
     await pass(5_000);
     expect(pad.server.standing()).toEqual([{ type: "football.goal", payload: { by: "H" } }]);
+  });
+});
+
+describe("the words of the last tap", () => {
+  const FACES = join(process.cwd(), "assets/fonts");
+  const [GEIST, BARLOW] = [openFace(join(FACES, "Geist-Regular.ttf"), "Geist"), openFace(join(FACES, "BarlowCondensed-SemiBold.ttf"), "Barlow Condensed")];
+  const WORDS = { en: messages, es: esUi, fr: frUi, nl: nlUi } as Record<"en" | "es" | "fr" | "nl", Record<string, string>>;
+  const LANGUAGES = ["en", "es", "fr", "nl"] as const;
+  type Language = (typeof LANGUAGES)[number];
+  const inWords = (language: Language) => withSideWords((key, vars) => tRuntime(WORDS[language], key, vars), sideWordsFrom({ home: "Westbrook FC", away: "Eastfield United" }));
+  const STARTED = foldFootball(CFG, [["core.start"]]);
+  const PLAYERS = { s: ["Silva", "9"], h: ["Hughes", "10"], c: ["Costa", "6"], r: ["Reid", "4"], p: ["Park", "14"] } as const;
+  const of = (part: 0 | 1) => Object.fromEntries(Object.entries(PLAYERS).map(([id, player]) => [id, player[part]]));
+  const at = (elapsed: number) => ({ period: "H1", elapsed });
+  const ENTRIES = {
+    goal: ["football.goal", { by: "H", scorer: "s", assist: "h", at: at(1390) }],
+    ownGoal: ["football.goal", { by: "A", scorer: "c", ownGoal: true, at: at(2825) }],
+    card: ["football.card", { by: "H", color: "yellow", person: "r", at: at(2250) }],
+    missedPenalty: ["football.penalty", { by: "A", taker: "p", outcome: "saved", at: at(990) }],
+  } as const;
+  /** The real skin's sentence, in its real words. */
+  const said = (language: Language, entry: keyof typeof ENTRIES): string => {
+    const t = inWords(language);
+    const [type, payload] = ENTRIES[entry];
+    const detail = (eventType: string, data: Payload) => resolvePad("football", t)!.activityDetail!({ t, eventType, payload: data, cfg: CFG, state: STARTED, personNames: of(0), shirtNumbers: of(1) });
+    return buildTopRibbon([{ id: "e", seq: 1, type, payload, voids: null }], (id) => id, t, detail)!.text;
+  };
+
+  /** The px of one class on a screen this wide, where the class for a narrow screen wins. */
+  const px = (tag: string, name: string, width: number): number => {
+    const value = (prefix: string) => classes(tag).find((part) => part.startsWith(`${prefix}${name}-`))?.slice(prefix.length + name.length + 1);
+    const found = (width < 360 ? value("[@media(max-width:359px)]:") : undefined) ?? value("");
+    expect(found, `${name} in ${tag}`).toBeDefined();
+    return found === "sm" ? 14 : found!.startsWith("[") ? Number(found!.slice(1, -3)) : 4 * Number(found);
+  };
+  const lineOf = (html: string) => {
+    const row = html.slice(html.indexOf('<div data-role="phone-last"'));
+    const tag = (pattern: RegExp) => row.match(pattern)?.[0] ?? null;
+    return { row: tag(/^<div[^>]*>/)!, words: tag(/<p aria-live[^>]*>/)!, detail: tag(/<button[^>]*data-role="phone-add-detail"[^>]*>/), undo: tag(/<button[^>]*data-key="undo"[^>]*>/)! };
+  };
+  /** How many lines this text takes, in the letters and the room the markup gives it. Without kerning, which only makes it narrower. */
+  const linesOf = (html: string, text: string, width: number, t: TFn): number => {
+    const { row, words, detail, undo } = lineOf(html);
+    const size = px(`class="${[...classes(words), ...classes(row)].join(" ")}"`, "text", width);
+    const button = detail === null ? 0 : px(row, "gap", width) + Math.max(minContentWidth(BARLOW, t("pad.phone.addDetail"), 16), Math.min(textWidth(BARLOW, t("pad.phone.addDetail"), 16), px(detail, "max-w", width))) + 2 * px(detail, "px", width);
+    const room = width - 2 * px(row, "px", width) - px(row, "gap", width) - px(undo, "w", width) - button;
+    let [count, line] = [1, ""];
+    for (const word of text.split(" ")) {
+      const longer = line === "" ? word : `${line} ${word}`;
+      if (textWidth(GEIST, longer, size) <= room) line = longer;
+      else [count, line] = [count + 1, word];
+    }
+    return count;
+  };
+  const drawLine = async (language: Language) => {
+    const { fromHost } = await mount();
+    const t = inWords(language);
+    return (last: string, held = false) => renderToStaticMarkup(<PhonePad {...fromHost()} t={t} last={last} {...(held ? { held: { id: "e" }, onAsk: () => {} } : {})} />);
+  };
+
+  it("beside Undo every one is whole on the narrowest phone, in four languages, and Undo's own word fits its key", async () => {
+    const lines: number[] = [];
+    for (const language of LANGUAGES) {
+      const [draw, t] = [await drawLine(language), inWords(language)];
+      for (const entry of Object.keys(ENTRIES) as (keyof typeof ENTRIES)[]) {
+        const text = said(language, entry);
+        const html = draw(text);
+        const { words, undo } = lineOf(html);
+        for (const width of [320, 360]) {
+          lines.push(linesOf(html, text, width, t));
+          expect(lines.at(-1), `${width}: ${text}`).toBeLessThanOrEqual(px(words, "line-clamp", width) / 4);
+          expect(minContentWidth(BARLOW, t("history.undo"), 18), `${width}: ${language}`).toBeLessThanOrEqual(px(undo, "w", width) - 2 * px(undo, "px", width) - 3);
+        }
+      }
+    }
+    expect(lines).toHaveLength(32);
+    expect(lines.filter((count) => count === 3).length, "rig: some need the third line").toBeGreaterThan(0);
+  });
+
+  it("the longest in Dutch keeps its end beside Add detail too: without it the goal is the other team's", async () => {
+    const text = said("nl", "ownGoal");
+    expect(text).toBe("Doelpunt vastgelegd — Westbrook FC · #6 Costa 45+3′ · eigen doelpunt");
+    const html = (await drawLine("nl"))(text, true);
+    expect(lineOf(html).detail, "rig: Add detail is there").not.toBeNull();
+    expect([320, 360, 390].map((width) => linesOf(html, text, width, inWords("nl")))).toEqual([3, 3, 3]);
+    expect(px(lineOf(html).words, "line-clamp", 320) / 4).toBe(3);
+  });
+
+  it("the line is 48 px with one, two and three lines of words, so no key moves", async () => {
+    const [drawn, t] = [await drawLine("nl"), inWords("nl")];
+    const lines = [t("pad.football.ribbon.clock"), `${t("pad.football.ribbon.goal")} — Westbrook FC`, said("nl", "ownGoal")];
+    expect(lines.map((text) => linesOf(drawn(text, true), text, 320, t)), "rig").toEqual([1, 2, 3]);
+    const pages = lines.map((text) => drawn(text, true).replace(`>${text}</p>`, "></p>"));
+    expect(new Set(pages).size, "nothing else on the screen is drawn another way").toBe(1);
+    const { row, words, undo } = lineOf(pages[0]!);
+    expect([px(row, "h", 320), px(undo, "h", 320), (px(words, "line-clamp", 320) / 4) * px(words, "leading", 320)], "the row, Undo, the words").toEqual([48, 48, 48]);
   });
 });
 

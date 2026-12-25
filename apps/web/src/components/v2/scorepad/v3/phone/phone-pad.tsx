@@ -620,16 +620,17 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         <div
           ref={last}
           data-role="phone-last"
-          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 ${edge} text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine && clockFace === null && !halves ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "relative mt-1.5 h-12 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:h-11" : ""}` : "sr-only"}
+          className={showLast ? `flex min-h-11 shrink-0 items-center gap-2 ${edge} text-sm ${lineRefusal ? "bg-phone-warn" : "text-phone-ink-2"} ${lineRefusal && undoOnLine && clockFace === null && !halves ? "flex-wrap justify-between gap-y-1 pt-1.5 [@media(max-height:500px)]:pt-1" : ""} ${rows.length === 0 ? "mb-[max(0.5rem,env(safe-area-inset-bottom))]" : ""} ${halves ? "relative mt-1.5 h-12 [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:h-11" : clockFace !== null ? "h-12" : ""}` : "sr-only"}
           style={clockFace === null ? undefined : { marginTop: clockFit.gap }}
         >
           {lineRefusal || (
             <>
-              <p aria-live="polite" className="line-clamp-2 min-w-0 flex-1 break-words">
+              {/* With a clock: three lines of 16 px, as high as the Undo beside them, because the end of the sentence says when and how. */}
+              <p aria-live="polite" className={`${clockFace === null ? "line-clamp-2" : "line-clamp-3 leading-4 [@media(max-width:359px)]:text-[13px]"} min-w-0 flex-1 break-words`}>
                 {props.last}
               </p>
               {canAddDetail && (
-                <button type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held.id))} className="min-h-11 max-w-24 shrink-0 rounded-lg px-1 font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press">
+                <button type="button" data-role="phone-add-detail" onClick={props.onAsk ?? (() => setDetailFor(held.id))} className={`min-h-11 shrink-0 rounded-lg ${clockFace === null ? "max-w-24 px-1" : "min-w-min max-w-13 px-0"} font-phone text-base font-semibold leading-tight text-phone-led active:bg-phone-press`}>
                   {t("pad.phone.addDetail")}
                 </button>
               )}
@@ -641,7 +642,7 @@ export function PhonePad(props: PhonePadProps): ReactNode {
               {t(BACK_KEY)}
             </button>
           )}
-          {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : clockFace !== null ? "h-12 w-24 shrink-0 px-3" : "h-11 shrink-0 px-3")}
+          {undoOnLine && undoKey(halves ? "h-12 w-24 shrink-0 px-3 [@media(max-height:500px)]:h-11" : clockFace !== null ? "h-12 w-21 shrink-0 [@media(max-width:359px)]:w-19" : "h-11 shrink-0 px-3")}
           {halves && overBoard && boardNotice}
         </div>
         {rows.length > 0 && (

@@ -6342,7 +6342,7 @@
   "event.football.card": "Tarjeta",
   "event.football.clock": "Reloj",
   "event.football.goal": "Gol",
-  "event.football.penalty": "Penalti",
+  "event.football.penalty": "Penalti fallado",
   "event.football.period": "Periodo",
   "event.football.shootout.kick": "Lanzamiento de la tanda",
   "event.football.shot": "Tiro",
