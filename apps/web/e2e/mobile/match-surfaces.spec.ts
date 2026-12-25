@@ -1,6 +1,7 @@
 // Split out of the former e2e/mobile.spec.ts (2026-11-13, verbatim move): match surfaces: the chess tie-break sheet, the forfeit dialog, the online-chess match room, the never-live stream copy, the rules-changed banner and the arbiter round column.
 // Runs ONLY in the seven width projects (mobile-320/360/se/14/430, tablet-768/834 — MOBILE_SPECS in playwright.config.ts).
 
+import { HUMAN_FASTEST_REPEAT_MS } from "../../src/components/v2/scorepad/use-pad-pipeline";
 import { test, expect, type Page, type Locator, type APIRequestContext } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -719,6 +720,8 @@ test("rules-changed banner (W2c T15, X-SR-7): an open remote pad after a correct
       // The refused tap is gone, and the pad takes the next one under the new format.
       await expect(home).toBeInViewport({ ratio: 1 });
       await expect(home.locator('[data-role="phone-points"]')).toHaveText("0");
+      // At a person's pace: the refusal can be back within the pad's double-press window, where a second tap is dropped on purpose.
+      await page.waitForTimeout(HUMAN_FASTEST_REPEAT_MS);
       await home.click();
       const rallies = async () => (await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${fx.fixtureId}/events?since_seq=0`)).data!.filter(({ type }) => type === "badminton.rally").length;
       await expect.poll(rallies, { message: "the pad folds the new format, and takes points again", timeout: 45_000 }).toBe(1);
