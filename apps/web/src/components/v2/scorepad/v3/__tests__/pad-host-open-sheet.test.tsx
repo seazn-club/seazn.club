@@ -155,4 +155,19 @@ describe("the end of a period, sent by the real pad", () => {
     await settle();
     expect(sent).toEqual([{ type: "football.period", payload: { phase: "HT", addedMinutes: 2, at: { period: "H1", elapsed: 2830 } } }]);
   });
+
+  it("tapped as the minute turns: the added minutes and the time are of one reading of the clock", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(at));
+    undo.push(() => now.mockRestore());
+    const { island, sent } = mountFootball([START, env(2, "football.clock", { running: true, at: { period: "H1", elapsed: 2759 } })]);
+    await settle();
+    (propsOf(elementWith(island.tree(), "tiles", "onOpenSheet")!).onOpenSheet as (key: string) => void)("period");
+    const { spec, onComplete } = propsOf(elementWith(island.tree(), "spec", "views")!) as { spec: GuidedSheetSpec; onComplete: (event: TapEvent) => void };
+    now.mockReturnValue(Date.parse(at) + 1000); // 45+0:59 is on the screen, and it is 45+1:00
+    const done = answerStep(spec, initialSheetState(), "HT");
+    if (!done.done) throw new Error("the period sheet has another question");
+    onComplete(done.event);
+    await settle();
+    expect(sent).toEqual([{ type: "football.period", payload: { phase: "HT", at: { period: "H1", elapsed: 2759 } } }]);
+  });
 });

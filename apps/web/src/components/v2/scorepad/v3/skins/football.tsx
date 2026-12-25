@@ -984,7 +984,8 @@ function endOfPeriod(view: PadHostView, at: GameTimeStamp | undefined): { at?: G
  * `blocked` is a METHOD taking `answers` (types.ts) and this one ignores them:
  * the verdict depends on the fold, not on anything asked earlier in the sheet.
  *
- * The added minutes go with the marker, in one entry, read off the clock and never asked for. The pad stamps `at` itself as it sends it.
+ * The added minutes go with the marker, in one entry, read off the clock and never asked for. The time goes with them, from that same reading:
+ * the pad's own stamp is the moment of the send, which can be one second and so one minute later. It leaves an `at` that is there alone.
  */
 function periodSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
   const phase = readPhase(asState(view.state));
@@ -1009,10 +1010,7 @@ function periodSheet(view: PadHostView, t: TFn): GuidedSheetSpec {
           ),
       },
     ],
-    buildPayload: (answers) => {
-      const { addedMinutes } = endOfPeriod(view, view.clockAt);
-      return { phase: answers.marker, ...(addedMinutes === undefined ? {} : { addedMinutes }) };
-    },
+    buildPayload: (answers) => ({ phase: answers.marker, ...endOfPeriod(view, view.clockAt) }),
   };
 }
 

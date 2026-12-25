@@ -7206,7 +7206,7 @@
   "pad.football.context.period.blocked.wrongPhase": "Not during {phase}",
   "pad.football.context.card.blocked.allBooked": "Everyone on the pitch is already booked",
   "pad.football.context.card.blocked.nobodyOnPitch": "Nobody is on the pitch to book",
-  "pad.football.context.card.blocked.noPriorYellow": "Nobody on the pitch or the bench is on a yellow",
+  "pad.football.context.card.blocked.noPriorYellow": "No named player on the pitch or the bench is on a yellow",
   "pad.football.sheet.card.color.title": "Which card?",
   "pad.football.sheet.card.reason.title": "What was the offence?",
   "pad.football.sheet.period.added.one": "{count} added minute",

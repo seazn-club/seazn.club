@@ -2566,12 +2566,16 @@ describe("who can be booked", () => {
     });
   });
 
-  // He was booked and taken off, so somebody is on a yellow, but not one of those the pad lists.
-  it("why there is no second yellow is true also when a player on a yellow was taken off", () => {
-    const pad = padAfter([card("H-p2", "yellow"), ["football.sub", { by: "H", off: "H-p2", on: "H-b1" }]]);
+  // Somebody is on a yellow in both, but not one of those the pad lists: he was taken off, or nobody was named for it.
+  it.each<[string, PadEntry[]]>([
+    ["a player on a yellow was taken off", [card("H-p2", "yellow"), ["football.sub", { by: "H", off: "H-p2", on: "H-b1" }]]],
+    ["a yellow was shown with nobody named", [["football.card", { by: "H", color: "yellow" }]]],
+  ])("why there is no second yellow is true also when %s", (_, before) => {
+    const pad = padAfter(before);
+    expect(pad.state.cards, "a yellow stands").toMatchObject([{ side: "home", color: "yellow" }]);
     const reason = blockedOn(pad.v).second_yellow!;
     expect(reason).toBe("pad.football.context.card.blocked.noPriorYellow");
-    expect(tRuntime(messages, reason as never)).toBe("Nobody on the pitch or the bench is on a yellow");
+    expect(tRuntime(messages, reason as never)).toBe("No named player on the pitch or the bench is on a yellow");
   });
 });
 
@@ -2659,18 +2663,17 @@ describe("the end of a period carries its added minutes", () => {
     ["at 45+2:10", h1(2830), { phase: "HT", addedMinutes: 2 }],
     ["at 45+0:59", h1(2759), { phase: "HT" }],
     ["with no clock", undefined, { phase: "HT" }],
-  ])("the period sheet of every width, %s", (_, clockAt, payload) => {
+  ])("the period sheet of every width, %s: the minutes and the time are of one reading", (_, clockAt, payload) => {
     const pad = padAfter([goal(600)], { clockAt });
     const entry = drive(buildSheets(pad.v, t).period!, ["HT"])!;
-    expect(entry).toEqual({ type: "football.period", payload });
-    // The pad puts the time on as it sends it.
-    const state = pad.after({ type: entry.type, payload: { ...entry.payload, ...(clockAt === undefined ? {} : { at: clockAt }) } });
+    expect(entry).toEqual({ type: "football.period", payload: { ...payload, ...(clockAt === undefined ? {} : { at: clockAt }) } });
+    const state = pad.after(entry);
     expect([state.phase, state.periods[0]!.addedMinutes]).toEqual(["H2", payload.addedMinutes]);
   });
 
   it("another screen's entry is later than this clock: its time counts, as it does for the entry's own", () => {
     const pad = padAfter([goal(2850)], { clockAt: h1(2815) });
-    expect(drive(buildSheets(pad.v, t).period!, ["HT"])!.payload).toEqual({ phase: "HT", addedMinutes: 2 });
+    expect(drive(buildSheets(pad.v, t).period!, ["HT"])!.payload).toEqual({ phase: "HT", addedMinutes: 2, at: h1(2850) });
   });
 
   // Confirmed 20 seconds after the press, so `view.clockAt` has gone on.

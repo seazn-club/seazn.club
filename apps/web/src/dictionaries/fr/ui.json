@@ -7206,7 +7206,7 @@
   "pad.football.context.period.blocked.wrongPhase": "Pas pendant {phase}",
   "pad.football.context.card.blocked.allBooked": "Tous les joueurs sur le terrain sont déjà avertis",
   "pad.football.context.card.blocked.nobodyOnPitch": "Personne sur le terrain à avertir",
-  "pad.football.context.card.blocked.noPriorYellow": "Personne sur le terrain ni sur le banc n'a d'avertissement",
+  "pad.football.context.card.blocked.noPriorYellow": "Aucun joueur identifié sur le terrain ou sur le banc n'a d'avertissement",
   "pad.football.sheet.card.color.title": "Quel carton ?",
   "pad.football.sheet.card.reason.title": "Quelle était la faute ?",
   "pad.football.sheet.period.added.one": "{count} minute additionnelle",

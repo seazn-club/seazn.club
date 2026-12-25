@@ -31,7 +31,7 @@ For an own goal, tap **Goal** for the side that gets the goal, then **Own goal**
 
 ## Cards and substitutions
 
-- **Card** asks **Which card?**: **Yellow card**, **Red card** or **Second yellow**. Second yellow is greyed out with "Nobody on the pitch or the bench is on a yellow" until a player has a yellow. The pad then asks **What was the offence?**, and a **Card detail** panel lists the players on the pitch, then those on the bench with **Bench** after the name, then those in the sin bin with **Sin bin**. Pick who got the card.
+- **Card** asks **Which card?**: **Yellow card**, **Red card** or **Second yellow**. Second yellow is greyed out with "No named player on the pitch or the bench is on a yellow" until a player you named has a yellow. The pad then asks **What was the offence?**, and a **Card detail** panel lists the players on the pitch, then those on the bench with **Bench** after the name, then those in the sin bin with **Sin bin**. Pick who got the card.
 - For a team that gave no lineup, a yellow or a red card is recorded for the team, with no name.
 - **Substitution** asks **Who comes off?** and lists the starters.
 - **Injured, no sub** records a player who cannot continue and is not replaced.
