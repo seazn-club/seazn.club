@@ -72,9 +72,11 @@ function Clock({ face, fit, clock, notice, covered, t }: { face: PhoneClockFace;
   );
 }
 
+/** A mark as short as a shirt number never gives way to the ones beside it: "#…" says nothing. */
+const SHORT_MARK = 3;
 const mark = ({ look, text, says }: PhoneMark, index: number): ReactNode =>
   look === "plain" ? (
-    <Said key={index} text={text} says={says} className="min-w-0 truncate text-phone-led" />
+    <Said key={index} text={text} says={says} className={`${text.length <= SHORT_MARK ? "shrink-0" : "min-w-0 truncate"} text-phone-led`} />
   ) : (
     <span key={index} className="flex shrink-0 items-center gap-1">
       <PhoneCard look={look} className="h-[15px] w-[11px]" />
@@ -90,6 +92,10 @@ interface Press {
   onPress: (key: PhoneBoardKey) => void;
 }
 
+/** A word of more letters touches the edges of its key on a narrow phone, unless they are smaller. */
+const SHORT_WORD = 5;
+const lettersOf = (label: string) => (label.split(" ").some(({ length }) => length > SHORT_WORD) ? "[@media(max-width:374px)]:text-[13px]" : "");
+
 function SmallKey({ place, height, covered, off, onPress }: Press & { place: PhoneBoardKey | null; height: number }): ReactNode {
   if (place === null) return <span aria-hidden style={{ height }} />;
   const { id, label, says, mark: card, glyph } = place;
@@ -98,7 +104,7 @@ function SmallKey({ place, height, covered, off, onPress }: Press & { place: Pho
       {card !== undefined ? <PhoneCard look={card} says={says} className="h-[27px] w-5" /> : (
         <>
           {glyph === "swap" && <ArrowLeftRight aria-hidden size={18} className="-my-0.5 shrink-0" />}
-          <Said text={label} says={says} className={`${TAIL} line-clamp-2 max-w-full break-words`} />
+          <Said text={label} says={says} className={`${TAIL} line-clamp-2 max-w-full break-words ${lettersOf(label)}`} />
         </>
       )}
     </button>

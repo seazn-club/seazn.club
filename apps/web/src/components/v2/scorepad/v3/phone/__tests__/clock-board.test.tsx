@@ -216,6 +216,18 @@ describe("the columns", () => {
     expect(keyIn(html, "s").inside).toMatch(/<svg[\s\S]*L-s/);
   });
 
+  it("a word of more than five letters is smaller on a narrow phone, where it would touch the edges of its key; a longer label of short words is not", () => {
+    const html = draw(boardOf({}, { small: [key("a", { label: "Seven", glyph: "swap" }), key("b", { label: "Eleven", glyph: "swap" }), key("c", { label: "Two at once" })] }));
+    const smaller = ["a", "b", "c"].map((id) => classes(keyIn(html, id).inside.match(/<span aria-hidden="true"[^>]*>/)![0]).includes("[@media(max-width:374px)]:text-[13px]"));
+    expect(smaller).toEqual([false, true, false]);
+  });
+
+  it("where the marks do not all fit, a shirt number is whole and longer words give way", () => {
+    const html = draw(boardOf({}, { marks: [{ look: "plain", text: "#88", says: "A" }, { look: "plain", text: "#9 · over", says: "B" }] }));
+    const spans = [...html.matchAll(/<span aria-hidden="true" class="([^"]*)">(#[^<]*)</g)].map((m) => [m[2], m[1]!.split(" ").filter((name) => ["shrink-0", "min-w-0", "truncate"].includes(name))]);
+    expect(spans).toEqual([["#88", ["shrink-0"]], ["#9 · over", ["min-w-0", "truncate"]]]);
+  });
+
   it("a key says which one it is when it is pressed; one that is off is in its place and does nothing", () => {
     const pressed: string[] = [];
     const board = boardOf({}, { small: [key("a"), key("off", { press: null })] });
@@ -522,7 +534,7 @@ describe("the clock on the pad: a whole match", () => {
     ]);
   });
 
-  it("on football's own board, tap by tap: a goal, a card with its player, the break with and without its clock, and the result", async () => {
+  it("on football's own board, tap by tap: a goal, a card with its player and one without, the break with and without its clock, and the result", async () => {
     const pad = await mount({ skin: resolvePad("football", en) });
     const state = () => [pad.face(), one(pad.html(), "data-role", "phone-clock-words").text, keyIn(pad.html(), "clock").text];
     const scores = () => all(pad.html(), "data-role", "phone-score").map(({ text }) => text);
@@ -535,6 +547,10 @@ describe("the clock on the pad: a whole match", () => {
     expect(pad.sheet()).toBe(`Yellow card, ${NAMES.away}`);
     await pass(5_000);
     await pad.tap("data-candidate-id", "A-p5");
+    await pass(15_000);
+    await pad.key("yellow-away");
+    await pass(400);
+    await pad.tap("data-role", "v3-person-none");
     await pass(15_000);
     await pad.key("period-end");
     expect(pad.sheet()).toBe("Half-time");
@@ -562,7 +578,8 @@ describe("the clock on the pad: a whole match", () => {
       clockEntry("H1", 0, true),
       { type: "football.goal", payload: { by: "H", at: at("H1", 65) } },
       { type: "football.card", payload: { by: "A", color: "yellow", person: "A-p5", at: at("H1", 85) } },
-      { type: "football.period", payload: { phase: "HT", at: at("H1", 105) } },
+      { type: "football.card", payload: { by: "A", color: "yellow", at: at("H1", 105) } },
+      { type: "football.period", payload: { phase: "HT", at: at("H1", 120) } },
       clockEntry("H2", 0, true),
       { type: "football.period", payload: { phase: "FT", at: at("H2", 10) } },
     ]);

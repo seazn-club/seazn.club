@@ -7860,6 +7860,7 @@ export type DictionaryKey =
   | "pad.football.phase.pre"
   | "pad.football.phone.binOver"
   | "pad.football.phone.noSubs"
+  | "pad.football.phone.normalTimeOver"
   | "pad.football.phone.sub"
   | "pad.football.ribbon.card"
   | "pad.football.ribbon.clock"

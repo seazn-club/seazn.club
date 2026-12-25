@@ -2,7 +2,8 @@
 // Which periods there are, which whistle is next, who may be booked and whether a substitution is left are the skin's own answers, and through them
 // the engine's. This file only words them and puts them in place; it scores nothing.
 import { compareGameTime } from "@seazn/engine/core";
-import type { GameTimeStamp } from "../clock";
+import { footballPadRules } from "@seazn/engine/pad";
+import { gameTimeOf, type GameTimeStamp } from "../clock";
 import { outcomeLine } from "../phone/outcome-line";
 import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard, PhoneClockFace, PhoneColumn, PhoneMark } from "../phone/types";
 import { numberedName, shirtNumbersOf } from "../shirt-numbers";
@@ -37,6 +38,7 @@ import {
 } from "./football";
 import { clockPeriodsOf, matchClock, matchMinute } from "./football-match-time";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
+import { subCapsOf } from "./football-subs";
 
 type Shown = "yellow" | "red";
 type Entry = PadHostView["events"][number];
@@ -51,11 +53,17 @@ function standingEntries({ foldedEvents, events }: PadHostView): Entry[] {
 /**
  * The whistle that the match is still in the break of. The engine has no break: a whistle opens the next period at once. So the break lasts until
  * the clock of that period is started or a goal is scored in it, whichever is first, and nothing else ends it.
+ *
+ * That start or goal can stand before the whistle: the whistle was taken back and given again, and they were not. Their own time says which period
+ * they are of. An entry without one is of the period it was recorded in.
  */
-function breakAfter(entries: readonly Entry[]): string | null {
+function breakAfter(entries: readonly Entry[], phase: string): string | null {
   const whistle = entries.findLastIndex(({ type }) => type === "football.period");
   if (whistle === -1) return null;
-  const playedOn = entries.slice(whistle + 1).some(({ type, payload }) => type === "football.goal" || (type === "football.clock" && (payload as { running?: unknown }).running === true));
+  const playedOn = entries.some(({ type, payload }, i) => {
+    const { at, running } = payload as { at?: unknown; running?: unknown };
+    return (type === "football.goal" || (type === "football.clock" && running === true)) && (i > whistle || gameTimeOf(at)?.period === phase);
+  });
   return playedOn ? null : ((entries[whistle]!.payload as { phase?: string }).phase ?? null);
 }
 
@@ -74,15 +82,17 @@ function clockFace(view: PadHostView, state: FootballStateShape, entries: readon
   // Over, or in the kicks: nothing is played on the clock.
   if (!inPlay(phase)) return { face, atFloor, shown: matchClock(stoppedAt(state, clockPeriodsOf(cfg)), cfg), words: period, started: false, button: null };
 
-  const marker = breakAfter(entries);
+  const marker = breakAfter(entries, phase);
   const started = marker === null && view.clockAt !== undefined;
   // A whistle was taken back and an entry after it was not: the engine takes no time here, and the key under these words is off until it is gone.
   const noClock = buildFootballClock(view) === null;
+  // The last whistle before extra time is "end of the match" in three languages: right on its key, and wrong over the Start of what comes next.
+  const pause = marker === "FT" ? t("pad.football.phone.normalTimeOver") : vocabText("phase", marker, t);
   return {
     face,
     atFloor,
     shown: marker === null ? null : face(view.clockAt?.elapsed ?? 0),
-    words: noClock ? t("pad.phone.clock.noClock") : (vocabText("phase", marker, t) ?? period),
+    words: noClock ? t("pad.phone.clock.noClock") : (pause ?? period),
     started,
     button: { stopped: t(started ? "pad.phone.clock.resume" : "scorepad.clock.start"), running: t("scorepad.clock.pause") },
   };
@@ -117,7 +127,10 @@ function marksOf(view: PadHostView, state: FootballStateShape, side: Side, t: TF
 
 const sheetKey = (side: Side, colour: Shown): string => `card:${side}:${colour}`;
 
-/** Who the card is for, and with nobody to name what it was for. Null: nobody is left who could get one. */
+/**
+ * Who the card is for, and with nobody to name what it was for. *Don't know* is for a number nobody saw and for a coach, who is not in the list: that
+ * entry has no name, and a yellow without one is nobody's second. Null: nobody is left who could get one.
+ */
 function cardSheet(view: PadHostView, state: FootballStateShape, side: Side, colour: Shown, at: GameTimeStamp | undefined, t: TFn): GuidedSheetSpec | null {
   // A red's people are everybody who is still in the match.
   const { pitch, bench, sinBin, noLineup } = cardPool(state, side, "red");
@@ -134,6 +147,8 @@ function cardSheet(view: PadHostView, state: FootballStateShape, side: Side, col
     side,
     groups: [{ ids: pitch }, { heading: t("pad.phone.bench"), ids: bench }, { heading: t("pad.football.panel.sinbin"), ids: sinBin }],
     candidateMeta: meta,
+    optional: true,
+    noneLabel: "pad.phone.ask.dontKnow",
   };
   return {
     event: "football.card",
@@ -147,6 +162,9 @@ function cardSheet(view: PadHostView, state: FootballStateShape, side: Side, col
     }),
   };
 }
+
+/** Whether a team's substitutions can run out in this match: who was taken off may not come back, or the stops to change players are counted. */
+const canRunOut = (cfg: unknown, phase: string): boolean => !footballPadRules.reentryAllowed(cfg) || subCapsOf(cfg, phase).subWindows !== undefined;
 
 function columnOf(view: PadHostView, state: FootballStateShape, side: Side, swaps: readonly SwapSlot[], t: TFn): { column: PhoneColumn; hidden: string[] } {
   const phase = readPhase(state);
@@ -180,7 +198,8 @@ function columnOf(view: PadHostView, state: FootballStateShape, side: Side, swap
   const canChange = swap?.policyOk === true && (swap.candidates ?? []).some((id) => swap.blocked?.[id] === undefined);
   if (canChange) {
     const key: PhoneBoardKey = { id: tile, label: t("pad.football.phone.sub"), says: says(t("pad.football.action.sub")), press: { tile }, glyph: "swap" };
-    return { column: { ...column, small: [...cards, key], note: null }, hidden: [] };
+    // The note's row is there before there is anything to say in it, so no key moves when there is.
+    return { column: { ...column, small: [...cards, key], note: canRunOut(view.cfg, phase) ? "" : null }, hidden: [] };
   }
   // Nobody to name will not change, so the cards take the room. Substitutions used up can come back, with an Undo or in extra time: the place stays.
   const { noLineup } = cardPool(state, side, "red");

@@ -4,6 +4,8 @@ import { foldMatch, initSquads, type EventEnvelope, type LineupPair } from "@sea
 import type { FidelityBand, ModuleEvent } from "@seazn/engine/sport";
 import { football, type FootballCfg, type FootballState } from "@seazn/engine/sports/football";
 import { makeEnvelope } from "@seazn/engine/testkit";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { minContentWidth, openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
 import uiEn from "@/dictionaries/en/ui.json";
@@ -18,6 +20,8 @@ import { footballCfg, lineupsFor, shippedVariantCfgs } from "../../__tests__/_fo
 import type { GameTimeStamp } from "../../clock";
 import { answerStep, initialSheetState } from "../../guided-sheet";
 import { claimPadClockDedicated, dedicatedEventTypes, filterTilesByBand, moreActions } from "../../pad-host";
+import { ClockBoard } from "../../phone/clock-board";
+import { columnMin, columnParts, fitClockBoard, GOAL_MIN, roomForGoal } from "../../phone/fit-clock-board";
 import { boardKeys, coveredBy, placeKeys } from "../../phone/place-keys";
 import type { PhoneBoardKey, PhoneBoardSpec, PhoneClockBoard } from "../../phone/types";
 import { tilesForPhase } from "../../tile-grid";
@@ -85,6 +89,9 @@ const clockSays = (view: PadHostView) => {
   const { words, started, shown, button } = boardOf(view).clock;
   return [words, started, shown, button?.stopped];
 };
+/** The board as a phone this high draws it. */
+const drawnAt = (view: PadHostView, height: number, tell: TFn = t): string =>
+  renderToStaticMarkup(createElement(ClockBoard, { board: boardOf(view, tell), fit: fitClockBoard(height), clock: null, covered: false, off: ({ press }: PhoneBoardKey) => press === null, onPress: () => {}, result: null, t: tell }));
 const smallIds = (view: PadHostView, side: "home" | "away") => column(view, side).small.map((key) => key?.id ?? null);
 const keyOf = (view: PadHostView, id: string): PhoneBoardKey => {
   const key = boardKeys(specOf(view)).find((one) => one.id === id);
@@ -138,10 +145,10 @@ describe("the clock", () => {
 
 describe("the break", () => {
   /** What was played before the whistle, the whistle, and what the board says then and once the next period is on. The lengths are the format's. */
-  const BREAKS: readonly { cfg: FootballCfg; played: readonly Entry[]; marker: string; says: string; shown: string; next: string; period: string }[] = [
-    { cfg: LEAGUE, played: [], marker: "HT", says: "Half-time", shown: "45:00", next: "Second half", period: "H2" },
-    { cfg: QUARTERS, played: [], marker: "QT", says: "Quarter-time", shown: "15:00", next: "Second quarter", period: "Q2" },
-    { cfg: KNOCKOUT, played: [whistle("HT")], marker: "FT", says: "Full-time", shown: "90:00", next: "Extra time — first half", period: "ET_H1" },
+  const BREAKS: readonly { cfg: FootballCfg; played: readonly Entry[]; marker: string; says: string; shown: string; next: string; period: string; before: readonly [period: string, words: string] }[] = [
+    { cfg: LEAGUE, played: [], marker: "HT", says: "Half-time", shown: "45:00", next: "Second half", period: "H2", before: ["H1", "First half"] },
+    { cfg: QUARTERS, played: [], marker: "QT", says: "Quarter-time", shown: "15:00", next: "Second quarter", period: "Q2", before: ["H1", "First quarter"] },
+    { cfg: KNOCKOUT, played: [whistle("HT")], marker: "FT", says: "Full-time", shown: "90:00", next: "Extra time — first half", period: "ET_H1", before: ["H2", "Second half"] },
   ];
 
   it.each(BREAKS)("after $marker: its name and the time the clock starts from, until the clock starts", ({ cfg, played, marker, says, shown, next, period }) => {
@@ -174,9 +181,26 @@ describe("the break", () => {
     expect(clockSays(set)).toEqual([says, false, shown.replace(/00$/, "30"), "Start"]);
   });
 
-  it("the whistle taken back is the first half again, on the clock it had", () => {
-    const back = viewOf([clock("H1", 0, true), whistle("HT"), undo(2)], { clockAt: at("H1", 2705) });
-    expect(clockSays(back)).toEqual(["First half", true, null, "Resume"]);
+  it.each(BREAKS)("after $marker given again: the clock of the next period was started before that, so it runs, and there is no break; that start taken back, there is", ({ cfg, played, marker, says, shown, next, period }) => {
+    const on = [...played, whistle(marker), clock(period, 0, true)];
+    const without = [...on, undo(on.length - 1)];
+    expect(clockSays(viewOf(without, { cfg }))[0], "premise: between the two whistles it says why there is no clock").toBe(uiEn["pad.phone.clock.noClock"]);
+    const again = [...without, whistle(marker)];
+    expect(clockSays(viewOf(again, { cfg, clockAt: at(period, 720) }))).toEqual([next, true, null, "Resume"]);
+    expect(clockSays(viewOf([...again, card("H-p2", "yellow")], { cfg, clockAt: at(period, 720) })), "a card changes nothing").toEqual([next, true, null, "Resume"]);
+    expect(clockSays(viewOf([...again, undo(on.length)], { cfg })), "the start taken back").toEqual([says, false, shown, "Start"]);
+  });
+
+  it.each(BREAKS)("after $marker given again: a goal of the next period stands from before that, and there is no break; one without a time was not in it", ({ cfg, played, marker, says, shown, next, period }) => {
+    // One for each team, so a cup match goes on after the second whistle too.
+    const again = (time?: GameTimeStamp) => [...played, whistle(marker), ...(["A", "H"] as const).map((by) => goal(by, time && { at: time })), undo(played.length + 1), whistle(marker)];
+    expect(clockSays(viewOf(again(at(period, 60)), { cfg }))).toEqual([next, false, null, "Start"]);
+    expect(clockSays(viewOf(again(), { cfg }))).toEqual([says, false, shown, "Start"]);
+  });
+
+  it.each(BREAKS)("$marker taken back is the period before it again, on the clock it had", ({ cfg, played, marker, before: [period, words] }) => {
+    const on = [...played, clock(period, 0, true), whistle(marker)];
+    expect(clockSays(viewOf([...on, undo(on.length)], { cfg, clockAt: at(period, 905) }))).toEqual([words, true, null, "Resume"]);
   });
 
   it("a goal that is still held on this pad ends it as well", () => {
@@ -207,21 +231,60 @@ describe("its words on the narrowest phone, in four languages", () => {
   const barlow = openFace(join(FONTS, "BarlowCondensed-SemiBold.ttf"), "Barlow Condensed");
   const DICTS = [uiEn, uiEs, uiFr, uiNl];
 
-  it("why there is no clock is whole in two lines", () => {
+  const linesOf = (words: string, size: number, room: number): string[] => {
+    expect(minContentWidth(geist, words, size), words).toBeLessThanOrEqual(room);
+    return words.split(" ").reduce<string[]>((so, word) => {
+      const longer = `${so.at(-1)} ${word}`;
+      return so.length > 0 && textWidth(geist, longer, size) <= room ? [...so.slice(0, -1), longer] : [...so, word];
+    }, []);
+  };
+
+  it("why there is no clock is whole in two lines, and says who can help when the entry is another device's", () => {
     for (const { "pad.phone.clock.noClock": words } of DICTS) {
-      const lines = words.split(" ").reduce<string[]>((so, word) => {
-        const longer = `${so.at(-1)} ${word}`;
-        return so.length > 0 && textWidth(geist, longer, 13) <= 180 ? [...so.slice(0, -1), longer] : [...so, word];
-      }, []);
-      expect(minContentWidth(geist, words, 13), words).toBeLessThanOrEqual(180);
-      expect(lines.length, lines.join(" / ")).toBeLessThanOrEqual(2);
+      expect(linesOf(words, 13, 180).length, words).toBeLessThanOrEqual(2);
+      expect(words).toMatch(/organi[sz]/);
     }
   });
 
-  it("the note of a team and the word on Sub are whole", () => {
+  it("the break before extra time is the end of normal time and not of the match, in two lines", () => {
+    const before = viewOf([whistle("HT"), whistle("FT")], { cfg: KNOCKOUT });
+    const said = DICTS.map((dict) => boardOf(before, say(dict)).clock.words);
+    expect(said).toEqual(["Full-time", "Final del tiempo reglamentario", "Fin du temps réglementaire", "Einde reguliere speeltijd"]);
+    for (const words of said) expect(linesOf(words, words.length > 12 ? 13 : 15, 180).length, words).toBeLessThanOrEqual(2);
+  });
+
+  it("why the clock cannot go back is in the two lines its sheet keeps for it, at any minute", () => {
+    // clock-sheet.tsx: 15 px, with 14 px at each side. The minutes of the longest match there is, each with half an hour added.
+    const minutes = ["1′", "45′", "45+2′", "90+30′", "105+30′", "120+30′"];
+    for (const { "pad.phone.clock.atFloor": words } of DICTS) {
+      for (const minute of minutes) expect(linesOf(words.replace("{minute}", minute), 15, 320 - 2 * 14).length, `${minute}: ${words}`).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("the note of a team is whole", () => {
+    for (const dict of DICTS) for (const note of [dict["pad.phone.noLineup"], dict["pad.football.phone.noSubs"]]) expect(textWidth(geist, note, 13), note).toBeLessThanOrEqual(139);
+  });
+
+  it("the word on Sub has 3 px of its key free at each side", () => {
+    const free = DICTS.map((dict) => {
+      const [, inside] = drawnAt(viewOf([]), 568, say(dict)).match(/data-key="sub-home"[^>]*>([\s\S]*?)<\/button>/)!;
+      const [, classes, word] = inside!.match(/<span aria-hidden="true" class="([^"]*)">([^<]*)</)!;
+      expect(word).toBe(dict["pad.football.phone.sub"]);
+      const size = classes!.match(/max-width:\d+px\)\]:text-\[(\d+)px\]/);
+      return ((139 - 2 * 3) / 3 - 2 * 1.5 - textWidth(barlow, word!, size === null ? 15 : Number(size[1]))) / 2;
+    });
+    expect(Math.min(...free), free.map((px) => px.toFixed(1)).join(" ")).toBeGreaterThanOrEqual(3);
+  });
+
+  it("two kinds of card and a sin bin that is over are whole on one line", () => {
+    // clock-board.tsx, `mark`: 16 px; a card is 11 px wide, 4 px before its count, and 8 px are between two marks.
+    const cfg = footballCfg({ sinBinMinutes: 10 });
+    const entries: Entry[] = [card("H-p2", "yellow"), card("H-p3", "red"), ["football.sinbin.start", { by: "H", person: "H-p8", at: at("H1", 600) }]];
     for (const dict of DICTS) {
-      for (const note of [dict["pad.phone.noLineup"], dict["pad.football.phone.noSubs"]]) expect(textWidth(geist, note, 13), note).toBeLessThanOrEqual(139);
-      expect(textWidth(barlow, dict["pad.football.phone.sub"], 15), dict["pad.football.phone.sub"]).toBeLessThanOrEqual((139 - 2 * 3) / 3 - 2 * 1.5);
+      const { marks } = boardOf(viewOf(entries, { cfg, clockAt: at("H1", 1200) }), say(dict)).columns[0];
+      expect(marks.map(({ look }) => look)).toEqual(["caution", "dismissal", "plain"]);
+      const wide = marks.reduce((sum, { look, text }) => sum + (look === "plain" ? 0 : 11 + 4) + textWidth(barlow, text, 16), 2 * 8);
+      expect(wide, marks.at(-1)!.text).toBeLessThanOrEqual(139);
     }
   });
 });
@@ -298,7 +361,7 @@ describe("the marks of a team", () => {
     const entries = [bin(at("H1", 600), "H-p8")];
     expect((viewOf(entries, { cfg: BINS }).state as FootballState).squads.home.sinBin?.[0]?.expiresAt, "ten minutes").toEqual(at("H1", 1200));
     expect(binAt(entries, at("H1", 1199))).toEqual([{ look: "plain", text: "#8", says: "Sin bin, #8 Novak" }]);
-    expect(binAt(entries, at("H1", 1200))).toEqual([{ look: "plain", text: "#8 · Sin-bin over", says: "Sin bin, #8 Novak, Sin-bin over" }]);
+    expect(binAt(entries, at("H1", 1200))).toEqual([{ look: "plain", text: "#8 · bin over", says: "Sin bin, #8 Novak, bin over" }]);
     expect(binAt(entries)[0]!.text, "without a clock nobody can say").toBe("#8");
     // An end in a period this format does not have, as after a change of the format: later than any the clock is in, and no reason to draw nothing.
     const view = viewOf(entries, { cfg: BINS, clockAt: at("H1", 1200) });
@@ -310,7 +373,7 @@ describe("the marks of a team", () => {
   it("goes on in the next half: ten minutes from 41:00 end six minutes into it", () => {
     const entries = [bin(at("H1", 2460), "H-p8"), whistle("HT"), clock("H2", 0, true)];
     expect(binAt(entries, at("H2", 359))[0]!.text).toBe("#8");
-    expect(binAt(entries, at("H2", 360))[0]!.text).toBe("#8 · Sin-bin over");
+    expect(binAt(entries, at("H2", 360))[0]!.text).toBe("#8 · bin over");
   });
 
   it("a player without a shirt number is there by name, and nobody named as a sin bin", () => {
@@ -326,14 +389,14 @@ describe("the small keys", () => {
     expect(column(view, "away").small.map((key) => [key!.label, key!.says, key!.mark ?? key!.glyph])).toEqual([
       ["Yellow card", "Yellow card, Harbour Town", "caution"], ["Red card", "Red card, Harbour Town", "dismissal"], ["Sub", "Substitution, Harbour Town", "swap"],
     ]);
-    expect(SIDES.map((side) => column(view, side).note)).toEqual([null, null]);
+    expect(SIDES.map((side) => column(view, side).note), "nothing to say, and the row for it is there").toEqual(["", ""]);
     expect(specOf(view).hidden ?? []).toEqual([]);
   });
 
   it("a team without a line-up: the two cards share the row, both on, it says so, and Sub is nowhere; the other team has all three", () => {
     const view = viewOf([], { lineups: { ...numbered(lineupsFor(LEAGUE)), home: NO_LINEUP.home } });
     expect([smallIds(view, "home"), smallIds(view, "away")]).toEqual([["yellow-home", "red-home"], ["yellow-away", "red-away", "sub-away"]]);
-    expect([column(view, "home").note, column(view, "away").note]).toEqual(["No lineup submitted.", null]);
+    expect([column(view, "home").note, column(view, "away").note]).toEqual(["No lineup submitted.", ""]);
     expect(specOf(view).hidden).toEqual(["sub-home", "football.sub"]);
     for (const [id, color] of [["yellow-home", "yellow"], ["red-home", "red"]] as const) {
       const entry = answered(sheetOf(view, id), "dissent");
@@ -348,12 +411,12 @@ describe("the small keys", () => {
       const view = viewOf(entries, { cfg: one });
       return [smallIds(view, "home"), column(view, "home").note, specOf(view).hidden ?? []];
     };
-    const LEFT = [["yellow-home", "red-home", "sub-home"], null, []];
+    const LEFT = [["yellow-home", "red-home", "sub-home"], "", []];
     const NONE = [["yellow-home", "red-home", null], "No subs left", ["sub-home", "football.sub"]];
     const used = sub("H-p3", "H-b1");
     expect(said([])).toEqual(LEFT);
     expect(said([used])).toEqual(NONE);
-    expect(column(viewOf([used], { cfg: one }), "away").note, "the other team has its own").toBeNull();
+    expect(column(viewOf([used], { cfg: one }), "away").note, "the other team has its own").toBe("");
     expect(said([used, undo(1)])).toEqual(LEFT);
     expect(said([used, whistle("HT")])).toEqual(NONE);
     expect(said([used, whistle("HT"), whistle("FT")])).toEqual(LEFT);
@@ -365,6 +428,65 @@ describe("the small keys", () => {
     for (const view of [viewOf([sub("H-p3", "H-b1"), sub("H-p4", "H-b2")]), viewOf([], { lineups: bare(lineupsFor(LEAGUE)) })]) {
       expect([smallIds(view, "home"), column(view, "home").note]).toEqual([["yellow-home", "red-home", null], "No subs left"]);
     }
+  });
+
+  // Two phones of 320 px, one of 360 and 375 in a browser, and a common one in a browser and on its own.
+  const SCREENS = [[320, 568], [320, 900], [375, 553], [360, 640], [390, 664], [390, 844]] as const;
+  /** By screen and by team: how high Goal is, and how far Goal and the keys under it stand from the foot of the column, which never moves. What the board
+   *  draws is read off its markup; the room for Goal is the layout's own (`roomForGoal`, with the row that is not there added back). */
+  const placesOf = (view: PadHostView) =>
+    SCREENS.flatMap(([width, height]) => {
+      const parts = columnParts(fitClockBoard(height));
+      const html = drawnAt(view, height);
+      const least = Number(html.match(/min-height:(\d+)px"><div role="group"/)![1]);
+      const goal = Math.max(GOAL_MIN, Math.min(0.41 * width, 176, roomForGoal(height) + columnMin(parts, { small: true, note: true }) - least));
+      return html.split('data-role="phone-column"').slice(1).map((own, i) => {
+        const under = [["phone-small", parts.small], ["phone-note", parts.note]].flatMap(([role, px]) => (own.includes(`data-role="${role}"`) ? [parts.gap + Number(px)] : []));
+        return { screen: `${width}x${height}`, side: SIDES[i], goal, goalFrom: parts.bottom + under.reduce((a, b) => a + b, 0), smallFrom: parts.bottom + under.slice(1).reduce((a, b) => a + b, 0) };
+      });
+    });
+
+  it("no key moves and none changes its height when the last substitution is used, taken back, or allowed again: on neither side", () => {
+    const one = footballCfg({ maxSubs: 1, extraTime: { enabled: true, halfMinutes: 15 }, extraTimeSubs: { subs: 1, windows: 1 } });
+    const windows = footballCfg({ rollingSubs: true, subWindows: 1 });
+    const used = sub("H-p3", "H-b1");
+    const early: Entry = ["football.sub", { by: "A", off: "A-p3", on: "A-b1", at: at("H1", 600) }];
+    const matches: readonly { cfg: FootballCfg; states: readonly (readonly [notes: readonly string[], entries: readonly Entry[], now?: GameTimeStamp])[] }[] = [
+      { cfg: one, states: [
+        [["No subs left", ""], [used]], [["", ""], [used, undo(1)]], [["", "No subs left"], [sub("A-p3", "A-b1")]], [["No subs left", ""], [used, whistle("HT")]],
+        [["", ""], [used, whistle("HT"), whistle("FT")]], [["No subs left", ""], [used, whistle("HT"), whistle("FT"), sub("H-p4", "H-b2")]],
+      ] },
+      // No cap, and nobody left on the bench.
+      { cfg: LEAGUE, states: [[["No subs left", ""], [used, sub("H-p4", "H-b2")]]] },
+      // One stop to change players: over two minutes later it is another one, and nobody has touched the pad.
+      { cfg: windows, states: [[["", ""], [early], at("H1", 660)], [["", "No subs left"], [early], at("H1", 800)]] },
+    ];
+    let checked = 0;
+    for (const { cfg, states } of matches) {
+      const start = placesOf(viewOf([], { cfg }));
+      expect(start.map(({ side }) => side)).toEqual(SCREENS.flatMap(() => ["home", "away"]));
+      for (const [notes, entries, clockAt] of states) {
+        const view = viewOf(entries, { cfg, clockAt });
+        expect(SIDES.map((side) => column(view, side).note ?? ""), "premise").toEqual(notes);
+        expect(placesOf(view), notes.join(" / ")).toEqual(start);
+        checked += start.length;
+      }
+    }
+    console.info(`[football-phone] places compared: ${checked}`);
+    expect(checked).toBe(9 * 6 * 2);
+  });
+
+  it("that row costs Goal some of its height on a short screen, so a match where substitutions cannot run out has none; the other team's note brings it", () => {
+    const goals = (view: PadHostView) => Object.fromEntries(placesOf(view).map(({ screen, goal }) => [screen, Math.round(goal)]));
+    // 41% of the width, or what the screen has left: the design's sizes, added up by hand.
+    const WITH = { "320x568": 131, "320x900": 131, "375x553": 143, "360x640": 114, "390x664": 138, "390x844": 160 };
+    const WITHOUT = { "320x568": 131, "320x900": 131, "375x553": 154, "360x640": 136, "390x664": 160, "390x844": 160 };
+    const rolling = footballCfg({ rollingSubs: true });
+    expect(goals(viewOf([]))).toEqual(WITH);
+    expect(goals(viewOf([], { cfg: rolling }))).toEqual(WITHOUT);
+    expect(goals(viewOf([sub("H-p3", "H-b1"), sub("H-p4", "H-b2"), sub("H-p5", "H-p3")], { cfg: rolling })), "who was taken off comes back").toEqual(WITHOUT);
+    expect(goals(viewOf([], { cfg: footballCfg({ rollingSubs: true, subWindows: 3 }) })), "the stops are counted all the same").toEqual(WITH);
+    expect(goals(viewOf([], { cfg: rolling, lineups: { ...lineupsFor(rolling), home: NO_LINEUP.home } }))).toEqual(WITH);
   });
 
   it("below the level that records cards there are none, for either team, and nothing to explain", () => {
@@ -400,6 +522,20 @@ describe("a card", () => {
     expect([fresh[1]!.color, second[1]!.color]).toEqual(["yellow", "second_yellow"]);
     expect((viewOf([...booked, second]).state as FootballState).squads.home.sentOff).toEqual(["H-p4", "H-p2"]);
     expect(viewOf([...booked, fresh]), "and the engine takes the other one").toBeDefined();
+  });
+
+  it("without a name: Don't know under the list, and the entry has none; a yellow stays a yellow though somebody is on one, and nobody is sent off", () => {
+    const booked = [card("H-p2", "yellow")];
+    for (const [id, color, look] of [["yellow-home", "yellow", "caution"], ["red-home", "red", "dismissal"]] as const) {
+      const sheet = sheetOf(viewOf(booked), id, at("H1", 65));
+      expect(sheet.steps[0]).toMatchObject({ kind: "person", optional: true, noneLabel: "pad.phone.ask.dontKnow" });
+      const entry = answered(sheet, "");
+      expect(entry).toEqual(["football.card", { by: "H", color, at: at("H1", 65) }]);
+      const after = viewOf([...booked, entry]);
+      const { cards, squads } = after.state as FootballState;
+      expect([cards.length, cards[1]!.color, cards[1]!.person, squads.home.sentOff]).toEqual([2, color, undefined, []]);
+      expect(column(after, "home").marks.find((mark) => mark.look === look)!.text).toBe(color === "yellow" ? "2" : "1");
+    }
   });
 
   it("with everybody sent off there is nobody to ask for, so no sheet; the other team has its own", () => {

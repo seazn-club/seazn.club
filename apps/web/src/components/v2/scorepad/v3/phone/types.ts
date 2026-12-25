@@ -130,7 +130,8 @@ export interface PhoneColumn {
   /** Three at most, or they are under 44 px wide on the narrowest phone. Null: a place kept empty, because its key can be back during play. `[]` on
    *  both sides: the row is gone. */
   small: readonly (PhoneBoardKey | null)[];
-  /** Under the small keys, on one line. There is room for it on both sides when either has one. */
+  /** Under the small keys, on one line. There is room for it on both sides when either has one. Give `""` from the start of the match when there can be
+   *  something to say later: it keeps the room, and no key moves then. */
   note: string | null;
 }
 
