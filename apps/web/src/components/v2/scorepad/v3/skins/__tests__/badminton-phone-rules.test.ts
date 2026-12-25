@@ -4,7 +4,7 @@
 // nothing for them from the skin or from the engine's rules: they would agree with a mistake there. Badminton only, as those laws are.
 //
 // A normal run checks every fifth ledger. All of them, from apps/web:
-//   PAD_RULES_FULL=1 DATABASE_URL= ../../node_modules/.bin/vitest run src/components/v2/scorepad/v3/skins/__tests__/badminton-phone-rules.test.ts
+//   PAD_RULES_FULL=1 DATABASE_URL= ../../node_modules/.bin/vitest run src/components/v2/scorepad/v3/skins/__tests__/badminton-phone-rules.test.ts --testTimeout=600000
 //
 // It stops at the first difference and prints that ledger as one line of JSON. To see it again: `check(<the JSON>)` in a test here.
 import { isDeepStrictEqual } from "node:util";
@@ -309,7 +309,7 @@ describe("the phone board says what the laws say", () => {
       { ledgers: 810, singles: 386, doubles: 424, "badminton.rally": 653, "badminton.game.summary": 20, "badminton.sanction": 32, "core.void": 75, [ACROSS]: 30 },
     ],
     ["an older rally taken back", olderVoids, { ledgers: 300, singles: 300, "core.void": 253, [ACROSS]: 47 }, { ledgers: 60, singles: 60, "core.void": 52, [ACROSS]: 8 }],
-  ] as const)("%s", { timeout: FULL ? 600_000 : 120_000 }, (_, ledgers, all, fifth) => {
+  ] as const)("%s", (_, ledgers, all, fifth) => {
     const checked: Record<string, number> = {};
     for (let i = 0; i < ledgers.length; i += STEP) {
       const ledger = ledgers[i]!;
