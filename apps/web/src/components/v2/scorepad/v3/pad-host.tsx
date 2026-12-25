@@ -72,6 +72,7 @@ import { buildPadView, summaryHeadline, type PadActionView, type PadViewCtx } fr
 // exactly where the legacy and v3 lanes would start to disagree about which
 // squad a football pad is reading.
 import { isSquadState } from "../attribution-picker";
+import { shirtNumbersOf } from "./shirt-numbers";
 import { createSkinDispatch } from "./skin-dispatch";
 import { ActionFormList } from "./action-form";
 import { Scorebug } from "./scorebug";
@@ -3242,6 +3243,7 @@ export function PadHostV3(props: PadHostV3Props) {
   // map this component already resolves above for the ribbon and for
   // `<ActivityPanel personNames={personNames}>` (R2b owner ruling, live-tile
   // audit wave — "name the bowler").
+  const shirtNumbers = useMemo(() => shirtNumbersOf(squads), [squads]);
   const skinResolveDetail = useMemo<ActivityDetailResolver | undefined>(
     () =>
       props.skin.activityDetail
@@ -3260,9 +3262,10 @@ export function PadHostV3(props: PadHostV3Props) {
               // field or cfg value can answer.
               state: view.state,
               personNames,
+              shirtNumbers,
             })
         : undefined,
-    [props.skin, t, pluralMsg, view.cfg, view.state, personNames],
+    [props.skin, t, pluralMsg, view.cfg, view.state, personNames, shirtNumbers],
   );
   // W7a Task 2 fix round 1 (review I-2): a `core.time_called` row's detail is the active Time's score, "Time called at 15–12"
   // (`timeCallDetailResolver`, ribbon.ts); every other row keeps the skin's detail.

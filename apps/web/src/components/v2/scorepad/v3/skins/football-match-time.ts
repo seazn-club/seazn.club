@@ -8,8 +8,9 @@
 //
 // Past a period's nominal end the clock reads the time PASSED in added time —
 // `90+2:30` at 92:30 (ruling 109, owner, 2026-11-08: "A"). An event's minute
-// LABEL is a different thing (the minute being played, `90+3'` for the same
-// moment) and is not built here.
+// LABEL is a different thing: the minute being played, `90+3′` for the same
+// moment (`matchMinute`). The pad's sentences use it. The overlay does not: it
+// cuts its own minute from the clock's face (`server/overlay/clock-sport.ts`).
 //
 // THE PERIOD TABLE MIRRORS THE ENGINE, because the engine does not export it:
 // `phaseLengths` and `clockPhases` in `@seazn/engine/sports/football` are
@@ -91,4 +92,18 @@ export function matchClock(at: GameTimeStamp, cfg: MatchTimeCfg): string {
   if (span === undefined) return formatClock(elapsed);
   if (elapsed <= span.length) return formatClock(span.start + elapsed);
   return `${Math.floor((span.start + span.length) / 60)}+${formatClock(elapsed - span.length)}`;
+}
+
+/**
+ * The minute being played, as a scoresheet and the capture app count it: 24:05 is "25′", and a period's last second is
+ * its first added minute, "45+1′" at 45:00. The same reading of `at` as `matchClock`.
+ */
+export function matchMinute(at: GameTimeStamp, cfg: MatchTimeCfg): string {
+  const elapsed = Number.isFinite(at.elapsed) && at.elapsed > 0 ? Math.floor(at.elapsed) : 0;
+  const span = periodTable(cfg).find((period) => period.label === at.period);
+  if (span === undefined) return `${Math.floor(elapsed / 60) + 1}′`;
+  const end = Math.floor((span.start + span.length) / 60);
+  if (elapsed > span.length) return `${end}+${Math.floor((elapsed - span.length) / 60) + 1}′`;
+  const minute = Math.floor((span.start + elapsed) / 60) + 1;
+  return minute > end ? `${end}+1′` : `${minute}′`;
 }

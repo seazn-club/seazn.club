@@ -30,7 +30,8 @@ import { football } from "@seazn/engine/sports/football";
 import { footballPadRules } from "@seazn/engine/pad";
 import { makeEnvelope } from "@seazn/engine/testkit";
 import { foldClient } from "../../../module-client";
-import { dedicatedEventTypes, squadStateOf, stampFor } from "../../pad-host";
+import { buildTopRibbon, dedicatedEventTypes, squadStateOf, stampFor } from "../../pad-host";
+import { shirtNumbersOf } from "../../shirt-numbers";
 import { initClock, startClock } from "../../clock";
 import { answerStep, currentStep, initialSheetState } from "../../guided-sheet";
 import type { GuidedSheetSpec, PadHostView, TileSpec } from "../../types";
@@ -42,7 +43,7 @@ import { buildScorebug as buildTennisScorebug } from "../tennis";
 // hand-built `state()` literal, the same discipline `_cricket-fold.ts` and
 // `football-dispatch-totality.test.ts` already hold football's phase rules
 // to.
-import { foldedPhases, foldFootball, footballCfg } from "../../__tests__/_football-fold";
+import { foldedPhases, foldFootball, footballCfg, lineupsFor } from "../../__tests__/_football-fold";
 import {
   buildDock,
   buildScorebug,
@@ -61,6 +62,9 @@ import {
 } from "../football";
 import type { TFn } from "../football";
 import { SPORT_TONES } from "../../sport-theme";
+import type { ActivityEvent } from "../../activity";
+import { messages } from "@/lib/messages";
+import { t as tRuntime } from "@/lib/i18n-runtime";
 
 // P1.2: the skin no longer declares its own copy of these (the literal guard bans the names), so the tests below read the engine's
 // record, the one object the skin reads. Their "mirror" tests now pin the RECORD against padSpec; the skin's builders are driven against
@@ -1756,6 +1760,115 @@ describe("footballDetail", () => {
     const text = detail("football.card", { by: "home-1", color: "red", person: "ghost" })!;
     expect(text).not.toContain("ghost");
     expect(text).toContain("eventCopy.unknownPerson");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The whole sentence, as a person reads it: the real skin, the English
+// dictionary, and a ledger the engine takes entry by entry. The last line and
+// the list of entries both say it. The words are the design's (F8, F9).
+// ---------------------------------------------------------------------------
+
+describe("the last line, in words: the team, the shirt number and the minute", () => {
+  const CFG = footballCfg({ sinBinMinutes: 10 });
+  const PLAYERS: Readonly<Record<string, readonly [name: string, number?: number]>> = {
+    "H-p4": ["Silva", 9],
+    "H-p10": ["Hughes", 10],
+    "H-p2": ["Reid", 4],
+    "H-b1": ["Kaya", 15],
+    "A-p5": ["Costa", 6],
+    "A-p4": ["Park"],
+  };
+  const SILVA = "H-p4", HUGHES = "H-p10", REID = "H-p2", KAYA = "H-b1", COSTA = "A-p5", PARK = "A-p4";
+  const at = (period: string, elapsed: number) => ({ period, elapsed });
+  const names = Object.fromEntries(Object.entries(PLAYERS).map(([id, [name]]) => [id, name]));
+
+  const say = withSideWords(
+    (key, vars) => tRuntime(messages, key as never, vars),
+    sideWordsFrom({ home: "Westbrook FC", away: "Eastfield United" }),
+  );
+  function lineups(numbered: boolean): LineupPair {
+    const pair = lineupsFor(CFG);
+    const side = (of: LineupPair["home"]): LineupPair["home"] => ({
+      ...of,
+      slots: of.slots.map((slot) => {
+        const number = PLAYERS[slot.personId]?.[1];
+        return numbered && number !== undefined ? { ...slot, squadNumber: number } : slot;
+      }),
+    });
+    return { home: side(pair.home), away: side(pair.away) };
+  }
+  type Entry = readonly [type: string, payload: Record<string, unknown>, said: string | null];
+  /** The last line after each entry. The engine folds the whole ledger strictly, so none of these is a payload it refuses. */
+  function lines(entries: readonly Entry[], numbered = true, cfg = CFG): string[] {
+    const pair = lineups(numbered);
+    const envelopes = entries.map(([type, payload], i) => makeEnvelope(i, { type, payload }));
+    const folded = foldMatch(football, cfg, pair, envelopes, { strictFromSeq: 0 });
+    const resolve = (eventType: string, payload: Record<string, unknown>) =>
+      footballSkinV3(say).activityDetail!({
+        t: say, eventType, payload, cfg, state: folded, personNames: names, shirtNumbers: shirtNumbersOf(squadStateOf(folded, pair)),
+      });
+    const rows: ActivityEvent[] = envelopes.map((e) => ({ id: e.id, seq: e.seq, type: e.type, payload: e.payload, voids: null }));
+    return rows.map((_, i) => buildTopRibbon(rows.slice(0, i + 1), (id) => names[id] ?? id, say, resolve)!.text);
+  }
+
+  const MATCH: readonly Entry[] = [
+    ["core.start", {}, null],
+    ["football.shot", { by: "H", taker: SILVA, outcome: "saved", at: at("H1", 700) }, "Shot recorded — Westbrook FC · Saved · #9 Silva 12′"],
+    ["football.shot", { by: "A", outcome: "blocked", at: at("H1", 700) }, "Shot recorded — Eastfield United · Blocked 12′"],
+    ["football.goal", { by: "H", scorer: SILVA, assist: HUGHES, at: at("H1", 1390) }, "Goal recorded — Westbrook FC · #9 Silva 24′ · assist #10 Hughes"],
+    ["football.goal", { by: "H", at: at("H1", 1390) }, "Goal recorded — Westbrook FC 24′"],
+    ["football.goal", { by: "H", scorer: SILVA }, "Goal recorded — Westbrook FC · #9 Silva"],
+    ["football.goal", { by: "H" }, "Goal recorded — Westbrook FC"],
+    ["football.goal", { by: "A", scorer: PARK, penalty: true, at: at("H1", 1500) }, "Goal recorded — Eastfield United · Park 26′ · penalty"],
+    ["football.card", { by: "H", color: "yellow", person: REID, at: at("H1", 2250) }, "Card shown — Westbrook FC · Yellow card · #4 Reid 38′"],
+    ["football.card", { by: "H", color: "yellow", at: at("H1", 2250) }, "Card shown — Westbrook FC · Yellow card 38′"],
+    ["football.goal", { by: "A", scorer: COSTA, ownGoal: true, at: at("H1", 2825) }, "Goal recorded — Westbrook FC · #6 Costa 45+3′ · own goal"],
+    ["football.period", { phase: "HT", at: at("H1", 2850) }, null],
+    ["football.sub", { by: "H", off: SILVA, on: KAYA, at: at("H2", 930) }, "Substitution recorded — #15 Kaya for #9 Silva 61′"],
+    ["football.penalty", { by: "A", taker: PARK, outcome: "saved" }, "Missed penalty recorded — Eastfield United · Saved · Park"],
+    ["football.penalty", { by: "A", outcome: "post", at: at("H2", 990) }, "Missed penalty recorded — Eastfield United · Hit the post 62′"],
+    ["football.sinbin.start", { by: "H", person: REID, at: at("H2", 1200) }, "Sent to the sin bin — Westbrook FC · #4 Reid 66′"],
+    ["football.sinbin.end", { by: "H", person: REID, at: at("H2", 1800) }, "Back from the sin bin — Westbrook FC · #4 Reid 76′"],
+    ["football.sinbin.start", { by: "A", at: at("H2", 1810) }, "Sent to the sin bin — Eastfield United 76′"],
+  ];
+
+  it("a match: every sort of entry, with and without a player, with and without a time", () => {
+    const said = lines(MATCH);
+    let checked = 0;
+    MATCH.forEach(([type, , words], i) => {
+      if (words === null) return;
+      expect(said[i], `${i}: ${type}`).toBe(words);
+      checked += 1;
+    });
+    expect(checked).toBe(16);
+  });
+
+  it("without shirt numbers it is the names alone, and with no line-up at all the pad has no number to give", () => {
+    expect(lines(MATCH, false)[3]).toBe("Goal recorded — Westbrook FC · Silva 24′ · assist Hughes");
+    expect(lines(MATCH, false)[12]).toBe("Substitution recorded — Kaya for Silva 61′");
+    const none = { entrantId: "H", slots: [] };
+    expect(shirtNumbersOf(squadStateOf({}, { home: none, away: { ...none, entrantId: "A" } }))).toEqual({});
+    // Park has no number: he is not in the table, rather than in it with an empty one.
+    expect(shirtNumbersOf(squadStateOf({}, lineups(true)))).toEqual({ [SILVA]: "9", [HUGHES]: "10", [REID]: "4", [KAYA]: "15", [COSTA]: "6" });
+  });
+
+  it("a kick has no minute, and neither has an entry timed in a period these rules do not play", () => {
+    const kicks = footballCfg({ shootout: true });
+    const said = lines([
+      ["core.start", {}, null],
+      ["football.period", { phase: "HT" }, null],
+      ["football.period", { phase: "FT" }, null],
+      // Timed by a device that still had the second half's clock: the engine takes it, and the time says nothing about a kick.
+      ["football.shootout.kick", { by: "H", scored: true, person: SILVA, at: at("H2", 2700) }, null],
+    ], true, kicks);
+    expect(said[3]).toBe("Shoot-out kick recorded — Westbrook FC · Scored · #9 Silva");
+    // The match's rules had extra time when this was recorded and have none now: "2′" would be wrong.
+    const resolve = footballSkinV3(say).activityDetail!;
+    const card = { by: "H", color: "red", at: at("ET_H1", 65) };
+    const ctx = { t: say, eventType: "football.card", payload: card, state: foldFootball(CFG, [["core.start"]]) };
+    expect(resolve({ ...ctx, cfg: CFG })).toBe("Westbrook FC · Red card");
+    expect(resolve({ ...ctx, cfg: footballCfg({ extraTime: { enabled: true, halfMinutes: 15 } }) })).toBe("Westbrook FC · Red card 92′");
   });
 });
 

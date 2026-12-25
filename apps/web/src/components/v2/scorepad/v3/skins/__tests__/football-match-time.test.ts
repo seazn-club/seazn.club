@@ -7,7 +7,7 @@
 // 92:30 (ruling 109, owner, 2026-11-08: "A"). The phone plan mirrors these
 // vectors, so a row changed here is a row changed there.
 import { describe, expect, it } from "vitest";
-import { clockPeriodsOf, matchClock } from "../football-match-time";
+import { clockPeriodsOf, matchClock, matchMinute } from "../football-match-time";
 import { matchTimeCfgOf } from "../football-match-time-cfg";
 import { buildFootballClock, readClock } from "../football";
 import { buildClock } from "../period-shared";
@@ -16,6 +16,7 @@ import { foldFootball, footballCfg } from "../../__tests__/_football-fold";
 import { foldPeriod, hockey, periodCfg } from "../../__tests__/_period-fold";
 
 const read = (cfg: unknown, period: string, elapsed: number) => matchClock({ period, elapsed }, matchTimeCfgOf(cfg));
+const minute = (cfg: unknown, period: string, elapsed: number) => matchMinute({ period, elapsed }, matchTimeCfgOf(cfg));
 
 const viewOf = (cfg: unknown, state: unknown): PadHostView => ({
   cfg,
@@ -91,6 +92,35 @@ describe("matchClock — empty and malformed input", () => {
     expect(read({ halves: 3 }, "H2", 0)).toBe("45:00");
     expect(read(null, "H2", 0)).toBe("45:00");
   });
+});
+
+// The minute an entry is said with, the one BEING PLAYED, as a scoresheet and the capture app count it: 23:10 on the clock is
+// the 24th minute. A period's last second is already its first added minute.
+describe("matchMinute: the minute being played (ruling 109)", () => {
+  const ROWS: readonly [cfg: unknown, period: string, elapsed: number, minute: string][] = [
+    [{}, "H1", 0, "1′"],
+    [{}, "H1", 1445, "25′"],
+    [{}, "H1", 2410, "41′"],
+    [{}, "H1", 2699, "45′"],
+    [{}, "H1", 2700, "45+1′"],
+    [{}, "H1", 2759, "45+1′"],
+    [{}, "H1", 2760, "45+2′"],
+    [{}, "H2", 0, "46′"],
+    [{}, "H2", 2850, "90+3′"],
+    [{}, "H2", 2880, "90+4′"],
+    [{ extraTime: { enabled: true, halfMinutes: 15 } }, "ET_H1", 0, "91′"],
+    [{ extraTime: { enabled: true, halfMinutes: 15 } }, "ET_H2", 905, "120+1′"],
+    [{ halves: 4, halfMinutes: 10 }, "Q3", 125, "23′"],
+    // A first half of 40:30 ends in its 41st minute, and that one is its first added minute.
+    [{ periodSeconds: { H1: 2430, H2: 2400 } }, "H1", 2399, "40′"],
+    [{ periodSeconds: { H1: 2430, H2: 2400 } }, "H1", 2440, "40+1′"],
+    [{ periodSeconds: { H1: 2430, H2: 2400 } }, "H2", 0, "41′"],
+    // Nothing to read is the period's start, and a period the rules do not have counts its own minutes, as the clock does.
+    [{}, "H2", -5, "46′"],
+    [{}, "H1", Number.NaN, "1′"],
+    [{}, "ET_H1", 65, "2′"],
+  ];
+  it.each(ROWS)("%j {%s, %d} is %s", (cfg, period, elapsed, said) => expect(minute(cfg, period, elapsed)).toBe(said));
 });
 
 describe("the football skin shows match time; hockey is unchanged", () => {

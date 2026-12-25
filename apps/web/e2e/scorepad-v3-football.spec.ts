@@ -919,7 +919,7 @@ test("football v3: all nine football.* event types are reachable — five on the
   }
   // And the five dedicated ones must NOT also appear here as generic forms —
   // the duplicate `dedicatedEventTypes` closed for the swap path.
-  for (const label of ["Goal", "Card", "Substitution", "Period marker", "Penalty"]) {
+  for (const label of ["Goal", "Card", "Substitution", "Period marker", "Missed penalty"]) {
     await expect(
       sheet.getByRole("button", { name: label, exact: true }),
       `${label} already has a dedicated surface and must not be duplicated in More`,

@@ -89,7 +89,9 @@ import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 // decided, and a finalized fixture must still show what happened.
 import { ActivityPanel, type ActivityDetailResolver, type ActivityEvent } from "@/components/v2/scorepad/v3/activity";
 import { activeTimeCallEventId, disqualifiedForfeiters, timeCallDetailResolver } from "@/components/v2/scorepad/v3/ribbon";
+import { squadStateOf } from "@/components/v2/scorepad/v3/pad-host";
 import { hasPhoneBoard, resolvePad } from "@/components/v2/scorepad/v3/registry";
+import { shirtNumbersOf } from "@/components/v2/scorepad/v3/shirt-numbers";
 import { OverPad } from "@/components/v2/scorepad/v3/phone/over-pad";
 import { ClosedPadGuard } from "@/components/v2/scorepad/v3/phone/tap-guard";
 import { PhonePadDoor } from "@/components/v2/scorepad/v3/phone/phone-pad-door";
@@ -1928,6 +1930,8 @@ export function FixtureConsole({
     const skin = resolvePad(sport.key, padT);
     const skinDetail = skin.activityDetail;
     if (skinDetail) {
+      // The numbers the pad says, from the same line-ups the pad is given.
+      const shirtNumbers = home && away ? shirtNumbersOf(squadStateOf(live.state, lineupPairFrom(home, away))) : undefined;
       activityDetail = (eventType, payload, history) =>
         skinDetail({
           // P2 #195: the page ledger says a side by its name, as the pad's own rows do (G9 #110, v3/side-words.ts).
@@ -1946,6 +1950,7 @@ export function FixtureConsole({
           cfg: scorePadV2?.resolvedConfig ?? sport.config,
           state: live.state,
           personNames: entrantNames,
+          shirtNumbers,
         });
     }
   } catch {

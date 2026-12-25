@@ -29,8 +29,6 @@ Tap **Goal** for the side that scored. The goal is recorded at once, and a **Goa
 
 For an own goal, tap **Goal** for the side that gets the goal, then **Own goal**. The goal stays with that side, and the panel offers the other side's players, so you can say who put it in.
 
-In the match's list of entries, each goal names the team it counts for, then the scorer. An own goal names the team that got the goal, then the player of the other team who put it in.
-
 ## Cards and substitutions
 
 - **Card** asks **Which card?**: **Yellow card**, **Red card** or **Second yellow**. Second yellow is greyed out with "Nobody is on a yellow" until a player has a yellow. The pad then asks **What was the offence?**
@@ -39,7 +37,18 @@ In the match's list of entries, each goal names the team it counts for, then the
 
 ## Penalties
 
-**Penalty** records a penalty kick that did not produce a goal. It asks **What happened?** with **Saved**, **Missed** or **Hit the post**. A penalty that scores is a **Goal** with **Penalty** chosen in the detail panel.
+**Missed penalty** records a penalty kick that did not produce a goal. It asks **What happened?** with **Saved**, **Missed** or **Hit the post**. A penalty that scores is a **Goal** with **Penalty** chosen in the detail panel.
+
+## What the pad says it recorded
+
+The pad's last line and the match's list of entries say each entry in the same words: the team, the player with their shirt number, and the minute. A substitution names the two players instead of the team.
+
+- Goal recorded — Hawks · #9 Silva 24′ · assist #10 Hughes
+- Card shown — Hawks · Yellow card · #4 Reid 38′
+- Substitution recorded — #15 Kaya for #9 Silva 61′
+- Goal recorded — Hawks · #6 Costa 45+3′ · own goal
+
+The minute is the one being played, so 23:10 on the clock is the 24th minute, and added time reads 45+3′. An own goal names the team that got the goal, then the player of the other team who put it in. An entry made before the clock was started has no minute, and neither has a shoot-out kick. A player without a shirt number in the lineup is named without one.
 
 ## Periods, extra time and shoot-outs
 

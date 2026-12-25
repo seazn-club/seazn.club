@@ -70,11 +70,12 @@ import type { MessageKey } from "@/lib/messages";
 import { ENUM_VOCAB } from "@/lib/scoring-vocab";
 import type { SportTone } from "../sport-theme";
 import { gameTimeOf, type PadClockSpec } from "../clock";
-import { matchClock } from "./football-match-time";
+import { clockPeriodsOf, matchClock, matchMinute } from "./football-match-time";
 import { subCapsOf, subStampOf } from "./football-subs";
 import { matchTimeCfgOf } from "./football-match-time-cfg";
 import { ownGoalPayload } from "./own-goal";
 import { retirementSlotsOf, retirementTilesOf } from "../retirement-slot";
+import { numberedName } from "../shirt-numbers";
 import {
   MORE_SHEET_KEY,
   type ActivityDetailContext,
@@ -1347,7 +1348,7 @@ export function buildSwap(view: PadHostView, t: TFn): SwapSlot[] {
 }
 
 // ---------------------------------------------------------------------------
-// dock() — the held tap's own enrichment window (~6s). `payload` is the THIRD
+// dock() — the held tap's own enrichment window (10 s). `payload` is the THIRD
 // argument the chassis forwards (the held tap's own payload, captured at hold
 // time): a goal's `by` is what narrows the scorer chips to the side that
 // actually scored, and a card's `color` is what narrows its person chips.
@@ -1407,7 +1408,7 @@ export function buildDock(
     //
     // ONE QUESTION AT A TIME (owner ruling, review round 3). This offered every
     // scorer chip AND every assist chip together: at 11-a-side that is 24 chips
-    // in a panel with a ~6s soft-commit window, and `mutateHeld` does not extend
+    // in a panel with a 10 s soft-commit window, and `mutateHeld` does not extend
     // `heldUntil` (queue.ts) — so the window is a hard budget for the whole
     // interaction. Two questions on screen at once made the scorer read all 24
     // to answer the first one.
@@ -1531,32 +1532,47 @@ function join(parts: (string | undefined)[]): string | undefined {
   return kept.length > 0 ? kept.join(" · ") : undefined;
 }
 
+/** The minute an entry is said with. None without a time, or with one in a period this match's rules do not play. */
+function minuteOf(ctx: ActivityDetailContext): string | undefined {
+  const at = gameTimeOf(ctx.payload.at);
+  if (at === null) return undefined;
+  const cfg = matchTimeCfgOf(ctx.cfg);
+  return clockPeriodsOf(cfg).includes(at.period) ? matchMinute(at, cfg) : undefined;
+}
+
+/** The words after "Goal recorded", "Card shown" and the rest, in the last line and in the list of entries: the team, what it was,
+ *  the player with the shirt number, then the minute. With nobody named the minute follows what stands last. A side that cannot be
+ *  resolved is left out, never a raw id. */
 export function footballDetail(ctx: ActivityDetailContext): string | undefined {
-  const { t, eventType, payload, personNames } = ctx;
+  const { t, eventType, payload, personNames, shirtNumbers } = ctx;
   const state = asState(ctx.state);
+  const by = sideOfEntrant(state, payload.by);
+  const team = (side: Side | null): string | undefined => (side === null ? undefined : t(SIDE_LABEL[side]));
   const named = (id: unknown): string | undefined =>
-    typeof id === "string" && id.length > 0 ? (personNames?.[id] ?? t("eventCopy.unknownPerson")) : undefined;
+    typeof id === "string" && id.length > 0 ? numberedName(personNames?.[id] ?? t("eventCopy.unknownPerson"), id, shirtNumbers) : undefined;
+  const timed = (...parts: (string | undefined)[]): string | undefined => {
+    const words = [join(parts), minuteOf(ctx)].filter((part) => part !== undefined);
+    return words.length > 0 ? words.join(" ") : undefined;
+  };
 
   switch (eventType) {
     case "football.goal": {
       // P2 #195: the side the goal counts for comes first ("Goal recorded — Red Lions · …"); an own goal counts for the
       // other side (the engine credits `opponent(by)`). Unresolvable: no side, never a raw id (as the shoot-out kick).
-      const struck = sideOfEntrant(state, payload.by);
-      const scoredFor = struck === null ? null : payload.ownGoal === true ? (struck === "home" ? "away" : "home") : struck;
+      const scoredFor = by === null ? null : payload.ownGoal === true ? (by === "home" ? "away" : "home") : by;
       return join([
-        scoredFor === null ? undefined : t(SIDE_LABEL[scoredFor]),
-        named(payload.scorer),
+        timed(team(scoredFor), named(payload.scorer)),
         payload.assist === undefined ? undefined : t("pad.football.ribbon.goal.assist", { name: named(payload.assist) ?? "" }),
         payload.ownGoal === true ? t("pad.football.ribbon.goal.ownGoal") : undefined,
         payload.penalty === true ? t("pad.football.ribbon.goal.penalty") : undefined,
       ]);
     }
     case "football.card":
-      return join([vocabText("color", payload.color, t), named(payload.person)]);
+      return timed(team(by), vocabText("color", payload.color, t), named(payload.person));
     case "football.sub": {
       const off = named(payload.off);
       const on = named(payload.on);
-      return off === undefined || on === undefined ? undefined : t("pad.football.ribbon.sub.pair", { on, off });
+      return off === undefined || on === undefined ? undefined : timed(t("pad.football.ribbon.sub.pair", { on, off }));
     }
     case "football.period":
       return join([
@@ -1564,34 +1580,20 @@ export function footballDetail(ctx: ActivityDetailContext): string | undefined {
         typeof payload.addedMinutes === "number" && payload.addedMinutes > 0 ? `+${payload.addedMinutes}` : undefined,
       ]);
     case "football.penalty":
-      return join([vocabText("outcome", payload.outcome, t), named(payload.taker)]);
     case "football.shot":
-      return join([vocabText("outcome", payload.outcome, t), named(payload.taker)]);
+      return timed(team(by), vocabText("outcome", payload.outcome, t), named(payload.taker));
     case "football.shootout.kick": {
-      // R3.5/Task E — the SIDE first. For every other football event the
-      // side is inferable because the score moves; for a shoot-out kick it
-      // is the entire content of the event, and this is the panel a scorer
-      // VOIDS from, so a mis-tap was being corrected blind. The review's
-      // original "the log cannot say which side kicked" framing was WRONG
-      // (`_INDEX.md`): the read-only audit table already names it — only
-      // this, the SCORER's Activity panel, did not.
-      //
-      // `sideOfEntrant` already maps an entrant id to `Side` and returns
-      // `null` when it cannot — reused rather than a second resolver.
-      // `null` drops the segment through `join`, never a raw entrant id: an
-      // unresolvable side is a real state (a foreign entrant on a replayed
-      // ledger), and a UUID in a scorer's activity feed is the defect S13
-      // already had to fix once.
-      const kickSide = sideOfEntrant(state, payload.by);
+      // The team is the whole content of a kick, and this is the list a scorer voids from (R3.5/Task E). No minute: the kicks
+      // are not played on the clock.
       return join([
-        kickSide === null ? undefined : t(SIDE_LABEL[kickSide]),
+        team(by),
         t(payload.scored === true ? "outcome.scored" : "outcome.missed"),
         named(payload.person),
       ]);
     }
     case "football.sinbin.start":
     case "football.sinbin.end":
-      return join([named(payload.person)]);
+      return timed(team(by), named(payload.person));
     default:
       return undefined;
   }

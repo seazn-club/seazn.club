@@ -1340,6 +1340,9 @@ export interface ActivityDetailContext {
    * own composed prose.
    */
   personNames?: Readonly<Record<string, string>>;
+  /** Shirt number by person id, for the people who have one (`shirtNumbersOf`, ./shirt-numbers.ts). A skin that names a
+   *  player in its sentence says it first, "#9 Silva". */
+  shirtNumbers?: Readonly<Record<string, string>>;
 }
 
 export interface SkinDefV3<View = unknown> {
